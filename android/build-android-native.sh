@@ -144,6 +144,8 @@ if [ -n "$luajit_host_extra_ldflags" ]; then
     set -- "$@" "-DLUAJIT_HOST_EXTRA_LDFLAGS=$luajit_host_extra_ldflags"
 fi
 set -- "$@" "-DLUAJIT_HOST_EXECUTABLE_PREFIX=$luajit_host_prefix"
+# Reset opt-in Vulkan diagnostics in reused build directories. Explicit CMake
+# arguments below can enable the diagnostics for an individual build.
 cmake -S "$repo_dir" -B "$build_dir" -G "${CMAKE_GENERATOR:-Ninja}" \
     -DCMAKE_TOOLCHAIN_FILE="$ndk_dir/build/cmake/android.toolchain.cmake" \
     "-DANDROID_ABI=$android_abi" \
@@ -153,6 +155,9 @@ cmake -S "$repo_dir" -B "$build_dir" -G "${CMAKE_GENERATOR:-Ninja}" \
     -DBUILD_SHARED_LIBS=OFF \
     -DXRAY_USE_LUAJIT=ON \
     -DXRAY_ENABLE_TRACY=OFF \
+    -DXRAY_VK_CAPTURE_DIAGNOSTICS=OFF \
+    -DXRAY_VK_PASS_BEGIN_PROBE=OFF \
+    -DXRAY_VK_GBUFFER_MATERIAL_PROBE=OFF \
     -DMEMORY_ALLOCATOR=standard \
     "-DXRAY_ENABLE_LTO=${XRAY_ANDROID_ENABLE_LTO:-OFF}" \
     "$@"
