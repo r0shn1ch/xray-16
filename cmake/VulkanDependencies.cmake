@@ -18,6 +18,21 @@ FetchContent_Declare(xray_meshoptimizer
 )
 FetchContent_MakeAvailable(xray_meshoptimizer)
 
+set(xray_fsr3_tree "sdk/include,sdk/src,sdk/tools/binary_store")
+if (NOT CMAKE_HOST_WIN32)
+    string(JOIN "," xray_fsr3_tree sdk/include sdk/src sdk/tools/ffx_shader_compiler/src
+        sdk/tools/ffx_shader_compiler/libs/MD5 sdk/tools/ffx_shader_compiler/libs/SPIRV-Reflect
+        sdk/tools/ffx_shader_compiler/libs/tiny-process-library)
+endif()
+set(xray_fsr3_fetch
+    "${CMAKE_COMMAND}"
+    "-Ddestination=<SOURCE_DIR>"
+    "-Drepository=https://github.com/Snowapril/fsr3-android.git"
+    "-Drevision=3a369b3d2d3734de0f6e7aa84084879fe7f70535"
+    "-Dtree=${xray_fsr3_tree}"
+    -P "${CMAKE_CURRENT_LIST_DIR}/FetchGitTree.cmake"
+)
+
 if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
     set(FFX_API_BACKEND VK_ANDROID_ARM64 CACHE STRING "FidelityFX Vulkan Android backend" FORCE)
     set(FFX_FSR3 ON CACHE BOOL "Build FidelityFX FSR3" FORCE)
@@ -29,8 +44,7 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
         set(xray_fsr3_android_subdir host-tool-configuration)
     endif()
     FetchContent_Declare(xray_fsr3_android
-        GIT_REPOSITORY https://github.com/Snowapril/fsr3-android.git
-        GIT_TAG 3a369b3d2d3734de0f6e7aa84084879fe7f70535
+        DOWNLOAD_COMMAND ${xray_fsr3_fetch}
         SOURCE_SUBDIR "${xray_fsr3_android_subdir}"
     )
     FetchContent_MakeAvailable(xray_fsr3_android)

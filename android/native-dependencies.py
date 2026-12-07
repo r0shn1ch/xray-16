@@ -59,9 +59,24 @@ def install_host_shaders():
     arch = "arm64" if os.uname().machine in {"aarch64", "arm64"} else "x64"
     triplet = f"{arch}-{host}"
     tool_root = BUILD / "android-dependencies" / sys.platform
-    run(vcpkg_executable(), "install", "--classic", f"--triplet={triplet}",
-        f"--x-install-root={tool_root}", "glslang[tools]")
-    return tool_root / triplet / "tools/glslang"
+    glslang = shutil.which("glslang")
+    if not glslang:
+        run(vcpkg_executable(), "install", "--classic", f"--triplet={triplet}",
+            f"--x-install-root={tool_root}", "glslang[tools]")
+        tools = tool_root / triplet / "tools/glslang"
+        if (tools / "glslangValidator").is_file():
+            return tools
+        glslang = tools / "glslang"
+        if not glslang.is_file():
+            raise RuntimeError(f"No GLSL shader compiler was installed in {tools}")
+    # New glslang packages use the name glslang. FidelityFX_SC still invokes
+    # glslangValidator, so expose the same tool under that name for the build.
+    commands = tool_root / "host-tools"
+    commands.mkdir(parents=True, exist_ok=True)
+    wrapper = commands / "glslangValidator"
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(glslang))} "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    return commands
 
 
 def find_sdl_source(prefix):
