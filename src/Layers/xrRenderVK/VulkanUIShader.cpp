@@ -38,6 +38,14 @@ void VulkanUIShader::Copy(IUIShader& source)
     }
     if (other->descriptor_)
     {
+        const auto generation = textures_->asset_generation();
+        if (other->static_asset_generation_ == generation && textures_->retain_ui(other->descriptor_, *pass_))
+        {
+            descriptor_ = other->descriptor_;
+            extent_ = other->extent_;
+            static_asset_generation_ = generation;
+            return;
+        }
         std::string error;
         if (!textures_->ui(texture_, *pass_, descriptor_, error, &extent_, clamp_))
         {
@@ -49,9 +57,15 @@ void VulkanUIShader::Copy(IUIShader& source)
 
 void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
 {
+    shader = shader ? shader : "";
+    texture = texture ? texture : "";
+    const auto generation = textures_->asset_generation();
+    if (static_asset_generation_ == generation && shader_ == shader && texture_ == texture)
+        return;
+
     destroy();
-    shader_ = shader ? shader : "";
-    texture_ = texture ? texture : "";
+    shader_ = shader;
+    texture_ = texture;
     clamp_ = true;
     // Some engine-provided UI shaders (fonts, movies) have no shaders.xr
     // blender entry. They still need their real texture/video descriptor.
@@ -178,6 +192,10 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         Msg("! [renderer-vulkan] UI texture '%s': %s", texture_.c_str(), error.c_str());
         use_transparent_fallback();
     }
+    else
+    {
+        static_asset_generation_ = generation;
+    }
     static std::unordered_set<std::string> reported;
     if (reported.emplace(shader_ + " / " + texture_).second)
         Msg("[renderer-vulkan] ui.asset shader='%s' texture='%s' extent=%ux%u valid=%d blend=%d alpha-ref=%d clamp=%d",
@@ -197,6 +215,7 @@ void VulkanUIShader::use_transparent_fallback()
 
 void VulkanUIShader::destroy()
 {
+    static_asset_generation_.reset();
     const bool was_sequence = !sequence_.empty();
     for (const auto& frame : sequence_)
         textures_->release_ui(frame.descriptor, *pass_);

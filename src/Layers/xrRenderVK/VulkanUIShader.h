@@ -5,6 +5,7 @@
 #include "GameTextureFactory.h"
 #include "VulkanVideoTexture.h"
 
+#include <optional>
 #include <vector>
 
 namespace xray::render::vulkan
@@ -39,6 +40,7 @@ private:
     GameTextureFactory* textures_{};
     ScenePass* pass_{};
     std::string shader_, texture_;
+    std::optional<uint64_t> static_asset_generation_;
     VkDescriptorSet descriptor_{};
     VkExtent2D extent_{};
     int blend_mode_{1};
