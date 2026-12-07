@@ -491,3 +491,4 @@ IC CPHCommander& CLevel::ph_commander_scripts()
 }
 
 extern bool g_bDebugEvents;
+u64 begin_level_stall_timing();

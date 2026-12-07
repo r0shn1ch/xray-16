@@ -68,6 +68,12 @@
 extern CUISequencer* g_tutorial;
 extern CUISequencer* g_tutorial2;
 
+u64 begin_level_stall_timing()
+{
+    static const bool enabled = strstr(Core.Params, "-profile-game-stalls") != nullptr;
+    return enabled && CPU::qpc_freq && Device.dwPrecacheFrame == 0 ? CPU::QPC() : 0;
+}
+
 namespace
 {
 class LevelFrameTiming
@@ -75,12 +81,7 @@ class LevelFrameTiming
 public:
     enum Phase { Receive, Events, MapAndTasks, World, Scripts, Physics, SoundAndGc, Count };
 
-    LevelFrameTiming()
-    {
-        static const bool enabled = strstr(Core.Params, "-profile-game-stalls") != nullptr;
-        if (enabled && CPU::qpc_freq && Device.dwPrecacheFrame == 0)
-            begin = previous = CPU::QPC();
-    }
+    LevelFrameTiming() : begin(begin_level_stall_timing()), previous(begin) {}
 
     void finish(Phase phase)
     {
