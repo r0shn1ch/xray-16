@@ -19,6 +19,9 @@ include(GNUInstallDirs)
 # uses vcpkg in CMake builds, so provide the imported target before engine and
 # renderer subdirectories reference SDL2::SDL2.
 if (WIN32)
+    # ReleaseMasterGold is a release configuration even though imported
+    # packages generally supply only Debug and Release.
+    set(CMAKE_MAP_IMPORTED_CONFIG_RELEASEMASTERGOLD ReleaseMasterGold Release RelWithDebInfo "")
     find_package(SDL2 2.0.18 CONFIG REQUIRED)
     # The MSVC toolchain does not run XRay.Compiler.GNULike.cmake, so resolve
     # the libraries required by the engine targets here for Windows CMake
