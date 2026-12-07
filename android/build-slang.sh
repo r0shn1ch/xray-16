@@ -35,10 +35,29 @@ case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) generator_suffix=.exe ;;
     *) generator_suffix= ;;
 esac
-if [ ! -x "$source_dir/generators/bin/slang-lookup-generator$generator_suffix" ]; then
+generator="$source_dir/generators/bin/slang-lookup-generator$generator_suffix"
+if [ ! -x "$generator" ]; then
     (
         cd "$source_dir"
-        cmake --workflow --preset generators >&2
+        cmake --preset generators -DSLANG_ENABLE_DXIL=OFF \
+            -DSLANG_WEBGPU_DAWN_BINARY_URL= -DSLANG_SLANG_TINT_BINARY_URL= \
+            -DSLANG_INSTALL_USER_SKILLS=OFF >&2
+    )
+fi
+
+if [ "$generator_suffix" = .exe ] && [ -f "$source_dir/build/CMakeCache.txt" ]; then
+    host_compiler=$(sed -n 's/^CMAKE_CXX_COMPILER:[^=]*=//p' "$source_dir/build/CMakeCache.txt" | tr -d '\r')
+    if [ -n "$host_compiler" ]; then
+        # Git Bash can otherwise load its own MinGW DLLs into generators built by another GCC.
+        PATH="$(dirname -- "$(cygpath -u "$host_compiler")"):$PATH"
+        export PATH
+    fi
+fi
+
+if [ ! -x "$generator" ]; then
+    (
+        cd "$source_dir"
+        cmake --build --preset generators --parallel "$jobs" >&2
         cmake --install build --prefix generators --component generators --config Release >&2
     )
 fi
@@ -60,6 +79,7 @@ if [ ! -f "$binary_dir/Release/lib/libslang-compiler.so" ]; then
             -DSLANG_ENABLE_SLANG_RHI=OFF \
             -DSLANG_ENABLE_SLANGRT=OFF \
             -DSLANG_ENABLE_SLANG_PROXY=OFF \
+            -DSLANG_INSTALL_USER_SKILLS=OFF \
             -DSLANG_SLANG_LLVM_FLAVOR=DISABLE >&2
         cmake --build --preset "$slang_preset-release" --target slang --parallel "$jobs" >&2
     )
