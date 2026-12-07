@@ -18,8 +18,10 @@ if [ -n "$kit_root" ]; then
     . "$kit_root/build-kit-env.sh"
 fi
 
-ndk_dir=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
-sdk_dir=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}
+sdk_environment=$(python3 "$script_dir/sdk-environment.py")
+eval "$sdk_environment"
+ndk_dir=$ANDROID_NDK_HOME
+sdk_dir=$ANDROID_SDK_ROOT
 deps_prefix=${ANDROID_DEPS_PREFIX:-}
 sdl_dir=${SDL2_ANDROID_HOME:-}
 gradle_bin=${GRADLE_BIN:-}

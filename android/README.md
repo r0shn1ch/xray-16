@@ -62,10 +62,15 @@ Vulkan renderer dependencies. On Linux, the ARM64 FidelityFX backend also
 requires a host FidelityFX Shader Compiler supplied through
 `-DFFX_SC_EXECUTABLE=/path/to/FidelityFX_SC`.
 
-You must provide:
+The build scripts use `ANDROID_SDK_ROOT`, `ANDROID_HOME`, or the standard
+Android Studio SDK location. If no SDK is installed, they use
+`build/android-sdk` with a separate directory for each host. Missing Android
+platform, build tools, platform tools,
+and NDK packages are installed with the Android SDK Manager. Set
+`ANDROID_NDK_HOME` to reuse an NDK in a different location.
 
-- Android SDK platform 36, platform-tools and build-tools;
-- Android NDK r30;
+The native dependency inputs are:
+
 - an SDL2 2.0.18-or-newer source tree containing `android-project/gradlew`;
 - an ARMv7/API 26 dependency prefix containing SDL2, OpenAL Soft, JPEG, Ogg,
   Vorbis, Theora and LZO.

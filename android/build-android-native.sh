@@ -21,7 +21,9 @@ fi
 "$script_dir/apply-patches.sh" "$repo_dir"
 "$script_dir/prepare-source.sh" "$repo_dir"
 
-ndk_dir=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
+sdk_environment=$(python3 "$script_dir/sdk-environment.py" --native-only)
+eval "$sdk_environment"
+ndk_dir=$ANDROID_NDK_HOME
 android_abi=${XRAY_ANDROID_ABI:-armeabi-v7a}
 case "$android_abi" in
     armeabi-v7a|arm64-v8a|x86_64) ;;
