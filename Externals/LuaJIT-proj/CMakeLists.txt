@@ -354,7 +354,8 @@ endif()
 set(HOST_ACFLAGS "${TARGET_ARCH}")
 set(HOST_ALDFLAGS "")
 
-if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND
+    (CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_HOST_WIN32))
     # LuaJIT's buildvm validates that its host pointer size matches the
     # target ABI. Build the helper tools as i386 binaries for armeabi-v7a.
     string(APPEND HOST_ACFLAGS " -m32")
@@ -363,9 +364,11 @@ if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_HOST_SYSTEM_NAME STREQUAL 
     # Some sandboxed Linux environments cannot execute i386 ELF binaries
     # natively even when multilib compilation is available. Use qemu-i386
     # when present; on regular Linux hosts the prefix remains empty.
-    find_program(LUAJIT_HOST_EXECUTABLE_PREFIX qemu-i386)
-    if (LUAJIT_HOST_EXECUTABLE_PREFIX MATCHES "-NOTFOUND$")
-        set(LUAJIT_HOST_EXECUTABLE_PREFIX "")
+    if (CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        find_program(LUAJIT_HOST_EXECUTABLE_PREFIX NAMES qemu-i386-static qemu-i386)
+        if (LUAJIT_HOST_EXECUTABLE_PREFIX MATCHES "-NOTFOUND$")
+            set(LUAJIT_HOST_EXECUTABLE_PREFIX "")
+        endif()
     endif()
 endif()
 
@@ -390,6 +393,8 @@ set(MINILUA_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/HostBuildTools/minilua")
 set(MINILUA_FILE "${MINILUA_BINARY_DIR}/minilua")
 if (CMAKE_GENERATOR MATCHES "Visual Studio")
     set(MINILUA_FILE "${MINILUA_BINARY_DIR}/Release/minilua.exe")
+elseif (CMAKE_HOST_WIN32)
+    set(MINILUA_FILE "${MINILUA_BINARY_DIR}/minilua.exe")
 endif()
 
 set(LUAJIT_HOST_CMAKE_ARGS)
@@ -440,6 +445,8 @@ set(BUILDVM_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/HostBuildTools/buildvm")
 set(BUILDVM_FILE "${BUILDVM_BINARY_DIR}/buildvm")
 if (CMAKE_GENERATOR MATCHES "Visual Studio")
     set(BUILDVM_FILE "${BUILDVM_BINARY_DIR}/Release/buildvm.exe")
+elseif (CMAKE_HOST_WIN32)
+    set(BUILDVM_FILE "${BUILDVM_BINARY_DIR}/buildvm.exe")
 endif()
 
 add_custom_command(

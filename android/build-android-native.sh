@@ -4,21 +4,6 @@ set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 
-kit_root=${XRAY_ANDROID_KIT_ROOT:-}
-if [ -z "$kit_root" ]; then
-    for candidate in "$repo_dir"/../openxray-android-build-kit-v* \
-        "$repo_dir/.openxray-android-build-kit"; do
-        if [ -f "$candidate/build-kit-env.sh" ]; then
-            kit_root="$candidate"
-        fi
-    done
-fi
-if [ -n "$kit_root" ]; then
-    export XRAY_ANDROID_KIT_ROOT="$kit_root"
-    . "$kit_root/build-kit-env.sh"
-fi
-
-"$script_dir/apply-patches.sh" "$repo_dir"
 "$script_dir/prepare-source.sh" "$repo_dir"
 
 sdk_environment=$(python3 "$script_dir/sdk-environment.py" --native-only)
@@ -30,7 +15,24 @@ case "$android_abi" in
     *) echo "XRAY_ANDROID_ABI must be armeabi-v7a, arm64-v8a or x86_64" >&2; exit 2 ;;
 esac
 build_dir=${XRAY_ANDROID_BUILD_DIR:-"$repo_dir/build/android-${android_abi}"}
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # Git for Windows cannot determine ownership on some filesystems.
+        # Scope trust to repositories fetched by this build for this process.
+        git_config_index=${GIT_CONFIG_COUNT:-0}
+        export "GIT_CONFIG_KEY_${git_config_index}=safe.directory"
+        export "GIT_CONFIG_VALUE_${git_config_index}=$(cygpath -am "$build_dir/_deps")/*"
+        export GIT_CONFIG_COUNT=$((git_config_index + 1))
+        ;;
+esac
 deps_prefix=${ANDROID_DEPS_PREFIX:-}
+if [ -n "$deps_prefix" ]; then
+    dependency_environment=$(python3 "$script_dir/native-dependencies.py" "$android_abi" --host-shaders --prefix "$deps_prefix")
+else
+    dependency_environment=$(python3 "$script_dir/native-dependencies.py" "$android_abi" --host-shaders)
+fi
+eval "$dependency_environment"
+deps_prefix=$ANDROID_DEPS_PREFIX
 android_arm_mode=${XRAY_ANDROID_ARM_MODE:-arm}
 
 arm_mode_option=
@@ -62,9 +64,16 @@ if [ -n "$deps_prefix" ]; then
     set -- "$@" "-DCMAKE_PREFIX_PATH=$deps_prefix"
     if [ -f "$deps_prefix/lib/cmake/SDL2/SDL2Config.cmake" ]; then
         set -- "$@" "-DSDL2_DIR=$deps_prefix/lib/cmake/SDL2"
+    elif [ -f "$deps_prefix/share/sdl2/SDL2Config.cmake" ]; then
+        set -- "$@" "-DSDL2_DIR=$deps_prefix/share/sdl2"
     fi
     if [ -f "$deps_prefix/lib/cmake/OpenAL/OpenALConfig.cmake" ]; then
         set -- "$@" "-DOpenAL_DIR=$deps_prefix/lib/cmake/OpenAL"
+    elif [ -f "$deps_prefix/share/openal-soft/OpenALConfig.cmake" ]; then
+        set -- "$@" "-DOpenAL_DIR=$deps_prefix/share/openal-soft"
+        if [ -f "$deps_prefix/share/fmt/fmt-config.cmake" ]; then
+            set -- "$@" "-Dfmt_DIR=$deps_prefix/share/fmt"
+        fi
     fi
     set -- "$@" \
         "-DJPEG_INCLUDE_DIR=$deps_prefix/include" \
@@ -94,9 +103,7 @@ if [ "${XRAY_ANDROID_SHARED:-ON}" = "ON" ]; then
     set -- "$@" "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
 fi
 
-# LuaJIT builds an i386 host helper even when the target is Android ARMv7.
-# Make the known cross-host compiler and the bundled static emulator automatic,
-# so a clean build never depends on manually repeated CMake cache flags.
+# The LuaJIT host helpers need the same pointer size as the target.
 luajit_host_compiler=${LUAJIT_HOST_C_COMPILER:-}
 if [ -z "$luajit_host_compiler" ] && { [ "$android_abi" = arm64-v8a ] || [ "$android_abi" = x86_64 ]; }; then
     # 64-bit LuaJIT buildvm requires a host compiler with 64-bit pointers.
@@ -104,20 +111,26 @@ if [ -z "$luajit_host_compiler" ] && { [ "$android_abi" = arm64-v8a ] || [ "$and
     if [ -n "$luajit_host_compiler" ] && [ -f "${luajit_host_compiler}.exe" ]; then
         luajit_host_compiler="${luajit_host_compiler}.exe"
     fi
-elif [ -z "$luajit_host_compiler" ] && [ -x "$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android26-clang" ]; then
-    luajit_host_compiler="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android26-clang"
+elif [ -z "$luajit_host_compiler" ]; then
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*)
+            luajit_host_compiler=$(command -v i686-w64-mingw32-gcc || command -v gcc || command -v clang || true)
+            if [ -n "$luajit_host_compiler" ] && [ -f "${luajit_host_compiler}.exe" ]; then
+                luajit_host_compiler="${luajit_host_compiler}.exe"
+            fi
+            ;;
+        Linux*)
+            luajit_host_compiler="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android26-clang"
+            ;;
+    esac
 fi
 luajit_host_prefix=${LUAJIT_HOST_EXECUTABLE_PREFIX:-}
 if [ -z "$luajit_host_prefix" ] && [ "$android_abi" = armeabi-v7a ] &&
     [ "${luajit_host_compiler#*android}" != "$luajit_host_compiler" ]; then
-    for qemu_candidate in "${XRAY_QEMU_I386_STATIC:-}" \
-        "$repo_dir/../qemu-user-static-root/usr/bin/qemu-i386-static" \
-        "$repo_dir/../qemu-i386-static"; do
-        if [ -x "$qemu_candidate" ]; then
-            luajit_host_prefix="$qemu_candidate"
-            break
-        fi
-    done
+    luajit_host_prefix=${XRAY_QEMU_I386_STATIC:-}
+    if [ -z "$luajit_host_prefix" ]; then
+        luajit_host_prefix=$(command -v qemu-i386-static || command -v qemu-i386 || true)
+    fi
 fi
 luajit_host_extra_ldflags=${LUAJIT_HOST_EXTRA_LDFLAGS:-}
 case " $luajit_host_extra_ldflags " in
@@ -131,11 +144,6 @@ if [ -n "$luajit_host_extra_ldflags" ]; then
     set -- "$@" "-DLUAJIT_HOST_EXTRA_LDFLAGS=$luajit_host_extra_ldflags"
 fi
 set -- "$@" "-DLUAJIT_HOST_EXECUTABLE_PREFIX=$luajit_host_prefix"
-if [ -z "$luajit_host_prefix" ] && [ "$android_abi" = armeabi-v7a ] &&
-    [ "${luajit_host_compiler#*android}" != "$luajit_host_compiler" ]; then
-    echo "warning: no qemu-i386-static found; LuaJIT host bootstrap may require a 32-bit runtime" >&2
-fi
-
 cmake -S "$repo_dir" -B "$build_dir" -G "${CMAKE_GENERATOR:-Ninja}" \
     -DCMAKE_TOOLCHAIN_FILE="$ndk_dir/build/cmake/android.toolchain.cmake" \
     "-DANDROID_ABI=$android_abi" \

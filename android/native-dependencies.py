@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Build Android native dependency packages from a pinned vcpkg checkout."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+
+ANDROID = Path(__file__).resolve().parent
+BUILD = ANDROID.parent / "build"
+VCPKG_REVISION = "8f363bdc11359ede4bc51e5eb32a2617538049c8"
+ARCHITECTURES = {"armeabi-v7a": "arm", "arm64-v8a": "arm64", "x86_64": "x64"}
+PACKAGES = (
+    "sdl2[core]", "openal-soft[core]", "libjpeg-turbo", "libogg", "libvorbis", "libtheora", "lzo",
+)
+
+
+def run(*arguments):
+    subprocess.run(arguments, check=True, stdout=sys.stderr)
+
+
+def vcpkg_executable():
+    system_root = os.environ.get("VCPKG_ROOT")
+    root = Path(system_root).resolve() if system_root else BUILD / "vcpkg"
+    executable = root / ("vcpkg.exe" if os.name == "nt" else "vcpkg")
+    if not system_root and not (root / "scripts/buildsystems/vcpkg.cmake").is_file():
+        root.mkdir(parents=True, exist_ok=True)
+        git = ("git", "-c", f"safe.directory={root.as_posix()}", "-C", root)
+        run(*git, "init")
+        run(*git, "fetch", "--depth=1", "https://github.com/microsoft/vcpkg.git", VCPKG_REVISION)
+        run(*git, "checkout", "--detach", "FETCH_HEAD")
+    if not executable.is_file():
+        bootstrap = root / ("bootstrap-vcpkg.bat" if os.name == "nt" else "bootstrap-vcpkg.sh")
+        if os.name == "nt":
+            run(bootstrap, "-disableMetrics")
+        else:
+            run("sh", bootstrap, "-disableMetrics")
+    return executable
+
+
+def install(abi):
+    host = "windows" if os.name == "nt" else sys.platform
+    install_root = BUILD / "android-dependencies" / host
+    triplet = f"openxray-{ARCHITECTURES[abi]}-android"
+    run(vcpkg_executable(), "install", "--classic", f"--triplet={triplet}",
+        f"--overlay-triplets={ANDROID / 'triplets'}", f"--x-install-root={install_root}", *PACKAGES)
+    return install_root / triplet
+
+
+def install_host_shaders():
+    if os.name == "nt" or shutil.which("glslangValidator"):
+        return None
+    host = {"linux": "linux", "darwin": "osx"}[sys.platform]
+    arch = "arm64" if os.uname().machine in {"aarch64", "arm64"} else "x64"
+    triplet = f"{arch}-{host}"
+    tool_root = BUILD / "android-dependencies" / sys.platform
+    run(vcpkg_executable(), "install", "--classic", f"--triplet={triplet}",
+        f"--x-install-root={tool_root}", "glslang[tools]")
+    return tool_root / triplet / "tools/glslang"
+
+
+def find_sdl_source(prefix):
+    explicit = os.environ.get("SDL2_ANDROID_HOME")
+    if explicit:
+        return Path(explicit).resolve()
+    header = (prefix / "include/SDL2/SDL_version.h").read_text(encoding="utf-8")
+    version = ".".join(re.search(rf"(?m)^#define\s+{name}\s+(\d+)", header)[1]
+                       for name in ("SDL_MAJOR_VERSION", "SDL_MINOR_VERSION", "SDL_PATCHLEVEL"))
+    cache = BUILD / "renderer-deps"
+    source = cache / f"SDL-{version}"
+    if not (source / "android-project/gradlew").is_file():
+        cache.mkdir(parents=True, exist_ok=True)
+        run("git", "clone", "--depth=1", "--branch", f"release-{version}",
+            "https://github.com/libsdl-org/SDL.git", source)
+    return source
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("abi", choices=ARCHITECTURES)
+    parser.add_argument("--prefix", type=Path)
+    parser.add_argument("--apk", action="store_true")
+    parser.add_argument("--host-shaders", action="store_true")
+    args = parser.parse_args()
+    prefix = args.prefix.resolve() if args.prefix else install(args.abi)
+    environment = {"ANDROID_DEPS_PREFIX": prefix}
+    if args.apk:
+        environment["SDL2_ANDROID_HOME"] = find_sdl_source(prefix)
+    if args.host_shaders and args.abi == "arm64-v8a":
+        shader_tools = install_host_shaders()
+        if shader_tools:
+            print(f'export PATH={shlex.quote(shader_tools.as_posix())}:"$PATH"')
+    for name, value in environment.items():
+        print(f"export {name}={shlex.quote(value.as_posix())}")
+
+
+if __name__ == "__main__":
+    main()

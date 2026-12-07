@@ -28,6 +28,26 @@ def source(path, version, api):
 
 
 class AndroidSdlPairTest(unittest.TestCase):
+    def test_project_uses_engine_gradle_configuration_and_matching_sdl_wrapper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            version = (2, 32, 10)
+            native = header(root / "prefix/SDL_version.h", version)
+            sdk = source(root / "SDL", version, "NativeApi")
+            template = sdk / "android-project"
+            (template / "gradle/wrapper").mkdir(parents=True)
+            (template / "gradle/wrapper/gradle-wrapper.jar").write_bytes(b"wrapper")
+            (template / "gradlew").write_bytes(b"shell")
+            (template / "gradlew.bat").write_bytes(b"batch")
+            (template / "build.gradle").write_bytes(b"SDL sample")
+            project = root / "project"
+            pair.stage(project, [native], [sdk], prepare_project=True)
+            self.assertEqual((project / "settings.gradle").read_bytes(),
+                             (ROOT / "android/apk/settings.gradle").read_bytes())
+            self.assertEqual((project / "gradle/wrapper/gradle-wrapper.jar").read_bytes(), b"wrapper")
+            self.assertFalse((project / "build.gradle").exists())
+            self.assertEqual(pair.java_version(project / "app/src/main/java/org/libsdl/app/SDLActivity.java"), version)
+
     def test_stale_sdk_selects_native_version_and_replaces_whole_package(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -42,7 +42,7 @@ def host_path(value):
     return Path(value)
 
 
-def stage(project, headers, sources=(), builds=(), repo=ROOT):
+def stage(project, headers, sources=(), builds=(), repo=ROOT, prepare_project=False):
     versions = {native_version(header) for header in headers}
     if len(versions) != 1:
         raise ValueError(f"APK ABIs use different SDL versions: {sorted(versions)}")
@@ -79,6 +79,17 @@ def stage(project, headers, sources=(), builds=(), repo=ROOT):
     destination.relative_to(project)
     if selected == destination or selected.is_relative_to(destination) or destination.is_relative_to(selected):
         raise ValueError("SDL source and APK staging directories must be separate")
+    if prepare_project:
+        template = source / "android-project"
+        wrapper = project / "gradle/wrapper"
+        wrapper.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(template / "gradle/wrapper/gradle-wrapper.jar", wrapper / "gradle-wrapper.jar")
+        for launcher in ("gradlew", "gradlew.bat"):
+            shutil.copyfile(template / launcher, project / launcher)
+        build_config = repo / "android/apk"
+        shutil.copyfile(build_config / "settings.gradle", project / "settings.gradle")
+        shutil.copyfile(build_config / "gradle-wrapper.properties", wrapper / "gradle-wrapper.properties")
+        (project / "app").mkdir(exist_ok=True)
     if not (project / "app").is_dir():
         raise ValueError(f"Not an APK staging project: {project}")
     files = sorted(selected.rglob("*.java"))
@@ -109,9 +120,11 @@ def main():
     parser.add_argument("--version-header", type=Path, action="append", required=True)
     parser.add_argument("--sdl-source", type=Path, action="append", default=[])
     parser.add_argument("--sdl-build", type=Path, action="append", default=[])
+    parser.add_argument("--prepare-project", action="store_true")
     args = parser.parse_args()
     try:
-        result = stage(args.project, args.version_header, args.sdl_source, args.sdl_build)
+        result = stage(args.project, args.version_header, args.sdl_source, args.sdl_build,
+                       prepare_project=args.prepare_project)
     except (OSError, ValueError) as error:
         parser.exit(1, f"SDL Java/native pairing failed: {error}\n")
     print(f"SDL Java/native pair {result['version']}: staged {len(result['java_sha256'])} Java classes from {result['source']}")
