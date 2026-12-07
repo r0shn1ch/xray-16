@@ -18,18 +18,23 @@ FetchContent_Declare(xray_meshoptimizer
 )
 FetchContent_MakeAvailable(xray_meshoptimizer)
 
-set(xray_fsr3_tree "sdk/include,sdk/src,sdk/tools/binary_store")
-if (NOT CMAKE_HOST_WIN32)
+if (CMAKE_HOST_WIN32)
+    # Vulkan shader compilation uses glslang and does not load the DX12 tools.
+    string(JOIN "," xray_fsr3_patterns /sdk/CMakeLists.txt /sdk/LICENSE.txt /sdk/toolchain.cmake /sdk/include/ /sdk/src/
+        /sdk/tools/binary_store/FidelityFX_SC.exe /sdk/tools/binary_store/glslangValidator.exe)
+    set(xray_fsr3_selection "-Dpatterns=${xray_fsr3_patterns}")
+else()
     string(JOIN "," xray_fsr3_tree sdk/include sdk/src sdk/tools/ffx_shader_compiler/src
         sdk/tools/ffx_shader_compiler/libs/MD5 sdk/tools/ffx_shader_compiler/libs/SPIRV-Reflect
         sdk/tools/ffx_shader_compiler/libs/tiny-process-library)
+    set(xray_fsr3_selection "-Dtree=${xray_fsr3_tree}")
 endif()
 set(xray_fsr3_fetch
     "${CMAKE_COMMAND}"
     "-Ddestination=<SOURCE_DIR>"
     "-Drepository=https://github.com/Snowapril/fsr3-android.git"
     "-Drevision=3a369b3d2d3734de0f6e7aa84084879fe7f70535"
-    "-Dtree=${xray_fsr3_tree}"
+    "${xray_fsr3_selection}"
     -P "${CMAKE_CURRENT_LIST_DIR}/FetchGitTree.cmake"
 )
 
