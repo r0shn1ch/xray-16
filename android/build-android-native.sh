@@ -178,14 +178,7 @@ if [ "${CMAKE_GENERATOR:-Ninja}" = Ninja ]; then
     # Windows/MinGW builds the log may retain an older timestamp even though
     # the linked files on disk are newer, causing every retry to relink.
     "$ninja_program" -C "$build_dir" -t restat
-    dry_run=$(cmake --build "$build_dir" --target xr_3da -- -n)
-    if ! printf '%s\n' "$dry_run" | grep -q 'ninja: no work to do.'; then
-        echo "Native dependency graph was still dirty after linking; rebuilding" >&2
-        cmake --build "$build_dir" --target xr_3da
-        dry_run=$(cmake --build "$build_dir" --target xr_3da -- -n)
-        if ! printf '%s\n' "$dry_run" | grep -q 'ninja: no work to do.'; then
-            echo "Native dependency graph remains dirty; refusing to package a stale APK" >&2
-            exit 1
-        fi
-    fi
+    # Evaluate CMake's glob check for real. A Ninja dry run assumes the check
+    # changed its output and can report pending work even when nothing changed.
+    cmake --build "$build_dir" --target xr_3da
 fi
