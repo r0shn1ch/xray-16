@@ -6,6 +6,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.util.Log;
+import android.view.Display;
+import android.view.Surface;
+import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -70,6 +73,7 @@ public final class XRayActivity extends SDLActivity {
             // Native UI provides focus feedback. Android's default decoration
             // would tint the entire SDL surface after the keyboard closes.
             mSurface.setDefaultFocusHighlightEnabled(false);
+            configureGameSurfaceFrameRate();
             if (getIntent().getBooleanExtra(LauncherActivity.EXTRA_TOUCH_CONTROLS, true)) {
                 touchControls = new TouchControlsView(this);
                 addContentView(touchControls, new ViewGroup.LayoutParams(
@@ -80,6 +84,42 @@ public final class XRayActivity extends SDLActivity {
             writeDiagnostic("SDL activity startup failed: " + Log.getStackTraceString(error));
             throw error;
         }
+    }
+
+    private void configureGameSurfaceFrameRate() {
+        int rendererMode = getIntent().getIntExtra(
+                LauncherActivity.EXTRA_RENDERER_MODE, LauncherActivity.RENDERER_VULKAN);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+                || rendererMode == LauncherActivity.RENDERER_GLES
+                || getIntent().getBooleanExtra(LauncherActivity.EXTRA_RENDERER_SMOKE, false))
+            return;
+
+        mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override
+            public void surfaceCreated(SurfaceHolder holder) {}
+
+            @Override
+            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                Display display = mSurface.getDisplay();
+                Surface surface = holder.getSurface();
+                if (display == null || !surface.isValid())
+                    return;
+
+                // Use the display mode rather than the app's potentially throttled refresh rate.
+                float rate = display.getMode().getRefreshRate();
+                if (rate <= 0f)
+                    return;
+                try {
+                    surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                    writeDiagnostic("game surface frame rate requested=" + rate);
+                } catch (IllegalArgumentException error) {
+                    writeDiagnostic("game surface frame rate request failed: " + error.getMessage());
+                }
+            }
+
+            @Override
+            public void surfaceDestroyed(SurfaceHolder holder) {}
+        });
     }
 
     @Override
