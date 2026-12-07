@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #endif
 #include <fcntl.h>
+#include <string_view>
 
 //////////////////////////////////////////////////////////////////////
 // FS_File
@@ -114,6 +115,17 @@ void FS_Path::_set_overlay(pcstr root, pcstr add)
     m_Overlay = xr_fs_strlwr(xr_strdup(temp));
 }
 
+#if defined(XR_PLATFORM_ANDROID)
+static bool android_bundled_options_resource(pcstr path)
+{
+    const std::string_view relative(path);
+    const auto name = relative.substr(relative.find_last_of("/\\") + 1);
+    return name == "ui_mm_opt_main.script" || name == "ui_mm_opt_video.script" ||
+        name == "ui_mm_opt_video_adv.script" || name == "ui_mm_opt.xml" || name == "ui_mm_opt_16.xml" ||
+        name == "openxray.xml";
+}
+#endif
+
 pcstr FS_Path::_update(string_path& dest, pcstr src) const
 {
     R_ASSERT(dest);
@@ -124,6 +136,20 @@ pcstr FS_Path::_update(string_path& dest, pcstr src) const
 #if !defined(XR_PLATFORM_WINDOWS) // XXX: replace with runtime check for case-sensitivity
     string_path fullPath;
     strconcat(fullPath, m_Path, temp);
+#if defined(XR_PLATFORM_ANDROID)
+    // The bundled video options match this renderer's console commands.
+    // Use them before stock archives while retaining loose game overrides.
+    if (m_Overlay && android_bundled_options_resource(temp))
+    {
+        const auto* entry = FS.GetFileDesc(fullPath);
+        if (entry && entry->vfs != size_t(-1) && !FS.exist(fullPath, FSType::External))
+        {
+            strconcat(dest, m_Overlay, temp);
+            if (FS.exist(dest, FSType::External))
+                return dest;
+        }
+    }
+#endif
     if (FS.exist(fullPath, FSType::External) || FS.exist(fullPath, FSType::Virtual))
     {
         xr_strcpy(dest, fullPath);
