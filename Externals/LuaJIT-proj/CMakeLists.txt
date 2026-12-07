@@ -166,7 +166,18 @@ endif()
 target_compile_options(xrLuaJIT PRIVATE ${CCOPTIONS})
 
 if (LUAJIT_ARCH_PROBE_COMPILER STREQUAL "")
-    set(LUAJIT_ARCH_PROBE_COMPILER "${CMAKE_C_COMPILER}")
+    if (MSVC)
+        find_program(luajit_arch_clang NAMES clang
+            HINTS "${CMAKE_GENERATOR_INSTANCE}" "$ENV{VSINSTALLDIR}"
+            PATH_SUFFIXES VC/Tools/Llvm/x64/bin VC/Tools/Llvm/ARM64/bin VC/Tools/Llvm/bin
+            NO_CACHE)
+        if (NOT luajit_arch_clang)
+            message(FATAL_ERROR "Install Clang for Windows or set LUAJIT_ARCH_PROBE_COMPILER to clang.exe")
+        endif()
+        set(LUAJIT_ARCH_PROBE_COMPILER "${luajit_arch_clang}")
+    else()
+        set(LUAJIT_ARCH_PROBE_COMPILER "${CMAKE_C_COMPILER}")
+    endif()
 endif()
 
 if (MSVC)
