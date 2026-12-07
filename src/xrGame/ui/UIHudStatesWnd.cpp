@@ -703,8 +703,10 @@ void CUIHudStatesWnd::UpdateIndicatorType(CActor* actor, ALife::EInfluenceType t
     xr_sprintf(final_texture, "%s%s", base_texture, texture_color);
     if (CUITextureMaster::ItemExist(final_texture))
     {
-        indicator->Show(hit_power >= EPS);
-        indicator->InitTexture(final_texture);
+        const bool visible = hit_power >= EPS;
+        indicator->Show(visible);
+        if (visible)
+            indicator->InitTexture(final_texture);
     }
     else
     {
