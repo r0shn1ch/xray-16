@@ -17,6 +17,10 @@
 #include "Level_Bullet_Manager.h"
 #include "xrScriptEngine/script_process.hpp"
 #include "xrScriptEngine/script_engine.hpp"
+#if XRAY_USE_LUAJIT
+#include "XrLuaUserdataScan.h"
+#include <chrono>
+#endif
 #include "team_base_zone.h"
 #include "InfoPortion.h"
 #include "xrAICore/Navigation/PatrolPath/patrol_path_storage.h"
@@ -593,6 +597,13 @@ void CLevel::script_gc()
 {
     ZoneScoped;
     AIStats.LuaGC.Begin();
+#if XRAY_USE_LUAJIT
+    const auto vm = GEnv.ScriptEngine->lua();
+    XrLuaUserdataScanStats before{};
+    const bool profiling = xr_luajit_userdata_scan_stats(vm, &before) != 0;
+    using GcClock = std::chrono::steady_clock;
+    const auto gc_start = profiling ? GcClock::now() : GcClock::time_point{};
+#endif
 
     switch (ps_lua_gc_method)
     {
@@ -614,6 +625,23 @@ void CLevel::script_gc()
     }
 
     AIStats.LuaGC.End();
+#if XRAY_USE_LUAJIT
+    if (profiling)
+    {
+        const double ms = std::chrono::duration<double, std::milli>(GcClock::now() - gc_start).count();
+        const bool report = Device.dwFrame % 300 == 0;
+        XrLuaUserdataScanTiming sample{};
+        xr_luajit_record_userdata_gc_timing(vm, ms, report ? &sample : nullptr);
+        if (report)
+        {
+            XrLuaUserdataScanStats stats{};
+            xr_luajit_userdata_scan_stats(vm, &stats);
+            Msg("[lua] gc.userdata frame=%u cycles=%llu step=%llu atomic=%llu skipped=%llu calls=%u sum-ms=%.3f max-ms=%.3f",
+                Device.dwFrame, stats.cycles, stats.inspected_in_steps,
+                stats.inspected_in_atomic, stats.skipped_in_atomic, sample.calls, sample.sum_ms, sample.max_ms);
+        }
+    }
+#endif
 }
 
 #ifdef DEBUG_PRECISE_PATH

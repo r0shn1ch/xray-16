@@ -5,6 +5,7 @@ extern float psShedulerBudget;
 
 #include "XR_IOConsole.h"
 #include "xr_ioc_cmd.h"
+#include "xrScriptEngine/script_engine.hpp"
 
 #include "CameraManager.h"
 #include "Environment.h"
@@ -767,6 +768,9 @@ void CCC_Register()
     CMD4(CCC_Integer, "rs_fps_limit_in_menu", &ps_fps_limit_in_menu, 30, 501);
     CMD3(CCC_Mask, "rs_always_active", &psDeviceFlags, rsAlwaysActive);
     CMD3(CCC_Mask, "rs_v_sync", &psDeviceFlags, rsVSync);
+#if XRAY_USE_LUAJIT
+    CMD3(CCC_Mask, "lua_userdata_scan", &g_LuaOptimizations, LuaOrderedUserdataScan);
+#endif
     // CMD3(CCC_Mask, "rs_disable_objects_as_crows",&psDeviceFlags, rsDisableObjectsAsCrows );
     CMD1(CCC_Fullscreen, "rs_fullscreen");
     CMD1(CCC_Refresh60hz, "rs_refresh_60hz");
