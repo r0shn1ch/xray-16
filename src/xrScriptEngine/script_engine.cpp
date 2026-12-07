@@ -123,6 +123,8 @@ string4096 CScriptEngine::g_ca_stdout;
 
 void CScriptEngine::reinit()
 {
+    m_missing_scripts = {};
+    m_next_missing_script = 0;
     ZoneScoped;
     stateMapLock.Enter();
     stateMap.reserve(32); // 32 lua states should be enough
@@ -653,8 +655,6 @@ CScriptEngine::CScriptEngine(bool is_editor, bool is_with_profiler)
     m_profiler = is_with_profiler && !is_editor ? xr_new<CScriptProfiler>(this) : nullptr;
     m_stack_level = 0;
     m_reload_modules = false;
-    m_last_no_file_length = 0;
-    *m_last_no_file = 0;
 #ifdef USE_DEBUGGER
 #ifndef USE_LUA_STUDIO
     static_assert(false, "Do not define USE_LUA_STUDIO macro without USE_DEBUGGER macro");
@@ -692,8 +692,8 @@ CScriptEngine::~CScriptEngine()
 void CScriptEngine::unload()
 {
     lua_settop(lua(), m_stack_level);
-    m_last_no_file_length = 0;
-    *m_last_no_file = 0;
+    m_missing_scripts = {};
+    m_next_missing_script = 0;
 }
 
 int CScriptEngine::lua_panic(lua_State* L)
@@ -1043,7 +1043,7 @@ bool CScriptEngine::load_file(const char* scriptName, const char* namespaceName)
 bool CScriptEngine::process_file_if_exists(LPCSTR file_name, bool warn_if_not_exist)
 {
     const size_t string_length = xr_strlen(file_name);
-    if (!warn_if_not_exist && no_file_exists(file_name, string_length))
+    if (!warn_if_not_exist && !m_reload_modules && no_file_exists(file_name, string_length))
         return false;
     string_path S, S1;
     if (m_reload_modules || (*file_name && !namespace_loaded(file_name)))
@@ -1065,7 +1065,12 @@ bool CScriptEngine::process_file_if_exists(LPCSTR file_name, bool warn_if_not_ex
         Msg("* Loading script: %s", S1);
 #endif
         m_reload_modules = false;
-        return load_file_into_namespace(S, *file_name ? file_name : GlobalNamespace);
+        const bool loaded = load_file_into_namespace(S, *file_name ? file_name : GlobalNamespace);
+        if (loaded && string_length)
+            for (auto& entry : m_missing_scripts)
+                if (entry.length == string_length && !memcmp(entry.name, file_name, string_length))
+                    entry.length = 0;
+        return loaded;
     }
     return true;
 }
@@ -1198,17 +1203,28 @@ bool CScriptEngine::UnregisterState(lua_State* state)
     return result;
 }
 
-bool CScriptEngine::no_file_exists(pcstr file_name, size_t string_length)
+bool CScriptEngine::no_file_exists(pcstr file_name, size_t string_length) const
 {
-    if (m_last_no_file_length != string_length)
-        return false;
-    return !memcmp(m_last_no_file, file_name, string_length);
+    if (!string_length)
+        return true;
+    for (const auto& entry : m_missing_scripts)
+        if (entry.length == string_length && !memcmp(entry.name, file_name, string_length) &&
+            std::chrono::steady_clock::now() < entry.retry_at)
+            return true;
+    return false;
 }
 
 void CScriptEngine::add_no_file(pcstr file_name, size_t string_length)
 {
-    m_last_no_file_length = string_length;
-    CopyMemory(m_last_no_file, file_name, string_length + 1);
+    auto& entry = m_missing_scripts[m_next_missing_script];
+    if (string_length >= sizeof(entry.name))
+        return;
+    // Keep repeated optional imports cheap while allowing scripts added
+    // during gameplay to be discovered by a later automatic lookup.
+    entry.length = string_length;
+    CopyMemory(entry.name, file_name, string_length + 1);
+    entry.retry_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+    m_next_missing_script = (m_next_missing_script + 1) % m_missing_scripts.size();
 }
 
 void CScriptEngine::collect_all_garbage()

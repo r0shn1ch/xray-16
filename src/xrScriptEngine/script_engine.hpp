@@ -18,6 +18,9 @@
 #include "script_space_forward.hpp"
 #include "Functor.hpp"
 
+#include <array>
+#include <chrono>
+
 #ifndef MASTER_GOLD
 #define USE_DEBUGGER
 #define USE_LUA_STUDIO
@@ -71,8 +74,14 @@ private:
     lua_State* m_virtual_machine;
     CScriptThread* m_current_thread;
     bool m_reload_modules;
-    string128 m_last_no_file;
-    size_t m_last_no_file_length;
+    struct MissingScript
+    {
+        string128 name;
+        size_t length{};
+        std::chrono::steady_clock::time_point retry_at;
+    };
+    std::array<MissingScript, 8> m_missing_scripts{};
+    size_t m_next_missing_script{};
     static string4096 g_ca_stdout;
     bool logReenterability = false;
     bool bindingsDumped = false;
@@ -94,7 +103,7 @@ private:
     static CScriptEngine* GetInstance(lua_State* state);
     static bool RegisterState(lua_State* state, CScriptEngine* scriptEngine);
     static bool UnregisterState(lua_State* state);
-    bool no_file_exists(pcstr file_name, size_t string_length);
+    bool no_file_exists(pcstr file_name, size_t string_length) const;
     void add_no_file(pcstr file_name, size_t string_length);
 
 protected:
