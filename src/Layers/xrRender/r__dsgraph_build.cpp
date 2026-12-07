@@ -705,9 +705,6 @@ void R_dsgraph_structure::load(const xr_vector<CSector::level_sector_data_t>& se
 
 void R_dsgraph_structure::unload()
 {
-#if defined(XR_PLATFORM_ANDROID)
-    sector_audit = {};
-#endif
     for (auto* sector : Sectors)
         xr_delete(sector);
     Sectors.clear();
