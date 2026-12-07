@@ -17,6 +17,11 @@ void VulkanUIShader::Copy(IUIShader& source)
     R_ASSERT2(other && other->textures_ == textures_ && other->pass_ == pass_,
         "Vulkan UI shaders can only be copied within their owning device");
     if (other == this) return;
+    if (!other->sequence_.empty() || (other->descriptor_ && other->texture_.empty()))
+    {
+        create(other->shader_.c_str(), other->texture_.c_str());
+        return;
+    }
     destroy();
     shader_ = other->shader_;
     texture_ = other->texture_;
@@ -25,11 +30,6 @@ void VulkanUIShader::Copy(IUIShader& source)
     clamp_ = other->clamp_;
     world_depth_ = other->world_depth_;
     video_ = other->video_;
-    if (!other->sequence_.empty())
-    {
-        create(other->shader_.c_str(), other->texture_.c_str());
-        return;
-    }
     if (video_)
     {
         descriptor_ = video_->descriptor();
@@ -83,7 +83,23 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         }
         clamp_ = material.pass.clamp;
     }
-    if (texture_.empty()) { use_transparent_fallback(); return; }
+    if (texture_.empty())
+    {
+        // Named shaders can draw with vertex color alone, as the HUD crosshair does.
+        if (!shader_.empty())
+        {
+            static constexpr uint8_t white[]{255, 255, 255, 255};
+            std::string error;
+            if (textures_->ui_pixels(white, 1, 1, *pass_, descriptor_, error, clamp_))
+            {
+                extent_ = {1, 1};
+                return;
+            }
+            Msg("! [renderer-vulkan] UI vertex color shader '%s': %s", shader_.c_str(), error.c_str());
+        }
+        use_transparent_fallback();
+        return;
+    }
     string_path video_path;
     bool has_video = FS.exist(video_path, "$game_textures$", texture_.c_str(), ".ogm");
     if (!has_video)
