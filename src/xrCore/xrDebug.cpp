@@ -634,11 +634,13 @@ void xr_terminate()
 }
 #endif // USE_BUG_TRAP
 
+#if !defined(XR_PLATFORM_ANDROID)
 static void handler_base(const char* reason)
 {
     bool ignoreAlways = false;
     xrDebug::Fail(ignoreAlways, DEBUG_INFO, nullptr, reason, nullptr, nullptr);
 }
+#endif
 
 #if defined(XR_PLATFORM_WINDOWS)
 static void invalid_parameter_handler(const wchar_t* expression, const wchar_t* function, const wchar_t* file,
@@ -671,14 +673,17 @@ static void invalid_parameter_handler(const wchar_t* expression, const wchar_t* 
 void xrDebug::OnThreadSpawn()
 {
 #ifndef __SANITIZE_ADDRESS__
+#   if !defined(XR_PLATFORM_ANDROID)
+    // Signal dispositions are process-wide. The Android engine owns its native crash handlers.
     std::signal(SIGINT,  nullptr);
     std::signal(SIGILL,  +[](int signal) { handler_base("illegal instruction"); });
     std::signal(SIGFPE,  +[](int signal) { handler_base("floating point error"); });
-#   ifdef DEBUG
+#       ifdef DEBUG
     std::signal(SIGSEGV, +[](int signal) { handler_base("segmentation fault"); });
-#   endif
+#       endif
     std::signal(SIGABRT, +[](int signal) { handler_base("application is aborting"); });
     std::signal(SIGTERM, +[](int signal) { handler_base("termination with exit code 3"); });
+#   endif
 
 #   if defined(XR_PLATFORM_WINDOWS)
     std::signal(SIGABRT_COMPAT, +[](int signal) { handler_base("application is aborting"); });
@@ -700,12 +705,14 @@ void xrDebug::OnThreadSpawn()
 void xrDebug::OnThreadExit()
 {
 #ifndef __SANITIZE_ADDRESS__
+#   if !defined(XR_PLATFORM_ANDROID)
     std::signal(SIGINT,  nullptr);
     std::signal(SIGILL,  nullptr);
     std::signal(SIGFPE,  nullptr);
     std::signal(SIGSEGV, nullptr);
     std::signal(SIGABRT, nullptr);
     std::signal(SIGTERM, nullptr);
+#   endif
     std::set_terminate(nullptr);
 
 #   if defined(XR_PLATFORM_WINDOWS)
