@@ -1,0 +1,140 @@
+#version 450
+
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) readonly buffer DetailPlacements { uint placements[]; };
+layout(set = 0, binding = 1, std430) writeonly buffer DetailInstances { float instances[]; };
+layout(set = 0, binding = 2, std430) buffer DrawArguments
+{
+    uint index_count;
+    uint instance_count;
+    uint first_index;
+    int vertex_offset;
+    uint first_instance;
+};
+layout(set = 0, binding = 3, std430) readonly buffer VisibleCells { uint visible_cells[]; };
+layout(push_constant) uniform DetailCull
+{
+    vec4 planes[6];
+    float radius;
+    uint model;
+    uint candidates_per_cell;
+    float camera_x;
+    float camera_z;
+    float inverse_radius_squared;
+} settings;
+
+bool visible(vec3 position, float radius)
+{
+    for (int i = 0; i < 6; ++i)
+        if (dot(settings.planes[i], vec4(position, 1.0)) < -radius)
+            return false;
+    return true;
+}
+
+bool load_visible_placement(uint index, out vec3 position, out float scale, out float yaw, out float hemisphere)
+{
+    bool generated = settings.model != 0xffffffffu;
+    uint stride = generated ? 8u : 6u;
+    uint count = uint(placements.length()) / stride;
+    if (index >= count)
+        return false;
+    bool cached = settings.inverse_radius_squared > 0.0;
+    if (settings.candidates_per_cell != 0u)
+    {
+        uint per_cell = settings.candidates_per_cell;
+        uint cell = index / per_cell;
+        uint cell_count = count / per_cell;
+        if (cell >= min(visible_cells[0], cell_count))
+            return false;
+        if (cached)
+        {
+            if (cell + 1u >= visible_cells.length())
+                return false;
+            uint source_cell = visible_cells[cell + 1u];
+            if (source_cell >= cell_count)
+                return false;
+            index = source_cell * per_cell + index % per_cell;
+        }
+    }
+
+    uint source = index * stride;
+    if (generated && placements[source + 5u] != settings.model)
+        return false;
+    position = uintBitsToFloat(uvec3(placements[source], placements[source + 1u], placements[source + 2u]));
+    scale = uintBitsToFloat(placements[source + (generated ? 3u : 4u)]);
+    yaw = uintBitsToFloat(placements[source + (generated ? 4u : 3u)]);
+    hemisphere = uintBitsToFloat(placements[source + (generated ? 6u : 5u)]);
+    vec4 transform = vec4(position, scale);
+    if (any(isnan(transform)) || any(isinf(transform)) || isnan(yaw) || isinf(yaw))
+        return false;
+    if (cached)
+    {
+        // Each generated point is inside its authored two-meter cell.
+        vec2 center = floor(position.xz * .5) * 2.0 + 1.0;
+        vec2 delta = center - vec2(settings.camera_x, settings.camera_z);
+        float fade = 1.0 - smoothstep(.5625, 1.0, dot(delta, delta) * settings.inverse_radius_squared);
+        if (fade <= 0.0)
+            return false;
+        scale *= fade;
+    }
+    return visible(position, settings.radius * abs(scale));
+}
+
+shared uint group_count;
+shared uint group_first;
+shared uint group_reserved;
+
+void reserve_instances()
+{
+    group_reserved = 0u;
+    if (group_count == 0u)
+        return;
+    uint capacity = uint(instances.length()) / 11u;
+    uint destination = atomicAdd(instance_count, 0u);
+    while (destination < capacity)
+    {
+        uint count = min(group_count, capacity - destination);
+        uint previous = atomicCompSwap(instance_count, destination, destination + count);
+        if (previous == destination)
+        {
+            group_first = destination;
+            group_reserved = count;
+            return;
+        }
+        destination = previous;
+    }
+}
+
+void main()
+{
+    uint group = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+    if (group > 0xffffffffu / gl_WorkGroupSize.x)
+        return;
+    if (gl_LocalInvocationIndex == 0u)
+        group_count = 0u;
+    barrier();
+    vec3 position;
+    float scale, yaw, hemisphere;
+    uint index = group * gl_WorkGroupSize.x + gl_LocalInvocationID.x;
+    bool accepted = load_visible_placement(index, position, scale, yaw, hemisphere);
+    uint rank = accepted ? atomicAdd(group_count, 1u) : 0u;
+    barrier();
+    if (gl_LocalInvocationIndex == 0u)
+        reserve_instances();
+    barrier();
+    if (!accepted || rank >= group_reserved)
+        return;
+    uint destination = group_first + rank;
+    uint output_offset = destination * 11u;
+    instances[output_offset] = position.x;
+    instances[output_offset + 1u] = position.y;
+    instances[output_offset + 2u] = position.z;
+    instances[output_offset + 3u] = scale;
+    instances[output_offset + 4u] = cos(yaw);
+    instances[output_offset + 5u] = sin(yaw);
+    instances[output_offset + 6u] = 0.0;
+    instances[output_offset + 7u] = 0.0;
+    instances[output_offset + 8u] = 0.0;
+    instances[output_offset + 9u] = 0.0;
+    instances[output_offset + 10u] = hemisphere;
+}

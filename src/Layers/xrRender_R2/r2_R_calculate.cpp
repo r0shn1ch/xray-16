@@ -107,9 +107,6 @@ void CRender::Calculate()
         }
     }
 
-#if defined(XR_PLATFORM_ANDROID)
-    dsgraph_main.audit_camera_sector(Device.vCameraPosition, last_sector_id);
-#endif
 
     //
     Lights.Update();
@@ -124,6 +121,7 @@ void CRender::Calculate()
             const auto& entity_pos = spatial->spatial_sector_point();
             spatial->spatial_updatesector(dsgraph_main.detect_sector(entity_pos));
         }
+
         const auto sector_id = spatial->GetSpatialData().sector_id;
         if (sector_id == IRender_Sector::INVALID_SECTOR_ID)
             continue; // disassociated from S/P structure

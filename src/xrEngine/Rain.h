@@ -24,12 +24,17 @@ namespace render_gl
 {
 class dxRainRender;
 }
+namespace vulkan
+{
+class VulkanRainRender;
+}
 } // namespace xray::render
 
 class ENGINE_API CEffect_Rain
 {
     friend class xray::render::render_r4::dxRainRender;
     friend class xray::render::render_gl::dxRainRender;
+    friend class xray::render::vulkan::VulkanRainRender;
 
 private:
     struct Item
@@ -85,6 +90,7 @@ private:
     // Some methods
     void Born(Item& dest, float radius);
     void Hit(Fvector& pos);
+    void Hit(Fvector& pos, float elapsed);
     bool RayPick(const Fvector& s, const Fvector& d, float& range, collide::rq_target tgt);
     void RenewItem(Item& dest, float height, bool bHit);
 

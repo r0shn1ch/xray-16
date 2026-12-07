@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="windows-1251" ?>
 <string_table>
+	<string id="st_vk_hdr10"><text>Вивід HDR10</text></string>
+	<string id="st_vk_hdr_white"><text>Білий HDR (ніт)</text></string>
+	<string id="st_vk_hdr_peak"><text>Пік HDR (ніт)</text></string>
+	<string id="st_vk_hdr_black"><text>Чорний HDR (ніт)</text></string>
+	<string id="st_vk_hdr_pattern"><text>Тест HDR</text></string>
+	<string id="st_vk_upscaling"><text>Масштабування</text></string>	<string id="st_vk_render_scale"><text>Роздільність 3D</text></string>	<string id="st_vk_bloom"><text>Світіння</text></string>	<string id="st_vk_frame_generation"><text>Генерація кадрів (FSR 3.1)</text></string>
+	<string id="st_vk_msaa"><text>MSAA</text></string>
+	<string id="st_vk_texture_mip_bias"><text>Зсув mip-рівня</text></string>
+	<string id="st_vk_dof_focus"><text>Дистанція фокуса ГРИП</text></string>
+	<string id="st_vk_motion_blur"><text>Розмиття в русі</text></string>
 	<string id="st_unload_magazine_after_pickup">
 		<text>Розряд. зброю при піднятті</text>
 	</string>
@@ -174,4 +184,12 @@
 	<string id="jpn">
 		<text>Японська (Japanese)</text>
 	</string>
+	<string id="st_vk_direct_composite"><text>Direct composite</text></string>
+	<string id="st_vk_lean_composite"><text>Lean composite</text></string>
+	<string id="st_vk_indirect_batch"><text>Indirect batches</text></string>
+	<string id="st_vk_lua_scan"><text>LuaJIT userdata</text></string>
+	<string id="st_vk_bindless"><text>Bindless materials</text></string>
+	<string id="st_vk_paired_hiz"><text>Paired Hi-Z</text></string>
+	<string id="st_vk_model_lod"><text>Skinned model LOD</text></string>
+	<string id="st_vk_vsm_async"><text>VSM shadow worker</text></string>
 </string_table>

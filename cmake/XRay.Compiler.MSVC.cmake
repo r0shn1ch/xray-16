@@ -4,6 +4,13 @@ include_guard()
 # Set properties:
 set(CMAKE_VS_USE_DEBUG_LIBRARIES "$<CONFIG:Debug>")
 
+# CMake has no default optimization flags for custom configurations.
+foreach(language IN ITEMS C CXX)
+    if(NOT CMAKE_${language}_FLAGS_RELEASEMASTERGOLD)
+        set(CMAKE_${language}_FLAGS_RELEASEMASTERGOLD "${CMAKE_${language}_FLAGS_RELEASE}")
+    endif()
+endforeach()
+
 # Clear predefined flags which we going to define ourselves
 string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS}) # exceptions
 string(REGEX REPLACE "/Z(7|i|I)" "" CMAKE_CXX_FLAGS_DEBUG ${CMAKE_CXX_FLAGS_DEBUG}) # debug information format
@@ -15,7 +22,7 @@ add_compile_options($<$<NOT:$<CONFIG:ReleaseMasterGold>>:/EHsc>)
 add_compile_definitions($<$<CONFIG:ReleaseMasterGold>:_HAS_EXCEPTIONS=0>)
 
 # Enable debug information for all configurations
-add_compile_options(/Zi)
+add_compile_options(/Zi /FS)
 
 # Enable SSE2 for 32-bit build
 # (on x64 it's always enabled and produces error if try to to enable it)

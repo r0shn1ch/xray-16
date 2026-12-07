@@ -2,50 +2,10 @@
 
 #include "xrCore/xr_token.h"
 #include "xr_input.h"
+#include "AndroidRenderSize.h"
 
 xr_vector<xr_token> vid_monitor_token;
 xr_map<u32, xr_vector<xr_token>> vid_mode_token;
-
-#if defined(XR_PLATFORM_ANDROID)
-namespace
-{
-u32 AndroidRenderScalePercent()
-{
-    constexpr pcstr option = "-android-render-scale ";
-    const pcstr params = Core.Params ? Core.Params : "";
-    const pcstr argument = strstr(params, option);
-    if (!argument)
-        return 100;
-
-    unsigned int value = 100;
-    if (sscanf(argument + xr_strlen(option), "%u", &value) != 1)
-        value = 100;
-    clamp(value, 35u, 100u);
-    return value;
-}
-
-bool AndroidRenderDimension(pcstr option, u32& result)
-{
-    const pcstr params = Core.Params ? Core.Params : "";
-    const pcstr argument = strstr(params, option);
-    if (!argument)
-        return false;
-
-    unsigned int value = 0;
-    if (sscanf(argument + xr_strlen(option), "%u", &value) != 1 || value < 320)
-        return false;
-    result = value & ~1u;
-    return true;
-}
-
-u32 ScaleAndroidDimension(u32 value, u32 percent)
-{
-    // Even dimensions keep half-resolution effects and block based render
-    // targets valid. The floor is only relevant to unusually small displays.
-    return _max(320u, ((value * percent + 50u) / 100u) & ~1u);
-}
-}
-#endif
 
 void FillResolutionsForMonitor(const int monitorID)
 {
@@ -280,12 +240,17 @@ void CRenderDevice::SelectResolution(const bool windowed)
     dwWidth = psDeviceMode.Width;
     dwHeight = psDeviceMode.Height;
 #if defined(XR_PLATFORM_ANDROID)
+    // Before creation these dimensions select the scene size. A live Vulkan
+    // renderer has a separate scene target; window notifications must retain
+    // native UI coordinates instead of scaling them a second time.
+    if (b_is_Ready && (SDL_GetWindowFlags(m_sdlWnd) & SDL_WINDOW_VULKAN))
+        return;
+
     u32 requestedWidth = 0;
     u32 requestedHeight = 0;
-    const bool hasExplicitSize =
-        AndroidRenderDimension("-android-render-width ", requestedWidth) &&
-        AndroidRenderDimension("-android-render-height ", requestedHeight);
-    const u32 scale = hasExplicitSize ? 0 : AndroidRenderScalePercent();
+    const bool hasExplicitSize = android_render_size(Core.Params, requestedWidth, requestedHeight);
+    const u32 requestedScale = android_render_scale_percent(Core.Params);
+    const u32 scale = hasExplicitSize ? 0 : (requestedScale ? requestedScale : 100);
     if (hasExplicitSize)
     {
         dwWidth = _min(requestedWidth, psDeviceMode.Width);
@@ -293,8 +258,8 @@ void CRenderDevice::SelectResolution(const bool windowed)
     }
     else
     {
-        dwWidth = ScaleAndroidDimension(psDeviceMode.Width, scale);
-        dwHeight = ScaleAndroidDimension(psDeviceMode.Height, scale);
+        dwWidth = android_scaled_dimension(psDeviceMode.Width, scale);
+        dwHeight = android_scaled_dimension(psDeviceMode.Height, scale);
     }
 
     static u32 reportedNativeWidth = 0;

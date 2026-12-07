@@ -1,5 +1,6 @@
 #include "stdafx.h"
 
+#include "AndroidRenderSize.h"
 #include "XR_IOConsole.h"
 #include "xr_ioc_cmd.h"
 
@@ -45,6 +46,22 @@ void CConsole::script_register(lua_State* luaState)
                 Engine.Event.Defer("KERNEL:console", size_t(xr_strdup(string_to_execute)));
             }),
 
+        def("android_launcher_controls_display", +[]()
+        {
+#if defined(XR_PLATFORM_ANDROID)
+            return android_render_size_requested(Core.Params);
+#else
+            return false;
+#endif
+        }),
+        def("android_launcher_locks_render_scale", +[]()
+        {
+#if defined(XR_PLATFORM_ANDROID)
+            return !android_render_size_is_auto(Core.Params) && android_render_size_requested(Core.Params);
+#else
+            return false;
+#endif
+        }),
         def("renderer_allow_override", +[]()
         {
             return renderer_allow_override;

@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="windows-1250" ?>
 <string_table>
+	<string id="st_vk_hdr10"><text>Výstup HDR10</text></string>
+	<string id="st_vk_hdr_white"><text>Bílá HDR (nity)</text></string>
+	<string id="st_vk_hdr_peak"><text>Max. HDR (nity)</text></string>
+	<string id="st_vk_hdr_black"><text>Černá HDR (nity)</text></string>
+	<string id="st_vk_hdr_pattern"><text>Test HDR</text></string>
+	<string id="st_vk_upscaling"><text>Zvětšení</text></string>	<string id="st_vk_render_scale"><text>Rozlišení 3D</text></string>	<string id="st_vk_bloom"><text>Záře</text></string>	<string id="st_vk_frame_generation"><text>Generování snímků (FSR 3.1)</text></string>
+	<string id="st_vk_msaa"><text>MSAA</text></string>
+	<string id="st_vk_texture_mip_bias"><text>Posun mipmapy</text></string>
+	<string id="st_vk_dof_focus"><text>Vzdálenost zaostření DOF</text></string>
+	<string id="st_vk_motion_blur"><text>Rozmazání pohybem</text></string>
 	<string id="st_unload_magazine_after_pickup">
 		<text>Po sebrání automaticky vyložit zbraň</text>
 	</string>
@@ -168,4 +178,12 @@
 	<string id="jpn">
 		<text>Japonština (Japan)</text>
 	</string>
+	<string id="st_vk_direct_composite"><text>Direct composite</text></string>
+	<string id="st_vk_lean_composite"><text>Lean composite</text></string>
+	<string id="st_vk_indirect_batch"><text>Indirect batches</text></string>
+	<string id="st_vk_lua_scan"><text>LuaJIT userdata</text></string>
+	<string id="st_vk_bindless"><text>Bindless materials</text></string>
+	<string id="st_vk_paired_hiz"><text>Paired Hi-Z</text></string>
+	<string id="st_vk_model_lod"><text>Skinned model LOD</text></string>
+	<string id="st_vk_vsm_async"><text>VSM shadow worker</text></string>
 </string_table>

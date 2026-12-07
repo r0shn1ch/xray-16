@@ -88,11 +88,7 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 {
     ZoneScoped;
 
-//	CTimer		T(false);
-
-#ifdef DEBUG
-//	Msg					("* CLIENT: Spawn: %s, ID=%d", *E->s_name, E->ID);
-#endif
+    const u64 spawnStart = begin_level_stall_timing();
 
     // Optimization for single-player only	- minimize traffic between client and server
     if (GameID() == eGameIDSingle)
@@ -100,12 +96,8 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
     else
         psNET_Flags.set(NETFLAG_MINIMIZEUPDATES, FALSE);
 
-    // Client spawn
-    //	T.Start		();
     IGameObject* O = Objects.Create(E->s_name.c_str());
-// Msg				("--spawn--CREATE: %f ms",1000.f*T.GetAsync());
-
-//	T.Start		();
+    const u64 createFinished = spawnStart ? CPU::QPC() : 0;
     if (0 == O || (!O->net_Spawn(E)))
     {
         O->net_Destroy();
@@ -118,7 +110,6 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
     {
         if (!GEnv.isDedicatedServer)
             client_spawn_manager().callback(O);
-        // Msg			("--spawn--SPAWN: %f ms",1000.f*T.GetAsync());
 
         if ((E->s_flags.is(M_SPAWN_OBJECT_LOCAL)) && (E->s_flags.is(M_SPAWN_OBJECT_ASPLAYER)))
         {
@@ -178,6 +169,15 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 
     //---------------------------------------------------------
     Game().OnSpawn(O);
+    if (spawnStart)
+    {
+        const double tickToMs = 1000.0 / CPU::qpc_freq;
+        const double elapsed = tickToMs * (CPU::QPC() - spawnStart);
+        if (elapsed >= 30.0)
+            Msg("[game] spawn.slow frame=%u entity=%s id=%u parent=%u total=%.2fms create=%.2fms",
+                Device.dwFrame, E->s_name.c_str(), unsigned(E->ID), unsigned(E->ID_Parent), elapsed,
+                tickToMs * (createFinished - spawnStart));
+    }
 }
 
 CSE_Abstract* CLevel::spawn_item(

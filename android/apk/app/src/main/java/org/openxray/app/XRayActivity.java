@@ -6,6 +6,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.util.Log;
+import android.view.Display;
+import android.view.Surface;
+import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -17,6 +20,8 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Date;
 import java.util.Locale;
 import java.nio.charset.StandardCharsets;
@@ -26,8 +31,8 @@ import org.libsdl.app.SDLActivity;
 /**
  * SDL entry point for the Android renderer bring-up APK.
  *
- * The default mode creates a real GLES 3.1 context and runs a native shader
- * smoke test without bundling proprietary game data. Java-side lifecycle and
+ * The launcher selects auto, GLES or Vulkan for the game; the separate smoke
+ * mode runs native renderer probes without proprietary game data. Java-side lifecycle and
  * uncaught-exception records are written to app-specific external storage so
  * a phone test remains diagnosable without root access.
  */
@@ -36,10 +41,12 @@ public final class XRayActivity extends SDLActivity {
     private File diagnosticsFile;
     private boolean immersiveMode = true;
     private TouchControlsView touchControls;
+    private final Map<Integer, AndroidVideoPlayer> videoPlayers = new HashMap<>();
+    private int nextVideoPlayerId = 1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Apply orientation before SDL creates its SurfaceView/EGL surface.
+        // Apply orientation before SDL creates its SurfaceView.
         // Doing it after super.onCreate leaves the first drawable portrait
         // and forces a destructive surface recreation during native startup.
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
@@ -58,6 +65,14 @@ public final class XRayActivity extends SDLActivity {
                 + "; abi=" + (Build.SUPPORTED_ABIS.length == 0 ? "unknown" : Build.SUPPORTED_ABIS[0]));
         try {
             super.onCreate(savedInstanceState);
+            if (mSurface == null) {
+                writeDiagnostic("SDL did not create a surface");
+                return;
+            }
+            // Native UI provides focus feedback. Android's default decoration
+            // would tint the entire SDL surface after the keyboard closes.
+            mSurface.setDefaultFocusHighlightEnabled(false);
+            configureGameSurfaceFrameRate();
             if (getIntent().getBooleanExtra(LauncherActivity.EXTRA_TOUCH_CONTROLS, true)) {
                 touchControls = new TouchControlsView(this);
                 addContentView(touchControls, new ViewGroup.LayoutParams(
@@ -70,11 +85,48 @@ public final class XRayActivity extends SDLActivity {
         }
     }
 
+    private void configureGameSurfaceFrameRate() {
+        int rendererMode = getIntent().getIntExtra(
+                LauncherActivity.EXTRA_RENDERER_MODE, LauncherActivity.RENDERER_VULKAN);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+                || rendererMode == LauncherActivity.RENDERER_GLES
+                || getIntent().getBooleanExtra(LauncherActivity.EXTRA_RENDERER_SMOKE, false))
+            return;
+
+        mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override
+            public void surfaceCreated(SurfaceHolder holder) {}
+
+            @Override
+            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                Display display = mSurface.getDisplay();
+                Surface surface = holder.getSurface();
+                if (display == null || !surface.isValid())
+                    return;
+
+                // Use the display mode rather than the app's potentially throttled refresh rate.
+                float rate = display.getMode().getRefreshRate();
+                if (rate <= 0f)
+                    return;
+                try {
+                    surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                    writeDiagnostic("game surface frame rate requested=" + rate);
+                } catch (IllegalArgumentException error) {
+                    writeDiagnostic("game surface frame rate request failed: " + error.getMessage());
+                }
+            }
+
+            @Override
+            public void surfaceDestroyed(SurfaceHolder holder) {}
+        });
+    }
+
     @Override
     protected void onResume() {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         super.onResume();
-        applyImmersiveMode();
+        if (mSurface != null)
+            applyImmersiveMode();
         writeDiagnostic("activity onResume");
     }
 
@@ -84,6 +136,24 @@ public final class XRayActivity extends SDLActivity {
             touchControls.releaseAllControls();
         writeDiagnostic("activity onPause");
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        writeDiagnostic("activity onStop");
+        super.onStop();
+    }
+
+    @Override
+    public void onLowMemory() {
+        writeDiagnostic("activity onLowMemory");
+        super.onLowMemory();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        writeDiagnostic("activity onTrimMemory level=" + level);
+        super.onTrimMemory(level);
     }
 
     @Override
@@ -129,6 +199,11 @@ public final class XRayActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         writeDiagnostic("activity onDestroy");
+        synchronized (videoPlayers) {
+            for (AndroidVideoPlayer player : videoPlayers.values())
+                player.close();
+            videoPlayers.clear();
+        }
         super.onDestroy();
     }
 
@@ -155,14 +230,12 @@ public final class XRayActivity extends SDLActivity {
         int gameVariant = getIntent().getIntExtra(LauncherActivity.EXTRA_GAME_VARIANT, 3);
         String[] additionalArgs = getIntent().getStringArrayExtra(LauncherActivity.EXTRA_ADDITIONAL_ARGS);
         int rendererMode = getIntent().getIntExtra(
-                LauncherActivity.EXTRA_RENDERER_MODE, LauncherActivity.RENDERER_AUTO);
-        int graphicsPreset = getIntent().getIntExtra(
-                LauncherActivity.EXTRA_GRAPHICS_PRESET, LauncherActivity.GRAPHICS_AUTO);
-        int renderWidth = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_WIDTH, 1280);
-        int renderHeight = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_HEIGHT, 720);
+                LauncherActivity.EXTRA_RENDERER_MODE, LauncherActivity.RENDERER_VULKAN);
         boolean showFps = getIntent().getBooleanExtra(LauncherActivity.EXTRA_SHOW_FPS, true);
         ArrayList<String> args = new ArrayList<>();
-        args.add("-unique_logs");
+        // SessionLogs already owns a unique Android engine journal. The core
+        // callback writes there, so a second native log would duplicate it.
+        args.add("-nolog");
 
         if (rendererSmoke) {
             args.add(vulkanRendererSmoke ? "-renderer-vulkan-smoke" : "-renderer-smoke");
@@ -184,17 +257,48 @@ public final class XRayActivity extends SDLActivity {
         }
 
         if (!rendererSmoke) {
-            args.add(OptionCatalog.value(OptionCatalog.RENDERER_ARGS, rendererMode, 0));
+            String rendererArg = OptionCatalog.value(OptionCatalog.RENDERER_ARGS, rendererMode, 0);
+            args.add(rendererArg);
+            writeDiagnostic("native gameplay renderer request=" + rendererArg);
 
-            args.add("-android-render-width");
-            args.add(Integer.toString(Math.max(320, renderWidth)));
-            args.add("-android-render-height");
-            args.add(Integer.toString(Math.max(320, renderHeight)));
-            args.add("-android-mobile-preset");
-            args.add(OptionCatalog.value(OptionCatalog.GRAPHICS_PRESETS, graphicsPreset, 0));
+            int renderScale = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_SCALE, 0);
+            int renderWidth = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_WIDTH, 0);
+            int renderHeight = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_HEIGHT, 0);
+            if (renderScale == 0 && renderWidth > 0 && renderHeight > 0) {
+                args.add("-android-render-width");
+                args.add(Integer.toString(Math.max(320, renderWidth)));
+                args.add("-android-render-height");
+                args.add(Integer.toString(Math.max(320, renderHeight)));
+            } else {
+                args.add("-android-render-scale");
+                args.add(Integer.toString(renderScale > 0 ? renderScale : 50));
+            }
+            if (getIntent().getBooleanExtra(LauncherActivity.EXTRA_RENDER_AUTO, true))
+                args.add("-android-render-auto");
+            int preset = getIntent().getIntExtra(LauncherActivity.EXTRA_GRAPHICS_PRESET, 0);
+            String presetName = OptionCatalog.value(OptionCatalog.GRAPHICS_PRESETS, preset, 0);
+            if (!presetName.isEmpty()) {
+                args.add("-android-mobile-preset");
+                args.add(presetName);
+            }
+            for (VulkanQualityOption option : VulkanQualityOption.values()) {
+                int value = getIntent().getIntExtra(option.extra(), -1);
+                if (option.selection(value) != 0) {
+                    args.add(option.argument());
+                    args.add(Integer.toString(value));
+                }
+            }
             if (showFps)
                 args.add("-android-show-fps");
         }
+
+        // The smoke test validates Vulkan explicitly. In gameplay the layer
+        // allocates additional state for every level resource and draw; keep
+        // it opt-in through additional arguments for targeted diagnosis.
+        if (vulkanRendererSmoke)
+            args.add("-vk_validation");
+        if (BuildConfig.EXPORT_SHADERS_XR && !rendererSmoke)
+            args.add("-vk_export_shaders_xr");
 
         if (!gamepadEnabled)
             args.add("-no_gamepad");
@@ -224,9 +328,72 @@ public final class XRayActivity extends SDLActivity {
         nativeClickTouchMouse(pressed);
     }
 
+    static void clickTouchMouseAt(float x, float y, int viewWidth, int viewHeight) {
+        nativeClickTouchMouseAt(x, y, viewWidth, viewHeight);
+    }
+
+    public int[] createAndroidVideoDecoder(String path) {
+        AndroidVideoPlayer player = AndroidVideoPlayer.open(path);
+        if (player == null)
+            return null;
+        synchronized (videoPlayers) {
+            int id = nextVideoPlayerId++;
+            if (id <= 0) {
+                nextVideoPlayerId = 2;
+                id = 1;
+            }
+            while (videoPlayers.containsKey(id)) {
+                id = nextVideoPlayerId++;
+                if (nextVideoPlayerId <= 0)
+                    nextVideoPlayerId = 1;
+            }
+            videoPlayers.put(id, player);
+            return new int[] {id, player.width(), player.height()};
+        }
+    }
+
+    public void playAndroidVideoDecoder(int id, boolean looped, int timeMs) {
+        synchronized (videoPlayers) {
+            AndroidVideoPlayer player = videoPlayers.get(id);
+            if (player != null)
+                player.play(looped, timeMs);
+        }
+    }
+
+    public void stopAndroidVideoDecoder(int id) {
+        synchronized (videoPlayers) {
+            AndroidVideoPlayer player = videoPlayers.get(id);
+            if (player != null)
+                player.stop();
+        }
+    }
+
+    public boolean isAndroidVideoDecoderPlaying(int id) {
+        synchronized (videoPlayers) {
+            AndroidVideoPlayer player = videoPlayers.get(id);
+            return player != null && player.isPlaying();
+        }
+    }
+
+    public byte[] updateAndroidVideoDecoder(int id, int timeMs) {
+        synchronized (videoPlayers) {
+            AndroidVideoPlayer player = videoPlayers.get(id);
+            return player == null ? null : player.update(timeMs);
+        }
+    }
+
+    public void releaseAndroidVideoDecoder(int id) {
+        synchronized (videoPlayers) {
+            AndroidVideoPlayer player = videoPlayers.remove(id);
+            if (player != null)
+                player.close();
+        }
+    }
+
     private static native void nativeSetTouchControl(int control, boolean pressed);
     private static native void nativeMoveTouchMouse(float deltaX, float deltaY);
     private static native void nativeClickTouchMouse(boolean pressed);
+    private static native void nativeClickTouchMouseAt(float x, float y, int viewWidth, int viewHeight);
 
     private void applyImmersiveMode() {
         if (!immersiveMode)

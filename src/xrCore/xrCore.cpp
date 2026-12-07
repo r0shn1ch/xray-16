@@ -71,17 +71,32 @@ void SanitizeString(pcstr str)
 
     while (*mut_str != '\0')
     {
-        switch (*mut_str)
+        if (static_cast<u8>(*mut_str) < 32)
         {
-        case '\\':
-        case '/':
-        case ',':
-        case '.':
             *mut_str = '_';
-            [[fallthrough]];
-        default:
-            ++mut_str;
         }
+        else
+        {
+            switch (*mut_str)
+            {
+            case '\\':
+            case '/':
+            case ':':
+            case '*':
+            case '?':
+            case '"':
+            case '<':
+            case '>':
+            case '|':
+            case ',':
+            case '.':
+                *mut_str = '_';
+                break;
+            default:
+                break;
+            }
+        }
+        ++mut_str;
     }
 }
 
@@ -309,6 +324,23 @@ void xrCore::Initialize(pcstr _ApplicationName, pcstr commandLine, bool init_fs,
         SanitizeString(UserName);
         SanitizeString(CompName);
 
+        auto is_usable_name = [](pcstr str)
+        {
+            if (!str || !str[0])
+                return false;
+            for (pcstr p = str; *p; ++p)
+            {
+                if (*p != '_')
+                    return true;
+            }
+            return false;
+        };
+
+        if (!is_usable_name(UserName))
+            xr_strcpy(UserName, sizeof(UserName), "Player");
+        if (!is_usable_name(CompName))
+            xr_strcpy(CompName, sizeof(CompName), "Computer");
+
 #ifdef DEBUG
         Msg("UserName: %s", UserName);
         Msg("ComputerName: %s", CompName);
@@ -436,9 +468,9 @@ void SDLLogOutput(void* /*userdata*/, int category, SDL_LogPriority priority, co
     }
 
     static constexpr pcstr format = "%c [sdl][%s][%s]: %s";
-    const size_t size = sizeof(mark) + sizeof(from) + sizeof(type) + sizeof(format) + sizeof(message);
-    pstr buf = (pstr)xr_alloca(size);
-
-    xr_sprintf(buf, size, format, mark, from, type, message);
+    const int size = std::snprintf(nullptr, 0, format, mark, from, type, message);
+    if (size < 0) return;
+    pstr buf = (pstr)xr_alloca(static_cast<size_t>(size) + 1);
+    std::snprintf(buf, static_cast<size_t>(size) + 1, format, mark, from, type, message);
     Log(buf);
 }

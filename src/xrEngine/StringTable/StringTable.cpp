@@ -6,6 +6,8 @@
 #include "xrCore/XML/XMLDocument.hpp"
 #include "xrCore/Threading/ParallelForEach.hpp"
 
+#include <string_view>
+
 constexpr pcstr OPENXRAY_XML = "openxray.xml";
 
 CStringTable& StringTable()
@@ -58,6 +60,20 @@ void CStringTable::Init()
     string_path files_mask;
     xr_sprintf(files_mask, "text" DELIMITER "%s" DELIMITER "*.xml", pData->m_sLanguage.c_str());
     FS.file_list(fset, "$game_config$", FS_ListFiles, files_mask);
+
+#if defined(XR_PLATFORM_ANDROID)
+    // The game archive's language directory can hide the bundled table
+    // from enumeration. Load it as a fallback before the game's strings.
+    const bool has_engine_strings = std::any_of(fset.begin(), fset.end(), [](const FS_File& file)
+    {
+        const std::string_view path(file.name.c_str());
+        return path.substr(path.find_last_of("/\\") + 1) == OPENXRAY_XML;
+    });
+    string_path engine_strings;
+    xr_sprintf(engine_strings, "text" DELIMITER "%s" DELIMITER "%s", pData->m_sLanguage.c_str(), OPENXRAY_XML);
+    if (!has_engine_strings && FS.exist("$game_config$", engine_strings))
+        Load(OPENXRAY_XML);
+#endif
 
     xr_parallel_for_each(fset, [this](const FS_File& it)
     {

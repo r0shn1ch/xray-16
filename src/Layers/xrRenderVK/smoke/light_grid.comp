@@ -1,0 +1,42 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "../LightingLimits.h"
+layout(local_size_x = XRAY_VK_LIGHT_GRID_GROUP_SIZE,
+       local_size_y = XRAY_VK_LIGHT_GRID_GROUP_SIZE) in;
+struct PointLight
+{
+    vec4 position_range;
+    vec4 color;
+    ivec4 rectangle;
+};
+layout(set = 1, binding = 0, std430) readonly buffer Lights
+{
+    mat4 inverse_vp;
+    uvec4 shape;
+    PointLight lights[];
+}
+data;
+layout(set = 1, binding = 1, std430) writeonly buffer Tiles
+{
+    uvec2 masks[];
+}
+tiles;
+void main()
+{
+    uvec2 tile = gl_GlobalInvocationID.xy;
+    uint tiles_y = (data.shape.y + XRAY_VK_LIGHT_TILE_SIZE - 1) / XRAY_VK_LIGHT_TILE_SIZE;
+    if (tile.x >= data.shape.z || tile.y >= tiles_y)
+        return;
+    ivec2 lo = ivec2(tile) * XRAY_VK_LIGHT_TILE_SIZE, hi = lo + ivec2(XRAY_VK_LIGHT_TILE_SIZE);
+    uvec2 mask = uvec2(0);
+    for (uint i = 0; i < data.shape.w; ++i)
+    {
+        ivec4 r = data.lights[i].rectangle;
+        if (all(lessThan(lo, r.zw)) && all(lessThan(r.xy, hi)))
+        {
+            uint word = i >> 5u;
+            mask[word] |= 1u << (i & 31u);
+        }
+    }
+    tiles.masks[tile.y * data.shape.z + tile.x] = mask;
+}

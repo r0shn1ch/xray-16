@@ -18,6 +18,9 @@
 #include "script_space_forward.hpp"
 #include "Functor.hpp"
 
+#include <array>
+#include <chrono>
+
 #ifndef MASTER_GOLD
 #define USE_DEBUGGER
 #define USE_LUA_STUDIO
@@ -46,14 +49,11 @@ enum class LuaMessageType : u32
     Info = 0,
     Error = 1,
     Message = 2,
-    HookCall = 3,
-    HookReturn = 4,
-    HookLine = 5,
-    HookCount = 6,
-    HookTailReturn = u32(-1),
 };
 
 extern XRSCRIPTENGINE_API Flags32 g_LuaDebug;
+extern XRSCRIPTENGINE_API Flags32 g_LuaOptimizations;
+constexpr u32 LuaOrderedUserdataScan = 1u;
 extern XRSCRIPTENGINE_API int g_LuaDumpDepth;
 
 class XRSCRIPTENGINE_API CScriptEngine
@@ -69,14 +69,23 @@ private:
     lua_State* m_virtual_machine;
     CScriptThread* m_current_thread;
     bool m_reload_modules;
-    string128 m_last_no_file;
-    size_t m_last_no_file_length;
+    struct MissingScript
+    {
+        string128 name;
+        size_t length{};
+        std::chrono::steady_clock::time_point retry_at;
+    };
+    std::array<MissingScript, 8> m_missing_scripts{};
+    size_t m_next_missing_script{};
     static string4096 g_ca_stdout;
     bool logReenterability = false;
     bool bindingsDumped = false;
     char* scriptBuffer = nullptr;
     size_t scriptBufferSize = 0;
     bool m_is_editor;
+
+    bool m_in_testing_mode{};
+    u32 m_number_of_errors{};
 
 protected:
     CScriptProcessStorage m_script_processes;
@@ -92,7 +101,7 @@ private:
     static CScriptEngine* GetInstance(lua_State* state);
     static bool RegisterState(lua_State* state, CScriptEngine* scriptEngine);
     static bool UnregisterState(lua_State* state);
-    bool no_file_exists(pcstr file_name, size_t string_length);
+    bool no_file_exists(pcstr file_name, size_t string_length) const;
     void add_no_file(pcstr file_name, size_t string_length);
 
 protected:
@@ -112,21 +121,6 @@ protected:
 
         case LuaMessageType::Message:
             return { "[LUA] ", "[MESSAGE]     " };
-
-        case LuaMessageType::HookCall:
-            return { "[LUA][HOOK_CALL] ", "[CALL]        " };
-
-        case LuaMessageType::HookReturn:
-            return { "[LUA][HOOK_RETURN] ", "[RETURN]      " };
-
-        case LuaMessageType::HookLine:
-            return { "[LUA][HOOK_LINE] ", "[LINE]        " };
-
-        case LuaMessageType::HookCount:
-            return { "[LUA][HOOK_COUNT] ", "[COUNT]       " };
-
-        case LuaMessageType::HookTailReturn:
-            return { "[LUA][HOOK_TAIL_RETURN] ", "[TAIL_RETURN] " };
 
         default:
             NODEFAULT;
@@ -152,16 +146,6 @@ public:
     bool object(LPCSTR caIdentifier, int type);
     bool object(LPCSTR caNamespaceName, LPCSTR caIdentifier, int type);
     luabind::object name_space(LPCSTR namespace_name);
-
-    template<typename... Args>
-    int error_log(cpcstr format, Args... args)
-    {
-        string4096 log;
-        const int result = xr_sprintf(log, format, std::forward<Args>(args)...);
-        constexpr cpcstr header = "! [LUA][ERROR] ";
-        Log(header, log);
-        return result;
-    }
 
     template<typename... Args>
     int script_log(LuaMessageType message, cpcstr format, Args... args)
@@ -193,7 +177,7 @@ public:
     static bool print_output(lua_State* L, pcstr caScriptName, int iErrorCode = 0, pcstr caErrorText = nullptr);
 
 private:
-    static void print_error(lua_State* L, int iErrorCode);
+    static void print_error(lua_State* L, int iErrorCode, pcstr message);
 
 public:
     static void on_error(lua_State* state);
@@ -244,6 +228,12 @@ public:
     // This function is called from CScriptThread destructor
     void DestroyScriptThread(const CScriptThread* thread);
     bool is_editor();
+
+    [[nodiscard]]
+    bool IsInTestingMode() const { return m_in_testing_mode; }
+    [[nodiscard]]
+    u32 GetNumberOfErrors() const { return m_number_of_errors; }
+    u32 SwitchTestingMode(bool testing_enabled);
 
 private:
     DECLARE_SCRIPT_REGISTER_FUNCTION();

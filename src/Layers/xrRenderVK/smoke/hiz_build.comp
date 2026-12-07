@@ -1,0 +1,86 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D source_depth;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D destination;
+layout(set = 0, binding = 2) uniform sampler2D dynamic_occluder_mask;
+layout(push_constant) uniform BuildOptions
+{
+    uint reject_dynamic_occluders;
+} options;
+
+float reduce_source(ivec2 dst, ivec2 size)
+{
+    ivec2 source_size = textureSize(source_depth, 0);
+    bool reject_dynamic = options.reject_dynamic_occluders != 0u;
+    // A mask from a different render extent cannot reliably identify an
+    // occluder at the corresponding depth sample.
+    if (reject_dynamic && any(notEqual(textureSize(dynamic_occluder_mask, 0), source_size)))
+    {
+        return 1.0;
+    }
+    ivec2 base = dst * 2;
+    float farthest = 0.0;
+    // Vulkan floors each mip dimension. Include the odd edge in its last block.
+    ivec2 end = min(base + ivec2(2) + ivec2(
+        dst.x == size.x - 1 && (source_size.x & 1) != 0,
+        dst.y == size.y - 1 && (source_size.y & 1) != 0), source_size);
+    for (int y = base.y; y < end.y; ++y)
+        for (int x = base.x; x < end.x; ++x)
+        {
+            float depth = texelFetch(source_depth, ivec2(x, y), 0).r;
+            if (!(depth >= 0.0 && depth <= 1.0))
+                depth = 1.0;
+            if (reject_dynamic)
+            {
+                float dynamic_mask = texelFetch(dynamic_occluder_mask, ivec2(x, y), 0).a;
+                if (!(dynamic_mask >= 0.0 && dynamic_mask <= 0.5))
+                    depth = 1.0;
+            }
+            farthest = max(farthest, depth);
+        }
+    return farthest;
+}
+
+#ifdef HIZ_PAIR
+layout(set = 0, binding = 3, r32f) uniform writeonly image2D next_destination;
+shared float tile[9][9];
+#endif
+
+void main()
+{
+    ivec2 dst = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(destination);
+    bool inside = all(lessThan(dst, size));
+    float depth = inside ? reduce_source(dst, size) : 1.0;
+    if (inside)
+        imageStore(destination, dst, vec4(depth));
+
+#ifdef HIZ_PAIR
+    // The last texel of an odd dimension can extend the coarse reduction
+    // beyond this group's 8x8 tile. Recompute just that edge from the input.
+    ivec2 local = ivec2(gl_LocalInvocationID.xy);
+    bool halo_x = local.x == 0 && dst.x + 8 == size.x - 1;
+    bool halo_y = local.y == 0 && dst.y + 8 == size.y - 1;
+    tile[local.y][local.x] = depth;
+    if (halo_x && dst.y < size.y)
+        tile[local.y][8] = reduce_source(dst + ivec2(8, 0), size);
+    if (halo_y && dst.x < size.x)
+        tile[8][local.x] = reduce_source(dst + ivec2(0, 8), size);
+    if (halo_x && halo_y)
+        tile[8][8] = reduce_source(dst + ivec2(8), size);
+    barrier();
+
+    ivec2 next_size = imageSize(next_destination);
+    ivec2 next = dst / 2;
+    if (any(notEqual(dst & ivec2(1), ivec2(0))) || any(greaterThanEqual(next, next_size)))
+        return;
+    ivec2 end = min(dst + ivec2(2) + ivec2(
+        next.x == next_size.x - 1 && (size.x & 1) != 0,
+        next.y == next_size.y - 1 && (size.y & 1) != 0), size);
+    float farthest = 0.0;
+    for (int y = 0; y < end.y - dst.y; ++y)
+        for (int x = 0; x < end.x - dst.x; ++x)
+            farthest = max(farthest, tile[local.y + y][local.x + x]);
+    imageStore(next_destination, next, vec4(farthest));
+#endif
+}

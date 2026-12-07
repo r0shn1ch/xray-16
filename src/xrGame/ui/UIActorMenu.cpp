@@ -123,8 +123,6 @@ void CUIActorMenu::SetMenuMode(EMenuMode mode)
         default: NODEFAULT; break;
         }
 
-        CurrentGameUI()->UIMainIngameWnd->ShowZoneMap(false);
-
         m_currMenuMode = mode;
         switch (mode)
         {
@@ -196,8 +194,9 @@ void CUIActorMenu::ShowDialog(bool bDoHideIndicators)
 
 void CUIActorMenu::Draw()
 {
-    CurrentGameUI()->UIMainIngameWnd->DrawZoneMap();
-    CurrentGameUI()->UIMainIngameWnd->DrawMainIndicatorsForInventory();
+    if (m_currMenuMode == mmInventory)
+        CurrentGameUI()->UIMainIngameWnd->DrawZoneMap();
+    CurrentGameUI()->UIMainIngameWnd->DrawMainIndicatorsForInventory(smart_cast<CActor*>(m_pActorInvOwner));
 
     inherited::Draw();
     if (m_ItemInfo)
@@ -226,7 +225,7 @@ void CUIActorMenu::Update()
                 InventoryUtilities::etpTimeToMinutes).c_str());
         }
 
-        CurrentGameUI()->UIMainIngameWnd->UpdateZoneMap();
+        CurrentGameUI()->UIMainIngameWnd->UpdateZoneMap(smart_cast<CActor*>(m_pActorInvOwner));
         break;
     }
     case mmTrade:

@@ -18,22 +18,28 @@
 #include "ui/UIInventoryUtilities.h"
 //////////////////////////////////////////////////////////////////////////
 
-void CUIZoneMap::Init(bool motionIconAttached)
+CUIZoneMap::CUIZoneMap() : CUIWindow("CUIZoneMap")
+{
+    AttachChild(&m_clipFrame);
+}
+
+void CUIZoneMap::Init(bool motionIconAttached, CUIXml& maingameXml)
 {
     ZoneScoped;
 
     CUIXml uiXml;
     uiXml.Load(CONFIG_PATH, UI_PATH, UI_PATH_DEFAULT, "zone_map.xml");
 
-    CUIXmlInit::InitStatic(uiXml, "minimap:background", 0, &m_background);
-    CUIXmlInit::InitStatic(uiXml, "minimap:level_frame", 0, &m_clipFrame);
-    CUIXmlInit::InitStatic(uiXml, "minimap:center", 0, &m_center);
+    auto* background = UIHelper::CreateStatic(uiXml, "minimap:background", this);
 
-    m_clock_wnd = UIHelper::CreateStatic(uiXml, "minimap:clock_wnd", &m_background, false);
+    CUIXmlInit::InitStatic(uiXml, "minimap:background", 0, background);
+    CUIXmlInit::InitStatic(uiXml, "minimap:level_frame", 0, &m_clipFrame);
+
+    m_clock_wnd = UIHelper::CreateStatic(uiXml, "minimap:clock_wnd", background, false);
 
     if (IsGameTypeSingle())
     {
-        m_pointerDistanceText = UIHelper::CreateStatic(uiXml, "minimap:background:dist_text", &m_background, false);
+        m_pointerDistanceText = UIHelper::CreateStatic(uiXml, "minimap:background:dist_text", background, false);
     }
 
     m_activeMap = xr_new<CUIMiniMap>();
@@ -43,13 +49,11 @@ void CUIZoneMap::Init(bool motionIconAttached)
 
     m_activeMap->SetRounded(motionIconAttached);
 
-    CUIXmlInit::InitStatic(uiXml, "minimap:compass", 0, &m_compass);
-    m_background.AttachChild(&m_compass);
+    m_compass = UIHelper::CreateStatic(uiXml, "minimap:compass", background, false);
 
-    m_clipFrame.AttachChild(&m_center);
+    auto* center = UIHelper::CreateStatic(uiXml, "minimap:center", &m_clipFrame);
 
     m_Counter_text.SetText("");
-    visible = true;
 
     Fvector2 temp;
     const float k = UI().get_current_kx();
@@ -67,67 +71,62 @@ void CUIZoneMap::Init(bool motionIconAttached)
 
     if (motionIconAttached)
     {
-        m_background.SetHeight(m_background.GetHeight() * UI_BASE_HEIGHT);
-        m_background.SetWidth(m_background.GetHeight() * k);
+        background->SetHeight(background->GetHeight() * UI_BASE_HEIGHT);
+        background->SetWidth(background->GetHeight() * k);
 
         m_clipFrame.GetWndRect().getcenter(temp);
-        m_background.SetWndPos(temp);
+        background->SetWndPos(temp);
     }
 
     temp = m_clipFrame.GetWndSize();
-    m_center.SetWndPos(temp.div(2.0f));
+    center->SetWndPos(temp.div(2.0f));
 
     if (motionIconAttached)
     {
-        temp = m_compass.GetWndPos();
-        temp.mul(m_background.GetWndSize());
-        m_compass.SetWndPos(temp);
+        temp = m_compass->GetWndPos();
+        temp.mul(background->GetWndSize());
+        m_compass->SetWndPos(temp);
     }
 
     if (m_clock_wnd && motionIconAttached)
     {
         temp = m_clock_wnd->GetWndPos();
-        temp.mul(m_background.GetWndSize());
+        temp.mul(background->GetWndSize());
         m_clock_wnd->SetWndPos(temp);
     }
 
     if (IsGameTypeSingle())
     {
-        CUIXmlInit::InitStatic(uiXml, "minimap:static_counter", 0, &m_Counter);
-        m_background.AttachChild(&m_Counter);
-        CUIXmlInit::InitStatic(uiXml, "minimap:static_counter:text_static", 0, &m_Counter_text);
-        m_Counter.AttachChild(&m_Counter_text);
+        auto* counter = UIHelper::CreateStatic(uiXml, "minimap:static_counter", background, false);
+        if (counter)
+        {
+            CUIXmlInit::InitStatic(uiXml, "minimap:static_counter:text_static", 0, &m_Counter_text);
+            counter->AttachChild(&m_Counter_text);
+        }
+        else // SOC
+        {
+            if (CUIXmlInit::InitStatic(maingameXml, "static_pda_online", 0, &m_Counter_text, false))
+                background->AttachChild(&m_Counter_text);
+            else
+                m_Counter_text.Show(false);
+        }
 
         if (motionIconAttached)
         {
-            temp = m_Counter.GetWndPos();
-            temp.mul(m_background.GetWndSize());
-            m_Counter.SetWndPos(temp);
+            temp = counter->GetWndPos();
+            temp.mul(background->GetWndSize());
+            counter->SetWndPos(temp);
         }
     }
 }
 
-void CUIZoneMap::Render()
+void CUIZoneMap::Update(const CActor* actor)
 {
-    if (!visible)
-        return;
-
-    m_clipFrame.Draw();
-    m_background.Draw();
-}
-
-void CUIZoneMap::Update()
-{
-    const auto* pActor = smart_cast<CActor*>(Level().CurrentViewEntity());
-    if (!pActor)
-        return;
-
     if (!(Device.dwFrame % 20) && IsGameTypeSingle())
     {
-        string16 text_str;
-        xr_strcpy(text_str, sizeof(text_str), "");
+        string16 text_str{};
 
-        if (CPda* pda = pActor->GetPDA())
+        if (CPda* pda = actor ? actor->GetPDA() : nullptr)
         {
             const u32 cn = pda->ActiveContactsNum();
             if (cn > 0)
@@ -149,16 +148,24 @@ void CUIZoneMap::Update()
     }
 }
 
-void CUIZoneMap::SetHeading(float angle)
+void CUIZoneMap::FillDebugInfo()
+{
+#ifndef MASTER_GOLD
+    CUIWindow::FillDebugInfo();
+
+
+#endif
+}
+
+void CUIZoneMap::SetHeading(const float angle) const
 {
     m_activeMap->SetHeading(angle);
-    m_compass.SetHeading(angle);
+    if (m_compass)
+        m_compass->SetHeading(angle);
 };
 
 void CUIZoneMap::UpdateRadar(Fvector pos)
 {
-    m_clipFrame.Update();
-    m_background.Update();
     m_activeMap->SetActivePoint(pos);
 
     if (m_pointerDistanceText)
@@ -182,6 +189,7 @@ bool CUIZoneMap::ZoomOut() { return true; }
 void CUIZoneMap::SetupCurrentMap()
 {
     m_activeMap->Initialize(Level().name(), "hud" DELIMITER "default");
+    m_current_map_idx = u8(-1);
 
     Frect r;
     m_clipFrame.GetAbsoluteRect(r);
@@ -207,26 +215,29 @@ void CUIZoneMap::SetupCurrentMap()
 
 void CUIZoneMap::OnSectorChanged(IRender_Sector::sector_id_t sector)
 {
-    if (!g_pGameLevel->pLevel->section_exist("sub_level_map"))
-        return;
-    u8 map_idx = u8(-1);
-    string64 s_sector;
-    xr_sprintf(s_sector, "%zd", sector);
-
-    if (!g_pGameLevel->pLevel->line_exist("sub_level_map", s_sector))
+    if (!m_activeMap)
         return;
 
-    map_idx = g_pGameLevel->pLevel->r_u8("sub_level_map", s_sector);
+    const u8 no_sub_map = u8(-1);
+    u8 map_idx = no_sub_map;
+    if (g_pGameLevel && g_pGameLevel->pLevel && sector != IRender_Sector::INVALID_SECTOR_ID &&
+        g_pGameLevel->pLevel->section_exist("sub_level_map"))
+    {
+        string64 s_sector;
+        xr_sprintf(s_sector, "%zd", sector);
+        if (g_pGameLevel->pLevel->line_exist("sub_level_map", s_sector))
+            map_idx = g_pGameLevel->pLevel->r_u8("sub_level_map", s_sector);
+    }
     if (m_current_map_idx == map_idx)
         return;
 
     m_current_map_idx = map_idx;
 
     string_path sub_texture;
-    xr_sprintf(sub_texture, "%s#%d", m_activeMap->m_texture.c_str(), m_current_map_idx);
-
-    if (map_idx == u8(-1))
+    if (map_idx == no_sub_map)
         xr_sprintf(sub_texture, "%s", m_activeMap->m_texture.c_str());
+    else
+        xr_sprintf(sub_texture, "%s#%u", m_activeMap->m_texture.c_str(), unsigned(map_idx));
 
     m_activeMap->InitTextureEx(sub_texture, m_activeMap->m_shader_name.c_str());
 }

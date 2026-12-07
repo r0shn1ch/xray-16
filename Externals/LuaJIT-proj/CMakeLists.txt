@@ -37,6 +37,8 @@ set(LUAJIT_HOST_C_COMPILER "" CACHE FILEPATH
     "C compiler for LuaJIT's build-time host tools")
 set(LUAJIT_HOST_EXTRA_LDFLAGS "" CACHE STRING
     "Extra linker flags for LuaJIT's build-time host tools")
+set(LUAJIT_ARCH_PROBE_COMPILER "" CACHE FILEPATH
+    "GNU-compatible C compiler used to inspect LuaJIT target architecture macros")
 
 option(LUA_USE_APICHECK "Turn on assertions for the Lua/C API to debug problems with lua_* calls. This is rather slow, use only while developing C libraries/embeddings" OFF)
 option(LUA_USE_ASSERT "Turn on assertions for the whole LuaJIT VM. This significantly slows down everything. Use only if you suspect a problem with LuaJIT itself" OFF)
@@ -77,6 +79,7 @@ execute_process(
     COMMAND make clean
     WORKING_DIRECTORY ${LUAJIT_DIR}
 )
+include(XrLuaJITSource.cmake)
 
 add_library(xrLuaJIT)
 
@@ -148,12 +151,49 @@ if (ANDROID)
         "--target=${CMAKE_C_COMPILER_TARGET}"
         "--sysroot=${CMAKE_SYSROOT}"
     )
+elseif (MSVC)
+    # The probe compiler is clang.exe, not clang-cl.exe. Give it a GNU-style
+    # target triple instead of passing the MSVC /DWIN32 flags from CMAKE_C_FLAGS.
+    if (CMAKE_GENERATOR_PLATFORM MATCHES "^(Win32|x86|i686)$" OR CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(LUAJIT_TARGET_FLAGS "--target=i686-pc-windows-msvc")
+    elseif (CMAKE_GENERATOR_PLATFORM MATCHES "^(ARM64|arm64|aarch64)$")
+        set(LUAJIT_TARGET_FLAGS "--target=aarch64-pc-windows-msvc")
+    else()
+        set(LUAJIT_TARGET_FLAGS "--target=x86_64-pc-windows-msvc")
+    endif()
 endif()
 
 target_compile_options(xrLuaJIT PRIVATE ${CCOPTIONS})
 
+if (LUAJIT_ARCH_PROBE_COMPILER STREQUAL "")
+    if (MSVC)
+        find_program(luajit_arch_clang NAMES clang
+            HINTS "${CMAKE_GENERATOR_INSTANCE}" "$ENV{VSINSTALLDIR}"
+            PATH_SUFFIXES VC/Tools/Llvm/x64/bin VC/Tools/Llvm/ARM64/bin VC/Tools/Llvm/bin
+            NO_CACHE)
+        if (NOT luajit_arch_clang)
+            message(FATAL_ERROR "Install Clang for Windows or set LUAJIT_ARCH_PROBE_COMPILER to clang.exe")
+        endif()
+        set(LUAJIT_ARCH_PROBE_COMPILER "${luajit_arch_clang}")
+    else()
+        set(LUAJIT_ARCH_PROBE_COMPILER "${CMAKE_C_COMPILER}")
+    endif()
+endif()
+
+if (MSVC)
+    if (LUAJIT_ARCH_PROBE_COMPILER STREQUAL "${CMAKE_C_COMPILER}")
+        message(FATAL_ERROR "Set LUAJIT_ARCH_PROBE_COMPILER to a GNU-compatible clang.exe for MSVC builds")
+    endif()
+    # MSVC's /D, /W and /EH flags are not valid arguments to clang.exe.
+    # The target triple supplies the platform and architecture built-ins;
+    # retain only the LuaJIT feature defines needed by the generated headers.
+    set(LUAJIT_ARCH_PROBE_FLAGS ${LUAJIT_TARGET_FLAGS} ${XCFLAGS})
+else()
+    set(LUAJIT_ARCH_PROBE_FLAGS ${LUAJIT_TARGET_FLAGS} ${CCOPTIONS})
+endif()
+
 execute_process(
-    COMMAND ${CMAKE_C_COMPILER} ${LUAJIT_TARGET_FLAGS} ${CCOPTIONS} -E lj_arch.h -dM
+    COMMAND "${LUAJIT_ARCH_PROBE_COMPILER}" ${LUAJIT_ARCH_PROBE_FLAGS} -E lj_arch.h -dM
     WORKING_DIRECTORY "${LUAJIT_DIR}"
     OUTPUT_VARIABLE TESTARCH_OUTPUT
     ERROR_VARIABLE TESTARCH_ERROR
@@ -326,7 +366,8 @@ endif()
 set(HOST_ACFLAGS "${TARGET_ARCH}")
 set(HOST_ALDFLAGS "")
 
-if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND
+    (CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_HOST_WIN32))
     # LuaJIT's buildvm validates that its host pointer size matches the
     # target ABI. Build the helper tools as i386 binaries for armeabi-v7a.
     string(APPEND HOST_ACFLAGS " -m32")
@@ -335,9 +376,11 @@ if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_HOST_SYSTEM_NAME STREQUAL 
     # Some sandboxed Linux environments cannot execute i386 ELF binaries
     # natively even when multilib compilation is available. Use qemu-i386
     # when present; on regular Linux hosts the prefix remains empty.
-    find_program(LUAJIT_HOST_EXECUTABLE_PREFIX qemu-i386)
-    if (LUAJIT_HOST_EXECUTABLE_PREFIX MATCHES "-NOTFOUND$")
-        set(LUAJIT_HOST_EXECUTABLE_PREFIX "")
+    if (CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        find_program(LUAJIT_HOST_EXECUTABLE_PREFIX NAMES qemu-i386-static qemu-i386)
+        if (LUAJIT_HOST_EXECUTABLE_PREFIX MATCHES "-NOTFOUND$")
+            set(LUAJIT_HOST_EXECUTABLE_PREFIX "")
+        endif()
     endif()
 endif()
 
@@ -354,12 +397,17 @@ target_compile_options(xrLuaJIT
 )
 
 set(DASM_DASC "${LUAJIT_DIR}/vm_${DASM_ARCH}.dasc")
-set(DASM "${LUAJIT_DIR}/../dynasm/dynasm.lua")
+set(DASM "${LUAJIT_VENDOR_DIR}/../dynasm/dynasm.lua")
 set(BUILDVM_ARCH "${CMAKE_CURRENT_BINARY_DIR}/buildvm_arch.h")
 
 # Generate buildvm arch header
 set(MINILUA_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/HostBuildTools/minilua")
 set(MINILUA_FILE "${MINILUA_BINARY_DIR}/minilua")
+if (CMAKE_GENERATOR MATCHES "Visual Studio")
+    set(MINILUA_FILE "${MINILUA_BINARY_DIR}/Release/minilua.exe")
+elseif (CMAKE_HOST_WIN32)
+    set(MINILUA_FILE "${MINILUA_BINARY_DIR}/minilua.exe")
+endif()
 
 set(LUAJIT_HOST_CMAKE_ARGS)
 if (LUAJIT_HOST_C_COMPILER)
@@ -407,6 +455,11 @@ set_target_properties(buildvm_arch PROPERTIES
 # Buildvm
 set(BUILDVM_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/HostBuildTools/buildvm")
 set(BUILDVM_FILE "${BUILDVM_BINARY_DIR}/buildvm")
+if (CMAKE_GENERATOR MATCHES "Visual Studio")
+    set(BUILDVM_FILE "${BUILDVM_BINARY_DIR}/Release/buildvm.exe")
+elseif (CMAKE_HOST_WIN32)
+    set(BUILDVM_FILE "${BUILDVM_BINARY_DIR}/buildvm.exe")
+endif()
 
 add_custom_command(
     OUTPUT "${BUILDVM_FILE}"
@@ -422,6 +475,7 @@ add_custom_command(
         -DHOST_ALDFLAGS="${HOST_ALDFLAGS}"
         ${LUAJIT_HOST_CMAKE_ARGS}
     COMMAND ${CMAKE_COMMAND} --build ${BUILDVM_BINARY_DIR} --config Release --verbose
+    DEPENDS "${LUAJIT_DIR}/lj_dispatch.h" "${LUAJIT_DIR}/lj_obj.h"
 )
 
 add_custom_target(buildvm
@@ -458,7 +512,7 @@ macro(add_buildvm_target target mode)
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${target}"
         COMMAND ${LUAJIT_HOST_EXECUTABLE_PREFIX} "${BUILDVM_FILE}" ARGS -m ${mode} -o ${CMAKE_CURRENT_BINARY_DIR}/${target} ${ARGN}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        DEPENDS buildvm ${ARGN}
+        DEPENDS buildvm "${BUILDVM_FILE}" ${ARGN}
     )
 endmacro()
 
@@ -476,7 +530,24 @@ add_buildvm_target("lj_ffdef.h" "ffdef" ${LJLIB_C})
 add_buildvm_target("lj_libdef.h" "libdef" ${LJLIB_C})
 add_buildvm_target("lj_recdef.h" "recdef" ${LJLIB_C})
 add_buildvm_target("lj_folddef.h" "folddef" "${LUAJIT_DIR}/lj_opt_fold.c")
-add_buildvm_target("jit/vmdef.lua" "libvm" ${LJLIB_C})
+# buildvm writes vmdef.lua into this directory without creating it. Generate
+# the directory during configuration so clean parallel builds work on BSD too.
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/jit")
+add_buildvm_target("jit/vmdef.lua" "vmdef" ${LJLIB_C})
+
+# These headers are included by ordinary LuaJIT C sources. Listing them as
+# target sources alone does not make Ninja wait for their custom commands
+# before compiling those C files on a clean parallel build.
+add_custom_target(xrLuaJITGenerated DEPENDS
+    "${LJ_VM_SRC}"
+    "${CMAKE_CURRENT_BINARY_DIR}/lj_ffdef.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/lj_bcdef.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/lj_libdef.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/lj_recdef.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/lj_folddef.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/jit/vmdef.lua"
+)
+add_dependencies(xrLuaJIT xrLuaJITGenerated)
 
 target_sources(xrLuaJIT PRIVATE
     "${LJ_VM_SRC}"
@@ -609,7 +680,8 @@ endif()
 
 target_include_directories(xrLuaJIT
     PUBLIC
-    "${XRAY_SOURCE_DIR}/Externals/LuaJIT/src"
+    "${LUAJIT_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
 
     PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"

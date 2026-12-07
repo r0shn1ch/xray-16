@@ -17,6 +17,10 @@
 #include "Level_Bullet_Manager.h"
 #include "xrScriptEngine/script_process.hpp"
 #include "xrScriptEngine/script_engine.hpp"
+#if XRAY_USE_LUAJIT
+#include "XrLuaUserdataScan.h"
+#include <chrono>
+#endif
 #include "team_base_zone.h"
 #include "InfoPortion.h"
 #include "xrAICore/Navigation/PatrolPath/patrol_path_storage.h"
@@ -63,6 +67,51 @@
 
 extern CUISequencer* g_tutorial;
 extern CUISequencer* g_tutorial2;
+
+u64 begin_level_stall_timing()
+{
+    static const bool enabled = strstr(Core.Params, "-profile-game-stalls") != nullptr;
+    return enabled && CPU::qpc_freq && Device.dwPrecacheFrame == 0 ? CPU::QPC() : 0;
+}
+
+namespace
+{
+class LevelFrameTiming
+{
+public:
+    enum Phase { Receive, Events, MapAndTasks, World, Scripts, Physics, SoundAndGc, Count };
+
+    LevelFrameTiming() : begin(begin_level_stall_timing()), previous(begin) {}
+
+    void finish(Phase phase)
+    {
+        if (begin)
+        {
+            const u64 now = CPU::QPC();
+            ticks[phase] = now - previous;
+            previous = now;
+        }
+    }
+
+    ~LevelFrameTiming()
+    {
+        if (!begin)
+            return;
+        const double ms = 1000.0 / CPU::qpc_freq;
+        const double total = (CPU::QPC() - begin) * ms;
+        if (total >= 100.0)
+            Msg("[game] level.frame.stall frame=%u total=%.2f receive=%.2f events=%.2f map-tasks=%.2f "
+                "world=%.2f scripts=%.2f physics=%.2f sound-gc=%.2f",
+                Device.dwFrame, total, ticks[Receive] * ms, ticks[Events] * ms, ticks[MapAndTasks] * ms,
+                ticks[World] * ms, ticks[Scripts] * ms, ticks[Physics] * ms, ticks[SoundAndGc] * ms);
+    }
+
+private:
+    u64 begin{};
+    u64 previous{};
+    u64 ticks[Count]{};
+};
+}
 
 float g_cl_lvInterp = 0.1;
 u32 lvInterpSteps = 0;
@@ -118,8 +167,6 @@ CLevel::~CLevel()
 
     xr_delete(g_player_hud);
     xr_delete(pHUD);
-    delete_data(hud_zones_list);
-    hud_zones_list = nullptr;
     Msg("- Destroying level");
     Engine.Event.Handler_Detach(eEntitySpawn, this);
     Engine.Event.Handler_Detach(eEnvironment, this);
@@ -411,6 +458,7 @@ void CLevel::MakeReconnect()
 void CLevel::OnFrame()
 {
     ZoneScoped;
+    LevelFrameTiming frameTiming;
 
 #ifdef DEBUG
     DBG_RenderUpdate();
@@ -444,9 +492,11 @@ void CLevel::OnFrame()
         ClientReceive();
         stats.ClientRecv.End();
     }
+    frameTiming.finish(LevelFrameTiming::Receive);
     ProcessGameEvents();
     if (m_bNeed_CrPr)
         make_NetCorrectionPrediction();
+    frameTiming.finish(LevelFrameTiming::Events);
     if (!GEnv.isDedicatedServer)
     {
         if (g_mt_config.test(mtMap))
@@ -469,6 +519,7 @@ void CLevel::OnFrame()
             GameTaskManager().UpdateTasks();
         }
     }
+    frameTiming.finish(LevelFrameTiming::MapAndTasks);
     // Inherited update
     inherited::OnFrame();
     // Draw client/server stats
@@ -547,14 +598,17 @@ void CLevel::OnFrame()
             xr_delete(pStatGraphR);
 #endif
     }
+    frameTiming.finish(LevelFrameTiming::World);
     g_pGamePersistent->Environment().SetGameTime(GetEnvironmentGameDayTimeSec(), game->GetEnvironmentGameTimeFactor());
     if (!GEnv.isDedicatedServer)
         GEnv.ScriptEngine->script_process(ScriptProcessor::Level)->update();
+    frameTiming.finish(LevelFrameTiming::Scripts);
     m_ph_commander->update();
     m_ph_commander_scripts->update();
     stats.BulletManagerCommit.Begin();
     BulletManager().CommitRenderSet();
     stats.BulletManagerCommit.End();
+    frameTiming.finish(LevelFrameTiming::Physics);
     // update static sounds
     if (!GEnv.isDedicatedServer)
     {
@@ -575,6 +629,7 @@ void CLevel::OnFrame()
         else
             script_gc();
     }
+    frameTiming.finish(LevelFrameTiming::SoundAndGc);
     if (pStatGraphR)
     {
         static float fRPC_Mult = 10.0f;
@@ -593,6 +648,13 @@ void CLevel::script_gc()
 {
     ZoneScoped;
     AIStats.LuaGC.Begin();
+#if XRAY_USE_LUAJIT
+    const auto vm = GEnv.ScriptEngine->lua();
+    XrLuaUserdataScanStats before{};
+    const bool profiling = xr_luajit_userdata_scan_stats(vm, &before) != 0;
+    using GcClock = std::chrono::steady_clock;
+    const auto gc_start = profiling ? GcClock::now() : GcClock::time_point{};
+#endif
 
     switch (ps_lua_gc_method)
     {
@@ -614,6 +676,23 @@ void CLevel::script_gc()
     }
 
     AIStats.LuaGC.End();
+#if XRAY_USE_LUAJIT
+    if (profiling)
+    {
+        const double ms = std::chrono::duration<double, std::milli>(GcClock::now() - gc_start).count();
+        const bool report = Device.dwFrame % 300 == 0;
+        XrLuaUserdataScanTiming sample{};
+        xr_luajit_record_userdata_gc_timing(vm, ms, report ? &sample : nullptr);
+        if (report)
+        {
+            XrLuaUserdataScanStats stats{};
+            xr_luajit_userdata_scan_stats(vm, &stats);
+            Msg("[lua] gc.userdata frame=%u cycles=%llu step=%llu atomic=%llu skipped=%llu calls=%u sum-ms=%.3f max-ms=%.3f",
+                Device.dwFrame, stats.cycles, stats.inspected_in_steps,
+                stats.inspected_in_atomic, stats.skipped_in_atomic, sample.calls, sample.sum_ms, sample.max_ms);
+        }
+    }
+#endif
 }
 
 #ifdef DEBUG_PRECISE_PATH
@@ -1079,28 +1158,3 @@ void CLevel::OnAlifeSimulatorLoaded()
 
 void CLevel::OnSessionTerminate(pcstr reason) { MainMenu()->OnSessionTerminate(reason); }
 u32 GameID() { return Game().Type(); }
-CZoneList* CLevel::create_hud_zones_list()
-{
-    hud_zones_list = xr_new<CZoneList>();
-    hud_zones_list->clear();
-    return hud_zones_list;
-}
-
-bool CZoneList::feel_touch_contact(IGameObject* O)
-{
-    TypesMapIt it = m_TypesMap.find(O->cNameSect());
-    bool res = (it != m_TypesMap.end());
-    CCustomZone* pZone = smart_cast<CCustomZone*>(O);
-    if (pZone && !pZone->IsEnabled())
-    {
-        res = false;
-    }
-    return res;
-}
-
-CZoneList::CZoneList() {}
-CZoneList::~CZoneList()
-{
-    clear();
-    destroy();
-}

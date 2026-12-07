@@ -1,0 +1,7 @@
+XRAY_VULKAN_SHADER_METADATA_V1
+source=vk/skinned.vs
+stage=vs
+entry=main
+defines=SKIN_WEIGHTS=2
+source-fingerprint=ebeee7dc3df89e90
+spirv-fingerprint=6f91a94c1fccba9d

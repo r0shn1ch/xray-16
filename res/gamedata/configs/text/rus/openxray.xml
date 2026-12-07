@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="windows-1251" ?>
 <string_table>
+	<string id="st_vk_hdr10"><text>Вывод HDR10</text></string>
+	<string id="st_vk_hdr_white"><text>Белый HDR (нит)</text></string>
+	<string id="st_vk_hdr_peak"><text>Пик HDR (нит)</text></string>
+	<string id="st_vk_hdr_black"><text>Чёрный HDR (нит)</text></string>
+	<string id="st_vk_hdr_pattern"><text>Тест HDR</text></string>
+	<string id="st_vk_upscaling"><text>Масштабирование</text></string>	<string id="st_vk_render_scale"><text>Разрешение 3D</text></string>	<string id="st_vk_bloom"><text>Свечение</text></string>	<string id="st_vk_frame_generation"><text>Генерация кадров (FSR 3.1)</text></string>
+	<string id="st_vk_msaa"><text>MSAA</text></string>
+	<string id="st_vk_texture_mip_bias"><text>Смещение mip-уровня</text></string>
+	<string id="st_vk_dof_focus"><text>Дистанция фокуса ГРИП</text></string>
+	<string id="st_vk_motion_blur"><text>Размытие в движении</text></string>
 	<string id="st_unload_magazine_after_pickup">
 		<text>Разряжать ор. при поднятии</text>
 	</string>
@@ -132,4 +142,12 @@
 	<string id="ukr">
 		<text>Украинский (Ukrainian)</text>
 	</string>
+	<string id="st_vk_direct_composite"><text>Прямой вывод</text></string>
+	<string id="st_vk_lean_composite"><text>Лёгкий композит</text></string>
+	<string id="st_vk_indirect_batch"><text>Indirect-группы</text></string>
+	<string id="st_vk_lua_scan"><text>LuaJIT userdata</text></string>
+	<string id="st_vk_bindless"><text>Bindless</text></string>
+	<string id="st_vk_paired_hiz"><text>Парный Hi-Z</text></string>
+	<string id="st_vk_model_lod"><text>LOD моделей</text></string>
+	<string id="st_vk_vsm_async"><text>Поток теней VSM</text></string>
 </string_table>

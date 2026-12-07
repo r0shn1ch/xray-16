@@ -41,6 +41,8 @@ public:
     void Stop(); // deffered
     void StopTalk();
 
+    bool CanStopTalk() const;
+
     void UpdateQuestions();
     void NeedUpdateQuestions();
     //инициализации начального диалога собеседника
@@ -49,8 +51,7 @@ public:
     bool OnControllerAction(int axis, const ControllerAxisState& state, EUIMessages controller_action) override;
     void SwitchToTrade();
     void SwitchToUpgrade();
-    void AddIconedMessage(LPCSTR caption, LPCSTR text, LPCSTR texture_name, LPCSTR templ_name);
-    void AddIconedMessage(pcstr text, pcstr texture_name, Frect texture_rect, pcstr templ_name);
+    void AddIconedMessage(pcstr caption, pcstr text, pcstr texture_name, Frect texture_rect, pcstr templ_name);
 
     pcstr GetDebugType() override { return "CUITalkWnd"; }
 
@@ -65,7 +66,6 @@ protected:
 public:
     void AddQuestion(const shared_str& text, const shared_str& id, int number, bool b_finalizer);
     void AddAnswer(const shared_str& text, LPCSTR SpeakerName);
-    bool b_disable_break;
 
 protected:
     CUITalkDialogWnd* UITalkDialogWnd;

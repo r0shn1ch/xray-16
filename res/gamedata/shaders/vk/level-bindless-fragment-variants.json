@@ -1,0 +1,21 @@
+{
+  "include": ["../../../../src/Layers/xrRenderVK"],
+  "variants": [
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_alpha_test.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_ALPHA_TEST=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_lightmap.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LIGHTMAP=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_lightmap_alpha_test.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LIGHTMAP=1","VK_ALPHA_TEST=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_detail.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_DETAIL=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_detail_alpha_test.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_DETAIL=1","VK_ALPHA_TEST=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_lightmap_detail.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LIGHTMAP=1","VK_DETAIL=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_lightmap_detail_alpha_test.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LIGHTMAP=1","VK_DETAIL=1","VK_ALPHA_TEST=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_legacy_surface_maps.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LEGACY_SURFACE_MAPS=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_alpha_test_legacy_surface_maps.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_ALPHA_TEST=1","VK_LEGACY_SURFACE_MAPS=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_lightmap_legacy_surface_maps.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LIGHTMAP=1","VK_LEGACY_SURFACE_MAPS=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_lightmap_alpha_test_legacy_surface_maps.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LIGHTMAP=1","VK_ALPHA_TEST=1","VK_LEGACY_SURFACE_MAPS=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_detail_legacy_surface_maps.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_DETAIL=1","VK_LEGACY_SURFACE_MAPS=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_detail_alpha_test_legacy_surface_maps.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_DETAIL=1","VK_ALPHA_TEST=1","VK_LEGACY_SURFACE_MAPS=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_lightmap_detail_legacy_surface_maps.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LIGHTMAP=1","VK_DETAIL=1","VK_LEGACY_SURFACE_MAPS=1"]},
+    {"source":"opaque.ps","stage":"ps","output":"vk/level_bindless_lightmap_detail_alpha_test_legacy_surface_maps.ps.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_LIGHTMAP=1","VK_DETAIL=1","VK_ALPHA_TEST=1","VK_LEGACY_SURFACE_MAPS=1"]}
+  ]
+}

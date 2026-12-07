@@ -5,6 +5,7 @@ extern float psShedulerBudget;
 
 #include "XR_IOConsole.h"
 #include "xr_ioc_cmd.h"
+#include "xrScriptEngine/script_engine.hpp"
 
 #include "CameraManager.h"
 #include "Environment.h"
@@ -13,6 +14,8 @@ extern float psShedulerBudget;
 
 #include "xr_object.h"
 #include "xr_object_list.h"
+
+#include "xrCDB/ISpatial.h"
 
 xr_vector<xr_token> VidQualityToken;
 
@@ -760,6 +763,7 @@ void CCC_Register()
     // Render device states
     CMD4(CCC_Integer, "r__supersample", &ps_r__Supersample, 1, 4);
     CMD4(CCC_Integer, "r__wallmarks_on_skeleton", &ps_r__WallmarksOnSkeleton, 0, 1);
+    CMD4(CCC_Float, "r__sector_update_distance", &ps_r__sector_update_distance, 0.f, 20.f);
 
     CMD1(CCC_Editor, "rs_editor");
 
@@ -767,6 +771,9 @@ void CCC_Register()
     CMD4(CCC_Integer, "rs_fps_limit_in_menu", &ps_fps_limit_in_menu, 30, 501);
     CMD3(CCC_Mask, "rs_always_active", &psDeviceFlags, rsAlwaysActive);
     CMD3(CCC_Mask, "rs_v_sync", &psDeviceFlags, rsVSync);
+#if XRAY_USE_LUAJIT
+    CMD3(CCC_Mask, "lua_userdata_scan", &g_LuaOptimizations, LuaOrderedUserdataScan);
+#endif
     // CMD3(CCC_Mask, "rs_disable_objects_as_crows",&psDeviceFlags, rsDisableObjectsAsCrows );
     CMD1(CCC_Fullscreen, "rs_fullscreen");
     CMD1(CCC_Refresh60hz, "rs_refresh_60hz");
