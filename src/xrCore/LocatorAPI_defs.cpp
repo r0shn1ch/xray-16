@@ -165,10 +165,17 @@ pcstr FS_Path::_update(string_path& dest, pcstr src) const
             return dest;
         }
     }
+    xr_strcpy(fullPath, temp);
 #endif
 
     xr_strlwr(temp);
     strconcat(sizeof(dest), dest, m_Path, temp);
+
+#if !defined(XR_PLATFORM_WINDOWS)
+    // A lowercase name already checked both roots under this spelling.
+    if (xr_strcmp(fullPath, temp) == 0)
+        return xr_fs_strlwr(dest);
+#endif
 
     // The Android engine-data tree is a fallback for renderer-owned files,
     // not a replacement for the selected game's gamedata.  Preserve PC and
