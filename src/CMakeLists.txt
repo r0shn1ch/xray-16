@@ -699,7 +699,8 @@ if (XRAY_BUILD_VULKAN_TESTS)
         $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
     )
     target_compile_definitions(vulkan_model_geometry_test PRIVATE SDL_MAIN_HANDLED)
-    target_link_libraries(vulkan_model_geometry_test PRIVATE xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
+    target_link_libraries(vulkan_model_geometry_test PRIVATE
+        xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem xrParticles)
     add_test(NAME vulkan_model_geometry COMMAND vulkan_model_geometry_test)
 
     add_executable(vulkan_kinematics_test
@@ -711,7 +712,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
     )
     target_compile_definitions(vulkan_kinematics_test PRIVATE SDL_MAIN_HANDLED PURE_DYNAMIC_CAST)
-    target_link_libraries(vulkan_kinematics_test PRIVATE xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
+    target_link_libraries(vulkan_kinematics_test PRIVATE xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem xrParticles)
     add_test(NAME vulkan_kinematics COMMAND vulkan_kinematics_test)
 
     add_executable(vulkan_particle_visual_test
