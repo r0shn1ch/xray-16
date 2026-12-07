@@ -56,7 +56,9 @@ cd xray-16
 XRAY_ANDROID_ARM64_ONLY=ON ./android/build-apk-dual.sh
 ```
 
-Omit `XRAY_ANDROID_ARM64_ONLY` for a dual-ABI package. Set
+Omit `XRAY_ANDROID_ARM64_ONLY` for a dual-ABI package. For an ARMv7-only
+package, run `./android/build-apk-armv7.sh`. All three modes use the same
+launcher packaging and verification steps. Set
 `XRAY_ANDROID_GRADLE_VARIANT=release` for a release package. The APK and its
 update manifest are written under `build/`.
 
