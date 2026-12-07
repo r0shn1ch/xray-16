@@ -84,8 +84,9 @@ def stage(project, headers, sources=(), builds=(), repo=ROOT, prepare_project=Fa
         wrapper = project / "gradle/wrapper"
         wrapper.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(template / "gradle/wrapper/gradle-wrapper.jar", wrapper / "gradle-wrapper.jar")
-        for launcher in ("gradlew", "gradlew.bat"):
-            shutil.copyfile(template / launcher, project / launcher)
+        gradlew = (template / "gradlew").read_text(encoding="utf-8")
+        (project / "gradlew").write_text(gradlew, encoding="utf-8", newline="\n")
+        shutil.copyfile(template / "gradlew.bat", project / "gradlew.bat")
         build_config = repo / "android/apk"
         shutil.copyfile(build_config / "settings.gradle", project / "settings.gradle")
         shutil.copyfile(build_config / "gradle-wrapper.properties", wrapper / "gradle-wrapper.properties")
