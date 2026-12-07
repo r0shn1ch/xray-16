@@ -20,8 +20,16 @@ template <class T> T handle(uintptr_t n)
 uintptr_t next_handle = 100;
 uint32_t draws{}, total_indices{}, buffers_destroyed{}, images_destroyed{}, submits{}, descriptor_frees{};
 int32_t last_vertex_base{};
-struct IndexedDraw { VkBuffer indices; uint32_t count, first_index; int32_t vertex_base; };
+struct IndexedDraw
+{
+    VkBuffer indices;
+    uint32_t count, first_index;
+    int32_t vertex_base;
+    VkIndexType index_type;
+};
 VkBuffer bound_indices{};
+VkDeviceSize bound_index_offset{};
+VkIndexType bound_index_type{};
 std::vector<IndexedDraw> indexed_draws;
 std::array<float, 28> last_texture_rows{};
 std::unordered_map<VkBuffer, VkDeviceSize> buffers;
@@ -109,10 +117,12 @@ void VKAPI_PTR bind_vertices(VkCommandBuffer, uint32_t, uint32_t, const VkBuffer
 {
     assert(buffers.count(*b));
 }
-void VKAPI_PTR bind_indices(VkCommandBuffer, VkBuffer b, VkDeviceSize, VkIndexType type)
+void VKAPI_PTR bind_indices(VkCommandBuffer, VkBuffer b, VkDeviceSize offset, VkIndexType type)
 {
-    assert(buffers.count(b) && type == VK_INDEX_TYPE_UINT32);
+    assert(buffers.count(b) && (type == VK_INDEX_TYPE_UINT16 || type == VK_INDEX_TYPE_UINT32));
     bound_indices = b;
+    bound_index_offset = offset;
+    bound_index_type = type;
 }
 void VKAPI_PTR push(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint32_t offset, uint32_t size, const void *data)
 {
@@ -123,10 +133,14 @@ void VKAPI_PTR push(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint3
 void VKAPI_PTR draw(VkCommandBuffer, uint32_t count, uint32_t instances, uint32_t first_index, int32_t vertex_base, uint32_t)
 {
     assert(instances == 1 && count % 3 == 0);
+    const VkDeviceSize element_size = bound_index_type == VK_INDEX_TYPE_UINT16 ? 2 : 4;
+    const VkDeviceSize size = buffers.at(bound_indices);
+    assert(bound_index_offset <= size && bound_index_offset % element_size == 0);
+    assert((VkDeviceSize(first_index) + count) * element_size <= size - bound_index_offset);
     ++draws;
     last_vertex_base=vertex_base;
     total_indices += count;
-    indexed_draws.push_back({bound_indices, count, first_index, vertex_base});
+    indexed_draws.push_back({bound_indices, count, first_index, vertex_base, bound_index_type});
 }
 VkResult VKAPI_PTR descriptor_layout(VkDevice, const VkDescriptorSetLayoutCreateInfo *, const VkAllocationCallbacks *, VkDescriptorSetLayout *out)
 {

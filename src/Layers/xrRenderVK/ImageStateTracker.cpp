@@ -67,7 +67,8 @@ ImageUseInfo describe(ImageUse use)
             VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT};
     case ImageUse::DepthStencilProduced:
         return {VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT};
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT};
     case ImageUse::DepthStencilReadOnly:
         return {VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT,
@@ -356,8 +357,7 @@ bool ImageStateTracker::can_transition(VkImage image, const VkImageSubresourceRa
 bool ImageStateTracker::set_render_pass_final_state(VkImage image,
     const VkImageSubresourceRange& range, ImageUse final_use, std::string& error)
 {
-    if (!valid_use(final_use) || final_use == ImageUse::Undefined ||
-        final_use == ImageUse::DepthStencilProduced)
+    if (!valid_use(final_use) || final_use == ImageUse::Undefined)
     {
         error = "Vulkan render pass reported an invalid final image state";
         return false;

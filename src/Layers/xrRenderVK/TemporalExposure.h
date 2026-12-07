@@ -45,6 +45,7 @@ private:
     VkPipelineLayout layout_{};
     VkPipeline pipeline_{};
     std::vector<VkDescriptorSet> sets_;
+    std::vector<VkImageView> bound_scene_views_;
     FrameDispatch images_{};
     FrameImagePool* image_pool_{};
     FrameImageSharing sharing_{};
@@ -59,6 +60,7 @@ private:
     PFN_vkDestroyDescriptorPool destroy_pool_{};
     PFN_vkDestroyPipelineLayout destroy_layout_{};
     PFN_vkDestroyPipeline destroy_pipeline_{};
+    PFN_vkUpdateDescriptorSets update_sets_{};
     PFN_vkCmdFillBuffer fill_buffer_{};
     PFN_vkCmdPipelineBarrier barrier_{};
     PFN_vkCmdBindPipeline bind_pipeline_{};

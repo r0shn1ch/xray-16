@@ -5,9 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3) && defined(XR_PLATFORM_ANDROID)
 namespace
 {
 // The FidelityFX Vulkan backend uses one device context for all its effects.
@@ -59,7 +60,67 @@ template <typename T> T device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get
     return reinterpret_cast<T>(get ? get(device, name) : nullptr);
 }
 
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
+// The SDK retains one Vulkan device context and requests the extension alias
+// even when Vulkan 1.1 makes the equivalent core function available.
+PFN_vkGetDeviceProcAddr fsr_device_proc = nullptr;
+
+// Some SDK effects can report successful context creation after a pipeline
+// failed. Check those callbacks before allowing the context to record commands.
+FfxCreatePipelineFunc fsr_backend_create_pipeline = nullptr;
+thread_local FfxErrorCode* fsr_pipeline_failure = nullptr;
+
+FfxErrorCode fsr_create_pipeline(FfxInterface* backend, FfxEffect effect, FfxPass pass,
+    uint32_t permutations, const FfxPipelineDescription* description, FfxUInt32 context_id,
+    FfxPipelineState* pipeline)
+{
+    const auto result = fsr_backend_create_pipeline(backend, effect, pass, permutations, description, context_id, pipeline);
+    if (result != FFX_OK)
+    {
+        if (fsr_pipeline_failure)
+            *fsr_pipeline_failure = result;
+        Msg("! [renderer-vulkan][FSR3] pipeline %ls effect=%d pass=%d permutations=%#x failed with code %d",
+            description->name, static_cast<int>(effect), static_cast<int>(pass), permutations, static_cast<int>(result));
+    }
+    return result;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL fsr_create_descriptor_pool(VkDevice device,
+    const VkDescriptorPoolCreateInfo* info, const VkAllocationCallbacks* allocator, VkDescriptorPool* pool)
+{
+    const auto create = device_proc<PFN_vkCreateDescriptorPool>(device, fsr_device_proc, "vkCreateDescriptorPool");
+    if (!info->poolSizeCount)
+        return create(device, info, allocator, pool);
+    const auto* begin = info->pPoolSizes;
+    const auto* end = begin + info->poolSizeCount;
+    const auto uniform_buffers = std::find_if(begin, end, [](const VkDescriptorPoolSize& size) {
+        return size.type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    });
+    const bool has_storage_buffers = std::any_of(begin, end, [](const VkDescriptorPoolSize& size) {
+        return size.type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    });
+    // The FSR Vulkan backend's general pool can omit the storage-buffer
+    // entry required by interpolation's counters. Reserve it at the device boundary.
+    if (uniform_buffers == end || has_storage_buffers)
+        return create(device, info, allocator, pool);
+    std::vector<VkDescriptorPoolSize> sizes(begin, end);
+    sizes.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, uniform_buffers->descriptorCount});
+    VkDescriptorPoolCreateInfo complete = *info;
+    complete.poolSizeCount = static_cast<uint32_t>(sizes.size());
+    complete.pPoolSizes = sizes.data();
+    return create(device, &complete, allocator, pool);
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL fsr_get_device_proc(VkDevice device, const char* name)
+{
+    if (std::strcmp(name, "vkCreateDescriptorPool") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(fsr_create_descriptor_pool);
+    auto proc = fsr_device_proc(device, name);
+    if (!proc && std::strcmp(name, "vkGetBufferMemoryRequirements2KHR") == 0)
+        proc = fsr_device_proc(device, "vkGetBufferMemoryRequirements2");
+    return proc;
+}
+
 void fsr3_message(FfxMsgType type, const wchar_t* message)
 {
     if (type == FFX_MESSAGE_TYPE_ERROR)
@@ -81,13 +142,13 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
         release_output_resources();
     else
         destroy();
-#if !defined(XRAY_HAS_FSR3_ANDROID)
+#if !defined(XRAY_HAS_FSR3)
     (void)instance; (void)get_instance; (void)physical; (void)device; (void)get; (void)api_version; (void)get_format_properties;
     (void)render_extent; (void)display_extent;
     (void)scene_format; (void)display_format; (void)depth_format; (void)motion_format;
     (void)scene_mip_levels; (void)color_images; (void)depth_images; (void)motion_images; (void)image_pool;
     (void)sharing;
-    error = "FSR3 is available only in Android ARM64 Vulkan builds";
+    error = "FSR3 is not compiled for this platform";
     return false;
 #else
     if (!instance || !get_instance || !physical || !device || !get || !get_format_properties || !render_extent.width || !render_extent.height ||
@@ -133,6 +194,7 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
     scene_mip_levels_ = scene_mip_levels;
     color_images_ = color_images;
     depth_images_ = depth_images;
+    motion_images_ = motion_images;
     create_image_view_ = device_proc<PFN_vkCreateImageView>(device_, get_, "vkCreateImageView");
     destroy_image_view_ = device_proc<PFN_vkDestroyImageView>(device_, get_, "vkDestroyImageView");
     if (!create_image_view_ || !destroy_image_view_)
@@ -238,7 +300,7 @@ void Fsr3Upscaler::reset_for_reinitialize()
 
 void Fsr3Upscaler::destroy()
 {
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     if (frame_interpolation_swapchain_)
         (void)ffxWaitForPresents(ffxGetSwapchainVK(frame_interpolation_swapchain_));
     destroy_context();
@@ -254,14 +316,14 @@ void Fsr3Upscaler::destroy()
     scene_mip_levels_ = 1;
     create_image_view_ = nullptr;
     destroy_image_view_ = nullptr;
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     scratch_shared_.clear();
     scratch_upscaling_.clear();
     scratch_frame_interpolation_.clear();
     backend_shared_ = {};
     backend_upscaling_ = {};
     backend_frame_interpolation_ = {};
-    context_ = {};
+    std::memset(&context_, 0, sizeof(context_));
 #endif
     backend_interfaces_initialized_ = false;
     frame_generation_requested_ = false;
@@ -300,14 +362,14 @@ void Fsr3Upscaler::set_frame(uint64_t frame_id, float delta_ms, float camera_nea
     }
     camera_fov_vertical_ = std::isfinite(camera_fov_vertical) && camera_fov_vertical > 0.f &&
         camera_fov_vertical < 3.13f ? camera_fov_vertical : 1.04719755f;
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     if (frame_generation_context_ && frame_interpolation_swapchain_)
         configure_frame_generation(active_ && frame_generation_requested_ && history_valid_ &&
             interpolation_history_valid_);
 #endif
 }
 
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
 void Fsr3Upscaler::configure_frame_generation(bool enabled)
 {
     FfxFrameGenerationConfig config{};
@@ -336,7 +398,7 @@ void Fsr3Upscaler::configure_frame_generation(bool enabled)
 
 bool Fsr3Upscaler::jitter_offset(uint32_t sample, float& x, float& y) const
 {
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     if (!ready()) return false;
     const FfxErrorCode result = ffxFsr3GetJitterOffset(&x, &y,
         static_cast<int32_t>(sample % static_cast<uint32_t>(jitter_phase_count_)), jitter_phase_count_);
@@ -367,9 +429,18 @@ bool Fsr3Upscaler::record_callback(const FrameRecordingContext& frame, void* use
     return user && static_cast<Fsr3Upscaler*>(user)->record(frame, error);
 }
 
+uint64_t Fsr3Upscaler::frame_generation_present_count() const
+{
+#if defined(XRAY_HAS_FSR3)
+    if (frame_interpolation_swapchain_ && frame_generation_present_counter_)
+        return frame_generation_present_counter_(frame_interpolation_swapchain_);
+#endif
+    return 0;
+}
+
 bool Fsr3Upscaler::frame_generation_ui_active_callback(void* user)
 {
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     const auto* self = static_cast<const Fsr3Upscaler*>(user);
     return self && self->frame_generation_context_ && self->frame_generation_frame_enabled_ &&
         self->frame_interpolation_swapchain_ != VK_NULL_HANDLE;
@@ -393,7 +464,7 @@ bool Fsr3Upscaler::register_frame_generation_ui_callback(VkImage image, VkFormat
 bool Fsr3Upscaler::register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent,
     VkImageUsageFlags usage, std::string& error)
 {
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     if (!frame_interpolation_swapchain_ || !frame_generation_context_)
     {
         error = "FSR frame-generation UI requires an initialized interpolation swapchain";
@@ -445,12 +516,14 @@ bool Fsr3Upscaler::register_frame_generation_ui(VkImage image, VkFormat format, 
 
 bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error)
 {
-#if !defined(XRAY_HAS_FSR3_ANDROID)
+#if !defined(XRAY_HAS_FSR3)
     (void)frame;
     error = "FSR3 is not compiled for this platform";
     return false;
 #else
-    if (!ready() || !active_ || !frame.command_buffer || frame.image_index >= color_images_.size())
+    if (!ready() || !active_ || !frame.command_buffer || frame.image_index >= color_images_.size() ||
+        frame.image_index >= depth_images_.size() || frame.image_index >= motion_images_.size() ||
+        frame.image_index >= output_images_.size())
     {
         error = "FSR3 dispatch has invalid frame inputs";
         return false;
@@ -483,8 +556,17 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
     };
     VkImageCreateInfo color_info = image_info(render_extent_, scene_format_,
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
-    color_info.mipLevels = scene_mip_levels_;
-    if (scene_mip_levels_ > 1) color_info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    color_info.mipLevels = frame.fsr_scene_color ? 1u : scene_mip_levels_;
+    if (frame.fsr_scene_color)
+    {
+        color_info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+            VK_IMAGE_USAGE_SAMPLED_BIT;
+        color_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        color_info.queueFamilyIndexCount = 0;
+        color_info.pQueueFamilyIndices = nullptr;
+    }
+    else if (scene_mip_levels_ > 1)
+        color_info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     const VkImageCreateInfo depth_info = image_info(render_extent_, depth_format_,
         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     const VkImageCreateInfo motion_info = image_info(render_extent_, motion_format_,
@@ -492,8 +574,9 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
     const VkImageCreateInfo output_info = image_info(display_extent_, upscale_output_format(),
         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     const uint32_t index = frame.image_index;
-    const FfxResource color = ffxGetResourceVK(color_images_[index],
-        ffxGetImageResourceDescriptionVK(color_images_[index], color_info), L"XRaySceneColor",
+    const VkImage color_image = frame.fsr_scene_color ? frame.fsr_scene_color : color_images_[index];
+    const FfxResource color = ffxGetResourceVK(color_image,
+        ffxGetImageResourceDescriptionVK(color_image, color_info), L"XRaySceneColor",
         FFX_RESOURCE_STATE_COMPUTE_READ);
     const FfxResource depth = ffxGetResourceVK(depth_images_[index],
         ffxGetImageResourceDescriptionVK(depth_images_[index], depth_info), L"XRaySceneDepth",
@@ -572,7 +655,7 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
 #endif
 }
 
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
 bool Fsr3Upscaler::create_backend_interface(FfxInterface& iface, std::vector<uint8_t>& scratch,
     size_t max_contexts, std::string& error)
 {
@@ -583,7 +666,7 @@ bool Fsr3Upscaler::create_backend_interface(FfxInterface& iface, std::vector<uin
         return false;
     }
     scratch.resize(size);
-    VkDeviceContext context{device_, physical_, get_};
+    VkDeviceContext context{device_, physical_, fsr_get_device_proc};
     const FfxErrorCode result = ffxGetInterfaceVK(&iface, ffxGetDeviceVK(&context),
         scratch.data(), scratch.size(), max_contexts);
     if (result != FFX_OK)
@@ -598,6 +681,8 @@ bool Fsr3Upscaler::initialize_backend_interfaces(std::string& error)
 {
     if (backend_interfaces_initialized_)
         return true;
+    fsr_device_proc = get_;
+#if defined(XR_PLATFORM_ANDROID)
     fsr_get_properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
         get_instance_(instance_, "vkGetPhysicalDeviceProperties2"));
     fsr_get_features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
@@ -607,6 +692,7 @@ bool Fsr3Upscaler::initialize_backend_interfaces(std::string& error)
         error = "FSR3 Vulkan physical-device queries are unavailable";
         return false;
     }
+#endif
     if (!create_backend_interface(backend_shared_, scratch_shared_, 2, error) ||
         !create_backend_interface(backend_upscaling_, scratch_upscaling_, 2, error) ||
         !create_backend_interface(backend_frame_interpolation_, scratch_frame_interpolation_, 3, error))
@@ -639,10 +725,24 @@ bool Fsr3Upscaler::create_context(VkExtent2D render_extent, VkExtent2D display_e
     description.backendInterfaceFrameInterpolation = backend_frame_interpolation_;
     description.fpMessage = fsr3_message;
     description.backBufferFormat = ffxGetSurfaceFormatVK(back_buffer_format);
+    FfxErrorCode pipeline_failure = FFX_OK;
+    fsr_backend_create_pipeline = backend_upscaling_.fpCreatePipeline;
+    description.backendInterfaceSharedResources.fpCreatePipeline = fsr_create_pipeline;
+    description.backendInterfaceUpscaling.fpCreatePipeline = fsr_create_pipeline;
+    description.backendInterfaceFrameInterpolation.fpCreatePipeline = fsr_create_pipeline;
+    fsr_pipeline_failure = &pipeline_failure;
     const FfxErrorCode result = ffxFsr3ContextCreate(&context_, &description);
+    fsr_pipeline_failure = nullptr;
+    if (result == FFX_OK && pipeline_failure != FFX_OK)
+    {
+        ffxFsr3ContextDestroy(&context_);
+        std::memset(&context_, 0, sizeof(context_));
+        error = "FSR3 context has failed pipelines (" + std::to_string(static_cast<int>(pipeline_failure)) + ")";
+        return false;
+    }
     if (result != FFX_OK)
     {
-        context_ = {};
+        std::memset(&context_, 0, sizeof(context_));
         error = "ffxFsr3ContextCreate failed with code " + std::to_string(static_cast<int>(result));
         return false;
     }
@@ -665,7 +765,7 @@ void Fsr3Upscaler::destroy_context()
         ffxFsr3ContextDestroy(&context_);
         context_initialized_ = false;
     }
-    context_ = {};
+    std::memset(&context_, 0, sizeof(context_));
     frame_generation_context_ = false;
     frame_generation_frame_enabled_ = false;
 }
@@ -710,10 +810,11 @@ bool Fsr3Upscaler::create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& c
     if (!initialize_backend_interfaces(error))
         return false;
 
-    VkDeviceContext device_context{device_, physical_, get_};
-    const FfxDevice ffx_device = ffxGetDeviceVK(&device_context);
     FfxSwapchainReplacementFunctions replacement_functions{};
-    FfxErrorCode result = ffxGetSwapchainReplacementFunctionsVK(ffx_device, &replacement_functions);
+    // This swapchain API takes the raw VkDevice. The effect backend instead
+    // uses the VkDeviceContext wrapped by ffxGetDeviceVK.
+    FfxErrorCode result = ffxGetSwapchainReplacementFunctionsVK(
+        reinterpret_cast<FfxDevice>(device_), &replacement_functions);
     if (result != FFX_OK || !replacement_functions.destroySwapchainKHR ||
         !replacement_functions.getSwapchainImagesKHR || !replacement_functions.acquireNextImageKHR ||
         !replacement_functions.queuePresentKHR)
@@ -753,6 +854,7 @@ bool Fsr3Upscaler::create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& c
     dispatch.acquire_next_image = replacement_functions.acquireNextImageKHR;
     dispatch.queue_present = replacement_functions.queuePresentKHR;
     frame_interpolation_swapchain_ = swapchain;
+    frame_generation_present_counter_ = replacement_functions.getLastPresentCountFFX;
     if (!create_context(frame_context.scene_extent, create_info.imageExtent,
             create_info.imageFormat, true, false, error))
     {
@@ -770,7 +872,7 @@ bool Fsr3Upscaler::swapchain_create_callback(VkSwapchainCreateInfoKHR& create_in
     const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
     VkSwapchainKHR& swapchain, bool& frame_interpolation, void* user_data, std::string& error)
 {
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     auto* self = static_cast<Fsr3Upscaler*>(user_data);
     if (!self)
     {
@@ -798,7 +900,7 @@ bool Fsr3Upscaler::swapchain_create_callback(VkSwapchainCreateInfoKHR& create_in
 
 void Fsr3Upscaler::swapchain_destroyed_callback(void* user_data)
 {
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     auto* self = static_cast<Fsr3Upscaler*>(user_data);
     if (!self) return;
     if (self->frame_interpolation_swapchain_)

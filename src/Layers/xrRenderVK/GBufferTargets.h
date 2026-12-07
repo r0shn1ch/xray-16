@@ -41,12 +41,13 @@ public:
         // before resetting the pool or destroying its Vulkan device.
         FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false,
         const GBufferMsaaConfig* msaa = nullptr,
-        const FrameImageSharing* sharing = nullptr);
+        const FrameImageSharing* sharing = nullptr, bool enable_pass_begin_probe = false);
     bool bind_lighting(DeferredPass& pass, std::string& error);
     void bind_sun_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
     void bind_rain_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
     void release_lighting(DeferredPass& pass);
-    bool begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame) const;
+    bool begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
+        bool sample_load = false) const;
     void end(VkCommandBuffer command) const;
     // Returns the render-pass attachments in declaration order: the three
     // multisampled colors and depth followed by their resolved attachments,
@@ -55,18 +56,23 @@ public:
     VkImage graph_attachment_image(uint32_t image_index, uint32_t attachment_index) const;
     VkImageAspectFlags graph_attachment_aspect(uint32_t attachment_index) const;
     bool lighting_samples_attachment(uint32_t attachment_index) const;
-    bool copy_depth(const FrameRecordingContext& frame) const;
+    bool depth_copy_needed(uint32_t image_index, bool geometry_depth_is_clear) const;
+    bool copy_depth(const FrameRecordingContext& frame, bool geometry_depth_is_clear = false,
+        ImageUse source_use = ImageUse::DepthStencilProduced) const;
+    void invalidate_sampled_depth();
     bool copy_scene_depth(const FrameRecordingContext& frame) const;
     bool record_depth_copy(VkCommandBuffer command, uint32_t image_index) const;
     VkDescriptorSet lighting_set(uint32_t image_index) const;
     VkDescriptorSet multisampled_lighting_set(uint32_t image_index) const;
-    // Valid after the geometry pass; the image is stored in read-only depth layout.
+    // Valid after geometry. The MSAA resolve is in shader-read-only layout.
+    // Single-sample geometry depth is in depth-stencil-read-only layout.
     VkImageView depth_view(uint32_t image_index) const;
     VkImage depth_image(uint32_t image_index) const;
     // The MSAA scene pass writes a separate depth copy so lighting can sample
     // the original multisampled G-buffer depth in the same frame.
     VkImageView scene_depth_view(uint32_t image_index) const;
     VkImage scene_depth_image(uint32_t image_index) const;
+    // Geometry snapshot in shader-read-only layout, independent of forward depth writes.
     VkImageView sampled_depth_view(uint32_t image_index) const;
     VkImage sampled_depth_image(uint32_t image_index) const;
     // Available after the geometry pass in SHADER_READ_ONLY_OPTIMAL layout.
@@ -96,6 +102,7 @@ private:
         std::array<Attachment, 4> multisampled;
         VkFramebuffer framebuffer{};
         VkDescriptorSet lighting{}, multisampled_lighting{};
+        mutable bool sampled_depth_clear{};
     };
     bool create_attachment(VkFormat format, VkImageUsageFlags usage,
         VkImageAspectFlags aspect, Attachment& attachment, std::string& error,
@@ -105,6 +112,7 @@ private:
     VkExtent2D extent_{};
     VkSampleCountFlagBits samples_{VK_SAMPLE_COUNT_1_BIT};
     VkRenderPass pass_{};
+    VkRenderPass explicit_clear_pass_{};
     VkSampler sampler_{};
     VkPhysicalDeviceMemoryProperties memory_{};
     FrameDispatch vk_{};

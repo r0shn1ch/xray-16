@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/GBufferTargets.h"
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 #include <vector>
@@ -72,7 +73,7 @@ void VKAPI_PTR formats(VkPhysicalDevice, VkFormat format, VkFormatProperties* ou
 VkResult VKAPI_PTR create_framebuffer(VkDevice, const VkFramebufferCreateInfo* info,
     const VkAllocationCallbacks*, VkFramebuffer* output)
 {
-    assert((info->attachmentCount == 4 || info->attachmentCount == 8) && info->width == 640);
+    assert((info->attachmentCount == 1 || info->attachmentCount == 4 || info->attachmentCount == 8) && info->width == 640);
     *output = reinterpret_cast<VkFramebuffer>(uintptr_t(++framebuffers));
     return VK_SUCCESS;
 }
@@ -80,7 +81,14 @@ void VKAPI_PTR destroy_framebuffer(VkDevice, VkFramebuffer, const VkAllocationCa
 VkResult VKAPI_PTR create_pass(VkDevice, const VkRenderPassCreateInfo* info,
     const VkAllocationCallbacks*, VkRenderPass* output)
 {
-    assert(info->attachmentCount == 4);
+    assert(info->attachmentCount == 4 || info->attachmentCount == 1);
+    if (info->attachmentCount == 1)
+    {
+        assert(info->pSubpasses[0].colorAttachmentCount == 0 && info->pSubpasses[0].pDepthStencilAttachment);
+        assert(info->pAttachments[0].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR &&
+            info->pAttachments[0].storeOp == VK_ATTACHMENT_STORE_OP_STORE &&
+            info->pAttachments[0].finalLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    }
     *output = reinterpret_cast<VkRenderPass>(uintptr_t(++passes));
     return VK_SUCCESS;
 }
@@ -88,7 +96,23 @@ void VKAPI_PTR destroy_pass(VkDevice, VkRenderPass, const VkAllocationCallbacks*
 VkResult VKAPI_PTR create_pass2(VkDevice, const VkRenderPassCreateInfo2* info,
     const VkAllocationCallbacks*, VkRenderPass* output)
 {
-    assert(info->attachmentCount == 8);
+    assert(info->attachmentCount == 8 || info->attachmentCount == 2);
+    if (info->attachmentCount == 2)
+    {
+        assert(info->pAttachments[0].samples == VK_SAMPLE_COUNT_4_BIT &&
+            info->pAttachments[0].finalLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        assert(info->pAttachments[1].samples == VK_SAMPLE_COUNT_1_BIT &&
+            info->pAttachments[1].finalLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        const auto& subpass = info->pSubpasses[0];
+        assert(subpass.colorAttachmentCount == 0 && subpass.pDepthStencilAttachment->attachment == 0);
+        const auto* resolve = static_cast<const VkSubpassDescriptionDepthStencilResolve*>(subpass.pNext);
+        assert(resolve && resolve->sType == VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE &&
+            resolve->depthResolveMode == VK_RESOLVE_MODE_MIN_BIT &&
+            resolve->pDepthStencilResolveAttachment->attachment == 1);
+        assert(info->dependencyCount == 1 &&
+            (info->pDependencies[0].srcAccessMask & VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) &&
+            (info->pDependencies[0].dstAccessMask & VK_ACCESS_SHADER_READ_BIT));
+    }
     *output = reinterpret_cast<VkRenderPass>(uintptr_t(++passes));
     return VK_SUCCESS;
 }
@@ -102,8 +126,27 @@ VkResult VKAPI_PTR create_sampler(VkDevice, const VkSamplerCreateInfo* info,
 void VKAPI_PTR destroy_sampler(VkDevice, VkSampler, const VkAllocationCallbacks*) { --samplers; }
 void VKAPI_PTR begin(VkCommandBuffer, const VkRenderPassBeginInfo* info, VkSubpassContents)
 {
-    assert(info->clearValueCount == 4 && info->framebuffer);
+    assert((info->clearValueCount == 4 || info->clearValueCount == 1) && info->framebuffer);
     ++begun;
+}
+unsigned probed_clears{};
+void VKAPI_PTR probe_begin(VkCommandBuffer, const VkRenderPassBeginInfo* info, VkSubpassContents)
+{
+    assert(info->renderPass == reinterpret_cast<VkRenderPass>(uintptr_t(2)));
+    assert(!info->clearValueCount && !info->pClearValues && info->framebuffer);
+}
+void VKAPI_PTR probe_clear(VkCommandBuffer, uint32_t count, const VkClearAttachment* attachment,
+    uint32_t rect_count, const VkClearRect* rect)
+{
+    assert(count == 1 && rect_count == 1 && rect->rect.extent.width == 640 && rect->rect.extent.height == 480);
+    if (probed_clears == 3)
+        assert(attachment->aspectMask == VK_IMAGE_ASPECT_DEPTH_BIT && attachment->clearValue.depthStencil.depth == 1.f);
+    else
+    {
+        assert(attachment->aspectMask == VK_IMAGE_ASPECT_COLOR_BIT && attachment->colorAttachment == probed_clears);
+        assert(attachment->clearValue.color.float32[2] == (probed_clears == 1 ? 1.f : 0.f));
+    }
+    ++probed_clears;
 }
 void VKAPI_PTR end(VkCommandBuffer) { ++ended; }
 void VKAPI_PTR barrier(VkCommandBuffer, VkPipelineStageFlags source_stage, VkPipelineStageFlags destination_stage,
@@ -156,6 +199,25 @@ int main()
         memory, dispatch, create_sampler, destroy_sampler, error));
     assert(error.find("depth format") != std::string::npos && !images && !passes);
     depth_sampling_supported = true;
+    {
+        auto probe_dispatch = dispatch;
+        probe_dispatch.cmd_begin_render_pass = probe_begin;
+        probe_dispatch.cmd_clear_attachments = probe_clear;
+        assert(targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)),
+            reinterpret_cast<VkDevice>(uintptr_t(2)), {640, 480}, 2, VK_FORMAT_D24_UNORM_S8_UINT,
+            memory, probe_dispatch, create_sampler, destroy_sampler, error, nullptr, false, nullptr, nullptr, true));
+        PassBeginProbe probe{PassBeginProbeMode::ExplicitGBufferClear};
+        FrameRecordingContext frame{reinterpret_cast<VkCommandBuffer>(uintptr_t(3)),
+            VK_NULL_HANDLE, VK_NULL_HANDLE, {640, 480}, 1, 0};
+        frame.pass_begin_probe = &probe;
+        FrameRecordingContext geometry;
+        assert(targets.begin(frame, geometry, true) && geometry.render_pass == targets.render_pass());
+        assert(probe.gbuffer_explicit_clear && probed_clears == 4);
+        targets.destroy();
+        created_images = 0;
+        depth_images = 0;
+        image_sharing.clear();
+    }
     assert(targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)),
         reinterpret_cast<VkDevice>(uintptr_t(2)), {640, 480}, 2, VK_FORMAT_D24_UNORM_S8_UINT,
         memory, dispatch, create_sampler, destroy_sampler, error));
@@ -183,6 +245,35 @@ int main()
         (depth_copy_stages[0].second & VK_PIPELINE_STAGE_TRANSFER_BIT) != 0);
     assert((depth_copy_stages[3].second & VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT) != 0 &&
         (depth_copy_stages[3].second & VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT) != 0);
+    assert(targets.depth_copy_needed(frame.image_index, true));
+    assert(targets.copy_depth(frame, true));
+    assert(!targets.depth_copy_needed(frame.image_index, true));
+    assert(targets.depth_copy_needed(1 - frame.image_index, true));
+    assert(targets.depth_copy_needed(frame.image_index, false));
+    assert(targets.record_depth_copy(frame.command_buffer, frame.image_index));
+    assert(targets.depth_copy_needed(frame.image_index, true));
+    assert(targets.copy_depth(frame, true));
+    depth_copy_barriers.clear();
+    assert(targets.copy_depth(frame, false, ImageUse::DepthStencilAttachment));
+    assert(depth_copy_barriers.size() == 4);
+    assert(depth_copy_barriers[0].image == targets.depth_image(frame.image_index) &&
+        depth_copy_barriers[0].oldLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL &&
+        depth_copy_barriers[0].newLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL &&
+        (depth_copy_barriers[0].srcAccessMask & VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT));
+    assert(depth_copy_barriers[3].image == targets.depth_image(frame.image_index) &&
+        depth_copy_barriers[3].oldLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL &&
+        depth_copy_barriers[3].newLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    assert(std::any_of(depth_copy_barriers.begin(), depth_copy_barriers.end(), [&](const auto& barrier) {
+        return barrier.image == targets.sampled_depth_image(frame.image_index) &&
+            barrier.oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL &&
+            barrier.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+            (barrier.srcAccessMask & VK_ACCESS_TRANSFER_WRITE_BIT) &&
+            (barrier.dstAccessMask & VK_ACCESS_SHADER_READ_BIT);
+    }));
+    assert(copied_source == targets.depth_image(frame.image_index) &&
+        copied_destination == targets.sampled_depth_image(frame.image_index));
+    targets.invalidate_sampled_depth();
+    assert(targets.depth_copy_needed(frame.image_index, true));
     assert(!targets.begin({frame.command_buffer, VK_NULL_HANDLE, VK_NULL_HANDLE, {640, 480}, 2, 0}, geometry));
     targets.destroy();
     assert(!images && depth_images == 4 && !image_views && !framebuffers && !passes && !samplers);
@@ -220,10 +311,14 @@ int main()
     assert(targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), device,
         {640, 480}, 2, VK_FORMAT_D24_UNORM_S8_UINT, memory, dispatch,
         create_sampler, destroy_sampler, error, nullptr, false, &msaa));
+    assert(images == 18 && image_views == 18);
     assert(targets.scene_depth_image(1) &&
         targets.scene_depth_image(1) != targets.graph_attachment_image(1, 3));
     assert(targets.scene_depth_view(1) &&
         targets.scene_depth_view(1) != targets.depth_view(1));
+    assert(targets.sampled_depth_image(1) == targets.depth_image(1));
+    assert(targets.sampled_depth_view(1) == targets.depth_view(1));
+    assert(!targets.depth_copy_needed(frame.image_index, false));
     depth_copy_barriers.clear();
     copied_source = copied_destination = VK_NULL_HANDLE;
     assert(targets.copy_scene_depth(frame));

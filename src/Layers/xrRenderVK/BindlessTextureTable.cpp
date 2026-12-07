@@ -14,8 +14,23 @@ template <typename T> T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, 
 bool BindlessTextureTable::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     uint32_t capacity, std::string& error, uint32_t cube_capacity)
 {
+    return initialize_layout(device, get, capacity, cube_capacity, false, error);
+}
+
+bool BindlessTextureTable::initialize_separate(VkDevice device, PFN_vkGetDeviceProcAddr get,
+    uint32_t image_capacity, uint32_t sampler_capacity, std::string& error)
+{
+    return initialize_layout(device, get, image_capacity, sampler_capacity, true, error);
+}
+
+bool BindlessTextureTable::initialize_layout(VkDevice device, PFN_vkGetDeviceProcAddr get,
+    uint32_t capacity, uint32_t secondary_capacity, bool separate, std::string& error)
+{
     destroy();
-    if (!device || !get || !capacity || cube_capacity > std::numeric_limits<uint32_t>::max() - capacity)
+    constexpr uint32_t max_packed_capacity = 1u << 16;
+    if (!device || !get || !capacity ||
+        (separate && (!secondary_capacity || capacity > max_packed_capacity || secondary_capacity > max_packed_capacity)) ||
+        (!separate && secondary_capacity > std::numeric_limits<uint32_t>::max() - capacity))
     {
         error = "bindless texture table needs a device and nonzero capacity";
         return false;
@@ -43,20 +58,17 @@ bool BindlessTextureTable::initialize(VkDevice device, PFN_vkGetDeviceProcAddr g
         !allocate || !update_sets_)
         return fail("bindless texture descriptor procedures unavailable");
 
-    VkDescriptorSetLayoutBinding bindings[2]{};
-    for (uint32_t i = 0; i < (cube_capacity ? 2u : 1u); ++i)
-    {
-        bindings[i].binding = i;
-        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        bindings[i].descriptorCount = i ? cube_capacity : capacity;
-        bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-    }
+    constexpr auto combined = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    const VkDescriptorSetLayoutBinding bindings[]{
+        {0, separate ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : combined, capacity, stages, nullptr},
+        {1, separate ? VK_DESCRIPTOR_TYPE_SAMPLER : combined, secondary_capacity, stages, nullptr}};
     const VkDescriptorBindingFlags flags[2]{VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT};
     VkDescriptorSetLayoutBindingFlagsCreateInfo binding_flags{
         VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-    binding_flags.bindingCount = cube_capacity ? 2u : 1u;
+    binding_flags.bindingCount = secondary_capacity ? 2u : 1u;
     binding_flags.pBindingFlags = flags;
     VkDescriptorSetLayoutCreateInfo layout_info{
         VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -67,12 +79,14 @@ bool BindlessTextureTable::initialize(VkDevice device, PFN_vkGetDeviceProcAddr g
     if (create_layout(device, &layout_info, nullptr, &layout_) != VK_SUCCESS)
         return fail("bindless texture descriptor layout creation failed");
 
-    VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, capacity + cube_capacity};
+    const VkDescriptorPoolSize pool_sizes[]{
+        {bindings[0].descriptorType, separate ? capacity : capacity + secondary_capacity},
+        {bindings[1].descriptorType, secondary_capacity}};
     VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     pool_info.maxSets = 1;
-    pool_info.poolSizeCount = 1;
-    pool_info.pPoolSizes = &pool_size;
+    pool_info.poolSizeCount = separate ? 2u : 1u;
+    pool_info.pPoolSizes = pool_sizes;
     if (create_pool(device, &pool_info, nullptr, &pool_) != VK_SUCCESS)
         return fail("bindless texture descriptor pool creation failed");
 
@@ -83,7 +97,8 @@ bool BindlessTextureTable::initialize(VkDevice device, PFN_vkGetDeviceProcAddr g
     if (allocate(device, &allocate_info, &set_) != VK_SUCCESS)
         return fail("bindless texture descriptor allocation failed");
     capacity_ = capacity;
-    cube_capacity_ = cube_capacity;
+    secondary_capacity_ = secondary_capacity;
+    separate_ = separate;
     error.clear();
     return true;
 }
@@ -91,31 +106,72 @@ bool BindlessTextureTable::initialize(VkDevice device, PFN_vkGetDeviceProcAddr g
 bool BindlessTextureTable::write(uint32_t index, VkImageView view, VkSampler sampler,
     std::string& error, VkImageLayout layout)
 {
-    return write_binding(0, capacity_, index, view, sampler, error, layout);
+    return write_binding(0, index, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, {sampler, view, layout}, error);
 }
 
 bool BindlessTextureTable::write_cube(uint32_t index, VkImageView view, VkSampler sampler,
     std::string& error, VkImageLayout layout)
 {
-    return write_binding(1, cube_capacity_, index, view, sampler, error, layout);
+    return write_binding(1, index, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, {sampler, view, layout}, error);
 }
 
-bool BindlessTextureTable::write_binding(uint32_t binding, uint32_t count, uint32_t index,
-    VkImageView view, VkSampler sampler, std::string& error, VkImageLayout layout)
+std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo& image, std::string& error)
 {
-    if (!set_ || index >= count || !view || !sampler ||
-        (layout != VK_IMAGE_LAYOUT_GENERAL && layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
+    if (!separate_ || !set_ || !image.imageView || !image.sampler ||
+        (image.imageLayout != VK_IMAGE_LAYOUT_GENERAL && image.imageLayout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
+    {
+        error = "separate bindless texture descriptor is invalid";
+        return std::nullopt;
+    }
+
+    auto& views = images_[image.imageLayout == VK_IMAGE_LAYOUT_GENERAL ? 0 : 1];
+    const auto view = views.find(image.imageView);
+    const auto sampler = samplers_.find(image.sampler);
+    const auto image_index = view == views.end() ? uint32_t(images_[0].size() + images_[1].size()) : view->second;
+    const auto sampler_index = sampler == samplers_.end() ? uint32_t(samplers_.size()) : sampler->second;
+    if (image_index >= capacity_ || sampler_index >= secondary_capacity_)
+    {
+        error = "separate bindless texture table is full";
+        return std::nullopt;
+    }
+
+    if (view == views.end())
+    {
+        if (!write_binding(0, image_index, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, image, error))
+            return std::nullopt;
+        views.emplace(image.imageView, image_index);
+    }
+    if (sampler == samplers_.end())
+    {
+        if (!write_binding(1, sampler_index, VK_DESCRIPTOR_TYPE_SAMPLER, image, error))
+            return std::nullopt;
+        samplers_.emplace(image.sampler, sampler_index);
+    }
+    error.clear();
+    return image_index | (sampler_index << 16);
+}
+
+bool BindlessTextureTable::write_binding(uint32_t binding, uint32_t index, VkDescriptorType type,
+    const VkDescriptorImageInfo& image, std::string& error)
+{
+    const auto combined = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    const auto expected = !separate_ ? combined : binding ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    const auto capacity = binding ? secondary_capacity_ : capacity_;
+    const bool valid_view = image.imageView && (image.imageLayout == VK_IMAGE_LAYOUT_GENERAL ||
+        image.imageLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (!set_ || index >= capacity || type != expected ||
+        (type != VK_DESCRIPTOR_TYPE_SAMPLER && !valid_view) ||
+        (type != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE && !image.sampler))
     {
         error = "bindless texture descriptor write is invalid";
         return false;
     }
-    VkDescriptorImageInfo image{sampler, view, layout};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstSet = set_;
     write.dstBinding = binding;
     write.dstArrayElement = index;
     write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.descriptorType = type;
     write.pImageInfo = &image;
     update_sets_(device_, 1, &write, 0, nullptr);
     error.clear();
@@ -131,7 +187,10 @@ void BindlessTextureTable::destroy()
     pool_ = VK_NULL_HANDLE;
     set_ = VK_NULL_HANDLE;
     capacity_ = 0;
-    cube_capacity_ = 0;
+    secondary_capacity_ = 0;
+    separate_ = false;
+    for (auto& images : images_) images.clear();
+    samplers_.clear();
     destroy_layout_ = nullptr;
     destroy_pool_ = nullptr;
     update_sets_ = nullptr;

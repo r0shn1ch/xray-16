@@ -3,5 +3,5 @@ source=vk/skinned.vs
 stage=vs
 entry=main
 defines=SKIN_WEIGHTS=4
-source-fingerprint=993819c16522c45e
-spirv-fingerprint=188d7f9f368cb081
+source-fingerprint=ebeee7dc3df89e90
+spirv-fingerprint=91c6c2c1ea61dae4

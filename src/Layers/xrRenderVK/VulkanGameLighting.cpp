@@ -130,7 +130,8 @@ void VulkanGlow::set_color(float r, float g, float b)
 
 void VulkanObjectSpecific::update(const float *ambient, const float *hemi, const float *sun,
                                   const VulkanHemiLightGrid &lights, const VulkanHemiLightGrid *baked,
-                                  unsigned *ray_budget, const VulkanGameDevice* game_device)
+                                  unsigned *ray_budget, const VulkanGameDevice* game_device,
+                                  uint64_t static_revision, unsigned* reused_rays)
 {
     std::array<float, 3> position{};
     if (parent_)
@@ -160,6 +161,7 @@ void VulkanObjectSpecific::update(const float *ambient, const float *hemi, const
     lights.append(position, lighting_sources_);
     if (baked)
         baked->append(position, lighting_sources_);
+    visibility_.set_static_revision(static_revision);
     visibility_.position(position);
     unsigned work = ray_budget ? std::min(*ray_budget, 3u) : 0;
     const unsigned before = work;
@@ -180,15 +182,16 @@ void VulkanObjectSpecific::update(const float *ambient, const float *hemi, const
     std::array<float, 6> probe_faces{};
     const bool has_probe = (mode_ & VulkanTraceHemi) && game_device &&
         game_device->sample_sky(position, probe_faces);
+    const bool trace_occlusion = ray_budget && ros_ray_budget > 0;
     if ((mode_ & VulkanTraceHemi) && !has_probe)
-        visibility_.sky(work, trace);
+        visibility_.sky(work, trace, reused_rays);
     for (auto &light : lighting_sources_)
     {
         float distance = 0;
         for (unsigned i = 0; i < 3; ++i)
             distance += (light.position[i] - position[i]) * (light.position[i] - position[i]);
-        if (distance < light.range * light.range)
-            light.visibility = visibility_.light(light.id, light.position, Device.dwFrame, work, trace);
+        if (trace_occlusion && distance < light.range * light.range)
+            light.visibility = visibility_.light(light.id, light.position, Device.dwFrame, work, trace, reused_rays);
     }
     if (ray_budget)
         *ray_budget -= before - work;
@@ -200,8 +203,11 @@ void VulkanObjectSpecific::update(const float *ambient, const float *hemi, const
             sky_faces[face] = std::clamp(SkyFaceWeights[face] *
                 probe_faces[2 * (face % 3) + face / 3] * hemi_sky_scale, 1.f / 255.f, 1.f);
     }
-    else if (ray_budget)
+    else if (trace_occlusion)
         sky_faces = visibility_.faces(hemi_sky_scale);
+    else if (ray_budget)
+        for (unsigned face = 0; face < sky_faces.size(); ++face)
+            sky_faces[face] = std::clamp(.5f * SkyFaceWeights[face] * hemi_sky_scale, 1.f / 255.f, 1.f);
     const VulkanObjectLighting lighting =
         evaluate_object_lighting(position, ambient, hemi, sun, mode_, lighting_sources_,
                                  (has_probe || ray_budget) ? &sky_faces : nullptr, hemi_light_scale, hemi_light_flow);

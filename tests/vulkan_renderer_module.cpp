@@ -155,6 +155,11 @@ static void check_module()
     for (int i = 0; i < 2; ++i)
     {
         module->SetupEnv("renderer_vulkan");
+        assert(std::strcmp(console.GetToken("r_vk_sun_shadows"), "on") == 0);
+        console.Execute("r_vk_sun_shadows off");
+        assert(std::strcmp(console.GetToken("r_vk_sun_shadows"), "off") == 0);
+        console.Execute("r_vk_sun_shadows on");
+        assert(std::strcmp(console.GetToken("r_vk_sun_shadows"), "on") == 0);
         int aniso_min = 0, aniso_max = 0;
         assert(console.GetInteger("r__tf_aniso", aniso_min, aniso_max) == (i == 0 ? 2 : 12));
         console.Execute("r__tf_aniso 12");

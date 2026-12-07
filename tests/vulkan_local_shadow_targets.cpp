@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/LocalShadowTargets.h"
+#include "src/Layers/xrRenderVK/RenderPolicy.h"
 #include "vulkan_mock_device.h"
 
 #include <cassert>
@@ -6,7 +7,7 @@
 using namespace xray::render::vulkan;
 namespace
 {
-uint32_t copies{}, barriers{};
+uint32_t copies{}, barriers{}, expected_copy_regions{1};
 uint32_t expected_tile_size = LocalShadowSize;
 uint32_t array_views{}, framebuffers{}, passes{}, begins{}, ends{};
 bool legacy_clear_pass{}, legacy_load_pass{}, graph_clear_pass{}, graph_load_pass{};
@@ -44,11 +45,16 @@ VkResult VKAPI_PTR render_pass(VkDevice, const VkRenderPassCreateInfo *info, con
 {
     assert(info->attachmentCount == 1 && info->pAttachments[0].storeOp == VK_ATTACHMENT_STORE_OP_STORE &&
            info->pAttachments[0].finalLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    assert(info->dependencyCount == 2);
+    const VkSubpassDependency &lighting = info->pDependencies[1];
+    assert(lighting.srcSubpass == 0 && lighting.dstSubpass == VK_SUBPASS_EXTERNAL &&
+        lighting.srcAccessMask == VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT &&
+        lighting.dstAccessMask == VK_ACCESS_SHADER_READ_BIT &&
+        (lighting.dependencyFlags & VK_DEPENDENCY_BY_REGION_BIT) == 0);
     // The compatible LOAD pass reads cached depth during its attachment load,
     // before either early or late depth tests can update it.
     if (info->pAttachments[0].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD)
     {
-        assert(info->dependencyCount == 2);
         assert(info->pDependencies[0].dstAccessMask & VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
         assert(info->pDependencies[0].dstStageMask & VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
         assert(info->pDependencies[0].dstStageMask & VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
@@ -79,7 +85,7 @@ void VKAPI_PTR destroy_pass(VkDevice, VkRenderPass, const VkAllocationCallbacks 
 }
 void VKAPI_PTR begin(VkCommandBuffer, const VkRenderPassBeginInfo *info, VkSubpassContents)
 {
-    assert(info->clearValueCount == 1 && info->renderArea.extent.width >= expected_tile_size);
+    assert(info->renderArea.extent.width >= expected_tile_size);
     ++begins;
 }
 void VKAPI_PTR end(VkCommandBuffer)
@@ -90,9 +96,17 @@ void VKAPI_PTR copy_image(VkCommandBuffer, VkImage, VkImageLayout source, VkImag
                           uint32_t count, const VkImageCopy *copy)
 {
     assert(source == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL && destination == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    assert(count == 1 && copy->srcSubresource.baseArrayLayer == 0 && copy->dstSubresource.baseArrayLayer == 0 &&
-        copy->srcOffset.x == copy->dstOffset.x && copy->srcOffset.y == copy->dstOffset.y &&
-        (copy->srcOffset.x || copy->srcOffset.y) && copy->extent.width == expected_tile_size);
+    assert(count == expected_copy_regions);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const auto& region = copy[i];
+        assert(region.srcSubresource.baseArrayLayer == 0 && region.dstSubresource.baseArrayLayer == 0 &&
+            region.srcOffset.x == region.dstOffset.x && region.srcOffset.y == region.dstOffset.y &&
+            (region.srcOffset.x || region.srcOffset.y) && region.extent.width == expected_tile_size);
+        for (uint32_t previous = 0; previous < i; ++previous)
+            assert(copy[previous].dstOffset.x != region.dstOffset.x ||
+                copy[previous].dstOffset.y != region.dstOffset.y);
+    }
     ++copies;
 }
 void VKAPI_PTR barrier(VkCommandBuffer, VkPipelineStageFlags, VkPipelineStageFlags, VkDependencyFlags, uint32_t,
@@ -179,7 +193,7 @@ int main()
     assert(!targets.cached_face(1, 1, matrix)); // Recorded work is not submitted yet.
     targets.commit_cache();
     assert(targets.cached_face(1, 1, matrix));
-    assert(targets.copy_cached_face(frame, 1, 1) && copies == 1 && barriers == 2);
+    assert(targets.copy_cached_faces(frame, 1, 1, 1) && copies == 1 && barriers == 2);
     assert(targets.begin_face(frame, 1, 1, shadow, false, true));
     targets.end(frame.command_buffer);
     assert(targets.begin_face(frame, 1, 1, shadow, false, true, true));
@@ -201,11 +215,40 @@ int main()
     assert(targets.face_extent(1, 5).width == 128);
     assert(targets.begin_face(frame, 1, 1, shadow) && shadow.extent.width == 128);
     targets.end(frame.command_buffer);
-    assert(targets.copy_cached_face(frame, 1, 1) && copies == 2);
+    expected_copy_regions = LocalShadowFaces;
+    assert(targets.copy_cached_faces(frame, 1, 0, LocalShadowFaces) && copies == 2 && barriers == 4);
+    assert(!targets.copy_cached_faces(frame, 0, 0, 2) && copies == 2 && barriers == 4);
+    const uint32_t previous_begins = begins;
+    std::array<FrameRecordingContext, LocalShadowFaces> overlay;
+    assert(targets.begin_cached_overlay(frame, 1, LocalShadowFaces, overlay) && begins == previous_begins + 1);
+    for (size_t face = 0; face < overlay.size(); ++face)
+    {
+        assert(overlay[face].extent.width == 128);
+        for (size_t other = 0; other < face; ++other)
+            assert(overlay[face].viewport_offset.x != overlay[other].viewport_offset.x ||
+                overlay[face].viewport_offset.y != overlay[other].viewport_offset.y);
+    }
+    targets.end(frame.command_buffer);
     targets.remember_face(1, 1, matrix);
     targets.commit_cache();
     targets.layout_tiles(requests);
     assert(targets.cached_face(1, 1, matrix));
+    targets.remember_face(0, 0, matrix);
+    targets.commit_cache();
+    std::array<uint64_t, LocalShadowSlots> slot_lights{};
+    const auto initial_slots = retain_local_shadow_slots(slot_lights, {23, 41, 0, 0});
+    assert(initial_slots[0] == 0 && initial_slots[1] == 1 && initial_slots[2] == -1);
+    const auto reversed_slots = retain_local_shadow_slots(slot_lights, {41, 23, 0, 0});
+    assert(reversed_slots[0] == 1 && reversed_slots[1] == 0);
+    std::array<LocalShadowTargets::TileRequest, LocalShadowSlots> reordered_requests{};
+    reordered_requests[reversed_slots[0]] = requests[1];
+    reordered_requests[reversed_slots[1]] = requests[0];
+    targets.layout_tiles(reordered_requests);
+    assert(targets.cached_face(0, 0, matrix) && targets.cached_face(1, 1, matrix));
+    const auto replacement_slots = retain_local_shadow_slots(slot_lights, {7, 41, 0, 0});
+    assert(replacement_slots[0] == 0 && replacement_slots[1] == 1);
+    const auto empty_slots = retain_local_shadow_slots(slot_lights, {});
+    assert(empty_slots[0] == -1 && slot_lights[0] == 0 && slot_lights[1] == 0);
     requests[0] = {4096, LocalShadowFaces};
     requests[1] = {0, LocalShadowFaces};
     targets.layout_tiles(requests);
@@ -220,7 +263,7 @@ int main()
     assert(!targets.cached_face(1, 1, matrix));
     assert(!targets.begin_face(frame, 1, 1, shadow));
     assert(!targets.record_cached_face_copy(frame.command_buffer, frame.image_index, 1, 1));
-    assert(!targets.copy_cached_face(frame, 1, 1) && barriers == previous_barriers && copies == 2);
+    assert(!targets.copy_cached_faces(frame, 1, 1, 1) && barriers == previous_barriers && copies == 2);
     targets.destroy();
     assert(framebuffers == 0 && passes == 0 && vk_mock::images.empty() && vk_mock::buffers.empty() &&
            vk_mock::allocations.empty());

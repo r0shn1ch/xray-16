@@ -4,10 +4,18 @@ float rain_wetness(vec3 world_position, vec3 normal, vec3 camera_position)
     if (density <= 1e-4)
         return 0.0;
 
+    float near_distance = max(shadow.rain_params.y, 0.0);
+    float far_distance = max(shadow.rain_params.z, near_distance + 0.01);
+    vec3 receiver_delta = world_position - camera_position;
+    float distance_squared = dot(receiver_delta, receiver_delta);
+    if (distance_squared >= far_distance * far_distance)
+        return 0.0;
+
     // Offset outward by about a map texel so downward projection does not
     // self-occlude rain-facing wall pixels.
+    ivec2 size = textureSize(rain_shadow, 0);
     float texel_world = 2.0 / max(length(shadow.rain_view_projection[0].xyz) *
-        float(textureSize(rain_shadow, 0).x), 1e-4);
+        float(size.x), 1e-4);
     vec3 sample_position = world_position + vec3(normal.x, 0.0, normal.z) *
         max(0.035, 1.25 * texel_world);
     vec4 clip = shadow.rain_view_projection * vec4(sample_position, 1.0);
@@ -19,24 +27,14 @@ float rain_wetness(vec3 world_position, vec3 normal, vec3 camera_position)
         projected.z <= 0.0 || projected.z >= 1.0)
         return 0.0;
 
-    ivec2 size = textureSize(rain_shadow, 0);
-    vec2 grid = uv * vec2(size) - 0.5;
-    ivec2 base = ivec2(floor(grid));
-    vec2 fraction = fract(grid);
-    float visible = 0.0;
-    for (int y = 0; y <= 1; ++y)
-        for (int x = 0; x <= 1; ++x)
-        {
-            ivec2 pixel = clamp(base + ivec2(x, y), ivec2(0), size - 1);
-            float tap = projected.z - 0.00025 <= texelFetch(rain_shadow, pixel, 0).r ? 1.0 : 0.0;
-            vec2 weight = mix(1.0 - fraction, fraction, vec2(x, y));
-            visible += tap * weight.x * weight.y;
-        }
-
-    float near_distance = max(shadow.rain_params.y, 0.0);
-    float far_distance = max(shadow.rain_params.z, near_distance + 0.01);
-    float fade = 1.0 - smoothstep(near_distance, far_distance,
-        length(world_position - camera_position));
+    vec2 fraction = fract(uv * vec2(size) - 0.5);
+    // Gather returns bottom-left, bottom-right, top-right and top-left.
+    // The rain depth sampler clamps to the edge, including at the map border.
+    vec4 depth = textureGather(rain_shadow, uv);
+    vec4 taps = step(vec4(projected.z - 0.00025), depth);
+    float visible = mix(mix(taps.w, taps.z, fraction.x),
+        mix(taps.x, taps.y, fraction.x), fraction.y);
+    float fade = 1.0 - smoothstep(near_distance, far_distance, sqrt(distance_squared));
     float rain_facing = clamp(0.55 + 0.45 * normal.y, 0.0, 1.0);
     return clamp(visible * density * fade * fade * rain_facing, 0.0, 1.0);
 }

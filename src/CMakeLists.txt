@@ -454,6 +454,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         add_executable(vulkan_local_shadow_gpu_test
             "${XRAY_SOURCE_DIR}/tests/vulkan_local_shadow_gpu.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/LocalShadowTargets.cpp"
+            "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/SunShadowTargets.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/FrameImagePool.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BufferResource.cpp")
         target_include_directories(vulkan_local_shadow_gpu_test PRIVATE

@@ -25,7 +25,7 @@ enum class ImageUse
     StorageReadWrite,
     ColorAttachment,
     DepthStencilAttachment,
-    // Import-only state after a depth render pass writes and ends read-only.
+    // Producer state after a depth render pass writes and ends read-only.
     DepthStencilProduced,
     DepthStencilReadOnly,
     Present

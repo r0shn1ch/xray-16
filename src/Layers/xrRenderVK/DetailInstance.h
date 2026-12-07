@@ -10,11 +10,12 @@ struct DetailInstance
     float rotation[2];
     float interaction[2]{};
     float previous_interaction[2]{};
+    float hemisphere{1.f};
 };
-static_assert(sizeof(DetailInstance) == 40);
-inline DetailInstance detail_instance(float x, float y, float z, float yaw, float scale)
+static_assert(sizeof(DetailInstance) == 44);
+inline DetailInstance detail_instance(float x, float y, float z, float yaw, float scale, float hemisphere = 1.f)
 {
-    return {{x, y, z, scale}, {std::cos(yaw), std::sin(yaw)}};
+    return {{x, y, z, scale}, {std::cos(yaw), std::sin(yaw)}, {}, {}, hemisphere};
 }
 inline std::array<float, 3> detail_transform(const DetailInstance &p, const float *v)
 {

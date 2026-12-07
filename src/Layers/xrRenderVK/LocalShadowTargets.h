@@ -16,6 +16,21 @@ constexpr uint32_t LocalShadowSize = 512;
 constexpr float LocalShadowReceiverOffset = .005f; // metres toward the light
 constexpr uint32_t LocalLightCapacity = XRAY_VK_MAX_LOCAL_LIGHTS;
 
+inline void pad_point_shadow_projection(float (&matrix)[16], uint32_t resolution)
+{
+    // Keep the two texels required by the 4x4 filter on either side of
+    // the nominal cube face. Depth and the perspective divide stay intact.
+    constexpr uint32_t padding = 2 * 2;
+    if (resolution <= padding)
+        return;
+    const float scale = float(resolution - padding) / float(resolution);
+    for (uint32_t column = 0; column < 16; column += 4)
+    {
+        matrix[column] *= scale;
+        matrix[column + 1] *= scale;
+    }
+}
+
 struct alignas(16) LocalLightUniform
 {
     float inverse_view_projection[16]{};
@@ -27,6 +42,7 @@ struct alignas(16) LocalLightUniform
     float spot_right[4]{};    // right.xyz, tan(cone/2)
     float debug_mode[4]{};    // debug pane, volumetric intensity, quality, range multiplier
     int32_t shadow_tiles[LocalShadowFaces][4]{}; // x, y, size, layer
+    bool volumetric() const { return debug_mode[1] > 0.f && debug_mode[2] > 0.f && debug_mode[3] > 0.f; }
 };
 static_assert(sizeof(LocalLightUniform) % 16 == 0);
 
@@ -46,6 +62,7 @@ class LocalShadowTargets
                     FrameImagePool* image_pool = nullptr);
     bool reserve_lights(uint32_t image, size_t count, std::string &error);
     bool write_light(uint32_t image, uint32_t index, const LocalLightUniform &value, std::string &error);
+    bool light_tiles(const LocalLightUniform& light, int32_t (&tiles)[LocalShadowFaces][4]) const;
     struct TileRequest { uint32_t resolution{}, faces{}; };
     void layout_tiles(const std::array<TileRequest, LocalShadowSlots>& requests);
     VkExtent2D face_extent(uint32_t slot, uint32_t face) const;
@@ -53,10 +70,13 @@ class LocalShadowTargets
     bool begin_face(const FrameRecordingContext &frame, uint32_t slot, uint32_t face,
                     FrameRecordingContext &shadow_frame, bool cached = false, bool preserve = false,
                     bool graph_managed_layouts = false) const;
+    bool begin_cached_overlay(const FrameRecordingContext& frame, uint32_t slot, uint32_t face_count,
+        std::array<FrameRecordingContext, LocalShadowFaces>& faces) const;
     bool cached_face(uint32_t slot, uint32_t face, const float *matrix) const;
     void remember_face(uint32_t slot, uint32_t face, const float *matrix);
     void commit_cache();
-    bool copy_cached_face(const FrameRecordingContext &frame, uint32_t slot, uint32_t face) const;
+    bool copy_cached_faces(const FrameRecordingContext &frame, uint32_t slot, uint32_t first_face,
+        uint32_t face_count) const;
     bool record_cached_face_copy(VkCommandBuffer command, uint32_t image, uint32_t slot, uint32_t face) const;
     bool caching() const
     {

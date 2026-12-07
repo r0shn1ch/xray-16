@@ -170,8 +170,9 @@ class GameShaderVariantsTest(unittest.TestCase):
             offsets = {args[3] for op, args in vertex
                        if op == 72 and len(args) >= 4 and args[2] == 35}
             if vertex_name.startswith("skinned"):
-                self.assertEqual(offsets, {0})  # model/hemi data live in the pose SSBO
-                self.assertIn(68, {op for op, _ in vertex})  # OpArrayLength finds the trailer
+                # The matrix index is at byte 240. The model and hemi data still live in the pose SSBO.
+                self.assertEqual(offsets, {0, 240})
+                self.assertNotIn(68, {op for op, _ in vertex})  # OpArrayLength
             else:
                 self.assertIn(128, offsets)
                 self.assertIn(240, offsets)  # quaternion cannot overlap fragment parameters

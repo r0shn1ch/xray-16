@@ -32,7 +32,8 @@ class VulkanFrameMetrics
     {
         uint64_t frames{};
         double fps{};
-        double frame_p50_ms{}, frame_p95_ms{}, frame_p99_ms{};
+        double frame_p50_ms{}, frame_p95_ms{}, frame_p99_ms{}, frame_max_ms{};
+        uint64_t frames_over_50_ms{};
         double cpu_p50_ms{}, cpu_p95_ms{}, cpu_p99_ms{};
         std::optional<double> gpu_p50_ms, gpu_p95_ms, gpu_p99_ms;
         uint64_t texture_bytes{}, geometry_bytes{};
@@ -71,6 +72,8 @@ class VulkanFrameMetrics
         {
             duration += sample.frame_ms;
             frame.push_back(sample.frame_ms);
+            result.frame_max_ms = std::max(result.frame_max_ms, sample.frame_ms);
+            result.frames_over_50_ms += sample.frame_ms > 50.0;
             cpu.push_back(sample.cpu_ms);
             if (sample.gpu_ms)
                 gpu.push_back(*sample.gpu_ms);

@@ -23,6 +23,8 @@ struct alignas(16) ForwardLightUniform
         float direction_cone[4]{};
         float color_type[4]{};
     } local[ForwardLightCapacity]{};
+    alignas(16) float sun_visibility_mask{};
+    float indirect_available{};
 };
-static_assert(sizeof(ForwardLightUniform) == 64 + 128 + 48 * ForwardLightCapacity);
+static_assert(sizeof(ForwardLightUniform) == 64 + 128 + 48 * ForwardLightCapacity + 16);
 }

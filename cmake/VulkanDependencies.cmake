@@ -38,6 +38,31 @@ set(xray_fsr3_fetch
     -P "${CMAKE_CURRENT_LIST_DIR}/FetchGitTree.cmake"
 )
 
+if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
+        (CMAKE_GENERATOR_PLATFORM STREQUAL "x64" OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$"))
+    set(FFX_API_BACKEND VK_X64 CACHE STRING "FidelityFX Vulkan backend" FORCE)
+    set(FFX_FSR3 ON CACHE BOOL "Build FidelityFX FSR3" FORCE)
+    set(FFX_AUTO_COMPILE_SHADERS ON CACHE BOOL "Compile FidelityFX shaders" FORCE)
+    set(FFX_BUILD_AS_DLL OFF CACHE BOOL "Build FidelityFX as a shared library" FORCE)
+    # Keep the engine's configurations in the SDK's generated projects.
+    # The SDK toolchain sets its own configuration list before project().
+    get_property(xray_fsr3_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if (xray_fsr3_multi_config)
+        set(xray_fsr3_project_hook "${CMAKE_CURRENT_BINARY_DIR}/FidelityFXConfigurations.cmake")
+        file(CONFIGURE OUTPUT "${xray_fsr3_project_hook}"
+            CONTENT "set(CMAKE_CONFIGURATION_TYPES \"@CMAKE_CONFIGURATION_TYPES@\")\n" @ONLY)
+        set(CMAKE_PROJECT_FidelityFX-SDK_VK_x64_INCLUDE "${xray_fsr3_project_hook}")
+    endif()
+    FetchContent_Declare(xray_fsr3_windows
+        DOWNLOAD_COMMAND ${xray_fsr3_fetch}
+        SOURCE_SUBDIR sdk
+    )
+    FetchContent_MakeAvailable(xray_fsr3_windows)
+    if (xray_fsr3_multi_config)
+        unset(CMAKE_PROJECT_FidelityFX-SDK_VK_x64_INCLUDE)
+    endif()
+endif()
+
 if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
     set(FFX_API_BACKEND VK_ANDROID_ARM64 CACHE STRING "FidelityFX Vulkan Android backend" FORCE)
     set(FFX_FSR3 ON CACHE BOOL "Build FidelityFX FSR3" FORCE)

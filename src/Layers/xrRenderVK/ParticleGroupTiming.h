@@ -11,7 +11,8 @@ inline ParticleGroupEntryPhase advance_particle_group_entry(ParticleGroupEntryPh
     // Stop on the following update so the effect can simulate in the start frame.
     if (phase == ParticleGroupEntryPhase::Waiting && next_time >= begin)
         return ParticleGroupEntryPhase::Emitting;
-    if (phase == ParticleGroupEntryPhase::Emitting && next_time >= end)
+    // A zero stop time is used by looping entries such as campfire flames.
+    if (phase == ParticleGroupEntryPhase::Emitting && end > 0.f && next_time >= end)
         return ParticleGroupEntryPhase::Finished;
     return phase;
 }

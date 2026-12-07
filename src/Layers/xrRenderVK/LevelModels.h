@@ -60,6 +60,40 @@ struct LevelVertex
 static_assert(offsetof(LevelVertex, uv) == 24);
 static_assert(sizeof(LevelVertex) == 64);
 
+struct ParticleSpriteVertex
+{
+    float position[3]{};
+    float uv[2]{};
+    uint8_t baked[4]{255, 255, 255, 255};
+    int8_t normal[4]{0, 127, 0, 0};
+    // The shared level shader's lightmap UV and tangent inputs are zero.
+    uint8_t zero[4]{};
+};
+static_assert(sizeof(ParticleSpriteVertex) == 32);
+
+struct RainVertex
+{
+    float position[3];
+};
+static_assert(sizeof(RainVertex) == 12);
+
+using RainTexcoord = std::array<float, 2>;
+static_assert(sizeof(RainTexcoord) == 8);
+
+struct RainVertexAttributes
+{
+    uint8_t baked[4]{255, 255, 255, 255};
+    int8_t normal[4]{0, 127, 0, 0};
+    uint8_t zero[4]{};
+};
+
+struct ParticleHistoryVertex
+{
+    float position[3];
+    float history_valid;
+};
+static_assert(sizeof(ParticleHistoryVertex) == 16);
+
 struct LevelModel
 {
     uint16_t material{};

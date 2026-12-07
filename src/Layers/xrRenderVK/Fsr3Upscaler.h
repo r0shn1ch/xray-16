@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
 #include <FidelityFX/host/ffx_fsr3.h>
 #include <FidelityFX/host/backends/vk/ffx_vk.h>
 #endif
@@ -37,6 +37,8 @@ public:
         frame_generation_requested_ = requested;
     }
     bool frame_generation_active() const { return frame_generation_context_; }
+    uint64_t frame_generation_present_count() const;
+    bool frame_generation_ready() const { return frame_generation_frame_enabled_ && interpolation_prepared_; }
     void reset_for_reinitialize();
     void destroy();
     bool ready() const { return context_initialized_; }
@@ -90,7 +92,7 @@ private:
     bool register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent,
         VkImageUsageFlags usage, std::string& error);
     void release_output_resources();
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     bool create_backend_interface(FfxInterface& iface, std::vector<uint8_t>& scratch,
         size_t max_contexts, std::string& error);
     bool initialize_backend_interfaces(std::string& error);
@@ -128,7 +130,7 @@ private:
     std::vector<VkImage> motion_images_;
     std::vector<VkImage> output_images_;
     std::vector<VkImageView> output_views_;
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     std::vector<uint8_t> scratch_shared_;
     std::vector<uint8_t> scratch_upscaling_;
     std::vector<uint8_t> scratch_frame_interpolation_;
@@ -136,6 +138,7 @@ private:
     FfxInterface backend_upscaling_{};
     FfxInterface backend_frame_interpolation_{};
     FfxFsr3Context context_{};
+    PFN_getLastPresentCountFFX frame_generation_present_counter_{};
 #endif
     uint64_t frame_id_{};
     uint64_t history_frame_id_{};

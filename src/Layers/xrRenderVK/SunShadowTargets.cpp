@@ -1,11 +1,14 @@
 #include "SunShadowTargets.h"
+#include "ShadowRenderPass.h"
+#include <algorithm>
 
 namespace xray::render::vulkan
 {
 bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t image_count,
     const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch,
     const BufferResourceDispatch& buffers, PFN_vkCreateSampler create_sampler,
-    PFN_vkDestroySampler destroy_sampler, std::string& error, FrameImagePool* image_pool, uint32_t size)
+    PFN_vkDestroySampler destroy_sampler, std::string& error, FrameImagePool* image_pool, uint32_t size,
+    PFN_vkGetRenderAreaGranularity get_granularity)
 {
     destroy();
     if (!device || format == VK_FORMAT_UNDEFINED || !image_count || image_count > 16 || !size ||
@@ -20,6 +23,7 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
     destroy_sampler_ = destroy_sampler;
     image_pool_ = image_pool;
     size_ = size;
+    format_ = format;
     VkAttachmentDescription depth{};
     depth.format = format;
     depth.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -33,23 +37,26 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.pDepthStencilAttachment = &reference;
-    const VkSubpassDependency dependencies[]{
-        {VK_SUBPASS_EXTERNAL, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, VK_ACCESS_SHADER_READ_BIT,
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_DEPENDENCY_BY_REGION_BIT},
-        {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-            VK_ACCESS_SHADER_READ_BIT, VK_DEPENDENCY_BY_REGION_BIT}
-    };
     VkRenderPassCreateInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     pass.attachmentCount = 1;
     pass.pAttachments = &depth;
     pass.subpassCount = 1;
     pass.pSubpasses = &subpass;
-    pass.dependencyCount = 2;
-    pass.pDependencies = dependencies;
+    pass.dependencyCount = static_cast<uint32_t>(ShadowSubpassDependencies.size());
+    pass.pDependencies = ShadowSubpassDependencies.data();
     if (vk_.create_render_pass(device, &pass, nullptr, &pass_) != VK_SUCCESS)
     { error = "cannot create shadow render pass"; destroy(); return false; }
+    if (get_granularity)
+    {
+        // Compatible with the full-clear pass and its framebuffer.
+        depth.initialLayout = depth.finalLayout;
+        VkRenderPass compatible{};
+        if (vk_.create_render_pass(device, &pass, nullptr, &compatible) == VK_SUCCESS)
+        {
+            partial_pass_ = compatible;
+            get_granularity(device, partial_pass_, &granularity_);
+        }
+    }
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -118,24 +125,69 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
     return true;
 }
 
-bool SunShadowTargets::begin(const FrameRecordingContext& frame, const SunShadowUniform& constants,
+bool SunShadowTargets::update_uniform(uint32_t image, const SunShadowUniform& constants, std::string& error)
+{
+    if (image >= targets_.size()) { error = "invalid shadow uniform image"; return false; }
+    return targets_[image].constants.write(0, &constants, sizeof(constants), error);
+}
+
+bool SunShadowTargets::needs_pass(uint32_t image, bool draw_casters) const
+{
+    return draw_casters || image >= targets_.size() || !targets_[image].known_clear;
+}
+
+SunShadowTargets::Region SunShadowTargets::region(uint32_t image, std::optional<VkRect2D> caster_scissor) const
+{
+    Region result{{{0, 0}, {size_, size_}}, caster_scissor};
+    if (!partial_pass_ || !caster_scissor || image >= targets_.size() ||
+        !targets_[image].contents_valid || !granularity_.width || !granularity_.height)
+        return result;
+
+    const auto& old = targets_[image].previous_casters;
+    const auto& next = *caster_scissor;
+    const auto aligned = [this](int32_t start, uint32_t extent, int32_t previous, uint32_t previous_extent,
+        uint32_t step) {
+        const uint32_t first = previous_extent ? std::min(start, previous) : start;
+        const uint32_t last = std::max(uint64_t(start) + extent, uint64_t(previous) + previous_extent);
+        const uint32_t begin = first / step * step;
+        const uint32_t end = std::min<uint64_t>(size_, (uint64_t(last) + step - 1) / step * step);
+        return std::pair{int32_t(begin), end - begin};
+    };
+    const auto [x, width] = aligned(next.offset.x, next.extent.width,
+        old.offset.x, old.extent.width, granularity_.width);
+    const auto [y, height] = aligned(next.offset.y, next.extent.height,
+        old.offset.y, old.extent.height, granularity_.height);
+    if (width < size_ || height < size_)
+    {
+        result.clear_area = {{x, y}, {width, height}};
+        result.preserve_contents = true;
+    }
+    return result;
+}
+
+bool SunShadowTargets::begin(const FrameRecordingContext& frame, const Region& region,
     FrameRecordingContext& shadow_frame, std::string& error)
 {
-    if (!pass_ || !frame.command_buffer || frame.image_index >= targets_.size() ||
-        !targets_[frame.image_index].constants.write(0, &constants, sizeof(constants), error)) return false;
+    if (!pass_ || !frame.command_buffer || frame.image_index >= targets_.size())
+    {
+        error = "shadow render target is unavailable";
+        return false;
+    }
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    begin.renderPass = pass_;
+    begin.renderPass = region.preserve_contents ? partial_pass_ : pass_;
     begin.framebuffer = targets_[frame.image_index].framebuffer;
-    begin.renderArea.extent = {size_, size_};
+    begin.renderArea = region.clear_area;
     begin.clearValueCount = 1;
     VkClearValue depth_clear{};
     depth_clear.depthStencil = {1.f, 0};
     begin.pClearValues = &depth_clear;
     vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
     shadow_frame = frame;
-    shadow_frame.render_pass = begin.renderPass;
+    // The pipeline and shader selection use the compatible pass's canonical identity.
+    shadow_frame.render_pass = pass_;
     shadow_frame.framebuffer = begin.framebuffer;
     shadow_frame.extent = {size_, size_};
+    shadow_frame.geometry_scissor = region.caster_scissor;
     error.clear();
     return true;
 }
@@ -145,17 +197,34 @@ void SunShadowTargets::swap(SunShadowTargets& other) noexcept
     using std::swap;
     swap(device_, other.device_);
     swap(pass_, other.pass_);
+    swap(partial_pass_, other.partial_pass_);
+    swap(granularity_, other.granularity_);
     swap(sampler_, other.sampler_);
     swap(size_, other.size_);
+    swap(format_, other.format_);
     swap(vk_, other.vk_);
     swap(destroy_sampler_, other.destroy_sampler_);
     swap(image_pool_, other.image_pool_);
     swap(targets_, other.targets_);
 }
 
-void SunShadowTargets::end(VkCommandBuffer command) const
+void SunShadowTargets::end(const FrameRecordingContext& frame, bool drew_casters)
 {
-    if (command && pass_) vk_.cmd_end_render_pass(command);
+    vk_.cmd_end_render_pass(frame.command_buffer);
+    auto& target = targets_[frame.image_index];
+    target.known_clear = !drew_casters;
+    target.contents_valid = true;
+    target.previous_casters = drew_casters ?
+        frame.geometry_scissor.value_or(VkRect2D{{0, 0}, {size_, size_}}) : VkRect2D{};
+}
+
+void SunShadowTargets::invalidate_contents()
+{
+    for (auto& target : targets_)
+    {
+        target.known_clear = false;
+        target.contents_valid = false;
+    }
 }
 
 bool SunShadowTargets::set_visibility_enabled(uint32_t image, bool enabled, std::string& error)
@@ -183,13 +252,17 @@ void SunShadowTargets::destroy()
             if (target.memory) vk_.free_memory(device_, target.memory, nullptr);
         }
         if (sampler_) destroy_sampler_(device_, sampler_, nullptr);
+        if (partial_pass_) vk_.destroy_render_pass(device_, partial_pass_, nullptr);
         if (pass_) vk_.destroy_render_pass(device_, pass_, nullptr);
     }
     targets_.clear();
     device_ = VK_NULL_HANDLE;
     pass_ = VK_NULL_HANDLE;
+    partial_pass_ = VK_NULL_HANDLE;
+    granularity_ = {1, 1};
     sampler_ = VK_NULL_HANDLE;
     size_ = Size;
+    format_ = VK_FORMAT_UNDEFINED;
     vk_ = {};
     destroy_sampler_ = nullptr;
     image_pool_ = nullptr;

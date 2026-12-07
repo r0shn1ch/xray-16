@@ -33,6 +33,7 @@ struct BufferResourceDispatch
     uint32_t transfer_queue_family = VK_QUEUE_FAMILY_IGNORED;
     bool buffer_device_address_enabled{};
     bool nvrhi_synchronization2_enabled{};
+    VkMemoryPropertyFlags preferred_host_memory_properties{};
 };
 
 // A small mapped-buffer owner for host-visible coherent memory and an
@@ -58,17 +59,23 @@ public:
     bool read(VkDeviceSize offset, void* data, size_t size, std::string& error) const;
     void destroy();
 
+    static uint64_t preferred_cached_allocations();
     VkBuffer handle() const { return m_buffer; }
+    // Unlike Vulkan handle values, this identity is unique across reallocations.
+    uint64_t allocation_id() const { return m_allocation_id; }
     // Borrowed from this owner; invalid after destroy or move.
     nvrhi::IBuffer* nvrhi_buffer() const { return m_nvrhi_buffer; }
     VkDeviceSize size() const { return m_size; }
     VkSharingMode sharing_mode() const { return m_sharing_mode; }
     const std::vector<uint32_t>& sharing_queue_families() const { return m_sharing_queue_families; }
     bool host_visible() const { return m_mapped != nullptr; }
+    // Borrowed coherent mapping. The caller synchronizes access and stays within size().
+    void* mapped_data() { return m_mapped; }
 
 private:
     VkDevice m_device = VK_NULL_HANDLE;
     VkBuffer m_buffer = VK_NULL_HANDLE;
+    uint64_t m_allocation_id = 0;
     VkDeviceMemory m_memory = VK_NULL_HANDLE;
     VkSharingMode m_sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
     std::vector<uint32_t> m_sharing_queue_families;

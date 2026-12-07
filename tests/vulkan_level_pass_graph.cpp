@@ -249,6 +249,7 @@ int main()
     assert(common.count == 0);
     assert(build_render_pass_graph({RenderConsumer::Particle, SurfaceMode::Transparent,
         true, false, false, false, 0, 5}, common, error));
+    assert(common.passes[0].vertex == "vk\\particle_sprite.vs");
     assert(common.passes[0].fragment == "vk\\particle_hud_alpha_add.ps");
     assert(common.passes[0].textures & EmissiveRole);
     assert(common.passes[0].target == LevelPassTarget::Hud);

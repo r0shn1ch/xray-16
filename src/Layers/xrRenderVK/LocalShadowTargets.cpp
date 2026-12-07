@@ -1,4 +1,5 @@
 #include "LocalShadowTargets.h"
+#include "ShadowRenderPass.h"
 #include "../xrRenderGraph/LocalAtlasAllocator.h"
 
 namespace xray::render::vulkan
@@ -45,24 +46,13 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.pDepthStencilAttachment = &reference;
-    const VkSubpassDependency dependencies[]{
-        {VK_SUBPASS_EXTERNAL, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-             VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-         VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-         VK_DEPENDENCY_BY_REGION_BIT},
-        {0, VK_SUBPASS_EXTERNAL,
-         (VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT),
-         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-         VK_DEPENDENCY_BY_REGION_BIT}};
     VkRenderPassCreateInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     pass.attachmentCount = 1;
     pass.pAttachments = &depth;
     pass.subpassCount = 1;
     pass.pSubpasses = &subpass;
-    pass.dependencyCount = 2;
-    pass.pDependencies = dependencies;
+    pass.dependencyCount = static_cast<uint32_t>(ShadowSubpassDependencies.size());
+    pass.pDependencies = ShadowSubpassDependencies.data();
     if (vk_.create_render_pass(device, &pass, nullptr, &pass_) != VK_SUCCESS)
     {
         error = "cannot create local shadow render pass";
@@ -312,30 +302,33 @@ VkExtent2D LocalShadowTargets::face_extent(uint32_t slot, uint32_t face) const
     return tiles_[slot * LocalShadowFaces + face].extent;
 }
 
+bool LocalShadowTargets::light_tiles(const LocalLightUniform& light, int32_t (&tiles)[LocalShadowFaces][4]) const
+{
+    const float requested_base = light.shadow_params[0];
+    if (!(light.shadow_params[2] > .5f && requested_base >= 0.f &&
+            requested_base <= static_cast<float>(tiles_.size() - LocalShadowFaces)))
+        return false;
+    const uint32_t base = static_cast<uint32_t>(requested_base);
+    if (requested_base != static_cast<float>(base) || base % LocalShadowFaces != 0)
+        return false;
+    for (uint32_t face = 0; face < LocalShadowFaces; ++face)
+    {
+        const auto& tile = tiles_[base + face];
+        tiles[face][0] = tile.offset.x;
+        tiles[face][1] = tile.offset.y;
+        tiles[face][2] = int32_t(tile.extent.width);
+        tiles[face][3] = 0;
+    }
+    return true;
+}
+
 bool LocalShadowTargets::write_light(uint32_t image, uint32_t index, const LocalLightUniform &value, std::string &error)
 {
     if (image >= image_count_ || index >= targets_[image].constants.size() / uniform_stride_)
         return false;
     LocalLightUniform uniform = value;
-    uniform.shadow_params[2] = 0.f;
-    const float requested_base = value.shadow_params[0];
-    if (value.shadow_params[2] > .5f && requested_base >= 0.f &&
-        requested_base <= static_cast<float>(tiles_.size() - LocalShadowFaces))
-    {
-        const uint32_t base = static_cast<uint32_t>(requested_base);
-        if (requested_base == static_cast<float>(base) && base % LocalShadowFaces == 0)
-        {
-            uniform.shadow_params[2] = value.shadow_params[2];
-            for (uint32_t face = 0; face < LocalShadowFaces; ++face)
-            {
-                const auto& tile = tiles_[base + face];
-                uniform.shadow_tiles[face][0] = tile.offset.x;
-                uniform.shadow_tiles[face][1] = tile.offset.y;
-                uniform.shadow_tiles[face][2] = int32_t(tile.extent.width);
-                uniform.shadow_tiles[face][3] = 0;
-            }
-        }
-    }
+    if (!light_tiles(value, uniform.shadow_tiles))
+        uniform.shadow_params[2] = 0.f;
     return targets_[image].constants.write(VkDeviceSize(index) * uniform_stride_, &uniform, sizeof(uniform), error);
 }
 
@@ -393,6 +386,42 @@ bool LocalShadowTargets::begin_face(const FrameRecordingContext &frame, uint32_t
     return true;
 }
 
+bool LocalShadowTargets::begin_cached_overlay(const FrameRecordingContext& frame, uint32_t slot,
+    uint32_t face_count, std::array<FrameRecordingContext, LocalShadowFaces>& faces) const
+{
+    if (!frame.command_buffer || frame.image_index >= image_count_ || slot >= LocalShadowSlots ||
+        !face_count || face_count > LocalShadowFaces)
+        return false;
+    const VkFramebuffer framebuffer = targets_[frame.image_index].framebuffer;
+    int32_t left = int32_t(atlas_extent_.width), top = int32_t(atlas_extent_.height);
+    int32_t right = 0, bottom = 0;
+    for (uint32_t face = 0; face < face_count; ++face)
+    {
+        const auto& tile = tiles_[slot * LocalShadowFaces + face];
+        if (!tile.extent.width)
+            return false;
+        left = std::min(left, tile.offset.x);
+        top = std::min(top, tile.offset.y);
+        right = std::max(right, tile.offset.x + int32_t(tile.extent.width));
+        bottom = std::max(bottom, tile.offset.y + int32_t(tile.extent.height));
+        auto& recording = faces[face];
+        recording = frame;
+        recording.render_pass = load_pass_;
+        recording.framebuffer = framebuffer;
+        recording.extent = tile.extent;
+        recording.viewport_offset = tile.offset;
+    }
+
+    // Load the copied atlas once. Each caster draw uses its face's viewport
+    // and scissor, so the gaps in the render area retain their depth as well.
+    VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    begin.renderPass = load_pass_;
+    begin.framebuffer = framebuffer;
+    begin.renderArea = {{left, top}, {uint32_t(right - left), uint32_t(bottom - top)}};
+    vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    return true;
+}
+
 namespace
 {
 uint64_t shadow_signature(const float *matrix)
@@ -402,6 +431,15 @@ uint64_t shadow_signature(const float *matrix)
     for (unsigned i = 0; i < 64; ++i)
         hash = (hash ^ bytes[i]) * 1099511628211ull;
     return hash ? hash : 1;
+}
+
+VkImageCopy shadow_tile_copy(const VkRect2D& tile)
+{
+    VkImageCopy copy{};
+    copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+    copy.srcOffset = copy.dstOffset = {tile.offset.x, tile.offset.y, 0};
+    copy.extent = {tile.extent.width, tile.extent.height, 1};
+    return copy;
 }
 } // namespace
 bool LocalShadowTargets::cached_face(uint32_t slot, uint32_t face, const float *matrix) const
@@ -426,21 +464,26 @@ bool LocalShadowTargets::record_cached_face_copy(VkCommandBuffer command, uint32
 {
     if (!caching() || !command || image >= image_count_ || !face_extent(slot, face).width)
         return false;
-    const uint32_t layer = slot * LocalShadowFaces + face;
-    VkImageCopy copy{};
-    copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-    const auto& tile = tiles_[layer];
-    copy.srcOffset = copy.dstOffset = {tile.offset.x, tile.offset.y, 0};
-    copy.extent = {tile.extent.width, tile.extent.height, 1};
+    const VkImageCopy copy = shadow_tile_copy(tiles_[slot * LocalShadowFaces + face]);
     vk_.cmd_copy_image(command, targets_[cache_index_].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         targets_[image].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
     return true;
 }
 
-bool LocalShadowTargets::copy_cached_face(const FrameRecordingContext &frame, uint32_t slot, uint32_t face) const
+bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext &frame, uint32_t slot,
+    uint32_t first_face, uint32_t face_count) const
 {
-    if (!caching() || !frame.command_buffer || frame.image_index >= image_count_ || !face_extent(slot, face).width)
+    if (!caching() || !frame.command_buffer || frame.image_index >= image_count_ || slot >= LocalShadowSlots ||
+        first_face >= LocalShadowFaces || !face_count || face_count > LocalShadowFaces - first_face)
         return false;
+    std::array<VkImageCopy, LocalShadowFaces> regions;
+    for (uint32_t i = 0; i < face_count; ++i)
+    {
+        const auto& tile = tiles_[slot * LocalShadowFaces + first_face + i];
+        if (!tile.extent.width)
+            return false;
+        regions[i] = shadow_tile_copy(tile);
+    }
     VkImageMemoryBarrier barriers[2]{};
     for (unsigned i = 0; i < 2; ++i)
     {
@@ -458,7 +501,8 @@ bool LocalShadowTargets::copy_cached_face(const FrameRecordingContext &frame, ui
                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
                                  VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
-    record_cached_face_copy(frame.command_buffer, frame.image_index, slot, face);
+    vk_.cmd_copy_image(frame.command_buffer, targets_[cache_index_].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        targets_[frame.image_index].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, face_count, regions.data());
     for (unsigned i = 0; i < 2; ++i)
     {
         auto &b = barriers[i];

@@ -5,6 +5,7 @@
 #include "LevelPassGraph.h"
 #include "GpuParticleEmitters.h"
 #include "ObjectVelocityPass.h"
+#include "VulkanSettings.h"
 
 #include "xrParticles/psystem.h"
 #include "xrEngine/device.h"
@@ -13,6 +14,7 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <new>
 
 namespace xray::render::vulkan
 {
@@ -22,6 +24,26 @@ constexpr u32 step_ms = 33;
 constexpr float step_seconds = .033f;
 constexpr u32 enabled = 1u << 2;
 constexpr u32 deferred_stop = 1u;
+
+bool create_particle_indices(BufferResource& buffer, size_t quads, VkDevice device,
+    const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
+    std::string& error)
+{
+    BufferResource replacement;
+    if (!replacement.initialize(device, quads * 6 * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            memory, dispatch, error))
+        return false;
+    std::vector<uint32_t> indices(quads * 6);
+    constexpr uint32_t corners[]{0, 1, 2, 0, 2, 3};
+    for (size_t quad = 0; quad < quads; ++quad)
+        for (size_t corner = 0; corner < 6; ++corner)
+            indices[quad * 6 + corner] = uint32_t(quad * 4) + corners[corner];
+    if (!replacement.write(0, indices.data(), indices.size() * sizeof(uint32_t), error))
+        return false;
+    buffer = std::move(replacement);
+    return true;
+}
 
 void bounds(vis_data& vis, const Fvector& position)
 {
@@ -163,7 +185,7 @@ bool VulkanParticleEffect::needs_dynamic_occluder_mask(bool hud, bool gpu_draw_a
     // this frame's Hi-Z pyramid has been built. Their depth writes therefore
     // cannot become occluders in that pyramid.
     const bool depth_writing_world = !hud && !screen_set_ && material_ && !distortion_ && blend_mode_ == 0;
-    if (!depth_writing_world) return false;
+    if (!depth_writing_world || mobile_vulkan_quality.particle_draw_percent == 0) return false;
     if (gpu_draw_active && gpu_draw_compatible()) return true;
     return effect_ >= 0 && PAPI::ParticleManager()->GetParticlesCount(effect_) != 0;
 }
@@ -182,9 +204,53 @@ void VulkanParticleEffect::invalidate_dynamic_occluder_history(uint32_t frame_in
     buffers.dynamic_occluder_index_count = 0;
     buffers.particle_motion_ready = false;
     buffers.particle_motion_index_count = 0;
+    buffers.prepared_for_color = false;
     buffers.particle_frame = 0;
     buffers.rendered_particle_ids.clear();
-    buffers.particle_vertices.clear();
+    buffers.largest_rendered_id = 0;
+    buffers.particle_indices.clear();
+}
+
+const ParticleSpriteVertex* VulkanParticleEffect::Buffers::vertex_data() const
+{
+    return shared_vertices ? shared_vertices : scratch.data();
+}
+
+const ParticleSpriteVertex* VulkanParticleEffect::Buffers::history_quad(uint64_t id, size_t index) const
+{
+    if (!id || id > largest_rendered_id)
+        return nullptr;
+    if (index < rendered_particle_ids.size() && rendered_particle_ids[index] == id)
+        return vertex_data() + index * 4;
+    if (particle_indices.empty())
+    {
+        particle_indices.reserve(rendered_particle_ids.size());
+        for (uint32_t i = 0; i < rendered_particle_ids.size(); ++i)
+            if (rendered_particle_ids[i])
+                particle_indices.emplace_back(rendered_particle_ids[i], i);
+        std::sort(particle_indices.begin(), particle_indices.end());
+    }
+    const auto found = std::lower_bound(particle_indices.begin(), particle_indices.end(), id,
+        [](const auto& entry, uint64_t sought) { return entry.first < sought; });
+    return found != particle_indices.end() && found->first == id ? vertex_data() + size_t(found->second) * 4 : nullptr;
+}
+
+void VulkanParticleEffect::Buffers::build_previous_vertices(const Buffers* previous)
+{
+    previous_scratch.resize(rendered_particle_ids.size() * 4);
+    for (size_t particle = 0; particle < rendered_particle_ids.size(); ++particle)
+    {
+        const uint64_t id = rendered_particle_ids[particle];
+        const ParticleSpriteVertex* matching_quad = previous ? previous->history_quad(id, particle) : nullptr;
+        for (size_t corner = 0; corner < 4; ++corner)
+        {
+            const size_t index = particle * 4 + corner;
+            ParticleHistoryVertex& vertex = previous_scratch[index];
+            const auto& source = matching_quad ? matching_quad[corner] : vertex_data()[index];
+            std::copy_n(source.position, 3, vertex.position);
+            vertex.history_valid = matching_quad ? 1.f : -1.f;
+        }
+    }
 }
 
 bool VulkanParticleEffect::record_dynamic_occluder_mask(const FrameRecordingContext& frame,
@@ -200,32 +266,11 @@ bool VulkanParticleEffect::record_dynamic_occluder_mask(const FrameRecordingCont
         return false;
     const Buffers* previous = history_valid ? &buffers_[frame.frame_index ^ 1u] : nullptr;
     if (previous && previous->particle_frame + 1 != Device.dwFrame) previous = nullptr;
-    auto& previous_vertices = buffers.previous_scratch;
-    previous_vertices.resize(buffers.scratch.size());
-    for (size_t particle = 0; particle < buffers.rendered_particle_ids.size(); ++particle)
-    {
-        const uint64_t id = buffers.rendered_particle_ids[particle];
-        const std::array<std::array<float, 3>, 4>* previous_particle = nullptr;
-        if (previous && id)
-        {
-            const auto found = previous->particle_vertices.find(id);
-            if (found != previous->particle_vertices.end()) previous_particle = &found->second;
-        }
-        const bool matched = previous_particle != nullptr;
-        for (size_t corner = 0; corner < 4; ++corner)
-        {
-            LevelVertex vertex = buffers.scratch[particle * 4 + corner];
-            if (matched)
-                std::copy((*previous_particle)[corner].begin(), (*previous_particle)[corner].end(), vertex.position);
-            // This otherwise unused component tells the particle shader whether the
-            // previous PAPI slot belonged to the same particle.
-            vertex.normal[0] = matched ? 1.f : -1.f;
-            previous_vertices[particle * 4 + corner] = vertex;
-        }
-    }
+    buffers.build_previous_vertices(previous);
+    const auto& previous_vertices = buffers.previous_scratch;
     std::string error;
     if (!buffers.previous_vertices.write(0, previous_vertices.data(),
-            previous_vertices.size() * sizeof(LevelVertex), error))
+            previous_vertices.size() * sizeof(ParticleHistoryVertex), error))
         return false;
     float base_rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
     if (matrices_.enabled[0])
@@ -245,7 +290,8 @@ bool VulkanParticleEffect::prepare_motion_geometry(const FrameRecordingContext& 
     const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud,
     bool gpu_draw_active, std::string& error)
 {
-    if (hud || (!gpu_draw_active && !material_) || (gpu_draw_active && gpu_draw_compatible())) return true;
+    if (hud || mobile_vulkan_quality.particle_draw_percent == 0 ||
+        (!gpu_draw_active && !material_) || (gpu_draw_active && gpu_draw_compatible())) return true;
     if (!screen_set_ && !distortion_ && blend_mode_ == 0) return true;
     const GeometryPhase phase = distortion_ ? GeometryPhase::Distortion : GeometryPhase::Transparent;
     return record(frame, pass, mvp, right, up, hud, error, phase, true);
@@ -254,7 +300,8 @@ bool VulkanParticleEffect::prepare_motion_geometry(const FrameRecordingContext& 
 bool VulkanParticleEffect::record_particle_motion(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
     const float (&mvp)[16], const float (&previous_mvp)[16], bool history_valid, bool hud, bool gpu_draw_active)
 {
-    if (hud || !material_ || (!screen_set_ && !distortion_ && blend_mode_ == 0) ||
+    if (hud || mobile_vulkan_quality.particle_draw_percent == 0 || !material_ ||
+        (!screen_set_ && !distortion_ && blend_mode_ == 0) ||
         (gpu_draw_active && gpu_draw_compatible()) || effect_ < 0 ||
         PAPI::ParticleManager()->GetParticlesCount(effect_) == 0) return true;
     if (frame.frame_index >= buffers_.size()) return false;
@@ -264,30 +311,11 @@ bool VulkanParticleEffect::record_particle_motion(const FrameRecordingContext& f
     const Buffers* previous = history_valid ? &buffers_[frame.frame_index ^ 1u] : nullptr;
     if (previous && (!previous->particle_motion_ready || previous->particle_frame + 1 != Device.dwFrame))
         previous = nullptr;
-    auto& previous_vertices = buffers.previous_scratch;
-    previous_vertices.resize(buffers.scratch.size());
-    for (size_t particle = 0; particle < buffers.rendered_particle_ids.size(); ++particle)
-    {
-        const uint64_t id = buffers.rendered_particle_ids[particle];
-        const std::array<std::array<float, 3>, 4>* previous_particle = nullptr;
-        if (previous && id)
-        {
-            const auto found = previous->particle_vertices.find(id);
-            if (found != previous->particle_vertices.end()) previous_particle = &found->second;
-        }
-        const bool matched = previous_particle != nullptr;
-        for (size_t corner = 0; corner < 4; ++corner)
-        {
-            LevelVertex vertex = buffers.scratch[particle * 4 + corner];
-            if (matched)
-                std::copy((*previous_particle)[corner].begin(), (*previous_particle)[corner].end(), vertex.position);
-            vertex.normal[0] = matched ? 1.f : -1.f;
-            previous_vertices[particle * 4 + corner] = vertex;
-        }
-    }
+    buffers.build_previous_vertices(previous);
+    const auto& previous_vertices = buffers.previous_scratch;
     std::string error;
     if (!buffers.previous_vertices.write(0, previous_vertices.data(),
-            previous_vertices.size() * sizeof(LevelVertex), error)) return false;
+            previous_vertices.size() * sizeof(ParticleHistoryVertex), error)) return false;
     float base_rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
     if (matrices_.enabled[0])
     {
@@ -357,17 +385,21 @@ bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMem
         if (distortion_) break;
         RenderPassGraph graph;
         const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
-        if (!build_render_pass_graph({RenderConsumer::Particle,
+        const SurfaceMode mode = hud ? SurfaceMode::Opaque :
+            deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent;
+        const bool built = build_render_pass_graph({RenderConsumer::Particle,
                 deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
-                hud, false, false, false, 0, blend_mode_, 0, false, -1, screen_set_}, graph, error) ||
-            !pass.request_game_pipeline(graph.passes[0].vertex, graph.passes[0].fragment,
-                hud ? SurfaceMode::Opaque : deferred_set ? SurfaceMode::AlphaTest :
-                    SurfaceMode::Transparent, hud, false, error))
+                hud, false, false, false, 0, blend_mode_, 0, false, -1, screen_set_}, graph, error);
+        auto& node = graph.passes[0];
+        if (!built ||
+            (!pass.require_game_pipeline(node.vertex.c_str(), node.fragment.c_str(), mode, hud, false, error) &&
+                !pass.request_game_pipeline(node.vertex, node.fragment, mode, hud, false, error)))
         {
             error = "particle '" + def_->name + "' pass=" + (hud ? "HUD" : "world") + ": " + error;
             release_gpu();
             return false;
         }
+        shaders_[hud] = {std::move(node.vertex), std::move(node.fragment)};
     }
     if (!textures.material(def_->texture, pass, material_, error,
             (definition.class_name == "S_SET   " || definition.class_name == "PARTICLE") &&
@@ -384,6 +416,9 @@ void VulkanParticleEffect::release_gpu()
 {
     for (auto& buffers : buffers_)
     {
+        buffers.prepared_for_color = false;
+        buffers.particle_motion_ready = false;
+        buffers.shared_vertices = nullptr;
         buffers.vertices.destroy();
         buffers.indices.destroy();
         buffers.capacity = 0;
@@ -391,6 +426,8 @@ void VulkanParticleEffect::release_gpu()
     if (material_ && textures_ && pass_)
         textures_->release_material(material_, *pass_);
     material_ = VK_NULL_HANDLE;
+    shaders_ = {};
+    transparent_pipeline_ = {};
     textures_ = nullptr;
     pass_ = nullptr;
     device_ = VK_NULL_HANDLE;
@@ -426,6 +463,7 @@ void VulkanParticleEffect::project_water_center(Fvector& center) const
 void VulkanParticleEffect::Play()
 {
     if (effect_ < 0 || actions_ < 0) return;
+    ++geometry_revision_;
     elapsed_ = 0.f;
     remainder_ = 0;
     deferred_ = false;
@@ -441,6 +479,7 @@ void VulkanParticleEffect::Play()
 void VulkanParticleEffect::Stop(BOOL deferred)
 {
     if (effect_ < 0 || actions_ < 0) return;
+    ++geometry_revision_;
     PAPI::ParticleManager()->StopEffect(effect_, actions_, deferred != FALSE);
     if (gpu_emitters_)
     {
@@ -462,6 +501,8 @@ void VulkanParticleEffect::OnFrame(u32 dt)
     remainder_ = std::min<u32>(remainder_ + std::min<u32>(dt, 1000), 1000);
     const u32 steps = std::min<u32>(remainder_ / step_ms, 3);
     remainder_ %= step_ms;
+    if (steps)
+        ++geometry_revision_;
     for (u32 i = 0; i < steps; ++i)
     {
         if (def_->time_limit >= 0.f && !deferred_ && (elapsed_ += step_seconds) > def_->time_limit)
@@ -514,59 +555,83 @@ void VulkanParticleEffect::OnFrame(u32 dt)
 
 bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const DeferredPass& pass,
     const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud, std::string& error,
-    GeometryPhase phase, bool prepare_only)
+    GeometryPhase phase, bool prepare_only, ParticleForwardUpload* upload)
 {
-    if (frame.frame_index < buffers_.size())
-    {
-        buffers_[frame.frame_index].dynamic_occluder_ready = false;
-        buffers_[frame.frame_index].dynamic_occluder_index_count = 0;
-        buffers_[frame.frame_index].particle_motion_ready = false;
-        buffers_[frame.frame_index].particle_motion_index_count = 0;
-    }
-    if (!material_ || !device_) return true;
+    const int draw_percent = mobile_vulkan_quality.particle_draw_percent;
+    if (!material_ || !device_ || draw_percent == 0) return true;
     // Refraction samples a snapshot of the completed transparent world.
-    // Ordinary geometry phases must not consume the earlier opaque snapshot.
+    // Skipped phases must preserve geometry prepared for the matching color pass.
     if (distortion_ ? (hud ? phase != GeometryPhase::Transparent && phase != GeometryPhase::Hud
                           : phase != GeometryPhase::Distortion)
                     : phase == GeometryPhase::Distortion) return true;
-    const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
     if (!distortion_ && !particle_records_in_phase(hud, screen_set_, blend_mode_, phase)) return true;
+    const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
+    if (frame.frame_index < buffers_.size())
+    {
+        auto& buffers = buffers_[frame.frame_index];
+        const auto same_axis = [](const Fvector& a, const Fvector& b) {
+            return a.x == b.x && a.y == b.y && a.z == b.z;
+        };
+        // The velocity pass has already uploaded the billboard vertices for this view.
+        if (!upload && !prepare_only && !hud && buffers.prepared_for_color &&
+            buffers.particle_motion_ready &&
+            buffers.particle_frame == Device.dwFrame && buffers.prepared_revision == geometry_revision_ &&
+            buffers.prepared_phase == phase && same_axis(buffers.prepared_right, right) &&
+            same_axis(buffers.prepared_up, up))
+            return record_prepared(frame, pass, mvp, buffers, hud, phase);
+        buffers.prepared_for_color = false;
+        buffers.dynamic_occluder_ready = false;
+        buffers.dynamic_occluder_index_count = 0;
+        buffers.particle_motion_ready = false;
+        buffers.particle_motion_index_count = 0;
+    }
     PAPI::Particle* particles = nullptr;
     u32 count = 0;
     PAPI::ParticleManager()->GetParticles(effect_, particles, count);
     if (!count) return true;
     if (!particles || frame.frame_index >= buffers_.size() || count > def_->max_particles)
     { error = "invalid particle frame/count"; return false; }
+    // Limit billboards and motion geometry together. Effect simulation and
+    // particle callbacks keep their original counts and timing.
+    if (draw_percent < 100)
+        count = (count * draw_percent + 99) / 100;
     auto& buffers = buffers_[frame.frame_index];
-    if (count > buffers.capacity)
+    if (!upload && count > buffers.capacity)
     {
         // FrameContext waited for this frame slot's fence before invoking the recorder.
         const size_t capacity = std::min<size_t>(def_->max_particles,
             std::max<size_t>(count, buffers.capacity ? buffers.capacity * 2 : 16));
         BufferResource vertices, previous_vertices, indices;
-        if (!vertices.initialize(device_, capacity * 4 * sizeof(LevelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        if (!vertices.initialize(device_, capacity * 4 * sizeof(ParticleSpriteVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 memory_, dispatch_, error) ||
-            !previous_vertices.initialize(device_, capacity * 4 * sizeof(LevelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            !previous_vertices.initialize(device_, capacity * 4 * sizeof(ParticleHistoryVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 memory_, dispatch_, error) ||
-            !indices.initialize(device_, capacity * 6 * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                memory_, dispatch_, error)) return false;
-        std::vector<uint32_t> quad_indices(capacity * 6);
-        constexpr uint32_t corners[]{0, 1, 2, 0, 2, 3};
-        for (size_t particle = 0; particle < capacity; ++particle)
-            for (size_t corner = 0; corner < 6; ++corner)
-                quad_indices[particle * 6 + corner] = uint32_t(particle * 4) + corners[corner];
-        if (!indices.write(0, quad_indices.data(), quad_indices.size() * sizeof(uint32_t), error))
+            !create_particle_indices(indices, capacity, device_, memory_, dispatch_, error))
             return false;
         buffers.vertices = std::move(vertices);
         buffers.previous_vertices = std::move(previous_vertices);
         buffers.indices = std::move(indices);
         buffers.capacity = capacity;
+        buffers.scratch.resize(capacity * 4);
     }
-    auto &vertices = buffers.scratch;
-    vertices.resize(count * 4);
+    buffers.particle_frame = 0;
+    buffers.particle_indices.clear();
+    auto* vertices = buffers.scratch.data();
+    buffers.shared_vertices = nullptr;
+    if (upload)
+    {
+        vertices = upload->append(*this, mvp, count, error);
+        if (!vertices)
+            return false;
+        buffers.shared_vertices = vertices;
+    }
+    const bool align_to_water = water_contact_ && !hud;
+    const bool align_to_velocity = !align_to_water && (def_->flags & (1u << 15));
+    const bool scale_with_velocity = def_->flags & (1u << 18);
+    const auto water_basis = align_to_water ? particle_face_basis(water_plane_normal(water_plane_)) : ParticleSpriteBasis{};
+    const float du = def_->frame_size[0], dv = def_->frame_size[1];
     for (u32 i = 0; i < count; ++i)
     {
         const auto& p = particles[i];
@@ -574,18 +639,16 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
         float sx = p.size.x * .5f, sy = p.size.y * .5f;
         Fvector sprite_right=right,sprite_up=up;
         const Fvector velocity{p.vel.x,p.vel.y,p.vel.z};
-        const float speed=velocity.magnitude();
-        if(def_->flags & (1u<<18))
+        const float speed = align_to_velocity || scale_with_velocity ? velocity.magnitude() : 0.f;
+        if (scale_with_velocity)
         { sx+=speed*def_->velocity_scale[0];sy+=speed*def_->velocity_scale[1]; }
-        if (water_contact_ && !hud)
+        if (align_to_water)
         {
             project_water_center(center);
-            const auto normal = water_plane_normal(water_plane_);
-            const auto basis = particle_face_basis(normal);
-            sprite_right.set(basis.right[0], basis.right[1], basis.right[2]);
-            sprite_up.set(basis.up[0], basis.up[1], basis.up[2]);
+            sprite_right.set(water_basis.right[0], water_basis.right[1], water_basis.right[2]);
+            sprite_up.set(water_basis.up[0], water_basis.up[1], water_basis.up[2]);
         }
-        else if (def_->flags & (1u << 15))
+        else if (align_to_velocity)
         {
             if (speed < EPS_S && (def_->flags & (1u << 20)))
             {
@@ -617,41 +680,33 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
         }
         const auto [u0, v0] = particle_sprite_uv_origin(p.frame, def_->frame_count,
             def_->frame_columns, def_->frame_size);
-        const float du = def_->frame_size[0], dv = def_->frame_size[1];
+        const float sine = std::sin(p.rot.x), cosine = std::cos(p.rot.x);
+        // FVF::LIT sends the simulation's ARGB tint to the particle shader.
+        const std::array<uint8_t, 4> tint{uint8_t(p.color >> 16), uint8_t(p.color >> 8),
+            uint8_t(p.color), uint8_t(p.color >> 24)};
 
         for (u32 corner = 0; corner < 4; ++corner)
         {
-            const auto sprite = particle_sprite_corner(corner, sx, sy, p.rot.x);
+            const auto sprite = particle_sprite_corner(corner, sx, sy, sine, cosine);
             auto& v = vertices[i * 4 + corner];
             const float rotated_x = sprite.right, rotated_y = sprite.up;
             v.position[0] = center.x + sprite_right.x * rotated_x + sprite_up.x * rotated_y;
             v.position[1] = center.y + sprite_right.y * rotated_x + sprite_up.y * rotated_y;
             v.position[2] = center.z + sprite_right.z * rotated_x + sprite_up.z * rotated_y;
-            v.normal[0] = 0.f; v.normal[1] = 1.f; v.normal[2] = 0.f;
             v.uv[0] = u0 + sprite.u * du;
             v.uv[1] = v0 + sprite.v * dv;
-            // FVF::LIT sends the simulation's ARGB tint to the particle
-            // shader. Ignoring it turns a translucent muzzle sprite into a
-            // large opaque patch and loses its animated fade-out.
-            v.baked[0] = float((p.color >> 16) & 255) / 255.f;
-            v.baked[1] = float((p.color >> 8) & 255) / 255.f;
-            v.baked[2] = float(p.color & 255) / 255.f;
-            v.baked[3] = float((p.color >> 24) & 255) / 255.f;
+            std::copy(tint.begin(), tint.end(), v.baked);
         }
     }
-    if (!buffers.vertices.write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error))
+    if (!upload && !buffers.vertices.write(0, vertices, size_t(count) * 4 * sizeof(ParticleSpriteVertex), error))
         return false;
     buffers.rendered_particle_ids.resize(count);
-    buffers.particle_vertices.clear();
+    buffers.largest_rendered_id = 0;
     for (u32 i = 0; i < count; ++i)
     {
         const uint64_t id = i < particle_ids_.size() ? particle_ids_[i] : 0;
         buffers.rendered_particle_ids[i] = id;
-        if (!id) continue;
-        std::array<std::array<float, 3>, 4> snapshot{};
-        for (size_t corner = 0; corner < 4; ++corner)
-            std::copy_n(vertices[i * 4 + corner].position, 3, snapshot[corner].data());
-        buffers.particle_vertices.emplace(id, std::move(snapshot));
+        buffers.largest_rendered_id = std::max(buffers.largest_rendered_id, id);
     }
     buffers.particle_frame = Device.dwFrame;
     if (deferred_set)
@@ -661,26 +716,141 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
     }
     buffers.particle_motion_ready = true;
     buffers.particle_motion_index_count = count * 6;
-    if (prepare_only) return true;
+    if (prepare_only)
+    {
+        buffers.prepared_for_color = !hud;
+        buffers.prepared_revision = geometry_revision_;
+        buffers.prepared_phase = phase;
+        buffers.prepared_right = right;
+        buffers.prepared_up = up;
+        return true;
+    }
+    return upload || record_prepared(frame, pass, mvp, buffers, hud, phase);
+}
+
+bool VulkanParticleEffect::record_prepared(const FrameRecordingContext& frame, const DeferredPass& pass,
+    const float (&mvp)[16], const Buffers& buffers, bool hud, GeometryPhase phase) const
+{
+    const uint32_t indices = buffers.particle_motion_index_count;
     if (distortion_)
         return pass.record_distortion(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_, phase == GeometryPhase::Distortion);
-    RenderPassGraph graph;
-    if (!build_render_pass_graph({RenderConsumer::Particle,
-            deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
-            hud, false, false, false, 0, blend_mode_, 0, false, -1, screen_set_}, graph, error)) return false;
-    const auto& node = graph.passes[0];
-    const char* vertex = node.vertex.c_str();
-    const char* fragment = node.fragment.c_str();
+            indices, mvp, material_, phase == GeometryPhase::Distortion);
+    const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
+    const auto& shaders = shaders_[hud];
+    const char* vertex = shaders.vertex.c_str();
+    const char* fragment = shaders.fragment.c_str();
     return deferred_set ? pass.record_geometry(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_, SurfaceMode::AlphaTest, 0, vertex, fragment,
+            indices, mvp, material_, SurfaceMode::AlphaTest, 0, vertex, fragment,
             float(alpha_ref_) / 255.f, nullptr, 1.f, nullptr, nullptr, 0, &matrices_) :
         hud ? pass.record_hud(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_, 0, vertex, fragment, float(alpha_ref_) / 255.f,
+            indices, mvp, material_, 0, vertex, fragment, float(alpha_ref_) / 255.f,
             nullptr, 0, &matrices_) :
-        pass.record_transparent(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_, 0, vertex, fragment, nullptr, float(alpha_ref_) / 255.f,
-            nullptr, 1.f, 0, &matrices_);
+        record_forward(frame, pass, mvp, buffers.vertices.handle(), buffers.indices.handle(), indices, 0);
+}
+
+bool VulkanParticleEffect::record_forward(const FrameRecordingContext& frame, const DeferredPass& pass,
+    const float (&mvp)[16], VkBuffer vertices, VkBuffer indices, uint32_t index_count, int32_t vertex_base) const
+{
+    const auto& shaders = shaders_[false];
+    return pass.record_transparent(frame, vertices, indices, index_count, mvp, material_, 0,
+        shaders.vertex.c_str(), shaders.fragment.c_str(), nullptr, float(alpha_ref_) / 255.f,
+        nullptr, 1.f, vertex_base, &matrices_, 0, VK_NULL_HANDLE, 0, &transparent_pipeline_);
+}
+
+void ParticleForwardUpload::begin()
+{
+    page_index_ = 0;
+    if (!pages_.empty())
+        pages_.front().used = 0;
+    vertices_used_ = 0;
+    max_quads_ = 0;
+    packets_.clear();
+    draw_ends_.clear();
+}
+
+ParticleSpriteVertex* ParticleForwardUpload::append(const VulkanParticleEffect& effect,
+    const float (&mvp)[16], uint32_t count, std::string& error)
+{
+    const size_t vertex_count = size_t(count) * 4;
+    if (!pages_.empty() && pages_[page_index_].used &&
+        vertex_count > pages_[page_index_].capacity() - pages_[page_index_].used)
+    {
+        ++page_index_;
+        if (page_index_ < pages_.size())
+            pages_[page_index_].used = 0;
+    }
+    if (page_index_ == pages_.size())
+        pages_.emplace_back();
+    auto& page = pages_[page_index_];
+    if (vertex_count > page.capacity())
+    {
+        // A page is replaced only before it has any geometry in this frame
+        // slot. The frame fence has retired its previous commands.
+        constexpr size_t default_page_vertices = 16384;
+        const size_t capacity = std::max(vertex_count, default_page_vertices);
+        VertexPage replacement;
+        constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        const auto allocate = [&](VkMemoryPropertyFlags flags) {
+            return replacement.buffer.initialize(effect.device_, capacity * sizeof(ParticleSpriteVertex),
+                VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, flags, effect.memory_, effect.dispatch_, error);
+        };
+        // Small CPU stores are expensive through an uncached mapping. Keep
+        // the original bulk upload on devices without cached vertex memory.
+        if (allocate(host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT))
+            replacement.mapped = ::new (replacement.buffer.mapped_data()) ParticleSpriteVertex[capacity];
+        else
+        {
+            if (!allocate(host))
+                return nullptr;
+            replacement.scratch.resize(capacity);
+        }
+        page = std::move(replacement);
+    }
+    auto* vertices = page.data() + page.used;
+    auto& packet = packets_.emplace_back();
+    packet.effect = &effect;
+    std::copy(std::begin(mvp), std::end(mvp), packet.mvp);
+    packet.vertices = page.buffer.handle();
+    packet.quads = count;
+    packet.vertex_base = static_cast<int32_t>(page.used);
+    page.used += vertex_count;
+    vertices_used_ += vertex_count;
+    max_quads_ = std::max(max_quads_, count);
+    return vertices;
+}
+
+bool ParticleForwardUpload::finish_upload(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
+    const BufferResourceDispatch& dispatch, std::string& error)
+{
+    for (size_t i = 0; i < pages_used(); ++i)
+    {
+        auto& page = pages_[i];
+        if (!page.mapped && !page.buffer.write(0, page.scratch.data(),
+                page.used * sizeof(ParticleSpriteVertex), error))
+            return false;
+    }
+    return max_quads_ * 6 * sizeof(uint32_t) <= indices_.size() ||
+        create_particle_indices(indices_, std::max<size_t>(max_quads_, indices_.size() / (3 * sizeof(uint32_t))),
+            device, memory, dispatch, error);
+}
+
+size_t ParticleForwardUpload::cached_pages_used() const
+{
+    const auto end = pages_.begin() + pages_used();
+    return std::count_if(pages_.begin(), end, [](const auto& page) { return page.mapped != nullptr; });
+}
+
+bool ParticleForwardUpload::record(const FrameRecordingContext& frame, const DeferredPass& pass, size_t draw) const
+{
+    const size_t end = draw_ends_[draw];
+    for (size_t i = draw ? draw_ends_[draw - 1] : 0; i < end; ++i)
+    {
+        const auto& packet = packets_[i];
+        if (!packet.effect->record_forward(frame, pass, packet.mvp, packet.vertices, indices_.handle(),
+                packet.quads * 6, packet.vertex_base))
+            return false;
+    }
+    return true;
 }
 
 VulkanParticleGroup::VulkanParticleGroup(std::shared_ptr<const ParticleCatalog> catalog,
@@ -936,12 +1106,13 @@ void VulkanParticleGroup::SetHudMode(BOOL value)
 bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const DeferredPass& pass,
     const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud, std::string& error,
     GeometryPhase phase, int priority_filter, const std::function<bool(VulkanParticleEffect&)>& gpu_record,
-    const std::function<bool(VulkanParticleEffect&, VulkanParticleEffect&)>& gpu_child_record)
+    const std::function<bool(VulkanParticleEffect&, VulkanParticleEffect&)>& gpu_child_record,
+    ParticleForwardUpload* upload)
 {
     for (auto& effect : effects_)
         if ((priority_filter < 0 || effect->priority() == priority_filter) &&
             !(gpu_record && gpu_record(*effect)) &&
-            !effect->record(frame, pass, mvp, right, up, hud, error, phase)) return false;
+            !effect->record(frame, pass, mvp, right, up, hud, error, phase, false, upload)) return false;
     struct DrawnChild { size_t root; std::string name; bool handled; };
     std::vector<DrawnChild> drawn;
     for (auto& child : triggered_)
@@ -960,7 +1131,7 @@ bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const Defer
             }
             else handled = found->handled;
         }
-        if (!handled && !child.effect->record(frame, pass, mvp, right, up, hud, error, phase)) return false;
+        if (!handled && !child.effect->record(frame, pass, mvp, right, up, hud, error, phase, false, upload)) return false;
     }
     return true;
 }

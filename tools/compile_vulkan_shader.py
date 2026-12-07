@@ -149,20 +149,20 @@ def _shader_metadata(variant, spirv_data, source_metadata=None):
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def _compile(variant, dxc, temporary, compiler="dxc"):
+def _compile(variant, dxc, temporary, compiler="dxc", target_env="vulkan1.0"):
     source = variant["source"]
     if compiler == "glslc":
         stage = {"vs": "vertex", "ps": "fragment", "cs": "compute",
                  "gs": "geometry", "hs": "tesscontrol", "ds": "tesseval"}[variant["stage"]]
         command = [dxc, "-x", "hlsl", "-fauto-combined-image-sampler", f"-fshader-stage={stage}",
-                   f"-fentry-point={variant['entry']}", "--target-env=vulkan1.0",
+                   f"-fentry-point={variant['entry']}", f"--target-env={target_env}",
                    "-o", str(temporary), str(source)]
         for directory in [source.parent, *variant["includes"]]:
             command += ["-I", str(directory)]
         for definition in variant["defines"]:
             command += [f"-D{definition}"]
     else:
-        command = [dxc, "-spirv", "-fspv-target-env=vulkan1.0", "-Zpr",
+        command = [dxc, "-spirv", f"-fspv-target-env={target_env}", "-Zpr",
                    "-T", f"{variant['stage']}_6_0", "-E", variant["entry"],
                    "-Fo", str(temporary), str(source)]
         for directory in [source.parent, *variant["includes"]]:
@@ -191,6 +191,7 @@ def compile_shader(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dxc", default=os.environ.get("DXC", "dxc"))
     parser.add_argument("--compiler", choices=("dxc", "glslc"), default="dxc")
+    parser.add_argument("--target-env", choices=("vulkan1.0", "vulkan1.1"), default="vulkan1.0")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--stage", choices=STAGES)
@@ -234,7 +235,7 @@ def compile_shader(argv=None):
             temporary_paths.extend((temporary, metadata_temporary))
             pending.append((temporary, output, metadata_temporary, Path(str(output) + ".meta")))
             source_metadata = _shader_source_metadata(variant)
-            status = _compile(variant, args.dxc, temporary, args.compiler)
+            status = _compile(variant, args.dxc, temporary, args.compiler, args.target_env)
             if status:
                 return status
             if source_metadata != _shader_source_metadata(variant):

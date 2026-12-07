@@ -11,10 +11,22 @@
 #include "xrCore/Animation/Bone.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 
 namespace xray::render::vulkan
 {
+SlideWindow GpuModel::Mesh::raster_window(float lod, bool allow_generated) const
+{
+    if (allow_generated && skinned_lod)
+    {
+        const auto generated = select_skinned_lod_window(generated_lod, lod);
+        if (generated.index_count)
+            return generated;
+    }
+    return select_slide_window(geometry.windows, lod, index_count());
+}
+
 bool make_model_ray_batch(VkDeviceAddress blas, const VkTransformMatrixKHR& transform,
     const std::vector<RayModelGeometry>& geometries, const std::vector<RayModelTextureSlots>& slots,
     RayGeometryBatch& result, std::string& error)
@@ -348,6 +360,18 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         if (!ray_usage)
             upload_path = BufferUploadPath::PreferUnifiedMemory;
 #endif
+        mesh.full_index_count = static_cast<uint32_t>(mesh.geometry.indices.size());
+        if (skinned_lod && animated && !mesh.secondary_opaque && !mesh.wallmark &&
+            mesh.geometry.mode == SurfaceMode::Opaque && !(tessellation_enabled && definition.tessellation))
+        {
+            const auto begin = std::chrono::steady_clock::now();
+            mesh.generated_lod = append_skinned_lod_windows(mesh.geometry);
+            if (mesh.generated_lod[0].index_count || mesh.generated_lod[1].index_count)
+                Msg("[renderer-vulkan] model.skinned-lod.build texture='%s' triangles=%u/%u/%u ms=%.3f",
+                    texture.c_str(), mesh.full_index_count / 3, mesh.generated_lod[0].index_count / 3,
+                    mesh.generated_lod[1].index_count / 3,
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        }
         if (!(mesh.surface ? surface_ready
               : mesh.environment
                   ? textures.environment_material(texture, {}, definition.environment_texture, true, pass,
@@ -538,9 +562,11 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             }
         }
         const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
-        const SlideWindow window = select_slide_window(mesh.geometry.windows, lod, mesh.index_count());
+        const SlideWindow window = mesh.raster_window(lod, phase != GeometryPhase::Hud);
         if (!window.index_count)
             continue;
+        if (window.offset >= mesh.full_index_count)
+            pass.count_skinned_lod_savings((mesh.full_index_count - window.index_count) / 3);
         if (gpu_skinning)
         {
             const bool hud = phase == GeometryPhase::Hud;
@@ -586,7 +612,8 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             const std::string &vertex_name = node.vertex;
             const char *fragment_name = node.fragment.c_str();
             if (!pass.record_skinned(frame, mesh.skinned_vertices.handle(), mesh.indices.handle(), window.index_count,
-                                     mvp, mesh.material, descriptor, hud ? SurfaceMode::Opaque : draw_mode, hud,
+                                     mvp, mesh.material, descriptor, static_cast<uint32_t>(bones),
+                                     hud ? SurfaceMode::Opaque : draw_mode, hud,
                                      window.offset, vertex_name.c_str(), fragment_name,
                                      mesh.wallmark ? std::clamp(opacity, 0.f, 1.f) : float(mesh.alpha_ref) / 255.f,
                                      normal_rows, mesh.detail_scale, mesh.environment ? camera : nullptr,
@@ -740,7 +767,7 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
             mesh.secondary_opaque)
             continue;
         const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
-        const SlideWindow window = select_slide_window(mesh.geometry.windows, lod, mesh.index_count());
+        const SlideWindow window = mesh.raster_window(lod);
         if (!window.index_count)
             continue;
         const bool cutout = mesh.geometry.mode == SurfaceMode::AlphaTest;
@@ -899,7 +926,7 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
             vertices = mesh.skinned_vertices.handle();
         }
         const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
-        const auto window = select_slide_window(mesh.geometry.windows, lod, mesh.index_count());
+        const auto window = mesh.raster_window(lod);
         if (!window.index_count)
             continue;
         const Mesh::ClusterWindow* cluster_window = window_index < mesh.cluster_lod_windows.size()
@@ -907,10 +934,10 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
         if (!skinned && world_transform && cluster_window && mesh.cluster_indices.handle() &&
             !cluster_window->data.clusters.empty())
         {
-            const std::array<float, 3> camera_position{
-                Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
+            const auto view = frame.shadow_lod_view.value_or(FrameRecordingContext::ShadowLodView{
+                {Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z}, Device.fFOV});
             const ClusterLodSelection selection = select_cluster_lod(cluster_window->data,
-                frame.extent, mvp, world_transform, camera_position, Device.fFOV);
+                frame.extent, mvp, world_transform, view.origin, view.fov);
             if (selection.disposition == ClusterLodDisposition::FullyCulled)
                 continue;
             bool valid_cluster_draws = selection.disposition == ClusterLodDisposition::UseClusters;

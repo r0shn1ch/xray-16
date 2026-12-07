@@ -106,16 +106,31 @@ bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
 }
 bool StorageComputePass::record(VkCommandBuffer command, uint32_t slot,
     const std::vector<VkDescriptorBufferInfo>& buffers, const void* constants,
-    uint32_t groups_x, uint32_t groups_y, std::string& error, VkDescriptorSet external_set) const
+    uint32_t groups_x, uint32_t groups_y, std::string& error, VkDescriptorSet external_set,
+    OutputBarrier output) const
 {
-    return record_mixed(command, slot, buffers, {}, constants, groups_x, groups_y, error, external_set);
+    return record_mixed(command, slot, buffers, {}, constants, groups_x, groups_y, error,
+        external_set, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, output);
 }
 
 bool StorageComputePass::record_mixed(VkCommandBuffer command, uint32_t slot,
     const std::vector<VkDescriptorBufferInfo>& buffers, const std::vector<VkDescriptorImageInfo>& images,
     const void* constants, uint32_t groups_x, uint32_t groups_y, std::string& error,
     VkDescriptorSet external_set, VkBufferView uniform_texels,
-    VkBuffer indirect_arguments, VkDeviceSize indirect_offset) const
+    VkBuffer indirect_arguments, VkDeviceSize indirect_offset, OutputBarrier output) const
+{
+    return record_dispatch(command, slot, buffers.data(), buffers.size(), images.data(), images.size(),
+        constants, groups_x, groups_y, error,
+        external_set, uniform_texels, indirect_arguments, indirect_offset, output, true);
+}
+
+bool StorageComputePass::record_dispatch(VkCommandBuffer command, uint32_t slot,
+    const VkDescriptorBufferInfo* buffers, size_t buffer_count,
+    const VkDescriptorImageInfo* images, size_t image_count,
+    const void* constants, uint32_t groups_x, uint32_t groups_y, std::string& error,
+    VkDescriptorSet external_set, VkBufferView uniform_texels,
+    VkBuffer indirect_arguments, VkDeviceSize indirect_offset, OutputBarrier output,
+    bool update_descriptors) const
 {
     const size_t expected_buffers = static_cast<size_t>(std::count_if(bindings_.begin(), bindings_.end(),
         [](const Binding& binding) { return binding.type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
@@ -124,47 +139,50 @@ bool StorageComputePass::record_mixed(VkCommandBuffer command, uint32_t slot,
         return binding.type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
     });
     const size_t expected_images = bindings_.size() - expected_buffers - size_t(expects_texels);
-    if (!pipeline_ || !command || slot >= sets_.size() || buffers.size() != expected_buffers ||
-        images.size() != expected_images || expects_texels != (uniform_texels != VK_NULL_HANDLE) || (push_size_ && !constants) ||
+    if (!pipeline_ || !command || slot >= sets_.size() || buffer_count != expected_buffers ||
+        image_count != expected_images || expects_texels != (uniform_texels != VK_NULL_HANDLE) || (push_size_ && !constants) ||
         !groups_x || !groups_y || groups_x > 65535 || groups_y > 65535 ||
         (indirect_arguments && (!dispatch_indirect_ || indirect_offset % 4)) ||
         (!indirect_arguments && indirect_offset) || external_layout_ != (external_set != VK_NULL_HANDLE))
     { error = "invalid storage compute dispatch"; return false; }
-    std::vector<VkWriteDescriptorSet> writes(bindings_.size());
-    size_t buffer_index = 0, image_index = 0;
-    for (size_t i = 0; i < bindings_.size(); ++i)
+    if (update_descriptors)
     {
-        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[i].dstSet = sets_[slot];
-        writes[i].dstBinding = bindings_[i].number; writes[i].descriptorCount = 1;
-        writes[i].descriptorType = bindings_[i].type;
-        if (bindings_[i].type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
-            bindings_[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+        std::vector<VkWriteDescriptorSet> writes(bindings_.size());
+        size_t buffer_index = 0, image_index = 0;
+        for (size_t i = 0; i < bindings_.size(); ++i)
         {
-            const VkDeviceSize limit = bindings_[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ?
-                max_uniform_range_ : max_storage_range_;
-            if (!buffers[buffer_index].buffer || !buffers[buffer_index].range || buffers[buffer_index].range > limit)
+            writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[i].dstSet = sets_[slot];
+            writes[i].dstBinding = bindings_[i].number; writes[i].descriptorCount = 1;
+            writes[i].descriptorType = bindings_[i].type;
+            if (bindings_[i].type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
+                bindings_[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
             {
-                error = "invalid storage compute buffer range at binding " +
-                    std::to_string(bindings_[i].number) + " (" +
-                    std::to_string(buffers[buffer_index].range) + " bytes; limit " +
-                    std::to_string(limit) + ")";
-                return false;
+                const VkDeviceSize limit = bindings_[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ?
+                    max_uniform_range_ : max_storage_range_;
+                if (!buffers[buffer_index].buffer || !buffers[buffer_index].range || buffers[buffer_index].range > limit)
+                {
+                    error = "invalid storage compute buffer range at binding " +
+                        std::to_string(bindings_[i].number) + " (" +
+                        std::to_string(buffers[buffer_index].range) + " bytes; limit " +
+                        std::to_string(limit) + ")";
+                    return false;
+                }
+                writes[i].pBufferInfo = &buffers[buffer_index++];
             }
-            writes[i].pBufferInfo = &buffers[buffer_index++];
+            else if (bindings_[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER)
+                writes[i].pTexelBufferView = &uniform_texels;
+            else
+            {
+                const auto& image = images[image_index++];
+                const bool storage = bindings_[i].type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+                if (!image.imageView || (storage ? image.imageLayout != VK_IMAGE_LAYOUT_GENERAL :
+                    !image.sampler || image.imageLayout == VK_IMAGE_LAYOUT_UNDEFINED))
+                { error = "invalid storage compute image descriptor"; return false; }
+                writes[i].pImageInfo = &image;
+            }
         }
-        else if (bindings_[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER)
-            writes[i].pTexelBufferView = &uniform_texels;
-        else
-        {
-            const auto& image = images[image_index++];
-            const bool storage = bindings_[i].type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            if (!image.imageView || (storage ? image.imageLayout != VK_IMAGE_LAYOUT_GENERAL :
-                !image.sampler || image.imageLayout == VK_IMAGE_LAYOUT_UNDEFINED))
-            { error = "invalid storage compute image descriptor"; return false; }
-            writes[i].pImageInfo = &image;
-        }
+        update_sets_(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
     }
-    update_sets_(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
     bind_pipeline_(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
     bind_sets_(command, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &sets_[slot], 0, nullptr);
     if (external_layout_) bind_sets_(command, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 1, 1, &external_set, 0, nullptr);
@@ -173,23 +191,26 @@ bool StorageComputePass::record_mixed(VkCommandBuffer command, uint32_t slot,
         dispatch_indirect_(command, indirect_arguments, indirect_offset);
     else
         dispatch_(command, groups_x, groups_y, 1);
-    VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-    barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
-    barrier_(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-        0, 1, &barrier, 0, nullptr, 0, nullptr);
+    if (output == OutputBarrier::Immediate)
+    {
+        VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+        barrier_(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 1, &barrier, 0, nullptr, 0, nullptr);
+    }
     error.clear(); return true;
 }
 bool StorageComputePass::record_indirect(VkCommandBuffer command, uint32_t slot,
     const std::vector<VkDescriptorBufferInfo>& buffers, const void* constants,
-    const BufferResource& arguments, VkDeviceSize offset, std::string& error) const
+    const BufferResource& arguments, VkDeviceSize offset, std::string& error, OutputBarrier output) const
 {
     if (!arguments.handle() || offset > arguments.size() ||
         sizeof(VkDispatchIndirectCommand) > arguments.size() - offset)
     { error = "invalid storage compute indirect range"; return false; }
     return record_mixed(command, slot, buffers, {}, constants, 1, 1, error,
-        VK_NULL_HANDLE, VK_NULL_HANDLE, arguments.handle(), offset);
+        VK_NULL_HANDLE, VK_NULL_HANDLE, arguments.handle(), offset, output);
 }
 
 void StorageComputePass::destroy()

@@ -18,20 +18,25 @@ int main()
     VulkanFrameBenchmark benchmark;
     VulkanFrameSample sample{99999., 5., 9000., 100, 200, 3};
     assert(!benchmark.arm(0, 2) && !benchmark.arm(36001, 2));
-    assert(benchmark.arm(4, 2) && !benchmark.arm(10, 2));
+    assert(benchmark.arm(4, 2, true) && !benchmark.arm(10, 2));
+    VulkanFrameBenchmark::CpuFrame timings{20, 1., 0.1, 0.2, 0.3, 0.4, 4., 2., 0.5};
     // Startup/loading/menu time, including an unpresented frame, is not a game
     // interval. The first eligible completed frame primes the wall clock.
     assert(!benchmark.frame(10., sample, false, true));
     assert(!benchmark.frame(2000., sample, true, false));
     assert(!benchmark.recording() && benchmark.metrics().frame_count() == 0);
-    assert(!benchmark.frame(10000., sample, true, true) && benchmark.recording());
-    assert(!benchmark.frame(10010., sample, true, true));
-    assert(!benchmark.frame(10030., sample, true, true));
+    assert(!benchmark.frame(10000., sample, true, true, &timings) && benchmark.recording());
+    ++timings.engine_frame;
+    assert(!benchmark.frame(10010., sample, true, true, &timings));
+    ++timings.engine_frame;
+    assert(!benchmark.frame(10030., sample, true, true, &timings));
     sample.gpu_ms = 3.;
-    assert(!benchmark.frame(10060., sample, true, true));
+    ++timings.engine_frame;
+    assert(!benchmark.frame(10060., sample, true, true, &timings));
     // Real long frames must remain visible in p99, rather than being dropped
     // as apparent loading/background gaps based on an arbitrary duration cap.
-    assert(benchmark.frame(12060., sample, true, true));
+    ++timings.engine_frame;
+    assert(benchmark.frame(12060., sample, true, true, &timings));
     assert(benchmark.complete() && !benchmark.active());
     const auto stats = benchmark.metrics().summary();
     assert(stats.frames == 4 && stats.frame_p50_ms == 20. && stats.frame_p99_ms == 2000.);
@@ -42,6 +47,10 @@ int main()
     assert(benchmark.write_json(json));
     assert(json.str().find("\"complete\": true") != std::string::npos);
     assert(json.str().find("\"requested_frames\": 4") != std::string::npos);
+    assert(json.str().find("\"engine_frame\": 21") != std::string::npos);
+    assert(json.str().find("\"engine_frame\": 20") == std::string::npos);
+    assert(json.str().find("\"engine_frame\": 24") != std::string::npos);
+    assert(json.str().find("\"forward_ms\": 2") != std::string::npos);
 
     // Menu/console/pause, a failed present, or explicit reset/deactivation must
     // preserve partial evidence with complete=false, never silently resume it.
@@ -60,6 +69,7 @@ int main()
         assert(benchmark.write_json(json));
         assert(json.str().find("\"complete\": false") != std::string::npos);
         assert(json.str().find("\"interruption\": \"\"") == std::string::npos);
+        assert(json.str().find("\"cpu_frames\"") == std::string::npos);
     }
     assert(benchmark.arm(10, 2));
     assert(benchmark.interrupt("cancelled while armed"));

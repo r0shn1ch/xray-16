@@ -969,7 +969,7 @@ bool FrameImageGraph::write(Pass pass, Resource resource, ImageUse use,
 
 bool FrameImageGraph::write_render_pass(Pass pass, Resource resource,
     ImageUse attachment_use, ImageUse final_use, Resource& next, std::string& error,
-    ImageUse initial_use)
+    std::optional<ImageUse> initial_use)
 {
     if (attachment_use != ImageUse::ColorAttachment &&
         attachment_use != ImageUse::DepthStencilAttachment)
@@ -1022,8 +1022,14 @@ bool FrameImageGraph::write_render_pass(Pass pass, Resource resource,
     if (!image.versions.write(resource.version, pass, false, version))
     { error = "Frame image graph: invalid render-pass version write"; return false; }
     next = {resource.index, version, generation_};
+    const bool discard_attachment = initial_use == ImageUse::Undefined;
+    // The final layout does not change the depth writes into shader reads.
+    // Keep the producer access for a later barrier or queue ownership release.
+    const ImageUse produced_use = attachment_use == ImageUse::DepthStencilAttachment &&
+        final_use == ImageUse::DepthStencilReadOnly ? ImageUse::DepthStencilProduced : final_use;
     m_passes[pass].writes.push_back({next,
-        initial_use == ImageUse::Undefined ? attachment_use : initial_use, final_use, attachment_use});
+        discard_attachment ? attachment_use : initial_use.value_or(attachment_use),
+        produced_use, attachment_use, discard_attachment});
     error.clear();
     return true;
 }
@@ -2320,8 +2326,8 @@ bool FrameImageGraph::execute(VkCommandBuffer command, ImageStateTracker& states
         return false;
     for (const QueueGroup& group : groups)
         if (group.queue == recording_queue &&
-            !execute_group(group, command, states, state, vk, error, queue_flags,
-                semaphore_handoff))
+            !execute_internal(command, states, state, vk, error, queue_flags,
+                semaphore_handoff, recording_queue, &group, group.passes))
             return false;
     error.clear();
     return true;
@@ -2354,15 +2360,20 @@ bool FrameImageGraph::execute_group(const QueueGroup& group, VkCommandBuffer com
         error = "Frame image graph: command group has no queue-family ownership metadata";
         return false;
     }
+    // A caller-supplied group can list its passes in any order.
+    std::vector<std::set<Pass>> edges;
+    std::vector<Pass> order;
+    if (!build_pass_graph(edges, order, error))
+        return false;
     return execute_internal(command, states, state, vk, error, queue_flags,
-        semaphore_handoff, group.queue, &group);
+        semaphore_handoff, group.queue, &group, order);
 }
 
 bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracker& states,
     ExecutionState& state, const ImageStateDispatch& vk, std::string& error,
     VkQueueFlags queue_flags, bool semaphore_handoff,
     FrameSubmissionGraph::Queue recording_queue,
-    const QueueGroup* selected_group) const
+    const QueueGroup* selected_group, const std::vector<Pass>& order) const
 {
     if (state.graph != this)
     {
@@ -2372,10 +2383,6 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
     const auto image_tracker = [&](const Image& image) -> ImageStateTracker& {
         return image.allocation ? state.transient_images : states;
     };
-    std::vector<std::set<Pass>> edges;
-    std::vector<Pass> order;
-    if (!build_pass_graph(edges, order, error))
-        return false;
     if (command == VK_NULL_HANDLE ||
         (!vk.cmd_pipeline_barrier && (!m_images.empty() || !m_buffers.empty())))
     {
@@ -2512,7 +2519,8 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                 acquired_image_transfers.insert(&transfer);
             }
         }
-        return image_tracker(image).transition(command, image.image, image.range, access.use, vk, error,
+        return access.discard_attachment ||
+            image_tracker(image).transition(command, image.image, image.range, access.use, vk, error,
             queue_flags, semaphore_handoff);
     };
     std::set<std::pair<const QueueGroup::OwnershipTransfer*, VkDeviceSize>> acquired_buffer_segments;

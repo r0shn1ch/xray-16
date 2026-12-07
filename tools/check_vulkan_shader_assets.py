@@ -46,14 +46,13 @@ def check_assets(shader_root, manifest):
     return problems
 
 
-def check_apk(apk, manifest):
+def check_apk(apk, manifest, abis=("armeabi-v7a", "arm64-v8a")):
     shader_root = manifest.parent.parent
     variants = _manifest(manifest, shader_root)
     problems = []
     try:
         with ZipFile(apk) as archive:
-            if not any("lib/" + abi + "/libmain.so" in archive.namelist()
-                       for abi in ("armeabi-v7a", "arm64-v8a")):
+            if not any("lib/" + abi + "/libmain.so" in archive.namelist() for abi in abis):
                 problems.append("missing Android gameplay libmain.so")
             for variant in variants:
                 relative_output = variant["output"].relative_to(shader_root).as_posix()
@@ -115,13 +114,17 @@ def check_apk(apk, manifest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shader-root", required=True, type=Path)
-    parser.add_argument("--manifest", required=True, type=Path)
+    parser.add_argument("--manifest", required=True, type=Path, action="append")
     parser.add_argument("--apk", type=Path,
                         help="also verify the final APK contains libmain.so and every shader")
+    parser.add_argument("--abi", choices=("armeabi-v7a", "arm64-v8a", "x86_64"),
+                        action="append", help="accept a native APK for any of the specified ABIs")
     args = parser.parse_args()
-    errors = check_assets(args.shader_root, args.manifest)
-    if args.apk:
-        errors.extend(check_apk(args.apk, args.manifest))
+    errors = []
+    for manifest in args.manifest:
+        errors.extend(check_assets(args.shader_root, manifest))
+        if args.apk:
+            errors.extend(check_apk(args.apk, manifest, args.abi or ("armeabi-v7a", "arm64-v8a")))
     for error in errors:
         print(error)
     raise SystemExit(1 if errors else 0)

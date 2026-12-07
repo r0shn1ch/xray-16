@@ -8,6 +8,7 @@
 #include "ClusterLodBuilder.h"
 #include "AccelerationStructure.h"
 #include "LevelRayScene.h"
+#include "SkinnedLod.h"
 
 #include <array>
 #include <unordered_map>
@@ -145,7 +146,10 @@ class GpuModel
             instance_vertices;
         std::unordered_map<const IKinematics *, PoseInstance> poses;
         BufferResource indices;
-        size_t index_count() const { return static_cast<size_t>(indices.size() / sizeof(uint32_t)); }
+        uint32_t full_index_count{};
+        SkinnedLodWindows generated_lod{};
+        size_t index_count() const { return full_index_count; }
+        SlideWindow raster_window(float lod, bool allow_generated = true) const;
         BufferResource cluster_indices;
         struct ClusterWindow
         {

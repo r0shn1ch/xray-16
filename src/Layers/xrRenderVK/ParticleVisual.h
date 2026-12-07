@@ -12,7 +12,7 @@
 #include <array>
 #include <functional>
 #include <memory>
-#include <unordered_map>
+#include <utility>
 
 namespace PAPI { struct Particle; }
 
@@ -20,6 +20,51 @@ namespace xray::render::vulkan
 {
 class GpuParticleEmitters;
 class ObjectVelocityPass;
+class VulkanParticleEffect;
+
+// One instance per fenced frame slot. Mapped vertex pages stay alive while
+// the color draws or the next frame's motion history may refer to them.
+class ParticleForwardUpload
+{
+public:
+    void begin();
+    ParticleSpriteVertex* append(const VulkanParticleEffect& effect, const float (&mvp)[16],
+        uint32_t count, std::string& error);
+    void finish_draw() { draw_ends_.push_back(packets_.size()); }
+    bool finish_upload(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, std::string& error);
+    bool record(const FrameRecordingContext& frame, const DeferredPass& pass, size_t draw) const;
+    size_t vertices_used() const { return vertices_used_; }
+    size_t draw_count() const { return packets_.size(); }
+    size_t pages_used() const { return packets_.empty() ? 0 : page_index_ + 1; }
+    size_t cached_pages_used() const;
+
+private:
+    struct Packet
+    {
+        const VulkanParticleEffect* effect{};
+        float mvp[16];
+        VkBuffer vertices{};
+        uint32_t quads{};
+        int32_t vertex_base{};
+    };
+    struct VertexPage
+    {
+        BufferResource buffer;
+        std::vector<ParticleSpriteVertex> scratch;
+        ParticleSpriteVertex* mapped{};
+        size_t used{};
+        size_t capacity() const { return buffer.size() / sizeof(ParticleSpriteVertex); }
+        ParticleSpriteVertex* data() { return mapped ? mapped : scratch.data(); }
+    };
+    std::vector<VertexPage> pages_;
+    std::vector<Packet> packets_;
+    std::vector<size_t> draw_ends_;
+    BufferResource indices_;
+    size_t page_index_{};
+    size_t vertices_used_{};
+    uint32_t max_quads_{};
+};
 // particles_xadd.s replaces the serialized S_SET program with particle.ps.
 inline bool particle_uses_screen_program(const std::string& shader, const std::string& cls)
 {
@@ -44,7 +89,8 @@ public:
         std::string& error);
     bool record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16],
         const Fvector& right, const Fvector& up, bool hud, std::string& error,
-        GeometryPhase phase = GeometryPhase::Transparent, bool prepare_only = false);
+        GeometryPhase phase = GeometryPhase::Transparent, bool prepare_only = false,
+        ParticleForwardUpload* upload = nullptr);
     bool prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud,
         bool gpu_draw_active, std::string& error);
@@ -81,7 +127,7 @@ public:
     IParticleCustom* dcast_ParticleCustom() override { return this; }
     void OnDeviceCreate() override {}
     void OnDeviceDestroy() override { detach_gpu_emitter(); release_gpu(); }
-    void set_water_plane(const Fmatrix& plane) { water_plane_.set(plane); }
+    void set_water_plane(const Fmatrix& plane) { water_plane_.set(plane); ++geometry_revision_; }
     void UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL transform) override;
     void OnFrame(u32 dt) override;
     void Play() override;
@@ -98,6 +144,7 @@ public:
 #endif
 
 private:
+    friend class ParticleForwardUpload;
     static void on_birth(void* owner, u32, PAPI::Particle& particle, u32);
     static void on_dead(void* owner, u32, PAPI::Particle& particle, u32);
     std::shared_ptr<const ParticleCatalog> catalog_;
@@ -125,6 +172,12 @@ private:
     DeferredPass* pass_{};
     VkDescriptorSet material_{};
     std::string material_name_;
+    struct ShaderPair
+    {
+        std::string vertex, fragment;
+    };
+    std::array<ShaderPair, 2> shaders_;
+    mutable DeferredPass::GeometryPipelineRef transparent_pipeline_;
     int blend_mode_{-1};
     int alpha_ref_{128};
     bool screen_set_{}, distortion_{};
@@ -141,12 +194,27 @@ private:
         bool dynamic_occluder_ready{};
         bool particle_motion_ready{};
         uint32_t particle_motion_index_count{};
-        std::vector<LevelVertex> scratch;
-        std::vector<LevelVertex> previous_scratch;
+        bool prepared_for_color{};
+        uint64_t prepared_revision{};
+        GeometryPhase prepared_phase{};
+        Fvector prepared_right{}, prepared_up{};
+        std::vector<ParticleSpriteVertex> scratch;
+        const ParticleSpriteVertex* shared_vertices{};
+        std::vector<ParticleHistoryVertex> previous_scratch;
         std::vector<uint64_t> rendered_particle_ids;
-        std::unordered_map<uint64_t, std::array<std::array<float, 3>, 4>> particle_vertices;
+        uint64_t largest_rendered_id{};
+        // Build the lookup only when a surviving particle changes index.
+        mutable std::vector<std::pair<uint64_t, uint32_t>> particle_indices;
+        const ParticleSpriteVertex* vertex_data() const;
+        const ParticleSpriteVertex* history_quad(uint64_t id, size_t index) const;
+        void build_previous_vertices(const Buffers* previous);
     };
+    bool record_prepared(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16],
+        const Buffers& buffers, bool hud, GeometryPhase phase) const;
+    bool record_forward(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16],
+        VkBuffer vertices, VkBuffer indices, uint32_t index_count, int32_t vertex_base) const;
     std::array<Buffers, FrameContext::FramesInFlight> buffers_;
+    uint64_t geometry_revision_{};
     std::vector<uint64_t> particle_ids_;
     uint64_t next_particle_id_{1};
 };
@@ -172,7 +240,8 @@ public:
         const Fvector& right, const Fvector& up, bool hud, std::string& error,
         GeometryPhase phase = GeometryPhase::Transparent, int priority_filter = -1,
         const std::function<bool(VulkanParticleEffect&)>& gpu_record = {},
-        const std::function<bool(VulkanParticleEffect&, VulkanParticleEffect&)>& gpu_child_record = {});
+        const std::function<bool(VulkanParticleEffect&, VulkanParticleEffect&)>& gpu_child_record = {},
+        ParticleForwardUpload* upload = nullptr);
     bool prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud,
         bool gpu_draw_active, std::string& error);

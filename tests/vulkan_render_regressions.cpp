@@ -29,6 +29,11 @@ int main()
     assert(crossed == Phase::Emitting);
     assert(advance_particle_group_entry(crossed, .06f, .02f, .03f) == Phase::Finished);
     assert(advance_particle_group_entry(Phase::Finished, .08f, .02f, .03f) == Phase::Finished);
+    const auto looping = advance_particle_group_entry(Phase::Waiting, .016f, 0.f, 0.f);
+    assert(looping == Phase::Emitting);
+    assert(advance_particle_group_entry(looping, 60.f, 0.f, 0.f) == Phase::Emitting);
+    assert(advance_particle_group_entry(Phase::Waiting, .4f, .5f, 0.f) == Phase::Waiting);
+    assert(advance_particle_group_entry(Phase::Waiting, .6f, .5f, 0.f) == Phase::Emitting);
     {
         xray::render::framegraph::LocalAtlasAllocator atlas;
         std::array<uint32_t, 6> faces{};
@@ -158,6 +163,10 @@ int main()
         ++calls;
         return true;
     };
+    unsigned exhausted_budget = 0;
+    assert(visibility.light(1, {1, 0, 0}, 1, exhausted_budget, blocked) == 0 && calls == 0);
+    for (float face : visibility.faces(.08f))
+        assert(face == 1.f / 255.f);
     assert(visibility.light(1, {1, 0, 0}, 1, budget, blocked) == 0 && budget == 1 && calls == 1);
     assert(visibility.light(1, {1, 0, 0}, 2, budget, blocked) == 0 && budget == 1 && calls == 1);
     assert(visibility.light(1, {2, 0, 0}, 3, budget, blocked) == 0 && budget == 0 && calls == 2);
@@ -169,6 +178,47 @@ int main()
         visibility.sky(budget, blocked);
     for (float face : visibility.faces(.08f))
         assert(face > 0 && face < .01f);
+    const auto unoccluded = [](const auto &, const auto &) { return false; };
+    budget = 2;
+    assert(visibility.light(2, {0, 0, 1}, 1, budget, unoccluded) == 1 && budget == 1);
+    visibility.sky(budget, unoccluded);
+    assert(visibility.faces(.08f)[1] > 1.f / 255.f);
+
+    ObjectVisibility static_visibility;
+    static_visibility.set_static_revision(1);
+    static_visibility.position({0, 0, 0});
+    calls = 0;
+    unsigned reused = 0;
+    budget = 26;
+    for (unsigned i = 0; i < 26; ++i)
+        static_visibility.sky(budget, blocked, &reused);
+    const auto first_cycle = static_visibility.faces(.08f);
+    assert(calls == 26 && reused == 0 && budget == 0);
+    budget = 26;
+    for (unsigned i = 0; i < 26; ++i)
+        static_visibility.sky(budget, blocked, &reused);
+    assert(calls == 26 && reused == 26 && budget == 0 && static_visibility.faces(.08f) == first_cycle);
+
+    budget = 12;
+    const std::array<float, 3> target{1, 0, 0}, moved_target{1.01f, 0, 0};
+    assert(static_visibility.light(3, target, 1, budget, blocked, &reused) == 0 && calls == 27);
+    assert(static_visibility.light(3, target, 9, budget, blocked, &reused) == 0 && reused == 27 && budget == 10);
+    assert(static_visibility.light(3, moved_target, 17, budget, unoccluded, &reused) == 1 && budget == 9);
+    static_visibility.set_static_revision(2);
+    assert(static_visibility.light(3, moved_target, 18, budget, blocked, &reused) == 1 && budget == 9);
+    assert(static_visibility.light(3, moved_target, 25, budget, blocked, &reused) == 0 && calls == 28 && budget == 8);
+    static_visibility.sky(budget, blocked, &reused);
+    assert(calls == 29 && reused == 27 && budget == 7);
+    budget = 25;
+    for (unsigned i = 0; i < 25; ++i)
+        static_visibility.sky(budget, blocked, &reused);
+    assert(calls == 54 && reused == 27 && budget == 0);
+    budget = 2;
+    static_visibility.position({0.11f, 0, 0});
+    static_visibility.sky(budget, blocked, &reused);
+    assert(calls == 55 && reused == 27 && budget == 1);
+    assert(static_visibility.light(3, moved_target, 26, budget, unoccluded, &reused) == 1 && budget == 0);
+
     std::vector<LevelVertex> frame_vertices(3);
     frame_vertices[1].position[0] = 1;
     frame_vertices[2].position[1] = 1;
@@ -205,6 +255,9 @@ int main()
     assert(std::memcmp(frame_vertices.data(), valid_frames.data(), frame_vertices.size() * sizeof(LevelVertex)) ==
            0);
     assert(detail_grid_size(.25f) == 8 && detail_grid_size(.5f) == 4 && detail_grid_size(1.f) == 2);
+    assert(detail_distance_scale(0.f) == 1.f && detail_distance_scale(.5625f) == 1.f);
+    assert(detail_distance_scale(.78125f) == .5f);
+    assert(detail_distance_scale(1.f) == 0.f && detail_distance_scale(1.1f) == 0.f);
     // The streaming apron contains every cell accepted by the GPU distance
     // test, including the exact horizontal and vertical boundaries.
     assert(detail_streaming_cell(80.f * 80.f, 82.f, 2.f, 80.f));
@@ -214,6 +267,10 @@ int main()
     assert(!tessellation_enabled && !legacy_level_lights);
     assert(is_water_contact_effect("hit_fx\\effects\\hit_water_hit_distort_big"));
     assert(!is_water_contact_effect("hit_fx\\effects\\hit_water_hit_splash"));
+    assert(is_water_contact_emitter("hit_fx\\hit_water_00"));
+    assert(is_water_contact_emitter("hit_fx\\hit_water_01"));
+    assert(is_water_contact_emitter("hit_fx\\effects\\hit_water_hit_distort"));
+    assert(!is_water_contact_emitter("hit_fx\\hit_concrete_01"));
     // FireShotmark constructs pos.k from the hit normal, then orthogonal i/j.
     // Identity would describe an impact on a vertical wall, not flat water.
     const ParticleEmitterBasis emitter_basis{{1.f, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f}};
@@ -343,6 +400,9 @@ int main()
     assert(!pair_cache.find("model.vs", "flat.ps"));
     pair_cache.remember("model.vs", "flat.ps", &replacement);
     assert(pair_cache.find("model.vs", "flat.ps") == &replacement);
+    pair_cache.remember("model.vs", "flat.ps", &first, 1);
+    assert(pair_cache.find("model.vs", "flat.ps") == &replacement);
+    assert(pair_cache.find("model.vs", "flat.ps", 1) == &first);
 
     const float rotation_rows[]{0, 0, 1, .2f, 0, 1, 0, .4f, -1, 0, 0, .6f};
     const auto q = model_rotation_quaternion(rotation_rows);

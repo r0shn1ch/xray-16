@@ -37,6 +37,7 @@
 #include <vulkan/vulkan.h>
 #include <nvrhi/vulkan.h>
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -60,6 +61,21 @@ struct Fixture
 };
 static void require(bool condition, const std::string& message)
 { if (!condition) throw std::runtime_error(message); }
+
+static unsigned detail_descriptor_updates;
+static void VKAPI_PTR count_detail_descriptor_updates(VkDevice device, uint32_t write_count,
+    const VkWriteDescriptorSet* writes, uint32_t copy_count, const VkCopyDescriptorSet* copies)
+{
+    ++detail_descriptor_updates;
+    vkUpdateDescriptorSets(device, write_count, writes, copy_count, copies);
+}
+
+static PFN_vkVoidFunction VKAPI_PTR detail_cull_proc(VkDevice device, const char* name)
+{
+    if (std::strcmp(name, "vkUpdateDescriptorSets") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(count_detail_descriptor_updates);
+    return vkGetDeviceProcAddr(device, name);
+}
 
 static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
@@ -679,21 +695,25 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
         sky_result.faces == std::array<float, 6>{.5f, 0.f, 1.f, 1.f, 1.f, 1.f}, "sky probe face visibility");
     vkFreeCommandBuffers(device, pool, 1, &cb);
     DetailCullPass grass;
-    require(grass.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, error), error);
-    BufferResource placements, instances, detail_args;
-    const std::array<DetailCullInput, 2> planted{{{2.5f, 0, .5f, 0, 2}, {3.5f, 0, .5f, 0, 1}}};
+    require(grass.initialize(device, detail_cull_proc, limits, 2, VK_NULL_HANDLE, error), error);
+    BufferResource placements, instances, detail_args, second_instances, second_args;
+    const std::array<DetailCullInput, 2> planted{{{2.5f, 0, .5f, 0, 2, .4f}, {3.5f, 0, .5f, 0, 1}}};
+    constexpr auto detail_instance_usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    constexpr auto detail_argument_usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+        VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
     require(placements.initialize(device, sizeof(planted), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
         host_memory, memory, vk, error) &&
-        instances.initialize(device, 2 * sizeof(DetailInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host_memory, memory, vk, error) &&
-        detail_args.initialize(device, sizeof(VkDrawIndexedIndirectCommand), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-            host_memory, memory, vk, error) && placements.write(0, planted.data(), sizeof(planted), error), error);
+        instances.initialize(device, 2 * sizeof(DetailInstance), detail_instance_usage, host_memory, memory, vk, error) &&
+        second_instances.initialize(device, 2 * sizeof(DetailInstance), detail_instance_usage, host_memory, memory, vk, error) &&
+        detail_args.initialize(device, sizeof(VkDrawIndexedIndirectCommand), detail_argument_usage, host_memory, memory, vk, error) &&
+        second_args.initialize(device, sizeof(VkDrawIndexedIndirectCommand), detail_argument_usage, host_memory, memory, vk, error) &&
+        placements.write(0, planted.data(), sizeof(planted), error), error);
     // Uniform clip-space scaling leaves the frustum and world-space radius unchanged.
     const float identity[16]{2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2};
     require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
         vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS &&
-        grass.record(cb, 0, placements, instances, detail_args, identity, 2, 12, 1.f, error), error);
+        grass.record(cb, {{0, placements, instances, detail_args, 2, 2, 12, 1.f},
+            {1, placements, second_instances, second_args, 2, 2, 24, 3.f}}, identity, error), error);
     probe_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &probe_barrier, 0, nullptr, 0, nullptr);
@@ -705,13 +725,41 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     DetailInstance grass_instance{};
     require(detail_args.read(0, &draw, sizeof(draw), error) && draw.indexCount == 12 && draw.instanceCount == 1 &&
         instances.read(0, &grass_instance, sizeof(grass_instance), error) &&
-        grass_instance.position_scale[3] == 2.f && grass_instance.rotation[0] == 1.f, "compacted GPU grass");
+        grass_instance.position_scale[3] == 2.f && grass_instance.rotation[0] == 1.f &&
+        std::abs(grass_instance.hemisphere - .4f) < 1e-6f, "compacted GPU grass");
+    require(second_args.read(0, &draw, sizeof(draw), error) && draw.indexCount == 24 && draw.instanceCount == 2,
+        "independent indirect draw arguments for the second grass batch");
     vkFreeCommandBuffers(device, pool, 1, &cb);
+    require(detail_descriptor_updates == 2, "one descriptor update per new grass slot");
+    const auto recull = [&](uint32_t count, uint32_t expected_updates, uint32_t expected_instances)
+    {
+        require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
+            vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS &&
+            grass.record(cb, {{0, placements, instances, detail_args, count, 2, 18, 3.f}}, identity, error), error);
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &probe_barrier, 0, nullptr, 0, nullptr);
+        require(vkEndCommandBuffer(cb) == VK_SUCCESS, "cached detail cull end");
+        submit.pCommandBuffers = &cb;
+        require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+            vkQueueWaitIdle(queue) == VK_SUCCESS, "cached detail cull submit");
+        require(detail_descriptor_updates == expected_updates &&
+            detail_args.read(0, &draw, sizeof(draw), error) && draw.indexCount == 18 &&
+            draw.instanceCount == expected_instances, "cached detail descriptors and draw arguments");
+        vkFreeCommandBuffers(device, pool, 1, &cb);
+    };
+    recull(2, 2, 2);
+    recull(1, 3, 1);
+    const auto previous_allocation = placements.allocation_id();
+    const DetailCullInput offscreen{20.f, 0, 0, 0, 1.f};
+    require(placements.initialize(device, sizeof(planted), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        host_memory, memory, vk, error) && placements.allocation_id() != previous_allocation &&
+        placements.write(0, &offscreen, sizeof(offscreen), error), "replace grass input allocation");
+    recull(1, 4, 0);
     DetailGeneratePass generate;
     require(generate.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, source, error), error);
     const std::array<DetailGenerateSlot, 2> cells{{
-        {{0, 0, 0, 2}, {0, 0x3f3f3f00u, 0, 3}, {0x0f0f0f0fu}},
-        {{0, 0, 0, 2}, {0, 0x3f3f3f00u, 0, 0}, {0x0f0f0f0fu}}}};
+        {{0, 0, 0, 2}, {0, 0x3f3f3f00u, 0, 3}, {0x0f0f0f0fu | (6u << 28)}},
+        {{0, 0, 0, 2}, {0, 0x3f3f3f00u, 0, 0}, {0x0f0f0f0fu | (9u << 28)}}}};
     const DetailGroundTriangle triangles[]{
         {{0, .75f, 0, 0}, {0, .75f, 2, 0}, {2, .75f, 0, 0}},
         {{0, .5f, 0, 0}, {0, 1.5f, 2, 0}, {2, 1.5f, 0, 0}},
@@ -728,7 +776,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
             host_memory, memory, vk, error), error);
     require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS && vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS &&
         generate.record(cb, 0, cell_data, ground, prototype, generated, {2, 1, 2.f, 1.f}, error), error);
-    require(grass.record(cb, 0, generated, instances, detail_args, identity, 2, 12, 1.f, error, 0), error);
+    require(grass.record(cb, {{0, generated, instances, detail_args, 2, 2, 12, 1.f, 0}}, identity, error), error);
     probe_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_HOST_BIT,
@@ -740,10 +788,12 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     std::array<GeneratedDetail, 2> grass_results{};
     require(generated.read(0, grass_results.data(), sizeof(grass_results), error) && grass_results[0].model == 0 &&
         grass_results[0].position_scale[0] == .5f && grass_results[0].position_scale[1] == 1.f &&
-        grass_results[0].position_scale[3] == 2.f && grass_results[1].model == UINT32_MAX, "GPU ground placement");
+        grass_results[0].position_scale[3] == 2.f && std::abs(grass_results[0].hemisphere - .4f) < 1e-6f &&
+        grass_results[1].model == UINT32_MAX, "GPU ground placement");
     require(detail_args.read(0, &draw, sizeof(draw), error) && draw.instanceCount == 1 &&
         instances.read(0, &grass_instance, sizeof(grass_instance), error) &&
-        grass_instance.position_scale[1] == 1.f, "GPU generated grass draw arguments");
+        grass_instance.position_scale[1] == 1.f && std::abs(grass_instance.hemisphere - .4f) < 1e-6f,
+        "GPU generated grass draw arguments and hemisphere");
     vkFreeCommandBuffers(device, pool, 1, &cb);
     {
         // Limit X to one group so two visible cells also exercise the 2D
@@ -767,9 +817,10 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
             generation_dispatch.initialize(device, sizeof(VkDispatchIndirectCommand), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                 host_memory, memory, vk, error), error);
-        for (unsigned scenario = 0; scenario < 6; ++scenario)
+        for (unsigned scenario = 0; scenario < 8; ++scenario)
         {
             const bool two_dimensional = scenario == 5;
+            const bool cached = scenario >= 6;
             const uint32_t grid = two_dimensional ? 8 : 1;
             const uint32_t candidate_count = 4 * grid * grid;
             DetailGeneratePass::Parameters params{4, grid, 2.f / grid, 1.f, 1};
@@ -781,25 +832,51 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
                 placement.position_scale[2]=.5f; placement.position_scale[3]=1.f;
                 placement.model=0;
             }
-            require(generated.write(0,stale.data(),stale.size()*sizeof(GeneratedDetail),error),error);
+            if (scenario != 7)
+                require(generated.write(0,stale.data(),stale.size()*sizeof(GeneratedDetail),error),error);
             float camera[4]{1.f, 0.f, 1.f, 10.f};
             float projection[16]; std::copy_n(identity, 16, projection);
             if (scenario == 1) { camera[0] = camera[2] = 20.f; camera[3] = 1.f; }
             if (scenario == 2) projection[12] = 2000.f;
             if (scenario == 3) camera[1] = -100.f;
+            if (scenario == 4 || scenario == 6)
+            {
+                camera[0] = 6.f;
+                camera[3] = std::sqrt(32.f);
+                if (!cached)
+                {
+                    params.camera_x = camera[0];
+                    params.camera_z = camera[2];
+                    params.inverse_radius_squared = 1.f / 32.f;
+                }
+            }
             if (two_dimensional)
             {
                 neighborhood[1] = cells[0];
+                require(cell_data.write(0, neighborhood.data(), sizeof(neighborhood), error), error);
+            }
+            if (scenario == 6)
+            {
+                neighborhood[0].bounds[0] = 100.f;
                 require(cell_data.write(0, neighborhood.data(), sizeof(neighborhood), error), error);
             }
             require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
                 vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "detail cell cull begin");
             require(cell_cull.record(cb, 0, cell_data, visible_cells, generation_dispatch,
                 projection, camera, 0.f, params, error), error);
-            require(compact_generate.record(cb, 0, cell_data, ground, prototype, generated,
-                params, error, &visible_cells, &generation_dispatch), error);
-            require(grass.record(cb, 0, generated, instances, detail_args, identity,
-                candidate_count, 12, 1.f, error, 0, 2, &visible_cells, &generation_dispatch, grid * grid), error);
+            if (cached)
+            {
+                params.compact_cells = 0;
+                if (scenario == 6)
+                    require(compact_generate.record(cb, 0, cell_data, ground, prototype, generated, params, error), error);
+            }
+            else
+                require(compact_generate.record(cb, 0, cell_data, ground, prototype, generated,
+                    params, error, &visible_cells, &generation_dispatch), error);
+            const DetailCullPass::CellSelection selection{visible_cells, generation_dispatch, grid * grid,
+                camera[0], camera[2], cached ? 1.f / (camera[3] * camera[3]) : 0.f};
+            require(grass.record(cb, {{0, generated, instances, detail_args, candidate_count, 2, 12, 1.f, 0}},
+                identity, error, &selection), error);
             vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &probe_barrier, 0, nullptr, 0, nullptr);
             require(vkEndCommandBuffer(cb) == VK_SUCCESS, "detail cell cull end");
@@ -813,16 +890,25 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
                 generation_dispatch.read(0, &dispatch, sizeof(dispatch), error) &&
                 generated.read(0, compacted.data(), compacted.size() * sizeof(GeneratedDetail), error) &&
                 detail_args.read(0, &draw, sizeof(draw), error), error);
-            const uint32_t visible_count = scenario == 0 || scenario == 4 ? 1 : two_dimensional ? 2 : 0;
+            const uint32_t visible_count = scenario == 0 || scenario == 4 || cached ? 1 : two_dimensional ? 2 : 0;
             require(selected[0] == visible_count && dispatch.x == (visible_count ? 1u : 0u) &&
                 dispatch.y == (two_dimensional ? 2u : 1u) && dispatch.z == 1, "GPU detail cell selection/dispatch");
             for (uint32_t i = 0; i < visible_count; ++i)
-                require(selected[1 + i] < (two_dimensional ? 2u : 1u), "GPU detail cell ID");
+                require(selected[1 + i] < (two_dimensional || cached ? 2u : 1u), "GPU detail cell ID");
             if (two_dimensional) require(selected[1] != selected[2], "duplicate GPU detail cell ID");
-            for (size_t i = size_t(visible_count) * grid * grid; i < compacted.size(); ++i)
-                require(compacted[i].model == 0, "unselected placement capacity should remain untouched");
+            if (!cached)
+                for (size_t i = size_t(visible_count) * grid * grid; i < compacted.size(); ++i)
+                    require(compacted[i].model == 0, "unselected placement capacity should remain untouched");
             require(draw.instanceCount == (visible_count ? (two_dimensional ? 2u : 1u) : 0u),
                 "GPU selected grass draw count");
+            if (scenario == 4)
+                require(std::abs(compacted[0].position_scale[3] - 1.f) < 1e-5f,
+                    "GPU grass fades to half scale near the distance limit");
+            if (cached)
+                require(selected[1] == 1 && compacted[1].position_scale[3] == 2.f &&
+                    instances.read(0, &grass_instance, sizeof(grass_instance), error) &&
+                    std::abs(grass_instance.position_scale[3] - (scenario == 6 ? 1.f : 2.f)) < 1e-5f,
+                    "world-cell detail placements are reused while the camera updates their fade");
             vkFreeCommandBuffers(device, pool, 1, &cb);
         }
     }
@@ -1279,29 +1365,32 @@ void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& li
         require(pass.initialize(device, geometry, forward, shaders[0].handle(), shaders[1].handle(),
             shaders[2].handle(), shaders[3].handle(), shaders[4].handle(), shaders[5].handle(),
             shaders[6].handle(), dispatch, error), error);
+        const auto load_game_shader = [&](ShaderModule& shader, const char* name)
+        {
+            std::ifstream file(shader_directory + "/" + name, std::ios::binary | std::ios::ate);
+            require(bool(file), std::string("missing game shader: ") + name);
+            const auto bytes = file.tellg();
+            require(bytes > 0 && bytes % 4 == 0, std::string("invalid SPIR-V size: ") + name);
+            std::vector<uint32_t> words(static_cast<size_t>(bytes) / 4);
+            file.seekg(0);
+            file.read(reinterpret_cast<char*>(words.data()), bytes);
+            require(bool(file) && shader.initialize(device, modules, words.data(),
+                static_cast<size_t>(bytes), error), error);
+        };
         std::array<ShaderModule, 3> detail_shaders;
         const char* names[]{"vk/level_detail_instanced.vs.spv", "vk/level_vegetation_blended.ps.spv",
             "vk/level_vegetation_detail_blended.ps.spv"};
         for (size_t i = 0; i < detail_shaders.size(); ++i)
-        {
-            std::ifstream file(shader_directory + "/" + names[i], std::ios::binary | std::ios::ate);
-            require(bool(file), std::string("missing detail shader: ") + names[i]);
-            const auto bytes = file.tellg();
-            require(bytes > 0 && bytes % 4 == 0, "invalid detail SPIR-V size");
-            std::vector<uint32_t> words(static_cast<size_t>(bytes) / 4);
-            file.seekg(0);
-            file.read(reinterpret_cast<char*>(words.data()), bytes);
-            require(bool(file) && detail_shaders[i].initialize(device, modules, words.data(),
-                static_cast<size_t>(bytes), error), error);
-        }
+            load_game_shader(detail_shaders[i], names[i]);
         for (size_t i = 1; i < detail_shaders.size(); ++i)
             require(pass.create_game_pipeline("vk\\level_detail_instanced.vs",
                 i == 1 ? "vk\\level_vegetation_blended.ps" : "vk\\level_vegetation_detail_blended.ps",
                 detail_shaders[0].handle(), detail_shaders[i].handle(), SurfaceMode::Transparent, false, error), error);
+
     }
     vkDestroyRenderPass(device, forward, nullptr);
     vkDestroyRenderPass(device, geometry, nullptr);
-    std::cout << "Deferred startup geometry/alpha/transparent/HUD/lighting/weather and instanced transparent detail pipelines passed\n";
+    std::cout << "Deferred startup and instanced transparent detail pipelines passed\n";
 }
 
 int main(int argc, char** argv)

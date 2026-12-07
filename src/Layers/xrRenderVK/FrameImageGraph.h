@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -185,10 +186,11 @@ public:
     bool depends_on(Pass after, Pass before, std::string& error);
     bool read(Pass pass, Resource resource, ImageUse use, std::string& error);
     bool write(Pass pass, Resource resource, ImageUse use, Resource& next, std::string& error);
-    // Undefined initial_use defaults to attachment_use before render-pass begin.
+    // Omit initial_use to transition to attachment_use. Pass Undefined when the
+    // render pass discards the attachment and performs the initial transition.
     bool write_render_pass(Pass pass, Resource resource, ImageUse attachment_use,
         ImageUse final_use, Resource& next, std::string& error,
-        ImageUse initial_use = ImageUse::Undefined);
+        std::optional<ImageUse> initial_use = std::nullopt);
     bool read_write(Pass pass, Resource resource, Resource& next, std::string& error,
         ImageUse use = ImageUse::StorageReadWrite);
     bool read_buffer(Pass pass, BufferResource resource, BufferUse use, std::string& error);
@@ -270,6 +272,7 @@ private:
         ImageUse use = ImageUse::Undefined;
         ImageUse final_use = ImageUse::Undefined;
         ImageUse attachment_use = ImageUse::Undefined;
+        bool discard_attachment = false;
     };
     struct Buffer
     {
@@ -329,7 +332,7 @@ private:
         ExecutionState& state, const ImageStateDispatch& vk, std::string& error,
         VkQueueFlags queue_flags, bool semaphore_handoff,
         FrameSubmissionGraph::Queue recording_queue,
-        const QueueGroup* selected_group) const;
+        const QueueGroup* selected_group, const std::vector<Pass>& order) const;
     std::vector<Image> m_images;
     std::vector<Buffer> m_buffers;
     std::vector<PassInfo> m_passes;

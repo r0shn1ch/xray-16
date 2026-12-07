@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
+#include <iterator>
 namespace xray::render::vulkan
 {
 inline constexpr float SkyDirections[26][3] = {
@@ -38,19 +39,29 @@ class ObjectVisibility
     {
         std::array<float, 3> target{};
         uint32_t frame{};
-        float value{1};
+        float value{};
+        bool static_result{};
     };
     std::unordered_map<uint64_t, Entry> local_;
     std::array<float, 3> position_{};
     std::array<float, 26> sky_{};
+    uint64_t static_revision_{};
+    uint32_t sky_valid_{};
     unsigned sky_index_{};
     bool positioned_{};
 
   public:
-    ObjectVisibility()
+    // Revision zero leaves results uncached for queries against mutable geometry.
+    void set_static_revision(uint64_t revision)
     {
-        sky_.fill(.5f);
+        if (static_revision_ == revision)
+            return;
+        static_revision_ = revision;
+        sky_valid_ = 0;
+        for (auto& entry : local_)
+            entry.second.static_result = false;
     }
+
     void position(const std::array<float, 3> &p)
     {
         float distance = 0;
@@ -60,12 +71,14 @@ class ObjectVisibility
         {
             position_ = p;
             positioned_ = true;
+            sky_valid_ = 0;
             for (auto &e : local_)
                 e.second.frame = 0;
         }
     }
     template <class Trace>
-    float light(uint64_t id, const std::array<float, 3> &target, uint32_t frame, unsigned &budget, Trace trace)
+    float light(uint64_t id, const std::array<float, 3> &target, uint32_t frame, unsigned &budget, Trace trace,
+        unsigned* reused = nullptr)
     {
         auto &e = local_[id];
         float moved = 0;
@@ -73,8 +86,18 @@ class ObjectVisibility
             moved += std::abs(e.target[i] - target[i]);
         if (budget && (!e.frame || frame - e.frame >= 8 || moved > .1f))
         {
+            // Reserve the same work from the shared budget even on a hit.
             --budget;
-            e.value = trace(position_, target) ? 0.f : 1.f;
+            if (e.frame && e.static_result && e.target == target)
+            {
+                if (reused)
+                    ++*reused;
+            }
+            else
+            {
+                e.value = trace(position_, target) ? 0.f : 1.f;
+                e.static_result = static_revision_ != 0;
+            }
             e.frame = frame ? frame : 1;
             e.target = target;
         }
@@ -87,15 +110,27 @@ class ObjectVisibility
                     ++it;
         return value;
     }
-    template <class Trace> void sky(unsigned &budget, Trace trace)
+    template <class Trace> void sky(unsigned &budget, Trace trace, unsigned* reused = nullptr)
     {
         if (!budget)
             return;
         --budget;
-        std::array<float, 3> end{};
-        for (unsigned i = 0; i < 3; ++i)
-            end[i] = position_[i] + SkyDirections[sky_index_][i] * 50.f;
-        sky_[sky_index_] = trace(position_, end) ? 0.f : 1.f;
+        static_assert(std::size(SkyDirections) <= 32);
+        const uint32_t direction_bit = uint32_t{1} << sky_index_;
+        if (sky_valid_ & direction_bit)
+        {
+            if (reused)
+                ++*reused;
+        }
+        else
+        {
+            std::array<float, 3> end{};
+            for (unsigned i = 0; i < 3; ++i)
+                end[i] = position_[i] + SkyDirections[sky_index_][i] * 50.f;
+            sky_[sky_index_] = trace(position_, end) ? 0.f : 1.f;
+            if (static_revision_)
+                sky_valid_ |= direction_bit;
+        }
         sky_index_ = (sky_index_ + 1) % sky_.size();
     }
     std::array<float, 6> faces(float scale) const

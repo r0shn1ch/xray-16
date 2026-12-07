@@ -406,6 +406,18 @@ bool MotionVectors::record(const FrameRecordingContext& frame, std::string* erro
     return true;
 }
 
+bool MotionVectors::prepare_unused_image(const FrameRecordingContext& frame, std::string& error) const
+{
+    // The compositor still binds this image. Its contents can be discarded
+    // after the image fence when the frame has no reader of motion vectors.
+    const VkImage output = image(frame.image_index);
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    ImageStateTracker states;
+    return states.register_image(output, range, ImageUse::Undefined, error) &&
+        states.transition(frame.command_buffer, output, ImageUse::SampledGraphicsCompute,
+            {images_.cmd_pipeline_barrier}, error, frame.command_queue_flags, frame.semaphore_handoff);
+}
+
 VkImage MotionVectors::image(uint32_t index) const
 {
     return index < targets_.size() ? targets_[index].image : VK_NULL_HANDLE;

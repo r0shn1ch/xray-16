@@ -252,6 +252,9 @@ int main(int argc, char** argv) try
     const auto cubic_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scaled_extent, 1,
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     const auto scene_view = vk.view(scene_image, VK_FORMAT_R8G8B8A8_UNORM, 0);
+    const auto exposure_image = vk.image(VK_FORMAT_R32_SFLOAT, {1, 1}, 1,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    const auto exposure_view = vk.view(exposure_image, VK_FORMAT_R32_SFLOAT, 0);
     const auto depth_view = vk.view(depth_image, VK_FORMAT_R32_SFLOAT, 0);
     const auto shaft_depth_view = vk.view(shaft_depth_image, VK_FORMAT_R32_SFLOAT, 0);
     const auto bloom_view0 = vk.view(bloom_image, VK_FORMAT_R16G16B16A16_SFLOAT, 0);
@@ -284,9 +287,11 @@ int main(int argc, char** argv) try
 
     std::string error;
     ShaderModuleDispatch module_dispatch{vkCreateShaderModule, vkDestroyShaderModule};
-    ShaderModule vertex, bright_shader, upsample_shader, composite_shader, shafts_shader;
+    ShaderModule vertex, composite_vertex, bright_shader, upsample_shader, composite_shader, shafts_shader;
     if (!vertex.initialize(vk.device, module_dispatch, postprocess_shaders::Vertex,
             sizeof(postprocess_shaders::Vertex), error) ||
+        !composite_vertex.initialize(vk.device, module_dispatch, postprocess_shaders::CompositeVertex,
+            sizeof(postprocess_shaders::CompositeVertex), error) ||
         !bright_shader.initialize(vk.device, module_dispatch, postprocess_shaders::BrightFragment,
             sizeof(postprocess_shaders::BrightFragment), error) ||
         !upsample_shader.initialize(vk.device, module_dispatch, postprocess_shaders::UpsampleFragment,
@@ -305,21 +310,22 @@ int main(int argc, char** argv) try
         !upsample.initialize(vk.device, upsample_render_pass, bloom_view1, vk.sampler,
             vertex.handle(), upsample_shader.handle(), dispatch, error, true) ||
         !composite.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
-            vertex.handle(), composite_shader.handle(), dispatch, error) ||
+            composite_vertex.handle(), composite_shader.handle(), dispatch, error) ||
         !dof.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
-            vertex.handle(), composite_shader.handle(), dispatch, error) ||
+            composite_vertex.handle(), composite_shader.handle(), dispatch, error) ||
         !focused.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
-            vertex.handle(), composite_shader.handle(), dispatch, error) ||
+            composite_vertex.handle(), composite_shader.handle(), dispatch, error) ||
         !linear_scale.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
-            vertex.handle(), composite_shader.handle(), dispatch, error) ||
+            composite_vertex.handle(), composite_shader.handle(), dispatch, error, false, true) ||
         !cubic_scale.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
-            vertex.handle(), composite_shader.handle(), dispatch, error) ||
+            composite_vertex.handle(), composite_shader.handle(), dispatch, error, false, true) ||
         !shafts.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
             vertex.handle(), shafts_shader.handle(), dispatch, error, true))
         throw std::runtime_error(error);
     composite.set_bloom_view(full_bloom_view);
     dof.set_depth_view(depth_view, vk.sampler);
     focused.set_depth_view(depth_view, vk.sampler);
+    focused.set_exposure_view(exposure_view, vk.sampler);
     shafts.set_depth_view(shaft_depth_view, vk.sampler);
     PostProcessConstants shaft_constants;
     shaft_constants.tint[0] = .25f;
@@ -344,6 +350,8 @@ int main(int argc, char** argv) try
     constants.bloom[1] = .95f;
     constants.bloom[2] = 1.f;
     constants.bloom[3] = 1.f;
+    constants.grade[3] = 1.f;
+    constants.gray_weights[3] = 1.f;
     focused.set_constants(constants);
     PostProcessConstants scale_constants;
     scale_constants.bloom[0] = 0.f;
@@ -364,7 +372,11 @@ int main(int argc, char** argv) try
     const auto shafts_readback = vk.buffer(scene_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, shafts_memory);
     constexpr VkDeviceSize scaled_bytes = 16 * 16 * 4;
     const auto linear_readback = vk.buffer(scaled_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, linear_memory);
+    VkDeviceMemory lean_memory{};
+    const auto lean_readback = vk.buffer(scaled_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, lean_memory);
     const auto cubic_readback = vk.buffer(scaled_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, cubic_memory);
+    VkDeviceMemory lean_cubic_memory{};
+    const auto lean_cubic_readback = vk.buffer(scaled_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, lean_cubic_memory);
     std::array<uint8_t, scene_bytes> pixels{};
     for (unsigned y = 0; y < 8; ++y)
         for (unsigned x = 0; x < 8; ++x)
@@ -398,7 +410,16 @@ int main(int argc, char** argv) try
     const VkImageSubresourceRange bloom_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 0, 1};
     const VkImageSubresourceRange mip0{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     const VkImageSubresourceRange mip1{VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, 0, 1};
-    if (!states.register_image(scene_image, scene_range, ImageUse::Undefined, error) ||
+    if (!states.register_image(exposure_image, scene_range, ImageUse::Undefined, error) ||
+        !states.transition(command, exposure_image, ImageUse::TransferDestination,
+            {vkCmdPipelineBarrier}, error))
+        throw std::runtime_error(error);
+    const VkClearColorValue exposure_clear{{.5f, 0.f, 0.f, 0.f}};
+    vkCmdClearColorImage(command, exposure_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        &exposure_clear, 1, &scene_range);
+    if (!states.transition(command, exposure_image, ImageUse::VertexSampled,
+            {vkCmdPipelineBarrier}, error) ||
+        !states.register_image(scene_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(depth_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(shaft_depth_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(bloom_image, bloom_range, ImageUse::Undefined, error) ||
@@ -572,14 +593,15 @@ int main(int argc, char** argv) try
         !graph.write(focused_pass, focused_resource, ImageUse::ColorAttachment, focused_resource, error))
         throw std::runtime_error(error);
     const auto scaled_pass = [&](const char* name, ScreenCopyPass& pass, VkFramebuffer framebuffer,
-        FrameImageGraph::Resource& target) {
-        const auto index = graph.add_pass(name, [&, framebuffer, pass_ptr = &pass] {
+        FrameImageGraph::Resource& target, bool lean = false) {
+        const auto index = graph.add_pass(name, [&, framebuffer, pass_ptr = &pass, lean] {
             VkClearValue clear{};
             VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
             info.renderPass = composite_render_pass; info.framebuffer = framebuffer;
             info.renderArea.extent = scaled_extent; info.clearValueCount = 1; info.pClearValues = &clear;
             vkCmdBeginRenderPass(command, &info, VK_SUBPASS_CONTENTS_INLINE);
-            pass_ptr->record({command, composite_render_pass, framebuffer, scaled_extent, 0, 0});
+            if (pass_ptr->record({command, composite_render_pass, framebuffer, scaled_extent, 0, 0}, lean) != lean)
+                throw std::runtime_error("unexpected screen-copy shader specialization");
             vkCmdEndRenderPass(command);
         });
         return graph.read(index, scene, ImageUse::Sampled, error) &&
@@ -596,7 +618,11 @@ int main(int argc, char** argv) try
         return graph.read(index, resource, ImageUse::TransferSource, error);
     };
     if (!read_scaled("read bilinear", linear_image, linear_readback, linear_resource) ||
-        !read_scaled("read cubic", cubic_image, cubic_readback, cubic_resource)) throw std::runtime_error(error);
+        !scaled_pass("lean bilinear scale", linear_scale, linear_framebuffer, linear_resource, true) ||
+        !read_scaled("read lean bilinear", linear_image, lean_readback, linear_resource) ||
+        !read_scaled("read cubic", cubic_image, cubic_readback, cubic_resource) ||
+        !scaled_pass("lean cubic scale", cubic_scale, cubic_framebuffer, cubic_resource, true) ||
+        !read_scaled("read lean cubic", cubic_image, lean_cubic_readback, cubic_resource)) throw std::runtime_error(error);
     const auto output_pass = graph.add_pass("read composite", [&] {
         VkBufferImageCopy region{};
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -635,11 +661,19 @@ int main(int argc, char** argv) try
     check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
     check(vkQueueWaitIdle(vk.queue));
 
-    std::array<uint8_t, scaled_bytes> linear_pixels{}, cubic_pixels{};
+    std::array<uint8_t, scaled_bytes> linear_pixels{}, lean_pixels{}, cubic_pixels{};
     check(vkMapMemory(vk.device, linear_memory, 0, scaled_bytes, 0, &mapped));
     std::memcpy(linear_pixels.data(), mapped, scaled_bytes); vkUnmapMemory(vk.device, linear_memory);
+    check(vkMapMemory(vk.device, lean_memory, 0, scaled_bytes, 0, &mapped));
+    std::memcpy(lean_pixels.data(), mapped, scaled_bytes); vkUnmapMemory(vk.device, lean_memory);
+    if (linear_pixels != lean_pixels)
+        throw std::runtime_error("lean composite changed bilinear output");
     check(vkMapMemory(vk.device, cubic_memory, 0, scaled_bytes, 0, &mapped));
     std::memcpy(cubic_pixels.data(), mapped, scaled_bytes); vkUnmapMemory(vk.device, cubic_memory);
+    check(vkMapMemory(vk.device, lean_cubic_memory, 0, scaled_bytes, 0, &mapped));
+    std::memcpy(lean_pixels.data(), mapped, scaled_bytes); vkUnmapMemory(vk.device, lean_cubic_memory);
+    if (cubic_pixels != lean_pixels)
+        throw std::runtime_error("lean composite changed cubic output");
     const auto edge = (7 * 16 + 3) * 4;
     if (cubic_pixels[edge] >= linear_pixels[edge] || cubic_pixels[edge] < 20 ||
         cubic_pixels[(7 * 16 + 4) * 4] <= linear_pixels[(7 * 16 + 4) * 4])
@@ -691,8 +725,13 @@ int main(int argc, char** argv) try
     check(vkMapMemory(vk.device, focused_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(focused_pixels.data(), mapped, scene_bytes);
     vkUnmapMemory(vk.device, focused_memory);
-    if (focused_pixels[(1 * 8 + 1) * 4] != 20 || focused_pixels[(3 * 8 + 3) * 4] != 255)
-        throw std::runtime_error("depth of field blurred a focused surface");
+    const auto exposed_pixel = [](int ungraded) {
+        const float exposed = float(ungraded) / 255.f * .5f;
+        return int(255.f * exposed * (1.f + exposed / (1.7f * 1.7f)) / (1.f + exposed) + .5f);
+    };
+    if (std::abs(int(focused_pixels[(1 * 8 + 1) * 4]) - exposed_pixel(20)) > 1 ||
+        std::abs(int(focused_pixels[(3 * 8 + 3) * 4]) - exposed_pixel(255)) > 1)
+        throw std::runtime_error("a focused surface did not receive the shared exposure value");
 }
 catch (const std::exception& error)
 {

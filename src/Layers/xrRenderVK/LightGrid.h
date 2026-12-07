@@ -21,7 +21,8 @@ class LightGrid
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRenderPass pass, VkDescriptorSetLayout gbuffer,
                     const VkPhysicalDeviceMemoryProperties &memory, const BufferResourceDispatch &buffers,
                     const ScenePassDispatch &graphics, const ShaderModuleDispatch &shaders,
-                    PFN_vkCmdPipelineBarrier barrier, std::string &error);
+                    PFN_vkCmdPipelineBarrier barrier, std::string &error,
+                    VkRenderPass color_lighting_pass = VK_NULL_HANDLE);
     bool prepare(const FrameRecordingContext &frame, const std::vector<LocalLightUniform> &lights,
                  const std::vector<VkRect2D> &scissors, std::string &error);
     bool record(const FrameRecordingContext &frame, VkDescriptorSet gbuffer) const;
@@ -51,7 +52,7 @@ class LightGrid
     VkDescriptorSetLayout set_layout_{};
     VkPipelineLayout layout_{};
     VkDescriptorPool pool_{};
-    VkPipeline cull_{}, shade_{};
+    VkPipeline cull_{}, shade_{}, color_shade_{};
     PFN_vkCmdDispatch dispatch_{};
     PFN_vkCmdPipelineBarrier barrier_{};
     ScenePassDispatch vk_{};

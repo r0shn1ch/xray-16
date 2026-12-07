@@ -85,31 +85,32 @@ void configure_engine_shader_resources(VkDevice device, const ShaderModuleDispat
 
 bool DeferredShaderFactory::create(VkDevice device, const ShaderModuleDispatch &shader_dispatch, const ScenePassDispatch &pass_dispatch,
                                    VkRenderPass geometry_pass, VkRenderPass light_pass, DeferredPass &pass, GameShaderResources &resources, std::string &error,
-                                   VkRenderPass shadow_pass, VkRenderPass local_shadow_pass)
+                                   VkRenderPass shadow_pass, VkRenderPass local_shadow_pass,
+                                   VkRenderPass auxiliary_shadow_pass, VkRenderPass color_lighting_pass)
 {
     return build(device, shader_dispatch, &pass_dispatch, pass_dispatch.gbuffer_samples, geometry_pass, light_pass,
-        pass, resources, error, shadow_pass, local_shadow_pass);
+        pass, resources, error, shadow_pass, local_shadow_pass, auxiliary_shadow_pass, color_lighting_pass);
 }
 
 bool DeferredShaderFactory::rebuild_scene(VkDevice device, const ShaderModuleDispatch& shader_dispatch,
     VkSampleCountFlagBits samples, VkRenderPass geometry_pass, VkRenderPass light_pass,
-    DeferredPass& pass, GameShaderResources& resources, std::string& error, VkRenderPass local_shadow_pass)
+    DeferredPass& pass, GameShaderResources& resources, std::string& error, VkRenderPass local_shadow_pass,
+    VkRenderPass color_lighting_pass)
 {
     return build(device, shader_dispatch, nullptr, samples, geometry_pass, light_pass,
-        pass, resources, error, VK_NULL_HANDLE, local_shadow_pass);
+        pass, resources, error, VK_NULL_HANDLE, local_shadow_pass, VK_NULL_HANDLE, color_lighting_pass);
 }
 
 bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& shader_dispatch,
     const ScenePassDispatch* initial_dispatch, VkSampleCountFlagBits samples,
     VkRenderPass geometry_pass, VkRenderPass light_pass, DeferredPass& pass, GameShaderResources& resources,
-    std::string& error, VkRenderPass shadow_pass, VkRenderPass local_shadow_pass)
+    std::string& error, VkRenderPass shadow_pass, VkRenderPass local_shadow_pass,
+    VkRenderPass auxiliary_shadow_pass, VkRenderPass color_lighting_pass)
 {
     ShaderModule vertex, fragment, alpha_test_fragment, transparent_fragment, light_vertex, light_fragment, weather_fragment;
     ShaderModule multisampled_light_fragment, multisampled_weather_fragment;
     ShaderModule shadow_vertex, shadow_opaque, shadow_cutout, shadow_skin;
-    ShaderModule local_light;
-    ShaderModule multisampled_local_light;
-    ShaderModule water;
+    ShaderModule local_light, multisampled_local_light, water;
     if (!vertex.initialize(device, shader_dispatch, deferred_shaders::GBufferVertex, sizeof(deferred_shaders::GBufferVertex), error) ||
         !fragment.initialize(device, shader_dispatch, deferred_shaders::GBufferFragment, sizeof(deferred_shaders::GBufferFragment), error) ||
         !alpha_test_fragment.initialize(device, shader_dispatch, deferred_shaders::GBufferAlphaTestFragment,
@@ -141,13 +142,15 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
                          shadow_pass, shadow_vertex.handle(), shadow_opaque.handle(), shadow_cutout.handle(),
                          local_shadow_pass, local_light.handle(), water.handle(), shadow_skin.handle(),
                          multisampled_light_fragment.handle(), multisampled_weather_fragment.handle(),
-                         multisampled_local_light.handle()))
+                         multisampled_local_light.handle(), auxiliary_shadow_pass, color_lighting_pass))
             return false;
     }
     else if (!pass.rebuild_scene_pipelines(geometry_pass, light_pass, samples, vertex.handle(), fragment.handle(),
         alpha_test_fragment.handle(), transparent_fragment.handle(), light_vertex.handle(), light_fragment.handle(),
         weather_fragment.handle(), local_light.handle(), water.handle(), multisampled_light_fragment.handle(),
-        multisampled_weather_fragment.handle(), multisampled_local_light.handle(), error))
+        multisampled_weather_fragment.handle(), multisampled_local_light.handle(), error, color_lighting_pass))
+        return false;
+    if (!pass.initialize_rain_pipeline(vertex.handle(), transparent_fragment.handle(), error))
         return false;
     ShaderModule distortion_vertex, distortion_fragment, distortion_composite;
     if (!distortion_vertex.initialize(device, shader_dispatch, distortion_shaders::Vertex,

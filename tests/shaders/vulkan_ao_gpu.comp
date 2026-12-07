@@ -9,6 +9,7 @@ layout(set = 0, binding = 4, std140) uniform ShadowConstants {
     vec4 ambient_color;
     vec4 hemi_color;
     vec4 ao_settings;
+    vec4 ao_tap_offsets[16];
 } shadow;
 layout(set = 0, binding = 6, r32f) uniform writeonly image2D output_image;
 #include "../../src/Layers/xrRenderVK/smoke/ambient_occlusion.glsl"

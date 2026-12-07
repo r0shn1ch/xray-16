@@ -196,8 +196,7 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
         for (size_t index = 0; index < weather_shapes.size(); ++index)
             device_.textures().image_shape(weather_views[index], weather_shapes[index]);
         if (!device_.deferred().weather_set(sky_a_, sky_b_, clouds_a_, clouds_b_,
-                environment_a_ ? environment_a_ : sky_a_,
-                environment_b_ ? environment_b_ : sky_b_,
+                weather_views[4], weather_views[5],
                 device_.textures().sampler(), weather_set_, weather_shapes, error))
         {
             // Some weather presets omit textures. Retain the ordinary deferred
@@ -209,6 +208,10 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
             weather_error_reported_ = true;
             return;
         }
+        lighting_.shared_textures = 0;
+        if (sky_a_ == sky_b_) lighting_.shared_textures |= WeatherLighting::SharedSky;
+        if (clouds_a_ == clouds_b_) lighting_.shared_textures |= WeatherLighting::SharedClouds;
+        if (weather_views[4] == weather_views[5]) lighting_.shared_textures |= WeatherLighting::SharedEnvironment;
         Msg("[renderer-vulkan] lighting.environment cube-a=%d cube-b=%d sky-fallback-a=%d sky-fallback-b=%d",
             environment_a_ != VK_NULL_HANDLE, environment_b_ != VK_NULL_HANDLE,
             environment_a_ == VK_NULL_HANDLE, environment_b_ == VK_NULL_HANDLE);
@@ -241,7 +244,7 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
     const float fog_color[]{current.fog_color.x, current.fog_color.y, current.fog_color.z};
     set_weather_fog(lighting_.ray_base, lighting_.ray_dx, lighting_.ray_dy,
         fog_color, current.fog_near, current.fog_far, current.far_plane);
-    lighting_.light.color[3] = blend_;
+    lighting_.sun_color_blend[3] = blend_;
     lighting_.sky_color[0] = current.sky_color.x;
     lighting_.sky_color[1] = current.sky_color.y;
     lighting_.sky_color[2] = current.sky_color.z;
@@ -251,17 +254,16 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
     lighting_.clouds_color[2] = current.clouds_color.z;
     lighting_.clouds_color[3] = current.clouds_color.w;
     // The legacy cloud vertex shader scrolls two planar XZ projections over
-    // the hemisphere. Pack rotation and elapsed seconds into the unused
-    // weather grade component; the push constant is already 128 bytes.
+    // the hemisphere. Pack rotation and elapsed seconds in one component.
     const float cloud_time = std::fmod(std::max(0.f, Device.fTimeGlobal), 256.f);
     const float cloud_rotation = std::fmod(current.clouds_rotation, PI_MUL_2) +
         (current.clouds_rotation < 0.f ? PI_MUL_2 : 0.f);
-    lighting_.light.grade[3] = pack_fog_pair(cloud_time, cloud_rotation);
+    lighting_.cloud_params = pack_fog_pair(cloud_time, cloud_rotation);
     if (Device.dwFrame % 300 == 0)
-        Msg("[renderer-vulkan] weather.frame frame=%u sky=(%.3f,%.3f,%.3f) cloud-alpha=%.3f cloud-planar=1 cloud-angle=%.3f ambient=%.3f sky-a=%d sky-b=%d",
+        Msg("[renderer-vulkan] weather.frame frame=%u sky=(%.3f,%.3f,%.3f) cloud-alpha=%.3f cloud-planar=1 cloud-angle=%.3f shared-textures=%u sky-a=%d sky-b=%d",
             Device.dwFrame, lighting_.sky_color[0], lighting_.sky_color[1],
             lighting_.sky_color[2], current.clouds_color.w, cloud_rotation,
-            lighting_.light.direction_ambient[3], sky_a_ != VK_NULL_HANDLE,
+            lighting_.shared_textures, sky_a_ != VK_NULL_HANDLE,
             sky_b_ != VK_NULL_HANDLE);
     device_.queue_weather(weather_set_, lighting_, fog_color, current.fog_near, current.fog_far);
 }

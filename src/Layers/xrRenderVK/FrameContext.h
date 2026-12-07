@@ -18,6 +18,7 @@ struct FrameDispatch
 {
     PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR get_surface_capabilities{};
     PFN_vkGetPhysicalDeviceSurfaceFormatsKHR get_surface_formats{};
+    PFN_vkGetPhysicalDeviceSurfacePresentModesKHR get_surface_present_modes{};
     PFN_vkCreateSwapchainKHR create_swapchain{};
     PFN_vkDestroySwapchainKHR destroy_swapchain{};
     PFN_vkGetSwapchainImagesKHR get_swapchain_images{};
@@ -56,6 +57,7 @@ struct FrameDispatch
     PFN_vkCreateFence create_fence{};
     PFN_vkDestroyFence destroy_fence{};
     PFN_vkWaitForFences wait_for_fences{};
+    PFN_vkWaitSemaphores wait_semaphores{};
     PFN_vkResetFences reset_fences{};
     PFN_vkQueueSubmit queue_submit{};
     PFN_vkDeviceWaitIdle device_wait_idle{};
@@ -95,6 +97,8 @@ using FrameSwapchainCreate = bool (*)(VkSwapchainCreateInfoKHR& create_info,
     VkSwapchainKHR& swapchain, bool& frame_interpolation, void* user_data,
     std::string& error);
 using FrameSwapchainDestroyed = void (*)(void* user_data);
+using FrameSceneExtentResolver = VkExtent2D (*)(VkExtent2D presentation_extent);
+using FrameVSyncPreference = bool (*)();
 using FrameGenerationUiActive = bool (*)(void* user_data);
 using FrameGenerationUiRegister = bool (*)(VkImage image, VkFormat format, VkExtent2D extent,
     VkImageUsageFlags usage, void* user_data, std::string& error);
@@ -106,6 +110,28 @@ enum class FrameStatus
 };
 
 bool mark_surface_lost(VkResult result, bool& surface_lost, FrameStatus& status);
+
+enum class PassBeginProbeMode
+{
+    Off, Reference, Drain, ExplicitGBufferClear, LightingColorClear, LightingDepth,
+    GBufferClearOnly, GBufferNoDetails, GBufferNoModels, LightingNoLocal, LightingNoCombine, LightingClearOnly,
+    LightingNoAo, GBufferSimpleMaterials
+};
+
+struct PassBeginProbe
+{
+    PassBeginProbeMode mode{};
+    bool gbuffer_explicit_clear{};
+    bool lighting_color_clear{};
+    bool lighting_depth_control{};
+    double gbuffer_begin_cpu_ms{};
+    double lighting_begin_cpu_ms{};
+    double gbuffer_end_cpu_ms{};
+    double lighting_end_cpu_ms{};
+    uint64_t geometry_draws{};
+    uint64_t geometry_triangles{};
+    uint32_t material_draws{};
+};
 
 struct FrameRecordingContext
 {
@@ -137,6 +163,7 @@ struct FrameRecordingContext
     uint32_t compute_queue_family = VK_QUEUE_FAMILY_IGNORED;
     uint32_t copy_queue_family = VK_QUEUE_FAMILY_IGNORED;
     FrameSubmissionGraph::Queue command_queue = FrameSubmissionGraph::Queue::Graphics;
+    bool lighting_without_depth = false;
     // Valid only while this frame is being recorded. Native-only recording
     // returns null; generated and asynchronous submissions resolve by buffer.
     std::function<nvrhi::ICommandList*(VkCommandBuffer)> resolve_nvrhi_command_list;
@@ -155,6 +182,77 @@ struct FrameRecordingContext
     // Vulkan barrier dispatch used by frame-local image graphs recorded from
     // this context.
     PFN_vkCmdPipelineBarrier cmd_pipeline_barrier{};
+    VkImageView postprocess_input{};
+    VkImage fsr_scene_color{};
+    struct TimestampRange
+    {
+        VkQueryPool pool{};
+        PFN_vkCmdWriteTimestamp write{};
+        uint32_t first{};
+
+        void mark(VkCommandBuffer commands, uint32_t boundary, VkPipelineStageFlagBits stage) const
+        {
+            if (pool)
+                write(commands, stage, pool, first + boundary);
+        }
+    };
+    enum class SampledPass
+    {
+        SunShadow, DetailPreparation, GBuffer, GBufferLoad, GBufferDrain,
+        GBufferClearAlbedo, GBufferClearNormal, GBufferClearSurface, GBufferClearDepth, GBufferLevel, GBufferDetails,
+        GBufferVisibilityResolve, GBufferModels, GBufferStore, ShadowMaps, RainShadow,
+        DepthCopy, CameraMotion, ObjectMotion,
+        IndividualLights, LightingCombine, LightGridShade, LightingInputs, LightingLoad, LightingDrain, LightingStore,
+        LightingInlineForward, LightingScene,
+        WaterCapture, WaterOverlay,
+        PostprocessCopy, TemporalUpscale, Fsr3Upscale, Exposure, Bloom, SpatialFxaa, Composite, HiZ, Count
+    };
+    static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);
+    std::array<TimestampRange, SampledPassCount> pass_timestamps;
+    PassBeginProbe* pass_begin_probe{};
+    bool probe_mode(PassBeginProbeMode mode) const
+    {
+        return pass_begin_probe && pass_begin_probe->mode == mode;
+    }
+    std::optional<VkRect2D> geometry_scissor;
+    struct ShadowLodView
+    {
+        std::array<float, 3> origin;
+        float fov;
+    };
+    // Static local faces may be reused while the player camera moves.
+    std::optional<ShadowLodView> shadow_lod_view;
+
+    std::optional<std::array<float, 4>> geometry_clip_bounds() const
+    {
+        if (!geometry_scissor || !extent.width || !extent.height)
+            return std::nullopt;
+        const auto& rect = *geometry_scissor;
+        const float left = float(rect.offset.x - viewport_offset.x);
+        const float top = float(rect.offset.y - viewport_offset.y);
+        const float scale_x = 2.f / float(extent.width);
+        const float scale_y = 2.f / float(extent.height);
+        return std::array{left * scale_x - 1.f, top * scale_y - 1.f,
+            (left + float(rect.extent.width)) * scale_x - 1.f,
+            (top + float(rect.extent.height)) * scale_y - 1.f};
+    }
+
+    void mark_pass(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE,
+        VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) const
+    {
+        pass_timestamps[static_cast<size_t>(pass)].mark(commands ? commands : command_buffer, boundary, stage);
+    }
+
+    void probe_pass_drain(SampledPass pass, VkCommandBuffer commands = VK_NULL_HANDLE) const
+    {
+        if (!pass_begin_probe || pass_begin_probe->mode != PassBeginProbeMode::Drain || !cmd_pipeline_barrier)
+            return;
+        commands = commands ? commands : command_buffer;
+        mark_pass(pass, 0, commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+        cmd_pipeline_barrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            0, 0, nullptr, 0, nullptr, 0, nullptr);
+        mark_pass(pass, 1, commands);
+    }
 };
 
 // Rebinds a frame context to a command buffer recorded on a specific queue.
@@ -253,7 +351,9 @@ public:
         FrameSwapchainDestroyed swapchain_destroyed = nullptr, void* swapchain_data = nullptr,
         bool async_copy_queue = false, VkQueueFlags copy_queue_flags = VK_QUEUE_TRANSFER_BIT,
         uint32_t compute_queue_family = VK_QUEUE_FAMILY_IGNORED,
-        uint32_t copy_queue_family = VK_QUEUE_FAMILY_IGNORED, bool linear_scene = false, bool hdr10 = false);
+        uint32_t copy_queue_family = VK_QUEUE_FAMILY_IGNORED, bool linear_scene = false, bool hdr10 = false,
+        FrameSceneExtentResolver scene_extent_resolver = nullptr,
+        FrameVSyncPreference vsync_preference = nullptr);
     // Borrow depth views produced by the offscreen pass. Caller must restore
     // the owned views (empty vector) before destroying the borrowed images.
     bool attach_scene_depth(const std::vector<VkImageView>& views,
@@ -294,11 +394,12 @@ public:
     { m_frame_generation_ui_active = active; m_frame_generation_ui_register = register_ui; m_frame_generation_ui_data = data; }
     void clear_depth(VkCommandBuffer command) const;
     void record_distortion_mask(VkCommandBuffer command, uint32_t image_index,
-        FrameRecorder recorder, void* data) const;
+        FrameRecorder recorder, void* data, VkFramebuffer target = VK_NULL_HANDLE) const;
     bool recreate(VkPhysicalDevice physical_device, VkSurfaceKHR surface,
         VkExtent2D requested_extent, std::string& error);
     bool release_swapchain();
     bool wait_idle();
+    bool prefer_inline_spatial_compute() const;
     bool render_frame(const VkClearColorValue& clear, FrameStatus& status, std::string& error,
         FrameRecorder recorder = nullptr, void* user_data = nullptr,
         FrameReadbackRecorder readback = nullptr, void* readback_data = nullptr,
@@ -318,14 +419,26 @@ public:
         FrameRecorder display_grade = nullptr, void* display_grade_data = nullptr,
         bool async_compute_requested = false,
         FrameRecordValidation validate_recording = nullptr, void* validation_data = nullptr,
-        FrameSampledImageProvider sampled_images = nullptr, void* sampled_images_data = nullptr);
+        FrameSampledImageProvider sampled_images = nullptr, void* sampled_images_data = nullptr,
+        bool lighting_overwrites_color_without_depth = false);
     void destroy();
 
     struct CpuTiming
     {
-        double fence_ms{}, acquire_ms{}, record_ms{}, submit_ms{}, present_ms{};
+        double fence_ms{}, image_fence_ms{}, maintenance_ms{}, acquire_ms{}, record_ms{}, submit_ms{}, present_ms{};
+        struct Recording
+        {
+            double setup_ms{}, prepass_ms{}, lighting_ms{}, forward_ms{}, postprocess_ms{}, display_ms{}, close_ms{};
+        } recording;
+        bool asynchronous_compute{};
+        bool lighting_depth_io_skipped{};
+        bool composite_reads_scene{};
+        PassBeginProbe pass_begin_probe;
+        bool combined_presentation_ui{};
     };
     const CpuTiming& cpu_timing() const { return m_cpu_timing; }
+    void capture_cpu_recording(bool enabled) { m_capture_cpu_recording = enabled; }
+    bool uses_completion_timeline() const { return m_completion_timeline != VK_NULL_HANDLE; }
     // Fence-completed graphics timeline intervals, including waits for producer
     // queues. These are elapsed intervals, not isolated shader execution costs.
     struct GpuTiming
@@ -333,9 +446,25 @@ public:
         double prepass_ms{}, lighting_ms{}, forward_ms{}, postprocess_ms{}, display_ms{};
     };
     const std::optional<GpuTiming>& gpu_timing() const { return m_last_gpu_timing; }
+    std::optional<uint32_t> sampled_gpu_timing_frame() const { return m_sampled_gpu_timing_frame; }
+    struct PassTiming
+    {
+        uint32_t frame{};
+        double elapsed_ms{};
+        const char* stage{};
+        std::optional<double> stage_ms;
+        bool compute_queue{};
+    };
+    void sample_gpu_passes(uint32_t frame, PassBeginProbeMode probe = PassBeginProbeMode::Off)
+    {
+        m_sample_gpu_passes_frame = frame;
+        m_sample_pass_begin_probe = probe;
+    }
+    const auto& gpu_pass_timings() const { return m_last_gpu_pass_timings; }
     // Scene callbacks and borrowed depth use extent(); composition/readback use presentation_extent().
     VkExtent2D extent() const { return m_extent; }
     VkExtent2D presentation_extent() const { return m_presentation_extent; }
+    VkPresentModeKHR present_mode() const { return m_present_mode; }
     VkFormat format() const { return m_format; }
     VkFormat scene_format() const { return m_scene_format; }
     bool hdr10_surface_available() const { return m_hdr10_surface_available; }
@@ -347,15 +476,40 @@ public:
     void set_display_output_recorder(FrameRecorder recorder, void* data)
     { m_display_output_recorder = recorder; m_display_output_data = data; }
     VkRenderPass render_pass() const { return m_render_pass; }
+    VkRenderPass lighting_color_render_pass() const { return m_lighting_color_pass; }
     VkRenderPass overlay_render_pass() const { return m_overlay_pass; }
+    VkRenderPass distortion_render_pass() const { return m_distortion_pass; }
     VkRenderPass composite_render_pass() const { return m_composite_pass; }
     VkRenderPass bloom_render_pass() const { return m_bloom_pass; }
     VkRenderPass bloom_upsample_render_pass() const { return m_bloom_upsample_pass; }
     VkRenderPass presentation_render_pass() const { return m_presentation_pass; }
     VkImageView postprocess_view(size_t index) const { return m_post_views.at(index); }
     VkImageView postprocess_base_view(size_t index) const { return m_post_base_views.at(index); }
+    VkImageView temporal_scene_view(size_t index) const
+    {
+        return m_scene_color_sampled ? m_scene_views.at(index) : postprocess_base_view(index);
+    }
     VkImage postprocess_image(size_t index) const { return m_post_images.at(index); }
     uint32_t postprocess_mip_levels() const { return m_post_mip_levels; }
+    void set_scene_average_fallback(bool needed) { m_scene_average_fallback = needed; }
+    void set_direct_composite(bool enabled) { m_direct_composite = enabled; }
+    void set_postprocess_effects(bool exposure, bool bloom)
+    {
+        m_frame_exposure = exposure;
+        m_frame_bloom = bloom;
+    }
+    bool create_spatial_fxaa_targets(std::string& error);
+    void destroy_spatial_fxaa_targets();
+    VkImageView spatial_fxaa_view(size_t index) const { return m_spatial_fxaa_targets.at(index).view; }
+    bool spatial_fxaa_active() const { return m_spatial_fxaa_recorder != nullptr; }
+    bool spatial_fxaa_grades_scene() const { return m_spatial_fxaa_grades_scene; }
+    bool spatial_fxaa_has_float_color() const { return m_bloom_format == VK_FORMAT_R16G16B16A16_SFLOAT; }
+    void set_spatial_fxaa(FrameRecorder recorder, void* data, bool grades_scene = false)
+    {
+        m_spatial_fxaa_recorder = recorder;
+        m_spatial_fxaa_data = data;
+        m_spatial_fxaa_grades_scene = recorder && grades_scene;
+    }
     VkImageView bloom_view(size_t index) const { return m_bloom_views.at(index); }
     VkImageView bloom_level_view(size_t index, size_t mip) const { return m_bloom_level_views.at(index).at(mip); }
     uint32_t bloom_mip_levels() const { return m_bloom_mip_levels; }
@@ -378,11 +532,13 @@ private:
     bool create_swapchain(VkPhysicalDevice physical_device, VkSurfaceKHR surface,
         VkExtent2D requested_extent, std::string& error);
     bool create_render_targets(std::string& error);
+    std::array<VkSubpassDependency, 2> scene_pass_dependencies(bool has_depth_attachment) const;
     bool create_scene_colors(std::string& error);
     bool create_multisampled_scene_colors(std::string& error);
     bool create_postprocess_targets(std::string& error, VkFormat composite_format = VK_FORMAT_UNDEFINED);
     bool create_commands(std::string& error);
     bool create_sync(std::string& error);
+    VkResult wait_for_frame_slot(uint32_t slot) const;
     void destroy_swapchain_resources();
 
     VkDevice m_device = VK_NULL_HANDLE;
@@ -410,6 +566,8 @@ private:
     FrameDispatch m_native_vk{};
     FrameSwapchainCreateContext m_swapchain_context{};
     FrameSwapchainCreate m_swapchain_create{};
+    FrameSceneExtentResolver m_scene_extent_resolver{};
+    FrameVSyncPreference m_vsync_preference{};
     FrameSwapchainDestroyed m_swapchain_destroyed{};
     void* m_swapchain_data{};
     FrameGenerationUiActive m_frame_generation_ui_active{};
@@ -418,18 +576,31 @@ private:
     bool m_frame_interpolation_swapchain{};
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkRenderPass m_render_pass = VK_NULL_HANDLE;
+    VkRenderPass m_lighting_color_pass = VK_NULL_HANDLE;
+    VkRenderPass m_lighting_color_clear_pass = VK_NULL_HANDLE;
+    std::vector<VkFramebuffer> m_lighting_color_framebuffers;
     VkRenderPass m_overlay_pass = VK_NULL_HANDLE;
+    VkRenderPass m_distortion_pass = VK_NULL_HANDLE;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
     VkQueryPool m_timestamp_pool = VK_NULL_HANDLE;
     static constexpr uint32_t TimestampCount = 6;
+    static constexpr uint32_t TimestampStride = TimestampCount + 2 * FrameRecordingContext::SampledPassCount;
     float m_timestamp_period_ns{};
     uint32_t m_timestamp_valid_bits{};
     std::array<bool, FramesInFlight> m_timestamp_submitted{};
+    bool m_capture_cpu_recording{};
+    std::array<std::optional<uint32_t>, FramesInFlight> m_gpu_pass_sample_submitted{};
+    std::array<std::array<bool, FrameRecordingContext::SampledPassCount>, FramesInFlight> m_gpu_compute_pass_submitted{};
+    std::optional<uint32_t> m_sample_gpu_passes_frame;
+    PassBeginProbeMode m_sample_pass_begin_probe{};
     std::optional<double> m_last_gpu_ms;
     std::optional<GpuTiming> m_last_gpu_timing;
+    std::optional<uint32_t> m_sampled_gpu_timing_frame;
+    std::array<std::optional<PassTiming>, FrameRecordingContext::SampledPassCount> m_last_gpu_pass_timings{};
     CpuTiming m_cpu_timing{};
     VkExtent2D m_extent{};
     VkExtent2D m_presentation_extent{};
+    VkPresentModeKHR m_present_mode{VK_PRESENT_MODE_FIFO_KHR};
     VkExtent2D m_requested_scene_extent{};
     VkExtent2D m_scene_scale_reference{};
     VkSampleCountFlagBits m_scene_samples{VK_SAMPLE_COUNT_1_BIT};
@@ -447,11 +618,16 @@ private:
     bool m_allow_readback = false;
     bool m_preserve_prepass_depth = false;
     bool m_postprocess = false;
+    bool m_scene_average_fallback = true;
+    bool m_direct_composite = false;
+    bool m_frame_exposure = true;
+    bool m_frame_bloom = true;
     bool m_scene_depth_attached = false;
     std::vector<VkImage> m_images;
     std::vector<VkImageView> m_image_views;
     std::vector<VkImage> m_scene_images;
     std::vector<VkImageView> m_scene_views;
+    bool m_scene_color_sampled{};
     std::vector<VkImage> m_multisampled_scene_images;
     std::vector<VkImageView> m_multisampled_scene_views;
     std::vector<VkImage> m_depth_images;
@@ -497,6 +673,16 @@ private:
     std::vector<VkFramebuffer> m_bloom_framebuffers;
     std::vector<std::vector<VkImageView>> m_bloom_level_views;
     std::vector<std::vector<VkFramebuffer>> m_bloom_upsample_framebuffers;
+    struct SpatialFxaaTarget
+    {
+        VkImage image{};
+        VkImageView view{};
+        VkFramebuffer framebuffer{};
+    };
+    std::vector<SpatialFxaaTarget> m_spatial_fxaa_targets;
+    FrameRecorder m_spatial_fxaa_recorder{};
+    void* m_spatial_fxaa_data{};
+    bool m_spatial_fxaa_grades_scene{};
     std::vector<VkFramebuffer> m_composite_framebuffers;
     std::vector<VkImage> m_composite_images;
     std::vector<VkImageView> m_composite_views;
@@ -511,6 +697,8 @@ private:
     std::vector<VkSemaphore> m_render_finished;
     std::array<VkSemaphore, FramesInFlight> m_image_available{};
     std::array<VkFence, FramesInFlight> m_frame_fences{};
+    VkSemaphore m_completion_timeline{}; // Borrowed from the NVRHI graphics queue.
+    std::array<uint64_t, FramesInFlight> m_frame_completion_values{};
     std::array<bool, FramesInFlight> m_completion_pending{};
     std::array<uint32_t, FramesInFlight> m_completion_images{};
     FrameCompleted m_frame_completed{};
@@ -518,7 +706,7 @@ private:
     FrameSubmitted m_frame_submitted{};
     FrameCompleted m_observer_completed{};
     void* m_frame_observer_data{};
-    std::vector<VkFence> m_image_fences;
+    std::vector<uint32_t> m_image_completion_slots;
     uint32_t m_current_frame{};
     bool m_device_lost{};
     bool m_submission_failed{};

@@ -26,7 +26,8 @@ static_assert(offsetof(LightData, points) == 80 && sizeof(PointRecord) == 48);
 bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRenderPass pass,
                            VkDescriptorSetLayout gbuffer, const VkPhysicalDeviceMemoryProperties &memory,
                            const BufferResourceDispatch &buffers, const ScenePassDispatch &graphics,
-                           const ShaderModuleDispatch &shaders, PFN_vkCmdPipelineBarrier barrier, std::string &error)
+                           const ShaderModuleDispatch &shaders, PFN_vkCmdPipelineBarrier barrier, std::string &error,
+                           VkRenderPass color_lighting_pass)
 {
     destroy();
     device_ = device;
@@ -124,6 +125,12 @@ bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRende
     gp.renderPass = pass;
     if (vk_.create_graphics_pipelines(device_, vk_.pipeline_cache, 1, &gp, nullptr, &shade_) != VK_SUCCESS)
         return fail("light grid shade pipeline failed");
+    if (color_lighting_pass)
+    {
+        gp.renderPass = color_lighting_pass;
+        if (vk_.create_graphics_pipelines(device_, vk_.pipeline_cache, 1, &gp, nullptr, &color_shade_) != VK_SUCCESS)
+            return fail("color-only light grid shade pipeline failed");
+    }
     error.clear();
     return true;
 }
@@ -170,7 +177,10 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     data.shape[1] = frame.extent.height;
     data.shape[2] = tiles_x;
     data.shape[3] = image.count;
-    const VkDeviceSize tile_bytes = VkDeviceSize(tiles_x) * tiles_y * (LocalLightCapacity + 1) * sizeof(uint32_t);
+    const VkDeviceSize tile_bytes = VkDeviceSize(tiles_x) * tiles_y * 2 * sizeof(uint32_t);
+    constexpr uint32_t group_size = XRAY_VK_LIGHT_GRID_GROUP_SIZE;
+    const uint32_t groups_x = (tiles_x + group_size - 1) / group_size;
+    const uint32_t groups_y = (tiles_y + group_size - 1) / group_size;
     bool changed = false;
     if (!image.lights.handle())
     {
@@ -241,7 +251,7 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
         vk_.cmd_bind_pipeline(recording_command, VK_PIPELINE_BIND_POINT_COMPUTE, cull_);
         vk_.cmd_bind_descriptor_sets(recording_command, VK_PIPELINE_BIND_POINT_COMPUTE,
             layout_, 1, 1, &image.set, 0, nullptr);
-        dispatch_(recording_command, tiles_x, tiles_y, 1);
+        dispatch_(recording_command, groups_x, groups_y, 1);
     });
     const auto shade = graph.add_pass("make light tiles visible to fragment shader",
         FrameSubmissionGraph::Queue::Graphics, {});
@@ -294,7 +304,10 @@ bool LightGrid::record(const FrameRecordingContext &frame, VkDescriptorSet gbuff
     const auto &image = images_[frame.image_index];
     if (image.extent.width != frame.extent.width || image.extent.height != frame.extent.height)
         return false;
-    vk_.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shade_);
+    const VkPipeline pipeline = frame.lighting_without_depth ? color_shade_ : shade_;
+    if (!pipeline)
+        return false;
+    vk_.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     const VkViewport viewport{0, 0, float(frame.extent.width), float(frame.extent.height), 0, 1};
     const VkRect2D scissor{{0, 0}, frame.extent};
     vk_.cmd_set_viewport(frame.command_buffer, 0, 1, &viewport);
@@ -325,6 +338,8 @@ void LightGrid::destroy()
     }
     if (shade_)
         vk_.destroy_pipeline(device_, shade_, nullptr);
+    if (color_shade_)
+        vk_.destroy_pipeline(device_, color_shade_, nullptr);
     if (cull_)
         vk_.destroy_pipeline(device_, cull_, nullptr);
     if (pool_)
@@ -334,7 +349,7 @@ void LightGrid::destroy()
     if (set_layout_)
         vk_.destroy_descriptor_set_layout(device_, set_layout_, nullptr);
     device_ = VK_NULL_HANDLE;
-    shade_ = cull_ = VK_NULL_HANDLE;
+    shade_ = color_shade_ = cull_ = VK_NULL_HANDLE;
     pool_ = VK_NULL_HANDLE;
     layout_ = VK_NULL_HANDLE;
     set_layout_ = VK_NULL_HANDLE;

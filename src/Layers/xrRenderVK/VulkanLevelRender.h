@@ -71,6 +71,7 @@ public:
         float& half_width, float& half_height) override;
     void Destroy() override;
     bool start_benchmark(uint32_t frames);
+    VkExtent2D scene_extent() const;
     void interrupt_benchmark(const char* reason);
     void request_sampler_settings_reset();
     void OnAppDeactivate() override { interrupt_benchmark("application deactivated"); }
@@ -178,6 +179,7 @@ private:
   std::unique_ptr<VulkanModelVisual> load_model_base(pcstr name, IReader *data, const std::string &cache_name, std::string &error, bool skeletal_child = false);
   VulkanModelVisual *get_model_base(pcstr name, IReader *data, const std::string &cache_name, std::string &error, bool skeletal_child = false);
   void destroy_all_models();
+  uint64_t model_geometry_bytes();
   void create_wallmark(ModelGeometry &&geometry, const Fvector &center, IKinematics *skeleton = nullptr, const Fmatrix *transform = nullptr);
   Fmatrix current_view_projection() const;
   void update_view_frustum();
@@ -204,6 +206,8 @@ private:
   GpuParticleEmitters* gpu_particle_emitters_{};
   std::unordered_multimap<std::string, std::unique_ptr<VulkanModelVisual>> model_pool_;
   std::unordered_map<std::string, std::unique_ptr<VulkanModelVisual>> model_bases_;
+  std::vector<const GpuModel*> geometry_models_;
+  bool geometry_models_dirty_ = true;
   std::unordered_map<std::string, std::weak_ptr<GpuModel>> model_gpu_cache_;
   xr_vector<std::weak_ptr<GpuModel>> pending_model_uploads_;
   VulkanCameraState camera_state_;
@@ -224,6 +228,7 @@ private:
   std::vector<VulkanLight *> lights_;
   std::unordered_map<IRenderVisual*, std::pair<const VulkanModelVisual*, const void*>> model_visual_index_;
   CLight_DB Lights;
+  VulkanHemiLightGrid object_scene_lights_;
   std::vector<VulkanGlow *> glows_;
   IRender_Sector::sector_id_t last_camera_sector_{IRender_Sector::INVALID_SECTOR_ID};
   // World glows use screen-space UI quads. Cache static-geometry visibility
@@ -247,6 +252,7 @@ private:
     VulkanFrameMetrics metrics_;
     VulkanFrameMetrics log_metrics_;
     VulkanFrameBenchmark benchmark_;
+    VulkanFrameBenchmark::ScenePreparation scene_preparation_;
     std::string benchmark_context_;
     void save_benchmark();
     std::chrono::steady_clock::time_point last_metric_frame_{};

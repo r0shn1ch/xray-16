@@ -1,11 +1,11 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#include "postprocess_grade.glsl"
 layout(set = 0, binding = 0) uniform texture2D frame_image;
 layout(set = 0, binding = 1) uniform sampler frame_sampler;
 layout(set = 0, binding = 2) uniform texture2D color_map_a;
 layout(set = 0, binding = 3) uniform texture2D color_map_b;
 layout(set = 0, binding = 4) uniform texture2D bloom_image;
-layout(set = 0, binding = 5) uniform sampler2D exposure_image;
 layout(set = 0, binding = 6) uniform sampler2D depth_image;
 layout(set = 0, binding = 7) uniform texture2D motion_image;
 
@@ -20,7 +20,10 @@ layout(push_constant) uniform Settings {
     vec4 bloom;
 } settings;
 layout(location = 0) in vec2 texcoord;
+layout(location = 1) flat in float scene_exposure;
 layout(location = 0) out vec4 pixel_color;
+layout(constant_id = 0) const bool full_reconstruction = true;
+layout(constant_id = 1) const bool legacy_effects = true;
 
 float random_noise(vec2 p)
 {
@@ -35,8 +38,9 @@ vec3 sample_source(vec2 uv)
 
 vec3 aa_sample(vec2 uv)
 {
-    vec2 border = 0.5 / vec2(textureSize(sampler2D(frame_image, frame_sampler), 0));
-    return textureLod(sampler2D(frame_image, frame_sampler), clamp(uv, border, 1.0 - border), 0.0).rgb;
+    // The composite uses a linear clamp-to-edge sampler. At mip zero the
+    // sampler repeats the edge texel, including for FXAA taps outside the image.
+    return textureLod(sampler2D(frame_image, frame_sampler), uv, 0.0).rgb;
 }
 
 #include "fxaa.glsl"
@@ -55,13 +59,17 @@ vec3 cubic_upscale(vec2 uv)
     vec2 position = uv * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(position));
     vec2 fraction = fract(position);
+    vec4 weights_x = vec4(cubic_weight(-1.0 - fraction.x), cubic_weight(-fraction.x),
+        cubic_weight(1.0 - fraction.x), cubic_weight(2.0 - fraction.x));
+    vec4 weights_y = vec4(cubic_weight(-1.0 - fraction.y), cubic_weight(-fraction.y),
+        cubic_weight(1.0 - fraction.y), cubic_weight(2.0 - fraction.y));
     vec3 result = vec3(0.0), minimum_color = vec3(1e20), maximum_color = vec3(-1e20);
     for (int y = -1; y <= 2; ++y)
         for (int x = -1; x <= 2; ++x)
         {
             ivec2 at = clamp(base + ivec2(x, y), ivec2(0), size - 1);
             vec3 value = texelFetch(sampler2D(frame_image, frame_sampler), at, 0).rgb;
-            result += value * cubic_weight(float(x) - fraction.x) * cubic_weight(float(y) - fraction.y);
+            result += value * weights_x[x + 1] * weights_y[y + 1];
             if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
             {
                 minimum_color = min(minimum_color, value);
@@ -74,7 +82,10 @@ vec3 cubic_upscale(vec2 uv)
 vec3 reconstructed(vec2 uv, vec2 pixel)
 {
     float upscale_mode = floor(settings.color_map.w + 0.0001);
-    vec3 filtered = fxaa(uv, pixel, mod(upscale_mode, 2.0));
+    float aa_mode = mod(upscale_mode, 2.0);
+    if (upscale_mode >= 2.0 && aa_mode == 0.0)
+        return max(cubic_upscale(uv), vec3(0.0));
+    vec3 filtered = fxaa(uv, pixel, aa_mode);
     if (upscale_mode >= 2.0)
         filtered += cubic_upscale(uv) - aa_sample(uv);
     return max(filtered, vec3(0.0));
@@ -104,11 +115,14 @@ void main()
     vec2 pixel = 1.0 / vec2(textureSize(sampler2D(frame_image, frame_sampler), 0));
     // The legacy duality values are normalized screen offsets.
     vec2 dual = settings.effect.yz * 0.5;
-    vec3 image = reconstructed(texcoord, pixel);
-    if (any(notEqual(dual, vec2(0.0))))
-        image = 0.5 * (reconstructed(texcoord + dual, pixel) + reconstructed(texcoord - dual, pixel));
+    vec4 spatial = full_reconstruction ? vec4(0.0) :
+        textureLod(sampler2D(frame_image, frame_sampler), texcoord, 0.0);
+    vec3 image = !full_reconstruction ? max(spatial.rgb, vec3(0.0)) :
+        any(notEqual(dual, vec2(0.0)))
+        ? 0.5 * (reconstructed(texcoord + dual, pixel) + reconstructed(texcoord - dual, pixel))
+        : reconstructed(texcoord, pixel);
     float motion_blur = clamp(fract(settings.color_map.w) * 2.0, 0.0, 1.0);
-    if (motion_blur > 0.001)
+    if (legacy_effects && full_reconstruction && motion_blur > 0.001)
     {
         vec2 velocity = texture(sampler2D(motion_image, frame_sampler), texcoord).rg * motion_blur;
         if (any(isnan(velocity)) || any(isinf(velocity))) velocity = vec2(0.0);
@@ -140,7 +154,7 @@ void main()
                 image = mix(image, blurred / total_weight, motion_blur);
         }
     }
-    if (settings.add.w > 0.0)
+    if (legacy_effects && full_reconstruction && settings.add.w > 0.0)
     {
         float depth = postprocess_depth(texcoord);
         // Perspective depth packs most of the playable distance range near 1.
@@ -182,23 +196,24 @@ void main()
         // The source image's last mip is the measured scene-wide average.
         // Restrict the gain so a bright sky or dark interior cannot turn a
         // single frame into clipped white or amplify dark UI excessively.
-        int last_mip = textureQueryLevels(sampler2D(frame_image, frame_sampler)) - 1;
-        vec3 average = texelFetch(sampler2D(frame_image, frame_sampler), ivec2(0), last_mip).rgb;
-        float luminance = dot(average, vec3(0.2126, 0.7152, 0.0722));
-        float exposure = settings.gray_weights.w > 0.5
-            ? texelFetch(exposure_image, ivec2(0), 0).r
-            : clamp(settings.color_map.z / max(luminance, 0.1), 0.65, 2.0);
-        vec3 exposed = max(image * exposure, 0.0);
-        const float white_squared = 1.7 * 1.7;
-        vec3 mapped = exposed * (1.0 + exposed / white_squared) / (1.0 + exposed);
-        image = mix(image, mapped, clamp(settings.grade.w, 0.0, 1.0));
+        float exposure;
+        if (settings.gray_weights.w > 0.5)
+            exposure = scene_exposure;
+        else
+        {
+            int last_mip = textureQueryLevels(sampler2D(frame_image, frame_sampler)) - 1;
+            vec3 average = texelFetch(sampler2D(frame_image, frame_sampler), ivec2(0), last_mip).rgb;
+            float luminance = dot(average, vec3(0.2126, 0.7152, 0.0722));
+            exposure = clamp(settings.color_map.z / max(luminance, 0.1), 0.65, 2.0);
+        }
+        image = apply_tonemap(image, exposure, settings.grade.w);
     }
     int mip_levels = textureQueryLevels(sampler2D(bloom_image, frame_sampler));
     if (settings.bloom.x > 0.0 && mip_levels > 0)
     {
         image += textureLod(sampler2D(bloom_image, frame_sampler), texcoord, 0.0).rgb * settings.bloom.x;
     }
-    if (settings.effect.x > 0.0)
+    if (legacy_effects && settings.effect.x > 0.0)
     {
         vec2 radius = pixel * settings.effect.x * 0.5;
         vec3 blurred = image * 4.0;
@@ -208,7 +223,7 @@ void main()
         blurred += sample_source(texcoord - vec2(0.0, radius.y));
         image = blurred * 0.125;
     }
-    if (settings.color_map.x > 0.0)
+    if (legacy_effects && settings.color_map.x > 0.0)
     {
         float luminance = clamp(dot(image, vec3(0.3333)), 0.001, 0.999);
         vec2 uv = vec2(luminance, 0.5);
@@ -219,7 +234,7 @@ void main()
     }
     float gray = dot(image, settings.gray_weights.rgb);
     image = mix(image, vec3(gray), settings.effect.w);
-    if (settings.noise.x > 0.0)
+    if (legacy_effects && settings.noise.x > 0.0)
     {
         float tick = floor(settings.noise.w * max(settings.noise.z, 0.01));
         vec2 cell = floor(texcoord * vec2(textureSize(sampler2D(frame_image, frame_sampler), 0)) /
@@ -227,9 +242,10 @@ void main()
         float n = random_noise(cell + tick * vec2(13.0, 37.0));
         image *= mix(1.0, n * 2.0, settings.noise.x);
     }
-    image = image * settings.tint.rgb + settings.add.rgb;
-    image = (image - 0.5) * settings.grade.z + 0.5;
-    image = pow(max(image * settings.grade.y, 0.0),
-                vec3(1.0 / max(settings.grade.x, 0.01)));
+    image = finish_color_grade(image, settings.tint.rgb, settings.add.rgb, settings.grade);
+    // A negative DOF strength selects the scene-resolution shaft channel.
+    // It is added after grading, as in the native-resolution shaft draw.
+    if (!full_reconstruction && settings.add.w < 0.0)
+        image += settings.bloom.yzw * spatial.a;
     pixel_color = vec4(image, 1.0);
 }

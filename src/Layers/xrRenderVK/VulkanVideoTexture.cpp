@@ -148,7 +148,7 @@ bool VulkanVideoTexture::playing()
 
 void VulkanVideoTexture::update(u32 time, uint32_t frame_slot)
 {
-    if (frame_slot >= descriptors_.size() || !descriptors_[frame_slot] ||
+    if (frame_slot >= slot_images_.size() || !descriptor() ||
         (last_update_frame_ == Device.dwFrame && last_update_slot_ == frame_slot))
         return;
     last_update_frame_ = Device.dwFrame;
@@ -206,28 +206,29 @@ void VulkanVideoTexture::update(u32 time, uint32_t frame_slot)
             decoded_new_frame = true;
         }
     }
-    if (decoded_new_frame)
+    upload_pending_ |= decoded_new_frame;
+    if (upload_pending_ && !decoded_pixels_.empty())
     {
-        if (content_generation_ == UINT64_MAX)
+        // The current frame slot has completed before the UI recorder runs.
+        // Keep the images referenced by the other slots available to the GPU.
+        std::array<bool, FrameContext::FramesInFlight> in_use{};
+        for (uint32_t slot = 0; slot < slot_images_.size(); ++slot)
+            if (slot != frame_slot)
+                in_use[slot_images_[slot]] = true;
+        uint32_t image = 0;
+        while (in_use[image])
+            ++image;
+        std::string error;
+        if (textures_.update_ui_pixels(descriptors_[image],
+                reinterpret_cast<const uint8_t*>(decoded_pixels_.data()), extent_.width,
+                extent_.height, error))
         {
-            slot_generations_.fill(0);
-            content_generation_ = 1;
+            latest_image_ = image;
+            upload_pending_ = false;
         }
         else
-            ++content_generation_;
+            Msg("! [renderer-vulkan] OGM frame: %s", error.c_str());
     }
-
-    // Each frame slot owns a separate image. If playback did not produce a
-    // new decoded frame this call, bring the selected slot up to the latest
-    // cached frame so lower-frame-rate movies do not alternate stale images.
-    if (decoded_pixels_.empty() || slot_generations_[frame_slot] == content_generation_)
-        return;
-    std::string error;
-    if (!textures_.update_ui_pixels(descriptors_[frame_slot],
-            reinterpret_cast<const uint8_t*>(decoded_pixels_.data()), extent_.width,
-            extent_.height, error))
-        Msg("! [renderer-vulkan] OGM frame: %s", error.c_str());
-    else
-        slot_generations_[frame_slot] = content_generation_;
+    slot_images_[frame_slot] = latest_image_;
 }
 }

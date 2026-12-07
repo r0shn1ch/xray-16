@@ -1,4 +1,5 @@
 #include "../src/Layers/xrRenderVK/LocalShadowTargets.h"
+#include "../src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "../src/Layers/xrRenderVK/ShadowShaders.h"
 #include <cstddef>
 #include <array>
@@ -15,6 +16,109 @@ static void check(VkResult result)
     if (result != VK_SUCCESS)
         throw std::runtime_error("Vulkan result " + std::to_string(result));
 }
+static VkResult VKAPI_PTR create_readable_shadow_image(VkDevice device, const VkImageCreateInfo* input,
+    const VkAllocationCallbacks* allocator, VkImage* image)
+{
+    auto info = *input;
+    info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    return vkCreateImage(device, &info, allocator, image);
+}
+
+static void verify_sun_regions(VkDevice device, VkQueue queue, VkCommandPool pool, VkCommandBuffer command,
+    const VkPhysicalDeviceMemoryProperties& memory, FrameDispatch dispatch, const BufferResourceDispatch& buffers)
+{
+    constexpr uint32_t size = 512;
+    constexpr VkDeviceSize bytes = size * size * sizeof(float);
+    const VkRect2D left{{16, 16}, {40, 40}}, right{{112, 64}, {32, 32}};
+    dispatch.create_image = create_readable_shadow_image;
+    SunShadowTargets targets;
+    std::string error;
+    if (!targets.initialize(device, VK_FORMAT_D32_SFLOAT, 2, memory, dispatch, buffers,
+            vkCreateSampler, vkDestroySampler, error, nullptr, size, vkGetRenderAreaGranularity))
+        throw std::runtime_error(error);
+    BufferResource readback;
+    if (!readback.initialize(device, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, buffers, error))
+        throw std::runtime_error(error);
+    const auto render = [&](uint32_t index, std::optional<VkRect2D> caster, bool partial) {
+        check(vkResetCommandPool(device, pool, 0));
+        VkCommandBufferBeginInfo command_begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        check(vkBeginCommandBuffer(command, &command_begin));
+        FrameRecordingContext frame;
+        frame.command_buffer = command;
+        frame.image_index = index;
+        const auto region = targets.region(index, caster);
+        if (region.preserve_contents != partial)
+            throw std::runtime_error("unexpected primary shadow clear area");
+        FrameRecordingContext shadow;
+        if (!targets.begin(frame, region, shadow, error))
+            throw std::runtime_error(error);
+        if (caster)
+        {
+            VkClearAttachment clear{};
+            clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            clear.clearValue.depthStencil.depth = .25f;
+            const VkClearRect area{*caster, 0, 1};
+            vkCmdClearAttachments(command, 1, &clear, 1, &area);
+        }
+        targets.end(shadow, caster.has_value());
+
+        VkImageMemoryBarrier image{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        image.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        image.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        image.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+        image.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        image.image = targets.image(index);
+        image.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+        copy.imageExtent = {size, size, 1};
+        vkCmdCopyImageToBuffer(command, image.image, image.newLayout, readback.handle(), 1, &copy);
+        std::swap(image.oldLayout, image.newLayout);
+        image.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        image.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        VkBufferMemoryBarrier host{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        host.srcQueueFamilyIndex = host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        host.buffer = readback.handle();
+        host.size = bytes;
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &host, 1, &image);
+        check(vkEndCommandBuffer(command));
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &command;
+        check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+        check(vkQueueWaitIdle(queue));
+
+        std::vector<float> pixels(size * size);
+        if (!readback.read(0, pixels.data(), bytes, error))
+            throw std::runtime_error(error);
+        for (uint32_t y = 0; y < size; ++y)
+            for (uint32_t x = 0; x < size; ++x)
+            {
+                const bool covered = caster && x >= uint32_t(caster->offset.x) &&
+                    x < uint32_t(caster->offset.x) + caster->extent.width && y >= uint32_t(caster->offset.y) &&
+                    y < uint32_t(caster->offset.y) + caster->extent.height;
+                if (pixels[y * size + x] != (covered ? .25f : 1.f))
+                    throw std::runtime_error("primary shadow change left stale or uninitialized depth");
+            }
+    };
+    render(0, left, false);
+    render(1, right, false);
+    render(0, right, true);
+    render(1, left, true);
+    render(0, std::nullopt, false);
+    assert(!targets.needs_pass(0, false));
+    render(0, left, true);
+    targets.invalidate_contents();
+    render(1, right, false);
+}
+
 int main(int argc, char** argv)
 {
     VkInstance instance{};
@@ -82,6 +186,7 @@ int main(int argc, char** argv)
     allocation.commandBufferCount = 1;
     VkCommandBuffer command{};
     check(vkAllocateCommandBuffers(device, &allocation, &command));
+    verify_sun_regions(device, queue, pool, command, memory, dispatch, buffers);
     for (VkFormat format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT})
     {
         LocalShadowTargets targets;
@@ -89,7 +194,8 @@ int main(int argc, char** argv)
         if (!targets.initialize(device, format, 2, memory, dispatch, buffers, vkCreateSampler, vkDestroySampler, error))
             throw std::runtime_error(error);
         BufferResource readback;
-        if (!readback.initialize(device, 24, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        constexpr VkDeviceSize readback_bytes = 10 * sizeof(uint32_t);
+        if (!readback.initialize(device, readback_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory,
                                  buffers, error))
             throw std::runtime_error(error);
@@ -107,16 +213,26 @@ int main(int argc, char** argv)
         VkClearRect rect{{shadow.viewport_offset, shadow.extent}, 0, 1};
         vkCmdClearAttachments(command, 1, &clear, 1, &rect);
         targets.end(command);
+        assert(targets.begin_face(frame, 1, 2, shadow, true));
+        clear.clearValue.depthStencil.depth = .7f;
+        const VkClearRect second_rect{{shadow.viewport_offset, shadow.extent}, 0, 1};
+        vkCmdClearAttachments(command, 1, &clear, 1, &second_rect);
+        targets.end(command);
         targets.remember_face(1, 1, matrix);
-        assert(targets.cached_face(1, 1, matrix));
-        assert(targets.copy_cached_face(frame, 1, 1));
-        assert(targets.begin_face(frame, 1, 1, shadow, false, true));
+        assert(!targets.cached_face(1, 1, matrix)); // Recording does not publish the cache.
+        assert(targets.copy_cached_faces(frame, 1, 0, LocalShadowFaces));
+        std::array<FrameRecordingContext, LocalShadowFaces> overlay;
+        assert(targets.begin_cached_overlay(frame, 1, LocalShadowFaces, overlay));
+        shadow = overlay[1];
         clear.clearValue.depthStencil.depth = .1f;
         rect.rect.extent = {1, 1};
         vkCmdClearAttachments(command, 1, &clear, 1, &rect);
+        clear.clearValue.depthStencil.depth = .3f;
+        rect.rect.offset = overlay[2].viewport_offset;
+        vkCmdClearAttachments(command, 1, &clear, 1, &rect);
         targets.end(command);
         // Depth written by dynamic casters must never pollute the shared static cache.
-        auto read_depth = [&](uint32_t index, VkDeviceSize offset) {
+        auto read_depth = [&](uint32_t index, VkDeviceSize offset, int32_t x = 0, int32_t y = 0) {
             VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
             barrier.image = targets.image(index);
             barrier.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
@@ -134,7 +250,7 @@ int main(int argc, char** argv)
             VkBufferImageCopy copy{};
             copy.bufferOffset = offset;
             copy.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-            copy.imageOffset = {shadow.viewport_offset.x, shadow.viewport_offset.y, 0};
+            copy.imageOffset = {shadow.viewport_offset.x + x, shadow.viewport_offset.y + y, 0};
             copy.imageExtent = {1, 1, 1};
             vkCmdCopyImageToBuffer(command, targets.image(index), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                    readback.handle(), 1, &copy);
@@ -147,10 +263,13 @@ int main(int argc, char** argv)
                 0, 0, nullptr, 0, nullptr, 1, &barrier);
         };
         read_depth(0, 0);
+        shadow = overlay[2];
+        read_depth(0, 32, 1, 0); // Keep the copied depth beside the dynamic caster.
+        read_depth(0, 36);
         frame.image_index = 1;
         frame.frame_index = 1;
         assert(targets.initialize_layers(frame));
-        assert(targets.copy_cached_face(frame, 1, 1));
+        assert(targets.copy_cached_faces(frame, 1, 1, 1));
         assert(targets.begin_face(frame, 1, 1, shadow, false, true));
         targets.end(command);
         read_depth(1, 4);
@@ -295,30 +414,50 @@ int main(int argc, char** argv)
         info.renderPass = targets.render_pass();
         VkPipeline pipeline{};
         check(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline));
-        for (unsigned c = 0; c < 4; ++c)
+        const auto draw_depth = [&](uint32_t face, unsigned skin, const float (&projection)[16])
         {
-            assert(targets.begin_face(frame, 0, c, shadow));
+            assert(targets.begin_face(frame, 0, face, shadow));
             vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             viewport.x = float(shadow.viewport_offset.x);
             viewport.y = float(shadow.viewport_offset.y);
+            viewport.width = float(shadow.extent.width);
+            viewport.height = float(shadow.extent.height);
             scissor.offset = shadow.viewport_offset;
+            scissor.extent = shadow.extent;
             vkCmdSetViewport(command, 0, 1, &viewport);
             vkCmdSetScissor(command, 0, 1, &scissor);
             const auto buffer = vertices.handle();
-            const VkDeviceSize offset = c * 6 * sizeof(SkinVertex);
+            const VkDeviceSize offset = skin * 6 * sizeof(SkinVertex);
             vkCmdBindVertexBuffers(command, 0, 1, &buffer, &offset);
             vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &descriptor, 0, nullptr);
-            vkCmdPushConstants(command, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, matrix);
+            vkCmdPushConstants(command, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, projection);
             vkCmdDraw(command, 6, 1, 0, 0);
             targets.end(command);
+        };
+        for (unsigned c = 0; c < 4; ++c)
+        {
+            draw_depth(c, c, matrix);
             read_depth(1, 8 + c * 4);
         }
+        // This caster is entirely beyond +w in the original point face.
+        // It must still cover a guard-band texel in the expanded face.
+        const uint32_t face_size = targets.face_extent(0, 4).width;
+        float edge_projection[16]{};
+        std::copy_n(matrix, 16, edge_projection);
+        edge_projection[0] = 1.5f / float(face_size);
+        edge_projection[12] = 1.f + 2.f / float(face_size);
+        draw_depth(4, 0, edge_projection);
+        read_depth(1, 24, int32_t(face_size - 2), int32_t(face_size / 2));
+        assert(targets.face_extent(0, 5).width == face_size);
+        pad_point_shadow_projection(edge_projection, face_size);
+        draw_depth(5, 0, edge_projection);
+        read_depth(1, 28, int32_t(face_size - 2), int32_t(face_size / 2));
         VkBufferMemoryBarrier host{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
         host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
         host.srcQueueFamilyIndex = host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         host.buffer = readback.handle();
-        host.size = 24;
+        host.size = readback_bytes;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
                              &host, 0, nullptr);
         check(vkEndCommandBuffer(command));
@@ -327,17 +466,20 @@ int main(int argc, char** argv)
         submit.pCommandBuffers = &command;
         check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
         check(vkQueueWaitIdle(queue));
-        uint32_t values[6]{};
-        assert(readback.read(0, values, 24, error));
-        for (unsigned i = 0; i < 6; ++i)
+        targets.commit_cache();
+        assert(targets.cached_face(1, 1, matrix));
+        uint32_t values[10]{};
+        assert(readback.read(0, values, readback_bytes, error));
+        for (unsigned i = 0; i < std::size(values); ++i)
         {
             float actual{};
             if (format == VK_FORMAT_D32_SFLOAT)
                 std::memcpy(&actual, &values[i], 4);
             else
                 actual = float(values[i] & 0xffffff) / 16777215.f;
-            if (std::abs(actual - (i < 2 ? (i ? .2f : .1f) : .05f * float(i))) > .001f)
-                throw std::runtime_error("static shadow cache was overwritten by dynamic depth");
+            constexpr float expected[]{.1f, .2f, .1f, .15f, .2f, .25f, 1.f, .1f, .7f, .3f};
+            if (std::abs(actual - expected[i]) > .001f)
+                throw std::runtime_error("local shadow cache, skinning, or point guard depth mismatch");
         }
         vkDestroyPipeline(device, pipeline, nullptr);
         vkDestroyShaderModule(device, vs, nullptr);

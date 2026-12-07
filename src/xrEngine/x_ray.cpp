@@ -23,7 +23,9 @@
 #define RENDER_NAMESPACE render_gl
 #include "Layers/xrRenderGL/glHW.h"
 #undef RENDER_NAMESPACE
+#include "Layers/xrRenderVK/VulkanSettings.h"
 #include "android_vulkan_smoke.h"
+#include "AndroidRenderSize.h"
 #include "AndroidRendererChoice.h"
 #endif
 
@@ -1050,19 +1052,13 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         string64 preset{};
         if (sscanf(mobilePreset + xr_strlen(mobilePresetOption), "%63s", preset) == 1)
         {
-            // The Vulkan backend has its own sampler and shadow targets.
-            // Desktop R2/R3 console commands are not registered for it;
-            // executing the GLES/desktop script here only produces misleading
-            // unknown-command warnings without changing Vulkan quality.
-            if (strstr(Core.Params, "-renderer-vulkan"))
-                Msg("[android] Vulkan quality preset: %s (anisotropy, grass distance; resolution selected separately)", preset);
-            else
-            {
-                string128 command{};
-                xr_sprintf(command, "_preset %s", preset);
-                Msg("[android] applying rendering quality: %s", preset);
-                Console->Execute(command);
+            string128 command{};
+            xr_sprintf(command, "_preset %s", preset);
+            Msg("[android] applying rendering quality: %s", preset);
+            Console->Execute(command);
 
+            if (!Console->GetCommand("r_vk_aa"))
+            {
                 if (0 == xr_stricmp(preset, "Minimum") || 0 == xr_stricmp(preset, "Low") ||
                     0 == xr_stricmp(preset, "Default") || 0 == xr_stricmp(preset, "High") ||
                     0 == xr_stricmp(preset, "Extreme"))
@@ -1083,6 +1079,23 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
                 }
             }
         }
+    }
+    if (Console->GetCommand("r_vk_aa"))
+    {
+        using namespace xray::render::vulkan;
+        if (android_render_size_is_auto(Core.Params) && android_render_scale_percent(Core.Params))
+            Console->Execute("r_vk_render_scale Auto");
+        mobile_vulkan_quality = parse_mobile_vulkan_quality(Core.Params);
+        Msg("[android] Vulkan quality sun-shadows=%d point-shadows=%d spot-shadows=%d grass-radius=%d "
+            "particle-draw-percent=%d ao-strength=%.2f volumetric=%d local-lights=%d",
+            int(sun_shadow_draws_enabled(Core.Params)), effective_local_shadow_budget(point_shadow_budget),
+            effective_local_shadow_budget(spot_shadow_budget), effective_detail_radius(),
+            mobile_vulkan_quality.particle_draw_percent, effective_ao_strength(), effective_volumetric_lights(),
+            int(effective_local_lights()));
+        Msg("[android] Vulkan performance direct-composite=%d lean-composite=%d indirect-batch=%d "
+            "bindless=%d paired-hiz=%d skinned-lod=%d",
+            int(effective_direct_composite()), int(effective_lean_composite()),
+            int(effective_level_indirect_batch()), level_bindless_materials, hiz_pair_reduction, skinned_lod);
     }
     if (strstr(Core.Params, "-android-show-fps"))
     {

@@ -192,7 +192,9 @@ find "$asset_root/gamedata/shaders/vk" -maxdepth 1 -type f -name 'tmp????????.sp
 remove_path "$asset_root/gamedata/shaders/vk/vk"
 python3 "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --shader-root "$asset_root/gamedata/shaders" \
-    --manifest "$repo_dir/res/gamedata/shaders/vk/opaque-variants.json"
+    --manifest "$repo_dir/res/gamedata/shaders/vk/opaque-variants.json" \
+    --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-vertex-variants.json" \
+    --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-fragment-variants.json"
 cp "$repo_dir"/android/apk/quality_*.ltx "$asset_root/gamedata/configs/"
 python3 "$repo_dir/tools/write_android_engine_bundle_marker.py" "$asset_root/gamedata"
 if [ -d "$asset_root/gamedata/gamedata" ]; then
@@ -286,6 +288,8 @@ fi
 python3 "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --shader-root "$asset_root/gamedata/shaders" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/opaque-variants.json" \
+    --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-vertex-variants.json" \
+    --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-fragment-variants.json" \
     --apk "$apk"
 if ! unzip -p "$apk" assets/gamedata/openxray-bundle.sha256 | \
     cmp - "$asset_root/gamedata/openxray-bundle.sha256"; then

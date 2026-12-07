@@ -4,6 +4,7 @@
 #include "DetailCullShaders.h"
 #include "StorageComputePass.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 
@@ -12,8 +13,19 @@ namespace xray::render::vulkan
 struct DetailCullInput
 {
     float x{}, y{}, z{}, yaw{}, scale{};
+    float hemisphere{1.f};
 };
-static_assert(sizeof(DetailCullInput) == 20);
+static_assert(sizeof(DetailCullInput) == 24);
+
+struct GeneratedDetail
+{
+    float position_scale[4]{};
+    float yaw{};
+    uint32_t model{UINT32_MAX};
+    float hemisphere{1.f};
+    uint32_t padding{};
+};
+static_assert(sizeof(GeneratedDetail) == 32);
 
 class DetailCullPass
 {
@@ -22,6 +34,8 @@ public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         uint32_t slots, VkPipelineCache cache, std::string& error)
     {
+        cached_bindings_.clear();
+        descriptor_reuses_ = 0;
         update_ = reinterpret_cast<PFN_vkCmdUpdateBuffer>(get(device, "vkCmdUpdateBuffer"));
         barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
         max_groups_x_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
@@ -32,41 +46,59 @@ public:
                 error = "invalid GPU detail culling shader or procedures";
             return false;
         }
-        return compute_.initialize(device, get, slots, 4, sizeof(Parameters), limits.maxStorageBufferRange,
-            cache, detail_cull_shaders::Compute, sizeof(detail_cull_shaders::Compute), error);
+        if (!compute_.initialize(device, get, slots, 4, sizeof(Parameters), limits.maxStorageBufferRange,
+                cache, detail_cull_shaders::Compute, sizeof(detail_cull_shaders::Compute), error))
+            return false;
+        cached_bindings_.resize(slots);
+        return true;
     }
 
-    // Keep each slot fenced, and use one descriptor slot per prototype dispatch.
-    bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& input,
-        const BufferResource& output, const BufferResource& args, const float (&mvp)[16],
-        uint32_t count, uint32_t index_count, float model_radius, std::string& error,
-        uint32_t generated_model = UINT32_MAX,
-        uint32_t capacity = 0, const BufferResource* visible_cells = nullptr,
-        const BufferResource* indirect_dispatch = nullptr, uint32_t candidates_per_cell = 0) const
+    struct Batch
     {
-        const uint64_t groups = (uint64_t(count) + 63) / 64;
-        const uint32_t groups_x = static_cast<uint32_t>(std::min<uint64_t>(groups, max_groups_x_));
-        const uint64_t groups_y = groups_x ? (groups - 1) / groups_x + 1 : 0;
-        const uint32_t source_stride = generated_model == UINT32_MAX ? 5 : 8;
-        const VkDeviceSize input_bytes = VkDeviceSize(count) * source_stride * sizeof(float);
-        if (!capacity)
-            capacity = count;
-        const VkDeviceSize output_bytes = VkDeviceSize(capacity) * sizeof(DetailInstance);
-        if (!command || !count || !index_count || !update_ || !barrier_ ||
-            !input.handle() || !output.handle() || !args.handle() || !groups_y || groups_y > max_groups_y_ ||
-            input_bytes > input.size() || output_bytes > output.size() ||
-            args.size() < sizeof(VkDrawIndexedIndirectCommand) ||
-            ((visible_cells != nullptr) != (indirect_dispatch != nullptr)) ||
-            (visible_cells && (!visible_cells->handle() || visible_cells->size() < sizeof(uint32_t) ||
-                !indirect_dispatch->handle() || indirect_dispatch->size() < sizeof(VkDispatchIndirectCommand) ||
-                generated_model == UINT32_MAX || !candidates_per_cell || candidates_per_cell > count ||
-                count % candidates_per_cell != 0)))
+        uint32_t descriptor_slot;
+        const BufferResource& input;
+        const BufferResource& instances;
+        const BufferResource& arguments;
+        uint32_t count, capacity, index_count;
+        float model_radius;
+        uint32_t generated_model = UINT32_MAX;
+    };
+
+    struct CellSelection
+    {
+        const BufferResource& visible_cells;
+        const BufferResource& dispatch;
+        uint32_t candidates_per_cell;
+        float camera_x{}, camera_z{}, inverse_radius_squared{};
+    };
+
+    uint64_t descriptor_reuses() const { return descriptor_reuses_; }
+
+    // Each prototype has a distinct descriptor slot, instance and draw argument buffer.
+    bool record(VkCommandBuffer command, const std::vector<Batch>& batches, const float (&mvp)[16],
+        std::string& error, const CellSelection* selection = nullptr) const
+    {
+        if (batches.empty())
+            return true;
+        if (!command || !update_ || !barrier_ ||
+            (selection && (!selection->visible_cells.handle() || selection->visible_cells.size() < sizeof(uint32_t) ||
+                !selection->dispatch.handle() || selection->dispatch.size() < sizeof(VkDispatchIndirectCommand) ||
+                !selection->candidates_per_cell)))
         {
             error = "invalid GPU detail culling buffers";
             return false;
         }
-        const VkDrawIndexedIndirectCommand initial{index_count, 0, 0, 0, 0};
-        update_(command, args.handle(), 0, sizeof(initial), &initial);
+        for (const auto& batch : batches)
+        {
+            if (!batch.arguments.handle() || batch.arguments.size() < sizeof(VkDrawIndexedIndirectCommand) ||
+                !batch.index_count || batch.descriptor_slot >= cached_bindings_.size())
+            {
+                error = "invalid GPU detail draw arguments";
+                return false;
+            }
+            const VkDrawIndexedIndirectCommand initial{batch.index_count, 0, 0, 0, 0};
+            update_(command, batch.arguments.handle(), 0, sizeof(initial), &initial);
+        }
         VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         dependency.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         dependency.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
@@ -74,8 +106,7 @@ public:
             0, 1, &dependency, 0, nullptr, 0, nullptr);
 
         Parameters constants{};
-        // The projection matrix is column-major. Normalize the six planes
-        // once per dispatch so the shader compares distances in world units.
+        // Normalize the column-major projection planes once for all prototypes.
         for (unsigned component = 0; component < 4; ++component)
         {
             const float* column = mvp + component * 4;
@@ -95,40 +126,90 @@ public:
             else
                 plane[3] = plane[3] < 0.f ? -INFINITY : INFINITY;
         }
-        constants.placement_count = count;
-        constants.instance_capacity = capacity;
-        constants.radius = model_radius;
-        constants.source_stride = source_stride;
-        constants.model = generated_model;
-        constants.compact_cells = visible_cells ? 1u : 0u;
-        constants.candidates_per_cell = candidates_per_cell;
-        const BufferResource& selection = visible_cells ? *visible_cells : input;
-        const std::vector<VkDescriptorBufferInfo> bindings{{input.handle(), 0, input_bytes},
-            {output.handle(), 0, output_bytes}, {args.handle(), 0, sizeof(initial)},
-            {selection.handle(), 0, visible_cells ? sizeof(uint32_t) : input_bytes}};
-        if (indirect_dispatch ? !compute_.record_indirect(command, slot, bindings, &constants,
-                *indirect_dispatch, 0, error) : !compute_.record(command, slot, bindings,
-                &constants, groups_x, static_cast<uint32_t>(groups_y), error))
-            return false;
+        if (selection)
+        {
+            constants.candidates_per_cell = selection->candidates_per_cell;
+            constants.camera_x = selection->camera_x;
+            constants.camera_z = selection->camera_z;
+            constants.inverse_radius_squared = selection->inverse_radius_squared;
+        }
+        for (const auto& batch : batches)
+            if (!record_batch(command, batch, selection, constants, error))
+                return false;
 
+        // The culling dispatches share read-only inputs and publish their
+        // disjoint outputs together for interaction, vertex fetch and draws.
         dependency.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-        dependency.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+        dependency.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+            VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
         barrier_(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
             0, 1, &dependency, 0, nullptr, 0, nullptr);
         return true;
     }
 
 private:
+    struct BufferBinding
+    {
+        uint64_t allocation_id{};
+        VkDeviceSize range{};
+        bool operator==(const BufferBinding& other) const
+        {
+            return allocation_id == other.allocation_id && range == other.range;
+        }
+    };
     struct Parameters
     {
         float planes[6][4];
-        uint32_t placement_count, instance_capacity;
         float radius;
-        uint32_t source_stride, model, compact_cells, candidates_per_cell;
+        uint32_t model, candidates_per_cell;
+        float camera_x, camera_z, inverse_radius_squared;
     };
-    static_assert(sizeof(Parameters) == 124);
+    static_assert(sizeof(Parameters) == 120);
+    bool record_batch(VkCommandBuffer command, const Batch& batch, const CellSelection* selection,
+        Parameters& constants, std::string& error) const
+    {
+        const uint64_t groups = (uint64_t(batch.count) + 63) / 64;
+        const uint32_t groups_x = static_cast<uint32_t>(std::min<uint64_t>(groups, max_groups_x_));
+        const uint64_t groups_y = groups_x ? (groups - 1) / groups_x + 1 : 0;
+        const auto source_stride = batch.generated_model == UINT32_MAX ? sizeof(DetailCullInput) : sizeof(GeneratedDetail);
+        const VkDeviceSize input_bytes = VkDeviceSize(batch.count) * source_stride;
+        const VkDeviceSize output_bytes = VkDeviceSize(batch.capacity) * sizeof(DetailInstance);
+        if (!batch.count || !batch.capacity || !groups_y || groups_y > max_groups_y_ ||
+            !batch.input.handle() || !batch.instances.handle() ||
+            input_bytes > batch.input.size() || output_bytes > batch.instances.size() ||
+            (selection && (batch.generated_model == UINT32_MAX || batch.count % constants.candidates_per_cell != 0)))
+        {
+            error = "invalid GPU detail culling buffers";
+            return false;
+        }
+        constants.radius = batch.model_radius;
+        constants.model = batch.generated_model;
+        const auto& cells = selection ? selection->visible_cells : batch.input;
+        const VkDeviceSize cell_bytes = selection ? cells.size() : input_bytes;
+        const std::array<BufferBinding, 4> key{{{batch.input.allocation_id(), input_bytes},
+            {batch.instances.allocation_id(), output_bytes},
+            {batch.arguments.allocation_id(), sizeof(VkDrawIndexedIndirectCommand)},
+            {cells.allocation_id(), cell_bytes}}};
+        auto& cached = cached_bindings_[batch.descriptor_slot];
+        const std::array<VkDescriptorBufferInfo, 4> bindings{{{batch.input.handle(), 0, input_bytes},
+            {batch.instances.handle(), 0, output_bytes}, {batch.arguments.handle(), 0, sizeof(VkDrawIndexedIndirectCommand)},
+            {cells.handle(), 0, cell_bytes}}};
+        const bool update_descriptors = cached != key;
+        if (!compute_.record_dispatch(command, batch.descriptor_slot, bindings.data(), bindings.size(), nullptr, 0, &constants,
+                selection ? 1u : groups_x, selection ? 1u : static_cast<uint32_t>(groups_y), error,
+                VK_NULL_HANDLE, VK_NULL_HANDLE, selection ? selection->dispatch.handle() : VK_NULL_HANDLE, 0,
+                StorageComputePass::OutputBarrier::Caller, update_descriptors))
+            return false;
+        if (update_descriptors)
+            cached = key;
+        else
+            ++descriptor_reuses_;
+        return true;
+    }
     StorageComputePass compute_;
+    mutable std::vector<std::array<BufferBinding, 4>> cached_bindings_;
+    mutable uint64_t descriptor_reuses_{};
     PFN_vkCmdUpdateBuffer update_{};
     PFN_vkCmdPipelineBarrier barrier_{};
     uint32_t max_groups_x_{}, max_groups_y_{};

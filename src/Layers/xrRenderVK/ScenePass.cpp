@@ -285,7 +285,7 @@ bool ScenePass::valid_frame(const FrameRecordingContext& frame) const
 {
     return m_scene_pipeline && m_ui_pipelines[1] && frame.command_buffer &&
         (frame.render_pass == m_render_pass || (m_overlay_pass && frame.render_pass == m_overlay_pass) ||
-            (m_presentation_pass && frame.render_pass == m_presentation_pass)) &&
+            is_presentation_pass(frame.render_pass)) &&
         frame.extent.width && frame.extent.height;
 }
 
@@ -293,7 +293,7 @@ bool ScenePass::record_geometry(const FrameRecordingContext& frame, VkBuffer ver
     VkIndexType index_type, uint32_t index_count, const SceneConstants& constants,
     VkDeviceSize vertex_offset, VkDeviceSize index_offset) const
 {
-    if (!valid_frame(frame) || (m_presentation_pass && frame.render_pass == m_presentation_pass) ||
+    if (!valid_frame(frame) || is_presentation_pass(frame.render_pass) ||
         !vertices || !indices || !index_count ||
         (index_type != VK_INDEX_TYPE_UINT16 && index_type != VK_INDEX_TYPE_UINT32))
         return false;
@@ -317,7 +317,7 @@ bool ScenePass::record_ui(const FrameRecordingContext& frame, VkBuffer vertices,
     VkDeviceSize vertex_offset, VkDeviceSize index_offset, float alpha_ref,
     VkExtent2D logical_extent, int blend_mode, VkDescriptorSet distortion_scene, bool world_depth) const
 {
-    const bool presentation = m_presentation_pass && frame.render_pass == m_presentation_pass;
+    const bool presentation = is_presentation_pass(frame.render_pass);
     const auto* ui_pipelines = presentation ? m_presentation_ui_pipelines : m_ui_pipelines;
     if ((world_depth && (!distortion_scene || presentation)) || !valid_frame(frame) || !vertices || !indices || !texture_set || !index_count ||
         blend_mode < 0 || blend_mode >= 11 || !ui_pipelines[blend_mode] ||
@@ -440,6 +440,7 @@ void ScenePass::destroy()
     m_render_pass = VK_NULL_HANDLE;
     m_overlay_pass = VK_NULL_HANDLE;
     m_presentation_pass = VK_NULL_HANDLE;
+    m_composite_pass = VK_NULL_HANDLE;
     m_scene_layout = m_ui_layout = VK_NULL_HANDLE;
     m_scene_pipeline = VK_NULL_HANDLE;
     for (auto& pipeline : m_ui_pipelines) pipeline = VK_NULL_HANDLE;

@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/HiZPyramid.h"
 #include <vulkan/vulkan.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -111,6 +112,12 @@ void barrier(VkCommandBuffer command, VkImage image, VkImageLayout old_layout,
 
 int run_test(int argc, char** argv)
 {
+    // The 9x9 first mip crosses both workgroup edges in the paired reduction.
+    constexpr VkExtent3D source_extent{19, 19, 1};
+    constexpr size_t source_pixels = source_extent.width * source_extent.height;
+    constexpr std::array<VkExtent3D, 4> mip_extents{{{9, 9, 1}, {4, 4, 1}, {2, 2, 1}, {1, 1, 1}}};
+    constexpr size_t mip_pixels = 81 + 16 + 4 + 1;
+    constexpr size_t masked_pixel = source_pixels / 2;
     Fixture vk;
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     application.apiVersion = VK_API_VERSION_1_0;
@@ -181,7 +188,7 @@ int run_test(int argc, char** argv)
     VkImageCreateInfo image_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image_info.imageType = VK_IMAGE_TYPE_2D;
     image_info.format = VK_FORMAT_D32_SFLOAT;
-    image_info.extent = {5, 3, 1};
+    image_info.extent = source_extent;
     image_info.mipLevels = image_info.arrayLayers = 1;
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -200,7 +207,7 @@ int run_test(int argc, char** argv)
     VkImageCreateInfo motion_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     motion_info.imageType = VK_IMAGE_TYPE_2D;
     motion_info.format = VK_FORMAT_R8G8B8A8_UNORM;
-    motion_info.extent = {5, 3, 1};
+    motion_info.extent = source_extent;
     motion_info.mipLevels = motion_info.arrayLayers = 1;
     motion_info.samples = VK_SAMPLE_COUNT_1_BIT;
     motion_info.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -213,12 +220,12 @@ int run_test(int argc, char** argv)
     view_info.format = VK_FORMAT_R8G8B8A8_UNORM;
     view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     check(vkCreateImageView(vk.device, &view_info, nullptr, &vk.motion_view));
-    vk.buffer(15 * sizeof(float), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, vk.upload, vk.upload_memory);
-    vk.buffer(3 * sizeof(float), VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk.readback, vk.readback_memory);
-    vk.buffer(5 * 3 * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+    vk.buffer(source_pixels * sizeof(float), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, vk.upload, vk.upload_memory);
+    vk.buffer(mip_pixels * sizeof(float), VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk.readback, vk.readback_memory);
+    vk.buffer(source_pixels * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         vk.motion_upload, vk.motion_upload_memory);
-    std::array<uint8_t, 5 * 3 * 4> dynamic_mask{};
-    dynamic_mask[(5 * 3 - 1) * 4 + 3] = 255;
+    std::array<uint8_t, source_pixels * 4> dynamic_mask{};
+    dynamic_mask[masked_pixel * 4 + 3] = 255;
     void* motion_mapped{};
     check(vkMapMemory(vk.device, vk.motion_upload_memory, 0, dynamic_mask.size(), 0, &motion_mapped));
     std::memcpy(motion_mapped, dynamic_mask.data(), dynamic_mask.size());
@@ -248,7 +255,7 @@ int run_test(int argc, char** argv)
         VK_PIPELINE_STAGE_TRANSFER_BIT, 1);
     VkBufferImageCopy mask_upload{};
     mask_upload.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    mask_upload.imageExtent = {5, 3, 1};
+    mask_upload.imageExtent = source_extent;
     vkCmdCopyBufferToImage(vk.command, vk.motion_upload, vk.motion,
         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &mask_upload);
     barrier(vk.command, vk.motion, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -264,21 +271,44 @@ int run_test(int argc, char** argv)
     check(vkResetCommandBuffer(vk.command, 0));
     HiZPyramid pyramid;
     std::string error;
-    if (!pyramid.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, {5, 3},
+    if (!pyramid.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, {source_extent.width, source_extent.height},
             {vk.source_view}, {vk.source}, {vk.motion_view}, {vk.motion},
             vk.memory, image_dispatch, VK_NULL_HANDLE, error, &image_pool))
         throw std::runtime_error(error);
-    if (pyramid.levels() != 2 || pyramid.extent().width != 2 || pyramid.extent().height != 1 ||
+    if (pyramid.levels() != mip_extents.size() || pyramid.extent().width != mip_extents.front().width ||
+        pyramid.extent().height != mip_extents.front().height ||
         !pyramid.view(0) || !pyramid.image(0))
         throw std::runtime_error("Hi-Z pyramid dimensions are wrong");
 
-    for (uint32_t iteration = 0; iteration < 4; ++iteration)
+    for (uint32_t iteration = 0; iteration < 8; ++iteration)
     {
-        std::array<float, 15> input{};
+        const uint32_t pattern = iteration / 2;
+        const bool paired = iteration % 2 != 0;
+        std::array<float, source_pixels> input{};
         for (uint32_t i = 0; i < input.size(); ++i)
-            input[i] = iteration == 0 ? float(i) / 16.f : iteration == 1 ? .25f : .5f;
-        if (iteration == 2) input.back() = 1.f; // Far-plane clear on an odd edge.
-        if (iteration == 3) input.front() = std::numeric_limits<float>::quiet_NaN();
+            input[i] = pattern == 0 ? float(i) / float(source_pixels) : pattern == 1 ? .25f : .5f;
+        if (pattern == 2) input.back() = 1.f;
+        if (pattern == 3) input.front() = std::numeric_limits<float>::quiet_NaN();
+        std::vector<float> previous(input.begin(), input.end());
+        for (auto& depth : previous)
+            if (!std::isfinite(depth)) depth = 1.f;
+        previous[masked_pixel] = 1.f;
+        std::vector<float> expected;
+        VkExtent3D previous_extent = source_extent;
+        for (const auto extent : mip_extents)
+        {
+            std::vector<float> reduced(extent.width * extent.height);
+            for (uint32_t y = 0; y < previous_extent.height; ++y)
+                for (uint32_t x = 0; x < previous_extent.width; ++x)
+                {
+                    const auto dst = std::min(y / 2, extent.height - 1) * extent.width +
+                        std::min(x / 2, extent.width - 1);
+                    reduced[dst] = std::max(reduced[dst], previous[y * previous_extent.width + x]);
+                }
+            expected.insert(expected.end(), reduced.begin(), reduced.end());
+            previous = std::move(reduced);
+            previous_extent = extent;
+        }
         void* mapped{};
         check(vkMapMemory(vk.device, vk.upload_memory, 0, sizeof(input), 0, &mapped));
         std::memcpy(mapped, input.data(), sizeof(input));
@@ -291,7 +321,7 @@ int run_test(int argc, char** argv)
             VK_PIPELINE_STAGE_TRANSFER_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT);
         VkBufferImageCopy upload{};
         upload.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-        upload.imageExtent = {5, 3, 1};
+        upload.imageExtent = source_extent;
         vkCmdCopyBufferToImage(vk.command, vk.upload, vk.source,
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &upload);
         barrier(vk.command, vk.source, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -301,22 +331,24 @@ int run_test(int argc, char** argv)
         FrameRecordingContext frame{};
         frame.command_buffer = vk.command;
         frame.command_queue_flags = selected_family_flags;
-        if (!pyramid.record(frame, true)) throw std::runtime_error("Hi-Z record failed");
+        if (!pyramid.record(frame, true, paired)) throw std::runtime_error("Hi-Z record failed");
+        if (pyramid.recorded_dispatches() != (paired ? (pyramid.levels() + 1) / 2 : pyramid.levels()))
+            throw std::runtime_error("Hi-Z dispatched the wrong reduction variant");
         barrier(vk.command, pyramid.image(0), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT,
             VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, pyramid.levels());
-        VkBufferImageCopy copies[2]{};
-        const VkExtent3D extents[]{{2, 1, 1}, {1, 1, 1}};
-        const VkDeviceSize offsets[]{0, 2 * sizeof(float)};
-        for (uint32_t mip = 0; mip < 2; ++mip)
+        std::array<VkBufferImageCopy, mip_extents.size()> copies{};
+        VkDeviceSize offset = 0;
+        for (uint32_t mip = 0; mip < copies.size(); ++mip)
         {
-            copies[mip].bufferOffset = offsets[mip];
+            copies[mip].bufferOffset = offset;
             copies[mip].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, 1};
-            copies[mip].imageExtent = extents[mip];
+            copies[mip].imageExtent = mip_extents[mip];
+            offset += mip_extents[mip].width * mip_extents[mip].height * sizeof(float);
         }
         vkCmdCopyImageToBuffer(vk.command, pyramid.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            vk.readback, 2, copies);
+            vk.readback, static_cast<uint32_t>(copies.size()), copies.data());
         barrier(vk.command, pyramid.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
             VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -328,12 +360,7 @@ int run_test(int argc, char** argv)
         check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
         pyramid.commit_history();
         check(vkQueueWaitIdle(vk.queue));
-        check(vkMapMemory(vk.device, vk.readback_memory, 0, 3 * sizeof(float), 0, &mapped));
-        const std::array<float, 3> expected = iteration == 0
-            ? std::array<float, 3>{11.f / 16, 1.f, 1.f}
-            : iteration == 1 ? std::array<float, 3>{.25f, 1.f, 1.f}
-            : iteration == 2 ? std::array<float, 3>{.5f, 1.f, 1.f}
-                             : std::array<float, 3>{1.f, 1.f, 1.f};
+        check(vkMapMemory(vk.device, vk.readback_memory, 0, mip_pixels * sizeof(float), 0, &mapped));
         const float* result = static_cast<const float*>(mapped);
         for (uint32_t i = 0; i < expected.size(); ++i)
             if (!(std::abs(result[i] - expected[i]) <= 1e-5f))
@@ -349,7 +376,7 @@ int run_test(int argc, char** argv)
         throw std::runtime_error("Hi-Z history survived a frame without a pyramid");
     const VkImage reused_image = pyramid.image(0);
     pyramid.destroy();
-    if (!pyramid.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, {5, 3},
+    if (!pyramid.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, {source_extent.width, source_extent.height},
             {vk.source_view}, {vk.source}, {vk.motion_view}, {vk.motion},
             vk.memory, image_dispatch, VK_NULL_HANDLE, error, &image_pool) ||
         pyramid.image(0) != reused_image)

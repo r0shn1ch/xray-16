@@ -159,7 +159,8 @@ class VulkanObjectSpecific final : public IRender_ObjectSpecific
     }
     void update(const float *ambient, const float *hemi, const float *sun,
                 const VulkanHemiLightGrid &lights, const VulkanHemiLightGrid *baked = nullptr,
-                unsigned *ray_budget = nullptr, const VulkanGameDevice* game_device = nullptr);
+                unsigned *ray_budget = nullptr, const VulkanGameDevice* game_device = nullptr,
+                uint64_t static_revision = 0, unsigned* reused_rays = nullptr);
 
   private:
     ObjectVisibility visibility_;
@@ -170,7 +171,7 @@ class VulkanObjectSpecific final : public IRender_ObjectSpecific
     u32 mode_{TRACE_ALL};
     float luminocity_{};
     float hemi_luminocity_{};
-    std::array<float, 6> hemi_cube_{.5f, .5f, .5f, .5f, .5f, .5f};
+    std::array<float, 6> hemi_cube_{};
     std::vector<VulkanLightSnapshot> lighting_sources_;
 };
 } // namespace xray::render::vulkan

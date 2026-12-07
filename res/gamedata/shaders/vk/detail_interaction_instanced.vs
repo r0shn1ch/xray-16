@@ -25,6 +25,7 @@ struct Vertex {
     [[vk::location(9)]] float4 instance_position_scale : TEXCOORD9;
     [[vk::location(10)]] float2 instance_rotation : TEXCOORD10;
     [[vk::location(12)]] float2 interaction : TEXCOORD12;
+    [[vk::location(13)]] float instance_hemisphere : TEXCOORD13;
 };
 struct Fragment {
     float4 position : SV_Position;
@@ -54,6 +55,6 @@ Fragment main(Vertex vertex) {
     result.lightmap_uv = vertex.lightmap_uv;
     result.baked = vertex.baked;
     result.world_position = p;
-    result.hemi = saturate(.5 + .5 * result.normal.y);
+    result.hemi = vertex.instance_hemisphere;
     return result;
 }

@@ -226,7 +226,7 @@ inline bool build_render_pass_graph(const RenderPassSelection& input,
         const char* mode = input.blend_mode == 0 ? "set" :
             input.blend_mode == 5 ? "alpha_add" : input.blend_mode == 4 ? "multiply_2x" :
             input.blend_mode == 3 ? "multiply" : input.blend_mode == 2 ? "additive" : "blended";
-        node.vertex = "vk\\level_opaque.vs";
+        node.vertex = "vk\\particle_sprite.vs";
         node.fragment = deferred_particle_set ? "vk\\particle_world_deferred.ps" :
             input.particle_screen_set && input.hud ?
             std::string("vk\\hud_particle_screen_") + mode + ".ps" :

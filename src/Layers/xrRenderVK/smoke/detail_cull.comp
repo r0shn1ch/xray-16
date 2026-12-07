@@ -15,13 +15,12 @@ layout(set = 0, binding = 3, std430) readonly buffer VisibleCells { uint visible
 layout(push_constant) uniform DetailCull
 {
     vec4 planes[6];
-    uint placement_count;
-    uint instance_capacity;
     float radius;
-    uint source_stride; // five floats for legacy placements, eight for GPU generation
     uint model;
-    uint compact_cells;
     uint candidates_per_cell;
+    float camera_x;
+    float camera_z;
+    float inverse_radius_squared;
 } settings;
 
 bool visible(vec3 position, float radius)
@@ -32,25 +31,52 @@ bool visible(vec3 position, float radius)
     return true;
 }
 
-bool load_visible_placement(uint index, out vec3 position, out float scale, out float yaw)
+bool load_visible_placement(uint index, out vec3 position, out float scale, out float yaw, out float hemisphere)
 {
-    uint count = settings.placement_count;
-    if (settings.compact_cells != 0u)
-        count = min(visible_cells[0], count / settings.candidates_per_cell) * settings.candidates_per_cell;
-    if ((settings.source_stride != 5u && settings.source_stride != 8u) ||
-        index >= count || index >= placements.length() / settings.source_stride)
+    bool generated = settings.model != 0xffffffffu;
+    uint stride = generated ? 8u : 6u;
+    uint count = uint(placements.length()) / stride;
+    if (index >= count)
         return false;
+    bool cached = settings.inverse_radius_squared > 0.0;
+    if (settings.candidates_per_cell != 0u)
+    {
+        uint per_cell = settings.candidates_per_cell;
+        uint cell = index / per_cell;
+        uint cell_count = count / per_cell;
+        if (cell >= min(visible_cells[0], cell_count))
+            return false;
+        if (cached)
+        {
+            if (cell + 1u >= visible_cells.length())
+                return false;
+            uint source_cell = visible_cells[cell + 1u];
+            if (source_cell >= cell_count)
+                return false;
+            index = source_cell * per_cell + index % per_cell;
+        }
+    }
 
-    uint source = index * settings.source_stride;
-    bool generated = settings.source_stride == 8u;
+    uint source = index * stride;
     if (generated && placements[source + 5u] != settings.model)
         return false;
     position = uintBitsToFloat(uvec3(placements[source], placements[source + 1u], placements[source + 2u]));
     scale = uintBitsToFloat(placements[source + (generated ? 3u : 4u)]);
     yaw = uintBitsToFloat(placements[source + (generated ? 4u : 3u)]);
+    hemisphere = uintBitsToFloat(placements[source + (generated ? 6u : 5u)]);
     vec4 transform = vec4(position, scale);
     if (any(isnan(transform)) || any(isinf(transform)) || isnan(yaw) || isinf(yaw))
         return false;
+    if (cached)
+    {
+        // Each generated point is inside its authored two-meter cell.
+        vec2 center = floor(position.xz * .5) * 2.0 + 1.0;
+        vec2 delta = center - vec2(settings.camera_x, settings.camera_z);
+        float fade = 1.0 - smoothstep(.5625, 1.0, dot(delta, delta) * settings.inverse_radius_squared);
+        if (fade <= 0.0)
+            return false;
+        scale *= fade;
+    }
     return visible(position, settings.radius * abs(scale));
 }
 
@@ -63,7 +89,7 @@ void reserve_instances()
     group_reserved = 0u;
     if (group_count == 0u)
         return;
-    uint capacity = min(settings.instance_capacity, uint(instances.length()) / 10u);
+    uint capacity = uint(instances.length()) / 11u;
     uint destination = atomicAdd(instance_count, 0u);
     while (destination < capacity)
     {
@@ -88,9 +114,9 @@ void main()
         group_count = 0u;
     barrier();
     vec3 position;
-    float scale, yaw;
+    float scale, yaw, hemisphere;
     uint index = group * gl_WorkGroupSize.x + gl_LocalInvocationID.x;
-    bool accepted = load_visible_placement(index, position, scale, yaw);
+    bool accepted = load_visible_placement(index, position, scale, yaw, hemisphere);
     uint rank = accepted ? atomicAdd(group_count, 1u) : 0u;
     barrier();
     if (gl_LocalInvocationIndex == 0u)
@@ -99,7 +125,7 @@ void main()
     if (!accepted || rank >= group_reserved)
         return;
     uint destination = group_first + rank;
-    uint output_offset = destination * 10u;
+    uint output_offset = destination * 11u;
     instances[output_offset] = position.x;
     instances[output_offset + 1u] = position.y;
     instances[output_offset + 2u] = position.z;
@@ -110,4 +136,5 @@ void main()
     instances[output_offset + 7u] = 0.0;
     instances[output_offset + 8u] = 0.0;
     instances[output_offset + 9u] = 0.0;
+    instances[output_offset + 10u] = hemisphere;
 }

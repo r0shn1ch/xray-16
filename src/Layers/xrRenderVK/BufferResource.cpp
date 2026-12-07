@@ -3,6 +3,7 @@
 #include <nvrhi/vulkan.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -32,6 +33,8 @@ struct BufferMemoryBlock
 
 namespace
 {
+std::atomic<uint64_t> next_buffer_allocation_id{1};
+std::atomic<uint64_t> preferred_cached_allocation_count{};
 std::mutex& pool_mutex() { static auto* mutex = new std::mutex; return *mutex; }
 std::vector<std::weak_ptr<BufferMemoryBlock>>& pool_blocks()
 {
@@ -209,6 +212,7 @@ BufferResource& BufferResource::operator=(BufferResource&& other) noexcept
         destroy();
         m_device = other.m_device;
         m_buffer = other.m_buffer;
+        m_allocation_id = std::exchange(other.m_allocation_id, 0);
         m_memory = other.m_memory;
         m_sharing_mode = other.m_sharing_mode;
         m_sharing_queue_families = std::move(other.m_sharing_queue_families);
@@ -244,6 +248,25 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
     {
         error = "Vulkan buffer resource requires a device, size, usage and complete procedures";
         return false;
+    }
+
+    const auto preferred_properties = dispatch.preferred_host_memory_properties;
+    const auto preferred = required_memory_properties | preferred_properties | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if ((required_memory_properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
+        (preferred_properties & ~required_memory_properties) &&
+        find_memory_type(UINT32_MAX, preferred, memory_properties) != UINT32_MAX)
+    {
+        // A type can exist on the device without being usable by this buffer.
+        auto attempt = dispatch;
+        attempt.preferred_host_memory_properties = 0;
+        if (initialize(device, size, usage, preferred, memory_properties, attempt, error, pooled,
+                shared_queue_flags, allocation_result))
+        {
+            preferred_cached_allocation_count.fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+        if (allocation_result)
+            *allocation_result = VK_SUCCESS;
     }
 
     std::string nvrhi_error;
@@ -284,6 +307,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
                     nvrhi_buffer->AddRef();
                     m_device = device;
                     m_buffer = buffer;
+                    m_allocation_id = next_buffer_allocation_id.fetch_add(1, std::memory_order_relaxed);
                     m_sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
                     m_sharing_queue_families.assign(queue_families,
                         queue_families + queue_family_count);
@@ -413,6 +437,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
 
     m_device = device;
     m_buffer = buffer;
+    m_allocation_id = next_buffer_allocation_id.fetch_add(1, std::memory_order_relaxed);
     m_sharing_mode = buffer_info.sharingMode;
     m_sharing_queue_families.assign(queue_families, queue_families + queue_family_count);
     m_memory = memory;
@@ -423,6 +448,11 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
     m_vk = dispatch;
     error.clear();
     return true;
+}
+
+uint64_t BufferResource::preferred_cached_allocations()
+{
+    return preferred_cached_allocation_count.load(std::memory_order_relaxed);
 }
 
 bool BufferResource::write(VkDeviceSize offset, const void* data, size_t size, std::string& error)
@@ -471,6 +501,7 @@ void BufferResource::destroy()
     }
     m_device = VK_NULL_HANDLE;
     m_buffer = VK_NULL_HANDLE;
+    m_allocation_id = 0;
     m_memory = VK_NULL_HANDLE;
     m_sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
     m_sharing_queue_families.clear();

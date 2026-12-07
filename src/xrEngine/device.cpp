@@ -126,6 +126,7 @@ void CRenderDevice::PreCache(u32 amount, bool wait_user_input)
     {
         precache_light = GEnv.Render->light_create();
         precache_light->set_shadow(false);
+        precache_light->set_indirect(false);
         precache_light->set_position(vCameraPosition);
         precache_light->set_color(255, 255, 255);
         precache_light->set_range(5.0f);
@@ -135,6 +136,11 @@ void CRenderDevice::PreCache(u32 amount, bool wait_user_input)
     {
         load_screen_renderer.Start(wait_user_input);
     }
+}
+
+const IRender_Light* CRenderDevice::GetPrecacheLight() const
+{
+    return precache_light._get();
 }
 
 void CRenderDevice::CalcFrameStats()

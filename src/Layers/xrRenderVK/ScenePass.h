@@ -62,6 +62,7 @@ struct ScenePassDispatch
     VkSampleCountFlagBits gbuffer_samples{VK_SAMPLE_COUNT_1_BIT};
     uint32_t max_draw_indirect_count{1};
     bool multi_draw_indirect{};
+    bool draw_indirect_first_instance{};
 };
 
 bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc,
@@ -100,16 +101,24 @@ public:
     void update_ui_texture_set(VkDescriptorSet set, VkImageView view, VkSampler sampler);
     void release_ui_texture_set(VkDescriptorSet& set);
     void rebind_render_pass(VkRenderPass compatible_render_pass, VkRenderPass overlay_pass = VK_NULL_HANDLE,
-        VkRenderPass presentation_pass = VK_NULL_HANDLE)
-    { m_render_pass = compatible_render_pass; m_overlay_pass = overlay_pass; m_presentation_pass = presentation_pass; }
+        VkRenderPass presentation_pass = VK_NULL_HANDLE, VkRenderPass composite_pass = VK_NULL_HANDLE)
+    {
+        m_render_pass = compatible_render_pass;
+        m_overlay_pass = overlay_pass;
+        m_presentation_pass = presentation_pass;
+        m_composite_pass = composite_pass;
+    }
     void destroy();
 
 private:
     bool valid_frame(const FrameRecordingContext& frame) const;
+    bool is_presentation_pass(VkRenderPass pass) const
+    { return pass && m_presentation_pass && (pass == m_presentation_pass || pass == m_composite_pass); }
     VkDevice m_device = VK_NULL_HANDLE;
     VkRenderPass m_render_pass = VK_NULL_HANDLE;
     VkRenderPass m_overlay_pass = VK_NULL_HANDLE;
     VkRenderPass m_presentation_pass = VK_NULL_HANDLE;
+    VkRenderPass m_composite_pass = VK_NULL_HANDLE;
     VkPipelineLayout m_scene_layout = VK_NULL_HANDLE;
     VkPipelineLayout m_ui_layout = VK_NULL_HANDLE;
     VkPipeline m_scene_pipeline = VK_NULL_HANDLE;

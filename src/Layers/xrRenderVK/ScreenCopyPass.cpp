@@ -74,7 +74,7 @@ ScreenCopyPass::~ScreenCopyPass()
 
 bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkImageView source_view,
     VkSampler sampler, VkShaderModule vertex_shader, VkShaderModule fragment_shader,
-    const ScreenCopyDispatch& dispatch, std::string& error, bool additive)
+    const ScreenCopyDispatch& dispatch, std::string& error, bool additive, bool specialize_reconstruction)
 {
     destroy();
     if (!device || !render_pass || !source_view || !sampler || !vertex_shader || !fragment_shader ||
@@ -95,7 +95,8 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
         {2, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {3, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
     };
@@ -186,7 +187,8 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
     pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pipeline_layout_info.setLayoutCount = 1;
     pipeline_layout_info.pSetLayouts = &m_descriptor_layout;
-    const VkPushConstantRange constants{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostProcessConstants)};
+    const VkPushConstantRange constants{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+        0, sizeof(PostProcessConstants)};
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges = &constants;
     if (m_vk.create_pipeline_layout(m_device, &pipeline_layout_info, nullptr, &m_pipeline_layout) != VK_SUCCESS)
@@ -270,8 +272,52 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
         destroy();
         return false;
     }
+    if (specialize_reconstruction)
+    {
+        const VkBool32 full_reconstruction = VK_FALSE;
+        const VkSpecializationMapEntry map{0, 0, sizeof(full_reconstruction)};
+        const VkSpecializationInfo info{1, &map, sizeof(full_reconstruction), &full_reconstruction};
+        stages[1].pSpecializationInfo = &info;
+        if (m_vk.create_graphics_pipelines(m_device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
+                &m_bilinear_pipeline) != VK_SUCCESS)
+        {
+            error = "vkCreateGraphicsPipelines failed for bilinear screen-copy pass";
+            destroy();
+            return false;
+        }
+        const VkSpecializationMapEntry lean_map[]{
+            {0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}};
+        const auto create_lean = [&](VkBool32 reconstruct, VkPipeline& target) {
+            const VkBool32 constants[]{reconstruct, VK_FALSE};
+            const VkSpecializationInfo info{2, lean_map, sizeof(constants), constants};
+            stages[1].pSpecializationInfo = &info;
+            if (m_vk.create_graphics_pipelines(m_device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &target) != VK_SUCCESS)
+            {
+                if (target)
+                    m_vk.destroy_pipeline(m_device, target, nullptr);
+                target = VK_NULL_HANDLE;
+            }
+        };
+        create_lean(VK_TRUE, m_lean_pipeline);
+        create_lean(VK_FALSE, m_lean_bilinear_pipeline);
+    }
 
     error.clear();
+    return true;
+}
+
+bool ScreenCopyPass::set_source_view(VkImageView source)
+{
+    if (!m_descriptor_set || !source || source == m_source_view) return false;
+    const VkDescriptorImageInfo image{VK_NULL_HANDLE, source, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = m_descriptor_set;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    write.pImageInfo = &image;
+    m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
+    m_source_view = source;
     return true;
 }
 
@@ -353,24 +399,37 @@ void ScreenCopyPass::set_motion_view(VkImageView motion)
     m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
 }
 
-void ScreenCopyPass::record(const FrameRecordingContext& frame) const
+bool ScreenCopyPass::record(const FrameRecordingContext& frame, bool allow_lean) const
 {
     if (!frame.command_buffer || frame.render_pass != m_render_pass || !frame.extent.width ||
         !frame.extent.height || !m_pipeline || !m_pipeline_layout || !m_descriptor_set)
-        return;
+        return false;
 
     const VkViewport viewport{0.0f, 0.0f, static_cast<float>(frame.extent.width),
         static_cast<float>(frame.extent.height), 0.0f, 1.0f};
     const VkRect2D scissor{{0, 0}, frame.extent};
-    m_vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+    const bool bilinear = m_bilinear_pipeline && m_constants.color_map[3] == 0.f &&
+        m_constants.effect[1] == 0.f && m_constants.effect[2] == 0.f && m_constants.add[3] <= 0.f;
+    const VkPipeline lean_pipeline = bilinear ? m_lean_bilinear_pipeline : m_lean_pipeline;
+    const float reconstruction = m_constants.color_map[3];
+    // Fractional values of the reconstruction mode carry motion blur strength.
+    const bool skip_motion = reconstruction == 0.f || reconstruction == 1.f ||
+        reconstruction == 2.f || reconstruction == 3.f;
+    const bool lean = allow_lean && lean_pipeline && skip_motion && m_constants.add[3] <= 0.f &&
+        m_constants.effect[0] <= 0.f && m_constants.color_map[0] <= 0.f && m_constants.noise[0] <= 0.f;
+    const VkPipeline pipeline = lean ? lean_pipeline : (bilinear ? m_bilinear_pipeline : m_pipeline);
+    m_vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipeline);
     m_vk.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline_layout,
         0, 1, &m_descriptor_set, 0, nullptr);
     if (m_vk.cmd_push_constants)
-        m_vk.cmd_push_constants(frame.command_buffer, m_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+        m_vk.cmd_push_constants(frame.command_buffer, m_pipeline_layout,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             0, sizeof(m_constants), &m_constants);
     m_vk.cmd_set_viewport(frame.command_buffer, 0, 1, &viewport);
     m_vk.cmd_set_scissor(frame.command_buffer, 0, 1, &scissor);
     m_vk.cmd_draw(frame.command_buffer, 3, 1, 0, 0);
+    return lean;
 }
 
 void ScreenCopyPass::record_callback(const FrameRecordingContext& frame, void* user_data)
@@ -383,6 +442,12 @@ void ScreenCopyPass::destroy()
 {
     if (m_device && m_pipeline && m_vk.destroy_pipeline)
         m_vk.destroy_pipeline(m_device, m_pipeline, nullptr);
+    if (m_device && m_bilinear_pipeline && m_vk.destroy_pipeline)
+        m_vk.destroy_pipeline(m_device, m_bilinear_pipeline, nullptr);
+    if (m_device && m_lean_pipeline && m_vk.destroy_pipeline)
+        m_vk.destroy_pipeline(m_device, m_lean_pipeline, nullptr);
+    if (m_device && m_lean_bilinear_pipeline && m_vk.destroy_pipeline)
+        m_vk.destroy_pipeline(m_device, m_lean_bilinear_pipeline, nullptr);
     if (m_device && m_pipeline_layout && m_vk.destroy_pipeline_layout)
         m_vk.destroy_pipeline_layout(m_device, m_pipeline_layout, nullptr);
     if (m_device && m_descriptor_pool && m_vk.destroy_descriptor_pool)
@@ -393,6 +458,9 @@ void ScreenCopyPass::destroy()
     m_render_pass = VK_NULL_HANDLE;
     m_vk = {};
     m_pipeline = VK_NULL_HANDLE;
+    m_bilinear_pipeline = VK_NULL_HANDLE;
+    m_lean_pipeline = VK_NULL_HANDLE;
+    m_lean_bilinear_pipeline = VK_NULL_HANDLE;
     m_pipeline_layout = VK_NULL_HANDLE;
     m_descriptor_pool = VK_NULL_HANDLE;
     m_descriptor_set = VK_NULL_HANDLE;

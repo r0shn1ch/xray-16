@@ -241,7 +241,7 @@ void VKAPI_CALL cmd_draw(VkCommandBuffer, uint32_t vertex_count, uint32_t instan
 void VKAPI_CALL cmd_push_constants(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags stage,
     uint32_t offset, uint32_t size, const void* data)
 {
-    assert(stage == VK_SHADER_STAGE_FRAGMENT_BIT && offset == 0);
+    assert(stage == (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) && offset == 0);
     assert(size == sizeof(xray::render::vulkan::PostProcessConstants));
     assert(static_cast<const xray::render::vulkan::PostProcessConstants*>(data)->effect[0] == 2.f);
     assert(static_cast<const xray::render::vulkan::PostProcessConstants*>(data)->color_map[3] == expected_aa);

@@ -9,6 +9,65 @@ namespace xray::render::vulkan
 {
 using LevelCullSphere = std::array<float, 4>;
 
+struct LevelCullBox
+{
+    std::array<float, 3> center, half_extent;
+};
+inline constexpr uint32_t SunShadowRangeIndices = 128 * 3;
+
+inline std::vector<LevelCullBox> sun_shadow_index_bounds(const LevelModel& model)
+{
+    if (model.indices.size() <= SunShadowRangeIndices || model.indices.size() % 3)
+        return {};
+    std::vector<LevelCullBox> bounds;
+    bounds.reserve(1 + (model.indices.size() - 1) / SunShadowRangeIndices);
+    for (size_t first = 0; first < model.indices.size(); first += SunShadowRangeIndices)
+    {
+        const auto end = std::min(first + SunShadowRangeIndices, model.indices.size());
+        const auto infinity = std::numeric_limits<float>::infinity();
+        std::array<float, 3> lower{infinity, infinity, infinity}, upper{-infinity, -infinity, -infinity};
+        for (size_t index = first; index < end; ++index)
+        {
+            const auto vertex = model.indices[index];
+            if (vertex >= model.vertices.size()) return {};
+            for (size_t axis = 0; axis < lower.size(); ++axis)
+            {
+                const float position = model.vertices[vertex].position[axis];
+                if (!std::isfinite(position)) return {};
+                lower[axis] = std::min(lower[axis], position);
+                upper[axis] = std::max(upper[axis], position);
+            }
+        }
+        auto& box = bounds.emplace_back();
+        for (size_t axis = 0; axis < lower.size(); ++axis)
+        {
+            const float center = lower[axis] * .5f + upper[axis] * .5f;
+            const float guard = std::max(.001f, std::abs(center) * 1e-6f);
+            box.center[axis] = center;
+            box.half_extent[axis] = std::max(center - lower[axis], upper[axis] - center) + guard;
+        }
+    }
+    return bounds;
+}
+
+template<class Visible>
+SlideWindow trim_sun_shadow_indices(SlideWindow window, const std::vector<LevelCullBox>& bounds, Visible visible)
+{
+    if (bounds.empty() || !window.index_count || window.offset % 3 || window.index_count % 3)
+        return window;
+    const uint64_t window_end = uint64_t(window.offset) + window.index_count;
+    size_t first = window.offset / SunShadowRangeIndices;
+    size_t end = static_cast<size_t>(1 + (window_end - 1) / SunShadowRangeIndices);
+    if (end > bounds.size()) return window;
+    while (first < end && !visible(bounds[first])) ++first;
+    if (first == end) return {window.offset, 0, window.vertex_count};
+    // Keep interior gaps so the mesh still uses a single ordered draw range.
+    while (end > first + 1 && !visible(bounds[end - 1])) --end;
+    const auto offset = static_cast<uint32_t>(std::max<uint64_t>(window.offset, uint64_t(first) * SunShadowRangeIndices));
+    const auto last = std::min(window_end, uint64_t(end) * SunShadowRangeIndices);
+    return {offset, static_cast<uint32_t>(last - offset), window.vertex_count};
+}
+
 inline float wind_expanded_radius(float radius, float extent, float amplitude)
 {
     if (!std::isfinite(radius) || radius <= 0.f) return radius;

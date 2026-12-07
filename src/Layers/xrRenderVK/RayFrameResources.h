@@ -25,6 +25,7 @@ public:
     BufferResource& rays(uint32_t index) { return rays_.at(index); }
     BufferResource& hits(uint32_t index) { return hits_.at(index); }
     VkImageView view(uint32_t index) const { return index < views_.size() ? views_[index] : VK_NULL_HANDLE; }
+    VkImage image(uint32_t index) const { return index < images_.size() ? images_[index] : VK_NULL_HANDLE; }
     uint32_t count() const { return static_cast<uint32_t>(views_.size()); }
     VkImageLayout layout(uint32_t index) const { return layouts_.at(index); }
     void mark_recorded(uint32_t index) { layouts_.at(index) = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
