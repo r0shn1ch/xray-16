@@ -121,6 +121,9 @@ function options_dialog:SetCurrentValues()
 	opt:SaveBackupValues("key_binding_gamepad")
 
 	self:UpdateDependControls()
+	if self.dlg_video.UpdateSceneResolution then
+		self.dlg_video:UpdateSceneResolution()
+	end
 end
 
 function options_dialog:UpdateDependControls()
@@ -461,6 +464,9 @@ function options_dialog:OnDiscardChanges()
 end
 
 function options_dialog:OnMenuReloaded()
+	if self.dlg_video.UpdateSceneResolution then
+		self.dlg_video:UpdateSceneResolution()
+	end
 	if(_G.b_discard_settings_shown) then
 	    self.message_box:InitMessageBox("message_box_yes_no")
 	    self.message_box:SetText(string.format("%s %d% s", game.translate_string("ui_mm_confirm_changes"), 15, game.translate_string("mp_si_sec")))

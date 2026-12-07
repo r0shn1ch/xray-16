@@ -12,7 +12,6 @@ import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.util.DisplayMetrics;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -232,14 +231,6 @@ public final class XRayActivity extends SDLActivity {
         String[] additionalArgs = getIntent().getStringArrayExtra(LauncherActivity.EXTRA_ADDITIONAL_ARGS);
         int rendererMode = getIntent().getIntExtra(
                 LauncherActivity.EXTRA_RENDERER_MODE, LauncherActivity.RENDERER_VULKAN);
-        DisplayMetrics screen = new DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(screen);
-        if (screen.widthPixels <= 0 || screen.heightPixels <= 0)
-            screen = getResources().getDisplayMetrics();
-        int fallbackWidth = Math.max(2, Math.round(Math.max(screen.widthPixels, screen.heightPixels) * .5f)) & ~1;
-        int fallbackHeight = Math.max(2, Math.round(Math.min(screen.widthPixels, screen.heightPixels) * .5f)) & ~1;
-        int renderWidth = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_WIDTH, fallbackWidth);
-        int renderHeight = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_HEIGHT, fallbackHeight);
         boolean showFps = getIntent().getBooleanExtra(LauncherActivity.EXTRA_SHOW_FPS, true);
         ArrayList<String> args = new ArrayList<>();
         // SessionLogs already owns a unique Android engine journal. The core
@@ -270,10 +261,33 @@ public final class XRayActivity extends SDLActivity {
             args.add(rendererArg);
             writeDiagnostic("native gameplay renderer request=" + rendererArg);
 
-            args.add("-android-render-width");
-            args.add(Integer.toString(Math.max(320, renderWidth)));
-            args.add("-android-render-height");
-            args.add(Integer.toString(Math.max(320, renderHeight)));
+            int renderScale = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_SCALE, 0);
+            int renderWidth = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_WIDTH, 0);
+            int renderHeight = getIntent().getIntExtra(LauncherActivity.EXTRA_RENDER_HEIGHT, 0);
+            if (renderScale == 0 && renderWidth > 0 && renderHeight > 0) {
+                args.add("-android-render-width");
+                args.add(Integer.toString(Math.max(320, renderWidth)));
+                args.add("-android-render-height");
+                args.add(Integer.toString(Math.max(320, renderHeight)));
+            } else {
+                args.add("-android-render-scale");
+                args.add(Integer.toString(renderScale > 0 ? renderScale : 50));
+            }
+            if (getIntent().getBooleanExtra(LauncherActivity.EXTRA_RENDER_AUTO, true))
+                args.add("-android-render-auto");
+            int preset = getIntent().getIntExtra(LauncherActivity.EXTRA_GRAPHICS_PRESET, 0);
+            String presetName = OptionCatalog.value(OptionCatalog.GRAPHICS_PRESETS, preset, 0);
+            if (!presetName.isEmpty()) {
+                args.add("-android-mobile-preset");
+                args.add(presetName);
+            }
+            for (VulkanQualityOption option : VulkanQualityOption.values()) {
+                int value = getIntent().getIntExtra(option.extra(), -1);
+                if (option.selection(value) != 0) {
+                    args.add(option.argument());
+                    args.add(Integer.toString(value));
+                }
+            }
             if (showFps)
                 args.add("-android-show-fps");
         }

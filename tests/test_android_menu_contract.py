@@ -16,11 +16,14 @@ class AndroidMenuContractTest(unittest.TestCase):
     def test_vulkan_fxaa_menu_has_live_persisted_token_in_all_shipped_layouts(self):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
         device = (ENGINE / "VulkanGameDevice.cpp").read_text()
+        settings = (ENGINE / "VulkanSettings.h").read_text()
         script = (ROOT / "res/gamedata/scripts/ui_mm_opt_video_adv.script").read_text()
         self.assertIn('aa("r_vk_aa", &antialiasing, aa_tokens)', module)
         self.assertIn('Console->AddCommand(&aa)', module)
         self.assertRegex(device, r'render_world\s*&&\s*!temporal_jitter_active_')
-        self.assertIn('antialiasing == 1 || antialiasing == 2 || spatial_upscaler == 2', device)
+        self.assertIn('effective_antialiasing() != 0 || effective_spatial_upscaler() == 2', device)
+        self.assertIn('effective_spatial_upscaler() == 3', device)
+        self.assertIn('return setting < 0 ? antialiasing : uint32_t(setting);', settings)
         self.assertIn('pass->set_constants(frame_postprocess)', device)
         self.assertIn('xml:HasNode("video_adv:combo_vk_aa")', script)
         layouts = list((ROOT / "res/gamedata/configs/ui").rglob("ui_mm_opt*.xml"))
@@ -94,26 +97,31 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertIn('get_integer("r_vk_hdr10_available")==1', script)
         self.assertIn('get_integer("r_vk_frame_generation_available")==1', script)
 
-    def test_launcher_retains_display_controls_and_leaves_quality_to_the_game(self):
+    def test_launcher_restores_display_and_optional_quality_controls(self):
         launcher = (JAVA / "LauncherActivity.java").read_text()
         activity = (JAVA / "XRayActivity.java").read_text()
-        for pref in ("PREF_RENDERER_MODE", "PREF_RENDER_RESOLUTION", "PREF_SHOW_FPS"):
+        for pref in ("PREF_RENDERER_MODE", "PREF_RENDER_RESOLUTION", "PREF_SHOW_FPS", "PREF_GRAPHICS_PRESET"):
             self.assertRegex(launcher, rf"\.put\w+\({pref},")
             self.assertRegex(launcher, rf"preferences\.get\w+\({pref},")
+        self.assertIn('intent.putExtra(EXTRA_RENDER_SCALE, resolution.percent)', launcher)
+        self.assertIn('args.add("-android-render-scale")', activity)
         self.assertIn('args.add("-android-render-width")', activity)
-        self.assertNotIn('args.add("-android-mobile-preset")', activity)
+        self.assertIn('args.add("-android-mobile-preset")', activity)
         self.assertNotIn('args.add("-vk-detail-distance")', activity)
         self.assertNotIn('actionButton("Проверка Vulkan"', launcher)
         catalog = json.loads((ROOT / "android/apk/launcher-options.json").read_text())
+        self.assertEqual(catalog["graphics"][0]["preset"], "")
         self.assertEqual(catalog["renderer"][2], {"label": "Vulkan", "arg": "-renderer-vulkan"})
 
     def test_vulkan_anisotropy_has_persisted_console_value_and_uses_sampler(self):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
         device = (ENGINE / "VulkanGameDevice.cpp").read_text()
+        settings = (ENGINE / "VulkanSettings.h").read_text()
         self.assertIn('CCC_Integer("r__tf_aniso", &texture_anisotropy, 1, 16)', module)
         self.assertIn('renderer_.request_sampler_settings_reset()', module)
         self.assertIn("Console->AddCommand(&anisotropy)", module)
-        self.assertIn("float(texture_anisotropy)", device)
+        self.assertIn("float(effective_texture_anisotropy())", device)
+        self.assertIn("return setting < 0 ? texture_anisotropy : setting;", settings)
         self.assertNotIn("apply_vulkan_launch_settings", device)
         for filename in ("ui_mm_opt.xml", "ui_mm_opt_16.xml"):
             ui = ET.parse(ROOT / "res/gamedata/configs/ui" / filename)

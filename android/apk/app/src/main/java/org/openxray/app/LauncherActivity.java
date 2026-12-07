@@ -70,10 +70,13 @@ public final class LauncherActivity extends Activity {
     public static final String EXTRA_IMMERSIVE = "org.openxray.extra.IMMERSIVE";
     public static final String EXTRA_TOUCH_CONTROLS = "org.openxray.extra.TOUCH_CONTROLS";
     public static final String EXTRA_RENDERER_MODE = "org.openxray.extra.RENDERER_MODE";
+    public static final String EXTRA_GRAPHICS_PRESET = "org.openxray.extra.GRAPHICS_PRESET";
     public static final String EXTRA_ENGINE_LOG = "org.openxray.extra.ENGINE_LOG";
     public static final String EXTRA_ACTIVITY_LOG = "org.openxray.extra.ACTIVITY_LOG";
     public static final String EXTRA_RENDER_WIDTH = "org.openxray.extra.RENDER_WIDTH";
     public static final String EXTRA_RENDER_HEIGHT = "org.openxray.extra.RENDER_HEIGHT";
+    public static final String EXTRA_RENDER_SCALE = "org.openxray.extra.RENDER_SCALE";
+    public static final String EXTRA_RENDER_AUTO = "org.openxray.extra.RENDER_AUTO";
     public static final String EXTRA_SHOW_FPS = "org.openxray.extra.SHOW_FPS";
 
     private static final String PREFS = "openxray_launcher";
@@ -90,7 +93,9 @@ public final class LauncherActivity extends Activity {
     private static final String PREF_TOUCH_CONTROLS = "touch_controls";
     private static final String PREF_ACTIVE_PAGE = "active_page";
     private static final String PREF_RENDERER_MODE = "renderer_mode";
+    private static final String PREF_GRAPHICS_PRESET = "graphics_preset";
     private static final String PREF_RENDER_RESOLUTION = "render_resolution";
+    private static final String LEGACY_FSR3_FRAME_GENERATION = "fsr3_frame_generation";
     private static final String PREF_SHOW_FPS = "show_fps";
     private static final String PREF_ANDROID_CRASH_REPORTS = "android_crash_reports";
 
@@ -115,6 +120,8 @@ public final class LauncherActivity extends Activity {
     private Spinner gameVariant;
     private Spinner rendererMode;
     private Spinner renderResolution;
+    private Spinner graphicsPreset;
+    private final Spinner[] vulkanQuality = new Spinner[VulkanQualityOption.values().length];
     private CheckBox gamepadEnabled;
     private CheckBox splashEnabled;
     private CheckBox keepScreenOn;
@@ -149,12 +156,14 @@ public final class LauncherActivity extends Activity {
         final String label;
         final int width;
         final int height;
+        final int percent;
 
-        RenderResolution(String id, String label, int width, int height) {
+        RenderResolution(String id, String label, int width, int height, int percent) {
             this.id = id;
             this.label = label;
             this.width = width;
             this.height = height;
+            this.percent = percent;
         }
 
         @Override
@@ -389,6 +398,29 @@ public final class LauncherActivity extends Activity {
         rendererMode.setAdapter(rendererAdapter);
         content.addView(rendererMode, matchWrap());
 
+        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[1]);
+        graphicsPreset = new Spinner(this);
+        ArrayAdapter<String> graphicsAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, OptionCatalog.GRAPHICS_LABELS);
+        graphicsAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        graphicsPreset.setAdapter(graphicsAdapter);
+        content.addView(graphicsPreset, matchWrap());
+
+        addSectionTitle(content, "Настройки Vulkan поверх пресета");
+        for (VulkanQualityOption option : VulkanQualityOption.values()) {
+            TextView label = bodyText(option.title);
+            Spinner control = new Spinner(this);
+            control.setId(View.generateViewId());
+            label.setLabelFor(control.getId());
+            content.addView(label, matchWrap());
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                    android.R.layout.simple_spinner_item, option.labels);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            control.setAdapter(adapter);
+            vulkanQuality[option.ordinal()] = control;
+            content.addView(control, matchWrap());
+        }
+
         addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[2]);
         buildRenderResolutionList();
         renderResolution = new Spinner(this);
@@ -398,6 +430,8 @@ public final class LauncherActivity extends Activity {
         renderResolution.setAdapter(resolutionAdapter);
         content.addView(renderResolution, matchWrap());
         content.addView(bodyText("В Vulkan разрешение влияет на 3D-сцену и модель оружия. "
+                + "При выборе «Автоматически» игра начинает с масштаба 50%, который можно изменить в игре. "
+                + "Текущий размер сцены указан в пункте «Разрешение 3D» в настройках графики. "
                 + "Игровое меню, 2D HUD и сенсорные кнопки используют разрешение экрана."), matchWrap());
 
         addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[3]);
@@ -666,6 +700,13 @@ public final class LauncherActivity extends Activity {
         keepScreenOn.setChecked(preferences.getBoolean(PREF_KEEP_SCREEN_ON, true));
         immersiveMode.setChecked(preferences.getBoolean(PREF_IMMERSIVE, true));
         rendererMode.setSelection(clampRendererMode(preferences.getInt(PREF_RENDERER_MODE, RENDERER_VULKAN)));
+        int preset = preferences.getInt(PREF_GRAPHICS_PRESET, 0);
+        graphicsPreset.setSelection(preset >= 0 && preset < OptionCatalog.GRAPHICS_PRESETS.length ? preset : 0);
+        for (VulkanQualityOption option : VulkanQualityOption.values()) {
+            int fallback = option == VulkanQualityOption.FRAME_GENERATION
+                    && preferences.getBoolean(LEGACY_FSR3_FRAME_GENERATION, false) ? 1 : -1;
+            vulkanQuality[option.ordinal()].setSelection(option.selection(preferences.getInt(option.preference(), fallback)));
+        }
         selectStoredResolution(preferences.getString(PREF_RENDER_RESOLUTION, "auto"));
         showFps.setChecked(preferences.getBoolean(PREF_SHOW_FPS, true));
         androidCrashReports.setChecked(preferences.getBoolean(PREF_ANDROID_CRASH_REPORTS, true));
@@ -675,7 +716,7 @@ public final class LauncherActivity extends Activity {
     private void savePreferences() {
         if (preferences == null || gamePath == null)
             return;
-        preferences.edit()
+        SharedPreferences.Editor editor = preferences.edit()
                 .putString(PREF_GAME_PATH, gamePath.getText().toString().trim())
                 .putString(profilePreference(PREF_GAME_PATH_PREFIX, activeGameVariant),
                         gamePath.getText().toString().trim())
@@ -687,11 +728,14 @@ public final class LauncherActivity extends Activity {
                 .putBoolean(PREF_KEEP_SCREEN_ON, keepScreenOn.isChecked())
                 .putBoolean(PREF_IMMERSIVE, immersiveMode.isChecked())
                 .putInt(PREF_RENDERER_MODE, rendererMode.getSelectedItemPosition())
+                .putInt(PREF_GRAPHICS_PRESET, graphicsPreset.getSelectedItemPosition())
                 .putString(PREF_RENDER_RESOLUTION, selectedRenderResolution().id)
                 .putBoolean(PREF_SHOW_FPS, showFps.isChecked())
                 .putBoolean(PREF_ANDROID_CRASH_REPORTS, androidCrashReports.isChecked())
-                .putInt(PREF_ACTIVE_PAGE, activePage)
-                .apply();
+                .putInt(PREF_ACTIVE_PAGE, activePage);
+        for (VulkanQualityOption option : VulkanQualityOption.values())
+            editor.putInt(option.preference(), option.value(vulkanQuality[option.ordinal()].getSelectedItemPosition()));
+        editor.apply();
     }
 
     private int clampVariant(int value) {
@@ -717,27 +761,27 @@ public final class LauncherActivity extends Activity {
         int autoWidth = scaledDimension(nativeWidth, 50);
         int autoHeight = scaledDimension(nativeHeight, 50);
         renderResolutions.add(new RenderResolution("auto",
-                "Автоматически — " + autoWidth + "×" + autoHeight, autoWidth, autoHeight));
+                "Автоматически (по умолчанию 50%)", autoWidth, autoHeight, 50));
 
         for (int percent : new int[]{40, 67, 75}) {
             int width = scaledDimension(nativeWidth, percent);
             int height = scaledDimension(nativeHeight, percent);
-            addRenderResolution("scale-" + percent, percent + "% — " + width + "×" + height, width, height);
+            addRenderResolution("scale-" + percent, percent + "% — " + width + "×" + height, width, height, percent);
         }
         addRenderResolution("native", "Нативное — " + nativeWidth + "×" + nativeHeight,
-                nativeWidth, nativeHeight);
+                nativeWidth, nativeHeight, 100);
     }
 
     private int scaledDimension(int nativePixels, int percent) {
         return Math.max(2, Math.round(nativePixels * percent / 100.0f)) & ~1;
     }
 
-    private void addRenderResolution(String id, String label, int width, int height) {
+    private void addRenderResolution(String id, String label, int width, int height, int percent) {
         for (RenderResolution item : renderResolutions) {
             if (item.width == width && item.height == height)
                 return;
         }
-        renderResolutions.add(new RenderResolution(id, label, width, height));
+        renderResolutions.add(new RenderResolution(id, label, width, height, percent));
     }
 
     private void selectStoredResolution(String id) {
@@ -1016,8 +1060,11 @@ public final class LauncherActivity extends Activity {
         intent.putExtra(EXTRA_RENDERER_MODE,
                 clampRendererMode(rendererMode.getSelectedItemPosition()));
         RenderResolution resolution = selectedRenderResolution();
-        intent.putExtra(EXTRA_RENDER_WIDTH, resolution.width);
-        intent.putExtra(EXTRA_RENDER_HEIGHT, resolution.height);
+        intent.putExtra(EXTRA_RENDER_SCALE, resolution.percent);
+        intent.putExtra(EXTRA_RENDER_AUTO, resolution.id.equals("auto"));
+        intent.putExtra(EXTRA_GRAPHICS_PRESET, graphicsPreset.getSelectedItemPosition());
+        for (VulkanQualityOption option : VulkanQualityOption.values())
+            intent.putExtra(option.extra(), option.value(vulkanQuality[option.ordinal()].getSelectedItemPosition()));
         intent.putExtra(EXTRA_SHOW_FPS, showFps.isChecked());
         if (!vulkanSmoke) {
             intent.putExtra(EXTRA_GAME_PATH, gamePath.getText().toString().trim());
@@ -1089,7 +1136,9 @@ public final class LauncherActivity extends Activity {
                 || normalized.equals("-renderer-gles")
                 || normalized.equals("-renderer-vulkan")
                 || normalized.equals("-android-render-scale")
+                || normalized.equals("-android-render-auto")
                 || normalized.equals("-android-mobile-preset")
+                || normalized.startsWith("-android-vk-")
                 || normalized.equals("-android-show-fps")
                 || normalized.equals("-headless-smoke")
                 || normalized.equals("-nogame")

@@ -142,4 +142,12 @@
 	<string id="ukr">
 		<text>Ukrainian</text>
 	</string>
+	<string id="st_vk_direct_composite"><text>Direct composite</text></string>
+	<string id="st_vk_lean_composite"><text>Lean composite</text></string>
+	<string id="st_vk_indirect_batch"><text>Indirect batches</text></string>
+	<string id="st_vk_lua_scan"><text>LuaJIT userdata</text></string>
+	<string id="st_vk_bindless"><text>Bindless materials</text></string>
+	<string id="st_vk_paired_hiz"><text>Paired Hi-Z</text></string>
+	<string id="st_vk_model_lod"><text>Skinned model LOD</text></string>
+	<string id="st_vk_vsm_async"><text>VSM shadow worker</text></string>
 </string_table>
