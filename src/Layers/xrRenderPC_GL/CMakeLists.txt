@@ -10,6 +10,7 @@ target_sources(xrRender_GL PRIVATE
     r2_R_sun.cpp
     r2_test_hw.cpp
     AndroidGlslCompatRules.inl
+    rgl_essl_web.h
     rgl_shaders.cpp
     stdafx.cpp
     stdafx.h

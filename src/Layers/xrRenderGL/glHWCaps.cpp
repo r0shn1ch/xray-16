@@ -32,7 +32,7 @@ void CHWCaps::Update()
 #if defined(XR_PLATFORM_ANDROID)
     geometry.bVTF = GLAD_GL_ES_VERSION_3_0 && !strstr(commandLine, "-novtf");
 #else
-    geometry.bVTF = (GLAD_GL_VERSION_3_0 || GLAD_GL_ARB_texture_float) && !strstr(commandLine, "-novtf");
+    geometry.bVTF = (GLAD_GL_VERSION_3_0 || GLAD_GL_ES_VERSION_3_0 || GLAD_GL_ARB_texture_float) && !strstr(commandLine, "-novtf");
 #endif
 
     // ***************** PIXEL processing

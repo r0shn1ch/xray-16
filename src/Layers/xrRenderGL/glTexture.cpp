@@ -669,7 +669,7 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
 
     const u32 mip_cnt = static_cast<u32>(texture.levels());
 
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WEB)
     gli::gl GL(gli::gl::PROFILE_ES30);
 #else
     gli::gl GL(gli::gl::PROFILE_GL33);
@@ -684,12 +684,30 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
     // reported later as a bogus glTexStorage2D failure.
     clear_texture_gl_errors();
 #endif
+
+    const texture_upload_unit uploadUnit(target);
     glGenTextures(1, &pTexture);
     glBindTexture(target, pTexture);
 
     glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
     glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(texture.levels() - 1));
 
+#ifdef XR_PLATFORM_WEB
+    const bool swapRedBlue = !gli::is_compressed(texture.format()) && gli::block_size(texture.format()) == 4
+        && format.Swizzles[gli::SWIZZLE_RED] == GL_BLUE;
+    xr_vector<u8> reordered;
+    const auto texels = [&](size_t layer, size_t face, size_t level) -> const void*
+    {
+        const void* data = texture.data(layer, face, level);
+        if (!swapRedBlue)
+            return data;
+        const size_t size = texture.size(level);
+        reordered.assign(static_cast<const u8*>(data), static_cast<const u8*>(data) + size);
+        for (size_t i = 0; i + 3 < size; i += 4)
+            std::swap(reordered[i], reordered[i + 2]);
+        return reordered.data();
+    };
+#else
     if (gli::gl::EXTERNAL_RED != format.External) // skip for proper greyscale-alpha font textures
 #if defined(XR_PLATFORM_ANDROID)
     {
@@ -719,12 +737,10 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
         return 0;
     }
 #endif
+    const auto texels = [&](size_t layer, size_t face, size_t level) { return texture.data(layer, face, level); };
+#endif
 
     glm::tvec3<GLsizei> const tex_extent(texture.extent());
-    if (ret_width)
-        *ret_width = tex_extent.x;
-    if (ret_height)
-        *ret_height = tex_extent.y;
 
 #if !defined(XR_PLATFORM_ANDROID)
     GLenum err;
@@ -819,7 +835,7 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
                         glTexSubImage2D(sub_target, static_cast<GLint>(level),
                                     0, 0, tex_level_extent.x, tex_level_extent.y,
                                     format.External, format.Type,
-                                    texture.data(layer, face, level));
+                                    texels(layer, face, level));
 #if defined(XR_PLATFORM_ANDROID)
                         if (!check_texture_gl_error("2D texture upload", fn))
                         {
@@ -869,7 +885,7 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
                         glTexSubImage3D(target, static_cast<GLint>(level),
                                     0, 0, 0, tex_level_extent.x, tex_level_extent.y, tex_level_extent.z,
                                     format.External, format.Type,
-                                    texture.data(layer, face, level));
+                                    texels(layer, face, level));
 #if defined(XR_PLATFORM_ANDROID)
                         if (!check_texture_gl_error("3D texture upload", fn))
                         {
@@ -899,6 +915,10 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
     FS.r_close(S);
 
     ret_desc = target;
+    if (ret_width)
+        *ret_width = tex_extent.x;
+    if (ret_height)
+        *ret_height = tex_extent.y;
 #if defined(XR_PLATFORM_ANDROID)
     ret_msize = static_cast<u32>(std::min<size_t>(texture.size(), type_max<u32>));
 #else

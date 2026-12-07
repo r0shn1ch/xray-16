@@ -69,7 +69,7 @@ static void show_compile_errors(cpcstr filename, GLuint program, GLuint shader)
 
 static void bind_fragment_outputs(GLuint program)
 {
-#if !defined(XR_PLATFORM_ANDROID)
+#if !defined(XR_PLATFORM_ANDROID) && !defined(XR_PLATFORM_WEB)
     // Desktop GLSL allows the engine to bind named fragment outputs before
     // linking.  OpenGL ES has no core glBindFragDataLocation entry point;
     // the similarly named EXT function belongs to dual-source blending and
@@ -153,8 +153,27 @@ inline std::pair<char, GLuint> GLUseBinary(pcstr* buffer, size_t size, const GLe
     return { 'p', program };
 }
 
+#ifdef XR_PLATFORM_WEB
+static GLuint GLDepthOnlyFragmentShader()
+{
+    static GLuint shader = 0;
+    if (shader)
+        return shader;
+
+    constexpr pcstr source = "#version 300 es\nvoid main() {}\n";
+    shader = glCreateShader(GL_FRAGMENT_SHADER);
+    CHK_GL(glShaderSource(shader, 1, &source, nullptr));
+    CHK_GL(glCompileShader(shader));
+    return shader;
+}
+#endif
+
 static GLuint GLLinkMonolithicProgram(pcstr name, GLuint ps, GLuint vs, GLuint gs, bool allow_null_fragment = false)
 {
+#ifdef XR_PLATFORM_WEB
+    if (vs && !ps)
+        ps = GLDepthOnlyFragmentShader();
+#endif
     if (!vs || (!ps && !allow_null_fragment))
     {
         Msg("! [shader-trace] refusing incomplete monolithic pass '%s': vs=%u ps=%u gs=%u",

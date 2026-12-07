@@ -1,8 +1,11 @@
 #pragma once
 
+#include "xrCore/_rect.h"
+
 class IReader;
 
 namespace game_news_serialization
 {
-bool skip_legacy_texture_rect(IReader& stream);
+inline constexpr char TextureRectMarker[] = "$TEXTURE_RECT$";
+bool read_texture_rect(IReader& stream, Frect& rect);
 } // namespace game_news_serialization

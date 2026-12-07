@@ -164,9 +164,9 @@ GLint ConvertTextureAddressMode(u32 Mode)
     case D3DTADDRESS_CLAMP:
         return (GLint)GL_CLAMP_TO_EDGE;
     case D3DTADDRESS_BORDER:
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WEB)
         // OpenGL ES 3.0 has no core border-color sampler mode.  Clamp to the
-        // edge and ignore the D3D border color on Android.
+        // edge and ignore the D3D border color.
         return (GLint)GL_CLAMP_TO_EDGE;
 #else
         return (GLint)GL_CLAMP_TO_BORDER;

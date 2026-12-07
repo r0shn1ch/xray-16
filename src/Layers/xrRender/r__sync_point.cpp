@@ -32,7 +32,9 @@ bool R_sync_point::Wait(u32 /*wait_sleep*/, u64 timeout)
     if (!q_sync_point[q_sync_count])
         return true;
 
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_WEB)
+    return true; // WebGL cannot block on a fence; End() still deletes it
+#elif defined(XR_PLATFORM_ANDROID)
     const auto started = std::chrono::steady_clock::now();
     bool reported_backlog = false;
     for (;;)
