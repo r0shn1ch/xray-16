@@ -343,6 +343,11 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             mesh.geometry.mode != SurfaceMode::Transparent;
         const VkBufferUsageFlags ray_usage = ray_eligible ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR : 0;
+        auto upload_path = BufferUploadPath::Staging;
+#if defined(XR_PLATFORM_ANDROID)
+        if (!ray_usage)
+            upload_path = BufferUploadPath::PreferUnifiedMemory;
+#endif
         if (!(mesh.surface ? surface_ready
               : mesh.environment
                   ? textures.environment_material(texture, {}, definition.environment_texture, true, pass,
@@ -352,8 +357,17 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
                                           definition.pass.clamp)) ||
             !upload_buffer(device, queue, pool, memory, upload, mesh.geometry.indices.data(),
                            mesh.geometry.indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | ray_usage,
-                           mesh.indices, pending_, error))
+                           mesh.indices, pending_, error, false, upload_path))
             return false;
+#if defined(XR_PLATFORM_ANDROID)
+        if (mesh.indices.host_visible())
+        {
+            [[maybe_unused]] static const bool reported = [] {
+                Msg("[renderer-vulkan] model.upload coherent unified memory");
+                return true;
+            }();
+        }
+#endif
         if (animated && mesh.geometry.skin_weights >= 1 && mesh.geometry.skin_weights <= 4)
         {
             const std::string vertex = "vk\\skinned_" + std::to_string(mesh.geometry.skin_weights) + ".vs";
@@ -365,7 +379,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
                         mesh.max_bone_index = std::max(mesh.max_bone_index, vertex.bones[i]);
             if (!upload_buffer(device, queue, pool, memory, upload, mesh.geometry.vertices.data(),
                                mesh.geometry.vertices.size() * sizeof(ModelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                               mesh.skinned_vertices, pending_, error))
+                               mesh.skinned_vertices, pending_, error, false, upload_path))
                 return false;
         }
         if (!animated)
@@ -388,7 +402,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             if (vertices.empty() ||
                 !upload_buffer(device, queue, pool, memory, upload, vertices.data(),
                                vertices.size() * sizeof(LevelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | ray_usage,
-                               mesh.vertices[0], pending_, error))
+                               mesh.vertices[0], pending_, error, false, upload_path))
             {
                 if (error.empty())
                     error = "static OGF has no vertices";

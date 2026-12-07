@@ -326,4 +326,26 @@ int main()
     assert(suballocations[1].initialize(device, 8, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory,
         dispatch.buffer, error, true));
     assert((bound_offsets == std::vector<VkDeviceSize>{0, 16, 32, 16}));
+
+    test_suballocation = false;
+    auto unified_memory = memory;
+    unified_memory.memoryHeapCount = 1;
+    unified_memory.memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+    unified_memory.memoryTypes[1].propertyFlags |= host_memory;
+    submit_result = VK_SUCCESS;
+    const auto submissions_before_direct = submissions;
+    BufferResource direct;
+    staging_bytes.fill(0xff);
+    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source) - 1,
+        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, direct, pending, error, false, BufferUploadPath::PreferUnifiedMemory));
+    assert(direct.host_visible() && last_allocated_memory_type == 1 && pending.empty() &&
+        submissions == submissions_before_direct);
+    assert(std::memcmp(staging_bytes.data(), source, sizeof(source) - 1) == 0 && staging_bytes[7] == 0);
+
+    BufferResource fallback;
+    fail_next_allocation = true;
+    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source),
+        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, fallback, pending, error, false, BufferUploadPath::PreferUnifiedMemory));
+    assert(!fallback.host_visible() && pending.size() == 1 && submissions == submissions_before_direct + 1);
+    assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
 }

@@ -32,7 +32,14 @@ struct PendingBufferUpload
     VkFence fence = VK_NULL_HANDLE;
 };
 
-// Creates a device-local destination and submits an asynchronous staging copy.
+enum class BufferUploadPath
+{
+    Staging,
+    PreferUnifiedMemory,
+};
+
+// Writes a device-local destination, using a staging copy unless the caller
+// requests a direct write and the buffer supports coherent unified memory.
 // Submit consumers on the same queue after this upload, or provide external
 // synchronization if another queue will use the destination. Keep the buffer
 // alive while it is in use, and retire pending uploads before destroying the
@@ -41,7 +48,8 @@ struct PendingBufferUpload
 bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferUploadDispatch& dispatch,
     const void* data, size_t size, VkBufferUsageFlags usage, BufferResource& result,
-    std::vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination = false);
+    std::vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination = false,
+    BufferUploadPath path = BufferUploadPath::Staging);
 void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool,
     const BufferUploadDispatch& dispatch, std::vector<PendingBufferUpload>& pending_uploads);
 bool wait_for_buffer_uploads(VkDevice device, VkCommandPool pool,
