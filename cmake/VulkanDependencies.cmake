@@ -2,8 +2,8 @@ include(FetchContent)
 
 # The renderer uses the header directly. The dependency's CMake project builds its demo.
 FetchContent_Declare(xray_bcdec
-    GIT_REPOSITORY https://github.com/iOrange/bcdec.git
-    GIT_TAG 80859ed3b7afb1c527a2a99d70c61457bea72d0c
+    URL https://codeload.github.com/iOrange/bcdec/tar.gz/80859ed3b7afb1c527a2a99d70c61457bea72d0c
+    URL_HASH SHA256=c54b589fd1db768994c8bb4bbe9dbd658fb9401ce56cb7a1c544cb1ca2c0a033
     SOURCE_SUBDIR include
 )
 FetchContent_MakeAvailable(xray_bcdec)
@@ -13,8 +13,8 @@ set(MESHOPT_BUILD_GLTFPACK OFF CACHE BOOL "Build meshoptimizer gltfpack" FORCE)
 set(MESHOPT_BUILD_SHARED_LIBS OFF CACHE BOOL "Build meshoptimizer as a static library" FORCE)
 set(MESHOPT_INSTALL OFF CACHE BOOL "Install meshoptimizer" FORCE)
 FetchContent_Declare(xray_meshoptimizer
-    GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
-    GIT_TAG f105bb570c4fa16a687e869f1bcf9d4b84158e23
+    URL https://codeload.github.com/zeux/meshoptimizer/tar.gz/f105bb570c4fa16a687e869f1bcf9d4b84158e23
+    URL_HASH SHA256=c0bcf8adb5dc84727510d63e1e14e69a0b15aa056357c82664f152f647c86ac2
 )
 FetchContent_MakeAvailable(xray_meshoptimizer)
 
