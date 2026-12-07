@@ -136,7 +136,8 @@ bool CObjectSpace::_RayPick(
         // traverse object database
         u32 d_flags =
             STYPE_COLLIDEABLE | ((tgt & rqtObstacle) ? STYPE_OBSTACLE : 0) | ((tgt & rqtShape) ? STYPE_SHAPE : 0);
-        SpatialSpace->q_ray(r_spatial, 0, d_flags, start, dir, range);
+        // A dynamic hit can only replace the closest static hit if it is nearer.
+        SpatialSpace->q_ray(r_spatial, 0, d_flags, start, dir, R.range);
         // Determine visibility for dynamic part of scene
 #ifdef DEBUG
         if (bDebug())
