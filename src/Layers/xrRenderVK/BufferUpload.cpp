@@ -38,6 +38,24 @@ bool write_buffer(BufferResource& buffer, const void* data, size_t size, size_t 
     return buffer.write(0, data, size, error) &&
         (size == padded_size || buffer.write(size, padding, padded_size - size, error));
 }
+
+constexpr VkMemoryPropertyFlags coherent_local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+bool has_coherent_unified_memory(const VkPhysicalDeviceMemoryProperties& memory)
+{
+    uint32_t ordinary_heaps = 0;
+    bool has_coherent_local_type = false;
+    for (uint32_t index = 0; index < memory.memoryTypeCount; ++index)
+    {
+        const auto& type = memory.memoryTypes[index];
+        if (type.propertyFlags & (VK_MEMORY_PROPERTY_PROTECTED_BIT | VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT))
+            continue;
+        ordinary_heaps |= 1u << type.heapIndex;
+        has_coherent_local_type |= (type.propertyFlags & coherent_local) == coherent_local;
+    }
+    return has_coherent_local_type && (ordinary_heaps & (ordinary_heaps - 1)) == 0;
+}
 }
 
 bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
@@ -60,10 +78,8 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     const size_t padded_size = (size + 3) & ~size_t(3);
     const VkDeviceSize buffer_size = static_cast<VkDeviceSize>(padded_size);
     const VkBufferUsageFlags destination_usage = usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    if (path == BufferUploadPath::PreferUnifiedMemory && memory_properties.memoryHeapCount == 1)
+    if (path == BufferUploadPath::PreferUnifiedMemory && has_coherent_unified_memory(memory_properties))
     {
-        constexpr VkMemoryPropertyFlags coherent_local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         // The consuming draw is submitted after these writes. Vulkan queue
         // submission makes coherent host writes visible to that draw.
         BufferResource direct;

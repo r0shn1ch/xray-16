@@ -329,9 +329,12 @@ int main()
 
     test_suballocation = false;
     auto unified_memory = memory;
-    unified_memory.memoryHeapCount = 1;
+    unified_memory.memoryHeapCount = 2;
+    unified_memory.memoryTypeCount = 3;
     unified_memory.memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+    unified_memory.memoryHeaps[1].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
     unified_memory.memoryTypes[1].propertyFlags |= host_memory;
+    unified_memory.memoryTypes[2] = {VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_PROTECTED_BIT, 1};
     submit_result = VK_SUCCESS;
     const auto submissions_before_direct = submissions;
     BufferResource direct;
@@ -347,5 +350,12 @@ int main()
     assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source),
         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, fallback, pending, error, false, BufferUploadPath::PreferUnifiedMemory));
     assert(!fallback.host_visible() && pending.size() == 1 && submissions == submissions_before_direct + 1);
+    assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
+
+    unified_memory.memoryTypes[2].propertyFlags = host_memory;
+    BufferResource separate_heap;
+    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source),
+        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, separate_heap, pending, error, false, BufferUploadPath::PreferUnifiedMemory));
+    assert(!separate_heap.host_visible() && pending.size() == 1 && submissions == submissions_before_direct + 2);
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
 }
