@@ -4,6 +4,11 @@
 #include "xrEngine/IGame_Persistent.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
+#include "alife_simulator.h"
+#include "alife_graph_registry.h"
+#include "alife_object_registry.h"
+#include <algorithm>
+#include <cmath>
 #endif
 
 #include "ai_space.h"
@@ -17,6 +22,73 @@
 #include "physics_game.h"
 
 extern pureFrame* g_pNetProcessor;
+
+#if defined(XR_PLATFORM_ANDROID)
+namespace
+{
+void prefetch_nearby_vulkan_models()
+{
+    const auto* simulator = ai().get_alife();
+    const auto* actor = simulator ? simulator->graph().actor() : nullptr;
+    if (!actor)
+        return;
+
+    const auto& graph = ai().game_graph();
+    const auto level_id = simulator->graph().level().level_id();
+    xr_map<shared_str, float> distances;
+    for (const auto& entry : simulator->objects().objects())
+    {
+        auto* entity = smart_cast<CSE_ALifeCreatureAbstract*>(entry.second);
+        if (!entity || entity->m_bOnline || !entity->g_Alive() ||
+            !graph.valid_vertex_id(entity->m_tGraphID) || graph.vertex(entity->m_tGraphID)->level_id() != level_id)
+            continue;
+        const auto* visual = entity->visual();
+        const pcstr name = visual ? visual->get_visual() : nullptr;
+        if (!name || !*name)
+            continue;
+        const float distance = actor->o_Position.distance_to_sqr(entity->o_Position);
+        if (!std::isfinite(distance))
+            continue;
+        const auto [it, inserted] = distances.emplace(name, distance);
+        if (!inserted)
+            it->second = std::min(it->second, distance);
+    }
+
+    xr_vector<std::pair<float, shared_str>> nearby;
+    nearby.reserve(distances.size());
+    for (const auto& entry : distances)
+        nearby.emplace_back(entry.second, entry.first);
+    std::sort(nearby.begin(), nearby.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+    CTimer timer;
+    timer.Start();
+    const auto initial_memory = Memory.mem_usage();
+    // Warm up on the loading thread and check the budget before starting each model.
+    constexpr size_t max_models = 3;
+    constexpr size_t max_additional_heap_bytes = 96 * 1024 * 1024;
+    constexpr u64 max_time_ms = 500;
+    size_t loaded = 0;
+    for (size_t i = 0; i < std::min(max_models, nearby.size()); ++i)
+    {
+        const auto memory = Memory.mem_usage();
+        if (timer.GetElapsed_ms() >= max_time_ms ||
+            (memory > initial_memory && memory - initial_memory > max_additional_heap_bytes))
+            break;
+        if (auto* model = GEnv.Render->model_Create(nearby[i].second.c_str()))
+        {
+            GEnv.Render->model_Delete(model);
+            Msg("[load-trace] client6 warmed visual '%s' distance=%.1f m",
+                nearby[i].second.c_str(), std::sqrt(nearby[i].first));
+            ++loaded;
+        }
+    }
+    if (loaded)
+        GEnv.Render->ResourcesDeferredUpload();
+    Msg("[load-trace] client6 nearby visuals prefetch candidates=%zu loaded=%zu elapsed=%llu ms",
+        nearby.size(), loaded, static_cast<unsigned long long>(timer.GetElapsed_ms()));
+}
+}
+#endif
 
 bool CLevel::net_Start_client(const char* options) { return false; }
 
@@ -323,7 +395,13 @@ bool CLevel::net_start_client6()
         {
             // Vulkan loads textures as draws reference them. A 24-step
             // sweep still overlaps views and avoids 96 extra warm-up frames.
-            const u32 frames = xr_strcmp(GEnv.Render->getShaderPath(), "vk\\") == 0 ? 24 : 120;
+            const bool vulkan = xr_strcmp(GEnv.Render->getShaderPath(), "vk\\") == 0;
+            const u32 frames = vulkan ? 24 : 120;
+            if (vulkan && game && game->Type() == eGameIDSingle)
+            {
+                android_set_load_context("client6 nearby model prefetch");
+                prefetch_nearby_vulkan_models();
+            }
             Msg("[load-trace] client6 Android visible-set precache begin frames=%u mem=%uK", frames,
                 Memory.mem_usage() / 1024);
             android_set_load_context("client6 visible-set precache scheduled");
