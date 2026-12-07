@@ -51,7 +51,7 @@ compiler on Windows and a Linux host with i386 execution or QEMU user-mode
 emulation.
 
 ```sh
-git clone --recurse-submodules --branch vulkan/renderer-foundation https://github.com/r0shn1ch/xray-16.git
+git clone --branch vulkan/renderer-foundation https://github.com/r0shn1ch/xray-16.git
 cd xray-16
 XRAY_ANDROID_ARM64_ONLY=ON ./android/build-apk-dual.sh
 ```
@@ -62,7 +62,8 @@ launcher packaging and verification steps. Set
 `XRAY_ANDROID_GRADLE_VARIANT=release` for a release package. The APK and its
 update manifest are written under `build/`.
 
-The scripts reuse an installed Android SDK, NDK, JDK and vcpkg when available.
+The scripts initialize the Android source submodules and reuse an installed
+Android SDK, NDK, JDK and vcpkg when available.
 The SDK Manager installs packages that are missing, and the scripts fetch
 pinned tooling and build the native libraries when no existing prefix is
 specified. Gradle installs its pinned distribution, and SDL's Java classes
