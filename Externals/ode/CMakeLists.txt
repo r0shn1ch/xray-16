@@ -96,6 +96,18 @@ set_target_properties(xrODE PROPERTIES
     UNITY_BUILD OFF
 )
 
+if (WIN32 AND BUILD_SHARED_LIBS)
+    set_target_properties(xrODE PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
+
+if (MSVC AND BUILD_SHARED_LIBS)
+    # CMake's DLL export scanner cannot read MSVC whole-program objects.
+    set_target_properties(xrODE PROPERTIES
+        INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+        INTERPROCEDURAL_OPTIMIZATION_RELEASEMASTERGOLD OFF
+    )
+endif()
+
 if (BUILD_SHARED_LIBS)
     install(TARGETS xrODE LIBRARY
         DESTINATION "${CMAKE_INSTALL_LIBDIR}"
