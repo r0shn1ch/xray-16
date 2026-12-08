@@ -16,7 +16,7 @@ BUILD = ANDROID.parent / "build"
 VCPKG_REVISION = "8f363bdc11359ede4bc51e5eb32a2617538049c8"
 ARCHITECTURES = {"armeabi-v7a": "arm", "arm64-v8a": "arm64", "x86_64": "x64"}
 PACKAGES = (
-    "sdl2[core]", "openal-soft[core]", "libjpeg-turbo", "libogg", "libvorbis", "libtheora", "lzo",
+    "sdl2[core,vulkan]", "openal-soft[core]", "libjpeg-turbo", "libogg", "libvorbis", "libtheora", "lzo",
 )
 
 
@@ -47,7 +47,7 @@ def install(abi):
     host = "windows" if os.name == "nt" else sys.platform
     install_root = BUILD / "android-dependencies" / host
     triplet = f"openxray-{ARCHITECTURES[abi]}-android"
-    run(vcpkg_executable(), "install", "--classic", f"--triplet={triplet}",
+    run(vcpkg_executable(), "install", "--classic", "--recurse", f"--triplet={triplet}",
         f"--overlay-triplets={ANDROID / 'triplets'}", f"--x-install-root={install_root}", *PACKAGES)
     return install_root / triplet
 
@@ -109,6 +109,11 @@ def main():
     parser.add_argument("--host-shaders", action="store_true")
     args = parser.parse_args()
     prefix = args.prefix.resolve() if args.prefix else install(args.abi)
+    sdl_config = prefix / "include/SDL2/SDL_config.h"
+    if not sdl_config.is_file() or not re.search(
+        r"(?m)^\s*#\s*define\s+SDL_VIDEO_VULKAN\s+1\b", sdl_config.read_text(encoding="utf-8")
+    ):
+        parser.error(f"SDL2 in {prefix} was built without Vulkan support; use sdl2[core,vulkan]")
     environment = {"ANDROID_DEPS_PREFIX": prefix}
     if args.apk:
         environment["SDL2_ANDROID_HOME"] = find_sdl_source(prefix)
