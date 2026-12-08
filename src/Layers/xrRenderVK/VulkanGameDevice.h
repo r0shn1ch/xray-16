@@ -439,6 +439,7 @@ class VulkanGameDevice
         int shadow_rank{-1};
     };
     std::vector<LightCandidate> light_candidates_;
+    std::vector<std::pair<float, LightCandidate*>> shadow_candidates_;
     std::array<uint64_t, LocalShadowSlots> local_shadow_slot_lights_{};
     struct DiagnosticShadowSlot
     {

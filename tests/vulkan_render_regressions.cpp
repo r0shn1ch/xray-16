@@ -377,6 +377,9 @@ int main()
     assert(local_shadow_resolution(10.f * 10.f, 2.f, 1.f, 1080, 512) == 256);
     assert(local_shadow_resolution(5.f * 5.f, 2.f, 1.f, 1080, 512) == 512);
     assert(local_shadow_resolution(100.f, 2.f, 1.f, 2160, 512) == 512); // actual viewport pixels
+    const auto challenger = local_shadow_rank_distance(3.86f * 3.86f, false);
+    assert(local_shadow_rank_distance(3.91f * 3.91f, true) < challenger);
+    assert(local_shadow_rank_distance(4.20f * 4.20f, true) > challenger);
     assert(slots.reserve(true, false, 400.f, 2.f) == -1); // distant point
     assert(slots.reserve(true, true, 4.f, 5.f) == 0);
     assert(slots.reserve(true, true, 9.f, 5.f) == -1);
