@@ -75,7 +75,7 @@ private:
         size_t length{};
         std::chrono::steady_clock::time_point retry_at;
     };
-    std::array<MissingScript, 8> m_missing_scripts{};
+    std::array<MissingScript, 32> m_missing_scripts{};
     size_t m_next_missing_script{};
     static string4096 g_ca_stdout;
     bool logReenterability = false;

@@ -98,7 +98,9 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 
     IGameObject* O = Objects.Create(E->s_name.c_str());
     const u64 createFinished = spawnStart ? CPU::QPC() : 0;
-    if (0 == O || (!O->net_Spawn(E)))
+    const bool spawned = O && O->net_Spawn(E);
+    const u64 spawnFinished = spawnStart ? CPU::QPC() : 0;
+    if (!spawned)
     {
         O->net_Destroy();
         if (!GEnv.isDedicatedServer)
@@ -172,11 +174,14 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
     if (spawnStart)
     {
         const double tickToMs = 1000.0 / CPU::qpc_freq;
-        const double elapsed = tickToMs * (CPU::QPC() - spawnStart);
+        const u64 finished = CPU::QPC();
+        const double elapsed = tickToMs * (finished - spawnStart);
         if (elapsed >= 30.0)
-            Msg("[game] spawn.slow frame=%u entity=%s id=%u parent=%u total=%.2fms create=%.2fms",
+            Msg("[game] spawn.slow frame=%u entity=%s id=%u parent=%u total=%.2fms create=%.2fms "
+                "net-spawn=%.2fms finalize=%.2fms",
                 Device.dwFrame, E->s_name.c_str(), unsigned(E->ID), unsigned(E->ID_Parent), elapsed,
-                tickToMs * (createFinished - spawnStart));
+                tickToMs * (createFinished - spawnStart), tickToMs * (spawnFinished - createFinished),
+                tickToMs * (finished - spawnFinished));
     }
 }
 

@@ -70,7 +70,11 @@ extern CUISequencer* g_tutorial2;
 
 u64 begin_level_stall_timing()
 {
+#if defined(XR_PLATFORM_ANDROID)
+    constexpr bool enabled = true;
+#else
     static const bool enabled = strstr(Core.Params, "-profile-game-stalls") != nullptr;
+#endif
     return enabled && CPU::qpc_freq && Device.dwPrecacheFrame == 0 ? CPU::QPC() : 0;
 }
 
