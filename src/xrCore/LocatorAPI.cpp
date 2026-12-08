@@ -1687,6 +1687,7 @@ bool CLocatorAPI::check_for_file(pcstr path, pcstr _fname, string_path& fname, c
         update_path(fname, path, fname);
 
     // Search entry
+    restore_path_separators(fname);
     file desc_f;
     desc_f.name = fname;
     files_it I = m_files.find(desc_f);
