@@ -3649,6 +3649,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     bloom_bright_passes_.clear();
     bloom_upsample_passes_.clear();
     frame_generation_available = 0;
+    fsr3_upscaler_.release_swapchain_views();
     if (!window_.frame().release_swapchain())
     {
         error = "could not release Vulkan framebuffers before scene depth";
@@ -4334,6 +4335,7 @@ void VulkanGameDevice::destroy()
     Msg("[renderer-vulkan] teardown textures begin");
     textures_.destroy();
     Msg("[renderer-vulkan] teardown textures end");
+    fsr3_upscaler_.release_swapchain_views();
     if (window_.device())
         window_.frame().release_swapchain();
     exposure_.destroy();
