@@ -508,8 +508,10 @@ bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext& frame, c
                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
                                  VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
+    frame.mark_pass(FrameRecordingContext::SampledPass::LocalShadowCopy, 0);
     vk_.cmd_copy_image(frame.command_buffer, targets_[cache_index_].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         targets_[frame.image_index].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region_count, regions.data());
+    frame.mark_pass(FrameRecordingContext::SampledPass::LocalShadowCopy, 1);
     for (unsigned i = 0; i < 2; ++i)
     {
         auto &b = barriers[i];

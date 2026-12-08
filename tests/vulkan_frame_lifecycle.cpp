@@ -502,6 +502,8 @@ int main()
         context.mark_pass(SampledPass::GBuffer, 0); // a missing end marker must skip just this pass
         context.mark_pass(SampledPass::ShadowMaps, 0, context.command_buffer);
         context.mark_pass(SampledPass::ShadowMaps, 1, context.command_buffer);
+        context.mark_pass(SampledPass::LocalShadowCopy, 0);
+        context.mark_pass(SampledPass::LocalShadowCopy, 1);
     };
     const auto mark_lighting = [](const FrameRecordingContext& context, void*) {
         using SampledPass = FrameRecordingContext::SampledPass;
@@ -517,6 +519,7 @@ int main()
     constexpr auto lighting_store = static_cast<size_t>(FrameRecordingContext::SampledPass::LightingStore);
     constexpr auto shadow_maps = static_cast<size_t>(FrameRecordingContext::SampledPass::ShadowMaps);
     constexpr auto rain_shadow = static_cast<size_t>(FrameRecordingContext::SampledPass::RainShadow);
+    constexpr auto local_shadow_copy = static_cast<size_t>(FrameRecordingContext::SampledPass::LocalShadowCopy);
     const auto& passes = frame.gpu_pass_timings();
     assert(frame.render_frame(clear, status, error, mark_lighting, nullptr, nullptr, nullptr, mark_passes));
     assert(!frame.sampled_gpu_timing_frame());
@@ -531,6 +534,8 @@ int main()
     assert(passes[1] && passes[1]->frame == 300 && passes[1]->elapsed_ms == .02 && passes[1]->stage_ms == .1);
     assert(!passes[2]);
     assert(passes[shadow_maps] && passes[shadow_maps]->frame == 300 && passes[shadow_maps]->stage_ms == .1);
+    assert(passes[local_shadow_copy] && passes[local_shadow_copy]->frame == 300 &&
+        passes[local_shadow_copy]->stage_ms == .1 && std::string_view(passes[local_shadow_copy]->stage) == "prepass");
     assert(!passes[rain_shadow]);
     for (const auto i : {lighting_combine, light_grid_shade})
         assert(passes[i] && passes[i]->frame == 300 && passes[i]->elapsed_ms == .03 &&

@@ -205,7 +205,8 @@ struct FrameRecordingContext
         IndividualLights, LightingCombine, LightGridShade, LightingInputs, LightingLoad, LightingDrain, LightingStore,
         LightingInlineForward, LightingScene,
         WaterCapture, WaterOverlay, RainForeground,
-        PostprocessCopy, TemporalUpscale, Fsr3Upscale, Exposure, Bloom, SpatialFxaa, Composite, HiZ, Count
+        PostprocessCopy, TemporalUpscale, Fsr3Upscale, Exposure, Bloom, SpatialFxaa, Composite, HiZ,
+        LocalShadowRaster, LocalShadowCopy, LocalShadowOverlay, Count
     };
     static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);
     std::array<TimestampRange, SampledPassCount> pass_timestamps;
