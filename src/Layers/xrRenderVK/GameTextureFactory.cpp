@@ -75,6 +75,9 @@ bool GameTextureFactory::initialize(VkDevice device, VkQueue queue, VkCommandPoo
     memory_ = memory;
     bc_supported_ = bc_supported;
     dispatch_ = dispatch;
+#if defined(XR_PLATFORM_ANDROID)
+    dispatch_.staging_cache = &staging_cache_;
+#endif
     // Preserve the Adreno no-barrier workaround, but wait once per batch.
     dispatch_.defer_fence_wait = dispatch_.fence_after_copy;
     create_sampler_ = create_sampler;
@@ -293,6 +296,7 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     unsigned mip_skip = 0;
     resolve_texture_quality(normalized, quality_managed, maximum_dimension, mip_skip);
     EngineTextureTimings timings;
+    timings.upload.detailed = profile_game_stalls;
     const bool uploaded =
         upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, reader->pointer(), reader->length(),
                               bc_supported_, texture, pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip,
@@ -308,6 +312,11 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
             "open=%.2f decode=%.2f retire=%.2f prepare=%.2f submit=%.2f frame=%u lookup=%.2f", normalized.c_str(), elapsed,
             maximum_dimension, extent.width, extent.height, uploaded, open_ms, timings.decode_ms,
             timings.upload.retire_ms, timings.upload.prepare_ms, timings.upload.submit_ms, Device.dwFrame, lookup);
+        if (profile_game_stalls && uploaded)
+            Msg("[renderer-vulkan] texture.prepare frame=%u name='%s' staging=%.2f image=%.2f "
+                "commands=%.2f view=%.2f fence=%.2f reused=%d", Device.dwFrame, normalized.c_str(), timings.upload.staging_ms,
+                timings.upload.image_ms, timings.upload.commands_ms, timings.upload.view_ms, timings.upload.fence_ms,
+                timings.upload.staging_reused);
     }
     if (!uploaded)
     {
@@ -1342,6 +1351,7 @@ void GameTextureFactory::destroy()
     {
         R_ASSERT2(retirement_idle(), "Vulkan device did not become idle before texture factory shutdown");
         wait_for_uploads(device_, pool_, dispatch_, pending_);
+        destroy_texture_staging_cache(device_, dispatch_, staging_cache_);
         for (auto &[name, pair] : lightmapped_)
             if (pair.set && pair.pass)
                 pair.pass->release_gbuffer(pair.set);

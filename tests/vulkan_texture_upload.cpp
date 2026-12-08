@@ -28,6 +28,35 @@ int main() {
         assert(waits==(deferred?1u:4u) && waited_fences==4 && pending.empty());
         for(auto& texture:textures) destroy_texture(device,vk,texture);
     }
+    {
+        TextureStagingCache cache;
+        auto vk = vk_mock::texture_dispatch();
+        vk.fence_after_copy = true;
+        vk.defer_fence_wait = true;
+        vk.staging_cache = &cache;
+        vk.get_fence_status = pending_fence;
+        vk.wait_for_fences = wait_batch;
+        ImageStateTracker states;
+        std::vector<PendingTextureUpload> pending;
+        std::array<UploadedTexture, 3> textures;
+        TextureUploadTimings timings;
+        timings.detailed = true;
+        std::string error;
+        assert(upload_texture(device, queue, pool, memory, vk, data, textures[0], pending, states, error, &timings));
+        assert(!timings.staging_reused && !cache.idle[0].buffer);
+        const auto first_staging = pending.front().staging.buffer;
+        assert(upload_texture(device, queue, pool, memory, vk, data, textures[1], pending, states, error, &timings));
+        assert(!timings.staging_reused && pending.back().staging.buffer != first_staging);
+        assert(wait_for_uploads(device, pool, vk, pending) && cache.idle[0].buffer == first_staging);
+        data.pixels.assign(data.pixels.size(), 73);
+        assert(upload_texture(device, queue, pool, memory, vk, data, textures[2], pending, states, error, &timings));
+        assert(timings.staging_reused && pending.front().staging.buffer == first_staging && !cache.idle[0].buffer);
+        assert(std::memcmp(pending.front().staging.mapped, data.pixels.data(), data.pixels.size()) == 0);
+        assert(wait_for_uploads(device, pool, vk, pending));
+        for (auto& texture : textures)
+            destroy_texture(device, vk, texture);
+        destroy_texture_staging_cache(device, vk, cache);
+    }
     assert(vk_mock::allocations.empty() && vk_mock::buffers.empty() && vk_mock::images.empty());
     std::cout<<"Adreno workaround retained: four uploads wait once before sampling, rather than after each copy\n";
 }

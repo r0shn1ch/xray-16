@@ -5,10 +5,13 @@
 
 #include <nvrhi/vulkan.h>
 
+#include <array>
 #include <vector>
 
 namespace xray::render::vulkan
 {
+struct TextureStagingCache;
+
 struct TextureUploadDispatch
 {
     PFN_vkCreateBuffer create_buffer{};
@@ -44,6 +47,7 @@ struct TextureUploadDispatch
     bool fence_after_copy = false;
     // Owner must finish_uploads before submitting any draw using these images.
     bool defer_fence_wait = false;
+    TextureStagingCache* staging_cache{};
 };
 
 struct UploadedTexture
@@ -55,16 +59,29 @@ struct UploadedTexture
     VkDeviceSize required_bytes = 0;
 };
 
-// Staging resources and command buffers stay alive until the GPU signals the
-// submission fence. Keeping these in a queue avoids vkQueueWaitIdle per asset.
+struct TextureStagingBuffer
+{
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    nvrhi::BufferHandle nvrhi_buffer;
+    void* mapped = nullptr;
+    VkDeviceSize capacity = 0;
+};
+
+struct TextureStagingCache
+{
+    static constexpr std::array<VkDeviceSize, 4> capacities{
+        256u * 1024u, 1024u * 1024u, 2u * 1024u * 1024u, 8u * 1024u * 1024u,
+    };
+    std::array<TextureStagingBuffer, capacities.size()> idle;
+};
+
+// Keep staging and commands alive until the submission fence signals.
 struct PendingTextureUpload
 {
-    VkBuffer staging = VK_NULL_HANDLE;
-    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
-    nvrhi::BufferHandle nvrhi_staging;
+    TextureStagingBuffer staging;
     VkCommandBuffer command = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
-    VkDeviceSize staging_bytes = 0;
 };
 
 // Reused by one persistent dynamic image (currently each OGM frame slot).
@@ -88,6 +105,13 @@ struct TextureUploadTimings
     double retire_ms{};
     double prepare_ms{};
     double submit_ms{};
+    bool detailed{};
+    double staging_ms{};
+    double image_ms{};
+    double commands_ms{};
+    double view_ms{};
+    double fence_ms{};
+    bool staging_reused{};
 };
 
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
@@ -107,5 +131,6 @@ void collect_completed_uploads(VkDevice device, VkCommandPool pool, const Textur
     std::vector<PendingTextureUpload>& pending_uploads);
 bool wait_for_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
     std::vector<PendingTextureUpload>& pending_uploads);
+void destroy_texture_staging_cache(VkDevice device, const TextureUploadDispatch& vk, TextureStagingCache& cache);
 void destroy_texture(VkDevice device, const TextureUploadDispatch& vk, UploadedTexture& texture);
 }
