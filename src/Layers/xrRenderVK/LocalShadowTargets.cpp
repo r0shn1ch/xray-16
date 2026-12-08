@@ -470,20 +470,27 @@ bool LocalShadowTargets::record_cached_face_copy(VkCommandBuffer command, uint32
     return true;
 }
 
-bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext &frame, uint32_t slot,
-    uint32_t first_face, uint32_t face_count) const
+bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext& frame, const FaceRanges& ranges) const
 {
-    if (!caching() || !frame.command_buffer || frame.image_index >= image_count_ || slot >= LocalShadowSlots ||
-        first_face >= LocalShadowFaces || !face_count || face_count > LocalShadowFaces - first_face)
+    if (!caching() || !frame.command_buffer || frame.image_index >= image_count_)
         return false;
-    std::array<VkImageCopy, LocalShadowFaces> regions;
-    for (uint32_t i = 0; i < face_count; ++i)
+    std::array<VkImageCopy, LocalShadowSlots * LocalShadowFaces> regions;
+    uint32_t region_count = 0;
+    for (uint32_t slot = 0; slot < ranges.size(); ++slot)
     {
-        const auto& tile = tiles_[slot * LocalShadowFaces + first_face + i];
-        if (!tile.extent.width)
+        const auto [first, count] = ranges[slot];
+        if (first > LocalShadowFaces || count > LocalShadowFaces - first)
             return false;
-        regions[i] = shadow_tile_copy(tile);
+        for (uint32_t face = first; face < first + count; ++face)
+        {
+            const auto& tile = tiles_[slot * LocalShadowFaces + face];
+            if (!tile.extent.width)
+                return false;
+            regions[region_count++] = shadow_tile_copy(tile);
+        }
     }
+    if (!region_count)
+        return true;
     VkImageMemoryBarrier barriers[2]{};
     for (unsigned i = 0; i < 2; ++i)
     {
@@ -502,7 +509,7 @@ bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext &frame, u
                                  VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
     vk_.cmd_copy_image(frame.command_buffer, targets_[cache_index_].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        targets_[frame.image_index].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, face_count, regions.data());
+        targets_[frame.image_index].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region_count, regions.data());
     for (unsigned i = 0; i < 2; ++i)
     {
         auto &b = barriers[i];

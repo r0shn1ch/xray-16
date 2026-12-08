@@ -243,13 +243,17 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         if (!context.local_shadows_->initialize_layers(commands))
             return false;
         const bool cache = context.local_shadows_->caching();
-        for (uint32_t i = 0; i < context.local_lights_->size(); ++i)
+        LocalShadowTargets::FaceRanges ranges{};
+        std::array<const LocalLightUniform*, LocalShadowSlots> cached_lights{};
+        uint32_t light_count = 0, face_count = 0;
+        for (const LocalLightUniform& light : *context.local_lights_)
         {
-            const LocalLightUniform& light = (*context.local_lights_)[i];
             if (light.shadow_params[2] < .5f)
                 continue;
             const uint32_t slot = uint32_t(light.shadow_params[0]) / LocalShadowFaces;
             const uint32_t faces = light.color_type[3] >= .5f ? 1 : LocalShadowFaces;
+            if (slot >= LocalShadowSlots)
+                return false;
             for (uint32_t face = 0; face < faces; ++face)
             {
                 FrameRecordingContext shadow_frame;
@@ -283,26 +287,44 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             }
             if (cache)
             {
-                if (!context.local_shadows_->copy_cached_faces(commands, slot, 0, faces))
-                    return false;
-                if (context.shadow_models_)
-                {
-                    std::array<FrameRecordingContext, LocalShadowFaces> face_frames;
-                    if (!context.local_shadows_->begin_cached_overlay(commands, slot, faces, face_frames))
-                        return false;
-                    for (uint32_t face = 0; face < faces; ++face)
-                    {
-                        auto& shadow_frame = face_frames[face];
-                        shadow_frame.shadow_lod_view = local_shadow_lod_view(light, face);
-                        context.shadow_models_(shadow_frame, light.shadow_matrices[face], nullptr,
-                            context.shadow_models_data_);
-                    }
-                    context.local_shadows_->end(commands.command_buffer);
-                    if (faces > 1 && vulkan_detailed_diagnostics() && vulkan_diagnostic_sample(Device.dwFrame))
-                        Msg("[renderer-vulkan] local-shadow.inline-overlay frame=%u slot=%u faces=%u",
-                            Device.dwFrame, slot, faces);
-                }
+                ranges[slot].count = faces;
+                cached_lights[slot] = &light;
+                ++light_count;
+                face_count += faces;
             }
+        }
+        if (!light_count)
+            return true;
+        // The layout barriers cover both full atlases. Finish all static faces
+        // before copying the disjoint active tiles in one transfer.
+        if (!context.local_shadows_->copy_cached_faces(commands, ranges))
+            return false;
+        const bool sample = vulkan_diagnostic_sample(Device.dwFrame);
+        if (sample)
+            Msg("[renderer-vulkan] local-shadow.inline-copy frame=%u lights=%u faces=%u",
+                Device.dwFrame, light_count, face_count);
+        if (!context.shadow_models_)
+            return true;
+        for (uint32_t slot = 0; slot < cached_lights.size(); ++slot)
+        {
+            if (!cached_lights[slot])
+                continue;
+            const auto& light = *cached_lights[slot];
+            const uint32_t faces = ranges[slot].count;
+            std::array<FrameRecordingContext, LocalShadowFaces> face_frames;
+            if (!context.local_shadows_->begin_cached_overlay(commands, slot, faces, face_frames))
+                return false;
+            for (uint32_t face = 0; face < faces; ++face)
+            {
+                auto& shadow_frame = face_frames[face];
+                shadow_frame.shadow_lod_view = local_shadow_lod_view(light, face);
+                context.shadow_models_(shadow_frame, light.shadow_matrices[face], nullptr,
+                    context.shadow_models_data_);
+            }
+            context.local_shadows_->end(commands.command_buffer);
+            if (faces > 1 && vulkan_detailed_diagnostics() && sample)
+                Msg("[renderer-vulkan] local-shadow.inline-overlay frame=%u slot=%u faces=%u",
+                    Device.dwFrame, slot, faces);
         }
         return true;
     };
