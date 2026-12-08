@@ -66,6 +66,7 @@ struct TextureStagingBuffer
     nvrhi::BufferHandle nvrhi_buffer;
     void* mapped = nullptr;
     VkDeviceSize capacity = 0;
+    bool preferred_cached = false;
 };
 
 struct TextureStagingCache
@@ -107,11 +108,13 @@ struct TextureUploadTimings
     double submit_ms{};
     bool detailed{};
     double staging_ms{};
+    double staging_write_ms{};
     double image_ms{};
     double commands_ms{};
     double view_ms{};
     double fence_ms{};
     bool staging_reused{};
+    bool staging_preferred_cached{};
 };
 
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,

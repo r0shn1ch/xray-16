@@ -153,6 +153,36 @@ void release_staging(VkDevice device, const TextureUploadDispatch& vk, TextureSt
     staging = {};
 }
 
+constexpr VkMemoryPropertyFlags coherent_staging =
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+constexpr VkMemoryPropertyFlags cached_staging = coherent_staging | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+
+const char* allocate_native_staging(VkDevice device, const TextureUploadDispatch& vk,
+    const VkPhysicalDeviceMemoryProperties& memory_types, VkDeviceSize bytes,
+    VkMemoryPropertyFlags properties, TextureStagingBuffer& staging)
+{
+    VkBufferCreateInfo buffer_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    buffer_info.size = bytes;
+    buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vk.create_buffer(device, &buffer_info, nullptr, &staging.buffer) != VK_SUCCESS)
+        return "Vulkan staging buffer creation failed";
+    VkMemoryRequirements requirements{};
+    vk.get_buffer_memory_requirements(device, staging.buffer, &requirements);
+    const uint32_t type = memory_index(memory_types, requirements.memoryTypeBits, properties);
+    if (type == VK_MAX_MEMORY_TYPES)
+        return "Vulkan staging memory type is unavailable";
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocate.allocationSize = requirements.size;
+    allocate.memoryTypeIndex = type;
+    if (vk.allocate_memory(device, &allocate, nullptr, &staging.memory) != VK_SUCCESS ||
+        vk.bind_buffer_memory(device, staging.buffer, staging.memory, 0) != VK_SUCCESS)
+        return "Vulkan staging memory allocation failed";
+    if (vk.map_memory(device, staging.memory, 0, bytes, 0, &staging.mapped) != VK_SUCCESS)
+        return "Vulkan staging memory mapping failed";
+    return nullptr;
+}
+
 void release_upload(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
     PendingTextureUpload& upload, bool completed = false)
 {
@@ -278,32 +308,29 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     const bool reused_staging = idle_staging && idle_staging->capacity >= source_bytes;
     if (reused_staging)
         staging = std::exchange(*idle_staging, {});
-    else if (!create_nvrhi_staging_buffer(vk.nvrhi_device, device, memory_types, vk, next_bytes,
-        "xrRenderVK DDS upload staging", staging.nvrhi_buffer, staging.buffer, staging.mapped))
+    else
     {
-        VkBufferCreateInfo buffer_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        buffer_info.size = next_bytes;
-        buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        if (vk.create_buffer(device, &buffer_info, nullptr, &staging.buffer) != VK_SUCCESS)
-            return fail("Vulkan staging buffer creation failed");
-        VkMemoryRequirements requirements{};
-        vk.get_buffer_memory_requirements(device, staging.buffer, &requirements);
-        const uint32_t staging_type = memory_index(memory_types, requirements.memoryTypeBits,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        if (staging_type == VK_MAX_MEMORY_TYPES)
-            return fail("Vulkan host-visible coherent memory is unavailable");
-        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        allocate.allocationSize = requirements.size;
-        allocate.memoryTypeIndex = staging_type;
-        if (vk.allocate_memory(device, &allocate, nullptr, &staging.memory) != VK_SUCCESS ||
-            vk.bind_buffer_memory(device, staging.buffer, staging.memory, 0) != VK_SUCCESS)
-            return fail("Vulkan staging memory allocation failed");
-        if (vk.map_memory(device, staging.memory, 0, next_bytes, 0, &staging.mapped) != VK_SUCCESS)
-            return fail("Vulkan staging memory mapping failed");
+        // The staging cache is used for Android DDS uploads. Prefer a cached
+        // coherent mapping for CPU writes when the buffer's memory mask allows it.
+        if (idle_staging && memory_index(memory_types, UINT32_MAX, cached_staging) != VK_MAX_MEMORY_TYPES)
+        {
+            if (allocate_native_staging(device, vk, memory_types, next_bytes, cached_staging, staging))
+                release_staging(device, vk, staging);
+            else
+                staging.preferred_cached = true;
+        }
+        if (!staging.buffer && !create_nvrhi_staging_buffer(vk.nvrhi_device, device, memory_types, vk, next_bytes,
+                "xrRenderVK DDS upload staging", staging.nvrhi_buffer, staging.buffer, staging.mapped))
+        {
+            if (const char* reason = allocate_native_staging(device, vk, memory_types,
+                    next_bytes, coherent_staging, staging))
+                return fail(reason);
+        }
     }
     staging.capacity = next_bytes;
+    const auto write_begin = sample_time();
     std::memcpy(staging.mapped, source.pixels.data(), source.pixels.size());
+    const auto write_end = sample_time();
     if (!idle_staging)
         unmap_staging(device, vk, staging);
 
@@ -487,11 +514,13 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     {
         using Milliseconds = std::chrono::duration<double, std::milli>;
         timings->staging_ms = Milliseconds(staging_ready - prepare_begin).count();
+        timings->staging_write_ms = Milliseconds(write_end - write_begin).count();
         timings->image_ms = Milliseconds(image_ready - staging_ready).count();
         timings->commands_ms = Milliseconds(commands_ready - image_ready).count();
         timings->view_ms = Milliseconds(view_ready - commands_ready).count();
         timings->fence_ms = Milliseconds(submit_begin - view_ready).count();
         timings->staging_reused = reused_staging;
+        timings->staging_preferred_cached = staging.preferred_cached;
     }
     if (submitted != VK_SUCCESS)
         return fail("Vulkan texture upload submission failed");

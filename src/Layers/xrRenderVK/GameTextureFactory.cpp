@@ -314,9 +314,10 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
             timings.upload.retire_ms, timings.upload.prepare_ms, timings.upload.submit_ms, Device.dwFrame, lookup);
         if (profile_game_stalls && uploaded)
             Msg("[renderer-vulkan] texture.prepare frame=%u name='%s' staging=%.2f image=%.2f "
-                "commands=%.2f view=%.2f fence=%.2f reused=%d", Device.dwFrame, normalized.c_str(), timings.upload.staging_ms,
+                "commands=%.2f view=%.2f fence=%.2f reused=%d write=%.2f cached=%d",
+                Device.dwFrame, normalized.c_str(), timings.upload.staging_ms,
                 timings.upload.image_ms, timings.upload.commands_ms, timings.upload.view_ms, timings.upload.fence_ms,
-                timings.upload.staging_reused);
+                timings.upload.staging_reused, timings.upload.staging_write_ms, timings.upload.staging_preferred_cached);
     }
     if (!uploaded)
     {
