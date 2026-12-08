@@ -13,6 +13,7 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
     local_uniforms_.clear();
     local_scissors_.clear();
     local_projection_views_.clear();
+    shadow_candidates_.clear();
     light_candidates_.clear();
     if (render_world && effective_local_lights())
     {
@@ -44,11 +45,24 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
         std::sort(light_candidates_.begin(), light_candidates_.end(), [](const LightCandidate &a, const LightCandidate &b) {
             return a.distance == b.distance ? a.light->id < b.light->id : a.distance < b.distance;
         });
-        std::array<uint64_t, LocalShadowSlots> shadow_lights{};
         for (auto& candidate : light_candidates_)
         {
             const auto& scoped_light = *candidate.light;
-            candidate.shadow_rank = shadows.reserve(scoped_light.shadow, scoped_light.type == VulkanLightType::Spot,
+            if (!scoped_light.shadow || !(scoped_light.type == VulkanLightType::Spot ? shadows.spot_limit : shadows.point_limit))
+                continue;
+            const bool retained = std::find(local_shadow_slot_lights_.begin(), local_shadow_slot_lights_.end(),
+                scoped_light.id) != local_shadow_slot_lights_.end();
+            shadow_candidates_.emplace_back(local_shadow_rank_distance(candidate.distance, retained), &candidate);
+        }
+        std::sort(shadow_candidates_.begin(), shadow_candidates_.end(), [](const auto& a, const auto& b) {
+            return a.first == b.first ? a.second->light->id < b.second->light->id : a.first < b.first;
+        });
+        std::array<uint64_t, LocalShadowSlots> shadow_lights{};
+        for (const auto& ranked : shadow_candidates_)
+        {
+            auto& candidate = *ranked.second;
+            const auto& scoped_light = *candidate.light;
+            candidate.shadow_rank = shadows.reserve(true, scoped_light.type == VulkanLightType::Spot,
                 candidate.distance, scoped_light.range);
             if (candidate.shadow_rank >= 0)
                 shadow_lights[candidate.shadow_rank] = scoped_light.id;

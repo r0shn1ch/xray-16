@@ -2,9 +2,22 @@
 #include <iostream>
 namespace {
 unsigned waits{},waited_fences{};
+bool reject_cached_staging{};
 VkResult VKAPI_PTR pending_fence(VkDevice,VkFence) { return VK_NOT_READY; }
 VkResult VKAPI_PTR wait_batch(VkDevice,uint32_t count,const VkFence* fences,VkBool32 all,uint64_t) {
     assert(count && fences && all);++waits;waited_fences+=count;return VK_SUCCESS;
+}
+void VKAPI_PTR staging_requirements(VkDevice device, VkBuffer buffer, VkMemoryRequirements* requirements)
+{
+    vk_mock::requirements(device, buffer, requirements);
+    requirements->memoryTypeBits |= 2;
+}
+VkResult VKAPI_PTR allocate_staging(VkDevice device, const VkMemoryAllocateInfo* info,
+    const VkAllocationCallbacks* callbacks, VkDeviceMemory* memory)
+{
+    if (reject_cached_staging && info->memoryTypeIndex == 1)
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    return vk_mock::allocate(device, info, callbacks, memory);
 }
 }
 int main() {
@@ -27,6 +40,45 @@ int main() {
         assert(wait_for_uploads(device,pool,vk,pending));
         assert(waits==(deferred?1u:4u) && waited_fences==4 && pending.empty());
         for(auto& texture:textures) destroy_texture(device,vk,texture);
+    }
+    for (bool reject_cached : {false, true})
+    {
+        reject_cached_staging = reject_cached;
+        auto staging_memory = memory;
+        staging_memory.memoryTypeCount = 2;
+        staging_memory.memoryTypes[1].propertyFlags =
+            memory.memoryTypes[0].propertyFlags | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+        TextureStagingCache cache;
+        auto vk = vk_mock::texture_dispatch();
+        vk.fence_after_copy = true;
+        vk.defer_fence_wait = true;
+        vk.staging_cache = &cache;
+        vk.get_fence_status = pending_fence;
+        vk.wait_for_fences = wait_batch;
+        vk.get_buffer_memory_requirements = staging_requirements;
+        vk.allocate_memory = allocate_staging;
+        ImageStateTracker states;
+        std::vector<PendingTextureUpload> pending;
+        std::array<UploadedTexture, 3> textures;
+        TextureUploadTimings timings;
+        timings.detailed = true;
+        std::string error;
+        assert(upload_texture(device, queue, pool, staging_memory, vk, data, textures[0], pending, states, error, &timings));
+        assert(!timings.staging_reused && !cache.idle[0].buffer);
+        assert(timings.staging_preferred_cached == !reject_cached);
+        const auto first_staging = pending.front().staging.buffer;
+        assert(upload_texture(device, queue, pool, staging_memory, vk, data, textures[1], pending, states, error, &timings));
+        assert(!timings.staging_reused && pending.back().staging.buffer != first_staging);
+        assert(wait_for_uploads(device, pool, vk, pending) && cache.idle[0].buffer == first_staging);
+        data.pixels.assign(data.pixels.size(), 73);
+        assert(upload_texture(device, queue, pool, staging_memory, vk, data, textures[2], pending, states, error, &timings));
+        assert(timings.staging_reused && pending.front().staging.buffer == first_staging && !cache.idle[0].buffer);
+        assert(timings.staging_preferred_cached == !reject_cached);
+        assert(std::memcmp(pending.front().staging.mapped, data.pixels.data(), data.pixels.size()) == 0);
+        assert(wait_for_uploads(device, pool, vk, pending));
+        for (auto& texture : textures)
+            destroy_texture(device, vk, texture);
+        destroy_texture_staging_cache(device, vk, cache);
     }
     assert(vk_mock::allocations.empty() && vk_mock::buffers.empty() && vk_mock::images.empty());
     std::cout<<"Adreno workaround retained: four uploads wait once before sampling, rather than after each copy\n";

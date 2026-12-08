@@ -75,8 +75,9 @@ class LocalShadowTargets
     bool cached_face(uint32_t slot, uint32_t face, const float *matrix) const;
     void remember_face(uint32_t slot, uint32_t face, const float *matrix);
     void commit_cache();
-    bool copy_cached_faces(const FrameRecordingContext &frame, uint32_t slot, uint32_t first_face,
-        uint32_t face_count) const;
+    struct FaceRange { uint32_t first{}, count{}; };
+    using FaceRanges = std::array<FaceRange, LocalShadowSlots>;
+    bool copy_cached_faces(const FrameRecordingContext& frame, const FaceRanges& ranges) const;
     bool record_cached_face_copy(VkCommandBuffer command, uint32_t image, uint32_t slot, uint32_t face) const;
     bool caching() const
     {

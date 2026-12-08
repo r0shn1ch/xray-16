@@ -2610,28 +2610,29 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (sample_cpu)
     {
         const auto &timing = window_.frame().cpu_timing();
-        if (vulkan_detailed_diagnostics())
+        const auto scene = window_.frame().extent();
+        const auto& eye = Device.vCameraPosition;
+        const auto& direction = Device.vCameraDirection;
+        const bool probe_roof = vulkan_detailed_diagnostics() && render_world && g_pGameLevel;
+        float roof_distance = -1.f;
+        if (probe_roof)
         {
-            const auto scene = window_.frame().extent();
-            const auto& eye = Device.vCameraPosition;
-            const auto& direction = Device.vCameraDirection;
-            float roof_distance = -1.f;
-            if (render_world && g_pGameLevel)
-            {
-                Fvector up;
-                up.set(0.f, 1.f, 0.f);
-                collide::rq_result roof;
-                if (g_pGameLevel->ObjectSpace.RayPick(eye, up, 50.f, collide::rqtStatic, roof, nullptr))
-                    roof_distance = roof.range;
-            }
-            Msg("[renderer-vulkan] frame.context frame=%u world=%u preset=%u scene=%ux%u output=%ux%u "
-                "camera=(%.3f,%.3f,%.3f) look=(%.4f,%.4f,%.4f) ao=%.2f ao-directions=%.0f "
-                "wetness=%.3f roof-m=%.3f water=%u grass=%d lights=%zu",
-                Device.dwFrame, unsigned(render_world), quality_preset, scene.width, scene.height,
-                output_size.width, output_size.height, eye.x, eye.y, eye.z, direction.x, direction.y, direction.z,
-                sun_uniform.options[3], sun_uniform.ao_settings[0], sun_uniform.rain_params[0], roof_distance,
-                unsigned(level.has_water()), effective_detail_radius(), local_uniforms_.size());
+            Fvector up;
+            up.set(0.f, 1.f, 0.f);
+            collide::rq_result roof;
+            if (g_pGameLevel->ObjectSpace.RayPick(eye, up, 50.f, collide::rqtStatic, roof, nullptr))
+                roof_distance = roof.range;
         }
+        const float rain_density = render_world && g_pGamePersistent ?
+            g_pGamePersistent->Environment().CurrentEnv.rain_density : 0.f;
+        Msg("[renderer-vulkan] frame.context frame=%u world=%u preset=%u scene=%ux%u output=%ux%u "
+            "camera=(%.3f,%.3f,%.3f) look=(%.4f,%.4f,%.4f) ao=%.2f ao-directions=%.0f "
+            "wetness=%.3f roof-m=%.3f water=%u grass=%d lights=%zu rain-density=%.3f roof-probe=%u",
+            Device.dwFrame, unsigned(render_world), quality_preset, scene.width, scene.height,
+            output_size.width, output_size.height, eye.x, eye.y, eye.z, direction.x, direction.y, direction.z,
+            sun_uniform.options[3], sun_uniform.ao_settings[0], sun_uniform.rain_params[0], roof_distance,
+            unsigned(level.has_water()), effective_detail_radius(), local_uniforms_.size(), rain_density,
+            unsigned(probe_roof));
         Msg("[renderer-vulkan] frame.cpu frame=%u fence=%.3f acquire=%.3f record=%.3f submit=%.3f present=%.3f "
             "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-drain=%.3f "
             "object-motion=%d motion-vectors=%d hiz-mask=%d aa=%u upscaler=%u shafts=%s camera-motion=%d scene-grade=%d "
@@ -2686,7 +2687,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         "gbuffer-visibility-resolve", "gbuffer-models", "gbuffer-store", "shadow-maps", "rain-shadow",
         "depth-copy", "camera-motion", "object-motion", "individual-lights", "lighting-combine", "light-grid-shade",
         "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store", "lighting-inline-forward", "lighting-scene",
-        "water-capture", "water-overlay",
+        "water-capture", "water-overlay", "rain-foreground",
         "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz"};
     const auto& pass_timings = window_.frame().gpu_pass_timings();
     for (size_t pass = 0; pass < pass_timings.size(); ++pass)
@@ -3648,6 +3649,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     bloom_bright_passes_.clear();
     bloom_upsample_passes_.clear();
     frame_generation_available = 0;
+    fsr3_upscaler_.release_swapchain_views();
     if (!window_.frame().release_swapchain())
     {
         error = "could not release Vulkan framebuffers before scene depth";
@@ -4333,6 +4335,7 @@ void VulkanGameDevice::destroy()
     Msg("[renderer-vulkan] teardown textures begin");
     textures_.destroy();
     Msg("[renderer-vulkan] teardown textures end");
+    fsr3_upscaler_.release_swapchain_views();
     if (window_.device())
         window_.frame().release_swapchain();
     exposure_.destroy();

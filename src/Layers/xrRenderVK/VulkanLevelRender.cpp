@@ -1821,7 +1821,9 @@ void VulkanLevelRender::End()
                           !Device.Paused() && (!Console || !Console->bVisible) &&
                           (!g_pGamePersistent || !g_pGamePersistent->IsMainMenuActive());
 #if defined(XR_PLATFORM_ANDROID)
-    if (vulkan_detailed_diagnostics() && eligible && status == FrameStatus::Presented && frame_ms >= 250.0)
+    static const bool profile_game_stalls = strstr(Core.Params, "-profile-game-stalls") != nullptr;
+    if ((vulkan_detailed_diagnostics() || profile_game_stalls) && eligible &&
+        status == FrameStatus::Presented && frame_ms >= 250.0)
     {
         const auto& timing = game_device_->window().frame().cpu_timing();
         const auto& stats = Device.GetStats();

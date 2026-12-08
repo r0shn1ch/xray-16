@@ -243,6 +243,7 @@ class GameTextureFactory
     VkSampler lightmap_sampler_{};
     ImageStateTracker states_;
     std::vector<PendingTextureUpload> pending_;
+    TextureStagingCache staging_cache_;
     std::unordered_map<std::string, Asset> assets_;
     std::unordered_map<VkDescriptorSet, Asset *> ui_assets_;
     std::unordered_map<VkDescriptorSet, Asset *> dynamic_ui_assets_;
