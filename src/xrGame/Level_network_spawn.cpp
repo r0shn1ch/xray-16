@@ -11,6 +11,10 @@
 #include "xrEngine/IGame_Persistent.h"
 #include "xrNetServer/NET_Messages.h"
 
+#if defined(XR_PLATFORM_ANDROID)
+#include <sys/resource.h>
+#endif
+
 void CLevel::cl_Process_Spawn(NET_Packet& P)
 {
     // Begin analysis
@@ -98,8 +102,16 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 
     IGameObject* O = Objects.Create(E->s_name.c_str());
     const u64 createFinished = spawnStart ? CPU::QPC() : 0;
+#if defined(XR_PLATFORM_ANDROID)
+    rusage beforeSpawn{};
+    rusage afterSpawn{};
+    const bool sampleThread = spawnStart && getrusage(RUSAGE_THREAD, &beforeSpawn) == 0;
+#endif
     const bool spawned = O && O->net_Spawn(E);
     const u64 spawnFinished = spawnStart ? CPU::QPC() : 0;
+#if defined(XR_PLATFORM_ANDROID)
+    const bool threadSampled = sampleThread && getrusage(RUSAGE_THREAD, &afterSpawn) == 0;
+#endif
     if (!spawned)
     {
         O->net_Destroy();
@@ -177,11 +189,28 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
         const u64 finished = CPU::QPC();
         const double elapsed = tickToMs * (finished - spawnStart);
         if (elapsed >= 30.0)
+        {
             Msg("[game] spawn.slow frame=%u entity=%s id=%u parent=%u total=%.2fms create=%.2fms "
                 "net-spawn=%.2fms finalize=%.2fms",
                 Device.dwFrame, E->s_name.c_str(), unsigned(E->ID), unsigned(E->ID_Parent), elapsed,
                 tickToMs * (createFinished - spawnStart), tickToMs * (spawnFinished - createFinished),
                 tickToMs * (finished - spawnFinished));
+#if defined(XR_PLATFORM_ANDROID)
+            if (threadSampled)
+            {
+                const auto elapsedMs = [](const timeval& start, const timeval& end)
+                {
+                    return (end.tv_sec - start.tv_sec) * 1000.0 + (end.tv_usec - start.tv_usec) * 0.001;
+                };
+                Msg("[game] spawn.thread frame=%u id=%u user-ms=%.2f system-ms=%.2f minor-faults=%ld "
+                    "major-faults=%ld voluntary-switches=%ld involuntary-switches=%ld",
+                    Device.dwFrame, unsigned(E->ID), elapsedMs(beforeSpawn.ru_utime, afterSpawn.ru_utime),
+                    elapsedMs(beforeSpawn.ru_stime, afterSpawn.ru_stime), afterSpawn.ru_minflt - beforeSpawn.ru_minflt,
+                    afterSpawn.ru_majflt - beforeSpawn.ru_majflt, afterSpawn.ru_nvcsw - beforeSpawn.ru_nvcsw,
+                    afterSpawn.ru_nivcsw - beforeSpawn.ru_nivcsw);
+            }
+#endif
+        }
     }
 }
 
