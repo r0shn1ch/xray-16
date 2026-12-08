@@ -1243,7 +1243,12 @@ void DeferredFrame::foreground(const FrameRecordingContext &frame, void *user_da
     const bool isolated_gbuffer = debug_mode > .5f && (debug_mode < 1.5f || debug_mode > 2.5f);
     // Rain belongs in front of scene refraction but still tests world depth.
     if (context.render_world_ && !isolated_gbuffer && context.rain_)
+    {
+        using SampledPass = FrameRecordingContext::SampledPass;
+        frame.mark_pass(SampledPass::RainForeground, 0);
         context.rain_(frame, context.rain_data_);
+        frame.mark_pass(SampledPass::RainForeground, 1);
+    }
     // The HUD uses its own depth hierarchy and is never hidden by world geometry.
     context.frame_->clear_depth(frame.command_buffer);
     if (context.hud_ && !isolated_gbuffer)

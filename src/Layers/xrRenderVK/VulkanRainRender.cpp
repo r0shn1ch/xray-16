@@ -9,6 +9,7 @@
 #include "xrEngine/device.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -108,10 +109,17 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     const float half_streak_length = .5f * streak_length;
     const size_t count = static_cast<size_t>(std::clamp(
         1250.f * (1.f + density), 0.f, float(MaximumStreaks)));
+    using Clock = std::chrono::steady_clock;
+    const bool sample = vulkan_diagnostic_sample(Device.dwFrame);
+    const auto start = sample ? Clock::now() : Clock::time_point{};
+    const Fvector birth_axis = CEffect_Rain::BirthAxis();
+    if (owner.items.capacity() < count)
+        owner.items.reserve(MaximumStreaks);
+    size_t births = count > owner.items.size() ? count - owner.items.size() : 0;
     while (owner.items.size() < count)
     {
         CEffect_Rain::Item item{};
-        owner.Born(item, radius);
+        owner.Born(item, radius, birth_axis);
         owner.items.push_back(item);
     }
     const Fvector eye = Device.vCameraPosition;
@@ -122,7 +130,6 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     const auto* previous_impacts = owner.particle_active;
     std::memcpy(mvp_, &Device.mFullTransform, sizeof(mvp_));
     const LevelSphereFrustum frustum(mvp_);
-    const bool sample = vulkan_diagnostic_sample(Device.dwFrame);
     size_t near_eye = 0, culled_streaks = 0;
     for (size_t i = 0; i < count; ++i)
     {
@@ -131,7 +138,9 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
         {
             if (item.dwTime_Life && item.dwTime_Hit == item.dwTime_Life)
                 owner.Hit(item.Phit, float(now - item.dwTime_Hit) * .001f);
-            owner.Born(item, radius);
+            owner.Born(item, radius, birth_axis);
+            if (sample)
+                ++births;
         }
         const float step = item.fSpeed * rain_delta;
         // End the streak at its own roof or ground collision, even if the
@@ -168,6 +177,7 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
             ++near_eye;
     }
 
+    const auto streak_end = sample ? Clock::now() : Clock::time_point{};
     auto* particle = owner.particle_active;
     bool advance_time = false;
     while (particle)
@@ -187,11 +197,15 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
             particle->mXForm.transform_tiny(center);
             if (frustum.visible(center.x, center.y, center.z, drop_bounds_.R * scale))
             {
+                Fmatrix transform = particle->mXForm;
+                transform.i.mul(scale);
+                transform.j.mul(scale);
+                transform.k.mul(scale);
                 for (const auto& vertex : splash_.vertices)
                 {
                     Fvector position;
-                    position.set(vertex.position[0], vertex.position[1], vertex.position[2]).mul(scale);
-                    particle->mXForm.transform_tiny(position);
+                    transform.transform_tiny(position,
+                        Fvector().set(vertex.position[0], vertex.position[1], vertex.position[2]));
                     vertices_.push_back({{position.x, position.y, position.z}});
                 }
                 ++impact_count_;
@@ -200,10 +214,16 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
         particle = next;
     }
     if (sample)
+    {
+        const auto end = Clock::now();
         Msg("[renderer-vulkan] rain.particles density=%.3f camera-y=%.3f streaks=%zu splashes=%zu "
             "near-eye=%zu step-ms=%.0f culled-streaks=%zu vertex-bytes=%zu frame=%u",
             density, Device.vCameraDirection.y, size_t(streak_count_), size_t(impact_count_),
             near_eye, rain_delta * 1000.f, culled_streaks, vertices_.size() * sizeof(RainVertex), Device.dwFrame);
+        Msg("[renderer-vulkan] rain.cpu frame=%u births=%zu streaks=%.3f impacts=%.3f",
+            Device.dwFrame, births, std::chrono::duration<double, std::milli>(streak_end - start).count(),
+            std::chrono::duration<double, std::milli>(end - streak_end).count());
+    }
     if (vertices_.empty()) return;
     device_.queue_rain(*this);
 }
