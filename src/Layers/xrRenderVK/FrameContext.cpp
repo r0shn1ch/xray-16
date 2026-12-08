@@ -2165,8 +2165,34 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     if (m_timestamp_pool && m_timestamp_submitted[m_current_frame])
     {
         uint64_t ticks[TimestampCount]{};
-        if (m_vk.get_query_pool_results(m_device, m_timestamp_pool, first_query, TimestampCount,
-                sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+        const auto sampled_frame = m_gpu_pass_sample_submitted[m_current_frame];
+        struct TimestampResult
+        {
+            uint64_t ticks;
+            uint64_t available;
+        };
+        std::array<TimestampResult, TimestampStride> sampled_ticks;
+        const bool timestamps_ready = [&] {
+            if (!sampled_frame)
+                return m_vk.get_query_pool_results(m_device, m_timestamp_pool, first_query, TimestampCount,
+                    sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS;
+
+            // Some passes are skipped. Read all results at once and check each
+            // availability word without waiting for a query that was not written.
+            const VkResult result = m_vk.get_query_pool_results(m_device, m_timestamp_pool, first_query,
+                TimestampStride, sizeof(sampled_ticks), sampled_ticks.data(), sizeof(TimestampResult),
+                VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+            if (result != VK_SUCCESS && result != VK_NOT_READY)
+                return false;
+            for (uint32_t i = 0; i < TimestampCount; ++i)
+            {
+                if (!sampled_ticks[i].available)
+                    return false;
+                ticks[i] = sampled_ticks[i].ticks;
+            }
+            return true;
+        }();
+        if (timestamps_ready)
         {
             const uint64_t mask = m_timestamp_valid_bits == 64 ? UINT64_MAX :
                 ((uint64_t{1} << m_timestamp_valid_bits) - 1);
@@ -2190,25 +2216,24 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 m_last_gpu_timing = GpuTiming{interval(0), interval(1), interval(2), interval(3), interval(4)};
             else
                 m_last_gpu_timing.reset();
-            if (const auto frame = m_gpu_pass_sample_submitted[m_current_frame])
+            if (sampled_frame)
             {
                 if (m_last_gpu_timing)
-                    m_sampled_gpu_timing_frame = frame;
+                    m_sampled_gpu_timing_frame = sampled_frame;
                 for (uint32_t pass = 0; pass < m_last_gpu_pass_timings.size(); ++pass)
                 {
-                    uint64_t range[2]{};
-                    if (m_vk.get_query_pool_results(m_device, m_timestamp_pool,
-                            first_query + TimestampCount + 2 * pass, 2, sizeof(range), range,
-                            sizeof(range[0]), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+                    const auto& start = sampled_ticks[TimestampCount + 2 * pass];
+                    const auto& end = sampled_ticks[TimestampCount + 2 * pass + 1];
+                    if (!start.available || !end.available)
                         continue;
-                    const uint64_t begin = (range[0] - ticks[0]) & mask;
-                    const uint64_t duration = (range[1] - range[0]) & mask;
+                    const uint64_t begin = (start.ticks - ticks[0]) & mask;
+                    const uint64_t duration = (end.ticks - start.ticks) & mask;
                     const bool compute_queue = m_gpu_compute_pass_submitted[m_current_frame][pass];
                     if (compute_queue)
                     {
                         // Both timestamps are in the same compute submission.
                         // Keep this duration independent of graphics timestamps.
-                        m_last_gpu_pass_timings[pass] = PassTiming{*frame,
+                        m_last_gpu_pass_timings[pass] = PassTiming{*sampled_frame,
                             static_cast<double>(duration) * m_timestamp_period_ns / 1000000.0,
                             "postprocess", std::nullopt, true};
                         continue;
@@ -2217,7 +2242,9 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     {
                         using SampledPass = FrameRecordingContext::SampledPass;
                         const auto sampled_pass = static_cast<SampledPass>(pass);
-                        const uint32_t stage = sampled_pass == SampledPass::HiZ ? 0u :
+                        const bool graphics_prepass = sampled_pass == SampledPass::HiZ ||
+                            (sampled_pass >= SampledPass::LocalShadowRaster && sampled_pass <= SampledPass::LocalShadowOverlay);
+                        const uint32_t stage = graphics_prepass ? 0u :
                             sampled_pass >= SampledPass::PostprocessCopy ? 3u :
                             sampled_pass >= SampledPass::WaterCapture ? 2u :
                             sampled_pass >= SampledPass::IndividualLights ? 1u : 0u;
@@ -2226,7 +2253,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                         const uint64_t stage_end = (ticks[stage + 1] - ticks[0]) & mask;
                         const bool within_stage = m_last_gpu_timing && begin >= stage_begin &&
                             begin + duration <= stage_end;
-                        m_last_gpu_pass_timings[pass] = PassTiming{*frame,
+                        m_last_gpu_pass_timings[pass] = PassTiming{*sampled_frame,
                             static_cast<double>(duration) * m_timestamp_period_ns / 1000000.0,
                             stage_names[stage],
                             within_stage ? std::optional<double>{interval(stage)} : std::nullopt};

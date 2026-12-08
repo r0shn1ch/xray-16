@@ -2688,7 +2688,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         "depth-copy", "camera-motion", "object-motion", "individual-lights", "lighting-combine", "light-grid-shade",
         "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store", "lighting-inline-forward", "lighting-scene",
         "water-capture", "water-overlay", "rain-foreground",
-        "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz"};
+        "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz",
+        "local-shadow-raster", "local-shadow-copy", "local-shadow-overlay"};
     const auto& pass_timings = window_.frame().gpu_pass_timings();
     for (size_t pass = 0; pass < pass_timings.size(); ++pass)
     {
