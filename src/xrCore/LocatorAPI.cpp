@@ -1540,10 +1540,9 @@ void CLocatorAPI::file_from_archive(IReader*& R, pcstr fname, const file& desc)
 #   error Select or add implementation for your platform
 #endif
 
+#ifdef FS_DEBUG
     string1024 temp;
     xr_sprintf(temp, sizeof temp, "%s:%s", A.path.c_str(), fname);
-
-#ifdef FS_DEBUG
     register_file_mapping(ptr, sz, temp);
 #endif // DEBUG
 
@@ -1693,12 +1692,9 @@ bool CLocatorAPI::check_for_file(pcstr path, pcstr _fname, string_path& fname, c
     files_it I = m_files.find(desc_f);
     if (I == m_files.end())
     {
-        if (!exist(fname, FSType::External))
-            return false;
-        const file* extFile = RegisterExternal(fname);
-        if (!extFile)
-            return false;
-        desc = extFile;
+        // RegisterExternal probes the path and gets the metadata in one call.
+        desc = RegisterExternal(fname);
+        return desc != nullptr;
     }
     else
         desc = &*I;
