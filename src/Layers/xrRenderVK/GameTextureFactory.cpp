@@ -222,6 +222,9 @@ bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, flo
 bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution,
                               bool force_linear)
 {
+    using Clock = std::chrono::steady_clock;
+    static const bool profile_game_stalls = std::strstr(Core.Params, "-profile-game-stalls") != nullptr;
+    const auto lookup_begin = profile_game_stalls ? Clock::now() : Clock::time_point{};
     asset = nullptr;
     if (!device_ || !sampler_ || name.empty())
     {
@@ -270,9 +273,9 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
         error.clear();
         return true;
     }
-    const auto load_begin = std::chrono::steady_clock::now();
+    const auto load_begin = Clock::now();
     IReader *reader = FS.r_open(path);
-    const auto after_open = std::chrono::steady_clock::now();
+    const auto after_open = Clock::now();
     if (!reader)
     {
         error = "game DDS cannot be opened: " + normalized;
@@ -295,15 +298,16 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
                               bc_supported_, texture, pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip,
                               force_linear, &layers, &volume, &timings);
     FS.r_close(reader);
-    const auto elapsed =
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - load_begin).count();
-    if (elapsed > 20.)
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    const double elapsed = Milliseconds(Clock::now() - load_begin).count();
+    const double lookup = profile_game_stalls ? Milliseconds(load_begin - lookup_begin).count() : 0.;
+    if (elapsed > 20. || (profile_game_stalls && elapsed + lookup >= 5.))
     {
-        const auto open_ms = std::chrono::duration<double, std::milli>(after_open - load_begin).count();
+        const auto open_ms = Milliseconds(after_open - load_begin).count();
         Msg("[renderer-vulkan] texture.slow name='%s' ms=%.2f limit=%u extent=%ux%u success=%d "
-            "open=%.2f decode=%.2f retire=%.2f prepare=%.2f submit=%.2f", normalized.c_str(), elapsed,
+            "open=%.2f decode=%.2f retire=%.2f prepare=%.2f submit=%.2f frame=%u lookup=%.2f", normalized.c_str(), elapsed,
             maximum_dimension, extent.width, extent.height, uploaded, open_ms, timings.decode_ms,
-            timings.upload.retire_ms, timings.upload.prepare_ms, timings.upload.submit_ms);
+            timings.upload.retire_ms, timings.upload.prepare_ms, timings.upload.submit_ms, Device.dwFrame, lookup);
     }
     if (!uploaded)
     {
