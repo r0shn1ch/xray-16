@@ -387,12 +387,13 @@ bool LocalShadowTargets::begin_face(const FrameRecordingContext &frame, uint32_t
 }
 
 bool LocalShadowTargets::begin_cached_overlay(const FrameRecordingContext& frame, uint32_t slot,
-    uint32_t face_count, std::array<FrameRecordingContext, LocalShadowFaces>& faces) const
+    uint32_t face_count, std::array<FrameRecordingContext, LocalShadowFaces>& faces, bool graph_managed_layouts) const
 {
     if (!frame.command_buffer || frame.image_index >= image_count_ || slot >= LocalShadowSlots ||
         !face_count || face_count > LocalShadowFaces)
         return false;
     const VkFramebuffer framebuffer = targets_[frame.image_index].framebuffer;
+    const VkRenderPass pass = graph_managed_layouts ? graph_load_pass_ : load_pass_;
     int32_t left = int32_t(atlas_extent_.width), top = int32_t(atlas_extent_.height);
     int32_t right = 0, bottom = 0;
     for (uint32_t face = 0; face < face_count; ++face)
@@ -406,7 +407,7 @@ bool LocalShadowTargets::begin_cached_overlay(const FrameRecordingContext& frame
         bottom = std::max(bottom, tile.offset.y + int32_t(tile.extent.height));
         auto& recording = faces[face];
         recording = frame;
-        recording.render_pass = load_pass_;
+        recording.render_pass = pass;
         recording.framebuffer = framebuffer;
         recording.extent = tile.extent;
         recording.viewport_offset = tile.offset;
@@ -415,7 +416,7 @@ bool LocalShadowTargets::begin_cached_overlay(const FrameRecordingContext& frame
     // Load the copied atlas once. Each caster draw uses its face's viewport
     // and scissor, so the gaps in the render area retain their depth as well.
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    begin.renderPass = load_pass_;
+    begin.renderPass = pass;
     begin.framebuffer = framebuffer;
     begin.renderArea = {{left, top}, {uint32_t(right - left), uint32_t(bottom - top)}};
     vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
@@ -459,18 +460,8 @@ void LocalShadowTargets::commit_cache()
             cache_signatures_[index] = pending_cache_signatures_[index];
     pending_cache_signatures_.fill(0);
 }
-bool LocalShadowTargets::record_cached_face_copy(VkCommandBuffer command, uint32_t image,
-    uint32_t slot, uint32_t face) const
-{
-    if (!caching() || !command || image >= image_count_ || !face_extent(slot, face).width)
-        return false;
-    const VkImageCopy copy = shadow_tile_copy(tiles_[slot * LocalShadowFaces + face]);
-    vk_.cmd_copy_image(command, targets_[cache_index_].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        targets_[image].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-    return true;
-}
-
-bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext& frame, const FaceRanges& ranges) const
+bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext& frame, const FaceRanges& ranges,
+    bool graph_managed_layouts) const
 {
     if (!caching() || !frame.command_buffer || frame.image_index >= image_count_)
         return false;
@@ -492,26 +483,31 @@ bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext& frame, c
     if (!region_count)
         return true;
     VkImageMemoryBarrier barriers[2]{};
-    for (unsigned i = 0; i < 2; ++i)
+    if (!graph_managed_layouts)
     {
-        auto &b = barriers[i];
-        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        b.image = targets_[i ? frame.image_index : cache_index_].image;
-        b.subresourceRange = {barrier_aspects_, 0, 1, 0, 1};
-        b.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-        b.newLayout = i ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        b.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        b.dstAccessMask = i ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_TRANSFER_READ_BIT;
+        for (unsigned i = 0; i < 2; ++i)
+        {
+            auto& b = barriers[i];
+            b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = targets_[i ? frame.image_index : cache_index_].image;
+            b.subresourceRange = {barrier_aspects_, 0, 1, 0, 1};
+            b.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+            b.newLayout = i ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            b.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            b.dstAccessMask = i ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_TRANSFER_READ_BIT;
+        }
+        vk_.cmd_pipeline_barrier(frame.command_buffer,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
     }
-    vk_.cmd_pipeline_barrier(frame.command_buffer,
-                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-                                 VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
     frame.mark_pass(FrameRecordingContext::SampledPass::LocalShadowCopy, 0);
     vk_.cmd_copy_image(frame.command_buffer, targets_[cache_index_].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         targets_[frame.image_index].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region_count, regions.data());
     frame.mark_pass(FrameRecordingContext::SampledPass::LocalShadowCopy, 1);
+    if (graph_managed_layouts)
+        return true;
     for (unsigned i = 0; i < 2; ++i)
     {
         auto &b = barriers[i];

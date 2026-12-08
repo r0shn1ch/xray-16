@@ -187,7 +187,7 @@ int main(int argc, char** argv)
     VkCommandBuffer command{};
     check(vkAllocateCommandBuffers(device, &allocation, &command));
     verify_sun_regions(device, queue, pool, command, memory, dispatch, buffers);
-    for (VkFormat format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT})
+    const auto verify_local_shadows = [&](VkFormat format, bool graph_managed_layouts)
     {
         LocalShadowTargets targets;
         std::string error;
@@ -226,9 +226,43 @@ int main(int argc, char** argv)
         targets.end(command);
         targets.remember_face(1, 1, matrix);
         assert(!targets.cached_face(1, 1, matrix)); // Recording does not publish the cache.
-        assert(targets.copy_cached_faces(frame, {{{0, 1}, {0, LocalShadowFaces}}}));
+        const auto transition = [&](VkImage image, VkImageLayout old_layout, VkImageLayout new_layout,
+                                    VkPipelineStageFlags source_stage, VkPipelineStageFlags destination_stage,
+                                    VkAccessFlags source_access, VkAccessFlags destination_access) {
+            VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            barrier.image = image;
+            barrier.oldLayout = old_layout;
+            barrier.newLayout = new_layout;
+            barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.subresourceRange = {targets.image_aspects(), 0, 1, 0, 1};
+            barrier.srcAccessMask = source_access;
+            barrier.dstAccessMask = destination_access;
+            vkCmdPipelineBarrier(command, source_stage, destination_stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+        };
+        constexpr VkPipelineStageFlags depth_stages =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        if (graph_managed_layouts)
+        {
+            transition(targets.cache_image(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depth_stages, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+            transition(targets.image(0), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, depth_stages, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        }
+        assert(targets.copy_cached_faces(frame, {{{0, 1}, {0, LocalShadowFaces}}}, graph_managed_layouts));
+        if (graph_managed_layouts)
+        {
+            transition(targets.cache_image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT);
+            transition(targets.image(0), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, depth_stages,
+                VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        }
         std::array<FrameRecordingContext, LocalShadowFaces> overlay;
-        assert(targets.begin_cached_overlay(frame, 1, LocalShadowFaces, overlay));
+        assert(targets.begin_cached_overlay(frame, 1, LocalShadowFaces, overlay, graph_managed_layouts));
         shadow = overlay[1];
         clear.clearValue.depthStencil.depth = .1f;
         rect.rect.extent = {1, 1};
@@ -500,7 +534,10 @@ int main(int argc, char** argv)
         vertices.destroy();
         readback.destroy();
         targets.destroy();
-    }
+    };
+    for (VkFormat format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT})
+        for (bool graph_managed_layouts : {false, true})
+            verify_local_shadows(format, graph_managed_layouts);
     vkDestroyCommandPool(device, pool, nullptr);
     vkDestroyDevice(device, nullptr);
     vkDestroyInstance(instance, nullptr);
