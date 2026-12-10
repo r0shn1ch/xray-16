@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -47,6 +48,8 @@ final class TouchControlsView extends View {
     private float mouseY;
     private float mouseDownX;
     private float mouseDownY;
+    private float fireX;
+    private float fireY;
     private long mouseDownTime;
     private int activeMask;
 
@@ -110,6 +113,9 @@ final class TouchControlsView extends View {
 
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             capturePointer(event.getPointerId(index), event.getX(index), event.getY(index));
+            if (event.getPointerCount() > 1)
+                Log.i("OpenXRayTouch", "down pointers=" + event.getPointerCount()
+                        + " fire=" + firePointer + " look=" + mousePointer + " move=" + joystickPointer);
         } else if (action == MotionEvent.ACTION_MOVE) {
             updatePointers(event);
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
@@ -140,6 +146,8 @@ final class TouchControlsView extends View {
             setControl(CONTROL_TORCH, true);
         } else if (firePointer == NO_POINTER && fireBounds().contains(x, y)) {
             firePointer = pointerId;
+            fireX = x;
+            fireY = y;
             setControl(CONTROL_FIRE, true);
         } else if (usePointer == NO_POINTER && useBounds().contains(x, y)) {
             usePointer = pointerId;
@@ -169,6 +177,13 @@ final class TouchControlsView extends View {
                 XRayActivity.moveTouchMouse(x - mouseX, y - mouseY);
                 mouseX = x;
                 mouseY = y;
+            } else if (pointerId == firePointer) {
+                // A thumb can keep firing while dragging to aim. When another
+                // finger already controls the camera, let that finger aim.
+                if (mousePointer == NO_POINTER)
+                    XRayActivity.moveTouchMouse(x - fireX, y - fireY);
+                fireX = x;
+                fireY = y;
             }
         }
     }

@@ -767,6 +767,8 @@ public final class LauncherActivity extends Activity {
             int width = scaledDimension(nativeWidth, percent);
             int height = scaledDimension(nativeHeight, percent);
             addRenderResolution("scale-" + percent, percent + "% — " + width + "×" + height, width, height, percent);
+            if (percent == 40)
+                addRenderResolution("640x480", "640x480 (4:3)", 640, 480, 0);
         }
         addRenderResolution("native", "Нативное — " + nativeWidth + "×" + nativeHeight,
                 nativeWidth, nativeHeight, 100);
