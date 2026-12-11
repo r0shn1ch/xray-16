@@ -7984,6 +7984,9 @@
     <ClCompile Include="game_news.cpp">
       <Filter>Core\Client\Objects\tasks_info_dialogs\news</Filter>
     </ClCompile>
+    <ClCompile Include="game_news_serialization.cpp">
+      <Filter>Core\Client\Objects\tasks_info_dialogs\news</Filter>
+    </ClCompile>
     <ClCompile Include="actor_statistic_mgr.cpp">
       <Filter>Core\Client\Objects\tasks_info_dialogs\statistics</Filter>
     </ClCompile>

@@ -43,6 +43,7 @@ target_link_libraries(xr_3da
     xrMaterialSystem
     xrParticles
 )
+target_compile_definitions(xr_3da PRIVATE XRAY_HAS_VULKAN_RENDERER)
 
 if (WIN32)
     set_target_properties(xr_3da PROPERTIES WIN32_EXECUTABLE ON)
