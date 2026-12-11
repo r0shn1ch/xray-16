@@ -410,8 +410,13 @@ class DeferredPass
                          VkImageView projection = VK_NULL_HANDLE);
     void update_light_projection(VkDescriptorSet set, VkImageView projection, VkSampler sampler);
     bool water_set(uint32_t image_index, VkImageView refraction, VkImageView distortion_field, VkImageView depth,
-                   VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform, std::string &error);
+                             VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform, std::string &error,
+                             VkImageView reflection = VK_NULL_HANDLE);
     void release_water_sets();
+    bool initialize_water_reflection(VkRenderPass target, VkShaderModule vertex, VkShaderModule skin,
+        VkShaderModule fragment, std::string& error);
+    void release_water_reflection();
+    void set_water_reflection_lighting(const float* ambient, const float* hemi, const DeferredLight& light) const;
     bool weather_set(VkImageView sky_a, VkImageView sky_b, VkImageView clouds_a, VkImageView clouds_b,
                      VkImageView environment_a, VkImageView environment_b, VkSampler sampler, VkDescriptorSet &set,
                      const std::array<ShaderImageShape, 6>& image_shapes, std::string &error);
@@ -667,6 +672,9 @@ class DeferredPass
     std::unordered_map<VkDescriptorSet, std::array<ShaderImageShape, 6>> weather_image_shapes_;
     mutable std::unordered_map<VkDescriptorSet,
         std::unordered_map<VkDescriptorSetLayout, VkDescriptorSet>> weather_descriptor_variants_;
+    VkRenderPass water_reflection_pass_{};
+    VkPipeline water_reflection_{}, water_reflection_skin_{};
+    mutable std::array<float, 12> water_reflection_lighting_{};
     VkPipelineLayout geometry_layout_{}, skinned_layout_{}, light_layout_{}, weather_layout_{}, local_light_layout_{},
         water_layout_{};
     VkDescriptorSetLayout material_layout_{}, pose_layout_{}, gbuffer_layout_{}, weather_set_layout_{},

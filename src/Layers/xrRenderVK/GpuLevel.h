@@ -79,6 +79,9 @@ class GpuLevel
     VkDeviceAddress ray_scene_address() const { return ray_scene_.address(); }
     const LevelRayScene& ray_scene() const { return ray_scene_; }
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
+    std::optional<float> reflection_height(const float (&camera)[16], const float* eye) const;
+    bool record_reflection(const FrameRecordingContext& frame, const DeferredPass& pass,
+        const float (&projection)[16], const float* eye) const;
     bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
         const float (&sun_mvp)[16], uint32_t shadow_height, std::string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE,
@@ -441,6 +444,7 @@ class GpuLevel
     std::unordered_map<const IRenderVisual *, uint32_t> visual_indices_;
     uint64_t revision_{};
     bool has_water_{};
+    std::vector<uint32_t> reflection_surfaces_;
     mutable ResourceIssueCounter draw_failures_;
 };
 } // namespace xray::render::vulkan

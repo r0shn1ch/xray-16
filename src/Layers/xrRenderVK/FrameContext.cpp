@@ -2243,7 +2243,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                         using SampledPass = FrameRecordingContext::SampledPass;
                         const auto sampled_pass = static_cast<SampledPass>(pass);
                         const bool graphics_prepass = sampled_pass == SampledPass::HiZ ||
-                            (sampled_pass >= SampledPass::LocalShadowRaster && sampled_pass <= SampledPass::LocalShadowOverlay);
+                            (sampled_pass >= SampledPass::LocalShadowRaster && sampled_pass <= SampledPass::LocalShadowOverlay) ||
+                            sampled_pass == SampledPass::WaterReflection;
                         const uint32_t stage = graphics_prepass ? 0u :
                             sampled_pass >= SampledPass::PostprocessCopy ? 3u :
                             sampled_pass >= SampledPass::WaterCapture ? 2u :

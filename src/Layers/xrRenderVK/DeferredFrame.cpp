@@ -33,6 +33,40 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     context.gbuffer_input_producer_pass_ = frame.graphics_prepass_pass;
     context.depth_input_producer_pass_ = frame.graphics_prepass_pass;
     context.pass_->notify_frame_ready(frame.frame_index);
+    if (context.water_ && context.water_->reflection_pass())
+    {
+        auto& water = *context.water_;
+        auto& scene = context.water_uniform_;
+        const auto height = context.level_->reflection_height(scene.view_projection, scene.camera_position);
+        const auto revision = context.level_->revision();
+        float reflection_projection[16];
+        if (height && water.reflection_view(scene, *height, revision, reflection_projection))
+        {
+            frame.mark_pass(SampledPass::WaterReflection, 0);
+            FrameRecordingContext reflection;
+            if (water.begin_reflection(frame, reflection))
+            {
+                context.pass_->set_water_reflection_lighting(context.shadow_uniform_.ambient_color,
+                    context.shadow_uniform_.hemi_color, context.light_);
+                const float eye[]{scene.camera_position[0], 2.f * *height - scene.camera_position[1],
+                    scene.camera_position[2]};
+                const bool recorded = context.level_->record_reflection(reflection, *context.pass_,
+                    reflection_projection, eye);
+                if (recorded && context.shadow_models_)
+                    context.shadow_models_(reflection, reflection_projection, nullptr, context.shadow_models_data_);
+                water.end_reflection(frame, scene, reflection_projection, *height, revision);
+                if (!recorded)
+                {
+                    context.recorded_ = false;
+                    return;
+                }
+            }
+            frame.mark_pass(SampledPass::WaterReflection, 1);
+        }
+        water.initialize_reflection_sample(frame);
+        if (height)
+            water.use_reflection(scene, *height, revision);
+    }
     FrameRecordingContext compute_frame = frame;
     if (frame.compute_command_buffer)
     {

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/WaterTargets.h"
+#include "src/Layers/xrRenderVK/WaterReflectionMath.h"
 #include "vulkan_mock_device.h"
 
 #include <cassert>
@@ -94,6 +95,15 @@ void VKAPI_PTR barrier(VkCommandBuffer, VkPipelineStageFlags from, VkPipelineSta
 }
 int main()
 {
+    constexpr float identity[16]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f,
+        0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
+    float reflected[16]{};
+    assert(water_reflection_projection(identity, identity, .25f, reflected));
+    const auto reflect_y = [&](float y) { return reflected[5] * y + reflected[13]; };
+    const auto clip_z = [&](float y) { return reflected[6] * y + reflected[14]; };
+    assert(reflected[5] < 0.f && reflect_y(.55f) < reflect_y(.25f));
+    assert(clip_z(.24f) < 0.f && clip_z(.27f) > 0.f);
+
     FrameDispatch dispatch{};
     dispatch.create_image = image;
     dispatch.get_format_properties = formats;

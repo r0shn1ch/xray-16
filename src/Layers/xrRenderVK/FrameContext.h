@@ -208,7 +208,7 @@ struct FrameRecordingContext
         WaterCapture, WaterOverlay, RainForeground,
         PostprocessCopy, TemporalUpscale, Fsr3Upscale, Exposure, Bloom, SpatialFxaa, Composite, HiZ,
         LocalShadowRaster, LocalShadowOverlay, WaterSurface, TransparentParticles, RefractiveGlass,
-        PreGeometryParticles, LightGridPrepare, Count
+        PreGeometryParticles, LightGridPrepare, WaterReflection, Count
     };
     static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);
     static constexpr std::array<const char*, SampledPassCount> PassNames{
@@ -221,7 +221,7 @@ struct FrameRecordingContext
         "water-capture", "water-overlay", "rain-foreground",
         "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz",
         "local-shadow-raster", "local-shadow-overlay", "water-surface", "transparent-particles", "refractive-glass",
-        "pre-geometry-particles", "light-grid-prepare"};
+        "pre-geometry-particles", "light-grid-prepare", "water-reflection"};
     std::array<TimestampRange, SampledPassCount> pass_timestamps;
     PFN_vkCmdSetCheckpointNV cmd_set_checkpoint{};
     uint32_t checkpoint_frame{};

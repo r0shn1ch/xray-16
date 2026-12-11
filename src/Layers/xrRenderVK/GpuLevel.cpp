@@ -904,8 +904,18 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.terrain_scale = metadata.scale;
         if (mesh.single_detail)
             mesh.terrain_scale = metadata.scale;
+        std::string water_normal;
+        if (mesh.water && !mesh.glass)
+        {
+            water_normal = metadata.external_normal_texture;
+            string_path path;
+            // The stock water blender shares this normal map across its surface materials.
+            constexpr pcstr stock_water_normal = "water\\water_normal";
+            if (water_normal.empty() && FS.exist(path, "$game_textures$", stock_water_normal, ".dds"))
+                water_normal = stock_water_normal;
+        }
         const bool surface_roles = !model.lod_pairs && definition.role != MaterialDefinition::Role::Lod &&
-            (metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
+            (!water_normal.empty() || metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
              metadata.material != 1 || metadata.material_weight != 0.f || mesh.terrain ||
              (!mesh.pbr_texture.empty() || !mesh.metallic_texture.empty() ||
               !mesh.roughness_texture.empty() || !mesh.ao_texture.empty() ||
@@ -990,6 +1000,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             if (!metadata.external_normal_texture.empty())
                 names[15] = metadata.external_normal_texture;
             surface_map_flags = metadata.external_normal_texture.empty() ? 0u : SurfaceMapExternalNormal;
+            if (!water_normal.empty())
+            {
+                names[15] = water_normal;
+                surface_map_flags |= SurfaceMapExternalNormal;
+            }
             if (!mesh.terrain)
             {
                 if (!metadata.parallax_texture.empty())
@@ -1856,6 +1871,15 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     detail_meshes_ = std::move(prepared.detail_meshes_);
     visuals_ = std::move(prepared.visuals_);
     cull_bounds_ = level_hierarchy_bounds(visuals_);
+    for (uint32_t i = 0; i < visuals_.size(); ++i)
+    {
+        const auto& visual = visuals_[i];
+        if (visual.mesh < 0 || size_t(visual.mesh) >= meshes_.size())
+            continue;
+        const auto& mesh = meshes_[visual.mesh];
+        if (mesh.water && !mesh.glass && visual.bounds[4] - visual.bounds[1] < .24f)
+            reflection_surfaces_.push_back(i);
+    }
     // Mesh and fast-path sizes are fixed once this level's geometry is published.
     const auto mesh_bytes = [](const Mesh& mesh) {
         uint64_t bytes = mesh.vertex_bytes + mesh.index_bytes + mesh.cluster_index_bytes;
@@ -1991,6 +2015,69 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             return false;
     if (phase == GeometryPhase::OpaqueAndAlphaTest && !record_details(frame, pass, mvp))
         return false;
+    return true;
+}
+
+std::optional<float> GpuLevel::reflection_height(const float (&camera)[16], const float* eye) const
+{
+    const LevelSphereFrustum frustum(camera);
+    std::optional<float> height;
+    float best = 0.f;
+    for (uint32_t index : reflection_surfaces_)
+    {
+        const auto& box = visuals_[index].bounds;
+        const float plane = (box[1] + box[4]) * .5f;
+        if (eye[1] <= plane + .01f || !frustum.visible(box[6], box[7], box[8], box[9]))
+            continue;
+        const float dx = eye[0] - std::clamp(eye[0], box[0], box[3]);
+        const float dz = eye[2] - std::clamp(eye[2], box[2], box[5]);
+        const float dy = eye[1] - plane;
+        const float area = (box[3] - box[0]) * (box[5] - box[2]);
+        const float score = area / (1.f + dx * dx + dy * dy + dz * dz);
+        if (score > best)
+        {
+            best = score;
+            height = plane;
+        }
+    }
+    return height;
+}
+
+bool GpuLevel::record_reflection(const FrameRecordingContext& frame, const DeferredPass& pass,
+    const float (&projection)[16], const float* eye) const
+{
+    const LevelSphereFrustum frustum(projection);
+    const auto visit = [&](auto&& recurse, uint32_t index) -> bool {
+        if (index >= visuals_.size())
+            return false;
+        const auto& sphere = cull_bounds_[index];
+        if (!frustum.visible(sphere[0], sphere[1], sphere[2], sphere[3]))
+            return true;
+        const auto& visual = visuals_[index];
+        if (visual.mesh >= 0)
+        {
+            if (size_t(visual.mesh) >= meshes_.size())
+                return false;
+            const auto& mesh = meshes_[visual.mesh];
+            if (mesh.mode != SurfaceMode::Transparent && !mesh.secondary_opaque && mesh.material)
+            {
+                const float dx = sphere[0] - eye[0], dy = sphere[1] - eye[1], dz = sphere[2] - eye[2];
+                const float lod = lod_for_distance(sphere[3], dx * dx + dy * dy + dz * dz);
+                const auto window = select_slide_window(mesh.windows, lod, mesh.index_count);
+                if (window.index_count && !pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.index_buffer(),
+                        window.index_count, projection, mesh.material, mesh.mode == SurfaceMode::AlphaTest,
+                        mesh.first_index + window.offset, float(mesh.alpha_ref) / 255.f, mesh.first_vertex))
+                    return false;
+            }
+        }
+        for (uint32_t child : visual.children)
+            if (!recurse(recurse, child))
+                return false;
+        return true;
+    };
+    for (uint32_t root : roots_)
+        if (!visit(visit, root))
+            return false;
     return true;
 }
 
@@ -3977,6 +4064,7 @@ void GpuLevel::destroy()
     ray_diffuse_texture_names_.clear();
     ray_diffuse_texture_linear_.clear();
     has_water_ = false;
+    reflection_surfaces_.clear();
     detail_cull_.reset();
     detail_generate_.reset();
     detail_cell_cull_.reset();

@@ -2,6 +2,7 @@
 
 #include "FrameContext.h"
 #include "BufferResource.h"
+#include <chrono>
 
 namespace xray::render::vulkan
 {
@@ -13,9 +14,11 @@ struct alignas(16) WaterSceneUniform
     float fog_plane[4]{0.f, 0.f, 0.f, 1.f};
     float fog_color[3]{};
     float environment_blend{};
+    float reflection_projection[16]{};
+    float reflection_params[4]{}; // plane height, valid capture
 };
-static_assert(sizeof(WaterSceneUniform) == 176);
-// The opaque snapshot serves both water reflection and refraction. After
+static_assert(sizeof(WaterSceneUniform) == 256);
+// The opaque snapshot serves water refraction. After
 // transparent world rendering, particles reuse that snapshot and the field image.
 class WaterTargets
 {
@@ -27,6 +30,18 @@ public:
         FrameImagePool* image_pool = nullptr, VkRenderPass mask_pass = VK_NULL_HANDLE,
         const std::vector<VkImageView>& depth_views = {});
     bool write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error);
+    bool initialize_reflection(VkFormat depth_format, std::string& error);
+    bool reflection_view(const WaterSceneUniform& scene, float height, uint64_t revision,
+        float (&projection)[16]);
+    void use_reflection(WaterSceneUniform& scene, float height, uint64_t revision) const;
+    bool begin_reflection(const FrameRecordingContext& frame, FrameRecordingContext& reflection) const;
+    void end_reflection(const FrameRecordingContext& frame, const WaterSceneUniform& scene,
+        const float (&projection)[16], float height, uint64_t revision);
+    void invalidate_reflection() { reflection_valid_ = reflection_initialized_ = false; }
+    void initialize_reflection_sample(const FrameRecordingContext& frame);
+    void destroy_reflection();
+    VkRenderPass reflection_pass() const { return reflection_pass_; }
+    VkImageView reflection_image() const { return reflection_color_.view; }
     bool capture(VkCommandBuffer command, VkImage source, uint32_t index);
     bool capture_distortion(VkCommandBuffer command, VkImage source, uint32_t index);
     VkFramebuffer distortion_framebuffer(uint32_t index) const;
@@ -50,6 +65,9 @@ private:
         VkFramebuffer mask_framebuffer{};
     };
     bool make_image(Image& image, std::string& error, bool attachment = false);
+    bool make_image(Image& image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage,
+        VkImageAspectFlags aspect, std::string& error);
+    void release_image(Image& image);
     bool capture_images(VkCommandBuffer command, VkImage source, uint32_t index, bool distortion);
     VkDevice device_{};
     VkFormat format_{VK_FORMAT_UNDEFINED};
@@ -58,5 +76,14 @@ private:
     FrameDispatch vk_{};
     FrameImagePool* image_pool_{};
     std::vector<Target> targets_;
+    VkRenderPass reflection_pass_{};
+    VkFramebuffer reflection_framebuffer_{};
+    VkExtent2D reflection_extent_{};
+    Image reflection_color_, reflection_depth_;
+    std::chrono::steady_clock::time_point reflection_time_{};
+    float reflection_projection_[16]{}, reflection_eye_[3]{}, reflection_direction_[3]{};
+    float reflection_height_{};
+    uint64_t reflection_revision_{};
+    bool reflection_valid_{}, reflection_initialized_{};
 };
 }

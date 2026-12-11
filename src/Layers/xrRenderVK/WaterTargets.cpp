@@ -1,18 +1,29 @@
 #include "WaterTargets.h"
+#include "WaterReflectionMath.h"
+
+#include <algorithm>
+#include <cstring>
 
 namespace xray::render::vulkan
 {
 bool WaterTargets::make_image(Image& target, std::string& error, bool attachment)
 {
+    return make_image(target, format_, extent_, VK_IMAGE_USAGE_SAMPLED_BIT |
+        (attachment ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_TRANSFER_DST_BIT),
+        VK_IMAGE_ASPECT_COLOR_BIT, error);
+}
+
+bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage,
+    VkImageAspectFlags aspect, std::string& error)
+{
     VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image.imageType = VK_IMAGE_TYPE_2D;
-    image.format = format_;
-    image.extent = {extent_.width, extent_.height, 1};
+    image.format = format;
+    image.extent = {extent.width, extent.height, 1};
     image.mipLevels = image.arrayLayers = 1;
     image.samples = VK_SAMPLE_COUNT_1_BIT;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image.usage = VK_IMAGE_USAGE_SAMPLED_BIT |
-        (attachment ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    image.usage = usage;
     image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (image_pool_)
     {
@@ -42,8 +53,8 @@ bool WaterTargets::make_image(Image& target, std::string& error, bool attachment
     VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     view.image = target.image;
     view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view.format = format_;
-    view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view.format = format;
+    view.subresourceRange.aspectMask = aspect;
     view.subresourceRange.levelCount = view.subresourceRange.layerCount = 1;
     if (vk_.create_image_view(device_, &view, nullptr, &target.view) != VK_SUCCESS)
     { error = "cannot create water color view"; return false; }
@@ -111,6 +122,156 @@ bool WaterTargets::write_uniform(uint32_t index, const WaterSceneUniform& value,
 {
     return index < targets_.size() &&
         targets_[index].constants.write(0, &value, sizeof(value), error);
+}
+
+bool WaterTargets::initialize_reflection(VkFormat depth_format, std::string& error)
+{
+    destroy_reflection();
+    // A reduced raster is sufficient for the rough water surface. The opaque
+    // snapshot still uses full resolution for submerged geometry and glass.
+    reflection_extent_ = {std::max(1u, extent_.width / 3), std::max(1u, extent_.height / 3)};
+    constexpr auto color_format = VK_FORMAT_R8G8B8A8_UNORM;
+    const auto fail = [&](const char* reason) {
+        error = reason;
+        destroy_reflection();
+        return false;
+    };
+    if (!make_image(reflection_color_, color_format, reflection_extent_,
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, error) ||
+        !make_image(reflection_depth_, depth_format, reflection_extent_,
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, error))
+    {
+        destroy_reflection();
+        return false;
+    }
+    VkAttachmentDescription attachments[2]{};
+    attachments[0].format = color_format;
+    attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+    attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    attachments[1] = attachments[0];
+    attachments[1].format = depth_format;
+    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    const VkAttachmentReference color{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    const VkAttachmentReference depth{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &color;
+    subpass.pDepthStencilAttachment = &depth;
+    constexpr auto writes = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    // This image is reused across frame slots, on the graphics queue only.
+    const VkSubpassDependency dependencies[]{
+        {VK_SUBPASS_EXTERNAL, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | writes, writes,
+            VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, 0},
+        {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, 0}};
+    VkRenderPassCreateInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    pass.attachmentCount = 2;
+    pass.pAttachments = attachments;
+    pass.subpassCount = 1;
+    pass.pSubpasses = &subpass;
+    pass.dependencyCount = 2;
+    pass.pDependencies = dependencies;
+    if (vk_.create_render_pass(device_, &pass, nullptr, &reflection_pass_) != VK_SUCCESS)
+        return fail("cannot create water reflection pass");
+    const VkImageView views[]{reflection_color_.view, reflection_depth_.view};
+    VkFramebufferCreateInfo framebuffer{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    framebuffer.renderPass = reflection_pass_;
+    framebuffer.attachmentCount = 2;
+    framebuffer.pAttachments = views;
+    framebuffer.width = reflection_extent_.width;
+    framebuffer.height = reflection_extent_.height;
+    framebuffer.layers = 1;
+    if (vk_.create_framebuffer(device_, &framebuffer, nullptr, &reflection_framebuffer_) != VK_SUCCESS)
+        return fail("cannot create water reflection framebuffer");
+    error.clear();
+    return true;
+}
+
+bool WaterTargets::reflection_view(const WaterSceneUniform& scene, float height, uint64_t revision,
+    float (&projection)[16])
+{
+    if (!reflection_pass_ || !std::isfinite(height) || scene.camera_position[1] <= height)
+        return false;
+    const auto elapsed = std::chrono::steady_clock::now() - reflection_time_;
+    const float eye_shift = std::hypot(scene.camera_position[0] - reflection_eye_[0],
+        scene.camera_position[1] - reflection_eye_[1], scene.camera_position[2] - reflection_eye_[2]);
+    // Clip w carries the eye direction. TAA jitter only changes clip x/y.
+    const auto& camera = scene.view_projection;
+    const float alignment = reflection_direction_[0] * camera[3] + reflection_direction_[1] * camera[7] +
+        reflection_direction_[2] * camera[11];
+    const auto interval = std::chrono::milliseconds(eye_shift < .06f && alignment > .9999f ? 140 : 45);
+    if (reflection_valid_ && reflection_revision_ == revision && std::abs(height - reflection_height_) < .05f &&
+        eye_shift < 3.f && alignment > .975f && elapsed < interval)
+        return false;
+    if (!water_reflection_projection(scene.view_projection, scene.inverse_view_projection, height, projection))
+    {
+        invalidate_reflection();
+        return false;
+    }
+    return true;
+}
+
+void WaterTargets::use_reflection(WaterSceneUniform& scene, float height, uint64_t revision) const
+{
+    scene.reflection_params[1] = reflection_valid_ && reflection_revision_ == revision &&
+        std::abs(height - reflection_height_) < .05f && scene.camera_position[1] > height ? 1.f : 0.f;
+    scene.reflection_params[0] = reflection_height_;
+    std::copy_n(reflection_projection_, 16, scene.reflection_projection);
+}
+
+bool WaterTargets::begin_reflection(const FrameRecordingContext& frame, FrameRecordingContext& reflection) const
+{
+    if (!frame.command_buffer || !reflection_framebuffer_)
+        return false;
+    VkClearValue clear[2]{};
+    clear[1].depthStencil.depth = 1.f;
+    VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    begin.renderPass = reflection_pass_;
+    begin.framebuffer = reflection_framebuffer_;
+    begin.renderArea = {{0, 0}, reflection_extent_};
+    begin.clearValueCount = 2;
+    begin.pClearValues = clear;
+    vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    reflection = frame;
+    reflection.render_pass = reflection_pass_;
+    reflection.framebuffer = reflection_framebuffer_;
+    reflection.extent = reflection_extent_;
+    reflection.viewport_offset = {};
+    reflection.geometry_scissor.reset();
+    return true;
+}
+
+void WaterTargets::end_reflection(const FrameRecordingContext& frame, const WaterSceneUniform& scene,
+    const float (&projection)[16], float height, uint64_t revision)
+{
+    vk_.cmd_end_render_pass(frame.command_buffer);
+    std::copy_n(projection, 16, reflection_projection_);
+    std::copy_n(scene.camera_position, 3, reflection_eye_);
+    reflection_direction_[0] = scene.view_projection[3];
+    reflection_direction_[1] = scene.view_projection[7];
+    reflection_direction_[2] = scene.view_projection[11];
+    reflection_height_ = height;
+    reflection_revision_ = revision;
+    reflection_time_ = std::chrono::steady_clock::now();
+    reflection_valid_ = reflection_initialized_ = true;
+}
+
+void WaterTargets::initialize_reflection_sample(const FrameRecordingContext& frame)
+{
+    FrameRecordingContext reflection;
+    if (!reflection_initialized_ && begin_reflection(frame, reflection))
+    {
+        vk_.cmd_end_render_pass(frame.command_buffer);
+        reflection_initialized_ = true;
+    }
 }
 
 bool WaterTargets::capture(VkCommandBuffer command, VkImage source, uint32_t index)
@@ -184,24 +345,40 @@ VkImageView WaterTargets::distortion_field(uint32_t index) const
 VkBuffer WaterTargets::uniform(uint32_t index) const
 { return index < targets_.size() ? targets_[index].constants.handle() : VK_NULL_HANDLE; }
 
+void WaterTargets::release_image(Image& image)
+{
+    if (image.view) vk_.destroy_image_view(device_, image.view, nullptr);
+    if (image.image)
+    {
+        if (image_pool_) image_pool_->release(image.image);
+        else vk_.destroy_image(device_, image.image, nullptr);
+    }
+    if (image.memory) vk_.free_memory(device_, image.memory, nullptr);
+    image = {};
+}
+
+void WaterTargets::destroy_reflection()
+{
+    if (reflection_framebuffer_) vk_.destroy_framebuffer(device_, reflection_framebuffer_, nullptr);
+    if (reflection_pass_) vk_.destroy_render_pass(device_, reflection_pass_, nullptr);
+    release_image(reflection_depth_);
+    release_image(reflection_color_);
+    reflection_pass_ = VK_NULL_HANDLE;
+    reflection_framebuffer_ = VK_NULL_HANDLE;
+    invalidate_reflection();
+}
+
 void WaterTargets::destroy()
 {
+    destroy_reflection();
     if (device_)
         for (auto& target : targets_)
         {
             if (target.mask_framebuffer)
                 vk_.destroy_framebuffer(device_, target.mask_framebuffer, nullptr);
             target.constants.destroy();
-            for (Image* image : {&target.refraction, &target.field})
-            {
-                if (image->view) vk_.destroy_image_view(device_, image->view, nullptr);
-                if (image->image)
-                {
-                    if (image_pool_) image_pool_->release(image->image);
-                    else vk_.destroy_image(device_, image->image, nullptr);
-                }
-                if (image->memory) vk_.free_memory(device_, image->memory, nullptr);
-            }
+            release_image(target.refraction);
+            release_image(target.field);
         }
     targets_.clear();
     device_ = VK_NULL_HANDLE;

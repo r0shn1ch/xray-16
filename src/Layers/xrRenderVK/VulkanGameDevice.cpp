@@ -10,6 +10,7 @@
 #include "EmbeddedShaderFingerprint.h"
 #include "ShaderModule.h"
 #include "PostProcessShaders.h"
+#include "WaterShaders.h"
 #include "TransparentDrawOrder.h"
 #include "VulkanGameLightingMath.h"
 #include "VulkanSettings.h"
@@ -794,11 +795,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             physical.features.textureCompressionBC ? 1 : 0,
             physical.features.textureCompressionETC2 ? 1 : 0,
             physical.features.textureCompressionASTC_LDR ? 1 : 0);
-        for (uint32_t i = 0; i < frame.image_count(); ++i)
-            if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
-                                     targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
-                                     water_targets_.uniform(i), error))
-                goto failed;
+        if (!create_water_sets(error))
+            goto failed;
         ui_pass_.rebind_render_pass(frame.render_pass(), frame.overlay_render_pass(), frame.presentation_render_pass(),
             frame.composite_render_pass());
         if (!create_ui_scene_sets(error) || !create_postprocess(error))
@@ -1146,6 +1144,34 @@ bool VulkanGameDevice::create_forward_targets(std::string &error)
             release_forward_targets();
             return false;
         }
+    return true;
+}
+
+bool VulkanGameDevice::create_water_sets(std::string& error)
+{
+    const auto device = window_.device();
+    const auto get = window_.device_proc();
+    const auto& frame = window_.frame();
+    const ShaderModuleDispatch shaders{proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
+        proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
+    ShaderModule vertex, skin, fragment;
+    deferred_.release_water_reflection();
+    if (!water_targets_.initialize_reflection(frame.depth_format(), error) ||
+        !vertex.initialize(device, shaders, water_shaders::ReflectionVertex, sizeof(water_shaders::ReflectionVertex), error) ||
+        !skin.initialize(device, shaders, water_shaders::ReflectionSkinVertex, sizeof(water_shaders::ReflectionSkinVertex), error) ||
+        !fragment.initialize(device, shaders, water_shaders::ReflectionFragment, sizeof(water_shaders::ReflectionFragment), error) ||
+        !deferred_.initialize_water_reflection(water_targets_.reflection_pass(), vertex.handle(), skin.handle(),
+            fragment.handle(), error))
+    {
+        Msg("! [renderer-vulkan] planar water reflection unavailable: %s", error.c_str());
+        water_targets_.destroy_reflection();
+    }
+    for (uint32_t i = 0; i < frame.image_count(); ++i)
+        if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
+                targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
+                water_targets_.uniform(i), error, water_targets_.reflection_image()))
+            return false;
+    error.clear();
     return true;
 }
 
@@ -2548,6 +2574,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     }
     const auto discard_frame_history = [&] {
         level.discard_detail_interaction();
+        water_targets_.invalidate_reflection();
         // Shadow faces can be marked cached while recording the frame.
         local_shadows_.invalidate_cache();
         hiz_.reset_history();
@@ -3877,11 +3904,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         Msg("! [renderer-vulkan] VSM resources unavailable after resize: %s", error.c_str());
         error.clear();
     }
-    for (uint32_t i = 0; i < frame.image_count(); ++i)
-        if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
-                                 targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
-                                 water_targets_.uniform(i), error))
-            return false;
+    if (!create_water_sets(error))
+        return false;
     if (!create_forward_targets(error))
         return false;
     if (!create_postprocess(error))

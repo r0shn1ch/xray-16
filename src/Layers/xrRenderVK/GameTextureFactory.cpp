@@ -680,8 +680,9 @@ bool GameTextureFactory::surface_material(
             (i == 36 && (surface_map_flags & SurfaceMapParallax)) ||
             (i >= 37 && i < 41 && (terrain_map_flags & (1u << (20 + i - 37)))) ||
             (terrain_pbr_flag != 0u && (terrain_map_flags & terrain_pbr_flag) != 0u);
+        const bool linear_data = pbr_data || (i == 15 && (surface_map_flags & SurfaceMapExternalNormal));
         auto& request = requests[i];
-        request = {trim_texture_name(names[i].empty() ? names[0] : names[i]), pbr_data};
+        request = {trim_texture_name(names[i].empty() ? names[0] : names[i]), linear_data};
         const std::string& name = request.first;
         const auto previous = std::find(requests.begin(), requests.begin() + i, request);
         if (previous != requests.begin() + i)
@@ -692,7 +693,7 @@ bool GameTextureFactory::surface_material(
         }
         else
         {
-            if (!load(name, item.assets[i], error, false, pbr_data))
+            if (!load(name, item.assets[i], error, false, linear_data))
             {
                 error = "surface slot " + std::to_string(i) + " ('" + name + "'): " + error;
                 return false;
