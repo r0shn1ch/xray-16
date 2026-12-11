@@ -14,7 +14,7 @@
 #include "space_restriction_base.h"
 #include "xrEngine/profiler.h"
 #include "xrCore/xrDebug_macros.h"
-#include "xrCore/buffer_vector.h"
+#include <iterator>
 
 //const float dependent_distance = 100.f;
 
@@ -123,13 +123,10 @@ void CSpaceRestriction::merge_in_out_restrictions()
 
     if (m_in_space_restriction)
     {
-        buffer_vector<u32> temp_border(xr_alloca(m_in_space_restriction->border().size() * sizeof(u32)),
-            m_in_space_restriction->border().size(), m_in_space_restriction->border().begin(),
-            m_in_space_restriction->border().end());
-        temp_border.erase(std::remove_if(temp_border.begin(), temp_border.end(),
-                              CMergeInOutPredicate<false>(m_out_space_restriction, m_in_space_restriction)),
-            temp_border.end());
-        m_border.insert(m_border.end(), temp_border.begin(), temp_border.end());
+        const auto& in_border = m_in_space_restriction->border();
+        m_border.reserve(m_border.size() + in_border.size());
+        const CMergeInOutPredicate<false> covered(m_out_space_restriction, m_in_space_restriction);
+        std::remove_copy_if(in_border.begin(), in_border.end(), std::back_inserter(m_border), covered);
     }
 
     std::sort(m_border.begin(), m_border.end());

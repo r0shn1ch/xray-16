@@ -46,6 +46,7 @@ public:
     IC virtual bool shape() const;
     IC virtual bool default_restrictor() const;
     virtual Fsphere sphere() const;
+    void release_dependencies() override { m_restrictions.clear(); }
 #ifdef DEBUG
     void test_correctness();
 #endif

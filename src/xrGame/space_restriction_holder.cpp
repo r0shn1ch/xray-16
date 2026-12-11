@@ -14,74 +14,49 @@
 #include "space_restriction_shape.h"
 #include "space_restriction_composition.h"
 #include "restriction_space.h"
+#include <string_view>
 
 CSpaceRestrictionHolder::~CSpaceRestrictionHolder() { clear(); }
 void CSpaceRestrictionHolder::clear()
 {
-#ifndef XR_COMPILER_GCC // At least GCC call destructor of members at call parent destructor
+    // Compositions hold intrusive references to other bridges in this map.
+    // Drop those references while every bridge is still alive.
+    for (const auto& entry : m_restrictions)
+        entry.second->object().release_dependencies();
     delete_data(m_restrictions);
-#endif
     m_default_out_restrictions = "";
     m_default_in_restrictions = "";
 }
 
 shared_str CSpaceRestrictionHolder::normalize_string(shared_str space_restrictors)
 {
-    u32 n = xr_strlen(space_restrictors);
-    if (!n)
-        return ("");
+    if (!xr_strlen(space_restrictors))
+        return "";
 
-    // 1. parse the string, copying to temp buffer with leading zeroes, storing pointers in vector
-    pstr* strings = (pstr*)xr_alloca(MAX_RESTRICTION_PER_TYPE_COUNT * sizeof(pstr));
-    pstr* string_current = strings;
+    std::string_view remaining(space_restrictors.c_str());
+    auto comma = remaining.find(',');
+    if (comma == std::string_view::npos)
+        return space_restrictors;
 
-    pstr temp_string = (pstr)xr_alloca((n + 1) * sizeof(char));
-    LPCSTR I = space_restrictors.c_str();
-    pstr i = temp_string, j = i;
-    for (; *I; ++I, ++i)
+    xr_vector<std::string_view> names;
+    do
     {
-        if (*I != ',')
-        {
-            *i = *I;
-            continue;
-        }
+        names.push_back(remaining.substr(0, comma));
+        remaining.remove_prefix(comma + 1);
+        comma = remaining.find(',');
+    } while (comma != std::string_view::npos);
+    names.push_back(remaining);
+    std::sort(names.begin(), names.end());
 
-        *i = 0;
-        VERIFY(u32(string_current - strings) < MAX_RESTRICTION_PER_TYPE_COUNT);
-        *string_current = j;
-        ++string_current;
-        j = i + 1;
-    }
-    if (string_current == strings)
-        return (space_restrictors);
-
-    *i = 0;
-    VERIFY(u32(string_current - strings) < MAX_RESTRICTION_PER_TYPE_COUNT);
-    *string_current = j;
-    ++string_current;
-
-    // 2. sort the vector (svector???)
-    std::sort(strings, string_current, pred_str());
-
-    // 3. copy back to another temp string, based on sorted vector
-    pstr result_string = (pstr)xr_alloca((n + 1) * sizeof(char));
-    pstr pointer = result_string;
+    xr_string normalized;
+    normalized.reserve(xr_strlen(space_restrictors));
+    normalized.append(names.front().data(), names.front().size());
+    for (size_t i = 1; i < names.size(); ++i)
     {
-        pstr* I = strings;
-        pstr* E = string_current;
-        for (; I != E; ++I)
-        {
-            for (pstr i = *I; *i; ++i, ++pointer)
-                *pointer = *i;
-
-            *pointer = ',';
-            ++pointer;
-        }
+        normalized.push_back(',');
+        normalized.append(names[i].data(), names[i].size());
     }
-    *(pointer - 1) = 0;
-
-    // 4. finally, dock shared_str
-    return (result_string);
+    return normalized.c_str();
 }
 
 SpaceRestrictionHolder::CBaseRestrictionPtr CSpaceRestrictionHolder::restriction(shared_str space_restrictors)
@@ -177,19 +152,13 @@ void CSpaceRestrictionHolder::unregister_restrictor(CSpaceRestrictor* space_rest
     VERIFY(I != m_restrictions.end());
 
     CSpaceRestrictionBridge* bridge = (*I).second;
-    m_restrictions.erase(I);
-
-    if (try_remove_string(m_default_out_restrictions, restrictor_id))
-        on_default_restrictions_changed();
-    else
-    {
-        if (try_remove_string(m_default_in_restrictions, restrictor_id))
-            on_default_restrictions_changed();
-    }
-
     CSpaceRestrictionBase* composition = xr_new<CSpaceRestrictionComposition>(this, restrictor_id);
     bridge->change_implementation(composition);
-    m_restrictions.insert(std::make_pair(restrictor_id, bridge));
+    // Clients may look up this ID again while default restrictions are updated.
+    // Existing handles and new lookups must see the same bridge.
+    if (try_remove_string(m_default_out_restrictions, restrictor_id) ||
+        try_remove_string(m_default_in_restrictions, restrictor_id))
+        on_default_restrictions_changed();
 
     collect_garbage();
 }
