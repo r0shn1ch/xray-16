@@ -43,6 +43,7 @@ private:
 
 public:
     u8 m_space_restrictor_type;
+    bool m_restriction_registered = false;
 
 private:
     IC void actual(bool value) const;

@@ -380,6 +380,20 @@ int main()
     const auto challenger = local_shadow_rank_distance(3.86f * 3.86f, false);
     assert(local_shadow_rank_distance(3.91f * 3.91f, true) < challenger);
     assert(local_shadow_rank_distance(4.20f * 4.20f, true) > challenger);
+    assert(local_shadow_priority(true, false, 16.f, 0.f, false, 2) <
+        local_shadow_priority(false, true, 4.f, 0.f, true, 1));
+    // Two lamps can reach the camera, but the lamp toward the viewed
+    // geometry should receive the slot even when the other lamp is nearer.
+    assert(local_shadow_priority(true, true, 25.f, 4.5f, false, 2) <
+        local_shadow_priority(true, false, 9.f, -3.f, true, 1));
+    assert(local_shadow_priority(true, false, 25.f, 4.5f, false, 2) <
+        local_shadow_priority(true, false, 16.f, -3.f, true, 1));
+    assert(local_shadow_priority(true, false, 16.f, -3.f, true, 1) <
+        local_shadow_priority(true, false, 400.f, 20.f, false, 2));
+    assert(local_shadow_priority(true, false, 16.f, 0.f, false, 1) <
+        local_shadow_priority(true, false, 16.f, 0.f, false, 2));
+    LocalShadowBudget distant_visible{1, 0, 1};
+    assert(distant_visible.reserve(true, true, 400.f, 2.f, true) == 0);
     assert(slots.reserve(true, false, 400.f, 2.f) == -1); // distant point
     assert(slots.reserve(true, true, 4.f, 5.f) == 0);
     assert(slots.reserve(true, true, 9.f, 5.f) == -1);
@@ -439,8 +453,10 @@ int main()
     b[12] = .0002f;
     a[13] = -.0003f;
     b[13] = -.0004f;
-    stabilize_shadow_projection(a.data(), 1024);
-    stabilize_shadow_projection(b.data(), 1024);
+    a[14] = 10000.1f / 65535.f;
+    b[14] = 10000.3f / 65535.f;
+    stabilize_shadow_projection(a.data(), 1024, 65535);
+    stabilize_shadow_projection(b.data(), 1024, 65535);
     assert(a == b); // Small camera motion does not slide the shadow texel grid.
     b[12] += .002f;
     stabilize_shadow_projection(b.data(), 1024);

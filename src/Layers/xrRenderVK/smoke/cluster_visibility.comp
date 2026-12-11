@@ -53,7 +53,7 @@ layout(push_constant) uniform PushConstants
     vec4 cameraProjectionScale;
     // group first/count, cluster first/count
     uvec4 ranges;
-    // output first, first index base, vertex base, reserved
+    // output first, first index base, vertex base, orthographic LOD
     uvec4 draw;
     // target error bit pattern, chunk base, reserved
     uvec4 quality;
@@ -64,6 +64,9 @@ float projectedError(ClusterGroup group)
     float error = group.error;
     if (isnan(error) || isinf(error) || error < 0.0)
         return 3.402823e+38;
+
+    if (pc.draw.w != 0u)
+        return error * pc.cameraProjectionScale.w;
 
     vec3 delta = group.bounds.xyz - pc.cameraProjectionScale.xyz;
     float distanceToBounds = max(length(delta) - max(group.bounds.w, 0.0), 0.05);

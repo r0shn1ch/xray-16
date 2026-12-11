@@ -146,9 +146,8 @@ adb logcat -d -b crash -v threadtime > openxray-crash.txt
 adb pull /sdcard/STALKER/_appdata_/logs openxray-game-logs
 ```
 
-Replace `/sdcard/STALKER` with the directory selected in the launcher. Android
-session logs are named `android_<timestamp>_<pid>_<id>.log` and
-`activity_<timestamp>_<pid>_<id>.log`. Symbolicate a native crash with the
+Replace `/sdcard/STALKER` with the directory selected in the launcher.
+Symbolicate a native crash with the
 unstripped `libmain.so` from the exact APK build.
 
 ## Maintainer checks

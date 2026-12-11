@@ -59,6 +59,20 @@ public:
                !outside(cz, 4) && !outside(cw - cz, 5);
     }
 
+    bool visible_box(const float* center, const float* extent) const
+    {
+        const auto axis = [&](unsigned row, float sign, bool w) {
+            const float a = sign * matrix_[row] + (w ? matrix_[3] : 0.f);
+            const float b = sign * matrix_[row + 4] + (w ? matrix_[7] : 0.f);
+            const float c = sign * matrix_[row + 8] + (w ? matrix_[11] : 0.f);
+            const float d = sign * matrix_[row + 12] + (w ? matrix_[15] : 0.f);
+            return a * center[0] + b * center[1] + c * center[2] + d +
+                std::abs(a) * extent[0] + std::abs(b) * extent[1] + std::abs(c) * extent[2] >= 0.f;
+        };
+        return axis(0, 1.f, true) && axis(0, -1.f, true) && axis(1, 1.f, true) &&
+            axis(1, -1.f, true) && axis(2, 1.f, false) && axis(2, -1.f, true);
+    }
+
 private:
     std::array<float, 16> matrix_;
     std::array<float, 6> lengths_;

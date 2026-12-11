@@ -58,6 +58,18 @@ int main()
     slot.partitions = {{0}, {1}};
     MotionPlayback overridden(slots);
     MotionPlayback::Handle cycle{0, 0};
+    MotionPlayback one_shot(slots);
+    int cycle_completed = 0;
+    assert(one_shot.play(cycle, false, false, 1.f, [&] { ++cycle_completed; },
+        -1.f, -1.f, -1.f, true));
+    one_shot.advance(0.1f);
+    for (int step = 0; step < 20; ++step)
+        one_shot.advance(0.005f);
+    assert(cycle_completed == 1 && one_shot.active_count() == 1);
+    assert(one_shot.sample(0, a) && std::abs(a.translation[0] - 1.f) < 0.001f);
+    one_shot.stop_cycles();
+    one_shot.advance(0.2f);
+    assert(one_shot.active_count() == 0);
     assert(overridden.play(cycle, false, false, 1.f, {}, -1.f, -1.f, -1.f, false, 0, 1));
     overridden.advance(1.f / 30.f);
     assert(!overridden.sample(0, a) && overridden.sample(1, b));
@@ -66,6 +78,23 @@ int main()
     assert(overridden.active_count() == 0);
     // Replacing a mixed cycle must retire the old one. This previously kept
     // every cycle alive until the animation pool was full in long sessions.
+    MotionPlayback controlled(slots);
+    int track{}, copied_track{};
+    assert(controlled.play(cycle, false, false, 1.f, {}, -1.f, -1.f, -1.f, true, 0, 0, &track));
+    controlled.sync_track(&track, 1.f / 30.f, 1.f);
+    controlled.advance(0.5f);
+    assert(controlled.sample(0, a) && std::abs(a.translation[0] - 1.f) < 0.001f);
+    auto copied = controlled;
+    copied.rebind_track(&track, &copied_track);
+    copied.sync_track(&copied_track, 0.f, 1.f);
+    assert(copied.sample(0, a) && std::abs(a.translation[0]) < 0.001f);
+    assert(controlled.sample(0, a) && std::abs(a.translation[0] - 1.f) < 0.001f);
+    controlled.sync_track(&track, 0.5f / 30.f, 1.f);
+    controlled.advance(0.5f);
+    assert(controlled.sample(0, a) && std::abs(a.translation[0] - 0.5f) < 0.001f);
+    controlled.remove_track(&track);
+    assert(controlled.active_count() == 0);
+
     MotionPlayback cycling(slots);
     for (int i = 0; i < 400; ++i)
     {

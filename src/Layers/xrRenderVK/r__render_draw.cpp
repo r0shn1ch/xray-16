@@ -601,10 +601,6 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &frame, vo
             owner.models_recorded_ = false;
             return;
         }
-        if (timing.sampled)
-            Msg("[renderer-vulkan] particle.forward-upload frame=%u draws=%zu vertices=%zu pages=%zu cached-pages=%zu",
-                Device.dwFrame, particle_upload->draw_count(), particle_upload->vertices_used(),
-                particle_upload->pages_used(), particle_upload->cached_pages_used());
     }
     size_t particle_draw = 0;
     for (const TransparentDrawRef &draw : draws)
@@ -622,9 +618,12 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &frame, vo
         }
         else if (draw.particle)
         {
+            using SampledPass = FrameRecordingContext::SampledPass;
             auto &particle = owner.particle_draws_[draw.index];
+            frame.mark_checkpoint(SampledPass::TransparentParticles, 0);
             const bool recorded = particle_upload ? particle_upload->record(frame, owner.deferred_, particle_draw++) :
                 owner.record_particle_draw(frame, particle, GeometryPhase::Transparent, false, draw.priority);
+            frame.mark_checkpoint(SampledPass::TransparentParticles, 1);
             if (!recorded)
             {
                 owner.models_recorded_ = false;
@@ -814,7 +813,8 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, v
         if (!set)
             bound = VK_NULL_HANDLE;
         if (!set && !owner.deferred_.local_light_set(
-                        owner.local_shadows_.view(frame.image_index), owner.local_shadows_.sampler(),
+                        owner.local_shadows_.view(frame.image_index), owner.local_shadows_.cache_view(),
+                        owner.local_shadows_.sampler(),
                         owner.local_shadows_.uniform(frame.image_index),
                         VkDeviceSize(i) * owner.local_shadows_.uniform_stride(), sizeof(LocalLightUniform), set,
                         owner.model_error_, owner.local_projection_views_[i]))
@@ -924,58 +924,64 @@ void VulkanGameDevice::record_shadow_models(const FrameRecordingContext &frame, 
     Fmatrix light;
     std::memcpy(&light, vp, sizeof(light));
     const auto opening = frame.geometry_clip_bounds();
-    uint32_t outside_receivers = 0;
-    const bool audit_lod = frame.shadow_lod_view && vulkan_detailed_diagnostics() &&
-        vulkan_diagnostic_sample(Device.dwFrame) && Core.Params && std::strstr(Core.Params, "-vk-local-lod-audit");
-    for (auto &draw : owner.shadow_model_draws_)
+    const LevelSphereFrustum frustum(vp, opening ? &*opening : nullptr);
+    if (owner.shadow_caster_bounds_.size() != owner.shadow_model_draws_.size())
     {
-        if (draw.hud)
+        // Skinning bounds and model transforms are the same for every view
+        // of this frame. Cull before building an MVP for a face.
+        owner.shadow_caster_bounds_.clear();
+        owner.shadow_caster_bounds_.reserve(owner.shadow_model_draws_.size());
+        for (const auto& draw : owner.shadow_model_draws_)
+        {
+            Fsphere sphere{};
+            if (draw.skeleton)
+            {
+                draw.skeleton->CalculateBones();
+                sphere = draw.skeleton->dcast_RenderVisual()->getVisData().sphere;
+            }
+            else if (draw.has_shadow_sphere)
+            {
+                sphere.P.set(draw.shadow_sphere[0], draw.shadow_sphere[1], draw.shadow_sphere[2]);
+                sphere.R = draw.shadow_sphere[3];
+            }
+            Fmatrix world;
+            std::memcpy(&world, draw.world.data(), sizeof(world));
+            auto& bounds = owner.shadow_caster_bounds_.emplace_back();
+            world.transform_tiny(bounds.P, sphere.P);
+            // Bound the squared maximum scale, including a sheared basis.
+            const float ij = std::abs(world.i.dotproduct(world.j));
+            const float ik = std::abs(world.i.dotproduct(world.k));
+            const float jk = std::abs(world.j.dotproduct(world.k));
+            bounds.R = sphere.R * std::sqrt(std::max({world.i.square_magnitude() + ij + ik,
+                world.j.square_magnitude() + ij + jk, world.k.square_magnitude() + ik + jk}));
+        }
+    }
+    const float shadow_scale = orthographic_shadow_scale(vp, frame.extent.width, frame.extent.height);
+    for (size_t i = 0; i < owner.shadow_model_draws_.size(); ++i)
+    {
+        auto& draw = owner.shadow_model_draws_[i];
+        const auto& sphere = owner.shadow_caster_bounds_[i];
+        if (draw.hud || !frustum.visible(sphere.P.x, sphere.P.y, sphere.P.z, sphere.R) ||
+            (receivers && !receivers->visible(sphere.P.x, sphere.P.y, sphere.P.z, sphere.R)))
             continue;
+        float lod = draw.lod;
+        if (sphere.R > 0.f && std::isfinite(sphere.R))
+        {
+            if (shadow_scale > 0.f)
+                lod = sun_caster_lod(sphere.R, shadow_scale);
+            else if (frame.shadow_lod_view)
+            {
+                const auto& origin = frame.shadow_lod_view->origin;
+                Fvector light_position;
+                light_position.set(origin[0], origin[1], origin[2]);
+                lod = lod_for_distance(sphere.R, sphere.P.distance_to_sqr(light_position));
+            }
+        }
         Fmatrix world, mvp;
         std::memcpy(&world, draw.world.data(), sizeof(world));
         mvp.mul(light, world);
         float transform[16];
         std::memcpy(transform, &mvp, sizeof(mvp));
-        Fvector center;
-        float radius = 0.f;
-        float lod = draw.lod;
-        if (draw.skeleton)
-        {
-            draw.skeleton->CalculateBones();
-            const auto &sphere = draw.skeleton->dcast_RenderVisual()->getVisData().sphere;
-            center = sphere.P;
-            radius = sphere.R;
-        }
-        else if (draw.has_shadow_sphere)
-        {
-            center.set(draw.shadow_sphere[0], draw.shadow_sphere[1], draw.shadow_sphere[2]);
-            radius = draw.shadow_sphere[3];
-        }
-        if (radius > 0.f && std::isfinite(radius))
-        {
-            const LevelSphereFrustum frustum(transform, opening ? &*opening : nullptr);
-            if (!frustum.visible(center.x, center.y, center.z, radius))
-                continue;
-            if (receivers && !receivers->visible(draw.world.data(), center.x, center.y, center.z, radius))
-            {
-                ++outside_receivers;
-                continue;
-            }
-            if (frame.shadow_lod_view)
-            {
-                const auto& origin = frame.shadow_lod_view->origin;
-                Fvector world_center, light_position;
-                world.transform_tiny(world_center, center);
-                light_position.set(origin[0], origin[1], origin[2]);
-                const float scale = std::sqrt(std::max({
-                    world.i.square_magnitude(), world.j.square_magnitude(), world.k.square_magnitude()}));
-                lod = lod_for_distance(radius * scale, world_center.distance_to_sqr(light_position));
-                if (audit_lod && std::abs(lod - draw.lod) > .01f)
-                    Msg("[renderer-vulkan] local-shadow.model-lod frame=%u origin=(%.3f,%.3f,%.3f) "
-                        "center=(%.3f,%.3f,%.3f) camera=%.3f light=%.3f", Device.dwFrame,
-                        origin[0], origin[1], origin[2], world_center.x, world_center.y, world_center.z, draw.lod, lod);
-            }
-        }
         if (!draw.model->record_shadow(frame, owner.deferred_, transform, draw.skeleton, owner.model_error_,
                 lod, draw.world.data()))
         {
@@ -983,8 +989,6 @@ void VulkanGameDevice::record_shadow_models(const FrameRecordingContext &frame, 
             return;
         }
     }
-    if (receivers && Device.dwFrame % 300 == 0)
-        Msg("[renderer-vulkan] shadow.receivers frame=%u models-culled=%u", Device.dwFrame, outside_receivers);
 }
 
 bool VulkanGameDevice::record_vsm_shadow_models(const FrameRecordingContext &frame, const float *vp,

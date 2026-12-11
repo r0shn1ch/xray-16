@@ -145,7 +145,6 @@
 	<string id="st_vk_direct_composite"><text>Прямой вывод</text></string>
 	<string id="st_vk_lean_composite"><text>Лёгкий композит</text></string>
 	<string id="st_vk_indirect_batch"><text>Indirect-группы</text></string>
-	<string id="st_vk_lua_scan"><text>LuaJIT userdata</text></string>
 	<string id="st_vk_bindless"><text>Bindless</text></string>
 	<string id="st_vk_paired_hiz"><text>Парный Hi-Z</text></string>
 	<string id="st_vk_model_lod"><text>LOD моделей</text></string>

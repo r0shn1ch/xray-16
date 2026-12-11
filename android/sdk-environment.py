@@ -34,6 +34,7 @@ JDK_SHA256 = {
     ("mac", "aarch64"): "2a88ccb044a8fb00957be93245da6357c11b55717511509d147cbcc5d93b2109",
 }
 BUILD = Path(__file__).resolve().parents[1] / "build"
+INSTALLED_ONLY = os.environ.get("XRAY_DEPENDENCIES_INSTALLED_ONLY") == "ON"
 
 
 def download_archive(url, archive, expected):
@@ -91,6 +92,8 @@ def java_home():
     cache = BUILD / "jdk" / f"{host}-{architecture}-{JDK_RELEASE}"
     if accepts_jdk(cache):
         return cache
+    if INSTALLED_ONLY:
+        raise RuntimeError("No compatible JDK is installed. Set JAVA_HOME to JDK 17–23.")
     cache.parent.mkdir(parents=True, exist_ok=True)
     extension = "zip" if host == "windows" else "tar.gz"
     version = JDK_RELEASE.replace("+", "_")
@@ -154,7 +157,7 @@ def android_environment(native_only):
     apk_tool = "zipalign.exe" if windows else "zipalign"
     configured_ndk = os.environ.get("ANDROID_NDK_HOME") or os.environ.get("ANDROID_NDK_ROOT")
     ndk = Path(configured_ndk).resolve() if configured_ndk else root / "ndk" / NDK
-    if not (ndk / "build/cmake/android.toolchain.cmake").is_file():
+    if not INSTALLED_ONLY and not (ndk / "build/cmake/android.toolchain.cmake").is_file():
         ndk = root / "ndk" / NDK
 
     required = {f"ndk;{NDK}": ndk / "build/cmake/android.toolchain.cmake"}
@@ -165,6 +168,8 @@ def android_environment(native_only):
             f"build-tools;{BUILD_TOOLS}": root / "build-tools" / BUILD_TOOLS / apk_tool,
         })
     missing = [package for package, path in required.items() if not path.is_file()]
+    if missing and INSTALLED_ONLY:
+        raise RuntimeError(f"Missing Android SDK packages in {root}: " + ", ".join(missing))
     environment = {"ANDROID_HOME": root, "ANDROID_SDK_ROOT": root, "ANDROID_NDK_HOME": ndk}
     if missing or not native_only:
         java = java_home()
@@ -182,5 +187,9 @@ def android_environment(native_only):
 
 
 if __name__ == "__main__":
-    for name, value in android_environment("--native-only" in sys.argv).items():
+    try:
+        environment = android_environment("--native-only" in sys.argv)
+    except RuntimeError as error:
+        sys.exit(str(error))
+    for name, value in environment.items():
         print(f"export {name}={shlex.quote(value.as_posix())}")

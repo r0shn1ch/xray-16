@@ -64,7 +64,7 @@ ICF void load_function(T& func, cpcstr name)
 
 ICF void init_dbghelp()
 {
-    s_dbghelp = GetModuleHandleA("dbghelp.dll");
+    s_dbghelp = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!s_dbghelp)
     {
         Log("! [StackTraceBuilder] Failed to load dbghelp.dll");
@@ -101,6 +101,9 @@ StackTraceBuilder::StackTraceBuilder()
 {
     if (!s_dbghelp)
         init_dbghelp();
+    if (!symGetOptions || !symSetOptions || !symInitialize || !symCleanup || !stackWalk ||
+        !symGetModuleBase || !symGetSymFromAddr || !symGetLineFromAddr || !symFunctionTableAccess)
+        return;
 
     u32 dwOptions = symGetOptions();
     symSetOptions(dwOptions | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);

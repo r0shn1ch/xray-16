@@ -110,7 +110,7 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
     ShaderModule vertex, fragment, alpha_test_fragment, transparent_fragment, light_vertex, light_fragment, weather_fragment;
     ShaderModule multisampled_light_fragment, multisampled_weather_fragment;
     ShaderModule shadow_vertex, shadow_opaque, shadow_cutout, shadow_skin;
-    ShaderModule local_light, multisampled_local_light, water;
+    ShaderModule local_light, multisampled_local_light, water, water_environment;
     if (!vertex.initialize(device, shader_dispatch, deferred_shaders::GBufferVertex, sizeof(deferred_shaders::GBufferVertex), error) ||
         !fragment.initialize(device, shader_dispatch, deferred_shaders::GBufferFragment, sizeof(deferred_shaders::GBufferFragment), error) ||
         !alpha_test_fragment.initialize(device, shader_dispatch, deferred_shaders::GBufferAlphaTestFragment,
@@ -133,7 +133,9 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
         (local_shadow_pass && !multisampled_local_light.initialize(device, shader_dispatch,
             local_light_shaders::FragmentMsaa, sizeof(local_light_shaders::FragmentMsaa), error)) ||
         !water.initialize(device, shader_dispatch, water_shaders::Fragment,
-            sizeof(water_shaders::Fragment), error))
+            sizeof(water_shaders::Fragment), error) ||
+        !water_environment.initialize(device, shader_dispatch, water_shaders::EnvironmentFragment,
+            sizeof(water_shaders::EnvironmentFragment), error))
         return false;
     if (initial_dispatch)
     {
@@ -142,13 +144,13 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
                          shadow_pass, shadow_vertex.handle(), shadow_opaque.handle(), shadow_cutout.handle(),
                          local_shadow_pass, local_light.handle(), water.handle(), shadow_skin.handle(),
                          multisampled_light_fragment.handle(), multisampled_weather_fragment.handle(),
-                         multisampled_local_light.handle(), auxiliary_shadow_pass, color_lighting_pass))
+                         multisampled_local_light.handle(), auxiliary_shadow_pass, color_lighting_pass, water_environment.handle()))
             return false;
     }
     else if (!pass.rebuild_scene_pipelines(geometry_pass, light_pass, samples, vertex.handle(), fragment.handle(),
         alpha_test_fragment.handle(), transparent_fragment.handle(), light_vertex.handle(), light_fragment.handle(),
         weather_fragment.handle(), local_light.handle(), water.handle(), multisampled_light_fragment.handle(),
-        multisampled_weather_fragment.handle(), multisampled_local_light.handle(), error, color_lighting_pass))
+        multisampled_weather_fragment.handle(), multisampled_local_light.handle(), error, color_lighting_pass, water_environment.handle()))
         return false;
     if (!pass.initialize_rain_pipeline(vertex.handle(), transparent_fragment.handle(), error))
         return false;

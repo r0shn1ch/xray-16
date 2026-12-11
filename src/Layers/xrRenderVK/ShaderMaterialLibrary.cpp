@@ -290,6 +290,9 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
     // Deferred D_TREE alpha blending selects the base_aref shader and writes
     // depth. Treating its leaves as forward transparency makes the canopy
     // see-through and prevents it from occluding distant lights.
+    // Both foliage blenders use the classic deferred base_aref threshold.
+    if (alpha_ref < 0 && (cls == "D_STILL " || (cls == "D_TREE  " && blend)))
+        alpha_ref = 200;
     // CBlender_deffer_model only uses forward alpha blending when AREF < 16;
     // higher thresholds use the depth-writing deferred base_aref pass.
     const bool model_cutout = cls == "MODEL   " && blend && alpha_ref >= 16;

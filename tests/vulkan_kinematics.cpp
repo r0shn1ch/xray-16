@@ -88,6 +88,19 @@ int main()
 {
     Core.Initialize("vulkan_kinematics_test", nullptr, false);
     {
+        u8 first[] = {1, 2, 3};
+        u8 collision[] = {4, 5, 6};
+        constexpr u32 checksum = 1;
+        ref_smem<u8> a, duplicate, b;
+        a.create(checksum, sizeof(first), first);
+        duplicate.create(checksum, sizeof(first), first);
+        b.create(checksum, sizeof(collision), collision);
+        assert(a._get() == duplicate._get());
+        assert(a._get() != b._get() && a[0] == 1 && b[0] == 4);
+        g_pSharedMemoryContainer->clean();
+        assert(a[2] == 3 && b[2] == 6);
+    }
+    {
     GpuParticleCollisionInput collision_input;
     collision_input.nodes.resize(1); collision_input.dynamic_triangles.resize(1);
     bool collision_changed = false;

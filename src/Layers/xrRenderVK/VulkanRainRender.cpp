@@ -2,14 +2,12 @@
 #include "VulkanRainRender.h"
 #include "LevelVisibility.h"
 #include "VulkanGameDevice.h"
-#include "VulkanSettings.h"
 #include "xrEngine/Rain.h"
 #include "xrEngine/Environment.h"
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/device.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -80,17 +78,18 @@ void VulkanRainRender::load_splash()
         bounds.modify(Fvector().set(vertex.position[0], vertex.position[1], vertex.position[2]));
     bounds.getsphere(drop_bounds_.P, drop_bounds_.R);
     splash_ = std::move(mesh);
-    Msg("[renderer-vulkan] rain.impact mesh=dm/rain.dm texture=%s vertices=%zu indices=%zu",
-        splash_.texture.c_str(), splash_.vertices.size(), splash_.indices.size());
 }
 
 void VulkanRainRender::Render(CEffect_Rain& owner)
 {
     if (!g_pGamePersistent) return;
-    const float density = g_pGamePersistent->Environment().CurrentEnv.rain_density;
+    const auto& weather = g_pGamePersistent->Environment().CurrentEnv;
+    const float density = weather.rain_density;
     vertices_.clear();
     streak_count_ = impact_count_ = 0;
     if (!(density > EPS_L)) return;
+    color_ = color_rgba_f(weather.rain_color.x, weather.rain_color.y, weather.rain_color.z,
+        .5f * (1.f + density));
     if (!material_)
     {
         std::string error;
@@ -109,13 +108,9 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     const float half_streak_length = .5f * streak_length;
     const size_t count = static_cast<size_t>(std::clamp(
         1250.f * (1.f + density), 0.f, float(MaximumStreaks)));
-    using Clock = std::chrono::steady_clock;
-    const bool sample = vulkan_diagnostic_sample(Device.dwFrame);
-    const auto start = sample ? Clock::now() : Clock::time_point{};
     const Fvector birth_axis = CEffect_Rain::BirthAxis();
     if (owner.items.capacity() < count)
         owner.items.reserve(MaximumStreaks);
-    size_t births = count > owner.items.size() ? count - owner.items.size() : 0;
     while (owner.items.size() < count)
     {
         CEffect_Rain::Item item{};
@@ -130,7 +125,6 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     const auto* previous_impacts = owner.particle_active;
     std::memcpy(mvp_, &Device.mFullTransform, sizeof(mvp_));
     const LevelSphereFrustum frustum(mvp_);
-    size_t near_eye = 0, culled_streaks = 0;
     for (size_t i = 0; i < count; ++i)
     {
         auto& item = owner.items[i];
@@ -139,8 +133,6 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
             if (item.dwTime_Life && item.dwTime_Hit == item.dwTime_Life)
                 owner.Hit(item.Phit, float(now - item.dwTime_Hit) * .001f);
             owner.Born(item, radius, birth_axis);
-            if (sample)
-                ++births;
         }
         const float step = item.fSpeed * rain_delta;
         // End the streak at its own roof or ground collision, even if the
@@ -162,22 +154,18 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
         Fvector center;
         center.mad(item.P, item.D, -half_streak_length);
         if (!frustum.visible(center.x, center.y, center.z, half_streak_length + streak_half_width))
-        {
-            ++culled_streaks;
             continue;
-        }
         Fvector tail;
         tail.mad(item.P, item.D, -streak_length);
         Fvector view, right;
-        view.sub(item.P, eye).normalize_safe();
-        right.crossproduct(view, item.D).normalize_safe();
+        // The classic renderer keeps the cross-product length so a
+        // streak viewed end-on narrows instead of remaining a full-width card.
+        view.sub(center, eye).normalize_safe();
+        right.crossproduct(view, item.D);
         if (right.square_magnitude() < EPS_L) continue;
         quad(tail, item.P, right, streak_half_width);
-        if (sample && item.P.y < eye.y + 6.f)
-            ++near_eye;
     }
 
-    const auto streak_end = sample ? Clock::now() : Clock::time_point{};
     auto* particle = owner.particle_active;
     bool advance_time = false;
     while (particle)
@@ -213,17 +201,6 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
         }
         particle = next;
     }
-    if (sample)
-    {
-        const auto end = Clock::now();
-        Msg("[renderer-vulkan] rain.particles density=%.3f camera-y=%.3f streaks=%zu splashes=%zu "
-            "near-eye=%zu step-ms=%.0f culled-streaks=%zu vertex-bytes=%zu frame=%u",
-            density, Device.vCameraDirection.y, size_t(streak_count_), size_t(impact_count_),
-            near_eye, rain_delta * 1000.f, culled_streaks, vertices_.size() * sizeof(RainVertex), Device.dwFrame);
-        Msg("[renderer-vulkan] rain.cpu frame=%u births=%zu streaks=%.3f impacts=%.3f",
-            Device.dwFrame, births, std::chrono::duration<double, std::milli>(streak_end - start).count(),
-            std::chrono::duration<double, std::milli>(end - streak_end).count());
-    }
     if (vertices_.empty()) return;
     device_.queue_rain(*this);
 }
@@ -233,10 +210,6 @@ bool VulkanRainRender::ensure(BufferResource& resource, size_t bytes,
 {
     if (resource.size() >= bytes) return true;
     const VkDeviceSize capacity = std::max<VkDeviceSize>(bytes, resource.size() ? resource.size() * 2 : 4096);
-    if (vulkan_detailed_diagnostics())
-        Msg("[renderer-vulkan] rain.buffer grow frame=%u type=%s old=%llu requested=%zu capacity=%llu",
-            Device.dwFrame, usage == VK_BUFFER_USAGE_VERTEX_BUFFER_BIT ? "vertex" : "index",
-            static_cast<unsigned long long>(resource.size()), bytes, static_cast<unsigned long long>(capacity));
     return resource.initialize(device_.window().device(), capacity, usage,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, device_.window().physical().memory,
         device_.buffer_upload().buffer, error);
@@ -265,13 +238,8 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& erro
                 indices.push_back(Index(impact * impact_vertices + index));
 
         const size_t bytes = indices.size() * sizeof(Index);
-        if (!ensure(index_buffer, bytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, error) ||
-            !index_buffer.write(0, indices.data(), bytes, error))
-            return false;
-        if (vulkan_detailed_diagnostics())
-            Msg("[renderer-vulkan] rain.indices upload frame=%u bytes=%zu impact-capacity=%zu index-bits=%zu",
-                Device.dwFrame, bytes, impact_capacity, sizeof(Index) * 8);
-        return true;
+        return ensure(index_buffer, bytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, error) &&
+            index_buffer.write(0, indices.data(), bytes, error);
     };
     if (!(wide ? upload(uint32_t{}) : upload(uint16_t{})))
         return false;
@@ -287,9 +255,6 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& erro
     if (!ensure(texcoord_buffer, texcoord_bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) ||
         !texcoord_buffer.write(0, texcoords.data(), texcoord_bytes, error))
         return false;
-    if (vulkan_detailed_diagnostics())
-        Msg("[renderer-vulkan] rain.texcoords upload frame=%u bytes=%zu impact-capacity=%zu",
-            Device.dwFrame, texcoord_bytes, impact_capacity);
     buffers.indices = std::move(index_buffer);
     buffers.texcoords = std::move(texcoord_buffer);
     buffers.impact_capacity = impact_capacity;
@@ -300,17 +265,19 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& erro
 bool VulkanRainRender::record(const FrameRecordingContext& frame, std::string& error)
 {
     if (vertices_.empty()) return true;
-    if (!vertex_attributes_.handle())
-    {
-        // Both rain draws have one instance and use the same fixed shading attributes.
-        constexpr RainVertexAttributes attributes;
-        BufferResource buffer;
-        if (!ensure(buffer, sizeof(attributes), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) ||
-            !buffer.write(0, &attributes, sizeof(attributes), error))
-            return false;
-        vertex_attributes_ = std::move(buffer);
-    }
     auto& buffers = frames_[frame.frame_index % frames_.size()];
+    if (!buffers.attributes.handle() || buffers.color != color_)
+    {
+        RainVertexAttributes attributes;
+        attributes.baked[0] = uint8_t(color_get_R(color_));
+        attributes.baked[1] = uint8_t(color_get_G(color_));
+        attributes.baked[2] = uint8_t(color_get_B(color_));
+        attributes.baked[3] = uint8_t(color_get_A(color_));
+        if (!ensure(buffers.attributes, sizeof(attributes), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) ||
+            !buffers.attributes.write(0, &attributes, sizeof(attributes), error))
+            return false;
+        buffers.color = color_;
+    }
     const VkDeviceSize vertex_bytes = vertices_.size() * sizeof(RainVertex);
     if (!(ensure(buffers.vertices, vertex_bytes,
             VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) &&
@@ -319,7 +286,7 @@ bool VulkanRainRender::record(const FrameRecordingContext& frame, std::string& e
         return false;
 
     const auto vertices = buffers.vertices.handle();
-    const auto attributes = vertex_attributes_.handle();
+    const auto attributes = buffers.attributes.handle();
     const auto texcoords = buffers.texcoords.handle();
     const IndexBufferBinding indices{buffers.indices.handle(), buffers.index_type};
     auto& pass = device_.deferred();

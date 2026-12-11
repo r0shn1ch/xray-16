@@ -30,6 +30,23 @@ double dot3(const std::array<double, 4> &a, const std::array<double, 4> &b)
 }
 } // namespace
 
+std::array<float, 3> spot_shadow_up(const std::array<float, 3>& direction,
+    const std::array<float, 3>& right)
+{
+    // Match the basis used to project the spotlight texture. Changing the
+    // shadow axis at a vertical angle rotates the raster grid under the beam.
+    const std::array<float, 3> up{direction[1] * right[2] - direction[2] * right[1],
+        direction[2] * right[0] - direction[0] * right[2],
+        direction[0] * right[1] - direction[1] * right[0]};
+    const float length = std::hypot(up[0], up[1], up[2]);
+    if (std::isfinite(length) && length > 1e-5f)
+        return {up[0] / length, up[1] / length, up[2] / length};
+
+    // The projected right vector is undefined for a missing axis or one
+    // parallel to the beam. Choose a world axis with adequate separation.
+    return std::abs(direction[1]) < .9f ? std::array{0.f, 1.f, 0.f} : std::array{0.f, 0.f, 1.f};
+}
+
 LightScreenProjection::LightScreenProjection(const float (&matrix)[16])
 {
     for (size_t row = 0; row < rows_.size(); ++row)

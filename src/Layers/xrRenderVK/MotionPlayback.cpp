@@ -99,7 +99,7 @@ bool MotionPlayback::find(const std::string& name, bool fx, Handle& result) cons
 
 bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Finished finished,
     float accrue, float falloff, float speed, bool noloop, uint8_t channel,
-    uint16_t part_override)
+    uint16_t part_override, const void* track)
 {
     if (!slots_ || handle.slot >= slots_->size() ||
         handle.definition >= (*slots_)[handle.slot].definitions.size() ||
@@ -112,14 +112,16 @@ bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Fini
     const float replacement_falloff = falloff >= 0.f ? falloff : def.parameters[3];
     if (!fx)
         for (auto& prior : active_)
-            if (!prior.fx && prior.channel == channel &&
+            if (!prior.track && !prior.fx && prior.channel == channel &&
                 prior.part == part)
             {
                 if (!mixing || replacement_falloff <= 0.f) prior.weight = 0.f;
                 else prior.falloff = replacement_falloff;
                 prior.stopping = true;
             }
+    if (track) remove_track(track);
     Active state;
+    state.track = track;
     state.handle = handle;
     state.fx = fx;
     state.channel = channel;
@@ -135,11 +137,42 @@ bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Fini
     return true;
 }
 
+void MotionPlayback::sync_track(const void* track, float time, float weight)
+{
+    for (auto& active : active_)
+        if (active.track == track)
+        {
+            const auto& slot = (*slots_)[active.handle.slot];
+            const auto& clip = slot.clips[slot.definitions[active.handle.definition].motion];
+            const float final_sample = float(clip.frames > 0 ? clip.frames - 1 : 0) / 30.f;
+            active.time = std::clamp(time, 0.f, final_sample);
+            active.weight = weight;
+            break;
+        }
+}
+
+void MotionPlayback::remove_track(const void* track)
+{
+    active_.erase(std::remove_if(active_.begin(), active_.end(), [track](const Active& active) {
+        return active.track == track;
+    }), active_.end());
+}
+
+void MotionPlayback::rebind_track(const void* from, const void* to)
+{
+    for (auto& active : active_)
+        if (active.track == from)
+        {
+            active.track = to;
+            break;
+        }
+}
+
 void MotionPlayback::stop_cycles(uint16_t part, uint8_t channel_mask)
 {
     for (auto& active : active_)
     {
-        if (active.fx || !(channel_mask & (1u << active.channel))) continue;
+        if (active.track || active.fx || !(channel_mask & (1u << active.channel))) continue;
         if (part == UINT16_MAX || active.part == part) active.stopping = true;
     }
 }
@@ -147,17 +180,29 @@ void MotionPlayback::stop_cycles(uint16_t part, uint8_t channel_mask)
 void MotionPlayback::advance(float seconds)
 {
     if (!std::isfinite(seconds) || seconds < 0.f) return;
+    std::vector<Finished> completed;
     for (auto& active : active_)
     {
+        if (active.track) continue;
         const auto& slot = (*slots_)[active.handle.slot];
         const auto& def = slot.definitions[active.handle.definition];
         const float duration = slot.clips[def.motion].frames / 30.f;
-        active.time += seconds * active.speed;
+        if (!active.ended)
+            active.time += seconds * active.speed;
         if (active.time >= duration && active.stop_at_end)
         {
             active.time = duration > 1.f / 30.f ? duration - 1.f / 30.f : 0.f;
-            if (!active.stopping && active.finished) active.finished();
-            active.stopping = true;
+            if (!active.ended)
+            {
+                active.ended = true;
+                if (!active.stopping && active.finished)
+                    completed.push_back(std::move(active.finished));
+                // Base and overlay cycles hold the final pose until replaced.
+                // Effects and additive cycles fall off after completion.
+                if (!active.stopping && active.channel > 1)
+                    active.falloff = 2.f;
+                active.stopping |= active.fx || active.channel > 1;
+            }
         }
         else if (duration > 0.f && active.time >= duration)
             active.time = std::fmod(active.time, duration);
@@ -167,7 +212,10 @@ void MotionPlayback::advance(float seconds)
             active.weight = std::min(active.power, active.weight + seconds * active.accrue * active.power);
     }
     active_.erase(std::remove_if(active_.begin(), active_.end(),
-        [](const Active& active) { return active.stopping && active.weight <= 0.f; }), active_.end());
+        [](const Active& active) { return !active.track && active.stopping && active.weight <= 0.f; }), active_.end());
+    // Completion can start another motion on the same visual.
+    for (auto& callback : completed)
+        callback();
 }
 
 bool MotionPlayback::affects(const Active& active, uint16_t bone) const

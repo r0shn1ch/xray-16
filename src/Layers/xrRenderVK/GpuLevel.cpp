@@ -26,7 +26,6 @@
 #include "xrMaterialSystem/GameMtlLib.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -905,8 +904,18 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.terrain_scale = metadata.scale;
         if (mesh.single_detail)
             mesh.terrain_scale = metadata.scale;
+        std::string water_normal;
+        if (mesh.water && !mesh.glass)
+        {
+            water_normal = metadata.external_normal_texture;
+            string_path path;
+            // The stock water blender shares this normal map across its surface materials.
+            constexpr pcstr stock_water_normal = "water\\water_normal";
+            if (water_normal.empty() && FS.exist(path, "$game_textures$", stock_water_normal, ".dds"))
+                water_normal = stock_water_normal;
+        }
         const bool surface_roles = !model.lod_pairs && definition.role != MaterialDefinition::Role::Lod &&
-            (metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
+            (!water_normal.empty() || metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
              metadata.material != 1 || metadata.material_weight != 0.f || mesh.terrain ||
              (!mesh.pbr_texture.empty() || !mesh.metallic_texture.empty() ||
               !mesh.roughness_texture.empty() || !mesh.ao_texture.empty() ||
@@ -991,6 +1000,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             if (!metadata.external_normal_texture.empty())
                 names[15] = metadata.external_normal_texture;
             surface_map_flags = metadata.external_normal_texture.empty() ? 0u : SurfaceMapExternalNormal;
+            if (!water_normal.empty())
+            {
+                names[15] = water_normal;
+                surface_map_flags |= SurfaceMapExternalNormal;
+            }
             if (!mesh.terrain)
             {
                 if (!metadata.parallax_texture.empty())
@@ -1857,6 +1871,15 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     detail_meshes_ = std::move(prepared.detail_meshes_);
     visuals_ = std::move(prepared.visuals_);
     cull_bounds_ = level_hierarchy_bounds(visuals_);
+    for (uint32_t i = 0; i < visuals_.size(); ++i)
+    {
+        const auto& visual = visuals_[i];
+        if (visual.mesh < 0 || size_t(visual.mesh) >= meshes_.size())
+            continue;
+        const auto& mesh = meshes_[visual.mesh];
+        if (mesh.water && !mesh.glass && visual.bounds[4] - visual.bounds[1] < .24f)
+            reflection_surfaces_.push_back(i);
+    }
     // Mesh and fast-path sizes are fixed once this level's geometry is published.
     const auto mesh_bytes = [](const Mesh& mesh) {
         uint64_t bytes = mesh.vertex_bytes + mesh.index_bytes + mesh.cluster_index_bytes;
@@ -1995,6 +2018,69 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
     return true;
 }
 
+std::optional<float> GpuLevel::reflection_height(const float (&camera)[16], const float* eye) const
+{
+    const LevelSphereFrustum frustum(camera);
+    std::optional<float> height;
+    float best = 0.f;
+    for (uint32_t index : reflection_surfaces_)
+    {
+        const auto& box = visuals_[index].bounds;
+        const float plane = (box[1] + box[4]) * .5f;
+        if (eye[1] <= plane + .01f || !frustum.visible(box[6], box[7], box[8], box[9]))
+            continue;
+        const float dx = eye[0] - std::clamp(eye[0], box[0], box[3]);
+        const float dz = eye[2] - std::clamp(eye[2], box[2], box[5]);
+        const float dy = eye[1] - plane;
+        const float area = (box[3] - box[0]) * (box[5] - box[2]);
+        const float score = area / (1.f + dx * dx + dy * dy + dz * dz);
+        if (score > best)
+        {
+            best = score;
+            height = plane;
+        }
+    }
+    return height;
+}
+
+bool GpuLevel::record_reflection(const FrameRecordingContext& frame, const DeferredPass& pass,
+    const float (&projection)[16], const float* eye) const
+{
+    const LevelSphereFrustum frustum(projection);
+    const auto visit = [&](auto&& recurse, uint32_t index) -> bool {
+        if (index >= visuals_.size())
+            return false;
+        const auto& sphere = cull_bounds_[index];
+        if (!frustum.visible(sphere[0], sphere[1], sphere[2], sphere[3]))
+            return true;
+        const auto& visual = visuals_[index];
+        if (visual.mesh >= 0)
+        {
+            if (size_t(visual.mesh) >= meshes_.size())
+                return false;
+            const auto& mesh = meshes_[visual.mesh];
+            if (mesh.mode != SurfaceMode::Transparent && !mesh.secondary_opaque && mesh.material)
+            {
+                const float dx = sphere[0] - eye[0], dy = sphere[1] - eye[1], dz = sphere[2] - eye[2];
+                const float lod = lod_for_distance(sphere[3], dx * dx + dy * dy + dz * dz);
+                const auto window = select_slide_window(mesh.windows, lod, mesh.index_count);
+                if (window.index_count && !pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.index_buffer(),
+                        window.index_count, projection, mesh.material, mesh.mode == SurfaceMode::AlphaTest,
+                        mesh.first_index + window.offset, float(mesh.alpha_ref) / 255.f, mesh.first_vertex))
+                    return false;
+            }
+        }
+        for (uint32_t child : visual.children)
+            if (!recurse(recurse, child))
+                return false;
+        return true;
+    };
+    for (uint32_t root : roots_)
+        if (!visit(visit, root))
+            return false;
+    return true;
+}
+
 std::shared_ptr<const VsmCasterScene> GpuLevel::vsm_caster_scene() const
 {
     if (vsm_caster_scene_)
@@ -2029,10 +2115,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
 {
     auto command_batch = pass.geometry_batch();
     const auto lod_view = shadow_lod_view(frame);
-    const bool audit_lod = frame.shadow_lod_view && vulkan_detailed_diagnostics() &&
-        Core.Params && std::strstr(Core.Params, "-vk-local-lod-audit");
-    uint32_t audited_lods = 0, changed_lods = 0;
-    uint64_t light_lod_indices = 0, camera_lod_indices = 0;
+    const float shadow_scale = orthographic_shadow_scale(sun_mvp, frame.extent.width, frame.extent.height);
     const bool batch_static = receivers && pass.is_sun_shadow_pass(frame.render_pass) &&
         frame.frame_index < sun_shadow_commands_.size() && !sun_shadow_groups_.empty();
     if (batch_static)
@@ -2041,9 +2124,6 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
             group.commands.clear();
             group.triangles = 0;
         }
-    uint32_t outside_receivers = 0;
-    struct IndexCounts { uint64_t tested{}, culled{}; };
-    IndexCounts opaque_indices, cutout_indices, wind_indices;
     const auto draw_mesh = [&](uint32_t index) -> bool {
         if (index >= visuals_.size())
             return false;
@@ -2061,21 +2141,10 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                 const float dx = visual.bounds[6] - lod_view.origin[0];
                 const float dy = visual.bounds[7] - lod_view.origin[1];
                 const float dz = visual.bounds[8] - lod_view.origin[2];
-                const float lod = lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz);
+                const float lod = shadow_scale > 0.f ? sun_caster_lod(visual.bounds[9], shadow_scale) :
+                    lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz);
                 const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
                 const size_t window_index = select_slide_window_index(mesh.windows, lod);
-                if (audit_lod && mesh.windows.size() > 1)
-                {
-                    const float x = visual.bounds[6] - Device.vCameraPosition.x;
-                    const float y = visual.bounds[7] - Device.vCameraPosition.y;
-                    const float z = visual.bounds[8] - Device.vCameraPosition.z;
-                    const auto camera_window = select_slide_window_index(mesh.windows,
-                        lod_for_distance(visual.bounds[9], x * x + y * y + z * z));
-                    ++audited_lods;
-                    changed_lods += uint32_t(camera_window != window_index);
-                    light_lod_indices += window.index_count;
-                    camera_lod_indices += mesh.windows[camera_window].index_count;
-                }
                 const Mesh::ClusterWindow* window_cluster = window_index < mesh.cluster_lod_windows.size()
                     ? &mesh.cluster_lod_windows[window_index] : nullptr;
                 bool cluster_rendered = false;
@@ -2099,7 +2168,8 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                     if (!cluster_rendered)
                     {
                     const ClusterLodSelection selection = select_cluster_lod(
-                        window_cluster->data, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov);
+                        window_cluster->data, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov,
+                        shadow_scale);
                     if (selection.disposition == ClusterLodDisposition::FullyCulled)
                         cluster_rendered = true;
                     else if (selection.disposition == ClusterLodDisposition::UseClusters)
@@ -2159,7 +2229,8 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                     else
                     {
                         const ClusterLodSelection selection = select_cluster_lod(
-                            mesh.cluster_lod, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov);
+                            mesh.cluster_lod, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov,
+                            shadow_scale);
                         if (selection.disposition == ClusterLodDisposition::FullyCulled)
                         {
                             cluster_rendered = true;
@@ -2200,15 +2271,6 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                                 }
                                 return receivers->visible_box(box.center, extent);
                             });
-                        const uint32_t removed = window.index_count - shadow_window.index_count;
-                        auto& counts = mesh.mode == SurfaceMode::AlphaTest ? cutout_indices : opaque_indices;
-                        counts.tested += window.index_count;
-                        counts.culled += removed;
-                        if (base.tree_wave)
-                        {
-                            wind_indices.tested += window.index_count;
-                            wind_indices.culled += removed;
-                        }
                     }
                     const uint32_t first_index = mesh.first_index + shadow_window.offset;
                     if (shadow_window.index_count && batch_static && mesh.mode == SurfaceMode::Opaque && !base.tree_wave &&
@@ -2254,10 +2316,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                 if (!frustum.visible(sphere[0], sphere[1], sphere[2], radius))
                     return true;
                 if (receivers && !receivers->visible(sphere[0], sphere[1], sphere[2], radius))
-                {
-                    ++outside_receivers;
                     return true;
-                }
             }
             if (!draw_mesh(index))
                 return false;
@@ -2270,17 +2329,10 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
             if (!visit(visit, root))
                 return false;
     }
-    if (audit_lod)
-        Msg("[renderer-vulkan] local-shadow.lod frame=%u origin=(%.3f,%.3f,%.3f) fov=%.2f "
-            "tile=(%d,%d) progressive=%u changed=%u light-indices=%llu camera-indices=%llu",
-            Device.dwFrame, lod_view.origin[0], lod_view.origin[1], lod_view.origin[2], lod_view.fov,
-            frame.viewport_offset.x, frame.viewport_offset.y, audited_lods, changed_lods,
-            static_cast<unsigned long long>(light_lod_indices), static_cast<unsigned long long>(camera_lod_indices));
     if (batch_static)
     {
         auto& indirect = sun_shadow_commands_[frame.frame_index];
         VkDeviceSize offset = 0;
-        uint32_t meshes = 0, groups = 0;
         for (size_t key = 0; key < sun_shadow_groups_.size(); ++key)
         {
             const auto& group = sun_shadow_groups_[key];
@@ -2313,20 +2365,8 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                     return false;
                 offset += bytes;
             }
-            ++groups;
-            meshes += static_cast<uint32_t>(group.commands.size());
         }
-        if (Device.dwFrame % 300 == 0)
-            Msg("[renderer-vulkan] shadow.static-batches frame=%u meshes=%u groups=%u",
-                Device.dwFrame, meshes, groups);
     }
-    if (receivers && Device.dwFrame % 300 == 0)
-        Msg("[renderer-vulkan] shadow.receivers frame=%u level-branches-culled=%u opaque-indices-tested=%llu opaque-indices-culled=%llu "
-            "cutout-indices-tested=%llu cutout-indices-culled=%llu wind-indices-tested=%llu wind-indices-culled=%llu",
-            Device.dwFrame, outside_receivers, static_cast<unsigned long long>(opaque_indices.tested),
-            static_cast<unsigned long long>(opaque_indices.culled), static_cast<unsigned long long>(cutout_indices.tested),
-            static_cast<unsigned long long>(cutout_indices.culled), static_cast<unsigned long long>(wind_indices.tested),
-            static_cast<unsigned long long>(wind_indices.culled));
     return true;
 }
 
@@ -2757,15 +2797,24 @@ bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, std
         return false;
     const auto& batches=gpu_detail_batches_[frame.frame_index];
     const uint32_t first=static_cast<uint32_t>(frame.frame_index*(detail_meshes_.size()+1));
+    detail_bend_->begin(frame.command_buffer);
+    bool recorded = true;
     for (size_t model=0; model<batches.size(); ++model)
     {
         const auto& batch=batches[model];
         if (batch.count && !detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(model),
-                batch.instances,&batch.arguments,batch.count,field,error)) return false;
+                batch.instances,&batch.arguments,batch.count,field,error))
+        {
+            recorded = false;
+            break;
+        }
     }
     const auto count=transparent_detail_draws_[frame.frame_index].size();
-    return !count || detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(detail_meshes_.size()),
-        transparent_detail_instances_[frame.frame_index],nullptr,static_cast<uint32_t>(count),field,error);
+    if (recorded && count)
+        recorded = detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(detail_meshes_.size()),
+            transparent_detail_instances_[frame.frame_index],nullptr,static_cast<uint32_t>(count),field,error);
+    detail_bend_->end(frame.command_buffer);
+    return recorded;
 }
 
 bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16],
@@ -2873,19 +2922,7 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
     if (!detail_cull_->record(frame.command_buffer, dispatches, mvp, error, &selection))
         return false;
     if (regenerate)
-    {
         data.pending_inputs = inputs;
-        ++detail_generations_;
-    }
-    else
-        ++detail_cache_hits_;
-    if (Device.dwFrame % 300 == 0)
-    {
-        Msg("[renderer-vulkan] detail.placement-cache frame=%u cells=%u generations=%u hits=%u previous=%d descriptor-reuses=%llu",
-            Device.dwFrame, params.slot_count, detail_generations_, detail_cache_hits_, data.placed_inputs ? 1 : 0,
-            static_cast<unsigned long long>(detail_cull_->descriptor_reuses()));
-        detail_generations_ = detail_cache_hits_ = 0;
-    }
     return true;
 }
 
@@ -3221,14 +3258,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
     const auto &sphere = cull_bounds_[index];
     const float radius = wind_expanded_radius(sphere[3], cull_wind_extents_[index], pass.tree_wind_amplitude());
     if (frustum && !frustum->visible(sphere[0], sphere[1], sphere[2], radius))
-    {
-        static std::atomic<uint64_t> culled{0};
-        const uint64_t count = ++culled;
-        if (count <= 4 || count % 1048576 == 0)
-            Msg("[renderer-vulkan] level.frustum culled=%llu last-visual=%zu phase=%d",
-                static_cast<unsigned long long>(count), index, static_cast<int>(phase));
         return true;
-    }
 #if defined(XR_PLATFORM_ANDROID)
     if (Device.dwPrecacheFrame)
     {
@@ -3327,18 +3357,6 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                     WaveForm waveform = mesh.constant_waveforms[channel];
                     factor[channel] = waveform.Calculate(Device.fTimeGlobal);
                 }
-            // Water uses a dedicated pipeline, so validate its named
-            // material separately. Other draws resolve it as they record.
-            if (mesh.water)
-            {
-                std::string shader_error;
-                if (!pass.require_game_pipeline(vertex, fragment, mesh.mode, false, false, shader_error,
-                        first.shader_variant_hash))
-                {
-                    Msg("! Vulkan level: %s", shader_error.c_str());
-                    return false;
-                }
-            }
 #if defined(XR_PLATFORM_ANDROID)
             if (Device.dwPrecacheFrame)
             {
@@ -4046,6 +4064,7 @@ void GpuLevel::destroy()
     ray_diffuse_texture_names_.clear();
     ray_diffuse_texture_linear_.clear();
     has_water_ = false;
+    reflection_surfaces_.clear();
     detail_cull_.reset();
     detail_generate_.reset();
     detail_cell_cull_.reset();
@@ -4057,7 +4076,6 @@ void GpuLevel::destroy()
     detail_gpu_generation_failed_ = detail_cache_gpu_only_ = false;
     detail_generation_frames_ = {};
     detail_streaming_origin_.reset();
-    detail_generations_ = detail_cache_hits_ = 0;
     detail_generation_prototypes_.destroy();
     detail_ground_generation_ = 0;
     detail_ground_cache_.clear();

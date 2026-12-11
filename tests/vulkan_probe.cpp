@@ -145,6 +145,11 @@ extern "C" void* SDL_Vulkan_GetVkGetInstanceProcAddr()
     return nullptr;
 }
 
+extern "C" const char* SDL_GetError()
+{
+    return "SDL test loader error";
+}
+
 int main()
 {
     using xray::render::vulkan::probe_vulkan_loader;
@@ -208,6 +213,6 @@ int main()
     assert(probe_vulkan_loader(error, dispatch) && error.empty());
     assert(loads == 8 && unloads == 7 && destroyed_instances == 9);
 
-    assert(!probe_vulkan_loader(error) && !error.empty());
+    assert(!probe_vulkan_loader(error) && error.find("SDL test loader error") != std::string::npos);
     assert(sdl_loads == 1 && sdl_unloads == 0);
 }

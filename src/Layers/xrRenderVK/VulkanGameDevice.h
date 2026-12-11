@@ -22,6 +22,7 @@
 #include "Fsr3Upscaler.h"
 #include "LocalShadowTargets.h"
 #include "PipelineCache.h"
+#include "RenderPolicy.h"
 #include "ScreenCopyPass.h"
 #include "VulkanFontRender.h"
 #include "VulkanUIRender.h"
@@ -266,6 +267,7 @@ class VulkanGameDevice
     bool refresh_color_maps(std::string &error);
     bool update_rain_shadow_resolution(std::string &error);
     bool create_forward_targets(std::string &error);
+    bool create_water_sets(std::string& error);
     GBufferMsaaConfig negotiate_requested_msaa();
     bool initialize_gbuffer_targets(std::string& error, const GBufferMsaaConfig* preselected = nullptr);
     bool initialize_sun_shadow_targets(std::string& error);
@@ -436,22 +438,15 @@ class VulkanGameDevice
     {
         const VulkanLightSnapshot *light;
         float distance;
+        VkRect2D scissor;
+        bool volumetric;
+        bool shadow_visible{};
         int shadow_rank{-1};
     };
     std::vector<LightCandidate> light_candidates_;
-    std::vector<std::pair<float, LightCandidate*>> shadow_candidates_;
+    std::vector<std::pair<LocalShadowPriority, LightCandidate*>> shadow_candidates_;
     std::array<uint64_t, LocalShadowSlots> local_shadow_slot_lights_{};
-    struct DiagnosticShadowSlot
-    {
-        uint64_t id{};
-        uint32_t size{}, faces{};
-        bool visible{};
-        bool operator==(const DiagnosticShadowSlot& other) const
-        {
-            return id == other.id && size == other.size && faces == other.faces && visible == other.visible;
-        }
-    };
-    std::array<DiagnosticShadowSlot, LocalShadowSlots> diagnostic_shadow_slots_{};
+
     ResourceRetirement retired_{FrameContext::FramesInFlight};
     std::unordered_set<std::string> failed_light_projections_;
     std::unordered_map<std::string, VkImageView> light_projections_;
@@ -536,6 +531,7 @@ class VulkanGameDevice
     PipelineCache pipeline_cache_;
     std::vector<ModelDraw> model_draws_;
     std::vector<ModelDraw> shadow_model_draws_;
+    std::vector<Fsphere> shadow_caster_bounds_;
     std::unordered_multimap<const GpuModel *, size_t> shadow_draw_lookup_;
     std::vector<ParticleDraw> particle_draws_;
     std::array<ParticleForwardUpload, FrameContext::FramesInFlight> particle_forward_uploads_;

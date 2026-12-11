@@ -1,0 +1,234 @@
+<resources>
+    <string name="picked_folder">"Selected folder: "</string>
+    <string name="folder_uri">"The system picker selected a folder, but Android did not provide its direct path. "</string>
+    <string name="enter_path">"Enter the path manually. The engine requires a filesystem path."</string>
+    <string name="permission_granted">"File access granted."</string>
+    <string name="permission_denied">"File access denied. You can enable it in the app settings."</string>
+    <string name="version">"Version "</string>
+    <string name="game_profile">"Game profile"</string>
+    <string name="game_installation">"Game installation"</string>
+    <string name="choose_folder">"Choose folder"</string>
+    <string name="storage_access">"Configure file access"</string>
+    <string name="launch">"Launch"</string>
+    <string name="start_game">"Start game"</string>
+    <string name="stop_engine">"Stop running engine"</string>
+    <string name="ready">"Ready to configure."</string>
+    <string name="gamepad">"Enable gamepad"</string>
+    <string name="gamepad_help">"Play with a connected controller."</string>
+    <string name="touch">"Show touch controls"</string>
+    <string name="touch_help">"Use the stick to move and the buttons to fire, interact or open the inventory. "</string>
+    <string name="touch_look">"Drag anywhere away from the controls to look around."</string>
+    <string name="splash">"Show OpenXRay splash screen"</string>
+    <string name="splash_help">"Show the OpenXRay logo at startup."</string>
+    <string name="keep_awake">"Keep screen on while playing"</string>
+    <string name="keep_awake_help">"Keep the screen awake while the game is open, including during loading."</string>
+    <string name="immersive">"Android fullscreen"</string>
+    <string name="immersive_help">"Hide the Android system bars. Swipe in from the edge to bring them back."</string>
+    <string name="show_fps">"Show FPS"</string>
+    <string name="show_fps_help">"Show the frame rate in the corner of the screen."</string>
+    <string name="args_hint">"For example, -novtf"</string>
+    <string name="save_settings">"Save settings"</string>
+    <string name="saved_settings">"Settings saved."</string>
+    <string name="reset_settings">"Reset launcher settings"</string>
+    <string name="updates">"Updates"</string>
+    <string name="updates_help">"Check whether a new version of OpenXRay for Android is available. "</string>
+    <string name="updates_integrity">"The APK is verified using SHA-256 before installation."</string>
+    <string name="installed_version">"Installed version "</string>
+    <string name="check_updates">"Check for updates"</string>
+    <string name="checking_updates">"Checking published releases…"</string>
+    <string name="check_updates_failed">"Could not check for updates: "</string>
+    <string name="no_update">"You have the latest published version."</string>
+    <string name="available_version">"Available version "</string>
+    <string name="package_verification">"The APK will be verified using SHA-256 before installation."</string>
+    <string name="update_available">"Update available"</string>
+    <string name="install">"Install"</string>
+    <string name="later">"Later"</string>
+    <string name="allow_install">"Allow installation from OpenXRay. The download will begin when you return."</string>
+    <string name="install_permission_failed">"Android could not open installation permissions."</string>
+    <string name="downloading_update">"Downloading and verifying APK version "</string>
+    <string name="update_install_failed">"Could not install update: "</string>
+    <string name="apk_version">"APK version "</string>
+    <string name="verify_complete">" verified. Confirm the installation in Android."</string>
+    <string name="automatic_resolution">Auto</string>
+    <string name="auto_start_resolution">Auto (%1$d%%)</string>
+    <string name="resolution_percent">%1$d%% · %2$d × %3$d</string>
+    <string name="selected_profile">"Selected profile: "</string>
+    <string name="confirm_reset">"Reset launcher settings?"</string>
+    <string name="reset_scope">"The launcher will clear its saved paths and options. This keeps your game files, mods, "</string>
+    <string name="reset_scope_files">"fsgame.ltx and user.ltx intact."</string>
+    <string name="reset">"Reset"</string>
+    <string name="reset_done">"Launcher settings reset. Game files were kept."</string>
+    <string name="cancel">"Cancel"</string>
+    <string name="no_folder_picker">"The system folder picker is unavailable: "</string>
+    <string name="no_storage_permission_needed">"This Android version does not require separate all-files access."</string>
+    <string name="storage_already_granted">"All-files access is already granted."</string>
+    <string name="storage_settings_failed">"Android could not open file access settings: "</string>
+    <string name="storage_needed">"File access required"</string>
+    <string name="storage_help">"The game loads its STALKER files from the folder you select. "</string>
+    <string name="storage_help_android">"On Android 11 or later enable Allow access to manage all files for the app."</string>
+    <string name="open_settings">"Open settings"</string>
+    <string name="storage_pending">"Enable file access on the Game tab."</string>
+    <string name="bringing_game_forward">"Bringing the running game to the foreground…"</string>
+    <string name="resume_failed">"Could not return to the game: "</string>
+    <string name="invalid_args">"Invalid additional arguments: "</string>
+    <string name="starting_openxray">"Starting OpenXRay: "</string>
+    <string name="starting_engine">"OpenXRay: starting engine…"</string>
+    <string name="engine_start_failed">"Could not start the engine process: "</string>
+    <string name="openxray_start_failed">"OpenXRay: engine failed to start"</string>
+    <string name="dangling_escape">"a trailing backslash does not escape an argument"</string>
+    <string name="unclosed_quote">"unclosed quotation mark"</string>
+    <string name="reserved_arg">"reserved argument "</string>
+    <string name="grant_access_first">"Enable all-files access first."</string>
+    <string name="missing_game_path">"Choose a STALKER folder."</string>
+    <string name="unreadable_game_path">"The selected folder cannot be read."</string>
+    <string name="unwritable_game_path">"Could not write to STALKER/_appdata_: "</string>
+    <string name="renderer_data_failed">"Could not prepare renderer data."</string>
+    <string name="engine_data_failed">"Could not prepare engine data: "</string>
+    <string name="probe_remove_failed">"could not remove test file "</string>
+    <string name="path_is_file">" exists and is not a folder"</string>
+    <string name="path_create_failed">"could not create "</string>
+    <string name="all_files_access">"All-files access: "</string>
+    <string name="access_granted">"granted"</string>
+    <string name="access_required">"required"</string>
+    <string name="profile">"Profile: "</string>
+    <string name="profile_no_path">". Choose a folder for this profile."</string>
+    <string name="profile_path_unavailable">". The folder is missing or inaccessible."</string>
+    <string name="unwritable_saves">"The save folder is not writable."</string>
+    <string name="return_to_game">"Return to the running game"</string>
+    <string name="engine_already_stopped">"The engine process has already stopped."</string>
+    <string name="confirm_stop">"Stop the engine?"</string>
+    <string name="stop_warning">"This will close the game. Unsaved progress will be lost."</string>
+    <string name="stop">"Stop"</string>
+    <string name="stopping">"Stopping the engine…"</string>
+    <string name="stopped">"The engine has stopped."</string>
+    <string name="stop_failed">"The engine did not exit after being stopped."</string>
+    <string name="app_name">"OpenXRay Android"</string>
+    <string name="launcher_language">"Launcher language"</string>
+    <string name="game_language">"Game language"</string>
+    <string name="game_language_help">"The list shows the languages found in the game folder. In-game setting keeps the language saved by the game."</string>
+    <string name="vulkan_overrides">"Vulkan settings"</string>
+    <string name="override_modes_help">In-game setting reads user.ltx or the file specified with -ltx. If the file contains no value for an option, the game uses its default. Preset value follows the selected preset.</string>
+    <string name="as_in_game">"In-game setting"</string>
+    <string name="as_in_preset">"Preset value"</string>
+    <string name="setting_help">"About %1$s"</string>
+    <string name="launch_config_failed">"Could not prepare launch settings: %1$s"</string>
+    <string name="option_off">"Off"</string>
+    <string name="option_on">"On"</string>
+    <string name="metres">"%1$d m"</string>
+    <string name="percent">"%1$d%%"</string>
+    <string name="impact_low">"Low FPS impact"</string>
+    <string name="impact_medium">"Moderate FPS impact"</string>
+    <string name="impact_high">"High FPS impact"</string>
+    <string name="impact_variable">"FPS impact varies by device and scene"</string>
+    <string name="point_shadows">"Point-light shadows"</string>
+    <string name="point_shadows_help">"Sets how many lamps can use larger shadow maps. Other visible point lights use smaller maps. Zero turns off point-light shadows."</string>
+    <string name="spot_shadows">"Spotlight shadows"</string>
+    <string name="spot_shadows_help">"Sets how many spotlights can use larger shadow maps. Other visible spotlights use smaller maps. Zero turns off spotlight shadows."</string>
+    <string name="grass">"Grass distance"</string>
+    <string name="view_distance">Draw distance</string>
+    <string name="view_distance_help">A shorter distance draws fewer distant objects. This can noticeably raise FPS outdoors when rendering is the bottleneck. Indoors the difference is usually small.</string>
+    <string name="grass_help">"Sets how far away grass is drawn. A shorter distance can gain a few percent of FPS in grassy areas, but brings the visible edge of the grass closer."</string>
+    <string name="occlusion">"Ambient occlusion intensity"</string>
+    <string name="occlusion_help" formatted="false">"Darkens corners and the spots where objects meet floors or walls. Zero turns the effect off. That can gain around 10% FPS or more when lighting puts a heavy load on the GPU."</string>
+    <string name="ao_quality">"Ambient occlusion quality"</string>
+    <string name="ao_quality_help">"Higher quality gives smoother shading and costs more GPU time. Lower it if you want to keep ambient occlusion and recover some FPS. This setting has no effect when AO intensity is zero."</string>
+    <string name="antialiasing">"Anti-aliasing"</string>
+    <string name="antialiasing_help">"FXAA smooths jagged edges and usually costs a few percent of FPS or less. TAA reduces shimmer on fine detail in motion, but can soften the image."</string>
+    <string name="anisotropy">"Anisotropic filtering"</string>
+    <string name="anisotropy_help">"Keeps textures such as roads, floors and distant terrain sharp when viewed at an angle. The FPS cost is usually small."</string>
+    <string name="volumetric">"Volumetric lighting"</string>
+    <string name="volumetric_help">"Makes light beams visible in the air. Turning it off can recover a few percent of FPS when shafts cover much of the screen. Lamps and flashlights still light the scene."</string>
+    <string name="direct_composite">"Direct compositing"</string>
+    <string name="direct_composite_help">"Lets the game present the finished frame without an extra copy. The gain is usually small, up to a few percent. Effects that need the intermediate copy still use it."</string>
+    <string name="lean_composite">"Lean compositing"</string>
+    <string name="lean_composite_help">"Simplifies the final step of assembling the frame. It can speed things up slightly or lower FPS, depending on the device. Switch it back if the game runs worse."</string>
+    <string name="indirect_batch">"Indirect draw batching"</string>
+    <string name="indirect_batch_help">"Groups level draw commands to give the CPU less work. This can gain a few percent of FPS in a busy, CPU-limited scene. Expect little change if the GPU is the bottleneck."</string>
+    <string name="frame_generation">"FSR 3.1 frame generation"</string>
+    <string name="frame_generation_help">"Inserts interpolated frames between frames rendered by the game. Motion can look smoother without making the controls more responsive. If the game already stutters, frame generation can add lag and artifacts."</string>
+    <string-array name="tabs">
+        <item>"Game"</item>
+        <item>"Settings"</item>
+    </string-array>
+    <string-array name="game_labels">
+        <item>"Automatic"</item>
+        <item>"Shadow of Chernobyl"</item>
+        <item>"Clear Sky"</item>
+        <item>"Call of Pripyat"</item>
+    </string-array>
+    <string-array name="game_names">
+        <item>"Automatic"</item>
+        <item>"Shadow of Chernobyl"</item>
+        <item>"Clear Sky"</item>
+        <item>"Call of Pripyat"</item>
+    </string-array>
+    <string-array name="renderer_labels">
+        <item>"Automatic"</item>
+        <item>"OpenGL ES"</item>
+        <item>"Vulkan"</item>
+    </string-array>
+    <string-array name="graphics_labels">
+        <item>"In-game setting"</item>
+        <item>"Minimum"</item>
+        <item>"Low"</item>
+        <item>"Medium"</item>
+        <item>"High"</item>
+        <item>"Extreme"</item>
+    </string-array>
+    <string-array name="settings_sections">
+        <item>"Renderer"</item>
+        <item>"Graphics preset"</item>
+        <item>"3D resolution"</item>
+        <item>"Controls and display"</item>
+        <item>"Additional arguments"</item>
+    </string-array>
+    <string-array name="launcher_languages">
+        <item>"Русский"</item>
+        <item>"English"</item>
+    </string-array>
+    <string-array name="ao_quality_levels">
+        <item>"Automatic"</item>
+        <item>"Low"</item>
+        <item>"Medium"</item>
+        <item>"High"</item>
+        <item>"Ultra"</item>
+    </string-array>
+    <string name="update_newer_android">"This update requires a newer Android version."</string>
+    <string name="update_invalid_manifest">"The release contains invalid update data."</string>
+    <string name="update_missing_apk">"The release is missing the APK "</string>
+    <string name="update_read_release_failed">"Could not read the release information."</string>
+    <string name="update_no_sha">"SHA-256 is unavailable on this device."</string>
+    <string name="update_http">"The server returned HTTP "</string>
+    <string name="update_download_redirect">"The download redirected to an insecure address."</string>
+    <string name="update_size_mismatch">"The APK size does not match the update manifest."</string>
+    <string name="update_incomplete">"The APK download did not complete."</string>
+    <string name="update_bad_digest">"The APK checksum did not match. Installation was cancelled."</string>
+    <string name="update_replace_failed">"Could not replace the temporary APK."</string>
+    <string name="update_prepare_failed">"Could not prepare the APK for installation."</string>
+    <string name="update_github_http">"GitHub returned HTTP "</string>
+    <string name="update_response_redirect">"The response redirected to an insecure address."</string>
+    <string name="update_response_too_large">"The GitHub response is too large."</string>
+    <string name="update_https_required">"The update link must use HTTPS."</string>
+    <string name="update_bad_url">"The update link is invalid."</string>
+    <string name="renderer">"Renderer"</string>
+    <string name="renderer_help">"Choose how the game draws its graphics. If Vulkan gives you trouble, try OpenGL ES. The Vulkan options below apply only to that renderer."</string>
+    <string name="graphics_preset">"Graphics preset"</string>
+    <string name="graphics_preset_help">"Changes several settings at once, including texture quality, grass and shadows. A lower preset generally reduces GPU load. Individual overrides take priority."</string>
+    <string name="render_resolution">"3D resolution"</string>
+    <string name="render_resolution_help" formatted="false">"Changes the resolution of the 3D scene. Menus and the HUD stay sharp. Lowering the scale can improve FPS by tens of percent when the GPU is the bottleneck, at the cost of fine detail in the distance. Auto starts at 50% scale. On Vulkan you can then change it in the game\'s graphics menu."</string>
+    <string name="appearance">"Appearance"</string>
+    <string name="launcher_theme">"Theme"</string>
+    <string name="graphics">"Graphics"</string>
+    <string name="lighting_settings">"Lighting and shadows"</string>
+    <string name="image_settings">"Detail and effects"</string>
+    <string name="optimization_settings">"Vulkan optimizations"</string>
+    <string name="setting_selection">"%1$s. Current value: %2$s"</string>
+    <string-array name="launcher_themes">
+        <item>Dark</item>
+        <item>Light</item>
+        <item>System default</item>
+    </string-array>
+    <string name="as_in_game_with_value">"In-game setting (%1$s)"</string>
+    <string name="game_value_default">default</string>
+    <string name="game_config_unavailable">settings file unavailable</string>
+</resources>

@@ -96,6 +96,10 @@ void append_embedded_shader_fingerprint(PipelineCacheFingerprint& fingerprint)
     XRAY_HASH_SHADER("game.cutout.ps", game_shaders::CutoutFragment);
     XRAY_HASH_SHADER("game.transparent.ps", game_shaders::TransparentFragment);
     XRAY_HASH_SHADER("water.ps", water_shaders::Fragment);
+    XRAY_HASH_SHADER("water-environment.ps", water_shaders::EnvironmentFragment);
+    XRAY_HASH_SHADER("water-reflection.vs", water_shaders::ReflectionVertex);
+    XRAY_HASH_SHADER("water-reflection-skinned.vs", water_shaders::ReflectionSkinVertex);
+    XRAY_HASH_SHADER("water-reflection.ps", water_shaders::ReflectionFragment);
     XRAY_HASH_SHADER("weather.ps", weather_shaders::Fragment);
     XRAY_HASH_SHADER("weather.msaa.ps", weather_shaders::FragmentMsaa);
 #undef XRAY_HASH_SHADER

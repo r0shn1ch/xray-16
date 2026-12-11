@@ -10,9 +10,10 @@
 
 namespace xray::render::vulkan
 {
-constexpr uint32_t LocalShadowSlots = 4;
+constexpr uint32_t LocalShadowSlots = 24;
 constexpr uint32_t LocalShadowFaces = 6;
 constexpr uint32_t LocalShadowSize = 512;
+constexpr uint32_t LocalShadowMinSize = 128;
 constexpr float LocalShadowReceiverOffset = .005f; // metres toward the light
 constexpr uint32_t LocalLightCapacity = XRAY_VK_MAX_LOCAL_LIGHTS;
 
@@ -68,17 +69,17 @@ class LocalShadowTargets
     VkExtent2D face_extent(uint32_t slot, uint32_t face) const;
     bool initialize_layers(const FrameRecordingContext &frame, bool graph_managed_layouts = false);
     bool begin_face(const FrameRecordingContext &frame, uint32_t slot, uint32_t face,
-                    FrameRecordingContext &shadow_frame, bool cached = false, bool preserve = false,
+                    FrameRecordingContext &shadow_frame, bool cached = false,
                     bool graph_managed_layouts = false) const;
-    bool begin_cached_overlay(const FrameRecordingContext& frame, uint32_t slot, uint32_t face_count,
-        std::array<FrameRecordingContext, LocalShadowFaces>& faces, bool graph_managed_layouts = false) const;
+    bool begin_dynamic_atlas(const FrameRecordingContext& frame,
+        const std::array<uint32_t, LocalShadowSlots>& face_counts, FrameRecordingContext& atlas) const;
+    bool begin_dynamic_faces(const FrameRecordingContext& frame,
+        const std::array<uint32_t, LocalShadowSlots>& face_masks, FrameRecordingContext& atlas) const;
+    bool dynamic_face(const FrameRecordingContext& atlas, uint32_t slot, uint32_t face,
+        FrameRecordingContext& recording) const;
     bool cached_face(uint32_t slot, uint32_t face, const float *matrix) const;
     void remember_face(uint32_t slot, uint32_t face, const float *matrix);
     void commit_cache();
-    struct FaceRange { uint32_t first{}, count{}; };
-    using FaceRanges = std::array<FaceRange, LocalShadowSlots>;
-    bool copy_cached_faces(const FrameRecordingContext& frame, const FaceRanges& ranges,
-        bool graph_managed_layouts = false) const;
     bool caching() const
     {
         return cache_index_ != UINT32_MAX;
@@ -90,6 +91,10 @@ class LocalShadowTargets
     }
     void end(VkCommandBuffer command) const;
     VkImageView view(uint32_t image) const;
+    VkImageView cache_view() const
+    {
+        return caching() ? targets_[cache_index_].array_view : VK_NULL_HANDLE;
+    }
     VkImage image(uint32_t index) const
     {
         return index < image_count_ ? targets_[index].image : VK_NULL_HANDLE;
@@ -116,9 +121,7 @@ class LocalShadowTargets
     {
         return tile_pass_;
     }
-    VkRenderPass load_render_pass() const { return load_pass_; }
     VkRenderPass graph_render_pass() const { return graph_pass_; }
-    VkRenderPass graph_load_render_pass() const { return graph_load_pass_; }
     VkDeviceSize uniform_stride() const
     {
         return uniform_stride_;
@@ -141,7 +144,7 @@ class LocalShadowTargets
     bool tile_layout_valid_{};
     VkImageAspectFlags barrier_aspects_{VK_IMAGE_ASPECT_DEPTH_BIT};
     VkDevice device_{};
-    VkRenderPass pass_{}, tile_pass_{}, load_pass_{}, graph_pass_{}, graph_load_pass_{};
+    VkRenderPass pass_{}, tile_pass_{}, graph_pass_{};
     uint32_t image_count_{}, cache_index_{UINT32_MAX};
     std::array<uint64_t, LocalShadowSlots * LocalShadowFaces> cache_signatures_{};
     std::array<uint64_t, LocalShadowSlots * LocalShadowFaces> pending_cache_signatures_{};

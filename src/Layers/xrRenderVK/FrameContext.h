@@ -24,6 +24,7 @@ struct FrameDispatch
     PFN_vkGetSwapchainImagesKHR get_swapchain_images{};
     PFN_vkAcquireNextImageKHR acquire_next_image{};
     PFN_vkQueuePresentKHR queue_present{};
+    PFN_vkCmdSetCheckpointNV cmd_set_checkpoint{};
     PFN_vkCreateImageView create_image_view{};
     PFN_vkDestroyImageView destroy_image_view{};
     PFN_vkGetPhysicalDeviceFormatProperties get_format_properties{};
@@ -206,10 +207,26 @@ struct FrameRecordingContext
         LightingInlineForward, LightingScene,
         WaterCapture, WaterOverlay, RainForeground,
         PostprocessCopy, TemporalUpscale, Fsr3Upscale, Exposure, Bloom, SpatialFxaa, Composite, HiZ,
-        LocalShadowRaster, LocalShadowCopy, LocalShadowOverlay, Count
+        LocalShadowRaster, LocalShadowOverlay, WaterSurface, TransparentParticles, RefractiveGlass,
+        PreGeometryParticles, LightGridPrepare, WaterReflection, Count
     };
     static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);
+    static constexpr std::array<const char*, SampledPassCount> PassNames{
+        "sun-shadow", "detail-preparation", "gbuffer", "gbuffer-load", "gbuffer-drain",
+        "gbuffer-clear-albedo", "gbuffer-clear-normal", "gbuffer-clear-surface", "gbuffer-clear-depth",
+        "gbuffer-level", "gbuffer-details",
+        "gbuffer-visibility-resolve", "gbuffer-models", "gbuffer-store", "shadow-maps", "rain-shadow",
+        "depth-copy", "camera-motion", "object-motion", "individual-lights", "lighting-combine", "light-grid-shade",
+        "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store", "lighting-inline-forward", "lighting-scene",
+        "water-capture", "water-overlay", "rain-foreground",
+        "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz",
+        "local-shadow-raster", "local-shadow-overlay", "water-surface", "transparent-particles", "refractive-glass",
+        "pre-geometry-particles", "light-grid-prepare", "water-reflection"};
     std::array<TimestampRange, SampledPassCount> pass_timestamps;
+    PFN_vkCmdSetCheckpointNV cmd_set_checkpoint{};
+    uint32_t checkpoint_frame{};
+    static constexpr uintptr_t CheckpointPassBits = 7;
+    static_assert(SampledPassCount * 2 <= (uintptr_t{1} << CheckpointPassBits));
     PassBeginProbe* pass_begin_probe{};
     bool probe_mode(PassBeginProbeMode mode) const
     {
@@ -238,9 +255,20 @@ struct FrameRecordingContext
             (top + float(rect.extent.height)) * scale_y - 1.f};
     }
 
+    void mark_checkpoint(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE) const
+    {
+        if (!cmd_set_checkpoint)
+            return;
+        // The driver stores this opaque value without dereferencing it.
+        const uintptr_t marker = (uintptr_t{checkpoint_frame} << CheckpointPassBits) |
+            (static_cast<uintptr_t>(pass) * 2 + boundary);
+        cmd_set_checkpoint(commands ? commands : command_buffer, reinterpret_cast<const void*>(marker));
+    }
+
     void mark_pass(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE,
         VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) const
     {
+        mark_checkpoint(pass, boundary, commands);
         pass_timestamps[static_cast<size_t>(pass)].mark(commands ? commands : command_buffer, boundary, stage);
     }
 
@@ -456,6 +484,7 @@ public:
         std::optional<double> stage_ms;
         bool compute_queue{};
     };
+    void set_checkpoint_frame(uint32_t frame) { m_checkpoint_frame = frame; }
     void sample_gpu_passes(uint32_t frame, PassBeginProbeMode probe = PassBeginProbeMode::Off)
     {
         m_sample_gpu_passes_frame = frame;
@@ -563,6 +592,7 @@ private:
     uint32_t m_compute_queue_family = VK_QUEUE_FAMILY_IGNORED;
     uint32_t m_copy_queue_family = VK_QUEUE_FAMILY_IGNORED;
     FrameImageSharing m_frame_image_sharing{};
+    uint32_t m_checkpoint_frame{};
     FrameDispatch m_vk{};
     FrameDispatch m_native_vk{};
     FrameSwapchainCreateContext m_swapchain_context{};

@@ -234,7 +234,8 @@ class DeferredPass
                     VkShaderModule multisampled_weather_fragment = VK_NULL_HANDLE,
                     VkShaderModule multisampled_local_light_fragment = VK_NULL_HANDLE,
                     VkRenderPass auxiliary_shadow_pass = VK_NULL_HANDLE,
-                    VkRenderPass color_lighting_pass = VK_NULL_HANDLE);
+                    VkRenderPass color_lighting_pass = VK_NULL_HANDLE,
+                    VkShaderModule water_environment_fragment = VK_NULL_HANDLE);
     // Requires idle GPU and a rebuild of registered game shader pipelines when samples change.
     bool rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderPass light_pass, VkSampleCountFlagBits samples,
         VkShaderModule geometry_vertex, VkShaderModule geometry_fragment, VkShaderModule alpha_test_fragment,
@@ -242,7 +243,8 @@ class DeferredPass
         VkShaderModule weather_fragment, VkShaderModule local_light_fragment, VkShaderModule water_fragment,
         VkShaderModule multisampled_light_fragment, VkShaderModule multisampled_weather_fragment,
         VkShaderModule multisampled_local_light_fragment, std::string& error,
-        VkRenderPass color_lighting_pass = VK_NULL_HANDLE);
+        VkRenderPass color_lighting_pass = VK_NULL_HANDLE,
+        VkShaderModule water_environment_fragment = VK_NULL_HANDLE);
     bool material(VkImageView albedo, VkSampler sampler, VkDescriptorSet &set, std::string &error);
     bool lightmapped_material(VkImageView albedo, VkImageView lightmap, VkSampler sampler, VkDescriptorSet &set,
                               std::string &error, VkSampler lightmap_sampler = VK_NULL_HANDLE);
@@ -403,13 +405,18 @@ class DeferredPass
         if (frame_ready_)
             frame_ready_(slot);
     }
-    bool local_light_set(VkImageView shadow_array, VkSampler sampler, VkBuffer uniform, VkDeviceSize offset,
+    bool local_light_set(VkImageView shadow_array, VkImageView static_shadow_array, VkSampler sampler, VkBuffer uniform, VkDeviceSize offset,
                          VkDeviceSize range, VkDescriptorSet &set, std::string &error,
                          VkImageView projection = VK_NULL_HANDLE);
     void update_light_projection(VkDescriptorSet set, VkImageView projection, VkSampler sampler);
     bool water_set(uint32_t image_index, VkImageView refraction, VkImageView distortion_field, VkImageView depth,
-                   VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform, std::string &error);
+                             VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform, std::string &error,
+                             VkImageView reflection = VK_NULL_HANDLE);
     void release_water_sets();
+    bool initialize_water_reflection(VkRenderPass target, VkShaderModule vertex, VkShaderModule skin,
+        VkShaderModule fragment, std::string& error);
+    void release_water_reflection();
+    void set_water_reflection_lighting(const float* ambient, const float* hemi, const DeferredLight& light) const;
     bool weather_set(VkImageView sky_a, VkImageView sky_b, VkImageView clouds_a, VkImageView clouds_b,
                      VkImageView environment_a, VkImageView environment_b, VkSampler sampler, VkDescriptorSet &set,
                      const std::array<ShaderImageShape, 6>& image_shapes, std::string &error);
@@ -461,12 +468,7 @@ class DeferredPass
             rain_shadow_pass_ = rain_shadow_pass;
     }
     void set_rain_shadow_pass(VkRenderPass pass) { rain_shadow_pass_ = pass; }
-    void set_local_shadow_graph_passes(VkRenderPass clear_pass, VkRenderPass load_pass, VkRenderPass legacy_load_pass)
-    {
-        local_shadow_graph_pass_ = clear_pass;
-        local_shadow_graph_load_pass_ = load_pass;
-        local_shadow_load_pass_ = legacy_load_pass;
-    }
+    void set_local_shadow_graph_pass(VkRenderPass pass) { local_shadow_graph_pass_ = pass; }
     // Caller guarantees compatibility with the depth-only shadow render pass
     // (same depth format and sample count) and clears this before destroying it.
     void set_vsm_shadow_pass(VkRenderPass pass, VkRenderPass dynamic_pass = VK_NULL_HANDLE)
@@ -630,7 +632,7 @@ class DeferredPass
                       uint32_t offset = 80) const;
     VkDevice device_{};
     VkRenderPass geometry_pass_{}, light_pass_{}, shadow_pass_{}, local_shadow_pass_{},
-        local_shadow_load_pass_{}, local_shadow_graph_pass_{}, local_shadow_graph_load_pass_{}, vsm_shadow_pass_{},
+        local_shadow_graph_pass_{}, vsm_shadow_pass_{},
         vsm_dynamic_shadow_pass_{}, rain_shadow_pass_{}, overlay_pass_{};
     bool lighting_compatible(const FrameRecordingContext &frame) const
     {
@@ -643,7 +645,7 @@ class DeferredPass
     ShadowPipelines shadow_pipelines_, auxiliary_shadow_pipelines_;
     VkPipeline geometry_{}, alpha_test_{}, transparent_{}, hud_{}, lighting_{}, weather_pipeline_{},
         sunless_weather_pipeline_{},
-        local_light_pipeline_{}, water_pipeline_{}, rain_pipeline_{}, distortion_pipeline_{}, distortion_composite_{},
+        local_light_pipeline_{}, water_pipeline_{}, water_environment_pipeline_{}, rain_pipeline_{}, distortion_pipeline_{}, distortion_composite_{},
         multisampled_lighting_{}, multisampled_weather_pipeline_{}, multisampled_local_light_pipeline_{};
     struct ColorLightingPipelines
     {
@@ -670,6 +672,9 @@ class DeferredPass
     std::unordered_map<VkDescriptorSet, std::array<ShaderImageShape, 6>> weather_image_shapes_;
     mutable std::unordered_map<VkDescriptorSet,
         std::unordered_map<VkDescriptorSetLayout, VkDescriptorSet>> weather_descriptor_variants_;
+    VkRenderPass water_reflection_pass_{};
+    VkPipeline water_reflection_{}, water_reflection_skin_{};
+    mutable std::array<float, 12> water_reflection_lighting_{};
     VkPipelineLayout geometry_layout_{}, skinned_layout_{}, light_layout_{}, weather_layout_{}, local_light_layout_{},
         water_layout_{};
     VkDescriptorSetLayout material_layout_{}, pose_layout_{}, gbuffer_layout_{}, weather_set_layout_{},

@@ -101,6 +101,29 @@ Make sure to visit our [wiki](https://github.com/OpenXRay/xray-16/wiki):
 * [Build instructions for Windows](https://github.com/OpenXRay/xray-16/wiki/[EN]-How-to-build-and-setup-on-Windows).
 * [Build instructions for Linux and other platforms](https://github.com/OpenXRay/xray-16/wiki/%5BEN%5D-How-to-build-and-setup-on-Linux-and-MacOS).
 
+For the Vulkan release build, use `python tools/build-release.py windows` on
+Windows with Visual Studio's MSVC v143 x64 and Clang tools, CMake, Git and
+Python. The script restores the native dependencies and writes the executable,
+DLLs and engine assets to `build/windows/`. Launch `xr_3da.exe` with the game
+installation as its working directory. Use `-cop -renderer-vulkan` for Call of
+Pripyat.
+
+`python tools/build-release.py android` packages the ARM64 release APK in
+`build/`. On Windows, Git Bash and the x86-64 MinGW GCC and G++ toolchain are
+required for the Android build. Use `python tools/build-release.py windows android
+--dependencies download` to build both releases and download missing
+dependencies. See the [Android build instructions](android/README.md) for SDK and
+host tools.
+
+Use `--dependencies installed` to use only prepared dependencies. Clone with
+`--recurse-submodules` first. Use `--renderer-sources <directory>` for each parent
+directory containing the prepared `xray_*-src` trees, such as a prior CMake
+`_deps` directory. For Windows, set `VCPKG_ROOT` and use
+`--windows-deps-root <directory>` to select the installed vcpkg packages. For
+Android, set `ANDROID_SDK_ROOT`, `ANDROID_DEPS_PREFIX_ARM64`, `SDL2_ANDROID_HOME`,
+`XRAY_SLANG_ROOT_ARM64` and `GRADLE_BIN`. The Android build uses Gradle's local
+cache in this mode.
+
 The `dev` branch is the default and base branch for the project. It is used for development, and all pull requests should go there. But be aware that this branch sometimes may be broken, and we can only rarely do force pushes to this branch.
 
 The code base is based on X-Ray 1.6.02 that is used in S.T.A.L.K.E.R.: Call of Pripyat and it was greatly refactored.

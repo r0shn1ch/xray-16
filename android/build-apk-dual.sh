@@ -164,10 +164,27 @@ else
     project_dir=$(mktemp -d "$build_dir/gradle-project.XXXXXXXX")
 fi
 trap 'remove_path "$project_dir"' EXIT
+native_lib_dir="$project_dir/app/src/main/jniLibs/armeabi-v7a"
+native_lib_dir64="$project_dir/app/src/main/jniLibs/arm64-v8a"
+if [ "$armv7" = ON ]; then
+    mkdir -p "$native_lib_dir"
+    cp "$native_lib" "$native_lib_dir/libmain.so"
+    cp "${native_lib}.link.d" "${native_lib}.link.json" "$native_lib_dir/"
+fi
+if [ "$arm64" = ON ]; then
+    mkdir -p "$native_lib_dir64"
+    cp "$native_lib64" "$native_lib_dir64/libmain.so"
+    cp "${native_lib64}.link.d" "${native_lib64}.link.json" "$native_lib_dir64/"
+fi
+
 (
     set -- --prepare-project --project "$project_dir" --sdl-source "$sdl_dir"
-    if [ "$arm64" = ON ]; then set -- "$@" --version-header "$deps_prefix64/include/SDL2/SDL_version.h"; fi
-    if [ "$armv7" = ON ]; then set -- "$@" --version-header "$deps_prefix/include/SDL2/SDL_version.h"; fi
+    if [ "$arm64" = ON ]; then
+        set -- "$@" --version-header "$deps_prefix64/include/SDL2/SDL_version.h" --native-library "$native_lib_dir64/libmain.so"
+    fi
+    if [ "$armv7" = ON ]; then
+        set -- "$@" --version-header "$deps_prefix/include/SDL2/SDL_version.h" --native-library "$native_lib_dir/libmain.so"
+    fi
     python3 "$script_dir/apk/stage_sdl_java.py" "$@"
 )
 sed "s/abiFilters .armeabi-v7a./$abi_filters/" \
@@ -178,9 +195,8 @@ cp "$repo_dir/android/apk/app/src/main/AndroidManifest.xml" "$project_dir/app/sr
 mkdir -p "$project_dir/app/src/main/java/org/openxray/app"
 cp "$repo_dir/android/apk/app/src/main/java/org/openxray/app/"*.java \
     "$project_dir/app/src/main/java/org/openxray/app/"
-mkdir -p "$project_dir/app/src/main/res/values"
-cp "$repo_dir/android/apk/app/src/main/res/values/strings.xml" "$project_dir/app/src/main/res/values/strings.xml"
-cp "$repo_dir/android/apk/app/src/main/res/values/styles.xml" "$project_dir/app/src/main/res/values/styles.xml"
+mkdir -p "$project_dir/app/src/main/res"
+cp -R "$repo_dir/android/apk/app/src/main/res/." "$project_dir/app/src/main/res/"
 asset_root="$project_dir/app/src/main/assets"
 remove_path "$asset_root"
 mkdir -p "$asset_root/gamedata"
@@ -202,18 +218,12 @@ if [ -d "$asset_root/gamedata/gamedata" ]; then
     exit 1
 fi
 
-native_lib_dir="$project_dir/app/src/main/jniLibs/armeabi-v7a"
 if [ "$armv7" = ON ]; then
-    mkdir -p "$native_lib_dir"
-    cp "$native_lib" "$native_lib_dir/libmain.so"
     cp "$deps_prefix/lib/libopenal.so" "$native_lib_dir/libopenal.so"
     cp "$ndk_host/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so" \
         "$native_lib_dir/libc++_shared.so"
 fi
-native_lib_dir64="$project_dir/app/src/main/jniLibs/arm64-v8a"
 if [ "$arm64" = ON ]; then
-    mkdir -p "$native_lib_dir64"
-    cp "$native_lib64" "$native_lib_dir64/libmain.so"
     cp "$deps_prefix64/lib/libopenal.so" "$native_lib_dir64/libopenal.so"
     cp "$slang_root64/lib/libslang-compiler.so" "$native_lib_dir64/libslang-compiler.so"
     cp "$ndk_host/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
@@ -241,6 +251,14 @@ if [ "$arm64" = ON ] && [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARM64:-}" ]; then
     fi
     cp "$layer64" "$native_lib_dir64/libVkLayer_khronos_validation.so"
 fi
+
+python3 "$script_dir/apk/verify_native_dependencies.py" --readelf "$ndk_readelf" \
+    --sysroot "$ndk_host/sysroot" --gradle "$repo_dir/android/apk/app/build.gradle" \
+    "$project_dir/app/src/main/jniLibs"
+for abi in $abis; do
+    unlink "$project_dir/app/src/main/jniLibs/$abi/libmain.so.link.d"
+    unlink "$project_dir/app/src/main/jniLibs/$abi/libmain.so.link.json"
+done
 
 if [ ! -x "$ndk_strip" ]; then
     echo "Android NDK llvm-strip is required for APK packaging" >&2
@@ -291,11 +309,6 @@ python3 "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-vertex-variants.json" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-fragment-variants.json" \
     --apk "$apk"
-if ! unzip -p "$apk" assets/gamedata/openxray-bundle.sha256 | \
-    cmp - "$asset_root/gamedata/openxray-bundle.sha256"; then
-    echo "Gradle packaged stale engine gamedata fingerprint" >&2
-    exit 1
-fi
 if [ "$armv7" = ON ]; then
     python3 "$repo_dir/tools/check_android_vulkan_route.py" \
         --repo "$repo_dir" --sdl-root "$sdl_dir" --native-lib "$native_lib" \
@@ -330,32 +343,40 @@ if ! printf '%s\n' "$apk_badging" | grep -Fq "versionCode='$port_version_code' v
     echo "Gradle produced an APK with a stale launcher version (expected $port_version / $port_version_code)" >&2
     exit 1
 fi
-for abi in $abis; do
-    libdir="$project_dir/app/src/main/jniLibs/$abi"
-    for staged_library in "$libdir/"*.so; do
-        library=${staged_library##*/}
-        if ! unzip -p "$apk" "lib/$abi/$library" | cmp - "$libdir/$library"; then
-            echo "Gradle packaged a stale $abi/$library" >&2
-            exit 1
-        fi
-    done
-done
-packaged_abis=$(zipinfo -1 "$apk" | sed -n 's#^lib/\([^/]*\)/.*#\1#p' | sort -u)
-expected_abis=$(printf '%s\n' $abis | sort -u)
-if [ "$packaged_abis" != "$expected_abis" ]; then
-    echo "Gradle produced unexpected APK ABIs: $packaged_abis" >&2
-    exit 1
-fi
-if zipinfo -1 "$apk" | grep -q '^assets/gamedata/gamedata/'; then
-    echo "Gradle packaged a duplicate nested gamedata tree" >&2
-    exit 1
-fi
-duplicate_entries=$(zipinfo -1 "$apk" | sort | uniq -d)
-if [ -n "$duplicate_entries" ]; then
-    echo "Gradle produced duplicate APK entries:" >&2
-    echo "$duplicate_entries" >&2
-    exit 1
-fi
+python3 - "$apk" "$asset_root" "$project_dir/app/src/main/jniLibs" $abis <<'PY'
+from collections import Counter
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+apk, assets, native_libs = map(Path, sys.argv[1:4])
+expected_abis = set(sys.argv[4:])
+with ZipFile(apk) as archive:
+    entries = archive.namelist()
+    duplicates = sorted(name for name, count in Counter(entries).items() if count > 1)
+    if duplicates:
+        sys.exit("Gradle produced duplicate APK entries:\n" + "\n".join(duplicates))
+    if any(name.startswith("assets/gamedata/gamedata/") for name in entries):
+        sys.exit("Gradle packaged a duplicate nested gamedata tree")
+    packaged_abis = {name.split("/")[1] for name in entries if name.startswith("lib/") and name.count("/") >= 2}
+    if packaged_abis != expected_abis:
+        sys.exit("Gradle produced unexpected APK ABIs: " + ", ".join(sorted(packaged_abis)))
+
+    fingerprint = "gamedata/openxray-bundle.sha256"
+    if "assets/" + fingerprint not in entries or archive.read("assets/" + fingerprint) != (assets / fingerprint).read_bytes():
+        sys.exit("Gradle packaged stale engine gamedata fingerprint")
+    for abi in sorted(expected_abis):
+        for staged in sorted((native_libs / abi).glob("*.so")):
+            name = f"lib/{abi}/{staged.name}"
+            if name not in entries:
+                sys.exit(f"Gradle omitted {abi}/{staged.name}")
+            with archive.open(name) as packed, staged.open("rb") as source:
+                for block in iter(lambda: packed.read(1024 * 1024), b""):
+                    if block != source.read(len(block)):
+                        sys.exit(f"Gradle packaged a stale {abi}/{staged.name}")
+                if source.read(1):
+                    sys.exit(f"Gradle packaged a truncated {abi}/{staged.name}")
+PY
 
 if [ -n "${ANDROID_DEBUG_KEYSTORE:-}" ]; then
     debug_keystore=$ANDROID_DEBUG_KEYSTORE

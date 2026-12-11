@@ -1227,9 +1227,12 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
             const VkDrawIndexedIndirectCommand draw_args{3,1,0,0,0};
             require(bend_instances.write(0,blades,sizeof(blades),error) &&
                 indirect_instances.write(0,indirect_blades,sizeof(indirect_blades),error) &&
-                indirect_args.write(0,&draw_args,sizeof(draw_args),error) &&
+                indirect_args.write(0,&draw_args,sizeof(draw_args),error),error);
+            bend.begin(command);
+            require(
                 bend.record(command,0,bend_instances,nullptr,2,output,error) &&
                 bend.record(command,1,indirect_instances,&indirect_args,2,output,error),error);
+            bend.end(command);
             VkMemoryBarrier bend_host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             bend_host.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT; bend_host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
             vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,

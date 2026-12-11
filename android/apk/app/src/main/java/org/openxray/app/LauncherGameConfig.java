@@ -1,0 +1,108 @@
+package org.openxray.app;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+final class LauncherGameConfig {
+    private static final String CONFIG = "launcher-session";
+    private LauncherGameConfig() {}
+
+    static String[] prepare(File root, int profile, String preset, String language,
+                            Map<VulkanQualityOption, Integer> settings, String[] arguments) throws IOException {
+        boolean needsConfig = !preset.isEmpty() || !language.isEmpty();
+        for (VulkanQualityOption option : settings.keySet())
+            needsConfig |= settings.get(option) >= 0;
+        if (!needsConfig)
+            return arguments;
+
+        File appData = new File(root, "_appdata_");
+        String base = baseConfigName(arguments);
+        List<String> result = new ArrayList<>();
+        for (int i = 0; i < arguments.length; i++) {
+            if (arguments[i].equals("-ltx"))
+                i++; // Skip the filename already validated by baseConfigName.
+            else
+                result.add(arguments[i]);
+        }
+
+        File saved = baseConfig(root, base);
+        Map<String, String> savedOptions = readOptions(saved);
+
+        StringBuilder text = new StringBuilder();
+        if (saved.isFile())
+            text.append("cfg_load ").append(base).append('\n');
+        if (!preset.isEmpty())
+            text.append("_preset ").append(preset).append('\n');
+        for (Map.Entry<VulkanQualityOption, Integer> entry : settings.entrySet()) {
+            VulkanQualityOption option = entry.getKey();
+            int value = entry.getValue();
+            if (value >= 0) {
+                if (option == VulkanQualityOption.FRAME_GENERATION && value == 1)
+                    text.append("r_vk_upscaler FSR 3.1\n");
+                text.append(option.command).append(' ').append(option.consoleValue(value)).append('\n');
+            } else if (value == VulkanQualityOption.GAME && !preset.isEmpty()) {
+                String savedValue = savedOptions.get(option.command);
+                if (option.canRestoreAfterPreset(savedValue))
+                    text.append(option.command).append(' ').append(savedValue).append('\n');
+            }
+        }
+        if (!language.isEmpty() && GameLanguages.validCode(language))
+            text.append("g_language ").append(language).append('\n');
+
+        String name = CONFIG + "-" + profile;
+        File destination = new File(appData, name + ".ltx");
+        File temporary = File.createTempFile(name, ".tmp", appData);
+        try {
+            Files.write(temporary.toPath(), text.toString().getBytes(StandardCharsets.UTF_8));
+            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary.toPath());
+        }
+        result.add("-ltx");
+        result.add(name);
+        return result.toArray(new String[0]);
+    }
+
+    static Map<String, String> savedOptions(File root, String[] arguments) throws IOException {
+        return readOptions(baseConfig(root, baseConfigName(arguments)));
+    }
+
+    private static File baseConfig(File root, String name) {
+        File config = new File(new File(root, "_appdata_"), name + ".ltx");
+        return config.isFile() ? config : new File(root, name + ".ltx");
+    }
+
+    private static String baseConfigName(String[] arguments) {
+        String base = "user";
+        for (int i = 0; i < arguments.length; i++) {
+            if (!arguments[i].equals("-ltx"))
+                continue;
+            if (++i == arguments.length || !arguments[i].matches("[A-Za-z0-9_-]{1,60}(?:\\.ltx)?")
+                    || arguments[i].startsWith(CONFIG + "-"))
+                throw new IllegalArgumentException("-ltx");
+            base = arguments[i].replaceFirst("\\.ltx$", "");
+        }
+        return base;
+    }
+
+    private static Map<String, String> readOptions(File config) throws IOException {
+        Map<String, String> values = new HashMap<>();
+        if (!config.isFile())
+            return values;
+        // The commands and their numeric values are ASCII even in a legacy ANSI config.
+        for (String line : Files.readAllLines(config.toPath(), StandardCharsets.ISO_8859_1)) {
+            String[] fields = line.split(";", 2)[0].trim().split("\\s+", 2);
+            if (fields.length == 2)
+                values.put(fields[0].toLowerCase(Locale.ROOT), fields[1].trim());
+        }
+        return values;
+    }
+}

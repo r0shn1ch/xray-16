@@ -57,7 +57,13 @@ if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
         DOWNLOAD_COMMAND ${xray_fsr3_fetch}
         SOURCE_SUBDIR sdk
     )
+    # SDK archives include shared utility sources. Keep them in separate
+    # objects so the linker can pull a single definition of each utility.
+    set(xray_fsr3_unity_build "${CMAKE_UNITY_BUILD}")
+    set(CMAKE_UNITY_BUILD OFF)
     FetchContent_MakeAvailable(xray_fsr3_windows)
+    set(CMAKE_UNITY_BUILD "${xray_fsr3_unity_build}")
+    unset(xray_fsr3_unity_build)
     if (xray_fsr3_multi_config)
         unset(CMAKE_PROJECT_FidelityFX-SDK_VK_x64_INCLUDE)
     endif()

@@ -2,14 +2,17 @@ package org.openxray.app;
 
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.ApplicationExitInfo;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.pm.PackageInstaller;
 import android.content.Intent;
+import android.content.Context;
+import android.content.res.Configuration;
+import java.util.EnumMap;
+import java.util.Map;
 import android.content.SharedPreferences;
-import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -17,42 +20,39 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.ArrayAdapter;
-import android.widget.AdapterView;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntConsumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Configuration and diagnostics front end for the native SDL engine.
+ * Configuration front end for the native SDL engine.
  *
  * The launcher never rewrites game resources or fsgame.ltx. It stages only
  * OpenXRay-owned renderer data privately, verifies the installation's normal
@@ -62,8 +62,6 @@ public final class LauncherActivity extends Activity {
     public static final String EXTRA_GAME_PATH = "org.openxray.extra.GAME_PATH";
     public static final String EXTRA_GAME_VARIANT = "org.openxray.extra.GAME_VARIANT";
     public static final String EXTRA_ADDITIONAL_ARGS = "org.openxray.extra.ADDITIONAL_ARGS";
-    public static final String EXTRA_RENDERER_SMOKE = "org.openxray.extra.RENDERER_SMOKE";
-    public static final String EXTRA_RENDERER_VULKAN_SMOKE = "org.openxray.extra.RENDERER_VULKAN_SMOKE";
     public static final String EXTRA_GAMEPAD_ENABLED = "org.openxray.extra.GAMEPAD_ENABLED";
     public static final String EXTRA_SPLASH_ENABLED = "org.openxray.extra.SPLASH_ENABLED";
     public static final String EXTRA_KEEP_SCREEN_ON = "org.openxray.extra.KEEP_SCREEN_ON";
@@ -71,15 +69,17 @@ public final class LauncherActivity extends Activity {
     public static final String EXTRA_TOUCH_CONTROLS = "org.openxray.extra.TOUCH_CONTROLS";
     public static final String EXTRA_RENDERER_MODE = "org.openxray.extra.RENDERER_MODE";
     public static final String EXTRA_GRAPHICS_PRESET = "org.openxray.extra.GRAPHICS_PRESET";
-    public static final String EXTRA_ENGINE_LOG = "org.openxray.extra.ENGINE_LOG";
-    public static final String EXTRA_ACTIVITY_LOG = "org.openxray.extra.ACTIVITY_LOG";
     public static final String EXTRA_RENDER_WIDTH = "org.openxray.extra.RENDER_WIDTH";
     public static final String EXTRA_RENDER_HEIGHT = "org.openxray.extra.RENDER_HEIGHT";
+    public static final String EXTRA_RENDER_OVERRIDE = "org.openxray.extra.RENDER_OVERRIDE";
     public static final String EXTRA_RENDER_SCALE = "org.openxray.extra.RENDER_SCALE";
     public static final String EXTRA_RENDER_AUTO = "org.openxray.extra.RENDER_AUTO";
     public static final String EXTRA_SHOW_FPS = "org.openxray.extra.SHOW_FPS";
 
     private static final String PREFS = "openxray_launcher";
+    private static final String PREF_THEME = "launcher_theme";
+    private static final String PREF_LAUNCHER_LANGUAGE = "launcher_language";
+    private static final String PREF_GAME_LANGUAGE = "game_language_";
     private static final String PREF_GAME_PATH = "game_path";
     private static final String PREF_GAME_URI = "game_uri";
     private static final String PREF_GAME_PATH_PREFIX = "game_path_profile_";
@@ -95,59 +95,51 @@ public final class LauncherActivity extends Activity {
     private static final String PREF_RENDERER_MODE = "renderer_mode";
     private static final String PREF_GRAPHICS_PRESET = "graphics_preset";
     private static final String PREF_RENDER_RESOLUTION = "render_resolution";
+    private static final int AUTO_START_PERCENT = 50;
     private static final String LEGACY_FSR3_FRAME_GENERATION = "fsr3_frame_generation";
     private static final String PREF_SHOW_FPS = "show_fps";
-    private static final String PREF_ANDROID_CRASH_REPORTS = "android_crash_reports";
 
     public static final int RENDERER_AUTO = 0;
     public static final int RENDERER_GLES = 1;
     public static final int RENDERER_VULKAN = 2;
 
-
     private static final int PAGE_GAME = 0;
     private static final int PAGE_SETTINGS = 1;
-    private static final int PAGE_DIAGNOSTICS = 2;
     private static final int REQUEST_GAME_TREE = 1001;
     private static final int REQUEST_STORAGE_PERMISSIONS = 1002;
-    private static final int MAX_LOG_BYTES = 32 * 1024;
-    private static final int MAX_SHARED_LOG_CHARS = 600 * 1024;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ExecutorService logExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
     private EditText gamePath;
     private EditText customArgs;
-    private Spinner gameVariant;
-    private Spinner rendererMode;
-    private Spinner renderResolution;
-    private Spinner graphicsPreset;
-    private final Spinner[] vulkanQuality = new Spinner[VulkanQualityOption.values().length];
+    private SettingChoice gameVariant;
+    private SettingChoice rendererMode;
+    private SettingChoice renderResolution;
+    private SettingChoice graphicsPreset;
+    private SettingChoice gameLanguage;
+    private String[] gameLanguages = {""};
+    private String inspectedLanguagePath;
+    private final SettingChoice[] vulkanQuality = new SettingChoice[VulkanQualityOption.values().length];
     private CheckBox gamepadEnabled;
     private CheckBox splashEnabled;
     private CheckBox keepScreenOn;
     private CheckBox immersiveMode;
     private CheckBox touchControlsEnabled;
     private CheckBox showFps;
-    private CheckBox androidCrashReports;
     private TextView accessStatus;
     private TextView gameInspection;
     private TextView status;
     private TextView updateStatus;
-    private TextView logView;
     private Button launchButton;
     private Button stopButton;
     private Button updateButton;
     private Button[] tabButtons;
     private View[] pages;
     private SharedPreferences preferences;
-    private long engineLaunchTime;
     private int stopGeneration;
-    private boolean engineFailureToastShown;
-    private boolean suppressProfileCallbacks = true;
     private int activeGameVariant = 3;
     private int activePage = PAGE_GAME;
-    private boolean logReadPending;
-    private String cachedLog = "";
+    private boolean darkTheme;
     private AppUpdater.Update pendingUpdate;
     private final ArrayList<RenderResolution> renderResolutions = new ArrayList<>();
 
@@ -166,28 +158,30 @@ public final class LauncherActivity extends Activity {
             this.percent = percent;
         }
 
-        @Override
-        public String toString() {
-            return label;
-        }
     }
 
-    private final Runnable logPoller = new Runnable() {
-        @Override
-        public void run() {
-            if (activePage == PAGE_DIAGNOSTICS)
-                refreshLog();
-            else if (!isEngineProcessRunning())
-                logExecutor.execute(LauncherActivity.this::saveAndroidCrashReport);
-            refreshRunningState();
-            handler.postDelayed(this, activePage == PAGE_DIAGNOSTICS ? 1500 : 3000);
-        }
-    };
+    static Context localizedContext(Context context) {
+        String language = context.getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(PREF_LAUNCHER_LANGUAGE, "ru");
+        Locale locale = Locale.forLanguageTag(language.equals("en") ? "en" : "ru");
+        Configuration configuration = new Configuration(context.getResources().getConfiguration());
+        configuration.setLocale(locale);
+        return context.createConfigurationContext(configuration);
+    }
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(localizedContext(base));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
         preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int theme = preferences.getInt(PREF_THEME, 0);
+        darkTheme = theme == 0 || (theme == 2 && (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
+        setTheme(darkTheme ? R.style.LauncherDarkTheme : R.style.LauncherTheme);
+        super.onCreate(savedInstanceState);
         buildInterface();
         restorePreferences();
         refreshAccessStatus();
@@ -199,14 +193,12 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        logExecutor.execute(this::saveAndroidCrashReport);
         refreshAccessStatus();
+        inspectedLanguagePath = null;
         refreshGameInspection();
-        if (activePage == PAGE_DIAGNOSTICS)
-            refreshLog();
         refreshRunningState();
-        handler.removeCallbacks(logPoller);
-        handler.post(logPoller);
+        if (activePage == PAGE_SETTINGS)
+            refreshSavedGraphics();
         if (pendingUpdate != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && getPackageManager().canRequestPackageInstalls()) {
             AppUpdater.Update update = pendingUpdate;
@@ -218,14 +210,11 @@ public final class LauncherActivity extends Activity {
     @Override
     protected void onPause() {
         savePreferences();
-        handler.removeCallbacks(logPoller);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        handler.removeCallbacks(logPoller);
-        logExecutor.shutdownNow();
         updateExecutor.shutdownNow();
         super.onDestroy();
     }
@@ -253,14 +242,14 @@ public final class LauncherActivity extends Activity {
                     .putString(PREF_GAME_URI, treeUri.toString())
                     .putString(profilePreference(PREF_GAME_URI_PREFIX, activeGameVariant), treeUri.toString())
                     .apply();
-            setStatus("Выбрана папка: " + resolvedPath);
+            setStatus(getString(R.string.picked_folder) + resolvedPath);
         } else {
             preferences.edit()
                     .putString(PREF_GAME_URI, treeUri.toString())
                     .putString(profilePreference(PREF_GAME_URI_PREFIX, activeGameVariant), treeUri.toString())
                     .apply();
-            setStatus("Папка выбрана через системный проводник, но Android не раскрыл прямой путь. "
-                    + "Укажите его вручную: native-движок не может читать content:// URI как обычный каталог.");
+            setStatus(getString(R.string.folder_uri)
+                    + getString(R.string.enter_path));
         }
         refreshAccessStatus();
         refreshGameInspection();
@@ -274,15 +263,26 @@ public final class LauncherActivity extends Activity {
 
         refreshAccessStatus();
         setStatus(hasStorageAccess()
-                ? "Доступ к файлам выдан."
-                : "Доступ к файлам не выдан. Его можно включить в настройках приложения.");
+                ? getString(R.string.permission_granted)
+                : getString(R.string.permission_denied));
     }
 
     private void buildInterface() {
         final int padding = dp(16);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(padding, dp(12), padding, dp(10));
+        int topPadding = dp(12);
+        int bottomPadding = dp(10);
+        root.setPadding(padding, topPadding, padding, bottomPadding);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets safe = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(padding + safe.left, topPadding + safe.top,
+                        padding + safe.right, bottomPadding + safe.bottom);
+                return insets;
+            });
+        }
 
         TextView title = new TextView(this);
         title.setText("OpenXRay Android");
@@ -291,7 +291,7 @@ public final class LauncherActivity extends Activity {
         root.addView(title, matchWrap());
 
         TextView version = new TextView(this);
-        version.setText("Версия " + BuildConfig.VERSION_NAME + " · "
+        version.setText(getString(R.string.version) + BuildConfig.VERSION_NAME + " · "
                 + android.os.Build.SUPPORTED_ABIS[0]);
         version.setTextSize(13);
         version.setPadding(0, 0, 0, dp(10));
@@ -299,14 +299,14 @@ public final class LauncherActivity extends Activity {
 
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabButtons = new Button[3];
+        tabButtons = new Button[2];
         for (int page = 0; page < tabButtons.length; ++page)
-            tabButtons[page] = makeTab(OptionCatalog.TABS[page], page);
+            tabButtons[page] = makeTab(getResources().getStringArray(R.array.tabs)[page], page);
         for (Button button : tabButtons)
             tabs.addView(button, new LinearLayout.LayoutParams(0, dp(48), 1));
         root.addView(tabs, matchWrap());
 
-        pages = new View[] { buildGamePage(), buildSettingsPage(), buildDiagnosticsPage() };
+        pages = new View[] { buildGamePage(), buildSettingsPage() };
         for (View page : pages)
             root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -323,27 +323,11 @@ public final class LauncherActivity extends Activity {
 
     private View buildGamePage() {
         LinearLayout content = pageContent();
-        addSectionTitle(content, "Профиль игры");
+        gameVariant = new SettingChoice(R.string.game_profile, R.array.game_labels);
+        gameVariant.onChoice = this::switchGameProfile;
+        addSetting(content, gameVariant, 0, null);
 
-        gameVariant = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, OptionCatalog.GAME_LABELS);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        gameVariant.setAdapter(adapter);
-        gameVariant.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (!suppressProfileCallbacks && gamePath != null)
-                    switchGameProfile(position);
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-        content.addView(gameVariant, matchWrap());
-
-        addSectionTitle(content, "Установка игры");
+        addSectionTitle(content, getString(R.string.game_installation));
 
         gamePath = new EditText(this);
         gamePath.setSingleLine(true);
@@ -355,7 +339,7 @@ public final class LauncherActivity extends Activity {
         content.addView(gamePath, matchWrap());
 
         LinearLayout pathActions = horizontalRow();
-        pathActions.addView(actionButton("Выбрать папку", view -> chooseGameFolder()), weightedButton());
+        pathActions.addView(actionButton(getString(R.string.choose_folder), view -> chooseGameFolder()), weightedButton());
         content.addView(pathActions, matchWrap());
 
         gameInspection = bodyText("");
@@ -366,22 +350,26 @@ public final class LauncherActivity extends Activity {
         accessStatus = bodyText("");
         content.addView(accessStatus, matchWrap());
 
-        content.addView(actionButton("Настроить доступ к памяти", view -> requestAllFilesAccess()), matchWrap());
+        content.addView(actionButton(getString(R.string.storage_access), view -> requestAllFilesAccess()), matchWrap());
 
-        addSectionTitle(content, "Запуск");
+        gameLanguage = new SettingChoice(R.string.game_language, 0);
+        addSetting(content, gameLanguage, R.string.game_language_help, null);
+        refreshGameLanguages();
+
+        addSectionTitle(content, getString(R.string.launch));
         LinearLayout launchActions = horizontalRow();
-        launchButton = actionButton("Запустить игру", view -> launchEngine(false));
+        launchButton = actionButton(getString(R.string.start_game), view -> launchEngine());
         launchButton.setTextSize(17);
         launchActions.addView(launchButton, new LinearLayout.LayoutParams(0, dp(60), 1));
         stopButton = actionButton("■", view -> confirmStopEngine());
-        stopButton.setContentDescription("Остановить запущенный движок");
+        stopButton.setContentDescription(getString(R.string.stop_engine));
         stopButton.setTextSize(18);
-        stopButton.setTextColor(Color.rgb(170, 25, 25));
+        stopButton.setTextColor(statusColor(0xffaa1919, 0xffffa697));
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(dp(58), dp(60));
         stopParams.setMarginStart(dp(6));
         launchActions.addView(stopButton, stopParams);
         content.addView(launchActions, matchWrap());
-        status = bodyText("Готово к настройке.");
+        status = bodyText(getString(R.string.ready));
         status.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         status.setPadding(dp(2), dp(10), dp(2), dp(14));
         content.addView(status, matchWrap());
@@ -390,61 +378,62 @@ public final class LauncherActivity extends Activity {
 
     private View buildSettingsPage() {
         LinearLayout content = pageContent();
-        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[0]);
-        rendererMode = new Spinner(this);
-        ArrayAdapter<String> rendererAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, OptionCatalog.RENDERER_LABELS);
-        rendererAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        rendererMode.setAdapter(rendererAdapter);
-        content.addView(rendererMode, matchWrap());
+        addSectionTitle(content, getString(R.string.appearance));
+        SettingChoice interfaceLanguage = new SettingChoice(R.string.launcher_language, R.array.launcher_languages);
+        interfaceLanguage.setSelection(preferences.getString(PREF_LAUNCHER_LANGUAGE, "ru").equals("en") ? 1 : 0);
+        interfaceLanguage.onChoice = position -> {
+            savePreferences();
+            preferences.edit().putString(PREF_LAUNCHER_LANGUAGE, position == 1 ? "en" : "ru").apply();
+            recreate();
+        };
+        addSetting(content, interfaceLanguage, 0, null);
 
-        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[1]);
-        graphicsPreset = new Spinner(this);
-        ArrayAdapter<String> graphicsAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, OptionCatalog.GRAPHICS_LABELS);
-        graphicsAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        graphicsPreset.setAdapter(graphicsAdapter);
-        content.addView(graphicsPreset, matchWrap());
+        SettingChoice theme = new SettingChoice(R.string.launcher_theme, R.array.launcher_themes);
+        theme.setSelection(preferences.getInt(PREF_THEME, 0));
+        theme.onChoice = position -> {
+            savePreferences();
+            preferences.edit().putInt(PREF_THEME, position).apply();
+            recreate();
+        };
+        addSetting(content, theme, 0, null);
 
-        addSectionTitle(content, "Настройки Vulkan поверх пресета");
-        for (VulkanQualityOption option : VulkanQualityOption.values()) {
-            TextView label = bodyText(option.title);
-            Spinner control = new Spinner(this);
-            control.setId(View.generateViewId());
-            label.setLabelFor(control.getId());
-            content.addView(label, matchWrap());
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                    android.R.layout.simple_spinner_item, option.labels);
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            control.setAdapter(adapter);
-            vulkanQuality[option.ordinal()] = control;
-            content.addView(control, matchWrap());
-        }
+        addSectionTitle(content, getString(R.string.graphics));
+        rendererMode = new SettingChoice(R.string.renderer, R.array.renderer_labels);
+        addSetting(content, rendererMode, R.string.renderer_help, null);
+        graphicsPreset = new SettingChoice(R.string.graphics_preset, R.array.graphics_labels);
+        addSetting(content, graphicsPreset, R.string.graphics_preset_help, VulkanQualityOption.Impact.HIGH);
 
-        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[2]);
         buildRenderResolutionList();
-        renderResolution = new Spinner(this);
-        ArrayAdapter<RenderResolution> resolutionAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, renderResolutions);
-        resolutionAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        renderResolution.setAdapter(resolutionAdapter);
-        content.addView(renderResolution, matchWrap());
-        content.addView(bodyText("В Vulkan разрешение влияет на 3D-сцену и модель оружия. "
-                + "При выборе «Автоматически» игра начинает с масштаба 50%, который можно изменить в игре. "
-                + "Текущий размер сцены указан в пункте «Разрешение 3D» в настройках графики. "
-                + "Игровое меню, 2D HUD и сенсорные кнопки используют разрешение экрана."), matchWrap());
+        renderResolution = new SettingChoice(R.string.render_resolution, 0);
+        String[] resolutionLabels = new String[renderResolutions.size()];
+        for (int i = 0; i < resolutionLabels.length; i++)
+            resolutionLabels[i] = renderResolutions.get(i).label;
+        renderResolution.setOptions(resolutionLabels);
+        addSetting(content, renderResolution, R.string.render_resolution_help, VulkanQualityOption.Impact.HIGH);
+        content.addView(bodyText(getString(R.string.override_modes_help)), matchWrap());
 
-        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[3]);
-        gamepadEnabled = makeCheckBox("Включить поддержку геймпада", "Подключённый контроллер.");
-        touchControlsEnabled = makeCheckBox("Показывать сенсорное управление",
-                "Экранный стик и кнопки движения, огня, взаимодействия и инвентаря. "
-                        + "Свободная область работает как мышь.");
-        splashEnabled = makeCheckBox("Показывать заставку OpenXRay", "Заставка при запуске.");
-        keepScreenOn = makeCheckBox("Не выключать экран во время игры",
-                "Предотвращает системную блокировку при загрузке.");
-        immersiveMode = makeCheckBox("Полноэкранный режим Android",
-                "Скрывает системные панели; жест от края временно возвращает их.");
-        showFps = makeCheckBox("Показывать FPS", "Счётчик кадров во время игры.");
+        addVulkanSettings(content, R.string.lighting_settings,
+                VulkanQualityOption.POINT_SHADOWS, VulkanQualityOption.SPOT_SHADOWS,
+                VulkanQualityOption.OCCLUSION, VulkanQualityOption.AO_QUALITY, VulkanQualityOption.VOLUMETRIC);
+        addVulkanSettings(content, R.string.image_settings,
+                VulkanQualityOption.VIEW_DISTANCE, VulkanQualityOption.GRASS,
+                VulkanQualityOption.ANTIALIASING, VulkanQualityOption.ANISOTROPY);
+        addVulkanSettings(content, R.string.optimization_settings,
+                VulkanQualityOption.DIRECT_COMPOSITE, VulkanQualityOption.LEAN_COMPOSITE,
+                VulkanQualityOption.LEVEL_INDIRECT_BATCH,
+                VulkanQualityOption.FRAME_GENERATION);
+
+        addSectionTitle(content, getResources().getStringArray(R.array.settings_sections)[3]);
+        gamepadEnabled = makeCheckBox(getString(R.string.gamepad), getString(R.string.gamepad_help));
+        touchControlsEnabled = makeCheckBox(getString(R.string.touch),
+                getString(R.string.touch_help)
+                        + getString(R.string.touch_look));
+        splashEnabled = makeCheckBox(getString(R.string.splash), getString(R.string.splash_help));
+        keepScreenOn = makeCheckBox(getString(R.string.keep_awake),
+                getString(R.string.keep_awake_help));
+        immersiveMode = makeCheckBox(getString(R.string.immersive),
+                getString(R.string.immersive_help));
+        showFps = makeCheckBox(getString(R.string.show_fps), getString(R.string.show_fps_help));
         content.addView(gamepadEnabled, matchWrap());
         content.addView(touchControlsEnabled, matchWrap());
         content.addView(splashEnabled, matchWrap());
@@ -452,44 +441,235 @@ public final class LauncherActivity extends Activity {
         content.addView(immersiveMode, matchWrap());
         content.addView(showFps, matchWrap());
 
-        addSectionTitle(content, "Диагностика");
-        androidCrashReports = makeCheckBox("Сохранять отчёты Android о завершении движка",
-                "Данные о завершении и системный tombstone после вылета сохраняются рядом с логами игры.");
-        content.addView(androidCrashReports, matchWrap());
-
-        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[4]);
+        addSectionTitle(content, getResources().getStringArray(R.array.settings_sections)[4]);
         customArgs = new EditText(this);
-        customArgs.setHint("Например: -novtf");
+        customArgs.setHint(getString(R.string.args_hint));
+        customArgs.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         customArgs.setMinLines(2);
         customArgs.setGravity(Gravity.TOP | Gravity.START);
         content.addView(customArgs, matchWrap());
 
-        content.addView(actionButton("Сохранить параметры", view -> {
-            setStatus("Параметры сохранены.");
+        content.addView(actionButton(getString(R.string.save_settings), view -> {
+            setStatus(getString(R.string.saved_settings));
             showPage(PAGE_GAME);
         }), new LinearLayout.LayoutParams(-1, dp(52)));
-        content.addView(actionButton("Сбросить настройки лаунчера", view -> confirmResetPreferences()),
+        content.addView(actionButton(getString(R.string.reset_settings), view -> confirmResetPreferences()),
                 new LinearLayout.LayoutParams(-1, dp(52)));
 
-        addSectionTitle(content, "Обновления");
-        content.addView(bodyText("Проверка опубликованных версий OpenXRay для Android. "
-                + "Перед установкой APK проверяется по SHA-256."), matchWrap());
-        updateStatus = bodyText("Установлена версия " + BuildConfig.VERSION_NAME + ".");
+        addSectionTitle(content, getString(R.string.updates));
+        content.addView(bodyText(getString(R.string.updates_help)
+                + getString(R.string.updates_integrity)), matchWrap());
+        updateStatus = bodyText(getString(R.string.installed_version) + BuildConfig.VERSION_NAME + ".");
         content.addView(updateStatus, matchWrap());
-        updateButton = actionButton("Проверить обновления", view -> checkForUpdates());
+        updateButton = actionButton(getString(R.string.check_updates), view -> checkForUpdates());
         content.addView(updateButton, new LinearLayout.LayoutParams(-1, dp(52)));
         return scrollPage(content);
+    }
+
+    private final class SettingChoice extends Button {
+        private final int title;
+        private String[] choices = {};
+        private int selection;
+        private IntConsumer onChoice;
+
+        SettingChoice(int title, int array) {
+            super(LauncherActivity.this);
+            this.title = title;
+            setAllCaps(false);
+            setSingleLine(false);
+            setMinHeight(dp(48));
+            if (array != 0)
+                setOptions(getResources().getStringArray(array));
+            setOnClickListener(view -> {
+                AlertDialog dialog = new AlertDialog.Builder(LauncherActivity.this)
+                        .setTitle(title)
+                        .setSingleChoiceItems(choices, selection, (picker, position) -> {
+                            picker.dismiss();
+                            if (position != selection) {
+                                setSelection(position);
+                                if (onChoice != null)
+                                    onChoice.accept(position);
+                            }
+                        })
+                        .setNegativeButton(R.string.cancel, null)
+                        .show();
+                // Keep the saved game value visible at the top even when a manual value is selected.
+                dialog.getListView().setSelection(0);
+            });
+        }
+
+        void setOptions(String[] choices) {
+            this.choices = choices;
+            setSelection(0);
+        }
+
+        void setSelection(int position) {
+            selection = position >= 0 && position < choices.length ? position : 0;
+            String selected = choices.length == 0 ? "" : choices[selection];
+            setEnabled(choices.length > 1);
+            setText(selected);
+            setContentDescription(getString(R.string.setting_selection, getString(title), selected));
+        }
+
+        void setGameValue(String value) {
+            choices[0] = gameValueLabel(value);
+            setSelection(selection);
+        }
+
+        int getSelectedItemPosition() {
+            return selection;
+        }
+    }
+
+    private void addVulkanSettings(LinearLayout parent, int section, VulkanQualityOption... options) {
+        addSectionTitle(parent, getString(section));
+        for (VulkanQualityOption option : options) {
+            SettingChoice choice = new SettingChoice(option.title, 0);
+            choice.setOptions(option.labels(this));
+            vulkanQuality[option.ordinal()] = choice;
+            addSetting(parent, choice, option.description, option.impact);
+        }
+    }
+
+    private void addSetting(LinearLayout parent, SettingChoice choice, int description,
+                            VulkanQualityOption.Impact impact) {
+        LinearLayout row = horizontalRow();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = bodyText(getString(choice.title));
+        label.setTextSize(15);
+        label.setPadding(0, dp(8), dp(8), dp(8));
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(choice, new LinearLayout.LayoutParams(0, -2, 1));
+        if (description != 0) {
+            Button help = actionButton("?", view -> showSettingHelp(choice.title, description, impact));
+            help.setContentDescription(getString(R.string.setting_help, getString(choice.title)));
+            if (impact != null)
+                help.setTextColor(impact.color(darkTheme));
+            row.addView(help, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        }
+        parent.addView(row, matchWrap());
+        View divider = new View(this);
+        TypedValue color = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.listDivider, color, true);
+        if (color.resourceId != 0)
+            divider.setBackgroundResource(color.resourceId);
+        parent.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+    }
+
+    private void showSettingHelp(int title, int description, VulkanQualityOption.Impact impact) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(24), dp(12), dp(24), dp(8));
+        if (impact != null) {
+            TextView rating = bodyText(getString(impact.label));
+            rating.setTextColor(impact.color(darkTheme));
+            rating.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            rating.setPadding(0, 0, 0, dp(10));
+            content.addView(rating, matchWrap());
+        }
+        content.addView(bodyText(getString(description)), matchWrap());
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        new AlertDialog.Builder(this).setTitle(title).setView(scroll)
+                .setPositiveButton(android.R.string.ok, null).show();
+    }
+
+    private int statusColor(int light, int dark) {
+        return darkTheme ? dark : light;
+    }
+
+    private String gameValueLabel(String label) {
+        return getString(R.string.as_in_game_with_value,
+                label == null ? getString(R.string.game_value_default) : label);
+    }
+
+    private Map<String, String> savedGameOptions() {
+        String path = gamePath.getText().toString().trim();
+        File root = new File(path);
+        if (path.isEmpty() || !hasStorageAccess() || !root.isDirectory() || !root.canRead())
+            return null;
+        try {
+            return LauncherGameConfig.savedOptions(root,
+                    parseAdditionalArguments(customArgs.getText().toString()));
+        } catch (IOException | IllegalArgumentException | SecurityException ignored) {
+            return null;
+        }
+    }
+
+    private void refreshSavedGraphics() {
+        Map<String, String> values = savedGameOptions();
+        if (values == null) {
+            String unavailable = getString(R.string.game_config_unavailable);
+            graphicsPreset.setGameValue(unavailable);
+            renderResolution.setGameValue(unavailable);
+            for (SettingChoice option : vulkanQuality)
+                option.setGameValue(unavailable);
+            return;
+        }
+        String preset = values.get("_preset");
+        String presetLabel = null;
+        String[] presetLabels = getResources().getStringArray(R.array.graphics_labels);
+        for (int i = 1; i < OptionCatalog.GRAPHICS_PRESETS.length; i++) {
+            if (OptionCatalog.GRAPHICS_PRESETS[i].equalsIgnoreCase(preset)) {
+                presetLabel = presetLabels[i];
+                break;
+            }
+        }
+        graphicsPreset.setGameValue(presetLabel);
+        String scale = values.get("r_vk_render_scale");
+        if ("auto".equalsIgnoreCase(scale))
+            scale = getString(R.string.automatic_resolution);
+        renderResolution.setGameValue(scale);
+        for (VulkanQualityOption option : VulkanQualityOption.values())
+            vulkanQuality[option.ordinal()].setGameValue(option.savedLabel(this, values));
+    }
+
+    private void refreshGameLanguages() {
+        if (gameLanguage == null || gamePath == null)
+            return;
+        String path = gamePath.getText().toString().trim();
+        boolean access = hasStorageAccess();
+        String key = activeGameVariant + ":" + path + ":" + access;
+        if (key.equals(inspectedLanguagePath))
+            return;
+        inspectedLanguagePath = key;
+        String[] available = path.isEmpty() || !access ? new String[0] : GameLanguages.find(new File(path));
+        gameLanguages = new String[available.length + 1];
+        gameLanguages[0] = "";
+        String[] labels = new String[gameLanguages.length];
+        Locale locale = getResources().getConfiguration().getLocales().get(0);
+        Map<String, String> values = customArgs == null ? null : savedGameOptions();
+        String current = values == null ? null : values.get("g_language");
+        String label = values == null ? getString(R.string.game_config_unavailable)
+                : current != null && GameLanguages.validCode(current) ? GameLanguages.label(current, locale) : null;
+        labels[0] = gameValueLabel(label);
+        String saved = preferences.getString(PREF_GAME_LANGUAGE + activeGameVariant, "");
+        int selected = 0;
+        for (int i = 0; i < available.length; i++) {
+            gameLanguages[i + 1] = available[i];
+            labels[i + 1] = GameLanguages.label(available[i], locale);
+            if (saved.equals(available[i]))
+                selected = i + 1;
+        }
+        gameLanguage.setOptions(labels);
+        gameLanguage.setSelection(selected);
+    }
+
+    private String selectedGameLanguage() {
+        int position = gameLanguage.getSelectedItemPosition();
+        return position >= 0 && position < gameLanguages.length ? gameLanguages[position] : "";
     }
 
     private void checkForUpdates() {
         if (updateButton != null)
             updateButton.setEnabled(false);
-        setUpdateStatus("Проверяю опубликованные релизы…");
+        setUpdateStatus(getString(R.string.checking_updates));
         updateExecutor.execute(() -> {
             AppUpdater.Update update = null;
             String error = null;
             try {
-                update = AppUpdater.checkForUpdate(BuildConfig.VERSION_CODE);
+                update = AppUpdater.checkForUpdate(this, BuildConfig.VERSION_CODE);
             } catch (IOException exception) {
                 error = exception.getMessage();
             }
@@ -502,24 +682,24 @@ public final class LauncherActivity extends Activity {
                 if (updateButton != null)
                     updateButton.setEnabled(true);
                 if (checkError != null) {
-                    setUpdateStatus("Не удалось проверить обновления: " + checkError);
+                    setUpdateStatus(getString(R.string.check_updates_failed) + checkError);
                     return;
                 }
                 if (availableUpdate == null) {
-                    setUpdateStatus("Обновлений нет. Установлена последняя опубликованная версия.");
+                    setUpdateStatus(getString(R.string.no_update));
                     return;
                 }
 
-                String message = "Доступна версия " + availableUpdate.versionName + ".\n\n"
+                String message = getString(R.string.available_version) + availableUpdate.versionName + ".\n\n"
                         + (availableUpdate.releaseNotes.isEmpty()
-                                ? "APK будет проверен по SHA-256 перед установкой."
+                                ? getString(R.string.package_verification)
                                 : availableUpdate.releaseNotes);
                 new AlertDialog.Builder(this)
-                        .setTitle("Доступно обновление")
+                        .setTitle(getString(R.string.update_available))
                         .setMessage(message)
-                        .setPositiveButton("Установить", (dialog, which) -> installUpdate(availableUpdate))
-                        .setNegativeButton("Позже", (dialog, which) ->
-                                setUpdateStatus("Доступна версия " + availableUpdate.versionName + "."))
+                        .setPositiveButton(getString(R.string.install), (dialog, which) -> installUpdate(availableUpdate))
+                        .setNegativeButton(getString(R.string.later), (dialog, which) ->
+                                setUpdateStatus(getString(R.string.available_version) + availableUpdate.versionName + "."))
                         .show();
             });
         });
@@ -533,10 +713,10 @@ public final class LauncherActivity extends Activity {
                 Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName()));
                 startActivity(settingsIntent);
-                setUpdateStatus("Разрешите установку из OpenXRay. После возврата начнётся загрузка.");
+                setUpdateStatus(getString(R.string.allow_install));
             } catch (ActivityNotFoundException error) {
                 pendingUpdate = null;
-                setUpdateStatus("Android не открыл разрешение на установку приложений.");
+                setUpdateStatus(getString(R.string.install_permission_failed));
             }
             return;
         }
@@ -544,7 +724,7 @@ public final class LauncherActivity extends Activity {
         pendingUpdate = null;
         if (updateButton != null)
             updateButton.setEnabled(false);
-        setUpdateStatus("Загружаю и проверяю APK версии " + update.versionName + "…");
+        setUpdateStatus(getString(R.string.downloading_update) + update.versionName + "…");
         updateExecutor.execute(() -> {
             File apk = null;
             String error = null;
@@ -562,10 +742,10 @@ public final class LauncherActivity extends Activity {
                 if (updateButton != null)
                     updateButton.setEnabled(true);
                 if (installError != null) {
-                    setUpdateStatus("Не удалось установить обновление: " + installError);
+                    setUpdateStatus(getString(R.string.update_install_failed) + installError);
                 } else {
-                    setUpdateStatus("APK версии " + update.versionName
-                            + " проверен. Подтвердите установку в системном окне Android.");
+                    setUpdateStatus(getString(R.string.apk_version) + update.versionName
+                            + getString(R.string.verify_complete));
                 }
             });
         });
@@ -606,30 +786,6 @@ public final class LauncherActivity extends Activity {
     private void setUpdateStatus(String message) {
         if (updateStatus != null)
             updateStatus.setText(message);
-    }
-
-    private View buildDiagnosticsPage() {
-        LinearLayout content = pageContent();
-        addSectionTitle(content, "Журнал движка");
-        LinearLayout actions = horizontalRow();
-        actions.addView(actionButton("Обновить", view -> refreshLog()), weightedButton());
-        actions.addView(actionButton("Поделиться", view -> shareLogs()), weightedButton());
-        actions.addView(actionButton("Очистить", view -> clearLogs()), weightedButton());
-        content.addView(actions, matchWrap());
-
-        TextView help = bodyText(
-                "Логи движка, Activity и отчёты Android сохраняются в _appdata_/logs игры. "
-                        + "Отчёт о вылете сохраняется после возврата в лаунчер.");
-        help.setPadding(0, dp(8), 0, dp(8));
-        content.addView(help, matchWrap());
-
-        logView = new TextView(this);
-        logView.setTextSize(11);
-        logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextIsSelectable(true);
-        logView.setPadding(dp(8), dp(8), dp(8), dp(16));
-        content.addView(logView, matchWrap());
-        return scrollPage(content);
     }
 
     private LinearLayout pageContent() {
@@ -685,11 +841,10 @@ public final class LauncherActivity extends Activity {
     }
 
     private void restorePreferences() {
+        inspectedLanguagePath = null;
         int restoredVariant = clampVariant(preferences.getInt(PREF_GAME_VARIANT, 3));
         activeGameVariant = restoredVariant;
-        suppressProfileCallbacks = true;
         gameVariant.setSelection(restoredVariant);
-        suppressProfileCallbacks = false;
         String legacyPath = preferences.getString(PREF_GAME_PATH, "/storage/emulated/0/STALKER");
         gamePath.setText(preferences.getString(
                 profilePreference(PREF_GAME_PATH_PREFIX, restoredVariant), legacyPath));
@@ -704,12 +859,14 @@ public final class LauncherActivity extends Activity {
         graphicsPreset.setSelection(preset >= 0 && preset < OptionCatalog.GRAPHICS_PRESETS.length ? preset : 0);
         for (VulkanQualityOption option : VulkanQualityOption.values()) {
             int fallback = option == VulkanQualityOption.FRAME_GENERATION
-                    && preferences.getBoolean(LEGACY_FSR3_FRAME_GENERATION, false) ? 1 : -1;
+                    && preferences.getBoolean(LEGACY_FSR3_FRAME_GENERATION, false) ? 1 : VulkanQualityOption.GAME;
+            if (option == VulkanQualityOption.POINT_SHADOWS || option == VulkanQualityOption.SPOT_SHADOWS)
+                fallback = preferences.getInt("vulkan_quality_local-shadows", fallback);
             vulkanQuality[option.ordinal()].setSelection(option.selection(preferences.getInt(option.preference(), fallback)));
         }
         selectStoredResolution(preferences.getString(PREF_RENDER_RESOLUTION, "auto"));
         showFps.setChecked(preferences.getBoolean(PREF_SHOW_FPS, true));
-        androidCrashReports.setChecked(preferences.getBoolean(PREF_ANDROID_CRASH_REPORTS, true));
+        refreshGameLanguages();
         showPage(preferences.getInt(PREF_ACTIVE_PAGE, PAGE_GAME));
     }
 
@@ -722,6 +879,7 @@ public final class LauncherActivity extends Activity {
                         gamePath.getText().toString().trim())
                 .putString(PREF_CUSTOM_ARGS, customArgs.getText().toString())
                 .putInt(PREF_GAME_VARIANT, activeGameVariant)
+                .putString(PREF_GAME_LANGUAGE + activeGameVariant, selectedGameLanguage())
                 .putBoolean(PREF_GAMEPAD, gamepadEnabled.isChecked())
                 .putBoolean(PREF_TOUCH_CONTROLS, touchControlsEnabled.isChecked())
                 .putBoolean(PREF_SPLASH, splashEnabled.isChecked())
@@ -731,7 +889,6 @@ public final class LauncherActivity extends Activity {
                 .putInt(PREF_GRAPHICS_PRESET, graphicsPreset.getSelectedItemPosition())
                 .putString(PREF_RENDER_RESOLUTION, selectedRenderResolution().id)
                 .putBoolean(PREF_SHOW_FPS, showFps.isChecked())
-                .putBoolean(PREF_ANDROID_CRASH_REPORTS, androidCrashReports.isChecked())
                 .putInt(PREF_ACTIVE_PAGE, activePage);
         for (VulkanQualityOption option : VulkanQualityOption.values())
             editor.putInt(option.preference(), option.value(vulkanQuality[option.ordinal()].getSelectedItemPosition()));
@@ -739,49 +896,47 @@ public final class LauncherActivity extends Activity {
     }
 
     private int clampVariant(int value) {
-        return value >= 0 && value < OptionCatalog.GAME_LABELS.length ? value : 3;
+        return value >= 0 && value < getResources().getStringArray(R.array.game_labels).length ? value : 3;
     }
 
     private int clampRendererMode(int value) {
-        return value >= 0 && value < OptionCatalog.RENDERER_LABELS.length ? value : RENDERER_AUTO;
+        return value >= 0 && value < getResources().getStringArray(R.array.renderer_labels).length ? value : RENDERER_AUTO;
     }
 
     private void buildRenderResolutionList() {
         renderResolutions.clear();
-        DisplayMetrics metrics = new DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-        int nativeWidth = Math.max(metrics.widthPixels, metrics.heightPixels);
-        int nativeHeight = Math.min(metrics.widthPixels, metrics.heightPixels);
-        if (nativeWidth <= 0 || nativeHeight <= 0) {
-            DisplayMetrics fallback = getResources().getDisplayMetrics();
-            nativeWidth = Math.max(fallback.widthPixels, fallback.heightPixels);
-            nativeHeight = Math.min(fallback.widthPixels, fallback.heightPixels);
+        final int nativeWidth;
+        final int nativeHeight;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Rect bounds = getWindowManager().getMaximumWindowMetrics().getBounds();
+            nativeWidth = Math.max(bounds.width(), bounds.height());
+            nativeHeight = Math.min(bounds.width(), bounds.height());
+        } else {
+            DisplayMetrics metrics = new DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+            nativeWidth = Math.max(metrics.widthPixels, metrics.heightPixels);
+            nativeHeight = Math.min(metrics.widthPixels, metrics.heightPixels);
         }
 
-        int autoWidth = scaledDimension(nativeWidth, 50);
-        int autoHeight = scaledDimension(nativeHeight, 50);
-        renderResolutions.add(new RenderResolution("auto",
-                "Автоматически (по умолчанию 50%)", autoWidth, autoHeight, 50));
-
-        for (int percent : new int[]{40, 67, 75}) {
+        renderResolutions.add(new RenderResolution("game", getString(R.string.as_in_game), 0, 0, 0));
+        renderResolutions.add(new RenderResolution("preset", getString(R.string.as_in_preset), 0, 0, 0));
+        renderResolutions.add(new RenderResolution("auto", getString(R.string.auto_start_resolution, AUTO_START_PERCENT),
+                scaledDimension(nativeWidth, AUTO_START_PERCENT), scaledDimension(nativeHeight, AUTO_START_PERCENT),
+                AUTO_START_PERCENT));
+        renderResolutions.add(new RenderResolution("640x480", "640 × 480", 640, 480, 0));
+        for (int percent : new int[]{40, 50, 67, 75, 100}) {
             int width = scaledDimension(nativeWidth, percent);
             int height = scaledDimension(nativeHeight, percent);
-            addRenderResolution("scale-" + percent, percent + "% — " + width + "×" + height, width, height, percent);
+            String id = percent == 100 ? "native" : "scale-" + percent;
+            renderResolutions.add(new RenderResolution(id,
+                    getString(R.string.resolution_percent, percent, width, height), width, height, percent));
         }
-        addRenderResolution("native", "Нативное — " + nativeWidth + "×" + nativeHeight,
-                nativeWidth, nativeHeight, 100);
     }
 
     private int scaledDimension(int nativePixels, int percent) {
-        return Math.max(2, Math.round(nativePixels * percent / 100.0f)) & ~1;
-    }
-
-    private void addRenderResolution(String id, String label, int width, int height, int percent) {
-        for (RenderResolution item : renderResolutions) {
-            if (item.width == width && item.height == height)
-                return;
-        }
-        renderResolutions.add(new RenderResolution(id, label, width, height, percent));
+        // Match android_scaled_dimension for the engine's full-screen surface.
+        int scaled = (int) ((nativePixels * (long) percent + 50) / 100);
+        return percent == 100 ? nativePixels : Math.min(nativePixels, Math.max(320, scaled & ~1));
     }
 
     private void selectStoredResolution(String id) {
@@ -806,7 +961,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private String profileName(int variant) {
-        return OptionCatalog.GAME_NAMES[clampVariant(variant)];
+        return getResources().getStringArray(R.array.game_names)[clampVariant(variant)];
     }
 
     private void switchGameProfile(int requestedVariant) {
@@ -817,34 +972,32 @@ public final class LauncherActivity extends Activity {
         preferences.edit()
                 .putString(profilePreference(PREF_GAME_PATH_PREFIX, activeGameVariant),
                         gamePath.getText().toString().trim())
+                .putString(PREF_GAME_LANGUAGE + activeGameVariant, selectedGameLanguage())
                 .putInt(PREF_GAME_VARIANT, nextVariant)
                 .apply();
         activeGameVariant = nextVariant;
         gamePath.setText(preferences.getString(
                 profilePreference(PREF_GAME_PATH_PREFIX, nextVariant), ""));
         refreshGameInspection();
-        setStatus("Выбран профиль: " + profileName(nextVariant) + ".");
+        setStatus(getString(R.string.selected_profile) + profileName(nextVariant) + ".");
     }
 
     private void confirmResetPreferences() {
         new AlertDialog.Builder(this)
-                .setTitle("Сбросить настройки лаунчера?")
-                .setMessage("Будут забыты пути и параметры только этого лаунчера. Файлы игр, модов, "
-                        + "fsgame.ltx и user.ltx останутся без изменений.")
-                .setPositiveButton("Сбросить", (dialog, which) -> {
+                .setTitle(getString(R.string.confirm_reset))
+                .setMessage(getString(R.string.reset_scope)
+                        + getString(R.string.reset_scope_files))
+                .setPositiveButton(getString(R.string.reset), (dialog, which) -> {
                     preferences.edit().clear().apply();
                     restorePreferences();
-                    refreshAccessStatus();
-                    refreshGameInspection();
-                    setStatus("Настройки лаунчера сброшены. Файлы игры не изменялись.");
-                    showPage(PAGE_GAME);
+                    recreate();
                 })
-                .setNegativeButton("Отмена", null)
+                .setNegativeButton(getString(R.string.cancel), null)
                 .show();
     }
 
     private void showPage(int requestedPage) {
-        int page = requestedPage >= PAGE_GAME && requestedPage <= PAGE_DIAGNOSTICS
+        int page = requestedPage >= PAGE_GAME && requestedPage <= PAGE_SETTINGS
                 ? requestedPage : PAGE_GAME;
         boolean leavingSettings = activePage == PAGE_SETTINGS && page != PAGE_SETTINGS;
         activePage = page;
@@ -852,6 +1005,8 @@ public final class LauncherActivity extends Activity {
             savePreferences();
         if (pages == null)
             return;
+        if (page == PAGE_SETTINGS)
+            refreshSavedGraphics();
         for (int index = 0; index < pages.length; ++index) {
             boolean selected = index == page;
             pages[index].setVisibility(selected ? View.VISIBLE : View.GONE);
@@ -859,8 +1014,6 @@ public final class LauncherActivity extends Activity {
             tabButtons[index].setTypeface(Typeface.DEFAULT,
                     selected ? Typeface.BOLD : Typeface.NORMAL);
         }
-        if (page == PAGE_DIAGNOSTICS)
-            refreshLog();
     }
 
     private void chooseGameFolder() {
@@ -872,7 +1025,7 @@ public final class LauncherActivity extends Activity {
         try {
             startActivityForResult(intent, REQUEST_GAME_TREE);
         } catch (ActivityNotFoundException error) {
-            setStatus("На устройстве нет системного выбора папки: " + error.getMessage());
+            setStatus(getString(R.string.no_folder_picker) + error.getMessage());
         }
     }
 
@@ -884,11 +1037,11 @@ public final class LauncherActivity extends Activity {
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            setStatus("На этой версии Android отдельный All files access не требуется.");
+            setStatus(getString(R.string.no_storage_permission_needed));
             return;
         }
         if (Environment.isExternalStorageManager()) {
-            setStatus("Доступ ко всей памяти уже выдан.");
+            setStatus(getString(R.string.storage_already_granted));
             return;
         }
 
@@ -900,7 +1053,7 @@ public final class LauncherActivity extends Activity {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
             } catch (SecurityException | ActivityNotFoundException fallbackError) {
-                setStatus("Android не смог открыть страницу доступа к файлам: "
+                setStatus(getString(R.string.storage_settings_failed)
                         + fallbackError.getMessage());
             }
         }
@@ -925,12 +1078,12 @@ public final class LauncherActivity extends Activity {
             return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             new AlertDialog.Builder(this)
-                    .setTitle("Нужен доступ к файлам")
-                    .setMessage("OpenXRay читает оригинальные файлы STALKER непосредственно из выбранной папки. "
-                            + "На Android 11 и новее включите «Разрешить управление всеми файлами» для приложения.")
-                    .setPositiveButton("Открыть настройки", (dialog, which) -> requestAllFilesAccess())
-                    .setNegativeButton("Позже", (dialog, which) ->
-                            setStatus("Доступ пока не выдан. Его можно включить на вкладке «Игра»."))
+                    .setTitle(getString(R.string.storage_needed))
+                    .setMessage(getString(R.string.storage_help)
+                            + getString(R.string.storage_help_android))
+                    .setPositiveButton(getString(R.string.open_settings), (dialog, which) -> requestAllFilesAccess())
+                    .setNegativeButton(getString(R.string.later), (dialog, which) ->
+                            setStatus(getString(R.string.storage_pending)))
                     .show();
         } else {
             requestAllFilesAccess();
@@ -948,110 +1101,63 @@ public final class LauncherActivity extends Activity {
         return true;
     }
 
-    private void launchVulkanSmoke() {
-        launchEngine(true);
-    }
-
-    private void launchEngine(boolean vulkanSmoke) {
+    private void launchEngine() {
         ++stopGeneration; // Cancel pending retries before any new launch or reattach.
-        if (!vulkanSmoke && isEngineProcessRunning()) {
-            setStatus("Возвращаю уже запущенный движок на экран…");
+        if (isEngineProcessRunning()) {
+            setStatus(getString(R.string.bringing_game_forward));
             Intent resume = new Intent(this, XRayActivity.class);
             resume.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             try {
                 startActivity(resume);
             } catch (RuntimeException error) {
-                setStatus("Не удалось вернуть игру: " + error.getMessage());
+                setStatus(getString(R.string.resume_failed) + error.getMessage());
             }
             return;
         }
-        if (!vulkanSmoke && !prepareEngineLaunch())
+        if (!prepareEngineLaunch())
             return;
 
         String[] additionalArgs;
         try {
             additionalArgs = parseAdditionalArguments(customArgs.getText().toString());
         } catch (IllegalArgumentException error) {
-            setStatus("Ошибка в дополнительных аргументах: " + error.getMessage());
+            setStatus(getString(R.string.invalid_args) + error.getMessage());
             showPage(PAGE_SETTINGS);
             return;
         }
 
         savePreferences();
-        if (androidCrashReports.isChecked()) {
-            try {
-                NativeCrashReport.saveLatest(this);
-            } catch (IOException | RuntimeException error) {
-                writeLauncherLog("[launcher] unable to save previous Android exit: " + error);
-            }
-        }
         String selectedPath = gamePath.getText().toString().trim();
-        SessionLogs.Session logSession;
+        String preset = OptionCatalog.value(OptionCatalog.GRAPHICS_PRESETS, graphicsPreset.getSelectedItemPosition(), 0);
+        Map<VulkanQualityOption, Integer> settings = new EnumMap<>(VulkanQualityOption.class);
+        if (rendererMode.getSelectedItemPosition() != RENDERER_GLES)
+            for (VulkanQualityOption option : VulkanQualityOption.values())
+                settings.put(option, option.value(vulkanQuality[option.ordinal()].getSelectedItemPosition()));
         try {
-            logSession = SessionLogs.start(this, vulkanSmoke ? null : selectedPath);
-        } catch (IOException | SecurityException error) {
-            setStatus("Не удалось создать журналы в папке игры: " + error.getMessage());
+            additionalArgs = LauncherGameConfig.prepare(new File(selectedPath), activeGameVariant,
+                    rendererMode.getSelectedItemPosition() == RENDERER_GLES ? "" : preset,
+                    selectedGameLanguage(), settings, additionalArgs);
+        } catch (IOException | IllegalArgumentException error) {
+            setStatus(getString(R.string.launch_config_failed, error.getMessage()));
             return;
         }
-        writeLauncherLog("[launcher] starting "
-                + (vulkanSmoke ? "Vulkan smoke test" : "OpenXRay; game root=" + selectedPath),
-                logSession.activity);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                ActivityManager manager = getSystemService(ActivityManager.class);
-                if (manager != null) {
-                    for (ApplicationExitInfo exit : manager.getHistoricalProcessExitReasons(
-                            getPackageName(), 0, 3)) {
-                        writeLauncherLog("[launcher] previous process exit time=" + exit.getTimestamp()
-                                + " reason=" + exit.getReason() + " status=" + exit.getStatus()
-                                + " pssKb=" + exit.getPss() + " rssKb=" + exit.getRss()
-                                + " description=" + exit.getDescription(), logSession.activity);
-                    }
-                }
-            } catch (RuntimeException error) {
-                writeLauncherLog("[launcher] previous process exit lookup failed: " + error,
-                        logSession.activity);
-            }
-        }
-        RenderResolution diagnosticsResolution = selectedRenderResolution();
-        writeLauncherLog("[launcher] environment renderer="
-                + OptionCatalog.value(OptionCatalog.RENDERER_LABELS,
-                        clampRendererMode(rendererMode.getSelectedItemPosition()), 0)
-                + " resolution=" + diagnosticsResolution.width + "x" + diagnosticsResolution.height
-                + " android=" + android.os.Build.VERSION.RELEASE
-                + " sdk=" + android.os.Build.VERSION.SDK_INT
-                + " device=" + android.os.Build.MANUFACTURER + "/" + android.os.Build.MODEL
-                + " abi=" + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS),
-                logSession.activity);
-        engineLaunchTime = SystemClock.elapsedRealtime();
-        engineFailureToastShown = false;
 
-        Intent intent = createEngineIntent(vulkanSmoke);
-        intent.putExtra(EXTRA_ENGINE_LOG, logSession.engine.getAbsolutePath());
-        intent.putExtra(EXTRA_ACTIVITY_LOG, logSession.activity.getAbsolutePath());
+        Intent intent = createEngineIntent();
         intent.putExtra(EXTRA_ADDITIONAL_ARGS, additionalArgs);
-        String launchStatus;
-        if (vulkanSmoke) {
-            launchStatus = "Запускаю независимую проверку Vulkan…";
-        } else {
-            launchStatus = "Запускаю OpenXRay: "
-                    + OptionCatalog.value(OptionCatalog.RENDERER_LABELS,
-                            clampRendererMode(rendererMode.getSelectedItemPosition()), 0);
-        }
-        setStatus(launchStatus);
-        Toast.makeText(this, "OpenXRay: запуск движка…", Toast.LENGTH_SHORT).show();
+        setStatus(getString(R.string.starting_openxray)
+                + OptionCatalog.value(getResources().getStringArray(R.array.renderer_labels),
+                        clampRendererMode(rendererMode.getSelectedItemPosition()), 0));
+        Toast.makeText(this, getString(R.string.starting_engine), Toast.LENGTH_SHORT).show();
         try {
             startActivity(intent);
         } catch (RuntimeException error) {
-            setStatus("Не удалось запустить процесс движка: " + error.getMessage());
-            Toast.makeText(this, "OpenXRay: не удалось запустить движок", Toast.LENGTH_LONG).show();
+            setStatus(getString(R.string.engine_start_failed) + error.getMessage());
+            Toast.makeText(this, getString(R.string.openxray_start_failed), Toast.LENGTH_LONG).show();
         }
     }
 
-    private Intent createEngineIntent(boolean vulkanSmoke) {
+    private Intent createEngineIntent() {
         Intent intent = new Intent(this, XRayActivity.class);
-        intent.putExtra(EXTRA_RENDERER_SMOKE, vulkanSmoke);
-        intent.putExtra(EXTRA_RENDERER_VULKAN_SMOKE, vulkanSmoke);
         intent.putExtra(EXTRA_GAMEPAD_ENABLED, gamepadEnabled.isChecked());
         intent.putExtra(EXTRA_TOUCH_CONTROLS, touchControlsEnabled.isChecked());
         intent.putExtra(EXTRA_SPLASH_ENABLED, splashEnabled.isChecked());
@@ -1060,16 +1166,16 @@ public final class LauncherActivity extends Activity {
         intent.putExtra(EXTRA_RENDERER_MODE,
                 clampRendererMode(rendererMode.getSelectedItemPosition()));
         RenderResolution resolution = selectedRenderResolution();
+        intent.putExtra(EXTRA_RENDER_OVERRIDE, resolution.width > 0 && resolution.height > 0);
         intent.putExtra(EXTRA_RENDER_SCALE, resolution.percent);
+        intent.putExtra(EXTRA_RENDER_WIDTH, resolution.width);
+        intent.putExtra(EXTRA_RENDER_HEIGHT, resolution.height);
         intent.putExtra(EXTRA_RENDER_AUTO, resolution.id.equals("auto"));
         intent.putExtra(EXTRA_GRAPHICS_PRESET, graphicsPreset.getSelectedItemPosition());
-        for (VulkanQualityOption option : VulkanQualityOption.values())
-            intent.putExtra(option.extra(), option.value(vulkanQuality[option.ordinal()].getSelectedItemPosition()));
         intent.putExtra(EXTRA_SHOW_FPS, showFps.isChecked());
-        if (!vulkanSmoke) {
-            intent.putExtra(EXTRA_GAME_PATH, gamePath.getText().toString().trim());
-            intent.putExtra(EXTRA_GAME_VARIANT, activeGameVariant);
-        }
+        intent.putExtra(EXTRA_GAME_PATH, gamePath.getText().toString().trim());
+        intent.putExtra(EXTRA_GAME_VARIANT, activeGameVariant);
+
         return intent;
     }
 
@@ -1119,9 +1225,9 @@ public final class LauncherActivity extends Activity {
         }
 
         if (escaped)
-            throw new IllegalArgumentException("последний символ '\\' не экранирует аргумент");
+            throw new IllegalArgumentException(getString(R.string.dangling_escape));
         if (quote != 0)
-            throw new IllegalArgumentException("не закрыта кавычка");
+            throw new IllegalArgumentException(getString(R.string.unclosed_quote));
         if (tokenStarted)
             addCheckedArgument(result, token.toString());
         return result.toArray(new String[0]);
@@ -1135,6 +1241,8 @@ public final class LauncherActivity extends Activity {
                 || normalized.equals("-renderer-auto")
                 || normalized.equals("-renderer-gles")
                 || normalized.equals("-renderer-vulkan")
+                || normalized.equals("-android-render-width")
+                || normalized.equals("-android-render-height")
                 || normalized.equals("-android-render-scale")
                 || normalized.equals("-android-render-auto")
                 || normalized.equals("-android-mobile-preset")
@@ -1146,51 +1254,44 @@ public final class LauncherActivity extends Activity {
                 || normalized.equals("-shoc")
                 || normalized.equals("-cs")
                 || normalized.equals("-cop")) {
-            throw new IllegalArgumentException("зарезервированный аргумент " + argument);
+            throw new IllegalArgumentException(getString(R.string.reserved_arg) + argument);
         }
         target.add(argument);
     }
 
     private boolean prepareEngineLaunch() {
         if (!hasStorageAccess()) {
-            writeLauncherLog("[launcher] storage access is missing; game root was not passed to the engine");
-            setStatus("Сначала включите доступ ко всей памяти.");
+            setStatus(getString(R.string.grant_access_first));
             return false;
         }
 
         try {
             String selectedPath = gamePath.getText().toString().trim();
             if (selectedPath.isEmpty()) {
-                setStatus("Папка STALKER не выбрана.");
+                setStatus(getString(R.string.missing_game_path));
                 return false;
             }
             File root = new File(selectedPath);
             if (!root.isDirectory() || !root.canRead()) {
-                writeLauncherLog("[launcher] selected game root is not a readable directory: " + selectedPath);
-                setStatus("Выбранный путь не является доступной для чтения папкой.");
+                setStatus(getString(R.string.unreadable_game_path));
                 refreshGameInspection();
                 return false;
             }
             try {
                 prepareWritableAppData(root);
             } catch (IOException | SecurityException error) {
-                writeLauncherLog("[launcher] _appdata_ write check failed: "
-                        + error.getClass().getSimpleName() + ": " + error.getMessage());
-                setStatus("Нет записи в папку STALKER/_appdata_: " + error.getMessage());
+                setStatus(getString(R.string.unwritable_game_path) + error.getMessage());
                 showPage(PAGE_GAME);
                 return false;
             }
             if (!prepareBundledEngineData()) {
-                writeLauncherLog("[launcher] bundled OpenXRay engine data is unavailable");
-                setStatus("Не удалось подготовить внутренние данные рендера. Смотрите диагностику.");
+                setStatus(getString(R.string.renderer_data_failed));
                 return false;
             }
-            writeLauncherLog("[launcher] game root and writable _appdata_ are ready: " + selectedPath);
+
             return true;
         } catch (IOException | SecurityException error) {
-            writeLauncherLog("[launcher] cannot prepare engine data: "
-                    + error.getClass().getSimpleName() + ": " + error.getMessage());
-            setStatus("Не удалось подготовить внутренние данные движка: " + error.getMessage());
+            setStatus(getString(R.string.engine_data_failed) + error.getMessage());
             return false;
         }
     }
@@ -1210,7 +1311,6 @@ public final class LauncherActivity extends Activity {
         probeWritableDirectory(screenshots);
         probeWritableDirectory(logs);
 
-        writeLauncherLog("[launcher] verified writable app data: " + appData.getAbsolutePath());
     }
 
     private void probeWritableDirectory(File directory) throws IOException {
@@ -1223,23 +1323,23 @@ public final class LauncherActivity extends Activity {
             deleted = !probe.exists() || probe.delete();
         }
         if (!deleted)
-            throw new IOException("не удалось удалить проверочный файл " + probe.getAbsolutePath());
+            throw new IOException(getString(R.string.probe_remove_failed) + probe.getAbsolutePath());
     }
 
     private void ensureDirectory(File directory) throws IOException {
         if (directory.isDirectory())
             return;
         if (directory.exists())
-            throw new IOException(directory.getAbsolutePath() + " существует, но это не папка");
+            throw new IOException(directory.getAbsolutePath() + getString(R.string.path_is_file));
         if (!directory.mkdirs() && !directory.isDirectory())
-            throw new IOException("не удалось создать " + directory.getAbsolutePath());
+            throw new IOException(getString(R.string.path_create_failed) + directory.getAbsolutePath());
     }
 
     private boolean prepareBundledEngineData() throws IOException {
         File privateRoot = new File(getFilesDir(), "openxray");
         File destination = new File(privateRoot, "engine-gamedata");
         File marker = new File(privateRoot, "engine-data.version");
-        // VERSION_CODE remains the same across diagnostic APKs. The bundled
+        // VERSION_CODE can remain the same across builds. The bundled
         // shaders can change between builds, so use the payload's fingerprint.
         String desiredVersion;
         try (InputStream input = getAssets().open("gamedata/openxray-bundle.sha256")) {
@@ -1259,7 +1359,7 @@ public final class LauncherActivity extends Activity {
         if (desiredVersion.equals(readSmallTextFile(marker))
                 && desiredVersion.equals(readSmallTextFile(new File(destination, "openxray-bundle.sha256")))
                 && isCompleteEngineData(destination)) {
-            writeLauncherLog("[launcher] OpenXRay engine data is current: " + destination.getAbsolutePath());
+
             return true;
         }
         if (!privateRoot.exists() && !privateRoot.mkdirs())
@@ -1272,7 +1372,7 @@ public final class LauncherActivity extends Activity {
         copyBundledAssetTree("gamedata", staging);
         if (!isCompleteEngineData(staging)) {
             deleteRecursively(staging);
-            writeLauncherLog("[launcher] bundled engine gamedata is incomplete");
+
             return false;
         }
 
@@ -1288,8 +1388,7 @@ public final class LauncherActivity extends Activity {
         }
         deleteRecursively(backup);
         writeSmallTextFileAtomically(marker, desiredVersion);
-        writeLauncherLog("[launcher] OpenXRay engine data updated atomically: "
-                + destination.getAbsolutePath());
+
         return true;
     }
 
@@ -1378,161 +1477,35 @@ public final class LauncherActivity extends Activity {
         if (accessStatus == null)
             return;
         boolean granted = hasStorageAccess();
-        accessStatus.setText("Доступ ко всей памяти: " + (granted ? "выдан" : "требуется"));
-        accessStatus.setTextColor(granted ? Color.rgb(25, 115, 55) : Color.rgb(190, 70, 35));
+        accessStatus.setText(getString(R.string.all_files_access) + (granted ? getString(R.string.access_granted) : getString(R.string.access_required)));
+        accessStatus.setTextColor(granted ? statusColor(0xff197337, 0xff9ed5a7) : statusColor(0xffbe4623, 0xffffaa92));
     }
 
     private void refreshGameInspection() {
+        refreshGameLanguages();
         if (gameInspection == null || gamePath == null)
             return;
         String selectedPath = gamePath.getText().toString().trim();
         if (selectedPath.isEmpty()) {
-            gameInspection.setText("Профиль: " + profileName(activeGameVariant)
-                    + ". Путь для этого профиля ещё не выбран.");
-            gameInspection.setTextColor(Color.rgb(150, 95, 25));
+            gameInspection.setText(getString(R.string.profile) + profileName(activeGameVariant)
+                    + getString(R.string.profile_no_path));
+            gameInspection.setTextColor(statusColor(0xff965f19, 0xffffca88));
             return;
         }
         File root = new File(selectedPath);
         if (!root.isDirectory()) {
-            gameInspection.setText("Профиль: " + profileName(activeGameVariant)
-                    + ". Папка не найдена или недоступна.");
-            gameInspection.setTextColor(Color.rgb(190, 70, 35));
+            gameInspection.setText(getString(R.string.profile) + profileName(activeGameVariant)
+                    + getString(R.string.profile_path_unavailable));
+            gameInspection.setTextColor(statusColor(0xffbe4623, 0xffffaa92));
             return;
         }
 
         File appData = new File(root, "_appdata_");
         if (!(appData.isDirectory() ? appData.canWrite() : root.canWrite())) {
-            gameInspection.setText("Папка сохранений недоступна для записи.");
-            gameInspection.setTextColor(Color.rgb(190, 70, 35));
+            gameInspection.setText(getString(R.string.unwritable_saves));
+            gameInspection.setTextColor(statusColor(0xffbe4623, 0xffffaa92));
         } else {
             gameInspection.setText("");
-        }
-    }
-
-    private void refreshRunningState() {
-        boolean running = isEngineProcessRunning();
-        if (launchButton != null)
-            launchButton.setText(running ? "Вернуться в запущенную игру" : "Запустить игру");
-        if (stopButton != null) {
-            stopButton.setEnabled(running);
-            stopButton.setVisibility(running ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    private void confirmStopEngine() {
-        if (!isEngineProcessRunning()) {
-            refreshRunningState();
-            setStatus("Процесс движка уже остановлен.");
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Остановить движок?")
-                .setMessage("Процесс игры будет принудительно завершён. Несохранённый прогресс потеряется.")
-                .setPositiveButton("Остановить", (dialog, which) -> stopEngine())
-                .setNegativeButton("Отмена", null)
-                .show();
-    }
-
-    private void stopEngine() {
-        setStatus("Останавливаю процесс движка…");
-        stopEngineAttempt(0, ++stopGeneration, findEngineProcessPid());
-    }
-
-    private void stopEngineAttempt(int attempt, int generation, int requestedPid) {
-        if (generation != stopGeneration)
-            return;
-        int enginePid = findEngineProcessPid();
-        if (requestedPid > 0 && enginePid > 0 && requestedPid != enginePid)
-            return; // Another session has started; never signal its PID.
-        if (enginePid <= 0 && attempt > 0) {
-            refreshRunningState();
-            setStatus("Процесс движка остановлен.");
-            return;
-        }
-        writeLauncherLog("[launcher] force-stop attempt=" + attempt + " for engine process; pid=" + enginePid);
-        if (enginePid > 0) {
-            // Both processes belong to this application UID, so the launcher
-            // can terminate a wedged engine directly. An in-process broadcast
-            // is not reliable when the engine main looper itself is stalled.
-            android.os.Process.killProcess(enginePid);
-        } else {
-            Intent stop = new Intent(this, EngineControlReceiver.class);
-            stop.setAction(EngineControlReceiver.ACTION_STOP_ENGINE);
-            sendBroadcast(stop);
-        }
-        if (attempt < 3) {
-            handler.postDelayed(() -> stopEngineAttempt(attempt + 1, generation, requestedPid),
-                    500L * (attempt + 1));
-        } else {
-            refreshRunningState();
-            if (isEngineProcessRunning())
-                setStatus("Движок не завершился после SIGKILL. Отправьте журнал для диагностики.");
-            else
-                setStatus("Процесс движка остановлен.");
-        }
-    }
-
-    private void refreshLog() {
-        if (logView == null || logReadPending)
-            return;
-        logReadPending = true;
-        logExecutor.execute(() -> {
-            final String log = collectLogs();
-            handler.post(() -> {
-                logReadPending = false;
-                cachedLog = log;
-                if (isFinishing() || isDestroyed() || logView == null)
-                    return;
-                logView.setText(log.isEmpty()
-                        ? "Лог пока пуст. Запустите проверку Vulkan или игру." : log);
-                updateEngineStatus(log);
-            });
-        });
-    }
-
-    private String collectLogs() {
-        saveAndroidCrashReport();
-        StringBuilder result = new StringBuilder();
-        File[] session = SessionLogs.latest(this);
-        for (File file : session) if (!file.getName().endsWith(".native-tombstone.pb"))
-            appendLog(result, file);
-        return result.toString();
-    }
-
-    private void saveAndroidCrashReport() {
-        if (!preferences.getBoolean(PREF_ANDROID_CRASH_REPORTS, true)) return;
-        try {
-            NativeCrashReport.saveLatest(this);
-        } catch (IOException | RuntimeException error) {
-            writeLauncherLog("[launcher] unable to save Android exit: " + error);
-        }
-    }
-
-    private void updateEngineStatus(String log) {
-        if (engineLaunchTime == 0)
-            return;
-        if (log.contains("[renderer-vulkan] PASS: three Vulkan lit geometry and UI draws")) {
-            setStatus("Vulkan: геометрия, освещение и UI-проверка завершены: PASS.");
-            return;
-        }
-        if (log.contains("[android] engine loaded")) {
-            setStatus("Движок загрузил игру. Если Activity была свёрнута, нажмите «Вернуться в запущенную игру».");
-            return;
-        }
-        if (log.contains("[renderer-smoke] initialization failed") || log.contains("engine load failed")) {
-            showEngineFailureStatus();
-            return;
-        }
-        long elapsed = SystemClock.elapsedRealtime() - engineLaunchTime;
-        if (elapsed > 4000 && !isEngineProcessRunning())
-            showEngineFailureStatus();
-    }
-
-    private void showEngineFailureStatus() {
-        setStatus("Процесс движка завершился до штатной загрузки. Откройте вкладку «Диагностика».");
-        if (!engineFailureToastShown) {
-            Toast.makeText(this, "OpenXRay: загрузка не удалась; смотрите лог", Toast.LENGTH_LONG).show();
-            engineFailureToastShown = true;
         }
     }
 
@@ -1555,104 +1528,67 @@ public final class LauncherActivity extends Activity {
         return -1;
     }
 
-    private void appendLog(StringBuilder result, File file) {
-        if (!file.isFile())
-            return;
-        String text = readTail(file);
-        if (!text.isEmpty())
-            result.append("\n===== ").append(file.getAbsolutePath()).append(" =====\n").append(text);
-    }
-
-    private String readTail(File file) {
-        try (FileInputStream input = new FileInputStream(file)) {
-            long skip = Math.max(0, file.length() - MAX_LOG_BYTES);
-            while (skip > 0) {
-                long skipped = input.skip(skip);
-                if (skipped <= 0)
-                    break;
-                skip -= skipped;
-            }
-            byte[] data = new byte[(int) Math.min(file.length(), MAX_LOG_BYTES)];
-            int size = input.read(data);
-            return size > 0 ? new String(data, 0, size, StandardCharsets.UTF_8) : "";
-        } catch (IOException | SecurityException error) {
-            return "Не удалось прочитать " + file + ": " + error.getMessage();
+    private void refreshRunningState() {
+        boolean running = isEngineProcessRunning();
+        if (launchButton != null)
+            launchButton.setText(running ? getString(R.string.return_to_game) : getString(R.string.start_game));
+        if (stopButton != null) {
+            stopButton.setEnabled(running);
+            stopButton.setVisibility(running ? View.VISIBLE : View.GONE);
         }
     }
 
-    private void shareLogs() {
-        logExecutor.execute(() -> {
-            saveAndroidCrashReport();
-            File[] files = SessionLogs.latest(this);
-            File archive = new File(getCacheDir(), "openxray-diagnostics.zip");
-            try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
-                    new FileOutputStream(archive))) {
-                byte[] buffer = new byte[65536];
-                for (File file : files) {
-                    if (!file.isFile()) continue;
-                    zip.putNextEntry(new java.util.zip.ZipEntry(file.getName()));
-                    try (FileInputStream input = new FileInputStream(file)) {
-                        int count;
-                        while ((count = input.read(buffer)) != -1) zip.write(buffer, 0, count);
-                    }
-                    zip.closeEntry();
-                }
-            } catch (IOException error) {
-                handler.post(() -> Toast.makeText(this,
-                        "Не удалось собрать журналы: " + error.getMessage(), Toast.LENGTH_LONG).show());
-                return;
-            }
-            handler.post(() -> {
-                if (archive.length() == 0) {
-                    Toast.makeText(this, "Лог пока пуст", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                Intent share = new Intent(Intent.ACTION_SEND);
-                share.setType("application/zip");
-                share.putExtra(Intent.EXTRA_SUBJECT,
-                        "OpenXRay Android " + BuildConfig.VERSION_NAME + " logs");
-                Uri archiveUri = Uri.parse("content://" + getPackageName()
-                        + ".diagnostics/openxray-diagnostics.zip");
-                share.putExtra(Intent.EXTRA_STREAM, archiveUri);
-                share.setClipData(android.content.ClipData.newUri(
-                        getContentResolver(), "OpenXRay diagnostics", archiveUri));
-                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                try {
-                    startActivity(Intent.createChooser(share, "Поделиться логом OpenXRay"));
-                } catch (ActivityNotFoundException error) {
-                    Toast.makeText(this, "Нет приложения для отправки архива", Toast.LENGTH_LONG).show();
-                }
-            });
-        });
-    }
-
-    private void clearLogs() {
-        if (isEngineProcessRunning()) {
-            Toast.makeText(this, "Закройте игру перед очисткой текущего журнала", Toast.LENGTH_LONG).show();
+    private void confirmStopEngine() {
+        if (!isEngineProcessRunning()) {
+            refreshRunningState();
+            setStatus(getString(R.string.engine_already_stopped));
             return;
         }
-        for (File file : SessionLogs.latest(this)) deleteLog(file);
-        deleteLog(SessionLogs.pending(this));
-        refreshLog();
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.confirm_stop))
+                .setMessage(getString(R.string.stop_warning))
+                .setPositiveButton(getString(R.string.stop), (dialog, which) -> stopEngine())
+                .setNegativeButton(getString(R.string.cancel), null)
+                .show();
     }
 
-    private void writeLauncherLog(String message) {
-        writeLauncherLog(message, SessionLogs.pending(this));
+    private void stopEngine() {
+        setStatus(getString(R.string.stopping));
+        stopEngineAttempt(0, ++stopGeneration, findEngineProcessPid());
     }
 
-    private void writeLauncherLog(String message, File sessionFile) {
-        String timestamp = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-                .format(new Date());
-        File parent = sessionFile.getParentFile();
-        if (parent == null || (!parent.exists() && !parent.mkdirs())) return;
-        try (PrintWriter writer = new PrintWriter(new FileWriter(sessionFile, true))) {
-            writer.println(timestamp + " " + message);
-        } catch (IOException | SecurityException ignored) { }
-    }
+    private void stopEngineAttempt(int attempt, int generation, int requestedPid) {
+        if (generation != stopGeneration)
+            return;
+        int enginePid = findEngineProcessPid();
+        if (requestedPid > 0 && enginePid > 0 && requestedPid != enginePid)
+            return; // Another session has started; never signal its PID.
+        if (enginePid <= 0 && attempt > 0) {
+            refreshRunningState();
+            setStatus(getString(R.string.stopped));
+            return;
+        }
 
-    private void deleteLog(File file) {
-        if (file.isFile())
-            file.delete();
+        if (enginePid > 0) {
+            // Both processes belong to this application UID, so the launcher
+            // can terminate a wedged engine directly. An in-process broadcast
+            // is not reliable when the engine main looper itself is stalled.
+            android.os.Process.killProcess(enginePid);
+        } else {
+            Intent stop = new Intent(this, EngineControlReceiver.class);
+            stop.setAction(EngineControlReceiver.ACTION_STOP_ENGINE);
+            sendBroadcast(stop);
+        }
+        if (attempt < 3) {
+            handler.postDelayed(() -> stopEngineAttempt(attempt + 1, generation, requestedPid),
+                    500L * (attempt + 1));
+        } else {
+            refreshRunningState();
+            if (isEngineProcessRunning())
+                setStatus(getString(R.string.stop_failed));
+            else
+                setStatus(getString(R.string.stopped));
+        }
     }
 
     private void setStatus(String message) {

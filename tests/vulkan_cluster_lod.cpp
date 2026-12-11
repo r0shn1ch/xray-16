@@ -226,6 +226,10 @@ int main()
         original_mesh_result.clusters.empty());
     verify_selection(near_result.clusters, lod);
     verify_selection(far_result.clusters, lod);
+    const auto near_shadow = select_cluster_lod(lod, extent, identity, nullptr, near_camera, 60.f, 540.f);
+    const auto far_shadow = select_cluster_lod(lod, extent, identity, nullptr, far_camera, 90.f, 540.f);
+    assert(near_shadow.disposition == ClusterLodDisposition::UseClusters && !near_shadow.clusters.empty());
+    assert(near_shadow.disposition == far_shadow.disposition && near_shadow.clusters == far_shadow.clusters);
 
     LevelPassGraph opaque_pass_graph{};
     opaque_pass_graph.count = 1;

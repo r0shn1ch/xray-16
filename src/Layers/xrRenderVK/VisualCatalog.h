@@ -29,5 +29,6 @@ constexpr bool is_static_skeleton_lod_type(uint8_t type) noexcept
 }
 
 bool parse_ogf_visual(LevelBytes bytes, VisualRecord& result, std::string& error);
+bool parse_owned_ogf_visual(std::vector<uint8_t>&& bytes, VisualRecord& result, std::string& error);
 bool parse_level_visuals(LevelBytes bytes, std::vector<VisualRecord>& result, std::string& error);
 }

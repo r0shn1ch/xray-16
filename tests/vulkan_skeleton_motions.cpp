@@ -42,7 +42,7 @@ void chunk(Bytes& out, uint32_t id, const Bytes& value)
     out.insert(out.end(), value.begin(), value.end());
 }
 
-Bytes omf(bool remap = false)
+Bytes omf(bool remap = false, bool reverse_tracks = false)
 {
     Bytes params, motions, clip, result;
     u16(params, 4);
@@ -83,7 +83,7 @@ Bytes omf(bool remap = false)
     for (int i = 0; i < 4; ++i)
         u16(clip, i == 3 ? 32767 : 0);
     u32(clip, 0x12345678);
-    for (int i = 0; i < 6; ++i)
+    for (int i = -3; i < 3; ++i)
         clip.push_back(uint8_t(i));
     for (int i = 0; i < 3; ++i)
         f32(clip, 1.f);
@@ -95,7 +95,8 @@ Bytes omf(bool remap = false)
         u16(clip, i % 4 == 3 ? 32767 : 0);
     for (int i = 0; i < 3; ++i)
         f32(clip, 0.f);
-    chunk(motions, 1, clip);
+    if (!reverse_tracks)
+        chunk(motions, 1, clip);
     if (remap)
     {
         Bytes other;
@@ -103,6 +104,8 @@ Bytes omf(bool remap = false)
         other.insert(other.end(), clip.begin() + 5, clip.end());
         chunk(motions, 2, other);
     }
+    if (reverse_tracks)
+        chunk(motions, 1, clip);
     chunk(result, 15, params);
     chunk(result, 14, motions);
     return result;
@@ -125,6 +128,7 @@ int main()
     assert(slots[0].definitions[0].bone_or_part == UINT16_MAX);
     assert(slots[0].clips[0].bones[1].rotations.size() == 1);
     assert(slots[0].clips[0].bones[1].translations8.size() == 2);
+    assert(slots[0].clips[0].bones[1].translations8[0][0] == -3);
     assert(slots[0].clips[0].bones[0].rotations.size() == 2);
     assert(slots[0].partitions[0][0] == 1 && slots[0].definitions[0].marks[0].name == "step");
 
@@ -134,6 +138,10 @@ int main()
     assert(parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" },
         "actor.ogf", resolve, slots, error));
     assert(slots[0].definitions[0].motion == 1 && slots[0].clips[1].name == "move");
+    bytes = omf(true, true);
+    assert(parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" },
+        "actor.ogf", resolve, slots, error));
+    assert(slots[0].clips[0].name == "idle" && slots[0].clips[1].name == "move");
     bytes = omf();
 
     Bytes refs, ogf;

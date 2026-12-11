@@ -52,8 +52,6 @@ enum class LuaMessageType : u32
 };
 
 extern XRSCRIPTENGINE_API Flags32 g_LuaDebug;
-extern XRSCRIPTENGINE_API Flags32 g_LuaOptimizations;
-constexpr u32 LuaOrderedUserdataScan = 1u;
 extern XRSCRIPTENGINE_API int g_LuaDumpDepth;
 
 class XRSCRIPTENGINE_API CScriptEngine

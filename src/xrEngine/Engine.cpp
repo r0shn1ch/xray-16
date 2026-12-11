@@ -7,9 +7,9 @@
 
 #include "XR_IOConsole.h"
 #include "xr_ioc_cmd.h"
+#include "AndroidRendererChoice.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "Include/xrRender/xrRender.h"
-#include "AndroidRendererChoice.h"
 #endif
 
 struct SoundProcessor final : public pureFrame
@@ -50,6 +50,10 @@ void CheckAndSetupRenderer()
         Console->Execute("renderer renderer_vulkan");
     else if (choice == xray::render::AndroidRendererChoice::GLES)
         Console->Execute("renderer renderer_gles");
+    else
+#elif defined(XR_PLATFORM_WINDOWS)
+    if (xray::render::has_renderer_option(Core.Params, "-renderer-vulkan"))
+        Console->Execute("renderer renderer_vulkan");
     else
 #endif
     if (strstr(Core.Params, "-rgl"))

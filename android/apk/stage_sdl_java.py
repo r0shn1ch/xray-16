@@ -9,6 +9,8 @@ import re
 import shutil
 import sys
 
+from native_link import host_path, linked_inputs
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -23,6 +25,17 @@ def native_version(header):
     return tuple(values)
 
 
+def verify_sdl(library, headers, inputs):
+    archives = {path for path in inputs
+                if re.fullmatch(r"libSDL2(?:-static)?\.(?:a|so(?:\.\d+)*)", path.name)}
+    if len(archives) != 1:
+        raise ValueError(f"Expected one SDL library in the link record for {library}, found {sorted(archives)}")
+    archive = archives.pop()
+    matching = [header for header in headers if archive.is_relative_to(header.resolve().parents[2])]
+    if not matching:
+        raise ValueError(f"{library} links {archive}, outside the supplied SDL dependency directories")
+
+
 def java_version(activity):
     text = activity.read_text(encoding="utf-8-sig")
     values = []
@@ -34,19 +47,13 @@ def java_version(activity):
     return tuple(values)
 
 
-def host_path(value):
-    # The same native CMake cache can be consumed by Windows and WSL packagers.
-    value = str(value).replace("\\", "/")
-    if os.name != "nt" and re.match(r"^[A-Za-z]:/", value):
-        value = "/mnt/" + value[0].lower() + value[2:]
-    return Path(value)
-
-
-def stage(project, headers, sources=(), builds=(), repo=ROOT, prepare_project=False):
+def stage(project, headers, sources=(), builds=(), repo=ROOT, prepare_project=False, libraries=()):
     versions = {native_version(header) for header in headers}
     if len(versions) != 1:
         raise ValueError(f"APK ABIs use different SDL versions: {sorted(versions)}")
     expected = next(iter(versions))
+    for library in libraries:
+        verify_sdl(library, headers, linked_inputs(library))
     if expected[0] != 2:
         raise ValueError(f"This launcher requires SDL 2, got {expected}")
     candidates = []
@@ -119,13 +126,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--version-header", type=Path, action="append", required=True)
+    parser.add_argument("--native-library", type=Path, action="append", default=[])
     parser.add_argument("--sdl-source", type=Path, action="append", default=[])
     parser.add_argument("--sdl-build", type=Path, action="append", default=[])
     parser.add_argument("--prepare-project", action="store_true")
     args = parser.parse_args()
     try:
         result = stage(args.project, args.version_header, args.sdl_source, args.sdl_build,
-                       prepare_project=args.prepare_project)
+                       prepare_project=args.prepare_project, libraries=args.native_library)
     except (OSError, ValueError) as error:
         parser.exit(1, f"SDL Java/native pairing failed: {error}\n")
     print(f"SDL Java/native pair {result['version']}: staged {len(result['java_sha256'])} Java classes from {result['source']}")

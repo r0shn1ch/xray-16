@@ -426,13 +426,6 @@
             <options_item entry="r_vk_level_indirect_batch" group="mm_opt_video_adv"/>
         </check_vk_indirect_batch>
 
-        <cap_vk_lua_scan x="20" y="3" width="135" height="24">
-            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_lua_scan</text>
-        </cap_vk_lua_scan>
-        <check_vk_lua_scan x="167" y="0" width="44" height="29">
-	        <texture>ui_inGame2_checkbox</texture>
-            <options_item entry="lua_userdata_scan" group="mm_opt_video_adv" depend="restart"/>
-        </check_vk_lua_scan>
 
         <cap_vk_bindless x="20" y="3" width="135" height="24">
             <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_bindless</text>

@@ -1187,6 +1187,11 @@ DeviceState VulkanLevelRender::GetDeviceState()
             device_loss_reported_ = true;
             Msg("! [renderer-vulkan] VK_ERROR_DEVICE_LOST: stopping gameplay; restart the app to create a new Vulkan "
                 "device");
+            Msg("[renderer-vulkan] device-loss.view frame=%u camera=(%.3f,%.3f,%.3f) look=(%.4f,%.4f,%.4f)",
+                Device.dwFrame, Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z,
+                Device.vCameraDirection.x, Device.vCameraDirection.y, Device.vCameraDirection.z);
+            game_device_->window().log_device_loss_checkpoints();
+            FlushLog();
             Engine.Event.Defer("KERNEL:quit");
         }
         return DeviceState::Lost;
@@ -1747,14 +1752,10 @@ void VulkanLevelRender::End()
             game_device_->queue_model(*mark.model, mark.skeleton, matrix, false,
                                       distance_squared(world_center, Device.vCameraPosition), mark.model.get(), 1.f,
                                       mark.transform, nullptr, false, nullptr, opacity);
+            // The final draw still references this model. Retire it on the next
+            // world frame, after this draw has been submitted.
             mark.remaining_ttl -= std::max(Device.fTimeDelta, 0.f) * (visible ? .1f : 1.f);
-            if (mark.remaining_ttl <= 0.f)
-            {
-                game_device_->retire(std::move(mark.model));
-                it = wallmarks_.erase(it);
-            }
-            else
-                ++it;
+            ++it;
         }
 
     const DeferredEnvironment environment = current_environment();

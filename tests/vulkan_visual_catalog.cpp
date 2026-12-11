@@ -78,6 +78,10 @@ int main()
     VisualRecord skinnedRecord;
     assert(parse_ogf_visual(bytes(skinned), skinnedRecord, error));
     assert(skinnedRecord.type == 10 && skinnedRecord.skeleton_lod == lodName);
+    Bytes owned = skinned;
+    VisualRecord ownedRecord;
+    assert(parse_owned_ogf_visual(std::move(owned), ownedRecord, error));
+    assert(ownedRecord.skeleton_lod == lodName && ownedRecord.source == skinned);
 
     // Retail OGF files can put CR/LF and NUL padding before the optional
     // skeleton LOD path. Keep it from becoming a bogus visual name at load.
