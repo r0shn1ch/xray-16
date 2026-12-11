@@ -420,7 +420,7 @@ public final class LauncherActivity extends Activity {
                 VulkanQualityOption.ANTIALIASING, VulkanQualityOption.ANISOTROPY);
         addVulkanSettings(content, R.string.optimization_settings,
                 VulkanQualityOption.DIRECT_COMPOSITE, VulkanQualityOption.LEAN_COMPOSITE,
-                VulkanQualityOption.LEVEL_INDIRECT_BATCH, VulkanQualityOption.LUAJIT_USERDATA_SCAN,
+                VulkanQualityOption.LEVEL_INDIRECT_BATCH,
                 VulkanQualityOption.FRAME_GENERATION);
 
         addSectionTitle(content, getResources().getStringArray(R.array.settings_sections)[3]);

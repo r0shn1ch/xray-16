@@ -30,11 +30,6 @@ add_subdirectory(xrScriptEngine)
 add_subdirectory(xrSound)
 
 if (XRAY_BUILD_VULKAN_TESTS)
-    if (XRAY_USE_LUAJIT)
-        add_executable(luajit_userdata_scan_test "${XRAY_SOURCE_DIR}/tests/luajit_userdata_scan.cpp")
-        target_link_libraries(luajit_userdata_scan_test PRIVATE xrLuaJIT)
-        add_test(NAME luajit_userdata_scan COMMAND luajit_userdata_scan_test)
-    endif()
     add_executable(android_renderer_choice_test "${XRAY_SOURCE_DIR}/tests/android_renderer_choice.cpp")
     target_include_directories(android_renderer_choice_test PRIVATE "${XRAY_SOURCE_DIR}")
     target_compile_options(android_renderer_choice_test PRIVATE

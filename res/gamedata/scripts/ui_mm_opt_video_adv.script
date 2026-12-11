@@ -167,10 +167,9 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 		table.insert(handler.m_preconditions, {func=vulkan_frame_generation_available, control=_st})
 	end
 
-	for _, option in ipairs({"direct_composite", "lean_composite", "indirect_batch", "lua_scan", "bindless", "paired_hiz", "model_lod", "vsm_async"}) do
+	for _, option in ipairs({"direct_composite", "lean_composite", "indirect_batch", "bindless", "paired_hiz", "model_lod", "vsm_async"}) do
 		local check = "video_adv:check_vk_" .. option
-		if xml.HasNode and xml:HasNode(check) and
-			(option ~= "lua_scan" or get_console():get_string("lua_userdata_scan")) then
+		if xml.HasNode and xml:HasNode(check) then
 			_st = xml:InitStatic("video_adv:templ_item", nil)
 			xml:InitStatic("video_adv:cap_vk_" .. option, _st)
 			xml:InitCheck(check, _st)

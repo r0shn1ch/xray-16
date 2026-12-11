@@ -10,7 +10,7 @@ case "$android_abi" in
     *) echo "Slang runtime compilation supports Android arm64-v8a and x86_64" >&2; exit 2 ;;
 esac
 
-cache_root=${XRAY_SLANG_BUILD_ROOT:-"$repo_dir/build/slang-cache"}
+cache_root=${XRAY_SLANG_BUILD_ROOT:-"$repo_dir/build/slang"}
 version=v2026.22
 source_dir=${XRAY_SLANG_SOURCE_DIR:-"$cache_root/source/slang-$version"}
 install_root=${XRAY_SLANG_INSTALL_ROOT:-"$cache_root/install/$version/$android_abi"}
@@ -27,13 +27,24 @@ eval "$sdk_environment"
 
 if [ ! -f "$source_dir/CMakePresets.json" ]; then
     mkdir -p "$(dirname -- "$source_dir")"
-    git clone --depth 1 --branch "$version" --recurse-submodules --shallow-submodules \
+    git -c maintenance.auto=false clone --depth 1 --branch "$version" --recurse-submodules --shallow-submodules \
         https://github.com/shader-slang/slang.git "$source_dir" >&2
 fi
 
+set --
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         generator_suffix=.exe
+        # Use a matched MinGW toolchain for the Windows host programs. A clang
+        # found first on PATH can instead belong to a bundled, incomplete SDK.
+        host_cc=$(command -v x86_64-w64-mingw32-gcc.exe || true)
+        host_cxx=$(command -v x86_64-w64-mingw32-g++.exe || true)
+        if [ -z "$host_cc" ] || [ -z "$host_cxx" ]; then
+            echo "Install the x86-64 MinGW GCC and G++ toolchain for Slang host tools" >&2
+            exit 2
+        fi
+        set -- "-DCMAKE_C_COMPILER=$(cygpath -am "$host_cc")" \
+            "-DCMAKE_CXX_COMPILER=$(cygpath -am "$host_cxx")"
         # Slang reads the Git revision during CMake configuration.
         slang_git_dir=$(cygpath -am "$source_dir")
         git_config_index=${GIT_CONFIG_COUNT:-0}
@@ -43,12 +54,10 @@ case "$(uname -s)" in
         ;;
     *) generator_suffix= ;;
 esac
-# The pinned Slang release filters platform names in source paths.
-slang_source_patch="$repo_dir/cmake/SlangRelativeSources.patch"
-if ! git -C "$source_dir" apply --reverse --check "$slang_source_patch" 2>/dev/null; then
-    git -C "$source_dir" apply "$slang_source_patch" >&2
+if [ -e "$source_dir/.git" ] && ! git -C "$source_dir" diff --quiet HEAD --; then
+    echo "Slang source has tracked changes: $source_dir" >&2
+    exit 2
 fi
-
 generator="$source_dir/generators/bin/slang-lookup-generator$generator_suffix"
 if [ ! -x "$generator" ]; then
     (
@@ -56,7 +65,7 @@ if [ ! -x "$generator" ]; then
         cmake --preset generators -DSLANG_ENABLE_DXIL=OFF \
             -DSLANG_WEBGPU_DAWN_BINARY_URL= -DSLANG_SLANG_TINT_BINARY_URL= \
             -DSLANG_INSTALL_USER_SKILLS=OFF \
-            "-DCMAKE_PROJECT_slang_INCLUDE=$repo_dir/cmake/SlangHost.cmake" >&2
+            "-DCMAKE_PROJECT_slang_INCLUDE=$repo_dir/cmake/SlangHost.cmake" "$@" >&2
     )
 fi
 
