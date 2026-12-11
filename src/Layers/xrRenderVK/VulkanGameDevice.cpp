@@ -1695,6 +1695,7 @@ void VulkanGameDevice::discard_model_draws(const void *instance)
     shadow_model_draws_.erase(std::remove_if(shadow_model_draws_.begin(), shadow_model_draws_.end(),
                                              [instance](const ModelDraw &draw) { return draw.instance == instance; }),
                               shadow_model_draws_.end());
+    shadow_caster_bounds_.clear();
     shadow_draw_lookup_.clear();
     for (size_t i = 0; i < shadow_model_draws_.size(); ++i)
         shadow_draw_lookup_.emplace(shadow_model_draws_[i].model, i);
@@ -1764,6 +1765,7 @@ void VulkanGameDevice::queue_level_visual(uint32_t index, const float (&mvp)[16]
 
 void VulkanGameDevice::begin_frame()
 {
+    shadow_caster_bounds_.clear();
     if (frame_buffer_pool_.initialized())
         frame_buffer_pool_.tick();
     object_motion_.begin_frame();
@@ -1848,7 +1850,6 @@ void VulkanGameDevice::release_level_glows()
             textures_.release_environment(entry.second);
     local_shadows_.invalidate_cache();
     local_shadow_slot_lights_.fill(0);
-    local_shadow_slot_strength_.fill(0.f);
     light_projections_.clear();
     indirect_projections_.clear();
     failed_light_projections_.clear();

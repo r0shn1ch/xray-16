@@ -380,14 +380,18 @@ int main()
     const auto challenger = local_shadow_rank_distance(3.86f * 3.86f, false);
     assert(local_shadow_rank_distance(3.91f * 3.91f, true) < challenger);
     assert(local_shadow_rank_distance(4.20f * 4.20f, true) > challenger);
-    assert(local_shadow_priority(true, false, 16.f, false, 2) <
-        local_shadow_priority(false, true, 4.f, true, 1));
-    assert(local_shadow_priority(true, true, 16.f, true, 2) <
-        local_shadow_priority(true, true, 4.f, false, 1));
-    assert(local_shadow_priority(true, true, 16.f, false, 2) <
-        local_shadow_priority(true, false, 4.f, true, 1));
-    assert(local_shadow_priority(true, false, 16.f, false, 1) <
-        local_shadow_priority(true, false, 16.f, false, 2));
+    assert(local_shadow_priority(true, false, 16.f, 0.f, false, 2) <
+        local_shadow_priority(false, true, 4.f, 0.f, true, 1));
+    // Two lamps can reach the camera, but the lamp toward the viewed
+    // geometry should receive the slot even when the other lamp is nearer.
+    assert(local_shadow_priority(true, true, 25.f, 4.5f, false, 2) <
+        local_shadow_priority(true, false, 9.f, -3.f, true, 1));
+    assert(local_shadow_priority(true, false, 25.f, 4.5f, false, 2) <
+        local_shadow_priority(true, false, 16.f, -3.f, true, 1));
+    assert(local_shadow_priority(true, false, 16.f, -3.f, true, 1) <
+        local_shadow_priority(true, false, 400.f, 20.f, false, 2));
+    assert(local_shadow_priority(true, false, 16.f, 0.f, false, 1) <
+        local_shadow_priority(true, false, 16.f, 0.f, false, 2));
     LocalShadowBudget distant_visible{1, 0, 1};
     assert(distant_visible.reserve(true, true, 400.f, 2.f, true) == 0);
     assert(slots.reserve(true, false, 400.f, 2.f) == -1); // distant point

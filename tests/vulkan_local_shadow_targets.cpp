@@ -209,7 +209,7 @@ int main()
     targets.layout_tiles(requests);
     for (uint32_t face = 0; face < LocalShadowFaces; ++face)
     {
-        assert(targets.face_extent(0, face).width == 1024);
+        assert(targets.face_extent(0, face).width == LocalShadowSize);
         assert(targets.face_extent(1, face).width == 0);
     }
     assert(!targets.cached_face(1, 1, matrix));
@@ -218,6 +218,13 @@ int main()
     assert(!targets.begin_face(frame, 1, 1, shadow));
     assert(!targets.begin_dynamic_atlas(frame, {1, 1}, atlas));
     assert(!targets.begin_dynamic_atlas(frame, {}, atlas));
+    requests.fill({LocalShadowMinSize, LocalShadowFaces});
+    for (uint32_t slot = 0; slot < 4; ++slot)
+        requests[slot].resolution = LocalShadowSize;
+    targets.layout_tiles(requests);
+    for (uint32_t slot = 0; slot < LocalShadowSlots; ++slot)
+        for (uint32_t face = 0; face < LocalShadowFaces; ++face)
+            assert(targets.face_extent(slot, face).width == requests[slot].resolution);
     targets.destroy();
     assert(framebuffers == 0 && passes == 0 && vk_mock::images.empty() && vk_mock::buffers.empty() &&
            vk_mock::allocations.empty());

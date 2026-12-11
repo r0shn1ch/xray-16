@@ -75,16 +75,19 @@ inline float local_shadow_rank_distance(float distance_squared, bool retained)
     return distance * distance;
 }
 
-using LocalShadowPriority = std::tuple<bool, bool, bool, float, uint64_t>;
-
-inline LocalShadowPriority local_shadow_priority(bool visible, bool inside_light, float distance_squared,
-    bool retained, uint64_t id)
+inline auto local_shadow_priority(bool visible, bool lights_receiver, float distance_squared,
+    float view_depth, bool retained, uint64_t id)
 {
-    // Keep an active light while the camera is inside its influence. Another
-    // lamp becoming closer would otherwise remove every shadow from this light.
-    return {!visible, !inside_light, !(inside_light && retained),
-        local_shadow_rank_distance(distance_squared, retained), id};
+    // Measure proximity to the viewed region. A light behind the camera
+    // receives no depth discount, and distant lights remain penalized even
+    // when centered in the view. Keep the existing slot hysteresis.
+    const float forward = std::max(view_depth, 0.f);
+    const float axial_distance_squared = std::min(forward * forward, distance_squared);
+    const float view_distance_squared = distance_squared - .75f * axial_distance_squared;
+    return std::tuple{!visible, !lights_receiver, local_shadow_rank_distance(view_distance_squared, retained), id};
 }
+
+using LocalShadowPriority = decltype(local_shadow_priority(false, false, 0.f, 0.f, false, 0));
 
 struct LocalShadowBudget
 {

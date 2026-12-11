@@ -86,7 +86,9 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
         return false;
     }
     framegraph::LocalAtlasAllocator atlas;
-    for (auto& tile : tiles_)
+    // Keep the original atlas dimensions. The extra slots use smaller tiles.
+    constexpr uint32_t full_size_faces = 4 * LocalShadowFaces;
+    for (uint32_t face = 0; face < full_size_faces; ++face)
     {
         const auto node = atlas.Alloc(atlas.LevelOf(LocalShadowSize));
         if (node == UINT32_MAX)
@@ -97,11 +99,25 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
         }
         uint32_t x{}, y{}, size{};
         atlas.Rect(node, x, y, size);
-        tile = {{int32_t(x), int32_t(y)}, {size, size}};
+        tiles_[face] = {{int32_t(x), int32_t(y)}, {size, size}};
         atlas_extent_.width = std::max(atlas_extent_.width, x + size);
         atlas_extent_.height = std::max(atlas_extent_.height, y + size);
     }
-    fixed_tiles_ = tiles_;
+    atlas.Reset(atlas_extent_.width, atlas_extent_.height);
+    for (uint32_t face = 0; face < fixed_tiles_.size(); ++face)
+    {
+        const uint32_t resolution = face < full_size_faces ? LocalShadowSize : LocalShadowMinSize;
+        const auto node = atlas.Alloc(atlas.LevelOf(resolution));
+        if (node == UINT32_MAX)
+        {
+            error = "local shadow atlas cannot reserve the minimum-size faces";
+            destroy();
+            return false;
+        }
+        uint32_t x{}, y{}, size{};
+        atlas.Rect(node, x, y, size);
+        fixed_tiles_[face] = {{int32_t(x), int32_t(y)}, {size, size}};
+    }
     targets_.resize(count + (caching() ? 1 : 0));
     for (Target &target : targets_)
     {
@@ -221,61 +237,21 @@ void LocalShadowTargets::layout_tiles(const std::array<TileRequest, LocalShadowS
                 return a.resolution == b.resolution && a.faces == b.faces;
             }))
         return;
-    framegraph::LocalAtlasAllocator atlas;
-    atlas.Reset(atlas_extent_.width, atlas_extent_.height);
-    std::array<uint32_t, LocalShadowSlots> slots{};
-    for (uint32_t i = 0; i < slots.size(); ++i)
-        slots[i] = i;
-    std::sort(slots.begin(), slots.end(), [&](uint32_t a, uint32_t b) {
-        if (requests[a].resolution != requests[b].resolution)
-            return requests[a].resolution > requests[b].resolution;
-        return a < b;
-    });
-
-    decltype(tiles_) packed{};
-    bool fits = true;
-    for (uint32_t slot : slots)
-    {
-        const auto request = requests[slot];
-        if (!request.faces || !request.resolution)
-            continue;
-        std::array<uint32_t, LocalShadowFaces> nodes{};
-        uint32_t level = atlas.LevelOf(request.resolution);
-        // Downgrade a light as a unit so point-light faces keep matching resolutions.
-        while (level < framegraph::kLocalAtlasLevels && !atlas.AllocateFaces(level, request.faces, nodes))
-            ++level;
-        if (level == framegraph::kLocalAtlasLevels)
+    // Keep every face at a stable address. An unrelated light appearing at
+    // the screen edge must not relocate and rerasterize cached shadow faces.
+    for (uint32_t slot = 0; slot < requests.size(); ++slot)
+        for (uint32_t face = 0; face < LocalShadowFaces; ++face)
         {
-            fits = false;
-            break;
+            const uint32_t index = slot * LocalShadowFaces + face;
+            const auto& reserved = fixed_tiles_[index];
+            const uint32_t size = face < requests[slot].faces ?
+                std::min(requests[slot].resolution, reserved.extent.width) : 0u;
+            auto& current = tiles_[index];
+            if (current.extent.width != size || current.offset.x != reserved.offset.x ||
+                current.offset.y != reserved.offset.y)
+                cache_signatures_[index] = pending_cache_signatures_[index] = 0;
+            current = {reserved.offset, {size, size}};
         }
-        for (uint32_t face = 0; face < request.faces; ++face)
-        {
-            uint32_t x{}, y{}, size{};
-            atlas.Rect(nodes[face], x, y, size);
-            packed[slot * LocalShadowFaces + face] = {{int32_t(x), int32_t(y)}, {size, size}};
-        }
-    }
-    if (!fits)
-    {
-        packed = {};
-        for (uint32_t slot = 0; slot < requests.size(); ++slot)
-            for (uint32_t face = 0; face < std::min(requests[slot].faces, LocalShadowFaces); ++face)
-            {
-                auto& tile = packed[slot * LocalShadowFaces + face];
-                const auto& reserved = fixed_tiles_[slot * LocalShadowFaces + face];
-                if (!requests[slot].resolution)
-                    continue;
-                const uint32_t size = std::min(requests[slot].resolution, reserved.extent.width);
-                tile = {reserved.offset, {size, size}};
-            }
-    }
-
-    for (size_t i = 0; i < tiles_.size(); ++i)
-        if (tiles_[i].offset.x != packed[i].offset.x || tiles_[i].offset.y != packed[i].offset.y ||
-            tiles_[i].extent.width != packed[i].extent.width)
-            cache_signatures_[i] = pending_cache_signatures_[i] = 0;
-    tiles_ = packed;
     last_tile_requests_ = requests;
     tile_layout_valid_ = true;
 }
@@ -373,16 +349,29 @@ bool LocalShadowTargets::begin_face(const FrameRecordingContext &frame, uint32_t
 bool LocalShadowTargets::begin_dynamic_atlas(const FrameRecordingContext& frame,
     const std::array<uint32_t, LocalShadowSlots>& face_counts, FrameRecordingContext& atlas) const
 {
+    std::array<uint32_t, LocalShadowSlots> masks{};
+    for (size_t slot = 0; slot < masks.size(); ++slot)
+    {
+        if (face_counts[slot] > LocalShadowFaces)
+            return false;
+        masks[slot] = (1u << face_counts[slot]) - 1;
+    }
+    return begin_dynamic_faces(frame, masks, atlas);
+}
+
+bool LocalShadowTargets::begin_dynamic_faces(const FrameRecordingContext& frame,
+    const std::array<uint32_t, LocalShadowSlots>& face_masks, FrameRecordingContext& atlas) const
+{
     if (!frame.command_buffer || frame.image_index >= image_count_)
         return false;
     int32_t left = int32_t(atlas_extent_.width), top = int32_t(atlas_extent_.height);
     int32_t right = 0, bottom = 0;
-    for (uint32_t slot = 0; slot < face_counts.size(); ++slot)
+    for (uint32_t slot = 0; slot < face_masks.size(); ++slot)
     {
-        if (face_counts[slot] > LocalShadowFaces)
-            return false;
-        for (uint32_t face = 0; face < face_counts[slot]; ++face)
+        for (uint32_t face = 0; face < LocalShadowFaces; ++face)
         {
+            if (!(face_masks[slot] & (1u << face)))
+                continue;
             const auto& tile = tiles_[slot * LocalShadowFaces + face];
             if (!tile.extent.width)
                 return false;
