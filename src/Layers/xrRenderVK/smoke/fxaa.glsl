@@ -9,6 +9,12 @@ float aa_luma(vec3 color)
     return sqrt(max(dot(color, vec3(0.2126f, 0.7152f, 0.0722f)), 0.0f));
 }
 
+float fxaa_span_delta(vec2 origin, float endpoint, bool along_x, float average)
+{
+    vec2 sample_uv = along_x ? vec2(endpoint, origin.y) : vec2(origin.x, endpoint);
+    return aa_luma(aa_sample(sample_uv)) - average;
+}
+
 vec3 fxaa(vec2 uv, vec2 pixel, float enabled)
 {
     vec3 center = aa_sample(uv);
@@ -41,18 +47,19 @@ vec3 fxaa(vec2 uv, vec2 pixel, float enabled)
     float average = 0.5f * (neighbor + lm);
     vec2 across = along_x ? vec2(0.0f, pixel.y) : vec2(pixel.x, 0.0f);
     if (pair_negative) across = -across;
-    vec2 along = along_x ? vec2(pixel.x, 0.0f) : vec2(0.0f, pixel.y);
     vec2 lower = pixel * 0.5f;
     vec2 upper = vec2(1.0f) - lower;
     vec2 origin = clamp(uv + across * 0.5f, lower, upper);
-    vec2 end_negative = max(origin - along, lower);
-    vec2 end_positive = min(origin + along, upper);
-    float delta_negative = aa_luma(aa_sample(end_negative)) - average;
-    float delta_positive = aa_luma(aa_sample(end_positive)) - average;
-    int axis = along_x ? 0 : 1;
-    bool done_negative = abs(delta_negative) >= gradient || end_negative[axis] <= lower[axis];
-    bool done_positive = abs(delta_positive) >= gradient || end_positive[axis] >= upper[axis];
-    // Bounded span search: no dynamic allocation or shader variants.
+    float origin_axis = along_x ? origin.x : origin.y;
+    float pixel_axis = along_x ? pixel.x : pixel.y;
+    float lower_axis = along_x ? lower.x : lower.y;
+    float upper_axis = along_x ? upper.x : upper.y;
+    float end_negative = max(origin_axis - pixel_axis, lower_axis);
+    float end_positive = min(origin_axis + pixel_axis, upper_axis);
+    float delta_negative = fxaa_span_delta(origin, end_negative, along_x, average);
+    float delta_positive = fxaa_span_delta(origin, end_positive, along_x, average);
+    bool done_negative = abs(delta_negative) >= gradient || end_negative <= lower_axis;
+    bool done_positive = abs(delta_positive) >= gradient || end_positive >= upper_axis;
     for (int step = 0; step < 6; ++step)
     {
         if (done_negative && done_positive) break;
@@ -60,19 +67,19 @@ vec3 fxaa(vec2 uv, vec2 pixel, float enabled)
             step < 4 ? 2.0f : step == 4 ? 4.0f : 8.0f;
         if (!done_negative)
         {
-            end_negative = max(end_negative - along * distance_step, lower);
-            delta_negative = aa_luma(aa_sample(end_negative)) - average;
-            done_negative = abs(delta_negative) >= gradient || end_negative[axis] <= lower[axis];
+            end_negative = max(end_negative - pixel_axis * distance_step, lower_axis);
+            delta_negative = fxaa_span_delta(origin, end_negative, along_x, average);
+            done_negative = abs(delta_negative) >= gradient || end_negative <= lower_axis;
         }
         if (!done_positive)
         {
-            end_positive = min(end_positive + along * distance_step, upper);
-            delta_positive = aa_luma(aa_sample(end_positive)) - average;
-            done_positive = abs(delta_positive) >= gradient || end_positive[axis] >= upper[axis];
+            end_positive = min(end_positive + pixel_axis * distance_step, upper_axis);
+            delta_positive = fxaa_span_delta(origin, end_positive, along_x, average);
+            done_positive = abs(delta_positive) >= gradient || end_positive >= upper_axis;
         }
     }
-    float dn = origin[axis] - end_negative[axis];
-    float dp = end_positive[axis] - origin[axis];
+    float dn = origin_axis - end_negative;
+    float dp = end_positive - origin_axis;
     float closest_delta = dn < dp ? delta_negative : delta_positive;
     bool valid_span = abs(closest_delta) >= gradient &&
         ((closest_delta < 0.0f) != (lm - average < 0.0f));
