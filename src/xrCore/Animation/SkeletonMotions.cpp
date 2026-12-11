@@ -177,9 +177,18 @@ BOOL motions_value::load(pcstr N, IReader* data, vecBones* bones)
     MS->r_chunk_safe(0, &dwCNT, sizeof(dwCNT));
     VERIFY(dwCNT < 0x3FFF); // MotionID 2 bit - slot, 14 bit - motion index
 
-    // set per bone motion size
-    for (u32 i = 0; i < bones->size(); i++)
-        m_motions[bones->at(i)->name].resize(dwCNT);
+    // Resolve the bone tracks once in file order. The inner loop previously
+    // looked up the same track in the name map for every clip.
+    xr_vector<MotionVec*> fileTracks;
+    fileTracks.reserve(bones->size());
+    for (u32 i = 0; i < bones->size(); ++i)
+    {
+        const u16 boneId = rm_bones[i];
+        VERIFY2(boneId != BI_NONE, "Invalid remap index.");
+        auto& track = m_motions[bones->at(boneId)->name];
+        track.resize(dwCNT);
+        fileTracks.push_back(&track);
+    }
 
     // load motions
     for (u16 m_idx = 0; m_idx < (u16)dwCNT; m_idx++)
@@ -195,11 +204,9 @@ BOOL motions_value::load(pcstr N, IReader* data, vecBones* bones)
         VERIFY3(I->second == m_idx, "Invalid motion index:", mname);
 #endif
         const u32 dwLen = MS->r_u32();
-        for (u32 i = 0; i < bones->size(); i++)
+        for (auto* track : fileTracks)
         {
-            const u16 bone_id = rm_bones[i];
-            VERIFY2(bone_id != BI_NONE, "Invalid remap index.");
-            CMotion& M = m_motions[bones->at(bone_id)->name][m_idx];
+            CMotion& M = (*track)[m_idx];
             M.set_count(dwLen);
             M.set_flags(MS->r_u8());
 
