@@ -2757,15 +2757,24 @@ bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, std
         return false;
     const auto& batches=gpu_detail_batches_[frame.frame_index];
     const uint32_t first=static_cast<uint32_t>(frame.frame_index*(detail_meshes_.size()+1));
+    detail_bend_->begin(frame.command_buffer);
+    bool recorded = true;
     for (size_t model=0; model<batches.size(); ++model)
     {
         const auto& batch=batches[model];
         if (batch.count && !detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(model),
-                batch.instances,&batch.arguments,batch.count,field,error)) return false;
+                batch.instances,&batch.arguments,batch.count,field,error))
+        {
+            recorded = false;
+            break;
+        }
     }
     const auto count=transparent_detail_draws_[frame.frame_index].size();
-    return !count || detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(detail_meshes_.size()),
-        transparent_detail_instances_[frame.frame_index],nullptr,static_cast<uint32_t>(count),field,error);
+    if (recorded && count)
+        recorded = detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(detail_meshes_.size()),
+            transparent_detail_instances_[frame.frame_index],nullptr,static_cast<uint32_t>(count),field,error);
+    detail_bend_->end(frame.command_buffer);
+    return recorded;
 }
 
 bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16],
@@ -2873,19 +2882,7 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
     if (!detail_cull_->record(frame.command_buffer, dispatches, mvp, error, &selection))
         return false;
     if (regenerate)
-    {
         data.pending_inputs = inputs;
-        ++detail_generations_;
-    }
-    else
-        ++detail_cache_hits_;
-    if (Device.dwFrame % 300 == 0)
-    {
-        Msg("[renderer-vulkan] detail.placement-cache frame=%u cells=%u generations=%u hits=%u previous=%d descriptor-reuses=%llu",
-            Device.dwFrame, params.slot_count, detail_generations_, detail_cache_hits_, data.placed_inputs ? 1 : 0,
-            static_cast<unsigned long long>(detail_cull_->descriptor_reuses()));
-        detail_generations_ = detail_cache_hits_ = 0;
-    }
     return true;
 }
 

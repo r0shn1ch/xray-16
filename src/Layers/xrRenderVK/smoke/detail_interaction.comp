@@ -42,8 +42,13 @@ void main() {
         all(lessThan(previous, imageSize(previous_field)))) state = imageLoad(previous_field, previous);
     // Pause still scrolls the window, but preserves spring velocity as well.
     if (params.delta <= 0.0) { imageStore(current_field, pixel, state); return; }
+    uint active_contacts = candidate_masks[0] | candidate_masks[1];
+    if (active_contacts == 0u && all(equal(state, vec4(0)))) {
+        imageStore(current_field, pixel, vec4(0));
+        return;
+    }
     vec2 target = vec2(0); float contact = 0;
-    if ((candidate_masks[0] | candidate_masks[1]) != 0u) {
+    if (active_contacts != 0u) {
       vec2 world = params.origin + (vec2(pixel) + .5) * params.texel_size;
       ivec2 height_pixel = ivec2(floor((world - params.height_origin) / params.height_texel_size));
       bool valid_height = all(greaterThanEqual(height_pixel, ivec2(0))) && all(lessThan(height_pixel, textureSize(heightmap, 0)));
