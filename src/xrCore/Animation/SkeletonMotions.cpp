@@ -374,7 +374,12 @@ void CMotionDef::Load(IReader* MP, u32 fl, u16 version)
 bool CMotionDef::StopAtEnd() { return !!(flags & esmStopAtEnd); }
 bool shared_motions::create(shared_str key, IReader* data, vecBones* bones)
 {
-    motions_value* v = g_pMotionsContainer->dock(key, data, bones);
+    return create(*g_pMotionsContainer, key, data, bones);
+}
+
+bool shared_motions::create(motions_container& container, shared_str key, IReader* data, vecBones* bones)
+{
+    motions_value* v = container.dock(key, data, bones);
     if (nullptr != v)
         v->m_dwReference++;
     destroy();
