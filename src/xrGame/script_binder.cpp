@@ -211,8 +211,9 @@ BOOL CScriptBinder::net_SaveRelevant()
 
 void CScriptBinder::net_Relcase(IGameObject* object)
 {
-    CGameObject* game_object = smart_cast<CGameObject*>(object);
-    if (m_object && game_object)
+    if (!m_object)
+        return;
+    if (auto* game_object = smart_cast<CGameObject*>(object))
     {
         try
         {

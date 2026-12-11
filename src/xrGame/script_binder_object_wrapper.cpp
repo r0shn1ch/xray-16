@@ -10,6 +10,7 @@
 #include "script_binder_object_wrapper.h"
 #include "script_game_object.h"
 #include "xrServer_Objects_ALife.h"
+#include <luabind/function.hpp>
 
 CScriptBinderObjectWrapper::CScriptBinderObjectWrapper(CScriptGameObject* object) : CScriptBinderObject(object) {}
 CScriptBinderObjectWrapper::~CScriptBinderObjectWrapper() {}
@@ -91,7 +92,28 @@ bool CScriptBinderObjectWrapper::net_SaveRelevant_static(CScriptBinderObject* sc
 
 void CScriptBinderObjectWrapper::net_Relcase(CScriptGameObject* object)
 {
-    luabind::call_member<void>(this, "net_Relcase", object);
+    constexpr auto name = "net_Relcase";
+    const auto& self = luabind::detail::wrap_access::ref(*this);
+    lua_State* state = self.state();
+    self.get(state);
+    lua_pushstring(state, name);
+    lua_gettable(state, -2);
+    lua_remove(state, -2);
+    if (luabind::detail::is_luabind_function(state, -1))
+    {
+        // The default C++ net_Relcase is empty. Dispatch only a Lua override
+        // so each removed object does not call the default for every binder.
+        lua_pop(state, 1);
+        return;
+    }
+    if (lua_isnil(state, -1))
+    {
+        lua_pop(state, 1);
+        throw luabind::unresolved_name("Attempt to call nonexistent function", name);
+    }
+    self.get(state);
+    luabind::detail::call_member_impl<void>(state, std::true_type{},
+        luabind::meta::index_range<1, 2>(), object);
 }
 
 void CScriptBinderObjectWrapper::net_Relcase_static(
