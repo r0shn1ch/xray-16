@@ -3,12 +3,13 @@
 import argparse
 import hashlib
 import json
-import mmap
 import os
 from pathlib import Path
 import re
 import shutil
 import sys
+
+from native_link import host_path, linked_inputs
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,15 +25,15 @@ def native_version(header):
     return tuple(values)
 
 
-def embedded_native_version(library):
-    with library.open("rb") as binary:
-        with mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            if data[:4] != b"\x7fELF":
-                raise ValueError(f"Not a native ELF library: {library}")
-            matches = set(re.findall(rb"OpenXRay-SDL2:(\d+)\.(\d+)\.(\d+)\x00", data))
-    if len(matches) != 1:
-        raise ValueError(f"Missing or ambiguous SDL version in {library}; rebuild the native library")
-    return tuple(map(int, matches.pop()))
+def verify_sdl(library, headers, inputs):
+    archives = {path for path in inputs
+                if re.fullmatch(r"libSDL2(?:-static)?\.(?:a|so(?:\.\d+)*)", path.name)}
+    if len(archives) != 1:
+        raise ValueError(f"Expected one SDL library in the link record for {library}, found {sorted(archives)}")
+    archive = archives.pop()
+    matching = [header for header in headers if archive.is_relative_to(header.resolve().parents[2])]
+    if not matching:
+        raise ValueError(f"{library} links {archive}, outside the supplied SDL dependency directories")
 
 
 def java_version(activity):
@@ -46,24 +47,13 @@ def java_version(activity):
     return tuple(values)
 
 
-def host_path(value):
-    # The same native CMake cache can be consumed by Windows and WSL packagers.
-    value = str(value).replace("\\", "/")
-    if os.name != "nt" and re.match(r"^[A-Za-z]:/", value):
-        value = "/mnt/" + value[0].lower() + value[2:]
-    return Path(value)
-
-
 def stage(project, headers, sources=(), builds=(), repo=ROOT, prepare_project=False, libraries=()):
     versions = {native_version(header) for header in headers}
     if len(versions) != 1:
         raise ValueError(f"APK ABIs use different SDL versions: {sorted(versions)}")
     expected = next(iter(versions))
     for library in libraries:
-        linked = embedded_native_version(library)
-        if linked != expected:
-            raise ValueError(f"{library} embeds SDL {linked} but the dependency headers report {expected}; "
-                             "rebuild the native library against those dependencies")
+        verify_sdl(library, headers, linked_inputs(library))
     if expected[0] != 2:
         raise ValueError(f"This launcher requires SDL 2, got {expected}")
     candidates = []

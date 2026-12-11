@@ -2,9 +2,13 @@
 import importlib.util
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "android/apk"))
+from native_link import record as record_link
+
 spec = importlib.util.spec_from_file_location("stage_sdl_java", ROOT / "android/apk/stage_sdl_java.py")
 pair = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pair)
@@ -90,21 +94,33 @@ class AndroidSdlPairTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ABIs use different SDL versions"):
                 pair.stage(root / "project", headers, repo=root)
 
-    def test_native_payload_must_match_the_dependency_headers(self):
+    def test_native_payload_must_use_the_supplied_sdl_dependency(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             version = (2, 32, 10)
-            native_header = header(root / "prefix/SDL_version.h", version)
+            native_header = header(root / "prefix/include/SDL2/SDL_version.h", version)
             sdk = source(root / "SDL", version, "NativeApi")
             project = root / "apk"
             (project / "app").mkdir(parents=True)
             library = root / "libmain.so"
-            library.write_bytes(b"\x7fELF\x00OpenXRay-SDL2:2.30.2\x00")
-            with self.assertRaisesRegex(ValueError, "rebuild the native library"):
+            library.write_bytes(b"native")
+            deps = root / "libmain.so.link.d"
+            def record(archive):
+                archive.parent.mkdir(parents=True, exist_ok=True)
+                archive.write_bytes(b"SDL")
+                dep = archive.as_posix().replace(" ", chr(92) + " ")
+                deps.write_text(f"libmain.so: {dep}\n", encoding="utf-8")
+                record_link(library)
+
+            record(root / "old dependency/lib/libSDL2.a")
+            with self.assertRaisesRegex(ValueError, "outside the supplied SDL dependency directories"):
                 pair.stage(project, [native_header], [sdk], libraries=[library])
             self.assertFalse((project / "sdl-java-provenance.json").exists())
-            library.write_bytes(b"\x7fELF\x00OpenXRay-SDL2:2.32.10\x00")
+            record(root / "prefix/lib/libSDL2.a")
             self.assertEqual(pair.stage(project, [native_header], [sdk], libraries=[library])["version"], "2.32.10")
+            library.write_bytes(b"another build")
+            with self.assertRaisesRegex(ValueError, "link record differ"):
+                pair.stage(project, [native_header], [sdk], libraries=[library])
 
     def test_native_build_cache_supplies_the_matching_source(self):
         with tempfile.TemporaryDirectory() as directory:

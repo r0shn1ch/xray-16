@@ -1,4 +1,7 @@
 if (ANDROID AND XRAY_ANDROID_SHARED)
+    # Use one lld dependency file. Newer CMake versions otherwise append their own
+    # --dependency-file flag, overriding the persistent file used for packaging.
+    set(CMAKE_LINK_DEPENDS_USE_LINKER OFF)
     add_library(xr_3da SHARED)
 else()
     add_executable(xr_3da)
@@ -93,6 +96,13 @@ if (ANDROID AND XRAY_ANDROID_SHARED)
     set_target_properties(xr_3da PROPERTIES
         PREFIX "lib"
         OUTPUT_NAME main
+    )
+    # Capture the actual static archives and shared libraries opened by lld.
+    target_link_options(xr_3da PRIVATE "LINKER:--dependency-file=$<TARGET_FILE:xr_3da>.link.d")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_command(TARGET xr_3da POST_BUILD
+        COMMAND "${Python3_EXECUTABLE}" "${XRAY_SOURCE_DIR}/android/apk/native_link.py" "$<TARGET_FILE:xr_3da>"
+        VERBATIM
     )
     if (CMAKE_HOST_WIN32)
         # Keep Ninja's final freshness check stable when the Windows-hosted

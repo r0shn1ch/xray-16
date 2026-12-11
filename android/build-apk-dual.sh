@@ -169,10 +169,12 @@ native_lib_dir64="$project_dir/app/src/main/jniLibs/arm64-v8a"
 if [ "$armv7" = ON ]; then
     mkdir -p "$native_lib_dir"
     cp "$native_lib" "$native_lib_dir/libmain.so"
+    cp "${native_lib}.link.d" "${native_lib}.link.json" "$native_lib_dir/"
 fi
 if [ "$arm64" = ON ]; then
     mkdir -p "$native_lib_dir64"
     cp "$native_lib64" "$native_lib_dir64/libmain.so"
+    cp "${native_lib64}.link.d" "${native_lib64}.link.json" "$native_lib_dir64/"
 fi
 
 (
@@ -249,6 +251,14 @@ if [ "$arm64" = ON ] && [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARM64:-}" ]; then
     fi
     cp "$layer64" "$native_lib_dir64/libVkLayer_khronos_validation.so"
 fi
+
+python3 "$script_dir/apk/verify_native_dependencies.py" --readelf "$ndk_readelf" \
+    --sysroot "$ndk_host/sysroot" --gradle "$repo_dir/android/apk/app/build.gradle" \
+    "$project_dir/app/src/main/jniLibs"
+for abi in $abis; do
+    unlink "$project_dir/app/src/main/jniLibs/$abi/libmain.so.link.d"
+    unlink "$project_dir/app/src/main/jniLibs/$abi/libmain.so.link.json"
+done
 
 if [ ! -x "$ndk_strip" ]; then
     echo "Android NDK llvm-strip is required for APK packaging" >&2
