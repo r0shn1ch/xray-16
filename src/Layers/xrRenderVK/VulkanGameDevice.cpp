@@ -2303,6 +2303,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         std::memcpy(forward_lighting_.inverse_view_projection, &inverse, sizeof(inverse));
         std::copy_n(sun_uniform.fog_plane, 4, water_uniform.fog_plane);
         std::copy_n(sun_uniform.fog_color, 3, water_uniform.fog_color);
+        if (!(weather_lighting_.shared_textures & WeatherLighting::SharedEnvironment))
+            water_uniform.environment_blend = std::clamp(weather_lighting_.sun_color_blend[3], 0.f, 1.f);
         forward_lighting_.fog_end_camera[1] = Device.vCameraPosition.x;
         forward_lighting_.fog_end_camera[2] = Device.vCameraPosition.y;
         forward_lighting_.fog_end_camera[3] = Device.vCameraPosition.z;

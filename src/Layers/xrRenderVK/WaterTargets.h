@@ -11,7 +11,8 @@ struct alignas(16) WaterSceneUniform
     float inverse_view_projection[16]{};
     float camera_position[4]{};
     float fog_plane[4]{0.f, 0.f, 0.f, 1.f};
-    float fog_color[4]{};
+    float fog_color[3]{};
+    float environment_blend{};
 };
 static_assert(sizeof(WaterSceneUniform) == 176);
 // The opaque snapshot serves both water reflection and refraction. After
@@ -27,7 +28,6 @@ public:
         const std::vector<VkImageView>& depth_views = {});
     bool write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error);
     bool capture(VkCommandBuffer command, VkImage source, uint32_t index);
-    bool capture_refraction(VkCommandBuffer command, VkImage source, uint32_t index);
     bool capture_distortion(VkCommandBuffer command, VkImage source, uint32_t index);
     VkFramebuffer distortion_framebuffer(uint32_t index) const;
     void finish_distortion_field(VkCommandBuffer command, uint32_t index) const;
@@ -58,6 +58,5 @@ private:
     FrameDispatch vk_{};
     FrameImagePool* image_pool_{};
     std::vector<Target> targets_;
-    ImageStateTracker capture_states_;
 };
 }

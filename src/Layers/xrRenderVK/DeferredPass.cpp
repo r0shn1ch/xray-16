@@ -3,6 +3,7 @@
 #include "BindlessTextureTable.h"
 #include "GraphicsShaderStages.h"
 #include "SunShadowTargets.h"
+#include "WaterTargets.h"
 #include "ShaderMaterialLibrary.h"
 #include "ModelGeometry.h"
 #include "ModelPoseConstants.h"
@@ -671,7 +672,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
                               VkShaderModule shadow_skin, VkShaderModule multisampled_light_fragment,
                               VkShaderModule multisampled_weather_fragment,
                               VkShaderModule multisampled_local_light_fragment, VkRenderPass auxiliary_shadow_pass,
-                              VkRenderPass color_lighting_pass)
+                              VkRenderPass color_lighting_pass, VkShaderModule water_environment_fragment)
 {
     destroy();
     if (!device || !geometry_pass || !light_pass || !geometry_vertex || !geometry_fragment || !alpha_test_fragment ||
@@ -835,9 +836,10 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         layout.pPushConstantRanges = nullptr;
         VK_STEP("vkCreatePipelineLayout(local light)",
                 vk_.create_pipeline_layout(device, &layout, nullptr, &local_light_layout_));
-        const VkDescriptorSetLayout water_sets[]{material_layout_, water_set_layout_};
+        const VkDescriptorSetLayout water_sets[]{material_layout_, water_set_layout_, weather_set_layout_};
         const VkPushConstantRange water_ranges[]{{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(float) * 16},
                                                  {VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(float) * 16, sizeof(float) * 4}};
+        layout.setLayoutCount = std::size(water_sets);
         layout.pSetLayouts = water_sets;
         layout.pushConstantRangeCount = 2;
         layout.pPushConstantRanges = water_ranges;
@@ -847,7 +849,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
             geometry_vertex, geometry_fragment, alpha_test_fragment, transparent_fragment,
             light_vertex, light_fragment, weather_fragment, local_light_fragment, water_fragment,
             multisampled_light_fragment, multisampled_weather_fragment, multisampled_local_light_fragment, error,
-            color_lighting_pass))
+            color_lighting_pass, water_environment_fragment))
         goto failed;
     if (shadow_pass)
     {
@@ -894,7 +896,8 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
         VkShaderModule transparent_fragment, VkShaderModule light_vertex, VkShaderModule light_fragment,
         VkShaderModule weather_fragment, VkShaderModule local_light_fragment, VkShaderModule water_fragment,
         VkShaderModule multisampled_light_fragment, VkShaderModule multisampled_weather_fragment,
-        VkShaderModule multisampled_local_light_fragment, std::string& error, VkRenderPass color_lighting_pass)
+        VkShaderModule multisampled_local_light_fragment, std::string& error, VkRenderPass color_lighting_pass,
+        VkShaderModule water_environment_fragment)
 {
     const VkDevice device = device_;
     const VkRenderPass shadow_pass = shadow_pass_, local_shadow_pass = local_shadow_pass_;
@@ -913,7 +916,7 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
         VkPipeline multisampled_weather_pipeline_{};
         VkPipeline local_light_pipeline_{};
         VkPipeline multisampled_local_light_pipeline_{};
-        VkPipeline water_pipeline_{};
+        VkPipeline water_pipeline_{}, water_environment_pipeline_{};
         ColorLightingPipelines color_lighting{};
     } next;
     const auto release = [&]
@@ -930,6 +933,7 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
         if (next.local_light_pipeline_) vk_.destroy_pipeline(device_, next.local_light_pipeline_, nullptr);
         if (next.multisampled_local_light_pipeline_) vk_.destroy_pipeline(device_, next.multisampled_local_light_pipeline_, nullptr);
         if (next.water_pipeline_) vk_.destroy_pipeline(device_, next.water_pipeline_, nullptr);
+        if (next.water_environment_pipeline_) vk_.destroy_pipeline(device_, next.water_environment_pipeline_, nullptr);
         for (const auto pipeline : {next.color_lighting.combine, next.color_lighting.weather,
                 next.color_lighting.sunless_weather, next.color_lighting.local_light})
             if (pipeline) vk_.destroy_pipeline(device_, pipeline, nullptr);
@@ -970,6 +974,11 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
         !make_pipeline(device, light_pass, water_layout_, geometry_vertex, water_fragment,
                        PipelineFlag::Geometry | PipelineFlag::Transparent | PipelineFlag::WaterDepthWrite, dispatch,
                        next.water_pipeline_, error, "water"))
+        goto failed;
+    if (water_environment_fragment &&
+        !make_pipeline(device, light_pass, water_layout_, geometry_vertex, water_environment_fragment,
+                       PipelineFlag::Geometry | PipelineFlag::Transparent | PipelineFlag::WaterDepthWrite, dispatch,
+                       next.water_environment_pipeline_, error, "water environment"))
         goto failed;
     if (light_fragment && color_lighting_pass &&
         (!make_pipeline(device, color_lighting_pass, light_layout_, light_vertex, light_fragment,
@@ -1014,6 +1023,7 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
     std::swap(local_light_pipeline_, next.local_light_pipeline_);
     std::swap(multisampled_local_light_pipeline_, next.multisampled_local_light_pipeline_);
     std::swap(water_pipeline_, next.water_pipeline_);
+    std::swap(water_environment_pipeline_, next.water_environment_pipeline_);
     std::swap(color_lighting_, next.color_lighting);
     release();
     release_level_bindless();
@@ -2313,7 +2323,7 @@ bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkIma
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[i].pImageInfo = &images[i];
     }
-    const VkDescriptorBufferInfo buffer{scene_uniform, 0, sizeof(float) * 36};
+    const VkDescriptorBufferInfo buffer{scene_uniform, 0, sizeof(WaterSceneUniform)};
     writes[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[3].dstSet = set;
     writes[3].dstBinding = 3;
@@ -2937,7 +2947,9 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
         frame.image_index >= water_sets_.size() || !water_sets_[frame.image_index] || !vertices || !indices ||
         !index_count || !material || !frame.extent.width || !frame.extent.height)
         return false;
-    vk_.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, water_pipeline_);
+    const bool reflect_environment = opacity >= 0.f && forward_weather_ && water_environment_pipeline_;
+    vk_.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        reflect_environment ? water_environment_pipeline_ : water_pipeline_);
     viewport_scissor(frame, vk_);
     const VkDeviceSize offset = 0;
     vk_.cmd_bind_vertex_buffers(frame.command_buffer, 0, 1, &vertices, &offset);
@@ -2946,6 +2958,9 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, water_layout_, 0, 2, sets, 0,
                                  nullptr);
     command_cache_.push(vk_, frame.command_buffer, water_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(mvp), mvp);
+    if (reflect_environment)
+        vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, water_layout_, 2, 1,
+            &forward_weather_, 0, nullptr);
     const float params[]{time, 1.f / frame.extent.width, 1.f / frame.extent.height, opacity};
     command_cache_.push(vk_, frame.command_buffer, water_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(mvp),
                         sizeof(params), params);
@@ -3001,6 +3016,8 @@ void DeferredPass::destroy()
             if (pipeline) vk_.destroy_pipeline(device_, pipeline, nullptr);
         if (water_pipeline_)
             vk_.destroy_pipeline(device_, water_pipeline_, nullptr);
+        if (water_environment_pipeline_)
+            vk_.destroy_pipeline(device_, water_environment_pipeline_, nullptr);
         if (distortion_composite_)
             vk_.destroy_pipeline(device_, distortion_composite_, nullptr);
         if (distortion_pipeline_)
@@ -3063,7 +3080,7 @@ void DeferredPass::destroy()
     auxiliary_shadow_pipelines_ = {};
     local_light_pipeline_ = VK_NULL_HANDLE;
     color_lighting_ = {};
-    water_pipeline_ = VK_NULL_HANDLE;
+    water_pipeline_ = water_environment_pipeline_ = VK_NULL_HANDLE;
     distortion_pipeline_ = distortion_composite_ = VK_NULL_HANDLE;
     rain_pipeline_ = VK_NULL_HANDLE;
     geometry_layout_ = skinned_layout_ = light_layout_ = weather_layout_ = VK_NULL_HANDLE;

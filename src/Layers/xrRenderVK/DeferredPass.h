@@ -234,7 +234,8 @@ class DeferredPass
                     VkShaderModule multisampled_weather_fragment = VK_NULL_HANDLE,
                     VkShaderModule multisampled_local_light_fragment = VK_NULL_HANDLE,
                     VkRenderPass auxiliary_shadow_pass = VK_NULL_HANDLE,
-                    VkRenderPass color_lighting_pass = VK_NULL_HANDLE);
+                    VkRenderPass color_lighting_pass = VK_NULL_HANDLE,
+                    VkShaderModule water_environment_fragment = VK_NULL_HANDLE);
     // Requires idle GPU and a rebuild of registered game shader pipelines when samples change.
     bool rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderPass light_pass, VkSampleCountFlagBits samples,
         VkShaderModule geometry_vertex, VkShaderModule geometry_fragment, VkShaderModule alpha_test_fragment,
@@ -242,7 +243,8 @@ class DeferredPass
         VkShaderModule weather_fragment, VkShaderModule local_light_fragment, VkShaderModule water_fragment,
         VkShaderModule multisampled_light_fragment, VkShaderModule multisampled_weather_fragment,
         VkShaderModule multisampled_local_light_fragment, std::string& error,
-        VkRenderPass color_lighting_pass = VK_NULL_HANDLE);
+        VkRenderPass color_lighting_pass = VK_NULL_HANDLE,
+        VkShaderModule water_environment_fragment = VK_NULL_HANDLE);
     bool material(VkImageView albedo, VkSampler sampler, VkDescriptorSet &set, std::string &error);
     bool lightmapped_material(VkImageView albedo, VkImageView lightmap, VkSampler sampler, VkDescriptorSet &set,
                               std::string &error, VkSampler lightmap_sampler = VK_NULL_HANDLE);
@@ -643,7 +645,7 @@ class DeferredPass
     ShadowPipelines shadow_pipelines_, auxiliary_shadow_pipelines_;
     VkPipeline geometry_{}, alpha_test_{}, transparent_{}, hud_{}, lighting_{}, weather_pipeline_{},
         sunless_weather_pipeline_{},
-        local_light_pipeline_{}, water_pipeline_{}, rain_pipeline_{}, distortion_pipeline_{}, distortion_composite_{},
+        local_light_pipeline_{}, water_pipeline_{}, water_environment_pipeline_{}, rain_pipeline_{}, distortion_pipeline_{}, distortion_composite_{},
         multisampled_lighting_{}, multisampled_weather_pipeline_{}, multisampled_local_light_pipeline_{};
     struct ColorLightingPipelines
     {

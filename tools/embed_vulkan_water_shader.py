@@ -13,20 +13,23 @@ HEADER = ROOT / "src/Layers/xrRenderVK/WaterShaders.h"
 
 
 def generate(glslc):
-    with tempfile.TemporaryDirectory() as directory:
-        output = Path(directory) / "water.spv"
-        subprocess.run([glslc, "--target-env=vulkan1.0", "-o", str(output), str(SOURCE)],
-                       check=True, capture_output=True)
-        data = output.read_bytes()
-    if len(data) < 20 or len(data) % 4 or data[:4] != b"\x03\x02\x23\x07":
-        raise ValueError("invalid water SPIR-V")
-    words = struct.unpack(f"<{len(data) // 4}I", data)
     lines = ["#pragma once", "", "#include <cstdint>", "",
-             "namespace xray::render::vulkan::water_shaders", "{",
-             "inline constexpr uint32_t Fragment[] = {"]
-    for start in range(0, len(words), 8):
-        lines.append("    " + ", ".join(f"0x{word:08x}u" for word in words[start:start + 8]) + ",")
-    return "\n".join(lines + ["};", "}", ""])
+             "namespace xray::render::vulkan::water_shaders", "{"]
+    with tempfile.TemporaryDirectory() as directory:
+        variants = (("Fragment", []), ("EnvironmentFragment", ["-DWATER_ENVIRONMENT"]))
+        for name, defines in variants:
+            output = Path(directory) / f"{name}.spv"
+            subprocess.run([glslc, "--target-env=vulkan1.0", "-O", *defines, "-o", str(output), str(SOURCE)],
+                           check=True)
+            data = output.read_bytes()
+            if len(data) < 20 or len(data) % 4 or data[:4] != b"\x03\x02\x23\x07":
+                raise ValueError(f"invalid {name} SPIR-V")
+            words = struct.unpack(f"<{len(data) // 4}I", data)
+            lines.append(f"inline constexpr uint32_t {name}[] = {{")
+            for start in range(0, len(words), 8):
+                lines.append("    " + ", ".join(f"0x{word:08x}u" for word in words[start:start + 8]) + ",")
+            lines.append("};")
+    return "\n".join(lines + ["}", ""])
 
 
 if __name__ == "__main__":

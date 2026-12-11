@@ -1,7 +1,4 @@
 #include "WaterTargets.h"
-#include "FrameImageGraph.h"
-
-#include <utility>
 
 namespace xray::render::vulkan
 {
@@ -48,9 +45,6 @@ bool WaterTargets::make_image(Image& target, std::string& error, bool attachment
     view.format = format_;
     view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     view.subresourceRange.levelCount = view.subresourceRange.layerCount = 1;
-    const VkImageSubresourceRange capture_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    if (!attachment && !capture_states_.register_image(target.image, capture_range, ImageUse::Undefined, error))
-    { error = "cannot track water capture image: " + error; return false; }
     if (vk_.create_image_view(device_, &view, nullptr, &target.view) != VK_SUCCESS)
     { error = "cannot create water color view"; return false; }
     return true;
@@ -124,11 +118,6 @@ bool WaterTargets::capture(VkCommandBuffer command, VkImage source, uint32_t ind
     return capture_images(command, source, index, false);
 }
 
-bool WaterTargets::capture_refraction(VkCommandBuffer command, VkImage source, uint32_t index)
-{
-    return capture(command, source, index);
-}
-
 bool WaterTargets::capture_distortion(VkCommandBuffer command, VkImage source, uint32_t index)
 {
     return capture_images(command, source, index, true);
@@ -161,39 +150,30 @@ bool WaterTargets::capture_images(VkCommandBuffer command, VkImage source, uint3
         (distortion && (!targets_[index].field.image || targets_[index].mask_framebuffer))) return false;
     const auto& target = targets_[index];
     const VkImage destination = distortion ? target.field.image : target.refraction.image;
-    ImageStateTracker candidate = capture_states_;
-    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    FrameImageGraph graph(FrameSubmissionGraph::Queue::Graphics);
-    FrameImageGraph::Resource captured_image{};
-    std::string error;
-    if (!candidate.has_image(destination) &&
-        !candidate.register_image(destination, range, ImageUse::Undefined, error))
-        return false;
-    if (!graph.import_image(destination, range, captured_image, error,
-            FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {},
-            ImageUse::Undefined))
-        return false;
-    const auto copy = graph.add_checked_command_pass("water image capture",
-        FrameSubmissionGraph::Queue::Graphics,
-        [this, source, destination](VkCommandBuffer recording_command, std::string& pass_error) {
-            VkImageCopy region{};
-            region.srcSubresource.aspectMask = region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            region.srcSubresource.layerCount = region.dstSubresource.layerCount = 1;
-            region.extent = {extent_.width, extent_.height, 1};
-            vk_.cmd_copy_image(recording_command, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-            pass_error.clear();
-            return true;
-        });
-    FrameImageGraph::Resource copied_image{};
-    if (!graph.write(copy, captured_image, ImageUse::TransferDestination, copied_image, error))
-        return false;
-    const auto sampled = graph.add_pass("water image ready for sampling", [] {});
-    if (!graph.read(sampled, copied_image, ImageUse::Sampled, error) ||
-        !graph.execute(command, candidate, {vk_.cmd_pipeline_barrier}, error,
-            VK_QUEUE_GRAPHICS_BIT, false, FrameSubmissionGraph::Queue::Graphics))
-        return false;
-    capture_states_ = std::move(candidate);
+    // The caller transitions the source. We replace every pixel of the
+    // destination after any earlier fragment reads on this queue finish.
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = destination;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vk_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+    VkImageCopy region{};
+    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.extent = {extent_.width, extent_.height, 1};
+    vk_.cmd_copy_image(command, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    vk_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
     return true;
 }
 
@@ -206,7 +186,6 @@ VkBuffer WaterTargets::uniform(uint32_t index) const
 
 void WaterTargets::destroy()
 {
-    capture_states_ = {};
     if (device_)
         for (auto& target : targets_)
         {

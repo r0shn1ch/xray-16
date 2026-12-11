@@ -69,7 +69,7 @@ VkResult VKAPI_PTR create_layout(VkDevice, const VkPipelineLayoutCreateInfo *inf
     }
     if (info->pushConstantRangeCount == 2)
     {
-        assert(info->setLayoutCount == 2 && info->pPushConstantRanges[0].size == sizeof(expected_mvp) &&
+        assert(info->setLayoutCount == 3 && info->pPushConstantRanges[0].size == sizeof(expected_mvp) &&
                info->pPushConstantRanges[1].offset == sizeof(expected_mvp));
         *output = handle<VkPipelineLayout>(46);
         return VK_SUCCESS;

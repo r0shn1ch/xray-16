@@ -53,6 +53,7 @@ void VKAPI_PTR copy(VkCommandBuffer, VkImage source, VkImageLayout source_layout
     assert(source_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL &&
         target_layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL &&
         region->extent.width == 800 && region->extent.height == 600);
+    assert(image_layouts.at(target) == target_layout);
     ++copies;
 }
 void VKAPI_PTR barrier(VkCommandBuffer, VkPipelineStageFlags from, VkPipelineStageFlags to,
@@ -74,7 +75,19 @@ void VKAPI_PTR barrier(VkCommandBuffer, VkPipelineStageFlags from, VkPipelineSta
     const VkImageLayout old_layout = previous == image_layouts.end() ? VK_IMAGE_LAYOUT_UNDEFINED : previous->second;
     const VkImageLayout new_layout = old_layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL ?
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    assert(images[0].oldLayout == old_layout && images[0].newLayout == new_layout);
+    if (new_layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+    {
+        assert(images[0].oldLayout == VK_IMAGE_LAYOUT_UNDEFINED);
+        assert(from == VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT && to == VK_PIPELINE_STAGE_TRANSFER_BIT);
+        assert(images[0].srcAccessMask == 0 && images[0].dstAccessMask == VK_ACCESS_TRANSFER_WRITE_BIT);
+    }
+    else
+    {
+        assert(images[0].oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        assert(from == VK_PIPELINE_STAGE_TRANSFER_BIT && to == VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        assert(images[0].srcAccessMask == VK_ACCESS_TRANSFER_WRITE_BIT && images[0].dstAccessMask == VK_ACCESS_SHADER_READ_BIT);
+    }
+    assert(images[0].newLayout == new_layout);
     image_layouts[images[0].image] = new_layout;
     ++barriers;
 }
@@ -114,7 +127,7 @@ int main()
     assert(targets.capture(vk_mock::handle<VkCommandBuffer>(2),
         vk_mock::handle<VkImage>(3), 1));
     assert(copies == 1 && barriers == 2);
-    assert(targets.capture_refraction(vk_mock::handle<VkCommandBuffer>(2),
+    assert(targets.capture(vk_mock::handle<VkCommandBuffer>(2),
         vk_mock::handle<VkImage>(3), 1));
     assert(copies == 2 && barriers == 4);
     assert(targets.capture_distortion(vk_mock::handle<VkCommandBuffer>(2),
