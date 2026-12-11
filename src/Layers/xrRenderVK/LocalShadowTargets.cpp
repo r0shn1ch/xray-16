@@ -66,22 +66,7 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
         destroy();
         return false;
     }
-    depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    depth.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    if (vk_.create_render_pass(device, &pass, nullptr, &load_pass_) != VK_SUCCESS)
-    {
-        error = "cannot create local shadow load pass";
-        destroy();
-        return false;
-    }
     depth.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    if (vk_.create_render_pass(device, &pass, nullptr, &graph_load_pass_) != VK_SUCCESS)
-    {
-        error = "cannot create graph-managed local shadow load pass";
-        destroy();
-        return false;
-    }
-    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     if (vk_.create_render_pass(device, &pass, nullptr, &graph_pass_) != VK_SUCCESS)
     {
         error = "cannot create graph-managed local shadow pass";
@@ -89,7 +74,7 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
         return false;
     }
     image_count_ = count;
-    cache_index_ = dispatch.cmd_copy_image && dispatch.cmd_pipeline_barrier ? count : UINT32_MAX;
+    cache_index_ = count;
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -129,7 +114,7 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
         image.samples = VK_SAMPLE_COUNT_1_BIT;
         image.tiling = VK_IMAGE_TILING_OPTIMAL;
         image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                      VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+                      VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         if (image_pool_)
         {
@@ -360,7 +345,7 @@ bool LocalShadowTargets::initialize_layers(const FrameRecordingContext &frame, b
 }
 
 bool LocalShadowTargets::begin_face(const FrameRecordingContext &frame, uint32_t slot, uint32_t face,
-                                    FrameRecordingContext &shadow_frame, bool cached, bool preserve,
+                                    FrameRecordingContext &shadow_frame, bool cached,
                                     bool graph_managed_layouts) const
 {
     if (!frame.command_buffer || frame.image_index >= image_count_ || slot >= LocalShadowSlots ||
@@ -369,8 +354,7 @@ bool LocalShadowTargets::begin_face(const FrameRecordingContext &frame, uint32_t
     const VkFramebuffer framebuffer =
         targets_[cached ? cache_index_ : frame.image_index].framebuffer;
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    begin.renderPass = graph_managed_layouts ?
-        (preserve ? graph_load_pass_ : graph_pass_) : (preserve ? load_pass_ : tile_pass_);
+    begin.renderPass = graph_managed_layouts ? graph_pass_ : tile_pass_;
     begin.framebuffer = framebuffer;
     begin.renderArea = tiles_[slot * LocalShadowFaces + face];
     VkClearValue clear{};
@@ -386,40 +370,54 @@ bool LocalShadowTargets::begin_face(const FrameRecordingContext &frame, uint32_t
     return true;
 }
 
-bool LocalShadowTargets::begin_cached_overlay(const FrameRecordingContext& frame, uint32_t slot,
-    uint32_t face_count, std::array<FrameRecordingContext, LocalShadowFaces>& faces, bool graph_managed_layouts) const
+bool LocalShadowTargets::begin_dynamic_atlas(const FrameRecordingContext& frame,
+    const std::array<uint32_t, LocalShadowSlots>& face_counts, FrameRecordingContext& atlas) const
 {
-    if (!frame.command_buffer || frame.image_index >= image_count_ || slot >= LocalShadowSlots ||
-        !face_count || face_count > LocalShadowFaces)
+    if (!frame.command_buffer || frame.image_index >= image_count_)
         return false;
-    const VkFramebuffer framebuffer = targets_[frame.image_index].framebuffer;
-    const VkRenderPass pass = graph_managed_layouts ? graph_load_pass_ : load_pass_;
     int32_t left = int32_t(atlas_extent_.width), top = int32_t(atlas_extent_.height);
     int32_t right = 0, bottom = 0;
-    for (uint32_t face = 0; face < face_count; ++face)
+    for (uint32_t slot = 0; slot < face_counts.size(); ++slot)
     {
-        const auto& tile = tiles_[slot * LocalShadowFaces + face];
-        if (!tile.extent.width)
+        if (face_counts[slot] > LocalShadowFaces)
             return false;
-        left = std::min(left, tile.offset.x);
-        top = std::min(top, tile.offset.y);
-        right = std::max(right, tile.offset.x + int32_t(tile.extent.width));
-        bottom = std::max(bottom, tile.offset.y + int32_t(tile.extent.height));
-        auto& recording = faces[face];
-        recording = frame;
-        recording.render_pass = pass;
-        recording.framebuffer = framebuffer;
-        recording.extent = tile.extent;
-        recording.viewport_offset = tile.offset;
+        for (uint32_t face = 0; face < face_counts[slot]; ++face)
+        {
+            const auto& tile = tiles_[slot * LocalShadowFaces + face];
+            if (!tile.extent.width)
+                return false;
+            left = std::min(left, tile.offset.x);
+            top = std::min(top, tile.offset.y);
+            right = std::max(right, tile.offset.x + int32_t(tile.extent.width));
+            bottom = std::max(bottom, tile.offset.y + int32_t(tile.extent.height));
+        }
     }
+    if (left >= right || top >= bottom)
+        return false;
+    VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    pass.renderPass = graph_pass_;
+    pass.framebuffer = targets_[frame.image_index].framebuffer;
+    pass.renderArea = {{left, top}, {uint32_t(right - left), uint32_t(bottom - top)}};
+    VkClearValue clear{};
+    clear.depthStencil = {1.f, 0};
+    pass.clearValueCount = 1;
+    pass.pClearValues = &clear;
+    vk_.cmd_begin_render_pass(frame.command_buffer, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    atlas = frame;
+    atlas.render_pass = graph_pass_;
+    atlas.framebuffer = pass.framebuffer;
+    return true;
+}
 
-    // Load the copied atlas once. Each caster draw uses its face's viewport
-    // and scissor, so the gaps in the render area retain their depth as well.
-    VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    begin.renderPass = pass;
-    begin.framebuffer = framebuffer;
-    begin.renderArea = {{left, top}, {uint32_t(right - left), uint32_t(bottom - top)}};
-    vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+bool LocalShadowTargets::dynamic_face(const FrameRecordingContext& atlas, uint32_t slot, uint32_t face,
+    FrameRecordingContext& recording) const
+{
+    if (!face_extent(slot, face).width)
+        return false;
+    const auto& tile = tiles_[slot * LocalShadowFaces + face];
+    recording = atlas;
+    recording.extent = tile.extent;
+    recording.viewport_offset = tile.offset;
     return true;
 }
 
@@ -434,14 +432,6 @@ uint64_t shadow_signature(const float *matrix)
     return hash ? hash : 1;
 }
 
-VkImageCopy shadow_tile_copy(const VkRect2D& tile)
-{
-    VkImageCopy copy{};
-    copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-    copy.srcOffset = copy.dstOffset = {tile.offset.x, tile.offset.y, 0};
-    copy.extent = {tile.extent.width, tile.extent.height, 1};
-    return copy;
-}
 } // namespace
 bool LocalShadowTargets::cached_face(uint32_t slot, uint32_t face, const float *matrix) const
 {
@@ -460,70 +450,6 @@ void LocalShadowTargets::commit_cache()
             cache_signatures_[index] = pending_cache_signatures_[index];
     pending_cache_signatures_.fill(0);
 }
-bool LocalShadowTargets::copy_cached_faces(const FrameRecordingContext& frame, const FaceRanges& ranges,
-    bool graph_managed_layouts) const
-{
-    if (!caching() || !frame.command_buffer || frame.image_index >= image_count_)
-        return false;
-    std::array<VkImageCopy, LocalShadowSlots * LocalShadowFaces> regions;
-    uint32_t region_count = 0;
-    for (uint32_t slot = 0; slot < ranges.size(); ++slot)
-    {
-        const auto [first, count] = ranges[slot];
-        if (first > LocalShadowFaces || count > LocalShadowFaces - first)
-            return false;
-        for (uint32_t face = first; face < first + count; ++face)
-        {
-            const auto& tile = tiles_[slot * LocalShadowFaces + face];
-            if (!tile.extent.width)
-                return false;
-            regions[region_count++] = shadow_tile_copy(tile);
-        }
-    }
-    if (!region_count)
-        return true;
-    VkImageMemoryBarrier barriers[2]{};
-    if (!graph_managed_layouts)
-    {
-        for (unsigned i = 0; i < 2; ++i)
-        {
-            auto& b = barriers[i];
-            b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            b.image = targets_[i ? frame.image_index : cache_index_].image;
-            b.subresourceRange = {barrier_aspects_, 0, 1, 0, 1};
-            b.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-            b.newLayout = i ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            b.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-            b.dstAccessMask = i ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_TRANSFER_READ_BIT;
-        }
-        vk_.cmd_pipeline_barrier(frame.command_buffer,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-                VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
-    }
-    frame.mark_pass(FrameRecordingContext::SampledPass::LocalShadowCopy, 0);
-    vk_.cmd_copy_image(frame.command_buffer, targets_[cache_index_].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        targets_[frame.image_index].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region_count, regions.data());
-    frame.mark_pass(FrameRecordingContext::SampledPass::LocalShadowCopy, 1);
-    if (graph_managed_layouts)
-        return true;
-    for (unsigned i = 0; i < 2; ++i)
-    {
-        auto &b = barriers[i];
-        b.oldLayout = b.newLayout;
-        b.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-        b.srcAccessMask = b.dstAccessMask;
-        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                          VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    }
-    vk_.cmd_pipeline_barrier(frame.command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-                                 VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, 0, 0,
-                             nullptr, 0, nullptr, 2, barriers);
-    return true;
-}
-
 void LocalShadowTargets::end(VkCommandBuffer command) const
 {
     if (command && pass_)
@@ -565,16 +491,12 @@ void LocalShadowTargets::destroy()
             vk_.destroy_render_pass(device_, pass_, nullptr);
         if (tile_pass_)
             vk_.destroy_render_pass(device_, tile_pass_, nullptr);
-        if (load_pass_)
-            vk_.destroy_render_pass(device_, load_pass_, nullptr);
-        if (graph_load_pass_)
-            vk_.destroy_render_pass(device_, graph_load_pass_, nullptr);
         if (graph_pass_)
             vk_.destroy_render_pass(device_, graph_pass_, nullptr);
     }
     targets_.clear();
     device_ = VK_NULL_HANDLE;
-    pass_ = tile_pass_ = load_pass_ = graph_pass_ = graph_load_pass_ = VK_NULL_HANDLE;
+    pass_ = tile_pass_ = graph_pass_ = VK_NULL_HANDLE;
     atlas_extent_ = {};
     image_count_ = 0;
     cache_index_ = UINT32_MAX;

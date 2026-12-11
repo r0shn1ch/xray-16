@@ -13,6 +13,7 @@ layout(set = 0, binding = 2) uniform sampler2D depth_buffer;
 layout(set = 0, binding = 5) uniform sampler2D surface_buffer;
 #endif
 layout(set = 1, binding = 0) uniform sampler2DArray shadow_array;
+layout(set = 1, binding = 3) uniform sampler2DArray static_shadow_array;
 layout(set = 1, binding = 1, std140) uniform LocalLight {
     mat4 inverse_view_projection;
     mat4 shadow_matrices[6];
@@ -124,12 +125,18 @@ bool valid_shadow_tile(ivec4 tile, ivec3 atlas)
         all(lessThanEqual(tile.xy, atlas.xy - ivec2(tile.z)));
 }
 
+float shadow_depth(ivec3 position)
+{
+    return min(texelFetch(shadow_array, position, 0).r, texelFetch(static_shadow_array, position, 0).r);
+}
+
 float shadow_tent_block(ivec4 tile, ivec2 first, vec2 atlas_texel, vec2 grid,
     vec2 depth_gradient, float reference_depth, vec2 wx, vec2 wy)
 {
     // Gather components are (0,1), (1,1), (1,0), (0,0) in the block.
     vec2 uv = vec2(tile.xy + first + 1) * atlas_texel;
-    vec4 depths = textureGather(shadow_array, vec3(uv, float(tile.w)));
+    vec3 position = vec3(uv, float(tile.w));
+    vec4 depths = min(textureGather(shadow_array, position), textureGather(static_shadow_array, position));
     float offset = dot(depth_gradient, vec2(first) - grid);
     vec4 correction = offset + depth_gradient.x * vec4(0, 1, 1, 0) +
         depth_gradient.y * vec4(1, 1, 0, 0);
@@ -164,7 +171,7 @@ float shadow_tent(ivec4 tile, ivec3 atlas, vec2 uv, vec2 gradient, float referen
         {
             ivec2 pixel = clamp(center + ivec2(x - 1, y - 1), ivec2(0), ivec2(tile.z - 1));
             float tap_depth = reference_depth + clamp(dot(depth_gradient, vec2(pixel) - grid), -.01, .01);
-            lit += step(tap_depth, texelFetch(shadow_array, ivec3(pixel + tile.xy, tile.w), 0).r) * wx[x] * wy[y];
+            lit += step(tap_depth, shadow_depth(ivec3(pixel + tile.xy, tile.w))) * wx[x] * wy[y];
         }
     return lit * (1.0 / 16.0);
 }
@@ -186,7 +193,7 @@ float shadow_face_visibility(int face, ivec3 atlas, vec3 world, vec3 receiver,
     if (volume)
     {
         ivec2 pixel = clamp(ivec2(uv * float(tile.z)), ivec2(0), ivec2(tile.z - 1));
-        float nearest_depth = texelFetch(shadow_array, ivec3(tile.xy + pixel, tile.w), 0).r;
+        float nearest_depth = shadow_depth(ivec3(tile.xy + pixel, tile.w));
         return projected.z <= nearest_depth + 0.0001 ? 1.0 : 1.0 - coverage;
     }
     vec4 receiver_clip = light.shadow_matrices[face] * vec4(receiver, 1.0);
@@ -218,6 +225,7 @@ float shadow_face_visibility(int face, ivec3 atlas, vec3 world, vec3 receiver,
 float shadow_visibility(vec3 world, vec3 delta, vec3 plane, vec3 shading_normal, bool volume)
 {
     if (light.shadow_params.z < 0.5) return 1.0;
+    float strength = clamp(2.0 * light.shadow_params.z - 1.0, 0.0, 1.0);
     bool point_light = light.color_type.w < 0.5;
     vec3 axes = abs(delta);
     int axis = axes.x >= axes.y && axes.x >= axes.z ? 0 : axes.y >= axes.z ? 1 : 2;
@@ -228,14 +236,14 @@ float shadow_visibility(vec3 world, vec3 delta, vec3 plane, vec3 shading_normal,
     float visibility_sum = shadow_face_visibility(face, atlas, world, receiver, plane, shading_normal, volume);
     if (visibility_sum < 0.0) return 1.0;
     int face_size = light.shadow_tiles[face].z;
-    if (!point_light || face_size <= 4) return visibility_sum;
+    if (!point_light || face_size <= 4) return mix(1.0, visibility_sum, strength);
 
     // pad_point_shadow_projection shrinks each face by four texels total.
     // A neighbouring face can contribute only inside that projected overlap.
     float edge = axes[axis] * (1.0 - 4.0 / float(face_size));
     bvec3 overlaps = greaterThan(axes, vec3(edge));
     overlaps[axis] = false;
-    if (!any(overlaps)) return visibility_sum;
+    if (!any(overlaps)) return mix(1.0, visibility_sum, strength);
     float weight_sum = 1.0;
     for (int neighbour = 0; neighbour < 3; ++neighbour)
     {
@@ -247,7 +255,7 @@ float shadow_visibility(vec3 world, vec3 delta, vec3 plane, vec3 shading_normal,
         visibility_sum += sample_visibility * weight;
         weight_sum += weight;
     }
-    return visibility_sum / weight_sum;
+    return mix(1.0, visibility_sum / weight_sum, strength);
 }
 
 vec3 volumetric_light(vec2 uv, float depth)

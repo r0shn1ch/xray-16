@@ -405,7 +405,7 @@ class DeferredPass
         if (frame_ready_)
             frame_ready_(slot);
     }
-    bool local_light_set(VkImageView shadow_array, VkSampler sampler, VkBuffer uniform, VkDeviceSize offset,
+    bool local_light_set(VkImageView shadow_array, VkImageView static_shadow_array, VkSampler sampler, VkBuffer uniform, VkDeviceSize offset,
                          VkDeviceSize range, VkDescriptorSet &set, std::string &error,
                          VkImageView projection = VK_NULL_HANDLE);
     void update_light_projection(VkDescriptorSet set, VkImageView projection, VkSampler sampler);
@@ -463,12 +463,7 @@ class DeferredPass
             rain_shadow_pass_ = rain_shadow_pass;
     }
     void set_rain_shadow_pass(VkRenderPass pass) { rain_shadow_pass_ = pass; }
-    void set_local_shadow_graph_passes(VkRenderPass clear_pass, VkRenderPass load_pass, VkRenderPass legacy_load_pass)
-    {
-        local_shadow_graph_pass_ = clear_pass;
-        local_shadow_graph_load_pass_ = load_pass;
-        local_shadow_load_pass_ = legacy_load_pass;
-    }
+    void set_local_shadow_graph_pass(VkRenderPass pass) { local_shadow_graph_pass_ = pass; }
     // Caller guarantees compatibility with the depth-only shadow render pass
     // (same depth format and sample count) and clears this before destroying it.
     void set_vsm_shadow_pass(VkRenderPass pass, VkRenderPass dynamic_pass = VK_NULL_HANDLE)
@@ -632,7 +627,7 @@ class DeferredPass
                       uint32_t offset = 80) const;
     VkDevice device_{};
     VkRenderPass geometry_pass_{}, light_pass_{}, shadow_pass_{}, local_shadow_pass_{},
-        local_shadow_load_pass_{}, local_shadow_graph_pass_{}, local_shadow_graph_load_pass_{}, vsm_shadow_pass_{},
+        local_shadow_graph_pass_{}, vsm_shadow_pass_{},
         vsm_dynamic_shadow_pass_{}, rain_shadow_pass_{}, overlay_pass_{};
     bool lighting_compatible(const FrameRecordingContext &frame) const
     {

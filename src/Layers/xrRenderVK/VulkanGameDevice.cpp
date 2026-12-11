@@ -739,8 +739,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         deferred_.rebind_compatible_render_passes(targets_.render_pass(), frame.render_pass(),
                                                   sun_shadows_.render_pass(), local_shadows_.render_pass(),
                                                   frame.overlay_render_pass(), rain_shadows_.render_pass());
-        deferred_.set_local_shadow_graph_passes(local_shadows_.graph_render_pass(),
-            local_shadows_.graph_load_render_pass(), local_shadows_.load_render_pass());
+        deferred_.set_local_shadow_graph_pass(local_shadows_.graph_render_pass());
         if (motion_.color_attachment_ready())
         {
             std::vector<VkImageView> velocity_views, geometry_depth_views;
@@ -1849,6 +1848,7 @@ void VulkanGameDevice::release_level_glows()
             textures_.release_environment(entry.second);
     local_shadows_.invalidate_cache();
     local_shadow_slot_lights_.fill(0);
+    local_shadow_slot_strength_.fill(0.f);
     light_projections_.clear();
     indirect_projections_.clear();
     failed_light_projections_.clear();
@@ -2386,6 +2386,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         rain_vp.mul(rain_projection, rain_view);
         stabilize_shadow_projection(reinterpret_cast<float *>(&rain_vp), rain_shadows_.size());
         std::memcpy(sun_uniform.rain_view_projection, &rain_vp, sizeof(rain_vp));
+        const float rain_texel_scale = rain_vp.i.magnitude() * float(rain_shadows_.size());
+        sun_uniform.rain_receiver_offset = std::max(.035f, 2.5f / std::max(rain_texel_scale, .0001f));
         sun_uniform.rain_params[0] = render_world ? wet_surface_rain_density() : 0.f;
         sun_uniform.rain_params[1] = rain_falloff_near;
         sun_uniform.rain_params[2] = rain_falloff_far;
@@ -2680,7 +2682,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store", "lighting-inline-forward", "lighting-scene",
         "water-capture", "water-overlay", "rain-foreground",
         "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz",
-        "local-shadow-raster", "local-shadow-copy", "local-shadow-overlay"};
+        "local-shadow-raster", "local-shadow-overlay"};
     const auto& pass_timings = window_.frame().gpu_pass_timings();
     for (size_t pass = 0; pass < pass_timings.size(); ++pass)
     {
@@ -3805,8 +3807,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     deferred_.rebind_compatible_render_passes(targets_.render_pass(), frame.render_pass(), sun_shadows_.render_pass(),
                                               local_shadows_.render_pass(), frame.overlay_render_pass(),
                                               rain_shadows_.render_pass());
-    deferred_.set_local_shadow_graph_passes(local_shadows_.graph_render_pass(),
-        local_shadows_.graph_load_render_pass(), local_shadows_.load_render_pass());
+    deferred_.set_local_shadow_graph_pass(local_shadows_.graph_render_pass());
     if (previous_samples != targets_.samples())
     {
         const auto device = window_.device();

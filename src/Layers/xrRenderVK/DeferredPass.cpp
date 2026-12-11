@@ -748,7 +748,8 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
     const VkDescriptorSetLayoutBinding local_bindings[]{
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
     const VkDescriptorSetLayoutBinding water_bindings[]{
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -778,7 +779,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
     VK_STEP("vkCreateDescriptorSetLayout(weather)",
             vk_.create_descriptor_set_layout(device, &descriptor, nullptr, &weather_set_layout_));
     descriptor.pBindings = local_bindings;
-    descriptor.bindingCount = 3;
+    descriptor.bindingCount = std::size(local_bindings);
     VK_STEP("vkCreateDescriptorSetLayout(local light)",
             vk_.create_descriptor_set_layout(device, &descriptor, nullptr, &local_set_layout_));
     descriptor.pBindings = water_bindings;
@@ -2235,11 +2236,12 @@ void DeferredPass::bind_rain_shadow(VkDescriptorSet set, VkImageView view, VkSam
     vk_.update_descriptor_sets(device_, count, writes, 0, nullptr);
 }
 
-bool DeferredPass::local_light_set(VkImageView shadow_array, VkSampler sampler, VkBuffer uniform, VkDeviceSize offset,
+bool DeferredPass::local_light_set(VkImageView shadow_array, VkImageView static_shadow_array, VkSampler sampler,
+                                   VkBuffer uniform, VkDeviceSize offset,
                                    VkDeviceSize range, VkDescriptorSet &set, std::string &error, VkImageView projection)
 {
     set = VK_NULL_HANDLE;
-    if (!pool_ || !shadow_array || !sampler || !uniform || !range || !projection)
+    if (!pool_ || !shadow_array || !static_shadow_array || !sampler || !uniform || !range || !projection)
     {
         error = "local light needs shadow array, projection texture and uniform buffer";
         return false;
@@ -2254,8 +2256,9 @@ bool DeferredPass::local_light_set(VkImageView shadow_array, VkSampler sampler, 
         return false;
     }
     const VkDescriptorImageInfo image{sampler, shadow_array, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+    const VkDescriptorImageInfo static_image{sampler, static_shadow_array, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
     const VkDescriptorBufferInfo buffer{uniform, offset, range};
-    VkWriteDescriptorSet writes[2]{};
+    VkWriteDescriptorSet writes[3]{};
     for (auto &write : writes)
     {
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2268,7 +2271,10 @@ bool DeferredPass::local_light_set(VkImageView shadow_array, VkSampler sampler, 
     writes[1].dstBinding = 1;
     writes[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     writes[1].pBufferInfo = &buffer;
-    vk_.update_descriptor_sets(device_, 2, writes, 0, nullptr);
+    writes[2].dstBinding = 3;
+    writes[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[2].pImageInfo = &static_image;
+    vk_.update_descriptor_sets(device_, std::size(writes), writes, 0, nullptr);
     if (projection)
         update_light_projection(set, projection, sampler);
     error.clear();
@@ -2574,8 +2580,7 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
     const auto layout = pose ? skinned_layout_ : geometry_layout_;
     if (!pipeline || !frame.command_buffer ||
         (frame.render_pass != shadow_pass_ && frame.render_pass != local_shadow_pass_ &&
-         frame.render_pass != local_shadow_load_pass_ && frame.render_pass != local_shadow_graph_pass_ &&
-         frame.render_pass != local_shadow_graph_load_pass_ &&
+         frame.render_pass != local_shadow_graph_pass_ &&
          frame.render_pass != rain_shadow_pass_ &&
          frame.render_pass != vsm_shadow_pass_ && frame.render_pass != vsm_dynamic_shadow_pass_) || !vertices || !indices ||
         (alpha_test && !material) || (!index_count && !indirect_commands) ||
@@ -3069,8 +3074,8 @@ void DeferredPass::destroy()
             vk_.destroy_descriptor_set_layout(device_, forward_layout_, nullptr);
     }
     device_ = VK_NULL_HANDLE;
-    geometry_pass_ = light_pass_ = shadow_pass_ = local_shadow_pass_ = local_shadow_load_pass_ = local_shadow_graph_pass_ =
-        local_shadow_graph_load_pass_ = vsm_shadow_pass_ = overlay_pass_ = VK_NULL_HANDLE;
+    geometry_pass_ = light_pass_ = shadow_pass_ = local_shadow_pass_ = local_shadow_graph_pass_ =
+         vsm_shadow_pass_ = overlay_pass_ = VK_NULL_HANDLE;
     vsm_dynamic_shadow_pass_ = VK_NULL_HANDLE;
     rain_shadow_pass_ = VK_NULL_HANDLE;
     geometry_ = alpha_test_ = transparent_ = hud_ = lighting_ = weather_pipeline_ = VK_NULL_HANDLE;
