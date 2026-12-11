@@ -48,9 +48,9 @@ final class LauncherGameConfig {
                 if (option == VulkanQualityOption.FRAME_GENERATION && value == 1)
                     text.append("r_vk_upscaler FSR 3.1\n");
                 text.append(option.command).append(' ').append(option.consoleValue(value)).append('\n');
-            } else if (value == VulkanQualityOption.GAME && !preset.isEmpty() && option.changedByPreset()) {
+            } else if (value == VulkanQualityOption.GAME && !preset.isEmpty()) {
                 String savedValue = savedOptions.get(option.command);
-                if (savedValue != null && savedValue.matches("[0-9]+"))
+                if (option.canRestoreAfterPreset(savedValue))
                     text.append(option.command).append(' ').append(savedValue).append('\n');
             }
         }

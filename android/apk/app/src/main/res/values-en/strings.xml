@@ -121,10 +121,12 @@
     <string name="impact_high">"High FPS impact"</string>
     <string name="impact_variable">"FPS impact varies by device and scene"</string>
     <string name="point_shadows">"Point-light shadows"</string>
-    <string name="point_shadows_help">"Limits how many lamps and other lights that shine in all directions can cast shadows. These shadows cost more than spotlight shadows. You may gain a few percent of FPS by turning them off in a room with several lamps. The lamps still light the room."</string>
+    <string name="point_shadows_help">"Sets how many lamps can use larger shadow maps. Other visible point lights use smaller maps. Zero turns off point-light shadows."</string>
     <string name="spot_shadows">"Spotlight shadows"</string>
-    <string name="spot_shadows_help">"Limits how many flashlights and other spotlights can cast shadows. A shadow costs more when there are many objects in the beam. Disabling these shadows can gain a few percent of FPS around several active spotlights."</string>
+    <string name="spot_shadows_help">"Sets how many spotlights can use larger shadow maps. Other visible spotlights use smaller maps. Zero turns off spotlight shadows."</string>
     <string name="grass">"Grass distance"</string>
+    <string name="view_distance">Draw distance</string>
+    <string name="view_distance_help">A shorter distance draws fewer distant objects. This can noticeably raise FPS outdoors when rendering is the bottleneck. Indoors the difference is usually small.</string>
     <string name="grass_help">"Sets how far away grass is drawn. A shorter distance can gain a few percent of FPS in grassy areas, but brings the visible edge of the grass closer."</string>
     <string name="occlusion">"Ambient occlusion intensity"</string>
     <string name="occlusion_help" formatted="false">"Darkens corners and the spots where objects meet floors or walls. Zero turns the effect off. That can gain around 10% FPS or more when lighting puts a heavy load on the GPU."</string>
