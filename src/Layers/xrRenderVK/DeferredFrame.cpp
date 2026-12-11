@@ -43,15 +43,21 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     if (context.render_world_ && context.compute_)
     {
         std::string error;
+        compute_frame.mark_checkpoint(SampledPass::PreGeometryParticles, 0);
         if (!context.compute_(compute_frame, context.compute_data_, error))
         {
             Msg("! [renderer-vulkan] pre-geometry compute failed: %s", error.c_str());
             context.recorded_ = false;
             return;
         }
+        compute_frame.mark_checkpoint(SampledPass::PreGeometryParticles, 1);
     }
     if (context.render_world_ && context.light_grid_)
+    {
+        compute_frame.mark_checkpoint(SampledPass::LightGridPrepare, 0);
         context.light_grid_(compute_frame, context.light_grid_data_);
+        compute_frame.mark_checkpoint(SampledPass::LightGridPrepare, 1);
+    }
     if (context.render_world_)
     {
         float camera_mvp[16];

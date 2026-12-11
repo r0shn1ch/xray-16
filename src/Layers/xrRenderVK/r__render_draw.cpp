@@ -618,9 +618,12 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &frame, vo
         }
         else if (draw.particle)
         {
+            using SampledPass = FrameRecordingContext::SampledPass;
             auto &particle = owner.particle_draws_[draw.index];
+            frame.mark_checkpoint(SampledPass::TransparentParticles, 0);
             const bool recorded = particle_upload ? particle_upload->record(frame, owner.deferred_, particle_draw++) :
                 owner.record_particle_draw(frame, particle, GeometryPhase::Transparent, false, draw.priority);
+            frame.mark_checkpoint(SampledPass::TransparentParticles, 1);
             if (!recorded)
             {
                 owner.models_recorded_ = false;

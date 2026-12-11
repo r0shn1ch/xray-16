@@ -2560,6 +2560,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     callback_context.image_index = image_index;
     callback_context.frame_index = m_current_frame;
     callback_context.asynchronous_copy_available = record_async_copy;
+    callback_context.cmd_set_checkpoint = m_native_vk.cmd_set_checkpoint;
+    callback_context.checkpoint_frame = m_checkpoint_frame;
     callback_context.command_queue_flags = m_graphics_queue_flags;
     callback_context.graphics_queue_flags = m_graphics_queue_flags;
     callback_context.compute_queue_flags = m_compute_queue_flags;
@@ -3190,8 +3192,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 compute_pass_samples[static_cast<size_t>(pass)] = compute_queue;
                 context.mark_pass(pass, 0);
             }
+            else
+                context.mark_checkpoint(pass, 0);
             const bool recorded = recorder(context, data, record_error);
             if (sample) context.mark_pass(pass, 1);
+            else context.mark_checkpoint(pass, 1);
             return recorded;
         };
         // Temporal resolve can read the completed offscreen scene directly.

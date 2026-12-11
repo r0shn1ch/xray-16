@@ -1944,6 +1944,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                               FrameStatus &status, std::string &error, bool render_world, bool clear_target,
                               const DeferredEnvironment *environment)
 {
+    window_.frame().set_checkpoint_frame(Device.dwFrame);
     // A prior frame can abort before its visibility output is consumed.
     visibility_recorded_ = {};
     float render_mvp[16];
@@ -2673,16 +2674,6 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         Msg("[renderer-vulkan] frame.gpu frame=%u prepass=%.3f lighting=%.3f forward=%.3f postprocess=%.3f display=%.3f",
             *sampled_frame, gpu.prepass_ms, gpu.lighting_ms, gpu.forward_ms, gpu.postprocess_ms, gpu.display_ms);
     }
-    static constexpr std::array<const char*, FrameRecordingContext::SampledPassCount> pass_names{
-        "sun-shadow", "detail-preparation", "gbuffer", "gbuffer-load", "gbuffer-drain",
-        "gbuffer-clear-albedo", "gbuffer-clear-normal", "gbuffer-clear-surface", "gbuffer-clear-depth",
-        "gbuffer-level", "gbuffer-details",
-        "gbuffer-visibility-resolve", "gbuffer-models", "gbuffer-store", "shadow-maps", "rain-shadow",
-        "depth-copy", "camera-motion", "object-motion", "individual-lights", "lighting-combine", "light-grid-shade",
-        "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store", "lighting-inline-forward", "lighting-scene",
-        "water-capture", "water-overlay", "rain-foreground",
-        "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz",
-        "local-shadow-raster", "local-shadow-overlay"};
     const auto& pass_timings = window_.frame().gpu_pass_timings();
     for (size_t pass = 0; pass < pass_timings.size(); ++pass)
     {
@@ -2691,13 +2682,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             continue;
         if (timing->stage_ms)
             Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.3f %s=%.3f",
-                timing->frame, pass_names[pass], timing->elapsed_ms, timing->stage, *timing->stage_ms);
+                timing->frame, FrameRecordingContext::PassNames[pass], timing->elapsed_ms, timing->stage, *timing->stage_ms);
         else if (timing->compute_queue)
             Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.3f %s=unavailable queue=compute",
-                timing->frame, pass_names[pass], timing->elapsed_ms, timing->stage);
+                timing->frame, FrameRecordingContext::PassNames[pass], timing->elapsed_ms, timing->stage);
         else
             Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.3f %s=unavailable",
-                timing->frame, pass_names[pass], timing->elapsed_ms, timing->stage);
+                timing->frame, FrameRecordingContext::PassNames[pass], timing->elapsed_ms, timing->stage);
     }
     if (status == FrameStatus::RecreateRequired)
     {

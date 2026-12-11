@@ -10,12 +10,29 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <stdexcept>
 #include <vector>
 
 namespace xray::render::vulkan
 {
 namespace
 {
+#if defined(XRAY_HAS_NVRHI_VULKAN)
+class NvrhiMessageCallback final : public nvrhi::IMessageCallback
+{
+public:
+    void message(nvrhi::MessageSeverity severity, const char* text) override
+    {
+        // NVRHI catches VkDeviceLostError in Queue::submit and reports it
+        // through this callback. Unwind into the frame's device-loss path
+        // before any further work waits for that failed submission.
+        if (severity == nvrhi::MessageSeverity::Error && std::strcmp(text, "Device Removed!") == 0)
+            throw std::runtime_error(text);
+        SDL_Log("[renderer-vulkan] NVRHI message severity=%d: %s", static_cast<int>(severity), text);
+    }
+};
+#endif
+
 bool requested_hdr10()
 {
     const char* override_value = SDL_getenv("XRAY_VK_HDR10");
@@ -279,8 +296,10 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
             get_properties2(m_physical.handle, &properties2);
         }
     }
+    const char* trace = SDL_getenv("XRAY_VK_DEVICE_LOSS_TRACE");
+    const bool trace_device_loss = trace && std::strcmp(trace, "1") == 0;
     DeviceDispatch devices{load_instance_proc<PFN_vkCreateDevice>(m_instance, m_instance_proc,
-        "vkCreateDevice"), m_device_proc};
+        "vkCreateDevice"), m_device_proc, trace_device_loss};
     EnabledDeviceInfo enabled_device_info;
     FrameGenerationQueues* frame_generation_queues = nullptr;
 #if defined(XRAY_HAS_FSR3)
@@ -313,7 +332,9 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
     const bool separate_transfer = m_transfer_queue && m_transfer_queue != m_queue &&
         m_transfer_queue != m_compute_queue;
 #if defined(XRAY_HAS_NVRHI_VULKAN)
+    static NvrhiMessageCallback nvrhi_messages;
     nvrhi::vulkan::DeviceDesc nvrhi_desc{};
+    nvrhi_desc.errorCB = &nvrhi_messages;
     nvrhi_desc.instance = m_instance;
     nvrhi_desc.physicalDevice = m_physical.handle;
     nvrhi_desc.device = m_device;
@@ -421,6 +442,17 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         if (error.empty()) error = "vkDestroyDevice is unavailable";
         return fail();
     }
+    if (trace_device_loss && m_physical.diagnostic_checkpoints)
+    {
+        m_get_queue_checkpoints = reinterpret_cast<PFN_vkGetQueueCheckpointDataNV>(
+            m_device_proc(m_device, "vkGetQueueCheckpointDataNV"));
+        if (m_get_queue_checkpoints)
+            frame_dispatch.cmd_set_checkpoint = reinterpret_cast<PFN_vkCmdSetCheckpointNV>(
+                m_device_proc(m_device, "vkCmdSetCheckpointNV"));
+    }
+    if (trace_device_loss)
+        SDL_Log("[renderer-vulkan] device-loss.checkpoints %s",
+            frame_dispatch.cmd_set_checkpoint ? "enabled" : "unavailable");
     m_wait_idle = frame_dispatch.device_wait_idle;
     uint32_t timestamp_bits = 0;
     const auto queue_properties = load_instance_proc<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(
@@ -565,6 +597,42 @@ bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, VkExtent2D scene_ex
     return recreate_surface(extent, error);
 }
 
+void VulkanWindowDevice::log_device_loss_checkpoints() const
+{
+    if (!m_get_queue_checkpoints)
+        return;
+
+    const auto read_queue = [&](const char* name, VkQueue queue)
+    {
+        if (!queue)
+            return;
+        uint32_t count = 0;
+        m_get_queue_checkpoints(queue, &count, nullptr);
+        Msg("[renderer-vulkan] device-loss.queue %s markers=%u", name, count);
+        if (!count)
+            return;
+        std::vector<VkCheckpointDataNV> checkpoints(count, {VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV});
+        m_get_queue_checkpoints(queue, &count, checkpoints.data());
+        constexpr auto bits = FrameRecordingContext::CheckpointPassBits;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const auto& checkpoint = checkpoints[i];
+            const auto marker = reinterpret_cast<uintptr_t>(checkpoint.pCheckpointMarker);
+            const auto pass = (marker & ((uintptr_t{1} << bits) - 1)) / 2;
+            if (pass >= FrameRecordingContext::PassNames.size() || !marker)
+                continue;
+            Msg("[renderer-vulkan] device-loss.marker queue=%s stage=0x%x frame=%u pass=%s boundary=%s",
+                name, static_cast<unsigned>(checkpoint.stage), static_cast<unsigned>(marker >> bits),
+                FrameRecordingContext::PassNames[pass], (marker & 1) ? "end" : "begin");
+        }
+    };
+    read_queue("graphics", m_queue);
+    if (m_compute_queue != m_queue)
+        read_queue("compute", m_compute_queue);
+    if (m_transfer_queue != m_queue && m_transfer_queue != m_compute_queue)
+        read_queue("transfer", m_transfer_queue);
+}
+
 void VulkanWindowDevice::destroy()
 {
     hdr10_output_available = 0;
@@ -595,6 +663,7 @@ void VulkanWindowDevice::destroy()
     m_bindless_textures_enabled = false;
     m_gbuffer_msaa_resolve_available = false;
     m_queue = VK_NULL_HANDLE;
+    m_get_queue_checkpoints = nullptr;
     m_compute_queue = VK_NULL_HANDLE;
     m_transfer_queue = VK_NULL_HANDLE;
     m_frame_generation_queues = {};

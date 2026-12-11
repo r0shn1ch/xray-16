@@ -36,6 +36,7 @@ public:
     bool recreate_surface(VkExtent2D extent, std::string& error);
     bool recreate_surface(VkExtent2D extent, VkExtent2D scene_extent, std::string& error);
     void destroy();
+    void log_device_loss_checkpoints() const;
     VkDevice device() const { return m_device; }
     nvrhi::IDevice* nvrhi_device() const { return m_nvrhi_device.Get(); }
     bool buffer_device_address_enabled() const { return m_buffer_device_address_enabled; }
@@ -87,6 +88,7 @@ private:
     PFN_vkDestroySurfaceKHR m_destroy_surface{};
     PFN_vkDestroyDevice m_destroy_device{};
     PFN_vkDeviceWaitIdle m_wait_idle{};
+    PFN_vkGetQueueCheckpointDataNV m_get_queue_checkpoints{};
     VkDebugUtilsMessengerEXT m_debug_messenger = VK_NULL_HANDLE;
     PFN_vkDestroyDebugUtilsMessengerEXT m_destroy_debug_messenger{};
     std::FILE* m_validation_log{};
