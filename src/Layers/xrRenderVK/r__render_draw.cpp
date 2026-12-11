@@ -955,7 +955,10 @@ void VulkanGameDevice::record_shadow_models(const FrameRecordingContext &frame, 
                 continue;
             if (receivers && !receivers->visible(draw.world.data(), center.x, center.y, center.z, radius))
                 continue;
-            if (frame.shadow_lod_view)
+            const float shadow_scale = orthographic_shadow_scale(transform, frame.extent.width, frame.extent.height);
+            if (shadow_scale > 0.f)
+                lod = sun_caster_lod(radius, shadow_scale);
+            else if (frame.shadow_lod_view)
             {
                 const auto& origin = frame.shadow_lod_view->origin;
                 Fvector world_center, light_position;

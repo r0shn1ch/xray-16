@@ -2319,9 +2319,15 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             direction.set(0.f, -1.f, 0.f);
         direction.normalize_safe();
         Fvector up;
-        up.set(0.f, 1.f, 0.f);
-        if (std::abs(direction.y) > .95f)
-            up.set(0.f, 0.f, 1.f);
+        up.set(0.f, 0.f, 1.f);
+        if (direction.y < 1.f - EPS)
+        {
+            // Transport north from the downward direction without switching
+            // axes as the sun approaches zenith.
+            Fvector axis;
+            axis.set(direction.x, direction.y - 1.f, direction.z);
+            up.mad(axis, -direction.z / (1.f - direction.y));
+        }
         Fvector origin;
         origin.mad(Device.vCameraPosition, direction, -140.f);
         sun_view.build_camera_dir(origin, direction, up);
@@ -2361,7 +2367,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 Device.dwFrame, quality_preset, shadow_span, shadow_span / sun_shadows_.size(), SunShadowReceiverOffset);
 #endif
         sun_vp.mul(sun_projection, sun_view);
-        stabilize_shadow_projection(reinterpret_cast<float *>(&sun_vp), sun_shadows_.size());
+        const uint32_t depth_levels = sun_shadows_.format() == VK_FORMAT_D16_UNORM ? UINT16_MAX : 0u;
+        stabilize_shadow_projection(reinterpret_cast<float *>(&sun_vp), sun_shadows_.size(), depth_levels);
         std::memcpy(sun_uniform.sun_view_projection, &sun_vp, sizeof(sun_vp));
 
         // Rain falls vertically. A world-aligned orthographic map plus texel
@@ -3473,9 +3480,13 @@ bool VulkanGameDevice::initialize_sun_shadow_targets(std::string& error)
     uint32_t size = SunShadowTargets::Size;
 #if defined(XR_PLATFORM_ANDROID)
     constexpr uint32_t preferred_size = 1536;
+#else
+    const uint32_t preferred_size = quality_preset >= DefaultVulkanQuality ? 2048u : size;
+#endif
     const auto& limits = physical.properties.limits;
     if (std::min({limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxFramebufferHeight}) >= preferred_size)
         size = preferred_size;
+#if defined(XR_PLATFORM_ANDROID)
     const auto query = window_.image_format_properties();
     VkImageFormatProperties properties{};
     constexpr auto usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;

@@ -449,8 +449,10 @@ int main()
     b[12] = .0002f;
     a[13] = -.0003f;
     b[13] = -.0004f;
-    stabilize_shadow_projection(a.data(), 1024);
-    stabilize_shadow_projection(b.data(), 1024);
+    a[14] = 10000.1f / 65535.f;
+    b[14] = 10000.3f / 65535.f;
+    stabilize_shadow_projection(a.data(), 1024, 65535);
+    stabilize_shadow_projection(b.data(), 1024, 65535);
     assert(a == b); // Small camera motion does not slide the shadow texel grid.
     b[12] += .002f;
     stabilize_shadow_projection(b.data(), 1024);

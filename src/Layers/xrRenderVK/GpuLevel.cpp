@@ -2028,6 +2028,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
 {
     auto command_batch = pass.geometry_batch();
     const auto lod_view = shadow_lod_view(frame);
+    const float shadow_scale = orthographic_shadow_scale(sun_mvp, frame.extent.width, frame.extent.height);
     const bool batch_static = receivers && pass.is_sun_shadow_pass(frame.render_pass) &&
         frame.frame_index < sun_shadow_commands_.size() && !sun_shadow_groups_.empty();
     if (batch_static)
@@ -2053,7 +2054,8 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                 const float dx = visual.bounds[6] - lod_view.origin[0];
                 const float dy = visual.bounds[7] - lod_view.origin[1];
                 const float dz = visual.bounds[8] - lod_view.origin[2];
-                const float lod = lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz);
+                const float lod = shadow_scale > 0.f ? sun_caster_lod(visual.bounds[9], shadow_scale) :
+                    lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz);
                 const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
                 const size_t window_index = select_slide_window_index(mesh.windows, lod);
                 const Mesh::ClusterWindow* window_cluster = window_index < mesh.cluster_lod_windows.size()
@@ -2079,7 +2081,8 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                     if (!cluster_rendered)
                     {
                     const ClusterLodSelection selection = select_cluster_lod(
-                        window_cluster->data, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov);
+                        window_cluster->data, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov,
+                        shadow_scale);
                     if (selection.disposition == ClusterLodDisposition::FullyCulled)
                         cluster_rendered = true;
                     else if (selection.disposition == ClusterLodDisposition::UseClusters)
@@ -2139,7 +2142,8 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                     else
                     {
                         const ClusterLodSelection selection = select_cluster_lod(
-                            mesh.cluster_lod, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov);
+                            mesh.cluster_lod, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov,
+                            shadow_scale);
                         if (selection.disposition == ClusterLodDisposition::FullyCulled)
                         {
                             cluster_rendered = true;
