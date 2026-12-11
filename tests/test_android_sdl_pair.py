@@ -90,6 +90,22 @@ class AndroidSdlPairTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ABIs use different SDL versions"):
                 pair.stage(root / "project", headers, repo=root)
 
+    def test_native_payload_must_match_the_dependency_headers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            version = (2, 32, 10)
+            native_header = header(root / "prefix/SDL_version.h", version)
+            sdk = source(root / "SDL", version, "NativeApi")
+            project = root / "apk"
+            (project / "app").mkdir(parents=True)
+            library = root / "libmain.so"
+            library.write_bytes(b"\x7fELF\x00OpenXRay-SDL2:2.30.2\x00")
+            with self.assertRaisesRegex(ValueError, "rebuild the native library"):
+                pair.stage(project, [native_header], [sdk], libraries=[library])
+            self.assertFalse((project / "sdl-java-provenance.json").exists())
+            library.write_bytes(b"\x7fELF\x00OpenXRay-SDL2:2.32.10\x00")
+            self.assertEqual(pair.stage(project, [native_header], [sdk], libraries=[library])["version"], "2.32.10")
+
     def test_native_build_cache_supplies_the_matching_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

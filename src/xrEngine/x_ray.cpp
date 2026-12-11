@@ -19,6 +19,7 @@
 #if defined(XR_PLATFORM_ANDROID)
 #include <glad/gl.h>
 #include <SDL_system.h>
+#include <SDL_version.h>
 #include "Common/d3d9compat.hpp"
 #define RENDER_NAMESPACE render_gl
 #include "Layers/xrRenderGL/glHW.h"
@@ -27,6 +28,15 @@
 #include "android_vulkan_smoke.h"
 #include "AndroidRenderSize.h"
 #include "AndroidRendererChoice.h"
+
+// Keep the SDL version in the stripped APK library so packaging can check the actual payload.
+#define XRAY_SDL_STRING_INNER(value) #value
+#define XRAY_SDL_STRING(value) XRAY_SDL_STRING_INNER(value)
+[[gnu::used, gnu::retain]] static const char androidSdlVersion[] =
+    "OpenXRay-SDL2:" XRAY_SDL_STRING(SDL_MAJOR_VERSION) "." XRAY_SDL_STRING(SDL_MINOR_VERSION) "."
+    XRAY_SDL_STRING(SDL_PATCHLEVEL);
+#undef XRAY_SDL_STRING
+#undef XRAY_SDL_STRING_INNER
 #endif
 
 #include "IGame_Persistent.h"

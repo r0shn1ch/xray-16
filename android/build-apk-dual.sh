@@ -164,10 +164,25 @@ else
     project_dir=$(mktemp -d "$build_dir/gradle-project.XXXXXXXX")
 fi
 trap 'remove_path "$project_dir"' EXIT
+native_lib_dir="$project_dir/app/src/main/jniLibs/armeabi-v7a"
+native_lib_dir64="$project_dir/app/src/main/jniLibs/arm64-v8a"
+if [ "$armv7" = ON ]; then
+    mkdir -p "$native_lib_dir"
+    cp "$native_lib" "$native_lib_dir/libmain.so"
+fi
+if [ "$arm64" = ON ]; then
+    mkdir -p "$native_lib_dir64"
+    cp "$native_lib64" "$native_lib_dir64/libmain.so"
+fi
+
 (
     set -- --prepare-project --project "$project_dir" --sdl-source "$sdl_dir"
-    if [ "$arm64" = ON ]; then set -- "$@" --version-header "$deps_prefix64/include/SDL2/SDL_version.h"; fi
-    if [ "$armv7" = ON ]; then set -- "$@" --version-header "$deps_prefix/include/SDL2/SDL_version.h"; fi
+    if [ "$arm64" = ON ]; then
+        set -- "$@" --version-header "$deps_prefix64/include/SDL2/SDL_version.h" --native-library "$native_lib_dir64/libmain.so"
+    fi
+    if [ "$armv7" = ON ]; then
+        set -- "$@" --version-header "$deps_prefix/include/SDL2/SDL_version.h" --native-library "$native_lib_dir/libmain.so"
+    fi
     python3 "$script_dir/apk/stage_sdl_java.py" "$@"
 )
 sed "s/abiFilters .armeabi-v7a./$abi_filters/" \
@@ -178,9 +193,8 @@ cp "$repo_dir/android/apk/app/src/main/AndroidManifest.xml" "$project_dir/app/sr
 mkdir -p "$project_dir/app/src/main/java/org/openxray/app"
 cp "$repo_dir/android/apk/app/src/main/java/org/openxray/app/"*.java \
     "$project_dir/app/src/main/java/org/openxray/app/"
-mkdir -p "$project_dir/app/src/main/res/values"
-cp "$repo_dir/android/apk/app/src/main/res/values/strings.xml" "$project_dir/app/src/main/res/values/strings.xml"
-cp "$repo_dir/android/apk/app/src/main/res/values/styles.xml" "$project_dir/app/src/main/res/values/styles.xml"
+mkdir -p "$project_dir/app/src/main/res"
+cp -R "$repo_dir/android/apk/app/src/main/res/." "$project_dir/app/src/main/res/"
 asset_root="$project_dir/app/src/main/assets"
 remove_path "$asset_root"
 mkdir -p "$asset_root/gamedata"
@@ -202,18 +216,12 @@ if [ -d "$asset_root/gamedata/gamedata" ]; then
     exit 1
 fi
 
-native_lib_dir="$project_dir/app/src/main/jniLibs/armeabi-v7a"
 if [ "$armv7" = ON ]; then
-    mkdir -p "$native_lib_dir"
-    cp "$native_lib" "$native_lib_dir/libmain.so"
     cp "$deps_prefix/lib/libopenal.so" "$native_lib_dir/libopenal.so"
     cp "$ndk_host/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so" \
         "$native_lib_dir/libc++_shared.so"
 fi
-native_lib_dir64="$project_dir/app/src/main/jniLibs/arm64-v8a"
 if [ "$arm64" = ON ]; then
-    mkdir -p "$native_lib_dir64"
-    cp "$native_lib64" "$native_lib_dir64/libmain.so"
     cp "$deps_prefix64/lib/libopenal.so" "$native_lib_dir64/libopenal.so"
     cp "$slang_root64/lib/libslang-compiler.so" "$native_lib_dir64/libslang-compiler.so"
     cp "$ndk_host/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
