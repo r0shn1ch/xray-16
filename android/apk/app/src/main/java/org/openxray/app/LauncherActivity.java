@@ -44,7 +44,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -96,6 +95,7 @@ public final class LauncherActivity extends Activity {
     private static final String PREF_RENDERER_MODE = "renderer_mode";
     private static final String PREF_GRAPHICS_PRESET = "graphics_preset";
     private static final String PREF_RENDER_RESOLUTION = "render_resolution";
+    private static final int AUTO_START_PERCENT = 50;
     private static final String LEGACY_FSR3_FRAME_GENERATION = "fsr3_frame_generation";
     private static final String PREF_SHOW_FPS = "show_fps";
 
@@ -413,11 +413,10 @@ public final class LauncherActivity extends Activity {
         content.addView(bodyText(getString(R.string.override_modes_help)), matchWrap());
 
         addVulkanSettings(content, R.string.lighting_settings,
-                VulkanQualityOption.SUN_SHADOWS, VulkanQualityOption.LOCAL_LIGHTS,
                 VulkanQualityOption.POINT_SHADOWS, VulkanQualityOption.SPOT_SHADOWS,
                 VulkanQualityOption.OCCLUSION, VulkanQualityOption.AO_QUALITY, VulkanQualityOption.VOLUMETRIC);
         addVulkanSettings(content, R.string.image_settings,
-                VulkanQualityOption.GRASS, VulkanQualityOption.PARTICLES,
+                VulkanQualityOption.GRASS,
                 VulkanQualityOption.ANTIALIASING, VulkanQualityOption.ANISOTROPY);
         addVulkanSettings(content, R.string.optimization_settings,
                 VulkanQualityOption.DIRECT_COMPOSITE, VulkanQualityOption.LEAN_COMPOSITE,
@@ -445,6 +444,8 @@ public final class LauncherActivity extends Activity {
         addSectionTitle(content, getResources().getStringArray(R.array.settings_sections)[4]);
         customArgs = new EditText(this);
         customArgs.setHint(getString(R.string.args_hint));
+        customArgs.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         customArgs.setMinLines(2);
         customArgs.setGravity(Gravity.TOP | Gravity.START);
         content.addView(customArgs, matchWrap());
@@ -580,23 +581,32 @@ public final class LauncherActivity extends Activity {
 
     private String gameValueLabel(String label) {
         return getString(R.string.as_in_game_with_value,
-                label == null ? getString(R.string.game_value_unsaved) : label);
+                label == null ? getString(R.string.game_value_default) : label);
     }
 
     private Map<String, String> savedGameOptions() {
-        String root = gamePath.getText().toString().trim();
-        if (root.isEmpty() || !hasStorageAccess())
-            return Collections.emptyMap();
+        String path = gamePath.getText().toString().trim();
+        File root = new File(path);
+        if (path.isEmpty() || !hasStorageAccess() || !root.isDirectory() || !root.canRead())
+            return null;
         try {
-            return LauncherGameConfig.savedOptions(new File(root),
+            return LauncherGameConfig.savedOptions(root,
                     parseAdditionalArguments(customArgs.getText().toString()));
         } catch (IOException | IllegalArgumentException | SecurityException ignored) {
-            return Collections.emptyMap();
+            return null;
         }
     }
 
     private void refreshSavedGraphics() {
         Map<String, String> values = savedGameOptions();
+        if (values == null) {
+            String unavailable = getString(R.string.game_config_unavailable);
+            graphicsPreset.setGameValue(unavailable);
+            renderResolution.setGameValue(unavailable);
+            for (SettingChoice option : vulkanQuality)
+                option.setGameValue(unavailable);
+            return;
+        }
         String preset = values.get("_preset");
         String presetLabel = null;
         String[] presetLabels = getResources().getStringArray(R.array.graphics_labels);
@@ -629,9 +639,11 @@ public final class LauncherActivity extends Activity {
         gameLanguages[0] = "";
         String[] labels = new String[gameLanguages.length];
         Locale locale = getResources().getConfiguration().getLocales().get(0);
-        String current = customArgs == null ? null : savedGameOptions().get("g_language");
-        labels[0] = gameValueLabel(current != null && GameLanguages.validCode(current)
-                ? GameLanguages.label(current, locale) : null);
+        Map<String, String> values = customArgs == null ? null : savedGameOptions();
+        String current = values == null ? null : values.get("g_language");
+        String label = values == null ? getString(R.string.game_config_unavailable)
+                : current != null && GameLanguages.validCode(current) ? GameLanguages.label(current, locale) : null;
+        labels[0] = gameValueLabel(label);
         String saved = preferences.getString(PREF_GAME_LANGUAGE + activeGameVariant, "");
         int selected = 0;
         for (int i = 0; i < available.length; i++) {
@@ -908,8 +920,9 @@ public final class LauncherActivity extends Activity {
 
         renderResolutions.add(new RenderResolution("game", getString(R.string.as_in_game), 0, 0, 0));
         renderResolutions.add(new RenderResolution("preset", getString(R.string.as_in_preset), 0, 0, 0));
-        renderResolutions.add(new RenderResolution("auto", getString(R.string.automatic_resolution),
-                scaledDimension(nativeWidth, 50), scaledDimension(nativeHeight, 50), 50));
+        renderResolutions.add(new RenderResolution("auto", getString(R.string.auto_start_resolution, AUTO_START_PERCENT),
+                scaledDimension(nativeWidth, AUTO_START_PERCENT), scaledDimension(nativeHeight, AUTO_START_PERCENT),
+                AUTO_START_PERCENT));
         renderResolutions.add(new RenderResolution("640x480", "640 × 480", 640, 480, 0));
         for (int percent : new int[]{40, 50, 67, 75, 100}) {
             int width = scaledDimension(nativeWidth, percent);
@@ -1159,8 +1172,6 @@ public final class LauncherActivity extends Activity {
         intent.putExtra(EXTRA_RENDER_HEIGHT, resolution.height);
         intent.putExtra(EXTRA_RENDER_AUTO, resolution.id.equals("auto"));
         intent.putExtra(EXTRA_GRAPHICS_PRESET, graphicsPreset.getSelectedItemPosition());
-        for (VulkanQualityOption option : VulkanQualityOption.values())
-            intent.putExtra(option.extra(), option.value(vulkanQuality[option.ordinal()].getSelectedItemPosition()));
         intent.putExtra(EXTRA_SHOW_FPS, showFps.isChecked());
         intent.putExtra(EXTRA_GAME_PATH, gamePath.getText().toString().trim());
         intent.putExtra(EXTRA_GAME_VARIANT, activeGameVariant);

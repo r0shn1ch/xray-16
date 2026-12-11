@@ -6,12 +6,9 @@ import java.util.Map;
 import java.util.Locale;
 
 enum VulkanQualityOption {
-    SUN_SHADOWS("sun-shadows", "r_vk_sun_shadows", R.string.sun_shadows, R.string.sun_shadows_help, Impact.HIGH, range(0, 1, 1)),
-    LOCAL_LIGHTS("local-lights", null, R.string.local_lights, R.string.local_lights_help, Impact.MEDIUM, range(0, 1, 1)),
     POINT_SHADOWS("point-shadows", "r_vk_point_shadows", R.string.point_shadows, R.string.point_shadows_help, Impact.HIGH, range(0, 2, 1)),
     SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.HIGH, range(0, 4, 1)),
     GRASS("grass", "r__detail_radius", R.string.grass, R.string.grass_help, Impact.MEDIUM, range(0, 80, 10)),
-    PARTICLES("particles", null, R.string.particles, R.string.particles_help, Impact.MEDIUM, range(0, 100, 5)),
     OCCLUSION("occlusion", "r_vk_ao_strength", R.string.occlusion, R.string.occlusion_help, Impact.HIGH, range(0, 200, 10)),
     AO_QUALITY("ao-quality", "r_vk_ao_quality", R.string.ao_quality, R.string.ao_quality_help, Impact.HIGH, range(0, 4, 1)),
     ANTIALIASING("antialiasing", "r_vk_aa", R.string.antialiasing, R.string.antialiasing_help, Impact.VARIABLE, range(0, 2, 1)),
@@ -20,8 +17,8 @@ enum VulkanQualityOption {
     DIRECT_COMPOSITE("direct-composite", "r_vk_direct_composite", R.string.direct_composite, R.string.direct_composite_help, Impact.VARIABLE, range(0, 1, 1)),
     LEAN_COMPOSITE("lean-composite", "r_vk_composite_lean", R.string.lean_composite, R.string.lean_composite_help, Impact.VARIABLE, range(0, 1, 1)),
     LEVEL_INDIRECT_BATCH("level-indirect-batch", "r_vk_level_indirect_batch", R.string.indirect_batch, R.string.indirect_batch_help, Impact.VARIABLE, range(0, 1, 1)),
-    LUAJIT_USERDATA_SCAN("luajit-userdata-scan", null, R.string.lua_scan, R.string.lua_scan_help, Impact.VARIABLE, range(0, 1, 1)),
-    FRAME_GENERATION("frame-generation", null, R.string.frame_generation, R.string.frame_generation_help, Impact.VARIABLE, range(0, 1, 1));
+    LUAJIT_USERDATA_SCAN("luajit-userdata-scan", "lua_userdata_scan", R.string.lua_scan, R.string.lua_scan_help, Impact.VARIABLE, range(0, 1, 1)),
+    FRAME_GENERATION("frame-generation", "r_vk_frame_generation", R.string.frame_generation, R.string.frame_generation_help, Impact.VARIABLE, range(0, 1, 1));
 
     static final int PRESET = -1;
     static final int GAME = -2;
@@ -72,8 +69,6 @@ enum VulkanQualityOption {
     }
 
     String preference() { return "vulkan_quality_" + key; }
-    String extra() { return "org.openxray.extra.VULKAN_QUALITY_" + name(); }
-    String argument() { return "-android-vk-" + key; }
 
     int selection(int value) {
         if (value == GAME)
@@ -100,13 +95,7 @@ enum VulkanQualityOption {
     }
 
     String savedLabel(Context context, Map<String, String> values) {
-        if (this == LOCAL_LIGHTS)
-            return label(context, 1);
-        if (this == PARTICLES)
-            return label(context, 100);
-
-        String saved = values.get(this == FRAME_GENERATION ? "r_vk_frame_generation"
-                : this == LUAJIT_USERDATA_SCAN ? "lua_userdata_scan" : command);
+        String saved = values.get(command);
         if (saved == null)
             return null;
         switch (this) {
@@ -150,7 +139,6 @@ enum VulkanQualityOption {
         switch (this) {
             case GRASS:
                 return value == 0 ? context.getString(R.string.option_off) : context.getString(R.string.metres, value);
-            case PARTICLES:
             case OCCLUSION:
                 return value == 0 ? context.getString(R.string.option_off) : context.getString(R.string.percent, value);
             case POINT_SHADOWS:

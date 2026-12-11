@@ -50,6 +50,7 @@
     <string name="apk_version">"APK версии "</string>
     <string name="verify_complete">" проверен. Подтвердите установку в системном окне Android."</string>
     <string name="automatic_resolution">Авто</string>
+    <string name="auto_start_resolution">Авто (%1$d%%)</string>
     <string name="resolution_percent">%1$d%% · %2$d × %3$d</string>
     <string name="selected_profile">"Выбран профиль: "</string>
     <string name="confirm_reset">"Сбросить настройки лаунчера?"</string>
@@ -106,7 +107,7 @@
     <string name="game_language">"Язык игры"</string>
     <string name="game_language_help">"В списке только языки, найденные в папке игры. «Как в игре» оставляет язык из её настроек."</string>
     <string name="vulkan_overrides">"Настройки Vulkan"</string>
-    <string name="override_modes_help">"«Как в игре» берёт сохранённое значение, «Как в пресете» — значение выбранного пресета. Проценты в подсказках дают примерный порядок выигрыша."</string>
+    <string name="override_modes_help">«Как в игре» читает параметры из user.ltx или файла, указанного через -ltx. Если параметра в файле нет, игра использует своё значение по умолчанию. «Как в пресете» оставляет значение выбранного пресета.</string>
     <string name="as_in_game">"Как в игре"</string>
     <string name="as_in_preset">"Как в пресете"</string>
     <string name="setting_help">"Описание: %1$s"</string>
@@ -119,18 +120,12 @@
     <string name="impact_medium">"Среднее влияние на FPS"</string>
     <string name="impact_high">"Высокое влияние на FPS"</string>
     <string name="impact_variable">"Влияние на FPS зависит от устройства и сцены"</string>
-    <string name="sun_shadows">"Солнечные тени"</string>
-    <string name="sun_shadows_help">"Солнечные тени видны прежде всего на улице. Если их отключить, тень персонажа тоже исчезнет. На открытой местности с множеством объектов это может немного поднять FPS."</string>
-    <string name="local_lights">"Локальные источники света"</string>
-    <string name="local_lights_help">"Управляет светом от ламп, фонарей и костров. Отключение заметнее всего по картинке и по FPS там, где много источников света. Чтобы сохранить освещение, сначала попробуйте уменьшить число теней от ламп и фонарей."</string>
     <string name="point_shadows">"Тени от точечных источников"</string>
     <string name="point_shadows_help">"Ограничивает число ламп и других источников, которые светят во все стороны и отбрасывают тени. Такие тени дороже теней от фонарей. Если убрать их в помещении с несколькими лампами, можно выиграть несколько процентов FPS. Сами лампы продолжат светить."</string>
     <string name="spot_shadows">"Тени от направленных источников"</string>
     <string name="spot_shadows_help">"Ограничивает число фонарей и других направленных источников, которые отбрасывают тени. Чем больше предметов в луче, тем дороже тень. Отключение может дать несколько процентов FPS, если таких источников много."</string>
     <string name="grass">"Дальность травы"</string>
     <string name="grass_help">"Задаёт, как далеко от вас рисуется трава. Меньшая дальность может дать несколько процентов FPS на заросших участках. Граница травы при этом будет ближе и заметнее."</string>
-    <string name="particles">"Лимит частиц"</string>
-    <string name="particles_help">"Меньший лимит делает дым, пыль и искры реже. Это помогает, когда эффекты закрывают большую часть экрана, например в перестрелке. В спокойной сцене разница обычно мала."</string>
     <string name="occlusion">"Интенсивность затенения (AO)"</string>
     <string name="occlusion_help" formatted="false">"Затемняет углы и места, где предметы соприкасаются с полом или стенами. При нулевой интенсивности эффект отключается. Это может дать порядка 10% FPS и больше, если освещение сильно нагружает видеокарту."</string>
     <string name="ao_quality">"Качество затенения (AO)"</string>
@@ -220,7 +215,7 @@
     <string name="graphics_preset">"Пресет графики"</string>
     <string name="graphics_preset_help">"Меняет сразу несколько настроек, в том числе качество текстур, траву и тени. Более низкий пресет обычно разгружает видеокарту. Настройки, выбранные вручную, имеют приоритет."</string>
     <string name="render_resolution">"Разрешение 3D"</string>
-    <string name="render_resolution_help">"Меняет разрешение самой сцены. Меню и интерфейс остаются чёткими. Если кадр упирается в видеокарту, выигрыш может составить десятки процентов. Чем ниже масштаб, тем хуже видно мелкие детали вдали."</string>
+    <string name="render_resolution_help" formatted="false">"Меняет разрешение самой сцены. Меню и интерфейс остаются чёткими. Если кадр упирается в видеокарту, выигрыш может составить десятки процентов. Чем ниже масштаб, тем хуже видно мелкие детали вдали. В режиме «Авто» игра начинает с масштаба 50%. На Vulkan масштаб затем можно изменить в меню игры."</string>
     <string name="appearance">"Внешний вид"</string>
     <string name="launcher_theme">"Тема"</string>
     <string name="graphics">"Графика"</string>
@@ -234,5 +229,6 @@
         <item>Как в системе</item>
     </string-array>
     <string name="as_in_game_with_value">"Как в игре (%1$s)"</string>
-    <string name="game_value_unsaved">"не сохранено"</string>
+    <string name="game_value_default">по умолчанию</string>
+    <string name="game_config_unavailable">файл настроек недоступен</string>
 </resources>

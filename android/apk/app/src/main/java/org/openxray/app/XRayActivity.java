@@ -218,14 +218,6 @@ public final class XRayActivity extends SDLActivity {
             args.add("-android-mobile-preset");
             args.add(presetName);
         }
-        for (VulkanQualityOption option : VulkanQualityOption.values()) {
-            int value = getIntent().getIntExtra(option.extra(), VulkanQualityOption.PRESET);
-            if (rendererMode != LauncherActivity.RENDERER_GLES && option.command == null && value >= 0
-                    && (option != VulkanQualityOption.LOCAL_LIGHTS || value == 0)) {
-                args.add(option.argument());
-                args.add(Integer.toString(value));
-            }
-        }
         if (showFps)
             args.add("-android-show-fps");
 
