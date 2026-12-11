@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Build OpenXRay release packages from the current checkout."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build"
+
+
+def source_options(platform, source_roots, installed):
+    options = [f"-DFETCHCONTENT_FULLY_DISCONNECTED={'ON' if installed else 'OFF'}",
+               "-U", "FETCHCONTENT_SOURCE_DIR_XRAY_*"]
+    names = ("xray_bcdec", "xray_meshoptimizer", "xray_nvrhi", f"xray_fsr3_{platform}")
+    for name in names:
+        source = next((root / f"{name}-src" for root in source_roots
+                       if (root / f"{name}-src").is_dir()), None)
+        if source:
+            options.append(f"-DFETCHCONTENT_SOURCE_DIR_{name.upper()}={source.as_posix()}")
+        elif installed:
+            raise RuntimeError(f"Missing renderer dependency {name}-src. Supply its parent with --renderer-sources.")
+    return options
+
+
+def windows_release(jobs, enable_tests, installed, dependency_root, options):
+    vswhere = (Path(os.environ["ProgramFiles(x86)"])
+               / "Microsoft Visual Studio/Installer/vswhere.exe")
+    if not vswhere.is_file():
+        raise RuntimeError("Visual Studio Build Tools with the MSVC v143 toolset are required")
+    instances = json.loads(subprocess.check_output(
+        [vswhere, "-products", "*", "-requires", "Microsoft.Component.MSBuild",
+         "-format", "json", "-utf8"], encoding="utf-8-sig"))
+    for instance in instances:
+        visual_studio = Path(instance["installationPath"])
+        toolsets = visual_studio.glob("VC/Tools/MSVC/14.*/bin/Hostx64/x64/cl.exe")
+        versions = [path.parents[3].name for path in toolsets
+                    if re.match(r"14\.[34]\d\.", path.parents[3].name)]
+        if versions:
+            break
+    else:
+        raise RuntimeError("Install the MSVC v143 x64 toolset for the Windows release")
+
+    version = max(versions, key=lambda value: tuple(map(int, value.split("."))))
+    major = instance["installationVersion"].split(".")[0]
+    generator = re.search(rf"Visual Studio {major} \d{{4}}",
+                          subprocess.check_output(["cmake", "--help"], text=True))
+    if not generator:
+        raise RuntimeError(f"CMake cannot generate projects for Visual Studio {major}")
+
+    clang = visual_studio / "VC/Tools/Llvm/x64/bin/clang.exe"
+    if not clang.is_file():
+        raise RuntimeError("Install the Visual Studio Clang tools for the LuaJIT architecture probe")
+
+    triplet = "x64-openxray-windows"
+    triplets = ROOT / "cmake/triplets"
+    dependencies = dependency_root or BUILD / "windows-dependencies"
+    environment = dict(os.environ, VCPKG_DEFAULT_VISUAL_STUDIO_PATH=str(visual_studio),
+                       VCPKG_MAX_CONCURRENCY=str(jobs))
+    if installed:
+        vcpkg_root = os.environ.get("VCPKG_ROOT")
+        if not vcpkg_root or not (Path(vcpkg_root) / "scripts/buildsystems/vcpkg.cmake").is_file():
+            raise RuntimeError("Set VCPKG_ROOT to an existing vcpkg checkout")
+        if not (dependencies / "vcpkg/status").is_file():
+            raise RuntimeError(f"Missing Windows vcpkg packages in {dependencies}. Supply --windows-deps-root.")
+        vcpkg_root = Path(vcpkg_root).resolve()
+    else:
+        vcpkg = Path(subprocess.check_output(
+            [sys.executable, ROOT / "android/native-dependencies.py", "--vcpkg-executable"],
+            cwd=ROOT, text=True).strip())
+        vcpkg_root = vcpkg.parent
+        subprocess.run([vcpkg, "install", "--classic", f"--triplet={triplet}",
+                        f"--overlay-triplets={triplets}", f"--x-install-root={dependencies}",
+                        "sdl2[vulkan]", "openal-soft", "libogg", "libvorbis", "libtheora",
+                        "lzo", "libjpeg-turbo", "vulkan-loader", "directxtex"],
+                       cwd=ROOT, env=environment, check=True)
+
+    work = BUILD / "windows-cmake"
+    output = BUILD / "windows"
+    subprocess.run(["cmake", "-S", ROOT, "-B", work, "-G", generator.group(), "-A", "x64",
+                    "-T", f"v143,version={version}",
+                    f"-DCMAKE_GENERATOR_INSTANCE={visual_studio.as_posix()}",
+                    f"-DCMAKE_TOOLCHAIN_FILE={(vcpkg_root / 'scripts/buildsystems/vcpkg.cmake').as_posix()}",
+                    f"-DVCPKG_INSTALLED_DIR={dependencies.as_posix()}",
+                    f"-DVCPKG_OVERLAY_TRIPLETS={triplets.as_posix()}", f"-DVCPKG_TARGET_TRIPLET={triplet}",
+                    f"-DLUAJIT_ARCH_PROBE_COMPILER={clang.as_posix()}",
+                    f"-DXRAY_RUNTIME_OUTPUT_DIRECTORY={output.as_posix()}",
+                    f"-DXRAY_BUILD_VULKAN_TESTS={'ON' if enable_tests else 'OFF'}",
+                    "-DCMAKE_UNITY_BUILD=ON", *options],
+                   cwd=ROOT, env=environment, check=True)
+    subprocess.run(["cmake", "--build", work, "--config", "ReleaseMasterGold",
+                    "--target", "xr_3da", "--parallel", str(jobs)],
+                   cwd=ROOT, env=environment, check=True)
+    shutil.copytree(ROOT / "res/gamedata", output / "gamedata", dirs_exist_ok=True)
+    print(output / "xr_3da.exe", flush=True)
+
+
+def android_release(jobs, installed, options):
+    shell = "sh"
+    if os.name == "nt":
+        git = shutil.which("git")
+        git_bash = Path(git).resolve().parent.parent / "bin/bash.exe" if git else None
+        if not git_bash or not git_bash.is_file():
+            raise RuntimeError("Git for Windows with Git Bash is required to build the APK on Windows")
+        shell = git_bash
+    environment = dict(os.environ, XRAY_ANDROID_ARM64_ONLY="ON", XRAY_ANDROID_ARMV7_ONLY="OFF",
+                       XRAY_ANDROID_GRADLE_VARIANT="release",
+                       XRAY_DEPENDENCIES_INSTALLED_ONLY="ON" if installed else "OFF")
+    if installed:
+        environment["XRAY_ANDROID_GRADLE_OFFLINE"] = "ON"
+        for key in ("ANDROID_DEPS_PREFIX_ARM64", "SDL2_ANDROID_HOME", "GRADLE_BIN"):
+            if not environment.get(key) or not Path(environment[key]).exists():
+                raise RuntimeError(f"Set {key} to an installed path")
+        slang = environment.get("XRAY_SLANG_ROOT_ARM64") or environment.get("XRAY_SLANG_ROOT")
+        if not slang or not (Path(slang) / "lib/libslang-compiler.so").is_file():
+            raise RuntimeError("Set XRAY_SLANG_ROOT_ARM64 to an installed Android Slang package")
+    environment.setdefault("CMAKE_BUILD_PARALLEL_LEVEL", str(jobs))
+    subprocess.run([shell, "android/build-apk-dual.sh", *options], cwd=ROOT, env=environment, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("targets", nargs="+", choices=("windows", "android"))
+    parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
+    parser.add_argument("--windows-tests", action="store_true", help="configure the Windows Vulkan test targets")
+    parser.add_argument("--dependencies", choices=("installed", "download"), default="download",
+                        help="use prepared dependencies only, or download missing dependencies")
+    parser.add_argument("--windows-deps-root", type=lambda value: Path(value).resolve(),
+                        help="Windows vcpkg install root containing the triplet subdirectory")
+    parser.add_argument("--renderer-sources", action="append", default=[], type=lambda value: Path(value).resolve(),
+                        help="directory containing prepared FetchContent source trees, repeat for additional directories")
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if "windows" in args.targets and os.name != "nt":
+        parser.error("the Windows release requires a Windows host")
+    installed = args.dependencies == "installed"
+    targets = list(dict.fromkeys(args.targets))
+    options = {target: source_options(target, args.renderer_sources, installed) for target in targets}
+    if installed:
+        submodules = subprocess.check_output(["git", "submodule", "status", "--recursive"],
+                                             cwd=ROOT, text=True).splitlines()
+        if any(line.startswith(("-", "+", "U")) for line in submodules):
+            raise RuntimeError("Git submodules are missing or at different revisions. Prepare a recursive checkout.")
+    elif "windows" in targets:
+        subprocess.run(["git", "-c", "maintenance.auto=false", "submodule", "update", "--init", "--recursive"],
+                       cwd=ROOT, check=True)
+    for target in targets:
+        if target == "windows":
+            windows_release(args.jobs, args.windows_tests, installed, args.windows_deps_root, options[target])
+        else:
+            android_release(args.jobs, installed, options[target])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Release build failed: {error}")
