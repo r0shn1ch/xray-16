@@ -3,6 +3,7 @@
 #include "FrameSubmissionGraph.h"
 #include "ImageStateTracker.h"
 #include "FrameImagePool.h"
+#include "FsrMaskSources.h"
 
 #include <vulkan/vulkan.h>
 
@@ -249,6 +250,12 @@ struct FrameRecordingContext
     // Only the forward overlay can contribute water visibility samples.
     WaterVisibility* water_visibility{};
     bool reflection_capture{};
+    FsrMaskSources* fsr_mask_sources{};
+    void note_fsr_source(FsrMaskSource source) const
+    {
+        if (fsr_mask_sources && !reflection_capture)
+            fsr_mask_sources->include(source);
+    }
 
     std::optional<std::array<float, 4>> geometry_clip_bounds() const
     {

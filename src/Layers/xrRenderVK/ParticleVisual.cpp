@@ -738,8 +738,13 @@ bool VulkanParticleEffect::record_prepared(const FrameRecordingContext& frame, c
 {
     const uint32_t indices = buffers.particle_motion_index_count;
     if (distortion_)
-        return pass.record_distortion(frame, buffers.vertices.handle(), buffers.indices.handle(),
+    {
+        const bool recorded = pass.record_distortion(frame, buffers.vertices.handle(), buffers.indices.handle(),
             indices, mvp, material_, phase == GeometryPhase::Distortion);
+        if (recorded && !hud && phase == GeometryPhase::Distortion)
+            frame.note_fsr_source(FsrMaskSource::Distortion);
+        return recorded;
+    }
     const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
     const auto& shaders = shaders_[hud];
     const char* vertex = shaders.vertex.c_str();
@@ -757,9 +762,12 @@ bool VulkanParticleEffect::record_forward(const FrameRecordingContext& frame, co
     const float (&mvp)[16], VkBuffer vertices, VkBuffer indices, uint32_t index_count, int32_t vertex_base) const
 {
     const auto& shaders = shaders_[false];
-    return pass.record_transparent(frame, vertices, indices, index_count, mvp, material_, 0,
+    const bool recorded = pass.record_transparent(frame, vertices, indices, index_count, mvp, material_, 0,
         shaders.vertex.c_str(), shaders.fragment.c_str(), nullptr, float(alpha_ref_) / 255.f,
         nullptr, 1.f, vertex_base, &matrices_, 0, VK_NULL_HANDLE, 0, &transparent_pipeline_);
+    if (recorded && index_count)
+        frame.note_fsr_source(FsrMaskSource::Particle);
+    return recorded;
 }
 
 void ParticleForwardUpload::begin()

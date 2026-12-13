@@ -593,6 +593,7 @@ bool Fsr3Upscaler::register_frame_generation_ui(VkImage image, VkFormat format, 
 
 bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error)
 {
+    mask_sources_.seal();
 #if !defined(XRAY_HAS_FSR3)
     (void)frame;
     error = "FSR3 is not compiled for this platform";

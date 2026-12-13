@@ -3371,6 +3371,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     if (visibility) visibility->begin(frame.command_buffer, surface);
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     if (visibility) visibility->end(frame.command_buffer);
+    frame.note_fsr_source(opacity < 0.f ? FsrMaskSource::Glass : FsrMaskSource::Water);
     frame.mark_checkpoint(surface_pass, 1);
     ++draw_calls_;
     triangles_ += index_count / 3;

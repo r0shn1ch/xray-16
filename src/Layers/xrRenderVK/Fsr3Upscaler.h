@@ -48,6 +48,8 @@ public:
     {
         return ready() && extent.width == render_extent_.width && extent.height == render_extent_.height;
     }
+    FsrMaskSources* mask_sources() { return active_ ? &mask_sources_ : nullptr; }
+    void begin_mask_sources() { mask_sources_.begin(active_); }
     bool active() const { return active_; }
     void set_active(bool active)
     {
@@ -163,6 +165,7 @@ private:
     bool interpolation_prepared_{};
     bool interpolation_history_valid_{};
     VkSwapchainKHR frame_interpolation_swapchain_ = VK_NULL_HANDLE;
+    FsrMaskSources mask_sources_{};
     bool active_{};
     bool upscale_recorded_{};
     bool history_valid_{};
