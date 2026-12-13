@@ -418,11 +418,13 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     float scene_mvp[16];
     std::copy(owner.scene_mvp_.begin(), owner.scene_mvp_.end(), scene_mvp);
     const LevelSphereFrustum scene_frustum(scene_mvp);
-    size_t visual = 0;
+    const auto first_draw = owner.deferred_.draw_calls();
+    auto split_at = owner.deferred_.opaque_split();
     for (const auto &draw : owner.level_draws_)
     {
-        if (frame.opaque_boundary && visual++ == owner.level_draws_.size() / 2)
+        if (frame.opaque_boundary && split_at && owner.deferred_.draw_calls() - first_draw >= split_at)
         {
+            split_at = 0;
             owner.deferred_.invalidate_geometry_cache();
             frame.opaque_boundary();
         }

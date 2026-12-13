@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "OpaquePolicy.h"
 #include "BufferResource.h"
 #include "LevelModels.h"
 #include "ScenePass.h"
@@ -602,6 +603,7 @@ class DeferredPass
         draw_calls_ = triangles_ = 0;
         skinned_lod_saved_triangles_ = 0;
     }
+    uint32_t opaque_split() const { return opaque_policy_.split(); }
     uint32_t draw_calls() const
     {
         return draw_calls_;
@@ -790,6 +792,7 @@ class DeferredPass
     std::vector<PendingTextureUpload>* uploads_{};
     VkShaderStageFlags game_stage_flags_{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT};
     GamePipelineRequest game_pipeline_request_;
+    OpaquePolicy opaque_policy_{};
     mutable uint32_t draw_calls_{}, triangles_{};
     mutable uint64_t skinned_lod_saved_triangles_{};
 };

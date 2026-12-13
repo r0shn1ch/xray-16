@@ -47,6 +47,7 @@ class OpaquePacket
 public:
     uint32_t order() const { return order_; }
     uint32_t draws() const { return draws_; }
+    size_t command_count() const { return commands_.size(); }
 
     void replay(VkCommandBuffer command) const
     {

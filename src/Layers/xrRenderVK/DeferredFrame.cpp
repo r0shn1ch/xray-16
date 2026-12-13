@@ -20,15 +20,31 @@ namespace xray::render::vulkan
 {
 namespace
 {
-bool opaque_packets_enabled()
+enum class OpaqueMode { Direct, Automatic, Forced };
+
+OpaqueMode read_opaque_mode()
 {
     const char* value = std::getenv("XRAY_VK_OPAQUE_PACKETS");
-    return value && std::strcmp(value, "1") == 0;
+    if (value && std::strcmp(value, "1") == 0) return OpaqueMode::Forced;
+    if (value && std::strcmp(value, "0") == 0) return OpaqueMode::Direct;
+    return OpaqueMode::Automatic;
+}
+
+OpaqueMode opaque_mode()
+{
+    static const auto mode = read_opaque_mode();
+    return mode;
+}
+
+using OpaqueClock = std::chrono::steady_clock;
+double elapsed_us(OpaqueClock::time_point start)
+{
+    return std::chrono::duration<double, std::micro>(OpaqueClock::now() - start).count();
 }
 
 bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTargets& targets,
     const FrameRecordingContext& frame, FrameRecordingContext& geometry,
-    const std::function<void()>& produce, bool& secondary)
+    const std::function<void()>& produce, bool& secondary, OpaqueCost& cost, bool forced)
 {
     geometry = frame;
     geometry.render_pass = targets.render_pass();
@@ -45,14 +61,20 @@ bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTar
     geometry.opaque_marker = nullptr;
 
     OpaqueSecondary batch(packets, geometry);
-    const auto count = TaskScheduler ? batch.prepare() : 0u;
+    for (const auto& packet : packets)
+        if (packet.draws()) cost.packet(packet.command_count());
+    const auto count = TaskScheduler && (forced || cost.jobs > 1) ? batch.prepare() : 0u;
     if (count)
     {
-        xr_parallel_for(TaskRange<uint32_t>(0, count, 1), [&batch](const TaskRange<uint32_t>& range) {
+        auto& task = xr_parallel_for(TaskRange<uint32_t>(0, count, 1), false, [&batch](const TaskRange<uint32_t>& range) {
             for (auto index = range.begin(); index < range.end(); ++index)
                 batch.record(index);
         });
+        const auto wait = OpaqueClock::now();
+        TaskScheduler->Wait(task);
+        cost.wait = elapsed_us(wait);
     }
+    const auto assembly = OpaqueClock::now();
     secondary = batch.ready();
     // Decide the subpass contents only after all jobs have joined. Failed
     // allocations or recording errors can still use the same frozen draws.
@@ -61,7 +83,8 @@ bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTar
         batch.execute(frame.command_buffer);
     else
         for (const auto& packet : packets) packet.replay(frame.command_buffer);
-    if (vulkan_diagnostic_sample(Device.dwFrame))
+    cost.assembly = elapsed_us(assembly);
+    if (forced && vulkan_diagnostic_sample(Device.dwFrame))
     {
         Msg("[renderer-vulkan] opaque.secondary jobs=%u executed=%d", count, int(secondary));
         for (const auto& packet : packets)
@@ -845,10 +868,19 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                     geometry_frame.mark_pass(SampledPass::GBufferModels, 1);
                 }
             };
-            if (!combined && draw_world && !frame.pass_begin_probe && opaque_packets_enabled())
+            const auto mode = opaque_mode();
+            auto& policy = context.pass_->opaque_policy_;
+            const bool eligible = !combined && draw_world && !frame.pass_begin_probe &&
+                !frame.gbuffer_query_started && frame.opaque_pools && TaskScheduler && mode != OpaqueMode::Direct;
+            const bool automatic = eligible && mode == OpaqueMode::Automatic;
+            const bool attempt = eligible && (!automatic ||
+                policy.choose(context.level_->revision(), TaskScheduler->GetWorkersCount()));
+            OpaqueCost cost{};
+            const auto recording_start = automatic ? OpaqueClock::now() : OpaqueClock::time_point{};
+            if (attempt)
             {
                 if (!record_opaque_packets(*context.pass_, context.pass_->vk_, *targets,
-                        recording_frame, geometry_frame, produce_geometry, secondary))
+                        recording_frame, geometry_frame, produce_geometry, secondary, cost, !automatic))
                 {
                     pass_error = "G-buffer packet render pass could not begin";
                     return false;
@@ -862,6 +894,19 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                     return false;
                 }
                 if (draw_world) produce_geometry();
+            }
+            if (automatic && recorded)
+            {
+                cost.total = elapsed_us(recording_start);
+                const auto draws = context.pass_->draw_calls() - first_draw;
+                const bool calibrated = policy.calibrated();
+                policy.observe(draws, attempt, secondary, cost);
+                if ((!calibrated && policy.calibrated()) || vulkan_diagnostic_sample(Device.dwFrame))
+                    Msg("[renderer-vulkan] opaque.auto draws=%u attempted=%d secondary=%d jobs=%u "
+                        "commands=%llu largest=%llu total-us=%.2f wait-us=%.2f assembly-us=%.2f calibrated=%d",
+                        draws, int(attempt), int(secondary), cost.jobs,
+                        static_cast<unsigned long long>(cost.commands), static_cast<unsigned long long>(cost.largest),
+                        cost.total, cost.wait, cost.assembly, int(policy.calibrated()));
             }
             if (frame.pass_begin_probe)
             {

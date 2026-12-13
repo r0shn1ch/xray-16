@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/GeometryCommandCache.h"
 #include "src/Layers/xrRenderVK/OpaqueSecondary.h"
+#include "src/Layers/xrRenderVK/OpaquePolicy.h"
 #include <thread>
 #include <cassert>
 #include <chrono>
@@ -369,4 +370,45 @@ int main() {
         pools.seal();
     }
     assert(executions == 1);
+
+    // Inputs are relative CPU costs, independent of clock frequency.
+    const auto select = [](OpaqueCost parallel, bool executed) {
+        OpaquePolicy policy;
+        for (unsigned i = 0; i < 5; ++i)
+        {
+            assert(!policy.choose(42, 4));
+            policy.observe(100, false, false, {100.});
+            assert(policy.split() == 50 && policy.choose(42, 4));
+            auto sample = parallel;
+            if (i == 1) sample.total *= 10.; // one scheduling outlier
+            policy.observe(101, true, executed, sample);
+        }
+        assert(policy.calibrated());
+        return policy;
+    };
+    OpaqueCost balanced{70., 30., 10.};
+    balanced.packet(0);
+    balanced.packet(150);
+    balanced.packet(150);
+    assert(balanced.jobs == 2 && balanced.commands == 300 && balanced.largest == 150);
+    auto policy = select(balanced, true);
+    assert(policy.choose(42, 4) && !policy.choose(42, 1));
+    policy.observe(3, false, false, {1.});
+    assert(!policy.choose(42, 4));
+    policy.observe(100, false, false, {100.});
+    assert(policy.choose(42, 4));
+    assert(!policy.choose(43, 4) && !policy.calibrated());
+    assert(!select(balanced, false).choose(42, 4));
+    auto skewed = balanced;
+    skewed.largest = 295;
+    assert(!select(skewed, true).choose(42, 4));
+    auto expensive = balanced;
+    expensive.total = 120.;
+    assert(!select(expensive, true).choose(42, 4));
+    OpaquePolicy changing;
+    assert(!changing.choose(42, 4));
+    changing.observe(100, false, false, {100.});
+    assert(changing.choose(42, 4));
+    changing.observe(400, true, true, balanced);
+    assert(!changing.choose(42, 4) && !changing.calibrated());
 }
