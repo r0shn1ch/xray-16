@@ -169,6 +169,7 @@ struct FrameRecordingContext
     uint32_t copy_queue_family = VK_QUEUE_FAMILY_IGNORED;
     FrameSubmissionGraph::Queue command_queue = FrameSubmissionGraph::Queue::Graphics;
     bool lighting_without_depth = false;
+    VkBuffer* lighting_readback = nullptr;
     // Valid only while this frame is being recorded. Native-only recording
     // returns null; generated and asynchronous submissions resolve by buffer.
     std::function<nvrhi::ICommandList*(VkCommandBuffer)> resolve_nvrhi_command_list;

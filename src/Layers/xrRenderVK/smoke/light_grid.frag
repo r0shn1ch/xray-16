@@ -24,6 +24,15 @@ layout(set = 1, binding = 1, std430) readonly buffer Tiles
     uvec2 masks[];
 }
 tiles;
+#ifdef GRID_PROFILE
+layout(set = 1, binding = 2, std430) buffer Counters
+{
+    uint occupied;
+    uint entries;
+    uint tested;
+    uint contributing;
+} counters;
+#endif
 layout(location = 0) out vec4 color;
 void main()
 {
@@ -31,6 +40,15 @@ void main()
     uvec2 mask = tiles.masks[tile.y * data.shape.z + tile.x];
     if ((mask.x | mask.y) == 0u)
         discard;
+#ifdef GRID_PROFILE
+    uint candidates = bitCount(mask.x) + bitCount(mask.y);
+    if (all(equal(pixel % XRAY_VK_LIGHT_TILE_SIZE, uvec2(0))))
+    {
+        atomicAdd(counters.occupied, 1u);
+        atomicAdd(counters.entries, candidates);
+    }
+    uint contributing = 0u;
+#endif
     ivec2 p = ivec2(pixel);
     float depth = texelFetch(depth_buffer, p, 0).r;
     if (depth >= .99999)
@@ -79,8 +97,17 @@ void main()
             }
             vec3 to_light = -delta * inversesqrt(d2);
             vec3 value = local_light_surface(albedo, surface, normal, view_ray, to_light, is_pbr, wetness);
-            sum += value * light.color.rgb * max(1 - d2 / range2, 0);
+            vec3 contribution = value * light.color.rgb * max(1 - d2 / range2, 0);
+            sum += contribution;
+#ifdef GRID_PROFILE
+            if (any(greaterThan(abs(contribution), vec3(0))))
+                ++contributing;
+#endif
         }
     }
+#ifdef GRID_PROFILE
+    atomicAdd(counters.tested, candidates);
+    atomicAdd(counters.contributing, contributing);
+#endif
     color = vec4(sum * fog_visibility, 0);
 }

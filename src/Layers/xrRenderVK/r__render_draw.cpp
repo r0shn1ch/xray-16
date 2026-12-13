@@ -759,7 +759,8 @@ void VulkanGameDevice::prepare_light_grid(const FrameRecordingContext &frame, vo
         owner.light_grid_.discard_frame(frame.image_index);
         return;
     }
-    if (!owner.light_grid_.prepare(frame, owner.local_uniforms_, owner.local_scissors_, owner.model_error_))
+    if (!owner.light_grid_.prepare(frame, owner.local_uniforms_, owner.local_scissors_, owner.model_error_,
+            vulkan_detailed_diagnostics() && vulkan_diagnostic_sample(Device.dwFrame)))
     {
         owner.light_grid_.discard_frame(frame.image_index);
         if (Device.dwFrame % 300 == 0)

@@ -434,9 +434,17 @@ VkResult VulkanGameDevice::prepare_frame_resources(void* user)
     return result;
 }
 
-bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t, void* user, std::string& error)
+bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t image, void* user, std::string& error)
 {
     auto& owner = *static_cast<VulkanGameDevice*>(user);
+    if (vulkan_detailed_diagnostics())
+    {
+        LightGrid::Counters counts{};
+        std::string ignored;
+        if (owner.light_grid_.read_counters(slot, image, counts, ignored))
+            Msg("[renderer-vulkan] light.grid occupied=%u entries=%u pixel-tests=%u contributing=%u",
+                counts.occupied, counts.entries, counts.tested, counts.contributing);
+    }
     if (slot < owner.sky_probe_submitted_end_.size())
     {
         owner.sky_probe_completed_end_ = std::max(owner.sky_probe_completed_end_,
@@ -792,7 +800,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         if ((physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) &&
             !light_grid_.initialize(device, get, frame.render_pass(), deferred_.gbuffer_layout(), physical.memory,
                                     buffer_upload_.buffer, scene_dispatch, shaders,
-                                    frame_dispatch_.cmd_pipeline_barrier, error, frame.lighting_color_render_pass()))
+                                    frame_dispatch_.cmd_pipeline_barrier, error, frame.lighting_color_render_pass(),
+                    vulkan_detailed_diagnostics() && physical.features.fragmentStoresAndAtomics))
         {
             Msg("! [renderer-vulkan] light grid unavailable; using individual lights: %s", error.c_str());
             error.clear();
@@ -4008,7 +4017,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
             dispatch.gbuffer_samples = targets_.samples();
             dispatch.pipeline_cache = pipeline_cache_.handle();
             if (!light_grid_.initialize(device, get, frame.render_pass(), deferred_.gbuffer_layout(), physical.memory,
-                    buffer_upload_.buffer, dispatch, shaders, frame_dispatch_.cmd_pipeline_barrier, error, frame.lighting_color_render_pass()))
+                    buffer_upload_.buffer, dispatch, shaders, frame_dispatch_.cmd_pipeline_barrier, error, frame.lighting_color_render_pass(),
+                    vulkan_detailed_diagnostics() && physical.features.fragmentStoresAndAtomics))
             {
                 Msg("! [renderer-vulkan] light grid unavailable after MSAA change: %s", error.c_str());
                 error.clear();

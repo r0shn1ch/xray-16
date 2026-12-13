@@ -668,6 +668,9 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     VkPhysicalDeviceFeatures enabled_features{};
     enabled_features.samplerAnisotropy = physical_device.features.samplerAnisotropy;
     enabled_features.independentBlend = physical_device.features.independentBlend;
+#ifdef XRAY_VK_CAPTURE_DIAGNOSTICS
+    enabled_features.fragmentStoresAndAtomics = physical_device.features.fragmentStoresAndAtomics;
+#endif
     enabled_features.textureCompressionBC = physical_device.features.textureCompressionBC;
     enabled_features.multiDrawIndirect = physical_device.features.multiDrawIndirect;
     enabled_features.drawIndirectFirstInstance = physical_device.features.drawIndirectFirstInstance;

@@ -18,13 +18,18 @@ class LightGrid
     {
         destroy();
     }
+    struct Counters
+    {
+        uint32_t occupied{}, entries{}, tested{}, contributing{};
+    };
+    bool read_counters(uint32_t slot, uint32_t image, Counters& counters, std::string& error);
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRenderPass pass, VkDescriptorSetLayout gbuffer,
                     const VkPhysicalDeviceMemoryProperties &memory, const BufferResourceDispatch &buffers,
                     const ScenePassDispatch &graphics, const ShaderModuleDispatch &shaders,
                     PFN_vkCmdPipelineBarrier barrier, std::string &error,
-                    VkRenderPass color_lighting_pass = VK_NULL_HANDLE);
+                    VkRenderPass color_lighting_pass = VK_NULL_HANDLE, bool profile = false);
     bool prepare(const FrameRecordingContext &frame, const std::vector<LocalLightUniform> &lights,
-                 const std::vector<VkRect2D> &scissors, std::string &error);
+                 const std::vector<VkRect2D> &scissors, std::string &error, bool sample = false);
     bool record(const FrameRecordingContext &frame, VkDescriptorSet gbuffer) const;
     bool contains(uint32_t image, uint32_t light) const;
     uint32_t count(uint32_t image) const;
@@ -41,7 +46,8 @@ class LightGrid
   private:
     struct Image
     {
-        BufferResource lights, tiles;
+        BufferResource lights, tiles, counters;
+        uint32_t profile_slot{UINT32_MAX};
         VkDescriptorSet set{};
         VkExtent2D extent{};
         uint64_t mask{};
@@ -52,6 +58,7 @@ class LightGrid
     VkDescriptorSetLayout set_layout_{};
     VkPipelineLayout layout_{};
     VkDescriptorPool pool_{};
+    VkPipeline profile_{}, color_profile_{};
     VkPipeline cull_{}, shade_{}, color_shade_{};
     PFN_vkCmdDispatch dispatch_{};
     PFN_vkCmdPipelineBarrier barrier_{};

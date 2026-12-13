@@ -2,7 +2,7 @@ add_library(xrRenderVK STATIC)
 
 option(XRAY_VK_CAPTURE_DIAGNOSTICS "Enable detailed Vulkan frame diagnostics by default" OFF)
 if (XRAY_VK_CAPTURE_DIAGNOSTICS)
-    set_property(SOURCE VulkanGameDevice.cpp DeferredPass.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_VK_CAPTURE_DIAGNOSTICS)
+    set_property(SOURCE VulkanGameDevice.cpp VulkanHardware.cpp DeferredPass.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_VK_CAPTURE_DIAGNOSTICS)
 endif()
 
 option(XRAY_VK_PASS_BEGIN_PROBE "Enable sampled Vulkan render-pass startup probes" OFF)
