@@ -349,8 +349,10 @@ int main(int argc, char** argv) try
     const std::string mode = argc > 2 ? argv[2] : "";
     if (mode == "kernel" || mode == "zero")
         constants.bloom[3] = dof_control(false, true, mode == "kernel" ? 10.f : 0.f);
+    if (mode == "sky" || mode == "far" || mode == "edge")
+        constants.bloom[3] = dof_control(false, false, 0.f, 0.f);
     dof.set_constants(constants);
-    constants.tint[3] = .9998f;
+    constants.tint[3] = (mode == "sky" || mode == "edge") ? 1.f : .9998f;
     constants.bloom[1] = .95f;
     constants.bloom[2] = 1.f;
     constants.bloom[3] = 1.f;
@@ -396,6 +398,11 @@ int main(int argc, char** argv) try
     vkUnmapMemory(vk.device, upload_memory);
     std::array<float, 64> depth_pixels{};
     depth_pixels.fill(.9998f);
+    if (mode == "sky" || mode == "edge")
+    {
+        depth_pixels.fill(1.f);
+        if (mode == "edge") depth_pixels[3 * 8 + 4] = .9998f;
+    }
     check(vkMapMemory(vk.device, depth_upload_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(mapped, depth_pixels.data(), scene_bytes);
     vkUnmapMemory(vk.device, depth_upload_memory);
@@ -723,9 +730,14 @@ int main(int argc, char** argv) try
     check(vkMapMemory(vk.device, dof_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(dof_pixels.data(), mapped, scene_bytes);
     vkUnmapMemory(vk.device, dof_memory);
-    if (mode == "zero")
+    if (mode == "zero" || mode == "sky")
     {
-        if (dof_pixels != pixels) throw std::runtime_error("zero kernel modified scene color");
+        if (dof_pixels != pixels) throw std::runtime_error("zero defocus modified scene color");
+    }
+    else if (mode == "edge")
+    {
+        if (dof_pixels[(3 * 8 + 3) * 4] >= 250 || dof_pixels[(1 * 8 + 1) * 4] != 20)
+            throw std::runtime_error("sky focus crossed a depth silhouette");
     }
     else if (dof_pixels[(1 * 8 + 1) * 4] <= 20 || dof_pixels[(3 * 8 + 3) * 4] >= 250)
         throw std::runtime_error("depth of field did not spread a bright scene region");

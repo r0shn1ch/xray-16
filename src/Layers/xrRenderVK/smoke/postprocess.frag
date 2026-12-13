@@ -98,6 +98,19 @@ float postprocess_depth(vec2 uv)
     return texelFetch(depth_image, pixel, 0).r;
 }
 
+// An exact clear value is necessary but insufficient on a partially covered
+// silhouette. Keep its one-texel footprint on the original depth path.
+bool sky_interior(vec2 uv)
+{
+    ivec2 extent = textureSize(depth_image, 0);
+    ivec2 center = ivec2(uv * vec2(extent));
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            if (texelFetch(depth_image, clamp(center + ivec2(x, y), ivec2(0), extent - 1), 0).r != 1.0)
+                return false;
+    return true;
+}
+
 float depth_of_field_amount(float depth, float focus_disparity)
 {
     if (!(depth >= 0.0 && depth <= 1.0)) return 0.0;
@@ -157,14 +170,16 @@ void main()
     // The source may already be upscaled. UV derivatives measure one output
     // pixel independently of scene resolution and the reconstruction path.
     vec2 output_pixel = abs(vec2(dFdx(texcoord.x), dFdy(texcoord.y)));
-    float kernel_code = abs(settings.bloom.w);
+    float sky_code = floor(abs(settings.bloom.w) / 4096.0);
+    float kernel_code = abs(settings.bloom.w) - sky_code * 4096.0;
     if (legacy_effects && full_reconstruction && settings.add.w > 0.0 && kernel_code != 2.0)
     {
         float depth = postprocess_depth(texcoord);
         // Perspective depth packs most of the playable distance range near 1.
         // Normalize by the focus disparity so far focus distances retain blur.
         float focus_disparity = max(1.0 - settings.tint.w, 0.00001);
-        float defocus = depth_of_field_amount(depth, focus_disparity);
+        bool sky = sky_code > 0.0 && depth == 1.0 && sky_interior(texcoord);
+        float defocus = sky ? (sky_code - 1.0) / 4094.0 : depth_of_field_amount(depth, focus_disparity);
         float amount = defocus * settings.add.w;
         if (amount > 0.001)
         {
@@ -186,7 +201,8 @@ void main()
                     vec2 neighbor = clamp(texcoord + taps[i] * radius,
                         pixel * 0.5, 1.0 - pixel * 0.5);
                     float neighbor_depth = postprocess_depth(neighbor);
-                    float neighbor_defocus = depth_of_field_amount(neighbor_depth, focus_disparity);
+                    if (sky && neighbor_depth != 1.0) continue;
+                    float neighbor_defocus = sky ? defocus : depth_of_field_amount(neighbor_depth, focus_disparity);
                     if (neighbor_defocus <= 0.0) continue;
                     float disparity = max(1.0 - depth, focus_disparity);
                     float weight = ring_weight * (1.0 - smoothstep(0.025, 0.35,

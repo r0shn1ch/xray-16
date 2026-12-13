@@ -1,15 +1,33 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 namespace xray::render::vulkan
 {
 // The final compositor has one scalar left in its 128-byte push constant block.
 // Keep 0/1 for legacy focus, and use the sign for gameplay focus with overrides.
-inline float dof_control(bool gameplay, bool has_kernel, float kernel)
+// Two 12-bit integers are exactly representable in a float. Reserve zero
+// in the upper half for absent sky, and zero in the lower half for legacy radius.
+inline float dof_control(bool gameplay, bool has_kernel, float kernel, float sky_amount = -1.f)
 {
-    if (!has_kernel) return gameplay ? 1.f : 0.f;
-    const float code = 2.f + std::round(kernel * 409.f);
+    if (!has_kernel && sky_amount < 0.f) return gameplay ? 1.f : 0.f;
+    const float radius = has_kernel ? 2.f + std::round(kernel * 409.f) : 0.f;
+    const float sky = sky_amount >= 0.f ? 1.f + std::round(sky_amount * 4094.f) : 0.f;
+    const float code = sky * 4096.f + radius;
     return gameplay ? -code : code;
+}
+
+// Evaluate the same smoothstep as the compositor before quantization.
+// Quantizing projected depth itself would collapse distant sky and focus.
+inline float sky_defocus(float depth, float focus, const float (&range)[3])
+{
+    const float distance = std::abs(depth - focus);
+    const float limit = depth < focus ? range[0] : range[1];
+    const float factor = range[2] == 1.f ?
+        distance / std::max(std::abs(limit - focus), 1.e-6f) :
+        (distance / std::max(1.f - focus, 1.e-5f) - .03f) / .67f;
+    const float t = std::clamp(factor, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
 }
 }
