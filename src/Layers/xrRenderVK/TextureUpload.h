@@ -95,6 +95,18 @@ struct PendingTextureUpload
     VkPipelineStageFlags first_read{};
     uint32_t consumers{};
     bool prefetch{true};
+    VkQueue copy_queue{};
+    bool fence_after_copy{};
+
+    bool needs_host_wait(VkQueue graphics, VkQueue compute) const
+    {
+        if (prefetch)
+            return false;
+        // The post-copy barrier covers subsequent commands on the uploading queue.
+        if (fence_after_copy || !copy_queue || copy_queue != graphics || !first_read)
+            return true;
+        return (first_read & VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT) && compute && compute != copy_queue;
+    }
 
     bool matches(const UploadedTexture& texture) const
     {
@@ -170,6 +182,8 @@ void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool,
     const TextureUploadDispatch& vk, PersistentTextureUpload& upload);
 void collect_completed_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
     std::vector<PendingTextureUpload>& pending_uploads);
+VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
+    std::vector<PendingTextureUpload>& pending, VkQueue graphics, VkQueue compute);
 bool wait_for_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
     std::vector<PendingTextureUpload>& pending_uploads);
 void destroy_texture_staging_cache(VkDevice device, const TextureUploadDispatch& vk, TextureStagingCache& cache);

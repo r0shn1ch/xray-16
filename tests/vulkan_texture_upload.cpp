@@ -69,6 +69,34 @@ int main() {
         assert(waits==(deferred?1u:4u) && waited_fences==4 && pending.empty());
         for(auto& texture:textures) destroy_texture(device,vk,texture);
     }
+    for (bool workaround : {false, true})
+    {
+        waits = waited_fences = 0;
+        auto vk = vk_mock::texture_dispatch();
+        vk.fence_after_copy = workaround;
+        vk.defer_fence_wait = true;
+        vk.get_fence_status = pending_fence;
+        vk.wait_for_fences = wait_batch;
+        std::vector<PendingTextureUpload> pending;
+        std::array<UploadedTexture, 3> textures;
+        ImageStateTracker states;
+        std::string error;
+        for (auto& texture : textures)
+            assert(upload_texture(device, queue, pool, memory, vk, data, texture, pending, states, error));
+        pending[0].request(TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, true);
+        pending[1].request(TextureConsumer::Compute, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, true);
+        pending[2].request(TextureConsumer::Bindless, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
+        assert(prepare_texture_reads(device, pool, vk, pending, queue, queue) == VK_SUCCESS);
+        assert(waits == (workaround ? 1u : 0u) && waited_fences == (workaround ? 2u : 0u));
+        const auto compute = vk_mock::handle<VkQueue>(90);
+        assert(prepare_texture_reads(device, pool, vk, pending, queue, compute) == VK_SUCCESS);
+        assert(waits == 1 && waited_fences == (workaround ? 2u : 1u));
+        assert(pending.back().matches(textures[2]) && pending.back().prefetch);
+        assert(wait_for_uploads(device, pool, vk, pending));
+        assert(waited_fences == 3);
+        for (auto& texture : textures)
+            destroy_texture(device, vk, texture);
+    }
     for (bool reject_cached : {false, true})
     {
         reject_cached_staging = reject_cached;
