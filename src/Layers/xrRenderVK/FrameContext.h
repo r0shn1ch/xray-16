@@ -647,6 +647,7 @@ private:
     VkFormat m_depth_format = VK_FORMAT_UNDEFINED;
     VkPhysicalDeviceMemoryProperties m_memory_properties{};
     bool m_allow_readback = false;
+    bool m_offscreen_sdr = false;
     bool m_preserve_prepass_depth = false;
     bool m_postprocess = false;
     bool m_scene_average_fallback = true;

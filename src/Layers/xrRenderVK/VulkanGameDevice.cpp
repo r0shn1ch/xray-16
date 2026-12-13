@@ -499,7 +499,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         return false;
     }
 #if defined(XRAY_HAS_FSR3)
-    frame_generation_available = window_.frame_generation_queues().enabled && !window_.frame().hdr10_active() ? 1 : 0;
+    frame_generation_available = window_.frame_generation_queues().enabled && !window_.frame().display_output_pass() ? 1 : 0;
     if (frame_generation_requested() && !fsr3_upscaler_.frame_generation_active())
     {
         frame_generation_available = 0;
@@ -1118,7 +1118,7 @@ bool VulkanGameDevice::create_ui_scene_sets(std::string &error)
 void VulkanGameDevice::release_ui_scene_sets()
 {
     window_.frame().set_display_output_recorder(nullptr, nullptr);
-    hdr_output_passes_.clear();
+    display_output_passes_.clear();
     display_grade_passes_.clear();
     for (auto &set : ui_scene_sets_)
         ui_pass_.release_ui_texture_set(set);
@@ -1199,7 +1199,7 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
     temporal_.destroy();
     auto &frame = window_.frame();
     frame.set_display_output_recorder(nullptr, nullptr);
-    hdr_output_passes_.clear();
+    display_output_passes_.clear();
     const auto device = window_.device();
     const auto get = window_.device_proc();
     const auto &physical = window_.physical();
@@ -1342,13 +1342,23 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
             error = "Vulkan postprocess requires push constants";
         return false;
     }
-    ShaderModule hdr_fragment;
+    ShaderModule display_fragment;
     if (frame.display_output_pass())
     {
-        std::vector<uint8_t> bytes;
-        if (!read_engine_shader("vk/hdr10_output.ps.spv", bytes, error) ||
-            !hdr_fragment.initialize_bytes(device, modules, bytes.data(), bytes.size(), error))
-            return false;
+        if (frame.hdr10_active())
+        {
+            std::vector<uint8_t> bytes;
+            if (!read_engine_shader("vk/hdr10_output.ps.spv", bytes, error) ||
+                !display_fragment.initialize_bytes(device, modules, bytes.data(), bytes.size(), error))
+                return false;
+        }
+        else
+        {
+            Msg("[renderer-vulkan] presentation SDR via offscreen color (surface has no transfer source)");
+            if (!display_fragment.initialize(device, modules, postprocess_shaders::SpatialPresentFragment,
+                    sizeof(postprocess_shaders::SpatialPresentFragment), error))
+                return false;
+        }
     }
     for (size_t i = 0; i < frame.image_count(); ++i)
     {
@@ -1430,17 +1440,17 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
             display->set_bloom_view(frame.bloom_view(i));
             display_grade_passes_.push_back(std::move(display));
         }
-        if (hdr_fragment.handle())
+        if (display_fragment.handle())
         {
             auto output = std::make_unique<ScreenCopyPass>();
             if (!output->initialize(device, frame.display_output_pass(), frame.composite_view(static_cast<uint32_t>(i)),
-                    textures_.sampler(), vertex.handle(), hdr_fragment.handle(), dispatch, error))
+                    textures_.clamp_sampler(), vertex.handle(), display_fragment.handle(), dispatch, error))
                 return false;
-            hdr_output_passes_.push_back(std::move(output));
+            display_output_passes_.push_back(std::move(output));
         }
     }
-    if (!hdr_output_passes_.empty())
-        frame.set_display_output_recorder(record_hdr_output, this);
+    if (!display_output_passes_.empty())
+        frame.set_display_output_recorder(record_display_output, this);
 #if defined(__ANDROID__)
     const auto scene_extent = frame.extent(), output_extent = frame.presentation_extent();
     // Balance the extra color write and read against the number of display
@@ -1496,10 +1506,15 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
     return true;
 }
 
-void VulkanGameDevice::record_hdr_output(const FrameRecordingContext& frame, void* user)
+void VulkanGameDevice::record_display_output(const FrameRecordingContext& frame, void* user)
 {
     auto& self = *static_cast<VulkanGameDevice*>(user);
-    auto& pass = *self.hdr_output_passes_[frame.image_index];
+    auto& pass = *self.display_output_passes_[frame.image_index];
+    if (!self.window_.frame().hdr10_active())
+    {
+        pass.record(frame);
+        return;
+    }
     const float peak = std::clamp(std::isfinite(hdr_peak_nits) ? hdr_peak_nits : 1000.f, 80.f, 10000.f);
     const float white = std::clamp(std::isfinite(hdr_paper_white_nits) ? hdr_paper_white_nits : 203.f, 80.f, peak);
     const float black = std::clamp(std::isfinite(hdr_black_nits) ? hdr_black_nits : 0.f, 0.f, white - 1.f);
@@ -3913,7 +3928,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
 
 #if defined(XRAY_HAS_FSR3)
     const bool generation_requested = frame_generation_requested();
-    frame_generation_available = window_.frame_generation_queues().enabled && !frame.hdr10_active() &&
+    frame_generation_available = window_.frame_generation_queues().enabled && !frame.display_output_pass() &&
         (!generation_requested || fsr3_upscaler_.frame_generation_active()) ? 1 : 0;
 #endif
     reset_required_ = false;

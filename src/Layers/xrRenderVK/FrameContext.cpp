@@ -482,9 +482,13 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
     const bool hdr10_available = hdr10 != formats.end() &&
         (linear_format.optimalTilingFeatures & linear_required) == linear_required;
     const bool use_hdr10 = m_hdr10_requested && hdr10_available;
-    if (!use_hdr10 && m_allow_readback && !(capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+    // Presentation does not guarantee transfer-source usage. Keep the game,
+    // UI and readback on an ordinary color image if the surface cannot be read.
+    const bool offscreen_sdr = !use_hdr10 && m_allow_readback &&
+        !(capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    if (offscreen_sdr && !m_postprocess)
     {
-        error = "Vulkan surface does not support transfer-source swapchain images";
+        error = "Vulkan readback requires a readable swapchain or an independent scene target";
         return false;
     }
     VkSurfaceFormatKHR surface_format{};
@@ -597,7 +601,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
     info.imageExtent = m_presentation_extent;
     info.imageArrayLayers = 1;
     info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-        (m_allow_readback && !use_hdr10 ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
+        (m_allow_readback && !use_hdr10 && !offscreen_sdr ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     // The engine renders upright in the Android window's logical orientation.
     // With currentTransform on rotated displays, the compositor interprets
@@ -625,7 +629,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
     info.clipped = VK_TRUE;
     constexpr VkImageUsageFlags frame_interpolation_usage =
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (!use_hdr10 && m_swapchain_create && m_swapchain_context.device == m_device &&
+    if (!use_hdr10 && !offscreen_sdr && m_swapchain_create && m_swapchain_context.device == m_device &&
         (capabilities.supportedUsageFlags & frame_interpolation_usage) == frame_interpolation_usage)
     {
         const VkSwapchainCreateInfoKHR native_info = info;
@@ -668,6 +672,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
             return false;
         }
     }
+    m_offscreen_sdr = offscreen_sdr;
     m_format = surface_format.format;
     m_color_space = surface_format.colorSpace;
     m_hdr10_surface_available = hdr10_available;
@@ -885,7 +890,7 @@ bool FrameContext::create_render_targets(std::string& error)
     }
     m_scene_depth_attached = false;
     m_scene_depth_images.clear();
-    if (m_requested_scene_extent.width && !create_scene_colors(error)) return false;
+    if ((m_requested_scene_extent.width || m_offscreen_sdr) && !create_scene_colors(error)) return false;
     if (!create_multisampled_scene_colors(error)) return false;
     VkAttachmentDescription attachments[3]{};
     attachments[0].format = m_scene_format;
@@ -1202,7 +1207,7 @@ void FrameContext::destroy_spatial_fxaa_targets()
 bool FrameContext::create_postprocess_targets(std::string& error, VkFormat composite_format)
 {
     m_composite_format = composite_format == VK_FORMAT_UNDEFINED ? m_format : composite_format;
-    const bool independent_composite = m_composite_format != m_format;
+    const bool independent_composite = m_offscreen_sdr || m_composite_format != m_format;
     VkFormatProperties format_properties{};
     m_vk.get_format_properties(m_physical_device, m_scene_format, &format_properties);
     const auto required = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
@@ -3886,6 +3891,16 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             !output_graph.import_image(m_images[image_index], range, swapchain, error,
                 FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {}, ImageUse::Undefined))
             return false;
+        // The intermediate SDR image has exactly the format expected by
+        // screenshots. Read it before switching to shader sampling.
+        if (m_offscreen_sdr && readback)
+        {
+            const auto capture = output_graph.add_command_pass("SDR readback", [&](VkCommandBuffer cb) {
+                readback(cb, composite_image, m_presentation_extent, readback_data);
+            });
+            if (!output_graph.read(capture, linear, ImageUse::TransferSource, error))
+                return false;
+        }
         const auto output = output_graph.add_command_pass("display encoding", [&](VkCommandBuffer cb) {
             VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
             begin.renderPass = m_display_output_pass;
@@ -4231,6 +4246,7 @@ void FrameContext::destroy()
     m_depth_format = VK_FORMAT_UNDEFINED;
     m_memory_properties = {};
     m_allow_readback = false;
+    m_offscreen_sdr = false;
     m_preserve_prepass_depth = false;
     m_postprocess = false;
     m_scene_average_fallback = true;
