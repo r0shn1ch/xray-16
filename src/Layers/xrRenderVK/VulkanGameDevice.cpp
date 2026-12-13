@@ -811,6 +811,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         Msg("[renderer-vulkan] device.deferred ready");
         targets_.bind_sun_shadow(deferred_, sun_shadows_);
         targets_.bind_rain_shadow(deferred_, rain_shadows_);
+        targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+            sun_shadows_, rain_shadows_);
         if (Core.Params && strstr(Core.Params, "-vk-vsm") &&
             (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) && !prepare_vsm_frames(error))
         {
@@ -1702,6 +1704,8 @@ bool VulkanGameDevice::update_rain_shadow_resolution(std::string& error)
     rain_shadows_.swap(replacement);
     deferred_.set_rain_shadow_pass(rain_shadows_.render_pass());
     targets_.bind_rain_shadow(deferred_, rain_shadows_);
+    targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+        sun_shadows_, rain_shadows_);
     Msg("[renderer-vulkan] rain shadow resolution=%u", rain_shadows_.size());
     error.clear();
     return true;
@@ -4091,6 +4095,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         return false;
     targets_.bind_sun_shadow(deferred_, sun_shadows_);
     targets_.bind_rain_shadow(deferred_, rain_shadows_);
+    targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+        sun_shadows_, rain_shadows_);
     if (had_vsm_frames && !prepare_vsm_frames(error))
     {
         Msg("! [renderer-vulkan] VSM resources unavailable after resize: %s", error.c_str());

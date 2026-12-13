@@ -503,6 +503,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         check(vkResetCommandBuffer(vk.command, 0));
         check(vkBeginCommandBuffer(vk.command, &begin));
         FrameRecordingContext frame{vk.command, VK_NULL_HANDLE, VK_NULL_HANDLE, extent, 0, 0}, geometry;
+        frame.prepass_color_view = resources.views[4];
         if (!targets.begin_combined(frame, geometry, input, request.workload))
             throw std::runtime_error("combined runtime target unavailable");
         vkCmdBindPipeline(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, resources.pipelines[0]);

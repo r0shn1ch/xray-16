@@ -6,6 +6,7 @@
 namespace xray::render::vulkan
 {
 class SunShadowTargets;
+class GameShaderResources;
 struct GBufferMsaaConfig
 {
     VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
@@ -22,6 +23,32 @@ bool negotiate_gbuffer_msaa(VkPhysicalDevice physical, const VkPhysicalDevicePro
     const VkPhysicalDeviceDepthStencilResolveProperties& resolve_properties,
     PFN_vkCreateRenderPass2 create_render_pass, GBufferMsaaConfig& result, std::string& error,
     VkFormat scene_color_format = VK_FORMAT_UNDEFINED);
+// Only compare measurements for the same level and lighting workload.
+// Attachment format, extent, sample count and device are checked separately.
+struct GBufferScenePlan
+{
+    GBufferInput input{};
+    uint64_t workload{};
+
+    static GBufferScenePlan describe(VkFormat format, VkSampleCountFlagBits samples, uint64_t level,
+        uint32_t consumers, const SunShadowUniform& shadow, const DeferredLight& light,
+        const WeatherLighting* weather)
+    {
+        const auto input = GBufferInput::describe(format, samples, consumers, shadow,
+            weather ? weather->sun_color_blend : light.color);
+        if (!input.compatible()) return {};
+        uint64_t signature = level;
+        const auto mix = [&](uint32_t value) {
+            signature ^= uint64_t(value) + 0x9e3779b97f4a7c15ull + (signature << 6) + (signature >> 2);
+        };
+        mix(consumers);
+        mix(weather != nullptr);
+        mix(weather ? weather->shared_textures : 0);
+        mix(shadow.rain_params[0] > 1e-4f);
+        return {input, signature};
+    }
+};
+
 struct GBufferCombineRequest
 {
     GBufferInput input{};
@@ -59,6 +86,8 @@ public:
     bool bind_lighting(DeferredPass& pass, std::string& error);
     void bind_sun_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
     void bind_rain_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
+    void prepare_combined_lighting(FrameContext& frame, DeferredPass& pass, GameShaderResources& resources,
+        PFN_vkGetDeviceProcAddr get, const SunShadowTargets& sun, const SunShadowTargets& rain);
     void release_lighting(DeferredPass& pass);
     bool begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
         bool sample_load = false) const;
@@ -124,6 +153,7 @@ private:
         Attachment albedo, normal, surface, depth, sampled_depth, scene_depth;
         std::array<Attachment, 4> multisampled;
         VkFramebuffer framebuffer{}, combined_framebuffer{};
+        VkImageView combined_output{};
         VkDescriptorSet lighting{}, multisampled_lighting{};
         mutable bool sampled_depth_clear{};
     };

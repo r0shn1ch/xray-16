@@ -1,5 +1,9 @@
 #include "GBufferTargets.h"
 #include "SunShadowTargets.h"
+#include "GameShaderResources.h"
+#include "DeferredShaders.h"
+#include "DeferredAlphaTestShaders.h"
+#include "GBufferInputShaders.h"
 
 namespace xray::render::vulkan
 {
@@ -45,8 +49,47 @@ void GBufferTargets::bind_rain_shadow(DeferredPass& deferred, const SunShadowTar
     }
 }
 
+void GBufferTargets::prepare_combined_lighting(FrameContext& frame, DeferredPass& pass,
+    GameShaderResources& resources, PFN_vkGetDeviceProcAddr get, const SunShadowTargets& sun,
+    const SunShadowTargets& rain)
+{
+    if (!combined_pass_) return;
+    pass.release_input_lighting();
+    if (!get || !frame.prepare_prepass_color() || frame.scene_color_views().size() != targets_.size()) return;
+    std::vector<DeferredPass::InputLightingResources> bindings(targets_.size());
+    for (uint32_t i = 0; i < targets_.size(); ++i)
+    {
+        const auto& target = targets_[i];
+        if (target.combined_output != frame.scene_color_views()[i]) return;
+        bindings[i].views = {target.albedo.view, target.normal.view, target.surface.view, target.depth.view};
+        bindings[i].uniform = {sun.uniform(i), 0, sizeof(SunShadowUniform)};
+        bindings[i].rain = {rain.sampler(), rain.view(i), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+    }
+    const auto next = reinterpret_cast<PFN_vkCmdNextSubpass>(get(device_, "vkCmdNextSubpass"));
+    const ShaderModuleDispatch shaders{
+        reinterpret_cast<PFN_vkCreateShaderModule>(get(device_, "vkCreateShaderModule")),
+        reinterpret_cast<PFN_vkDestroyShaderModule>(get(device_, "vkDestroyShaderModule"))};
+    auto geometry = shaders;
+    geometry.draw_uniform_set = pass.draw_uniforms() ? 1u : 0u;
+    ShaderModule vertex, opaque, cutout, screen, plain, weather;
+    std::string error;
+    using namespace deferred_shaders;
+    if (!vertex.initialize(device_, shaders, GBufferVertex, sizeof(GBufferVertex), error) ||
+        !opaque.initialize(device_, geometry, GBufferFragment, sizeof(GBufferFragment), error) ||
+        !cutout.initialize(device_, geometry, GBufferAlphaTestFragment, sizeof(GBufferAlphaTestFragment), error) ||
+        !screen.initialize(device_, shaders, LightVertex, sizeof(LightVertex), error) ||
+        !plain.initialize(device_, shaders, InputLightFragment, sizeof(InputLightFragment), error) ||
+        !weather.initialize(device_, shaders, InputWeatherFragment, sizeof(InputWeatherFragment), error) ||
+        !pass.prepare_input_lighting(combined_pass_, next, screen.handle(), plain.handle(), weather.handle(),
+            bindings, error) ||
+        !pass.prepare_input_geometry(vertex.handle(), opaque.handle(), cutout.handle(), error) ||
+        !resources.rebuild_pipelines(pass, error) || !pass.input_geometry_ready(combined_pass_, 0))
+        pass.release_input_lighting();
+}
+
 void GBufferTargets::release_lighting(DeferredPass& deferred)
 {
+    deferred.release_input_lighting();
     for (auto& target : targets_)
     {
         deferred.release_gbuffer(target.lighting);

@@ -297,6 +297,7 @@ bool GBufferTargets::initialize_targets(VkPhysicalDevice physical_device, VkDevi
         }
         if (combine)
         {
+            target.combined_output = combine->outputs[index];
             const VkImageView combined_views[]{target.albedo.view, target.normal.view, target.surface.view,
                 target.depth.view, combine->outputs[index]};
             framebuffer.renderPass = combined_pass_;
@@ -322,7 +323,9 @@ VkRenderPass GBufferTargets::combined_pass(const GBufferInput& input, uint64_t w
 bool GBufferTargets::begin_combined(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
     const GBufferInput& input, uint64_t workload, bool sample_load) const
 {
-    return !frame.pass_begin_probe && combined_pass(input, workload) &&
+    return frame.prepass_color_view && frame.image_index < targets_.size() &&
+        targets_[frame.image_index].combined_output == frame.prepass_color_view &&
+        !frame.pass_begin_probe && !frame.submission_graph && combined_pass(input, workload) &&
         begin_pass(frame, geometry_frame, sample_load, true);
 }
 

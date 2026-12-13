@@ -418,7 +418,22 @@ int main()
     GBufferCombineRequest request{};
     request.input = GBufferInput::describe(color, VK_SAMPLE_COUNT_1_BIT, Reads::Combine | Reads::Water,
         tile_shadow, sun);
-    request.workload = 42;
+    DeferredLight light{};
+    WeatherLighting weather{};
+    const auto scene = [&](uint64_t level, uint32_t extra, const WeatherLighting* environment) {
+        return GBufferScenePlan::describe(color, VK_SAMPLE_COUNT_1_BIT, level,
+            Reads::Combine | Reads::Water | extra, tile_shadow, light, environment);
+    };
+    request.workload = scene(42, 0, nullptr).workload;
+    assert(request.workload && scene(43, 0, nullptr).workload != request.workload);
+    assert(scene(42, Reads::LocalLights, nullptr).workload != request.workload);
+    assert(scene(42, 0, &weather).workload != request.workload);
+    for (auto reader : {Reads::Motion, Reads::HierarchicalDepth, Reads::RayVisibility, Reads::VirtualShadows})
+        assert(!scene(42, reader, nullptr).workload);
+    weather.sun_color_blend[0] = 1.f;
+    assert(!scene(42, 0, &weather).workload);
+    light.color[0] = 1.f;
+    assert(!scene(42, 0, nullptr).workload);
     request.outputs = {reinterpret_cast<VkImageView>(uintptr_t(100)), reinterpret_cast<VkImageView>(uintptr_t(101))};
     const auto initialize = [&] {
         assert(targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), device,
@@ -437,6 +452,10 @@ int main()
     initialize();
     const auto pass = targets.combined_pass(request.input, request.workload);
     assert(pass && pass != targets.render_pass() && framebuffers == 4 && passes == 2);
+    assert(!targets.begin_combined(frame, geometry, request.input, request.workload));
+    frame.prepass_color_view = request.outputs[0];
+    assert(!targets.begin_combined(frame, geometry, request.input, request.workload));
+    frame.prepass_color_view = request.outputs[frame.image_index];
     assert(!targets.begin_combined(frame, geometry, request.input, request.workload + 1));
     auto changed = request.input;
     changed.reads.later |= Reads::Materials;
