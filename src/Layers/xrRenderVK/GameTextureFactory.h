@@ -251,6 +251,8 @@ class GameTextureFactory
     LevelTextureSources level_sources_;
     std::unique_ptr<DdsDecodeWorker> decoder_;
     size_t next_source_{};
+    int planned_lod_{};
+    unsigned planned_quality_{};
     TextureUploadDispatch dispatch_{};
     PFN_vkCreateSampler create_sampler_{};
     PFN_vkDestroySampler destroy_sampler_{};

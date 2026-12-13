@@ -283,6 +283,8 @@ static bool resolve_dds(const std::string& name, bool preserve_resolution, bool 
 void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& requests)
 {
     end_level_requests();
+    planned_lod_ = psTextureLOD;
+    planned_quality_ = quality_preset;
     for (const auto& request : requests.items())
     {
         DdsSource source;
@@ -302,9 +304,11 @@ void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& req
 
 void GameTextureFactory::end_level_requests()
 {
+    // Invalidate all aliases before joining the worker. Its pinned input
+    // stays owned until the last byte has been read, including on failure.
+    level_sources_.reset();
     decoder_.reset();
     next_source_ = 0;
-    level_sources_.reset();
 }
 
 void GameTextureFactory::prefetch_next()
@@ -339,6 +343,8 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
         error = "game texture factory or name is invalid";
         return false;
     }
+    if (!level_sources_.sources().empty() && (planned_lod_ != psTextureLOD || planned_quality_ != quality_preset))
+        end_level_requests();
     DdsSource fallback;
     const auto* source = level_sources_.find(name, preserve_resolution, force_linear);
     if (!source)
@@ -1513,6 +1519,7 @@ void GameTextureFactory::release_ui(VkDescriptorSet set, ScenePass &pass)
 
 void GameTextureFactory::destroy()
 {
+    end_level_requests();
     if (device_)
     {
         R_ASSERT2(retirement_idle(), "Vulkan device did not become idle before texture factory shutdown");
@@ -1619,6 +1626,7 @@ bool GameTextureFactory::texture_quality_changed() const
 bool GameTextureFactory::reload_assets(std::string &error, const std::function<void()> &before_rebind,
                                        const std::function<void()> &after_rebind, bool refresh_texture_quality)
 {
+    end_level_requests();
     if (!device_)
     {
         error = "Vulkan asset reload needs a device";

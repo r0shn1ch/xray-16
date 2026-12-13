@@ -85,9 +85,18 @@ int main()
             assert(result.texture.pixels == expected.pixels && result.texture.format == expected.format);
             assert(worker.submit({"b", pin(), 3, false}));
             assert(worker.take("b", result) && !result.ok && !result.error.empty());
-            assert(worker.submit({"c", pin(), file.size(), false}));
+            assert(worker.submit({"same.dds|1", pin(), file.size(), false}));
+            assert(!worker.take("same.dds|2", result));
         }
         assert(released == 4);
+        {
+            DdsDecodeWorker replacement;
+            DdsDecodeWorker::Result result;
+            assert(replacement.submit({"same.dds|2", pin(), 3, true}));
+            assert(!replacement.take("same.dds|1", result));
+            assert(replacement.take("same.dds|2", result) && !result.ok && result.texture.pixels.empty());
+        }
+        assert(released == 5);
     }
     // BC7 is uploaded without conversion when textureCompressionBC is
     // available and expanded to RGBA8 otherwise. Exercise partial blocks too.
