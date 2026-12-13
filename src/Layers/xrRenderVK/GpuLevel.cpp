@@ -1348,6 +1348,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         std::vector<ClusterCullRecord> cull_clusters;
         std::vector<ClusterCullSpan> cull_spans;
         bool metadata_valid = true;
+        uint32_t material_id = 0;
         const auto append_hierarchy = [&](const ClusterLodData& data, uint32_t command_first,
             uint32_t first_index, int32_t vertex_offset, uint32_t& group_first, uint32_t& group_count,
             uint32_t& cluster_first, uint32_t& cluster_count) -> bool
@@ -1365,6 +1366,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             span.cluster_first = static_cast<uint32_t>(cull_clusters.size());
             span.cluster_count = static_cast<uint32_t>(data.clusters.size());
             span.command_first = command_first;
+            span.material_id = material_id;
             span.first_index = first_index;
             span.vertex_offset = vertex_offset;
             group_first = span.group_first;
@@ -1405,6 +1407,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         };
         for (Mesh& mesh : prepared.meshes_)
         {
+            material_id = mesh.material_id;
             if (!append_hierarchy(mesh.cluster_lod, mesh.cluster_first_draw_command,
                     mesh.cluster_first_index, static_cast<int32_t>(mesh.first_vertex),
                     mesh.cluster_cull_group_first, mesh.cluster_cull_group_count,
@@ -1998,9 +2001,19 @@ bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
         return true;
     }
     const float camera[3]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-    return cluster_visibility_.record(frame, camera_mvp, sun_mvp, camera, Device.fFOV, shadow_height,
+    if (vulkan_detailed_diagnostics())
+    {
+        uint32_t serial{};
+        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial))
+            Msg("[renderer-vulkan] clusters frame=%u material=%u selected=%u commands=%u empty=%.2f%%",
+                serial, stats.material, stats.selected, stats.total, stats.empty_percent());
+    }
+    const bool recorded = cluster_visibility_.record(frame, camera_mvp, sun_mvp, camera, Device.fFOV, shadow_height,
         error, previous_mvp, previous_hiz_image, previous_hiz, hiz_sampler,
         previous_hiz_sharing, previous_hiz_levels, hiz_valid);
+    if (recorded && vulkan_detailed_diagnostics() && vulkan_diagnostic_sample(Device.dwFrame))
+        cluster_visibility_.sample_camera_commands(frame, Device.dwFrame);
+    return recorded;
 }
 
 bool GpuLevel::record_cluster_shadow_visibility(const FrameRecordingContext& frame,

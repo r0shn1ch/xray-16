@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include "BufferResource.h"
 #include "FrameContext.h"
@@ -37,6 +38,7 @@ struct ClusterCullSpan
     uint32_t command_first{};
     uint32_t first_index{};
     int32_t vertex_offset{};
+    uint32_t material_id{};
 };
 
 // Generates camera and sun draw arguments on the GPU. Input ranges are packed
@@ -64,6 +66,14 @@ public:
         uint32_t previous_hiz_levels = 0, bool hiz_valid = false) const;
     // Rebuilds the shadow command segment for a local light or virtual page.
     // Call outside the shadow render pass before its indirect draw.
+    struct MaterialStats
+    {
+        uint32_t material{}, selected{}, total{};
+        float empty_percent() const { return total ? 100.f * (total - selected) / total : 0.f; }
+    };
+    void sample_camera_commands(const FrameRecordingContext& frame, uint32_t serial) const;
+    // The caller has waited for this frame slot before recording its next use.
+    std::vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial) const;
     bool record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16],
         const float (&camera)[3], float fov_degrees, std::string& error) const;
     VkBuffer command_buffer(uint32_t frame_index) const
@@ -132,6 +142,7 @@ private:
     uint32_t command_count_{};
     std::array<VkDescriptorSet, FrameContext::FramesInFlight> sets_{};
     std::vector<ClusterCullSpan> spans_;
+    mutable std::array<std::optional<uint32_t>, FrameContext::FramesInFlight> sampled_{};
     uint32_t group_count_{};
     uint32_t cluster_count_{};
 };

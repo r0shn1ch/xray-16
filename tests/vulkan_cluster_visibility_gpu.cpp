@@ -192,8 +192,8 @@ int main(int argc, char** argv)
     // Each progressive window owns local group/cluster indices and a separate
     // packed index range and indirect-command segment.
     const std::vector<ClusterCullSpan> spans{
-        {0, 1, 0, 2, 0, 100, 3},
-        {1, 1, 2, 2, 2, 200, 7}};
+        {0, 1, 0, 2, 0, 100, 3, 42},
+        {1, 1, 2, 2, 2, 200, 7, 42}};
     const uint32_t command_count = 4;
     std::string error;
     ClusterVisibility visibility;
@@ -239,7 +239,10 @@ int main(int argc, char** argv)
     frame.command_queue_flags = selected_queue.queueFlags;
     frame.graphics_queue_flags = selected_queue.queueFlags;
     frame.compute_queue_flags = selected_queue.queueFlags;
+    uint32_t serial{};
+    require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "unexpected initial sample");
     require(visibility.record(frame, identity, sun_mvp, camera, 60.f, 64, error), error);
+    visibility.sample_camera_commands(frame, 123);
 
     VkBufferMemoryBarrier command_read{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
     command_read.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -271,6 +274,10 @@ int main(int argc, char** argv)
     vkDestroyFence(fixture.device, fence, nullptr);
     require(completed, "Cluster DAG compute dispatch did not complete");
 
+    const auto stats = visibility.consume_camera_sample(frame.frame_index, serial);
+    require(serial == 123 && stats.size() == 1 && stats[0].material == 42 && stats[0].selected == 2 &&
+            stats[0].total == 4 && stats[0].empty_percent() == 50.f, "incorrect material command statistics");
+    require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "repeated camera sample");
     std::array<VkDrawIndexedIndirectCommand, 8> commands{};
     require(readback.read(0, commands.data(), sizeof(commands), error), error);
     require(same_command(commands[0], 3, 1, 104, 3) &&

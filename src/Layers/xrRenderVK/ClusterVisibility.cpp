@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -72,6 +73,7 @@ ClusterVisibility& ClusterVisibility::operator=(ClusterVisibility&& other) noexc
     sets_ = other.sets_;
     other.sets_ = {};
     spans_ = std::move(other.spans_);
+    sampled_ = std::exchange(other.sampled_, {});
     group_count_ = std::exchange(other.group_count_, 0);
     cluster_count_ = std::exchange(other.cluster_count_, 0);
     return *this;
@@ -514,6 +516,51 @@ bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (
     return true;
 }
 
+void ClusterVisibility::sample_camera_commands(const FrameRecordingContext& frame, uint32_t serial) const
+{
+    if (!ready() || frame.frame_index >= commands_.size() || !frame.command_buffer)
+        return;
+    VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+    barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.buffer = command_buffer(frame.frame_index);
+    barrier.size = command_offset(1, 0);
+    barrier_(frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+        0, 0, nullptr, 1, &barrier, 0, nullptr);
+    sampled_[frame.frame_index] = serial;
+}
+
+std::vector<ClusterVisibility::MaterialStats> ClusterVisibility::consume_camera_sample(
+    uint32_t slot, uint32_t& serial) const
+{
+    if (slot >= sampled_.size() || !sampled_[slot])
+        return {};
+    serial = *sampled_[slot];
+    sampled_[slot].reset();
+    std::map<uint32_t, MaterialStats> groups;
+    std::vector<VkDrawIndexedIndirectCommand> commands(command_count_);
+    std::string error;
+    if (!commands_[slot].read(0, commands.data(), command_offset(1, 0), error))
+        return {};
+    for (const auto& span : spans_)
+    {
+        auto& stats = groups[span.material_id];
+        stats.material = span.material_id;
+        stats.total += span.cluster_count;
+        for (uint32_t i = 0; i < span.cluster_count; ++i)
+        {
+            const auto& draw = commands[span.command_first + i];
+            stats.selected += draw.indexCount && draw.instanceCount;
+        }
+    }
+    std::vector<MaterialStats> result;
+    result.reserve(groups.size());
+    for (const auto& entry : groups)
+        result.push_back(entry.second);
+    return result;
+}
+
 bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame,
     const float (&shadow_mvp)[16], const float (&camera)[3], float fov_degrees, std::string& error) const
 {
@@ -601,6 +648,7 @@ void ClusterVisibility::destroy()
     set_layout_ = VK_NULL_HANDLE;
     sets_ = {};
     spans_.clear();
+    sampled_ = {};
     group_count_ = 0;
     cluster_count_ = 0;
     groups_.destroy();
