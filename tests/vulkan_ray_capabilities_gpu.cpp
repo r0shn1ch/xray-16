@@ -108,7 +108,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
         // Submit one real Create command through the simulation kernel after
         // initialization, then inspect the status and allocation buffers.
         BufferResource extra[9];
-        const VkDeviceSize extra_sizes[]{96 * 8, 16, 96, 560, 112, 8, 514 * 16, 48, 48};
+        const VkDeviceSize extra_sizes[]{112 * 8, 16, 96, 560, 112, 8, 514 * 16, 48, 48};
         std::vector<VkDescriptorBufferInfo> sim(14);
         sim[0] = descriptors[0]; sim[2] = descriptors[1]; sim[9] = descriptors[2];
         sim[10] = descriptors[3]; sim[11] = descriptors[4];
@@ -122,7 +122,8 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
             ok = extra[i].write(0, initial.data(), initial.size(), error);
             sim[bindings[i]] = {extra[i].handle(), 0, extra_sizes[i]};
         }
-        uint32_t sim_constants[]{8, 2, 8, 1, 1, 1, 0, 0};
+        // Simulate uses phase as the number of addressable root emitters.
+        uint32_t sim_constants[]{8, 2, 8, 1, 1, 1, 1, 0};
         GpuParticleUniforms uniforms;
         if (ok) ok = uniforms.initialize(device, limits, memory, vk, 2, error);
         VkDescriptorBufferInfo ignored{};
