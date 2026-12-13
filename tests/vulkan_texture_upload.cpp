@@ -70,7 +70,7 @@ int main() {
         for(auto& texture:textures)
             assert(upload_texture(device,queue,pool,memory,vk,data,texture,pending,states,error));
         for (const auto& texture : textures)
-            assert(texture.mips.width == 8 && texture.mips.height == 8 &&
+            assert(texture.heap == memory.memoryTypes[0].heapIndex && texture.mips.width == 8 && texture.mips.height == 8 &&
                 texture.mips.resident.first == 2 && texture.mips.resident.end == 3);
         assert(waits==(deferred?0u:4u) && pending.size()==(deferred?4u:0u));
         if (deferred)

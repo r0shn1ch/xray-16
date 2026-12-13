@@ -232,6 +232,36 @@ int main()
     assert(large_small.pixels.size()*15<large_full.pixels.size());
     assert(large_small.source_width == 1024 && large_small.source_height == 1024 && large_small.first_mip == 2);
     {
+        const MipChain full{1024, 1024, {0, 11}};
+        MipDemand moving;
+        moving.reset(full.resident);
+        assert(moving.trim_first(full, 0) == 0);
+        moving.include(full, 0, 1000, MipRole::Color);
+        const auto period = MipDemand::Window;
+        for (uint32_t frame = 1; frame < 2 * period; ++frame)
+        {
+            moving.include(full, frame, 120 + frame % 3, MipRole::Color);
+            assert(!moving.trim_first(full, frame));
+        }
+        moving.include(full, 2 * period, 120, MipRole::Color);
+        assert(moving.requested.first == 3 && moving.trim_first(full, 2 * period) == 2);
+        const MipChain trimmed{1024, 1024, {2, 11}};
+        for (uint32_t frame = 2 * period + 1; frame < 4 * period; ++frame)
+        {
+            moving.include(trimmed, frame, 126 + frame % 5, MipRole::Color);
+            assert(moving.prefetch_first(trimmed) >= trimmed.resident.first);
+            assert(moving.trim_first(trimmed, frame) == trimmed.resident.first);
+        }
+        moving.include(trimmed, 4 * period, 224, MipRole::Color);
+        assert(moving.prefetch_first(trimmed) == 1);
+        assert(moving.trim_first(trimmed, 4 * period) == 2);
+        assert(moving.trim_first(trimmed, 6 * period) == 3);
+        moving.include(trimmed, 6 * period + 1, 900, MipRole::Color);
+        assert(!moving.prefetch_first(trimmed));
+        moving.pin();
+        assert(moving.trim_first(trimmed, 20 * period) == trimmed.resident.first);
+    }
+    {
         // The projected footprint will cross the current 256px level next
         // frame. Start decoding before the current demand crosses that edge.
         MipDemand demand;

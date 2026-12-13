@@ -13,13 +13,14 @@
 namespace xray::render::vulkan
 {
 class ScenePass;
+struct PhysicalDevice;
 
 // The same engine VFS DDS becomes a sampled material or UI descriptor. The
 // caller waits for all in-flight frames before destroying the factory/passes.
 class GameTextureFactory
 {
   public:
-    void prefetch_visible_mips(uint32_t frame);
+    void prefetch_visible_mips(uint32_t frame, const PhysicalDevice& physical);
     bool publish_visible_mips(FrameContext& frames, DeferredPass& pass,
         const std::function<void(VkImageView, VkImageView)>& update_tables, std::string& error);
     void report_mip_demand(uint32_t frame) const;
@@ -232,6 +233,8 @@ class GameTextureFactory
     MipTransfer mip_transfer_;
     std::unique_ptr<DdsDecodeWorker> mip_decoder_;
     Asset* mip_wanted_{};
+    uint32_t mip_frame_{};
+    Asset* trim_candidate(uint32_t frame, const PhysicalDevice& physical);
     void discard_mip_transfer();
     struct LightmappedMaterial
     {

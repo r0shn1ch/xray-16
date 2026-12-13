@@ -69,6 +69,10 @@ struct MipDemand
 {
     MipRange quality{}, requested{};
     uint32_t frame{}, pixels{}, previous_pixels{};
+    // Retain the finest demand across the current and previous sampling
+    // windows. An approach is never delayed by the eviction policy.
+    static constexpr uint32_t Window = 32;
+    uint32_t recent_first{UINT32_MAX}, prior_first{UINT32_MAX};
     uint8_t roles{};
     bool pinned{};
 
@@ -85,6 +89,7 @@ struct MipDemand
     void reset(MipRange allowed)
     {
         frame = pixels = previous_pixels = 0;
+        recent_first = prior_first = UINT32_MAX;
         roles = 0;
         quality = requested = allowed;
     }
@@ -107,6 +112,11 @@ struct MipDemand
         if (!span || quality.first >= quality.end) return;
         if (!roles || frame != stamp)
         {
+            if (stamp / Window != frame / Window)
+            {
+                prior_first = stamp / Window == frame / Window + 1 ? recent_first : UINT32_MAX;
+                recent_first = UINT32_MAX;
+            }
             previous_pixels = roles && stamp - frame == 1 ? pixels : 0;
             frame = stamp;
             roles = 0;
@@ -125,6 +135,20 @@ struct MipDemand
                 ++first;
         }
         requested.first = (std::min)(requested.first, first);
+        recent_first = (std::min)(recent_first, prefetch_first(chain));
+    }
+
+    uint32_t trim_first(const MipChain& chain, uint32_t now) const
+    {
+        const auto live = chain.resident.first;
+        if (!replaceable() || !roles || chain.resident.end != quality.end) return live;
+        // Leave one sharper mip for a returning camera. Offscreen objects
+        // keep their last visible footprint until both windows have expired.
+        const bool cold = now - frame >= 2 * Window;
+        const auto needed = cold ? (std::min)(quality.end - 1, requested.first + 2) :
+            (std::min)(recent_first, prior_first);
+        if (needed == UINT32_MAX || needed <= live + 1) return live;
+        return needed - 1;
     }
 };
 }

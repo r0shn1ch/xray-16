@@ -5,6 +5,9 @@
 #include "ScenePass.h"
 #include "TextureQuality.h"
 #include "VulkanSettings.h"
+#include "VulkanHardware.h"
+#include <charconv>
+#include <cstdlib>
 
 #include <algorithm>
 #include <cctype>
@@ -358,8 +361,17 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     const auto maximum_dimension = source->limit;
     const auto mip_skip = source->skip;
     const auto quality_managed = source->managed;
-    const auto key = source->asset_key();
+    auto key = source->asset_key();
     auto existing = assets_.find(key);
+    // New consumers (including UI or a cutout) must start at their authored
+    // quality even if an earlier world-only lease has already been trimmed.
+    const bool full_lease = existing != assets_.end() && existing->second.texture.mips.resident.first >
+        existing->second.demand.quality.first;
+    if (full_lease)
+    {
+        key += "|full";
+        existing = assets_.find(key);
+    }
     if (existing != assets_.end())
     {
         asset = &existing->second;
@@ -447,7 +459,7 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     auto inserted = assets_.emplace(key, Asset{}).first;
     inserted->second.texture = texture;
     inserted->second.demand.reset(texture.mips.resident);
-    if (fixed_mip_source(normalized, quality_managed, source->atlas, volume, layers))
+    if (full_lease || fixed_mip_source(normalized, quality_managed, source->atlas, volume, layers))
         inserted->second.demand.pin();
     inserted->second.cache_key = key;
     inserted->second.source_path = path;
@@ -504,8 +516,11 @@ bool GameTextureFactory::publish_visible_mips(FrameContext& frames, DeferredPass
     // A UI, projection or environment lease may have arrived during decode.
     // These clients cache raw views outside the material descriptor tables.
     if (!update_tables || asset.ui_refs || asset.wrap_ui_refs || asset.environment_refs ||
-        (after > before && (!asset.demand.replaceable() || after > asset.demand.prefetch_first(asset.texture.mips))))
+        (after > before && (after > asset.demand.trim_first(asset.texture.mips, mip_frame_) ||
+            transfer.candidate.required_bytes >= asset.texture.required_bytes)))
     {
+        if (after > before && transfer.candidate.required_bytes >= asset.texture.required_bytes)
+            asset.failed_mip = after;
         discard_mip_transfer();
         return true;
     }
@@ -519,13 +534,53 @@ bool GameTextureFactory::publish_visible_mips(FrameContext& frames, DeferredPass
     states_.forget_image(transfer.candidate.image);
     destroy_texture(device_, dispatch_, transfer.candidate);
     mip_transfer_ = {};
-    if (vulkan_detailed_diagnostics())
-        Msg("[renderer-vulkan] texture.mips published first=%u previous=%u", after, before);
+    if (vulkan_detailed_diagnostics() || std::getenv("XRAY_VK_TEXTURE_BUDGET_MB"))
+        Msg("[renderer-vulkan] texture.mips published first=%u previous=%u bytes=%llu frame=%u asset=%zu",
+            after, before, static_cast<unsigned long long>(asset.bytes), mip_frame_,
+            std::hash<std::string>{}(asset.cache_key));
     return true;
 }
 
-void GameTextureFactory::prefetch_visible_mips(uint32_t frame)
+GameTextureFactory::Asset* GameTextureFactory::trim_candidate(uint32_t frame, const PhysicalDevice& physical)
 {
+    // An optional texture-only ceiling can be supplied on platforms without
+    // driver budgets. By default only actual device-local pressure triggers work.
+    static const uint64_t ceiling = []() -> uint64_t {
+        const auto* value = std::getenv("XRAY_VK_TEXTURE_BUDGET_MB");
+        if (!value) return 0;
+        uint64_t mib{};
+        const auto* end = value + std::strlen(value);
+        const auto parsed = std::from_chars(value, end, mib);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || mib > (UINT64_MAX >> 20)) return 0;
+        return mib << 20;
+    }();
+    const auto budget = physical.memory_budget();
+    const bool over = ceiling && resident_bytes() > ceiling;
+    const auto pressure = [](const HeapBudget& heap) {
+        return heap.known() && heap.available() < DdsDecodeWorker::budget;
+    };
+    if (!over && std::none_of(budget.begin(), budget.end(), pressure)) return nullptr;
+    Asset* best = nullptr;
+    for (auto& entry : assets_)
+    {
+        auto& asset = entry.second;
+        const auto& texture = asset.texture;
+        if (!over && (texture.heap >= budget.size() || !pressure(budget[texture.heap]))) continue;
+        // The old allocation remains live during upload. Conservatively allow
+        // space for both the smaller image and staging on a shared heap.
+        if (texture.heap < budget.size() && budget[texture.heap].known() &&
+            asset.bytes > budget[texture.heap].available() / 2) continue;
+        const auto first = asset.demand.trim_first(texture.mips, frame);
+        if (first <= texture.mips.resident.first || first == asset.failed_mip || asset.source_path.empty() ||
+            asset.environment_refs || asset.ui_refs || asset.wrap_ui_refs) continue;
+        if (!best || asset.bytes > best->bytes) best = &asset;
+    }
+    return best;
+}
+
+void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDevice& physical)
+{
+    mip_frame_ = frame;
     auto* wanted = std::exchange(mip_wanted_, nullptr);
     if (!device_ || dispatch_.device_lost || !dispatch_.get_fence_status) return;
     auto& transfer = mip_transfer_;
@@ -562,6 +617,12 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame)
                 discard_mip_transfer();
                 return;
             }
+            if (transfer.first > chain.resident.first &&
+                transfer.first > asset->demand.trim_first(chain, frame))
+            {
+                discard_mip_transfer();
+                return;
+            }
             apply_texture_color_space(decoded, asset->force_linear);
             transfer.extent = {decoded.extent.width, decoded.extent.height};
             if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, decoded, transfer.candidate,
@@ -586,9 +647,14 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame)
         return;
     }
 
-    if (!wanted || wanted->demand.frame != frame || wanted->source_path.empty()) return;
-    const auto first = wanted->demand.prefetch_first(wanted->texture.mips);
-    if (first >= wanted->texture.mips.resident.first || first == wanted->failed_mip) return;
+    if (wanted && wanted->demand.frame != frame) wanted = nullptr;
+    const bool trimming = !wanted;
+    if (trimming && frame % MipDemand::Window == 0)
+        wanted = trim_candidate(frame, physical);
+    if (!wanted || wanted->source_path.empty()) return;
+    const auto first = trimming ? wanted->demand.trim_first(wanted->texture.mips, frame) :
+        wanted->demand.prefetch_first(wanted->texture.mips);
+    if (first == wanted->texture.mips.resident.first || first == wanted->failed_mip) return;
     const int length = FS.file_length(wanted->source_path.c_str());
     if (length <= 0 || !DdsDecodeWorker::fits(size_t(length)))
     {

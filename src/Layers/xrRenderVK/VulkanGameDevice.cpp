@@ -2780,7 +2780,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (publish_frame && render_world)
     {
         hiz_.commit_history(hiz_dynamic_mask_recorded_);
-        textures_.prefetch_visible_mips(Device.dwFrame);
+        textures_.prefetch_visible_mips(Device.dwFrame, window_.physical());
     }
     else
     {
