@@ -41,6 +41,14 @@ public:
         return true;
     }
 
+    // A paused overlay may keep the last submitted transforms, never the
+    // temporal color of the overlay. Loading and surface changes end the view.
+    bool retain_scene(const ViewHistoryKey& key, bool paused, bool cleared) const
+    {
+        return paused && !cleared && key_.view == key.view && key_.surface == key.surface &&
+            written(HistorySource::Camera) != 0;
+    }
+
     bool begin_indirect(uint64_t revision, VkDeviceAddress scene, uint64_t previous, bool temporal)
     {
         const bool reuse = previous && scene && scene == ray_scene_ && revision == geometry_ &&

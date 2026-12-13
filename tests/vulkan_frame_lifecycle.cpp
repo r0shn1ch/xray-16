@@ -454,6 +454,12 @@ int main()
         history.publish(HistorySource::Camera, 4);
         assert(!history.begin(key, false) && history.written(HistorySource::Camera) == 4);
         assert(!history.written(HistorySource::Taa));
+        assert(history.retain_scene(key, true, false));
+        assert(!history.retain_scene(key, true, true));
+        assert(!history.retain_scene(key, false, false));
+        auto restored = key;
+        ++restored.surface;
+        assert(!history.retain_scene(restored, true, false));
         auto change = [&](auto modify)
         {
             const auto prior = history.generation();

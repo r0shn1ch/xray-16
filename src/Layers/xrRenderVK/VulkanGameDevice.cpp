@@ -2537,12 +2537,14 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             }
             indirect_projections_.emplace_back(source.texture, light_projection(source.texture));
         }
-    motion_.set_view(render_mvp, sun_uniform.inverse_view_projection);
     const auto& history_frame = window_.frame();
     ViewHistoryKey history_key{&level, surface_generation_, history_frame.extent(),
         history_frame.presentation_extent(), history_frame.scene_format(), history_frame.depth_format(), motion_.format()};
     std::memcpy(history_key.projection.data(), &Device.mProject, sizeof(history_key.projection));
-    if (history_.begin(history_key, !motion_.history_valid()))
+    const bool retain_scene = !render_world && history_.retain_scene(history_key, Device.Paused(), clear_target);
+    if (!retain_scene)
+        motion_.set_view(render_mvp, sun_uniform.inverse_view_projection);
+    if (!retain_scene && history_.begin(history_key, !render_world || !motion_.history_valid()))
     {
         motion_.reset_history();
         hiz_.reset_history();
@@ -2839,6 +2841,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     }
     if (!publish_frame)
     {
+        // Acquire can skip recording entirely. A failed presentation may
+        // instead leave submitted GPU work whose resources are still leased.
+        if (submitted == before_submission)
+            level.discard_detail_generation();
         reset_required_ = true;
         discard_frame_history();
     }
@@ -2851,6 +2857,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             previous_detail_wind_ = current_detail_wind_;
             object_motion_.commit_frame();
         }
+        else if (retain_scene)
+            object_motion_.discard_frame();
         else
         {
             motion_.reset_history();
@@ -2878,8 +2886,11 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         {
             history_.publish(source, render_world && written ? submitted : 0);
         };
-        publish(HistorySource::Camera, motion_.history_valid());
-        publish(HistorySource::Objects, object_motion_needed && motion_.history_valid());
+        if (!retain_scene)
+        {
+            publish(HistorySource::Camera, motion_.history_valid());
+            publish(HistorySource::Objects, object_motion_needed && motion_.history_valid());
+        }
         publish(HistorySource::HiZ, hiz_.history_valid());
         publish(HistorySource::MotionMask, hiz_.previous_view_is_dynamic_safe());
         publish(HistorySource::Taa, temporal_.active() && temporal_.history_valid());
@@ -3754,6 +3765,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     // Discard requests recorded against the previous surface, even if the
     // replacement needs a retry. The environment still owns its last good set.
     ++surface_generation_;
+    history_.invalidate();
     weather_set_ = VK_NULL_HANDLE;
     deferred_.set_forward_weather(VK_NULL_HANDLE);
     const auto previous_samples = targets_.samples();
