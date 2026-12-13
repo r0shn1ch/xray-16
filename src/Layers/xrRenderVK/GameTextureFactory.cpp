@@ -1562,9 +1562,12 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
         }
         staged.push_back({&asset, replacement, extent, layers, cube, volume, maximum_dimension, mip_skip});
     }
-    if (!finish_uploads())
+    // Validate the entire replacement batch before touching any live descriptor.
+    if (!finish_uploads() || !std::all_of(staged.begin(), staged.end(), [&](const Staged& item) {
+            return texture_ready_for_publication(item.texture, pending_, item.asset->texture.generation);
+        }))
     {
-        error = "texture reload uploads failed";
+        error = "texture reload has incomplete or stale uploads";
         discard();
         return false;
     }
@@ -1592,14 +1595,14 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
             asset.ui_pass->update_ui_texture_set(asset.ui_set, item.texture.view, ui_sampler_);
         if (asset.wrap_ui_set && asset.ui_pass)
             asset.ui_pass->update_ui_texture_set(asset.wrap_ui_set, item.texture.view, sampler_);
-        states_.forget_image(asset.texture.image);
-        destroy_texture(device_, dispatch_, asset.texture);
-        asset.texture = item.texture;
+        // Old views may still be referenced by multi-texture and bindless sets.
+        // Transfer their ownership to the staged batch until all rebinds finish.
+        std::swap(asset.texture, item.texture);
         asset.extent = {item.extent.width, item.extent.height};
         asset.layers = item.layers;
         asset.cube = item.cube;
         asset.volume = item.volume;
-        asset.bytes = item.texture.required_bytes;
+        asset.bytes = asset.texture.required_bytes;
         asset.maximum_dimension = item.maximum_dimension;
         asset.mip_skip = item.mip_skip;
     }
@@ -1629,6 +1632,11 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
     }
     if (after_rebind)
         after_rebind();
+    for (auto& item : staged)
+    {
+        states_.forget_image(item.texture.image);
+        destroy_texture(device_, dispatch_, item.texture);
+    }
     for (auto *asset : environment_assets)
     {
         R_ASSERT2(asset->environment_refs, "Vulkan weather reload lost its staging lease");

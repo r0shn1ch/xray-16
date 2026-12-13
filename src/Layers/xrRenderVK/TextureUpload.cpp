@@ -474,7 +474,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     view_info.subresourceRange.levelCount = image_info.mipLevels;
     view_info.subresourceRange.layerCount = source.layers;
-    if (vk.create_image_view(device, &view_info, nullptr, &result.view) != VK_SUCCESS)
+    if (vk.create_image_view(device, &view_info, nullptr, &result.view) != VK_SUCCESS || !result.view)
         return fail("Vulkan texture view creation failed");
 
     static std::atomic<uint64_t> next_generation{1};

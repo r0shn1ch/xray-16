@@ -110,6 +110,19 @@ struct PendingTextureUpload
     }
 };
 
+// Only publish a complete view after its copy has retired. A replacement
+// must be newer than the live generation, even when native handles are reused.
+inline bool texture_ready_for_publication(const UploadedTexture& candidate,
+    const std::vector<PendingTextureUpload>& pending, uint64_t live_generation = 0)
+{
+    if (!candidate.image || !candidate.view || candidate.generation <= live_generation)
+        return false;
+    for (const auto& upload : pending)
+        if (upload.matches(candidate))
+            return false;
+    return true;
+}
+
 // Reused by one persistent dynamic image (currently each OGM frame slot).
 // The staging allocation remains mapped and the command buffer/fence are
 // recycled only after the previous copy has completed.

@@ -59,7 +59,13 @@ int main() {
                 uint32_t(TextureConsumer::Bindless) | uint32_t(TextureConsumer::Compute)));
             assert(pending[1].consumers == uint32_t(TextureConsumer::UI));
         }
+        assert(!texture_ready_for_publication({}, pending));
+        assert(texture_ready_for_publication(textures[0], pending) == !deferred);
         assert(wait_for_uploads(device,pool,vk,pending));
+        assert(texture_ready_for_publication(textures[0], pending));
+        assert(texture_ready_for_publication(textures[1], pending, textures[0].generation));
+        assert(!texture_ready_for_publication(textures[1], pending, textures[1].generation));
+        assert(!texture_ready_for_publication(textures[0], pending, textures[1].generation));
         assert(waits==(deferred?1u:4u) && waited_fences==4 && pending.empty());
         for(auto& texture:textures) destroy_texture(device,vk,texture);
     }
