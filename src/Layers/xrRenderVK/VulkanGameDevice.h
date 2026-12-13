@@ -31,6 +31,7 @@
 #include "VulkanUIShader.h"
 #include "VulkanWindowDevice.h"
 #include "WaterTargets.h"
+#include "WaterWaves.h"
 #include "GpuParticleRuntime.h"
 #include "GpuParticleDiagnostics.h"
 #include "FrameBufferPool.h"
@@ -65,6 +66,7 @@ class VulkanGameDevice
 {
   public:
     bool initialize(SDL_Window *window, VkExtent2D extent, std::string &error);
+    WaterWaves& waves() { return waves_; }
     void begin_frame();
     FrameMemoryUsage frame_memory()
     {
@@ -443,6 +445,7 @@ class VulkanGameDevice
     uint32_t temporal_sample_index_{};
     bool temporal_jitter_active_{};
     bool temporal_jitter_uses_fsr_{};
+    WaterWaves waves_;
     WaterTargets water_targets_;
     uint32_t water_mode_requested_{};
     WaterTargets ui_snapshot_targets_;

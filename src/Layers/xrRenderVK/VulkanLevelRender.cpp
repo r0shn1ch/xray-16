@@ -2149,8 +2149,21 @@ void VulkanLevelRender::level_Load(IReader *reader)
         level_.model_count(), textures_->resident_count());
 }
 
+bool VulkanLevelRender::WantsWaterContacts() const
+{
+    return game_device_ && game_device_->waves().enabled();
+}
+
+void VulkanLevelRender::WaterContact(const Fvector& position, float power)
+{
+    if (game_device_)
+        game_device_->waves().contact(position.x, position.y, position.z, power);
+}
+
 void VulkanLevelRender::level_Unload()
 {
+    if (game_device_)
+        game_device_->waves().reset();
     if (textures_)
         textures_->end_level_requests();
     last_camera_sector_ = IRender_Sector::INVALID_SECTOR_ID;

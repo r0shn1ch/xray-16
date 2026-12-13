@@ -2418,6 +2418,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             Device.dwFrame, sun_uniform.ambient_color[0], sun_uniform.ambient_color[1], sun_uniform.ambient_color[2],
             sun_uniform.hemi_color[0], sun_uniform.hemi_color[1], sun_uniform.hemi_color[2], light.color[0],
             light.color[1], light.color[2], weather_set_ ? "weather" : "plain", sun_uniform.options[1]);
+    waves_.update(render_world && current_level_ && current_level_->reflection_surface_count(),
+        Device.vCameraPosition.x, Device.vCameraPosition.z, Device.fTimeDelta, Device.Paused());
     WaterSceneUniform water_uniform{};
     bool vsm_ready = false;
     {

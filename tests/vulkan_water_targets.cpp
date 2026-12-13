@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/WaterTargets.h"
-#include "src/Layers/xrRenderVK/WaterWaveField.h"
+#include "src/Include/xrRender/WaterContactEffect.h"
+#include "src/Layers/xrRenderVK/WaterWaves.h"
 #include "src/Layers/xrRenderVK/WaterReflectionMath.h"
 #include "src/Layers/xrRenderVK/ReceiverBounds.h"
 #include "vulkan_mock_device.h"
@@ -213,6 +214,39 @@ void test_visibility()
 
 int main()
 {
+    {
+        using Kind = WaterStepHit;
+        struct Hit { float range; Kind kind; };
+        const auto step = [](std::initializer_list<Hit> hits) {
+            return water_step_surface(hits, 1.f, 0.15f, [](Hit h) { return h.kind; });
+        };
+        assert(step({{1.1f, Kind::Liquid}, {1.05f, Kind::Solid}}) < 0);
+        assert(step({{1.05f, Kind::Solid}, {1.1f, Kind::Liquid}}) < 0);
+        assert(step({{1.1f, Kind::Solid}}) < 0);
+        assert(step({{1.2f, Kind::Liquid}}) < 0);
+        assert(step({{0.6f, Kind::Liquid}, {0.8f, Kind::Solid}}) < 0);
+        assert(step({{1.05f, Kind::Solid}, {0.6f, Kind::Liquid}, {0.8f, Kind::Ignore}}) == 0.6f);
+        assert(step({{0.2f, Kind::Liquid}, {0.9f, Kind::Liquid}}) == 0.9f);
+    }
+    {
+        WaterWaves waves;
+        waves.update(true, 0, 0, 0, false);
+        waves.contact(0, 2, 0, 0.6f);
+        waves.contact(2, 5, 0, 0.3f);
+        waves.contact(12, 8, 0, 1);
+        waves.update(true, 0, 0, 0, false);
+        assert(waves.field(2)->sample(0, 0)->velocity == -0.6f);
+        assert(!waves.field(5)->sample(0, 0)->velocity);
+        assert(waves.field(5)->sample(2, 0)->velocity == -0.3f);
+        assert(!waves.field(8));
+        waves.contact(1, 2, 0, 1);
+        waves.update(true, 0, 0, 1, true);
+        waves.update(true, 0, 0, WaterWaveField::step, false);
+        assert(!waves.field(2)->sample(1, 0)->velocity);
+        assert(waves.field(2)->sample(0, 0)->height < 0.f);
+        waves.update(false, 0, 0, 0, false);
+        assert(!waves.enabled() && !waves.field(2));
+    }
     {
         WaterWaveField field;
         assert(field.center(1, 0, 0, 0) && field.impulse(0, 0, 1));
