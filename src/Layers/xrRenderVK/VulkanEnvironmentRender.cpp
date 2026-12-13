@@ -129,13 +129,7 @@ void VulkanEnvironmentRender::Copy(IEnvironmentRender& source)
     if (&source == this) return;
     const auto& other = static_cast<VulkanEnvironmentRender&>(source);
     Clear();
-    sky_a_ = other.sky_a_;
-    sky_b_ = other.sky_b_;
-    environment_a_ = other.environment_a_;
-    environment_b_ = other.environment_b_;
-    clouds_a_ = other.clouds_a_;
-    clouds_b_ = other.clouds_b_;
-    blend_ = other.blend_;
+    weather_ = other.weather_;
 }
 
 void VulkanEnvironmentRender::OnDeviceCreate() { particles_.load(); }
@@ -147,8 +141,7 @@ void VulkanEnvironmentRender::Clear()
         R_ASSERT2(device_.wait_idle(), "weather descriptor release requires idle GPU frames");
         device_.deferred().release_gbuffer(weather_set_);
     }
-    sky_a_ = sky_b_ = environment_a_ = environment_b_ = clouds_a_ = clouds_b_ = VK_NULL_HANDLE;
-    blend_ = 0.f;
+    weather_ = {};
     weather_error_reported_ = false;
 }
 
@@ -157,64 +150,47 @@ void VulkanEnvironmentRender::lerp(CEnvDescriptorMixer& current,
 {
     const auto* first = static_cast<const VulkanEnvDescriptorRender*>(a);
     const auto* second = static_cast<const VulkanEnvDescriptorRender*>(b);
-    if (weather_set_ && (!first || !second || sky_a_ != first->sky() ||
-        sky_b_ != second->sky() ||
-        environment_a_ != first->sky_environment() ||
-        environment_b_ != second->sky_environment() ||
-        clouds_a_ != first->clouds() ||
-        clouds_b_ != second->clouds()))
+    if (!weather_.select({first ? first->sky() : VK_NULL_HANDLE, second ? second->sky() : VK_NULL_HANDLE,
+            first ? first->clouds() : VK_NULL_HANDLE, second ? second->clouds() : VK_NULL_HANDLE,
+            first ? first->sky_environment() : VK_NULL_HANDLE, second ? second->sky_environment() : VK_NULL_HANDLE},
+            current.weight))
+        return;
+
+    weather_error_reported_ = false;
+    if (weather_set_)
     {
         R_ASSERT2(device_.wait_idle(), "weather texture change requires idle GPU frames");
         device_.deferred().release_gbuffer(weather_set_);
     }
-    if (sky_a_ != (first ? first->sky() : VK_NULL_HANDLE) ||
-        sky_b_ != (second ? second->sky() : VK_NULL_HANDLE) ||
-        environment_a_ != (first ? first->sky_environment() : VK_NULL_HANDLE) ||
-        environment_b_ != (second ? second->sky_environment() : VK_NULL_HANDLE) ||
-        clouds_a_ != (first ? first->clouds() : VK_NULL_HANDLE) ||
-        clouds_b_ != (second ? second->clouds() : VK_NULL_HANDLE))
-        weather_error_reported_ = false;
-    sky_a_ = first ? first->sky() : VK_NULL_HANDLE;
-    sky_b_ = second ? second->sky() : VK_NULL_HANDLE;
-    environment_a_ = first ? first->sky_environment() : VK_NULL_HANDLE;
-    environment_b_ = second ? second->sky_environment() : VK_NULL_HANDLE;
-    clouds_a_ = first ? first->clouds() : VK_NULL_HANDLE;
-    clouds_b_ = second ? second->clouds() : VK_NULL_HANDLE;
-    blend_ = current.weight;
 }
 
 void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
 {
+    const auto& weather_views = weather_.views;
+    const auto& [sky_a, sky_b, clouds_a, clouds_b, environment_a, environment_b] = weather_views;
     if (!weather_set_)
     {
         std::string error;
-        // Some weather packs omit the separate environment cube. The sky
-        // cube has the same Vulkan image type and remains a valid fallback.
-        const VkImageView weather_views[]{sky_a_, sky_b_, clouds_a_, clouds_b_,
-            environment_a_ ? environment_a_ : sky_a_, environment_b_ ? environment_b_ : sky_b_};
         std::array<ShaderImageShape, 6> weather_shapes{};
         for (size_t index = 0; index < weather_shapes.size(); ++index)
             device_.textures().image_shape(weather_views[index], weather_shapes[index]);
-        if (!device_.deferred().weather_set(sky_a_, sky_b_, clouds_a_, clouds_b_,
-                weather_views[4], weather_views[5],
+        if (!device_.deferred().weather_set(sky_a, sky_b, clouds_a, clouds_b,
+                environment_a, environment_b,
                 device_.textures().sampler(), weather_set_, weather_shapes, error))
         {
             // Some weather presets omit textures. Retain the ordinary deferred
             // lighting path and report the asset error once per preset.
             if (!weather_error_reported_)
                 Msg("! [renderer-vulkan] weather: %s sky-a=%d sky-b=%d clouds-a=%d clouds-b=%d",
-                    error.c_str(), sky_a_ != VK_NULL_HANDLE, sky_b_ != VK_NULL_HANDLE,
-                    clouds_a_ != VK_NULL_HANDLE, clouds_b_ != VK_NULL_HANDLE);
+                    error.c_str(), sky_a != VK_NULL_HANDLE, sky_b != VK_NULL_HANDLE,
+                    clouds_a != VK_NULL_HANDLE, clouds_b != VK_NULL_HANDLE);
             weather_error_reported_ = true;
             return;
         }
         lighting_.shared_textures = 0;
-        if (sky_a_ == sky_b_) lighting_.shared_textures |= WeatherLighting::SharedSky;
-        if (clouds_a_ == clouds_b_) lighting_.shared_textures |= WeatherLighting::SharedClouds;
-        if (weather_views[4] == weather_views[5]) lighting_.shared_textures |= WeatherLighting::SharedEnvironment;
-        Msg("[renderer-vulkan] lighting.environment cube-a=%d cube-b=%d sky-fallback-a=%d sky-fallback-b=%d",
-            environment_a_ != VK_NULL_HANDLE, environment_b_ != VK_NULL_HANDLE,
-            environment_a_ == VK_NULL_HANDLE, environment_b_ == VK_NULL_HANDLE);
+        if (sky_a == sky_b) lighting_.shared_textures |= WeatherLighting::SharedSky;
+        if (clouds_a == clouds_b) lighting_.shared_textures |= WeatherLighting::SharedClouds;
+        if (environment_a == environment_b) lighting_.shared_textures |= WeatherLighting::SharedEnvironment;
     }
     Fmatrix inverse;
     // The full view-projection contains perspective; Fmatrix::invert only
@@ -244,7 +220,7 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
     const float fog_color[]{current.fog_color.x, current.fog_color.y, current.fog_color.z};
     set_weather_fog(lighting_.ray_base, lighting_.ray_dx, lighting_.ray_dy,
         fog_color, current.fog_near, current.fog_far, current.far_plane);
-    lighting_.sun_color_blend[3] = blend_;
+    lighting_.sun_color_blend[3] = weather_.blend;
     lighting_.sky_color[0] = current.sky_color.x;
     lighting_.sky_color[1] = current.sky_color.y;
     lighting_.sky_color[2] = current.sky_color.z;
@@ -263,8 +239,8 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
         Msg("[renderer-vulkan] weather.frame frame=%u sky=(%.3f,%.3f,%.3f) cloud-alpha=%.3f cloud-planar=1 cloud-angle=%.3f shared-textures=%u sky-a=%d sky-b=%d",
             Device.dwFrame, lighting_.sky_color[0], lighting_.sky_color[1],
             lighting_.sky_color[2], current.clouds_color.w, cloud_rotation,
-            lighting_.shared_textures, sky_a_ != VK_NULL_HANDLE,
-            sky_b_ != VK_NULL_HANDLE);
+            lighting_.shared_textures, sky_a != VK_NULL_HANDLE,
+            sky_b != VK_NULL_HANDLE);
     device_.queue_weather(weather_set_, lighting_, fog_color, current.fog_near, current.fog_far);
 }
 

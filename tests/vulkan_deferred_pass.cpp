@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DeferredPass.h"
+#include "src/Layers/xrRenderVK/WeatherTextures.h"
 #include "src/Layers/xrRenderVK/TextureUpload.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
@@ -1086,6 +1087,23 @@ int main()
     assert(deferred.weather_set(handle<VkImageView>(60), handle<VkImageView>(61), handle<VkImageView>(62),
                                 handle<VkImageView>(63), handle<VkImageView>(64), handle<VkImageView>(65), sampler,
                                 weather_set, weather_shapes, error));
+    {
+        WeatherTextures selection;
+        std::array<VkImageView, 6> views{handle<VkImageView>(60), handle<VkImageView>(61),
+            handle<VkImageView>(62), handle<VkImageView>(63)};
+        assert(selection.select(views, 0.f));
+        const auto recorded = selection.views;
+        assert(!selection.select(views, 0.5f) && selection.blend == 0.5f);
+        views[4] = views[0];
+        assert(!selection.select(views, 1.f) && selection.blend == 1.f);
+        for (size_t i = 0; i < views.size(); ++i)
+        {
+            views[i] = handle<VkImageView>(70 + i);
+            assert(selection.select(views, 0.f));
+            assert(!selection.select(views, 0.25f));
+        }
+        assert(recorded[0] == handle<VkImageView>(60) && recorded[4] == recorded[0]);
+    }
     WeatherLighting weather{};
     assert(deferred.record_lighting(hud_frame, gbuffer, environment_light, weather_set, &weather));
     assert(bound_pipeline == handle<VkPipeline>(105) && weather_bind && weather_push);
