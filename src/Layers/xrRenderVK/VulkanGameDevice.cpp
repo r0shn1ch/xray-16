@@ -2592,6 +2592,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     HiZFrameStatus hiz_status;
     hiz_status.invalid_projection = !motion_.current_view_valid();
     hiz_.begin_view(level.revision(), !hiz_status.invalid_projection && render_world);
+    // Invalidate only the previous pyramid. The current frame can still
+    // rebuild it, even after a missing mask or an intervening UI submission.
+    if (!history_.hiz_matches(window_.frame().submission_serial()))
+        hiz_.reset_history();
     hiz_status.eligible = render_world && scene_visibility_ && level.has_cluster_visibility() && hiz_.ready();
     hiz_status.missing_history = !hiz_.history_valid() || !motion_.history_valid();
     hiz_status.unsafe_history = hiz_.history_valid() && !hiz_.previous_view_is_dynamic_safe();

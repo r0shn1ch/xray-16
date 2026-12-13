@@ -41,6 +41,12 @@ public:
         return true;
     }
 
+    bool hiz_matches(uint64_t previous) const
+    {
+        return previous && written(HistorySource::Camera) == previous &&
+            written(HistorySource::MotionMask) == previous && written(HistorySource::HiZ) == previous;
+    }
+
     void invalidate() { writes_ = {}; }
     uint64_t generation() const { return generation_; }
     uint64_t written(HistorySource source) const { return writes_[static_cast<unsigned>(source)]; }

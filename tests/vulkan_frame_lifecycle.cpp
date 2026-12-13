@@ -471,6 +471,18 @@ int main()
         change([](auto& k) { k.motion = VK_FORMAT_R16G16B16A16_SFLOAT; });
         change([](auto& k) { k.projection[0] = 2.f; });
         assert(history.begin(key, true));
+        assert(!history.hiz_matches(0));
+        history.publish(HistorySource::Camera, 7);
+        history.publish(HistorySource::HiZ, 7);
+        assert(!history.hiz_matches(7));
+        history.publish(HistorySource::MotionMask, 6);
+        assert(!history.hiz_matches(7));
+        history.publish(HistorySource::MotionMask, 7);
+        assert(history.hiz_matches(7) && !history.hiz_matches(8));
+        history.publish(HistorySource::Camera, 8);
+        assert(!history.hiz_matches(7) && !history.hiz_matches(8));
+        history.invalidate();
+        assert(!history.hiz_matches(7));
     }
     bool surface_lost = false;
     FrameStatus status = FrameStatus::Presented;
