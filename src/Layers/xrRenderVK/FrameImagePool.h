@@ -61,6 +61,7 @@ public:
     // Borrowed while the image remains acquired; some native images cannot be wrapped.
     nvrhi::ITexture* nvrhi_texture(VkImage image) const;
     bool release(VkImage image);
+    VkDeviceSize trim(const MemoryForecast& forecast, const MemoryBudget& budget);
     void tick();
     void reset();
 

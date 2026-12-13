@@ -3808,7 +3808,10 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         old_frame.presentation_extent(), extent, preselect_msaa ? selected_msaa.samples : previous_samples);
     const auto budget = window_.physical().memory_budget();
     if (!forecast.fits(budget))
-        Msg("[renderer-vulkan] frame resize may exceed the current memory budget");
+    {
+        old_frame.image_pool().trim(forecast, budget);
+        frame_buffer_pool_.trim();
+    }
     release_visibility_gbuffer();
     for (auto& target : visibility_targets_)
         release_visibility_targets(target);
@@ -3856,6 +3859,9 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     water_targets_.destroy();
     targets_.destroy();
     rain_shadows_.destroy();
+    // The budget may change while views and framebuffers are retired.
+    // Recheck before allocating replacement images. Live leases stay intact.
+    old_frame.image_pool().trim(forecast, window_.physical().memory_budget());
 #if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
     const auto recreate = [&] { return replace_surface ? window_.recreate_surface(extent, scene_extent, error) :
         window_.recreate_frame(extent, scene_extent, error); };

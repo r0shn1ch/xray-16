@@ -326,6 +326,29 @@ void FrameImagePool::destroy(Entry& entry)
         vk_.free_memory(device_, entry.memory, nullptr);
 }
 
+VkDeviceSize FrameImagePool::trim(const MemoryForecast& forecast, const MemoryBudget& budget)
+{
+    VkDeviceSize freed = 0;
+    for (uint32_t heap = 0; heap < budget.size(); ++heap)
+    {
+        auto remaining = forecast.deficit(budget, heap);
+        while (remaining)
+        {
+            auto oldest = entries_.end();
+            for (auto it = entries_.begin(); it != entries_.end(); ++it)
+                if (!it->in_use && it->heap == heap &&
+                    (oldest == entries_.end() || it->last_used < oldest->last_used))
+                    oldest = it;
+            if (oldest == entries_.end()) break;
+            remaining -= (std::min)(remaining, oldest->allocation);
+            freed += oldest->allocation;
+            destroy(*oldest);
+            entries_.erase(oldest);
+        }
+    }
+    return freed;
+}
+
 void FrameImagePool::tick()
 {
     ++frame_;

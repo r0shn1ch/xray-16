@@ -31,6 +31,7 @@ public:
         resources_.visit_idle([&](const BufferResource& buffer) { bytes += buffer.size(); });
         return bytes;
     }
+    bool trim() { return resources_.evict_idle(); }
     void tick();
     void reset();
 

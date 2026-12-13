@@ -150,6 +150,12 @@ int main()
     assert(pool.acquire(sampled, recovered, error));
     assert(freed == freed_before_pressure + 2);
     assert(pool.release(second) && pool.release(incompatible) && pool.release(exact));
+    assert(pool.trim(forecast, {}) == 0);
+    assert(pool.trim(forecast, budget) == 4096);
+    assert(pool.usage().idle_images == 8192);
+    forecast.add(0, 16384, 256);
+    assert(pool.trim(forecast, budget) == 8192 && pool.usage().idle_images == 0);
+    assert(pool.release(recovered));
 
     pool.reset();
     memory.memoryTypeCount = 2;
