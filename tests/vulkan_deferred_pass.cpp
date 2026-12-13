@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DeferredPass.h"
+#include "src/Layers/xrRenderVK/TextureUpload.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
 #include "src/Layers/xrRenderVK/GameShaderResources.h"
@@ -983,12 +984,22 @@ int main()
     assert(deferred.material(albedo, sampler, material, error));
     assert(material == updated_material && descriptor_updates == 1 && updated_albedo == albedo &&
            updated_sampler == sampler);
+    std::vector<PendingTextureUpload> pending_images(2);
+    pending_images[0].view = albedo;
+    pending_images[1].view = handle<VkImageView>(9999);
+    deferred.track_uploads(&pending_images);
     assert(!deferred.prepare_particle_gbuffer());
     assert(!deferred.particle_gbuffer_set(material));
     assert(deferred.prepare_particle_gbuffer());
     assert(deferred.particle_gbuffer_set(material) == handle<VkDescriptorSet>(48));
     assert(deferred.particle_gbuffer_set(material) == handle<VkDescriptorSet>(48));
     assert(descriptor_updates == 2);
+    assert(!pending_images[0].prefetch && pending_images[1].prefetch);
+    assert(pending_images[0].consumers == uint32_t(TextureConsumer::Material));
+    deferred.require_material(material, true);
+    assert((pending_images[0].consumers & uint32_t(TextureConsumer::Bindless)) != 0);
+    assert(pending_images[1].prefetch);
+    deferred.track_uploads(nullptr);
     expected_surface.bump_mode = 3.f;
     expected_surface.detail_normal = 2.f;
     expected_surface.material = 2.f;

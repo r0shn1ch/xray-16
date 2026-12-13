@@ -837,6 +837,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         device, physical.memory, buffer_upload_.buffer, ui_pass_,
         {[this](VkDescriptorSet set) { return textures_.retain_ui(set, ui_pass_); },
          [this](VkDescriptorSet set) { retired_.defer([this, set] { textures_.release_ui(set, ui_pass_); }); }});
+    textures_.track_material_reads(deferred_);
     deferred_.set_frame_ready([this](uint32_t slot) { collect_retired(slot); });
     if (mobile_vulkan_quality.particle_draw_percent == 100 &&
         Core.Params && strstr(Core.Params, "-vk-gpu-particles-draw") &&

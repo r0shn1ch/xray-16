@@ -57,6 +57,7 @@ struct UploadedTexture
     VkDeviceMemory memory = VK_NULL_HANDLE;
     nvrhi::TextureHandle nvrhi_texture;
     VkDeviceSize required_bytes = 0;
+    uint64_t generation{};
 };
 
 struct TextureStagingBuffer
@@ -77,12 +78,36 @@ struct TextureStagingCache
     std::array<TextureStagingBuffer, capacities.size()> idle;
 };
 
+enum class TextureConsumer : uint32_t
+{
+    Material = 1, Bindless = 2, UI = 4, Compute = 8, Environment = 16
+};
+
 // Keep staging and commands alive until the submission fence signals.
 struct PendingTextureUpload
 {
     TextureStagingBuffer staging;
     VkCommandBuffer command = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
+    VkImage image{};
+    VkImageView view{};
+    uint64_t generation{};
+    VkPipelineStageFlags first_read{};
+    uint32_t consumers{};
+    bool prefetch{true};
+
+    bool matches(const UploadedTexture& texture) const
+    {
+        return generation && generation == texture.generation && image == texture.image && view == texture.view;
+    }
+    void request(TextureConsumer consumer, VkPipelineStageFlags stages, bool required)
+    {
+        consumers |= static_cast<uint32_t>(consumer);
+        // Graphics and compute can be independent first readers on separate queues.
+        first_read |= stages;
+        if (required)
+            prefetch = false;
+    }
 };
 
 // Reused by one persistent dynamic image (currently each OGM frame slot).

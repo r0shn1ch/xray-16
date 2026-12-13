@@ -37,6 +37,28 @@ int main() {
         for(auto& texture:textures)
             assert(upload_texture(device,queue,pool,memory,vk,data,texture,pending,states,error));
         assert(waits==(deferred?0u:4u) && pending.size()==(deferred?4u:0u));
+        if (deferred)
+        {
+            for (size_t i = 0; i < pending.size(); ++i)
+            {
+                assert(pending[i].matches(textures[i]) && pending[i].prefetch);
+                auto stale = textures[i];
+                stale.generation = textures[(i + 1) % textures.size()].generation;
+                assert(!pending[i].matches(stale));
+            }
+            pending[0].request(TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
+            assert(pending[0].prefetch);
+            pending[0].request(TextureConsumer::Bindless, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, true);
+            pending[0].request(TextureConsumer::Compute, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, true);
+            pending[0].request(TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
+            pending[1].request(TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, true);
+            assert(!pending[0].prefetch && !pending[1].prefetch && pending[2].prefetch);
+            assert(pending[0].first_read == (VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
+            assert(pending[0].consumers == (uint32_t(TextureConsumer::Material) |
+                uint32_t(TextureConsumer::Bindless) | uint32_t(TextureConsumer::Compute)));
+            assert(pending[1].consumers == uint32_t(TextureConsumer::UI));
+        }
         assert(wait_for_uploads(device,pool,vk,pending));
         assert(waits==(deferred?1u:4u) && waited_fences==4 && pending.empty());
         for(auto& texture:textures) destroy_texture(device,vk,texture);

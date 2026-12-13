@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "DeferredPass.h"
+#include "TextureUpload.h"
 #include "ClusterVisibility.h"
 #include "VertexInputLocations.h"
 #include "BindlessTextureTable.h"
@@ -627,6 +628,7 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
     sample(batch->material_ms);
     if (!first_instance)
         return false;
+    require_material(material, true);
     const auto pipeline = level_bindless_pipelines_[variant - level_bindless_variants.begin()];
     command_cache_.bind(vk_, frame, pipeline, level_bindless_layout_, vertices, indices, VK_NULL_HANDLE,
         VK_NULL_HANDLE, batch->profile ? &batch->bindings : nullptr);
@@ -1245,8 +1247,30 @@ VkDescriptorSet DeferredPass::particle_gbuffer_set(VkDescriptorSet material) con
     return particle_gbuffer_layout() ? material_descriptor_set(material, &particle_gbuffer_) : VK_NULL_HANDLE;
 }
 
+void DeferredPass::require_material(VkDescriptorSet material, bool bindless) const
+{
+    if (!uploads_ || uploads_->empty() || !material)
+        return;
+    const auto source = material_image_descriptors_.find(material);
+    if (source == material_image_descriptors_.end())
+        return;
+    for (auto& upload : *uploads_)
+    {
+        if (!upload.view)
+            continue;
+        for (const auto& descriptor : source->second)
+            if (descriptor.imageView == upload.view)
+            {
+                upload.request(bindless ? TextureConsumer::Bindless : TextureConsumer::Material,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, true);
+                break;
+            }
+    }
+}
+
 VkDescriptorSet DeferredPass::material_descriptor_set(VkDescriptorSet set, const GamePipeline* pipeline) const
 {
+    require_material(set);
     if (!pipeline || !pipeline->material_layout)
         return set;
     const auto images = material_image_descriptors_.find(set);
@@ -1562,7 +1586,10 @@ VkDescriptorSet DeferredPass::geometry_material(VkDescriptorSet material, const 
 {
     if (pair && pipeline_ref && pipeline_ref->material_ == material &&
         pipeline_ref->material_generation_ == material_generation_)
+    {
+        require_material(material);
         return pipeline_ref->draw_material_;
+    }
     if (pair && !material_image_shapes_match(material, *pair))
     {
         if (failure)
@@ -2841,6 +2868,7 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
             return false;
         const auto pipeline = pose ? water_reflection_skin_ : water_reflection_;
         const auto layout = pose ? skinned_layout_ : geometry_layout_;
+        require_material(material);
         command_cache_.bind(vk_, frame, pipeline, layout, vertices, indices, material);
         command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 0, sizeof(mvp), mvp);
         const float cutoff = alpha_test ? alpha_ref : 0.f;
@@ -2870,6 +2898,7 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
         (indirect_commands && (!vk_.cmd_draw_indexed_indirect || !indirect_draw_count)) ||
         (!indirect_commands && indirect_draw_count))
         return false;
+    if (alpha_test) require_material(material);
     command_cache_.bind(vk_, frame, pipeline, layout, vertices, indices, alpha_test ? material : VK_NULL_HANDLE);
     command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 0,
                         sizeof(mvp), mvp);
@@ -3165,6 +3194,7 @@ bool DeferredPass::record_rain(const FrameRecordingContext& frame, VkBuffer vert
     if (!rain_pipeline_ || !lighting_compatible(frame) || !frame.command_buffer || !frame.extent.width ||
         !frame.extent.height || !vertices || !attributes || !texcoords || !indices || !index_count || !material)
         return false;
+    require_material(material);
     command_cache_.bind(vk_, frame, rain_pipeline_, geometry_layout_, vertices, indices, material, attributes);
     vk_.cmd_bind_vertex_buffers(frame.command_buffer, 2, 1, &texcoords, &texcoord_offset);
     command_cache_.push_draw(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 0, sizeof(mvp), mvp);
@@ -3240,6 +3270,7 @@ bool DeferredPass::record_distortion(const FrameRecordingContext &frame, VkBuffe
     const VkDeviceSize offset = 0;
     vk_.cmd_bind_vertex_buffers(frame.command_buffer, 0, 1, &vertices, &offset);
     vk_.cmd_bind_index_buffer(frame.command_buffer, indices, 0, VK_INDEX_TYPE_UINT32);
+    require_material(material);
     const VkDescriptorSet sets[]{material, water_sets_[frame.image_index]};
     vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, water_layout_, 0, 2, sets, 0,
                                  nullptr);
@@ -3269,6 +3300,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     const VkDeviceSize offset = 0;
     vk_.cmd_bind_vertex_buffers(frame.command_buffer, 0, 1, &vertices, &offset);
     vk_.cmd_bind_index_buffer(frame.command_buffer, indices.buffer, 0, indices.type);
+    require_material(material);
     const VkDescriptorSet sets[]{material, water_sets_[frame.image_index]};
     vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, water_layout_, 0, 2, sets, 0,
                                  nullptr);
@@ -3297,6 +3329,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
 
 void DeferredPass::destroy()
 {
+    uploads_ = nullptr;
     release_water_reflection();
     release_level_bindless();
     invalidate_game_pipeline_refs();

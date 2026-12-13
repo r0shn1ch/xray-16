@@ -9,6 +9,7 @@ extern void android_set_vulkan_stage(const char* stage);
 
 #include <algorithm>
 #include <chrono>
+#include <atomic>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -476,6 +477,10 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     if (vk.create_image_view(device, &view_info, nullptr, &result.view) != VK_SUCCESS)
         return fail("Vulkan texture view creation failed");
 
+    static std::atomic<uint64_t> next_generation{1};
+    upload.generation = result.generation = next_generation.fetch_add(1, std::memory_order_relaxed);
+    upload.image = result.image;
+    upload.view = result.view;
     const auto view_ready = sample_time();
     VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     if (vk.create_fence(device, &fence_info, nullptr, &upload.fence) != VK_SUCCESS)

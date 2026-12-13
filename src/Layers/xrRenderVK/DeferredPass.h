@@ -116,6 +116,7 @@ bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, Vk
 // the opaque scene depth; HUD follows with a fresh depth buffer.
 // Attachments, render-pass transitions and per-frame synchronization belong to
 // the caller.
+struct PendingTextureUpload;
 class DeferredPass
 {
     struct GamePipeline;
@@ -400,6 +401,8 @@ class DeferredPass
     void bind_rain_shadow(VkDescriptorSet set, VkImageView view, VkSampler sampler);
     void bind_ray_visibility(VkDescriptorSet set, VkImageView view, VkSampler sampler);
     void bind_indirect_light(VkDescriptorSet set, VkImageView view, VkSampler sampler);
+    void track_uploads(std::vector<PendingTextureUpload>* uploads) { uploads_ = uploads; }
+    void require_material(VkDescriptorSet material, bool bindless = false) const;
     void set_frame_ready(std::function<void(uint32_t)> callback)
     {
         frame_ready_ = std::move(callback);
@@ -726,6 +729,7 @@ class DeferredPass
         const std::array<uint32_t, SurfaceMaterialTextureCount>& counts, VkDescriptorSet& set) const;
     void free_material_set(VkDescriptorSet set) const;
     ScenePassDispatch vk_{};
+    std::vector<PendingTextureUpload>* uploads_{};
     VkShaderStageFlags game_stage_flags_{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT};
     GamePipelineRequest game_pipeline_request_;
     mutable uint32_t draw_calls_{}, triangles_{};
