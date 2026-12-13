@@ -215,6 +215,32 @@ int main()
 {
     {
         WaterWaveField field;
+        assert(field.center(1, 0, 0, 0) && field.impulse(0, 0, 1));
+        field.advance(10, true);
+        assert(field.sample(0, 0)->velocity == 1);
+        auto fast = field;
+        for (int i = 0; i < 15; ++i) field.advance(1. / 15, false);
+        for (int i = 0; i < 144; ++i) fast.advance(1. / 144, false);
+        assert(std::abs(field.sample(1.75f, 0)->height) > 0.0001f);
+        assert(std::abs(field.sample(3, 0)->height) < 0.00001f);
+        for (size_t i = 0; i < field.cells().size(); ++i)
+        {
+            assert(field.cells()[i].height == fast.cells()[i].height);
+            assert(field.cells()[i].velocity == fast.cells()[i].velocity);
+        }
+        assert(field.center(1, 0, 1, -2));
+        assert(field.sample(1.75f, 0)->height == fast.sample(1.75f, 0)->height);
+        fast.advance(10, false);
+        for (const auto& c : fast.cells()) assert(!c.height && !c.velocity);
+        assert(fast.impulse(-7.875f, 0, 1));
+        fast.advance(WaterWaveField::step, false);
+        assert(fast.sample(-7.875f, 0)->velocity < 0.6f);
+        for (int i = 0; i < 320; ++i) field.advance(WaterWaveField::step, false);
+        for (const auto& c : field.cells())
+            assert(std::abs(c.height) < 0.0001f && std::abs(c.velocity) < 0.001f);
+    }
+    {
+        WaterWaveField field;
         assert(!field.sample(0, 0));
         assert(field.center(1, 3, 0, 0));
         assert(field.impulse(-0.01f, 0.2f, 0.5f));

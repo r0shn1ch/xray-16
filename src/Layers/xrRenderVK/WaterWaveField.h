@@ -17,6 +17,9 @@ public:
     };
     static constexpr int side = 128;
     static constexpr float spacing = 0.125f;
+    static constexpr float speed = 2.f; // metres per second
+    // Five-point 2D Laplacian requires speed * dt / spacing <= 1/sqrt(2).
+    static constexpr double step = 0.5 * spacing / speed;
 
     bool center(uint64_t body, float elevation, float x, float z)
     {
@@ -68,7 +71,56 @@ public:
         return true;
     }
 
+    void advance(double elapsed, bool paused)
+    {
+        if (cells_.empty() || paused || elapsed == 0)
+            return;
+        // Discard stale history when the missing wavefront spans the absorbing band.
+        if (!(elapsed > 0 && elapsed < band * spacing / speed))
+        {
+            std::fill(cells_.begin(), cells_.end(), Cell{});
+            remainder_ = 0;
+            return;
+        }
+        remainder_ += elapsed;
+        while (remainder_ + step * 1.e-10 >= step)
+        {
+            integrate();
+            remainder_ = std::max(0., remainder_ - step);
+        }
+    }
+
 private:
+    static constexpr int band = side / 8;
+    void integrate()
+    {
+        constexpr float dt = static_cast<float>(step);
+        constexpr float k = speed * speed * dt / (spacing * spacing);
+        // Smoothly increase dissipation towards a zero outer ring. Both buffers
+        // may contain shifted impulses, so explicitly overwrite the entire rim.
+        std::fill_n(scratch_.begin(), side, Cell{});
+        std::fill_n(scratch_.end() - side, side, Cell{});
+        for (int j = 1; j < side - 1; ++j)
+        {
+            const int row = j * side;
+            scratch_[row] = scratch_[row + side - 1] = {};
+            const int edge = std::min(j, side - 1 - j);
+            for (int i = 1; i < side - 1; ++i)
+            {
+                const int p = row + i;
+                const auto& c = cells_[p];
+                const float lap = cells_[p - 1].height + cells_[p + 1].height +
+                    cells_[p - side].height + cells_[p + side].height - 4.f * c.height;
+                const int distance = std::min(edge, std::min(i, side - 1 - i));
+                const float t = float(std::max(0, band - distance)) / band;
+                const float absorb = 1.f - t * t * 0.5f;
+                const float v = (c.velocity + k * lap) * (1.f - dt) * absorb;
+                scratch_[p] = { (c.height + dt * v) * absorb, v };
+            }
+        }
+        cells_.swap(scratch_);
+    }
+
     static int index(float position) { return static_cast<int>(std::floor(position / spacing)); }
     std::vector<Cell> cells_, scratch_;
     int left_{}, top_{};
