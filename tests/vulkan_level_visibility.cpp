@@ -40,6 +40,18 @@ int main()
         float current[]{1,0,0,0, 0,1,0,0, 0,0,1,0, .5f,0,0,1};
         float previous[]{1,0,0,0, 0,1,0,0, 0,0,1,0, -.5f,0,0,1};
         float center[]{0,0,.5f};
+        struct Sprite { float position[3]; };
+        const Sprite quad[]{{{-.25f, -.25f, .5f}}, {{.25f, -.25f, .5f}},
+            {{.25f, .25f, .5f}}, {{-.25f, .25f, .5f}}};
+        mask.include_billboards(quad, 4, current);
+        assert((mask.rectangles.front() == HiZExclusions::Rect{61, 17, 89, 33}));
+        mask.pending_particles.push_back({current, 2});
+        mask.pending_particles.push_back({current, 3});
+        mask.cover_particle(previous, 3);
+        mask.cover_particle(current, 2);
+        assert(mask.pending_particles.size() == 1 && mask.pending_particles.front().bucket == 3);
+        mask.reset(100, 50);
+        assert(mask.pending_particles.empty() && mask.rectangles.empty());
         mask.include(center, .25f, current, previous);
         assert(!mask.unknown && mask.rectangles.size() == 1);
         assert((mask.rectangles[0] == HiZExclusions::Rect{11, 17, 89, 33}));

@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "ParticleVisual.h"
+#include "HiZExclusions.h"
 #include "ParticleSprite.h"
 #include "Include/xrRender/WaterContactEffect.h"
 #include "LevelPassGraph.h"
@@ -201,11 +202,12 @@ void VulkanParticleEffect::invalidate_dynamic_occluder_history(uint32_t frame_in
     if (frame_index >= buffers_.size()) return;
     auto& buffers = buffers_[frame_index];
     buffers.dynamic_occluder_ready = false;
+    buffers.gpu_depth = true;
     buffers.dynamic_occluder_index_count = 0;
     buffers.particle_motion_ready = false;
     buffers.particle_motion_index_count = 0;
     buffers.prepared_for_color = false;
-    buffers.particle_frame = 0;
+    buffers.particle_frame = Device.dwFrame;
     buffers.rendered_particle_ids.clear();
     buffers.largest_rendered_id = 0;
     buffers.particle_indices.clear();
@@ -255,15 +257,20 @@ void VulkanParticleEffect::Buffers::build_previous_vertices(const Buffers* previ
 
 bool VulkanParticleEffect::record_dynamic_occluder_mask(const FrameRecordingContext& frame,
     const ObjectVelocityPass& pass, const float (&mvp)[16], const float (&previous_mvp)[16],
-    bool history_valid, bool hud, bool gpu_draw_active)
+    bool history_valid, bool hud, HiZExclusions& exclusions)
 {
-    if (!needs_dynamic_occluder_mask(hud, gpu_draw_active) ||
-        (gpu_draw_active && gpu_draw_compatible())) return true;
+    if (!needs_dynamic_occluder_mask(hud, false)) return true;
     if (frame.frame_index >= buffers_.size()) return false;
     Buffers& buffers = buffers_[frame.frame_index];
-    if (!buffers.dynamic_occluder_ready || !buffers.dynamic_occluder_index_count ||
-        !buffers.vertices.handle() || !buffers.previous_vertices.handle() || !buffers.indices.handle())
-        return false;
+    if (buffers.particle_frame != Device.dwFrame) return false;
+    if (buffers.gpu_depth) return true;
+    if (!buffers.dynamic_occluder_ready || !buffers.dynamic_occluder_index_count) return false;
+    const auto bound_sprites = [&] {
+        exclusions.include_billboards(buffers.vertex_data(), buffers.rendered_particle_ids.size() * 4, mvp);
+        return !exclusions.unknown;
+    };
+    if (!buffers.vertices.handle() || !buffers.previous_vertices.handle() || !buffers.indices.handle())
+        return bound_sprites();
     const Buffers* previous = history_valid ? &buffers_[frame.frame_index ^ 1u] : nullptr;
     if (previous && previous->particle_frame + 1 != Device.dwFrame) previous = nullptr;
     buffers.build_previous_vertices(previous);
@@ -271,7 +278,7 @@ bool VulkanParticleEffect::record_dynamic_occluder_mask(const FrameRecordingCont
     std::string error;
     if (!buffers.previous_vertices.write(0, previous_vertices.data(),
             previous_vertices.size() * sizeof(ParticleHistoryVertex), error))
-        return false;
+        return bound_sprites();
     float base_rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
     if (matrices_.enabled[0])
     {
@@ -280,10 +287,9 @@ bool VulkanParticleEffect::record_dynamic_occluder_mask(const FrameRecordingCont
         for (size_t row = 0; row < 2; ++row)
             std::copy(matrix[row].begin(), matrix[row].end(), base_rows + row * 4);
     }
-    pass.draw_particle_velocity(frame, buffers.vertices.handle(), buffers.previous_vertices.handle(),
+    return pass.draw_particle_velocity(frame, buffers.vertices.handle(), buffers.previous_vertices.handle(),
         buffers.indices.handle(), buffers.dynamic_occluder_index_count, mvp, previous_mvp, material_,
-        float(alpha_ref_) / 255.f, base_rows);
-    return true;
+        float(alpha_ref_) / 255.f, base_rows) || bound_sprites();
 }
 
 bool VulkanParticleEffect::prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass,
@@ -579,6 +585,7 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
             return record_prepared(frame, pass, mvp, buffers, hud, phase);
         buffers.prepared_for_color = false;
         buffers.dynamic_occluder_ready = false;
+        buffers.gpu_depth = false;
         buffers.dynamic_occluder_index_count = 0;
         buffers.particle_motion_ready = false;
         buffers.particle_motion_index_count = 0;
@@ -1119,7 +1126,12 @@ bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const Defer
                 handled = gpu_child_record(*effects_[child.root], *child.effect);
                 drawn.push_back({child.root, child.name, handled});
             }
-            else handled = found->handled;
+            else
+            {
+                handled = found->handled;
+                if (handled && phase == GeometryPhase::OpaqueAndAlphaTest && !hud)
+                    child.effect->invalidate_dynamic_occluder_history(frame.frame_index);
+            }
         }
         if (!handled && !child.effect->record(frame, pass, mvp, right, up, hud, error, phase, false, upload)) return false;
     }
@@ -1198,14 +1210,14 @@ bool VulkanParticleGroup::supports_dynamic_occluder_mask(bool hud, bool gpu_draw
 
 bool VulkanParticleGroup::record_dynamic_occluder_mask(const FrameRecordingContext& frame,
     const ObjectVelocityPass& pass, const float (&mvp)[16], const float (&previous_mvp)[16],
-    bool history_valid, bool hud, bool gpu_draw_active)
+    bool history_valid, bool hud, HiZExclusions& exclusions)
 {
     for (const auto& effect : effects_)
         if (!effect->record_dynamic_occluder_mask(frame, pass, mvp, previous_mvp, history_valid,
-                hud, gpu_draw_active)) return false;
+                hud, exclusions)) return false;
     for (const auto& child : triggered_)
         if (!child.effect->record_dynamic_occluder_mask(frame, pass, mvp, previous_mvp, history_valid,
-                hud, gpu_draw_active)) return false;
+                hud, exclusions)) return false;
     return true;
 }
 

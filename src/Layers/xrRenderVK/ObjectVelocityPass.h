@@ -50,7 +50,7 @@ public:
     void draw_lod(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices,
         uint32_t index_count, uint32_t first_index, const float* mvp,
         VkDescriptorSet material, float alpha_ref, float blend) const;
-    void draw_particle_velocity(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices,
+    bool draw_particle_velocity(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices,
         VkBuffer indices, uint32_t index_count, const float* current_mvp, const float* previous_mvp,
         VkDescriptorSet material, float alpha_ref, const float* base_rows, bool transparent = false) const;
     void end(const FrameRecordingContext& frame) const;

@@ -514,7 +514,7 @@ void ObjectVelocityPass::draw_lod(const FrameRecordingContext& frame, VkBuffer v
     draw_indexed_(frame.command_buffer, index_count, 1, first_index, 0, 0);
 }
 
-void ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& frame, VkBuffer vertices,
+bool ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& frame, VkBuffer vertices,
     VkBuffer previous_vertices, VkBuffer indices, uint32_t index_count, const float* current_mvp,
     const float* previous_mvp, VkDescriptorSet material, float alpha_ref, const float* base_rows,
     bool transparent) const
@@ -522,7 +522,7 @@ void ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& fra
     const VkPipeline particle_pipeline = transparent ? particle_transparent_velocity_pipeline_ : particle_velocity_pipeline_;
     if (!ready() || !particle_pipeline || !frame.command_buffer || !vertices || !previous_vertices ||
         !indices || !index_count || !current_mvp || !previous_mvp || !material)
-        return;
+        return false;
     bind_pipeline_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, particle_pipeline);
     const VkBuffer vertex_buffers[]{vertices, previous_vertices};
     const VkDeviceSize offsets[]{0, 0};
@@ -548,8 +548,9 @@ void ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& fra
     command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         128, sizeof(params), &params);
     if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
-        return;
+        return false;
     draw_indexed_(frame.command_buffer, index_count, 1, 0, 0, 0);
+    return true;
 }
 
 void ObjectVelocityPass::end(const FrameRecordingContext& frame) const

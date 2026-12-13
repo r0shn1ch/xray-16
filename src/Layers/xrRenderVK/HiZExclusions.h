@@ -15,10 +15,62 @@ struct HiZExclusions
     std::vector<Rect> rectangles;
     uint32_t width{}, height{};
     bool unknown{};
+    struct ParticleBucket
+    {
+        const void* draw;
+        uint32_t bucket;
+    };
+    std::vector<ParticleBucket> pending_particles;
+
+    // GPU emitters can diverge from their CPU simulation. Only the matching
+    // velocity draw covers the actual sprites, including newly spawned children.
+    void cover_particle(const void* draw, uint32_t bucket)
+    {
+        const auto found = std::find_if(pending_particles.begin(), pending_particles.end(),
+            [=](const ParticleBucket& entry) { return entry.draw == draw && entry.bucket == bucket; });
+        if (found != pending_particles.end())
+        {
+            *found = pending_particles.back();
+            pending_particles.pop_back();
+        }
+    }
+
+    template<class Vertex>
+    void include_billboards(const Vertex* vertices, size_t count, const float* current)
+    {
+        if (!vertices || !count || count % 4)
+        {
+            unknown = true;
+            return;
+        }
+        float low[3], high[3];
+        for (unsigned axis = 0; axis < 3; ++axis)
+            low[axis] = high[axis] = vertices[0].position[axis];
+        for (size_t i = 0; i < count; ++i)
+            for (unsigned axis = 0; axis < 3; ++axis)
+            {
+                const float value = vertices[i].position[axis];
+                if (!std::isfinite(value))
+                {
+                    unknown = true;
+                    return;
+                }
+                low[axis] = (std::min)(low[axis], value);
+                high[axis] = (std::max)(high[axis], value);
+            }
+        float center[3], extent = 0;
+        for (unsigned axis = 0; axis < 3; ++axis)
+        {
+            center[axis] = low[axis] * .5f + high[axis] * .5f;
+            extent = (std::max)({extent, center[axis] - low[axis], high[axis] - center[axis]});
+        }
+        include(center, extent, current);
+    }
 
     void reset(uint32_t w, uint32_t h)
     {
         rectangles.clear();
+        pending_particles.clear();
         width = w;
         height = h;
         unknown = !w || !h;
