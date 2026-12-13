@@ -32,6 +32,83 @@ struct Device
     VkPhysicalDevice physical{};
     VkDevice device{};
     VkQueue queue{};
+    VkQueryPool traffic{}, times{};
+    PFN_vkReleaseProfilingLockKHR release{};
+    uint32_t timestamp_bits{};
+
+    void setup_profile(uint32_t family)
+    {
+        const auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR>(
+            vkGetInstanceProcAddr(instance, "vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR"));
+        const auto passes = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR>(
+            vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR"));
+        const auto acquire = reinterpret_cast<PFN_vkAcquireProfilingLockKHR>(
+            vkGetDeviceProcAddr(device, "vkAcquireProfilingLockKHR"));
+        const auto unlock = reinterpret_cast<PFN_vkReleaseProfilingLockKHR>(
+            vkGetDeviceProcAddr(device, "vkReleaseProfilingLockKHR"));
+        if (!enumerate || !passes || !acquire || !unlock || !timestamp_bits)
+            throw std::runtime_error("GPU profiling unavailable");
+        uint32_t count{};
+        check(enumerate(physical, family, &count, nullptr, nullptr));
+        std::vector<VkPerformanceCounterKHR> counters(count, {VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_KHR});
+        std::vector<VkPerformanceCounterDescriptionKHR> names(count,
+            {VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_DESCRIPTION_KHR});
+        check(enumerate(physical, family, &count, counters.data(), names.data()));
+        uint32_t indices[]{UINT32_MAX, UINT32_MAX};
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (counters[i].unit != VK_PERFORMANCE_COUNTER_UNIT_BYTES_KHR ||
+                counters[i].storage != VK_PERFORMANCE_COUNTER_STORAGE_UINT64_KHR ||
+                counters[i].scope != VK_PERFORMANCE_COUNTER_SCOPE_COMMAND_KHR) continue;
+            if (!std::strcmp(names[i].name, "GPU_MEMORY_BYTE_READ")) indices[0] = i;
+            if (!std::strcmp(names[i].name, "GPU_MEMORY_BYTE_WRITE")) indices[1] = i;
+        }
+        if (indices[0] == UINT32_MAX || indices[1] == UINT32_MAX)
+            throw std::runtime_error("No recognized external byte counters");
+        VkQueryPoolPerformanceCreateInfoKHR perf{VK_STRUCTURE_TYPE_QUERY_POOL_PERFORMANCE_CREATE_INFO_KHR};
+        perf.queueFamilyIndex = family;
+        perf.counterIndexCount = 2;
+        perf.pCounterIndices = indices;
+        passes(physical, &perf, &count);
+        if (count != 1) throw std::runtime_error("Byte counters require separate passes");
+        VkAcquireProfilingLockInfoKHR lock{VK_STRUCTURE_TYPE_ACQUIRE_PROFILING_LOCK_INFO_KHR};
+        check(acquire(device, &lock));
+        release = unlock;
+        VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        info.queryCount = 2;
+        check(vkCreateQueryPool(device, &info, nullptr, &times));
+        info.pNext = &perf;
+        info.queryType = VK_QUERY_TYPE_PERFORMANCE_QUERY_KHR;
+        info.queryCount = 1;
+        check(vkCreateQueryPool(device, &info, nullptr, &traffic));
+    }
+
+    void reset_profile()
+    {
+        check(vkResetCommandBuffer(command, 0));
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        check(vkBeginCommandBuffer(command, &begin));
+        vkCmdResetQueryPool(command, traffic, 0, 1);
+        vkCmdResetQueryPool(command, times, 0, 2);
+        check(vkEndCommandBuffer(command));
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &command;
+        check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+        check(vkQueueWaitIdle(queue));
+    }
+
+    void report_profile(bool combined, uint32_t readers)
+    {
+        VkPerformanceCounterResultKHR bytes[2]{};
+        uint64_t ticks[2]{};
+        check(vkGetQueryPoolResults(device, traffic, 0, 1, sizeof(bytes), bytes, sizeof(bytes), 0));
+        check(vkGetQueryPoolResults(device, times, 0, 2, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT));
+        const auto elapsed = (ticks[1] - ticks[0]) & (UINT64_MAX >> (64 - timestamp_bits));
+        std::cout << "combined=" << combined << " readers=" << readers << " ticks=" << elapsed
+                  << " read=" << bytes[0].uint64 << " write=" << bytes[1].uint64 << std::endl;
+    }
     VkCommandPool pool{};
     VkCommandBuffer command{};
     VkBuffer readback{};
@@ -46,6 +123,9 @@ struct Device
             if (readback) vkDestroyBuffer(device, readback, nullptr);
             if (readback_memory) vkFreeMemory(device, readback_memory, nullptr);
             if (pool) vkDestroyCommandPool(device, pool, nullptr);
+            if (traffic) vkDestroyQueryPool(device, traffic, nullptr);
+            if (times) vkDestroyQueryPool(device, times, nullptr);
+            if (release) release(device);
             vkDestroyDevice(device, nullptr);
         }
         if (instance) vkDestroyInstance(instance, nullptr);
@@ -108,6 +188,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         }
     } resources;
     resources.device = vk.device;
+    const VkExtent2D extent = vk.traffic ? VkExtent2D{1920, 1080} : VkExtent2D{2, 2};
     constexpr auto color = VK_FORMAT_R8G8B8A8_UNORM;
     DeferredLight light{};
     light.direction_ambient[1] = -1.f;
@@ -128,7 +209,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         const bool is_depth = i == 3;
         VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         image.imageType = VK_IMAGE_TYPE_2D; image.format = is_depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
-        image.extent = {2, 2, 1}; image.mipLevels = image.arrayLayers = 1;
+        image.extent = {extent.width, extent.height, 1}; image.mipLevels = image.arrayLayers = 1;
         image.samples = VK_SAMPLE_COUNT_1_BIT; image.tiling = VK_IMAGE_TILING_OPTIMAL;
         image.usage = (is_depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | (i < 4 ? VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT : 0);
@@ -150,7 +231,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     }
     VkFramebufferCreateInfo framebuffer{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
     framebuffer.renderPass = resources.pass; framebuffer.attachmentCount = combined ? 5 : 4; framebuffer.pAttachments = resources.views.data();
-    framebuffer.width = framebuffer.height = 2; framebuffer.layers = 1;
+    framebuffer.width = extent.width; framebuffer.height = extent.height; framebuffer.layers = 1;
     check(vkCreateFramebuffer(vk.device, &framebuffer, nullptr, &resources.framebuffer));
     if (!combined)
     {
@@ -174,11 +255,12 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         framebuffer.pAttachments = &resources.views[4];
         check(vkCreateFramebuffer(vk.device, &framebuffer, nullptr, &resources.separate_framebuffer));
     }
+    if (vk.traffic) vk.reset_profile();
     check(vkResetCommandBuffer(vk.command, 0));
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; check(vkBeginCommandBuffer(vk.command, &begin));
     VkClearValue clear[4]{}; clear[0].color = {{.25f, .5f, .75f, 1.f}}; clear[1].color = {{.5f, .5f, 1.f, 1.f}}; clear[3].depthStencil = {.375f, 0};
     VkRenderPassBeginInfo render{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    render.renderPass = resources.pass; render.framebuffer = resources.framebuffer; render.renderArea.extent = {2, 2};
+    render.renderPass = resources.pass; render.framebuffer = resources.framebuffer; render.renderArea.extent = extent;
     render.clearValueCount = 4; render.pClearValues = clear;
 
     VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -266,7 +348,8 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkViewport viewport{0, 0, 2, 2, 0, 1}; VkRect2D scissor{{0, 0}, {2, 2}};
+        VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
+        VkRect2D scissor{{0, 0}, extent};
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
         vp.viewportCount = vp.scissorCount = 1; vp.pViewports = &viewport; vp.pScissors = &scissor;
         VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
@@ -302,6 +385,11 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(vk.command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         0, 0, nullptr, 0, nullptr, 1, &barrier);
+    if (vk.traffic)
+    {
+        vkCmdBeginQuery(vk.command, vk.traffic, 0, 0);
+        vkCmdWriteTimestamp(vk.command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, vk.times, 0);
+    }
     vkCmdBeginRenderPass(vk.command, &render, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, resources.pipelines[0]);
     vkCmdDraw(vk.command, 6, 1, 0, 0);
@@ -324,10 +412,15 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         vkCmdPushConstants(vk.command, resources.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(light), &light);
         vkCmdDraw(vk.command, 3, 1, 0, 0);
     }
-    else if (!GBufferInput::record(commands, vkCmdNextSubpass, vk.command, {2, 2}, resources.pipelines[1],
+    else if (!GBufferInput::record(commands, vkCmdNextSubpass, vk.command, extent, resources.pipelines[1],
             resources.layout, set, VK_NULL_HANDLE, &light, sizeof(light)))
         throw std::runtime_error("input attachment recording failed");
     vkCmdEndRenderPass(vk.command);
+    if (vk.traffic)
+    {
+        vkCmdWriteTimestamp(vk.command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, vk.times, 1);
+        vkCmdEndQuery(vk.command, vk.traffic, 0);
+    }
     barrier.image = resources.images[4];
     barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
@@ -337,6 +430,8 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         0, 0, nullptr, 0, nullptr, 1, &barrier);
     VkBufferImageCopy copy{};
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    // gbuffer_msaa.vert ends at x = -0.2 NDC. Sample both sides of that edge.
+    copy.imageOffset = {int32_t((extent.width * 2 + 2) / 5) - 1, int32_t(extent.height / 2) - 1, 0};
     copy.imageExtent = {2, 2, 1};
     vkCmdCopyImageToBuffer(vk.command, resources.images[4], barrier.newLayout, vk.readback, 1, &copy);
     for (uint32_t i = 0; combined && i < 4; ++i)
@@ -359,10 +454,13 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         0, 1, &host, 0, nullptr, 0, nullptr);
     check(vkEndCommandBuffer(vk.command));
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    VkPerformanceQuerySubmitInfoKHR perf{VK_STRUCTURE_TYPE_PERFORMANCE_QUERY_SUBMIT_INFO_KHR};
+    if (vk.traffic) submit.pNext = &perf;
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &vk.command;
     check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
     check(vkQueueWaitIdle(vk.queue));
+    if (vk.traffic) vk.report_profile(combined, readers);
     check(vkMapMemory(vk.device, vk.readback_memory, 0, 80, 0, &data));
     std::array<uint8_t, 16> pixels{};
     std::memcpy(pixels.data(), data, pixels.size());
@@ -655,7 +753,7 @@ void test_msaa_resolve(Device& vk, uint32_t instance_version, const FrameDispatc
 }
 }
 
-int main(int argc, char** argv)
+int main(int argc, char** argv) try
 {
     test_msaa_policy();
     Device vk;
@@ -696,6 +794,7 @@ int main(int argc, char** argv)
             {
                 vk.physical = devices[index];
                 family = i;
+                vk.timestamp_bits = queues[i].timestampValidBits;
                 break;
             }
         if (vk.physical) break;
@@ -709,7 +808,18 @@ int main(int argc, char** argv)
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
+    const bool profile = argc > 2 && !std::strcmp(argv[2], "--profile");
+    const char* extension = VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME;
+    VkPhysicalDevicePerformanceQueryFeaturesKHR features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR};
+    if (profile)
+    {
+        features.performanceCounterQueryPools = VK_TRUE;
+        device_info.enabledExtensionCount = 1;
+        device_info.ppEnabledExtensionNames = &extension;
+        device_info.pNext = &features;
+    }
     check(vkCreateDevice(vk.physical, &device_info, nullptr, &vk.device));
+    if (profile) vk.setup_profile(family);
     vkGetDeviceQueue(vk.device, family, 0, &vk.queue);
     vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
     VkCommandPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -752,6 +862,14 @@ int main(int argc, char** argv)
     for (uint32_t readers : {0u, uint32_t(GBufferReads::Water), uint32_t(GBufferReads::LocalLights)})
         if (check_input_lighting(vk, dispatch, true, readers) != reference)
             throw std::runtime_error("input attachments changed sampled lighting");
+    if (profile)
+    {
+        // Alternate order after warm-up to expose first-use and clock bias.
+        for (unsigned pair = 0; pair < 10; ++pair)
+            for (bool combined : {bool(pair & 1), !bool(pair & 1)})
+                if (check_input_lighting(vk, dispatch, combined, 0) != reference)
+                    throw std::runtime_error("profiled lighting differs from reference");
+    }
     FrameImagePool image_pool;
     if (!image_pool.initialize(vk.device, vk.memory,
             {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
@@ -826,4 +944,9 @@ int main(int argc, char** argv)
     image_pool.reset();
     test_msaa_resolve(vk, application.apiVersion, dispatch);
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::cerr << e.what() << std::endl;
+    return 1;
 }
