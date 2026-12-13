@@ -1,6 +1,7 @@
 // Level and object geometry share the Vulkan G-buffer vertex layout.
 [[vk::push_constant]] cbuffer Camera {
     float4x4 mvp;
+#if !defined(VK_BINDLESS_LEVEL)
     float4 material_padding[4]; // bytes 64..127 belong to fragment material data
     float4 base_matrix_u;
     float4 base_matrix_v;
@@ -10,7 +11,7 @@
     float4 environment_matrix_v;
     float4 environment_matrix_z;
     float4 object_rotation; // bytes 240..255 never alias material data
-
+#endif
 };
 
 struct Vertex
@@ -54,11 +55,13 @@ struct Fragment
 #endif
 };
 
+#if !defined(VK_BINDLESS_LEVEL)
 float3 rotate_object(float3 value)
 {
     return value + 2.0 * cross(object_rotation.xyz,
         cross(object_rotation.xyz, value) + object_rotation.w * value);
 }
+#endif
 
 float3 finite_normal(float3 value, float3 fallback)
 {
