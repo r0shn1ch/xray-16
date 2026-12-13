@@ -741,6 +741,9 @@ int run_test(int argc, char** argv)
     object_pass.destroy();
     if (mode == "cutout")
     {
+        // This logical device did not enable independent blend.
+        if (enabled_features.independentBlend)
+            throw std::runtime_error("FSR mask compatibility test requires independent blend disabled");
         FsrMaskPass mask;
         if (!mask.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, image_pool, {}, VK_FORMAT_D32_SFLOAT,
                 {vk.depth_view}, vk.cutout_layout, {}, error))

@@ -1,5 +1,6 @@
 #include "xrCore/stdafx.h"
 #include "Fsr3Upscaler.h"
+#include "FsrMaskCapabilities.h"
 #include "DeferredShaderFactory.h"
 #include "ShaderModule.h"
 
@@ -348,6 +349,15 @@ bool Fsr3Upscaler::setup_masks(FrameContext& frame, const std::vector<VkImageVie
     if (!needs_mask_setup())
         return masks_ready_;
     mask_setup_attempted_ = true;
+    const auto format = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
+        get_instance_(instance_, "vkGetPhysicalDeviceFormatProperties"));
+    const auto image = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties>(
+        get_instance_(instance_, "vkGetPhysicalDeviceImageFormatProperties"));
+    if (!supports_fsr_masks(physical_, render_extent_, format, image))
+    {
+        error = "single-channel FSR mask blending unavailable at render resolution";
+        return false;
+    }
     if (!matches_render_extent(frame.extent()) || !image_pool_ || !water || depth.size() != output_images_.size())
     {
         error = "FSR mask inputs do not match render targets";
@@ -747,8 +757,7 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
     dispatch.color = color;
     dispatch.depth = depth;
     dispatch.motionVectors = motion;
-    const auto mask_info = image_info(render_extent_, VK_FORMAT_R8_UNORM,
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    const auto mask_info = image_info(render_extent_, VK_FORMAT_R8_UNORM, FsrMaskUsage);
     if (frame.fsr_reactive)
         dispatch.reactive = ffxGetResourceVK(frame.fsr_reactive,
             ffxGetImageResourceDescriptionVK(frame.fsr_reactive, mask_info), L"XRayReactive",

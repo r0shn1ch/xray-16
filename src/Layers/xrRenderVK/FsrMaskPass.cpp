@@ -1,4 +1,5 @@
 #include "FsrMaskPass.h"
+#include "FsrMaskCapabilities.h"
 #include "LevelModels.h"
 #include "ObjectVelocityShaders.h"
 #include "ShaderModule.h"
@@ -178,7 +179,7 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     image.extent = {extent.width, extent.height, 1};
     image.arrayLayers = image.mipLevels = 1;
     image.samples = VK_SAMPLE_COUNT_1_BIT;
-    image.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    image.usage = FsrMaskUsage;
     sharing.apply(image);
     targets_.resize(depth.size());
     for (size_t i = 0; i < targets_.size(); ++i)
