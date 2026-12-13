@@ -203,6 +203,8 @@ if (XRAY_BUILD_VULKAN_TESTS)
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/SkeletonBones.cpp")
     target_include_directories(vulkan_skeleton_bones_test PRIVATE
         "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+    # The independent level and model decoders use file-local helpers with the same names.
+    set_target_properties(vulkan_slide_windows_test PROPERTIES UNITY_BUILD OFF)
     target_sources(vulkan_slide_windows_test PRIVATE
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/SlidingWindows.cpp"
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ModelGeometry.cpp"
