@@ -64,12 +64,21 @@ private:
     void release(Range range);
 };
 
+// Matrices are borrowed only during the frame's single residency update.
+struct ClusterPageView
+{
+    const float* projection;
+    float scale, w_scale;
+    ClusterPageView(const float* matrix, uint32_t width, uint32_t height);
+    float projected_error(const ClusterLodGroup& group) const;
+};
+
 class ClusterPageCache
 {
 public:
     explicit ClusterPageCache(uint32_t capacity) : pool_(capacity), capacity_(capacity) {}
     bool add(ClusterLodData& data, const uint32_t* indices, std::vector<uint32_t>& roots);
-    void update(uint32_t slot, uint32_t batch, const float* eye, ClusterPageStream& stream);
+    void update(uint32_t slot, uint32_t batch, const std::vector<ClusterPageView>& views, ClusterPageStream& stream);
     bool accept(const ClusterPageStream::Result& result, uint32_t* mapped);
     void publish(uint32_t slot);
 private:

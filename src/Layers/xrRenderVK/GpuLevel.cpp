@@ -2170,14 +2170,13 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
     return true;
 }
 
-void GpuLevel::update_cluster_pages(uint32_t slot) const
+void GpuLevel::update_cluster_pages(uint32_t slot, const std::vector<ClusterPageView>& views) const
 {
     static_assert(FrameContext::FramesInFlight <= 32);
     if (!page_stream_ || slot >= FrameContext::FramesInFlight) return;
-    const float eye[]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
     for (uint32_t i = 0; i < geometry_batches_.size(); ++i)
         if (auto& cache = geometry_batches_[i].cache)
-            cache->update(slot, i, eye, *page_stream_);
+            cache->update(slot, i, views, *page_stream_);
     ClusterPageStream::Result result{};
     while (page_stream_->take(result))
     {
@@ -2332,7 +2331,30 @@ bool GpuLevel::record_reflection(const FrameRecordingContext& frame, const Defer
                 const float dx = sphere[0] - eye[0], dy = sphere[1] - eye[1], dz = sphere[2] - eye[2];
                 const float lod = lod_for_distance(sphere[3], dx * dx + dy * dy + dz * dz);
                 const auto window = select_slide_window(mesh.windows, lod, mesh.index_count);
-                if (window.index_count && !pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.index_buffer(),
+                bool clustered = false;
+                if (page_stream_ && mesh.packed_cluster_indices && window.index_count)
+                {
+                    const auto index = select_slide_window_index(mesh.windows, lod);
+                    const auto* slice = index < mesh.cluster_lod_windows.size() ? &mesh.cluster_lod_windows[index] : nullptr;
+                    const auto& data = slice ? slice->data : mesh.cluster_lod;
+                    const auto base = slice ? slice->first_index : mesh.cluster_first_index;
+                    if (!data.physical_indices.empty())
+                    {
+                        const auto cut = select_cluster_lod(data, frame.extent, projection, nullptr,
+                            {eye[0], eye[1], eye[2]}, Device.fFOV, 0.f, true);
+                        if (cut.disposition == ClusterLodDisposition::UseClusters)
+                        {
+                            for (auto id : cut.clusters)
+                                if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
+                                        data.clusters[id].index_count, projection, mesh.material,
+                                        mesh.mode == SurfaceMode::AlphaTest, data.draw_index(base, id),
+                                        float(mesh.alpha_ref) / 255.f, mesh.first_vertex))
+                                    return false;
+                            clustered = true;
+                        }
+                    }
+                }
+                if (!clustered && window.index_count && !pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.index_buffer(),
                         window.index_count, projection, mesh.material, mesh.mode == SurfaceMode::AlphaTest,
                         mesh.first_index + window.offset, float(mesh.alpha_ref) / 255.f, mesh.first_vertex))
                     return false;
@@ -2437,7 +2459,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                     {
                     const ClusterLodSelection selection = select_cluster_lod(
                         window_cluster->data, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov,
-                        shadow_scale);
+                        shadow_scale, true);
                     if (selection.disposition == ClusterLodDisposition::FullyCulled)
                         cluster_rendered = true;
                     else if (selection.disposition == ClusterLodDisposition::UseClusters)
@@ -2498,7 +2520,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                     {
                         const ClusterLodSelection selection = select_cluster_lod(
                             mesh.cluster_lod, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov,
-                            shadow_scale);
+                            shadow_scale, true);
                         if (selection.disposition == ClusterLodDisposition::FullyCulled)
                         {
                             cluster_rendered = true;

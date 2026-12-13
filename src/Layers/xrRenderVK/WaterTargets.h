@@ -31,6 +31,7 @@ class WaterTargets
 public:
     WaterWaveUpload wave_upload_;
     ~WaterTargets() { destroy(); }
+    VkExtent2D reflection_extent() const { return reflection_extent_; }
     bool initialize(VkPhysicalDevice physical, VkDevice device, VkFormat format, VkExtent2D extent, uint32_t count,
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch,
         const BufferResourceDispatch& buffers, std::string& error, bool refraction_only = false,

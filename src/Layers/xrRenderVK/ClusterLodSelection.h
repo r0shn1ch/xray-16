@@ -3,6 +3,7 @@
 #include "ClusterLodBuilder.h"
 #include "LevelPassGraph.h"
 
+#include <vulkan/vulkan.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -66,7 +67,7 @@ struct ClusterLodSelection
 
 inline ClusterLodSelection select_cluster_lod(const ClusterLodData& lod_data, VkExtent2D extent,
     const float* mvp, const float* world_transform, const std::array<float, 3>& camera, float fov,
-    float orthographic_scale = 0.f)
+    float orthographic_scale = 0.f, bool persistent_capture = false)
 {
     if (!mvp || lod_data.groups.empty() || lod_data.clusters.empty() || !extent.height)
         return {};
@@ -124,6 +125,12 @@ inline ClusterLodSelection select_cluster_lod(const ClusterLodData& lod_data, Vk
         if (group.first_cluster > lod_data.clusters.size() ||
             group.cluster_count > lod_data.clusters.size() - group.first_cluster)
             return {};
+        // A cached mirror may outlive the transfer. Avoid baking a temporary
+        // coarse cut into its background when the original mesh is available.
+        if (persistent_capture && !lod_data.reachable.empty() && !lod_data.reachable[i] &&
+            projected_error(group.center, group.radius, group.error) > target_error_pixels &&
+            cluster_lod_sphere_visible(mvp, group.center, group.radius))
+            return {ClusterLodDisposition::UseOriginalMesh, {}};
         group_errors[i] = projected_error(group.center, group.radius, lod_data.selection_error(i));
     }
     bool use_cluster_geometry = false;

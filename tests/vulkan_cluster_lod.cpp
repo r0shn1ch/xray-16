@@ -112,6 +112,7 @@ int main()
             for (uint32_t j = 0; j < 2; ++j)
             {
                 data.groups[j].center[0] = 100.f * i;
+                data.groups[j].radius = .25f;
                 data.groups[j].error = 1.f;
                 data.groups[j].first_cluster = j;
                 data.groups[j].cluster_count = 1;
@@ -133,7 +134,13 @@ int main()
             while (!stream.take(result)) std::this_thread::yield();
             assert(result.batch == 8 && cache.accept(result, mapped.data()));
         };
-        const float left[]{0, 0, 0}, right[]{100, 0, 0};
+        const float main_view[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        const float mirror[]{1,0,0,0, 0,-1,0,0, 0,0,1,0, -100,0,0,1};
+        const float shadow[]{1,0,0,0, 0,1,0,0, 0,0,1,0, -100,0,0,1};
+        const std::vector<ClusterPageView> left{{main_view, 32, 32}};
+        const std::vector<ClusterPageView> right{{main_view, 32, 32}, {mirror, 64, 64}};
+        assert(left.front().projected_error(models[1].groups[0]) == 0.f);
+        assert(right.back().projected_error(models[1].groups[0]) > 1.f);
         cache.update(0, 8, left, stream);
         receive();
         cache.publish(0);
@@ -143,11 +150,15 @@ int main()
         cache.publish(1);
         assert(!models[0].selection_error(0) && !models[1].selection_error(0));
         assert(mapped[6] == 10 && mapped[models[1].draw_index(200, 1)] == 5);
-        cache.update(0, 8, right, stream);
+        cache.update(0, 8, {{main_view, 32, 32}, {shadow, 64, 64}}, stream);
         receive();
         cache.publish(0);
         assert(!models[0].selection_error(0) && models[1].selection_error(0));
         assert(mapped[models[1].draw_index(200, 0)] == 11);
+        cache.update(1, 8, right, stream);
+        cache.publish(1);
+        assert(models[1].selection_error(0) && mapped[models[1].draw_index(200, 0)] == 11);
+        assert(!models[0].selection_error(0) && mapped[models[0].draw_index(100, 1)] == 4);
     }
     LevelModel mesh = make_wavy_grid(24);
     ClusterLodData lod;
@@ -414,9 +425,13 @@ int main()
         check({2, 3});
         assert(shared.publish_residency({1, 0, 0, 1}));
         check({3, 4});
+        assert(select_cluster_lod(shared, extent, identity, nullptr, near_camera, 60.f, 0.f, true).disposition ==
+            ClusterLodDisposition::UseOriginalMesh);
         assert(shared.publish_residency({0, 1, 1, 1}));
         check({1, 2});
         assert(shared.publish_residency({1, 1, 1, 1}));
+        assert(select_cluster_lod(shared, extent, identity, nullptr, near_camera, 60.f, 0.f, true).clusters ==
+            std::vector<uint32_t>{0});
         check({0});
     }
     const auto near_result = select_cluster_lod(lod, extent, identity, nullptr, near_camera, 60.f);

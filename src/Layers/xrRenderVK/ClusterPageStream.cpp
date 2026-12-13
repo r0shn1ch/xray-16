@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "ClusterPageStream.h"
+#include "ClusterLodSelection.h"
 #include <meshoptimizer.h>
 #include <algorithm>
 
@@ -198,7 +199,28 @@ bool ClusterPageCache::add(ClusterLodData& data, const uint32_t* indices, std::v
     return data.publish_residency(hierarchies_.back().resident);
 }
 
-void ClusterPageCache::update(uint32_t slot, uint32_t batch, const float* eye, ClusterPageStream& stream)
+ClusterPageView::ClusterPageView(const float* matrix, uint32_t width, uint32_t height) : projection(matrix)
+{
+    const auto length = [&](int row) {
+        return std::hypot(matrix[row], matrix[row + 4], matrix[row + 8]);
+    };
+    scale = .5f * std::max(width * length(0), height * length(1));
+    w_scale = length(3);
+}
+
+float ClusterPageView::projected_error(const ClusterLodGroup& group) const
+{
+    if (!cluster_lod_sphere_visible(projection, group.center, group.radius))
+        return 0.f;
+    float w = projection[15];
+    for (unsigned i = 0; i < 3; ++i)
+        w += projection[4 * i + 3] * group.center[i];
+    const float error = scale * group.error / std::max(w - group.radius * w_scale, 0.05f);
+    return std::isfinite(error) && error >= 0.f ? error : FLT_MAX;
+}
+
+void ClusterPageCache::update(uint32_t slot, uint32_t batch, const std::vector<ClusterPageView>& views,
+    ClusterPageStream& stream)
 {
     pool_.complete(slot);
     uint32_t remaining = capacity_;
@@ -212,14 +234,9 @@ void ClusterPageCache::update(uint32_t slot, uint32_t batch, const float* eye, C
         page.readers &= ~(1u << slot);
         page.wanted = false;
         const auto& group = hierarchies_[page.hierarchy].data->groups[page.group];
-        float d2 = 0;
-        for (size_t j = 0; j < 3; ++j)
-        {
-            const float delta = group.center[j] - eye[j];
-            d2 += delta * delta;
-        }
-        const float distance = std::max(std::sqrt(d2) - group.radius, 0.05f);
-        page.priority = std::isfinite(group.error) ? group.error / distance : FLT_MAX;
+        page.priority = 0.f;
+        for (const auto& view : views)
+            page.priority = std::max(page.priority, view.projected_error(group));
     }
     // A refinement's parents must precede it even when bounding spheres
     // project to very different sizes. Equal scores prefer coarser IDs.
@@ -240,7 +257,7 @@ void ClusterPageCache::update(uint32_t slot, uint32_t batch, const float* eye, C
     for (auto id : order_)
     {
         auto& page = pages_[id];
-        if (page.source->count > remaining) continue;
+        if (page.source->count > remaining || page.priority <= 1.f) continue;
         const auto& h = hierarchies_[page.hierarchy];
         const auto& range = h.data->pages[page.group];
         bool eligible = true;

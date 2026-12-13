@@ -70,7 +70,8 @@ class GpuLevel
               PFN_vkGetBufferDeviceAddress get_buffer_address = nullptr,
               PFN_vkGetDeviceProcAddr get_device_proc = nullptr,
               VkDeviceSize max_storage_buffer_range = 0, const PhysicalDevice* physical = nullptr);
-    void update_cluster_pages(uint32_t slot) const;
+    bool streams_cluster_pages() const { return bool(page_stream_); }
+    void update_cluster_pages(uint32_t slot, const std::vector<ClusterPageView>& views) const;
     const std::vector<RayGeometryBatch>& ray_geometry_batches() const { return ray_batches_; }
     // Entries follow the same batch/geometry ordering as the RT metadata.
     const std::vector<std::vector<TextureMatrixSet>>& ray_texture_matrices() const { return ray_texture_matrices_; }
