@@ -34,6 +34,7 @@ bool FrameImageGraph::materialize_images(FrameImagePool& pool, std::string& erro
             return false;
         output.handle = owner->image;
         output.nvrhi_texture = pool.nvrhi_texture(owner->image);
+        output.bytes = pool.allocation_bytes(owner->image);
         output.owner = std::move(owner);
         return true;
     }, error);
@@ -84,7 +85,7 @@ bool FrameImageGraph::materialize_2d_image_views(FrameImagePool& pool, VkDevice 
             failure = "Frame image graph: pooled 2D image view creation failed";
             return false;
         }
-        output = {owner->image, owner, owner->view, pool.nvrhi_texture(owner->image)};
+        output = {owner->image, owner, owner->view, pool.nvrhi_texture(owner->image), pool.allocation_bytes(owner->image)};
         return true;
     }, error);
 }

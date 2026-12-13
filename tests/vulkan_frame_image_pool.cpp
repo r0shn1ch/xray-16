@@ -71,6 +71,7 @@ int main()
     std::string error;
     VkImage first{}, second{}, reused{}, incompatible{};
     assert(pool.acquire(description, first, error, ImageOwner::Shadow));
+    assert(pool.allocation_bytes(first) == 4096);
     assert(pool.usage().shadows == 4096 && !pool.usage().frame);
     assert(pool.acquire(description, second, error) && second != first);
     assert(created == 2 && allocated == 2);

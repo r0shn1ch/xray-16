@@ -3265,7 +3265,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         if (m_exposure_recorder)
         {
             const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-            if (!import_compute_shared_image(m_exposure_image, range, exposure))
+            if (!import_compute_shared_image(m_exposure_image, range, exposure) ||
+                !graph.retain(exposure, FrameImageGraph::Retention::History))
                 return false;
         }
         using SampledPass = FrameRecordingContext::SampledPass;
@@ -3394,6 +3395,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             FrameImageGraph::Resource previous, output, motion = postprocess_motion;
             if (!import_compute_shared_image(m_temporal_images[output_slot ^ 1], scene_range, previous) ||
                 !import_compute_shared_image(m_temporal_images[output_slot], scene_range, output) ||
+                !graph.retain(previous, FrameImageGraph::Retention::History) ||
+                !graph.retain(output, FrameImageGraph::Retention::History) ||
                 (!has_postprocess_motion &&
                     !import_compute_shared_image(m_temporal_motion_images[image_index], scene_range, motion)))
                 return false;

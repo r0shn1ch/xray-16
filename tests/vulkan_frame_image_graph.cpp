@@ -134,6 +134,17 @@ int main()
         FrameImageGraph::BufferResource second_buffer;
         assert(virtual_graph.declare_buffer(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, second_buffer, error));
         assert(virtual_graph.write_buffer(write, second_buffer, BufferUse::ComputeWrite, second_buffer, error));
+        FrameImageGraph::ResourceLifetimes inventory;
+        assert(virtual_graph.retain(second_buffer, FrameImageGraph::Retention::ExternalDescriptor));
+        assert(virtual_graph.compile_resource_lifetimes(inventory, error, [](VkImage native, const VkImageCreateInfo& desc) {
+            assert(!native && desc.extent.width == 4);
+            return VkDeviceSize(256);
+        }));
+        const auto& target = inventory.images[image.index];
+        assert(target.first_write == 0 && target.last_read == 1 && target.bytes == 256 && !target.imported);
+        assert(inventory.buffers[buffer.index].bytes == 64 && inventory.buffers[buffer.index].queues == 1);
+        assert(inventory.buffers[second_buffer.index].external_descriptor);
+        assert(inventory.buffers[second_buffer.index].last_read == xray::render::framegraph::INVALID_INDEX);
         std::weak_ptr<int> staged_buffer;
         unsigned attempts = 0;
         const auto allocate = [&](const FrameImageGraph::BufferDescription& description,
@@ -307,7 +318,12 @@ int main()
         assert(lifetime_graph.write(write, used, ImageUse::StorageWrite, written, error));
         assert(lifetime_graph.read(read, written, ImageUse::Sampled, error));
         FrameImageGraph::ResourceLifetimes lifetimes;
+        assert(lifetime_graph.retain(used, FrameImageGraph::Retention::History));
+        assert(!lifetime_graph.retain(initial, FrameImageGraph::Retention::History));
         assert(lifetime_graph.compile_resource_lifetimes(lifetimes, error));
+        assert(lifetimes.images[used.index].imported && lifetimes.images[used.index].history);
+        assert(lifetimes.images[used.index].queues == 3 && lifetimes.images[used.index].first_write == 0 &&
+            lifetimes.images[used.index].last_read == 1);
         assert((lifetimes.pass_order == std::vector<FrameImageGraph::Pass>{write, read}));
         assert(lifetimes.images[used.index].first_use == 0 && lifetimes.images[used.index].last_use == 1);
         assert(lifetimes.images[unused.index].first_use == xray::render::framegraph::INVALID_INDEX);

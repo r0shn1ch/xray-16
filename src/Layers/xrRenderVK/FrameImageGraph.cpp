@@ -695,6 +695,7 @@ void FrameImageGraph::bind_images(PendingImages& allocations, const ResourceLife
         auto& image = m_images[pending.first];
         image.image = pending.second.handle;
         image.view = pending.second.view;
+        image.allocation_bytes = pending.second.bytes;
         image.nvrhi_texture = pending.second.nvrhi_texture;
         image.allocation = std::move(pending.second.owner);
         image.initial_queue = m_passes[lifetimes.pass_order[lifetimes.images[pending.first].first_use]].queue;
@@ -1154,7 +1155,26 @@ bool FrameImageGraph::validate_transient_usage(std::string& error) const
     return true;
 }
 
-bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, std::string& error) const
+bool FrameImageGraph::retain(Resource resource, Retention reason)
+{
+    if (resource.generation != generation_ || resource.index >= m_images.size() ||
+        resource.version >= m_images[resource.index].versions.size()) return false;
+    auto& image = m_images[resource.index];
+    (reason == Retention::History ? image.history : image.external_descriptor) = true;
+    return true;
+}
+
+bool FrameImageGraph::retain(BufferResource resource, Retention reason)
+{
+    if (resource.generation != generation_ || resource.index >= m_buffers.size() ||
+        resource.version >= m_buffers[resource.index].versions.size()) return false;
+    auto& buffer = m_buffers[resource.index];
+    (reason == Retention::History ? buffer.history : buffer.external_descriptor) = true;
+    return true;
+}
+
+bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, std::string& error,
+    const ImageBytes& image_bytes) const
 {
     ResourceLifetimes compiled;
     std::vector<std::set<Pass>> edges;
@@ -1163,20 +1183,56 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     std::vector<uint32_t> execution_indices(compiled.pass_order.size());
     for (uint32_t index = 0; index < compiled.pass_order.size(); ++index)
         execution_indices[compiled.pass_order[index]] = index;
+    const auto describe = [&](const auto& resource, ResourceInterval& interval)
+    {
+        interval.imported = resource.versions.imported();
+        interval.history = resource.history;
+        interval.external_descriptor = resource.external_descriptor;
+        const auto queue_bit = [&](Pass pass) {
+            const auto queue = uint32_t(m_passes[pass].queue);
+            return queue < 32 ? 1u << queue : 0u;
+        };
+        for (const auto& version : resource.versions)
+        {
+            if (version.producer != framegraph::INVALID_INDEX)
+            {
+                interval.first_write = std::min(interval.first_write, execution_indices[version.producer]);
+                interval.queues |= queue_bit(version.producer);
+            }
+            for (Pass pass : version.readers)
+            {
+                if (interval.last_read == framegraph::INVALID_INDEX || interval.last_read < execution_indices[pass])
+                    interval.last_read = execution_indices[pass];
+                interval.queues |= queue_bit(pass);
+            }
+        }
+    };
     compiled.images.reserve(m_images.size());
     for (const auto& image : m_images)
     {
-        framegraph::ResourceLifetime lifetime;
+        ResourceInterval lifetime;
         if (!framegraph::resource_lifetime(image.versions, execution_indices, lifetime))
         { error = "Frame image graph: resource lifetime references an invalid pass"; return false; }
+        describe(image, lifetime);
+        lifetime.external_descriptor |= lifetime.imported && image.nvrhi_texture != nullptr;
+        lifetime.bytes = image.allocation_bytes;
+        if (!lifetime.bytes && image_bytes)
+        {
+            auto info = image.transient_info;
+            if (info.queueFamilyIndexCount) info.pQueueFamilyIndices = image.sharing_queue_families.data();
+            lifetime.bytes = image_bytes(image.image, info);
+        }
         compiled.images.push_back(lifetime);
     }
     compiled.buffers.reserve(m_buffers.size());
     for (const auto& buffer : m_buffers)
     {
-        framegraph::ResourceLifetime lifetime;
+        ResourceInterval lifetime;
         if (!framegraph::resource_lifetime(buffer.versions, execution_indices, lifetime))
         { error = "Frame image graph: resource lifetime references an invalid pass"; return false; }
+        describe(buffer, lifetime);
+        lifetime.external_descriptor |= lifetime.imported && buffer.nvrhi_buffer != nullptr;
+        lifetime.bytes = buffer.size;
         compiled.buffers.push_back(lifetime);
     }
     lifetimes = std::move(compiled);
