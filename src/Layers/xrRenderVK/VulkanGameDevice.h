@@ -428,6 +428,7 @@ class VulkanGameDevice
     bool temporal_jitter_active_{};
     bool temporal_jitter_uses_fsr_{};
     WaterTargets water_targets_;
+    uint32_t water_mode_requested_{};
     WaterTargets ui_snapshot_targets_;
     SunShadowTargets sun_shadows_;
     SunShadowTargets rain_shadows_;

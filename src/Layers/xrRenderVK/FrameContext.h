@@ -435,6 +435,7 @@ public:
         VkExtent2D requested_extent, std::string& error);
     bool release_swapchain();
     bool wait_idle();
+    bool wait_for_submitted_frames(std::string& error);
     bool prefer_inline_spatial_compute() const;
     bool render_frame(const VkClearColorValue& clear, FrameStatus& status, std::string& error,
         FrameRecorder recorder = nullptr, void* user_data = nullptr,

@@ -1193,6 +1193,9 @@ bool VulkanGameDevice::create_water_sets(std::string& error)
                 targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
                 water_targets_.uniform(i), error, water_targets_.reflection_image()))
             return false;
+    // Remember the request even on fallback, so an allocation failure does
+    // not cause a retry on every frame.
+    water_mode_requested_ = water_reflections_mode;
     Msg("[renderer-vulkan] water.reflections mode=%s", water_targets_.reflection_pass() ? "advanced" : "basic");
     error.clear();
     return true;
@@ -2025,6 +2028,11 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     std::copy_n(render_mvp, 16, scene_mvp_.begin());
     ui_error_.clear();
     model_error_.clear();
+    if (water_mode_requested_ != water_reflections_mode)
+    {
+        if (!window_.frame().wait_for_submitted_frames(error) || !create_water_sets(error))
+            return false;
+    }
     if (!update_rain_shadow_resolution(error))
         return false;
     if (!refresh_color_maps(error))

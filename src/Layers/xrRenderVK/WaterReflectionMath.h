@@ -4,9 +4,66 @@
 #include <array>
 #include <cstdint>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 namespace xray::render::vulkan
 {
+// Score each plane once, combining visible level sections at the same elevation.
+// A hidden plane can retain a cached image but must never trigger a capture.
+struct ReflectionPlane
+{
+    float height{};
+    bool visible{};
+};
+
+class ReflectionPlanes
+{
+    struct Candidate { float height, score; };
+    std::vector<Candidate> planes_;
+    std::optional<Candidate> hidden_;
+    std::optional<float> previous_;
+
+    bool better(const Candidate& a, const Candidate& b) const
+    {
+        return a.score > b.score || (a.score == b.score && previous_ && a.height == *previous_);
+    }
+
+public:
+    explicit ReflectionPlanes(std::optional<float> previous) : previous_(previous) {}
+
+    void add(float low, float high, float score, bool visible)
+    {
+        if (!(high - low < .24f) || !(score > 0.f)) return;
+        const Candidate candidate{(low + high) * .5f, score};
+        if (!visible)
+        {
+            if (!hidden_ || better(candidate, *hidden_)) hidden_ = candidate;
+            return;
+        }
+        for (auto& plane : planes_)
+            if (plane.height == candidate.height)
+            {
+                plane.score += score;
+                return;
+            }
+        planes_.push_back(candidate);
+    }
+
+    std::optional<ReflectionPlane> select() const
+    {
+        if (planes_.empty())
+        {
+            if (hidden_) return ReflectionPlane{hidden_->height, false};
+            return std::nullopt;
+        }
+        auto best = planes_.front();
+        for (const auto& plane : planes_)
+            if (better(plane, best)) best = plane;
+        return ReflectionPlane{best.height, true};
+    }
+};
+
 inline constexpr float WaterReflectionGuardScale = .82f;
 
 // Reproject through the capture camera. Rotation alone does not change a
@@ -73,7 +130,7 @@ inline bool water_reflection_projection(const float (&camera)[16], const float (
         {
             const float world_y = x * inverse[1] + y * inverse[5] + inverse[9] + inverse[13];
             const float world_w = x * inverse[3] + y * inverse[7] + inverse[11] + inverse[15];
-            maximum = std::max(maximum, (2.f * height - clip_height) * world_w - world_y);
+            maximum = (std::max)(maximum, (2.f * height - clip_height) * world_w - world_y);
         }
     if (!std::isfinite(maximum) || maximum <= .0001f)
         return false;

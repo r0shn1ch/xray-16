@@ -166,10 +166,25 @@ void test_visibility()
     draw();
     frame.frame_index = 0;
     assert(!prepare()); // Fully occluded, keep measuring for reappearance.
-    draw();
-    draw();
+    water.begin(frame.command_buffer, 71);
+    water.end(frame.command_buffer);
+    water.begin(frame.command_buffer, 9);
+    water.end(frame.command_buffer);
     any_visible = true;
     assert(prepare()); // The second surface alone is visible.
+    assert(!water.visible(71) && water.visible(9));
+    ReflectionPlanes slope(std::nullopt);
+    slope.add(1.f, 1.f, 10.f, water.visible(71));
+    slope.add(2.f, 3.f, 20.f, water.visible(9));
+    assert(slope.select() && !slope.select()->visible);
+    ReflectionPlanes grouped(1.f);
+    grouped.add(2.f, 2.f, 5.f, true);
+    grouped.add(1.f, 1.f, 3.f, true);
+    assert(grouped.select()->height == 2.f);
+    grouped.add(1.f, 1.f, 2.f, true);
+    assert(grouped.select()->height == 1.f);
+    grouped.add(2.f, 2.f, 1.f, true);
+    assert(grouped.select()->height == 2.f);
     draw();
     any_visible = false;
     query_status = VK_NOT_READY;
@@ -331,10 +346,19 @@ int main()
     scene.inverse_view_projection[5] = .9f;
     std::array<float, 12> lighting{};
     const auto update = [&](uint64_t revision) {
-        return targets.reflection_view(frame, scene, .5f, revision, 1, lighting, reflected);
+        const auto& visible = targets.prepare_visibility(frame, 1, revision);
+        return targets.reflection_view(scene, .5f, revision, visible.visible(0), lighting, reflected);
     };
     initialize();
     assert(update(1) == Update::Full); // No transfer support.
+    const auto snapshot = targets.refraction(0);
+    const auto uniform = targets.uniform(0);
+    targets.destroy_reflection();
+    assert(!targets.reflection_pass() && !targets.visibility());
+    assert(targets.refraction(0) == snapshot && targets.uniform(0) == uniform);
+    assert(targets.initialize_reflection(VK_FORMAT_D16_UNORM, error));
+    assert(targets.refraction(0) == snapshot && targets.uniform(0) == uniform);
+    assert(update(1) == Update::Full);
     targets.destroy();
     dispatch.get_format_properties = +[](VkPhysicalDevice, VkFormat, VkFormatProperties* out) {
         out->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |

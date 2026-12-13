@@ -1184,6 +1184,10 @@ int main()
         assert(frame.render_frame(clear, status, error) && status == FrameStatus::Presented);
         assert(fence_waits - before == expected_waits);
     }
+    const auto prior_waits = fence_waits;
+    const auto prior_idle = idle_calls;
+    assert(frame.wait_for_submitted_frames(error));
+    assert(fence_waits == prior_waits + FrameContext::FramesInFlight && idle_calls == prior_idle);
     frame.destroy();
     assert(swapchain_creates == swapchain_destroys && fences_created == fences_destroyed &&
         semaphores_created == semaphores_destroyed && query_creates == query_destroys && timestamp_writes >= 4);

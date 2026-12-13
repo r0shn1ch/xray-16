@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GpuLevel.h"
+#include "WaterVisibility.h"
 #include "ObjectVelocityPass.h"
 #include "TangentBasis.h"
 #include "DetailInstance.h"
@@ -2027,16 +2028,14 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
     return true;
 }
 
-std::optional<float> GpuLevel::reflection_height(const float (&camera)[16], const float* eye) const
+std::optional<ReflectionPlane> GpuLevel::reflection_plane(const float (&camera)[16], const float* eye,
+    const WaterVisibility& visibility, std::optional<float> previous) const
 {
     const LevelSphereFrustum frustum(camera);
-    std::optional<float> height;
-    float best = 0.f;
+    ReflectionPlanes planes(previous);
     for (uint32_t index : reflection_surfaces_)
     {
         const auto& box = visuals_[index].bounds;
-        if (!(box[4] - box[1] < .24f))
-            continue;
         const float plane = (box[1] + box[4]) * .5f;
         const float center[]{(box[0] + box[3]) * .5f, plane, (box[2] + box[5]) * .5f};
         const float extent[]{(box[3] - box[0]) * .5f, (box[4] - box[1]) * .5f, (box[5] - box[2]) * .5f};
@@ -2047,13 +2046,9 @@ std::optional<float> GpuLevel::reflection_height(const float (&camera)[16], cons
         const float dy = eye[1] - plane;
         const float area = (box[3] - box[0]) * (box[5] - box[2]);
         const float score = area / (1.f + dx * dx + dy * dy + dz * dz);
-        if (score > best)
-        {
-            best = score;
-            height = plane;
-        }
+        planes.add(box[1], box[4], score, visibility.visible(index));
     }
-    return height;
+    return planes.select();
 }
 
 void GpuLevel::bound_reflection(FrameRecordingContext& frame, const float (&projection)[16], float height) const
@@ -3613,7 +3608,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                       ? mesh.water
                             ? pass.record_water(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count,
                                                 mvp, mesh.material, mesh.first_index + window.offset,
-                                                Device.fTimeGlobal, mesh.glass ? -.35f : .72f, mesh.first_vertex)
+                                                Device.fTimeGlobal, mesh.glass ? -.35f : .72f, mesh.first_vertex,
+                                                static_cast<uint32_t>(index))
                             : pass.record_transparent(
                                   frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
                                   mesh.material, mesh.first_index + window.offset, vertex,

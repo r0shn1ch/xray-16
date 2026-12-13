@@ -3,6 +3,7 @@
 #include "FrameContext.h"
 #include "BufferResource.h"
 #include "WaterVisibility.h"
+#include "WaterReflectionMath.h"
 
 namespace xray::render::vulkan
 {
@@ -32,8 +33,18 @@ public:
     bool write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error);
     bool initialize_reflection(VkFormat depth_format, std::string& error);
     enum class ReflectionUpdate { Reuse, Full, Background, Models };
-    ReflectionUpdate reflection_view(const FrameRecordingContext& frame, const WaterSceneUniform& scene,
-        float height, uint64_t revision, size_t surfaces, const std::array<float, 12>& light,
+    const WaterVisibility& prepare_visibility(const FrameRecordingContext& frame, size_t surfaces, uint64_t revision)
+    {
+        visibility_.prepare(device_, vk_, frame, surfaces, revision);
+        return visibility_;
+    }
+    std::optional<float> previous_plane(uint64_t revision) const
+    {
+        if (reflection_valid_ && reflection_revision_ == revision) return reflection_height_;
+        return std::nullopt;
+    }
+    ReflectionUpdate reflection_view(const WaterSceneUniform& scene,
+        float height, uint64_t revision, bool visible, const std::array<float, 12>& light,
         float (&projection)[16]);
     void no_reflection_plane() { visibility_.invalidate(); }
     WaterVisibility* visibility() { return reflection_pass_ ? &visibility_ : nullptr; }

@@ -2395,17 +2395,20 @@ bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkIma
     }
     if (water_sets_.size() <= image_index)
         water_sets_.resize(image_index + 1);
-    if (water_sets_[image_index])
-        release_gbuffer(water_sets_[image_index]);
-    VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    allocation.descriptorPool = pool_;
-    allocation.descriptorSetCount = 1;
-    allocation.pSetLayouts = &water_set_layout_;
     VkDescriptorSet &set = water_sets_[image_index];
-    if (vk_.allocate_descriptor_sets(device_, &allocation, &set) != VK_SUCCESS)
+    // Switching reflection modes only changes the image bound at slot 4.
+    // The owner retires all frame references before rewriting this set.
+    if (!set)
     {
-        error = "water descriptor pool exhausted";
-        return false;
+        VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        allocation.descriptorPool = pool_;
+        allocation.descriptorSetCount = 1;
+        allocation.pSetLayouts = &water_set_layout_;
+        if (vk_.allocate_descriptor_sets(device_, &allocation, &set) != VK_SUCCESS)
+        {
+            error = "water descriptor pool exhausted";
+            return false;
+        }
     }
     const VkImageView views[]{refraction, distortion_field, depth, reflection ? reflection : refraction};
     VkDescriptorImageInfo images[4]{};
@@ -3208,7 +3211,7 @@ bool DeferredPass::record_distortion(const FrameRecordingContext &frame, VkBuffe
 
 bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer vertices, IndexBufferBinding indices,
                                 uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material,
-                                uint32_t first_index, float time, float opacity, int32_t vertex_base) const
+                                uint32_t first_index, float time, float opacity, int32_t vertex_base, uint32_t surface) const
 {
     command_cache_.invalidate();
     if (!water_pipeline_ || !lighting_compatible(frame) || !frame.command_buffer ||
@@ -3239,7 +3242,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     const auto surface_pass = opacity < 0.f ? SampledPass::RefractiveGlass : SampledPass::WaterSurface;
     frame.mark_checkpoint(surface_pass, 0);
     auto* visibility = opacity >= 0.f ? frame.water_visibility : nullptr;
-    if (visibility) visibility->begin(frame.command_buffer);
+    if (visibility) visibility->begin(frame.command_buffer, surface);
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     if (visibility) visibility->end(frame.command_buffer);
     frame.mark_checkpoint(surface_pass, 1);

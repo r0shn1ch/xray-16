@@ -38,32 +38,34 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     {
         auto& water = *context.water_;
         auto& scene = context.water_uniform_;
-        const auto height = context.level_->reflection_height(scene.view_projection, scene.camera_position);
         const auto revision = context.level_->revision();
+        const auto& visibility = water.prepare_visibility(frame, context.level_->reflection_surface_count(), revision);
+        const auto plane = context.level_->reflection_plane(scene.view_projection, scene.camera_position,
+            visibility, water.previous_plane(revision));
         using Update = WaterTargets::ReflectionUpdate;
         float reflection_projection[16]{};
         context.pass_->set_water_reflection_lighting(context.shadow_uniform_.ambient_color,
             context.shadow_uniform_.hemi_color, context.light_);
         const auto& light = context.pass_->water_reflection_lighting();
-        if (!height)
+        if (!plane)
             water.no_reflection_plane();
-        const auto update = height ? water.reflection_view(frame, scene, *height, revision,
-            context.level_->reflection_surface_count(), light, reflection_projection) : Update::Reuse;
+        const auto update = plane ? water.reflection_view(scene, plane->height, revision,
+            plane->visible, light, reflection_projection) : Update::Reuse;
         if (update != Update::Reuse)
         {
             frame.mark_pass(SampledPass::WaterReflection, 0);
             FrameRecordingContext reflection;
             water.begin_reflection(frame, reflection, update);
-            context.level_->bound_reflection(reflection, reflection_projection, *height);
+            context.level_->bound_reflection(reflection, reflection_projection, plane->height);
             if (update != Update::Models)
             {
-                const float eye[]{scene.camera_position[0], 2.f * *height - scene.camera_position[1],
+                const float eye[]{scene.camera_position[0], 2.f * plane->height - scene.camera_position[1],
                     scene.camera_position[2]};
                 const bool recorded = context.level_->record_reflection(reflection, *context.pass_,
                     reflection_projection, eye);
                 if (!recorded)
                 {
-                    water.end_reflection(reflection, scene, reflection_projection, *height, revision, light);
+                    water.end_reflection(reflection, scene, reflection_projection, plane->height, revision, light);
                     water.invalidate_reflection();
                     context.recorded_ = false;
                     return;
@@ -71,19 +73,19 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             }
             if (update == Update::Background)
             {
-                water.end_reflection(reflection, scene, reflection_projection, *height, revision, light);
+                water.end_reflection(reflection, scene, reflection_projection, plane->height, revision, light);
                 const auto scissor = reflection.geometry_scissor;
                 water.begin_reflection(frame, reflection, Update::Models);
                 reflection.geometry_scissor = scissor;
             }
             if (context.shadow_models_)
                 context.shadow_models_(reflection, reflection_projection, nullptr, context.shadow_models_data_);
-            water.end_reflection(reflection, scene, reflection_projection, *height, revision, light);
+            water.end_reflection(reflection, scene, reflection_projection, plane->height, revision, light);
             frame.mark_pass(SampledPass::WaterReflection, 1);
         }
         water.initialize_reflection_sample(frame);
-        if (height)
-            water.use_reflection(scene, *height, revision);
+        if (plane)
+            water.use_reflection(scene, plane->height, revision);
     }
     FrameRecordingContext compute_frame = frame;
     if (frame.compute_command_buffer)

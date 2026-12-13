@@ -120,7 +120,7 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertIn('VulkanQualityOption.WATER_REFLECTIONS', launcher)
         self.assertIn('WATER_REFLECTIONS("water-reflections", "r_vk_water_reflections"', options)
         self.assertIn('case WATER_REFLECTIONS: return value == 0 ? "basic" : "advanced"', options)
-        self.assertIn('CCC_Token("r_vk_water_reflections", &water_reflections_mode, water_reflections_tokens)', module)
+        self.assertIn('CCC_Token water_reflections("r_vk_water_reflections", &water_reflections_mode, water_reflections_tokens)', module)
         self.assertIn('water_reflections_tokens[]{{"basic", 0}, {"advanced", 1}', module)
         # setGameValue replaces the first choice, which is a real mode for water.
         refresh = launcher.split("void refreshSavedGraphics()", 1)[1].split("private void", 1)[0]

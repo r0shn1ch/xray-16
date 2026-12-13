@@ -247,11 +247,10 @@ bool WaterTargets::create_reflection_targets(VkFormat depth_format, bool cache, 
     return true;
 }
 
-WaterTargets::ReflectionUpdate WaterTargets::reflection_view(const FrameRecordingContext& frame,
-    const WaterSceneUniform& scene, float height, uint64_t revision, size_t surfaces,
+WaterTargets::ReflectionUpdate WaterTargets::reflection_view(
+    const WaterSceneUniform& scene, float height, uint64_t revision, bool visible,
     const std::array<float, 12>& light, float (&projection)[16])
 {
-    const bool visible = visibility_.prepare(device_, vk_, frame, surfaces);
     if (!reflection_pass_ || !std::isfinite(height) || scene.camera_position[1] <= height)
         return ReflectionUpdate::Reuse;
 

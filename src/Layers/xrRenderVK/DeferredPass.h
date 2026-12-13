@@ -553,7 +553,7 @@ class DeferredPass
                            uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material, bool field = false) const;
     bool record_water(const FrameRecordingContext &frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count,
                       const float (&mvp)[16], VkDescriptorSet material, uint32_t first_index, float time,
-                      float opacity = .72f, int32_t vertex_base = 0) const;
+                      float opacity = .72f, int32_t vertex_base = 0, uint32_t surface = 0) const;
     void destroy();
     void reset_draw_statistics()
     {

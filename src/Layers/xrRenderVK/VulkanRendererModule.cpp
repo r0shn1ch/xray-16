@@ -57,26 +57,6 @@ const xr_token render_scale_tokens[]{{"Auto", 0}, {"50%", 50}, {"67%", 67}, {"75
 const xr_token off_on_tokens[]{{"off", 0}, {"on", 1}, {nullptr, 0}};
 const xr_token water_reflections_tokens[]{{"basic", 0}, {"advanced", 1}, {nullptr, 0}};
 
-class VulkanWaterReflections final : public CCC_Token
-{
-public:
-    explicit VulkanWaterReflections(VulkanLevelRender& renderer)
-        : CCC_Token("r_vk_water_reflections", &water_reflections_mode, water_reflections_tokens), renderer_(renderer)
-    {
-    }
-
-    void Execute(pcstr args) override
-    {
-        const auto previous = water_reflections_mode;
-        CCC_Token::Execute(args);
-        if (previous != water_reflections_mode)
-            renderer_.request_graphics_settings_reset();
-    }
-
-private:
-    VulkanLevelRender& renderer_;
-};
-
 class VulkanPreset final : public CCC_Token
 {
   public:
@@ -997,7 +977,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static VulkanSceneResolution scene_resolution(renderer);
     static CCC_Token frame_generation_option("r_vk_frame_generation", &frame_generation,
         off_on_tokens);
-    static VulkanWaterReflections water_reflections(renderer);
+    static CCC_Token water_reflections("r_vk_water_reflections", &water_reflections_mode, water_reflections_tokens);
     Console->AddCommand(&aa);
     Console->AddCommand(&msaa);
     Console->AddCommand(&upscaler);
