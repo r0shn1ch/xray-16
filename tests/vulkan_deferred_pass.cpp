@@ -34,6 +34,12 @@ template <typename T> T handle(uintptr_t value)
 
 uint32_t pipeline_count{}, draw_count{}, descriptor_updates{}, descriptor_frees{};
 uint32_t optional_stage_count{}, level_creates{};
+unsigned input_transitions{};
+void VKAPI_PTR next_input(VkCommandBuffer, VkSubpassContents contents)
+{
+    assert(contents == VK_SUBPASS_CONTENTS_INLINE);
+    ++input_transitions;
+}
 VkSampleCountFlagBits expected_samples = VK_SAMPLE_COUNT_4_BIT;
 bool fail_scene_alpha_pipeline{};
 constexpr VkShaderStageFlags expected_game_stage_flags = VK_SHADER_STAGE_VERTEX_BIT |
@@ -158,7 +164,16 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache cache, uint32_t cou
         return VK_SUCCESS;
     }
     assert(info->pMultisampleState->rasterizationSamples == expected_samples);
-    if (expected_samples == VK_SAMPLE_COUNT_2_BIT)
+    if (info->renderPass == handle<VkRenderPass>(901))
+    {
+        assert(info->subpass == 1 && info->pColorBlendState->attachmentCount == 1);
+        assert(!info->pDepthStencilState->depthTestEnable);
+        if (info->pStages[1].module == handle<VkShaderModule>(904)) return VK_ERROR_INITIALIZATION_FAILED;
+        *output = handle<VkPipeline>(info->pStages[1].module == handle<VkShaderModule>(902) ? 902 : 903);
+        return VK_SUCCESS;
+    }
+    assert(!info->subpass);
+    if (expected_samples != VK_SAMPLE_COUNT_4_BIT)
     {
         if (fail_scene_alpha_pipeline && info->pStages[1].module == handle<VkShaderModule>(14))
             return VK_ERROR_INITIALIZATION_FAILED;
@@ -439,6 +454,11 @@ void VKAPI_PTR bind_indices(VkCommandBuffer, VkBuffer value, VkDeviceSize, VkInd
 void VKAPI_PTR push_constants(VkCommandBuffer, VkPipelineLayout layout, VkShaderStageFlags stage, uint32_t offset,
                               uint32_t size, const void *data)
 {
+    if (layout == lighting_layout)
+    {
+        assert(stage == VK_SHADER_STAGE_FRAGMENT_BIT && size == sizeof(DeferredLight));
+        return;
+    }
     if (layout == weather_layout)
     {
         assert(stage == VK_SHADER_STAGE_FRAGMENT_BIT && size == sizeof(WeatherLighting));
@@ -585,6 +605,12 @@ void VKAPI_PTR draw(VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t)
 VkResult VKAPI_PTR create_descriptor_layout(VkDevice, const VkDescriptorSetLayoutCreateInfo *info,
                                             const VkAllocationCallbacks *, VkDescriptorSetLayout *output)
 {
+    if (info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)
+    {
+        assert(info->bindingCount == 6);
+        *output = handle<VkDescriptorSetLayout>(905);
+        return VK_SUCCESS;
+    }
     assert(info->bindingCount >= 1 && info->bindingCount <= SurfaceMaterialTextureCount);
     assert(info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
            info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
@@ -624,6 +650,12 @@ void VKAPI_PTR destroy_descriptor_layout(VkDevice, VkDescriptorSetLayout, const 
 VkResult VKAPI_PTR create_pool(VkDevice, const VkDescriptorPoolCreateInfo *info, const VkAllocationCallbacks *,
                                VkDescriptorPool *output)
 {
+    if (info->pPoolSizes[0].type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)
+    {
+        assert(info->maxSets == 2 && info->pPoolSizes[0].descriptorCount == 8);
+        *output = handle<VkDescriptorPool>(906);
+        return VK_SUCCESS;
+    }
     assert(info->maxSets == 8192 && info->poolSizeCount == 3 && info->pPoolSizes[0].descriptorCount == 393216 &&
            info->pPoolSizes[1].type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER &&
            info->pPoolSizes[2].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
@@ -635,6 +667,13 @@ void VKAPI_PTR destroy_pool(VkDevice, VkDescriptorPool, const VkAllocationCallba
 }
 VkResult VKAPI_PTR allocate_sets(VkDevice, const VkDescriptorSetAllocateInfo *info, VkDescriptorSet *output)
 {
+    if (info->descriptorPool == handle<VkDescriptorPool>(906))
+    {
+        assert(info->descriptorSetCount == 2);
+        output[0] = handle<VkDescriptorSet>(907);
+        output[1] = handle<VkDescriptorSet>(908);
+        return VK_SUCCESS;
+    }
     assert(info->descriptorPool == handle<VkDescriptorPool>(33));
     if (*info->pSetLayouts == handle<VkDescriptorSetLayout>(42))
         *output = handle<VkDescriptorSet>(48);
@@ -652,6 +691,12 @@ VkResult VKAPI_PTR free_sets(VkDevice, VkDescriptorPool, uint32_t, const VkDescr
 void VKAPI_PTR update_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet *writes, uint32_t,
                            const VkCopyDescriptorSet *)
 {
+    if (count && writes[0].descriptorType == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)
+    {
+        assert(count == 6 && writes[3].dstBinding == 2 && writes[4].pBufferInfo->buffer &&
+            writes[5].dstBinding == 10);
+        return;
+    }
     if (count == std::size(DeferredPass::ParticleGbufferBindings))
     {
         for (uint32_t i = 0; i < count; ++i)
@@ -720,6 +765,11 @@ void VKAPI_PTR update_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet 
 void VKAPI_PTR bind_sets(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout layout, uint32_t first_set,
                          uint32_t count, const VkDescriptorSet *sets, uint32_t, const uint32_t *)
 {
+    if (layout == lighting_layout)
+    {
+        assert(count == 1 && sets[0] == handle<VkDescriptorSet>(908));
+        return;
+    }
     if (layout == weather_layout)
     {
         assert(count == 2 && sets[0] && sets[1]);
@@ -1659,6 +1709,36 @@ int main()
     resources.clear();
     assert(module_destroys == 3 && resources.size() == 0);
     resources.destroy();
+
+    {
+        const auto pass = handle<VkRenderPass>(901);
+        DeferredPass::InputLightingResources inputs{};
+        inputs.views.fill(handle<VkImageView>(50));
+        inputs.uniform = {handle<VkBuffer>(52), 0, sizeof(SunShadowUniform)};
+        inputs.rain = {handle<VkSampler>(53), handle<VkImageView>(54), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+        const auto prepare = [&](unsigned module) {
+            return deferred.prepare_input_lighting(pass, next_input, handle<VkShaderModule>(15),
+                handle<VkShaderModule>(902), handle<VkShaderModule>(module), {inputs, inputs}, error);
+        };
+        assert(!prepare(903));
+        expected_samples = VK_SAMPLE_COUNT_1_BIT;
+        assert(rebuild());
+        const auto before = pipeline_destroys;
+        assert(!prepare(904) && pipeline_destroys == before + 1);
+        assert(!deferred.input_lighting_ready(pass, 0));
+        assert(prepare(903) && !deferred.input_lighting_ready(pass, 2));
+        auto frame = hud_frame;
+        frame.render_pass = pass;
+        frame.image_index = 1;
+        assert(!deferred.record_input_lighting(frame, environment_light, {}, &weather));
+        assert(deferred.record_input_lighting(frame, environment_light, {}, nullptr));
+        assert(bound_pipeline == handle<VkPipeline>(902));
+        weather_bind = weather_push = false;
+        assert(deferred.record_input_lighting(frame, environment_light, handle<VkDescriptorSet>(910), &weather));
+        assert(bound_pipeline == handle<VkPipeline>(903) && input_transitions == 2 && weather_bind && weather_push);
+        expected_samples = VK_SAMPLE_COUNT_2_BIT;
+        assert(rebuild() && !deferred.input_lighting_ready(pass, 1));
+    }
 
     // A dedicated primary depth format requires compatible auxiliary pipelines.
     // Recreated render passes retain the same choice for subsequent frames.

@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "DeferredPass.h"
+#include "GBufferInput.h"
 #include "TextureUpload.h"
 #include "ClusterVisibility.h"
 #include "VertexInputLocations.h"
@@ -74,7 +75,7 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
                    VkShaderModule fragment, PipelineFlag options, const ScenePassDispatch &vk, VkPipeline &pipeline,
                     std::string &error, const char *label,
                     uint32_t vertex_locations = vertex_inputs::GBuffer,
-                    const DeferredPass::GamePipelineStages &game_stages = {})
+                    const DeferredPass::GamePipelineStages &game_stages = {}, uint32_t subpass = 0)
 {
     const bool geometry_input = has(options, PipelineFlag::Geometry);
     const bool gbuffer = has(options, PipelineFlag::GBuffer);
@@ -311,6 +312,7 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     info.pDynamicState = &dynamic;
     info.layout = layout;
     info.renderPass = pass;
+    info.subpass = subpass;
 #if defined(XR_PLATFORM_ANDROID)
     char context[160];
     std::snprintf(context, sizeof(context), "vulkan pipeline: %s", label ? label : "unknown");
@@ -1114,6 +1116,7 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
     std::swap(water_environment_pipeline_, next.water_environment_pipeline_);
     std::swap(color_lighting_, next.color_lighting);
     release();
+    release_input_lighting();
     release_level_bindless();
     geometry_pass_ = geometry_pass;
     light_pass_ = light_pass;
@@ -3156,6 +3159,115 @@ bool DeferredPass::record_hud(const FrameRecordingContext &frame, VkBuffer verti
     return true;
 }
 
+void DeferredPass::release_input_lighting()
+{
+    auto& state = input_lighting_;
+    for (auto pipeline : state.pipelines)
+        if (pipeline) vk_.destroy_pipeline(device_, pipeline, nullptr);
+    for (auto layout : state.layouts)
+        if (layout) vk_.destroy_pipeline_layout(device_, layout, nullptr);
+    if (state.pool) vk_.destroy_descriptor_pool(device_, state.pool, nullptr);
+    if (state.descriptors) vk_.destroy_descriptor_set_layout(device_, state.descriptors, nullptr);
+    state = {};
+}
+
+bool DeferredPass::prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpass next, VkShaderModule vertex,
+    VkShaderModule plain, VkShaderModule weather, const std::vector<InputLightingResources>& frames,
+    std::string& error)
+{
+    release_input_lighting();
+    if (!device_ || !pass || !next || !vertex || !plain || !weather || !weather_set_layout_ ||
+        vk_.gbuffer_samples != VK_SAMPLE_COUNT_1_BIT || frames.empty() || frames.size() > 16)
+    {
+        error = "invalid input lighting configuration";
+        return false;
+    }
+    for (const auto& frame : frames)
+        if (!frame.uniform.buffer || frame.uniform.range < sizeof(SunShadowUniform) ||
+            !frame.rain.imageView || !frame.rain.sampler ||
+            !std::all_of(frame.views.begin(), frame.views.end(), [](VkImageView view) { return view != VK_NULL_HANDLE; }))
+        {
+            error = "incomplete input lighting resources";
+            return false;
+        }
+    auto& state = input_lighting_;
+    const auto fail = [&](const char* reason) {
+        if (reason) error = reason;
+        release_input_lighting();
+        return false;
+    };
+    constexpr auto bindings = GBufferInput::descriptors();
+    VkDescriptorSetLayoutCreateInfo descriptors{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    descriptors.bindingCount = uint32_t(bindings.size());
+    descriptors.pBindings = bindings.data();
+    if (vk_.create_descriptor_set_layout(device_, &descriptors, nullptr, &state.descriptors) != VK_SUCCESS)
+        return fail("input lighting descriptor layout failed");
+    const auto count = uint32_t(frames.size());
+    const VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 4 * count},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count}};
+    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pool.maxSets = count;
+    pool.poolSizeCount = 3;
+    pool.pPoolSizes = sizes;
+    if (vk_.create_descriptor_pool(device_, &pool, nullptr, &state.pool) != VK_SUCCESS)
+        return fail("input lighting descriptor pool failed");
+    state.sets.resize(count);
+    const std::vector<VkDescriptorSetLayout> layouts(count, state.descriptors);
+    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    alloc.descriptorPool = state.pool;
+    alloc.descriptorSetCount = count;
+    alloc.pSetLayouts = layouts.data();
+    if (vk_.allocate_descriptor_sets(device_, &alloc, state.sets.data()) != VK_SUCCESS)
+        return fail("input lighting descriptor allocation failed");
+    for (uint32_t i = 0; i < count; ++i)
+        GBufferInput::update(device_, vk_.update_descriptor_sets, state.sets[i], frames[i].views.data(),
+            frames[i].uniform, frames[i].rain);
+    const VkDescriptorSetLayout sets[]{state.descriptors, weather_set_layout_};
+    for (uint32_t i = 0; i < 2; ++i)
+    {
+        const VkPushConstantRange range{VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+            uint32_t(i ? sizeof(WeatherLighting) : sizeof(DeferredLight))};
+        VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        layout.setLayoutCount = i + 1;
+        layout.pSetLayouts = sets;
+        layout.pushConstantRangeCount = 1;
+        layout.pPushConstantRanges = &range;
+        if (vk_.create_pipeline_layout(device_, &layout, nullptr, &state.layouts[i]) != VK_SUCCESS)
+            return fail("input lighting pipeline layout failed");
+        if (!make_pipeline(device_, pass, state.layouts[i], vertex, i ? weather : plain,
+                PipelineFlag::None, vk_, state.pipelines[i], error, i ? "input weather" : "input lighting",
+                vertex_inputs::GBuffer, {}, 1))
+            return fail(nullptr);
+    }
+    state.pass = pass;
+    state.next = next;
+    error.clear();
+    return true;
+}
+
+bool DeferredPass::input_lighting_ready(VkRenderPass pass, uint32_t image) const
+{
+    return pass && pass == input_lighting_.pass && image < input_lighting_.sets.size();
+}
+
+bool DeferredPass::record_input_lighting(const FrameRecordingContext& frame, const DeferredLight& light,
+    VkDescriptorSet weather_set, const WeatherLighting* weather) const
+{
+    if (!input_lighting_ready(frame.render_pass, frame.image_index) || bool(weather_set) != bool(weather))
+        return false;
+    const auto& state = input_lighting_;
+    const unsigned i = weather ? 1 : 0;
+    command_cache_.invalidate();
+    if (!GBufferInput::record(vk_, state.next, frame.command_buffer, frame.extent, state.pipelines[i],
+            state.layouts[i], state.sets[frame.image_index], weather_set,
+            weather ? static_cast<const void*>(weather) : static_cast<const void*>(&light),
+            weather ? sizeof(WeatherLighting) : sizeof(DeferredLight)))
+        return false;
+    ++draw_calls_;
+    ++triangles_;
+    return true;
+}
+
 bool DeferredPass::record_lighting(const FrameRecordingContext &frame, VkDescriptorSet gbuffer_set,
                                    const DeferredLight &light, VkDescriptorSet weather_set,
                                    const WeatherLighting *weather, bool allow_sunless_variant) const
@@ -3395,6 +3507,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
 void DeferredPass::destroy()
 {
     uploads_ = nullptr;
+    release_input_lighting();
     release_water_reflection();
     release_level_bindless();
     invalidate_game_pipeline_refs();

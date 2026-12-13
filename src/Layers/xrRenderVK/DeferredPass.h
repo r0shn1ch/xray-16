@@ -560,6 +560,21 @@ class DeferredPass
                             const TextureMatrixSet *matrices = nullptr, uint64_t variant_hash = 0,
                             VkBuffer instances = VK_NULL_HANDLE, VkDeviceSize instance_offset = 0,
                             GeometryPipelineRef* pipeline_ref = nullptr) const;
+    struct InputLightingResources
+    {
+        std::array<VkImageView, 4> views{};
+        VkDescriptorBufferInfo uniform{};
+        VkDescriptorImageInfo rain{};
+    };
+    // Called at scene setup or GPU-idle rebuild. The views and shadow resources
+    // must remain valid for the lifetime of the corresponding framebuffers.
+    bool prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpass next, VkShaderModule vertex,
+        VkShaderModule plain, VkShaderModule weather, const std::vector<InputLightingResources>& frames,
+        std::string& error);
+    void release_input_lighting();
+    bool input_lighting_ready(VkRenderPass pass, uint32_t image) const;
+    bool record_input_lighting(const FrameRecordingContext& frame, const DeferredLight& light,
+        VkDescriptorSet weather_set, const WeatherLighting* weather) const;
     bool record_lighting(const FrameRecordingContext &frame, VkDescriptorSet gbuffer_set, const DeferredLight &light,
                          VkDescriptorSet weather_set = VK_NULL_HANDLE, const WeatherLighting *weather = nullptr,
                          bool allow_sunless_variant = false) const;
@@ -703,6 +718,16 @@ class DeferredPass
     {
         VkPipeline combine{}, weather{}, sunless_weather{}, local_light{};
     } color_lighting_;
+    struct InputLighting
+    {
+        VkRenderPass pass{};
+        PFN_vkCmdNextSubpass next{};
+        VkDescriptorSetLayout descriptors{};
+        VkDescriptorPool pool{};
+        std::vector<VkDescriptorSet> sets;
+        VkPipelineLayout layouts[2]{};
+        VkPipeline pipelines[2]{};
+    } input_lighting_;
     std::unordered_set<VkDescriptorSet> multisampled_gbuffer_sets_;
     std::unordered_map<VkDescriptorSet, VkDescriptorSet> gbuffer_msaa_pairs_;
     std::unordered_map<std::string, GamePipeline> game_pipelines_;
