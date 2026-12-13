@@ -1321,6 +1321,30 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     // Reuse the same VkBuffer/VkImage, never bind distinct objects to an
     // assumed compatible memory range. Exact descriptors therefore share
     // the device's actual size, alignment and memory type requirements.
+    // A linear recording order says nothing about overlap between queues.
+    // Prove completion of every remote reader/writer in the original DAG,
+    // before physical handles can introduce any alias edges.
+    const auto precedes = [&](Pass from, Pass to) {
+        if (m_passes[from].queue == m_passes[to].queue)
+            return execution_indices[from] < execution_indices[to];
+        std::vector<Pass> pending{from};
+        std::vector<bool> visited(edges.size());
+        while (!pending.empty())
+        {
+            const auto pass = pending.back();
+            pending.pop_back();
+            for (Pass next : edges[pass])
+            {
+                if (next == to) return true;
+                if (!visited[next] && execution_indices[next] < execution_indices[to])
+                {
+                    visited[next] = true;
+                    pending.push_back(next);
+                }
+            }
+        }
+        return false;
+    };
     const auto plan = [&](const auto& resources, auto& intervals, auto compatible)
     {
         std::vector<uint32_t> candidates;
@@ -1329,8 +1353,16 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
             auto& current = intervals[i];
             if (current.imported || current.first_use == framegraph::INVALID_INDEX) continue;
             current.slot = i;
+            if (resources[i].shared_slot)
+            {
+                current.predecessor = resources[i].predecessor;
+                while (resources[current.slot].predecessor != framegraph::INVALID_INDEX)
+                    current.slot = resources[current.slot].predecessor;
+                continue;
+            }
             if (resources[i].reusable && !resources[i].allocation && !current.history &&
-                !current.external_descriptor && current.queues == 1 && current.first_write == current.first_use)
+                !current.external_descriptor && current.queues && !(current.queues & ~7u) &&
+                current.first_write == current.first_use)
                 candidates.push_back(i);
         }
         std::stable_sort(candidates.begin(), candidates.end(), [&](uint32_t a, uint32_t b) {
@@ -1340,7 +1372,17 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
         for (uint32_t i : candidates)
         {
             auto tail = std::find_if(tails.begin(), tails.end(), [&](uint32_t j) {
-                return intervals[j].last_use < intervals[i].first_use && compatible(resources[j], resources[i]);
+                if (intervals[j].last_use >= intervals[i].first_use || !compatible(resources[j], resources[i]))
+                    return false;
+                const auto first = compiled.pass_order[intervals[i].first_use];
+                for (const auto& version : resources[j].versions)
+                {
+                    if (version.producer != framegraph::INVALID_INDEX && !precedes(version.producer, first))
+                        return false;
+                    for (Pass reader : version.readers)
+                        if (!precedes(reader, first)) return false;
+                }
+                return true;
             });
             if (tail == tails.end())
                 tails.push_back(i);

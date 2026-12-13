@@ -424,6 +424,78 @@ int main()
         barriers.resize(before);
     }
     {
+        using Queue = FrameSubmissionGraph::Queue;
+        for (int scenario = 0; scenario < 3; ++scenario)
+        {
+            FrameImageGraph g;
+            FrameImageGraph::Resource a, b;
+            FrameImageGraph::BufferResource x, y;
+            VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            info.imageType = VK_IMAGE_TYPE_2D;
+            info.format = VK_FORMAT_R8_UNORM;
+            info.extent = {4, 4, 1};
+            info.samples = VK_SAMPLE_COUNT_1_BIT;
+            info.mipLevels = info.arrayLayers = 1;
+            info.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+            for (auto* image : {&a, &b})
+            {
+                assert(g.declare_image(info, VK_IMAGE_ASPECT_COLOR_BIT, *image, error));
+                assert(g.allow_reuse(*image));
+            }
+            for (auto* buffer : {&x, &y})
+            {
+                assert(g.declare_buffer(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, *buffer, error));
+                assert(g.allow_reuse(*buffer));
+            }
+            const auto start = g.add_pass("first", Queue::Graphics, [] {});
+            const auto consume = g.add_pass("last reader", Queue::Graphics, [] {});
+            const auto bridge = g.add_pass("dependency", Queue::Copy, [] {});
+            const auto next = g.add_pass("second", Queue::Compute, [] {});
+            assert(g.write(start, a, ImageUse::StorageWrite, a, error));
+            assert(g.write_buffer(start, x, BufferUse::ComputeWrite, x, error));
+            assert(g.read(consume, a, ImageUse::StorageRead, error));
+            assert(g.read_buffer(consume, x, BufferUse::ComputeRead, error));
+            assert(g.write(next, b, ImageUse::StorageWrite, b, error));
+            assert(g.write_buffer(next, y, BufferUse::ComputeWrite, y, error));
+            if (scenario)
+            {
+                assert(g.depends_on(bridge, scenario == 1 ? start : consume, error));
+                assert(g.depends_on(next, bridge, error));
+            }
+            unsigned images = 0, buffers = 0;
+            assert(g.materialize_resources([&](const auto&, auto& out, auto&) {
+                out.handle = reinterpret_cast<VkBuffer>(uintptr_t(700 + ++buffers));
+                out.owner = std::make_shared<int>(0);
+                return true;
+            }, [&](const auto&, const auto&, auto& out, auto&) {
+                out.handle = reinterpret_cast<VkImage>(uintptr_t(800 + ++images));
+                out.owner = std::make_shared<int>(0);
+                return true;
+            }, error));
+            assert(images == (scenario == 2 ? 1u : 2u) && buffers == images);
+            FrameImageGraph::ResourceLifetimes bound;
+            assert(g.compile_resource_lifetimes(bound, error));
+            assert((bound.images[a.index].slot == bound.images[b.index].slot) == (scenario == 2));
+            assert((bound.buffers[x.index].slot == bound.buffers[y.index].slot) == (scenario == 2));
+            FrameSubmissionGraph submissions;
+            std::vector<FrameImageGraph::QueueGroup> groups;
+            std::vector<FrameSubmissionGraph::Pass> mapping;
+            assert(g.generate_submission_groups(submissions, [](Queue q) { return uint32_t(q); },
+                groups, mapping, error));
+            assert(groups.front().ownership_releases.size() == (scenario == 2 ? 2u : 0u));
+            assert(groups.back().ownership_acquires.size() == groups.front().ownership_releases.size());
+            FrameImageGraph::ExecutionState execution;
+            assert(g.begin_execution(execution, error));
+            ImageStateTracker tracker;
+            for (const auto& group : groups)
+                assert(g.execute_group(group, command, tracker, execution, {capture}, error,
+                    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_COMPUTE_BIT, true));
+        }
+        barriers.clear();
+        buffer_barriers.clear();
+        buffer_stages.clear();
+    }
+    {
         FrameImageGraph lifetime_graph;
         FrameImageGraph::Resource used, written, unused;
         const auto unused_image = reinterpret_cast<VkImage>(uintptr_t(3));

@@ -142,7 +142,7 @@ bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time,
             : graph.import_buffer(buffer_.handle(), 0, buffer_.size(), BufferUse::AllCommandsReadWrite,
                 buffer_resource, error, recording_queue, 0, buffer_.sharing_mode(),
                 buffer_.sharing_queue_families());
-        if (!has_buffer ||
+        if (!has_buffer || (transient && !graph.allow_reuse(buffer_resource)) ||
             !graph.import_image(image_, range, image_resource, error,
                 FrameSubmissionGraph::Queue::Graphics, first ? 0 : previous_graphics_submission,
                 image_sharing_mode_, image_sharing_queue_families_))

@@ -164,7 +164,8 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         return target.view && states.register_image(target.image, full_color, ImageUse::Undefined, error) &&
             graph.import_image(target.image, full_color, resource, error);
     };
-    if (!graph.declare_image(id_info, VK_IMAGE_ASPECT_COLOR_BIT, ids, error) ||
+    // The full ID image is cleared before the first raster dispatch.
+    if (!graph.declare_image(id_info, VK_IMAGE_ASPECT_COLOR_BIT, ids, error) || !graph.allow_reuse(ids) ||
         !import(targets.depth, depth) || !import(targets.base_color, base) ||
         !import(targets.normals, normals) || !import(targets.surface, surface))
         return false;
