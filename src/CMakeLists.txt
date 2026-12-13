@@ -260,6 +260,14 @@ if (XRAY_BUILD_VULKAN_TESTS)
         target_compile_options(vulkan_bloom_gpu_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         add_test(NAME vulkan_bloom_gpu COMMAND vulkan_bloom_gpu_test ${_xray_vk_gpu_device_args})
         set_tests_properties(vulkan_bloom_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+        set(_dof_device -1)
+        if(NOT "${XRAY_VK_GPU_TEST_DEVICE_INDEX}" STREQUAL "")
+            set(_dof_device "${XRAY_VK_GPU_TEST_DEVICE_INDEX}")
+        endif()
+        foreach(mode IN ITEMS zero kernel)
+            add_test(NAME vulkan_dof_${mode} COMMAND vulkan_bloom_gpu_test ${_dof_device} ${mode})
+            set_tests_properties(vulkan_dof_${mode} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+        endforeach()
         add_executable(vulkan_gbuffer_depth_gpu_test
             "${XRAY_SOURCE_DIR}/tests/vulkan_gbuffer_depth_gpu.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/GBufferTargets.cpp"

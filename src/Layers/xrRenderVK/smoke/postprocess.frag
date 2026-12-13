@@ -102,7 +102,7 @@ float depth_of_field_amount(float depth, float focus_disparity)
 {
     if (!(depth >= 0.0 && depth <= 1.0)) return 0.0;
     float defocus = abs(depth - settings.tint.w);
-    if (settings.bloom.w == 1.0)
+    if (settings.bloom.w == 1.0 || settings.bloom.w <= -2.0)
     {
         float limit = depth < settings.tint.w ? settings.bloom.y : settings.bloom.z;
         return smoothstep(0.0, 1.0, defocus / max(abs(limit - settings.tint.w), 0.000001));
@@ -154,7 +154,11 @@ void main()
                 image = mix(image, blurred / total_weight, motion_blur);
         }
     }
-    if (legacy_effects && full_reconstruction && settings.add.w > 0.0)
+    // The source may already be upscaled. UV derivatives measure one output
+    // pixel independently of scene resolution and the reconstruction path.
+    vec2 output_pixel = abs(vec2(dFdx(texcoord.x), dFdy(texcoord.y)));
+    float kernel_code = abs(settings.bloom.w);
+    if (legacy_effects && full_reconstruction && settings.add.w > 0.0 && kernel_code != 2.0)
     {
         float depth = postprocess_depth(texcoord);
         // Perspective depth packs most of the playable distance range near 1.
@@ -170,13 +174,16 @@ void main()
                 vec2(0.0, -1.0), vec2(0.7071, -0.7071));
             vec3 blurred = image * 2.0;
             float total = 2.0;
+            vec2 spread = kernel_code >= 2.0 ?
+                output_pixel * (0.5 * (kernel_code - 2.0) / 409.0 * amount) :
+                pixel * (2.0 + 6.0 * amount);
             for (int ring = 0; ring < 2; ++ring)
             {
-                float radius = (ring == 0 ? 0.25 : 1.0) * (2.0 + 6.0 * amount);
+                vec2 radius = (ring == 0 ? 0.25 : 1.0) * spread;
                 float ring_weight = ring == 0 ? 1.0 : 0.5;
                 for (int i = 0; i < 8; ++i)
                 {
-                    vec2 neighbor = clamp(texcoord + taps[i] * pixel * radius,
+                    vec2 neighbor = clamp(texcoord + taps[i] * radius,
                         pixel * 0.5, 1.0 - pixel * 0.5);
                     float neighbor_depth = postprocess_depth(neighbor);
                     float neighbor_defocus = depth_of_field_amount(neighbor_depth, focus_disparity);

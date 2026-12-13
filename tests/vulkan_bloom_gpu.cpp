@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
 #include "src/Layers/xrRenderVK/ScreenCopyPass.h"
+#include "src/Layers/xrRenderVK/DepthOfField.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
 
 #include <vulkan/vulkan.h>
@@ -345,6 +346,9 @@ int main(int argc, char** argv) try
     constants.bloom[0] = 0.f;
     constants.tint[3] = .998f;
     constants.add[3] = 1.f;
+    const std::string mode = argc > 2 ? argv[2] : "";
+    if (mode == "kernel" || mode == "zero")
+        constants.bloom[3] = dof_control(false, true, mode == "kernel" ? 10.f : 0.f);
     dof.set_constants(constants);
     constants.tint[3] = .9998f;
     constants.bloom[1] = .95f;
@@ -719,7 +723,11 @@ int main(int argc, char** argv) try
     check(vkMapMemory(vk.device, dof_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(dof_pixels.data(), mapped, scene_bytes);
     vkUnmapMemory(vk.device, dof_memory);
-    if (dof_pixels[(1 * 8 + 1) * 4] <= 20 || dof_pixels[(3 * 8 + 3) * 4] >= 250)
+    if (mode == "zero")
+    {
+        if (dof_pixels != pixels) throw std::runtime_error("zero kernel modified scene color");
+    }
+    else if (dof_pixels[(1 * 8 + 1) * 4] <= 20 || dof_pixels[(3 * 8 + 3) * 4] >= 250)
         throw std::runtime_error("depth of field did not spread a bright scene region");
     std::array<uint8_t, scene_bytes> focused_pixels{};
     check(vkMapMemory(vk.device, focused_memory, 0, scene_bytes, 0, &mapped));

@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "VulkanGameDevice.h"
+#include "DepthOfField.h"
 #include "LevelBindlessLimits.h"
 #include "WeatherTextures.h"
 #include "VertexInputLocations.h"
@@ -2133,7 +2134,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     frame_postprocess.bloom[2] = bloom_mip;
     frame_postprocess.bloom[3] = bloom_fast ? -bloom_knee : bloom_knee;
     float dof_range[3]{};
-    if (render_world && dof_strength > 0.f)
+    const bool dof_active = render_world && dof_strength > 0.f && (!dof_kernel.specified || dof_kernel.value > 0.f);
+    if (dof_active)
     {
         Fmatrix projection;
         std::memcpy(&projection, render_mvp, sizeof(projection));
@@ -2161,7 +2163,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         }
         frame_postprocess.tint[3] = project_distance(focus_distance);
     }
-    frame_postprocess.add[3] = render_world ? dof_strength : 0.f;
+    dof_range[2] = dof_control(dof_range[2] == 1.f, dof_kernel.specified, dof_kernel.value);
+    frame_postprocess.add[3] = dof_active ? dof_strength : 0.f;
     sun_shafts_active_ = false;
     PostProcessConstants shafts{};
     shafts.tint[2] = 0.f;
