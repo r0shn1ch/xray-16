@@ -70,6 +70,8 @@ struct FrameDispatch
     PFN_vkGetQueryPoolResults get_query_pool_results{};
     PFN_vkSetHdrMetadataEXT set_hdr_metadata{};
     bool store_none{};
+    PFN_vkCmdBeginQuery cmd_begin_query{};
+    PFN_vkCmdEndQuery cmd_end_query{};
 };
 
 // Optional replacement-swapchain provider used by frame interpolation. The
@@ -135,6 +137,7 @@ struct PassBeginProbe
     uint32_t material_draws{};
 };
 
+class WaterVisibility;
 struct FrameRecordingContext
 {
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
@@ -241,6 +244,9 @@ struct FrameRecordingContext
     };
     // Static local faces may be reused while the player camera moves.
     std::optional<ShadowLodView> shadow_lod_view;
+    // Only the forward overlay can contribute water visibility samples.
+    WaterVisibility* water_visibility{};
+    bool reflection_capture{};
 
     std::optional<std::array<float, 4>> geometry_clip_bounds() const
     {

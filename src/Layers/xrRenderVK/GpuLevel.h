@@ -79,7 +79,9 @@ class GpuLevel
     VkDeviceAddress ray_scene_address() const { return ray_scene_.address(); }
     const LevelRayScene& ray_scene() const { return ray_scene_; }
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
+    size_t reflection_surface_count() const { return reflection_surfaces_.size(); }
     std::optional<float> reflection_height(const float (&camera)[16], const float* eye) const;
+    void bound_reflection(FrameRecordingContext& frame, const float (&projection)[16], float height) const;
     bool record_reflection(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&projection)[16], const float* eye) const;
     bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16],

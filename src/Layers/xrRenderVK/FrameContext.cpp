@@ -210,6 +210,8 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     XRAY_LOAD_DEVICE(create_query_pool, "vkCreateQueryPool");
     XRAY_LOAD_DEVICE(destroy_query_pool, "vkDestroyQueryPool");
     XRAY_LOAD_DEVICE(cmd_reset_query_pool, "vkCmdResetQueryPool");
+    XRAY_LOAD_DEVICE(cmd_begin_query, "vkCmdBeginQuery");
+    XRAY_LOAD_DEVICE(cmd_end_query, "vkCmdEndQuery");
     XRAY_LOAD_DEVICE(cmd_write_timestamp, "vkCmdWriteTimestamp");
     XRAY_LOAD_DEVICE(get_query_pool_results, "vkGetQueryPoolResults");
 #undef XRAY_LOAD_DEVICE

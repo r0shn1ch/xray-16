@@ -11,6 +11,7 @@
 #include "PackedLevelGeometry.h"
 #include "ClusterLodSelection.h"
 #include "LevelVisibility.h"
+#include "ReceiverBounds.h"
 #include "VulkanVisual.h"
 #include "SpecialVisuals.h"
 #include "SlidingWindows.h"
@@ -1885,7 +1886,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         if (visual.mesh < 0 || size_t(visual.mesh) >= meshes_.size())
             continue;
         const auto& mesh = meshes_[visual.mesh];
-        if (mesh.water && !mesh.glass && visual.bounds[4] - visual.bounds[1] < .24f)
+        if (mesh.water && !mesh.glass)
             reflection_surfaces_.push_back(i);
     }
     // Mesh and fast-path sizes are fixed once this level's geometry is published.
@@ -2034,8 +2035,12 @@ std::optional<float> GpuLevel::reflection_height(const float (&camera)[16], cons
     for (uint32_t index : reflection_surfaces_)
     {
         const auto& box = visuals_[index].bounds;
+        if (!(box[4] - box[1] < .24f))
+            continue;
         const float plane = (box[1] + box[4]) * .5f;
-        if (eye[1] <= plane + .01f || !frustum.visible(box[6], box[7], box[8], box[9]))
+        const float center[]{(box[0] + box[3]) * .5f, plane, (box[2] + box[5]) * .5f};
+        const float extent[]{(box[3] - box[0]) * .5f, (box[4] - box[1]) * .5f, (box[5] - box[2]) * .5f};
+        if (eye[1] <= plane + .01f || !frustum.visible_box(center, extent))
             continue;
         const float dx = eye[0] - std::clamp(eye[0], box[0], box[3]);
         const float dz = eye[2] - std::clamp(eye[2], box[2], box[5]);
@@ -2051,10 +2056,23 @@ std::optional<float> GpuLevel::reflection_height(const float (&camera)[16], cons
     return height;
 }
 
+void GpuLevel::bound_reflection(FrameRecordingContext& frame, const float (&projection)[16], float height) const
+{
+    ReceiverBounds bounds;
+    for (uint32_t index : reflection_surfaces_)
+        bounds.include_water(projection, height, visuals_[index].bounds.data());
+    const int margin = 2 + int(std::ceil(.01f * std::max(frame.extent.width, frame.extent.height)));
+    const auto rect = bounds.pixels(frame.extent, margin);
+    if (rect.extent.width && rect.extent.height)
+        frame.geometry_scissor = rect;
+}
+
 bool GpuLevel::record_reflection(const FrameRecordingContext& frame, const DeferredPass& pass,
     const float (&projection)[16], const float* eye) const
 {
-    const LevelSphereFrustum frustum(projection);
+    const auto command_batch = pass.geometry_batch();
+    const auto opening = frame.geometry_clip_bounds();
+    const LevelSphereFrustum frustum(projection, opening ? &*opening : nullptr);
     const auto visit = [&](auto&& recurse, uint32_t index) -> bool {
         if (index >= visuals_.size())
             return false;

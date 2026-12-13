@@ -2788,7 +2788,7 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
                                      VkBuffer indirect_commands, VkDeviceSize indirect_offset,
                                      uint32_t indirect_draw_count, uint32_t indirect_triangles) const
 {
-    if (water_reflection_pass_ && frame.render_pass == water_reflection_pass_)
+    if (water_reflection_pass_ && (frame.render_pass == water_reflection_pass_ || frame.reflection_capture))
     {
         if (!vertices || !indices || !material || !index_count || indirect_commands)
             return false;
@@ -3238,7 +3238,10 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     using SampledPass = FrameRecordingContext::SampledPass;
     const auto surface_pass = opacity < 0.f ? SampledPass::RefractiveGlass : SampledPass::WaterSurface;
     frame.mark_checkpoint(surface_pass, 0);
+    auto* visibility = opacity >= 0.f ? frame.water_visibility : nullptr;
+    if (visibility) visibility->begin(frame.command_buffer);
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
+    if (visibility) visibility->end(frame.command_buffer);
     frame.mark_checkpoint(surface_pass, 1);
     ++draw_calls_;
     triangles_ += index_count / 3;

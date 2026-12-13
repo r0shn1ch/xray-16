@@ -2,7 +2,7 @@
 
 #include "FrameContext.h"
 #include "BufferResource.h"
-#include <chrono>
+#include "WaterVisibility.h"
 
 namespace xray::render::vulkan
 {
@@ -31,13 +31,18 @@ public:
         const std::vector<VkImageView>& depth_views = {});
     bool write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error);
     bool initialize_reflection(VkFormat depth_format, std::string& error);
-    bool reflection_view(const WaterSceneUniform& scene, float height, uint64_t revision,
+    enum class ReflectionUpdate { Reuse, Full, Background, Models };
+    ReflectionUpdate reflection_view(const FrameRecordingContext& frame, const WaterSceneUniform& scene,
+        float height, uint64_t revision, size_t surfaces, const std::array<float, 12>& light,
         float (&projection)[16]);
+    void no_reflection_plane() { visibility_.invalidate(); }
+    WaterVisibility* visibility() { return reflection_pass_ ? &visibility_ : nullptr; }
     void use_reflection(WaterSceneUniform& scene, float height, uint64_t revision) const;
-    bool begin_reflection(const FrameRecordingContext& frame, FrameRecordingContext& reflection) const;
+    void begin_reflection(const FrameRecordingContext& frame, FrameRecordingContext& reflection,
+        ReflectionUpdate update) const;
     void end_reflection(const FrameRecordingContext& frame, const WaterSceneUniform& scene,
-        const float (&projection)[16], float height, uint64_t revision);
-    void invalidate_reflection() { reflection_valid_ = reflection_initialized_ = false; }
+        const float (&projection)[16], float height, uint64_t revision, const std::array<float, 12>& light);
+    void invalidate_reflection();
     void initialize_reflection_sample(const FrameRecordingContext& frame);
     void destroy_reflection();
     VkRenderPass reflection_pass() const { return reflection_pass_; }
@@ -69,6 +74,9 @@ private:
         VkImageAspectFlags aspect, std::string& error);
     void release_image(Image& image);
     bool capture_images(VkCommandBuffer command, VkImage source, uint32_t index, bool distortion);
+    bool create_reflection_targets(VkFormat depth_format, bool cache, std::string& error);
+    void restore_background(VkCommandBuffer command) const;
+    VkPhysicalDevice physical_{};
     VkDevice device_{};
     VkFormat format_{VK_FORMAT_UNDEFINED};
     VkExtent2D extent_{};
@@ -80,8 +88,12 @@ private:
     VkFramebuffer reflection_framebuffer_{};
     VkExtent2D reflection_extent_{};
     Image reflection_color_, reflection_depth_;
-    std::chrono::steady_clock::time_point reflection_time_{};
-    float reflection_projection_[16]{}, reflection_eye_[3]{}, reflection_direction_[3]{};
+    VkRenderPass background_pass_{}, models_pass_{};
+    VkFramebuffer background_framebuffer_{};
+    Image background_color_, background_depth_;
+    WaterVisibility visibility_;
+    std::array<float, 12> reflection_light_{};
+    float reflection_projection_[16]{}, reflection_eye_[3]{}, reflection_camera_[16]{};
     float reflection_height_{};
     uint64_t reflection_revision_{};
     bool reflection_valid_{}, reflection_initialized_{};

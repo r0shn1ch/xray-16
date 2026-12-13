@@ -422,6 +422,7 @@ class DeferredPass
     bool initialize_water_reflection(VkRenderPass target, VkShaderModule vertex, VkShaderModule skin,
         VkShaderModule fragment, std::string& error);
     void release_water_reflection();
+    const std::array<float, 12>& water_reflection_lighting() const { return water_reflection_lighting_; }
     void set_water_reflection_lighting(const float* ambient, const float* hemi, const DeferredLight& light) const;
     bool weather_set(VkImageView sky_a, VkImageView sky_b, VkImageView clouds_a, VkImageView clouds_b,
                      VkImageView environment_a, VkImageView environment_b, VkSampler sampler, VkDescriptorSet &set,

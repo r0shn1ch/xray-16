@@ -40,28 +40,45 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         auto& scene = context.water_uniform_;
         const auto height = context.level_->reflection_height(scene.view_projection, scene.camera_position);
         const auto revision = context.level_->revision();
-        float reflection_projection[16];
-        if (height && water.reflection_view(scene, *height, revision, reflection_projection))
+        using Update = WaterTargets::ReflectionUpdate;
+        float reflection_projection[16]{};
+        context.pass_->set_water_reflection_lighting(context.shadow_uniform_.ambient_color,
+            context.shadow_uniform_.hemi_color, context.light_);
+        const auto& light = context.pass_->water_reflection_lighting();
+        if (!height)
+            water.no_reflection_plane();
+        const auto update = height ? water.reflection_view(frame, scene, *height, revision,
+            context.level_->reflection_surface_count(), light, reflection_projection) : Update::Reuse;
+        if (update != Update::Reuse)
         {
             frame.mark_pass(SampledPass::WaterReflection, 0);
             FrameRecordingContext reflection;
-            if (water.begin_reflection(frame, reflection))
+            water.begin_reflection(frame, reflection, update);
+            context.level_->bound_reflection(reflection, reflection_projection, *height);
+            if (update != Update::Models)
             {
-                context.pass_->set_water_reflection_lighting(context.shadow_uniform_.ambient_color,
-                    context.shadow_uniform_.hemi_color, context.light_);
                 const float eye[]{scene.camera_position[0], 2.f * *height - scene.camera_position[1],
                     scene.camera_position[2]};
                 const bool recorded = context.level_->record_reflection(reflection, *context.pass_,
                     reflection_projection, eye);
-                if (recorded && context.shadow_models_)
-                    context.shadow_models_(reflection, reflection_projection, nullptr, context.shadow_models_data_);
-                water.end_reflection(frame, scene, reflection_projection, *height, revision);
                 if (!recorded)
                 {
+                    water.end_reflection(reflection, scene, reflection_projection, *height, revision, light);
+                    water.invalidate_reflection();
                     context.recorded_ = false;
                     return;
                 }
             }
+            if (update == Update::Background)
+            {
+                water.end_reflection(reflection, scene, reflection_projection, *height, revision, light);
+                const auto scissor = reflection.geometry_scissor;
+                water.begin_reflection(frame, reflection, Update::Models);
+                reflection.geometry_scissor = scissor;
+            }
+            if (context.shadow_models_)
+                context.shadow_models_(reflection, reflection_projection, nullptr, context.shadow_models_data_);
+            water.end_reflection(reflection, scene, reflection_projection, *height, revision, light);
             frame.mark_pass(SampledPass::WaterReflection, 1);
         }
         water.initialize_reflection_sample(frame);
@@ -1166,13 +1183,15 @@ void DeferredFrame::overlay(const FrameRecordingContext &frame, void *user_data)
     const bool isolated_gbuffer = debug_mode > 0.5f && (debug_mode < 1.5f || debug_mode > 2.5f);
     if (context.render_world_ && !isolated_gbuffer)
     {
+        auto overlay_frame = frame;
+        overlay_frame.water_visibility = context.water_ ? context.water_->visibility() : nullptr;
         if (context.transparent_)
-            context.transparent_(frame, context.transparent_data_);
+            context.transparent_(overlay_frame, context.transparent_data_);
         else if (!context.level_visuals_)
         {
             float transform[16];
             std::memcpy(transform, context.mvp_, sizeof(transform));
-            context.recorded_ &= context.level_->record(frame, *context.pass_, transform, GeometryPhase::Transparent);
+            context.recorded_ &= context.level_->record(overlay_frame, *context.pass_, transform, GeometryPhase::Transparent);
         }
     }
     if (!(context.distortion_ && context.water_ && context.render_world_))
