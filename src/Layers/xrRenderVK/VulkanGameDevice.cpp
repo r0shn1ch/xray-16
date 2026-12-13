@@ -2133,14 +2133,12 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         (legacy_bloom_threshold - default_legacy_bloom_threshold), 0.f, 4.f);
     frame_postprocess.bloom[2] = bloom_mip;
     frame_postprocess.bloom[3] = bloom_fast ? -bloom_knee : bloom_knee;
-    float dof_range[3]{};
-    float sky_amount = -1.f;
+    DofFrame dof_frame;
     const bool dof_active = render_world && dof_strength > 0.f && (!dof_kernel.specified || dof_kernel.value > 0.f);
     if (dof_active)
     {
         Fmatrix projection;
         std::memcpy(&projection, render_mvp, sizeof(projection));
-        float focus_distance = dof_focus;
         const auto project_distance = [&](float distance)
         {
             Fvector point;
@@ -2149,24 +2147,12 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             projection.transform(projected, point);
             return std::clamp(projected.z, 0.f, 1.f);
         };
-        Fvector3 gameplay_dof;
-        if (g_pGamePersistent && g_pGamePersistent->GetDofOverride(gameplay_dof) &&
-            std::isfinite(gameplay_dof.y))
-        {
-            focus_distance = gameplay_dof.y;
-            if (std::isfinite(gameplay_dof.x) && std::isfinite(gameplay_dof.z) &&
-                gameplay_dof.x < gameplay_dof.y && gameplay_dof.y < gameplay_dof.z)
-            {
-                dof_range[0] = project_distance(gameplay_dof.x);
-                dof_range[1] = project_distance(gameplay_dof.z);
-                dof_range[2] = 1.f;
-            }
-        }
-        frame_postprocess.tint[3] = project_distance(focus_distance);
-        if (dof_sky.specified)
-            sky_amount = sky_defocus(project_distance(dof_sky.value), frame_postprocess.tint[3], dof_range);
+        Fvector3 gameplay_dof{0.f, 0.f, 0.f};
+        const bool override_focus = g_pGamePersistent && g_pGamePersistent->GetDofOverride(gameplay_dof);
+        dof_frame = resolve_dof(dof_focus, override_focus, gameplay_dof.x, gameplay_dof.y, gameplay_dof.z,
+            dof_kernel.specified, dof_kernel.value, dof_sky.specified, dof_sky.value, project_distance);
+        frame_postprocess.tint[3] = dof_frame.focus;
     }
-    dof_range[2] = dof_control(dof_range[2] == 1.f, dof_kernel.specified, dof_kernel.value, sky_amount);
     frame_postprocess.add[3] = dof_active ? dof_strength : 0.f;
     sun_shafts_active_ = false;
     PostProcessConstants shafts{};
@@ -2219,7 +2205,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     // The final compositor only uses bloom intensity. Its remaining bloom
     // slots carry the gameplay DOF range; the actual bloom passes keep their parameters.
     auto final_postprocess = frame_postprocess;
-    std::copy_n(dof_range, 3, final_postprocess.bloom + 1);
+    std::copy_n(dof_frame.range, 3, final_postprocess.bloom + 1);
     for (auto &pass : postprocess_passes_)
         pass->set_constants(final_postprocess);
     const bool spatial_fxaa = !spatial_fxaa_passes_.empty() && effective_spatial_upscaler() == 0 && effective_antialiasing() == 1 &&

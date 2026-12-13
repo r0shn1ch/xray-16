@@ -30,4 +30,32 @@ inline float sky_defocus(float depth, float focus, const float (&range)[3])
     const float t = std::clamp(factor, 0.f, 1.f);
     return t * t * (3.f - 2.f * t);
 }
+
+struct DofFrame
+{
+    float focus{};
+    float range[3]{};
+};
+
+// Derive the entire composite state anew. Neither gameplay transitions nor
+// reapplying a preset may modify the saved focus, kernel or sky distance.
+template <class Project>
+DofFrame resolve_dof(float configured_focus, bool override_focus, float near_distance, float focus_distance,
+    float far_distance, bool has_kernel, float kernel, bool has_sky, float sky, Project project)
+{
+    DofFrame result;
+    const bool active = override_focus && std::isfinite(focus_distance);
+    const bool range = active && std::isfinite(near_distance) && std::isfinite(far_distance) &&
+        near_distance < focus_distance && focus_distance < far_distance;
+    result.focus = project(active ? focus_distance : configured_focus);
+    if (range)
+    {
+        result.range[0] = project(near_distance);
+        result.range[1] = project(far_distance);
+        result.range[2] = 1.f;
+    }
+    const float amount = has_sky ? sky_defocus(project(sky), result.focus, result.range) : -1.f;
+    result.range[2] = dof_control(range, has_kernel, kernel, amount);
+    return result;
+}
 }

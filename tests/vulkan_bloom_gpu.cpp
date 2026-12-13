@@ -182,6 +182,17 @@ int main(int argc, char** argv) try
     std::vector<VkPhysicalDevice> physical(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, physical.data()));
     uint32_t family = UINT32_MAX;
+    const auto resolve = [](bool active) {
+        return resolve_dof(3.f, active, 1.f, 4.f, 12.f, true, 6.f, true, 4.f,
+            [](float z) { return 1.f - .1f / z; });
+    };
+    const auto base = resolve(false);
+    const auto gameplay = resolve(true);
+    const auto restored = resolve(false);
+    if (base.focus != restored.focus || base.focus == gameplay.focus || gameplay.range[2] != -dof_control(false, true, 6.f, 0.f) ||
+        base.range[2] <= 0.f || restored.range[0] || restored.range[1] || base.range[2] != restored.range[2] ||
+        gameplay.range[2] != resolve(true).range[2])
+        throw std::runtime_error("gameplay focus changed persistent DOF parameters");
     const int requested_gpu = argc > 1 ? std::stoi(argv[1]) : -1;
     for (size_t index = 0; index < physical.size(); ++index)
     {
@@ -355,7 +366,7 @@ int main(int argc, char** argv) try
     constants.tint[3] = (mode == "sky" || mode == "edge") ? 1.f : .9998f;
     constants.bloom[1] = .95f;
     constants.bloom[2] = 1.f;
-    constants.bloom[3] = 1.f;
+    constants.bloom[3] = mode == "kernel" ? gameplay.range[2] : 1.f;
     constants.grade[3] = 1.f;
     constants.gray_weights[3] = 1.f;
     focused.set_constants(constants);
