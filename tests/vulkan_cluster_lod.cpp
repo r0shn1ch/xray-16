@@ -1,12 +1,14 @@
 #include <vulkan/vulkan.h>
 
 #include "Layers/xrRenderVK/ClusterLodBuilder.h"
+#include "Layers/xrRenderVK/ClusterIndexStats.h"
 #include "Layers/xrRenderVK/ClusterLodSelection.h"
 
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -74,6 +76,47 @@ int main()
     assert(build_cluster_lod(mesh, lod, error));
     assert(!lod.groups.empty() && !lod.clusters.empty());
     assert(lod.groups.size() > 1);
+    {
+        ClusterIndexStats actual;
+        actual.add(lod, lod.indices.size() * sizeof(uint32_t), false);
+        assert(!actual.invalid_bytes && actual.root_bytes && actual.upper_bound());
+        uint64_t sum = 0;
+        for (const auto& entry : actual.depths)
+        {
+            sum += entry.second.bytes;
+            assert(entry.second.unknown_bytes == entry.second.optional_bytes());
+        }
+        assert(sum == actual.bytes && sum == actual.root_bytes + actual.upper_bound());
+
+        // Two terminal groups at different depths share a refinement.
+        ClusterLodData dag;
+        dag.groups.resize(3);
+        dag.clusters.resize(4);
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            dag.groups[i].depth = i;
+            dag.groups[i].first_cluster = i ? i + 1 : 0;
+            dag.groups[i].cluster_count = i ? 1 : 2;
+        }
+        for (uint32_t i = 0; i < 4; ++i)
+        {
+            dag.clusters[i].index_count = 3;
+            dag.clusters[i].first_index = i * 3;
+            if (i >= 2) dag.clusters[i].refined_group = 0;
+        }
+        ClusterIndexStats stats;
+        sample_cpu_clusters(dag, 7, {0, 1});
+        sample_cpu_clusters(dag, 7, {1});
+        stats.add(dag, 48, true);
+        assert(stats.bytes == 48 && stats.root_bytes == 24 && stats.upper_bound() == 24);
+        assert(stats.depths.at(0).once_bytes == 24 && stats.depths.at(1).root_bytes == 12);
+        sample_cpu_clusters(dag, 8, {0});
+        stats.add(dag, 48, true);
+        assert(stats.depths.at(0).once_bytes == 24 && stats.bytes == 96);
+        dag.clusters[3].refined_group = 2;
+        stats.add(dag, 48, true);
+        assert(stats.invalid_bytes == 48 && stats.upper_bound() == 48);
+    }
     for (const ClusterLodGroup& group : lod.groups)
     {
         assert(group.first_cluster <= lod.clusters.size());
@@ -158,6 +201,11 @@ int main()
     assert(first_window_base == 1 && first_window_count > 0);
     assert(second_window_base == first_window_base + first_window_count && second_window_count > 0);
     assert(level_first_window.indices.empty() && level_second_window.indices.empty());
+    ClusterIndexStats packed_stats;
+    packed_stats.add(level_first_window, uint64_t(first_window_count) * sizeof(uint32_t), false);
+    packed_stats.add(level_second_window, uint64_t(second_window_count) * sizeof(uint32_t), false);
+    assert(!packed_stats.invalid_bytes && packed_stats.bytes == (packed_window_indices.size() - 1) * sizeof(uint32_t));
+    assert(packed_stats.root_bytes && packed_stats.upper_bound());
     for (const ClusterLodCluster& cluster : level_second_window.clusters)
     {
         assert(cluster.first_index <= second_window_count);
@@ -216,6 +264,18 @@ int main()
     const std::array<float, 3> far_camera{0.f, 0.f, -100000.f};
     const auto near_result = select_cluster_lod(lod, extent, identity, nullptr, near_camera, 60.f);
     const auto far_result = select_cluster_lod(lod, extent, identity, nullptr, far_camera, 60.f);
+    sample_cpu_clusters(lod, 1, near_result.clusters);
+    sample_cpu_clusters(lod, 2, far_result.clusters);
+    ClusterIndexStats sampled_stats;
+    sampled_stats.add(lod, lod.indices.size() * sizeof(uint32_t), true);
+    for (const auto& [depth, row] : sampled_stats.depths)
+    {
+        assert(!row.unknown_bytes && row.never_bytes + row.once_bytes <= row.optional_bytes());
+        std::printf("LOD %d bytes=%llu root=%llu optional=%llu never=%llu once=%llu\n", depth,
+            (unsigned long long)row.bytes, (unsigned long long)row.root_bytes,
+            (unsigned long long)row.optional_bytes(), (unsigned long long)row.never_bytes,
+            (unsigned long long)row.once_bytes);
+    }
     assert(near_result.disposition == ClusterLodDisposition::UseClusters && !near_result.clusters.empty());
     ClusterLodData low_error_lod = lod;
     for (ClusterLodGroup& group : low_error_lod.groups)

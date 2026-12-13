@@ -2087,6 +2087,22 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
     return true;
 }
 
+void GpuLevel::cluster_index_stats(ClusterIndexStats& stats) const
+{
+    const auto add = [&](const Mesh& mesh) {
+        if (!mesh.cluster_index_bytes) return;
+        if (mesh.cluster_lod_windows.empty())
+            stats.add(mesh.cluster_lod, mesh.cluster_index_bytes, !mesh.cluster_lod.camera_use.empty());
+        for (const auto& window : mesh.cluster_lod_windows)
+            stats.add(window.data, uint64_t(window.index_count) * sizeof(uint32_t), !window.data.camera_use.empty());
+    };
+    for (const auto& mesh : meshes_)
+    {
+        add(mesh);
+        if (mesh.fast) add(*mesh.fast);
+    }
+}
+
 bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
     const float (&camera_mvp)[16], const float (&sun_mvp)[16], uint32_t shadow_height,
     std::string& error, const float* previous_mvp, VkImage previous_hiz_image,
@@ -2101,18 +2117,34 @@ bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
     const float camera[3]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
     const bool report = vulkan_detailed_diagnostics();
     const bool tune = cluster_visibility_.has_packets();
-    if (report || tune)
+    const bool profile = profile_cluster_indices();
+    if (report || tune || profile)
     {
         uint32_t serial{};
-        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial, report, tune))
+        std::vector<uint8_t> selected;
+        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial, report, tune,
+                 profile ? &selected : nullptr))
             Msg("[renderer-vulkan] clusters frame=%u material=%u selected=%u commands=%u empty=%.2f%%",
                 serial, stats.material, stats.selected, stats.total, stats.empty_percent());
+        if (!selected.empty())
+        {
+            const auto sample = [&](const ClusterLodData& data, uint32_t offset) {
+                if (offset > selected.size() || data.clusters.size() > selected.size() - offset) return;
+                sample_cluster_groups(data, serial, [&](uint32_t i) { return selected[offset + i]; });
+            };
+            for (const auto& mesh : meshes_)
+            {
+                sample(mesh.cluster_lod, mesh.cluster_first_draw_command);
+                for (const auto& window : mesh.cluster_lod_windows)
+                    sample(window.data, window.first_draw_command);
+            }
+        }
     }
     const bool recorded = cluster_visibility_.record(frame, camera_mvp, sun_mvp, camera, Device.fFOV, shadow_height,
         error, previous_mvp, previous_hiz_image, previous_hiz, hiz_sampler,
         previous_hiz_sharing, previous_hiz_levels, hiz_valid);
     if (recorded && (cluster_visibility_.needs_policy_sample() ||
-            ((report || tune) && vulkan_diagnostic_sample(Device.dwFrame))))
+            ((report || tune || profile) && vulkan_diagnostic_sample(Device.dwFrame))))
         cluster_visibility_.sample_camera_commands(frame, Device.dwFrame);
     return recorded;
 }
@@ -3560,6 +3592,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                 {
                     const ClusterLodSelection selection = select_cluster_lod(
                         window_cluster->data, frame, mvp, Device.vCameraPosition, Device.fFOV);
+                    if (profile_cluster_indices() && vulkan_diagnostic_sample(Device.dwFrame))
+                        sample_cpu_clusters(window_cluster->data, Device.dwFrame, selection.clusters);
                     if (selection.disposition == ClusterLodDisposition::FullyCulled)
                         cluster_rendered = true;
                     else if (selection.disposition == ClusterLodDisposition::UseClusters)
@@ -3645,6 +3679,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                 {
                     const ClusterLodSelection selection = select_cluster_lod(
                         mesh.cluster_lod, frame, mvp, Device.vCameraPosition, Device.fFOV);
+                    if (profile_cluster_indices() && vulkan_diagnostic_sample(Device.dwFrame))
+                        sample_cpu_clusters(mesh.cluster_lod, Device.dwFrame, selection.clusters);
                     if (selection.disposition == ClusterLodDisposition::FullyCulled)
                     {
                         cluster_rendered = true;

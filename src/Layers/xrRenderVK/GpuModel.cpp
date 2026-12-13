@@ -550,6 +550,23 @@ bool GpuModel::load_geometry(ModelGeometry &&decoded, VkDevice device, VkQueue q
     return true;
 }
 
+void GpuModel::cluster_index_stats(ClusterIndexStats& stats) const
+{
+    for (const auto& mesh : meshes_)
+    {
+        const auto& windows = mesh.cluster_lod_windows;
+        for (size_t i = 0; i < windows.size(); ++i)
+        {
+            const auto& window = windows[i];
+            const uint64_t begin = uint64_t(window.first_index) * sizeof(uint32_t);
+            const uint64_t end = i + 1 < windows.size() ?
+                uint64_t(windows[i + 1].first_index) * sizeof(uint32_t) : mesh.cluster_indices.size();
+            if (end >= begin)
+                stats.add(window.data, end - begin, !window.data.camera_use.empty());
+        }
+    }
+}
+
 bool GpuModel::retire_completed_uploads()
 {
     if (device_)
@@ -738,6 +755,8 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                 Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
             const ClusterLodSelection selection = select_cluster_lod(cluster_window->data,
                 frame.extent, mvp, world_transform, camera_position, Device.fFOV);
+            if (profile_cluster_indices() && vulkan_diagnostic_sample(Device.dwFrame))
+                sample_cpu_clusters(cluster_window->data, Device.dwFrame, selection.clusters);
             if (selection.disposition == ClusterLodDisposition::FullyCulled)
                 continue;
             const std::vector<uint32_t>& cluster_draws = selection.clusters;

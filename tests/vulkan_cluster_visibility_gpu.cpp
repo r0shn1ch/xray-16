@@ -285,7 +285,10 @@ int main(int argc, char** argv)
     vkDestroyFence(fixture.device, fence, nullptr);
     require(completed, "Cluster DAG compute dispatch did not complete");
 
-    const auto stats = visibility.consume_camera_sample(frame.frame_index, serial);
+    std::vector<uint8_t> camera_selection;
+    const auto stats = visibility.consume_camera_sample(frame.frame_index, serial, true, false, &camera_selection);
+    require(camera_selection == std::vector<uint8_t>({1, 0, 1, 0}),
+        "camera profile mixed shadow commands or progressive windows");
     require(serial == 123 && stats.size() == 1 && stats[0].material == 42 && stats[0].selected == 2 &&
             stats[0].total == 4 && stats[0].empty_percent() == 50.f, "incorrect material command statistics");
     require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "repeated camera sample");

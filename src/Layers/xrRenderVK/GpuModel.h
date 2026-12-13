@@ -5,7 +5,7 @@
 #include "EngineLevelModels.h"
 #include "GameTextureFactory.h"
 #include "LevelPassGraph.h"
-#include "ClusterLodBuilder.h"
+#include "ClusterIndexStats.h"
 #include "AccelerationStructure.h"
 #include "LevelRayScene.h"
 #include "SkinnedLod.h"
@@ -102,6 +102,7 @@ class GpuModel
     bool has_transparent_priority(uint8_t priority) const;
     void destroy(); // Caller waits for all submitted frames first.
     bool retire_completed_uploads();
+    void cluster_index_stats(ClusterIndexStats& stats) const;
     uint64_t geometry_bytes() const
     {
         uint64_t bytes = 0;

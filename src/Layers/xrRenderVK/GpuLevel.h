@@ -10,7 +10,7 @@
 #include "LevelPassGraph.h"
 #include "LevelHierarchyBounds.h"
 #include "HiZExclusions.h"
-#include "ClusterLodBuilder.h"
+#include "ClusterIndexStats.h"
 #include "ClusterVisibility.h"
 #include "Layers/xrRenderGraph/VisibilityId.h"
 #include "VisibilityMaterialAnimation.h"
@@ -123,6 +123,7 @@ class GpuLevel
         return meshes_.size();
     }
     bool retire_completed_uploads();
+    void cluster_index_stats(ClusterIndexStats& stats) const;
     uint64_t geometry_bytes() const
     {
         uint64_t bytes = mesh_geometry_bytes_ + cluster_visibility_.bytes();

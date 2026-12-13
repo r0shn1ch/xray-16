@@ -35,6 +35,8 @@ struct ClusterLodData
     std::vector<ClusterLodGroup> groups;
     std::vector<ClusterLodCluster> clusters;
     std::vector<uint32_t> indices;
+    struct CameraUse { uint32_t last{}, hits{}; };
+    mutable std::vector<CameraUse> camera_use;
 };
 
 // Builds the upstream meshoptimizer cluster LOD hierarchy for one decoded

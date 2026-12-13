@@ -79,7 +79,7 @@ public:
     void sample_camera_commands(const FrameRecordingContext& frame, uint32_t serial) const;
     // The caller has waited for this frame slot before recording its next use.
     std::vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial,
-        bool report = true, bool tune = false) const;
+        bool report = true, bool tune = false, std::vector<uint8_t>* selected_commands = nullptr) const;
     bool needs_policy_sample() const { return !compact_spans_.empty() && !policy_sampled_; }
     bool has_packets() const { return !compact_spans_.empty(); }
     static bool prefer_compact(uint32_t total, uint32_t selected, uint32_t limit);

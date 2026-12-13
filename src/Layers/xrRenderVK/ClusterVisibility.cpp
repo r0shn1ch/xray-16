@@ -629,7 +629,7 @@ bool ClusterVisibility::prefer_compact(uint32_t total, uint32_t selected, uint32
 }
 
 std::vector<ClusterVisibility::MaterialStats> ClusterVisibility::consume_camera_sample(
-    uint32_t slot, uint32_t& serial, bool report, bool tune) const
+    uint32_t slot, uint32_t& serial, bool report, bool tune, std::vector<uint8_t>* selected_commands) const
 {
     if (slot >= sampled_.size() || !sampled_[slot])
         return {};
@@ -639,16 +639,19 @@ std::vector<ClusterVisibility::MaterialStats> ClusterVisibility::consume_camera_
     const auto* mapped = static_cast<const unsigned char*>(commands_[slot].mapped_data());
     if (!mapped)
         return {};
+    if (selected_commands) selected_commands->assign(command_count_, 0);
     for (const auto& span : spans_)
     {
-        if (!report && span.compact_offset == VK_WHOLE_SIZE)
+        if (!report && !selected_commands && span.compact_offset == VK_WHOLE_SIZE)
             continue;
         uint32_t selected = 0;
         for (uint32_t i = 0; i < span.cluster_count; ++i)
         {
             VkDrawIndexedIndirectCommand draw;
             std::memcpy(&draw, mapped + command_offset(0, span.command_first + i), sizeof(draw));
-            selected += draw.indexCount && draw.instanceCount;
+            const bool active = draw.indexCount && draw.instanceCount;
+            selected += active;
+            if (selected_commands) (*selected_commands)[span.command_first + i] = uint8_t(active);
         }
         if (tune && span.compact_offset != VK_WHOLE_SIZE)
             span.prefer_compact = prefer_compact(span.cluster_count, selected, count_limit_);
