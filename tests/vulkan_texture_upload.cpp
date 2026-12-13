@@ -3,6 +3,12 @@
 namespace {
 unsigned waits{},waited_fences{};
 bool reject_cached_staging{};
+VkResult fence_status = VK_NOT_READY;
+VkResult VKAPI_PTR poll_copy(VkDevice, VkFence) { return fence_status; }
+VkResult VKAPI_PTR fail_wait(VkDevice, uint32_t, const VkFence*, VkBool32, uint64_t)
+{
+    return VK_ERROR_OUT_OF_HOST_MEMORY;
+}
 VkResult VKAPI_PTR pending_fence(VkDevice,VkFence) { return VK_NOT_READY; }
 VkResult VKAPI_PTR wait_batch(VkDevice,uint32_t count,const VkFence* fences,VkBool32 all,uint64_t) {
     assert(count && fences && all);++waits;waited_fences+=count;return VK_SUCCESS;
@@ -29,6 +35,30 @@ int main() {
     DdsTexture data;data.format=VK_FORMAT_R8G8B8A8_UNORM;data.extent={2,2,1};data.mip_levels=1;
     data.pixels.resize(16,255);VkBufferImageCopy copy{};
     copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={2,2,1};data.copies.push_back(copy);
+    for (auto terminal : {VK_SUCCESS, VK_ERROR_DEVICE_LOST})
+    {
+        auto vk = vk_mock::texture_dispatch();
+        vk.fence_after_copy = true;
+        vk.defer_fence_wait = false;
+        vk.get_fence_status = poll_copy;
+        vk.wait_for_fences = fail_wait;
+        std::vector<PendingTextureUpload> pending;
+        ImageStateTracker states;
+        UploadedTexture texture{};
+        std::string error;
+        const auto destroyed = vk_mock::images_destroyed;
+        fence_status = VK_NOT_READY;
+        assert(!upload_texture(device, queue, pool, memory, vk, data, texture, pending, states, error));
+        assert(!texture.image && !texture.view && pending.size() == 1 && pending.front().cancelled.image);
+        collect_completed_uploads(device, pool, vk, pending);
+        assert(pending.size() == 1 && vk_mock::images_destroyed == destroyed);
+        fence_status = terminal;
+        collect_completed_uploads(device, pool, vk, pending);
+        collect_completed_uploads(device, pool, vk, pending);
+        assert(pending.empty() && vk_mock::images_destroyed == destroyed + 1);
+        assert(prepare_texture_reads(device, pool, vk, pending, queue, queue) == terminal);
+        assert(wait_for_uploads(device, pool, vk, pending) == (terminal == VK_SUCCESS));
+    }
     for(bool deferred:{false,true}) {
         waits=waited_fences=0;auto vk=vk_mock::texture_dispatch();
         vk.fence_after_copy=true;vk.defer_fence_wait=deferred;vk.get_fence_status=pending_fence;vk.wait_for_fences=wait_batch;
@@ -92,6 +122,11 @@ int main() {
         assert(prepare_texture_reads(device, pool, vk, pending, queue, compute) == VK_SUCCESS);
         assert(waits == 1 && waited_fences == (workaround ? 2u : 1u));
         assert(pending.back().matches(textures[2]) && pending.back().prefetch);
+        const auto before = pending.size();
+        assert(retire_texture_copy(device, pool, vk, pending, textures[2]) == VK_SUCCESS);
+        assert(pending.size() == before - 1);
+        assert(retire_texture_copy(device, pool, vk, pending, textures[2]) == VK_SUCCESS);
+        assert(pending.size() == before - 1);
         assert(wait_for_uploads(device, pool, vk, pending));
         assert(waited_fences == 3);
         for (auto& texture : textures)

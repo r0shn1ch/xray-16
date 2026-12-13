@@ -45,9 +45,10 @@ struct TextureUploadDispatch
     // Some Adreno drivers fault when recording the post-copy memory barrier.
     // A completed upload fence provides the transfer-to-sampling dependency.
     bool fence_after_copy = false;
-    // Owner must finish_uploads before submitting any draw using these images.
+    // Owner must prepare texture reads before submitting draws using these images.
     bool defer_fence_wait = false;
     TextureStagingCache* staging_cache{};
+    mutable bool device_lost{};
 };
 
 struct UploadedTexture
@@ -95,6 +96,7 @@ struct PendingTextureUpload
     VkPipelineStageFlags first_read{};
     uint32_t consumers{};
     bool prefetch{true};
+    UploadedTexture cancelled{};
     VkQueue copy_queue{};
     bool fence_after_copy{};
 
@@ -180,6 +182,8 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,
     PersistentTextureUpload& upload, std::string& error);
 void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool,
     const TextureUploadDispatch& vk, PersistentTextureUpload& upload);
+VkResult retire_texture_copy(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
+    std::vector<PendingTextureUpload>& pending, const UploadedTexture& texture);
 void collect_completed_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
     std::vector<PendingTextureUpload>& pending_uploads);
 VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,

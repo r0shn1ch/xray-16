@@ -1161,7 +1161,8 @@ void GameTextureFactory::evict_if_unused(const std::string &name)
     if (it == assets_.end() || it->second.material_refs || it->second.clamp_material_refs || it->second.lightmap_refs ||
         it->second.ui_refs || it->second.wrap_ui_refs || it->second.environment_refs)
         return;
-    R_ASSERT2(wait_for_uploads(device_, pool_, dispatch_, pending_),
+    const auto retired = retire_texture_copy(device_, pool_, dispatch_, pending_, it->second.texture);
+    R_ASSERT2(retired == VK_SUCCESS || retired == VK_ERROR_DEVICE_LOST,
               "Vulkan texture upload did not complete before release");
     destroy_persistent_texture_upload(device_, pool_, dispatch_, it->second.ui_upload);
     if (it->second.ui_set)

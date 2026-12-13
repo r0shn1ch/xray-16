@@ -191,6 +191,8 @@ void release_upload(VkDevice device, VkCommandPool pool, const TextureUploadDisp
         vk.destroy_fence(device, upload.fence, nullptr);
     if (upload.command)
         vk.free_command_buffers(device, pool, 1, &upload.command);
+    if (upload.cancelled.image)
+        destroy_texture(device, vk, upload.cancelled);
     auto* slot = completed && upload.staging.mapped ? staging_slot(vk.staging_cache, upload.staging.capacity) : nullptr;
     if (slot && upload.staging.capacity > slot->capacity)
     {
@@ -200,6 +202,15 @@ void release_upload(VkDevice device, VkCommandPool pool, const TextureUploadDisp
     else
         release_staging(device, vk, upload.staging);
     upload = {};
+}
+
+void lose_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
+    std::vector<PendingTextureUpload>& pending)
+{
+    vk.device_lost = true;
+    for (auto& upload : pending)
+        release_upload(device, pool, vk, upload);
+    pending.clear();
 }
 }
 
@@ -237,6 +248,11 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     const auto retire_begin = timings ? Clock::now() : Clock::time_point{};
     collect_completed_uploads(device, pool, vk, pending_uploads);
     result = {};
+    if (vk.device_lost)
+    {
+        error = "Vulkan device lost during texture upload";
+        return false;
+    }
     if (source.format == VK_FORMAT_UNDEFINED || source.pixels.empty() || source.copies.empty() || !source.mip_levels ||
         !source.extent.width || !source.extent.height || !source.extent.depth ||
         !source.layers || (source.cube && (source.layers < 6 || source.layers % 6 != 0)) ||
@@ -276,6 +292,8 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         const VkResult waited = vk.wait_for_fences(device, 1, &oldest.fence, VK_TRUE, UINT64_MAX);
         if (waited != VK_SUCCESS)
         {
+            if (waited == VK_ERROR_DEVICE_LOST)
+                lose_uploads(device, pool, vk, pending_uploads);
             error = "Vulkan texture upload fence wait failed: " + std::to_string(waited);
             return false;
         }
@@ -529,6 +547,8 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         timings->staging_reused = reused_staging;
         timings->staging_preferred_cached = staging.preferred_cached;
     }
+    if (submitted == VK_ERROR_DEVICE_LOST)
+        lose_uploads(device, pool, vk, pending_uploads);
     if (submitted != VK_SUCCESS)
         return fail("Vulkan texture upload submission failed");
 #if defined(XR_PLATFORM_ANDROID)
@@ -545,18 +565,13 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         if (waited != VK_SUCCESS)
         {
             error = "Vulkan texture copy fence wait failed: " + std::to_string(waited);
-            // A device-lost fence is terminal; otherwise retain the submitted
-            // staging resources until the device is torn down.
-            if (waited == VK_ERROR_DEVICE_LOST)
-                cleanup();
-            else
-            {
-                pending_uploads.push_back(upload);
-                upload = {};
-            }
+            // The caller cannot publish this image. Both sides of the submitted
+            // copy must stay alive until its fence signals or the device is lost.
             image_states.forget_image(result.image);
+            upload.cancelled = std::exchange(result, {});
+            pending_uploads.push_back(upload);
             if (waited == VK_ERROR_DEVICE_LOST)
-                destroy_texture(device, vk, result);
+                lose_uploads(device, pool, vk, pending_uploads);
             return false;
         }
 #if defined(XR_PLATFORM_ANDROID)
@@ -798,13 +813,41 @@ void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool,
     upload = {};
 }
 
+VkResult retire_texture_copy(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
+    std::vector<PendingTextureUpload>& pending, const UploadedTexture& texture)
+{
+    if (vk.device_lost)
+        return VK_ERROR_DEVICE_LOST;
+    for (auto it = pending.begin(); it != pending.end(); ++it)
+    {
+        if (!it->matches(texture))
+            continue;
+        const auto result = vk.wait_for_fences(device, 1, &it->fence, VK_TRUE, UINT64_MAX);
+        if (result == VK_ERROR_DEVICE_LOST)
+            lose_uploads(device, pool, vk, pending);
+        else if (result == VK_SUCCESS)
+        {
+            release_upload(device, pool, vk, *it, true);
+            pending.erase(it);
+        }
+        return result;
+    }
+    return VK_SUCCESS;
+}
+
 void collect_completed_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
     std::vector<PendingTextureUpload>& pending_uploads)
 {
     auto it = pending_uploads.begin();
     while (it != pending_uploads.end())
     {
-        if (vk.get_fence_status(device, it->fence) == VK_SUCCESS)
+        const auto status = vk.get_fence_status(device, it->fence);
+        if (status == VK_ERROR_DEVICE_LOST)
+        {
+            lose_uploads(device, pool, vk, pending_uploads);
+            return;
+        }
+        if (status == VK_SUCCESS)
         {
             release_upload(device, pool, vk, *it, true);
             it = pending_uploads.erase(it);
@@ -818,6 +861,8 @@ VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const Textur
     std::vector<PendingTextureUpload>& pending, VkQueue graphics, VkQueue compute)
 {
     std::vector<VkFence> fences;
+    if (vk.device_lost)
+        return VK_ERROR_DEVICE_LOST;
     for (const auto& upload : pending)
         if (upload.needs_host_wait(graphics, compute))
             fences.push_back(upload.fence);
@@ -825,13 +870,15 @@ VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const Textur
         return VK_SUCCESS;
     const auto result = vk.wait_for_fences(device, static_cast<uint32_t>(fences.size()),
         fences.data(), VK_TRUE, UINT64_MAX);
-    if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST)
+    if (result == VK_ERROR_DEVICE_LOST)
+        lose_uploads(device, pool, vk, pending);
+    if (result != VK_SUCCESS)
         return result;
     for (auto it = pending.begin(); it != pending.end();)
     {
-        if (result == VK_ERROR_DEVICE_LOST || it->needs_host_wait(graphics, compute))
+        if (it->needs_host_wait(graphics, compute))
         {
-            release_upload(device, pool, vk, *it, result == VK_SUCCESS);
+            release_upload(device, pool, vk, *it, true);
             it = pending.erase(it);
         }
         else
@@ -843,13 +890,14 @@ VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const Textur
 bool wait_for_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
     std::vector<PendingTextureUpload>& pending_uploads)
 {
-    if (pending_uploads.empty()) return true;
+    if (pending_uploads.empty()) return !vk.device_lost;
     std::vector<VkFence> fences;
     fences.reserve(pending_uploads.size());
     for (const auto& upload : pending_uploads) fences.push_back(upload.fence);
     const VkResult waited = vk.wait_for_fences(device, static_cast<uint32_t>(fences.size()),
         fences.data(), VK_TRUE, UINT64_MAX);
     const bool device_lost = waited == VK_ERROR_DEVICE_LOST;
+    if (device_lost) vk.device_lost = true;
     if (waited != VK_SUCCESS && !device_lost) return false;
     for (auto& upload : pending_uploads)
         release_upload(device, pool, vk, upload, !device_lost);
