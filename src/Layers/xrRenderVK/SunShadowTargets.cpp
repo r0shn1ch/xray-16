@@ -79,7 +79,7 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
         image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         if (image_pool_)
         {
-            if (!image_pool_->acquire(image, target.image, error))
+            if (!image_pool_->acquire(image, target.image, error, ImageOwner::Shadow))
             { error = "sun shadow image: " + error; destroy(); return false; }
         }
         else

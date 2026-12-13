@@ -27,7 +27,7 @@ bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent,
     image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     if (image_pool_)
     {
-        if (!image_pool_->acquire(image, target.image, error))
+        if (!image_pool_->acquire(image, target.image, error, ImageOwner::Reflection))
         { error = "water color target: " + error; return false; }
     }
     else

@@ -266,7 +266,7 @@ bool MotionVectors::create_target(Target& target, std::string& error)
     sharing_.apply(image);
     if (image_pool_)
     {
-        if (!image_pool_->acquire(image, target.image, error))
+        if (!image_pool_->acquire(image, target.image, error, ImageOwner::History))
         {
             error = "motion-vector image: " + error;
             return false;

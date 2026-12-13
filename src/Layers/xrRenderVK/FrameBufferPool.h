@@ -25,6 +25,12 @@ public:
         BufferResource*& buffer, std::string& error,
         VkQueueFlags shared_queue_flags = 0);
     bool release(BufferResource* buffer);
+    VkDeviceSize idle_bytes() const
+    {
+        VkDeviceSize bytes = 0;
+        resources_.visit_idle([&](const BufferResource& buffer) { bytes += buffer.size(); });
+        return bytes;
+    }
     void tick();
     void reset();
 

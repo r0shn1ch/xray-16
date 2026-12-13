@@ -68,7 +68,7 @@ bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
             !make(image.dynamic_pages, dynamic_pages * 16, storage, coherent) ||
             !make(image.dynamic_counts, (levels + 1) * 4, storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, coherent) ||
             !make(image.resolve_parameters, sizeof(VsmResolveParameters), storage, coherent) ||
-            !pool.acquire(info, image.output, error)) return fail();
+            !pool.acquire(info, image.output, error, ImageOwner::Shadow)) return fail();
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = image.output; view.viewType = VK_IMAGE_VIEW_TYPE_2D; view.format = info.format;
         view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};

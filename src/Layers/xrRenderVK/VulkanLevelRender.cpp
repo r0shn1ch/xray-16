@@ -1814,7 +1814,7 @@ void VulkanLevelRender::End()
         frame_triangles_ = pass_->triangles() + game_device_->last_ui_triangles();
     }
     const VulkanFrameSample sample{frame_ms, cpu_ms, game_device_->window().frame().take_gpu_frame_ms(),
-                                   textures_ ? textures_->resident_bytes() : 0, geometry_bytes, frame_draw_calls_};
+                                   textures_ ? textures_->resident_bytes() : 0, geometry_bytes, frame_draw_calls_, game_device_->frame_memory()};
     metrics_.record(sample);
     log_metrics_.record(sample);
     const bool was_recording = benchmark_.recording();

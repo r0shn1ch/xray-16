@@ -145,7 +145,7 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
         image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         if (image_pool_)
         {
-            if (!image_pool_->acquire(image, target.image, error))
+            if (!image_pool_->acquire(image, target.image, error, ImageOwner::Shadow))
             {
                 error = "local shadow array: " + error;
                 destroy();

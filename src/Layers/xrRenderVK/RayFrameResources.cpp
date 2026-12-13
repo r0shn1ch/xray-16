@@ -44,7 +44,7 @@ bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error) ||
             !hits_[i].initialize(device, pixels * sizeof(RayQueryHit), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error) ||
-            !pool.acquire(info, images_[i], error)) { destroy(); return false; }
+            !pool.acquire(info, images_[i], error, ImageOwner::Shadow)) { destroy(); return false; }
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = images_[i]; view.viewType = VK_IMAGE_VIEW_TYPE_2D; view.format = info.format;
         view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};

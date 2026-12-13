@@ -70,13 +70,16 @@ int main()
     description.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     std::string error;
     VkImage first{}, second{}, reused{}, incompatible{};
-    assert(pool.acquire(description, first, error));
+    assert(pool.acquire(description, first, error, ImageOwner::Shadow));
+    assert(pool.usage().shadows == 4096 && !pool.usage().frame);
     assert(pool.acquire(description, second, error) && second != first);
     assert(created == 2 && allocated == 2);
     assert(!pool.release(handle<VkImage>(999)));
     assert(pool.release(first));
     assert(!pool.release(first));
-    assert(pool.acquire(description, reused, error) && reused == first);
+    assert(pool.usage().idle_images == 4096 && !pool.usage().shadows && pool.usage().frame == 4096);
+    assert(pool.acquire(description, reused, error, ImageOwner::History) && reused == first);
+    assert(pool.usage().history == 4096 && !pool.usage().idle_images);
     assert(created == 2);
     assert(pool.release(reused));
     description.extent.width = 128;

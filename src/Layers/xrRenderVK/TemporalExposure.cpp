@@ -127,7 +127,7 @@ bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PF
     sharing_.apply(image);
     if (image_pool_)
     {
-        if (!image_pool_->acquire(image, image_, error))
+        if (!image_pool_->acquire(image, image_, error, ImageOwner::History))
         {
             error = "temporal exposure image: " + error;
             destroy();

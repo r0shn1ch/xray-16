@@ -63,8 +63,26 @@ bool FrameImagePool::initialize(VkDevice device, const VkPhysicalDeviceMemoryPro
     return true;
 }
 
-bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error)
+FrameMemoryUsage FrameImagePool::usage() const
 {
+    if (!usage_dirty_) return usage_;
+    usage_ = {};
+    // Native allocation is the owner, including when NVRHI wraps its image.
+    for (const auto& entry : entries_)
+    {
+        if (!entry.in_use) usage_.idle_images += entry.allocation;
+        else if (entry.owner == ImageOwner::Shadow) usage_.shadows += entry.allocation;
+        else if (entry.owner == ImageOwner::Reflection) usage_.reflections += entry.allocation;
+        else if (entry.owner == ImageOwner::History) usage_.history += entry.allocation;
+        else usage_.frame += entry.allocation;
+    }
+    usage_dirty_ = false;
+    return usage_;
+}
+
+bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error, ImageOwner owner)
+{
+    usage_dirty_ = true;
     image = VK_NULL_HANDLE;
     const bool valid_shape =
         (info.imageType == VK_IMAGE_TYPE_1D && info.extent.height == 1 && info.extent.depth == 1) ||
@@ -115,6 +133,7 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     }
     if (reusable)
     {
+        reusable->owner = owner;
         reusable->in_use = true;
         reusable->last_used = frame_;
         image = reusable->image;
@@ -236,7 +255,8 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
         }
     }
 #endif
-    entries_.push_back({descriptor, created, memory, std::move(texture), frame_, true});
+    entries_.push_back({descriptor, created, memory, std::move(texture), frame_, true, owner,
+        allocation.allocationSize, memory_.memoryTypes[allocation.memoryTypeIndex].heapIndex, requirements.alignment});
     image = created;
     error.clear();
     return true;
@@ -255,6 +275,7 @@ bool FrameImagePool::release(VkImage image)
     for (Entry& entry : entries_)
         if (entry.image == image && entry.in_use)
         {
+            usage_dirty_ = true;
             entry.in_use = false;
             entry.last_used = frame_;
             return true;
@@ -264,6 +285,7 @@ bool FrameImagePool::release(VkImage image)
 
 void FrameImagePool::destroy(Entry& entry)
 {
+    usage_dirty_ = true;
     entry.nvrhi_texture = nullptr;
     if (entry.image)
         vk_.destroy_image(device_, entry.image, nullptr);

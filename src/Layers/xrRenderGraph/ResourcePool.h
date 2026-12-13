@@ -64,6 +64,13 @@ public:
         }), entries_.end());
     }
 
+    template<class Visitor>
+    void visit_idle(Visitor visit) const
+    {
+        for (const auto& entry : entries_)
+            if (!entry.in_use) visit(*entry.resource);
+    }
+
     bool evict_idle()
     {
         const auto before = entries_.size();
