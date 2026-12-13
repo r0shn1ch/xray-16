@@ -30,11 +30,21 @@ struct ClusterLodCluster
     uint32_t vertex_count{};
 };
 
+// Page IDs match group IDs. Offsets are relative to the hierarchy's packed base.
+struct ClusterIndexPage
+{
+    uint32_t first_index{}, index_count{};
+    uint32_t first_parent{}, parent_count{};
+    uint64_t version{};
+};
+
 struct ClusterLodData
 {
     std::vector<ClusterLodGroup> groups;
     std::vector<ClusterLodCluster> clusters;
     std::vector<uint32_t> indices;
+    std::vector<ClusterIndexPage> pages;
+    std::vector<uint32_t> page_parents;
     struct CameraUse { uint32_t last{}, hits{}; };
     mutable std::vector<CameraUse> camera_use;
 };

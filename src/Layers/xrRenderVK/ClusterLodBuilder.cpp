@@ -374,6 +374,84 @@ bool build_cluster_lod(const ModelGeometry& mesh, const SlideWindow& window,
     return build_cluster_lod(level, result, error);
 }
 
+// The builder emits children before parents. Multiple clusters in one
+// parent can refine the same child, and several parents can share it.
+static bool index_cluster_pages(ClusterLodData& data)
+{
+    if (data.groups.empty())
+        return data.clusters.empty() && data.indices.empty();
+    if (data.groups.size() > data.clusters.size() || data.clusters.size() > data.indices.size() / 3)
+        return false;
+
+    std::vector<ClusterIndexPage> pages(data.groups.size());
+    std::vector<uint32_t> last(data.groups.size(), UINT32_MAX);
+    uint32_t next_cluster = 0, next_index = 0;
+    for (uint32_t id = 0; id < pages.size(); ++id)
+    {
+        const auto& group = data.groups[id];
+        if (!group.cluster_count || group.first_cluster != next_cluster ||
+            group.cluster_count > data.clusters.size() - next_cluster)
+            return false;
+        auto& page = pages[id];
+        page.first_index = next_index;
+        // Content revision includes the cluster boundaries and refinement links.
+        uint64_t hash = 14695981039346656037ull;
+        const auto mix = [&](uint32_t word) { hash = (hash ^ word) * 1099511628211ull; };
+        for (uint32_t i = 0; i < group.cluster_count; ++i)
+        {
+            const auto& cluster = data.clusters[next_cluster++];
+            if (!cluster.index_count || cluster.index_count % 3 || cluster.first_index != next_index ||
+                cluster.index_count > data.indices.size() - next_index || cluster.refined_group < -1)
+                return false;
+            const auto child = static_cast<uint32_t>(cluster.refined_group);
+            if (child != UINT32_MAX)
+            {
+                if (child >= id)
+                    return false;
+                if (last[child] != id)
+                {
+                    last[child] = id;
+                    ++pages[child].parent_count;
+                }
+            }
+            mix(child);
+            mix(cluster.index_count);
+            for (uint32_t j = 0; j < cluster.index_count; ++j)
+                mix(data.indices[next_index++]);
+        }
+        page.index_count = next_index - page.first_index;
+        page.version = hash;
+    }
+    if (next_index != data.indices.size() || next_cluster != data.clusters.size())
+        return false;
+
+    uint32_t edges = 0;
+    for (auto& page : pages)
+    {
+        page.first_parent = edges;
+        edges += page.parent_count;
+        page.parent_count = 0;
+    }
+    std::vector<uint32_t> parents(edges);
+    std::fill(last.begin(), last.end(), UINT32_MAX);
+    for (uint32_t id = 0; id < pages.size(); ++id)
+    {
+        const auto& group = data.groups[id];
+        for (uint32_t i = 0; i < group.cluster_count; ++i)
+        {
+            const auto child = static_cast<uint32_t>(data.clusters[group.first_cluster + i].refined_group);
+            if (child == UINT32_MAX || last[child] == id)
+                continue;
+            last[child] = id;
+            auto& page = pages[child];
+            parents[page.first_parent + page.parent_count++] = id;
+        }
+    }
+    data.pages.swap(pages);
+    data.page_parents.swap(parents);
+    return true;
+}
+
 bool append_packed_cluster_indices(std::vector<uint32_t>& packed, ClusterLodData& source,
     uint32_t& first_index, uint32_t& index_count, std::string& error)
 {
@@ -381,6 +459,11 @@ bool append_packed_cluster_indices(std::vector<uint32_t>& packed, ClusterLodData
         source.indices.size() > std::numeric_limits<uint32_t>::max() - packed.size())
     {
         error = "cluster DAG packed index range exceeds 32-bit draw offsets";
+        return false;
+    }
+    if (!index_cluster_pages(source))
+    {
+        error = "invalid cluster DAG page ranges or refinement links";
         return false;
     }
     first_index = static_cast<uint32_t>(packed.size());

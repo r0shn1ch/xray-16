@@ -113,6 +113,26 @@ int main()
         sample_cpu_clusters(dag, 8, {0});
         stats.add(dag, 48, true);
         assert(stats.depths.at(0).once_bytes == 24 && stats.bytes == 96);
+        dag.indices.resize(12);
+        auto changed = dag;
+        changed.indices[3] = 1;
+        auto invalid = dag;
+        std::vector<uint32_t> packed{99};
+        uint32_t base = 0, count = 0;
+        assert(append_packed_cluster_indices(packed, dag, base, count, error));
+        assert(base == 1 && count == 12 && dag.pages.size() == 3);
+        assert(dag.pages[0].parent_count == 2 && !dag.pages[1].parent_count && !dag.pages[2].parent_count);
+        assert((dag.page_parents == std::vector<uint32_t>{1, 2}));
+        assert(append_packed_cluster_indices(packed, changed, base, count, error));
+        assert(changed.pages[0].version != dag.pages[0].version);
+        assert(changed.pages[1].version == dag.pages[1].version);
+        invalid.clusters[3].refined_group = 2;
+        assert(!append_packed_cluster_indices(packed, invalid, base, count, error));
+        invalid.clusters[3].refined_group = 0;
+        invalid.clusters[2].first_index = UINT32_MAX;
+        assert(!append_packed_cluster_indices(packed, invalid, base, count, error));
+        assert(invalid.indices.size() == 12 && invalid.pages.empty() && packed.size() == 25 && base == 13);
+
         dag.clusters[3].refined_group = 2;
         stats.add(dag, 48, true);
         assert(stats.invalid_bytes == 48 && stats.upper_bound() == 48);
@@ -201,6 +221,25 @@ int main()
     assert(first_window_base == 1 && first_window_count > 0);
     assert(second_window_base == first_window_base + first_window_count && second_window_count > 0);
     assert(level_first_window.indices.empty() && level_second_window.indices.empty());
+    for (const auto* window : {&level_first_window, &level_second_window})
+    {
+        assert(window->pages.size() == window->groups.size());
+        uint32_t offset = 0;
+        for (size_t id = 0; id < window->pages.size(); ++id)
+        {
+            const auto& page = window->pages[id];
+            assert(page.first_index == offset && page.index_count);
+            offset += page.index_count;
+            uint32_t previous = static_cast<uint32_t>(id);
+            for (uint32_t j = 0; j < page.parent_count; ++j)
+            {
+                const auto parent = window->page_parents.at(page.first_parent + j);
+                assert(parent > previous && parent < window->pages.size());
+                previous = parent;
+            }
+        }
+        assert(offset == (window == &level_first_window ? first_window_count : second_window_count));
+    }
     ClusterIndexStats packed_stats;
     packed_stats.add(level_first_window, uint64_t(first_window_count) * sizeof(uint32_t), false);
     packed_stats.add(level_second_window, uint64_t(second_window_count) * sizeof(uint32_t), false);
