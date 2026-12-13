@@ -2,6 +2,7 @@
 #include "PipelineCache.h"
 #include "DeferredAlphaTestShaders.h"
 #include "DeferredShaders.h"
+#include "GBufferInputShaders.h"
 #include "DistortionShaders.h"
 #include "ClusterVisibilityShaders.h"
 #include "HiZShaders.h"
@@ -39,6 +40,8 @@ void append_embedded_shader_fingerprint(PipelineCacheFingerprint& fingerprint)
     XRAY_HASH_SHADER("fullscreen.vs", deferred_shaders::LightVertex);
     XRAY_HASH_SHADER("deferred.light.ps", deferred_shaders::LightFragment);
     XRAY_HASH_SHADER("deferred.light.msaa.ps", deferred_shaders::LightFragmentMsaa);
+    XRAY_HASH_SHADER("deferred.light.input.ps", deferred_shaders::InputLightFragment);
+    XRAY_HASH_SHADER("deferred.weather.input.ps", deferred_shaders::InputWeatherFragment);
     XRAY_HASH_SHADER("distortion.vs", distortion_shaders::Vertex);
     XRAY_HASH_SHADER("distortion.ps", distortion_shaders::Fragment);
     XRAY_HASH_SHADER("distortion.composite.ps", distortion_shaders::Composite);

@@ -95,13 +95,15 @@ enum class GeometryPhase
 
 DeferredLight make_environment_deferred_light(const DeferredEnvironment &environment);
 
-// Framebuffer attachment order: albedo, normal, depth. Color images must
+struct GBufferInput;
+// Framebuffer attachment order: albedo, normal, surface, depth, optional lighting output. Color images must
 // support color attachment and sampling; depth must support attachment and
 // sampling because the render pass preserves it in a read-only layout.
 bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkFormat normal_format,
                                 VkFormat surface_format, VkFormat depth_format, const FrameDispatch &vk,
                                 VkRenderPass &result, std::string &error,
-                                VkAttachmentLoadOp load_op = VK_ATTACHMENT_LOAD_OP_CLEAR);
+                                VkAttachmentLoadOp load_op = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                const GBufferInput* input = nullptr);
 
 // Attachment order: multisampled albedo, normal, surface, depth followed by
 // single-sample resolved albedo, normal, surface and depth. The caller checks

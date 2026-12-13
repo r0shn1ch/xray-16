@@ -1,5 +1,5 @@
 #include "src/Layers/xrRenderVK/GBufferTargets.h"
-#include "src/Layers/xrRenderVK/GBufferReads.h"
+#include "src/Layers/xrRenderVK/GBufferInput.h"
 
 #include <algorithm>
 #include <cassert>
@@ -210,6 +210,21 @@ int main()
     {
         assert(local.lighting_attachment(i, false) == (i < 3));
         assert(local.lighting_attachment(i, true) == (i < 7));
+    }
+    SunShadowUniform tile_shadow{};
+    float sun[3]{};
+    const auto eligible = [&](VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT) {
+        return GBufferInput::describe(VK_FORMAT_R8G8B8A8_UNORM, samples, Reads::Combine | Reads::Water,
+            tile_shadow, sun).compatible();
+    };
+    assert(eligible() && !eligible(VK_SAMPLE_COUNT_2_BIT));
+    for (auto* setting : {&tile_shadow.options[1], &tile_shadow.options[3], &tile_shadow.hemi_color[3],
+             &tile_shadow.ambient_color[3], &sun[1]})
+    {
+        *setting = 1.f;
+        assert(!eligible());
+        *setting = 0.f;
+        assert(eligible());
     }
     GBufferTargets targets;
     std::string error;
