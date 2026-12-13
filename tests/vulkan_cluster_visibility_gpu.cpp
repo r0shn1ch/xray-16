@@ -200,6 +200,10 @@ int main(int argc, char** argv)
     require(visibility.initialize(fixture.device, vkGetDeviceProcAddr, VK_NULL_HANDLE, memory,
             buffers, groups, clusters, spans, command_count,
             properties.limits.maxStorageBufferRange, error, 2), error);
+    require(ClusterVisibility::prefer_compact(128, 8, 64) &&
+            !ClusterVisibility::prefer_compact(128, 120, 64) &&
+            !ClusterVisibility::prefer_compact(128, 8, 1) &&
+            !ClusterVisibility::prefer_compact(2, 1, 2), "unexpected packet traffic estimate");
     const auto first_packet = visibility.compact_offset(0, 0);
     const auto second_packet = visibility.compact_offset(0, 2);
     require(first_packet == visibility.command_offset(visibility.shadow_capacity(0) + 1, 0) &&
@@ -479,6 +483,24 @@ int main(int argc, char** argv)
             std::cerr << "Unexpected visibility in Hi-Z scenario " << static_cast<int>(scenario) << '\n';
             return 1;
         }
+    }
+    // Policy updates from a completed slot may only affect later recordings.
+    for (uint32_t iteration = 0; iteration < 3; ++iteration)
+    {
+        require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
+            vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "policy reset failed");
+        const auto& view = iteration == 1 ? outside : wide;
+        require(visibility.record(frame, view, sun_mvp, camera, 60.f, 64, error), error);
+        const auto offset = visibility.compact_offset(frame.frame_index, 0);
+        require(offset == (iteration == 1 ? VK_WHOLE_SIZE : first_packet) &&
+                visibility.compact_offset(1, 0) != VK_WHOLE_SIZE, "packet choice leaked across frames");
+        visibility.sample_camera_commands(frame, iteration);
+        require(vkEndCommandBuffer(command) == VK_SUCCESS &&
+            vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+            vkQueueWaitIdle(queue) == VK_SUCCESS, "packet policy dispatch failed");
+        require(visibility.consume_camera_sample(frame.frame_index, serial, false, true).empty() &&
+            serial == iteration && visibility.compact_offset(frame.frame_index, 0) == offset &&
+            !visibility.needs_policy_sample(), "policy change affected a recorded frame or enabled diagnostics");
     }
     vkDestroyImageView(fixture.device, hiz_sampling.view, nullptr);
     hiz_sampling.view = VK_NULL_HANDLE;

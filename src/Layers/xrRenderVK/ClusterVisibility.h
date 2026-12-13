@@ -42,6 +42,8 @@ struct ClusterCullSpan
     uint32_t material_id{};
     bool opaque{};
     VkDeviceSize compact_offset{VK_WHOLE_SIZE};
+    mutable bool prefer_compact{true};
+    mutable std::array<bool, FrameContext::FramesInFlight> compact_active{};
 };
 
 // Generates camera and sun draw arguments on the GPU. Input ranges are packed
@@ -76,7 +78,11 @@ public:
     };
     void sample_camera_commands(const FrameRecordingContext& frame, uint32_t serial) const;
     // The caller has waited for this frame slot before recording its next use.
-    std::vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial) const;
+    std::vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial,
+        bool report = true, bool tune = false) const;
+    bool needs_policy_sample() const { return !compact_spans_.empty() && !policy_sampled_; }
+    bool has_packets() const { return !compact_spans_.empty(); }
+    static bool prefer_compact(uint32_t total, uint32_t selected, uint32_t limit);
     bool record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16],
         const float (&camera)[3], float fov_degrees, std::string& error) const;
     VkBuffer command_buffer(uint32_t frame_index) const
@@ -117,7 +123,7 @@ private:
     bool record_view(VkCommandBuffer command, VkDescriptorSet set, const float (&mvp)[16],
         const float (&camera)[3], float projection_scale, uint32_t output_view,
         std::string& error, VkExtent2D hiz_source_extent = {}, bool orthographic = false,
-        VkDeviceSize compact_base = 0) const;
+        VkDeviceSize compact_base = 0, uint32_t slot = 0) const;
 
     VkDevice device_{};
     BufferResource groups_, clusters_;
@@ -154,6 +160,7 @@ private:
     std::array<uint32_t, FrameContext::FramesInFlight> shadow_views_{};
     std::array<VkDeviceSize, FrameContext::FramesInFlight> compact_base_{};
     uint32_t count_limit_{};
+    mutable bool policy_sampled_{};
     mutable std::array<std::optional<uint32_t>, FrameContext::FramesInFlight> sampled_{};
     uint32_t group_count_{};
     uint32_t cluster_count_{};

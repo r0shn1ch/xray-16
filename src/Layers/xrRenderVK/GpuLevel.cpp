@@ -2005,17 +2005,20 @@ bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
         return true;
     }
     const float camera[3]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-    if (vulkan_detailed_diagnostics())
+    const bool report = vulkan_detailed_diagnostics();
+    const bool tune = cluster_visibility_.has_packets();
+    if (report || tune)
     {
         uint32_t serial{};
-        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial))
+        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial, report, tune))
             Msg("[renderer-vulkan] clusters frame=%u material=%u selected=%u commands=%u empty=%.2f%%",
                 serial, stats.material, stats.selected, stats.total, stats.empty_percent());
     }
     const bool recorded = cluster_visibility_.record(frame, camera_mvp, sun_mvp, camera, Device.fFOV, shadow_height,
         error, previous_mvp, previous_hiz_image, previous_hiz, hiz_sampler,
         previous_hiz_sharing, previous_hiz_levels, hiz_valid);
-    if (recorded && vulkan_detailed_diagnostics() && vulkan_diagnostic_sample(Device.dwFrame))
+    if (recorded && (cluster_visibility_.needs_policy_sample() ||
+            ((report || tune) && vulkan_diagnostic_sample(Device.dwFrame))))
         cluster_visibility_.sample_camera_commands(frame, Device.dwFrame);
     return recorded;
 }

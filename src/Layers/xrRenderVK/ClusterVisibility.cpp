@@ -77,6 +77,7 @@ ClusterVisibility& ClusterVisibility::operator=(ClusterVisibility&& other) noexc
     shadow_views_ = other.shadow_views_;
     compact_base_ = other.compact_base_;
     count_limit_ = other.count_limit_;
+    policy_sampled_ = other.policy_sampled_;
     sampled_ = std::exchange(other.sampled_, {});
     group_count_ = std::exchange(other.group_count_, 0);
     cluster_count_ = std::exchange(other.cluster_count_, 0);
@@ -226,6 +227,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         if (bytes > max_storage_buffer_range - view_bytes * (max_faces + 1) - compact_bytes)
             continue;
         span.compact_offset = compact_bytes;
+        span.compact_active.fill(true);
         compact_spans_.emplace(span.command_first, i);
         compact_bytes += bytes;
     }
@@ -371,7 +373,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
 
 bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set, const float (&mvp)[16],
     const float (&camera)[3], float projection_scale, uint32_t output_view, std::string& error,
-    VkExtent2D hiz_source_extent, bool orthographic, VkDeviceSize compact_base) const
+    VkExtent2D hiz_source_extent, bool orthographic, VkDeviceSize compact_base, uint32_t slot) const
 {
     if (!command || !set || !std::isfinite(projection_scale) || projection_scale <= 0.f)
     {
@@ -390,7 +392,7 @@ bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set
             error = "Cluster DAG culling span is outside packed metadata";
             return false;
         }
-        const bool compact = compact_base && span.compact_offset != VK_WHOLE_SIZE;
+        const bool compact = compact_base && span.compact_active[slot] && span.compact_offset != VK_WHOLE_SIZE;
         auto packet = compact ? compact_base + span.compact_offset : 0;
         for (uint32_t chunk = 0; chunk < span.cluster_count;)
         {
@@ -437,7 +439,7 @@ VkDeviceSize ClusterVisibility::compact_offset(uint32_t slot, uint32_t first) co
     if (slot >= compact_base_.size() || !compact_base_[slot])
         return VK_WHOLE_SIZE;
     const auto found = compact_spans_.find(first);
-    return found == compact_spans_.end() ? VK_WHOLE_SIZE :
+    return found == compact_spans_.end() || !spans_[found->second].compact_active[slot] ? VK_WHOLE_SIZE :
         compact_base_[slot] + spans_[found->second].compact_offset;
 }
 
@@ -493,6 +495,9 @@ bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (
         for (const auto& entry : compact_spans_)
         {
             const auto& span = spans_[entry.second];
+            span.compact_active[frame.frame_index] = span.prefer_compact;
+            if (!span.prefer_compact)
+                continue;
             auto offset = compact_base + span.compact_offset;
             for (uint32_t remaining = span.cluster_count; remaining;)
             {
@@ -559,7 +564,7 @@ bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (
     const auto cull = graph.add_checked_command_pass("cluster DAG camera and sun culling",
         [&, use_hiz](VkCommandBuffer command, std::string& record_error) {
         if (!record_view(command, sets_[frame.frame_index], camera_mvp, camera,
-                projection_scale, 0, record_error, use_hiz ? frame.extent : VkExtent2D{}, false, compact_base) ||
+                projection_scale, 0, record_error, use_hiz ? frame.extent : VkExtent2D{}, false, compact_base, frame.frame_index) ||
             !record_view(command, sets_[frame.frame_index], sun_mvp, camera,
                 shadow_projection_scale, 1, record_error, {}, orthographic_scale > 0.f))
             return false;
@@ -610,29 +615,52 @@ void ClusterVisibility::sample_camera_commands(const FrameRecordingContext& fram
     sampled_[frame.frame_index] = serial;
 }
 
+bool ClusterVisibility::prefer_compact(uint32_t total, uint32_t selected, uint32_t limit)
+{
+    if (limit < 2 || total < 2 || selected > total)
+        return false;
+    // Both paths retain the original output. Compare the saved indirect reads
+    // with an extra packet write, its draw read, atomic read/modify/write and count traffic.
+    const uint64_t batches = 1 + (total - 1) / limit;
+    const uint64_t sparse = uint64_t(total) * sizeof(VkDrawIndexedIndirectCommand);
+    const uint64_t packed = selected * (CompactStride + sizeof(VkDrawIndexedIndirectCommand) +
+        2 * sizeof(uint32_t)) + batches * 2 * sizeof(uint32_t);
+    return packed < sparse;
+}
+
 std::vector<ClusterVisibility::MaterialStats> ClusterVisibility::consume_camera_sample(
-    uint32_t slot, uint32_t& serial) const
+    uint32_t slot, uint32_t& serial, bool report, bool tune) const
 {
     if (slot >= sampled_.size() || !sampled_[slot])
         return {};
     serial = *sampled_[slot];
     sampled_[slot].reset();
     std::map<uint32_t, MaterialStats> groups;
-    std::vector<VkDrawIndexedIndirectCommand> commands(command_count_);
-    std::string error;
-    if (!commands_[slot].read(0, commands.data(), command_offset(1, 0), error))
+    const auto* mapped = static_cast<const unsigned char*>(commands_[slot].mapped_data());
+    if (!mapped)
         return {};
     for (const auto& span : spans_)
     {
-        auto& stats = groups[span.material_id];
-        stats.material = span.material_id;
-        stats.total += span.cluster_count;
+        if (!report && span.compact_offset == VK_WHOLE_SIZE)
+            continue;
+        uint32_t selected = 0;
         for (uint32_t i = 0; i < span.cluster_count; ++i)
         {
-            const auto& draw = commands[span.command_first + i];
-            stats.selected += draw.indexCount && draw.instanceCount;
+            VkDrawIndexedIndirectCommand draw;
+            std::memcpy(&draw, mapped + command_offset(0, span.command_first + i), sizeof(draw));
+            selected += draw.indexCount && draw.instanceCount;
+        }
+        if (tune && span.compact_offset != VK_WHOLE_SIZE)
+            span.prefer_compact = prefer_compact(span.cluster_count, selected, count_limit_);
+        if (report)
+        {
+            auto& stats = groups[span.material_id];
+            stats.material = span.material_id;
+            stats.total += span.cluster_count;
+            stats.selected += selected;
         }
     }
+    policy_sampled_ |= tune;
     std::vector<MaterialStats> result;
     result.reserve(groups.size());
     for (const auto& entry : groups)
@@ -731,6 +759,7 @@ void ClusterVisibility::destroy()
     shadow_views_ = {};
     compact_base_ = {};
     count_limit_ = 0;
+    policy_sampled_ = false;
     sampled_ = {};
     group_count_ = 0;
     cluster_count_ = 0;
