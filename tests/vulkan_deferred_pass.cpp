@@ -998,6 +998,41 @@ int main()
         assert(frame.uploaded_bytes == sizeof(Record));
         assert(gpu[0].texture_slots[0] == 67 && gpu[1].texture_slots[0] == 45);
     }
+    {
+        using Record = DeferredPass::LevelBindlessMaterial;
+        Record staging{}, gpu[2]{}, record{};
+        std::vector<Record> snapshots[2];
+        DeferredPass::LevelBindlessFrame frame{};
+        DeferredPass::LevelBindlessSlot slot{};
+        frame.capacity = 1;
+        frame.cpu_records = &staging;
+        frame.gpu_records = &gpu[0];
+        frame.uploaded_records = &snapshots[0];
+        unsigned attempts = 0;
+        frame.next_page = [&](auto& current) {
+            ++attempts;
+            if (current.page)
+                return false;
+            current.gpu_records = &gpu[1];
+            current.uploaded_records = &snapshots[1];
+            return true;
+        };
+        {
+            DeferredPass::LevelBindlessScope scope(deferred, &frame);
+            assert(!frame.advance_page() && !attempts);
+            record.texture_slots[0] = 17;
+            record.texture_rows[1][2] = .25f;
+            assert(frame.store_record(slot, record, nullptr, 1, 1) == 0);
+            assert(!frame.store_record(slot, record, nullptr, 1, 1));
+            assert(frame.advance_page() && frame.page == 1 && frame.completed_draws == 1);
+            record.texture_slots[0] = 3;
+            record.texture_rows[1][2] = .75f;
+            assert(frame.store_record(slot, record, nullptr, 1, 1) == 0);
+            assert(!frame.advance_page() && !frame.advance_page() && attempts == 2);
+        }
+        assert(gpu[0].texture_slots[0] == 17 && gpu[0].texture_rows[1][2] == .25f);
+        assert(gpu[1].texture_slots[0] == 3 && gpu[1].texture_rows[1][2] == .75f);
+    }
     assert(deferred.initialize(handle<VkDevice>(2), handle<VkRenderPass>(10), handle<VkRenderPass>(11),
                                handle<VkShaderModule>(12), handle<VkShaderModule>(13), handle<VkShaderModule>(14),
                                handle<VkShaderModule>(18), handle<VkShaderModule>(15), handle<VkShaderModule>(16),

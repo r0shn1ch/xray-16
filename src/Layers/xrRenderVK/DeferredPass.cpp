@@ -457,46 +457,67 @@ void DeferredPass::LevelBindlessScope::finish()
 {
     auto* frame = pass_.level_bindless_frame_;
     pass_.level_bindless_frame_ = nullptr;
-    if (!frame || !frame->count)
-        return;
+    if (frame)
+        frame->upload_page();
+}
 
-    auto& previous = *frame->uploaded_records;
-    auto* device_records = static_cast<std::byte*>(frame->gpu_records);
-    if (frame->record_use)
+bool DeferredPass::LevelBindlessFrame::advance_page()
+{
+    if (!count || !next_page || allocation_failed)
+        return false;
+    upload_page();
+    if (!next_page(*this))
+    {
+        allocation_failed = true;
+        return false;
+    }
+    completed_draws += count;
+    count = 0;
+    ++page;
+    return true;
+}
+
+void DeferredPass::LevelBindlessFrame::upload_page()
+{
+    if (!count)
+        return;
+    auto& previous = *uploaded_records;
+    auto* device_records = static_cast<std::byte*>(gpu_records);
+    if (record_use)
     {
         for (size_t first = 0; first < previous.size();)
         {
-            if (frame->record_use[first] != LevelBindlessRecordUse::Dirty)
+            if (record_use[first] != LevelBindlessRecordUse::Dirty)
             {
                 ++first;
                 continue;
             }
             size_t end = first + 1;
-            while (end < previous.size() && frame->record_use[end] == LevelBindlessRecordUse::Dirty)
+            while (end < previous.size() && record_use[end] == LevelBindlessRecordUse::Dirty)
                 ++end;
             const auto bytes = (end - first) * sizeof(LevelBindlessMaterial);
-            std::memcpy(device_records + first * sizeof(LevelBindlessMaterial), frame->cpu_records + first, bytes);
-            std::memcpy(previous.data() + first, frame->cpu_records + first, bytes);
-            frame->uploaded_bytes += static_cast<uint32_t>(bytes);
+            std::memcpy(device_records + first * sizeof(LevelBindlessMaterial), cpu_records + first, bytes);
+            std::memcpy(previous.data() + first, cpu_records + first, bytes);
+            uploaded_bytes += static_cast<uint32_t>(bytes);
             first = end;
         }
         return;
     }
     const size_t initialized = previous.size();
-    if (frame->count > initialized)
-        previous.resize(frame->count);
+    if (count > initialized)
+        previous.resize(count);
     constexpr size_t records_per_block = 4096 / sizeof(LevelBindlessMaterial);
-    for (size_t first = 0; first < frame->count; first += records_per_block)
+    for (size_t first = 0; first < count; first += records_per_block)
     {
-        const auto count = std::min(records_per_block, size_t(frame->count) - first);
-        const auto bytes = count * sizeof(LevelBindlessMaterial);
-        const auto* source = frame->cpu_records + first;
+        const auto block_count = std::min(records_per_block, size_t(count) - first);
+        const auto bytes = block_count * sizeof(LevelBindlessMaterial);
+        const auto* source = cpu_records + first;
         auto* snapshot = previous.data() + first;
-        if (first + count <= initialized && std::memcmp(source, snapshot, bytes) == 0)
+        if (first + block_count <= initialized && std::memcmp(source, snapshot, bytes) == 0)
             continue;
         std::memcpy(device_records + first * sizeof(LevelBindlessMaterial), source, bytes);
         std::memcpy(snapshot, source, bytes);
-        frame->uploaded_bytes += static_cast<uint32_t>(bytes);
+        uploaded_bytes += static_cast<uint32_t>(bytes);
     }
 }
 
@@ -533,7 +554,7 @@ void DeferredPass::update_level_material_images(VkDescriptorSet set, uint32_t fi
 bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuffer vertices,
     IndexBufferBinding indices, uint32_t index_count, uint32_t first_index, int32_t vertex_base,
     const float (&mvp)[16], const char* vertex_name, const char* fragment_name, VkDescriptorSet material,
-    float alpha_ref, float scale, const TextureMatrixSet* matrices) const
+    float alpha_ref, float scale, const TextureMatrixSet* matrices, bool retry) const
 {
     auto* batch = level_bindless_frame_;
     if (!batch || !level_bindless_layout_ || !vertex_name || !fragment_name)
@@ -568,6 +589,13 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
         ++batch->unsupported_fragment;
         return false;
     }
+    // Retry once with a fresh descriptor namespace. Re-intern every role
+    // because image and sampler indices are local to the page.
+    const auto retry_on_next_page = [&]() {
+        return retry && batch->advance_page() &&
+            try_level_bindless(frame, vertices, indices, index_count, first_index, vertex_base, mvp,
+                vertex_name, fragment_name, material, alpha_ref, scale, matrices, false);
+    };
     auto slots = batch->texture_slots->find(material);
     if (slots == batch->texture_slots->end())
     {
@@ -584,9 +612,12 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
         std::string error;
         for (size_t i = 0; i < std::size(bindings); ++i)
         {
-            const auto slot = batch->textures->intern(source->second[bindings[i]], error);
+            bool full{};
+            const auto slot = batch->textures->intern(source->second[bindings[i]], error, &full);
             if (!slot)
             {
+                if (full && retry_on_next_page())
+                    return true;
                 ++batch->missing_material;
                 sample(batch->material_ms);
                 return false;
@@ -621,7 +652,7 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
     const auto first_instance = batch->store_record(slots->second, record, matrices, alpha_ref, scale);
     sample(batch->material_ms);
     if (!first_instance)
-        return false;
+        return retry_on_next_page();
     require_material(material, true);
     const auto pipeline = level_bindless_pipelines_[variant - level_bindless_variants.begin()];
     command_cache_.bind(vk_, frame, pipeline, level_bindless_layout_, vertices, indices, VK_NULL_HANDLE,

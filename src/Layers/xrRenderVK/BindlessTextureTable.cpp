@@ -115,8 +115,11 @@ bool BindlessTextureTable::write_cube(uint32_t index, VkImageView view, VkSample
     return write_binding(1, index, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, {sampler, view, layout}, error);
 }
 
-std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo& image, std::string& error)
+std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo& image, std::string& error,
+    bool* full)
 {
+    if (full)
+        *full = false;
     if (!separate_ || !set_ || !image.imageView || !image.sampler ||
         (image.imageLayout != VK_IMAGE_LAYOUT_GENERAL && image.imageLayout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
     {
@@ -131,6 +134,8 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
     const auto sampler_index = sampler == samplers_.end() ? uint32_t(samplers_.size()) : sampler->second;
     if (image_index >= capacity_ || sampler_index >= secondary_capacity_)
     {
+        if (full)
+            *full = true;
         error = "separate bindless texture table is full";
         return std::nullopt;
     }

@@ -169,6 +169,11 @@ class DeferredPass
         double selection_ms{}, material_ms{}, state_ms{}, draw_ms{};
         double auxiliary_ms{}, push_ms{};
         GeometryCommandCache::BindingTimings bindings;
+        uint32_t page{}, completed_draws{};
+        bool allocation_failed{};
+        std::function<bool(LevelBindlessFrame&)> next_page;
+        void upload_page();
+        bool advance_page();
         std::optional<uint32_t> store_record(LevelBindlessSlot& material, const LevelBindlessMaterial& record,
             const TextureMatrixSet* matrices, float alpha, float scale);
     };
@@ -591,7 +596,7 @@ class DeferredPass
     bool try_level_bindless(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices,
         uint32_t index_count, uint32_t first_index, int32_t vertex_base, const float (&mvp)[16],
         const char* vertex_name, const char* fragment_name, VkDescriptorSet material, float alpha_ref,
-        float scale, const TextureMatrixSet* matrices) const;
+        float scale, const TextureMatrixSet* matrices, bool retry = true) const;
     LevelBindlessFrame* level_bindless_frame_{};
     VkPipelineLayout level_bindless_layout_{};
     std::array<VkPipeline, 16> level_bindless_pipelines_{};

@@ -32,7 +32,7 @@ public:
         VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     // Separate table entries are append-only for the lifetime of the table.
     // The returned shader index stores the image in bits 0..15 and the sampler in 16..31.
-    std::optional<uint32_t> intern(const VkDescriptorImageInfo& image, std::string& error);
+    std::optional<uint32_t> intern(const VkDescriptorImageInfo& image, std::string& error, bool* full = nullptr);
     void destroy();
 
     VkDescriptorSetLayout layout() const { return layout_; }
