@@ -237,6 +237,16 @@ class VulkanGameDevice
     {
         return ui_pass_;
     }
+    struct RayDeviceData
+    {
+        AccelerationStructureDispatch dispatch{};
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+        VkPhysicalDeviceDescriptorIndexingProperties indexing{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
+        bool valid{};
+    };
+    const RayDeviceData& ray_device() const { return ray_device_; }
     VulkanWindowDevice &window()
     {
         return window_;
@@ -438,6 +448,7 @@ class VulkanGameDevice
     bool sky_probe_failed_{};
     std::array<uint32_t, FrameContext::FramesInFlight> sky_probe_recorded_{};
     void record_sky_probe_slice(const FrameRecordingContext& frame, const LevelRayScene& scene);
+    RayDeviceData ray_device_;
     FrameRayScenes model_ray_scenes_;
     ModelRayPreparer model_ray_preparer_;
     static bool record_ray_visibility(const FrameRecordingContext& frame, const GpuLevel& level,

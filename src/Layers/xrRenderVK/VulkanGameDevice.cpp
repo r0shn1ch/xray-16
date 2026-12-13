@@ -523,6 +523,26 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         destroy();
         return false;
     }
+    if (window_.ray_tracing_enabled())
+    {
+        const auto& physical = window_.physical();
+        ray_device_.dispatch = load_acceleration_structure_dispatch(window_.device(), window_.device_proc(),
+            physical.properties.apiVersion >= VK_API_VERSION_1_2);
+        auto get = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+            window_.instance_proc()(window_.instance(), "vkGetPhysicalDeviceProperties2"));
+        if (!get)
+            get = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+                window_.instance_proc()(window_.instance(), "vkGetPhysicalDeviceProperties2KHR"));
+        if (get)
+        {
+            VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+            props.pNext = &ray_device_.acceleration;
+            if (window_.bindless_textures_enabled()) ray_device_.acceleration.pNext = &ray_device_.indexing;
+            get(physical.handle, &props);
+            ray_device_.acceleration.pNext = nullptr;
+            ray_device_.valid = true;
+        }
+    }
 #if defined(XRAY_HAS_FSR3)
     frame_generation_available = window_.frame_generation_queues().enabled && !window_.frame().display_output_pass() ? 1 : 0;
     if (frame_generation_requested() && !fsr3_upscaler_.frame_generation_active())
@@ -3134,21 +3154,13 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
                 }
             }
             const auto& window = device.window_;
-            auto get_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
-                window.instance_proc()(window.instance(), "vkGetPhysicalDeviceProperties2"));
-            if (get_properties)
+            const auto& ray = device.ray_device_;
+            if (ray.valid)
             {
-                VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{
-                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-                VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-                properties.pNext = &acceleration;
-                get_properties(window.physical().handle, &properties);
-                auto dispatch = load_acceleration_structure_dispatch(window.device(), window.device_proc(),
-                    window.physical().properties.apiVersion >= VK_API_VERSION_1_2);
                 std::vector<PendingBufferUpload> pending;
                 if (device.model_ray_scenes_.prepare(frame.frame_index, revision, frame.command_buffer,
                         window.device(), window.queue(), window.frame().command_pool(), window.physical().memory,
-                        device.buffer_upload_, pending, batches, dispatch, acceleration, error, refit_tlas))
+                        device.buffer_upload_, pending, batches, ray.dispatch, ray.acceleration, error, refit_tlas))
                     ray_scene = device.model_ray_scenes_.scene(frame.frame_index);
                 else if (Device.dwFrame % 300 == 0)
                     Msg("! [renderer-vulkan] model ray scene unavailable: %s", error.c_str());
@@ -4686,6 +4698,7 @@ void VulkanGameDevice::destroy()
     pipeline_cache_.destroy();
     shader_resources_.destroy();
     Msg("[renderer-vulkan] teardown window begin");
+    ray_device_ = {};
     window_.destroy();
 #if defined(XR_PLATFORM_ANDROID)
     if (scaled_android_window_)
