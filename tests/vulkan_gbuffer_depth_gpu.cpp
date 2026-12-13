@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/GBufferTargets.h"
+#include "src/Layers/xrRenderVK/GBufferQueries.h"
 #include "tests/vulkan_gbuffer_msaa_shaders.h"
 #include "src/Layers/xrRenderVK/GBufferInput.h"
 #include "src/Layers/xrRenderVK/GBufferInputShaders.h"
@@ -32,8 +33,8 @@ struct Device
     VkPhysicalDevice physical{};
     VkDevice device{};
     VkQueue queue{};
-    VkQueryPool traffic{}, times{};
-    PFN_vkReleaseProfilingLockKHR release{};
+    GBufferQueries traffic;
+    uint32_t slot{1};
     uint32_t timestamp_bits{};
 
     void setup_profile(uint32_t family)
@@ -42,46 +43,12 @@ struct Device
             vkGetInstanceProcAddr(instance, "vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR"));
         const auto passes = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR>(
             vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR"));
-        const auto acquire = reinterpret_cast<PFN_vkAcquireProfilingLockKHR>(
-            vkGetDeviceProcAddr(device, "vkAcquireProfilingLockKHR"));
-        const auto unlock = reinterpret_cast<PFN_vkReleaseProfilingLockKHR>(
-            vkGetDeviceProcAddr(device, "vkReleaseProfilingLockKHR"));
-        if (!enumerate || !passes || !acquire || !unlock || !timestamp_bits)
+        const auto counters = GBufferCounters::probe(physical, family, timestamp_bits,
+            reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2KHR>(vkGetInstanceProcAddr(instance,
+                "vkGetPhysicalDeviceFeatures2")), enumerate, passes);
+        if (!counters) throw std::runtime_error("No single-pass external byte counters");
+        if (!traffic.initialize(device, vkGetDeviceProcAddr, family, counters, 2))
             throw std::runtime_error("GPU profiling unavailable");
-        uint32_t count{};
-        check(enumerate(physical, family, &count, nullptr, nullptr));
-        std::vector<VkPerformanceCounterKHR> counters(count, {VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_KHR});
-        std::vector<VkPerformanceCounterDescriptionKHR> names(count,
-            {VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_DESCRIPTION_KHR});
-        check(enumerate(physical, family, &count, counters.data(), names.data()));
-        uint32_t indices[]{UINT32_MAX, UINT32_MAX};
-        for (uint32_t i = 0; i < count; ++i)
-        {
-            if (counters[i].unit != VK_PERFORMANCE_COUNTER_UNIT_BYTES_KHR ||
-                counters[i].storage != VK_PERFORMANCE_COUNTER_STORAGE_UINT64_KHR ||
-                counters[i].scope != VK_PERFORMANCE_COUNTER_SCOPE_COMMAND_KHR) continue;
-            if (!std::strcmp(names[i].name, "GPU_MEMORY_BYTE_READ")) indices[0] = i;
-            if (!std::strcmp(names[i].name, "GPU_MEMORY_BYTE_WRITE")) indices[1] = i;
-        }
-        if (indices[0] == UINT32_MAX || indices[1] == UINT32_MAX)
-            throw std::runtime_error("No recognized external byte counters");
-        VkQueryPoolPerformanceCreateInfoKHR perf{VK_STRUCTURE_TYPE_QUERY_POOL_PERFORMANCE_CREATE_INFO_KHR};
-        perf.queueFamilyIndex = family;
-        perf.counterIndexCount = 2;
-        perf.pCounterIndices = indices;
-        passes(physical, &perf, &count);
-        if (count != 1) throw std::runtime_error("Byte counters require separate passes");
-        VkAcquireProfilingLockInfoKHR lock{VK_STRUCTURE_TYPE_ACQUIRE_PROFILING_LOCK_INFO_KHR};
-        check(acquire(device, &lock));
-        release = unlock;
-        VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-        info.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        info.queryCount = 2;
-        check(vkCreateQueryPool(device, &info, nullptr, &times));
-        info.pNext = &perf;
-        info.queryType = VK_QUERY_TYPE_PERFORMANCE_QUERY_KHR;
-        info.queryCount = 1;
-        check(vkCreateQueryPool(device, &info, nullptr, &traffic));
     }
 
     void reset_profile()
@@ -89,8 +56,8 @@ struct Device
         check(vkResetCommandBuffer(command, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         check(vkBeginCommandBuffer(command, &begin));
-        vkCmdResetQueryPool(command, traffic, 0, 1);
-        vkCmdResetQueryPool(command, times, 0, 2);
+        slot ^= 1;
+        if (!traffic.reset(command, slot)) throw std::runtime_error("invalid counter slot");
         check(vkEndCommandBuffer(command));
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         submit.commandBufferCount = 1;
@@ -101,13 +68,10 @@ struct Device
 
     void report_profile(bool combined, uint32_t readers)
     {
-        VkPerformanceCounterResultKHR bytes[2]{};
-        uint64_t ticks[2]{};
-        check(vkGetQueryPoolResults(device, traffic, 0, 1, sizeof(bytes), bytes, sizeof(bytes), 0));
-        check(vkGetQueryPoolResults(device, times, 0, 2, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT));
-        const auto elapsed = (ticks[1] - ticks[0]) & (UINT64_MAX >> (64 - timestamp_bits));
-        std::cout << "combined=" << combined << " readers=" << readers << " ticks=" << elapsed
-                  << " read=" << bytes[0].uint64 << " write=" << bytes[1].uint64 << std::endl;
+        GBufferQueries::Result result{};
+        if (!traffic.read(slot, result)) throw std::runtime_error("missing profile counters for slot " + std::to_string(slot));
+        std::cout << "combined=" << combined << " readers=" << readers << " ticks=" << result.ticks
+                  << " read=" << result.read << " write=" << result.written << std::endl;
     }
     VkCommandPool pool{};
     VkCommandBuffer command{};
@@ -123,9 +87,7 @@ struct Device
             if (readback) vkDestroyBuffer(device, readback, nullptr);
             if (readback_memory) vkFreeMemory(device, readback_memory, nullptr);
             if (pool) vkDestroyCommandPool(device, pool, nullptr);
-            if (traffic) vkDestroyQueryPool(device, traffic, nullptr);
-            if (times) vkDestroyQueryPool(device, times, nullptr);
-            if (release) release(device);
+            traffic.destroy();
             vkDestroyDevice(device, nullptr);
         }
         if (instance) vkDestroyInstance(instance, nullptr);
@@ -385,11 +347,8 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(vk.command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         0, 0, nullptr, 0, nullptr, 1, &barrier);
-    if (vk.traffic)
-    {
-        vkCmdBeginQuery(vk.command, vk.traffic, 0, 0);
-        vkCmdWriteTimestamp(vk.command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, vk.times, 0);
-    }
+    if (vk.traffic && !vk.traffic.begin(vk.command, vk.slot))
+        throw std::runtime_error("cannot begin performance query");
     vkCmdBeginRenderPass(vk.command, &render, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, resources.pipelines[0]);
     vkCmdDraw(vk.command, 6, 1, 0, 0);
@@ -416,11 +375,8 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
             resources.layout, set, VK_NULL_HANDLE, &light, sizeof(light)))
         throw std::runtime_error("input attachment recording failed");
     vkCmdEndRenderPass(vk.command);
-    if (vk.traffic)
-    {
-        vkCmdWriteTimestamp(vk.command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, vk.times, 1);
-        vkCmdEndQuery(vk.command, vk.traffic, 0);
-    }
+    if (vk.traffic && !vk.traffic.end(vk.command, vk.slot))
+        throw std::runtime_error("cannot end performance query");
     barrier.image = resources.images[4];
     barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;

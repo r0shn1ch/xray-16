@@ -505,6 +505,9 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                     candidate.store_none_extension = name;
                     break;
                 }
+            if (vk.enumerate_counters && supports_extension(extensions, VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME))
+                candidate.gbuffer_counters = GBufferCounters::probe(device, family, families[family].timestampValidBits,
+                    vk.get_physical_features2, vk.enumerate_counters, vk.counter_passes);
             candidate.hdr_metadata = supports_extension(extensions, VK_EXT_HDR_METADATA_EXTENSION_NAME);
             candidate.create_render_pass2_extension = supports_extension(extensions,
                 VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
@@ -685,6 +688,8 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     const bool extension_count = count_batches && !core_count && physical_device.draw_indirect_count_extension;
     if (extension_count)
         extensions.push_back(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
+    bool profiling = physical_device.gbuffer_counters && effective_api_version >= VK_API_VERSION_1_1;
+    if (profiling) extensions.push_back(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = static_cast<uint32_t>(queue_infos.size());
     device_info.pQueueCreateInfos = queue_infos.data();
@@ -799,6 +804,13 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         subgroup.pNext = features2.pNext;
         features2.pNext = &subgroup;
     }
+    VkPhysicalDevicePerformanceQueryFeaturesKHR queries{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR};
+    if (profiling)
+    {
+        queries.performanceCounterQueryPools = VK_TRUE;
+        queries.pNext = features2.pNext;
+        features2.pNext = &queries;
+    }
     if (features2.pNext)
     {
         features2.features = enabled_features;
@@ -806,7 +818,24 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         device_info.pNext = &features2;
     }
 
-    if (vk.create_device(physical_device.handle, &device_info, nullptr, &device) != VK_SUCCESS)
+    VkResult created = vk.create_device(physical_device.handle, &device_info, nullptr, &device);
+    if (profiling && created != VK_SUCCESS)
+    {
+        // Retry the same renderer features before any RT or bindless downgrade.
+        profiling = false;
+        extensions.pop_back();
+        device_info.enabledExtensionCount = uint32_t(extensions.size());
+        device_info.ppEnabledExtensionNames = extensions.data();
+        features2.pNext = queries.pNext;
+        if (!features2.pNext)
+        {
+            device_info.pNext = nullptr;
+            device_info.pEnabledFeatures = &enabled_features;
+        }
+        device = VK_NULL_HANDLE;
+        created = vk.create_device(physical_device.handle, &device_info, nullptr, &device);
+    }
+    if (created != VK_SUCCESS)
     {
         error = "vkCreateDevice failed for the selected Vulkan GPU";
         return false;
@@ -890,6 +919,7 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     if (enabled_info)
     {
         enabled_info->extensions = extensions;
+        enabled_info->performance_queries = profiling;
         if (core_count || extension_count)
             enabled_info->draw_indexed_indirect_count = reinterpret_cast<PFN_vkCmdDrawIndexedIndirectCount>(
                 vk.get_device_proc(device, core_count ? "vkCmdDrawIndexedIndirectCount" :
