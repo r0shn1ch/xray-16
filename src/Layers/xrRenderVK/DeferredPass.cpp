@@ -1460,6 +1460,8 @@ void DeferredPass::destroy_game_pipeline(GamePipeline& pipeline)
 {
     if (!device_)
         return;
+    if (pipeline.input_handle && vk_.destroy_pipeline)
+        vk_.destroy_pipeline(device_, pipeline.input_handle, nullptr);
     if (pipeline.handle && vk_.destroy_pipeline)
         vk_.destroy_pipeline(device_, pipeline.handle, nullptr);
     if (pipeline.layout && vk_.destroy_pipeline_layout)
@@ -1710,6 +1712,12 @@ void DeferredPass::commit_game_pipeline_reload()
     for (auto& [name, pipeline] : game_pipelines_)
         destroy_game_pipeline(pipeline);
     game_pipelines_ = std::move(pending_game_pipelines_);
+    if (input_lighting_.geometry[0])
+        input_lighting_.materials_ready = std::all_of(game_pipelines_.begin(), game_pipelines_.end(),
+            [](const auto& entry) {
+                const auto& p = entry.second;
+                return p.hud || p.mode == SurfaceMode::Transparent || p.input_handle;
+            });
     pending_game_pipelines_.clear();
     reloading_game_pipelines_ = false;
 }
@@ -1940,10 +1948,7 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
          (fragment_name.find("vk\\hud_particle_screen_") == 0 && fragment_name != "vk\\hud_particle_screen_set.ps"));
     const bool legacy_multiply = fragment_name == "vk\\level_laemb_multiply.ps";
     const bool instanced = instanced_game_vertex(vertex_name);
-    if (!make_pipeline(
-            device_, transparent || hud ? light_pass_ : geometry_pass_, game_layout,
-            vertex, fragment,
-            (instanced ? PipelineFlag::Instanced : PipelineFlag::None) |
+    const auto flags = (instanced ? PipelineFlag::Instanced : PipelineFlag::None) |
                 PipelineFlag::Geometry |
                 (!transparent && !hud ? PipelineFlag::GBuffer : PipelineFlag::None) |
                 (transparent ? PipelineFlag::Transparent : PipelineFlag::None) |
@@ -1959,8 +1964,9 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
                 (world_set_replace ? PipelineFlag::ReplaceNoDepth : PipelineFlag::None) |
                 (hud_set_no_depth_write ? PipelineFlag::HudSetNoDepthWrite : PipelineFlag::None) |
                 (vertex_name == "vk\\particle_sprite.vs" ? PipelineFlag::ParticleSprite : PipelineFlag::None) |
-                (mode == SurfaceMode::AlphaTest ? PipelineFlag::Cutout : PipelineFlag::None),
-            vk_, pipeline, error, "game shader pair", stages.vertex_locations, stages))
+                (mode == SurfaceMode::AlphaTest ? PipelineFlag::Cutout : PipelineFlag::None);
+    if (!make_pipeline(device_, transparent || hud ? light_pass_ : geometry_pass_, game_layout,
+            vertex, fragment, flags, vk_, pipeline, error, "game shader pair", stages.vertex_locations, stages))
     {
         if (custom_pipeline_layout && vk_.destroy_pipeline_layout)
             vk_.destroy_pipeline_layout(device_, custom_pipeline_layout, nullptr);
@@ -1973,6 +1979,18 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
     }
     GamePipeline game_pipeline;
     game_pipeline.handle = pipeline;
+    if (!transparent && !hud && input_lighting_.geometry[0])
+    {
+        // Keep the ordinary pipeline usable if the optional variant fails.
+        // Never bind a single-subpass pipeline in the combined render pass.
+        std::string optional_error;
+        if (!make_pipeline(device_, input_lighting_.pass, game_layout, vertex, fragment, flags, vk_,
+                game_pipeline.input_handle, optional_error, "input game shader pair", stages.vertex_locations, stages))
+        {
+            game_pipeline.input_handle = VK_NULL_HANDLE;
+            if (!reloading_game_pipelines_) input_lighting_.materials_ready = false;
+        }
+    }
     game_pipeline.layout = custom_pipeline_layout;
     game_pipeline.material_layout = custom_material_layout;
     game_pipeline.weather_layout = custom_weather_layout;
@@ -2117,8 +2135,11 @@ bool DeferredPass::record_skinned(const FrameRecordingContext &frame, VkBuffer v
     command_cache_.invalidate();
     const auto *pair = game_pipeline(vertex_name, fragment_name, variant_hash);
     const bool use_forward_lighting = mode == SurfaceMode::Transparent && !hud;
+    const bool combined = !hud && mode != SurfaceMode::Transparent &&
+        input_geometry_ready(frame.render_pass, frame.image_index);
     if (!pair || !pair->skinned || pair->mode != mode || pair->hud != hud ||
-        ((hud || mode == SurfaceMode::Transparent) ? !lighting_compatible(frame) : frame.render_pass != geometry_pass_) ||
+        ((hud || mode == SurfaceMode::Transparent) ? !lighting_compatible(frame) :
+            (combined ? !pair->input_handle : frame.render_pass != geometry_pass_)) ||
         !frame.command_buffer || !frame.extent.width || !frame.extent.height || !vertices || !indices || !index_count ||
         !material_set || !pose_set || !material_image_shapes_match(material_set, *pair) ||
         (use_forward_lighting &&
@@ -2135,7 +2156,8 @@ bool DeferredPass::record_skinned(const FrameRecordingContext &frame, VkBuffer v
     const VkDescriptorSet draw_weather_set = weather_descriptor_set(forward_weather_, pair);
     if (pair->weather_layout && !draw_weather_set)
         return false;
-    vk_.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pair->handle);
+    vk_.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        combined ? pair->input_handle : pair->handle);
     viewport_scissor(frame, vk_);
     const VkDeviceSize offset = 0;
     vk_.cmd_bind_vertex_buffers(frame.command_buffer, 0, 1, &vertices, &offset);
@@ -2810,17 +2832,19 @@ bool DeferredPass::record_geometry(const FrameRecordingContext &frame, VkBuffer 
         return false;
     if (mode == SurfaceMode::Transparent)
         return false;
-    VkPipeline pipeline = mode == SurfaceMode::AlphaTest ? alpha_test_ : geometry_;
+    const bool combined = input_geometry_ready(frame.render_pass, frame.image_index);
+    VkPipeline pipeline = combined ? input_lighting_.geometry[mode == SurfaceMode::AlphaTest] :
+        (mode == SurfaceMode::AlphaTest ? alpha_test_ : geometry_);
     if (vertex_name || fragment_name)
     {
         if (!pair || pair->mode != mode || pair->hud || pair->skinned)
             return false;
-        pipeline = pair->handle;
+        pipeline = combined ? pair->input_handle : pair->handle;
     }
-    if (!pipeline || frame.render_pass != geometry_pass_ || !frame.command_buffer || !frame.extent.width ||
+    if (!pipeline || (!combined && frame.render_pass != geometry_pass_) || !frame.command_buffer || !frame.extent.width ||
         !frame.extent.height || !vertices || !indices || (!index_count && !indirect_commands) || !material_set)
         return false;
-    if (level_bindless_frame_ && pair && !indirect_commands &&
+    if (!combined && level_bindless_frame_ && pair && !indirect_commands &&
         !instances && instance_count == 1 && !normal_rows && !pair->specialization_hash &&
         pair->level_table_compatible && pair->hull_name.empty() && pair->domain_name.empty() &&
         pair->geometry_name.empty() && !frame.pass_begin_probe &&
@@ -3162,6 +3186,18 @@ bool DeferredPass::record_hud(const FrameRecordingContext &frame, VkBuffer verti
 void DeferredPass::release_input_lighting()
 {
     auto& state = input_lighting_;
+    if (state.geometry[0])
+    {
+        for (auto* registry : {&game_pipelines_, &pending_game_pipelines_})
+            for (auto& entry : *registry)
+            {
+                auto& handle = entry.second.input_handle;
+                if (handle) vk_.destroy_pipeline(device_, handle, nullptr);
+                handle = VK_NULL_HANDLE;
+            }
+    }
+    for (auto pipeline : state.geometry)
+        if (pipeline) vk_.destroy_pipeline(device_, pipeline, nullptr);
     for (auto pipeline : state.pipelines)
         if (pipeline) vk_.destroy_pipeline(device_, pipeline, nullptr);
     for (auto layout : state.layouts)
@@ -3243,6 +3279,37 @@ bool DeferredPass::prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpas
     state.next = next;
     error.clear();
     return true;
+}
+
+bool DeferredPass::prepare_input_geometry(VkShaderModule vertex, VkShaderModule opaque,
+    VkShaderModule cutout, std::string& error)
+{
+    auto& state = input_lighting_;
+    if (!state.pass || state.geometry[0] || !vertex || !opaque || !cutout || reloading_game_pipelines_)
+    {
+        error = "invalid combined geometry configuration";
+        return false;
+    }
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        const auto flags = PipelineFlag::Geometry | PipelineFlag::GBuffer |
+            (i ? PipelineFlag::Cutout : PipelineFlag::None);
+        if (!make_pipeline(device_, state.pass, geometry_layout_, vertex, i ? cutout : opaque,
+                flags, vk_, state.geometry[i], error, "input geometry"))
+        {
+            release_input_lighting();
+            return false;
+        }
+    }
+    // Existing materials need a recipe replay before this path can be used.
+    state.materials_ready = game_pipelines_.empty();
+    error.clear();
+    return true;
+}
+
+bool DeferredPass::input_geometry_ready(VkRenderPass pass, uint32_t image) const
+{
+    return input_lighting_.materials_ready && input_lighting_ready(pass, image);
 }
 
 bool DeferredPass::input_lighting_ready(VkRenderPass pass, uint32_t image) const

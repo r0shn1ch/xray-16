@@ -571,6 +571,9 @@ class DeferredPass
     bool prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpass next, VkShaderModule vertex,
         VkShaderModule plain, VkShaderModule weather, const std::vector<InputLightingResources>& frames,
         std::string& error);
+    bool prepare_input_geometry(VkShaderModule vertex, VkShaderModule opaque, VkShaderModule cutout,
+        std::string& error);
+    bool input_geometry_ready(VkRenderPass pass, uint32_t image) const;
     void release_input_lighting();
     bool input_lighting_ready(VkRenderPass pass, uint32_t image) const;
     bool record_input_lighting(const FrameRecordingContext& frame, const DeferredLight& light,
@@ -650,7 +653,7 @@ class DeferredPass
             ShaderImageShape shape;
         };
 
-        VkPipeline handle{};
+        VkPipeline handle{}, input_handle{};
         VkPipelineLayout layout{};
         VkDescriptorSetLayout material_layout{};
         SurfaceMode mode{};
@@ -727,6 +730,8 @@ class DeferredPass
         std::vector<VkDescriptorSet> sets;
         VkPipelineLayout layouts[2]{};
         VkPipeline pipelines[2]{};
+        VkPipeline geometry[2]{};
+        bool materials_ready{};
     } input_lighting_;
     std::unordered_set<VkDescriptorSet> multisampled_gbuffer_sets_;
     std::unordered_map<VkDescriptorSet, VkDescriptorSet> gbuffer_msaa_pairs_;

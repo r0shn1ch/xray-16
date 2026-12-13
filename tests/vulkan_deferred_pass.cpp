@@ -166,6 +166,13 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache cache, uint32_t cou
     assert(info->pMultisampleState->rasterizationSamples == expected_samples);
     if (info->renderPass == handle<VkRenderPass>(901))
     {
+        if (info->subpass == 0)
+        {
+            assert(info->pColorBlendState->attachmentCount == 3 && info->pDepthStencilState->depthTestEnable);
+            if (info->pStages[1].module == handle<VkShaderModule>(914)) return VK_ERROR_INITIALIZATION_FAILED;
+            *output = handle<VkPipeline>(uintptr_t(info->pStages[1].module) + 1000);
+            return VK_SUCCESS;
+        }
         assert(info->subpass == 1 && info->pColorBlendState->attachmentCount == 1);
         assert(!info->pDepthStencilState->depthTestEnable);
         if (info->pStages[1].module == handle<VkShaderModule>(904)) return VK_ERROR_INITIALIZATION_FAILED;
@@ -579,6 +586,8 @@ void VKAPI_PTR draw_indexed(VkCommandBuffer, uint32_t count, uint32_t instances,
     assert(count == 6 && instances == 1);
     assert(first_index == expected_first_index);
     assert(vertex_base == expected_vertex_base);
+    if (bound_pipeline == handle<VkPipeline>(1913) || bound_pipeline == handle<VkPipeline>(1013))
+        return;
     if (shadow_pipeline_passes.count(bound_pipeline))
         return;
     if (instanced_detail_probe)
@@ -1730,6 +1739,31 @@ int main()
         auto frame = hud_frame;
         frame.render_pass = pass;
         frame.image_index = 1;
+        assert(deferred.prepare_input_geometry(handle<VkShaderModule>(12), handle<VkShaderModule>(13),
+            handle<VkShaderModule>(14), error));
+        assert(!deferred.input_geometry_ready(pass, 1));
+        const auto replay = [&](unsigned fragment) {
+            deferred.begin_game_pipeline_reload();
+            assert(deferred.create_game_pipeline("vk\\level_opaque.vs", "vk\\level_opaque.ps",
+                handle<VkShaderModule>(12), handle<VkShaderModule>(fragment), SurfaceMode::Opaque, false, error));
+            deferred.commit_game_pipeline_reload();
+        };
+        replay(914);
+        assert(!deferred.input_geometry_ready(pass, 1));
+        assert(deferred.require_game_pipeline("vk\\level_opaque.vs", "vk\\level_opaque.ps",
+            SurfaceMode::Opaque, false, false, error));
+        replay(913);
+        assert(deferred.input_geometry_ready(pass, 1) && !deferred.input_geometry_ready(pass, 2));
+        VkDescriptorSet input_material{};
+        assert(deferred.material(albedo, sampler, input_material, error));
+        deferred.set_surface_parameters(input_material, expected_surface);
+        assert(deferred.record_geometry(frame, handle<VkBuffer>(20), handle<VkBuffer>(21), 6, expected_mvp,
+            input_material, SurfaceMode::Opaque, 0, nullptr, nullptr));
+        assert(bound_pipeline == handle<VkPipeline>(1013));
+        assert(deferred.record_geometry(frame, handle<VkBuffer>(20), handle<VkBuffer>(21), 6, expected_mvp,
+            input_material, SurfaceMode::Opaque, 0, "vk\\level_opaque.vs", "vk\\level_opaque.ps"));
+        assert(bound_pipeline == handle<VkPipeline>(1913));
+        deferred.release_gbuffer(input_material);
         assert(!deferred.record_input_lighting(frame, environment_light, {}, &weather));
         assert(deferred.record_input_lighting(frame, environment_light, {}, nullptr));
         assert(bound_pipeline == handle<VkPipeline>(902));
