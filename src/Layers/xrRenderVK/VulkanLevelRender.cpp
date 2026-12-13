@@ -2128,10 +2128,10 @@ void VulkanLevelRender::level_Load(IReader *reader)
                         else
                         {
                             game_device_->set_model_ray_preparer([this](GpuModel& model, IKinematics* skeleton,
-                                uint32_t slot, VkCommandBuffer command, const VkTransformMatrixKHR& transform,
+                                const ModelRayKey& key, VkCommandBuffer command, const VkTransformMatrixKHR& transform,
                                 RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices,
                                 bool& updated, std::string& reason) {
-                                return prepare_model_ray_batch(model, skeleton, slot, command, transform, batch, matrices, updated, reason);
+                                return prepare_model_ray_batch(model, skeleton, key, command, transform, batch, matrices, updated, reason);
                             });
                             Msg("[renderer-vulkan] ray diffuse material table ready textures=%zu", diffuse_names.size());
                         }
@@ -2343,7 +2343,7 @@ void VulkanLevelRender::release_ray_materials()
     ray_material_names_.clear();
 }
 
-bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, uint32_t slot,
+bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key,
     VkCommandBuffer command, const VkTransformMatrixKHR& transform, RayGeometryBatch& batch,
     std::vector<TextureMatrixSet>& matrices, bool& recorded_update, std::string& error)
 {
@@ -2358,8 +2358,8 @@ bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* sk
     const std::vector<RayModelGeometry>* geometry = nullptr;
     if (skeleton)
     {
-        if (!model.prepare_skinned_ray_blas(slot, command, *skeleton, dispatch, acceleration,
-                address, geometry, recorded_update, error)) return false;
+        if (!model.prepare_skinned_ray_blas(key.slot, command, *skeleton, dispatch, acceleration,
+                address, geometry, recorded_update, error, &key)) return false;
     }
     else
     {

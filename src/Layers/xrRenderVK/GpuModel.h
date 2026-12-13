@@ -10,6 +10,7 @@
 #include "AccelerationStructure.h"
 #include "LevelRayScene.h"
 #include "SkinnedLod.h"
+#include "ModelRayKey.h"
 
 #include <array>
 #include <unordered_map>
@@ -94,11 +95,12 @@ class GpuModel
     bool ray_geometry_enabled() const { return ray_address_ != nullptr; }
     bool prepare_static_ray_blas(const AccelerationStructureDispatch& dispatch,
         const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error);
+    bool capture_ray_key(IKinematics* skeleton, uint32_t slot, ModelRayKey& key) const;
     bool prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, IKinematics& skeleton,
         const AccelerationStructureDispatch& dispatch,
         const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
         VkDeviceAddress& address, const std::vector<RayModelGeometry>*& geometry,
-        bool& recorded_update, std::string& error);
+        bool& recorded_update, std::string& error, const ModelRayKey* captured = nullptr);
     VkDeviceAddress static_ray_blas_address() const { return ray_blas_ ? ray_blas_->address() : 0; }
     const std::vector<RayModelGeometry>& static_ray_geometry() const { return ray_geometry_; }
     bool has_transparent_priority(uint8_t priority) const;

@@ -1181,21 +1181,44 @@ bool GpuModel::prepare_static_ray_blas(const AccelerationStructureDispatch& disp
     return true;
 }
 
+bool GpuModel::capture_ray_key(IKinematics* skeleton, uint32_t slot, ModelRayKey& key) const
+{
+    if (!ray_address_ || slot >= FrameContext::FramesInFlight) return false;
+    key.model = this;
+    key.skeleton = skeleton;
+    key.geometry = meshes_.data();
+    key.meshes = meshes_.size();
+    key.slot = slot;
+    const size_t bones = skeleton ? skeleton->LL_BoneCount() : 0;
+    if (skeleton && (!bones || bones > MaxVulkanSkeletonBones)) return false;
+    key.pose.resize(bones * 16);
+    for (size_t bone = 0; bone < bones; ++bone)
+        std::memcpy(key.pose.data() + bone * 16, &skeleton->LL_GetBoneInstance(static_cast<u16>(bone)).mRenderTransform, 64);
+    return true;
+}
+
 bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, IKinematics& skeleton,
     const AccelerationStructureDispatch& dispatch,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
     VkDeviceAddress& address, const std::vector<RayModelGeometry>*& geometry,
-    bool& recorded_update, std::string& error)
+    bool& recorded_update, std::string& error, const ModelRayKey* captured)
 {
     address = 0; geometry = nullptr; recorded_update = false;
     if (!device_ || !ray_address_ || !command || slot >= FrameContext::FramesInFlight || !upload_.cmd_pipeline_barrier)
     { error = "skinned ray geometry requires an acquired frame and device-address buffers"; return false; }
-    const size_t bones = skeleton.LL_BoneCount();
-    if (!bones || bones > MaxVulkanSkeletonBones)
-    { error = "skinned ray geometry has an invalid bone count"; return false; }
-    std::vector<float> pose(bones * 16);
-    for (size_t bone = 0; bone < bones; ++bone)
-        std::memcpy(pose.data() + bone * 16, &skeleton.LL_GetBoneInstance(static_cast<u16>(bone)).mRenderTransform, 64);
+    ModelRayKey local;
+    if (!captured)
+    {
+        if (!capture_ray_key(&skeleton, slot, local))
+        { error = "skinned ray geometry has an invalid bone count"; return false; }
+        captured = &local;
+    }
+    const auto& pose = captured->pose;
+    const size_t bones = pose.size() / 16;
+    if (captured->model != this || captured->skeleton != &skeleton || captured->slot != slot ||
+        captured->geometry != meshes_.data() || captured->meshes != meshes_.size() ||
+        !bones || bones > MaxVulkanSkeletonBones || pose.size() != bones * 16)
+    { error = "ray pose does not belong to this model and frame"; return false; }
     if (!wait_for_buffer_uploads(device_, pool_, upload_, pending_))
     { error = "skinned ray geometry uploads did not complete"; return false; }
     std::vector<const Mesh*> eligible;

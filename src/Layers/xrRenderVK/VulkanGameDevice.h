@@ -134,7 +134,7 @@ class VulkanGameDevice
         ray_queries_ = queries;
         sky_probe_textures_ = sky_probe_textures;
     }
-    using ModelRayPreparer = std::function<bool(GpuModel&, IKinematics*, uint32_t, VkCommandBuffer,
+    using ModelRayPreparer = std::function<bool(GpuModel&, IKinematics*, const ModelRayKey&, VkCommandBuffer,
         const VkTransformMatrixKHR&, RayGeometryBatch&, std::vector<TextureMatrixSet>&, bool&, std::string&)>;
     void set_model_ray_preparer(ModelRayPreparer prepare) { model_ray_preparer_ = std::move(prepare); }
     template <class T> void retire(std::unique_ptr<T> resource)

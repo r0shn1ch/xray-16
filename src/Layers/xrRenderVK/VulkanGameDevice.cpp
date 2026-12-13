@@ -3094,6 +3094,7 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
             return a->world < b->world;
         });
         bool refit_tlas = false;
+        ModelRayKey key;
         for (const auto* draw : draws)
         {
             VkTransformMatrixKHR world{};
@@ -3104,7 +3105,8 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
             std::vector<TextureMatrixSet> matrices;
             std::string issue;
             bool updated = false;
-            if (!device.model_ray_preparer_(*draw->model, draw->skeleton, frame.frame_index,
+            if (!draw->model->capture_ray_key(draw->skeleton, frame.frame_index, key)) continue;
+            if (!device.model_ray_preparer_(*draw->model, draw->skeleton, key,
                     frame.command_buffer, world, batch, matrices, updated, issue))
             {
                 if (Device.dwFrame % 300 == 0)

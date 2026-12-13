@@ -1,11 +1,36 @@
 #include "src/Layers/xrRenderVK/ObjectMotionHistory.h"
+#include "src/Layers/xrRenderVK/ModelRayKey.h"
 #include <cassert>
+#include <unordered_map>
 #include <limits>
 
 using xray::render::vulkan::ObjectMotionHistory;
 
 int main()
 {
+    {
+        using xray::render::vulkan::ModelRayKey;
+        int model{}, skeleton{}, geometry{}, other{};
+        ModelRayKey key{&model, &skeleton, &geometry, 1, 0, std::vector<float>(16, 0.f)};
+        std::unordered_map<ModelRayKey, unsigned, ModelRayKey::Hash> prepared;
+        prepared.emplace(key, 1);
+        auto copy = key;
+        assert(prepared.at(copy) == 1);
+        copy.pose[12] = .25f;
+        assert(!prepared.count(copy));
+        copy = key;
+        copy.slot = 1;
+        assert(!prepared.count(copy));
+        copy = key;
+        copy.geometry = &other;
+        assert(!prepared.count(copy));
+        copy = key;
+        copy.skeleton = &other;
+        assert(!prepared.count(copy));
+        copy = key;
+        copy.model = &other;
+        assert(!prepared.count(copy));
+    }
     ObjectMotionHistory history;
     using Kind = ObjectMotionHistory::Kind;
     using Matrix = ObjectMotionHistory::Matrix;
