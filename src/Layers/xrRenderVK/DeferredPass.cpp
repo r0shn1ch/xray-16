@@ -2527,7 +2527,7 @@ bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkIma
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[i].pImageInfo = &images[i];
     }
-    const VkDescriptorBufferInfo buffer{scene_uniform, 0, sizeof(WaterSceneUniform)};
+    const VkDescriptorBufferInfo buffer{scene_uniform, 0, WaterUniformRange};
     writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[4].dstSet = set;
     writes[4].dstBinding = 3;

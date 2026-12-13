@@ -6,6 +6,20 @@
 
 namespace xray::render::vulkan
 {
+// Two signed bytes per XZ slope. The complete scene block stays below
+// Vulkan's minimum uniform buffer range, including both elevation layers.
+struct alignas(16) WaterWaveUpload
+{
+    static constexpr int width = 60;
+    struct Layer
+    {
+        float origin_x, origin_z, elevation, inverse_spacing;
+        uint32_t slopes[width * width / 2];
+    };
+    Layer layers[2];
+    size_t count{};
+};
+
 class WaterWaves
 {
     struct Contact { float x, y, z, power; };
@@ -46,6 +60,56 @@ public:
             if (std::abs(plane.elevation - elevation) < 0.01f)
                 return &plane.field;
         return nullptr;
+    }
+
+    void pack(WaterWaveUpload& out, float eye_y) const
+    {
+        out.count = 0;
+        const Plane* nearest[2]{};
+        for (const auto& plane : planes_)
+        {
+            const Plane* candidate = &plane;
+            for (auto& slot : nearest)
+            {
+                if (!slot || std::abs(candidate->elevation - eye_y) < std::abs(slot->elevation - eye_y))
+                    std::swap(candidate, slot);
+                if (!candidate) break;
+            }
+        }
+        for (const Plane* plane : nearest)
+        {
+            if (!plane) break;
+            auto& dst = out.layers[out.count++];
+            const auto& field = plane->field;
+            constexpr float dx = WaterWaveField::spacing;
+            constexpr int side = WaterWaveField::side;
+            constexpr int width = WaterWaveUpload::width;
+            // Keep the decimation lattice fixed when the window scrolls by one cell.
+            const int ix = 4 + (int(field.origin_x() / dx) & 1);
+            const int iz = 4 + (int(field.origin_z() / dx) & 1);
+            dst.origin_x = field.origin_x() + (ix + 0.5f) * dx;
+            dst.origin_z = field.origin_z() + (iz + 0.5f) * dx;
+            dst.elevation = plane->elevation;
+            dst.inverse_spacing = 0.5f / dx;
+            const auto& cells = field.cells();
+            const auto encode = [](float delta) {
+                return uint32_t(int(std::round(std::clamp(delta * (127.f / WaterWaveField::spacing),
+                    -127.f, 127.f)))) & 255u;
+            };
+            for (int j = 0; j < width; ++j)
+                for (int i = 0; i < width; i += 2)
+                {
+                    uint32_t pair = 0;
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        const int p = (iz + j * 2) * side + ix + (i + k) * 2;
+                        const auto sx = encode(cells[p - 1].height - cells[p + 1].height);
+                        const auto sz = encode(cells[p - side].height - cells[p + side].height);
+                        pair |= (sx | (sz << 8)) << (16 * k);
+                    }
+                    dst.slopes[(j * width + i) / 2] = pair;
+                }
+        }
     }
 
     void update(bool water, float x, float z, double dt, bool paused)

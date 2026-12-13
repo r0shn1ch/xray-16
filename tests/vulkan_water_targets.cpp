@@ -244,7 +244,20 @@ int main()
         waves.update(true, 0, 0, WaterWaveField::step, false);
         assert(!waves.field(2)->sample(1, 0)->velocity);
         assert(waves.field(2)->sample(0, 0)->height < 0.f);
+        WaterWaveUpload upload;
+        waves.pack(upload, 3);
+        assert(upload.count == 2 && upload.layers[0].elevation == 2 && upload.layers[1].elevation == 5);
+        waves.update(true, 0, 0, WaterWaveField::step, false);
+        waves.pack(upload, 3);
+        const auto& layer = upload.layers[0];
+        const auto slope = layer.slopes[(30 * 60 + 28) / 2];
+        assert(slope != 0);
+        waves.update(true, WaterWaveField::spacing, 0, 0, false);
+        waves.pack(upload, 3);
+        assert((layer.slopes[(30 * 60 + 28) / 2] & 65535u) == (slope >> 16));
         waves.update(false, 0, 0, 0, false);
+        waves.pack(upload, 3);
+        assert(upload.count == 0);
         assert(!waves.enabled() && !waves.field(2));
     }
     {

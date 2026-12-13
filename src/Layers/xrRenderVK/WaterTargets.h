@@ -3,6 +3,7 @@
 #include "FrameContext.h"
 #include "BufferResource.h"
 #include "WaterVisibility.h"
+#include "WaterWaves.h"
 #include "WaterReflectionMath.h"
 #include "MemoryBudget.h"
 
@@ -20,11 +21,15 @@ struct alignas(16) WaterSceneUniform
     float reflection_params[4]{}; // plane height, valid capture
 };
 static_assert(sizeof(WaterSceneUniform) == 256);
+constexpr size_t WaterUniformRange = sizeof(WaterSceneUniform) + 16 + sizeof(WaterWaveUpload::layers);
+static_assert(WaterUniformRange <= 16384);
+static_assert(sizeof(WaterWaveUpload::Layer) == 16 + 450 * 16);
 // The opaque snapshot serves water refraction. After
 // transparent world rendering, particles reuse that snapshot and the field image.
 class WaterTargets
 {
 public:
+    WaterWaveUpload wave_upload_;
     ~WaterTargets() { destroy(); }
     bool initialize(VkPhysicalDevice physical, VkDevice device, VkFormat format, VkExtent2D extent, uint32_t count,
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch,

@@ -8,6 +8,10 @@ layout(set = 1, binding = 4) uniform sampler2D planar_reflection;
 layout(set = 2, binding = 4) uniform samplerCube environment_a;
 layout(set = 2, binding = 5) uniform samplerCube environment_b;
 #endif
+struct WaveLayer {
+    vec4 grid;
+    uvec4 slopes[450];
+};
 layout(set = 1, binding = 3, std140) uniform Scene {
     mat4 view_projection;
     mat4 inverse_view_projection;
@@ -17,7 +21,36 @@ layout(set = 1, binding = 3, std140) uniform Scene {
     float environment_blend;
     mat4 reflection_projection;
     vec4 reflection_params;
+    uvec4 wave_count;
+    WaveLayer waves[2];
 } scene;
+
+vec2 wave_slope(int layer, ivec2 cell)
+{
+    int index = cell.y * 60 + cell.x;
+    uint pair = scene.waves[layer].slopes[index >> 3][(index >> 1) & 3];
+    vec4 values = unpackSnorm4x8(pair);
+    return ((index & 1) == 0 ? values.xy : values.zw) * 0.5;
+}
+
+vec2 local_wave(vec3 surface)
+{
+    for (int layer = 0; layer < int(scene.wave_count.x); ++layer)
+    {
+        vec4 grid = scene.waves[layer].grid;
+        vec2 p = (surface.xz - grid.xy) * grid.w;
+        vec2 edge = min(p, 59.0 - p);
+        float margin = min(edge.x, edge.y);
+        if (margin <= 0.0 || abs(surface.y - grid.z) >= 0.05)
+            continue;
+        ivec2 cell = ivec2(p);
+        vec2 f = fract(p);
+        vec2 a = mix(wave_slope(layer, cell), wave_slope(layer, cell + ivec2(1, 0)), f.x);
+        vec2 b = mix(wave_slope(layer, cell + ivec2(0, 1)), wave_slope(layer, cell + ivec2(1)), f.x);
+        return mix(a, b, f.y) * smoothstep(0.0, 4.0, margin);
+    }
+    return vec2(0.0);
+}
 layout(push_constant) uniform Water { layout(offset = 64) vec4 params; float has_normal_map; } water;
 layout(location = 0) in vec3 world_normal;
 layout(location = 1) in vec2 texcoord;
@@ -180,6 +213,13 @@ void main()
 #else
     float shore = clamp((behind - gl_FragCoord.z) * 48.0, 0.0, 1.0);
 #endif
+    vec3 surface = surface_clip.xyz / max(abs(surface_clip.w), 1e-5) * sign(surface_clip.w);
+    if (!glass && scene.wave_count.x != 0u)
+    {
+        vec2 slope = local_wave(surface) * shore;
+        surface_normal.xy += slope;
+        ripple += slope * 0.013;
+    }
     vec2 refracted_uv = clamp(screen + ripple * shore, 0.001, 0.999);
 #ifdef WATER_ENVIRONMENT
     if (textureLod(opaque_depth, refracted_uv, 0.0).r < gl_FragCoord.z)
@@ -194,7 +234,6 @@ void main()
     vec3 bitangent = cross(tangent, base_normal);
     vec3 normal = glass ? normalize(base_normal + vec3(ripple * 12.0, 0.0)) :
         normalize(base_normal * max(surface_normal.z, 0.2) + tangent * surface_normal.x + bitangent * surface_normal.y);
-    vec3 surface = surface_clip.xyz / max(abs(surface_clip.w), 1e-5) * sign(surface_clip.w);
     vec3 to_surface = surface - scene.camera_position.xyz;
     vec3 view_ray = to_surface * inversesqrt(max(dot(to_surface, to_surface), 1e-8));
     vec3 reflected_ray = reflect(view_ray, normal);

@@ -101,7 +101,7 @@ bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkForm
     {
         auto& target = targets_[index];
         if (!make_image(target.refraction, error) || (!refraction_only && (!make_image(target.field, error, direct_mask) ||
-            !target.constants.initialize(device, sizeof(WaterSceneUniform),
+            !target.constants.initialize(device, WaterUniformRange,
                 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 memory, buffers, error))))
@@ -127,8 +127,13 @@ bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkForm
 bool WaterTargets::write_uniform(uint32_t index, const WaterSceneUniform& value,
     std::string& error)
 {
-    return index < targets_.size() &&
-        targets_[index].constants.write(0, &value, sizeof(value), error);
+    if (index >= targets_.size()) return false;
+    auto& buffer = targets_[index].constants;
+    const uint32_t header[4]{uint32_t(wave_upload_.count)};
+    return buffer.write(0, &value, sizeof(value), error) &&
+        buffer.write(sizeof(value), header, sizeof(header), error) &&
+        (!wave_upload_.count || buffer.write(sizeof(value) + sizeof(header), wave_upload_.layers,
+            wave_upload_.count * sizeof(WaterWaveUpload::Layer), error));
 }
 
 bool WaterTargets::can_cache_reflection(VkFormat depth_format, const MemoryBudget& budget) const
