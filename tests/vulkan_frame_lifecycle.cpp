@@ -126,9 +126,15 @@ VkResult VKAPI_PTR view(VkDevice, const VkImageViewCreateInfo* info, const VkAll
   *out=handle<VkImageView>(++next_handle); viewed_images[*out]=info->image; return VK_SUCCESS; }
 void VKAPI_PTR destroy_view(VkDevice, VkImageView view, const VkAllocationCallbacks*)
 { assert(viewed_images.erase(view)==1); }
+VkRenderPass load_color_pass{};
+unsigned load_color_count{};
 VkResult VKAPI_PTR pass(VkDevice, const VkRenderPassCreateInfo* info, const VkAllocationCallbacks*, VkRenderPass* out)
 {
     *out = handle<VkRenderPass>(++next_handle);
+    if (info->attachmentCount == 1 && info->pAttachments[0].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD &&
+        info->pAttachments[0].initialLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+        info->pAttachments[0].finalLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+        load_color_pass = *out;
     auto& dependencies = render_pass_dependencies[*out];
     if (info->dependencyCount)
         dependencies.assign(info->pDependencies, info->pDependencies + info->dependencyCount);
@@ -264,6 +270,11 @@ VkResult VKAPI_PTR end(VkCommandBuffer) { return VK_SUCCESS; }
 VkClearColorValue last_pass_clear{};
 void VKAPI_PTR begin_pass(VkCommandBuffer, const VkRenderPassBeginInfo* info, VkSubpassContents)
 {
+    if (load_color_pass && info->renderPass == load_color_pass)
+    {
+        assert(!info->clearValueCount);
+        ++load_color_count;
+    }
     if (info->clearValueCount)
         last_pass_clear = info->pClearValues[0].color;
 }
@@ -670,6 +681,7 @@ int main()
         {handle<VkImage>(901), handle<VkImage>(902)}, error));
     assert(frame.enable_interpass(error));
     check_scene_dependencies(frame);
+    assert(!frame.prepare_prepass_color()); // Direct presentation has no offscreen color.
     int opaque = 1, opaque_copy = 2, transparent = 3, world_copy = 4, distortion_and_hud = 5,
         ui_copy = 6, ui_distortion = 7;
     assert(frame.render_frame(clear, status, error, record_stage, &opaque, nullptr, nullptr,
@@ -687,6 +699,58 @@ int main()
     world_dispatch.cmd_copy_image=copy_image;
     world_dispatch.cmd_blit_image=blit_image;
     world_dispatch.cmd_pipeline_barrier=barrier;
+    {
+        assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
+            true, true, true, true, 0.f, 0, {320, 180}, {}, false,
+            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, VK_QUEUE_COMPUTE_BIT));
+        assert(frame.attach_scene_depth({handle<VkImageView>(801), handle<VkImageView>(802)},
+            {handle<VkImage>(901), handle<VkImage>(902)}, error));
+        assert(frame.enable_interpass(error));
+        assert(frame.scene_color_views().size() == 2);
+        load_color_pass = {};
+        assert(frame.prepare_prepass_color() && load_color_pass);
+        const auto load = load_color_pass;
+        assert(frame.prepare_prepass_color() && load == load_color_pass);
+        expected_presentation = {640, 360};
+        expected_bloom_pass = frame.bloom_render_pass();
+        expected_upsample_pass = frame.bloom_upsample_render_pass();
+        const auto publish = [](const FrameRecordingContext& context, void* data) {
+            assert(context.prepass_color_view);
+            context.prepass_color_written = *static_cast<bool*>(data);
+        };
+        const auto lighting = [](const FrameRecordingContext& context, void* data) {
+            assert(context.lighting_without_depth);
+            assert(context.prepass_color_written == *static_cast<bool*>(data));
+            pass_order.push_back(1);
+        };
+        for (bool wrote : {true, false})
+        {
+            pass_order.clear();
+            image_barriers.clear();
+            const auto before = load_color_count;
+            const bool ok = frame.render_frame(clear, status, error, lighting, &wrote,
+                nullptr, nullptr, publish, &wrote, false, scaled_output, nullptr,
+                capture_stage, &opaque_copy, record_stage, &transparent,
+                nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                false, nullptr, nullptr, nullptr, nullptr, true);
+            if (!ok) std::fprintf(stderr, "prepass color failed: %s\n", error.c_str());
+            assert(ok && load_color_count == before + unsigned(wrote));
+            assert(pass_order.size() >= 4 && pass_order[0] == 1 && pass_order[1] == 2 &&
+                pass_order[2] == 3 && pass_order.back() == 10);
+            upsample_levels.clear();
+            if (wrote)
+                assert(std::any_of(image_barriers.begin(), image_barriers.end(), [](const auto& barrier) {
+                    return barrier.oldLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+                        barrier.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+                        (barrier.srcAccessMask & VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT) &&
+                        (barrier.dstAccessMask & VK_ACCESS_COLOR_ATTACHMENT_READ_BIT);
+                }));
+        }
+        frame.destroy();
+        load_color_pass = {};
+        pass_order.clear();
+    }
     for (bool multisampled : {false, true})
     {
         assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,

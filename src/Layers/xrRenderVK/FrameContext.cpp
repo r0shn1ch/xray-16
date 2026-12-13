@@ -876,6 +876,42 @@ std::array<VkSubpassDependency, 2> FrameContext::scene_pass_dependencies(bool ha
     return dependencies;
 }
 
+bool FrameContext::prepare_prepass_color()
+{
+    if (m_lighting_load_pass) return true;
+    if (!m_lighting_color_pass || m_scene_views.empty() || m_scene_views.size() != m_images.size() ||
+        m_scene_samples != VK_SAMPLE_COUNT_1_BIT || !m_allow_readback)
+        return false;
+    VkAttachmentDescription color{};
+    color.format = m_scene_format;
+    color.samples = VK_SAMPLE_COUNT_1_BIT;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    color.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    const VkAttachmentReference reference{0, color.initialLayout};
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &reference;
+    // Match the existing color-only pipelines and framebuffers. The graph
+    // supplies the write -> load barrier before this compatible pass begins.
+    const auto dependencies = scene_pass_dependencies(false);
+    VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    info.attachmentCount = 1;
+    info.pAttachments = &color;
+    info.subpassCount = 1;
+    info.pSubpasses = &subpass;
+    info.dependencyCount = uint32_t(dependencies.size());
+    info.pDependencies = dependencies.data();
+    VkRenderPass pass{};
+    if (m_vk.create_render_pass(m_device, &info, nullptr, &pass) != VK_SUCCESS) return false;
+    m_lighting_load_pass = pass;
+    return true;
+}
+
 bool FrameContext::create_render_targets(std::string& error)
 {
     m_scene_format = m_format;
@@ -2671,7 +2707,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             frame.previous_graphics_submission = m_last_graphics_submission;
             frame.request_submission_command_buffer = request_submission_command_buffer;
         }
+        if (m_lighting_load_pass && lighting_overwrites_color_without_depth && interpass &&
+            m_scene_depth_attached && !frame.pass_begin_probe && !frame.submission_graph)
+            frame.prepass_color_view = m_scene_views[image_index];
         prepass(frame, prepass_data);
+        frame.prepass_color_written &= frame.prepass_color_view != VK_NULL_HANDLE;
         callback_context = frame;
     }
     if (generated_frame_graph_groups)
@@ -2802,7 +2842,9 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             callback_context.probe_mode(PassBeginProbeMode::LightingClearOnly));
     const VkRenderPass scene_render_pass = color_only_lighting ? m_lighting_color_pass : m_render_pass;
     m_cpu_timing.lighting_depth_io_skipped = color_only_lighting;
-    render_info.renderPass = color_clear_control ? m_lighting_color_clear_pass : scene_render_pass;
+    const bool load_prepass_color = color_only_lighting && callback_context.prepass_color_written;
+    render_info.renderPass = load_prepass_color ? m_lighting_load_pass :
+        (color_clear_control ? m_lighting_color_clear_pass : scene_render_pass);
     render_info.framebuffer = color_only_lighting ? m_lighting_color_framebuffers[image_index] : m_framebuffers[image_index];
     render_info.renderArea.extent = m_extent;
     render_info.clearValueCount = color_only_lighting ? unsigned(color_clear_control) :
@@ -2833,6 +2875,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 recording_command, scene_render_pass, render_info.framebuffer, m_extent, 0, {},
                 FrameSubmissionGraph::Queue::Graphics);
             frame.lighting_without_depth = color_only_lighting;
+            frame.prepass_color_written = load_prepass_color;
             frame.lighting_readback = &lighting_readback;
             recorder(frame, user_data);
         }
@@ -2875,6 +2918,9 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         ImageUse::DepthStencilReadOnly : ImageUse::Undefined;
     scene_pass_recorded = scene_states.has_image(scene_image) || scene_states.register_image(scene_image, scene_range,
         ImageUse::Undefined, scene_graph_error);
+    if (scene_pass_recorded && load_prepass_color)
+        scene_pass_recorded = scene_states.set_render_pass_final_state(scene_image,
+            scene_range, ImageUse::ColorAttachment, scene_graph_error);
     if (scene_pass_recorded && has_scene_depth)
     {
         scene_pass_recorded = scene_depth_image != VK_NULL_HANDLE;
@@ -2931,7 +2977,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         scene_pass_recorded = scene_graph.write_render_pass(scene_pass, scene_color,
             ImageUse::ColorAttachment,
             m_allow_readback ? ImageUse::TransferSource : ImageUse::Present,
-            rendered_scene, scene_graph_error, ImageUse::Undefined);
+            rendered_scene, scene_graph_error, load_prepass_color ? ImageUse::ColorAttachment : ImageUse::Undefined);
     const FrameSampledImageSink import_scene_input = [&](const FrameSampledImage& input,
         std::string& input_error) {
         const bool has_producer = input.producer_pass != FrameSubmissionGraph::InvalidPass;
@@ -4530,6 +4576,7 @@ void FrameContext::destroy_swapchain_resources()
     if (m_distortion_pass) m_vk.destroy_render_pass(m_device, m_distortion_pass, nullptr);
     if (m_overlay_pass) m_vk.destroy_render_pass(m_device, m_overlay_pass, nullptr);
     if (m_lighting_color_clear_pass) m_vk.destroy_render_pass(m_device, m_lighting_color_clear_pass, nullptr);
+    if (m_lighting_load_pass) m_vk.destroy_render_pass(m_device, m_lighting_load_pass, nullptr);
     if (m_lighting_color_pass) m_vk.destroy_render_pass(m_device, m_lighting_color_pass, nullptr);
     for (VkImageView view : m_image_views)
         if (view) m_vk.destroy_image_view(m_device, view, nullptr);
@@ -4557,6 +4604,7 @@ void FrameContext::destroy_swapchain_resources()
     m_render_pass = VK_NULL_HANDLE;
     m_overlay_pass = VK_NULL_HANDLE;
     m_lighting_color_pass = VK_NULL_HANDLE;
+    m_lighting_load_pass = VK_NULL_HANDLE;
     m_lighting_color_clear_pass = VK_NULL_HANDLE;
     m_distortion_pass = VK_NULL_HANDLE;
     m_composite_pass = VK_NULL_HANDLE;

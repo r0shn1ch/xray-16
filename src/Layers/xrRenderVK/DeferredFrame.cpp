@@ -1124,7 +1124,8 @@ void DeferredFrame::lighting(const FrameRecordingContext &frame, void *user_data
         frame.probe_mode(PassBeginProbeMode::LightingNoCombine) && frame.pass_begin_probe->lighting_color_clear;
     if (clear_only)
         return;
-    if (context.render_world_ && !omit_combine)
+    // Local lights and forward overlays still consume the loaded scene color.
+    if (context.render_world_ && !omit_combine && !frame.prepass_color_written)
     {
         constexpr auto sampled_pass = FrameRecordingContext::SampledPass::LightingCombine;
         frame.mark_pass(sampled_pass, 0);

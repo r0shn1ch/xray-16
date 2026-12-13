@@ -170,6 +170,10 @@ struct FrameRecordingContext
     uint32_t copy_queue_family = VK_QUEUE_FAMILY_IGNORED;
     FrameSubmissionGraph::Queue command_queue = FrameSubmissionGraph::Queue::Graphics;
     bool lighting_without_depth = false;
+    // The prepass may publish a completed offscreen color attachment only
+    // when the continuation can load it without touching geometry depth.
+    VkImageView prepass_color_view{};
+    mutable bool prepass_color_written{};
     VkBuffer* lighting_readback = nullptr;
     // Valid only while this frame is being recorded. Native-only recording
     // returns null; generated and asynchronous submissions resolve by buffer.
@@ -538,6 +542,8 @@ public:
     void set_display_output_recorder(FrameRecorder recorder, void* data)
     { m_display_output_recorder = recorder; m_display_output_data = data; }
     VkRenderPass render_pass() const { return m_render_pass; }
+    bool prepare_prepass_color();
+    const std::vector<VkImageView>& scene_color_views() const { return m_scene_views; }
     VkRenderPass lighting_color_render_pass() const { return m_lighting_color_pass; }
     VkRenderPass overlay_render_pass() const { return m_overlay_pass; }
     VkRenderPass distortion_render_pass() const { return m_distortion_pass; }
@@ -645,6 +651,7 @@ private:
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkRenderPass m_render_pass = VK_NULL_HANDLE;
     VkRenderPass m_lighting_color_pass = VK_NULL_HANDLE;
+    VkRenderPass m_lighting_load_pass = VK_NULL_HANDLE;
     VkRenderPass m_lighting_color_clear_pass = VK_NULL_HANDLE;
     std::vector<VkFramebuffer> m_lighting_color_framebuffers;
     VkRenderPass m_overlay_pass = VK_NULL_HANDLE;
