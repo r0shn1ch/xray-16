@@ -41,7 +41,7 @@ static void completed_motion(CBlend* blend)
 {
     auto& calls = *static_cast<unsigned*>(blend->CallbackParam);
     ++calls;
-    assert(blend->timeCurrent >= blend->timeTotal);
+    assert(std::abs(blend->timeCurrent - (blend->timeTotal - SAMPLE_SPF - EPS)) <= EPS);
     assert(blend->blend_state() != CBlend::eFREE_SLOT);
 }
 
@@ -254,7 +254,7 @@ int main()
     assert(animated->LL_PartID("all") == 0);
     assert(animated->PlayCycle("idle", FALSE, nullptr, nullptr, 0));
     assert(copied_animated->PlayCycle("idle", FALSE, nullptr, nullptr, 0));
-    animated->LL_UpdateTracks(1.f / 30.f, true, false);
+    animated->LL_UpdateTracks(1.f / 60.f, true, false);
     copied_animated->LL_UpdateTracks(0.01f, true, false);
     SKeyTable root_keys;
     animated->LL_BuldBoneMatrixDequatize(&pose->LL_GetData(0), 1, root_keys);

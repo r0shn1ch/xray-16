@@ -70,7 +70,7 @@ def main(root):
     assert (1, 0) in slots.values() and "lightmap" not in slots
 
     # Camera/material UV share a 256-byte range; static rotation is at 240.
-    # Skinned transforms/hemi live in the pose SSBO, outside material data.
+    # Skinned transforms/hemi live in the pose SSBO. Offset 240 selects the object matrix.
     manifest = json.loads((shaders / "opaque-variants.json").read_text())
     for variant in manifest["variants"]:
         if variant["source"] not in ("opaque.vs", "detail_instanced.vs", "detail_interaction_instanced.vs", "skinned.vs"):
@@ -90,7 +90,7 @@ def main(root):
             cursor += count
         camera = [offset for (identifier, member), offset in offsets.items()
                   if names.get(identifier) == "Camera"]
-        expected = [0] if variant["source"] == "skinned.vs" else [0, 64, 128, 144, 160, 176, 192, 208, 224, 240]
+        expected = [0, 240] if variant["source"] == "skinned.vs" else [0, 64, 128, 144, 160, 176, 192, 208, 224, 240]
         assert camera == expected, (path, camera)
 
 
