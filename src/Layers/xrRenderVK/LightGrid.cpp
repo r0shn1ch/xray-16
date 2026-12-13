@@ -19,9 +19,10 @@ struct alignas(16) LightData
 {
     float inverse[16];
     uint32_t shape[4];
+    LightGridDepth depth;
     PointRecord points[LocalLightCapacity];
 };
-static_assert(offsetof(LightData, points) == 80 && sizeof(PointRecord) == 48);
+static_assert(offsetof(LightData, points) == 112 && sizeof(PointRecord) == 48);
 } // namespace
 bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRenderPass pass,
                            VkDescriptorSetLayout gbuffer, const VkPhysicalDeviceMemoryProperties &memory,

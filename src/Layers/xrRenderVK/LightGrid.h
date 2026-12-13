@@ -1,5 +1,6 @@
 #pragma once
 #include "BufferResource.h"
+#include "LightGridDepth.h"
 #include "ScenePass.h"
 #include "ShaderModule.h"
 #include "LocalShadowTargets.h"

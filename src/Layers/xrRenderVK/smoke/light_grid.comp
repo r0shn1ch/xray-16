@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "../LightingLimits.h"
+#include "light_grid_depth.glsl"
 layout(local_size_x = XRAY_VK_LIGHT_GRID_GROUP_SIZE,
        local_size_y = XRAY_VK_LIGHT_GRID_GROUP_SIZE) in;
 struct PointLight
@@ -13,6 +14,8 @@ layout(set = 1, binding = 0, std430) readonly buffer Lights
 {
     mat4 inverse_vp;
     uvec4 shape;
+    vec4 depth_plane;
+    vec4 splits;
     PointLight lights[];
 }
 data;

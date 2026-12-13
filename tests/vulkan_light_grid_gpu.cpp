@@ -239,6 +239,12 @@ int main(int argc, char** argv)
     PipelineCache pipeline_cache;
     assert(pipeline_cache.initialize(device, vkGetDeviceProcAddr, properties, {}, 42));
     graphics.pipeline_cache = pipeline_cache.handle();
+    const auto slices = LightGridDepth::make({0, 0, 1}, {0, 0, 2}, 1.f, 256.f);
+    assert(slices.layers() == 4 && slices.plane[3] == -1.f);
+    assert(slices.layer(0.f) == 0 && slices.layer(4.f) == 1 && slices.layer(16.f) == 2);
+    assert(slices.layer(64.f) == 3 && slices.layer(1024.f) == 3);
+    assert(LightGridDepth::make({}, {}, 1.f, 256.f).layers() == 1);
+    assert(LightGridDepth::make({}, {0, 0, 1}, 1.f, 1.f).layers() == 1);
     LightGrid grid;
     assert(grid.initialize(device, vkGetDeviceProcAddr, pass, layout, memory, bd, graphics, shaders,
                            vkCmdPipelineBarrier, error, VK_NULL_HANDLE, enabled.fragmentStoresAndAtomics));

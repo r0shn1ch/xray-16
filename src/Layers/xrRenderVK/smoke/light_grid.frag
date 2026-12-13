@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "../LightingLimits.h"
+#include "light_grid_depth.glsl"
 #include "local_light_surface.glsl"
 layout(set = 0, binding = 0) uniform sampler2D albedo_buffer;
 layout(set = 0, binding = 1) uniform sampler2D normal_buffer;
@@ -16,6 +17,8 @@ layout(set = 1, binding = 0, std430) readonly buffer Lights
 {
     mat4 inverse_vp;
     uvec4 shape;
+    vec4 depth_plane;
+    vec4 splits;
     PointLight lights[];
 }
 data;
