@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/WaterTargets.h"
+#include "src/Layers/xrRenderVK/WaterWaveField.h"
 #include "src/Layers/xrRenderVK/WaterReflectionMath.h"
 #include "src/Layers/xrRenderVK/ReceiverBounds.h"
 #include "vulkan_mock_device.h"
@@ -212,6 +213,26 @@ void test_visibility()
 
 int main()
 {
+    {
+        WaterWaveField field;
+        assert(!field.sample(0, 0));
+        assert(field.center(1, 3, 0, 0));
+        assert(field.impulse(-0.01f, 0.2f, 0.5f));
+        assert(field.sample(0, 0.2f)->velocity == 0);
+        assert(field.center(1, 3, 0.1f, 0.1f) && field.origin_x() == -8);
+        for (float move : { 1.f, -2.f, 0.f })
+        {
+            assert(field.center(1, 3, move, -move));
+            assert(field.sample(-0.01f, 0.2f)->velocity == 0.5f);
+            assert(!field.impulse(move + 8, -move, 1));
+            assert(field.sample(move - 8, -move)->velocity == 0);
+        }
+        assert(field.center(2, 3, 0, 0) && !field.sample(-0.01f, 0.2f)->velocity);
+        assert(field.impulse(0, 0, 1));
+        assert(field.center(2, 4, 0, 0) && !field.sample(0, 0)->velocity);
+        assert(field.impulse(0, 0, 1));
+        assert(field.center(2, 4, 16, 0) && !field.sample(16, 0)->velocity);
+    }
     test_visibility();
     constexpr float identity[16]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f,
         0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
