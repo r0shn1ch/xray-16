@@ -10,8 +10,6 @@
 #include "LevelPassGraph.h"
 #include "LevelHierarchyBounds.h"
 #include "HiZExclusions.h"
-#include "ClusterIndexStats.h"
-#include "ClusterPageStream.h"
 #include "VulkanHardware.h"
 #include "ClusterVisibility.h"
 #include "VisibilitySelection.h"
@@ -61,7 +59,7 @@ class GpuLevel
     VkDescriptorBufferInfo visibility_camera_commands(uint32_t frame) const
     { return cluster_visibility_.camera_commands(frame); }
     bool visibility_geometry(uint32_t batch, VkDescriptorBufferInfo& vertices, VkDescriptorBufferInfo& indices) const;
-    void mark_visibility_draws(uint32_t visual, float lod, VisibilitySelection& selection) const;
+    void mark_visibility_draws(uint32_t visual, VisibilitySelection& selection) const;
     GpuLevel() = default;
     ~GpuLevel();
     GpuLevel(const GpuLevel &) = delete;
@@ -72,9 +70,7 @@ class GpuLevel
               GameTextureFactory &textures, DeferredPass &pass, std::string &error,
               PFN_vkGetBufferDeviceAddress get_buffer_address = nullptr,
               PFN_vkGetDeviceProcAddr get_device_proc = nullptr,
-              VkDeviceSize max_storage_buffer_range = 0, const PhysicalDevice* physical = nullptr);
-    bool streams_cluster_pages() const { return bool(page_stream_); }
-    void update_cluster_pages(uint32_t slot, const std::vector<ClusterPageView>& views) const;
+              VkDeviceSize max_storage_buffer_range = 0);
     const std::vector<RayGeometryBatch>& ray_geometry_batches() const { return ray_batches_; }
     // Entries follow the same batch/geometry ordering as the RT metadata.
     const std::vector<std::vector<TextureMatrixSet>>& ray_texture_matrices() const { return ray_texture_matrices_; }
@@ -95,7 +91,7 @@ class GpuLevel
     bool record_reflection(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&projection)[16], const float* eye) const;
     bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
-        const float (&sun_mvp)[16], uint32_t shadow_height, std::string& error,
+        const float (&sun_mvp)[16], std::string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE,
         VkImageView previous_hiz = VK_NULL_HANDLE, VkSampler hiz_sampler = VK_NULL_HANDLE,
         const FrameImageSharing* previous_hiz_sharing = nullptr, uint32_t previous_hiz_levels = 0,
@@ -130,12 +126,9 @@ class GpuLevel
         return meshes_.size();
     }
     bool retire_completed_uploads();
-    void cluster_index_stats(ClusterIndexStats& stats) const;
     uint64_t geometry_bytes() const
     {
         uint64_t bytes = mesh_geometry_bytes_ + cluster_visibility_.bytes();
-        for (const BufferResource& commands : cluster_draw_commands_)
-            bytes += commands.size();
         return bytes;
     }
     size_t visual_count() const
@@ -239,7 +232,6 @@ class GpuLevel
         float detail_radius{}, detail_wind_extent{};
         uint32_t first_vertex{}, first_index{};
         uint64_t vertex_bytes{}, index_bytes{};
-        uint64_t cluster_index_bytes{};
         VkBuffer vertex_buffer() const
         {
             return packed_vertices ? packed_vertices : vertices.handle();
@@ -249,36 +241,7 @@ class GpuLevel
             return {packed_indices ? packed_indices : indices.handle(), index_type};
         }
         uint32_t index_count{};
-        uint32_t cluster_first_index{};
-        uint32_t cluster_first_draw_command{};
-        uint32_t cluster_cull_group_first{}, cluster_cull_group_count{};
-        uint32_t cluster_cull_cluster_first{}, cluster_cull_cluster_count{};
-        VkBuffer packed_cluster_indices{};
-        ClusterLodData cluster_lod;
-        struct ClusterWindow
-        {
-            ClusterLodData data;
-            uint32_t first_index{};
-            uint32_t index_count{};
-            uint32_t first_draw_command{};
-            uint32_t cull_group_first{}, cull_group_count{};
-            uint32_t cull_cluster_first{}, cull_cluster_count{};
-            bool visibility_rasterizable{};
-        };
-        std::vector<ClusterWindow> cluster_lod_windows;
-        size_t cluster_index_count() const
-        {
-            size_t count = cluster_lod.indices.size();
-            for (const ClusterWindow& window : cluster_lod_windows)
-                count += window.data.indices.size();
-            return count;
-        }
-        bool has_cluster_lod() const
-        {
-            if (!cluster_lod.clusters.empty()) return true;
-            return std::any_of(cluster_lod_windows.begin(), cluster_lod_windows.end(),
-                [](const ClusterWindow& window) { return !window.data.clusters.empty(); });
-        }
+        uint32_t visibility_first{}, visibility_count{};
         std::vector<SlideWindow> windows;
         std::vector<LevelCullBox> sun_shadow_bounds;
         VkDescriptorSet material{};
@@ -348,11 +311,9 @@ class GpuLevel
     std::vector<PendingBufferUpload> pending_;
     struct GeometryBatch
     {
-        BufferResource vertices, indices, compact_indices, cluster_indices;
-        std::unique_ptr<ClusterPageCache> cache;
+        BufferResource vertices, indices, compact_indices;
     };
     mutable std::vector<GeometryBatch> geometry_batches_;
-    std::unique_ptr<ClusterPageStream> page_stream_;
     struct ShadowDrawGroup
     {
         std::vector<VkDrawIndexedIndirectCommand> commands;
@@ -370,8 +331,6 @@ class GpuLevel
     std::vector<std::string> visibility_cubemaps_;
     // CPU-authored indirect arguments use one fenced buffer per frame slot.
     // The command array is also storage-capable for the planned GPU culler.
-    mutable std::array<BufferResource, FrameContext::FramesInFlight> cluster_draw_commands_;
-    uint32_t cluster_draw_command_count_{};
     ClusterVisibility cluster_visibility_;
     std::vector<RayGeometryBatch> ray_batches_;
     std::vector<std::vector<TextureMatrixSet>> ray_texture_matrices_;

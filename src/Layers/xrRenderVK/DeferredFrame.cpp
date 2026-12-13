@@ -115,42 +115,6 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     const bool draw_sun_shadows = context.render_world_ && context.shadow_uniform_.options[2] >= 0.f &&
         (context.light_.color[0] > 1e-4f || context.light_.color[1] > 1e-4f || context.light_.color[2] > 1e-4f);
     const bool draw_rain_shadows = context.render_world_ && context.shadow_uniform_.rain_params[0] > 1e-4f;
-    // Publish a single cut before the first consumer. Never replace pages
-    // between reflection, shadow, main and motion-vector passes.
-    const auto publish_pages = [&](const float* mirror) {
-        if (!context.level_ || !context.level_->streams_cluster_pages() || !context.render_world_) return;
-        std::vector<ClusterPageView> views;
-        views.emplace_back(context.mvp_, frame.extent.width, frame.extent.height);
-        if (mirror)
-        {
-            const auto extent = context.water_->reflection_extent();
-            views.emplace_back(mirror, extent.width, extent.height);
-        }
-        if (draw_sun_shadows && context.shadows_)
-        {
-            const auto size = context.shadows_->size();
-            views.emplace_back(context.shadow_uniform_.sun_view_projection, size, size);
-        }
-        if (draw_rain_shadows && context.rain_shadows_)
-        {
-            const auto size = context.rain_shadows_->size();
-            views.emplace_back(context.shadow_uniform_.rain_view_projection, size, size);
-        }
-        if (context.local_shadows_ && context.local_lights_)
-            for (const auto& light : *context.local_lights_)
-            {
-                if (light.shadow_params[2] <= .5f) continue;
-                const auto slot = uint32_t(light.shadow_params[0]) / LocalShadowFaces;
-                if (slot >= LocalShadowSlots) continue;
-                const uint32_t faces = light.color_type[3] >= .5f ? 1 : LocalShadowFaces;
-                for (uint32_t face = 0; face < faces; ++face)
-                {
-                    const auto size = context.local_shadows_->face_extent(slot, face);
-                    views.emplace_back(light.shadow_matrices[face], size.width, size.height);
-                }
-            }
-        context.level_->update_cluster_pages(frame.frame_index, views);
-    };
     if (context.water_ && context.water_->reflection_pass())
     {
         auto& water = *context.water_;
@@ -168,7 +132,6 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             water.no_reflection_plane();
         const auto update = plane ? water.reflection_view(scene, plane->height, revision,
             plane->visible, light, reflection_projection) : Update::Reuse;
-        publish_pages(update == Update::Full || update == Update::Background ? reflection_projection : nullptr);
         if (update != Update::Reuse)
         {
             frame.mark_pass(SampledPass::WaterReflection, 0);
@@ -205,8 +168,6 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         if (plane)
             water.use_reflection(scene, plane->height, revision);
     }
-    else
-        publish_pages(nullptr);
     FrameRecordingContext compute_frame = frame;
     if (frame.compute_command_buffer)
     {
@@ -285,9 +246,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         const bool hiz_history_valid = context.hiz_dynamic_mask_enabled_ && context.hiz_ &&
             context.hiz_->previous_view_is_dynamic_safe() && context.motion_ &&
             context.motion_->current_view_valid() && context.motion_->history_valid();
-        const uint32_t shadow_size = context.shadows_ ? context.shadows_->size() : SunShadowTargets::Size;
         if (!context.level_->record_cluster_visibility(frame, camera_mvp,
-                context.shadow_uniform_.sun_view_projection, shadow_size, error,
+                context.shadow_uniform_.sun_view_projection, error,
                 hiz_history_valid ? context.motion_->previous_view_projection() : nullptr,
                 hiz_history_valid ? context.hiz_->previous_image() : VK_NULL_HANDLE,
                 hiz_history_valid ? context.hiz_->previous_view() : VK_NULL_HANDLE,
@@ -295,7 +255,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                 hiz_history_valid ? &context.hiz_->sharing() : nullptr,
                 hiz_history_valid ? context.hiz_->levels() : 0, hiz_history_valid))
         {
-            Msg("! [renderer-vulkan] Cluster DAG visibility compute failed: %s", error.c_str());
+            Msg("! [renderer-vulkan] GPU visibility compute failed: %s", error.c_str());
             context.recorded_ = false;
             return;
         }
@@ -531,7 +491,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             if (gpu_cluster_visibility && !context.level_->record_cluster_shadow_visibility(
                     visibility, shadow_matrix, pass_error))
             {
-                Msg("! [renderer-vulkan] Local shadow Cluster DAG visibility failed: %s", pass_error.c_str());
+                Msg("! [renderer-vulkan] Local shadow GPU visibility failed: %s", pass_error.c_str());
                 return false;
             }
             FrameRecordingContext shadow_frame;

@@ -1,6 +1,5 @@
 #include "xrEngine/stdafx.h"
 #include "GpuLevel.h"
-#include "xrCore/Threading/ParallelFor.hpp"
 #include "VisibilityTerrain.h"
 #include "MaterialTextureRequests.h"
 #include "WaterVisibility.h"
@@ -13,7 +12,6 @@
 #include "VulkanSettings.h"
 #include "VsmPageRender.h"
 #include "PackedLevelGeometry.h"
-#include "ClusterLodSelection.h"
 #include "LevelVisibility.h"
 #include "ReceiverBounds.h"
 #include "VulkanVisual.h"
@@ -156,13 +154,6 @@ float lod_billboard_alpha(const LevelVisual& visual, VkExtent2D extent, float fo
     return std::clamp((near_area - screen_area) / (near_area - far_area), 0.f, 1.f);
 }
 
-ClusterLodSelection select_cluster_lod(const ClusterLodData& lod_data,
-    const FrameRecordingContext& frame, const float (&mvp)[16], const Fvector& camera, float fov)
-{
-    const std::array<float, 3> camera_position{camera.x, camera.y, camera.z};
-    return select_cluster_lod(lod_data, frame.extent, mvp, nullptr, camera_position, fov);
-}
-
 FrameRecordingContext::ShadowLodView shadow_lod_view(const FrameRecordingContext& frame)
 {
     return frame.shadow_lod_view.value_or(FrameRecordingContext::ShadowLodView{
@@ -191,14 +182,14 @@ bool GpuLevel::visibility_geometry(uint32_t batch_index, VkDescriptorBufferInfo&
     if (batch_index >= geometry_batches_.size())
         return false;
     const auto& batch = geometry_batches_[batch_index];
-    if (!batch.vertices.handle() || !batch.cluster_indices.handle())
+    if (!batch.vertices.handle() || !batch.indices.handle())
         return false;
     vertices = {batch.vertices.handle(), 0, batch.vertices.size()};
-    indices = {batch.cluster_indices.handle(), 0, batch.cluster_indices.size()};
+    indices = {batch.indices.handle(), 0, batch.indices.size()};
     return true;
 }
 
-void GpuLevel::mark_visibility_draws(uint32_t index, float lod, VisibilitySelection& selection) const
+void GpuLevel::mark_visibility_draws(uint32_t index, VisibilitySelection& selection) const
 {
     if (index >= visuals_.size())
         return;
@@ -206,25 +197,13 @@ void GpuLevel::mark_visibility_draws(uint32_t index, float lod, VisibilitySelect
     if (visual.type == 6)
         return;
     for (uint32_t child : visual.children)
-    {
-        if (child >= visuals_.size())
-            continue;
-        const auto& bounds = visuals_[child].bounds;
-        const float dx = bounds[6] - Device.vCameraPosition.x;
-        const float dy = bounds[7] - Device.vCameraPosition.y;
-        const float dz = bounds[8] - Device.vCameraPosition.z;
-        mark_visibility_draws(child, lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz), selection);
-    }
+        mark_visibility_draws(child, selection);
     if (visual.mesh < 0 || size_t(visual.mesh) >= meshes_.size())
         return;
     const auto& mesh = meshes_[visual.mesh];
-    const size_t window_index = select_slide_window_index(mesh.windows, lod);
-    const auto* window = window_index < mesh.cluster_lod_windows.size() ? &mesh.cluster_lod_windows[window_index] : nullptr;
-    if (!(window ? window->visibility_rasterizable : mesh.visibility_rasterizable))
+    if (!mesh.visibility_rasterizable)
         return;
-    const uint32_t first_draw = window ? window->first_draw_command : mesh.cluster_first_draw_command;
-    const uint32_t count = window ? window->cull_cluster_count : mesh.cluster_cull_cluster_count;
-    selection.select(first_draw, count);
+    selection.select(mesh.visibility_first, mesh.visibility_count);
 }
 
 bool GpuLevel::build_ray_scene(VkQueue queue, const AccelerationStructureDispatch& dispatch,
@@ -256,8 +235,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     const VkPhysicalDeviceMemoryProperties &memory, const BufferUploadDispatch &upload,
                     GameTextureFactory &textures, DeferredPass &pass, std::string &error,
                     PFN_vkGetBufferDeviceAddress get_buffer_address,
-                    PFN_vkGetDeviceProcAddr get_device_proc, VkDeviceSize max_storage_buffer_range,
-                    const PhysicalDevice* physical)
+                    PFN_vkGetDeviceProcAddr get_device_proc, VkDeviceSize max_storage_buffer_range)
 {
     if (!device || !queue || !pool)
     {
@@ -383,88 +361,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                                  VK_BUFFER_USAGE_INDEX_BUFFER_BIT, batch.compact_indices))
                 return false;
         }
-        if (!packing.cluster_indices.empty())
-        {
-            uint64_t allowance = packing.cluster_indices.size();
-            if (physical)
-            {
-                const auto budget = physical->memory_budget();
-                uint64_t available = 0;
-                bool known = false;
-                for (uint32_t i = 0; i < memory.memoryHeapCount; ++i)
-                    if ((memory.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && budget[i].known())
-                    {
-                        available = std::max<uint64_t>(available, budget[i].available());
-                        known = true;
-                    }
-                // Leave room for the next packed geometry upload.
-                if (known)
-                    allowance = std::min<uint64_t>(allowance,
-                        (available - std::min<uint64_t>(available, PackedLevelGeometry::TargetBytes)) / sizeof(uint32_t));
-            }
-            if (const char* value = std::getenv("XRAY_VK_CLUSTER_BATCH_BYTES"))
-            {
-                uint64_t bytes{};
-                const auto* end = value + std::strlen(value);
-                const auto parsed = std::from_chars(value, end, bytes);
-                if (parsed.ec == std::errc{} && parsed.ptr == end)
-                    allowance = std::min<uint64_t>(allowance, bytes / sizeof(uint32_t));
-            }
-            if (allowance < packing.cluster_indices.size())
-            {
-                std::vector<std::pair<ClusterLodData*, uint32_t>> sources;
-                for (auto* mesh : awaiting_batch)
-                {
-                    if (!mesh->cluster_lod.pages.empty())
-                        sources.emplace_back(&mesh->cluster_lod, mesh->cluster_first_index);
-                    for (auto& window : mesh->cluster_lod_windows)
-                        if (!window.data.pages.empty())
-                            sources.emplace_back(&window.data, window.first_index);
-                }
-                uint32_t pinned = 0;
-                for (const auto& source : sources)
-                    for (const auto& page : source.first->pages)
-                        if (!page.parent_count) pinned += page.index_count;
-                const auto capacity = std::max(pinned, uint32_t(allowance));
-                if (pinned && capacity < packing.cluster_indices.size())
-                {
-                    auto cache = std::make_unique<ClusterPageCache>(capacity);
-                    std::vector<uint32_t> roots;
-                    roots.reserve(pinned);
-                    bool valid = true;
-                    for (auto& source : sources)
-                        if (!cache->add(*source.first, packing.cluster_indices.data() + source.second, roots))
-                        {
-                            valid = false;
-                            break;
-                        }
-                    BufferResource mapped;
-                    constexpr auto flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-                    std::string issue;
-                    if (valid && mapped.initialize(device, VkDeviceSize(capacity) * sizeof(uint32_t),
-                            VK_BUFFER_USAGE_INDEX_BUFFER_BIT, flags, memory, upload.buffer, issue, true) &&
-                        mapped.write(0, roots.data(), roots.size() * sizeof(uint32_t), issue))
-                    {
-                        batch.cluster_indices = std::move(mapped);
-                        batch.cache = std::move(cache);
-                        if (!prepared.page_stream_)
-                            prepared.page_stream_ = std::make_unique<ClusterPageStream>();
-                    }
-                    else
-                    {
-                        for (auto& source : sources)
-                        {
-                            source.first->physical_indices.clear();
-                            source.first->reachable.clear();
-                        }
-                    }
-                }
-            }
-        }
-        if (!packing.cluster_indices.empty() && !batch.cache &&
-            !upload_geometry(packing.cluster_indices.data(), packing.cluster_indices.size() * sizeof(uint32_t),
-                             VK_BUFFER_USAGE_INDEX_BUFFER_BIT | geometry_storage, batch.cluster_indices))
-            return false;
         RayGeometryBatch ray_batch;
         std::vector<TextureMatrixSet> ray_matrices;
         if (get_buffer_address)
@@ -637,7 +533,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         const VkBuffer vertices = batch.vertices.handle();
         const VkBuffer indices = batch.indices.handle();
         const VkBuffer compact_indices = batch.compact_indices.handle();
-        const VkBuffer cluster_indices = batch.cluster_indices.handle();
         const auto batch_index = static_cast<uint32_t>(prepared.geometry_batches_.size());
         prepared.geometry_batches_.push_back(std::move(batch));
         prepared.ray_batches_.push_back(std::move(ray_batch));
@@ -647,17 +542,17 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh->geometry_batch = batch_index;
             mesh->packed_vertices = vertices;
             mesh->packed_indices = mesh->index_type == VK_INDEX_TYPE_UINT16 ? compact_indices : indices;
-            if (mesh->has_cluster_lod())
-                mesh->packed_cluster_indices = cluster_indices;
         }
         awaiting_batch.clear();
         packing.reset();
         return true;
     };
+    const bool visibility_enabled = Core.Params && std::strstr(Core.Params, "-vk-visibility-buffer") &&
+        pass.supports_multi_draw_indirect() && get_device_proc && max_storage_buffer_range;
     const auto append_geometry = [&](const LevelModel& model, Mesh& mesh) -> bool {
         // Ray hit shaders read the original uint32 indices using device addresses.
-        const bool compact = !get_buffer_address && PackedLevelGeometry::fits_compact_indices(model);
-        if (packing.would_flush(model, mesh.cluster_index_count(), compact) && !flush_geometry())
+        const bool compact = !visibility_enabled && !get_buffer_address && PackedLevelGeometry::fits_compact_indices(model);
+        if (packing.would_flush(model, compact) && !flush_geometry())
             return false;
         if (!packing.append(model, mesh.first_vertex, mesh.first_index, error, compact))
             return false;
@@ -1060,39 +955,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         GameTextureFactory& factory;
         ~LevelRequestScope() { factory.end_level_requests(); }
     } request_scope{textures};
-    // Progressive windows share immutable input, but each DAG has its own
-    // output and scratch. Join before packing to retain authored window order.
-    const auto bake_windows = [](const LevelModel& source, bool tessellated,
-        std::vector<Mesh::ClusterWindow>& windows, std::string& issue) {
-        windows.resize(source.windows.size());
-        std::vector<std::string> errors(windows.size());
-        const auto bake = [&](size_t i) {
-            auto slice = source.windows[i];
-            // Tessellation replaces the authored active-vertex range.
-            if (tessellated) slice.vertex_count = 0;
-            auto& data = windows[i].data;
-            if (!build_cluster_lod(source, slice, data, errors[i]) || (slice.index_count && data.indices.empty()))
-                if (errors[i].empty()) errors[i] = "progressive window produced no cluster indices";
-        };
-        if (TaskScheduler && windows.size() > 1)
-        {
-            auto& task = xr_parallel_for(TaskRange<size_t>(0, windows.size(), 1), false,
-                [&bake](const TaskRange<size_t>& range) {
-                    for (auto i = range.begin(); i < range.end(); ++i) bake(i);
-                });
-            TaskScheduler->Wait(task);
-        }
-        else
-            for (size_t i = 0; i < windows.size(); ++i) bake(i);
-        for (const auto& error : errors)
-            if (!error.empty())
-            {
-                issue = error;
-                windows.clear();
-                return false;
-            }
-        return true;
-    };
     const auto upload_mesh = [&](LevelModel &model, Mesh &mesh) -> bool {
         if (prepared.pending_.size() >= 128 && !wait_for_buffer_uploads(device, pool, upload, prepared.pending_))
         {
@@ -1137,50 +999,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             if (!tessellate_level(model, mesh.tessellation, height, mesh.bump_height, error))
                 return false;
             prepare_tangent_basis(model.vertices, model.indices);
-            return true;
-        };
-        const auto prepare_cluster_lod = [&]() {
-            if (!Core.Params || !std::strstr(Core.Params, "-vk-cluster-dag"))
-                return;
-            const LevelClusterLodEligibility eligibility{model.lod_pairs, mesh.tree,
-                mesh.tree && !mesh.tree_wave, mesh.water, mesh.glass,
-                mesh.lod_atlas, mesh.depth_proxy,
-                mesh.wallmark_multiply, mesh.wallmark_blend, mesh.mode, &mesh.pass_graph};
-            if (!supports_level_cluster_lod(eligibility))
-                return;
-            std::string cluster_error;
-            if (model.windows.empty())
-            {
-                if (!build_cluster_lod(model, mesh.cluster_lod, cluster_error))
-                {
-                    Msg("! [renderer-vulkan] cluster DAG bake skipped material=%u vertices=%zu indices=%zu: %s",
-                        mesh.material_id, model.vertices.size(), model.indices.size(), cluster_error.c_str());
-                    return;
-                }
-            }
-            else if (!bake_windows(model, mesh.tessellation, mesh.cluster_lod_windows, cluster_error))
-            {
-                Msg("! [renderer-vulkan] cluster DAG window bake skipped material=%u: %s",
-                    mesh.material_id, cluster_error.c_str());
-                return;
-            }
-            mesh.cluster_index_bytes = mesh.cluster_index_count() * sizeof(uint32_t);
-        };
-        const auto append_cluster_indices = [&]() -> bool {
-            if (!mesh.cluster_lod_windows.empty())
-            {
-                for (Mesh::ClusterWindow& window : mesh.cluster_lod_windows)
-                {
-                    if (!append_packed_cluster_indices(packing.cluster_indices, window.data,
-                            window.first_index, window.index_count, error))
-                        return false;
-                }
-                return true;
-            }
-            uint32_t index_count = 0;
-            if (!append_packed_cluster_indices(packing.cluster_indices, mesh.cluster_lod,
-                    mesh.cluster_first_index, index_count, error))
-                return false;
             return true;
         };
         const uint32_t material_key = variant_key(model);
@@ -1241,10 +1059,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             prepared.has_water_ |= mesh.water;
             if (!tessellate())
                 return false;
-            prepare_cluster_lod();
             if (!append_geometry(model, mesh))
-                return false;
-            if (!append_cluster_indices())
                 return false;
             awaiting_batch.push_back(&mesh);
             mesh.vertex_bytes = model.vertices.size() * sizeof(LevelVertex);
@@ -1334,14 +1149,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         mesh.tree = model.tree;
         if (!tessellate())
             return false;
-        prepare_cluster_lod();
         if (!append_geometry(model, mesh))
         {
             error = "level material id=" + std::to_string(model.material) + " geometry batch upload: " + error;
             return false;
         }
-        if (!append_cluster_indices())
-            return false;
         awaiting_batch.push_back(&mesh);
         mesh.vertex_bytes = model.vertices.size() * sizeof(LevelVertex);
         mesh.index_count = static_cast<uint32_t>(model.indices.size());
@@ -1397,69 +1209,22 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             fast.alpha_ref = mesh.alpha_ref;
             fast.windows = model.fast->windows;
             fast.depth_proxy = true;
-            if (Core.Params && std::strstr(Core.Params, "-vk-cluster-dag"))
-            {
-                std::string cluster_error;
-                bool cluster_valid = true;
-                if (model.fast->windows.empty())
-                    cluster_valid = build_cluster_lod(*model.fast, fast.cluster_lod, cluster_error);
-                else
-                {
-                    cluster_valid = bake_windows(*model.fast, false, fast.cluster_lod_windows, cluster_error);
-                }
-                if (!cluster_valid)
-                {
-                    fast.cluster_lod = {};
-                    fast.cluster_lod_windows.clear();
-                    Msg("! [renderer-vulkan] depth-proxy cluster bake skipped material=%u: %s",
-                        mesh.material_id, cluster_error.c_str());
-                }
-                else
-                {
-                    const size_t cluster_index_count = fast.cluster_index_count();
-                    if (cluster_index_count > std::numeric_limits<size_t>::max() / sizeof(uint32_t))
-                    {
-                        fast.cluster_lod = {};
-                        fast.cluster_lod_windows.clear();
-                        Msg("! [renderer-vulkan] depth-proxy cluster index size overflow material=%u",
-                            mesh.material_id);
-                    }
-                    else
-                        fast.cluster_index_bytes = cluster_index_count * sizeof(uint32_t);
-                }
-            }
             if (!append_geometry(*model.fast, fast))
             {
                 describe_upload_failure(*model.fast, uploaded_models, "fast level.geomX");
                 return false;
             }
-            if (!fast.cluster_lod_windows.empty())
-            {
-                for (Mesh::ClusterWindow& window : fast.cluster_lod_windows)
-                    if (!append_packed_cluster_indices(packing.cluster_indices, window.data,
-                            window.first_index, window.index_count, error))
-                        return false;
-            }
-            else if (!fast.cluster_lod.indices.empty())
-            {
-                uint32_t cluster_index_count = 0;
-                if (!append_packed_cluster_indices(packing.cluster_indices, fast.cluster_lod,
-                        fast.cluster_first_index, cluster_index_count, error))
-                    return false;
-            }
             fast.index_count = static_cast<uint32_t>(model.fast->indices.size());
             fast.vertex_bytes = model.fast->vertices.size() * sizeof(LevelVertex);
             awaiting_batch.push_back(&fast);
             released_cpu_bytes += model.fast->vertices.capacity() * sizeof(LevelVertex) +
-                                  model.fast->indices.capacity() * sizeof(uint32_t) +
-                                  fast.cluster_index_bytes;
+                                  model.fast->indices.capacity() * sizeof(uint32_t);
             model.fast.reset();
         }
         // The CPU batch now owns a copy. Release each decoded mesh while the
         // batch is assembled, before allocating its Vulkan buffers.
         released_cpu_bytes +=
-            model.vertices.capacity() * sizeof(LevelVertex) + model.indices.capacity() * sizeof(uint32_t) +
-            mesh.cluster_index_bytes;
+            model.vertices.capacity() * sizeof(LevelVertex) + model.indices.capacity() * sizeof(uint32_t);
         std::vector<LevelVertex>().swap(model.vertices);
         std::vector<uint32_t>().swap(model.indices);
         std::vector<SlideWindow>().swap(model.windows);
@@ -1471,181 +1236,55 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         error = "level geometry final batch upload: " + error;
         return false;
     }
-    uint64_t cluster_draw_count = 0;
-    for (Mesh& mesh : prepared.meshes_)
+    if (visibility_enabled)
     {
-        const auto reserve_commands = [&](size_t cluster_count, uint32_t& first_command) {
-            if (!cluster_count)
-                return true;
-            if (cluster_draw_count > std::numeric_limits<uint32_t>::max() ||
-                cluster_count > std::numeric_limits<uint32_t>::max() - cluster_draw_count)
-                return false;
-            first_command = static_cast<uint32_t>(cluster_draw_count);
-            cluster_draw_count += cluster_count;
-            return true;
-        };
-        if (!mesh.cluster_lod.groups.empty() && !mesh.cluster_lod.clusters.empty() &&
-            !reserve_commands(mesh.cluster_lod.clusters.size(), mesh.cluster_first_draw_command))
-        {
-            cluster_draw_count = 0;
-            break;
-        }
-        bool valid = true;
-        for (Mesh::ClusterWindow& window : mesh.cluster_lod_windows)
-        {
-            if (!window.data.groups.empty() && !window.data.clusters.empty() &&
-                !reserve_commands(window.data.clusters.size(), window.first_draw_command))
-            {
-                valid = false;
-                break;
-            }
-        }
-        if (valid && mesh.fast)
-        {
-            Mesh& fast = *mesh.fast;
-            if (!fast.cluster_lod.groups.empty() && !fast.cluster_lod.clusters.empty() &&
-                !reserve_commands(fast.cluster_lod.clusters.size(), fast.cluster_first_draw_command))
-                valid = false;
-            for (Mesh::ClusterWindow& window : fast.cluster_lod_windows)
-            {
-                if (!window.data.groups.empty() && !window.data.clusters.empty() &&
-                    !reserve_commands(window.data.clusters.size(), window.first_draw_command))
-                {
-                    valid = false;
-                    break;
-                }
-            }
-        }
-        if (!valid)
-        {
-            cluster_draw_count = 0;
-            break;
-        }
-    }
-    prepared.cluster_draw_command_count_ = static_cast<uint32_t>(cluster_draw_count);
-    // The GPU culling table stores immutable offsets. Use the existing CPU
-    // cut and indirect draws when page offsets can change between frames.
-    if (!prepared.page_stream_ && cluster_draw_count && pass.supports_multi_draw_indirect() && get_device_proc && max_storage_buffer_range)
-    {
-        std::vector<ClusterCullGroup> cull_groups;
+        // Visibility IDs encode a bounded primitive number. Split the original
+        // index range at that boundary, without simplifying or copying triangles.
         std::vector<ClusterCullRecord> cull_clusters;
         std::vector<ClusterCullSpan> cull_spans;
-        bool metadata_valid = true;
-        bool opaque = false;
-        uint32_t material_id = 0;
-        const auto append_hierarchy = [&](const ClusterLodData& data, uint32_t command_first,
-            uint32_t first_index, int32_t vertex_offset, uint32_t& group_first, uint32_t& group_count,
-            uint32_t& cluster_first, uint32_t& cluster_count) -> bool
+        constexpr uint32_t indices_per_entry = visibility::TrianglesPerEntry * 3;
+        for (const auto& visual : prepared.visuals_)
         {
-            if (data.groups.empty() || data.clusters.empty())
-                return true;
-            if (data.groups.size() > std::numeric_limits<uint32_t>::max() ||
-                data.clusters.size() > std::numeric_limits<uint32_t>::max() ||
-                cull_groups.size() > std::numeric_limits<uint32_t>::max() - data.groups.size() ||
-                cull_clusters.size() > std::numeric_limits<uint32_t>::max() - data.clusters.size())
-                return false;
+            if (visual.mesh < 0 || size_t(visual.mesh) >= prepared.meshes_.size())
+                continue;
+            Mesh& mesh = prepared.meshes_[visual.mesh];
+            if (mesh.visibility_count || !mesh.windows.empty() || !mesh.index_count || mesh.index_count % 3 ||
+                mesh.index_type != VK_INDEX_TYPE_UINT32 || mesh.tree || mesh.water || mesh.glass ||
+                mesh.lod_atlas || mesh.depth_proxy || mesh.tessellation || mesh.secondary_opaque ||
+                mesh.wallmark_multiply || mesh.wallmark_blend || mesh.mode == SurfaceMode::Transparent ||
+                !supports_shared_geometry_passes(mesh.pass_graph))
+                continue;
+            const uint32_t count = 1 + (mesh.index_count - 1) / indices_per_entry;
+            if (count > visibility::EntryCountLimit - cull_clusters.size())
+                continue;
+            mesh.visibility_first = uint32_t(cull_clusters.size());
+            mesh.visibility_count = count;
             ClusterCullSpan span{};
-            span.group_first = static_cast<uint32_t>(cull_groups.size());
-            span.group_count = static_cast<uint32_t>(data.groups.size());
-            span.cluster_first = static_cast<uint32_t>(cull_clusters.size());
-            span.cluster_count = static_cast<uint32_t>(data.clusters.size());
-            span.command_first = command_first;
-            span.material_id = material_id;
-            span.opaque = opaque;
-            span.first_index = first_index;
-            span.vertex_offset = vertex_offset;
-            group_first = span.group_first;
-            group_count = span.group_count;
-            cluster_first = span.cluster_first;
-            cluster_count = span.cluster_count;
-
-            std::vector<int32_t> cluster_owners(data.clusters.size(), -1);
-            for (uint32_t group_index = 0; group_index < span.group_count; ++group_index)
-            {
-                const ClusterLodGroup& source = data.groups[group_index];
-                if (source.first_cluster > cluster_owners.size() ||
-                    source.cluster_count > cluster_owners.size() - source.first_cluster)
-                    return false;
-                ClusterCullGroup target{};
-                std::copy_n(source.center, 3, target.bounds);
-                target.bounds[3] = source.radius;
-                target.error = data.selection_error(group_index);
-                cull_groups.push_back(target);
-                for (uint32_t i = 0; i < source.cluster_count; ++i)
-                    cluster_owners[source.first_cluster + i] = static_cast<int32_t>(group_index);
-            }
-            for (size_t i = 0; i < data.clusters.size(); ++i)
-            {
-                const ClusterLodCluster& source = data.clusters[i];
-                ClusterCullRecord target{};
-                std::copy_n(source.center, 3, target.bounds);
-                target.bounds[3] = source.radius;
-                target.refined_group = source.refined_group >= 0 &&
-                    size_t(source.refined_group) < span.group_count ? source.refined_group : -1;
-                target.owner_group = cluster_owners[i];
-                target.first_index = source.first_index;
-                target.index_count = source.index_count;
-                cull_clusters.push_back(target);
-            }
+            span.cluster_first = span.command_first = mesh.visibility_first;
+            span.cluster_count = count;
+            span.first_index = mesh.first_index;
+            span.vertex_offset = static_cast<int32_t>(mesh.first_vertex);
+            span.material_id = mesh.material_id;
+            span.opaque = mesh.mode == SurfaceMode::Opaque;
             cull_spans.push_back(span);
-            return true;
-        };
-        for (Mesh& mesh : prepared.meshes_)
-        {
-            material_id = mesh.material_id;
-            opaque = mesh.mode == SurfaceMode::Opaque && supports_cluster_lod_pass_graph(mesh.pass_graph);
-            if (!append_hierarchy(mesh.cluster_lod, mesh.cluster_first_draw_command,
-                    mesh.cluster_first_index, static_cast<int32_t>(mesh.first_vertex),
-                    mesh.cluster_cull_group_first, mesh.cluster_cull_group_count,
-                    mesh.cluster_cull_cluster_first, mesh.cluster_cull_cluster_count))
+            for (uint32_t i = 0; i < count; ++i)
             {
-                metadata_valid = false;
-                break;
+                ClusterCullRecord record{};
+                std::copy_n(&visual.bounds[6], 4, record.bounds);
+                record.first_index = i * indices_per_entry;
+                record.index_count = std::min(indices_per_entry, mesh.index_count - record.first_index);
+                cull_clusters.push_back(record);
             }
-            for (Mesh::ClusterWindow& window : mesh.cluster_lod_windows)
-            {
-                if (!append_hierarchy(window.data, window.first_draw_command, window.first_index,
-                        static_cast<int32_t>(mesh.first_vertex), window.cull_group_first,
-                        window.cull_group_count, window.cull_cluster_first, window.cull_cluster_count))
-                {
-                    metadata_valid = false;
-                    break;
-                }
-            }
-            if (metadata_valid && mesh.fast)
-            {
-                Mesh& fast = *mesh.fast;
-                opaque = false;
-                if (!append_hierarchy(fast.cluster_lod, fast.cluster_first_draw_command,
-                        fast.cluster_first_index, static_cast<int32_t>(fast.first_vertex),
-                        fast.cluster_cull_group_first, fast.cluster_cull_group_count,
-                        fast.cluster_cull_cluster_first, fast.cluster_cull_cluster_count))
-                    metadata_valid = false;
-                for (Mesh::ClusterWindow& window : fast.cluster_lod_windows)
-                {
-                    if (!metadata_valid || !append_hierarchy(window.data, window.first_draw_command,
-                            window.first_index, static_cast<int32_t>(fast.first_vertex),
-                            window.cull_group_first, window.cull_group_count,
-                            window.cull_cluster_first, window.cull_cluster_count))
-                    {
-                        metadata_valid = false;
-                        break;
-                    }
-                }
-            }
-            if (!metadata_valid)
-                break;
         }
-        if (metadata_valid && !cull_spans.empty() &&
+        const uint32_t cluster_draw_count = uint32_t(cull_clusters.size());
+        if (!cull_spans.empty() &&
             !prepared.cluster_visibility_.initialize(device, get_device_proc, pass.pipeline_cache(), memory,
-                upload.buffer, cull_groups, cull_clusters, cull_spans,
+                upload.buffer, cull_clusters, cull_spans,
                 static_cast<uint32_t>(cluster_draw_count), max_storage_buffer_range, error, pass.cluster_count_limit()))
         {
             Msg("! [renderer-vulkan] GPU cluster visibility unavailable; retaining CPU selection: %s", error.c_str());
             error.clear();
         }
-        else if (!metadata_valid)
-            Msg("! [renderer-vulkan] GPU cluster visibility metadata is invalid; retaining CPU selection");
 
         auto entry_bytes = VkDeviceSize(cluster_draw_count) * sizeof(visibility::DrawEntry);
         if (prepared.cluster_visibility_.ready() && cluster_draw_count <= visibility::EntryCountLimit &&
@@ -1664,26 +1303,25 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     prepared.visibility_textures_.push_back({std::move(name), lightmap, linear, clamp});
                 return slot->second;
             };
-            const auto append_entries = [&](const Mesh& mesh, const ClusterLodData& hierarchy,
+            const auto append_entries = [&](const Mesh& mesh,
                                             uint32_t first_draw, uint32_t first_index, uint32_t draw_count,
                                             uint32_t material_slot, uint32_t lightmap_slot,
                                             const std::array<uint32_t, 4>& pbr_slots,
                                             const std::array<uint32_t, 3>& normal_slots, uint32_t parallax_slot,
                                             const std::array<uint32_t, 3>& detail_slots, uint32_t cube_slot) -> bool {
-                if (!draw_count || draw_count != hierarchy.clusters.size() || first_draw > cluster_draw_count ||
+                if (!draw_count || first_draw > cluster_draw_count ||
                     draw_count > cluster_draw_count - first_draw || mesh.geometry_batch >= prepared.geometry_batches_.size())
                     return false;
                 const GeometryBatch& batch = prepared.geometry_batches_[mesh.geometry_batch];
                 if (batch.vertices.size() > max_storage_buffer_range ||
-                    batch.cluster_indices.size() > max_storage_buffer_range)
+                    batch.indices.size() > max_storage_buffer_range)
                     return false;
-                for (const auto& cluster : hierarchy.clusters)
-                    if (!visibility_cluster_range(first_index, cluster.first_index, cluster.index_count,
-                            batch.cluster_indices.size() / sizeof(uint32_t)))
-                        return false;
                 for (uint32_t i = 0; i < draw_count; ++i)
                 {
-                    const auto& cluster = hierarchy.clusters[i];
+                    const auto& cluster = cull_clusters[first_draw + i];
+                    if (!visibility_cluster_range(first_index, cluster.first_index, cluster.index_count,
+                            batch.indices.size() / sizeof(uint32_t)))
+                        return false;
                     entries[first_draw + i] = {first_index + cluster.first_index, cluster.index_count,
                         static_cast<int32_t>(mesh.first_vertex), material_slot, mesh.geometry_batch, lightmap_slot,
                         mesh.visibility_material_class, pbr_slots[0], pbr_slots[1], pbr_slots[2], pbr_slots[3],
@@ -1734,7 +1372,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     : (node.textures & ~(BumpRole | BumpAuxRole | GlossRole | NormalRole)) == BaseRole &&
                         node.vertex == (cutout ? "vk\\level_cutout.vs" : "vk\\level_opaque.vs") &&
                         matches_surface_fragment(node.fragment, cutout ? "vk\\level_cutout.ps" : "vk\\level_opaque.ps");
-                if ((mesh.mode != SurfaceMode::Opaque && !cutout) || !mesh.packed_cluster_indices || mesh.secondary_opaque ||
+                if ((mesh.mode != SurfaceMode::Opaque && !cutout) || !mesh.visibility_count || mesh.secondary_opaque ||
                     !mesh.visibility_material_supported || (mesh.environment && !cube_shader) ||
                     mesh.environment_constant || mesh.laemb || mesh.lod_atlas || mesh.tree ||
                     mesh.tessellation || mesh.fog || mesh.depth_proxy ||
@@ -1798,12 +1436,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     if (inserted) prepared.visibility_cubemaps_.push_back(mesh.visibility_cubemap);
                     cube_slot = slot->second;
                 }
-                if (mesh.windows.empty())
-                    mesh.visibility_rasterizable = append_entries(mesh, mesh.cluster_lod, mesh.cluster_first_draw_command,
-                        mesh.cluster_first_index, mesh.cluster_cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
-                for (auto& window : mesh.cluster_lod_windows)
-                    window.visibility_rasterizable = append_entries(mesh, window.data, window.first_draw_command,
-                        window.first_index, window.cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
+                mesh.visibility_rasterizable = append_entries(mesh, mesh.visibility_first,
+                        mesh.first_index, mesh.visibility_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
             }
             entry_bytes = VkDeviceSize(entries.size()) * sizeof(visibility::DrawEntry);
             auto& ranges = prepared.visibility_draw_ranges_;
@@ -1848,33 +1482,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             }
         }
     }
-    if (cluster_draw_count && pass.supports_multi_draw_indirect() && !prepared.cluster_visibility_.ready())
-    {
-        if (cluster_draw_count > std::numeric_limits<VkDeviceSize>::max() /
-                sizeof(VkDrawIndexedIndirectCommand))
-        {
-            Msg("! [renderer-vulkan] cluster DAG indirect argument size overflow; retaining CPU draws");
-        }
-        else
-        {
-            const VkDeviceSize bytes = cluster_draw_count * sizeof(VkDrawIndexedIndirectCommand);
-            for (BufferResource& commands : prepared.cluster_draw_commands_)
-            {
-                if (!commands.initialize(device, bytes,
-                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                        memory, upload.buffer, error, true))
-                {
-                    for (BufferResource& allocated : prepared.cluster_draw_commands_)
-                        allocated.destroy();
-                    error.clear();
-                    Msg("! [renderer-vulkan] cluster DAG indirect buffers unavailable; retaining CPU draws");
-                    cluster_draw_count = 0;
-                    break;
-                }
-            }
-        }
-    }
     if (pass.supports_multi_draw_indirect() && !prepared.visuals_.empty())
     {
         // Traversal visits each visual once, and each eligible visual
@@ -1903,8 +1510,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     uint64_t compact_index_bytes = 0, full_index_bytes = 0;
     for (const auto& batch : prepared.geometry_batches_)
     {
-        geometry_buffers += 1 + bool(batch.indices.handle()) + bool(batch.compact_indices.handle()) +
-            bool(batch.cluster_indices.handle());
+        geometry_buffers += 1 + bool(batch.indices.handle()) + bool(batch.compact_indices.handle());
         compact_index_bytes += batch.compact_indices.size();
         full_index_bytes += batch.indices.size();
     }
@@ -2077,7 +1683,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     pass_ = prepared.pass_;
     pending_ = std::move(prepared.pending_);
     geometry_batches_ = std::move(prepared.geometry_batches_);
-    page_stream_ = std::move(prepared.page_stream_);
     sun_shadow_commands_ = std::move(prepared.sun_shadow_commands_);
     sun_shadow_groups_ = std::move(prepared.sun_shadow_groups_);
     visibility_draw_entries_ = std::move(prepared.visibility_draw_entries_);
@@ -2088,9 +1693,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     visibility_draw_ranges_ = std::move(prepared.visibility_draw_ranges_);
     visibility_textures_ = std::move(prepared.visibility_textures_);
     visibility_cubemaps_ = std::move(prepared.visibility_cubemaps_);
-    for (size_t frame = 0; frame < cluster_draw_commands_.size(); ++frame)
-        cluster_draw_commands_[frame] = std::move(prepared.cluster_draw_commands_[frame]);
-    cluster_draw_command_count_ = prepared.cluster_draw_command_count_;
     cluster_visibility_ = std::move(prepared.cluster_visibility_);
     ray_batches_ = std::move(prepared.ray_batches_);
     ray_texture_matrices_ = std::move(prepared.ray_texture_matrices_);
@@ -2114,9 +1716,9 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     }
     // Mesh and fast-path sizes are fixed once this level's geometry is published.
     const auto mesh_bytes = [](const Mesh& mesh) {
-        uint64_t bytes = mesh.vertex_bytes + mesh.index_bytes + mesh.cluster_index_bytes;
+        uint64_t bytes = mesh.vertex_bytes + mesh.index_bytes;
         if (mesh.fast)
-            bytes += mesh.fast->vertex_bytes + mesh.fast->index_bytes + mesh.fast->cluster_index_bytes;
+            bytes += mesh.fast->vertex_bytes + mesh.fast->index_bytes;
         return bytes;
     };
     std::vector<float> wind_extents;
@@ -2208,41 +1810,8 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
     return true;
 }
 
-void GpuLevel::update_cluster_pages(uint32_t slot, const std::vector<ClusterPageView>& views) const
-{
-    static_assert(FrameContext::FramesInFlight <= 32);
-    if (!page_stream_ || slot >= FrameContext::FramesInFlight) return;
-    for (uint32_t i = 0; i < geometry_batches_.size(); ++i)
-        if (auto& cache = geometry_batches_[i].cache)
-            cache->update(slot, i, views, *page_stream_);
-    ClusterPageStream::Result result{};
-    while (page_stream_->take(result))
-    {
-        auto& batch = geometry_batches_[result.batch];
-        batch.cache->accept(result, static_cast<uint32_t*>(batch.cluster_indices.mapped_data()));
-    }
-    for (auto& batch : geometry_batches_)
-        if (batch.cache) batch.cache->publish(slot);
-}
-
-void GpuLevel::cluster_index_stats(ClusterIndexStats& stats) const
-{
-    const auto add = [&](const Mesh& mesh) {
-        if (!mesh.cluster_index_bytes) return;
-        if (mesh.cluster_lod_windows.empty())
-            stats.add(mesh.cluster_lod, mesh.cluster_index_bytes, !mesh.cluster_lod.camera_use.empty());
-        for (const auto& window : mesh.cluster_lod_windows)
-            stats.add(window.data, uint64_t(window.index_count) * sizeof(uint32_t), !window.data.camera_use.empty());
-    };
-    for (const auto& mesh : meshes_)
-    {
-        add(mesh);
-        if (mesh.fast) add(*mesh.fast);
-    }
-}
-
 bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
-    const float (&camera_mvp)[16], const float (&sun_mvp)[16], uint32_t shadow_height,
+    const float (&camera_mvp)[16], const float (&sun_mvp)[16],
     std::string& error, const float* previous_mvp, VkImage previous_hiz_image,
     VkImageView previous_hiz, VkSampler hiz_sampler,
     const FrameImageSharing* previous_hiz_sharing, uint32_t previous_hiz_levels, bool hiz_valid) const
@@ -2252,37 +1821,20 @@ bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
         error.clear();
         return true;
     }
-    const float camera[3]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
     const bool report = vulkan_detailed_diagnostics();
     const bool tune = cluster_visibility_.has_packets();
-    const bool profile = profile_cluster_indices();
-    if (report || tune || profile)
+    if (report || tune)
     {
         uint32_t serial{};
-        std::vector<uint8_t> selected;
-        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial, report, tune,
-                 profile ? &selected : nullptr))
+        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial, report, tune))
             Msg("[renderer-vulkan] clusters frame=%u material=%u selected=%u commands=%u empty=%.2f%%",
                 serial, stats.material, stats.selected, stats.total, stats.empty_percent());
-        if (!selected.empty())
-        {
-            const auto sample = [&](const ClusterLodData& data, uint32_t offset) {
-                if (offset > selected.size() || data.clusters.size() > selected.size() - offset) return;
-                sample_cluster_groups(data, serial, [&](uint32_t i) { return selected[offset + i]; });
-            };
-            for (const auto& mesh : meshes_)
-            {
-                sample(mesh.cluster_lod, mesh.cluster_first_draw_command);
-                for (const auto& window : mesh.cluster_lod_windows)
-                    sample(window.data, window.first_draw_command);
-            }
-        }
     }
-    const bool recorded = cluster_visibility_.record(frame, camera_mvp, sun_mvp, camera, Device.fFOV, shadow_height,
+    const bool recorded = cluster_visibility_.record(frame, camera_mvp, sun_mvp,
         error, previous_mvp, previous_hiz_image, previous_hiz, hiz_sampler,
         previous_hiz_sharing, previous_hiz_levels, hiz_valid);
     if (recorded && (cluster_visibility_.needs_policy_sample() ||
-            ((report || tune || profile) && vulkan_diagnostic_sample(Device.dwFrame))))
+            ((report || tune) && vulkan_diagnostic_sample(Device.dwFrame))))
         cluster_visibility_.sample_camera_commands(frame, Device.dwFrame);
     return recorded;
 }
@@ -2295,9 +1847,7 @@ bool GpuLevel::record_cluster_shadow_visibility(const FrameRecordingContext& fra
         error.clear();
         return true;
     }
-    const auto lod_view = shadow_lod_view(frame);
-    const float eye[]{lod_view.origin[0], lod_view.origin[1], lod_view.origin[2]};
-    return cluster_visibility_.record_shadow_view(frame, shadow_mvp, eye, lod_view.fov, error);
+    return cluster_visibility_.record_shadow_view(frame, shadow_mvp, error);
 }
 
 bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
@@ -2369,30 +1919,7 @@ bool GpuLevel::record_reflection(const FrameRecordingContext& frame, const Defer
                 const float dx = sphere[0] - eye[0], dy = sphere[1] - eye[1], dz = sphere[2] - eye[2];
                 const float lod = lod_for_distance(sphere[3], dx * dx + dy * dy + dz * dz);
                 const auto window = select_slide_window(mesh.windows, lod, mesh.index_count);
-                bool clustered = false;
-                if (page_stream_ && mesh.packed_cluster_indices && window.index_count)
-                {
-                    const auto index = select_slide_window_index(mesh.windows, lod);
-                    const auto* slice = index < mesh.cluster_lod_windows.size() ? &mesh.cluster_lod_windows[index] : nullptr;
-                    const auto& data = slice ? slice->data : mesh.cluster_lod;
-                    const auto base = slice ? slice->first_index : mesh.cluster_first_index;
-                    if (!data.physical_indices.empty())
-                    {
-                        const auto cut = select_cluster_lod(data, frame.extent, projection, nullptr,
-                            {eye[0], eye[1], eye[2]}, Device.fFOV, 0.f, true);
-                        if (cut.disposition == ClusterLodDisposition::UseClusters)
-                        {
-                            for (auto id : cut.clusters)
-                                if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                        data.clusters[id].index_count, projection, mesh.material,
-                                        mesh.mode == SurfaceMode::AlphaTest, data.draw_index(base, id),
-                                        float(mesh.alpha_ref) / 255.f, mesh.first_vertex))
-                                    return false;
-                            clustered = true;
-                        }
-                    }
-                }
-                if (!clustered && window.index_count && !pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.index_buffer(),
+                if (window.index_count && !pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.index_buffer(),
                         window.index_count, projection, mesh.material, mesh.mode == SurfaceMode::AlphaTest,
                         mesh.first_index + window.offset, float(mesh.alpha_ref) / 255.f, mesh.first_vertex))
                     return false;
@@ -2472,118 +1999,21 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                 const float lod = shadow_scale > 0.f ? sun_caster_lod(visual.bounds[9], shadow_scale) :
                     lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz);
                 const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-                const size_t window_index = select_slide_window_index(mesh.windows, lod);
-                const Mesh::ClusterWindow* window_cluster = window_index < mesh.cluster_lod_windows.size()
-                    ? &mesh.cluster_lod_windows[window_index] : nullptr;
-                bool cluster_rendered = false;
-                if (window_cluster && mesh.packed_cluster_indices &&
-                    !window_cluster->data.groups.empty() && !window_cluster->data.clusters.empty())
-                {
-                    if (cluster_visibility_.ready() &&
-                        (pass.is_sun_shadow_pass(frame.render_pass) || use_cluster_visibility) &&
-                        window_cluster->cull_cluster_count == window_cluster->data.clusters.size())
-                    {
-                        const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                        if (!commands || !pass.record_sun_shadow(frame, mesh.vertex_buffer(),
-                                mesh.packed_cluster_indices, 0, sun_mvp, mesh.material,
-                                mesh.mode == SurfaceMode::AlphaTest, 0, float(mesh.alpha_ref) / 255.f,
-                                mesh.first_vertex, VK_NULL_HANDLE, false, &mesh.matrices, commands,
-                                cluster_visibility_.command_offset(frame.shadow_command_view, window_cluster->first_draw_command),
-                                window_cluster->cull_cluster_count))
-                            return false;
-                        cluster_rendered = true;
-                    }
-                    if (!cluster_rendered)
-                    {
-                    const ClusterLodSelection selection = select_cluster_lod(
-                        window_cluster->data, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov,
-                        shadow_scale, true);
-                    if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                        cluster_rendered = true;
-                    else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                    {
-                        bool valid = true;
-                        for (uint32_t cluster_index : selection.clusters)
-                        {
-                            if (cluster_index >= window_cluster->data.clusters.size())
-                            {
-                                valid = false;
-                                break;
-                            }
-                            const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                            if (!cluster.index_count || cluster.index_count % 3 ||
-                                cluster.first_index > window_cluster->index_count ||
-                                cluster.index_count > window_cluster->index_count - cluster.first_index ||
-                                window_cluster->first_index > UINT32_MAX - cluster.first_index ||
-                                cluster.index_count > UINT32_MAX - window_cluster->first_index - cluster.first_index)
-                            {
-                                valid = false;
-                                break;
-                            }
-                        }
-                        if (valid)
-                        {
-                            for (uint32_t cluster_index : selection.clusters)
-                            {
-                                const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                                if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(),
-                                        mesh.packed_cluster_indices, cluster.index_count, sun_mvp, mesh.material,
-                                        mesh.mode == SurfaceMode::AlphaTest,
-                                        window_cluster->data.draw_index(window_cluster->first_index, cluster_index),
-                                        float(mesh.alpha_ref) / 255.f, mesh.first_vertex, VK_NULL_HANDLE, false,
-                                        &mesh.matrices))
-                                    return false;
-                            }
-                            cluster_rendered = true;
-                        }
-                    }
-                    }
-                }
-                else if (!window_cluster && mesh.packed_cluster_indices && !mesh.cluster_lod.groups.empty())
-                {
-                    if (cluster_visibility_.ready() &&
+                bool indirect_rendered = false;
+                if (mesh.visibility_count && cluster_visibility_.ready() &&
                         (pass.is_sun_shadow_pass(frame.render_pass) || use_cluster_visibility))
-                    {
-                        const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                        if (!commands || !pass.record_sun_shadow(frame, mesh.vertex_buffer(),
-                                mesh.packed_cluster_indices, 0, sun_mvp, mesh.material,
-                                mesh.mode == SurfaceMode::AlphaTest, 0, float(mesh.alpha_ref) / 255.f,
-                                mesh.first_vertex, VK_NULL_HANDLE, false, &mesh.matrices, commands,
-                                cluster_visibility_.command_offset(frame.shadow_command_view, mesh.cluster_first_draw_command),
-                                mesh.cluster_cull_cluster_count))
-                            return false;
-                        cluster_rendered = true;
-                    }
-                    else
-                    {
-                        const ClusterLodSelection selection = select_cluster_lod(
-                            mesh.cluster_lod, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov,
-                            shadow_scale, true);
-                        if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                        {
-                            cluster_rendered = true;
-                        }
-                        else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                        {
-                            const std::vector<uint32_t>& cluster_draws = selection.clusters;
-                            for (uint32_t cluster_index : cluster_draws)
-                            {
-                                if (cluster_index >= mesh.cluster_lod.clusters.size())
-                                    return false;
-                                const ClusterLodCluster& cluster = mesh.cluster_lod.clusters[cluster_index];
-                                if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                        cluster.index_count, sun_mvp, mesh.material,
-                                        mesh.mode == SurfaceMode::AlphaTest,
-                                        mesh.cluster_lod.draw_index(mesh.cluster_first_index, cluster_index),
-                                        float(mesh.alpha_ref) / 255.f, mesh.first_vertex, VK_NULL_HANDLE, false,
-                                        &mesh.matrices))
-                                    return false;
-                            }
-                            cluster_rendered = true;
-                        }
-                    }
+                {
+                    const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
+                    if (!commands || !pass.record_sun_shadow(frame, mesh.vertex_buffer(),
+                            mesh.index_buffer(), 0, sun_mvp, mesh.material,
+                            mesh.mode == SurfaceMode::AlphaTest, 0, float(mesh.alpha_ref) / 255.f,
+                            mesh.first_vertex, VK_NULL_HANDLE, false, &mesh.matrices, commands,
+                            cluster_visibility_.command_offset(frame.shadow_command_view, mesh.visibility_first),
+                            mesh.visibility_count))
+                        return false;
+                    indirect_rendered = true;
                 }
-                if (mesh.mode != SurfaceMode::Transparent && window.index_count && !cluster_rendered)
+                if (mesh.mode != SurfaceMode::Transparent && window.index_count && !indirect_rendered)
                 {
                     SlideWindow shadow_window = window;
                     if (receivers && !mesh.sun_shadow_bounds.empty())
@@ -3885,18 +3315,12 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                                   : phase == GeometryPhase::OpaqueAndAlphaTest && !transparent;
         const char *failure = nullptr;
         const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-        const size_t window_index = select_slide_window_index(mesh.windows, lod);
-        const Mesh::ClusterWindow* window_cluster = window_index < mesh.cluster_lod_windows.size()
-            ? &mesh.cluster_lod_windows[window_index] : nullptr;
         const auto &first = mesh.pass_graph.passes[0];
         const char *vertex = first.vertex_for_visual(&mesh != &base, visual.type);
         const char *fragment = first.fragment.c_str();
         auto* pipeline_ref = vertex == first.vertex.c_str() ? &mesh.geometry_pipeline_refs[0] : nullptr;
         const bool visibility_owns_geometry = visibility_selection && phase == GeometryPhase::OpaqueAndAlphaTest &&
-            (window_cluster ? window_cluster->visibility_rasterizable &&
-                visibility_selection->owns(window_cluster->first_draw_command, window_cluster->cull_cluster_count) :
-                mesh.visibility_rasterizable &&
-                visibility_selection->owns(mesh.cluster_first_draw_command, mesh.cluster_cull_cluster_count));
+            mesh.visibility_rasterizable && visibility_selection->owns(mesh.visibility_first, mesh.visibility_count);
         if (selected && window.index_count && textures_)
             textures_->visible_material(mesh.material, Device.dwFrame,
                 mip_screen_span(sphere.data(), radius, mvp, frame.extent.width, frame.extent.height),
@@ -3927,7 +3351,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                 uint32_t indirect_draw_count) {
                 if (mesh.pass_graph.count == 1)
                     return true;
-                if (!supports_cluster_lod_pass_graph(mesh.pass_graph))
+                if (!supports_shared_geometry_passes(mesh.pass_graph))
                     return false;
                 const LevelPassNode& node = mesh.pass_graph.passes[1];
                 return pass.record_geometry(frame, mesh.vertex_buffer(), indices, index_count, mvp,
@@ -3936,216 +3360,36 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                     VK_NULL_HANDLE, 1, indirect_commands, indirect_offset, indirect_draw_count,
                     node.shader_variant_hash, &mesh.geometry_pipeline_refs[1]);
             };
-            bool cluster_rendered = false;
-            // The instance path disables the shared level-space frustum.
-            const bool use_clusters = use_level_clusters(mesh.terrain, frustum == nullptr);
-            if (use_clusters && !transparent && window_cluster && mesh.packed_cluster_indices &&
-                !window_cluster->data.groups.empty() && !window_cluster->data.clusters.empty())
+            bool indirect_rendered = false;
+            if (mesh.visibility_count && frustum && !transparent && cluster_visibility_.ready())
             {
-                const bool gpu_window_ready = cluster_visibility_.ready() &&
-                    supports_cluster_lod_pass_graph(mesh.pass_graph) &&
-                    window_cluster->cull_cluster_count == window_cluster->data.clusters.size();
-                if (gpu_window_ready)
+                const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
+                const VkDeviceSize command_offset = cluster_visibility_.command_offset(
+                    0, mesh.visibility_first);
+                if (commands &&
+                    pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(),
+                        0, mvp, mesh.material, mesh.mode, 0, vertex,
+                        fragment, float(mesh.alpha_ref) / 255.f, nullptr,
+                        mesh.terrain_scale, mesh.environment ? camera : nullptr,
+                        mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
+                        VK_NULL_HANDLE, 1, commands, command_offset,
+                        mesh.visibility_count, first.shader_variant_hash, pipeline_ref,
+                        cluster_visibility_.compact_offset(frame.frame_index, mesh.visibility_first)))
                 {
-                    const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                    const VkDeviceSize command_offset = cluster_visibility_.command_offset(
-                        0, window_cluster->first_draw_command);
-                    if (commands && pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                            0, mvp, mesh.material, mesh.mode, 0, vertex,
-                            fragment, float(mesh.alpha_ref) / 255.f, nullptr,
-                            mesh.terrain_scale, mesh.environment ? camera : nullptr,
-                            mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
-                            VK_NULL_HANDLE, 1, commands, command_offset,
-                            window_cluster->cull_cluster_count, first.shader_variant_hash, pipeline_ref,
-                            cluster_visibility_.compact_offset(frame.frame_index, window_cluster->first_draw_command)))
+                    if (!record_followup_material_pass(mesh.index_buffer(), 0, 0, commands,
+                            command_offset, mesh.visibility_count))
                     {
-                        if (!record_followup_material_pass(mesh.packed_cluster_indices, 0, 0, commands,
-                                command_offset, window_cluster->cull_cluster_count))
-                        {
-                            report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
-                                "windowed cluster DAG material pass recording failed");
-                            return false;
-                        }
-                        cluster_rendered = true;
+                        report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
+                            "indirect material pass 1 recording failed");
+                        return false;
                     }
+                    indirect_rendered = true;
                 }
-                if (!cluster_rendered)
-                {
-                    const ClusterLodSelection selection = select_cluster_lod(
-                        window_cluster->data, frame, mvp, Device.vCameraPosition, Device.fFOV);
-                    if (profile_cluster_indices() && vulkan_diagnostic_sample(Device.dwFrame))
-                        sample_cpu_clusters(window_cluster->data, Device.dwFrame, selection.clusters);
-                    if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                        cluster_rendered = true;
-                    else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                    {
-                        bool valid = true;
-                        for (uint32_t cluster_index : selection.clusters)
-                        {
-                            if (cluster_index >= window_cluster->data.clusters.size())
-                            {
-                                valid = false;
-                                break;
-                            }
-                            const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                            if (!cluster.index_count || cluster.index_count % 3 ||
-                                cluster.first_index > window_cluster->index_count ||
-                                cluster.index_count > window_cluster->index_count - cluster.first_index ||
-                                window_cluster->first_index > UINT32_MAX - cluster.first_index ||
-                                cluster.index_count > UINT32_MAX - window_cluster->first_index - cluster.first_index)
-                            {
-                                valid = false;
-                                break;
-                            }
-                        }
-                        if (valid)
-                        {
-                            for (uint32_t cluster_index : selection.clusters)
-                            {
-                                const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                                const uint32_t first_index = window_cluster->data.draw_index(window_cluster->first_index, cluster_index);
-                                if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                        cluster.index_count, mvp, mesh.material, mesh.mode, first_index,
-                                        vertex, fragment,
-                                        float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
-                                        mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
-                                        mesh.first_vertex, &mesh.matrices, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0, 0,
-                                        first.shader_variant_hash, pipeline_ref) ||
-                                    !record_followup_material_pass(mesh.packed_cluster_indices, cluster.index_count,
-                                        first_index, VK_NULL_HANDLE, 0, 0))
-                                {
-                                    report_visual_record_failure(index, visual.mesh, phase, false,
-                                        cluster.index_count, lod, "windowed cluster DAG draw failed");
-                                    return false;
-                                }
-                            }
-                            cluster_rendered = true;
-                        }
-                    }
-                }
+                // GPU visibility is an optional draw optimization. Keep the
+                // authored mesh visible if per-frame indirect data or its
+                // metadata is unavailable on a device or frame.
             }
-            if (use_clusters && !cluster_rendered && !window_cluster && !transparent &&
-                supports_cluster_lod_pass_graph(mesh.pass_graph) &&
-                mesh.packed_cluster_indices && !mesh.cluster_lod.groups.empty())
-            {
-                if (cluster_visibility_.ready())
-                {
-                    const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                    const VkDeviceSize command_offset = cluster_visibility_.command_offset(
-                        0, mesh.cluster_first_draw_command);
-                    if (commands && mesh.cluster_cull_cluster_count == mesh.cluster_lod.clusters.size() &&
-                        pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                            0, mvp, mesh.material, mesh.mode, 0, vertex,
-                            fragment, float(mesh.alpha_ref) / 255.f, nullptr,
-                            mesh.terrain_scale, mesh.environment ? camera : nullptr,
-                            mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
-                            VK_NULL_HANDLE, 1, commands, command_offset,
-                            mesh.cluster_cull_cluster_count, first.shader_variant_hash, pipeline_ref,
-                            cluster_visibility_.compact_offset(frame.frame_index, mesh.cluster_first_draw_command)))
-                    {
-                        if (!record_followup_material_pass(mesh.packed_cluster_indices, 0, 0, commands,
-                                command_offset, mesh.cluster_cull_cluster_count))
-                        {
-                            report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
-                                "cluster DAG material pass 1 recording failed");
-                            return false;
-                        }
-                        cluster_rendered = true;
-                    }
-                    // GPU visibility is an optional draw optimization. Keep the
-                    // authored mesh visible if per-frame indirect data or its
-                    // metadata is unavailable on a device or frame.
-                }
-                else
-                {
-                    const ClusterLodSelection selection = select_cluster_lod(
-                        mesh.cluster_lod, frame, mvp, Device.vCameraPosition, Device.fFOV);
-                    if (profile_cluster_indices() && vulkan_diagnostic_sample(Device.dwFrame))
-                        sample_cpu_clusters(mesh.cluster_lod, Device.dwFrame, selection.clusters);
-                    if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                    {
-                        cluster_rendered = true;
-                    }
-                    else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                    {
-                        const std::vector<uint32_t>& cluster_draws = selection.clusters;
-                        bool recorded_indirect = false;
-                        if (pass.supports_multi_draw_indirect() && frame.frame_index < cluster_draw_commands_.size() &&
-                            cluster_draw_commands_[frame.frame_index].handle() &&
-                            mesh.cluster_first_draw_command <= cluster_draw_command_count_ &&
-                            mesh.cluster_lod.clusters.size() <= cluster_draw_command_count_ -
-                                mesh.cluster_first_draw_command)
-                        {
-                        std::vector<VkDrawIndexedIndirectCommand> commands(mesh.cluster_lod.clusters.size());
-                        for (uint32_t cluster_index : cluster_draws)
-                        {
-                            if (cluster_index >= mesh.cluster_lod.clusters.size())
-                                return false;
-                            const ClusterLodCluster& cluster = mesh.cluster_lod.clusters[cluster_index];
-                            auto& command = commands[cluster_index];
-                            command.indexCount = cluster.index_count;
-                            command.instanceCount = 1;
-                            command.firstIndex = mesh.cluster_lod.draw_index(mesh.cluster_first_index, cluster_index);
-                            command.vertexOffset = static_cast<int32_t>(mesh.first_vertex);
-                        }
-                        const VkDeviceSize command_offset = VkDeviceSize(mesh.cluster_first_draw_command) *
-                            sizeof(VkDrawIndexedIndirectCommand);
-                        std::string write_error;
-                        if (cluster_draw_commands_[frame.frame_index].write(command_offset, commands.data(),
-                                commands.size() * sizeof(VkDrawIndexedIndirectCommand), write_error) &&
-                            pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                0, mvp, mesh.material, mesh.mode, 0, vertex,
-                                fragment, float(mesh.alpha_ref) / 255.f, nullptr,
-                                mesh.terrain_scale, mesh.environment ? camera : nullptr,
-                                mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
-                                VK_NULL_HANDLE, 1, cluster_draw_commands_[frame.frame_index].handle(),
-                                command_offset, static_cast<uint32_t>(commands.size()), first.shader_variant_hash, pipeline_ref))
-                        {
-                            if (!record_followup_material_pass(mesh.packed_cluster_indices, 0, 0,
-                                    cluster_draw_commands_[frame.frame_index].handle(), command_offset,
-                                    static_cast<uint32_t>(commands.size())))
-                            {
-                                report_visual_record_failure(index, visual.mesh, phase, false, window.index_count,
-                                    lod, "cluster DAG material pass 1 recording failed");
-                                return false;
-                            }
-                            recorded_indirect = true;
-                        }
-                        }
-                        if (!recorded_indirect)
-                        {
-                            for (uint32_t cluster_index : cluster_draws)
-                            {
-                                if (cluster_index >= mesh.cluster_lod.clusters.size())
-                                    return false;
-                                const ClusterLodCluster& cluster = mesh.cluster_lod.clusters[cluster_index];
-                                if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                        cluster.index_count, mvp, mesh.material, mesh.mode,
-                                        mesh.cluster_lod.draw_index(mesh.cluster_first_index, cluster_index),
-                                        vertex, fragment,
-                                        float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
-                                        mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
-                                        mesh.first_vertex, &mesh.matrices, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0, 0,
-                                        first.shader_variant_hash, pipeline_ref))
-                                {
-                                    report_visual_record_failure(index, visual.mesh, phase, mesh.water,
-                                        cluster.index_count, lod, "cluster DAG geometry draw failed");
-                                    return false;
-                                }
-                                if (!record_followup_material_pass(mesh.packed_cluster_indices, cluster.index_count,
-                                        mesh.cluster_lod.draw_index(mesh.cluster_first_index, cluster_index), VK_NULL_HANDLE, 0, 0))
-                                {
-                                    report_visual_record_failure(index, visual.mesh, phase, false,
-                                        cluster.index_count, lod, "cluster DAG material pass 1 recording failed");
-                                    return false;
-                                }
-                            }
-                        }
-                        cluster_rendered = true;
-                    }
-                }
-            }
-            if (!cluster_rendered && !(transparent
+            if (!indirect_rendered && !(transparent
                       ? mesh.water
                             ? pass.record_water(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count,
                                                 mvp, mesh.material, mesh.first_index + window.offset,
@@ -4167,7 +3411,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                 report_visual_record_failure(index, visual.mesh, phase, mesh.water, window.index_count, lod, failure);
                 return false;
             }
-            if (!cluster_rendered && mesh.pass_graph.count > 1 &&
+            if (!indirect_rendered && mesh.pass_graph.count > 1 &&
                 !record_followup_material_pass(mesh.index_buffer(), window.index_count,
                     mesh.first_index + window.offset, VK_NULL_HANDLE, 0, 0))
             {
@@ -4402,9 +3646,6 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
         if ((mesh.mode == SurfaceMode::Opaque || cutout) && !mesh.secondary_opaque)
         {
             const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-            const size_t window_index = select_slide_window_index(mesh.windows, lod);
-            const Mesh::ClusterWindow* window_cluster = window_index < mesh.cluster_lod_windows.size()
-                ? &mesh.cluster_lod_windows[window_index] : nullptr;
             if (!mesh.vertex_buffer() || !mesh.index_buffer()) return false;
             float base_rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
             if (cutout && mesh.matrices.enabled[0])
@@ -4414,94 +3655,7 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
                 for (size_t row = 0; row < 2; ++row)
                     std::copy(matrix[row].begin(), matrix[row].end(), base_rows + row * 4);
             }
-            const std::array<float, 3> camera_position{
-                Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-            const ClusterLodData* cluster_data = nullptr;
-            uint32_t cluster_first_index = 0;
-            uint64_t cluster_index_count = 0;
-            uint32_t cluster_first_draw_command = 0;
-            uint32_t cluster_cull_count = 0;
-            if (window_cluster)
-            {
-                cluster_data = &window_cluster->data;
-                cluster_first_index = window_cluster->first_index;
-                cluster_index_count = window_cluster->index_count;
-                cluster_first_draw_command = window_cluster->first_draw_command;
-                cluster_cull_count = window_cluster->cull_cluster_count;
-            }
-            else if (!mesh.cluster_lod.groups.empty() && !mesh.cluster_lod.clusters.empty())
-            {
-                cluster_data = &mesh.cluster_lod;
-                cluster_first_index = mesh.cluster_first_index;
-                cluster_index_count = mesh.cluster_index_bytes / sizeof(uint32_t);
-                cluster_first_draw_command = mesh.cluster_first_draw_command;
-                cluster_cull_count = mesh.cluster_cull_cluster_count;
-            }
-            bool clustered = false;
-            if (use_level_clusters(mesh.terrain, mark_base_geometry) && cluster_data && mesh.packed_cluster_indices &&
-                !cluster_data->groups.empty() && !cluster_data->clusters.empty())
-            {
-                if (cluster_visibility_.ready() && cluster_cull_count == cluster_data->clusters.size())
-                {
-                    const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                    if (commands)
-                    {
-                        pass.draw(frame, mesh.vertex_buffer(), mesh.vertex_buffer(),
-                            mesh.packed_cluster_indices, 0, 0, static_cast<int32_t>(mesh.first_vertex),
-                            current_mvp, previous_mvp, cutout ? mesh.material : VK_NULL_HANDLE,
-                            float(mesh.alpha_ref) / 255.f, base_rows, nullptr, nullptr, commands,
-                            cluster_visibility_.command_offset(0, cluster_first_draw_command),
-                            cluster_cull_count);
-                        clustered = true;
-                    }
-                }
-                if (!clustered)
-                {
-                    const ClusterLodSelection selection = select_cluster_lod(*cluster_data,
-                        frame.extent, current_mvp, nullptr, camera_position, Device.fFOV);
-                    if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                        clustered = true;
-                    else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                    {
-                        bool valid = true;
-                        for (uint32_t cluster_index : selection.clusters)
-                        {
-                            if (cluster_index >= cluster_data->clusters.size())
-                            {
-                                valid = false;
-                                break;
-                            }
-                            const ClusterLodCluster& cluster = cluster_data->clusters[cluster_index];
-                            // The CPU index vector is released after packing.
-                            // Validate the retained GPU range for this LOD.
-                            if (!cluster.index_count || cluster.index_count % 3 ||
-                                cluster.first_index > cluster_index_count ||
-                                cluster.index_count > cluster_index_count - cluster.first_index ||
-                                cluster_first_index > UINT32_MAX - cluster.first_index ||
-                                cluster.index_count > UINT32_MAX - cluster_first_index - cluster.first_index)
-                            {
-                                valid = false;
-                                break;
-                            }
-                        }
-                        if (valid)
-                        {
-                            for (uint32_t cluster_index : selection.clusters)
-                            {
-                                const ClusterLodCluster& cluster = cluster_data->clusters[cluster_index];
-                                pass.draw(frame, mesh.vertex_buffer(), mesh.vertex_buffer(),
-                                    mesh.packed_cluster_indices, cluster.index_count,
-                                    cluster_data->draw_index(cluster_first_index, cluster_index),
-                                    static_cast<int32_t>(mesh.first_vertex), current_mvp, previous_mvp,
-                                    cutout ? mesh.material : VK_NULL_HANDLE,
-                                    float(mesh.alpha_ref) / 255.f, base_rows);
-                            }
-                            clustered = true;
-                        }
-                    }
-                }
-            }
-            if (!clustered && window.index_count)
+            if (window.index_count)
                 pass.draw(frame, mesh.vertex_buffer(), mesh.vertex_buffer(), mesh.index_buffer(),
                     window.index_count, mesh.first_index + window.offset,
                     static_cast<int32_t>(mesh.first_vertex), current_mvp, previous_mvp,
@@ -4642,7 +3796,6 @@ void GpuLevel::destroy()
     cluster_visibility_.destroy();
     meshes_.clear();
     mesh_geometry_bytes_ = 0;
-    page_stream_.reset();
     geometry_batches_.clear();
     sun_shadow_groups_.clear();
     for (auto& commands : sun_shadow_commands_)
@@ -4654,9 +3807,6 @@ void GpuLevel::destroy()
     visibility_draw_ranges_.clear();
     visibility_textures_.clear();
     visibility_cubemaps_.clear();
-    for (BufferResource& commands : cluster_draw_commands_)
-        commands.destroy();
-    cluster_draw_command_count_ = 0;
     ray_batches_.clear();
     ray_texture_matrices_.clear();
     ray_texture_names_.clear();

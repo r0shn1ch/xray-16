@@ -96,9 +96,9 @@ inline bool validate_level_pass_graph(const LevelPassGraph& graph, std::string& 
     return true;
 }
 
-// Cluster draws can replay a material graph only when every pass uses the
-// same cluster geometry and the follow-up pass is the ordered LaEmB multiply.
-inline bool supports_cluster_lod_pass_graph(const LevelPassGraph& graph)
+// Draws can replay a material graph only when every pass uses the
+// same geometry and the follow-up pass is the ordered LaEmB multiply.
+inline bool supports_shared_geometry_passes(const LevelPassGraph& graph)
 {
     if (graph.count == 1)
         return true;

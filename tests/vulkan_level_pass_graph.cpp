@@ -29,8 +29,6 @@ int main()
         assert(!frame.owns(28, 68) && frame.owns(96, 5));
         frame.reset();
         assert(!frame.owns(96, 5) && !frame.ready());
-        assert(use_level_clusters(true, false) && !use_level_clusters(true, true));
-        assert(use_level_clusters(false, false) && use_level_clusters(false, true));
     }
     {
         struct Model
@@ -244,15 +242,15 @@ int main()
     assert(graph.passes[1].blend == LevelPassBlend::Multiply2x);
     assert(graph.passes[1].previous_color_pass == 0);
     assert(graph.passes[1].depth_test && !graph.passes[1].depth_write);
-    assert(supports_cluster_lod_pass_graph(graph));
+    assert(supports_shared_geometry_passes(graph));
     LevelPassGraph single_pass;
     assert(build_level_pass_graph(LevelPassSelection{SurfaceMode::Opaque}, single_pass, error));
-    assert(supports_cluster_lod_pass_graph(single_pass));
+    assert(supports_shared_geometry_passes(single_pass));
     LevelPassGraph invalid = graph;
     invalid.passes[1].previous_color_pass = -1;
     assert(!validate_level_pass_graph(invalid, error) &&
         error.find("pass 1 missing ordered previous-color") != std::string::npos);
-    assert(!supports_cluster_lod_pass_graph(invalid));
+    assert(!supports_shared_geometry_passes(invalid));
     invalid = graph;
     invalid.passes[1].target = LevelPassTarget::Forward;
     assert(!validate_level_pass_graph(invalid, error) &&

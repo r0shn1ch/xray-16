@@ -1804,25 +1804,6 @@ void VulkanLevelRender::End()
     last_metric_frame_ = now;
     const auto geometry_metric_begin = std::chrono::steady_clock::now();
     const uint64_t geometry_bytes = level_.geometry_bytes() + model_geometry_bytes();
-    if (render_world && profile_cluster_indices() && vulkan_diagnostic_sample(Device.dwFrame))
-    {
-        const auto report = [](const char* source, const ClusterIndexStats& stats) {
-            Msg("[renderer-vulkan] cluster.indices frame=%u source=%s bytes=%llu roots=%llu upper=%llu invalid=%llu",
-                Device.dwFrame, source, (unsigned long long)stats.bytes, (unsigned long long)stats.root_bytes,
-                (unsigned long long)stats.upper_bound(), (unsigned long long)stats.invalid_bytes);
-            for (const auto& [depth, row] : stats.depths)
-                Msg("[renderer-vulkan] cluster.depth source=%s lod=%d groups=%llu bytes=%llu roots=%llu "
-                    "optional=%llu camera-never=%llu camera-once=%llu unsampled=%llu", source, depth,
-                    (unsigned long long)row.groups, (unsigned long long)row.bytes, (unsigned long long)row.root_bytes,
-                    (unsigned long long)row.optional_bytes(), (unsigned long long)row.never_bytes,
-                    (unsigned long long)row.once_bytes, (unsigned long long)row.unknown_bytes);
-        };
-        ClusterIndexStats world, models;
-        level_.cluster_index_stats(world);
-        for (const auto* model : geometry_models_) model->cluster_index_stats(models);
-        report("level", world);
-        report("models", models);
-    }
     const double geometry_metric_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - geometry_metric_begin).count();
     if (status == FrameStatus::Presented)
@@ -2003,8 +1984,7 @@ void VulkanLevelRender::level_Load(IReader *reader)
     const VulkanWindowDevice* device_owner = game_device_ ? &game_device_->window() : nullptr;
     if (!level_.load(*reader, device_, queue_, pool_, memory_, upload_, *textures_, *pass_, error,
             ray_address, device_owner ? device_owner->device_proc() : nullptr,
-            device_owner ? device_owner->physical().properties.limits.maxStorageBufferRange : 0,
-            device_owner ? &device_owner->physical() : nullptr))
+                device_owner ? device_owner->physical().properties.limits.maxStorageBufferRange : 0))
     {
         Msg("! [renderer-vulkan] level.load file=$level$/level failed: %s", error.c_str());
         xrDebug::Fatal(DEBUG_INFO, "Vulkan level load file=$level$/level failed: %s", error.c_str());

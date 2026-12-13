@@ -4,15 +4,8 @@
 
 namespace xray::render::vulkan
 {
-// Cluster commands are generated in level space. Transformed terrain
-// instances need the same original slide window for depth and velocity.
-inline bool use_level_clusters(bool terrain, bool instance)
-{
-    return !terrain || !instance;
-}
-
 // CPU copy of the exact mask consumed by both depth and ID rasterization.
-// A range belongs to one fixed mesh or one progressive window.
+// Each range belongs to one fixed mesh.
 class VisibilitySelection
 {
 public:

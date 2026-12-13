@@ -2,7 +2,6 @@
 #include "GpuModel.h"
 #include "ObjectVelocityPass.h"
 #include "TangentBasis.h"
-#include "ClusterLodSelection.h"
 #include "ModelPoseConstants.h"
 #include "ModelTessellation.h"
 #include "SkeletonBones.h"
@@ -224,57 +223,6 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         if (mesh.wallmark && mesh.geometry.mode == SurfaceMode::Transparent)
             mesh.pass_graph.passes[0].fragment = animated ? "vk\\skinned_object_wallmark_blended.ps" :
                                                             "vk\\object_wallmark_blended.ps";
-        const bool cluster_requested = Core.Params && std::strstr(Core.Params, "-vk-cluster-dag");
-        if (cluster_requested && !animated && !mesh.geometry.depth_only && !mesh.tree_surface &&
-            !mesh.secondary_opaque && !mesh.wallmark &&
-            mesh.geometry.mode != SurfaceMode::Transparent && mesh.pass_graph.count == 1 &&
-            mesh.geometry.indices.size() >= 128u * 3u &&
-            mesh.geometry.indices.size() <= std::numeric_limits<uint32_t>::max())
-        {
-            std::string cluster_error;
-            std::vector<uint32_t> packed_cluster_indices;
-            const size_t window_count = mesh.geometry.windows.empty() ? 1 : mesh.geometry.windows.size();
-            mesh.cluster_lod_windows.reserve(window_count);
-            bool cluster_windows_ready = true;
-            for (size_t window_index = 0; window_index < window_count; ++window_index)
-            {
-                const SlideWindow window = mesh.geometry.windows.empty()
-                    ? SlideWindow{0, static_cast<uint32_t>(mesh.geometry.indices.size()), 0}
-                    : mesh.geometry.windows[window_index];
-                ClusterLodData data;
-                if (!build_cluster_lod(mesh.geometry, window, data, cluster_error) ||
-                    (window.index_count && data.indices.empty()))
-                {
-                    if (cluster_error.empty()) cluster_error = "cluster DAG window produced no indices";
-                    cluster_windows_ready = false;
-                    break;
-                }
-                Mesh::ClusterWindow cluster_window;
-                uint32_t cluster_index_count = 0;
-                if (!append_packed_cluster_indices(packed_cluster_indices, data, cluster_window.first_index,
-                        cluster_index_count, cluster_error))
-                {
-                    cluster_windows_ready = false;
-                    break;
-                }
-                cluster_window.data = std::move(data);
-                mesh.cluster_lod_windows.push_back(std::move(cluster_window));
-            }
-            if (cluster_windows_ready && !packed_cluster_indices.empty())
-                cluster_windows_ready = upload_buffer(device, queue, pool, memory, upload,
-                    packed_cluster_indices.data(), packed_cluster_indices.size() * sizeof(uint32_t),
-                    VK_BUFFER_USAGE_INDEX_BUFFER_BIT, mesh.cluster_indices, pending_, cluster_error);
-            else if (cluster_error.empty())
-                cluster_error = "cluster DAG generated no usable window indices";
-            if (!cluster_windows_ready || !mesh.cluster_indices.handle())
-            {
-                if (!cluster_error.empty())
-                    Msg("! [renderer-vulkan] cluster DAG model bake skipped shader='%s': %s",
-                        mesh.geometry.shader.c_str(), cluster_error.c_str());
-                mesh.cluster_lod_windows.clear();
-                mesh.cluster_indices.destroy();
-            }
-        }
         auto &node = mesh.pass_graph.passes[0];
         const std::string &vertex = node.vertex;
         const std::string &fragment = node.fragment;
@@ -550,23 +498,6 @@ bool GpuModel::load_geometry(ModelGeometry &&decoded, VkDevice device, VkQueue q
     return true;
 }
 
-void GpuModel::cluster_index_stats(ClusterIndexStats& stats) const
-{
-    for (const auto& mesh : meshes_)
-    {
-        const auto& windows = mesh.cluster_lod_windows;
-        for (size_t i = 0; i < windows.size(); ++i)
-        {
-            const auto& window = windows[i];
-            const uint64_t begin = uint64_t(window.first_index) * sizeof(uint32_t);
-            const uint64_t end = i + 1 < windows.size() ?
-                uint64_t(windows[i + 1].first_index) * sizeof(uint32_t) : mesh.cluster_indices.size();
-            if (end >= begin)
-                stats.add(window.data, end - begin, !window.data.camera_use.empty());
-        }
-    }
-}
-
 bool GpuModel::retire_completed_uploads()
 {
     if (device_)
@@ -576,8 +507,7 @@ bool GpuModel::retire_completed_uploads()
 
 bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                       const float *pose, size_t bones, std::string &error, GeometryPhase phase, float lod,
-                      const IKinematics *instance, const float *normal_rows, int priority_filter, float opacity,
-                      const float *world_transform)
+                      const IKinematics *instance, const float *normal_rows, int priority_filter, float opacity)
 {
     if (!device_ || frame.frame_index >= FrameContext::FramesInFlight)
     {
@@ -619,7 +549,6 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                         return false;
             }
         }
-        const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
         const SlideWindow window = mesh.raster_window(lod, phase != GeometryPhase::Hud);
         if (!window.index_count)
             continue;
@@ -752,58 +681,6 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             if (!vertex_buffer->write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error))
                 return false;
         }
-        const Mesh::ClusterWindow* cluster_window = window_index < mesh.cluster_lod_windows.size()
-            ? &mesh.cluster_lod_windows[window_index] : nullptr;
-        if (!transparent && phase == GeometryPhase::OpaqueAndAlphaTest && world_transform && cluster_window &&
-            mesh.cluster_indices.handle() && !cluster_window->data.clusters.empty())
-        {
-            const std::array<float, 3> camera_position{
-                Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-            const ClusterLodSelection selection = select_cluster_lod(cluster_window->data,
-                frame.extent, mvp, world_transform, camera_position, Device.fFOV);
-            if (profile_cluster_indices() && vulkan_diagnostic_sample(Device.dwFrame))
-                sample_cpu_clusters(cluster_window->data, Device.dwFrame, selection.clusters);
-            if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                continue;
-            const std::vector<uint32_t>& cluster_draws = selection.clusters;
-            bool valid_cluster_draws = selection.disposition == ClusterLodDisposition::UseClusters;
-            for (uint32_t cluster_index : cluster_draws)
-            {
-                if (cluster_index >= cluster_window->data.clusters.size())
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-                const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                const size_t packed_count = mesh.cluster_indices.size() / sizeof(uint32_t);
-                if (cluster_window->first_index > packed_count ||
-                    cluster.first_index > packed_count - cluster_window->first_index ||
-                    cluster.index_count > packed_count - cluster_window->first_index - cluster.first_index)
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-            }
-            if (valid_cluster_draws)
-            {
-                for (uint32_t cluster_index : cluster_draws)
-                {
-                    const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                    if (!pass.record_geometry(frame, vertex_buffer->handle(), mesh.cluster_indices.handle(),
-                            cluster.index_count, mvp, mesh.material, mesh.geometry.mode,
-                            cluster_window->first_index + cluster.first_index,
-                            named ? vertex : nullptr, named ? fragment : nullptr,
-                            float(mesh.alpha_ref) / 255.f, normal_rows, mesh.detail_scale,
-                            mesh.environment ? camera : nullptr, nullptr, 0, &mesh.matrices, VK_NULL_HANDLE, 1,
-                            VK_NULL_HANDLE, 0, 0, variant_hash))
-                    {
-                        error = "Vulkan clustered model geometry recording failed";
-                        return false;
-                    }
-                }
-                continue;
-            }
-        }
         if (!(transparent
                   ? pass.record_transparent(frame, vertex_buffer->handle(), mesh.indices.handle(), window.index_count,
                                             mvp, mesh.material, window.offset, named ? vertex : nullptr,
@@ -827,7 +704,7 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
 
 bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
     const float* current_mvp, const float* previous_mvp, const IKinematics* instance,
-    float lod, std::string& error, const float* world_transform, bool previous_pose_valid) const
+    float lod, std::string& error, bool previous_pose_valid) const
 {
     static_assert(FrameContext::FramesInFlight == 2);
     if (!pass.ready() || !current_mvp || !previous_mvp || frame.frame_index >= FrameContext::FramesInFlight)
@@ -839,7 +716,6 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
         if ((mesh.geometry.mode != SurfaceMode::Opaque && mesh.geometry.mode != SurfaceMode::AlphaTest) ||
             mesh.secondary_opaque)
             continue;
-        const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
         const SlideWindow window = mesh.raster_window(lod);
         if (!window.index_count)
             continue;
@@ -880,49 +756,6 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
         }
         if (!current_vertices || !mesh.indices.handle())
         { error = "object velocity model buffer is unavailable"; return false; }
-        const Mesh::ClusterWindow* cluster_window = window_index < mesh.cluster_lod_windows.size()
-            ? &mesh.cluster_lod_windows[window_index] : nullptr;
-        if (world_transform && cluster_window && mesh.cluster_indices.handle() &&
-            !cluster_window->data.clusters.empty())
-        {
-            const std::array<float, 3> camera_position{
-                Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-            const ClusterLodSelection selection = select_cluster_lod(cluster_window->data,
-                frame.extent, current_mvp, world_transform, camera_position, Device.fFOV);
-            if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                continue;
-            const std::vector<uint32_t>& cluster_draws = selection.clusters;
-            bool valid_cluster_draws = selection.disposition == ClusterLodDisposition::UseClusters;
-            for (uint32_t cluster_index : cluster_draws)
-            {
-                if (cluster_index >= cluster_window->data.clusters.size())
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-                const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                const size_t packed_count = mesh.cluster_indices.size() / sizeof(uint32_t);
-                if (cluster_window->first_index > packed_count ||
-                    cluster.first_index > packed_count - cluster_window->first_index ||
-                    cluster.index_count > packed_count - cluster_window->first_index - cluster.first_index)
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-            }
-            if (valid_cluster_draws)
-            {
-                for (uint32_t cluster_index : cluster_draws)
-                {
-                    const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                    pass.draw(frame, current_vertices, previous_vertices, mesh.cluster_indices.handle(),
-                        cluster.index_count, cluster_window->first_index + cluster.first_index, 0,
-                        current_mvp, previous_mvp,
-                        cutout ? mesh.material : VK_NULL_HANDLE, float(mesh.alpha_ref) / 255.f, base_rows);
-                }
-                continue;
-            }
-        }
         pass.draw(frame, current_vertices, previous_vertices, mesh.indices.handle(), window.index_count,
             window.offset, 0, current_mvp, previous_mvp, cutout ? mesh.material : VK_NULL_HANDLE,
             float(mesh.alpha_ref) / 255.f, base_rows);
@@ -932,8 +765,7 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
 }
 
 bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
-                             IKinematics *skeleton, std::string &error, float lod,
-                             const float *world_transform, bool hud_depth)
+                             IKinematics *skeleton, std::string &error, float lod, bool hud_depth)
 {
     if (frame.frame_index >= FrameContext::FramesInFlight)
         return false;
@@ -998,57 +830,9 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
             }
             vertices = mesh.skinned_vertices.handle();
         }
-        const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
         const auto window = mesh.raster_window(lod, !hud_depth);
         if (!window.index_count)
             continue;
-        const Mesh::ClusterWindow* cluster_window = window_index < mesh.cluster_lod_windows.size()
-            ? &mesh.cluster_lod_windows[window_index] : nullptr;
-        if (!skinned && world_transform && cluster_window && mesh.cluster_indices.handle() &&
-            !cluster_window->data.clusters.empty())
-        {
-            const auto view = frame.shadow_lod_view.value_or(FrameRecordingContext::ShadowLodView{
-                {Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z}, Device.fFOV});
-            const ClusterLodSelection selection = select_cluster_lod(cluster_window->data,
-                frame.extent, mvp, world_transform, view.origin, view.fov);
-            if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                continue;
-            bool valid_cluster_draws = selection.disposition == ClusterLodDisposition::UseClusters;
-            const size_t packed_count = mesh.cluster_indices.size() / sizeof(uint32_t);
-            for (uint32_t cluster_index : selection.clusters)
-            {
-                if (cluster_index >= cluster_window->data.clusters.size())
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-                const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                if (cluster_window->first_index > packed_count ||
-                    cluster.first_index > packed_count - cluster_window->first_index ||
-                    cluster.index_count > packed_count - cluster_window->first_index - cluster.first_index)
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-            }
-            if (valid_cluster_draws)
-            {
-                for (uint32_t cluster_index : selection.clusters)
-                {
-                    const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                    if (!pass.record_sun_shadow(frame, vertices, mesh.cluster_indices.handle(), cluster.index_count,
-                            mvp, mesh.material, mesh.geometry.mode == SurfaceMode::AlphaTest,
-                            cluster_window->first_index + cluster.first_index, float(mesh.alpha_ref) / 255.f, 0,
-                            descriptor, false, &mesh.matrices))
-                    {
-                        if (error.empty())
-                            error = "shadow clustered model geometry recording failed";
-                        return false;
-                    }
-                }
-                continue;
-            }
-        }
         if (!pass.record_sun_shadow(frame, vertices, mesh.indices.handle(), window.index_count, mvp, mesh.material,
                                     mesh.geometry.mode == SurfaceMode::AlphaTest, window.offset,
                                     float(mesh.alpha_ref) / 255.f, 0, descriptor, false, &mesh.matrices))
@@ -1064,8 +848,7 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
 
 bool GpuModel::record_animated(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                                IKinematics &skeleton, std::string &error, GeometryPhase phase, float lod,
-                               const float *normal_rows, int priority_filter, float opacity,
-                               const float *world_transform)
+                               const float *normal_rows, int priority_filter, float opacity)
 {
     static_assert(sizeof(Fmatrix) == 16 * sizeof(float));
     skeleton.CalculateBones();
@@ -1080,7 +863,7 @@ bool GpuModel::record_animated(const FrameRecordingContext &frame, const Deferre
         std::memcpy(pose.data() + bone * 16, &skeleton.LL_GetBoneInstance(static_cast<u16>(bone)).mRenderTransform,
                     16 * sizeof(float));
     return record(frame, pass, mvp, pose.data(), count, error, phase, lod, &skeleton, normal_rows, priority_filter,
-                  opacity, world_transform);
+                  opacity);
 }
 
 void GpuModel::collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const

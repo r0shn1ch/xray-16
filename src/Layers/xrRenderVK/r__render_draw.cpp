@@ -915,7 +915,7 @@ void VulkanGameDevice::record_hud_depth(const FrameRecordingContext& frame, void
             float matrix[16];
             std::memcpy(matrix, &combined, sizeof(matrix));
             if (!draw.model->record_shadow(shadow, owner.deferred_, matrix, draw.skeleton,
-                    issue, draw.lod, nullptr, true))
+                    issue, draw.lod, true))
             {
                 complete = false;
                 break;
@@ -1117,7 +1117,7 @@ void VulkanGameDevice::record_shadow_models(const FrameRecordingContext &frame, 
         float transform[16];
         std::memcpy(transform, &mvp, sizeof(mvp));
         if (!draw.model->record_shadow(frame, owner.deferred_, transform, draw.skeleton, owner.model_error_,
-                lod, draw.world.data()))
+                lod))
         {
             owner.models_recorded_ = false;
             return;
@@ -1167,10 +1167,10 @@ void VulkanGameDevice::record_models(const FrameRecordingContext &frame, void *u
         if (draw.skeleton
                 ? !draw.model->record_animated(frame, owner.deferred_, mvp, *draw.skeleton, owner.model_error_,
                                                GeometryPhase::OpaqueAndAlphaTest, draw.lod, draw.normal_rows.data(),
-                                               -1, 1.f, draw.world.data())
+                                               -1, 1.f)
                 : !draw.model->record(frame, owner.deferred_, mvp, nullptr, 0, owner.model_error_,
                                       GeometryPhase::OpaqueAndAlphaTest, draw.lod, nullptr, draw.normal_rows.data(),
-                                      -1, 1.f, draw.world.data()))
+                                      -1, 1.f))
         {
             owner.models_recorded_ = false;
             return;
@@ -1240,7 +1240,7 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
         const bool previous_valid = owner.motion_.history_valid() && draw.has_previous_mvp;
         const float* previous_mvp = previous_valid ? draw.previous_mvp.data() : draw.mvp.data();
         if (!draw.model->record_object_velocity(frame, owner.object_velocity_, draw.mvp.data(),
-                previous_mvp, draw.skeleton, draw.lod, owner.model_error_, draw.world.data(), previous_valid))
+                previous_mvp, draw.skeleton, draw.lod, owner.model_error_, previous_valid))
         {
             owner.models_recorded_ = false;
             break;

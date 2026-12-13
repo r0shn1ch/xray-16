@@ -286,16 +286,6 @@ target_sources(xrRenderVK PRIVATE
     ShadowShaders.h
     GpuLevel.cpp
     GpuLevel.h
-    ClusterLodImplementation.cpp
-    ClusterLodBuilder.cpp
-    ClusterLodBuilder.h
-    ClusterPageStream.cpp
-    ClusterPageStream.h
-    clusterlod.h
-    ClusterBasis.cpp
-    ClusterBasis.h
-    ClusterDeviation.cpp
-    ClusterDeviation.h
     SkinnedLod.cpp
     GpuModel.cpp
     GpuModel.h

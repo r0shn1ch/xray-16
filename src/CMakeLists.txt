@@ -550,23 +550,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_link_libraries(vulkan_level_models_test PRIVATE xrRenderVK xrCDB xrCore)
     add_test(NAME vulkan_level_models COMMAND vulkan_level_models_test)
 
-    add_executable(vulkan_cluster_lod_test
-        "${XRAY_SOURCE_DIR}/tests/vulkan_cluster_lod.cpp"
-    )
-    target_include_directories(vulkan_cluster_lod_test PRIVATE
-        "${XRAY_SOURCE_DIR}"
-        "${XRAY_SOURCE_DIR}/src"
-        "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
-        $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
-    )
-    target_compile_definitions(vulkan_cluster_lod_test PRIVATE DEBUG NOMINMAX)
-    target_compile_options(vulkan_cluster_lod_test PRIVATE
-        $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
-        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
-    )
-    target_link_libraries(vulkan_cluster_lod_test PRIVATE xrRenderVK xrCDB xrCore)
-    add_test(NAME vulkan_cluster_lod COMMAND vulkan_cluster_lod_test)
-
     add_executable(vulkan_cluster_visibility_gpu_test
         "${XRAY_SOURCE_DIR}/tests/vulkan_cluster_visibility_gpu.cpp")
     target_include_directories(vulkan_cluster_visibility_gpu_test PRIVATE

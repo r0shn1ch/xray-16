@@ -4361,7 +4361,7 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     const auto& selected = selection.words();
     for (const auto& draw : self.level_draws_)
         if (!draw.hud && !draw.instance && std::equal(draw.mvp.begin(), draw.mvp.end(), mvp))
-            level.mark_visibility_draws(draw.index, draw.lod, selection);
+            level.mark_visibility_draws(draw.index, selection);
     if (std::none_of(selected.begin(), selected.end(), [](uint32_t word) { return word != 0; }))
         return;
     auto& mask = self.visibility_draw_masks_[frame.frame_index];

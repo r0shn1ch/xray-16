@@ -1,5 +1,4 @@
 #include "Layers/xrRenderVK/ClusterVisibility.h"
-#include "Layers/xrRenderVK/ClusterLodBuilder.h"
 
 #include <vulkan/vulkan.h>
 
@@ -156,7 +155,7 @@ int main(int argc, char** argv)
         std::cerr << "selected device has no graphics and compute queue family\n";
         return 77;
     }
-    std::cout << properties.deviceName << ": Cluster DAG GPU visibility\n";
+    std::cout << properties.deviceName << ": GPU visibility\n";
 
     const float priority = 1.f;
     VkDeviceQueueCreateInfo queue_info{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -182,24 +181,20 @@ int main(int argc, char** argv)
     const BufferResourceDispatch buffers{vkCreateBuffer, vkDestroyBuffer, vkGetBufferMemoryRequirements,
         vkAllocateMemory, vkFreeMemory, vkBindBufferMemory, vkMapMemory, vkUnmapMemory,
         nullptr, selected_family, selected_family, selected_family};
-    const std::vector<ClusterCullGroup> groups{
-        {{0.f, 0.f, .5f, .1f}, 10.f, {}},
-        {{0.f, 0.f, .5f, .1f}, 10.f, {}}};
     const std::vector<ClusterCullRecord> clusters{
-        {{.2f, 0.f, .5f, .1f}, -1, 0, 4, 3},
-        {{4.f, 0.f, .5f, .1f}, -1, 0, 20, 6},
-        {{0.f, 0.f, .5f, .1f}, -1, 0, 4, 3},
-        {{4.f, 0.f, .5f, .1f}, -1, 0, 20, 6}};
-    // Each progressive window owns local group/cluster indices and a separate
-    // packed index range and indirect-command segment.
+        {{.2f, 0.f, .5f, .1f}, {}, 4, 3},
+        {{4.f, 0.f, .5f, .1f}, {}, 20, 6},
+        {{0.f, 0.f, .5f, .1f}, {}, 4, 3},
+        {{4.f, 0.f, .5f, .1f}, {}, 20, 6}};
+    // Independent mesh ranges have separate indirect-command segments.
     const std::vector<ClusterCullSpan> spans{
-        {0, 1, 0, 2, 0, 100, 3, 42, true},
-        {1, 1, 2, 2, 2, 200, 7, 42, true}};
+        {0, 2, 0, 100, 3, 42, true},
+        {2, 2, 2, 200, 7, 42, true}};
     const uint32_t command_count = 4;
     std::string error;
     ClusterVisibility visibility;
     require(visibility.initialize(fixture.device, vkGetDeviceProcAddr, VK_NULL_HANDLE, memory,
-            buffers, groups, clusters, spans, command_count,
+            buffers, clusters, spans, command_count,
             properties.limits.maxStorageBufferRange, error, 2), error);
     require(ClusterVisibility::prefer_compact(128, 8, 64) &&
             !ClusterVisibility::prefer_compact(128, 120, 64) &&
@@ -246,14 +241,13 @@ int main(int argc, char** argv)
     float sun_mvp[16];
     std::copy(std::begin(identity), std::end(identity), std::begin(sun_mvp));
     sun_mvp[12] = -4.f;
-    const float camera[3]{0.f, 0.f, 0.f};
     FrameRecordingContext frame{command, VK_NULL_HANDLE, VK_NULL_HANDLE, {64, 64}, 0, 0};
     frame.command_queue_flags = selected_queue.queueFlags;
     frame.graphics_queue_flags = selected_queue.queueFlags;
     frame.compute_queue_flags = selected_queue.queueFlags;
     uint32_t serial{};
     require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "unexpected initial sample");
-    require(visibility.record(frame, identity, sun_mvp, camera, 60.f, 64, error), error);
+    require(visibility.record(frame, identity, sun_mvp, error), error);
     visibility.sample_camera_commands(frame, 123);
 
     VkBufferMemoryBarrier command_read{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -284,12 +278,12 @@ int main(int argc, char** argv)
     const bool completed = vkQueueSubmit(queue, 1, &submit, fence) == VK_SUCCESS &&
         vkWaitForFences(fixture.device, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
     vkDestroyFence(fixture.device, fence, nullptr);
-    require(completed, "Cluster DAG compute dispatch did not complete");
+    require(completed, "compute dispatch did not complete");
 
     std::vector<uint8_t> camera_selection;
     const auto stats = visibility.consume_camera_sample(frame.frame_index, serial, true, false, &camera_selection);
     require(camera_selection == std::vector<uint8_t>({1, 0, 1, 0}),
-        "camera profile mixed shadow commands or progressive windows");
+        "camera profile mixed shadow commands or mesh ranges");
     require(serial == 123 && stats.size() == 1 && stats[0].material == 42 && stats[0].selected == 2 &&
             stats[0].total == 4 && stats[0].empty_percent() == 50.f, "incorrect material command statistics");
     require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "repeated camera sample");
@@ -324,27 +318,26 @@ int main(int argc, char** argv)
             same_command(commands[1], 0, 0, 120, 3) &&
             same_command(commands[2], 3, 1, 204, 7) &&
             same_command(commands[3], 0, 0, 220, 7),
-        "camera culling did not preserve independent progressive-window command and index ranges");
+        "camera culling did not preserve independent mesh command and index ranges");
     require(same_command(commands[4], 0, 0, 104, 3) &&
             same_command(commands[5], 6, 1, 120, 3) &&
             same_command(commands[6], 0, 0, 204, 7) &&
             same_command(commands[7], 6, 1, 220, 7),
-        "sun culling did not preserve progressive-window ranges in its independent shadow view");
+        "sun culling did not preserve mesh ranges in its independent shadow view");
 
     require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
             vkBeginCommandBuffer(command, &begin) == VK_SUCCESS,
         "local-shadow command-buffer reset failed");
-    const float distant_camera[3]{0.f, 0.f, -10000.f};
-    require(visibility.record_shadow_view(frame, identity, distant_camera, 90.f, error), error);
+    require(visibility.record_shadow_view(frame, identity, error), error);
     frame.shadow_command_view = 0;
-    require(!visibility.record_shadow_view(frame, identity, distant_camera, 90.f, error), "camera range overwritten");
+    require(!visibility.record_shadow_view(frame, identity, error), "camera range overwritten");
     frame.shadow_command_view = visibility.shadow_capacity(frame.frame_index) + 1;
-    require(!visibility.record_shadow_view(frame, identity, distant_camera, 90.f, error), "invalid face accepted");
+    require(!visibility.record_shadow_view(frame, identity, error), "invalid face accepted");
     frame.shadow_command_view = 2;
     float outside[16]{};
     std::memcpy(outside, identity, sizeof(outside));
     outside[12] = 10000.f;
-    require(visibility.record_shadow_view(frame, outside, distant_camera, 90.f, error), error);
+    require(visibility.record_shadow_view(frame, outside, error), error);
     frame.shadow_command_view = 1;
     command_read.offset = visibility.command_offset(1, 0);
     command_read.size = sizeof(commands);
@@ -363,7 +356,7 @@ int main(int argc, char** argv)
     const bool local_shadow_completed = vkQueueSubmit(queue, 1, &submit, local_shadow_fence) == VK_SUCCESS &&
         vkWaitForFences(fixture.device, 1, &local_shadow_fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
     vkDestroyFence(fixture.device, local_shadow_fence, nullptr);
-    require(local_shadow_completed, "Cluster DAG local-shadow dispatch did not complete");
+    require(local_shadow_completed, "local-shadow dispatch did not complete");
     require(readback.read(0, commands.data(), sizeof(commands), error), error);
     require(!commands[4].indexCount && !commands[5].indexCount &&
             !commands[6].indexCount && !commands[7].indexCount, "second shadow face reused first face commands");
@@ -371,14 +364,14 @@ int main(int argc, char** argv)
             same_command(commands[1], 0, 0, 120, 3) &&
             same_command(commands[2], 3, 1, 204, 7) &&
             same_command(commands[3], 0, 0, 220, 7),
-        "local-shadow culling did not refresh both progressive-window command ranges");
+        "local-shadow culling did not refresh both mesh command ranges");
 
     float wide[16];
     std::memcpy(wide, identity, sizeof(wide));
     wide[0] = .125f;
     require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
             vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "full packet reset failed");
-    require(visibility.record(frame, wide, sun_mvp, camera, 60.f, 64, error), error);
+    require(visibility.record(frame, wide, sun_mvp, error), error);
     command_read.offset = 0;
     command_read.size = readback_bytes;
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -473,7 +466,7 @@ int main(int argc, char** argv)
         hiz_barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 0, nullptr, 0, nullptr, 1, &hiz_barrier);
-        require(visibility.record(frame, identity, sun_mvp, camera, 60.f, 64, error,
+        require(visibility.record(frame, identity, sun_mvp, error,
             scenario == DepthCase::Turn ? rotated : identity, hiz_image,
             truncated ? truncated_hiz.view : hiz_sampling.view,
             hiz_sampling.sampler, &hiz_sharing, truncated ? 1u : hiz_levels, scenario != DepthCase::Reveal), error);
@@ -486,7 +479,7 @@ int main(int argc, char** argv)
             0, 1, &host_read, 0, nullptr, 0, nullptr);
         require(vkEndCommandBuffer(command) == VK_SUCCESS &&
                 vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
-                vkQueueWaitIdle(queue) == VK_SUCCESS, "Cluster DAG Hi-Z dispatch did not complete");
+                vkQueueWaitIdle(queue) == VK_SUCCESS, "Hi-Z dispatch did not complete");
         require(readback.read(0, commands.data(), sizeof(commands), error), error);
         check_packets();
         if (!same_command(commands[0], first_frame ? 0 : 3, first_frame ? 0 : 1, 104, 3))
@@ -501,7 +494,7 @@ int main(int argc, char** argv)
         require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
             vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "policy reset failed");
         const auto& view = iteration == 1 ? outside : wide;
-        require(visibility.record(frame, view, sun_mvp, camera, 60.f, 64, error), error);
+        require(visibility.record(frame, view, sun_mvp, error), error);
         const auto offset = visibility.compact_offset(frame.frame_index, 0);
         require(offset == (iteration == 1 ? VK_WHOLE_SIZE : first_packet) &&
                 visibility.compact_offset(1, 0) != VK_WHOLE_SIZE, "packet choice leaked across frames");
@@ -512,37 +505,6 @@ int main(int argc, char** argv)
         require(visibility.consume_camera_sample(frame.frame_index, serial, false, true).empty() &&
             serial == iteration && visibility.compact_offset(frame.frame_index, 0) == offset &&
             !visibility.needs_policy_sample(), "policy change affected a recorded frame or enabled diagnostics");
-    }
-    // A missing refinement must leave the parent in the indirect stream.
-    ClusterLodData hierarchy;
-    hierarchy.groups.resize(2);
-    hierarchy.pages.resize(2);
-    hierarchy.pages[0].parent_count = 1;
-    hierarchy.page_parents = {1};
-    for (auto& group : hierarchy.groups)
-        group.error = 10.f;
-    for (uint8_t resident : {0, 1})
-    {
-        require(hierarchy.publish_residency({resident, 1}), "failed to publish test hierarchy");
-        const std::vector<ClusterCullGroup> levels{
-            {{0.f, 0.f, .5f, .1f}, hierarchy.selection_error(0), {}},
-            {{0.f, 0.f, .5f, .1f}, hierarchy.selection_error(1), {}}};
-        const std::vector<ClusterCullRecord> surface{
-            {{0.f, 0.f, .5f, .1f}, -1, 0, 0, 6},
-            {{0.f, 0.f, .5f, .1f}, 0, 1, 6, 3}};
-        ClusterVisibility cut;
-        require(cut.initialize(fixture.device, vkGetDeviceProcAddr, VK_NULL_HANDLE, memory,
-            buffers, levels, surface, {{0, 2, 0, 2}}, 2, properties.limits.maxStorageBufferRange, error), error);
-        require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
-            vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "residency reset failed");
-        require(cut.record(frame, identity, identity, camera, 60.f, 64, error), error);
-        cut.sample_camera_commands(frame, 7);
-        require(vkEndCommandBuffer(command) == VK_SUCCESS &&
-            vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
-            vkQueueWaitIdle(queue) == VK_SUCCESS, "residency dispatch failed");
-        cut.consume_camera_sample(frame.frame_index, serial, true, false, &camera_selection);
-        require(camera_selection == std::vector<uint8_t>{resident, uint8_t(!resident)},
-            "refinement drew a hole or duplicate surface");
     }
     vkDestroyImageView(fixture.device, hiz_sampling.view, nullptr);
     hiz_sampling.view = VK_NULL_HANDLE;
