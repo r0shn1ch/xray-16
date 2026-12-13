@@ -2387,6 +2387,17 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 submission_guard.generated_command_lists_open.end(), list) != submission_guard.generated_command_lists_open.end();
         return active ? list : nullptr;
     };
+    // A later recording group can introduce additional texture consumers.
+    // Resolve only the reads observed up to each submission boundary.
+    const auto prepare_resources = [&]() {
+        const VkResult result = m_prepare_resources ? m_prepare_resources(m_frame_observer_data) : VK_SUCCESS;
+        if (result == VK_SUCCESS)
+            return true;
+        m_device_lost = result == VK_ERROR_DEVICE_LOST;
+        m_submission_failed = true;
+        error = "Vulkan texture dependency failed before submission: " + std::to_string(result);
+        return false;
+    };
     using framegraph::submit_nvrhi_command_list;
     const auto queue_wait = framegraph::nvrhi_queue_wait(m_nvrhi_device.Get());
     const auto request_submission_command_buffer = [this, &async_submissions,
@@ -2673,7 +2684,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         // The prepass callback may add resource-derived queue dependencies.
         // Compute submission order only after those edges are present, then
         // submit the recorded command lists in that topological order.
-        if (!async_submissions.execution_order(submission_order, error))
+        if (!async_submissions.execution_order(submission_order, error) || !prepare_resources())
             return false;
         try
         {
@@ -2960,6 +2971,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                         queue_flags_for_queue(group.queue), callback_context.semaphore_handoff))
                     scene_pass_recorded = false;
             }
+            if (scene_pass_recorded && !prepare_resources())
+                return false;
             for (const FrameImageGraph::QueueGroup& group : scene_groups)
             {
                 if (!scene_pass_recorded)
@@ -3602,6 +3615,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             // can wait on this producer. The acquire semaphore must be consumed
             // here because a non-upscaled scene can render directly to the
             // acquired swapchain image.
+            if (!prepare_resources())
+                return false;
             nvrhi::ICommandList* scene_list = submission_guard.command_list;
             try
             {
@@ -3638,6 +3653,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                         state_dispatch, error, group_flags, true))
                     return false;
             }
+            if (!prepare_resources())
+                return false;
             for (const FrameImageGraph::QueueGroup& group : postprocess_groups)
             {
                 const auto executor = std::find_if(group_executors.begin(), group_executors.end(),
@@ -4050,6 +4067,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     if (time_recording_phases)
         m_cpu_timing.recording.close_ms =
             std::chrono::duration<double, std::milli>(record_end - record_phase_begin).count();
+    if (!prepare_resources())
+        return false;
     const VkResult reset_fence = uses_completion_timeline() ? VK_SUCCESS :
         m_vk.reset_fences(m_device, 1, &frame_fence);
     if (reset_fence != VK_SUCCESS)
@@ -4331,6 +4350,7 @@ void FrameContext::destroy()
     m_frame_completed = nullptr;
     m_frame_completed_data = nullptr;
     m_frame_submitted = nullptr;
+    m_prepare_resources = nullptr;
     m_observer_completed = nullptr;
     m_frame_observer_data = nullptr;
     m_image_completion_slots.clear();

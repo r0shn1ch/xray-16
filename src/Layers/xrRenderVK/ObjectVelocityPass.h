@@ -3,6 +3,7 @@
 #include "FrameContext.h"
 #include "GeometryCommandCache.h"
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ public:
         VkDescriptorSetLayout material_layout = VK_NULL_HANDLE,
         VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1,
         const DrawUniformBinding* draw_uniforms = nullptr, bool store_none = false);
+    void set_material_reader(std::function<void(VkDescriptorSet)> read) { material_reader_ = std::move(read); }
     bool begin(const FrameRecordingContext& frame) const;
     // A scope for consecutive draw() and draw_lod() calls on this pass.
     GeometryCommandCache::Batch geometry_batch() const { return GeometryCommandCache::Batch(command_cache_); }
@@ -60,6 +62,7 @@ public:
     void destroy();
 
 private:
+    std::function<void(VkDescriptorSet)> material_reader_;
     const DrawUniformBinding* draw_uniforms_{};
     VkDevice device_{};
     VkExtent2D extent_{};
