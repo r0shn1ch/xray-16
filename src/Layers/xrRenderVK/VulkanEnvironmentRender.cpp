@@ -161,7 +161,7 @@ void VulkanEnvironmentRender::lerp(CEnvDescriptorMixer& current,
     if (!requested_.select({first ? first->sky() : VK_NULL_HANDLE, second ? second->sky() : VK_NULL_HANDLE,
             first ? first->clouds() : VK_NULL_HANDLE, second ? second->clouds() : VK_NULL_HANDLE,
             first ? first->sky_environment() : VK_NULL_HANDLE, second ? second->sky_environment() : VK_NULL_HANDLE},
-            current.weight))
+            current.weight, device_.surface_generation()))
         return;
 
     weather_error_reported_ = false;
@@ -197,7 +197,8 @@ bool VulkanEnvironmentRender::prepare_weather(const std::array<VkImageView, 6>& 
 
 void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
 {
-    weather_.activate(requested_, [this](const auto& views) { return prepare_weather(views); });
+    weather_.activate(requested_, device_.surface_generation(),
+        [this](const auto& views) { return prepare_weather(views); });
     if (!weather_set_)
         return;
     Fmatrix inverse;

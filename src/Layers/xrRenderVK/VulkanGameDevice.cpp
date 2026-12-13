@@ -3718,6 +3718,11 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         return false;
     }
 
+    // Discard requests recorded against the previous surface, even if the
+    // replacement needs a retry. The environment still owns its last good set.
+    ++surface_generation_;
+    weather_set_ = VK_NULL_HANDLE;
+    deferred_.set_forward_weather(VK_NULL_HANDLE);
     const auto previous_samples = targets_.samples();
     if (gbuffer_msaa_request_ != gbuffer_msaa_samples)
         gbuffer_msaa_configured_ = false;

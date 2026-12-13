@@ -65,6 +65,7 @@ class VulkanGameDevice
   public:
     bool initialize(SDL_Window *window, VkExtent2D extent, std::string &error);
     void begin_frame();
+    uint64_t surface_generation() const { return surface_generation_; }
     void retire_weather(VkDescriptorSet set, const struct WeatherTextures& textures);
     void queue_weather(VkDescriptorSet set, const WeatherLighting &lighting, const float (&fog_color)[3],
                        float fog_near, float fog_far);
@@ -562,6 +563,7 @@ class VulkanGameDevice
     PFN_vkCreateSampler create_sampler_{};
     PFN_vkDestroySampler destroy_sampler_{};
     bool reset_required_{};
+    uint64_t surface_generation_{1};
     VkDescriptorSet weather_set_{};
     VkImageView forward_fallback_environment_{};
     WeatherLighting weather_lighting_{};
