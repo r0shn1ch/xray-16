@@ -2743,6 +2743,9 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     for (size_t i = 0; i < particle_draws_.size(); ++i)
         hud_draws_.add(HudDrawList::Kind::Particle, i, particle_draws_[i].sort_distance, particle_draws_[i].hud);
     hud_draws_.sort();
+    hud_projection_.reset();
+    if (render_world && effective_local_lights() && !hud_draws_.receivers.empty())
+        prepare_hud_shadow_projection();
     fsr3_upscaler_.begin_mask_sources();
     const auto before_submission = window_.frame().submission_serial();
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,

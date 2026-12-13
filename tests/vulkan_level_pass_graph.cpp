@@ -4,6 +4,7 @@
 #include "src/Layers/xrRenderVK/VisibilityTerrain.h"
 #include "src/Layers/xrRenderVK/VisibilitySelection.h"
 #include "src/Layers/xrRenderVK/HudDrawList.h"
+#include "src/Layers/xrRenderVK/HudShadowProjection.h"
 #include <cassert>
 #include <string>
 #include <vector>
@@ -62,6 +63,51 @@ int main()
         assert(hud.receivers.size() == 1 && hud.receivers[0].model == 2 && hud.receivers[0].mesh == 2);
         hud.clear();
         assert(hud.receivers.empty() && hud.draws.empty());
+    }
+    {
+        using Projection = HudShadowProjection;
+        using Point = std::array<float, 4>;
+        const auto transform = [](const Projection::Matrix& m, const Point& p) {
+            Point out{};
+            for (size_t j = 0; j < 4; ++j)
+                for (size_t i = 0; i < 4; ++i)
+                    out[j] += m[4 * i + j] * p[i];
+            return out;
+        };
+        VulkanLightSnapshot light;
+        light.active = light.shadow = true;
+        light.range = 8.f;
+        light.position = {1, 0, -2};
+        Projection projection;
+        assert(projection.fit(light, {1, 0, 2}, 1.f));
+        for (const float z : {1.f, 3.f})
+        {
+            const auto v = transform(projection.world_to_light, {1, 0, z, 1});
+            assert(std::abs(v[2] / v[3] - (z - 1.f) * .5f) < 1e-5f);
+        }
+        for (float scale : {1.f, 2.5f})
+        {
+            Projection::Matrix world{1,0,0,0, 0,1,0,0, 0,0,1,0, 1,0,2,1};
+            Projection::Matrix hud{scale,0,0,0, 0,scale,0,0, 0,0,1,1, scale,0,1.9f,2};
+            assert(projection.map_camera(hud, world));
+            for (float pose : {-.3f, 0.f, .3f})
+            {
+                const Point point{pose, .1f, pose * .5f, 1};
+                const auto a = transform(projection.world_to_light, transform(world, point));
+                const auto b = transform(projection.clip_to_light, transform(hud, point));
+                for (unsigned j = 0; j < 4; ++j) assert(std::abs(a[j] - b[j]) < 1e-4f);
+            }
+            assert(!projection.map_camera({}, world));
+        }
+        light.type = VulkanLightType::Spot;
+        light.direction = {0, 0, -1};
+        assert(!projection.fit(light, {1,0,2}, 1.f));
+        light.direction = {0, 0, 1};
+        assert(projection.fit(light, {1,0,2}, 1.f));
+        assert(!projection.fit(light, {1,0,10}, 1.f));
+        assert(!projection.fit(light, light.position, 1.f));
+        light.active = false;
+        assert(!projection.fit(light, {1,0,2}, 1.f));
     }
     LevelPassGraph graph;
     std::string error;
