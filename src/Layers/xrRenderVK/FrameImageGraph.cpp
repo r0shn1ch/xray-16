@@ -351,6 +351,9 @@ void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirem
             image.view = VK_NULL_HANDLE;
             image.nvrhi_texture = nullptr;
             image.allocation.reset();
+            image.allocation_bytes = 0;
+            image.predecessor = framegraph::INVALID_INDEX;
+            image.shared_slot = false;
         }
 }
 
@@ -590,6 +593,8 @@ bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange&
     {
         if (existing.image != image)
             continue;
+        if (existing.shared_slot)
+        { error = "Frame image graph: a reused image cannot be imported"; return false; }
         if (existing.nvrhi_texture && native_texture && existing.nvrhi_texture != native_texture)
         { error = "Frame image graph: conflicting NVRHI handles for image"; return false; }
         if (existing.nvrhi_texture) native_texture = existing.nvrhi_texture;
@@ -687,6 +692,7 @@ bool FrameImageGraph::allocate_images(const AllocateImage& allocate,
         const Image& image = m_images[index];
         if (image.image || lifetimes.images[index].first_use == framegraph::INVALID_INDEX)
             continue;
+        if (lifetimes.images[index].slot != index) continue;
         VkImageCreateInfo info = image.transient_info;
         info.pQueueFamilyIndices = image.sharing_queue_families.empty()
             ? nullptr : image.sharing_queue_families.data();
@@ -705,6 +711,16 @@ bool FrameImageGraph::allocate_images(const AllocateImage& allocate,
         }
         allocations.emplace_back(index, std::move(physical));
     }
+    for (size_t i = 0; i < m_images.size(); ++i)
+    {
+        const auto slot = lifetimes.images[i].slot;
+        if (slot == framegraph::INVALID_INDEX || slot == i || m_images[i].image) continue;
+        const auto owner = std::find_if(allocations.begin(), allocations.end(),
+            [slot](const auto& entry) { return entry.first == slot; });
+        if (owner == allocations.end())
+        { error = "Frame image graph: missing planned image owner"; return false; }
+        allocations.push_back({i, owner->second});
+    }
     return true;
 }
 
@@ -718,7 +734,11 @@ void FrameImageGraph::bind_images(PendingImages& allocations, const ResourceLife
         image.allocation_bytes = pending.second.bytes;
         image.nvrhi_texture = pending.second.nvrhi_texture;
         image.allocation = std::move(pending.second.owner);
-        image.initial_queue = m_passes[lifetimes.pass_order[lifetimes.images[pending.first].first_use]].queue;
+        const auto& interval = lifetimes.images[pending.first];
+        image.initial_queue = m_passes[lifetimes.pass_order[lifetimes.images[interval.slot].first_use]].queue;
+        image.predecessor = interval.predecessor;
+        if (image.predecessor != framegraph::INVALID_INDEX)
+            image.shared_slot = m_images[image.predecessor].shared_slot = true;
     }
 }
 
@@ -828,6 +848,7 @@ bool FrameImageGraph::depends_on(Pass after, Pass before, std::string& error)
 bool FrameImageGraph::valid(Pass pass, Resource resource, std::string& error) const
 {
     if (pass >= m_passes.size() || resource.generation != generation_ || resource.index >= m_images.size() ||
+        m_images[resource.index].shared_slot ||
         resource.version >= m_images[resource.index].versions.size())
     {
         error = "Frame image graph: invalid pass or resource version";
@@ -1103,7 +1124,6 @@ bool FrameImageGraph::build_pass_graph(std::vector<std::set<Pass>>& edges,
     for (const Image& image : m_images)
         if (!graph.add_versions(image.versions))
         { error = "Frame image graph: invalid image version dependency"; return false; }
-    add_image_alias_hazard_edges(graph.edges(), graph.indegree());
     for (const Buffer& buffer : m_buffers)
         if (!graph.add_versions(buffer.versions))
         { error = "Frame image graph: invalid buffer version dependency"; return false; }
@@ -1125,6 +1145,9 @@ bool FrameImageGraph::build_pass_graph(std::vector<std::set<Pass>>& edges,
         }
         return true;
     };
+    if (!handoffs(m_images))
+    { error = "Frame image graph: invalid image reuse dependency"; return false; }
+    add_image_alias_hazard_edges(graph.edges(), graph.indegree());
     if (!handoffs(m_buffers))
     { error = "Frame image graph: invalid buffer reuse dependency"; return false; }
     add_buffer_alias_hazard_edges(graph.edges(), graph.indegree());
@@ -1218,6 +1241,7 @@ bool FrameImageGraph::retain(Resource resource, Retention reason)
     if (resource.generation != generation_ || resource.index >= m_images.size() ||
         resource.version >= m_images[resource.index].versions.size()) return false;
     auto& image = m_images[resource.index];
+    if (image.shared_slot) return false;
     (reason == Retention::History ? image.history : image.external_descriptor) = true;
     return true;
 }
@@ -2421,7 +2445,7 @@ bool FrameImageGraph::begin_execution(ExecutionState& state, std::string& error)
     try
     {
         for (const Image& image : m_images)
-            if (image.allocation &&
+            if (image.allocation && image.predecessor == framegraph::INVALID_INDEX &&
                 !state.transient_images.register_image(image.image, image.range, ImageUse::Undefined, error))
             {
                 state = {};
@@ -2685,7 +2709,9 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                 acquired_image_transfers.insert(&transfer);
             }
         }
-        return access.discard_attachment ||
+        // The second owner still needs a dependency on the previous reader,
+        // even when a render pass starts with an UNDEFINED attachment.
+        return (access.discard_attachment && image.predecessor == framegraph::INVALID_INDEX) ||
             image_tracker(image).transition(command, image.image, image.range, access.use, vk, error,
             queue_flags, semaphore_handoff);
     };

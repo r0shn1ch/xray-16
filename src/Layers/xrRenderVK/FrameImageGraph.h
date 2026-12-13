@@ -283,6 +283,8 @@ private:
         framegraph::ResourceVersionSequence versions{};
         bool history{}, external_descriptor{};
         bool reusable{};
+        uint32_t predecessor = framegraph::INVALID_INDEX;
+        bool shared_slot{};
         VkDeviceSize allocation_bytes{};
         VkImageCreateInfo transient_info{};
         std::shared_ptr<void> allocation;

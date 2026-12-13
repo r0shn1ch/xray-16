@@ -385,6 +385,45 @@ int main()
         buffer_stages.resize(before);
     }
     {
+        FrameImageGraph reuse;
+        FrameImageGraph::Resource a, b;
+        VkImageCreateInfo desc{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        desc.imageType = VK_IMAGE_TYPE_2D;
+        desc.format = VK_FORMAT_R8_UNORM;
+        desc.extent = {8, 8, 1};
+        desc.mipLevels = desc.arrayLayers = 1;
+        desc.samples = VK_SAMPLE_COUNT_1_BIT;
+        desc.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        const auto next = reuse.add_pass("clear attachment", [] {});
+        const auto fill = reuse.add_pass("upload", [] {});
+        const auto read = reuse.add_pass("sample", [] {});
+        assert(reuse.depends_on(next, read, error));
+        for (auto* resource : {&b, &a})
+        {
+            assert(reuse.declare_image(desc, VK_IMAGE_ASPECT_COLOR_BIT, *resource, error));
+            assert(reuse.allow_reuse(*resource));
+        }
+        assert(reuse.write(fill, a, ImageUse::TransferDestination, a, error));
+        assert(reuse.read(read, a, ImageUse::Sampled, error));
+        assert(reuse.write_render_pass(next, b, ImageUse::ColorAttachment, ImageUse::Sampled, b, error, ImageUse::Undefined));
+        unsigned calls = 0;
+        assert(reuse.materialize_images([&](const auto&, const auto&, auto& output, auto&) {
+            output.handle = reinterpret_cast<VkImage>(uintptr_t(500 + ++calls));
+            output.view = reinterpret_cast<VkImageView>(uintptr_t(600 + calls));
+            output.owner = std::make_shared<int>(0);
+            return true;
+        }, error));
+        assert(calls == 1 && reuse.image_handle(a) == reuse.image_handle(b) && reuse.image_view(a) == reuse.image_view(b));
+        assert(!reuse.retain(b, FrameImageGraph::Retention::History));
+        const auto before = barriers.size();
+        assert(reuse.execute(command, states, {capture}, error));
+        assert(barriers.size() == before + 3);
+        assert(barriers.back().oldLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+            barriers.back().newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+            (barriers.back().dstAccessMask & VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT));
+        barriers.resize(before);
+    }
+    {
         FrameImageGraph lifetime_graph;
         FrameImageGraph::Resource used, written, unused;
         const auto unused_image = reinterpret_cast<VkImage>(uintptr_t(3));

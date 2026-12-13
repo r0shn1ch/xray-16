@@ -255,8 +255,7 @@ int main(int argc, char** argv) try
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     const auto dof_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scene_extent, 1,
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-    const auto focused_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scene_extent, 1,
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    const auto focused_image = dof_image;
     const auto shafts_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scene_extent, 1,
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     const auto linear_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scaled_extent, 1,
@@ -446,8 +445,6 @@ int main(int argc, char** argv) try
         !states.register_image(shaft_depth_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(bloom_image, bloom_range, ImageUse::Undefined, error) ||
         !states.register_image(output_image, scene_range, ImageUse::Undefined, error) ||
-        !states.register_image(dof_image, scene_range, ImageUse::Undefined, error) ||
-        !states.register_image(focused_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(linear_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(cubic_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(shafts_image, scene_range, ImageUse::Undefined, error) ||
@@ -481,14 +478,22 @@ int main(int argc, char** argv) try
 
     FrameImageGraph graph;
     FrameImageGraph::Resource scene, depth, shaft_depth, bloom0, bloom1, output_resource, dof_resource, focused_resource, shafts_resource, linear_resource, cubic_resource;
+    VkImageCreateInfo target{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    target.imageType = VK_IMAGE_TYPE_2D;
+    target.format = VK_FORMAT_R8G8B8A8_UNORM;
+    target.extent = {scene_extent.width, scene_extent.height, 1};
+    target.mipLevels = target.arrayLayers = 1;
+    target.samples = VK_SAMPLE_COUNT_1_BIT;
+    target.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (!graph.import_image(scene_image, scene_range, scene, error) ||
         !graph.import_image(depth_image, scene_range, depth, error) ||
         !graph.import_image(shaft_depth_image, scene_range, shaft_depth, error) ||
         !graph.import_image(bloom_image, mip0, bloom0, error) ||
         !graph.import_image(bloom_image, mip1, bloom1, error) ||
         !graph.import_image(output_image, scene_range, output_resource, error) ||
-        !graph.import_image(dof_image, scene_range, dof_resource, error) ||
-        !graph.import_image(focused_image, scene_range, focused_resource, error) ||
+        !graph.declare_image(target, VK_IMAGE_ASPECT_COLOR_BIT, dof_resource, error) ||
+        !graph.declare_image(target, VK_IMAGE_ASPECT_COLOR_BIT, focused_resource, error) ||
+        !graph.allow_reuse(dof_resource) || !graph.allow_reuse(focused_resource) ||
         !graph.import_image(linear_image, scene_range, linear_resource, error) ||
         !graph.import_image(cubic_image, scene_range, cubic_resource, error) ||
         !graph.import_image(shafts_image, scene_range, shafts_resource, error))
@@ -598,6 +603,14 @@ int main(int argc, char** argv) try
         !graph.read(dof_pass, depth, ImageUse::Sampled, error) ||
         !graph.write(dof_pass, dof_resource, ImageUse::ColorAttachment, dof_resource, error))
         throw std::runtime_error(error);
+    const auto read_dof = graph.add_pass("read depth of field", [&] {
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {8, 8, 1};
+        vkCmdCopyImageToBuffer(command, graph.image_handle(dof_resource), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            dof_readback, 1, &region);
+    });
+    if (!graph.read(read_dof, dof_resource, ImageUse::TransferSource, error)) throw std::runtime_error(error);
     const auto focused_pass = graph.add_pass("focused scene", [&] {
         VkClearValue clear{};
         VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -610,7 +623,8 @@ int main(int argc, char** argv) try
         focused.record({command, composite_render_pass, focused_framebuffer, scene_extent, 0, 0});
         vkCmdEndRenderPass(command);
     });
-    if (!graph.read(focused_pass, scene, ImageUse::Sampled, error) ||
+    if (!graph.depends_on(focused_pass, read_dof, error) ||
+        !graph.read(focused_pass, scene, ImageUse::Sampled, error) ||
         !graph.read(focused_pass, depth, ImageUse::Sampled, error) ||
         !graph.write(focused_pass, focused_resource, ImageUse::ColorAttachment, focused_resource, error))
         throw std::runtime_error(error);
@@ -660,13 +674,6 @@ int main(int argc, char** argv) try
             vkCmdCopyImageToBuffer(command, shafts_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 shafts_readback, 1, &region);
         }), shafts_resource, ImageUse::TransferSource, error) ||
-        !graph.read(graph.add_pass("read depth of field", [&] {
-            VkBufferImageCopy region{};
-            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            region.imageExtent = {8, 8, 1};
-            vkCmdCopyImageToBuffer(command, dof_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                dof_readback, 1, &region);
-        }), dof_resource, ImageUse::TransferSource, error) ||
         !graph.read(graph.add_pass("read focused scene", [&] {
             VkBufferImageCopy region{};
             region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -674,6 +681,11 @@ int main(int argc, char** argv) try
             vkCmdCopyImageToBuffer(command, focused_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 focused_readback, 1, &region);
         }), focused_resource, ImageUse::TransferSource, error) ||
+        !graph.materialize_images([&](const auto&, const auto&, auto& output, auto&) {
+            output.handle = dof_image;
+            output.owner = std::shared_ptr<void>(&vk, [](void*) {});
+            return true;
+        }, error) ||
         !graph.execute(command, states, {vkCmdPipelineBarrier}, error))
         throw std::runtime_error(error);
     check(vkEndCommandBuffer(command));
