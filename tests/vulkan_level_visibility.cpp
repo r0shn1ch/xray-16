@@ -112,6 +112,11 @@ int main()
     assert(!DetailShadowCell::bounds(-20, 0, 0, 1, .2f).casts_into(detail_range, &receivers));
     assert(!DetailShadowCell::bounds(-2, 0, 5, 1, .2f).casts_into(detail_range, &receivers));
     assert(DetailShadowCell::bounds(-2, 0, 1, 1, .5f).casts_into(detail_range, &receivers));
+    const auto near_grass = DetailShadowCell::bounds(0, 0, 0, .2f, .1f);
+    assert(near_grass.casts_into_face({0, 0, 0, 3}, frustum));
+    assert(!near_grass.casts_into_face({5, 0, 0, 1}, frustum)); // correct face, outside light radius
+    assert(!DetailShadowCell::bounds(2, 0, 0, .2f, .1f).casts_into_face({0, 0, 0, 8}, frustum));
+    assert(DetailShadowCell::bounds(0, -1, 0, .2f, .1f).casts_into_face({0, 0, 0, 3}, frustum)); // seam
     const SunShadowReceivers raster_receivers(scaled_projection, sun_along_x, 1024);
     const auto raster = raster_receivers.raster_bounds(sun_along_x, 1024);
     assert(raster[0] >= 480 && raster[0] <= 484 && raster[2] == 1024);

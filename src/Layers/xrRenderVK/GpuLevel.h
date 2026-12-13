@@ -20,6 +20,8 @@
 #include "DetailGeneratePass.h"
 #include "DetailCellCullPass.h"
 #include "DetailBendPass.h"
+#include "LocalShadowTargets.h"
+#include <bitset>
 #include "ResourceIssueCounter.h"
 #include "xrCore/_matrix.h"
 #include <algorithm>
@@ -189,11 +191,10 @@ class GpuLevel
     bool record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error,
         float wind_amplitude = 0.f) const;
     bool prepare_detail_shadows(const FrameRecordingContext& frame, float wind, const SunShadowReceivers* receivers,
-        std::string& error) const;
+        const std::vector<LocalLightUniform>* lights, std::string& error) const;
     bool record_detail_shadows(const FrameRecordingContext& frame, const DeferredPass& pass,
-        const float (&projection)[16]) const;
-    void collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
-        std::vector<size_t>& indices) const;
+        const float (&projection)[16], uint32_t face = LocalShadowSlots * LocalShadowFaces) const;
+    bool has_detail_shadow_face(uint32_t frame, uint32_t face) const;
     void prepare_details(const Fvector &camera_position, float max_distance = 40.f);
     bool record_details(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
     bool prepare_transparent_details(const FrameRecordingContext &frame, const float (&mvp)[16],
@@ -391,11 +392,19 @@ class GpuLevel
     DetailAssets details_;
     std::vector<Mesh> detail_meshes_;
     std::unordered_map<size_t, std::vector<DetailPlacement>> detail_cache_;
+    static constexpr uint32_t DetailSun = LocalShadowSlots * LocalShadowFaces;
+    struct DetailCasterCell
+    {
+        size_t index;
+        std::bitset<DetailSun + 1> faces;
+    };
+    void collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
+        const std::vector<LocalLightUniform>* lights, std::vector<DetailCasterCell>& indices) const;
     struct DetailShadowBatch
     {
         struct Range { uint32_t model, first, count; };
         BufferResource instances;
-        std::vector<Range> ranges;
+        std::array<std::vector<Range>, DetailSun + 1> ranges;
         uint32_t count{};
     };
     mutable std::array<DetailShadowBatch, FrameContext::FramesInFlight> detail_shadow_batches_;

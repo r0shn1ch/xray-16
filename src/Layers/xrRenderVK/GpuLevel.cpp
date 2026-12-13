@@ -2755,7 +2755,7 @@ static void generate_detail_slot(const DetailAssets& details, size_t index, unsi
 }
 
 void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
-    std::vector<size_t>& indices) const
+    const std::vector<LocalLightUniform>* lights, std::vector<DetailCasterCell>& indices) const
 {
     indices.clear();
     auto range = detail_generation_camera_;
@@ -2769,6 +2769,27 @@ void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const Sun
         reach[i] = detail_wind_radius(mesh.detail_radius, mesh.detail_wind_extent, wind) *
             details_.prototypes[i].placement_scale_range()[1];
     }
+    struct Face
+    {
+        uint32_t index;
+        std::array<float, 4> sphere;
+        LevelSphereFrustum frustum;
+    };
+    std::vector<Face> faces;
+    if (lights)
+    {
+        for (const auto& light : *lights)
+        {
+            if (light.shadow_params[2] <= .5f) continue;
+            const auto first = uint32_t(light.shadow_params[0]);
+            if (first >= DetailSun || first % LocalShadowFaces) continue;
+            const auto& p = light.position_range;
+            const uint32_t count = light.color_type[3] >= .5f ? 1 : LocalShadowFaces;
+            for (uint32_t i = 0; i < count; ++i)
+                faces.push_back({first + i, {p[0], p[1], p[2], p[3]}, LevelSphereFrustum(light.shadow_matrices[i])});
+        }
+    }
+    if (!receivers && faces.empty()) return;
     // Both placement paths register resident slots before any camera frustum culling.
     for (const auto& entry : detail_cache_)
     {
@@ -2780,32 +2801,49 @@ void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const Sun
         if (!(radius > 0.f)) continue;
         const auto bounds = DetailShadowCell::bounds(int(index % details_.width) - details_.offset_x,
             int(index / details_.width) - details_.offset_z, cell.ground, cell.height, radius);
-        if (bounds.casts_into(range, receivers)) indices.push_back(index);
+        if (!bounds.casts_into(range, faces.empty() ? receivers : nullptr)) continue;
+        DetailCasterCell candidate{index, {}};
+        if (receivers && (faces.empty() || receivers->visible_box(bounds.center, bounds.extent))) candidate.faces.set(DetailSun);
+        for (const auto& face : faces)
+            if (bounds.casts_into_face(face.sphere, face.frustum))
+                candidate.faces.set(face.index);
+        if (candidate.faces.any()) indices.push_back(candidate);
     }
-    std::sort(indices.begin(), indices.end());
+    std::sort(indices.begin(), indices.end(), [](const auto& a, const auto& b) { return a.index < b.index; });
 }
 
 bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float wind,
-    const SunShadowReceivers* receivers, std::string& error) const
+    const SunShadowReceivers* receivers, const std::vector<LocalLightUniform>* lights, std::string& error) const
 {
     auto& batch = detail_shadow_batches_[frame.frame_index];
     batch.count = 0;
-    batch.ranges.clear();
-    if (!receivers || detail_shadow_radius <= 0) return true;
-    std::vector<size_t> cells;
-    collect_detail_shadow_cells(float(detail_shadow_radius), wind, receivers, cells);
+    for (auto& ranges : batch.ranges) ranges.clear();
+    if (detail_shadow_radius <= 0) return true;
+    std::vector<DetailCasterCell> cells;
+    collect_detail_shadow_cells(float(detail_shadow_radius), wind, receivers, lights, cells);
     if (cells.empty()) return true;
 
     const auto& camera = detail_generation_camera_;
     const float radius = std::min(camera[3], float(detail_shadow_radius));
+    std::bitset<DetailSun + 1> active;
+    for (const auto& cell : cells) active |= cell.faces;
+    std::vector<uint32_t> active_faces;
+    for (uint32_t face = 0; face <= DetailSun; ++face)
+        if (active.test(face)) active_faces.push_back(face);
+    struct Span { size_t cell; uint32_t count; };
+    std::vector<std::vector<Span>> spans(detail_meshes_.size());
     std::vector<std::vector<DetailInstance>> groups(detail_meshes_.size());
-    for (size_t index : cells)
+    for (size_t n = 0; n < cells.size(); ++n)
     {
+        const size_t index = cells[n].index;
         const float dx = float(int(index % details_.width) - details_.offset_x) * 2.f + 1.f - camera[0];
         const float dz = float(int(index / details_.width) - details_.offset_z) * 2.f + 1.f - camera[2];
         const float fade = detail_distance_scale((dx*dx + dz*dz) / (radius*radius));
         if (fade <= 0.f) continue;
         const auto append = [&](const DetailPlacement& p) {
+            auto& runs = spans[p.model];
+            if (runs.empty() || runs.back().cell != n) runs.push_back({n, 0});
+            ++runs.back().count;
             groups[p.model].push_back(detail_instance(p.x, p.y, p.z, p.yaw, p.scale * fade, p.hemisphere()));
         };
         for (const auto& p : detail_cache_.at(index)) append(p);
@@ -2850,7 +2888,22 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
     {
         const auto& group = groups[i];
         if (group.empty()) continue;
-        batch.ranges.push_back({i, uint32_t(instances.size()), uint32_t(group.size())});
+        // Upload each instance once. Merge adjacent slots independently for each light face.
+        uint32_t first = uint32_t(instances.size());
+        for (const auto& span : spans[i])
+        {
+            const auto& mask = cells[span.cell].faces;
+            for (uint32_t face : active_faces)
+            {
+                if (!mask.test(face)) continue;
+                auto& ranges = batch.ranges[face];
+                if (!ranges.empty() && ranges.back().model == i && ranges.back().first + ranges.back().count == first)
+                    ranges.back().count += span.count;
+                else
+                    ranges.push_back({i, first, span.count});
+            }
+            first += span.count;
+        }
         instances.insert(instances.end(), group.begin(), group.end());
     }
     if (instances.empty()) return true;
@@ -2865,12 +2918,18 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
     return true;
 }
 
+bool GpuLevel::has_detail_shadow_face(uint32_t frame, uint32_t face) const
+{
+    const auto& batch = detail_shadow_batches_[frame];
+    return batch.count && face < DetailSun && !batch.ranges[face].empty();
+}
+
 bool GpuLevel::record_detail_shadows(const FrameRecordingContext& frame, const DeferredPass& pass,
-    const float (&projection)[16]) const
+    const float (&projection)[16], uint32_t face) const
 {
     const auto& batch = detail_shadow_batches_[frame.frame_index];
     if (!batch.count) return true;
-    for (const auto& range : batch.ranges)
+    for (const auto& range : batch.ranges[face])
     {
         const auto& mesh = detail_meshes_[range.model];
         const float cutoff = float(std::max(mesh.alpha_ref, 1)) / 255.f;
@@ -4630,7 +4689,7 @@ void GpuLevel::destroy()
     for (auto& batch : detail_shadow_batches_)
     {
         batch.instances.destroy();
-        batch.ranges.clear();
+        for (auto& ranges : batch.ranges) ranges.clear();
         batch.count = 0;
     }
     visible_details_.clear();
