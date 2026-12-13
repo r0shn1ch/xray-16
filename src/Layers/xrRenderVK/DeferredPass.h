@@ -249,7 +249,7 @@ class DeferredPass
                     VkRenderPass auxiliary_shadow_pass = VK_NULL_HANDLE,
                     VkRenderPass color_lighting_pass = VK_NULL_HANDLE,
                     VkShaderModule water_environment_fragment = VK_NULL_HANDLE,
-                    VkShaderModule shadow_detail = VK_NULL_HANDLE);
+                    VkShaderModule shadow_detail = VK_NULL_HANDLE, VkShaderModule detail_cutout = VK_NULL_HANDLE);
     // Requires idle GPU and a rebuild of registered game shader pipelines when samples change.
     bool rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderPass light_pass, VkSampleCountFlagBits samples,
         VkShaderModule geometry_vertex, VkShaderModule geometry_fragment, VkShaderModule alpha_test_fragment,

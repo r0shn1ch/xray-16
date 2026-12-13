@@ -750,7 +750,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
                               VkShaderModule multisampled_weather_fragment,
                               VkShaderModule multisampled_local_light_fragment, VkRenderPass auxiliary_shadow_pass,
                               VkRenderPass color_lighting_pass, VkShaderModule water_environment_fragment,
-                              VkShaderModule shadow_detail)
+                              VkShaderModule shadow_detail, VkShaderModule detail_cutout)
 {
     destroy();
     if (!device || !geometry_pass || !light_pass || !geometry_vertex || !geometry_fragment || !alpha_test_fragment ||
@@ -965,8 +965,8 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
                 return false;
             constexpr auto detail_inputs = vertex_inputs::location(0) | vertex_inputs::location(2) |
                 vertex_inputs::location(5) | vertex_inputs::location(9) | vertex_inputs::location(10) |
-                vertex_inputs::location(12);
-            if (shadow_detail && !make_pipeline(device, pass, geometry_layout_, shadow_detail, shadow_cutout,
+                vertex_inputs::location(12) | vertex_inputs::location(13);
+            if (shadow_detail && !make_pipeline(device, pass, geometry_layout_, shadow_detail, detail_cutout,
                     flags | PipelineFlag::Instanced, vk_, pipelines.detail_cutout, error, "detail shadow", detail_inputs))
                 return false;
             return !shadow_skin ||

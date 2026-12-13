@@ -258,6 +258,17 @@ int main()
     assert(detail_distance_scale(0.f) == 1.f && detail_distance_scale(.5625f) == 1.f);
     assert(detail_distance_scale(.78125f) == .5f);
     assert(detail_distance_scale(1.f) == 0.f && detail_distance_scale(1.1f) == 0.f);
+    assert(detail_shadow_lod(0, 40, 0).coverage == 0.f);
+    assert(detail_shadow_lod(400, 40, 20).coverage == 0.f);
+    assert(detail_shadow_lod(312.5f, 40, 20).coverage == .5f);
+    assert(detail_shadow_lod(312.5f, 40, 20).scale == 1.f);
+    for (unsigned i = 0; i <= 1600; ++i)
+    {
+        const auto lod = detail_shadow_lod(float(i), 40, 80);
+        assert(lod.scale == detail_distance_scale(float(i) / 1600.f));
+        assert(lod.coverage == (lod.scale > 0.f ? 1.f : 0.f));
+        assert(detail_shadow_lod(float(i), 40, 20).coverage >= detail_shadow_lod(float(i + 1), 40, 20).coverage);
+    }
     // The streaming apron contains every cell accepted by the GPU distance
     // test, including the exact horizontal and vertical boundaries.
     assert(detail_streaming_cell(80.f * 80.f, 82.f, 2.f, 80.f));

@@ -109,7 +109,7 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
 {
     ShaderModule vertex, fragment, alpha_test_fragment, transparent_fragment, light_vertex, light_fragment, weather_fragment;
     ShaderModule multisampled_light_fragment, multisampled_weather_fragment;
-    ShaderModule shadow_vertex, shadow_opaque, shadow_cutout, shadow_skin, shadow_detail;
+    ShaderModule shadow_vertex, shadow_opaque, shadow_cutout, shadow_skin, shadow_detail, detail_cutout;
     ShaderModule local_light, multisampled_local_light, water, water_environment;
     auto geometry = shader_dispatch;
     if (initial_dispatch ? initial_dispatch->buffered_draws : pass.draw_uniforms() != nullptr)
@@ -131,6 +131,8 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
         (shadow_pass && (!shadow_vertex.initialize(device, shader_dispatch, shadow_shaders::Vertex, sizeof(shadow_shaders::Vertex), error) ||
             !shadow_opaque.initialize(device, shader_dispatch, shadow_shaders::Opaque, sizeof(shadow_shaders::Opaque), error) ||
             !shadow_cutout.initialize(device, shader_dispatch, shadow_shaders::Cutout, sizeof(shadow_shaders::Cutout), error))) ||
+        (shadow_pass && !detail_cutout.initialize(device, shader_dispatch, shadow_shaders::DetailCutout,
+            sizeof(shadow_shaders::DetailCutout), error)) ||
         (shadow_pass && !shadow_detail.initialize(device, shader_dispatch, shadow_shaders::DetailVertex,
             sizeof(shadow_shaders::DetailVertex), error)) ||
         (shadow_pass && !shadow_skin.initialize(device, shader_dispatch, shadow_shaders::SkinVertex,
@@ -152,7 +154,7 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
                          local_shadow_pass, local_light.handle(), water.handle(), shadow_skin.handle(),
                          multisampled_light_fragment.handle(), multisampled_weather_fragment.handle(),
                          multisampled_local_light.handle(), auxiliary_shadow_pass, color_lighting_pass, water_environment.handle(),
-                         shadow_detail.handle()))
+                         shadow_detail.handle(), detail_cutout.handle()))
             return false;
     }
     else if (!pass.rebuild_scene_pipelines(geometry_pass, light_pass, samples, vertex.handle(), fragment.handle(),

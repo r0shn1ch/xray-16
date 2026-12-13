@@ -1406,7 +1406,8 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
 }
 
 void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& vk, VkDevice device, const VkPhysicalDeviceLimits& limits, const std::string& shader_directory)
+    const BufferResourceDispatch& vk, VkDevice device, const VkPhysicalDeviceLimits& limits, const std::string& shader_directory,
+    float shadow_coverage)
 {
     if (limits.maxPushConstantsSize < 256) return;
     std::string error;
@@ -1468,7 +1469,7 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
         SunShadowTargets caster;
         require(caster.initialize(device, VK_FORMAT_D32_SFLOAT, 1, memory, fd, vk, vkCreateSampler,
             vkDestroySampler, error, nullptr, 8), error);
-        std::array<ShaderModule, 4> depth_modules;
+        std::array<ShaderModule, 5> depth_modules;
         const auto depth_shader = [&](size_t i, const auto& words) {
             require(depth_modules[i].initialize(device, modules, words, sizeof(words), error), error);
         };
@@ -1476,12 +1477,13 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
         depth_shader(1, shadow_shaders::Opaque);
         depth_shader(2, shadow_shaders::Cutout);
         depth_shader(3, shadow_shaders::DetailVertex);
+        depth_shader(4, shadow_shaders::DetailCutout);
         DeferredPass pass;
         require(pass.initialize(device, geometry, forward, shaders[0].handle(), shaders[1].handle(),
             shaders[2].handle(), shaders[3].handle(), shaders[4].handle(), shaders[5].handle(),
             shaders[6].handle(), dispatch, error, caster.render_pass(), depth_modules[0].handle(),
             depth_modules[1].handle(), depth_modules[2].handle(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
-            depth_modules[3].handle()), error);
+            depth_modules[3].handle(), depth_modules[4].handle()), error);
         const auto load_game_shader = [&](ShaderModule& shader, const char* name)
         {
             std::ifstream file(shader_directory + "/" + name, std::ios::binary | std::ios::ate);
@@ -1570,7 +1572,7 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
         FrameRecordingContext frame{cb, forward, fb, {8, 8}, 0, 0}, shadow{};
         // A two-texel leaf mask must only cast on one half of the receiver.
         const uint32_t mask[]{0x00ffffffu, 0xffffffffu};
-        const auto instance = detail_instance(0, 0, -.25f, 0, 1);
+        const auto instance = detail_instance(0, 0, -.25f, 0, 1, shadow_coverage);
         BufferResource upload, instances;
         require(upload.initialize(device, sizeof(mask), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host, memory, vk, error) &&
             upload.write(0, mask, sizeof(mask), error) &&
@@ -1663,7 +1665,10 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
         for (auto view : views) vkDestroyImageView(device, view, nullptr);
         vkDestroyImageView(device, leaf_view, nullptr);
         pass.release_hud_shadow();
-        require(pixels[1][2][0] >= 139 && pixels[1][2][0] <= 141 && pixels[1][2][3] == 255 &&
+        const int intensity = pixels[1][2][0];
+        const bool expected = shadow_coverage == 1.f ? intensity >= 139 && intensity <= 141 :
+            shadow_coverage == 0.f ? intensity == 255 : intensity >= 190 && intensity <= 205;
+        require(expected && pixels[1][2][3] == 255 &&
             pixels[1][6][0] == 255 && pixels[6][2][0] == 255, "HUD shadow receiver visibility");
         std::cout << "HUD shadow receiver depth and alpha passed with instanced detail cutout\n";
     }
@@ -1787,7 +1792,8 @@ int main(int argc, char** argv)
         VkPhysicalDeviceMemoryProperties memory{}; vkGetPhysicalDeviceMemoryProperties(physical, &memory);
         BufferResourceDispatch vk{vkCreateBuffer, vkDestroyBuffer, vkGetBufferMemoryRequirements, vkAllocateMemory,
             vkFreeMemory, vkBindBufferMemory, vkMapMemory, vkUnmapMemory};
-        exercise_deferred_startup(queue, f.pool, memory, vk, f.device, props.limits, shader_directory);
+        for (float coverage : {1.f, .5f, 0.f})
+            exercise_deferred_startup(queue, f.pool, memory, vk, f.device, props.limits, shader_directory, coverage);
         exercise_detail_interaction(physical,f.device,queue,f.pool,props.limits,memory,vk);
         if (collision_shader) exercise_collision_shader(physical, f.device, queue, f.pool, props.limits, memory, vk, collision_shader);
         std::string error;

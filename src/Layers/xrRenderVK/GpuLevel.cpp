@@ -2838,13 +2838,14 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
         const size_t index = cells[n].index;
         const float dx = float(int(index % details_.width) - details_.offset_x) * 2.f + 1.f - camera[0];
         const float dz = float(int(index / details_.width) - details_.offset_z) * 2.f + 1.f - camera[2];
-        const float fade = detail_distance_scale((dx*dx + dz*dz) / (radius*radius));
-        if (fade <= 0.f) continue;
+        const auto lod = detail_shadow_lod(dx*dx + dz*dz, camera[3], radius);
+        if (lod.coverage <= 0.f) continue;
         const auto append = [&](const DetailPlacement& p) {
             auto& runs = spans[p.model];
             if (runs.empty() || runs.back().cell != n) runs.push_back({n, 0});
             ++runs.back().count;
-            groups[p.model].push_back(detail_instance(p.x, p.y, p.z, p.yaw, p.scale * fade, p.hemisphere()));
+            // The depth-only stream uses the unused hemisphere channel for coverage.
+            groups[p.model].push_back(detail_instance(p.x, p.y, p.z, p.yaw, p.scale * lod.scale, lod.coverage));
         };
         for (const auto& p : detail_cache_.at(index)) append(p);
         if (!detail_cache_gpu_only_) continue;
