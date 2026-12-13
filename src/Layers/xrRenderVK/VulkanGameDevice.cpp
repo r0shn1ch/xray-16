@@ -2531,8 +2531,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             indirect_projections_.emplace_back(source.texture, light_projection(source.texture));
         }
     motion_.set_view(render_mvp, sun_uniform.inverse_view_projection);
-    if (!motion_.history_valid())
+    const auto& history_frame = window_.frame();
+    ViewHistoryKey history_key{&level, surface_generation_, history_frame.extent(),
+        history_frame.presentation_extent(), history_frame.scene_format(), history_frame.depth_format(), motion_.format()};
+    std::memcpy(history_key.projection.data(), &Device.mProject, sizeof(history_key.projection));
+    if (history_.begin(history_key, !motion_.history_valid()))
     {
+        motion_.reset_history();
         hiz_.reset_history();
         temporal_.reset_history();
         fsr3_upscaler_.reset_history();

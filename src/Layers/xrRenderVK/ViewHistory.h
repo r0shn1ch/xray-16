@@ -1,0 +1,56 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <vulkan/vulkan.h>
+
+namespace xray::render::vulkan
+{
+struct ViewHistoryKey
+{
+    const void* view{};
+    uint64_t surface{};
+    VkExtent2D scene{}, output{};
+    VkFormat color{}, depth{}, motion{};
+    // Engine projection before temporal sampling offsets. View transforms
+    // change on every camera move and are handled by motion reprojection.
+    std::array<float, 16> projection{};
+
+    bool operator==(const ViewHistoryKey& other) const
+    {
+        return view == other.view && surface == other.surface &&
+            scene.width == other.scene.width && scene.height == other.scene.height &&
+            output.width == other.output.width && output.height == other.output.height &&
+            color == other.color && depth == other.depth && motion == other.motion &&
+            projection == other.projection;
+    }
+};
+
+enum class HistorySource : uint8_t { Camera, Objects, HiZ, MotionMask, Taa, Fsr, Exposure, Indirect, Reservoir, Count };
+
+class ViewHistory
+{
+public:
+    bool begin(const ViewHistoryKey& key, bool camera_cut)
+    {
+        if (generation_ && key_ == key && !camera_cut)
+            return false;
+        key_ = key;
+        ++generation_;
+        writes_ = {};
+        return true;
+    }
+
+    uint64_t generation() const { return generation_; }
+    uint64_t written(HistorySource source) const { return writes_[static_cast<unsigned>(source)]; }
+    void publish(HistorySource source, uint64_t submission)
+    {
+        writes_[static_cast<unsigned>(source)] = submission;
+    }
+
+private:
+    ViewHistoryKey key_{};
+    uint64_t generation_{};
+    std::array<uint64_t, static_cast<unsigned>(HistorySource::Count)> writes_{};
+};
+}

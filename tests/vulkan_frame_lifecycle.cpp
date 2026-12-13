@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/FrameContext.h"
+#include "src/Layers/xrRenderVK/ViewHistory.h"
 
 #include <algorithm>
 #include <cassert>
@@ -444,6 +445,33 @@ FrameDispatch dispatch()
 
 int main()
 {
+    {
+        ViewHistory history;
+        ViewHistoryKey key{&history, 1, {640, 360}, {1280, 720}, VK_FORMAT_R8G8B8A8_UNORM,
+            VK_FORMAT_D32_SFLOAT, VK_FORMAT_R16G16_SFLOAT};
+        key.projection[0] = 1.f;
+        assert(history.begin(key, false));
+        history.publish(HistorySource::Camera, 4);
+        assert(!history.begin(key, false) && history.written(HistorySource::Camera) == 4);
+        assert(!history.written(HistorySource::Taa));
+        auto change = [&](auto modify)
+        {
+            const auto prior = history.generation();
+            history.publish(HistorySource::Taa, 6);
+            modify(key);
+            assert(history.begin(key, false) && history.generation() == prior + 1);
+            assert(!history.written(HistorySource::Camera) && !history.written(HistorySource::Taa));
+        };
+        change([](auto& k) { ++k.scene.width; });
+        change([](auto& k) { ++k.output.height; });
+        change([](auto& k) { ++k.surface; });
+        change([](auto& k) { k.view = nullptr; });
+        change([](auto& k) { k.color = VK_FORMAT_R16G16B16A16_SFLOAT; });
+        change([](auto& k) { k.depth = VK_FORMAT_D16_UNORM; });
+        change([](auto& k) { k.motion = VK_FORMAT_R16G16B16A16_SFLOAT; });
+        change([](auto& k) { k.projection[0] = 2.f; });
+        assert(history.begin(key, true));
+    }
     bool surface_lost = false;
     FrameStatus status = FrameStatus::Presented;
     assert(!mark_surface_lost(VK_SUCCESS, surface_lost, status));

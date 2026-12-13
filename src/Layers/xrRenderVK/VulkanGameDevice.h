@@ -11,6 +11,7 @@
 #include "HiZPyramid.h"
 #include "HiZExclusions.h"
 #include "MotionVectors.h"
+#include "ViewHistory.h"
 #include "RayFrameResources.h"
 #include "VsmFrameResources.h"
 #include "VsmClipmap.h"
@@ -424,6 +425,7 @@ class VulkanGameDevice
         const SunShadowUniform& shadow, const DeferredLight& light, void* user);
     HiZPyramid hiz_;
     HiZExclusions hiz_exclusions_;
+    ViewHistory history_;
     MotionVectors motion_;
     ObjectMotionHistory object_motion_;
     ObjectVelocityPass object_velocity_;
