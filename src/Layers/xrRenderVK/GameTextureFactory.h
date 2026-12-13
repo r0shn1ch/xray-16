@@ -20,6 +20,8 @@ class GameTextureFactory
 {
   public:
     void prefetch_visible_mips(uint32_t frame);
+    bool publish_visible_mips(FrameContext& frames, DeferredPass& pass,
+        const std::function<void(VkImageView, VkImageView)>& update_tables, std::string& error);
     void report_mip_demand(uint32_t frame) const;
     void pin_material(VkDescriptorSet set);
     void visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed = false);

@@ -65,7 +65,7 @@ VkDeviceSize expected_instance_offset{};
 DetailWindParameters expected_detail_wind{};
 VkPipelineLayout geometry_layout{}, skinned_layout{}, lighting_layout{}, weather_layout{};
 VkDescriptorSet updated_material{};
-VkImageView updated_albedo{};
+VkImageView updated_albedo{}, expected_replacement{};
 VkSampler updated_sampler{};
 float expected_mvp[16]{};
 
@@ -700,6 +700,14 @@ VkResult VKAPI_PTR free_sets(VkDevice, VkDescriptorPool, uint32_t, const VkDescr
 void VKAPI_PTR update_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet *writes, uint32_t,
                            const VkCopyDescriptorSet *)
 {
+    if (expected_replacement)
+        for (uint32_t i = 0; i < count; ++i)
+            for (uint32_t j = 0; j < writes[i].descriptorCount; ++j)
+            {
+                const auto& image = writes[i].pImageInfo[j];
+                assert(image.imageView == expected_replacement && image.sampler == updated_sampler);
+                assert(image.imageLayout == VK_IMAGE_LAYOUT_GENERAL);
+            }
     if (count && writes[0].descriptorType == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)
     {
         assert(count == 6 && writes[3].dstBinding == 2 && writes[4].pBufferInfo->buffer &&
@@ -1178,6 +1186,21 @@ int main()
     deferred.require_material(material, true);
     assert((pending_images[0].consumers & uint32_t(TextureConsumer::Bindless)) != 0);
     assert(pending_images[1].prefetch);
+    // Both the ordinary set and its cached compact variant must change
+    // together, without allocating a replacement descriptor handle.
+    expected_replacement = pending_images[1].view;
+    deferred.replace_material_view(albedo, expected_replacement);
+    assert(descriptor_updates == 4 && updated_albedo == expected_replacement);
+    pending_images[0].prefetch = true;
+    deferred.require_material(material, true);
+    assert(pending_images[0].prefetch && !pending_images[1].prefetch);
+    assert(deferred.particle_gbuffer_set(material) == handle<VkDescriptorSet>(48));
+    deferred.replace_material_view(albedo, expected_replacement);
+    assert(descriptor_updates == 4);
+    expected_replacement = albedo;
+    deferred.replace_material_view(pending_images[1].view, albedo);
+    assert(descriptor_updates == 6);
+    expected_replacement = {};
     deferred.track_uploads(nullptr);
     expected_surface.bump_mode = 3.f;
     expected_surface.detail_normal = 2.f;

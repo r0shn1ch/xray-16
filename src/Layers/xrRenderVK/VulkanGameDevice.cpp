@@ -2071,6 +2071,17 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                               const DeferredEnvironment *environment)
 {
     window_.frame().set_checkpoint_frame(Device.dwFrame);
+    if (!textures_.publish_visible_mips(window_.frame(), deferred_, [this](VkImageView previous, VkImageView next) {
+            for (auto& pages : level_bindless_storage_)
+                for (auto& page : pages)
+                    if (page->textures.set() && !page->textures.replace_view(previous, next))
+                    {
+                        page->textures.destroy();
+                        page->texture_slots.clear();
+                        page->uploaded_records.clear();
+                    }
+        }, error))
+        return false;
     // A prior frame can abort before its visibility output is consumed.
     visibility_recorded_ = {};
     float render_mvp[16];

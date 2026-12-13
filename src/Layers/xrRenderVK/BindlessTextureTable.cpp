@@ -183,6 +183,33 @@ bool BindlessTextureTable::write_binding(uint32_t binding, uint32_t index, VkDes
     return true;
 }
 
+bool BindlessTextureTable::replace_view(VkImageView previous, VkImageView next)
+{
+    if (!separate_ || !previous || !next || previous == next) return false;
+    // A cached native handle may have been reused after another asset was
+    // released. In that case the caller must rebuild the page from scratch.
+    for (const auto& map : images_)
+        if (map.count(next)) return false;
+    for (size_t i = 0; i < images_.size(); ++i)
+    {
+        auto& map = images_[i];
+        auto entry = map.extract(previous);
+        if (entry.empty()) continue;
+        const VkDescriptorImageInfo image{VK_NULL_HANDLE, next,
+            i ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = set_;
+        write.dstArrayElement = entry.mapped();
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        write.pImageInfo = &image;
+        update_sets_(device_, 1, &write, 0, nullptr);
+        entry.key() = next;
+        map.insert(std::move(entry));
+    }
+    return true;
+}
+
 void BindlessTextureTable::destroy()
 {
     if (device_ && pool_ && destroy_pool_) destroy_pool_(device_, pool_, nullptr);

@@ -2222,6 +2222,28 @@ bool DeferredPass::record_skinned(const FrameRecordingContext &frame, VkBuffer v
     return true;
 }
 
+// Between frames, after all users of the old descriptors have retired.
+// Keep the original sampler, layout and all aliases, including fallback
+// bindings and compact shader variants. The owner patches bindless slots
+// in place in this same transaction, so material indices remain valid.
+void DeferredPass::replace_material_view(VkImageView previous, VkImageView next)
+{
+    if (!previous || !next || previous == next) return;
+    for (auto& [set, images] : material_image_descriptors_)
+    {
+        bool changed = false;
+        for (auto& image : images)
+            if (image.imageView == previous)
+            {
+                image.imageView = next;
+                changed = true;
+            }
+        if (!changed) continue;
+        write_material_descriptor_set(set, base_material_counts_, images);
+        refresh_material_descriptor_sets(set);
+    }
+}
+
 void DeferredPass::update_material(VkDescriptorSet set, VkImageView view, VkSampler sampler)
 {
     const VkDescriptorImageInfo image{sampler, view, VK_IMAGE_LAYOUT_GENERAL};

@@ -484,6 +484,46 @@ void GameTextureFactory::discard_mip_transfer()
     mip_transfer_ = {};
 }
 
+bool GameTextureFactory::publish_visible_mips(FrameContext& frames, DeferredPass& pass,
+    const std::function<void(VkImageView, VkImageView)>& update_tables, std::string& error)
+{
+    auto& transfer = mip_transfer_;
+    if (!transfer.ready) return true;
+    const auto found = assets_.find(transfer.key);
+    if (found == assets_.end() || found->second.texture.generation != transfer.generation ||
+        dispatch_.device_lost || !texture_ready_for_publication(transfer.candidate, pending_, transfer.generation))
+    {
+        discard_mip_transfer();
+        return true;
+    }
+    auto& asset = found->second;
+    const auto previous = asset.texture.view;
+    const auto next = transfer.candidate.view;
+    const auto before = asset.texture.mips.resident.first;
+    const auto after = transfer.candidate.mips.resident.first;
+    // A UI, projection or environment lease may have arrived during decode.
+    // These clients cache raw views outside the material descriptor tables.
+    if (!update_tables || asset.ui_refs || asset.wrap_ui_refs || asset.environment_refs ||
+        (after > before && (!asset.demand.replaceable() || after > asset.demand.prefetch_first(asset.texture.mips))))
+    {
+        discard_mip_transfer();
+        return true;
+    }
+    if (!frames.wait_for_submitted_frames(error)) return false;
+    pass.replace_material_view(previous, next);
+    update_tables(previous, next);
+    std::swap(asset.texture, transfer.candidate);
+    asset.extent = transfer.extent;
+    asset.bytes = asset.texture.required_bytes;
+    asset.failed_mip = UINT32_MAX;
+    states_.forget_image(transfer.candidate.image);
+    destroy_texture(device_, dispatch_, transfer.candidate);
+    mip_transfer_ = {};
+    if (vulkan_detailed_diagnostics())
+        Msg("[renderer-vulkan] texture.mips published first=%u previous=%u", after, before);
+    return true;
+}
+
 void GameTextureFactory::prefetch_visible_mips(uint32_t frame)
 {
     auto* wanted = std::exchange(mip_wanted_, nullptr);

@@ -33,6 +33,9 @@ public:
     // Separate table entries are append-only for the lifetime of the table.
     // The returned shader index stores the image in bits 0..15 and the sampler in 16..31.
     std::optional<uint32_t> intern(const VkDescriptorImageInfo& image, std::string& error, bool* full = nullptr);
+    // Called after retirement of all consumers. Preserve shader indices
+    // and sampler slots when only the backing image view changes.
+    bool replace_view(VkImageView previous, VkImageView next);
     void destroy();
 
     VkDescriptorSetLayout layout() const { return layout_; }
