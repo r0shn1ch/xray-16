@@ -2566,13 +2566,18 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     }
     const double upload_drain_ms = pending_uploads ? std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - upload_begin).count() : 0.;
-    bool hiz_dynamic_mask_enabled = render_world && scene_visibility_ && level.has_cluster_visibility() &&
-        hiz_.ready() && motion_.ready() && motion_.format() == VK_FORMAT_R16G16B16A16_SFLOAT &&
-        object_velocity_.ready() && object_velocity_.lod_ready();
-    if (hiz_dynamic_mask_enabled)
+    HiZFrameStatus hiz_status;
+    hiz_status.eligible = render_world && scene_visibility_ && level.has_cluster_visibility() && hiz_.ready();
+    hiz_status.missing_history = !hiz_.history_valid() || !motion_.history_valid();
+    hiz_status.unsafe_history = hiz_.history_valid() && !hiz_.previous_view_is_dynamic_safe();
+    hiz_status.unsupported_format = hiz_.unsupported_format() ||
+        (motion_.ready() && motion_.format() != VK_FORMAT_R16G16B16A16_SFLOAT);
+    hiz_status.missing_velocity = !motion_.ready() || !object_velocity_.ready() || !object_velocity_.lod_ready();
+    const bool diagnose_mask = sample_cpu && render_world && scene_visibility_ && level.has_cluster_visibility();
+    if (hiz_status.can_build() || diagnose_mask)
     {
         const bool gpu_particle_draw_active = gpu_particle_graphics_ && !gpu_particle_graphics_failed_;
-        hiz_dynamic_mask_enabled = std::none_of(particle_draws_.begin(), particle_draws_.end(),
+        hiz_status.particle_depth = std::any_of(particle_draws_.begin(), particle_draws_.end(),
             [gpu_particle_draw_active](const ParticleDraw& draw) {
                 if (draw.hud) return false;
                 if (draw.visual->getType() == 8)
@@ -2583,13 +2588,14 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                         false, gpu_particle_draw_active);
             });
     }
-    if (hiz_dynamic_mask_enabled)
+    if (hiz_status.can_build() || diagnose_mask)
         for (const LevelDraw& draw : level_draws_)
             if (!draw.hud && !level.supports_dynamic_occluder_mask(draw.index))
             {
-                hiz_dynamic_mask_enabled = false;
+                hiz_status.incomplete_geometry = true;
                 break;
             }
+    const bool hiz_dynamic_mask_enabled = hiz_status.can_build();
     hiz_dynamic_mask_recorded_ = hiz_dynamic_mask_enabled;
     frame_.set_hiz_dynamic_mask_enabled(hiz_dynamic_mask_enabled);
     object_motion_vectors_needed_ = render_world && (temporal_.active() || fsr3_upscaler_.active() ||
@@ -2708,6 +2714,15 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             output_size.width, output_size.height, eye.x, eye.y, eye.z, direction.x, direction.y, direction.z,
             sun_uniform.options[3], sun_uniform.ao_settings[0], sun_uniform.rain_params[0],
             unsigned(level.has_water()), effective_detail_radius(), local_uniforms_.size(), rain_density);
+        if (diagnose_mask)
+            Msg("[renderer-vulkan] hiz.frame frame=%u cull=%u built=%u unavailable=%u missing-history=%u "
+                "unsafe-history=%u unsupported-format=%u missing-velocity=%u incomplete-geometry=%u "
+                "particle-depth=%u particle-record-failed=%u",
+                Device.dwFrame, unsigned(hiz_status.can_cull()), unsigned(hiz_dynamic_mask_recorded_),
+                unsigned(!hiz_status.eligible), unsigned(hiz_status.missing_history), unsigned(hiz_status.unsafe_history),
+                unsigned(hiz_status.unsupported_format), unsigned(hiz_status.missing_velocity),
+                unsigned(hiz_status.incomplete_geometry), unsigned(hiz_status.particle_depth),
+                unsigned(hiz_dynamic_mask_enabled && !hiz_dynamic_mask_recorded_));
         Msg("[renderer-vulkan] frame.cpu frame=%u fence=%.3f acquire=%.3f record=%.3f submit=%.3f present=%.3f "
             "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-drain=%.3f "
             "object-motion=%d motion-vectors=%d hiz-mask=%d aa=%u upscaler=%u shafts=%s camera-motion=%d scene-grade=%d "

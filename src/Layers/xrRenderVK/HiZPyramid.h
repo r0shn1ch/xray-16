@@ -6,6 +6,18 @@
 
 namespace xray::render::vulkan
 {
+struct HiZFrameStatus
+{
+    bool eligible{}, missing_history{}, unsafe_history{}, unsupported_format{};
+    bool missing_velocity{}, incomplete_geometry{}, particle_depth{};
+
+    bool can_build() const
+    {
+        return eligible && !unsupported_format && !missing_velocity && !incomplete_geometry && !particle_depth;
+    }
+    bool can_cull() const { return can_build() && !missing_history && !unsafe_history; }
+};
+
 // Maximum depth reduction, with one half-resolution R32F pyramid per acquired
 // image. The caller waits for GPU idle before destroying or resizing it.
 // An optional image pool must outlive the pyramid and its Vulkan device.
@@ -43,6 +55,7 @@ public:
     }
     uint32_t levels() const { return levels_; }
     VkExtent2D extent() const { return extent_; }
+    bool unsupported_format() const { return unsupported_format_; }
     bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
     void destroy();
 
@@ -87,6 +100,7 @@ private:
     uint32_t pending_image_index_{UINT32_MAX};
     bool pending_dynamic_safe_{};
     bool history_valid_{};
+    bool unsupported_format_{};
     bool last_dynamic_safe_{};
 };
 } // namespace xray::render::vulkan

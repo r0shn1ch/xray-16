@@ -112,6 +112,26 @@ void barrier(VkCommandBuffer command, VkImage image, VkImageLayout old_layout,
 
 int run_test(int argc, char** argv)
 {
+    HiZFrameStatus status;
+    status.eligible = true;
+    status.missing_history = true;
+    if (!status.can_build() || status.can_cull())
+        throw std::runtime_error("missing history must only block consumption");
+    status.missing_history = false;
+    status.unsafe_history = true;
+    if (!status.can_build() || status.can_cull())
+        throw std::runtime_error("unsafe history must allow rebuilding");
+    status.unsafe_history = false;
+    for (auto reason : {&status.unsupported_format, &status.missing_velocity,
+            &status.incomplete_geometry, &status.particle_depth})
+    {
+        *reason = true;
+        if (status.can_build() || status.can_cull())
+            throw std::runtime_error("incomplete mask accepted for Hi-Z");
+        *reason = false;
+    }
+    if (!status.can_cull())
+        throw std::runtime_error("complete mask and history rejected");
     // The 9x9 first mip crosses both workgroup edges in the paired reduction.
     constexpr VkExtent3D source_extent{19, 19, 1};
     constexpr size_t source_pixels = source_extent.width * source_extent.height;

@@ -46,6 +46,7 @@ bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGe
             (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) !=
         (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
     {
+        unsupported_format_ = true;
         error = "R32F storage and sampling are unavailable for Hi-Z";
         return false;
     }
@@ -440,6 +441,7 @@ VkImage HiZPyramid::image(uint32_t index) const
 
 void HiZPyramid::destroy()
 {
+    unsupported_format_ = false;
     if (device_)
     {
         for (Target& target : targets_)
