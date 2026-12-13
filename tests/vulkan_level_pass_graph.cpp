@@ -3,6 +3,7 @@
 
 #include "src/Layers/xrRenderVK/VisibilityTerrain.h"
 #include "src/Layers/xrRenderVK/VisibilitySelection.h"
+#include "src/Layers/xrRenderVK/HudDrawList.h"
 #include <cassert>
 #include <string>
 #include <vector>
@@ -29,6 +30,38 @@ int main()
         assert(!frame.owns(96, 5) && !frame.ready());
         assert(use_level_clusters(true, false) && !use_level_clusters(true, true));
         assert(use_level_clusters(false, false) && use_level_clusters(false, true));
+    }
+    {
+        struct Model
+        {
+            void collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& out) const
+            {
+                if (lod > 0) out.push_back({index, 2});
+            }
+        } model;
+        struct Draw
+        {
+            bool hud, first_person_geometry;
+            Model* model;
+            float sort_distance, opacity{1.f}, lod{1.f};
+        };
+        HudDrawList hud;
+        using Kind = HudDrawList::Kind;
+        hud.add(Kind::Level, 0, 4.f, false);
+        hud.add(Kind::Level, 1, 2.f, true);
+        hud.add_model(0, Draw{false, true, &model, 5.f});
+        hud.add_model(1, Draw{true, false, &model, 2.f});
+        hud.add_model(2, Draw{true, true, &model, 3.f});
+        hud.add_model(3, Draw{true, true, &model, 1.f, 0.f});
+        hud.add_model(4, Draw{true, true, &model, 1.f, 1.f, 0.f});
+        hud.add(Kind::Particle, 0, 2.f, true);
+        hud.sort();
+        assert(hud.draws.size() == 6 && hud.draws.front().index == 2);
+        assert(hud.draws[1].kind == Kind::Level && hud.draws[2].kind == Kind::Model &&
+            hud.draws[3].kind == Kind::Particle);
+        assert(hud.receivers.size() == 1 && hud.receivers[0].model == 2 && hud.receivers[0].mesh == 2);
+        hud.clear();
+        assert(hud.receivers.empty() && hud.draws.empty());
     }
     LevelPassGraph graph;
     std::string error;

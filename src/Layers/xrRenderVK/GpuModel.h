@@ -1,4 +1,5 @@
 #pragma once
+#include "HudDrawList.h"
 
 #include "BufferUpload.h"
 #include "DeferredPass.h"
@@ -86,6 +87,7 @@ class GpuModel
         const float* current_mvp, const float* previous_mvp, const IKinematics* instance,
         float lod, std::string& error, const float* world_transform = nullptr,
         bool previous_pose_valid = true) const;
+    void collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const;
     bool has_secondary_priority() const;
     // The caller retains this model until builds and queries using these addresses retire.
     bool collect_static_ray_geometry(std::vector<RayModelGeometry>& output, std::string& error);

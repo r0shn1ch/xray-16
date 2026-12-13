@@ -1723,7 +1723,7 @@ bool VulkanGameDevice::needs_model_shadow_casters() const
 void VulkanGameDevice::queue_model(GpuModel &model, IKinematics *skeleton, const float (&mvp)[16], bool hud,
                                    float sort_distance, const void *instance, float lod, const Fmatrix *world,
                                    const float *hemi_faces, bool shadow_only, const Fsphere *shadow_bounds,
-                                   float opacity, bool casts_shadow)
+                                   float opacity, bool casts_shadow, bool first_person_geometry)
 {
     ModelDraw draw;
     draw.model = &model;
@@ -1758,6 +1758,7 @@ void VulkanGameDevice::queue_model(GpuModel &model, IKinematics *skeleton, const
     draw.lod = lod;
     draw.opacity = std::clamp(opacity, 0.f, 1.f);
     draw.hud = hud;
+    draw.first_person_geometry = hud && first_person_geometry;
     if (!shadow_only)
         model_draws_.push_back(draw);
     if (!hud && casts_shadow)
@@ -2734,6 +2735,14 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 pipeline_cache_.handle(), mask_error))
             Msg("! [renderer-vulkan] FSR masks disabled for this surface: %s", mask_error.c_str());
     }
+    hud_draws_.clear();
+    for (size_t i = 0; i < level_draws_.size(); ++i)
+        hud_draws_.add(HudDrawList::Kind::Level, i, level_draws_[i].sort_distance, level_draws_[i].hud);
+    for (size_t i = 0; i < model_draws_.size(); ++i)
+        hud_draws_.add_model(i, model_draws_[i]);
+    for (size_t i = 0; i < particle_draws_.size(); ++i)
+        hud_draws_.add(HudDrawList::Kind::Particle, i, particle_draws_[i].sort_distance, particle_draws_[i].hud);
+    hud_draws_.sort();
     fsr3_upscaler_.begin_mask_sources();
     const auto before_submission = window_.frame().submission_serial();
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,

@@ -892,29 +892,10 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, v
 void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
-    struct DrawRef
-    {
-        float distance{};
-        bool model{};
-        size_t index{};
-        bool particle{};
-    };
-    std::vector<DrawRef> hud;
-    for (size_t i = 0; i < owner.level_draws_.size(); ++i)
-        if (owner.level_draws_[i].hud)
-            hud.push_back({owner.level_draws_[i].sort_distance, false, i});
-    for (size_t i = 0; i < owner.model_draws_.size(); ++i)
-        if (owner.model_draws_[i].hud)
-            hud.push_back({owner.model_draws_[i].sort_distance, true, i});
-    for (size_t i = 0; i < owner.particle_draws_.size(); ++i)
-        if (owner.particle_draws_[i].hud)
-            hud.push_back({owner.particle_draws_[i].sort_distance, false, i, true});
-    std::stable_sort(hud.begin(), hud.end(),
-                     [](const DrawRef &left, const DrawRef &right) { return left.distance > right.distance; });
-    for (const DrawRef &draw : hud)
+    for (const auto& draw : owner.hud_draws_.draws)
     {
         float mvp[16];
-        if (draw.particle)
+        if (draw.kind == HudDrawList::Kind::Particle)
         {
             auto &particle = owner.particle_draws_[draw.index];
             if (!owner.record_particle_draw(frame, particle, GeometryPhase::Transparent, true))
@@ -923,7 +904,7 @@ void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user
                 return;
             }
         }
-        else if (draw.model)
+        else if (draw.kind == HudDrawList::Kind::Model)
         {
             ModelDraw &model = owner.model_draws_[draw.index];
             owner.deferred_.set_model_hemi_negative(model.hemi_negative.data());

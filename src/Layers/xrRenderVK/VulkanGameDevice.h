@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VisibilityPasses.h"
+#include "HudDrawList.h"
 #include "VisibilitySelection.h"
 #include "BindlessTextureTable.h"
 
@@ -145,7 +146,8 @@ class VulkanGameDevice
     void queue_model(GpuModel &model, IKinematics *skeleton, const float (&mvp)[16], bool hud = false,
                      float sort_distance = 0.f, const void *instance = nullptr, float lod = 1.f,
                      const Fmatrix *world = nullptr, const float *hemi_faces = nullptr, bool shadow_only = false,
-                     const Fsphere *shadow_bounds = nullptr, float opacity = 1.f, bool casts_shadow = false);
+                     const Fsphere *shadow_bounds = nullptr, float opacity = 1.f, bool casts_shadow = false,
+                     bool first_person_geometry = false);
     void queue_level_visual(uint32_t index, const float (&mvp)[16], bool hud = false, float sort_distance = 0.f,
                             const void *instance = nullptr, float lod = 1.f, const Fmatrix* world = nullptr,
                             const std::array<float, 4>* portal_opening = nullptr);
@@ -318,6 +320,7 @@ class VulkanGameDevice
         float lod{1.f};
         float opacity{1.f};
         bool hud{};
+        bool first_person_geometry{};
     };
     struct ParticleDraw
     {
@@ -555,6 +558,7 @@ class VulkanGameDevice
     bool ui_recorded_{true};
     std::string ui_error_;
     PipelineCache pipeline_cache_;
+    HudDrawList hud_draws_;
     std::vector<ModelDraw> model_draws_;
     std::vector<ModelDraw> shadow_model_draws_;
     std::vector<Fsphere> shadow_caster_bounds_;

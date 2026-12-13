@@ -1077,6 +1077,18 @@ bool GpuModel::record_animated(const FrameRecordingContext &frame, const Deferre
                   opacity, world_transform);
 }
 
+void GpuModel::collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const
+{
+    for (size_t i = 0; i < meshes_.size(); ++i)
+    {
+        const auto& mesh = meshes_[i];
+        if ((mesh.geometry.mode == SurfaceMode::Opaque || mesh.geometry.mode == SurfaceMode::AlphaTest) &&
+            !mesh.wallmark && !mesh.secondary_opaque && !mesh.tree_surface && mesh.screen_blend < 0 &&
+            mesh.material && mesh.raster_window(lod, false).index_count)
+            output.push_back({index, i});
+    }
+}
+
 bool GpuModel::has_secondary_priority() const
 {
     return std::any_of(meshes_.begin(), meshes_.end(), [](const Mesh &mesh) { return mesh.secondary_opaque; });
