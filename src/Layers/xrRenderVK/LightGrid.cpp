@@ -162,7 +162,8 @@ bool LightGrid::read_counters(uint32_t slot, uint32_t index, Counters& counters,
 }
 
 bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<LocalLightUniform> &lights,
-                        const std::vector<VkRect2D> &scissors, std::string &error, bool sample, LightGridDepth depth)
+                        const std::vector<VkRect2D> &scissors, std::string &error, bool sample, LightGridDepth depth,
+                        uint32_t max_storage_range)
 {
     if (frame.image_index >= images_.size() || lights.size() != scissors.size())
     {
@@ -205,8 +206,40 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     data.shape[1] = frame.extent.height;
     data.shape[2] = tiles_x;
     data.shape[3] = image.count;
+    const VkDeviceSize cells = VkDeviceSize(tiles_x) * tiles_y;
+    const VkDeviceSize planar_bytes = cells * 2 * sizeof(uint32_t);
+    if (sizeof(data) > max_storage_range || planar_bytes > max_storage_range)
+    {
+        discard_frame(frame.image_index);
+        error = "light grid exceeds maxStorageBufferRange";
+        return false;
+    }
+    if (depth.layers() > 1)
+    {
+        // Estimate coverage from CPU scissors, without a GPU readback. Keep
+        // the planar path for sparse screens and depth-coincident lights.
+        std::array<uint64_t, 4> coverage{};
+        uint64_t total = 0;
+        for (uint32_t i = 0; i < image.count; ++i)
+        {
+            const auto& point = data.points[i];
+            const auto& rect = point.rectangle;
+            const auto& p = point.position;
+            const auto& plane = depth.plane;
+            const float center = p[0]*plane[0] + p[1]*plane[1] + p[2]*plane[2] + plane[3];
+            const float radius = std::abs(p[3]);
+            const auto area = uint64_t(rect[2] - rect[0]) * uint64_t(rect[3] - rect[1]);
+            total += area;
+            for (auto z = depth.layer(center - radius); z <= depth.layer(center + radius); ++z)
+                coverage[z] += area;
+        }
+        const uint64_t busiest = *std::max_element(coverage.begin(), coverage.end());
+        const uint64_t pixels = uint64_t(frame.extent.width) * frame.extent.height;
+        if (!depth.worthwhile(image.count, planar_bytes, max_storage_range, total - busiest, pixels))
+            depth = {};
+    }
     data.depth = depth;
-    const VkDeviceSize tile_bytes = VkDeviceSize(tiles_x) * tiles_y * depth.layers() * 2 * sizeof(uint32_t);
+    VkDeviceSize tile_bytes = planar_bytes * depth.layers();
     constexpr uint32_t group_size = XRAY_VK_LIGHT_GRID_GROUP_SIZE;
     const uint32_t groups_x = (tiles_x + group_size - 1) / group_size;
     const uint32_t groups_y = (tiles_y + group_size - 1) / group_size;
@@ -221,10 +254,21 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     }
     if (image.tiles.size() < tile_bytes)
     {
-        if (!image.tiles.initialize(device_, tile_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_, buffers_, error, true,
-                                    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))
-            return false;
+        const auto allocate_tiles = [&] {
+            return image.tiles.initialize(device_, tile_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_, buffers_, error, true,
+                VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
+        };
+        if (!allocate_tiles())
+        {
+            if (data.depth.layers() == 1)
+                return false;
+            data.depth = {};
+            tile_bytes = planar_bytes;
+            if (!allocate_tiles())
+                return false;
+            error.clear();
+        }
         image.tiles_ready = false;
         changed = true;
     }

@@ -39,6 +39,13 @@ struct alignas(16) LightGridDepth
     }
 
     uint32_t layers() const { return splits[3] == 4.f ? 4u : 1u; }
+    bool worthwhile(uint32_t lights, uint64_t planar_bytes, uint32_t max_storage_range,
+        uint64_t avoided, uint64_t pixels) const
+    {
+        return layers() > 1 && lights > layers() && planar_bytes <= max_storage_range / layers() &&
+            avoided > pixels;
+    }
+
     uint32_t layer(float depth) const
     {
         if (layers() == 1) return 0;

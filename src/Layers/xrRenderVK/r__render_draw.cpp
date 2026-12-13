@@ -769,7 +769,8 @@ void VulkanGameDevice::prepare_light_grid(const FrameRecordingContext &frame, vo
             -projection._43 / projection._33, -projection._43 / (projection._33 - 1.f));
     }
     if (!owner.light_grid_.prepare(frame, owner.local_uniforms_, owner.local_scissors_, owner.model_error_,
-            vulkan_detailed_diagnostics() && vulkan_diagnostic_sample(Device.dwFrame), depth))
+            vulkan_detailed_diagnostics() && vulkan_diagnostic_sample(Device.dwFrame), depth,
+            owner.window_.physical().properties.limits.maxStorageBufferRange))
     {
         owner.light_grid_.discard_frame(frame.image_index);
         if (Device.dwFrame % 300 == 0)

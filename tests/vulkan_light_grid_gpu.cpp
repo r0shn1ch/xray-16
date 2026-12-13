@@ -245,6 +245,10 @@ int main(int argc, char** argv)
     assert(slices.layer(64.f) == 3 && slices.layer(1024.f) == 3);
     assert(LightGridDepth::make({}, {}, 1.f, 256.f).layers() == 1);
     assert(LightGridDepth::make({}, {0, 0, 1}, 1.f, 1.f).layers() == 1);
+    assert(slices.worthwhile(64, 4096, 16384, 2048, 1024));
+    assert(!slices.worthwhile(64, 4096, 16383, 2048, 1024));
+    assert(!slices.worthwhile(2, 4096, 16384, 2048, 1024));
+    assert(!slices.worthwhile(64, 4096, 16384, 32, 1024));
     LightGrid grid;
     assert(grid.initialize(device, vkGetDeviceProcAddr, pass, layout, memory, bd, graphics, shaders,
                            vkCmdPipelineBarrier, error, VK_NULL_HANDLE, enabled.fragmentStoresAndAtomics));
@@ -275,7 +279,13 @@ int main(int argc, char** argv)
     lights[0].color_type[0] = 1;
     lights[1].color_type[1] = 1;
     lights[2].shadow_params[2] = 1;
-    for (unsigned frame = 0; frame < 9; ++frame)
+    {
+        FrameRecordingContext oversized{command, pass, framebuffer, {4096, 4096}, 0, 0};
+        assert(!grid.prepare(oversized, lights, rectangles, error, false, slices, 16384));
+        assert(grid.count(0) == 0 && !grid.contains(0, 0));
+        error.clear();
+    }
+    for (unsigned frame = 0; frame < 10; ++frame)
     {
         SunShadowUniform weather{};
         if (frame == 1)
@@ -362,7 +372,14 @@ int main(int argc, char** argv)
         // layer choices, including an exact split, with identical lighting.
         const auto depth = frame < 7 ? LightGridDepth{} :
             LightGridDepth::make({0, 0, frame == 7 ? -3.5f : -15.5f}, {0, 0, 1}, 1.f, 256.f);
-        if (!grid.prepare(context, lights, rectangles, error, profile, depth))
+        if (frame == 9)
+        {
+            // The broad lights now overlap in depth. Extra masks save no work.
+            for (unsigned i = 0; i < lights.size(); i += 2)
+                lights[i].position_range[2] = 2.f;
+        }
+        if (!grid.prepare(context, lights, rectangles, error, profile, depth,
+                properties.limits.maxStorageBufferRange))
         {
             std::cerr << "light grid prepare failed frame=" << frame << ": " << error << '\n';
             return 1;
@@ -414,7 +431,7 @@ int main(int argc, char** argv)
         assert(grid.read_counters(0, 0, counts, error) == profile);
         if (profile)
         {
-            if (frame < 7)
+            if (frame < 7 || frame == 9)
             {
                 assert(counts.occupied == 2 && counts.entries == (split_grid ? 64 : 128));
                 assert(counts.tested == counts.entries * 16 && counts.contributing == counts.tested / (frame == 6 ? 2 : 1));
@@ -437,7 +454,7 @@ int main(int argc, char** argv)
             const float fog = frame == 1 ? .35f + .1f * world_x : 1.f;
             const unsigned light_channel = (full_grid && !split_grid) || left ? 0 : 1;
             const float albedo = light_channel == 0 ? .25f : .4f;
-            const float intensity = full_grid ? (frame >= 6 ? .16f : split_grid ? .32f : .64f) : left && frame == 1 ? .5f : 1.f;
+            const float intensity = full_grid ? (frame >= 6 && frame < 9 ? .16f : split_grid ? .32f : .64f) : left && frame == 1 ? .5f : 1.f;
             const float value = albedo * intensity * (1.f - d2 / 25.f) * 1.5f / std::sqrt(d2) * fog;
             for (unsigned channel = 0; channel < 3; ++channel)
             {
