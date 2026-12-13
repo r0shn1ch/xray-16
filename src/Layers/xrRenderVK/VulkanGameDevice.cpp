@@ -2546,9 +2546,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     {
         motion_.reset_history();
         hiz_.reset_history();
+        reset_temporal_sampling();
+    }
+    if (!history_.begin_indirect(level.revision(), ray_active && indirect_active ? level.ray_scene_address() : 0,
+            history_frame.submission_serial(), indirect_temporal_.ready()))
+    {
         indirect_temporal_.reset_history();
         indirect_frames_.reset_reservoir_history();
-        reset_temporal_sampling();
     }
     deferred_.set_forward_weather(render_world ? weather_set_ : VK_NULL_HANDLE);
     if (render_world && Device.dwFrame % 300 == 0)

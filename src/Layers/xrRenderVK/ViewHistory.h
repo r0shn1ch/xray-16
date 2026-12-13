@@ -41,6 +41,21 @@ public:
         return true;
     }
 
+    bool begin_indirect(uint64_t revision, VkDeviceAddress scene, uint64_t previous, bool temporal)
+    {
+        const bool reuse = previous && scene && scene == ray_scene_ && revision == geometry_ &&
+            written(HistorySource::Reservoir) == previous &&
+            (!temporal || written(HistorySource::Indirect) == previous);
+        ray_scene_ = scene;
+        geometry_ = revision;
+        if (!reuse)
+        {
+            publish(HistorySource::Indirect, 0);
+            publish(HistorySource::Reservoir, 0);
+        }
+        return reuse;
+    }
+
     bool hiz_matches(uint64_t previous) const
     {
         return previous && written(HistorySource::Camera) == previous &&
@@ -58,6 +73,8 @@ public:
 private:
     ViewHistoryKey key_{};
     uint64_t generation_{};
+    uint64_t geometry_{};
+    VkDeviceAddress ray_scene_{};
     std::array<uint64_t, static_cast<unsigned>(HistorySource::Count)> writes_{};
 };
 }

@@ -483,6 +483,19 @@ int main()
         assert(!history.hiz_matches(7) && !history.hiz_matches(8));
         history.invalidate();
         assert(!history.hiz_matches(7));
+        assert(!history.begin_indirect(2, 100, 8, true));
+        history.publish(HistorySource::Taa, 8);
+        history.publish(HistorySource::Reservoir, 8);
+        history.publish(HistorySource::Indirect, 8);
+        assert(history.begin_indirect(2, 100, 8, true));
+        assert(!history.begin_indirect(3, 100, 8, true));
+        assert(!history.written(HistorySource::Reservoir) && history.written(HistorySource::Taa) == 8);
+        history.publish(HistorySource::Reservoir, 9);
+        assert(history.begin_indirect(3, 100, 9, false));
+        assert(!history.begin_indirect(3, 100, 10, false));
+        history.publish(HistorySource::Reservoir, 10);
+        assert(!history.begin_indirect(3, 101, 10, false));
+        assert(history.written(HistorySource::Taa) == 8);
     }
     bool surface_lost = false;
     FrameStatus status = FrameStatus::Presented;
