@@ -741,8 +741,19 @@ bool VulkanParticleEffect::record_prepared(const FrameRecordingContext& frame, c
     {
         const bool recorded = pass.record_distortion(frame, buffers.vertices.handle(), buffers.indices.handle(),
             indices, mvp, material_, phase == GeometryPhase::Distortion);
-        if (recorded && !hud && phase == GeometryPhase::Distortion)
+        if (recorded && !hud && phase == GeometryPhase::Distortion &&
+            frame.fsr_mask_sources && !frame.reflection_capture)
+        {
             frame.note_fsr_source(FsrMaskSource::Distortion);
+            if (frame.fsr_mask_sources->capturing())
+            {
+                FsrMaskDraw draw(mvp, material_);
+                draw.vertices = buffers.vertices.handle();
+                draw.indices = buffers.indices.handle();
+                draw.count = indices;
+                frame.fsr_mask_sources->particle(draw);
+            }
+        }
         return recorded;
     }
     const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
@@ -765,8 +776,26 @@ bool VulkanParticleEffect::record_forward(const FrameRecordingContext& frame, co
     const bool recorded = pass.record_transparent(frame, vertices, indices, index_count, mvp, material_, 0,
         shaders.vertex.c_str(), shaders.fragment.c_str(), nullptr, float(alpha_ref_) / 255.f,
         nullptr, 1.f, vertex_base, &matrices_, 0, VK_NULL_HANDLE, 0, &transparent_pipeline_);
-    if (recorded && index_count)
+    if (recorded && index_count && frame.fsr_mask_sources && !frame.reflection_capture)
+    {
         frame.note_fsr_source(FsrMaskSource::Particle);
+        if (frame.fsr_mask_sources->capturing())
+        {
+            FsrMaskDraw draw(mvp, material_);
+            draw.vertices = vertices;
+            draw.indices = indices;
+            draw.count = index_count;
+            draw.base = vertex_base;
+            if (matrices_.enabled[0])
+            {
+                const auto matrix = matrices_.values[0].evaluate(Device.fTimeGlobal,
+                    reinterpret_cast<const float*>(&Device.mView));
+                for (size_t row = 0; row < 2; ++row)
+                    std::copy_n(matrix[row].begin(), 4, draw.constants.begin() + 16 + row * 4);
+            }
+            frame.fsr_mask_sources->particle(draw);
+        }
+    }
     return recorded;
 }
 

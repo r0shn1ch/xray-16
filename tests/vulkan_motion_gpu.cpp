@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/MotionVectors.h"
+#include "src/Layers/xrRenderVK/FsrMaskPass.h"
 #include "src/Layers/xrRenderVK/ObjectVelocityPass.h"
 #include "src/Layers/xrRenderVK/LevelModels.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
@@ -689,6 +690,79 @@ int run_test(int argc, char** argv)
     }
     check(vkDeviceWaitIdle(vk.device));
     object_pass.destroy();
+    if (mode == "cutout")
+    {
+        FsrMaskPass mask;
+        if (!mask.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, image_pool, {}, VK_FORMAT_D32_SFLOAT,
+                {vk.depth_view}, vk.cutout_layout, {}, error))
+            throw std::runtime_error(error);
+        std::array<ParticleSpriteVertex, 6> sprites{};
+        for (size_t i = 0; i < sprites.size(); ++i)
+        {
+            auto& v = sprites[i];
+            v.position[0] = i % 3 == 1 ? 3.f : -1.f;
+            v.position[1] = i % 3 == 2 ? 3.f : -1.f;
+            v.position[2] = .75f;
+            v.baked[3] = i < 3 ? 128 : 64;
+        }
+        check(vkMapMemory(vk.device, vk.vertex_memory, 0, sizeof(sprites), 0, &mapped));
+        std::memcpy(mapped, sprites.data(), sizeof(sprites));
+        vkUnmapMemory(vk.device, vk.vertex_memory);
+        FsrMaskSources sources;
+        for (unsigned test = 0; test < 3; ++test)
+        {
+            sources.begin(true, true);
+            FsrMaskDraw draw(identity.data(), vk.cutout_set);
+            draw.vertices = vk.vertices;
+            draw.indices = vk.indices;
+            draw.count = 3;
+            // Shift into the opaque half of the two-texel sprite only for the first frame.
+            draw.constants[19] = test == 0 ? .75f : .25f;
+            if (test != 2)
+            {
+                sources.particle(draw);
+                draw.base = 3;
+                sources.particle(draw);
+            }
+            sources.seal();
+            check(vkResetCommandBuffer(vk.command, 0));
+            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            check(vkBeginCommandBuffer(vk.command, &begin));
+            if (!test)
+                image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+            image_barrier(vk.command, mask.image(0), VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+            if (!mask.record(vk.command, 0, sources))
+                throw std::runtime_error("FSR particle mask recording failed");
+            image_barrier(vk.command, mask.image(0), VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkBufferImageCopy copy{};
+            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            copy.imageExtent = {2, 2, 1};
+            vkCmdCopyImageToBuffer(vk.command, mask.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                vk.readback, 1, &copy);
+            check(vkEndCommandBuffer(vk.command));
+            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            submit.commandBufferCount = 1;
+            submit.pCommandBuffers = &vk.command;
+            check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+            check(vkQueueWaitIdle(vk.queue));
+            check(vkMapMemory(vk.device, vk.readback_memory, 0, 4, 0, &mapped));
+            const auto* pixels = static_cast<const uint8_t*>(mapped);
+            for (unsigned i = 0; i < 4; ++i)
+                if (pixels[i] != (i == 2 && !test ? 128 : 0))
+                    throw std::runtime_error("FSR mask coverage mismatch at pixel " + std::to_string(i) +
+                        " frame " + std::to_string(test) + " got " + std::to_string(pixels[i]));
+            vkUnmapMemory(vk.device, vk.readback_memory);
+        }
+    }
     const VkImage reused_image = motion.image(0);
     motion.set_view(identity.data(), identity.data());
     motion.commit_view();

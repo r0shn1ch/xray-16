@@ -105,8 +105,19 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
     float matrices[32];
     std::memcpy(matrices, mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, mvp, sizeof(float) * 16);
-    return found->second->record(frame, bindings_, buffers, material, camera_info, material_info,
-        descriptor, camera.bucket, matrices, error, scene);
+    if (!found->second->record(frame, bindings_, buffers, material, camera_info, material_info,
+            descriptor, camera.bucket, matrices, error, scene))
+        return false;
+    if (!hud && !gbuffer && !frame.reflection_capture && frame.fsr_mask_sources && frame.fsr_mask_sources->capturing())
+    {
+        FsrMaskDraw draw(mvp, material);
+        draw.particles = bindings_.set(descriptor);
+        draw.indirect = buffers.get(GpuParticleBuffers::DrawArguments).handle();
+        draw.indirect_offset = VkDeviceSize(camera.bucket) * sizeof(VkDrawIndirectCommand);
+        std::copy_n(constants + 32, 8, draw.constants.begin() + 16);
+        frame.fsr_mask_sources->particle(draw);
+    }
+    return true;
 }
 bool GpuParticleGraphics::record_velocity(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers,
     VkDescriptorSet material, const GpuParticleDrawParams& camera, const float* constants,

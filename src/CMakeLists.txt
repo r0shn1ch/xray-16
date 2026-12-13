@@ -295,6 +295,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_SOURCE_DIR}/tests/vulkan_motion_gpu.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/MotionVectors.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ObjectVelocityPass.cpp"
+            "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/FsrMaskPass.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/FrameImagePool.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/FrameImageGraph.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ImageStateTracker.cpp"

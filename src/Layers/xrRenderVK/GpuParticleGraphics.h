@@ -19,6 +19,7 @@ public:
         VkSampleCountFlagBits gbuffer_samples = VK_SAMPLE_COUNT_1_BIT,
         VkRenderPass velocity_render_pass = VK_NULL_HANDLE,
         VkDescriptorSetLayout gbuffer_layout = VK_NULL_HANDLE);
+    VkDescriptorSetLayout particle_layout() const { return bindings_.layout(); }
     bool begin_frame(uint32_t frame, std::string& error);
     bool record(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers,
         VkDescriptorSet material, const std::string& fragment, uint32_t blend, bool hud, bool gbuffer,
