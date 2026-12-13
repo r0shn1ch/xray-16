@@ -19,6 +19,7 @@ class ScenePass;
 class GameTextureFactory
 {
   public:
+    void prefetch_visible_mips(uint32_t frame);
     void report_mip_demand(uint32_t frame) const;
     void pin_material(VkDescriptorSet set);
     void visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed = false);
@@ -188,6 +189,7 @@ class GameTextureFactory
     {
         UploadedTexture texture;
         MipDemand demand;
+        uint32_t failed_mip{UINT32_MAX};
         std::string cache_key;
         std::string source_path;
         std::string quality_name;
@@ -214,6 +216,21 @@ class GameTextureFactory
         DeferredPass *material_pass{};
         ScenePass *ui_pass{};
     };
+    // A single outstanding read and copy bounds staging pressure. Never
+    // retain pointers to assets across background work or cache eviction.
+    struct MipTransfer
+    {
+        std::string key;
+        uint64_t generation{};
+        uint32_t first{};
+        UploadedTexture candidate;
+        VkExtent2D extent{};
+        bool ready{};
+    };
+    MipTransfer mip_transfer_;
+    std::unique_ptr<DdsDecodeWorker> mip_decoder_;
+    Asset* mip_wanted_{};
+    void discard_mip_transfer();
     struct LightmappedMaterial
     {
         VkDescriptorSet set{};

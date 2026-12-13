@@ -2767,7 +2767,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     const auto submitted = window_.frame().submission_serial();
     const bool publish_frame = status == FrameStatus::Presented && submitted != before_submission;
     if (publish_frame && render_world)
+    {
         hiz_.commit_history(hiz_dynamic_mask_recorded_);
+        textures_.prefetch_visible_mips(Device.dwFrame);
+    }
     else
     {
         level.discard_detail_interaction();

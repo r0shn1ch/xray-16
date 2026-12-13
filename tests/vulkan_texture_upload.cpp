@@ -138,6 +138,46 @@ int main() {
         for (auto& texture : textures)
             destroy_texture(device, vk, texture);
     }
+    for (bool workaround : {false, true})
+    {
+        auto vk = vk_mock::texture_dispatch();
+        vk.fence_after_copy = workaround;
+        vk.defer_fence_wait = true;
+        vk.get_fence_status = poll_copy;
+        vk.wait_for_fences = wait_batch;
+        waits = 0;
+        ImageStateTracker states;
+        std::vector<PendingTextureUpload> pending;
+        UploadedTexture live, replacement;
+        std::string error;
+        fence_status = VK_SUCCESS;
+        assert(upload_texture(device, queue, pool, memory, vk, data, live, pending, states, error));
+        collect_completed_uploads(device, pool, vk, pending);
+        const auto old_view = live.view;
+        auto finer = data;
+        finer.extent = {4,4,1};
+        finer.first_mip = 1;
+        finer.mip_levels = 2;
+        finer.pixels.resize(80);
+        finer.copies[0].imageExtent = finer.extent;
+        finer.copies.push_back(copy);
+        finer.copies.back().bufferOffset = 64;
+        finer.copies.back().imageSubresource.mipLevel = 1;
+        fence_status = VK_NOT_READY;
+        assert(upload_texture(device, queue, pool, memory, vk, finer, replacement, pending, states, error));
+        for (unsigned frame = 0; frame < 4; ++frame)
+        {
+            collect_completed_uploads(device, pool, vk, pending);
+            assert(!texture_ready_for_publication(replacement, pending, live.generation));
+            assert(live.view == old_view && live.mips.resident.first == 2 && pending.size() == 1);
+        }
+        fence_status = VK_SUCCESS;
+        collect_completed_uploads(device, pool, vk, pending);
+        assert(texture_ready_for_publication(replacement, pending, live.generation));
+        assert(replacement.mips.resident.first == 1 && replacement.mips.resident.end == 3 && !waits);
+        destroy_texture(device, vk, replacement);
+        destroy_texture(device, vk, live);
+    }
     for (bool reject_cached : {false, true})
     {
         reject_cached_staging = reject_cached;

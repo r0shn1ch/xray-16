@@ -73,10 +73,11 @@ public:
         return true;
     }
 
-    bool take(const std::string& key, Result& result)
+    bool take(const std::string& key, Result& result, bool wait = true)
     {
         std::unique_lock<std::mutex> lock(mutex_);
         if (state_ == State::Empty || job_.key != key) return false;
+        if (!wait && state_ != State::Ready) return false;
         changed_.wait(lock, [this] { return state_ == State::Ready; });
         result = std::move(result_);
         result_ = {};

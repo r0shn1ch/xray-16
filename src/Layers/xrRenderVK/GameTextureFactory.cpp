@@ -465,6 +465,117 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     return true;
 }
 
+void GameTextureFactory::discard_mip_transfer()
+{
+    auto& candidate = mip_transfer_.candidate;
+    if (candidate.image)
+    {
+        states_.forget_image(candidate.image);
+        // A cancelled prefetch must not stall the graphics queue. Transfer
+        // ownership to the pending copy until its fence has signalled.
+        for (auto& copy : pending_)
+            if (copy.matches(candidate))
+            {
+                copy.cancelled = std::exchange(candidate, {});
+                break;
+            }
+        if (candidate.image) destroy_texture(device_, dispatch_, candidate);
+    }
+    mip_transfer_ = {};
+}
+
+void GameTextureFactory::prefetch_visible_mips(uint32_t frame)
+{
+    auto* wanted = std::exchange(mip_wanted_, nullptr);
+    if (!device_ || dispatch_.device_lost || !dispatch_.get_fence_status) return;
+    auto& transfer = mip_transfer_;
+    if (transfer.generation)
+    {
+        const auto found = assets_.find(transfer.key);
+        auto* asset = found != assets_.end() && found->second.texture.generation == transfer.generation ?
+            &found->second : nullptr;
+        if (!transfer.candidate.image)
+        {
+            // Do not let speculative work enter upload_texture's blocking
+            // staging-budget path while required transfers are in flight.
+            if (!pending_.empty())
+            {
+                retire_completed_uploads();
+                if (dispatch_.device_lost || !pending_.empty()) return;
+            }
+            DdsDecodeWorker::Result result;
+            if (!mip_decoder_->take(transfer.key, result, false)) return;
+            if (!asset)
+            {
+                discard_mip_transfer();
+                return;
+            }
+            auto& decoded = result.texture;
+            const auto& chain = asset->texture.mips;
+            std::string error;
+            if (!result.ok || decoded.first_mip != transfer.first ||
+                decoded.source_width != chain.width || decoded.source_height != chain.height ||
+                decoded.first_mip + decoded.mip_levels != chain.resident.end ||
+                decoded.cube || decoded.volume || decoded.layers != 1)
+            {
+                asset->failed_mip = transfer.first;
+                discard_mip_transfer();
+                return;
+            }
+            apply_texture_color_space(decoded, asset->force_linear);
+            transfer.extent = {decoded.extent.width, decoded.extent.height};
+            if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, decoded, transfer.candidate,
+                    pending_, states_, error))
+            {
+                asset->failed_mip = transfer.first;
+                discard_mip_transfer();
+            }
+            return;
+        }
+        if (!asset)
+        {
+            discard_mip_transfer();
+            return;
+        }
+        if (!transfer.ready)
+        {
+            retire_completed_uploads();
+            transfer.ready = !dispatch_.device_lost &&
+                texture_ready_for_publication(transfer.candidate, pending_, transfer.generation);
+        }
+        return;
+    }
+
+    if (!wanted || wanted->demand.frame != frame || wanted->source_path.empty()) return;
+    const auto first = wanted->demand.prefetch_first(wanted->texture.mips);
+    if (first >= wanted->texture.mips.resident.first || first == wanted->failed_mip) return;
+    const int length = FS.file_length(wanted->source_path.c_str());
+    if (length <= 0 || !DdsDecodeWorker::fits(size_t(length)))
+    {
+        wanted->failed_mip = first;
+        return;
+    }
+    if (!mip_decoder_)
+    {
+        try { mip_decoder_ = std::make_unique<DdsDecodeWorker>(); }
+        catch (const std::system_error&) { return; }
+    }
+    IReader* reader = FS.r_open(wanted->source_path.c_str());
+    if (!reader)
+    {
+        wanted->failed_mip = first;
+        return;
+    }
+    std::shared_ptr<const void> bytes(reader->pointer(), [reader](const void*) mutable { FS.r_close(reader); });
+    if (mip_decoder_->submit({wanted->cache_key, std::move(bytes), reader->length(), bc_supported_,
+            wanted->maximum_dimension, first}))
+    {
+        transfer.key = wanted->cache_key;
+        transfer.generation = wanted->texture.generation;
+        transfer.first = first;
+    }
+}
+
 void GameTextureFactory::report_mip_demand(uint32_t frame) const
 {
     unsigned visible = 0, finer = 0, coarser = 0, pinned = 0;
@@ -513,6 +624,11 @@ void GameTextureFactory::visible_material(VkDescriptorSet set, uint32_t frame, u
         auto& asset = *binding.asset;
         asset.demand.include(asset.texture.mips, frame, pixels,
             fixed || !asset.quality_managed ? MipRole::Fixed : binding.role);
+        if (asset.texture.mips.resident.first <= asset.demand.quality.first) continue;
+        const auto first = asset.demand.prefetch_first(asset.texture.mips);
+        if (first < asset.texture.mips.resident.first && first != asset.failed_mip &&
+            (!mip_wanted_ || mip_wanted_->demand.frame != frame || asset.demand.pixels > mip_wanted_->demand.pixels))
+            mip_wanted_ = &asset;
     }
 }
 
@@ -1318,6 +1434,9 @@ void GameTextureFactory::evict_if_unused(const std::string &name)
     if (it == assets_.end() || it->second.material_refs || it->second.clamp_material_refs || it->second.lightmap_refs ||
         it->second.ui_refs || it->second.wrap_ui_refs || it->second.environment_refs)
         return;
+    if (mip_wanted_ == &it->second) mip_wanted_ = nullptr;
+    if (mip_transfer_.generation == it->second.texture.generation && mip_transfer_.candidate.image)
+        discard_mip_transfer();
     const auto retired = retire_texture_copy(device_, pool_, dispatch_, pending_, it->second.texture);
     R_ASSERT2(retired == VK_SUCCESS || retired == VK_ERROR_DEVICE_LOST,
               "Vulkan texture upload did not complete before release");
@@ -1588,6 +1707,9 @@ void GameTextureFactory::release_ui(VkDescriptorSet set, ScenePass &pass)
 void GameTextureFactory::destroy()
 {
     end_level_requests();
+    mip_wanted_ = nullptr;
+    mip_decoder_.reset();
+    discard_mip_transfer();
     if (device_)
     {
         R_ASSERT2(retirement_idle(), "Vulkan device did not become idle before texture factory shutdown");
@@ -1706,6 +1828,9 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
         error = "Vulkan asset reload needs idle frames and completed uploads";
         return false;
     }
+    mip_wanted_ = nullptr;
+    mip_decoder_.reset();
+    discard_mip_transfer();
     struct Staged
     {
         Asset *asset{};
@@ -1802,6 +1927,7 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
         // Transfer their ownership to the staged batch until all rebinds finish.
         std::swap(asset.texture, item.texture);
         asset.demand.reset(asset.texture.mips.resident);
+        asset.failed_mip = UINT32_MAX;
         asset.extent = {item.extent.width, item.extent.height};
         asset.layers = item.layers;
         asset.cube = item.cube;

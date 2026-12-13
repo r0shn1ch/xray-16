@@ -232,6 +232,39 @@ int main()
     assert(large_small.pixels.size()*15<large_full.pixels.size());
     assert(large_small.source_width == 1024 && large_small.source_height == 1024 && large_small.first_mip == 2);
     {
+        // The projected footprint will cross the current 256px level next
+        // frame. Start decoding before the current demand crosses that edge.
+        MipDemand demand;
+        demand.reset({0, 11});
+        const MipChain live{1024, 1024, {2, 11}};
+        demand.include(live, 100, 160, MipRole::Color);
+        assert(demand.prefetch_first(live) == 2);
+        demand.include(live, 101, 240, MipRole::Color);
+        assert(demand.requested.first == 2 && demand.prefetch_first(live) == 1);
+        DdsDecodeWorker worker;
+        const auto key = std::string("stone|generation=1");
+        auto bytes = std::shared_ptr<const void>(large_bytes.data(), [](const void*) {});
+        const auto job = DdsDecodeWorker::Job{key, bytes, large_bytes.size(), false, 0,
+            demand.prefetch_first(live)};
+        assert(worker.submit(job));
+        DdsDecodeWorker::Result ready;
+        assert(!worker.take("stone|generation=2", ready, false));
+        for (unsigned repeat = 0; repeat < 16; ++repeat)
+            assert(!worker.submit(job));
+        while (!worker.take(key, ready, false)) std::this_thread::yield();
+        assert(ready.ok && ready.texture.first_mip == 1 && ready.texture.mip_levels == 10);
+        assert(ready.texture.extent.width == 512 && large_small.extent.width == 256);
+        assert(!worker.take(key, ready, false));
+        demand.include(live, 103, 250, MipRole::Color);
+        assert(demand.prefetch_first(live) == 2);
+        demand.include(live, 104, 512, MipRole::Color);
+        assert(demand.prefetch_first(live) == 0);
+        demand.reset({1, 11});
+        demand.include(live, 105, 256, MipRole::Color);
+        demand.include(live, 106, UINT32_MAX, MipRole::Fixed);
+        assert(demand.prefetch_first(live) == 1);
+    }
+    {
         const MipChain chain{1024, 1024, {4, 11}};
         MipDemand demand;
         demand.reset({2, 11});

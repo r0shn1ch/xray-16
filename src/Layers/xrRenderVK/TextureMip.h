@@ -68,7 +68,7 @@ inline bool fixed_mip_source(std::string name, bool managed, bool atlas, bool vo
 struct MipDemand
 {
     MipRange quality{}, requested{};
-    uint32_t frame{}, pixels{};
+    uint32_t frame{}, pixels{}, previous_pixels{};
     uint8_t roles{};
     bool pinned{};
 
@@ -84,9 +84,22 @@ struct MipDemand
 
     void reset(MipRange allowed)
     {
-        frame = pixels = 0;
+        frame = pixels = previous_pixels = 0;
         roles = 0;
         quality = requested = allowed;
+    }
+
+    // Predict the next visible footprint only on consecutive frames. A
+    // newly visible or pinned asset still gets its full current request.
+    uint32_t prefetch_first(const MipChain& chain) const
+    {
+        auto first = requested.first;
+        if (!previous_pixels || pixels <= previous_pixels) return first;
+        const uint64_t predicted = uint64_t(pixels) + (pixels - previous_pixels);
+        const auto size = (std::max)(chain.width, chain.height);
+        while (first > quality.first && first < 32 && (size >> first) < predicted)
+            --first;
+        return first;
     }
 
     void include(const MipChain& chain, uint32_t stamp, uint32_t span, MipRole role)
@@ -94,6 +107,7 @@ struct MipDemand
         if (!span || quality.first >= quality.end) return;
         if (!roles || frame != stamp)
         {
+            previous_pixels = roles && stamp - frame == 1 ? pixels : 0;
             frame = stamp;
             roles = 0;
             pixels = 0;
