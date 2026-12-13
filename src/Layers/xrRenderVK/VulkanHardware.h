@@ -2,6 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@ struct HardwareDispatch
     PFN_vkGetPhysicalDeviceMemoryProperties get_memory_properties{};
     PFN_vkGetPhysicalDeviceFormatProperties get_format_properties{};
     PFN_vkGetPhysicalDeviceFeatures2KHR get_physical_features2{};
+    PFN_vkGetPhysicalDeviceMemoryProperties2KHR get_memory_properties2{};
 };
 
 // Advertised support only. Device extensions and features are enabled when a
@@ -30,6 +32,14 @@ struct RayTracingAvailability
     bool ray_tracing_pipeline{};
     bool vulkan11_dependencies{};
 };
+
+struct HeapBudget
+{
+    VkDeviceSize budget{}, usage{};
+    bool known() const { return budget != 0; }
+    VkDeviceSize available() const { return budget > usage ? budget - usage : 0; }
+};
+using MemoryBudget = std::array<HeapBudget, VK_MAX_MEMORY_HEAPS>;
 
 struct PhysicalDevice
 {
@@ -70,6 +80,8 @@ struct PhysicalDevice
     bool hdr_metadata{};
     bool diagnostic_checkpoints{};
     const char* store_none_extension{};
+    PFN_vkGetPhysicalDeviceMemoryProperties2KHR query_budget{};
+    MemoryBudget memory_budget() const;
 };
 
 struct FrameGenerationQueues

@@ -58,6 +58,28 @@ int64_t score_device(const VkPhysicalDeviceProperties &properties, uint64_t loca
 }
 } // namespace
 
+MemoryBudget PhysicalDevice::memory_budget() const
+{
+    MemoryBudget result{};
+    if (!handle || !query_budget || !memory.memoryHeapCount || memory.memoryHeapCount > result.size())
+        return result;
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    VkPhysicalDeviceMemoryProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+    properties.pNext = &budget;
+    query_budget(handle, &properties);
+    if (properties.memoryProperties.memoryHeapCount != memory.memoryHeapCount)
+        return result;
+    for (uint32_t i = 0; i < memory.memoryHeapCount; ++i)
+    {
+        const auto size = memory.memoryHeaps[i].size;
+        if (properties.memoryProperties.memoryHeaps[i].size != size || !budget.heapBudget[i] ||
+            budget.heapBudget[i] > size || budget.heapUsage[i] > size)
+            continue;
+        result[i] = {budget.heapBudget[i], budget.heapUsage[i]};
+    }
+    return result;
+}
+
 bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get,
                            const VkPhysicalDeviceProperties &properties, std::string &error)
 {
@@ -499,6 +521,10 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             candidate.draw_indirect_count_extension = supports_extension(extensions,
                 VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
             vk.get_memory_properties(device, &candidate.memory);
+            // Physical-device query only. Do not require a device extension
+            // or change device selection if budget reporting is unavailable.
+            if (supports_extension(extensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME))
+                candidate.query_budget = vk.get_memory_properties2;
             for (uint32_t heap = 0; heap < candidate.memory.memoryHeapCount; ++heap)
                 if (candidate.memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
                     candidate.local_memory_bytes += candidate.memory.memoryHeaps[heap].size;
