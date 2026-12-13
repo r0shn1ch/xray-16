@@ -1053,7 +1053,8 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         storage.stable_records = stable_records;
     }
     storage.material_revision = revision;
-    if (!deferred_.level_bindless_ready())
+    if (!deferred_.level_bindless_ready(level_bindless_records_layout_, storage.textures.capacity(),
+            storage.textures.sampler_capacity()))
     {
         GameShaderResource* vertex{};
         if (!shader_resources_.shader("vk\\level_bindless.vs", GameShaderStage::Vertex, "main", 0, vertex, error))
@@ -1068,7 +1069,8 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
             fragments[i] = fragment->module.handle();
         }
         if (!deferred_.initialize_level_bindless(storage.textures.layout(), level_bindless_records_layout_,
-                vertex->module.handle(), fragments, error, vertex_inputs::declared(vertex->reflection)))
+                vertex->module.handle(), fragments, error, vertex_inputs::declared(vertex->reflection),
+                storage.textures.capacity(), storage.textures.sampler_capacity()))
             return false;
     }
     if (level_bindless_cpu_records_.empty())
@@ -4006,6 +4008,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
                 buffer_upload_.buffer, error, false, image_pool, frame.distortion_render_pass(), depth_views))
             return false;
     }
+    // A previous optional pipeline failure belongs to the old surface.
+    level_bindless_failed_ = false;
     deferred_.rebind_compatible_render_passes(targets_.render_pass(), frame.render_pass(), sun_shadows_.render_pass(),
                                               local_shadows_.render_pass(), frame.overlay_render_pass(),
                                               rain_shadows_.render_pass());

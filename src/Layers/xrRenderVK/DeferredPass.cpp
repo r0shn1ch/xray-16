@@ -358,12 +358,26 @@ const std::array<DeferredPass::LevelBindlessVariant, 16> DeferredPass::level_bin
     {"vk\\level_detail_cutout_legacy_maps.ps", "vk\\level_bindless_lightmap_detail_alpha_test_legacy_surface_maps.ps", true},
 }};
 
+bool DeferredPass::level_bindless_ready(VkDescriptorSetLayout records, uint32_t images, uint32_t samplers) const
+{
+    const auto& key = level_pipeline_key_;
+    return level_bindless_layout_ && key.records == records && key.images == images && key.samplers == samplers &&
+        key.buffered == vk_.buffered_draws && key.samples == vk_.gbuffer_samples;
+}
+
 bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records,
     VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
-    uint32_t vertex_locations)
+    uint32_t vertex_locations, uint32_t images, uint32_t samplers)
 {
     if (level_bindless_layout_)
-        return true;
+    {
+        if (level_bindless_ready(records, images, samplers) && level_pipeline_key_.vertex == vertex &&
+            level_pipeline_key_.locations == vertex_locations && level_pipeline_key_.fragments == fragments)
+            return true;
+        // Never retire an in-flight pipeline from the command recording path.
+        error = "level pipeline layout or shader changed before scene rebuild";
+        return false;
+    }
     // Keep set 0 compatible when ordinary G-buffer geometry binds its material.
     const VkDescriptorSetLayout sets[]{material_layout_, records, textures};
     const VkPushConstantRange constants{game_stage_flags_, 0, vk_.buffered_draws ? 128u : 256u};
@@ -388,6 +402,8 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
             return false;
         }
     }
+    level_pipeline_key_ = {records, images, samplers, vk_.buffered_draws, vk_.gbuffer_samples,
+        vertex, vertex_locations, fragments};
     return true;
 }
 
@@ -400,6 +416,7 @@ void DeferredPass::release_level_bindless()
                 vk_.destroy_pipeline(device_, pipeline, nullptr);
         vk_.destroy_pipeline_layout(device_, level_bindless_layout_, nullptr);
     }
+    level_pipeline_key_ = {};
     level_bindless_pipelines_ = {};
     level_bindless_layout_ = {};
 }
@@ -1998,6 +2015,14 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
     }
     game_pipeline.material_descriptor_counts = stages.material_descriptor_counts;
     game_pipeline.omit_weather = omit_weather;
+    // Sparse mobile layouts still describe the same individual 2D textures.
+    // The level table does not represent descriptor arrays or cube maps.
+    game_pipeline.level_table_compatible = game_pipeline.material_image_layout_valid &&
+        std::none_of(stages.material_descriptor_counts.begin(), stages.material_descriptor_counts.end(),
+            [](uint32_t count) { return count > 1; }) &&
+        std::all_of(game_pipeline.material_images.begin(), game_pipeline.material_images.end(), [](const auto& image) {
+            return image.shape.dimension == ShaderImageDimension::TwoD && !image.shape.arrayed && !image.shape.multisampled;
+        });
     game_pipeline.weather_image_shapes = stages.weather_image_shapes;
     game_pipeline.weather_descriptor_counts = stages.weather_descriptor_counts;
     registry.emplace(std::move(key), std::move(game_pipeline));
@@ -2794,7 +2819,7 @@ bool DeferredPass::record_geometry(const FrameRecordingContext &frame, VkBuffer 
         return false;
     if (level_bindless_frame_ && pair && !indirect_commands &&
         !instances && instance_count == 1 && !normal_rows && !pair->specialization_hash &&
-        !pair->material_layout && pair->hull_name.empty() && pair->domain_name.empty() &&
+        pair->level_table_compatible && pair->hull_name.empty() && pair->domain_name.empty() &&
         pair->geometry_name.empty() && !frame.pass_begin_probe &&
         try_level_bindless(frame, vertices, indices, index_count, first_index, vertex_base, mvp,
             vertex_name, fragment_name, material_set, alpha_ref, terrain_scale, matrices))

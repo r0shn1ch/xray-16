@@ -193,8 +193,8 @@ class DeferredPass
     };
     bool initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records,
         VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
-        uint32_t vertex_locations = UINT32_MAX);
-    bool level_bindless_ready() const { return level_bindless_layout_ != VK_NULL_HANDLE; }
+        uint32_t vertex_locations, uint32_t images, uint32_t samplers);
+    bool level_bindless_ready(VkDescriptorSetLayout records, uint32_t images, uint32_t samplers) const;
     void release_level_bindless();
     uint64_t level_material_change() const { return level_material_change_; }
     bool level_bindless_slots_changed(const LevelBindlessSlots& slots) const;
@@ -598,6 +598,19 @@ class DeferredPass
         const char* vertex_name, const char* fragment_name, VkDescriptorSet material, float alpha_ref,
         float scale, const TextureMatrixSet* matrices, bool retry = true) const;
     LevelBindlessFrame* level_bindless_frame_{};
+    // Texture sets are recreated per page with identical bindings. Their
+    // handles can differ while the pipeline layout remains compatible.
+    struct LevelPipelineKey
+    {
+        VkDescriptorSetLayout records{};
+        uint32_t images{}, samplers{};
+        bool buffered{};
+        VkSampleCountFlagBits samples{};
+        VkShaderModule vertex{};
+        uint32_t locations{};
+        std::array<VkShaderModule, 16> fragments{};
+    };
+    LevelPipelineKey level_pipeline_key_{};
     VkPipelineLayout level_bindless_layout_{};
     std::array<VkPipeline, 16> level_bindless_pipelines_{};
     uint64_t level_material_change_{};
@@ -634,7 +647,7 @@ class DeferredPass
         std::array<ShaderImageShape, 6> weather_image_shapes{};
         std::array<uint32_t, 6> weather_descriptor_counts{};
         VkDescriptorSetLayout weather_layout{};
-        bool omit_weather{};
+        bool omit_weather{}, level_table_compatible{};
     };
     GamePipeline particle_gbuffer_{};
     mutable ShaderPairCache<GamePipeline> pipeline_lookup_cache_;

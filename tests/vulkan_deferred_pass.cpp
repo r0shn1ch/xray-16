@@ -33,7 +33,7 @@ template <typename T> T handle(uintptr_t value)
 }
 
 uint32_t pipeline_count{}, draw_count{}, descriptor_updates{}, descriptor_frees{};
-uint32_t optional_stage_count{};
+uint32_t optional_stage_count{}, level_creates{};
 VkSampleCountFlagBits expected_samples = VK_SAMPLE_COUNT_4_BIT;
 bool fail_scene_alpha_pipeline{};
 constexpr VkShaderStageFlags expected_game_stage_flags = VK_SHADER_STAGE_VERTEX_BIT |
@@ -109,9 +109,17 @@ void VKAPI_PTR destroy_layout(VkDevice, VkPipelineLayout, const VkAllocationCall
 {
 }
 
-VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache, uint32_t count, const VkGraphicsPipelineCreateInfo *info,
+VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache cache, uint32_t count, const VkGraphicsPipelineCreateInfo *info,
                                    const VkAllocationCallbacks *, VkPipeline *output)
 {
+    if (info->pStages[0].module == handle<VkShaderModule>(701))
+    {
+        assert(cache == handle<VkPipelineCache>(700));
+        assert(info->pMultisampleState->rasterizationSamples == expected_samples);
+        assert(info->pStages[1].module == handle<VkShaderModule>(702 + level_creates % 16));
+        *output = handle<VkPipeline>(800 + level_creates++);
+        return VK_SUCCESS;
+    }
     if (optional_stage_count)
     {
         assert(count == 1 && info->stageCount == optional_stage_count);
@@ -894,6 +902,7 @@ int main()
     assert(result && error.empty());
 
     ScenePassDispatch pass_dispatch{};
+    pass_dispatch.pipeline_cache = handle<VkPipelineCache>(700);
     pass_dispatch.game_stage_flags = expected_game_stage_flags;
     pass_dispatch.gbuffer_samples = VK_SAMPLE_COUNT_4_BIT;
     pass_dispatch.create_pipeline_layout = create_layout;
@@ -1586,6 +1595,20 @@ int main()
     deferred.release_pose_descriptor(pose);
     deferred.release_gbuffer(detail);
     deferred.release_forward_sets();
+    const auto records_layout = handle<VkDescriptorSetLayout>(650);
+    std::array<VkShaderModule, 16> level_modules{};
+    for (size_t i = 0; i < level_modules.size(); ++i)
+        level_modules[i] = handle<VkShaderModule>(702 + i);
+    const auto prepare_level = [&](uintptr_t textures, uint32_t images) {
+        return deferred.initialize_level_bindless(handle<VkDescriptorSetLayout>(textures), records_layout,
+            handle<VkShaderModule>(701), level_modules, error, UINT32_MAX, images, 8);
+    };
+    assert(prepare_level(651, 128) && prepare_level(652, 128) && level_creates == 16);
+    assert(!prepare_level(653, 64));
+    assert(!deferred.level_bindless_ready(records_layout, 128, 4));
+    std::swap(level_modules[0], level_modules[1]);
+    assert(!prepare_level(651, 128));
+    std::swap(level_modules[0], level_modules[1]);
     expected_samples = VK_SAMPLE_COUNT_2_BIT;
     const auto rebuild = [&] {
         return deferred.rebuild_scene_pipelines(handle<VkRenderPass>(10), handle<VkRenderPass>(11), expected_samples,
@@ -1597,7 +1620,11 @@ int main()
     fail_scene_alpha_pipeline = true;
     assert(!rebuild() && pipeline_destroys == destroyed_before_rebuild + 1);
     fail_scene_alpha_pipeline = false;
-    assert(rebuild() && pipeline_destroys == destroyed_before_rebuild + 7);
+    assert(deferred.level_bindless_ready(records_layout, 128, 8));
+    assert(rebuild() && pipeline_destroys == destroyed_before_rebuild + 7 + 16);
+    assert(!deferred.level_bindless_ready(records_layout, 128, 8));
+    assert(prepare_level(653, 64) && level_creates == 32);
+    deferred.release_level_bindless();
     const uint32_t reads_before_msaa_pipeline_rebuild = source_reads;
     assert(resources.rebuild_pipelines(deferred, error));
     assert(source_reads == reads_before_msaa_pipeline_rebuild);
