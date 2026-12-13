@@ -2567,6 +2567,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     const double upload_drain_ms = pending_uploads ? std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - upload_begin).count() : 0.;
     HiZFrameStatus hiz_status;
+    hiz_status.invalid_projection = !motion_.current_view_valid();
+    hiz_.begin_view(level.revision(), !hiz_status.invalid_projection && render_world);
     hiz_status.eligible = render_world && scene_visibility_ && level.has_cluster_visibility() && hiz_.ready();
     hiz_status.missing_history = !hiz_.history_valid() || !motion_.history_valid();
     hiz_status.unsafe_history = hiz_.history_valid() && !hiz_.previous_view_is_dynamic_safe();
@@ -2574,7 +2576,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         (motion_.ready() && motion_.format() != VK_FORMAT_R16G16B16A16_SFLOAT);
     hiz_status.missing_velocity = !motion_.ready() || !object_velocity_.ready() || !object_velocity_.lod_ready();
     const bool diagnose_mask = sample_cpu && render_world && scene_visibility_ && level.has_cluster_visibility();
-    if (hiz_status.can_build() || diagnose_mask)
+    if (diagnose_mask)
     {
         const bool gpu_particle_draw_active = gpu_particle_graphics_ && !gpu_particle_graphics_failed_;
         hiz_status.particle_depth = std::any_of(particle_draws_.begin(), particle_draws_.end(),
@@ -2588,6 +2590,9 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                         false, gpu_particle_draw_active);
             });
     }
+    // The velocity pass checks actual GPU particle coverage before reduction.
+    // Unknown bounds still reject the whole frame.
+    hiz_status.bounded = true;
     const auto depth_extent = window_.frame().extent();
     hiz_exclusions_.reset(depth_extent.width, depth_extent.height);
     if (hiz_status.can_build() || diagnose_mask)
@@ -2601,9 +2606,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 if (hiz_exclusions_.unknown)
                     break;
             }
-    const bool hiz_dynamic_mask_enabled = hiz_status.can_build();
+    hiz_status.bounded = !hiz_exclusions_.unknown;
+    const bool hiz_dynamic_mask_enabled = hiz_status.can_build() && hiz_status.bounded;
     hiz_dynamic_mask_recorded_ = hiz_dynamic_mask_enabled;
-    frame_.set_hiz_dynamic_mask_enabled(hiz_dynamic_mask_enabled);
+    frame_.set_hiz_dynamic_mask_enabled(hiz_dynamic_mask_enabled, &hiz_exclusions_);
     object_motion_vectors_needed_ = render_world && (temporal_.active() || fsr3_upscaler_.active() ||
         motion_blur_strength > 0.f || (ray_active && indirect_active));
     const bool camera_motion_needed = motion_.ready() &&
@@ -2723,13 +2729,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         if (diagnose_mask)
             Msg("[renderer-vulkan] hiz.frame frame=%u cull=%u built=%u unavailable=%u missing-history=%u "
                 "unsafe-history=%u unsupported-format=%u missing-velocity=%u incomplete-geometry=%u "
-                "particle-depth=%u particle-record-failed=%u level-rects=%zu unknown-bounds=%u",
+                "particle-depth=%u particle-record-failed=%u excluded-rects=%zu unknown-bounds=%u invalid-projection=%u",
                 Device.dwFrame, unsigned(hiz_status.can_cull()), unsigned(hiz_dynamic_mask_recorded_),
                 unsigned(!hiz_status.eligible), unsigned(hiz_status.missing_history), unsigned(hiz_status.unsafe_history),
                 unsigned(hiz_status.unsupported_format), unsigned(hiz_status.missing_velocity),
                 unsigned(hiz_status.incomplete_geometry), unsigned(hiz_status.particle_depth),
                 unsigned(hiz_dynamic_mask_enabled && !hiz_dynamic_mask_recorded_),
-                hiz_exclusions_.rectangles.size(), unsigned(hiz_exclusions_.unknown));
+                hiz_exclusions_.rectangles.size(), unsigned(hiz_exclusions_.unknown), unsigned(hiz_status.invalid_projection));
         Msg("[renderer-vulkan] frame.cpu frame=%u fence=%.3f acquire=%.3f record=%.3f submit=%.3f present=%.3f "
             "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-drain=%.3f "
             "object-motion=%d motion-vectors=%d hiz-mask=%d aa=%u upscaler=%u shafts=%s camera-motion=%d scene-grade=%d "

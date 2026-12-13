@@ -424,8 +424,14 @@ int main(int argc, char** argv)
 
     frame.extent = {65, 65};
     const FrameImageSharing hiz_sharing;
-    enum class DepthCase { Blocked, Gap, Invalid, Truncated };
-    for (const auto scenario : {DepthCase::Blocked, DepthCase::Gap, DepthCase::Invalid, DepthCase::Truncated})
+    enum class DepthCase { Blocked, Gap, Invalid, Truncated, Turn, Reveal };
+    constexpr float rotated[16]{
+        .8f, 0.f, -.6f, 0.f,
+        0.f, 1.f, 0.f, 0.f,
+        .6f, 0.f, .8f, 0.f,
+        0.f, 0.f, 0.f, 1.f};
+    for (const auto scenario : {DepthCase::Blocked, DepthCase::Gap, DepthCase::Invalid, DepthCase::Truncated,
+            DepthCase::Turn, DepthCase::Reveal})
     {
         const bool first_frame = scenario == DepthCase::Blocked;
         const bool truncated = scenario == DepthCase::Truncated;
@@ -464,8 +470,9 @@ int main(int argc, char** argv)
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 0, nullptr, 0, nullptr, 1, &hiz_barrier);
         require(visibility.record(frame, identity, sun_mvp, camera, 60.f, 64, error,
-            identity, hiz_image, truncated ? truncated_hiz.view : hiz_sampling.view,
-            hiz_sampling.sampler, &hiz_sharing, truncated ? 1u : hiz_levels, true), error);
+            scenario == DepthCase::Turn ? rotated : identity, hiz_image,
+            truncated ? truncated_hiz.view : hiz_sampling.view,
+            hiz_sampling.sampler, &hiz_sharing, truncated ? 1u : hiz_levels, scenario != DepthCase::Reveal), error);
         command_read.offset = 0;
         command_read.size = readback_bytes;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,

@@ -41,7 +41,11 @@ class DeferredFrame
     void set_hiz_pyramid(HiZPyramid* pyramid) { hiz_ = pyramid; }
     void set_motion_vectors(MotionVectors* vectors) { motion_ = vectors; }
     void set_camera_motion_enabled(bool enabled) { camera_motion_enabled_ = enabled; }
-    void set_hiz_dynamic_mask_enabled(bool enabled) { hiz_dynamic_mask_enabled_ = enabled; }
+    void set_hiz_dynamic_mask_enabled(bool enabled, const HiZExclusions* exclusions = nullptr)
+    {
+        hiz_dynamic_mask_enabled_ = enabled;
+        hiz_exclusions_ = enabled ? exclusions : nullptr;
+    }
     using VisibilityRecorder = void (*)(const FrameRecordingContext&, const GpuLevel&, const float (&)[16], void*);
     void set_visibility_recorder(VisibilityRecorder recorder, void* user)
     { visibility_ = recorder; visibility_data_ = user; }
@@ -93,6 +97,7 @@ class DeferredFrame
     MotionVectors* motion_{};
     bool camera_motion_enabled_{};
     bool hiz_dynamic_mask_enabled_{};
+    const HiZExclusions* hiz_exclusions_{};
     FrameCheckedRecorder object_velocity_{};
     void* object_velocity_data_{};
     void *light_grid_data_{};

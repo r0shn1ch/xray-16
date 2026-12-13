@@ -1228,7 +1228,7 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
         }
     }
     if (owner.hiz_dynamic_mask_recorded_ && (!owner.hiz_exclusions_.pending_particles.empty() ||
-        !owner.hiz_exclusions_.rectangles.empty() || owner.hiz_exclusions_.unknown))
+        owner.hiz_exclusions_.unknown))
     {
         owner.hiz_dynamic_mask_recorded_ = false;
         owner.frame_.set_hiz_dynamic_mask_enabled(false);

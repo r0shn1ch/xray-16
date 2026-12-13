@@ -132,6 +132,12 @@ int run_test(int argc, char** argv)
     }
     if (!status.can_cull())
         throw std::runtime_error("complete mask and history rejected");
+    status.incomplete_geometry = status.particle_depth = status.bounded = true;
+    if (!status.can_cull())
+        throw std::runtime_error("bounded partial history rejected");
+    status.invalid_projection = true;
+    if (status.can_cull() || status.can_build())
+        throw std::runtime_error("invalid projection accepted for partial history");
     // The 9x9 first mip crosses both workgroup edges in the paired reduction.
     constexpr VkExtent3D source_extent{19, 19, 1};
     constexpr size_t source_pixels = source_extent.width * source_extent.height;
@@ -394,6 +400,14 @@ int run_test(int argc, char** argv)
         submit.pCommandBuffers = &vk.command;
         check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
         pyramid.commit_history();
+        if (!pyramid.previous_view_is_dynamic_safe())
+            throw std::runtime_error("valid partial history not published");
+        if (iteration == 8 || iteration == 9)
+        {
+            pyramid.begin_view(1, iteration == 8);
+            if (pyramid.history_valid())
+                throw std::runtime_error("changed scene or invalid projection retained history");
+        }
         check(vkQueueWaitIdle(vk.queue));
         check(vkMapMemory(vk.device, vk.readback_memory, 0, mip_pixels * sizeof(float), 0, &mapped));
         const float* result = static_cast<const float*>(mapped);

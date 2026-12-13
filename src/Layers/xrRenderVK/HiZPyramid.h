@@ -12,9 +12,11 @@ struct HiZFrameStatus
     bool eligible{}, missing_history{}, unsafe_history{}, unsupported_format{};
     bool missing_velocity{}, incomplete_geometry{}, particle_depth{};
 
+    bool invalid_projection{}, bounded{};
     bool can_build() const
     {
-        return eligible && !unsupported_format && !missing_velocity && !incomplete_geometry && !particle_depth;
+        return eligible && !unsupported_format && !missing_velocity && !invalid_projection &&
+            (bounded || (!incomplete_geometry && !particle_depth));
     }
     bool can_cull() const { return can_build() && !missing_history && !unsafe_history; }
 };
@@ -49,6 +51,12 @@ public:
     VkSampler sampler() const { return sampler_; }
     bool history_valid() const { return history_valid_ && last_image_index_ < targets_.size(); }
     bool previous_view_is_dynamic_safe() const { return history_valid() && last_dynamic_safe_; }
+    void begin_view(uint64_t revision, bool valid_projection)
+    {
+        if (revision != view_revision_ || !valid_projection)
+            reset_history();
+        view_revision_ = revision;
+    }
     void reset_history()
     {
         history_valid_ = false;
@@ -101,6 +109,7 @@ private:
     uint32_t last_image_index_{UINT32_MAX};
     uint32_t pending_image_index_{UINT32_MAX};
     bool pending_dynamic_safe_{};
+    uint64_t view_revision_{};
     bool history_valid_{};
     bool unsupported_format_{};
     bool last_dynamic_safe_{};
