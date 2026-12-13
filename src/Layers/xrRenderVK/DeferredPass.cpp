@@ -362,16 +362,11 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
     VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
     uint32_t vertex_locations)
 {
-    if (vk_.buffered_draws)
-    {
-        error = "bindless level shaders require the native draw constant layout";
-        return false;
-    }
     if (level_bindless_layout_)
         return true;
     // Keep set 0 compatible when ordinary G-buffer geometry binds its material.
     const VkDescriptorSetLayout sets[]{material_layout_, records, textures};
-    const VkPushConstantRange constants{game_stage_flags_, 0, sizeof(float) * 64};
+    const VkPushConstantRange constants{game_stage_flags_, 0, vk_.buffered_draws ? 128u : 256u};
     VkPipelineLayoutCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     info.setLayoutCount = std::size(sets);
     info.pSetLayouts = sets;

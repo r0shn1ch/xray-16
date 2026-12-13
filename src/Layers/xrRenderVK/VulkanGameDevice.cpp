@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "VulkanGameDevice.h"
+#include "LevelBindlessLimits.h"
 #include "WeatherTextures.h"
 #include "VertexInputLocations.h"
 #include "xrEngine/AndroidRenderSize.h"
@@ -944,9 +945,8 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
     const auto& physical = window_.physical();
     constexpr uint32_t max_records = 8192;
     constexpr VkDeviceSize record_bytes = sizeof(DeferredPass::LevelBindlessMaterial) * max_records;
-    if (deferred_.draw_uniforms() || !window_.bindless_textures_enabled() || !physical.features.multiDrawIndirect ||
-        !physical.features.drawIndirectFirstInstance || slot >= level_bindless_storage_.size() ||
-        physical.properties.limits.maxStorageBufferRange < record_bytes)
+    if (slot >= level_bindless_storage_.size() || !supports_level_batch(physical.properties.limits,
+            physical.features, window_.bindless_textures_enabled(), record_bytes))
     {
         error = "device cannot record level bindless draws";
         return false;
@@ -966,27 +966,10 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
         properties.pNext = &limits;
         properties2(physical.handle, &properties);
-        const auto pool_budget = limits.maxUpdateAfterBindDescriptorsInAllPools / FrameContext::FramesInFlight;
-        constexpr auto legacy_descriptors = SurfaceMaterialTextureCount;
-        const auto sampler_limit = std::min(limits.maxDescriptorSetUpdateAfterBindSamplers,
-            limits.maxPerStageDescriptorUpdateAfterBindSamplers);
-        const auto image_limit = std::min(limits.maxDescriptorSetUpdateAfterBindSampledImages,
-            limits.maxPerStageDescriptorUpdateAfterBindSampledImages);
-        if (sampler_limit <= legacy_descriptors || image_limit <= legacy_descriptors)
-        {
-            error = "descriptor indexing limits cannot hold both material layouts";
-            return false;
-        }
-        level_bindless_sampler_capacity_ = std::min(16u, sampler_limit - legacy_descriptors);
-        const auto reserved = level_bindless_sampler_capacity_ + legacy_descriptors + 1u;
-        if (!level_bindless_sampler_capacity_ ||
-            std::min(pool_budget, limits.maxPerStageUpdateAfterBindResources) <= reserved)
-        {
-            error = "descriptor indexing limits cannot hold level resources";
-            return false;
-        }
-        level_bindless_image_capacity_ = std::min({8192u, pool_budget - reserved,
-            limits.maxPerStageUpdateAfterBindResources - reserved, image_limit - legacy_descriptors});
+        const auto capacity = level_bindless_limits(limits, deferred_.shared_material_descriptors(),
+            FrameContext::FramesInFlight);
+        level_bindless_sampler_capacity_ = capacity.samplers;
+        level_bindless_image_capacity_ = capacity.images;
         if (!level_bindless_image_capacity_)
         {
             error = "descriptor indexing limits cannot hold level images";

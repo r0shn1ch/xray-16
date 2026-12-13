@@ -448,6 +448,13 @@ class DeferredPass
     }
     const DrawUniformBinding* draw_uniforms() const { return vk_.buffered_draws ? &draw_binding_ : nullptr; }
     void configure_draw_uniforms(const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers);
+    uint32_t shared_material_descriptors() const
+    {
+        uint32_t count = 0;
+        for (auto n : base_material_counts_)
+            count += n;
+        return count;
+    }
     bool compact_materials() const { return base_material_counts_.back() == 0; }
     inline static constexpr uint32_t ParticleGbufferBindings[]{0, 2, 7, 8, 9, 10, 15, 16, 17, 18, 19, 36};
     bool prepare_particle_gbuffer();

@@ -227,4 +227,10 @@ int main() {
     assert(bindless(clipped) && level_table_binds == 3);
     clipped.command_buffer = h<VkCommandBuffer>(9);
     assert(bindless(clipped) && level_table_binds == 4);
+    cache.bind(vk, clipped, rain, layout, vertex, index, material);
+    DrawUniformBinding stream{};
+    stream.bind = [](const auto&, auto, auto set, const void*) { return set == 1; };
+    assert(cache.bind_draw(&stream, clipped, layout, 1));
+    assert(bindless(clipped) && level_table_binds == 5);
+    assert(!bindless(clipped) && level_table_binds == 5);
 }
