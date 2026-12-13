@@ -35,6 +35,7 @@ float Axis(const V3& v, int a) { return a == 0 ? v.x : (a == 1 ? v.y : v.z); }
 
 struct Tri {
     V3 v[3];
+    V3 lo, hi;
     float attr[3][kClusterAttrWeighted];
 };
 
@@ -86,6 +87,8 @@ void BuildSet(TriSet& set,
             set.bmin = Min3(set.bmin, t.v[k]);
             set.bmax = Max3(set.bmax, t.v[k]);
         }
+        t.lo = Min3(t.v[0], Min3(t.v[1], t.v[2]));
+        t.hi = Max3(t.v[0], Max3(t.v[1], t.v[2]));
         set.tris.push_back(t);
     }
 }
@@ -111,8 +114,8 @@ void BuildGrid(Grid& g, const TriSet& set)
     g.starts.assign(total + 1, 0);
 
     auto forEachCell = [&](const Tri& t, auto&& fn) {
-        V3 lo = Min3(t.v[0], Min3(t.v[1], t.v[2]));
-        V3 hi = Max3(t.v[0], Max3(t.v[1], t.v[2]));
+        const auto& lo = t.lo;
+        const auto& hi = t.hi;
         int c0[3], c1[3];
         for (int a = 0; a < 3; ++a) {
             c0[a] = CellCoord(g, Axis(lo, a), a);
@@ -186,7 +189,18 @@ struct QueryScratch {
     u32 stamp = 0;
 };
 
-float QuerySample(const Grid& g, const TriSet& target, const V3& p, const float* attr, u32 attrCount, QueryScratch& scratch)
+float AttributeErrorSquared(const Tri& t, const Candidate& cand, const float* attr, u32 attrCount)
+{
+    float sum = 0.0f;
+    for (u32 j = 0; j < attrCount; ++j) {
+        const float a = t.attr[0][j] * cand.bary[0] + t.attr[1][j] * cand.bary[1] + t.attr[2][j] * cand.bary[2];
+        const float d = a - attr[j];
+        sum += d * d;
+    }
+    return sum;
+}
+
+float QuerySample(const Grid& g, const TriSet& target, const V3& p, const float* attr, u32 attrCount, QueryScratch& scratch, float worst)
 {
     int c[3];
     for (int a = 0; a < 3; ++a)
@@ -197,7 +211,10 @@ float QuerySample(const Grid& g, const TriSet& target, const V3& p, const float*
         scratch.stamps.assign(target.tris.size(), 0);
         scratch.stamp = 0;
     }
-    scratch.stamp++;
+    if (++scratch.stamp == 0) {
+        std::fill(scratch.stamps.begin(), scratch.stamps.end(), 0);
+        ++scratch.stamp;
+    }
 
     const int maxRing = std::max(g.n[0], std::max(g.n[1], g.n[2]));
     float best = FLT_MAX;
@@ -228,12 +245,27 @@ float QuerySample(const Grid& g, const TriSet& target, const V3& p, const float*
                         if (scratch.stamps[ti] == scratch.stamp)
                             continue;
                         scratch.stamps[ti] = scratch.stamp;
+                        const Tri& tri = target.tris[ti];
+                        // Only triangles within the final tolerance band can
+                        // contribute. The current best can only decrease.
+                        const float limit = best + kCandidateTol;
+                        if (p.x < tri.lo.x - limit || p.x > tri.hi.x + limit ||
+                            p.y < tri.lo.y - limit || p.y > tri.hi.y + limit ||
+                            p.z < tri.lo.z - limit || p.z > tri.hi.z + limit)
+                            continue;
                         Candidate cand;
                         cand.tri = ti;
-                        const V3 q = ClosestPoint(p, target.tris[ti], cand.bary);
+                        const V3 q = ClosestPoint(p, tri, cand.bary);
                         const V3 d = Sub(p, q);
                         cand.dist = std::sqrt(Dot(d, d));
+                        if (cand.dist > limit) continue;
                         best = std::min(best, cand.dist);
+                        // A match inside tolerance survives even if another
+                        // triangle later attains distance zero. Neither error
+                        // can raise the running maximum in this case.
+                        if (cand.dist <= kCandidateTol && cand.dist <= worst &&
+                            std::sqrt(AttributeErrorSquared(tri, cand, attr, attrCount)) <= worst)
+                            return worst;
                         scratch.cands.push_back(cand);
                     }
                     if (r == 0)
@@ -252,12 +284,7 @@ float QuerySample(const Grid& g, const TriSet& target, const V3& p, const float*
         if (cand.dist > limit)
             continue;
         const Tri& t = target.tris[cand.tri];
-        float sum = 0.0f;
-        for (u32 j = 0; j < attrCount; ++j) {
-            const float a = t.attr[0][j] * cand.bary[0] + t.attr[1][j] * cand.bary[1] + t.attr[2][j] * cand.bary[2];
-            const float d = a - attr[j];
-            sum += d * d;
-        }
+        const float sum = AttributeErrorSquared(t, cand, attr, attrCount);
         bestAttr = std::min(bestAttr, sum);
     }
     return std::max(best, bestAttr == FLT_MAX ? 0.0f : std::sqrt(bestAttr));
@@ -278,7 +305,7 @@ float Deviate(const TriSet& query, const TriSet& target, const Grid& grid, float
                 float attr[kClusterAttrWeighted];
                 for (u32 k = 0; k < attrCount; ++k)
                     attr[k] = t.attr[0][k] * w + t.attr[1][k] * u + t.attr[2][k] * v;
-                worst = std::max(worst, QuerySample(grid, target, p, attr, attrCount, scratch));
+                worst = std::max(worst, QuerySample(grid, target, p, attr, attrCount, scratch, worst));
             }
         }
     }

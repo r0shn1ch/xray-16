@@ -1,6 +1,7 @@
 #include <vulkan/vulkan.h>
 
 #include "Layers/xrRenderVK/ClusterLodBuilder.h"
+#include "Layers/xrRenderVK/ClusterDeviation.h"
 #include "Layers/xrRenderVK/ClusterIndexStats.h"
 #include "Layers/xrRenderVK/ClusterLodSelection.h"
 
@@ -71,6 +72,21 @@ void verify_selection(const std::vector<uint32_t>& selected, const ClusterLodDat
 
 int main()
 {
+    {
+        // Coincident geometry with different attributes must not be pruned
+        // just because a zero-distance position was already found.
+        const float positions[]{0,0,0, 1,0,0, 0,1,0, 0,0,0, 1,0,0, 0,1,0};
+        float attributes[6 * kClusterAttrStride]{};
+        float weights[kClusterAttrWeighted]{1.f};
+        for (size_t i = 3; i < 6; ++i) attributes[i * kClusterAttrStride] = .5f;
+        const uint32_t first[]{0, 1, 2, 3, 4, 5};
+        const uint32_t reverse[]{3, 4, 5, 0, 1, 2};
+        float error = 0.f;
+        assert(ClusterMeshDeviation(positions, 3, attributes, kClusterAttrStride, weights,
+            kClusterAttrWeighted, first, 6, reverse, 6, error) && error == 0.f);
+        assert(ClusterMeshDeviation(positions, 3, attributes, kClusterAttrStride, weights,
+            kClusterAttrWeighted, first, 3, reverse, 3, error) && error == .5f);
+    }
     {
         ClusterPagePool pool(36);
         assert(pool.reserve(12) == 0);
