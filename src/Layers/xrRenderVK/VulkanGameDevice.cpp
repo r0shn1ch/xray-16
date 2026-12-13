@@ -3095,28 +3095,21 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
         });
         bool refit_tlas = false;
         ModelRayKey key;
+        ModelRayRecording recording;
         for (const auto* draw : draws)
         {
             VkTransformMatrixKHR world{};
             for (unsigned row = 0; row < 3; ++row)
                 for (unsigned column = 0; column < 4; ++column)
                     world.matrix[row][column] = draw->world[column * 4 + row];
-            RayGeometryBatch batch;
-            std::vector<TextureMatrixSet> matrices;
-            std::string issue;
-            bool updated = false;
             if (!draw->model->capture_ray_key(draw->skeleton, frame.frame_index, key)) continue;
-            if (!device.model_ray_preparer_(*draw->model, draw->skeleton, key,
-                    frame.command_buffer, world, batch, matrices, updated, issue))
-            {
-                if (Device.dwFrame % 300 == 0)
-                    Msg("! [renderer-vulkan] model ray preparation skipped: %s", issue.c_str());
-                continue;
-            }
-            if (batch.geometries.empty()) continue;
-            refit_tlas |= updated;
-            model_matrices.insert(model_matrices.end(), matrices.begin(), matrices.end());
-            batches.push_back(std::move(batch));
+            std::string issue;
+            if (!recording.append(key, world, batches, model_matrices, refit_tlas,
+                    [&](RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices, bool& updated) {
+                        return device.model_ray_preparer_(*draw->model, draw->skeleton, key,
+                            frame.command_buffer, world, batch, matrices, updated, issue);
+                    }) && Device.dwFrame % 300 == 0)
+                Msg("! [renderer-vulkan] model ray preparation skipped: %s", issue.c_str());
         }
         if (!model_matrices.empty())
         {

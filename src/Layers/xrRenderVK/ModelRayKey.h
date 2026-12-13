@@ -5,6 +5,8 @@
 #include <cstring>
 #include <functional>
 #include <vector>
+#include <unordered_map>
+#include <utility>
 
 namespace xray::render::vulkan
 {
@@ -46,5 +48,43 @@ struct ModelRayKey
             return value;
         }
     };
+};
+
+// Each recording owns its lookup. A hit copies immutable geometry metadata
+// into a fresh TLAS instance without touching vertex buffers or the BLAS.
+class ModelRayRecording
+{
+    struct Prepared { size_t batch, matrix, count; };
+    std::unordered_map<ModelRayKey, Prepared, ModelRayKey::Hash> prepared_;
+
+public:
+    template<class Transform, class Batch, class Matrix, class Prepare>
+    bool append(ModelRayKey& key, const Transform& world, std::vector<Batch>& batches,
+        std::vector<Matrix>& matrices, bool& refit, Prepare prepare)
+    {
+        const auto found = prepared_.find(key);
+        if (found != prepared_.end())
+        {
+            const auto& source = found->second;
+            auto batch = batches[source.batch];
+            batch.transform = world;
+            batches.push_back(std::move(batch));
+            for (size_t i = 0; i < source.count; ++i)
+                matrices.push_back(matrices[source.matrix + i]);
+            return true;
+        }
+
+        Batch batch;
+        std::vector<Matrix> material;
+        bool updated = false;
+        if (!prepare(batch, material, updated)) return false;
+        if (batch.geometries.empty()) return true;
+        batch.transform = world;
+        refit |= updated;
+        prepared_.emplace(std::move(key), Prepared{batches.size(), matrices.size(), material.size()});
+        matrices.insert(matrices.end(), material.begin(), material.end());
+        batches.push_back(std::move(batch));
+        return true;
+    }
 };
 }
