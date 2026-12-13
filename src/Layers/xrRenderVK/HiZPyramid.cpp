@@ -13,6 +13,43 @@ template <typename T> T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, 
 {
     return reinterpret_cast<T>(get(device, name));
 }
+// Keep the reduction within the Vulkan minimum push-constant capacity.
+// Merge overflow with the rectangle that adds the fewest unmasked pixels.
+struct ReductionOptions
+{
+    uint32_t dynamic{}, count{}, padding[2]{};
+    HiZExclusions::Rect rects[7]{};
+
+    void include(const HiZExclusions::Rect& rect)
+    {
+        if (count < std::size(rects))
+        {
+            rects[count++] = rect;
+            return;
+        }
+        const auto area = [](const HiZExclusions::Rect& r) {
+            return uint64_t(r[2] - r[0]) * (r[3] - r[1]);
+        };
+        uint64_t best = UINT64_MAX;
+        uint32_t target = 0;
+        HiZExclusions::Rect merged{};
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const auto& r = rects[i];
+            const HiZExclusions::Rect candidate{std::min(r[0], rect[0]), std::min(r[1], rect[1]),
+                std::max(r[2], rect[2]), std::max(r[3], rect[3])};
+            const auto extra = area(candidate) - area(r);
+            if (extra < best)
+            {
+                best = extra;
+                target = i;
+                merged = candidate;
+            }
+        }
+        rects[target] = merged;
+    }
+};
+static_assert(sizeof(ReductionOptions) == 128);
 uint32_t half(uint32_t size) { return std::max(1u, size / 2); }
 }
 
@@ -57,6 +94,7 @@ bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGe
     image_pool_ = image_pool;
     sharing_ = sharing ? *sharing : FrameImageSharing{};
     memory_ = memory;
+    source_extent_ = scene_extent;
     extent_ = {half(scene_extent.width), half(scene_extent.height)};
     for (VkExtent2D size = extent_;; size = {half(size.width), half(size.height)})
     {
@@ -108,7 +146,7 @@ bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGe
     VkPipelineLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     layout_info.setLayoutCount = 1;
     layout_info.pSetLayouts = &set_layout_;
-    const VkPushConstantRange push_range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(uint32_t)};
+    const VkPushConstantRange push_range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ReductionOptions)};
     layout_info.pushConstantRangeCount = 1;
     layout_info.pPushConstantRanges = &push_range;
     if (create_layout(device_, &layout_info, nullptr, &layout_) != VK_SUCCESS)
@@ -278,11 +316,27 @@ bool HiZPyramid::create_target(Target& target, std::string& error)
     return true;
 }
 
-bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_occluders, bool pair_reduction)
+bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_occluders, bool pair_reduction,
+    const HiZExclusions* exclusions)
 {
     pending_image_index_ = UINT32_MAX;
     recorded_dispatches_ = 0;
     if (!ready() || !frame.command_buffer || frame.image_index >= targets_.size()) return false;
+    ReductionOptions options{};
+    options.dynamic = reject_dynamic_occluders;
+    if (exclusions)
+    {
+        if (exclusions->unknown || !exclusions->pending_particles.empty() ||
+            exclusions->width != source_extent_.width || exclusions->height != source_extent_.height)
+            return false;
+        for (const auto& rect : exclusions->rectangles)
+        {
+            if (rect[0] >= rect[2] || rect[1] >= rect[3] ||
+                rect[2] > source_extent_.width || rect[3] > source_extent_.height)
+                return false;
+            options.include(rect);
+        }
+    }
     Target& target = targets_[frame.image_index];
     const bool use_generated_compute = frame.compute_command_buffer && frame.submission_graph &&
         frame.compute_submission_pass != FrameSubmissionGraph::InvalidPass &&
@@ -352,9 +406,9 @@ bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_
             bind_pipeline_(command, VK_PIPELINE_BIND_POINT_COMPUTE, pair ? pair_pipeline_ : pipeline_);
             bind_sets_(command, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1,
                 &target.sets[mip], 0, nullptr);
-            const uint32_t mask_dynamic = reject_dynamic_occluders && mip == 0 ? 1u : 0u;
+            const ReductionOptions empty{};
             push_constants_(command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                sizeof(mask_dynamic), &mask_dynamic);
+                sizeof(options), mip ? &empty : &options);
             dispatch_(command, (size.width + 7) / 8, (size.height + 7) / 8, 1);
             ++recorded_dispatches_;
             if (sample_graphics && mip + outputs == levels_)

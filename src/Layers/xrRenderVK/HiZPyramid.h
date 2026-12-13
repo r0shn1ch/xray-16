@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "HiZExclusions.h"
 #include <string>
 #include <vector>
 
@@ -36,7 +37,8 @@ public:
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images,
         VkPipelineCache cache, std::string& error, FrameImagePool* image_pool = nullptr,
         const FrameImageSharing* sharing = nullptr);
-    bool record(const FrameRecordingContext& frame, bool reject_dynamic_occluders, bool pair_reduction = false);
+    bool record(const FrameRecordingContext& frame, bool reject_dynamic_occluders, bool pair_reduction = false,
+        const HiZExclusions* exclusions = nullptr);
     uint32_t recorded_dispatches() const { return recorded_dispatches_; }
     void commit_history(bool dynamic_mask_recorded = true);
     VkImage image(uint32_t image_index) const;
@@ -71,7 +73,7 @@ private:
     };
     bool create_target(Target& target, std::string& error);
     VkDevice device_{};
-    VkExtent2D extent_{};
+    VkExtent2D source_extent_{}, extent_{};
     uint32_t levels_{};
     VkSampler sampler_{};
     VkDescriptorSetLayout set_layout_{};

@@ -300,7 +300,7 @@ int run_test(int argc, char** argv)
         !pyramid.view(0) || !pyramid.image(0))
         throw std::runtime_error("Hi-Z pyramid dimensions are wrong");
 
-    for (uint32_t iteration = 0; iteration < 8; ++iteration)
+    for (uint32_t iteration = 0; iteration < 12; ++iteration)
     {
         const uint32_t pattern = iteration / 2;
         const bool paired = iteration % 2 != 0;
@@ -313,6 +313,17 @@ int run_test(int argc, char** argv)
         for (auto& depth : previous)
             if (!std::isfinite(depth)) depth = 1.f;
         previous[masked_pixel] = 1.f;
+        HiZExclusions exclusions;
+        exclusions.reset(source_extent.width, source_extent.height);
+        if (pattern == 4)
+            exclusions.rectangles = {{2, 4, 5, 6}, {18, 18, 19, 19}};
+        if (pattern == 5)
+            for (uint32_t i = 0; i < 10; ++i)
+                exclusions.rectangles.push_back({i, 0, i + 1, 1});
+        for (const auto& rect : exclusions.rectangles)
+            for (auto y = rect[1]; y < rect[3]; ++y)
+                for (auto x = rect[0]; x < rect[2]; ++x)
+                    previous[y * source_extent.width + x] = 1.f;
         std::vector<float> expected;
         VkExtent3D previous_extent = source_extent;
         for (const auto extent : mip_extents)
@@ -351,7 +362,11 @@ int run_test(int argc, char** argv)
         FrameRecordingContext frame{};
         frame.command_buffer = vk.command;
         frame.command_queue_flags = selected_family_flags;
-        if (!pyramid.record(frame, true, paired)) throw std::runtime_error("Hi-Z record failed");
+        exclusions.unknown = true;
+        if (pyramid.record(frame, true, paired, &exclusions))
+            throw std::runtime_error("Hi-Z accepted unknown occluders");
+        exclusions.unknown = false;
+        if (!pyramid.record(frame, true, paired, &exclusions)) throw std::runtime_error("Hi-Z record failed");
         if (pyramid.recorded_dispatches() != (paired ? (pyramid.levels() + 1) / 2 : pyramid.levels()))
             throw std::runtime_error("Hi-Z dispatched the wrong reduction variant");
         barrier(vk.command, pyramid.image(0), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
