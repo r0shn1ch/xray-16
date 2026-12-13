@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "DeferredFrame.h"
-#include "OpaquePacket.h"
+#include "OpaqueSecondary.h"
+#include "xrCore/Threading/ParallelFor.hpp"
 #include <cstdlib>
 #include "FrameImageGraph.h"
 #include "ShadowStability.h"
@@ -25,17 +26,48 @@ bool opaque_packets_enabled()
     return value && std::strcmp(value, "1") == 0;
 }
 
-void replay_opaque_packet(DeferredPass& pass, ScenePassDispatch& vk, VkCommandBuffer command,
-    uint32_t order, const std::function<void()>& produce)
+bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTargets& targets,
+    const FrameRecordingContext& frame, FrameRecordingContext& geometry,
+    const std::function<void()>& produce, bool& secondary)
 {
+    geometry = frame;
+    geometry.render_pass = targets.render_pass();
+    geometry.framebuffer = targets.framebuffer(frame.image_index);
+    if (!geometry.render_pass || !geometry.framebuffer) return false;
+    std::vector<OpaquePacket> packets;
     pass.invalidate_geometry_cache();
-    OpaqueCapture capture(vk, order);
+    OpaqueCapture capture(vk, 0);
+    capture.collect(geometry, packets);
     produce();
     pass.invalidate_geometry_cache();
-    const auto packet = capture.finish();
-    packet.replay(command);
+    packets.push_back(capture.finish());
+    geometry.opaque_boundary = nullptr;
+    geometry.opaque_marker = nullptr;
+
+    OpaqueSecondary batch(packets, geometry);
+    const auto count = TaskScheduler ? batch.prepare() : 0u;
+    if (count)
+    {
+        xr_parallel_for(TaskRange<uint32_t>(0, count, 1), [&batch](const TaskRange<uint32_t>& range) {
+            for (auto index = range.begin(); index < range.end(); ++index)
+                batch.record(index);
+        });
+    }
+    secondary = batch.ready();
+    // Decide the subpass contents only after all jobs have joined. Failed
+    // allocations or recording errors can still use the same frozen draws.
+    if (!targets.begin(frame, geometry, true, secondary)) return false;
+    if (secondary)
+        batch.execute(frame.command_buffer);
+    else
+        for (const auto& packet : packets) packet.replay(frame.command_buffer);
     if (vulkan_diagnostic_sample(Device.dwFrame))
-        Msg("[renderer-vulkan] opaque.packet order=%u draws=%u", packet.order(), packet.draws());
+    {
+        Msg("[renderer-vulkan] opaque.secondary jobs=%u executed=%d", count, int(secondary));
+        for (const auto& packet : packets)
+            Msg("[renderer-vulkan] opaque.packet order=%u draws=%u", packet.order(), packet.draws());
+    }
+    return true;
 }
 
 FrameRecordingContext::ShadowLodView local_shadow_lod_view(const LocalLightUniform& light, uint32_t face)
@@ -775,25 +807,21 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             const bool combined = plan.workload && context.pass_->input_geometry_ready(
                 targets->combined_pass(plan.input, plan.workload), frame.image_index) &&
                 targets->begin_combined(recording_frame, geometry_frame, plan.input, plan.workload, true);
-            if (!combined && !targets->begin(recording_frame, geometry_frame, context.render_world_))
-            {
-                pass_error = "G-buffer geometry render pass could not begin";
-                return false;
-            }
             bool recorded = true;
             const auto first_draw = context.pass_->draw_calls();
             const auto first_triangle = context.pass_->triangles();
-            if (context.render_world_ && !frame.probe_mode(PassBeginProbeMode::GBufferClearOnly))
-            {
-                const bool packets = !frame.pass_begin_probe && opaque_packets_enabled();
-                uint32_t order = 0;
+            bool secondary = false;
+            const bool draw_world = context.render_world_ && !frame.probe_mode(PassBeginProbeMode::GBufferClearOnly);
+            const auto produce_geometry = [&] {
                 const auto record_packet = [&](auto&& produce) {
-                    if (packets)
-                        replay_opaque_packet(*context.pass_, context.pass_->vk_, command, order++, produce);
-                    else
-                        produce();
+                    if (geometry_frame.opaque_boundary)
+                    {
+                        context.pass_->invalidate_geometry_cache();
+                        geometry_frame.opaque_boundary();
+                    }
+                    produce();
                 };
-                record_packet([&] {
+                {
                     if (context.level_visuals_)
                         context.level_visuals_(geometry_frame, context.level_data_);
                     else
@@ -803,7 +831,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                             GeometryPhase::OpaqueAndAlphaTest);
                         geometry_frame.mark_pass(SampledPass::GBufferLevel, 1);
                     }
-                });
+                }
                 if (context.visibility_gbuffer_)
                 {
                     geometry_frame.mark_pass(SampledPass::GBufferVisibilityResolve, 0);
@@ -816,13 +844,31 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                     record_packet([&] { context.models_(geometry_frame, context.models_data_); });
                     geometry_frame.mark_pass(SampledPass::GBufferModels, 1);
                 }
+            };
+            if (!combined && draw_world && !frame.pass_begin_probe && opaque_packets_enabled())
+            {
+                if (!record_opaque_packets(*context.pass_, context.pass_->vk_, *targets,
+                        recording_frame, geometry_frame, produce_geometry, secondary))
+                {
+                    pass_error = "G-buffer packet render pass could not begin";
+                    return false;
+                }
+            }
+            else
+            {
+                if (!combined && !targets->begin(recording_frame, geometry_frame, context.render_world_))
+                {
+                    pass_error = "G-buffer geometry render pass could not begin";
+                    return false;
+                }
+                if (draw_world) produce_geometry();
             }
             if (frame.pass_begin_probe)
             {
                 frame.pass_begin_probe->geometry_draws = context.pass_->draw_calls() - first_draw;
                 frame.pass_begin_probe->geometry_triangles = context.pass_->triangles() - first_triangle;
             }
-            if (context.render_world_)
+            if (context.render_world_ && !secondary)
                 geometry_frame.mark_pass(SampledPass::GBufferStore, 0);
             const auto start = frame.pass_begin_probe ? std::chrono::steady_clock::now() :
                 std::chrono::steady_clock::time_point{};

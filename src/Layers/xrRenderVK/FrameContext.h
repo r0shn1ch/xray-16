@@ -281,6 +281,9 @@ struct FrameRecordingContext
             (top + float(rect.extent.height)) * scale_y - 1.f};
     }
 
+    void (*opaque_boundary)(){};
+    void (*opaque_marker)(const FrameRecordingContext&, SampledPass, uint32_t, VkPipelineStageFlagBits){};
+
     void mark_checkpoint(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE) const
     {
         if (!cmd_set_checkpoint)
@@ -294,6 +297,8 @@ struct FrameRecordingContext
     void mark_pass(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE,
         VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) const
     {
+        if (opaque_marker && !commands)
+            return opaque_marker(*this, pass, boundary, stage);
         mark_checkpoint(pass, boundary, commands);
         pass_timestamps[static_cast<size_t>(pass)].mark(commands ? commands : command_buffer, boundary, stage);
     }

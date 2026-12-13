@@ -17,6 +17,9 @@ struct OpaquePoolDispatch
     PFN_vkDestroyDescriptorPool destroy_sets{};
     PFN_vkResetDescriptorPool reset_sets{};
     PFN_vkAllocateDescriptorSets allocate_sets{};
+    PFN_vkBeginCommandBuffer begin{};
+    PFN_vkEndCommandBuffer end{};
+    PFN_vkCmdExecuteCommands execute{};
 };
 
 struct OpaqueReplayState
@@ -162,6 +165,7 @@ public:
         return worker && !worker->claimed_.exchange(true) ? worker : nullptr;
     }
 
+    const OpaquePoolDispatch& dispatch() const { return vk_; }
     void seal() { open_ = false; }
     void destroy()
     {

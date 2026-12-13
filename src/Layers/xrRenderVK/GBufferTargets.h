@@ -94,7 +94,11 @@ public:
         PFN_vkGetDeviceProcAddr get, const SunShadowTargets& sun, const SunShadowTargets& rain);
     void release_lighting(DeferredPass& pass);
     bool begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
-        bool sample_load = false) const;
+        bool sample_load = false, bool secondary = false) const;
+    VkFramebuffer framebuffer(uint32_t image) const
+    {
+        return image < targets_.size() ? targets_[image].framebuffer : VK_NULL_HANDLE;
+    }
     void end(VkCommandBuffer command) const;
     // Returns the render-pass attachments in declaration order: the three
     // multisampled colors and depth followed by their resolved attachments,
@@ -144,7 +148,7 @@ private:
         const FrameImageSharing* sharing, bool enable_pass_begin_probe,
         const GBufferCombineRequest* combine);
     bool begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
-        bool sample_load, bool combined) const;
+        bool sample_load, bool combined, bool secondary = false) const;
     static constexpr size_t MultisampledDepthAttachment = 3;
     struct Attachment
     {

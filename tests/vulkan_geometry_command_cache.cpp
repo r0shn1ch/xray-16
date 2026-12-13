@@ -1,5 +1,5 @@
 #include "src/Layers/xrRenderVK/GeometryCommandCache.h"
-#include "src/Layers/xrRenderVK/OpaquePacket.h"
+#include "src/Layers/xrRenderVK/OpaqueSecondary.h"
 #include <thread>
 #include <cassert>
 #include <chrono>
@@ -304,4 +304,69 @@ int main() {
     const auto no_draws = empty.finish();
     no_draws.replay(frame.command_buffer);
     assert(!no_draws.draws() && commands == before_empty);
+
+    // Finish recording in reverse order. The primary must still execute the
+    // original draw order, skipping empty leading and trailing packets.
+    OpaquePoolDispatch api{};
+    api.create = [](VkDevice, const VkCommandPoolCreateInfo*, const VkAllocationCallbacks*, VkCommandPool* out) {
+        static uintptr_t next = 100;
+        *out = h<VkCommandPool>(++next);
+        return VK_SUCCESS;
+    };
+    api.destroy = [](VkDevice, VkCommandPool, const VkAllocationCallbacks*) {};
+    api.reset = [](VkDevice, VkCommandPool, VkCommandPoolResetFlags) { return VK_SUCCESS; };
+    api.allocate = [](VkDevice, const VkCommandBufferAllocateInfo* info, VkCommandBuffer* out) {
+        assert(info->level == VK_COMMAND_BUFFER_LEVEL_SECONDARY);
+        *out = info->commandPool == h<VkCommandPool>(101) ? h<VkCommandBuffer>(201) : h<VkCommandBuffer>(202);
+        return VK_SUCCESS;
+    };
+    api.begin = [](VkCommandBuffer, const VkCommandBufferBeginInfo* begin) {
+        assert(begin->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT);
+        const auto& parent = *begin->pInheritanceInfo;
+        assert(parent.renderPass == h<VkRenderPass>(301) && parent.subpass == 0 &&
+            parent.framebuffer == h<VkFramebuffer>(302));
+        return VK_SUCCESS;
+    };
+    static bool fail_end{};
+    api.end = [](VkCommandBuffer) { return fail_end ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_SUCCESS; };
+    static unsigned executions{};
+    api.execute = [](VkCommandBuffer, uint32_t count, const VkCommandBuffer* cmds) {
+        assert(count == 2 && cmds[0] == h<VkCommandBuffer>(201) && cmds[1] == h<VkCommandBuffer>(202));
+        ++executions;
+    };
+    OpaqueFramePools pools;
+    FrameRecordingContext geometry{};
+    geometry.render_pass = h<VkRenderPass>(301);
+    geometry.framebuffer = h<VkFramebuffer>(302);
+    geometry.opaque_pools = &pools;
+    ScenePassDispatch draws_api{};
+    draws_api.cmd_draw = [](VkCommandBuffer cmd, uint32_t, uint32_t, uint32_t first, uint32_t) {
+        assert(cmd == h<VkCommandBuffer>(201 + first));
+    };
+    std::vector<OpaquePacket> packets;
+    OpaqueCapture group(draws_api, 0);
+    group.collect(geometry, packets);
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        geometry.opaque_boundary();
+        draws_api.cmd_draw(frame.command_buffer, 3, 1, i, 0);
+        geometry.opaque_boundary();
+    }
+    packets.push_back(group.finish());
+    geometry.opaque_boundary = nullptr;
+    geometry.opaque_marker = nullptr;
+    for (bool fail : {false, true})
+    {
+        pools.retire(h<VkDevice>(1), 0, api);
+        OpaqueSecondary batch(packets, geometry);
+        assert(batch.prepare() == 2);
+        fail_end = fail;
+        batch.record(1);
+        assert(!batch.ready());
+        batch.record(0);
+        assert(batch.ready() == !fail);
+        if (batch.ready()) batch.execute(frame.command_buffer);
+        pools.seal();
+    }
+    assert(executions == 1);
 }

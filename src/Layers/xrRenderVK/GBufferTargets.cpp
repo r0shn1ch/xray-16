@@ -391,13 +391,13 @@ bool GBufferTargets::begin_combined(const FrameRecordingContext& frame, FrameRec
 }
 
 bool GBufferTargets::begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
-    bool sample_load) const
+    bool sample_load, bool secondary) const
 {
-    return begin_pass(frame, geometry_frame, sample_load, false);
+    return begin_pass(frame, geometry_frame, sample_load, false, secondary);
 }
 
 bool GBufferTargets::begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
-    bool sample_load, bool combined) const
+    bool sample_load, bool combined, bool secondary) const
 {
     if (!pass_ || !frame.command_buffer || frame.image_index >= targets_.size() ||
         frame.extent.width != extent_.width || frame.extent.height != extent_.height) return false;
@@ -424,13 +424,14 @@ bool GBufferTargets::begin_pass(const FrameRecordingContext& frame, FrameRecordi
     }
     using Clock = std::chrono::steady_clock;
     const auto start = probe ? Clock::now() : Clock::time_point{};
-    vk_.cmd_begin_render_pass(frame.command_buffer, &info, VK_SUBPASS_CONTENTS_INLINE);
+    vk_.cmd_begin_render_pass(frame.command_buffer, &info,
+        secondary ? VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS : VK_SUBPASS_CONTENTS_INLINE);
     if (probe)
     {
         probe->gbuffer_begin_cpu_ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
         probe->gbuffer_explicit_clear = explicit_clear;
     }
-    if (sample_load)
+    if (sample_load && !secondary)
         frame.mark_pass(SampledPass::GBufferLoad, 1);
     if (explicit_clear)
     {

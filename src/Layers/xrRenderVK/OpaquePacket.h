@@ -23,7 +23,15 @@ class OpaquePacket
     struct Indirect { VkBuffer buffer; VkDeviceSize offset; VkBuffer counter; VkDeviceSize counter_offset;
         uint32_t count, stride; };
     struct Draw { uint32_t count, instances, first, base; };
-    using Command = std::variant<Pipeline, VkViewport, VkRect2D, Vertices, Indices, Sets, Push,
+    struct Marker
+    {
+        FrameRecordingContext::TimestampRange timestamp;
+        PFN_vkCmdSetCheckpointNV checkpoint;
+        uintptr_t tag;
+        uint32_t boundary;
+        VkPipelineStageFlagBits stage;
+    };
+    using Command = std::variant<Marker, Pipeline, VkViewport, VkRect2D, Vertices, Indices, Sets, Push,
         VkDrawIndexedIndirectCommand, Indirect, Draw>;
     std::vector<Command> commands_;
     std::vector<VkBuffer> vertices_;
@@ -48,13 +56,18 @@ public:
 
     void replay(VkCommandBuffer command, OpaqueReplayState& state) const
     {
-        if (!draws_) return;
         const auto& vk = dispatch_;
         constexpr auto graphics = VK_PIPELINE_BIND_POINT_GRAPHICS;
         for (const auto& entry : commands_)
             std::visit([&](const auto& op) {
                 using T = std::decay_t<decltype(op)>;
-                if constexpr (std::is_same_v<T, Pipeline>)
+                if constexpr (std::is_same_v<T, Marker>)
+                {
+                    if (op.checkpoint) op.checkpoint(command, reinterpret_cast<const void*>(op.tag));
+                    op.timestamp.mark(command, op.boundary, op.stage);
+                }
+                else if (!draws_) return;
+                else if constexpr (std::is_same_v<T, Pipeline>)
                 {
                     if (state.pipeline != op.value) vk.cmd_bind_pipeline(command, graphics, op.value);
                     state.pipeline = op.value;
@@ -98,6 +111,24 @@ class OpaqueCapture
 {
     using Packet = OpaquePacket;
     inline static thread_local Packet* active_{};
+    inline static thread_local std::vector<Packet>* output_{};
+
+    static void split()
+    {
+        const auto next = active_->order_ + 1;
+        const auto dispatch = active_->dispatch_;
+        output_->push_back(std::move(*active_));
+        *active_ = Packet(next, dispatch);
+    }
+    static void marker(const FrameRecordingContext& frame, FrameRecordingContext::SampledPass pass,
+        uint32_t boundary, VkPipelineStageFlagBits stage)
+    {
+        const auto& range = frame.pass_timestamps[static_cast<size_t>(pass)];
+        if (!range.pool && !frame.cmd_set_checkpoint) return;
+        const uintptr_t tag = (uintptr_t{frame.checkpoint_frame} << FrameRecordingContext::CheckpointPassBits) |
+            (static_cast<uintptr_t>(pass) * 2 + boundary);
+        active_->commands_.emplace_back(Packet::Marker{range, frame.cmd_set_checkpoint, tag, boundary, stage});
+    }
     ScenePassDispatch& vk_;
     Packet packet_;
 
@@ -174,6 +205,7 @@ class OpaqueCapture
         if (active_ != &packet_) return;
         vk_ = packet_.dispatch_;
         active_ = nullptr;
+        output_ = nullptr;
     }
 public:
     OpaqueCapture(ScenePassDispatch& vk, uint32_t order) : vk_(vk), packet_(order, vk)
@@ -191,6 +223,12 @@ public:
         if (vk.cmd_draw_indexed_indirect) vk.cmd_draw_indexed_indirect = indirect;
         if (vk.cmd_draw_indexed_indirect_count) vk.cmd_draw_indexed_indirect_count = indirect_count;
         if (vk.cmd_draw) vk.cmd_draw = draw;
+    }
+    void collect(FrameRecordingContext& frame, std::vector<Packet>& packets)
+    {
+        output_ = &packets;
+        frame.opaque_marker = marker;
+        frame.opaque_boundary = split;
     }
     OpaqueCapture(const OpaqueCapture&) = delete;
     ~OpaqueCapture() { restore(); }

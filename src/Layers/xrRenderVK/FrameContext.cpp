@@ -203,6 +203,9 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     XRAY_LOAD_DEVICE(cmd_blit_image, "vkCmdBlitImage");
     XRAY_LOAD_DEVICE(cmd_pipeline_barrier, "vkCmdPipelineBarrier");
     XRAY_LOAD_DEVICE(end_command_buffer, "vkEndCommandBuffer");
+    dispatch.opaque_pools.begin = dispatch.begin_command_buffer;
+    dispatch.opaque_pools.end = dispatch.end_command_buffer;
+    XRAY_LOAD_DEVICE(opaque_pools.execute, "vkCmdExecuteCommands");
     XRAY_LOAD_DEVICE(create_semaphore, "vkCreateSemaphore");
     XRAY_LOAD_DEVICE(destroy_semaphore, "vkDestroySemaphore");
     XRAY_LOAD_DEVICE(create_fence, "vkCreateFence");
