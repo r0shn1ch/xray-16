@@ -1846,6 +1846,15 @@ void VulkanGameDevice::queue_level_visual(uint32_t index, const float (&mvp)[16]
     level_draw_lookup_.emplace(index, level_draws_.size() - 1);
 }
 
+void VulkanGameDevice::reset_temporal_sampling()
+{
+    temporal_.reset_history();
+    fsr3_upscaler_.reset_history();
+    temporal_sample_index_ = 0;
+    history_.publish(HistorySource::Taa, 0);
+    history_.publish(HistorySource::Fsr, 0);
+}
+
 void VulkanGameDevice::begin_frame()
 {
     shadow_caster_bounds_.clear();
@@ -1860,9 +1869,7 @@ void VulkanGameDevice::begin_frame()
         std::isfinite(jitter_x) && std::isfinite(jitter_y);
     if (temporal_jitter_uses_fsr_ != fsr3_selected)
     {
-        temporal_sample_index_ = 0;
-        temporal_.reset_history();
-        fsr3_upscaler_.reset_history();
+        reset_temporal_sampling();
         temporal_jitter_uses_fsr_ = fsr3_selected;
     }
     temporal_jitter_active_ = fsr3_selected ||
@@ -2539,11 +2546,9 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     {
         motion_.reset_history();
         hiz_.reset_history();
-        temporal_.reset_history();
-        fsr3_upscaler_.reset_history();
         indirect_temporal_.reset_history();
         indirect_frames_.reset_reservoir_history();
-        temporal_sample_index_ = 0;
+        reset_temporal_sampling();
     }
     deferred_.set_forward_weather(render_world ? weather_set_ : VK_NULL_HANDLE);
     if (render_world && Device.dwFrame % 300 == 0)
@@ -2675,9 +2680,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         indirect_temporal_.reset_history();
         indirect_frames_.reset_reservoir_history();
         exposure_.reset_history();
-        temporal_.reset_history();
-        fsr3_upscaler_.reset_history();
-        temporal_sample_index_ = 0;
+        reset_temporal_sampling();
     };
     if (sample_cpu)
         window_.frame().sample_gpu_passes(Device.dwFrame, probe_mode);
@@ -2863,9 +2866,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         }
         else
         {
-            temporal_.reset_history();
-            fsr3_upscaler_.reset_history();
-            temporal_sample_index_ = 0;
+            reset_temporal_sampling();
         }
         // Graphics joins the scene and postprocess groups before final
         // submission. The next compute prepass waits on that joined value.
@@ -3807,7 +3808,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     exposure_.destroy();
     temporal_.destroy();
     fsr3_upscaler_.reset_for_reinitialize();
-    temporal_sample_index_ = 0;
+    reset_temporal_sampling();
     temporal_jitter_active_ = false;
     hiz_.destroy();
     object_velocity_.destroy();
@@ -4382,9 +4383,7 @@ bool VulkanGameDevice::prepare_for_reset(std::string &error)
     motion_.reset_history();
     object_motion_.reset();
     exposure_.reset_history();
-    temporal_.reset_history();
-    fsr3_upscaler_.reset_history();
-    temporal_sample_index_ = 0;
+    reset_temporal_sampling();
     ui_.setup_states();
     error.clear();
     return true;
@@ -4487,7 +4486,7 @@ void VulkanGameDevice::destroy()
     exposure_.destroy();
     temporal_.destroy();
     fsr3_upscaler_.destroy();
-    temporal_sample_index_ = 0;
+    reset_temporal_sampling();
     temporal_jitter_active_ = false;
     hiz_.destroy();
     object_velocity_.destroy();

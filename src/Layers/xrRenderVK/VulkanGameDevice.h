@@ -433,6 +433,7 @@ class VulkanGameDevice
     TemporalResolve temporal_;
     Fsr3Upscaler fsr3_upscaler_;
     std::array<float, 2> temporal_jitter_ndc_{};
+    void reset_temporal_sampling();
     uint32_t temporal_sample_index_{};
     bool temporal_jitter_active_{};
     bool temporal_jitter_uses_fsr_{};

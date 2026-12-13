@@ -693,6 +693,12 @@ int run_test(int argc, char** argv)
     motion.set_view(identity.data(), identity.data());
     motion.commit_view();
     if (!motion.history_valid()) throw std::runtime_error("valid camera history was not published");
+    auto turn = identity, inverse_turn = identity;
+    turn[0] = turn[10] = inverse_turn[0] = inverse_turn[10] = std::cos(.05f);
+    turn[2] = inverse_turn[8] = std::sin(.05f);
+    turn[8] = inverse_turn[2] = -turn[2];
+    motion.set_view(turn.data(), inverse_turn.data());
+    if (!motion.history_valid()) throw std::runtime_error("ordinary turn discarded camera history");
     auto forward = identity, forward_inverse = identity;
     forward[14] = -.2f;
     forward_inverse[14] = .2f;
