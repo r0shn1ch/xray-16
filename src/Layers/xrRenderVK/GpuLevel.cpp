@@ -3768,6 +3768,41 @@ bool GpuLevel::record_detail_velocity(const FrameRecordingContext& frame, const 
     return true;
 }
 
+void GpuLevel::collect_hiz_exclusions(size_t visual, const float* current, const float* previous,
+    float wind, HiZExclusions& exclusions) const
+{
+    const auto visit = [&](auto&& self, size_t index, unsigned depth) -> void {
+        if (exclusions.unknown || supports_dynamic_occluder_mask(index))
+            return;
+        if (depth > 512 || index >= visuals_.size() || index >= cull_bounds_.size() ||
+            index >= cull_wind_extents_.size() || !(cull_bounds_[index][3] > 0.f))
+        {
+            exclusions.unknown = true;
+            return;
+        }
+        const auto& node = visuals_[index];
+        if (node.mesh >= 0)
+        {
+            if (size_t(node.mesh) >= meshes_.size())
+            {
+                exclusions.unknown = true;
+                return;
+            }
+            const auto& mesh = meshes_[node.mesh];
+            if (mesh.secondary_opaque && (mesh.mode == SurfaceMode::Opaque || mesh.mode == SurfaceMode::AlphaTest))
+            {
+                const auto& sphere = cull_bounds_[index];
+                exclusions.include(sphere.data(), wind_expanded_radius(sphere[3], cull_wind_extents_[index], wind),
+                    current, previous);
+                return; // Hierarchy bounds already include all children.
+            }
+        }
+        for (const auto child : node.children)
+            self(self, child, depth + 1);
+    };
+    visit(visit, visual, 0);
+}
+
 bool GpuLevel::supports_dynamic_occluder_mask(size_t index) const
 {
     return index < visual_phases_.size() && !(visual_phases_[index] & IncompleteOccluderMask);

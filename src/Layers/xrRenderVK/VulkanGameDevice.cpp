@@ -2588,12 +2588,18 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                         false, gpu_particle_draw_active);
             });
     }
+    const auto depth_extent = window_.frame().extent();
+    hiz_exclusions_.reset(depth_extent.width, depth_extent.height);
     if (hiz_status.can_build() || diagnose_mask)
         for (const LevelDraw& draw : level_draws_)
             if (!draw.hud && !level.supports_dynamic_occluder_mask(draw.index))
             {
                 hiz_status.incomplete_geometry = true;
-                break;
+                level.collect_hiz_exclusions(draw.index, draw.mvp.data(),
+                    draw.has_previous_mvp ? draw.previous_mvp.data() : nullptr,
+                    deferred_.tree_wind_amplitude(), hiz_exclusions_);
+                if (hiz_exclusions_.unknown)
+                    break;
             }
     const bool hiz_dynamic_mask_enabled = hiz_status.can_build();
     hiz_dynamic_mask_recorded_ = hiz_dynamic_mask_enabled;
@@ -2717,12 +2723,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         if (diagnose_mask)
             Msg("[renderer-vulkan] hiz.frame frame=%u cull=%u built=%u unavailable=%u missing-history=%u "
                 "unsafe-history=%u unsupported-format=%u missing-velocity=%u incomplete-geometry=%u "
-                "particle-depth=%u particle-record-failed=%u",
+                "particle-depth=%u particle-record-failed=%u level-rects=%zu unknown-bounds=%u",
                 Device.dwFrame, unsigned(hiz_status.can_cull()), unsigned(hiz_dynamic_mask_recorded_),
                 unsigned(!hiz_status.eligible), unsigned(hiz_status.missing_history), unsigned(hiz_status.unsafe_history),
                 unsigned(hiz_status.unsupported_format), unsigned(hiz_status.missing_velocity),
                 unsigned(hiz_status.incomplete_geometry), unsigned(hiz_status.particle_depth),
-                unsigned(hiz_dynamic_mask_enabled && !hiz_dynamic_mask_recorded_));
+                unsigned(hiz_dynamic_mask_enabled && !hiz_dynamic_mask_recorded_),
+                hiz_exclusions_.rectangles.size(), unsigned(hiz_exclusions_.unknown));
         Msg("[renderer-vulkan] frame.cpu frame=%u fence=%.3f acquire=%.3f record=%.3f submit=%.3f present=%.3f "
             "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-drain=%.3f "
             "object-motion=%d motion-vectors=%d hiz-mask=%d aa=%u upscaler=%u shafts=%s camera-motion=%d scene-grade=%d "

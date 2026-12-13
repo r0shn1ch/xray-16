@@ -197,6 +197,7 @@ target_sources(xrRenderVK PRIVATE
     LightGrid.h
     LightGridShaders.h
     HiZPyramid.cpp
+    HiZExclusions.h
     HiZPyramid.h
     HiZShaders.h
     smoke/hiz_build.comp
