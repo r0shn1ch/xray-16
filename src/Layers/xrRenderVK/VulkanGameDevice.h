@@ -450,6 +450,7 @@ class VulkanGameDevice
     void record_sky_probe_slice(const FrameRecordingContext& frame, const LevelRayScene& scene);
     RayDeviceData ray_device_;
     FrameRayScenes model_ray_scenes_;
+    uint32_t recorded_ray_slot_{UINT32_MAX};
     ModelRayPreparer model_ray_preparer_;
     static bool record_ray_visibility(const FrameRecordingContext& frame, const GpuLevel& level,
         const SunShadowUniform& shadow, const DeferredLight& light, void* user);

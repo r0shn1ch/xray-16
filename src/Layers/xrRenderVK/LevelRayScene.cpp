@@ -408,6 +408,24 @@ bool LevelRayScene::write_texture_transforms(uint32_t slot,
         transforms.size() * sizeof(transforms[0]), error);
 }
 
+bool FrameRayScenes::Slot::live() const
+{
+    return valid && std::none_of(owners.begin(), owners.end(), [](const auto& owner) { return owner.expired(); });
+}
+
+void FrameRayScenes::invalidate(uint32_t index)
+{
+    if (index < slots_.size()) slots_[index].valid = false;
+}
+
+void FrameRayScenes::complete(uint32_t index)
+{
+    if (index >= slots_.size()) return;
+    auto& frame = slots_[index];
+    frame.leases.clear();
+    if (!frame.live() && frame.scene.handle()) discard(index);
+}
+
 bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkCommandBuffer command,
     VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferUploadDispatch& upload, std::vector<PendingBufferUpload>& pending,
@@ -423,7 +441,26 @@ bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkComman
     std::vector<VkTransformMatrixKHR> transforms;
     transforms.reserve(batches.size());
     for (const auto& batch : batches) transforms.push_back(batch.transform);
-    if (!frame.valid || frame.revision != topology_revision)
+    // A recycled device address alone cannot identify a previous BLAS.
+    bool rebuild = !frame.live() || frame.revision != topology_revision;
+    size_t owner_index = 0;
+    for (const auto& batch : batches)
+    {
+        if (!batch.external_owner) continue;
+        if (owner_index >= frame.owners.size() || frame.owners[owner_index].lock() != batch.external_owner)
+            rebuild = true;
+        ++owner_index;
+    }
+    rebuild |= owner_index != frame.owners.size();
+    if (rebuild) frame.owners.clear();
+    frame.leases.clear();
+    for (const auto& batch : batches)
+    {
+        if (!batch.external_owner) continue;
+        frame.leases.push_back(batch.external_owner);
+        if (rebuild) frame.owners.push_back(batch.external_owner);
+    }
+    if (rebuild)
     {
         frame.valid = false;
         if (!frame.scene.build(device, queue, pool, memory, upload, pending, batches, dispatch, properties, error, true))
@@ -445,7 +482,8 @@ bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkComman
         changed |= std::memcmp(&transforms[i], &frame.transforms[i], sizeof(transforms[i])) != 0;
     if (changed || force_update)
     {
-        if (!frame.scene.record_transform_update(command, transforms, error)) return false;
+        if (!frame.scene.record_transform_update(command, transforms, error))
+        { frame.valid = false; return false; }
         frame.transforms = std::move(transforms);
     }
     error.clear();
@@ -454,7 +492,7 @@ bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkComman
 
 const LevelRayScene* FrameRayScenes::scene(uint32_t slot) const
 {
-    return slot < slots_.size() && slots_[slot].valid ? &slots_[slot].scene : nullptr;
+    return slot < slots_.size() && slots_[slot].live() ? &slots_[slot].scene : nullptr;
 }
 
 void FrameRayScenes::discard(uint32_t index)
@@ -463,6 +501,8 @@ void FrameRayScenes::discard(uint32_t index)
     auto& slot = slots_[index];
     slot.scene.destroy();
     slot.transforms.clear();
+    slot.leases.clear();
+    slot.owners.clear();
     slot.valid = false;
     slot.revision = 0;
 }

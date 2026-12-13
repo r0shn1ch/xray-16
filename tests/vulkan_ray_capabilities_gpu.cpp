@@ -1717,6 +1717,8 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         FrameRayScenes frame_scenes;
         auto frame_batches = bump_batches;
         frame_batches[0].external_blas = level_scene.batch_blas_address(0);
+        frame_batches[0].external_owner = std::make_shared<int>(1);
+        std::weak_ptr<void> owner = frame_batches[0].external_owner;
         if (vkResetFences(device, 1, &fence) != VK_SUCCESS ||
             vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
             vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
@@ -1751,6 +1753,17 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !frame_scenes.scene(1)->hit_batch_buffer().read(0, second_slot, sizeof(second_slot), error) ||
             std::abs(second_slot[2].row2[3] - .5f) > .001f)
         { error = "frame ray scene slots were not independent"; break; }
+        frame_batches[0].external_owner.reset();
+        frame_scenes.invalidate(0);
+        if (frame_scenes.scene(0) || !frame_scenes.scene(1) || owner.expired())
+        { error = "invalidated ray recording released submitted geometry"; break; }
+        frame_scenes.complete(0);
+        if (owner.expired() || !frame_scenes.scene(1))
+        { error = "first fence released another slot's geometry"; break; }
+        frame_scenes.complete(1);
+        if (!owner.expired() || frame_scenes.scene(1))
+        { error = "last fence left a stale BLAS reference"; break; }
+        std::cout << "Per-slot ray ownership and aborted recording passed\n";
         frame_scenes.destroy();
         RayGeometryBatch deform_batch;
         deform_batch.external_blas = blas.address();

@@ -237,6 +237,7 @@ void VulkanGameDevice::collect_retired(uint32_t slot)
 {
     textures_.set_retirement_safe(true);
     retired_.complete(slot);
+    if (ray_device_.valid) model_ray_scenes_.complete(slot);
     textures_.set_retirement_safe(false);
 }
 bool VulkanGameDevice::wait_idle()
@@ -252,6 +253,8 @@ bool VulkanGameDevice::wait_idle()
         }
     textures_.set_retirement_safe(true);
     retired_.drain();
+    if (ray_device_.valid)
+        for (uint32_t slot = 0; slot < LevelRayScene::FrameSlots; ++slot) model_ray_scenes_.complete(slot);
     textures_.set_retirement_safe(false);
     return true;
 }
@@ -2785,6 +2788,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     frame_.set_hud_depth_recorder(hud_projection_ ? record_hud_depth : nullptr);
     fsr3_upscaler_.begin_mask_sources();
     const auto before_submission = window_.frame().submission_serial();
+    recorded_ray_slot_ = UINT32_MAX;
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,
                        record_hud, this, record_models, this, record_transparent, this,
                        scene_visibility_ ? record_level_visuals : nullptr, this, render_world, clear_target,
@@ -2799,6 +2803,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                        grade_display ? record_display_grade : nullptr, this,
                        validate_frame_recording, this))
     {
+        if (recorded_ray_slot_ != UINT32_MAX) model_ray_scenes_.invalidate(recorded_ray_slot_);
         discard_frame_history();
         level.discard_detail_generation();
         smoke_recorded_ = {};
@@ -2826,6 +2831,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     }
     const auto submitted = window_.frame().submission_serial();
     const bool publish_frame = status == FrameStatus::Presented && submitted != before_submission;
+    if (recorded_ray_slot_ != UINT32_MAX && submitted == before_submission)
+        model_ray_scenes_.invalidate(recorded_ray_slot_);
     if (publish_frame && render_world)
     {
         hiz_.commit_history(hiz_dynamic_mask_recorded_);
@@ -3153,6 +3160,7 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
             if (ray.valid)
             {
                 std::vector<PendingBufferUpload> pending;
+                device.recorded_ray_slot_ = frame.frame_index;
                 if (device.model_ray_scenes_.prepare(frame.frame_index, revision, frame.command_buffer,
                         window.device(), window.queue(), window.frame().command_pool(), window.physical().memory,
                         device.buffer_upload_, pending, batches, ray.dispatch, ray.acceleration, error, refit_tlas))

@@ -2372,6 +2372,8 @@ bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* sk
     if (!acquire_model_ray_materials(*geometry, slots, error) ||
         !make_model_ray_batch(address, transform, *geometry, slots, batch, error))
         return false;
+    batch.external_owner = model.ray_owner(skeleton, key.slot);
+    if (!batch.external_owner) { error = "model BLAS owner unavailable"; return false; }
     matrices.clear();
     for (const auto& mesh : *geometry) matrices.push_back(mesh.texture_matrices);
     return true;

@@ -101,6 +101,13 @@ class GpuModel
         const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
         VkDeviceAddress& address, const std::vector<RayModelGeometry>*& geometry,
         bool& recorded_update, std::string& error, const ModelRayKey* captured = nullptr);
+    std::shared_ptr<void> ray_owner(const IKinematics* skeleton, uint32_t slot) const
+    {
+        if (!skeleton) return ray_blas_;
+        const auto found = ray_skin_.find(skeleton);
+        if (found == ray_skin_.end() || slot >= found->second.size()) return {};
+        return found->second[slot];
+    }
     VkDeviceAddress static_ray_blas_address() const { return ray_blas_ ? ray_blas_->address() : 0; }
     const std::vector<RayModelGeometry>& static_ray_geometry() const { return ray_geometry_; }
     bool has_transparent_priority(uint8_t priority) const;
@@ -125,8 +132,9 @@ class GpuModel
         }
         for (const auto& [instance, frames] : ray_skin_)
             for (const auto& frame : frames)
-                for (const auto& buffer : frame.vertices)
-                    bytes += buffer.size();
+                if (frame)
+                    for (const auto& buffer : frame->vertices)
+                        bytes += buffer.size();
         return bytes;
     }
     void release_instance(const IKinematics *skeleton); // Caller waits for submitted frames first.
@@ -205,7 +213,7 @@ class GpuModel
     std::vector<PendingBufferUpload> pending_;
     std::vector<Mesh> meshes_;
     PFN_vkGetBufferDeviceAddress ray_address_{};
-    std::unique_ptr<AccelerationStructure> ray_blas_;
+    std::shared_ptr<AccelerationStructure> ray_blas_;
     std::vector<RayModelGeometry> ray_geometry_;
     struct RaySkinSlot
     {
@@ -213,6 +221,6 @@ class GpuModel
         std::vector<RayModelGeometry> geometry;
         std::unique_ptr<AccelerationStructure> blas;
     };
-    std::unordered_map<const IKinematics*, std::array<RaySkinSlot, FrameContext::FramesInFlight>> ray_skin_;
+    std::unordered_map<const IKinematics*, std::array<std::shared_ptr<RaySkinSlot>, FrameContext::FramesInFlight>> ray_skin_;
 };
 } // namespace xray::render::vulkan
