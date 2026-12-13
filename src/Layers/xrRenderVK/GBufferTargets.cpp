@@ -175,16 +175,21 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
     sharing_ = sharing ? *sharing : FrameImageSharing{};
     samples_ = msaa ? msaa->samples : VK_SAMPLE_COUNT_1_BIT;
     const bool multisampled = samples_ != VK_SAMPLE_COUNT_1_BIT;
-    if (!(multisampled ? create_msaa_gbuffer_render_pass(device, color, color, color, depth_format, samples_,
-            msaa->depth_resolve, msaa->stencil_resolve, msaa->create_render_pass, pass_, error) :
-            create_gbuffer_render_pass(device, color, color, color, depth_format, vk_, pass_, error)))
+    GBufferPassKey key{{color, color, color, depth_format}, samples_};
+    if (multisampled)
+    {
+        key.depth = msaa->depth_resolve;
+        key.stencil = msaa->stencil_resolve;
+    }
+    if (!passes_.acquire(device, vk_, multisampled ? msaa->create_render_pass : nullptr,
+            key, nullptr, pass_, error))
     {
         destroy();
         return false;
     }
+    key.load = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     if (enable_pass_begin_probe && !multisampled && vk_.cmd_clear_attachments &&
-        !create_gbuffer_render_pass(device, color, color, color, depth_format, vk_, explicit_clear_pass_,
-            error, VK_ATTACHMENT_LOAD_OP_DONT_CARE))
+        !passes_.acquire(device, vk_, nullptr, key, nullptr, explicit_clear_pass_, error))
     {
         destroy();
         return false;
@@ -584,8 +589,7 @@ void GBufferTargets::destroy()
             }
         }
         if (sampler_) destroy_sampler_(device_, sampler_, nullptr);
-        if (explicit_clear_pass_) vk_.destroy_render_pass(device_, explicit_clear_pass_, nullptr);
-        if (pass_) vk_.destroy_render_pass(device_, pass_, nullptr);
+        passes_.clear();
     }
     targets_.clear();
     sharing_ = {};

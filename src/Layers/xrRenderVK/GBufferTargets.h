@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DeferredPass.h"
+#include "GBufferPassCache.h"
 #include "FrameImagePool.h"
 
 namespace xray::render::vulkan
@@ -111,6 +111,7 @@ private:
     VkDevice device_{};
     VkExtent2D extent_{};
     VkSampleCountFlagBits samples_{VK_SAMPLE_COUNT_1_BIT};
+    GBufferPassCache passes_;
     VkRenderPass pass_{};
     VkRenderPass explicit_clear_pass_{};
     VkSampler sampler_{};

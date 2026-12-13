@@ -75,6 +75,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     std::string error;
     struct InputResources
     {
+        GBufferPassCache cache;
         VkDevice device{}; VkRenderPass pass{}; VkFramebuffer framebuffer{};
         std::array<VkImage, 8> images{}; std::array<VkImageView, 8> views{};
         std::array<VkDeviceMemory, 8> memory{};
@@ -104,7 +105,6 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
             for (auto view : views) if (view) vkDestroyImageView(device, view, nullptr);
             for (auto image : images) if (image) vkDestroyImage(device, image, nullptr);
             for (auto allocation : memory) if (allocation) vkFreeMemory(device, allocation, nullptr);
-            if (pass) vkDestroyRenderPass(device, pass, nullptr);
         }
     } resources;
     resources.device = vk.device;
@@ -114,8 +114,15 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     SunShadowUniform shadow{};
     const auto input = GBufferInput::describe(color, VK_SAMPLE_COUNT_1_BIT,
         GBufferReads::Combine | readers, shadow, light.color);
-    if (!create_gbuffer_render_pass(vk.device, color, color, color, VK_FORMAT_D32_SFLOAT, dispatch,
-            resources.pass, error, VK_ATTACHMENT_LOAD_OP_CLEAR, combined ? &input : nullptr)) throw std::runtime_error(error);
+    const GBufferPassKey base{{color, color, color, VK_FORMAT_D32_SFLOAT}};
+    const auto key = combined ? base.combined(input) : base;
+    VkRenderPass sampled_pass{}, hit{};
+    if (!resources.cache.acquire(vk.device, dispatch, nullptr, base, nullptr, sampled_pass, error) ||
+        !resources.cache.acquire(vk.device, dispatch, nullptr, key, combined ? &input : nullptr, resources.pass, error) ||
+        !resources.cache.acquire(vk.device, dispatch, nullptr, key, combined ? &input : nullptr, hit, error))
+        throw std::runtime_error(error);
+    if (hit != resources.pass || (sampled_pass == hit) == combined)
+        throw std::runtime_error("G-buffer pass cache reused the wrong subpass topology");
     for (uint32_t i = 0; i < 6; ++i)
     {
         const bool is_depth = i == 3;

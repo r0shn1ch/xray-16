@@ -222,6 +222,29 @@ int main()
     {
         const auto plan = GBufferInput::describe(VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
             Reads::Combine | readers, tile_shadow, sun);
+        const auto device = reinterpret_cast<VkDevice>(uintptr_t(2));
+        const GBufferPassKey base{{plan.output, plan.output, plan.output, VK_FORMAT_D32_SFLOAT}};
+        GBufferPassMeasurement pair{device, base.combined(plan), {640, 480}, 1};
+        const auto allowed = [&] { return pair.allows(device, base, plan, {640, 480}, 1); };
+        assert(!allowed());
+        pair.sampled = {10, 90};
+        pair.combined = {9, 90};
+        assert(!allowed());
+        pair.combined = {10, 80};
+        assert(!allowed());
+        pair.combined = {9, 80};
+        assert(allowed());
+        assert(!pair.allows(device, base, plan, {640, 481}, 1));
+        assert(!pair.allows(device, base, plan, {640, 480}, 2));
+        const auto original = pair.candidate;
+        pair.candidate.stores ^= Reads::Depth;
+        assert(!allowed());
+        pair.candidate = original;
+        pair.candidate.geometry[1] = VK_FORMAT_R16G16B16A16_SFLOAT;
+        assert(!allowed());
+        pair.candidate = original;
+        pair.candidate.samples = VK_SAMPLE_COUNT_4_BIT;
+        assert(!allowed());
         for (uint32_t i = 0; i <= 4; ++i)
         {
             const bool keep = i == 4 || readers == Reads::LocalLights || (i == 3 && readers == Reads::Water);
