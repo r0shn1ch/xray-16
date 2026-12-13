@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -14,6 +16,17 @@ struct HudShadowProjection
     Matrix world_to_light{}, clip_to_light{};
     uint64_t light_id{};
     float influence{};
+    Vec up_axis{};
+
+    // Compare current-frame scores only. The incumbent gets a 10% margin
+    // so small intensity variations cannot swap equally bright sources.
+    bool preferred_to(const HudShadowProjection& other, std::optional<uint64_t> incumbent) const
+    {
+        const auto score = [incumbent](const HudShadowProjection& candidate) {
+            return double(candidate.influence) * (incumbent == candidate.light_id ? 1.1 : 1.0);
+        };
+        return score(*this) > score(other) || (score(*this) == score(other) && light_id < other.light_id);
+    }
 
     // Solve X * hudMvp = lightVP * world. The same skinned position is
     // consumed on both sides. Input clip coordinates precede Vulkan's Y flip.
@@ -64,7 +77,7 @@ struct HudShadowProjection
 
     // Fit the cone tangent to the receiver sphere. A point light inside
     // that sphere cannot cover it with a single perspective depth map.
-    bool fit(const VulkanLightSnapshot& light, const Vec& center, float radius)
+    bool fit(const VulkanLightSnapshot& light, const Vec& center, float radius, const Vec* previous_up = nullptr)
     {
         if (!light.active || !light.shadow || light.hemi_only ||
             (light.type != VulkanLightType::Point && light.type != VulkanLightType::Spot) ||
@@ -86,9 +99,16 @@ struct HudShadowProjection
         if (!(influence > 0.f) || !std::isfinite(influence)) return false;
         const Vec reference = std::abs(forward[1]) < .99f ? Vec{0,1,0} : Vec{1,0,0};
         auto right = cross(reference, forward);
+        // Transport the last basis through the vertical direction without
+        // snapping between the two fallback reference axes.
+        if (previous_up)
+        {
+            const auto transported = cross(*previous_up, forward);
+            if (dot(transported, transported) > 1e-4f) right = transported;
+        }
         const float length = std::sqrt(dot(right, right));
         for (auto& x : right) x /= length;
-        const Vec up = cross(forward, right);
+        const Vec up = up_axis = cross(forward, right);
         const float near_z = distance - radius, far_z = distance + radius;
         const float scale = std::sqrt(near_z * far_z) / radius;
         const float depth = far_z / (2.f * radius);
@@ -105,6 +125,34 @@ struct HudShadowProjection
         world_to_light[15] = -dot(forward, light.position);
         light_id = light.id;
         return std::all_of(world_to_light.begin(), world_to_light.end(), [](float x) { return std::isfinite(x); });
+    }
+};
+
+struct HudShadowHistory
+{
+    using Receiver = std::array<const void*, 3>;
+    std::vector<Receiver> receivers;
+    std::optional<uint64_t> source;
+    HudShadowProjection::Vec up{};
+
+    void observe(size_t index, Receiver receiver)
+    {
+        if (index == receivers.size())
+        {
+            source.reset();
+            receivers.push_back(receiver);
+        }
+        else if (receivers[index] != receiver)
+        {
+            source.reset();
+            receivers[index] = receiver;
+        }
+    }
+
+    void finish(size_t count)
+    {
+        if (!count || count != receivers.size()) source.reset();
+        receivers.resize(count);
     }
 };
 }

@@ -2578,6 +2578,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         motion_.set_view(render_mvp, sun_uniform.inverse_view_projection);
     if (!retain_scene && history_.begin(history_key, !render_world || !motion_.history_valid()))
     {
+        hud_history_.finish(0);
         motion_.reset_history();
         hiz_.reset_history();
         reset_temporal_sampling();
@@ -2714,6 +2715,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         local_shadows_.invalidate_cache();
         hiz_.reset_history();
         object_motion_.reset();
+        hud_history_.finish(0);
         motion_.reset_history();
         indirect_temporal_.reset_history();
         indirect_frames_.reset_reservoir_history();
@@ -2753,6 +2755,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         Msg("! [renderer-vulkan] HUD shadow unavailable: %s", hud_issue.c_str());
         hud_projection_.reset();
     }
+    if (hud_projection_)
+    {
+        hud_history_.source = hud_projection_->light_id;
+        hud_history_.up = hud_projection_->up_axis;
+    }
+    else
+        hud_history_.finish(0);
     frame_.set_hud_depth_recorder(hud_projection_ ? record_hud_depth : nullptr);
     fsr3_upscaler_.begin_mask_sources();
     const auto before_submission = window_.frame().submission_serial();
@@ -2932,6 +2941,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             object_motion_.discard_frame();
         else
         {
+            hud_history_.finish(0);
             motion_.reset_history();
             object_motion_.reset();
         }
@@ -4540,6 +4550,7 @@ bool VulkanGameDevice::prepare_for_reset(std::string &error)
     level_draws_.clear();
     level_draw_lookup_.clear();
     current_level_ = nullptr;
+    hud_history_.finish(0);
     motion_.reset_history();
     object_motion_.reset();
     exposure_.reset_history();

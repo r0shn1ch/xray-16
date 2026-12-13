@@ -78,6 +78,33 @@ int main()
         light.active = light.shadow = true;
         light.range = 8.f;
         light.position = {1, 0, -2};
+        Projection a{}, b{};
+        a.light_id = 1;
+        b.light_id = 2;
+        a.influence = b.influence = 1.f;
+        assert(a.preferred_to(b, std::nullopt) && !b.preferred_to(a, std::nullopt));
+        HudShadowHistory history;
+        history.observe(0, {&a, &b, nullptr});
+        history.finish(1);
+        history.source = b.light_id;
+        for (int i = 0; i < 16; ++i)
+        {
+            history.observe(0, {&a, &b, nullptr});
+            history.finish(1);
+            a.influence = i % 2 ? 1.05f : .95f;
+            assert(b.preferred_to(a, history.source) && !a.preferred_to(b, history.source));
+        }
+        a.influence = 1.25f;
+        assert(a.preferred_to(b, history.source));
+        history.observe(0, {&a, &a, nullptr});
+        history.finish(1);
+        assert(!history.source);
+        history.source = a.light_id;
+        history.finish(0);
+        assert(!history.source);
+        assert(a.fit(light, {1, 2, -1.70f}, .25f));
+        assert(b.fit(light, {1, 2, -1.74f}, .25f, &a.up_axis));
+        assert(Projection::dot(a.up_axis, b.up_axis) > .99f);
         Projection projection;
         assert(projection.fit(light, {1, 0, 2}, 1.f));
         for (const float z : {1.f, 3.f})

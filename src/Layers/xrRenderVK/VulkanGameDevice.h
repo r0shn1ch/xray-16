@@ -566,6 +566,7 @@ class VulkanGameDevice
     std::string ui_error_;
     PipelineCache pipeline_cache_;
     HudDrawList hud_draws_;
+    HudShadowHistory hud_history_;
     std::optional<HudShadowProjection> hud_projection_;
     std::vector<ModelDraw> model_draws_;
     std::vector<ModelDraw> shadow_model_draws_;

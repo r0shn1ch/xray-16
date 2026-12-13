@@ -1007,12 +1007,15 @@ void VulkanGameDevice::prepare_hud_shadow_projection()
 {
     if (light_snapshots_.empty()) return;
     Fsphere combined{};
+    size_t count = 0;
     size_t previous = SIZE_MAX;
     for (const auto& receiver : hud_draws_.receivers)
     {
         if (previous == receiver.model) continue;
         previous = receiver.model;
-        const auto bounds = model_draws_[receiver.model].shadow_bounds();
+        const auto& draw = model_draws_[receiver.model];
+        hud_history_.observe(count++, {draw.model, draw.instance, draw.skeleton});
+        const auto bounds = draw.shadow_bounds();
         if (!(bounds.R > 0.f) || !std::isfinite(bounds.R)) return;
         if (combined.R == 0.f)
         {
@@ -1032,12 +1035,14 @@ void VulkanGameDevice::prepare_hud_shadow_projection()
             combined.R = radius;
         }
     }
+    hud_history_.finish(count);
     const auto& camera = model_draws_[hud_draws_.receivers.front().model];
     for (const auto& light : light_snapshots_)
     {
         HudShadowProjection candidate;
-        if (candidate.fit(light, {combined.P.x, combined.P.y, combined.P.z}, combined.R) &&
-            (!hud_projection_ || candidate.influence > hud_projection_->influence) &&
+        if (candidate.fit(light, {combined.P.x, combined.P.y, combined.P.z}, combined.R,
+                hud_history_.source == light.id ? &hud_history_.up : nullptr) &&
+            (!hud_projection_ || candidate.preferred_to(*hud_projection_, hud_history_.source)) &&
             candidate.map_camera(camera.mvp, camera.world))
             hud_projection_ = candidate;
     }
