@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/LevelPassGraph.h"
 #include "src/Layers/xrRenderVK/TransparentDrawOrder.h"
 
+#include "src/Layers/xrRenderVK/VisibilityTerrain.h"
 #include <cassert>
 #include <string>
 #include <vector>
@@ -150,6 +151,44 @@ int main()
     assert(graph.count == 1);
     assert(graph.passes[0].textures ==
         (BaseRole | LightmapRole | MaskRole | TerrainRRole | TerrainGRole | TerrainBRole | TerrainARole));
+    {
+        using T = VisibilityTerrain;
+        auto terrain = graph;
+        std::array<std::string, T::Slots> names{};
+        for (unsigned i = 0; i < 7; ++i) names[i] = "texture";
+        const auto full = visibility_terrain(terrain, 0xffffffu, true, true, 4.f);
+        assert(full.variant == T::Variant::Full && !full.complete(names));
+        assert(T::uv(T::Mask) == T::UV::Base && T::uv(T::Lightmap) == T::UV::Base);
+        assert(T::clamp(T::Lightmap) && !T::clamp(T::Mask));
+        assert(T::linear(T::Normal) && T::linear(T::Height) && !T::linear(T::Diffuse));
+        for (unsigned i = 0; i < T::Slots; ++i)
+        {
+            assert(full.needs(i) == (i != 9 && i != 10 && i != 36));
+            if (full.needs(i)) names[i] = "texture";
+        }
+        assert(full.complete(names));
+        for (unsigned layer = 0; layer < 4; ++layer)
+        {
+            const auto one = visibility_terrain(terrain, (1u | 1u << 20) << layer, false, false, 1.f);
+            assert(one.needs(T::Bump + layer) && one.needs(T::Aux + layer) && one.needs(T::Height + layer));
+            assert(!one.needs(T::Pbr + layer) && !one.needs(T::BaseBump));
+            assert(T::uv(T::Diffuse + layer) == T::UV::ScaledDetail);
+            names[T::Aux + layer].clear();
+            assert(!one.complete(names));
+            names[T::Aux + layer] = "texture";
+        }
+        terrain.passes[0].fragment = "vk\\level_terrain_legacy.ps";
+        assert(visibility_terrain(terrain, 15, true, false, 1.f).variant == T::Variant::Legacy);
+        assert(!visibility_terrain(terrain, 16, false, false, 1.f).complete(names));
+        terrain.passes[0].fragment = "vk\\level_terrain_no_base_bump.ps";
+        assert(visibility_terrain(terrain, 0, false, false, 1.f).variant == T::Variant::FlatBase);
+        assert(!visibility_terrain(terrain, 0, true, false, 1.f).complete(names));
+        terrain.passes[0].textures |= DetailRole;
+        assert(!visibility_terrain(terrain, 0, false, false, 1.f).complete(names));
+        terrain = graph;
+        terrain.count = 2;
+        assert(!visibility_terrain(terrain, 0, false, false, 1.f).complete(names));
+    }
     base.lightmapped = false;
     assert(!build_level_pass_graph(base, graph, error));
     base.lightmapped = true;

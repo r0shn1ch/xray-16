@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GpuLevel.h"
+#include "VisibilityTerrain.h"
 #include "MaterialTextureRequests.h"
 #include "WaterVisibility.h"
 #include "ObjectVelocityPass.h"
@@ -1306,6 +1307,13 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                         "' pass=" + std::to_string(index) + " shader pair: " + error;
                 return false;
             }
+        }
+        if (mesh.terrain)
+        {
+            static_assert(VisibilityTerrain::Slots == SurfaceMaterialTextureCount);
+            const auto layout = visibility_terrain(mesh.pass_graph, terrain_map_flags, mesh.bump_mode >= 2,
+                (surface_map_flags & SurfaceMapExternalNormal) != 0, mesh.terrain_scale);
+            mesh.visibility_material_supported = mesh.surface && !lightmap.empty() && layout.complete(plan.names);
         }
         if (mesh.terrain && vulkan_detailed_diagnostics())
             Msg("[renderer-vulkan] terrain.material id=%u maps=0x%x shader='%s'", model.material,
