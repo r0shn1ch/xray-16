@@ -2,7 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
-#include <array>
+#include "MemoryBudget.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -32,14 +32,6 @@ struct RayTracingAvailability
     bool ray_tracing_pipeline{};
     bool vulkan11_dependencies{};
 };
-
-struct HeapBudget
-{
-    VkDeviceSize budget{}, usage{};
-    bool known() const { return budget != 0; }
-    VkDeviceSize available() const { return budget > usage ? budget - usage : 0; }
-};
-using MemoryBudget = std::array<HeapBudget, VK_MAX_MEMORY_HEAPS>;
 
 struct PhysicalDevice
 {

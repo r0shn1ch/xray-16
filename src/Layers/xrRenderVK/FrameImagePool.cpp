@@ -1,4 +1,5 @@
 #include "FrameImagePool.h"
+#include <cmath>
 
 #include <algorithm>
 #include <cstring>
@@ -61,6 +62,38 @@ bool FrameImagePool::initialize(VkDevice device, const VkPhysicalDeviceMemoryPro
     vk_ = dispatch;
     nvrhi_device_ = std::move(nvrhi_device);
     return true;
+}
+
+MemoryForecast FrameImagePool::forecast_resize(VkExtent2D scene, VkExtent2D next_scene,
+    VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const
+{
+    MemoryForecast forecast;
+    for (const auto& entry : entries_)
+    {
+        if (!entry.in_use) continue;
+        const auto& d = entry.descriptor;
+        const auto matches = [&](VkExtent2D extent) {
+            return d.extent.width == extent.width && d.extent.height == extent.height;
+        };
+        // Use the driver's actual allocation footprint, including tiling and
+        // mips. For ambiguous equal-size targets take the larger growth.
+        const auto growth = [](VkExtent2D old, VkExtent2D next) -> double {
+            if (!old.width || !old.height) return 1.;
+            return (double(next.width) * next.height) / (double(old.width) * old.height);
+        };
+        double scale = 1.;
+        if (matches(scene) || entry.owner == ImageOwner::Reflection)
+            scale = (std::max)(scale, growth(scene, next_scene));
+        if (matches(output))
+            scale = (std::max)(scale, growth(output, next_output));
+        if (matches(scene) && samples > d.samples && entry.owner == ImageOwner::Frame &&
+            (d.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)))
+            scale *= double(samples) / double(d.samples);
+        const double bytes = double(entry.allocation) * scale;
+        forecast.add(entry.heap, bytes >= double(UINT64_MAX) ? UINT64_MAX : VkDeviceSize(std::ceil(bytes)),
+            entry.alignment);
+    }
+    return forecast;
 }
 
 FrameMemoryUsage FrameImagePool::usage() const

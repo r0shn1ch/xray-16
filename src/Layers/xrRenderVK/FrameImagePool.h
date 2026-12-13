@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameMemoryUsage.h"
+#include "MemoryBudget.h"
 #include <vulkan/vulkan.h>
 #include <nvrhi/vulkan.h>
 
@@ -55,6 +56,8 @@ public:
     bool acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error,
         ImageOwner owner = ImageOwner::Frame);
     FrameMemoryUsage usage() const;
+    MemoryForecast forecast_resize(VkExtent2D scene, VkExtent2D next_scene,
+        VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const;
     // Borrowed while the image remains acquired; some native images cannot be wrapped.
     nvrhi::ITexture* nvrhi_texture(VkImage image) const;
     bool release(VkImage image);
