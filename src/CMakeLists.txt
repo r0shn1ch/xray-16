@@ -763,10 +763,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
     add_executable(vulkan_ui_flow_test "${XRAY_SOURCE_DIR}/tests/vulkan_ui_flow.cpp")
     target_include_directories(vulkan_ui_flow_test PRIVATE "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/src"
         $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
-    target_compile_definitions(vulkan_ui_flow_test PRIVATE DEBUG SDL_MAIN_HANDLED)
-    target_compile_options(vulkan_ui_flow_test PRIVATE
-        $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
-        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+    target_compile_definitions(vulkan_ui_flow_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(vulkan_ui_flow_test PRIVATE xrRenderVK xrParticles xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
     add_test(NAME vulkan_ui_flow COMMAND vulkan_ui_flow_test)
     add_executable(vulkan_asset_flow_test "${XRAY_SOURCE_DIR}/tests/vulkan_asset_flow.cpp")
