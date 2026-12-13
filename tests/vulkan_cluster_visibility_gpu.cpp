@@ -192,14 +192,21 @@ int main(int argc, char** argv)
     // Each progressive window owns local group/cluster indices and a separate
     // packed index range and indirect-command segment.
     const std::vector<ClusterCullSpan> spans{
-        {0, 1, 0, 2, 0, 100, 3, 42},
-        {1, 1, 2, 2, 2, 200, 7, 42}};
+        {0, 1, 0, 2, 0, 100, 3, 42, true},
+        {1, 1, 2, 2, 2, 200, 7, 42, true}};
     const uint32_t command_count = 4;
     std::string error;
     ClusterVisibility visibility;
     require(visibility.initialize(fixture.device, vkGetDeviceProcAddr, VK_NULL_HANDLE, memory,
             buffers, groups, clusters, spans, command_count,
-            properties.limits.maxStorageBufferRange, error), error);
+            properties.limits.maxStorageBufferRange, error, 2), error);
+    const auto first_packet = visibility.compact_offset(0, 0);
+    const auto second_packet = visibility.compact_offset(0, 2);
+    require(first_packet == visibility.command_offset(visibility.shadow_capacity(0) + 1, 0) &&
+            second_packet == first_packet + sizeof(uint32_t) + 2 * ClusterVisibility::CompactStride &&
+            visibility.compact_offset(0, 1) == VK_WHOLE_SIZE &&
+            visibility.command_buffer(0) != visibility.command_buffer(1) &&
+            visibility.compact_offset(1, 0) != VK_WHOLE_SIZE, "overlapping frame or packet ranges");
 
     BufferResource readback;
     BufferResource depth_upload;

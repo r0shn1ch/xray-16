@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -39,6 +40,8 @@ struct ClusterCullSpan
     uint32_t first_index{};
     int32_t vertex_offset{};
     uint32_t material_id{};
+    bool opaque{};
+    VkDeviceSize compact_offset{VK_WHOLE_SIZE};
 };
 
 // Generates camera and sun draw arguments on the GPU. Input ranges are packed
@@ -57,7 +60,7 @@ public:
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
         const std::vector<ClusterCullGroup>& groups, const std::vector<ClusterCullRecord>& clusters,
         const std::vector<ClusterCullSpan>& spans, uint32_t command_count,
-        VkDeviceSize max_storage_buffer_range, std::string& error);
+        VkDeviceSize max_storage_buffer_range, std::string& error, uint32_t count_limit = 0);
     bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
         const float (&sun_mvp)[16], const float (&camera)[3], float fov_degrees, uint32_t shadow_height,
         std::string& error, const float* previous_mvp = nullptr,
@@ -82,11 +85,14 @@ public:
     { return {command_buffer(frame_index), 0, VkDeviceSize(command_count_) * sizeof(VkDrawIndexedIndirectCommand)}; }
     VkDeviceSize command_offset(uint32_t view, uint32_t command) const
     { return (VkDeviceSize(view) * command_count_ + command) * sizeof(VkDrawIndexedIndirectCommand); }
+    // Each batch starts with one count followed by commands with a source ID as the sixth word.
+    static constexpr VkDeviceSize CompactStride = sizeof(VkDrawIndexedIndirectCommand) + sizeof(uint32_t);
+    VkDeviceSize compact_offset(uint32_t slot, uint32_t first) const;
     uint32_t shadow_capacity(uint32_t frame) const
     {
         if (frame >= commands_.size() || !command_count_ || !commands_[frame].size())
             return 0;
-        return uint32_t(commands_[frame].size() / command_offset(1, 0)) - 1;
+        return shadow_views_[frame];
     }
     bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
     uint64_t bytes() const
@@ -113,7 +119,7 @@ private:
 
     VkDevice device_{};
     BufferResource groups_, clusters_;
-    std::array<BufferResource, FrameContext::FramesInFlight> commands_;
+    mutable std::array<BufferResource, FrameContext::FramesInFlight> commands_;
     mutable std::array<BufferResource, FrameContext::FramesInFlight> previous_mvp_;
     VkDescriptorSetLayout set_layout_{};
     VkDescriptorPool pool_{};
@@ -142,6 +148,10 @@ private:
     uint32_t command_count_{};
     std::array<VkDescriptorSet, FrameContext::FramesInFlight> sets_{};
     std::vector<ClusterCullSpan> spans_;
+    std::unordered_map<uint32_t, size_t> compact_spans_;
+    std::array<uint32_t, FrameContext::FramesInFlight> shadow_views_{};
+    std::array<VkDeviceSize, FrameContext::FramesInFlight> compact_base_{};
+    uint32_t count_limit_{};
     mutable std::array<std::optional<uint32_t>, FrameContext::FramesInFlight> sampled_{};
     uint32_t group_count_{};
     uint32_t cluster_count_{};
