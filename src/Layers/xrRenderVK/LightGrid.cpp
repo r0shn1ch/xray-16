@@ -181,7 +181,7 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     for (size_t i = 0; i < lights.size() && i < LocalLightCapacity; ++i)
     {
         const auto &light = lights[i];
-        if (light.color_type[3] >= .5f || light.shadow_params[2] >= .5f || light.debug_mode[0] > .5f ||
+        if (light.color_type[3] >= .5f || light.shadow_params[2] >= .5f || light.shadow_params[3] >= .5f || light.debug_mode[0] > .5f ||
             light.debug_mode[1] > 0.f)
             continue;
         auto &point = data.points[image.count++];
