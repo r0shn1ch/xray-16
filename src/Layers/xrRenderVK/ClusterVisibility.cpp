@@ -25,7 +25,7 @@ T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
 }
 
 constexpr uint32_t LocalSize = 64;
-constexpr uint32_t MaxDispatchGroupsX = 65535;
+static_assert(ClusterVisibility::MaxBatch == 65535u * LocalSize);
 constexpr float TargetErrorPixels = 1.f;
 constexpr float Pi = 3.14159265358979323846f;
 }
@@ -213,7 +213,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     const VkDeviceSize view_bytes = command_bytes / 2;
     const auto max_faces = (std::min)(VkDeviceSize(LocalShadowFaces), max_storage_buffer_range / view_bytes - 1);
     VkDeviceSize compact_bytes = 0;
-    count_limit_ = (std::min)(count_limit, MaxDispatchGroupsX * LocalSize);
+    count_limit_ = (std::min)(count_limit, MaxBatch);
     for (size_t i = 0; i < spans_.size(); ++i)
     {
         auto& span = spans_[i];
@@ -395,7 +395,7 @@ bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set
         for (uint32_t chunk = 0; chunk < span.cluster_count;)
         {
             const uint32_t chunk_count = std::min(span.cluster_count - chunk,
-                compact ? count_limit_ : MaxDispatchGroupsX * LocalSize);
+                compact ? count_limit_ : MaxBatch);
             PushConstants push{};
             std::copy_n(mvp, 16, push.mvp);
             std::copy_n(camera, 3, push.camera_projection_scale);

@@ -524,6 +524,21 @@ void VKAPI_PTR push_constants(VkCommandBuffer, VkPipelineLayout layout, VkShader
            size == sizeof(expected_mvp));
     assert(std::memcmp(data, expected_mvp, sizeof(expected_mvp)) == 0);
 }
+uint32_t counted_draws{}, fixed_draws{};
+void VKAPI_PTR draw_counted(VkCommandBuffer, VkBuffer commands, VkDeviceSize offset, VkBuffer counters,
+    VkDeviceSize counter, uint32_t maximum, uint32_t stride)
+{
+    assert(commands == handle<VkBuffer>(60) && counters == commands);
+    assert(stride == 24 && counter == 400 + counted_draws * 52 && offset == counter + 4);
+    assert(maximum == (counted_draws == 2 ? 1u : 2u));
+    ++counted_draws;
+}
+void VKAPI_PTR draw_fixed(VkCommandBuffer, VkBuffer commands, VkDeviceSize offset, uint32_t count, uint32_t stride)
+{
+    assert(commands == handle<VkBuffer>(60) && stride == 20 && offset == 40 + fixed_draws * 40);
+    assert(count == (fixed_draws == 2 ? 1u : 2u));
+    ++fixed_draws;
+}
 void VKAPI_PTR draw_indexed(VkCommandBuffer, uint32_t count, uint32_t instances, uint32_t first_index,
                             int32_t vertex_base, uint32_t)
 {
@@ -847,6 +862,10 @@ int main()
     pass_dispatch.cmd_bind_index_buffer = bind_indices;
     pass_dispatch.cmd_push_constants = push_constants;
     pass_dispatch.cmd_draw_indexed = draw_indexed;
+    pass_dispatch.cmd_draw_indexed_indirect_count = draw_counted;
+    pass_dispatch.cmd_draw_indexed_indirect = draw_fixed;
+    pass_dispatch.multi_draw_indirect = true;
+    pass_dispatch.max_draw_indirect_count = 2;
     pass_dispatch.create_descriptor_set_layout = create_descriptor_layout;
     pass_dispatch.destroy_descriptor_set_layout = destroy_descriptor_layout;
     pass_dispatch.create_descriptor_pool = create_pool;
@@ -987,6 +1006,12 @@ int main()
     expected_vertex_base = 0;
     assert(bound_pipeline == handle<VkPipeline>(100));
     assert(surface_push);
+    for (const VkDeviceSize packet : {VkDeviceSize(400), VkDeviceSize(VK_WHOLE_SIZE)})
+        assert(deferred.record_geometry(geometry_frame, handle<VkBuffer>(20), handle<VkBuffer>(21), 0,
+            expected_mvp, material, SurfaceMode::Opaque, 0, nullptr, nullptr, 128.f / 255.f,
+            nullptr, 1.f, nullptr, nullptr, 0, nullptr, VK_NULL_HANDLE, 1, handle<VkBuffer>(60),
+            40, 5, 0, nullptr, packet));
+    assert(counted_draws == 3 && fixed_draws == 3);
     DeferredPass::GeometryPipelineRef level_pipeline_ref;
     const auto record_cached_level = [&] {
         return deferred.record_geometry(geometry_frame, handle<VkBuffer>(20), handle<VkBuffer>(21), 6, expected_mvp,

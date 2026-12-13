@@ -86,6 +86,7 @@ public:
     VkDeviceSize command_offset(uint32_t view, uint32_t command) const
     { return (VkDeviceSize(view) * command_count_ + command) * sizeof(VkDrawIndexedIndirectCommand); }
     // Each batch starts with one count followed by commands with a source ID as the sixth word.
+    static constexpr uint32_t MaxBatch = 65535u * 64u;
     static constexpr VkDeviceSize CompactStride = sizeof(VkDrawIndexedIndirectCommand) + sizeof(uint32_t);
     VkDeviceSize compact_offset(uint32_t slot, uint32_t first) const;
     uint32_t shadow_capacity(uint32_t frame) const
