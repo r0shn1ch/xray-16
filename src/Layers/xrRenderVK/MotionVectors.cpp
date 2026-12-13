@@ -167,6 +167,8 @@ bool MotionVectors::initialize(VkPhysicalDevice physical, VkDevice device, PFN_v
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler.maxLod = VK_LOD_CLAMP_NONE;
+    sampler.maxAnisotropy = 1.f;
     if (create_sampler(device_, &sampler, nullptr, &sampler_) != VK_SUCCESS)
         return fail("motion-vector sampler creation failed");
     const VkDescriptorSetLayoutBinding bindings[]{

@@ -91,6 +91,7 @@ bool GameTextureFactory::initialize(VkDevice device, VkQueue queue, VkCommandPoo
     info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     info.maxLod = VK_LOD_CLAMP_NONE;
+    info.maxAnisotropy = 1.f;
     active_anisotropy_ = sampler_anisotropy_supported_ ?
         std::clamp(requested_anisotropy, 1.f, max_sampler_anisotropy_) : 1.f;
     active_mip_bias_ = std::clamp(texture_mip_bias, -max_sampler_lod_bias_, max_sampler_lod_bias_);
@@ -155,6 +156,7 @@ bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, flo
     info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     info.maxLod = VK_LOD_CLAMP_NONE;
+    info.maxAnisotropy = 1.f;
     info.mipLodBias = mip_bias;
     if (anisotropy > 1.f)
     {

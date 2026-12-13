@@ -19,6 +19,7 @@ template <class T> T handle(uintptr_t id)
 uintptr_t next_image = 10, next_memory = 100;
 unsigned created{}, destroyed{}, allocated{}, freed{};
 bool fail_next_allocation{};
+uint32_t selected_memory_type{};
 std::vector<std::pair<VkSharingMode, std::vector<uint32_t>>> image_sharing;
 VkResult VKAPI_CALL create_image(VkDevice, const VkImageCreateInfo* info, const VkAllocationCallbacks*, VkImage* image)
 {
@@ -35,12 +36,13 @@ void VKAPI_CALL requirements(VkDevice, VkImage, VkMemoryRequirements* result)
 {
     result->size = 4096;
     result->alignment = 256;
-    result->memoryTypeBits = 1;
+    result->memoryTypeBits = 3;
 }
-VkResult VKAPI_CALL allocate(VkDevice, const VkMemoryAllocateInfo*, const VkAllocationCallbacks*, VkDeviceMemory* memory)
+VkResult VKAPI_CALL allocate(VkDevice, const VkMemoryAllocateInfo* info, const VkAllocationCallbacks*, VkDeviceMemory* memory)
 {
     if (std::exchange(fail_next_allocation, false))
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    selected_memory_type = info->memoryTypeIndex;
     *memory = handle<VkDeviceMemory>(next_memory++);
     ++allocated;
     return VK_SUCCESS;
@@ -131,6 +133,16 @@ int main()
     assert(freed == freed_before_pressure + 2);
     assert(pool.release(second) && pool.release(incompatible) && pool.release(exact));
 
+    pool.reset();
+    memory.memoryTypeCount = 2;
+    memory.memoryTypes[1].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT;
+    assert(pool.initialize(handle<VkDevice>(1), memory,
+        {create_image, destroy_image, requirements, allocate, free_memory, bind}));
+    assert(pool.acquire(description, first, error) && selected_memory_type == 0);
+    description.usage = VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    assert(pool.acquire(description, second, error) && selected_memory_type == 1);
+    fail_next_allocation = true;
+    assert(pool.acquire(description, reused, error) && selected_memory_type == 0);
     pool.reset();
     assert(destroyed == created && freed == allocated);
 }

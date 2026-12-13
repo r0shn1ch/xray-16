@@ -453,6 +453,10 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
     if (trace_device_loss)
         SDL_Log("[renderer-vulkan] device-loss.checkpoints %s",
             frame_dispatch.cmd_set_checkpoint ? "enabled" : "unavailable");
+    frame_dispatch.store_none = enabled_device_info.store_none;
+    SDL_Log("[renderer-vulkan] depth.read-only store=%s",
+        !frame_dispatch.store_none ? "store" : effective_api_version >= VK_API_VERSION_1_3 ?
+            "none-core" : m_physical.store_none_extension);
     m_wait_idle = frame_dispatch.device_wait_idle;
     uint32_t timestamp_bits = 0;
     const auto queue_properties = load_instance_proc<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(

@@ -474,6 +474,13 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 extensions, candidate.properties.apiVersion, vk.get_physical_features2);
             candidate.diagnostic_checkpoints = supports_extension(extensions,
                 VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+            for (const char* name : {VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME,
+                     VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME})
+                if (supports_extension(extensions, name))
+                {
+                    candidate.store_none_extension = name;
+                    break;
+                }
             candidate.hdr_metadata = supports_extension(extensions, VK_EXT_HDR_METADATA_EXTENSION_NAME);
             candidate.create_render_pass2_extension = supports_extension(extensions,
                 VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
@@ -597,6 +604,8 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         queue_info.pQueuePriorities = priorities.data();
     }
     std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    if (effective_api_version < VK_API_VERSION_1_3 && physical_device.store_none_extension)
+        extensions.push_back(physical_device.store_none_extension);
     if (vk.enable_diagnostic_checkpoints && physical_device.diagnostic_checkpoints)
         extensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
     const bool use_float16 = physical_device.fsr_shader_float16 &&
@@ -832,6 +841,7 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     if (enabled_info)
     {
         enabled_info->extensions = extensions;
+        enabled_info->store_none = effective_api_version >= VK_API_VERSION_1_3 || physical_device.store_none_extension;
         enabled_info->buffer_device_address = enable_ray_tracing;
         // The engine currently enables sampled-image update-after-bind only.
         enabled_info->descriptor_binding_uniform_buffer_update_after_bind = false;

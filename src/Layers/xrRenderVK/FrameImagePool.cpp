@@ -130,15 +130,22 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     }
     VkMemoryRequirements requirements{};
     vk_.get_requirements(device_, created, &requirements);
-    uint32_t type = UINT32_MAX;
+    uint32_t regular = UINT32_MAX, lazy = UINT32_MAX;
     for (uint32_t i = 0; i < memory_.memoryTypeCount; ++i)
-        if ((requirements.memoryTypeBits & (1u << i)) &&
-            (memory_.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+    {
+        const auto flags = memory_.memoryTypes[i].propertyFlags;
+        if (!(requirements.memoryTypeBits & (1u << i)) || !(flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ||
+            (flags & VK_MEMORY_PROPERTY_PROTECTED_BIT))
+            continue;
+        if (flags & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT)
         {
-            type = i;
-            break;
+            if ((info.usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT) && lazy == UINT32_MAX)
+                lazy = i;
         }
-    if (type == UINT32_MAX)
+        else if (regular == UINT32_MAX)
+            regular = i;
+    }
+    if (regular == UINT32_MAX && lazy == UINT32_MAX)
     {
         vk_.destroy_image(device_, created, nullptr);
         error = "frame image pool has no device-local memory type";
@@ -146,9 +153,14 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     }
     VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     allocation.allocationSize = requirements.size;
-    allocation.memoryTypeIndex = type;
+    allocation.memoryTypeIndex = lazy != UINT32_MAX ? lazy : regular;
     VkDeviceMemory memory{};
     VkResult allocated = vk_.allocate_memory(device_, &allocation, nullptr, &memory);
+    if (allocated == VK_ERROR_OUT_OF_DEVICE_MEMORY && lazy != UINT32_MAX && regular != UINT32_MAX)
+    {
+        allocation.memoryTypeIndex = regular;
+        allocated = vk_.allocate_memory(device_, &allocation, nullptr, &memory);
+    }
     if (allocated == VK_ERROR_OUT_OF_DEVICE_MEMORY)
     {
         const auto before = entries_.size();

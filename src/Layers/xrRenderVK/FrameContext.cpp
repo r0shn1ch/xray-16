@@ -1828,6 +1828,10 @@ bool FrameContext::enable_interpass(std::string& error)
         attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        // Mask pipelines test scene depth without writing it. Keep the
+        // overlay's STORE for HUD and other depth-writing draws.
+        if (m_vk.store_none)
+            attachments[depth_attachment].storeOp = VK_ATTACHMENT_STORE_OP_NONE;
         VkRenderPass distortion{};
         if (m_vk.create_render_pass(m_device, &info, nullptr, &distortion) == VK_SUCCESS)
             m_distortion_pass = distortion;
