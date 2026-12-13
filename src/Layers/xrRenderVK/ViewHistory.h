@@ -41,6 +41,7 @@ public:
         return true;
     }
 
+    void invalidate() { writes_ = {}; }
     uint64_t generation() const { return generation_; }
     uint64_t written(HistorySource source) const { return writes_[static_cast<unsigned>(source)]; }
     void publish(HistorySource source, uint64_t submission)

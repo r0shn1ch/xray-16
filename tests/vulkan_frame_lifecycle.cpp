@@ -498,8 +498,10 @@ int main()
     assert(frame.render_frame(blue_clear, status, error) && status == FrameStatus::Presented);
     assert(last_pass_clear.float32[2] == 1.f && last_pass_clear.float32[3] == .5f);
     assert(submissions == 1 && presents == 1);
+    assert(frame.submission_serial() == 1);
     next_acquire = VK_ERROR_OUT_OF_DATE_KHR;
     assert(frame.render_frame(clear, status, error) && status == FrameStatus::RecreateRequired);
+    assert(frame.submission_serial() == 1);
     assert(submissions == 1); // No submission or unsignaled fence after failed acquire.
     assert(frame.recreate(physical, surface, {720, 1280}, error));
     assert(swapchain_destroys == 1 && swapchain_creates == 2);
@@ -814,6 +816,7 @@ int main()
     assert(frame.cpu_timing().combined_presentation_ui);
     // A capture without its distortion draw must fail before submitting a frame.
     const auto submitted_before=submissions;
+    const auto history_before = frame.submission_serial();
     assert(!frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output,nullptr,
         nullptr,nullptr, nullptr,nullptr, nullptr,nullptr, nullptr,nullptr,
@@ -838,6 +841,7 @@ int main()
         nullptr,nullptr,false,scaled_output));
     assert(error.find("recreate the swapchain") != std::string::npos);
     assert(fence_waits==waits_after_capture_failure && submissions==submitted_before);
+    assert(frame.submission_serial() == history_before);
     // Gameplay releases framebuffers before borrowed G-buffer depth and then
     // rebuilds the surface. Exercise that order repeatedly with a fixed scene
     // size and changing presentation size, including the final UI/grade pass.

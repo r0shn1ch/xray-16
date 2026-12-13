@@ -61,6 +61,7 @@ public:
         history_valid_ = interpolation_history_valid_ = false;
         upscale_recorded_ = interpolation_prepared_ = false;
     }
+    bool history_valid() const { return history_valid_; }
     void commit_frame()
     {
         if (!active_ || !upscale_recorded_)

@@ -2660,6 +2660,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             near_plane, far_plane, vertical_fov);
     }
     const auto discard_frame_history = [&] {
+        history_.invalidate();
         level.discard_detail_interaction();
         water_targets_.invalidate_reflection();
         // Shadow faces can be marked cached while recording the frame.
@@ -2677,6 +2678,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (sample_cpu)
         window_.frame().sample_gpu_passes(Device.dwFrame, probe_mode);
     const bool ui_distortion = ui_.has_distortion();
+    const auto before_submission = window_.frame().submission_serial();
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,
                        record_hud, this, record_models, this, record_transparent, this,
                        scene_visibility_ ? record_level_visuals : nullptr, this, render_world, clear_target,
@@ -2716,14 +2718,16 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         ui_.reset_frame();
         return false;
     }
-    if (!render_world)
+    const auto submitted = window_.frame().submission_serial();
+    const bool publish_frame = status == FrameStatus::Presented && submitted != before_submission;
+    if (publish_frame && render_world)
+        hiz_.commit_history(hiz_dynamic_mask_recorded_);
+    else
     {
         level.discard_detail_interaction();
         hiz_.reset_history();
     }
-    else
-        hiz_.commit_history(hiz_dynamic_mask_recorded_);
-    if (indirect_recorded_image_ != UINT32_MAX)
+    if (publish_frame && render_world && indirect_recorded_image_ != UINT32_MAX)
     {
         indirect_frames_.mark_output_recorded(indirect_recorded_image_);
         indirect_frames_.commit_reservoir_history();
@@ -2822,7 +2826,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.3f %s=unavailable",
                 timing->frame, FrameRecordingContext::PassNames[pass], timing->elapsed_ms, timing->stage);
     }
-    if (status == FrameStatus::RecreateRequired)
+    if (!publish_frame)
     {
         reset_required_ = true;
         discard_frame_history();
@@ -2859,6 +2863,21 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             fsr3_upscaler_.reset_history();
             temporal_sample_index_ = 0;
         }
+        // Graphics joins the scene and postprocess groups before final
+        // submission. The next compute prepass waits on that joined value.
+        const auto publish = [&](HistorySource source, bool written)
+        {
+            history_.publish(source, render_world && written ? submitted : 0);
+        };
+        publish(HistorySource::Camera, motion_.history_valid());
+        publish(HistorySource::Objects, object_motion_needed && motion_.history_valid());
+        publish(HistorySource::HiZ, hiz_.history_valid());
+        publish(HistorySource::MotionMask, hiz_.previous_view_is_dynamic_safe());
+        publish(HistorySource::Taa, temporal_.active() && temporal_.history_valid());
+        publish(HistorySource::Fsr, fsr3_upscaler_.active() && fsr3_upscaler_.history_valid());
+        publish(HistorySource::Exposure, exposure_.history_valid());
+        publish(HistorySource::Indirect, indirect_temporal_.history_valid());
+        publish(HistorySource::Reservoir, indirect_recorded_image_ != UINT32_MAX);
         if (screenshot_requested_ && readback_enabled_)
             screenshot_ready_ = wait_idle();
     }

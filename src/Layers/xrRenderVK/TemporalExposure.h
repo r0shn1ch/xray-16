@@ -21,6 +21,7 @@ public:
         const FrameDispatch& images, VkPipelineCache cache, std::string& error,
         FrameImagePool* image_pool = nullptr, FrameImageSharing sharing = {});
     void set_parameters(float middle_gray, float low_luminance, float delta_seconds, float adaptation_speed);
+    bool history_valid() const { return history_valid_; }
     void commit_frame() { history_valid_ = recorded_; recorded_ = false; }
     void reset_history() { history_valid_ = recorded_ = false; }
     bool record(const FrameRecordingContext& frame);
