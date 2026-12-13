@@ -27,6 +27,7 @@ class DeferredFrame
         rain_ = recorder;
         rain_data_ = user;
     }
+    void set_hud_depth_recorder(FrameRecorder recorder) { hud_depth_ = recorder; }
     void set_shadow_recorder(ShadowRecorder recorder, ShadowCasterQuery has_casters, void *user)
     {
         shadow_models_ = recorder;
@@ -101,6 +102,7 @@ class DeferredFrame
     FrameCheckedRecorder object_velocity_{};
     void* object_velocity_data_{};
     void *light_grid_data_{};
+    FrameRecorder hud_depth_{};
     ShadowRecorder shadow_models_{};
     ShadowCasterQuery has_shadow_models_{};
     void *shadow_models_data_{};

@@ -501,6 +501,12 @@ class DeferredPass
         if (rain_shadow_pass)
             rain_shadow_pass_ = rain_shadow_pass;
     }
+    bool prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler, const std::vector<VkImageView>& views,
+        VkShaderModule rigid, VkShaderModule skin, VkShaderModule fragment, std::string& error);
+    void release_hud_shadow();
+    void set_hud_receiver(const float* matrix) { hud_receiver_ = matrix; }
+    void shade_hud_receiver(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices,
+        uint32_t count, uint32_t first, const float* mvp, VkDescriptorSet pose) const;
     void set_rain_shadow_pass(VkRenderPass pass) { rain_shadow_pass_ = pass; }
     void set_local_shadow_graph_pass(VkRenderPass pass, VkRenderPass cache_pass = VK_NULL_HANDLE)
     {
@@ -717,6 +723,16 @@ class DeferredPass
         VkPipeline opaque{}, cutout{}, wind_opaque{}, wind_cutout{}, skin_opaque{}, skin_cutout{};
     };
     ShadowPipelines shadow_pipelines_, auxiliary_shadow_pipelines_;
+    struct HudShadowState
+    {
+        VkRenderPass depth_pass{};
+        VkDescriptorSetLayout textures{};
+        VkDescriptorPool pool{};
+        std::vector<VkDescriptorSet> sets;
+        VkPipelineLayout layout{};
+        VkPipeline rigid{}, skin{};
+    } hud_shadow_;
+    const float* hud_receiver_{};
     VkPipeline geometry_{}, alpha_test_{}, transparent_{}, hud_{}, lighting_{}, weather_pipeline_{},
         sunless_weather_pipeline_{},
         local_light_pipeline_{}, water_pipeline_{}, water_environment_pipeline_{}, rain_pipeline_{}, distortion_pipeline_{}, distortion_composite_{},

@@ -258,6 +258,10 @@ class VulkanGameDevice
     static bool has_shadow_models(const float (&vp)[16], VkRect2D rect, VkExtent2D size, void* user);
     void prepare_shadow_caster_bounds();
     void prepare_hud_shadow_projection();
+    bool initialize_hud_shadow(std::string& error);
+    static void record_hud_depth(const FrameRecordingContext& frame, void* user);
+    SunShadowTargets hud_depth_;
+    bool hud_depth_ready_{};
     static void record_ui(const FrameRecordingContext &frame, void *user);
     static bool capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void *user,
         std::string& error);

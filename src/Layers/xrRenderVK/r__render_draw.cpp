@@ -889,6 +889,43 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, v
     frame.mark_pass(sampled_pass, 1);
 }
 
+void VulkanGameDevice::record_hud_depth(const FrameRecordingContext& frame, void* user)
+{
+    auto& owner = *static_cast<VulkanGameDevice*>(user);
+    if (!owner.hud_projection_) return;
+    auto& depth = owner.hud_depth_;
+    FrameRecordingContext shadow;
+    std::string issue;
+    if (!depth.begin(frame, depth.region(frame.image_index, std::nullopt), shadow, issue)) return;
+    shadow.viewport_offset = {};
+    Fmatrix light;
+    std::memcpy(&light, owner.hud_projection_->world_to_light.data(), sizeof(light));
+    size_t previous = SIZE_MAX;
+    bool complete = true;
+    {
+        const auto batch = owner.deferred_.geometry_batch();
+        for (const auto& receiver : owner.hud_draws_.receivers)
+        {
+            if (receiver.model == previous) continue;
+            previous = receiver.model;
+            auto& draw = owner.model_draws_[receiver.model];
+            Fmatrix world, combined;
+            std::memcpy(&world, draw.world.data(), sizeof(world));
+            combined.mul(light, world);
+            float matrix[16];
+            std::memcpy(matrix, &combined, sizeof(matrix));
+            if (!draw.model->record_shadow(shadow, owner.deferred_, matrix, draw.skeleton,
+                    issue, draw.lod, nullptr, true))
+            {
+                complete = false;
+                break;
+            }
+        }
+    }
+    depth.end(shadow, true);
+    owner.hud_depth_ready_ = complete;
+}
+
 void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
@@ -907,6 +944,9 @@ void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user
         else if (draw.kind == HudDrawList::Kind::Model)
         {
             ModelDraw &model = owner.model_draws_[draw.index];
+            const bool receive = owner.hud_depth_ready_ && owner.hud_projection_ &&
+                model.first_person_geometry && model.opacity > 0.f;
+            owner.deferred_.set_hud_receiver(receive ? owner.hud_projection_->clip_to_light.data() : nullptr);
             owner.deferred_.set_model_hemi_negative(model.hemi_negative.data());
             std::copy(model.mvp.begin(), model.mvp.end(), mvp);
             const bool recorded =
@@ -915,6 +955,7 @@ void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user
                                                    GeometryPhase::Hud, model.lod, model.normal_rows.data())
                     : model.model->record(frame, owner.deferred_, mvp, nullptr, 0, owner.model_error_,
                                           GeometryPhase::Hud, model.lod, nullptr, model.normal_rows.data());
+            owner.deferred_.set_hud_receiver(nullptr);
             if (!recorded)
             {
                 owner.models_recorded_ = false;

@@ -110,6 +110,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     context.gbuffer_input_producer_pass_ = frame.graphics_prepass_pass;
     context.depth_input_producer_pass_ = frame.graphics_prepass_pass;
     context.pass_->notify_frame_ready(frame.frame_index, frame.image_index);
+    if (context.hud_depth_ && context.hud_ && context.render_world_ && !frame.pass_begin_probe)
+        context.hud_depth_(frame, context.hud_data_);
     const bool draw_sun_shadows = context.render_world_ && context.shadow_uniform_.options[2] >= 0.f &&
         (context.light_.color[0] > 1e-4f || context.light_.color[1] > 1e-4f || context.light_.color[2] > 1e-4f);
     const bool draw_rain_shadows = context.render_world_ && context.shadow_uniform_.rain_params[0] > 1e-4f;

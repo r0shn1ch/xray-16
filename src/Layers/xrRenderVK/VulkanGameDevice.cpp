@@ -2746,6 +2746,14 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     hud_projection_.reset();
     if (render_world && effective_local_lights() && !hud_draws_.receivers.empty())
         prepare_hud_shadow_projection();
+    hud_depth_ready_ = false;
+    std::string hud_issue;
+    if (hud_projection_ && !initialize_hud_shadow(hud_issue))
+    {
+        Msg("! [renderer-vulkan] HUD shadow unavailable: %s", hud_issue.c_str());
+        hud_projection_.reset();
+    }
+    frame_.set_hud_depth_recorder(hud_projection_ ? record_hud_depth : nullptr);
     fsr3_upscaler_.begin_mask_sources();
     const auto before_submission = window_.frame().submission_serial();
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,
@@ -3697,6 +3705,38 @@ GBufferMsaaConfig VulkanGameDevice::negotiate_requested_msaa()
     return {};
 }
 
+bool VulkanGameDevice::initialize_hud_shadow(std::string& error)
+{
+    if (hud_depth_.render_pass()) return true;
+    const auto device = window_.device();
+    const auto get = window_.device_proc();
+    const ShaderModuleDispatch modules{proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
+        proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
+    const auto load = [&](const char* name, ShaderModule& shader) {
+        std::vector<uint8_t> bytes;
+        return read_engine_shader(name, bytes, error) &&
+            shader.initialize_bytes(device, modules, bytes.data(), bytes.size(), error);
+    };
+    ShaderModule rigid, skin, fragment;
+    if (!load("vk/hud_shadow.vs.spv", rigid) || !load("vk/hud_shadow_skin.vs.spv", skin) ||
+        !load("vk/hud_shadow.ps.spv", fragment))
+        return false;
+    auto& frame = window_.frame();
+    const uint32_t size = std::min(frame.extent().height, SunShadowTargets::Size);
+    if (!hud_depth_.initialize(device, frame.depth_format(), uint32_t(frame.image_count()),
+            window_.physical().memory, frame_dispatch_, buffer_upload_.buffer, create_sampler_, destroy_sampler_,
+            error, frame.image_pool().initialized() ? &frame.image_pool() : nullptr, size))
+        return false;
+    std::vector<VkImageView> views;
+    for (uint32_t image = 0; image < frame.image_count(); ++image)
+        views.push_back(hud_depth_.view(image));
+    if (deferred_.prepare_hud_shadow(hud_depth_.render_pass(), hud_depth_.sampler(), views,
+            rigid.handle(), skin.handle(), fragment.handle(), error))
+        return true;
+    hud_depth_.destroy();
+    return false;
+}
+
 bool VulkanGameDevice::initialize_sun_shadow_targets(std::string& error)
 {
     auto& frame = window_.frame();
@@ -3930,6 +3970,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     motion_.destroy();
     water_targets_.destroy();
     targets_.destroy();
+    deferred_.release_hud_shadow();
+    hud_depth_.destroy();
     rain_shadows_.destroy();
     // The budget may change while views and framebuffers are retired.
     // Recheck before allocating replacement images. Live leases stay intact.
@@ -4620,6 +4662,8 @@ void VulkanGameDevice::destroy()
     local_descriptor_buffers_.clear();
     local_bound_projections_.clear();
     local_shadows_.destroy();
+    deferred_.release_hud_shadow();
+    hud_depth_.destroy();
     rain_shadows_.destroy();
     sun_shadows_.destroy();
     for (auto& buffer : level_indirect_buffers_)

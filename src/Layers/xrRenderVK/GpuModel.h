@@ -82,7 +82,7 @@ class GpuModel
                          const float *world_transform = nullptr);
     bool record_shadow(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                        IKinematics *skeleton, std::string &error, float lod = 1.f,
-                       const float *world_transform = nullptr);
+                       const float *world_transform = nullptr, bool hud_depth = false);
     bool record_object_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float* current_mvp, const float* previous_mvp, const IKinematics* instance,
         float lod, std::string& error, const float* world_transform = nullptr,
@@ -154,6 +154,11 @@ class GpuModel
         SkinnedLodWindows generated_lod{};
         size_t index_count() const { return full_index_count; }
         SlideWindow raster_window(float lod, bool allow_generated = true) const;
+        bool hud_receiver() const
+        {
+            return (geometry.mode == SurfaceMode::Opaque || geometry.mode == SurfaceMode::AlphaTest) &&
+                !wallmark && !secondary_opaque && !tree_surface && screen_blend < 0 && material;
+        }
         BufferResource cluster_indices;
         struct ClusterWindow
         {
