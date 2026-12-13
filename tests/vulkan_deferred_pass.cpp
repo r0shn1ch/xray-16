@@ -714,8 +714,60 @@ static VkResult VKAPI_PTR create_render_pass(VkDevice, const VkRenderPassCreateI
     return VK_SUCCESS;
 }
 
+static void test_material_pools()
+{
+    const auto device = handle<VkDevice>(1);
+    const auto layout = handle<VkDescriptorSetLayout>(100);
+    static unsigned created{}, destroyed{}, next_set{};
+    static VkDescriptorPool last_free{};
+    static bool fail{};
+    ScenePassDispatch vk{};
+    vk.create_descriptor_pool = [](VkDevice, const VkDescriptorPoolCreateInfo* info,
+        const VkAllocationCallbacks*, VkDescriptorPool* pool) -> VkResult {
+        assert(info->poolSizeCount == 1 && info->flags == VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT);
+        assert(info->pPoolSizes[0].type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        assert(info->maxSets == (created == 1 ? 256u : 64u));
+        const uint32_t per_set = created < 2 ? 6 : created == 2 ? 21 : 16;
+        assert(info->pPoolSizes[0].descriptorCount == info->maxSets * per_set);
+        *pool = handle<VkDescriptorPool>(++created);
+        return VK_SUCCESS;
+    };
+    vk.allocate_descriptor_sets = [](VkDevice, const VkDescriptorSetAllocateInfo* info,
+        VkDescriptorSet* set) -> VkResult {
+        assert(info->descriptorSetCount == 1 && info->descriptorPool);
+        if (fail)
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        *set = handle<VkDescriptorSet>(++next_set);
+        return VK_SUCCESS;
+    };
+    vk.free_descriptor_sets = [](VkDevice, VkDescriptorPool pool, uint32_t count,
+        const VkDescriptorSet*) -> VkResult {
+        assert(count == 1);
+        last_free = pool;
+        return VK_SUCCESS;
+    };
+    vk.destroy_descriptor_pool = [](VkDevice, VkDescriptorPool, const VkAllocationCallbacks*) { ++destroyed; };
+    MaterialDescriptorPools pools;
+    VkDescriptorSet first{}, set{};
+    assert(pools.allocate(device, vk, layout, 6, first) == VK_SUCCESS);
+    for (unsigned i = 1; i < 65; ++i)
+        assert(pools.allocate(device, vk, layout, 6, set) == VK_SUCCESS);
+    assert(created == 2 && pools.release(device, vk, first) && last_free == handle<VkDescriptorPool>(1));
+    assert(!pools.release(device, vk, first));
+    assert(pools.allocate(device, vk, layout, 6, set) == VK_SUCCESS && created == 2);
+    assert(pools.release(device, vk, set) && last_free == handle<VkDescriptorPool>(1));
+    assert(pools.allocate(device, vk, layout, 21, set) == VK_SUCCESS && created == 3);
+    assert(pools.release(device, vk, set) && last_free == handle<VkDescriptorPool>(3));
+    fail = true;
+    assert(pools.allocate(device, vk, layout, 16, set) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    assert(!set && destroyed == 1);
+    pools.destroy(device, vk);
+    assert(created == destroyed);
+}
+
 int main()
 {
+    test_material_pools();
     DeferredEnvironment environment;
     environment.sun_direction[0] = 0.f;
     environment.sun_direction[1] = -4.f;

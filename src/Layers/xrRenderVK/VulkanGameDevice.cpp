@@ -516,6 +516,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     const VkDevice device = window_.device();
     const auto get = window_.device_proc();
     const auto &physical = window_.physical();
+    ScenePassDispatch scene_dispatch;
     auto &frame = window_.frame();
     frame.set_frame_generation_ui(Fsr3Upscaler::frame_generation_ui_active_callback,
         Fsr3Upscaler::register_frame_generation_ui_callback, &fsr3_upscaler_);
@@ -608,7 +609,6 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         const auto destroy_sampler = proc<PFN_vkDestroySampler>(device, get, "vkDestroySampler");
         create_sampler_ = create_sampler;
         destroy_sampler_ = destroy_sampler;
-        ScenePassDispatch scene_dispatch;
         if (!load_scene_pass_dispatch(device, get, scene_dispatch, error) || !create_sampler || !destroy_sampler ||
             !buffer_upload_.cmd_copy_buffer)
         {
@@ -619,6 +619,16 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         if (physical.features.tessellationShader)
             scene_dispatch.game_stage_flags |= VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
                 VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
+        const auto& limits = physical.properties.limits;
+        scene_dispatch.buffered_draws = limits.maxPushConstantsSize < 256;
+        scene_dispatch.independent_blend = physical.features.independentBlend;
+        scene_dispatch.compact_materials = physical.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        scene_dispatch.sampler_limit = std::min({limits.maxPerStageDescriptorSamplers,
+            limits.maxPerStageDescriptorSampledImages, limits.maxDescriptorSetSamplers,
+            limits.maxDescriptorSetSampledImages});
+        Msg("[renderer-vulkan] draw.constants mode=%s samplers=%u independent-blend=%d",
+            scene_dispatch.buffered_draws ? "uniform" : "push", scene_dispatch.sampler_limit,
+            int(scene_dispatch.independent_blend));
         scene_dispatch.max_draw_indirect_count = std::max(physical.properties.limits.maxDrawIndirectCount, 1u);
         scene_dispatch.multi_draw_indirect = physical.features.multiDrawIndirect;
         scene_dispatch.draw_indirect_first_instance = physical.features.drawIndirectFirstInstance;
@@ -724,7 +734,9 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         }
         frame_.set_hiz_pyramid(&hiz_);
         frame_.set_motion_vectors(&motion_);
-        configure_engine_shader_resources(device, shaders, shader_resources_,
+        auto game_shaders = shaders;
+        game_shaders.draw_uniform_set = scene_dispatch.buffered_draws ? 1u : 0u;
+        configure_engine_shader_resources(device, game_shaders, shader_resources_,
             physical.features.geometryShader, physical.features.tessellationShader);
         DeferredShaderFactory deferred_factory;
         Msg("[renderer-vulkan] device.deferred begin");
@@ -735,6 +747,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
                                      local_shadows_.render_pass(), auxiliary_shadow_pass, frame.lighting_color_render_pass()) ||
             !targets_.bind_lighting(deferred_, error))
             goto failed;
+        deferred_.configure_draw_uniforms(physical.memory, buffer_upload_.buffer);
         // enable_interpass() creates a second, compatible render pass. Register it
         // on first startup as well as on swapchain recreation: transparent
         // geometry and UI are recorded there when the level uses water.
@@ -754,7 +767,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
                     velocity_views, geometry_depth_views, pipeline_cache_.handle(), error,
                     deferred_.material_layout(), deferred_.pose_layout(),
                     physical.features.multiDrawIndirect
-                        ? std::max(physical.properties.limits.maxDrawIndirectCount, 1u) : 1u))
+                        ? std::max(physical.properties.limits.maxDrawIndirectCount, 1u) : 1u,
+                    deferred_.draw_uniforms(), frame.supports_store_none()))
             {
                 Msg("! [renderer-vulkan] object velocity unavailable: %s", error.c_str());
                 error.clear();
@@ -823,7 +837,9 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         {[this](VkDescriptorSet set) { return textures_.retain_ui(set, ui_pass_); },
          [this](VkDescriptorSet set) { retired_.defer([this, set] { textures_.release_ui(set, ui_pass_); }); }});
     deferred_.set_frame_ready([this](uint32_t slot) { collect_retired(slot); });
-    if (mobile_vulkan_quality.particle_draw_percent == 100 &&
+    // The optional GPU particle G-buffer shader uses slots 7..19 in the
+    // shared layout. On smaller layouts use the regular particle renderer.
+    if (scene_dispatch.sampler_limit >= 31 && mobile_vulkan_quality.particle_draw_percent == 100 &&
         Core.Params && strstr(Core.Params, "-vk-gpu-particles-draw") &&
         (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT))
     {
@@ -903,7 +919,7 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
     const auto& physical = window_.physical();
     constexpr uint32_t max_records = 8192;
     constexpr VkDeviceSize record_bytes = sizeof(DeferredPass::LevelBindlessMaterial) * max_records;
-    if (!window_.bindless_textures_enabled() || !physical.features.multiDrawIndirect ||
+    if (deferred_.draw_uniforms() || !window_.bindless_textures_enabled() || !physical.features.multiDrawIndirect ||
         !physical.features.drawIndirectFirstInstance || slot >= level_bindless_storage_.size() ||
         physical.properties.limits.maxStorageBufferRange < record_bytes)
     {
@@ -3901,7 +3917,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
                 frame.depth_format(), velocity_views, geometry_depth_views,
                 pipeline_cache_.handle(), error, deferred_.material_layout(), deferred_.pose_layout(),
                 physical.features.multiDrawIndirect
-                    ? std::max(physical.properties.limits.maxDrawIndirectCount, 1u) : 1u))
+                    ? std::max(physical.properties.limits.maxDrawIndirectCount, 1u) : 1u,
+                    deferred_.draw_uniforms(), frame.supports_store_none()))
         {
             Msg("! [renderer-vulkan] object velocity unavailable after resize: %s", error.c_str());
             error.clear();

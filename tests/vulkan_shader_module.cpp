@@ -37,6 +37,24 @@ void VKAPI_CALL destroy_module(VkDevice, VkShaderModule, const VkAllocationCallb
 
 int main()
 {
+    using xray::render::vulkan::move_draw_constants_to_uniform;
+    const std::vector<uint32_t> draws{0x07230203, 0x00010000, 0, 7, 0,
+        0x00030047, 1, 2, // OpDecorate Block
+        0x00040020, 2, 9, 1, // pointer to the push block
+        0x0004003b, 2, 3, 9, // OpVariable
+        0x00040020, 4, 9, 5, // pointer to a member
+        0x00040020, 6, 1, 5}; // unrelated input
+    for (uint32_t set : {1u, 2u, 3u})
+    {
+        auto words = draws;
+        assert(move_draw_constants_to_uniform(words, set));
+        assert(words[9] == 3 && words[10] == 34 && words[11] == set);
+        assert(words[13] == 3 && words[14] == 33 && words[15] == 1);
+        assert(words[18] == 2 && words[23] == 2 && words[26] == 2 && words[30] == 1);
+    }
+    auto invalid = draws;
+    invalid.pop_back();
+    assert(!move_draw_constants_to_uniform(invalid, 1));
     const VkDevice device = reinterpret_cast<VkDevice>(static_cast<uintptr_t>(1));
     const xray::render::vulkan::ShaderModuleDispatch dispatch{create_module, destroy_module};
     const uint32_t code[] = {0x07230203, 0x00010000, 0, 1, 0};

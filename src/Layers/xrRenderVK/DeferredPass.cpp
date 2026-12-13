@@ -280,10 +280,13 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
         attachments[0].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
         attachments[0].srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
         attachments[0].dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
-        attachments[1].colorWriteMask = 0;
-        attachments[1].blendEnable = VK_FALSE;
-        attachments[2].colorWriteMask = 0;
-        attachments[2].blendEnable = VK_FALSE;
+        attachments[1] = attachments[0];
+        if (vk.independent_blend)
+        {
+            attachments[1].colorWriteMask = 0;
+            attachments[1].blendEnable = VK_FALSE;
+        }
+        attachments[2] = attachments[1];
     }
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     blend.attachmentCount = shadow ? 0 : gbuffer ? 3 : 1;
@@ -357,6 +360,11 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
     VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
     uint32_t vertex_locations)
 {
+    if (vk_.buffered_draws)
+    {
+        error = "bindless level shaders require the native draw constant layout";
+        return false;
+    }
     if (level_bindless_layout_)
         return true;
     // Keep set 0 compatible when ordinary G-buffer geometry binds its material.
@@ -763,8 +771,9 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
     const VkDescriptorSetLayoutBinding pose_binding{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, game_stage_flags_,
                                                     nullptr};
-    const VkDescriptorSetLayoutBinding forward_binding{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
-                                                       game_stage_flags_, nullptr};
+    const VkDescriptorSetLayoutBinding forward_bindings[]{
+        {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, game_stage_flags_, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, game_stage_flags_, nullptr}};
     const VkDescriptorSetLayoutBinding local_bindings[]{
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -778,12 +787,21 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
     VkDescriptorSetLayoutCreateInfo descriptor{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     std::array<VkDescriptorSetLayoutBinding, SurfaceMaterialTextureCount> material_bindings{};
+    // Water needs four additional scene samplers and six weather samplers.
+    // Keep common material bindings shared. Only shaders using extra maps
+    // need a sparse layout derived from their actual SPIR-V bindings.
+    base_material_counts_.fill(0);
     for (uint32_t i = 0; i < material_bindings.size(); ++i)
-        material_bindings[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
-                                VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    for (auto &binding : material_bindings) binding.stageFlags = game_stage_flags_;
+    {
+        const bool shared = vk_.sampler_limit >= 31 ? i < 20 || i == 36 :
+            i < 4 || i == 15 || i == 36;
+        if (!shared && (vk_.compact_materials || vk_.sampler_limit < SurfaceMaterialTextureCount + 10))
+            continue;
+        base_material_counts_[i] = 1;
+        material_bindings[descriptor.bindingCount++] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            1, game_stage_flags_, nullptr};
+    }
     for (auto &binding : weather_bindings) binding.stageFlags = game_stage_flags_;
-    descriptor.bindingCount = static_cast<uint32_t>(material_bindings.size());
     descriptor.pBindings = material_bindings.data();
     VK_STEP("vkCreateDescriptorSetLayout(material)",
             vk_.create_descriptor_set_layout(device, &descriptor, nullptr, &material_layout_));
@@ -807,25 +825,28 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
     descriptor.bindingCount = std::size(water_bindings);
     VK_STEP("vkCreateDescriptorSetLayout(water)",
             vk_.create_descriptor_set_layout(device, &descriptor, nullptr, &water_set_layout_));
-    descriptor.pBindings = &forward_binding;
-    descriptor.bindingCount = 1;
+    descriptor.pBindings = forward_bindings;
+    descriptor.bindingCount = vk_.buffered_draws ? 2 : 1;
     VK_STEP("vkCreateDescriptorSetLayout(forward)",
             vk_.create_descriptor_set_layout(device, &descriptor, nullptr, &forward_layout_));
     {
-        const VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 393216},
+        // Mobile material sets live in separate on-demand pools. Reserve
+        // the general pool for G-buffer, lights, weather and water bindings.
+        const VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                           compact_materials() ? 16384u : 393216u},
                                            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4096},
-                                           {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4096}};
+                                           {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4096},
+                                           {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 4096}};
         VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
         pool.maxSets = 8192;
-        pool.poolSizeCount = 3;
+        pool.poolSizeCount = vk_.buffered_draws ? 4 : 3;
         pool.pPoolSizes = sizes;
         VK_STEP("vkCreateDescriptorPool(deferred)", vk_.create_descriptor_pool(device, &pool, nullptr, &pool_));
     }
     {
-        // Material UV transforms occupy bytes 128..239 in the fragment stage.
-        const VkPushConstantRange camera{game_stage_flags_, 0,
-                                         sizeof(float) * 64};
+        // Shadow and reflection pushes always fit the 128-byte core limit.
+        const VkPushConstantRange camera{game_stage_flags_, 0, vk_.buffered_draws ? 128u : 256u};
         const VkPushConstantRange light{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(DeferredLight)};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layout.pushConstantRangeCount = 1;
@@ -1140,36 +1161,27 @@ bool DeferredPass::write_material_descriptor_set(VkDescriptorSet target,
 {
     if (!target || !vk_.update_descriptor_sets)
         return false;
-    size_t image_count = 0;
+    std::array<VkWriteDescriptorSet, SurfaceMaterialTextureCount> writes;
+    uint32_t used = 0;
     for (uint32_t binding = 0; binding < counts.size(); ++binding)
     {
-        const uint32_t count = std::max(counts[binding], 1u);
+        const uint32_t count = counts[binding];
+        if (!count)
+            continue;
         if (count > counts.size() - binding)
             return false;
-        image_count += count;
         for (uint32_t element = 0; element < count; ++element)
             if (!images[binding + element].imageView || !images[binding + element].sampler)
                 return false;
-    }
-    std::vector<VkDescriptorImageInfo> write_images;
-    std::vector<VkWriteDescriptorSet> writes;
-    write_images.reserve(image_count);
-    writes.reserve(counts.size());
-    for (uint32_t binding = 0; binding < counts.size(); ++binding)
-    {
-        const uint32_t count = std::max(counts[binding], 1u);
-        const size_t first_image = write_images.size();
-        for (uint32_t element = 0; element < count; ++element)
-            write_images.push_back(images[binding + element]);
         VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         write.dstSet = target;
         write.dstBinding = binding;
         write.descriptorCount = count;
         write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        write.pImageInfo = write_images.data() + first_image;
-        writes.push_back(write);
+        write.pImageInfo = images.data() + binding;
+        writes[used++] = write;
     }
-    vk_.update_descriptor_sets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    vk_.update_descriptor_sets(device_, used, writes.data(), 0, nullptr);
     return true;
 }
 
@@ -1183,6 +1195,29 @@ void DeferredPass::refresh_material_descriptor_sets(VkDescriptorSet set)
         write_material_descriptor_set(variant.set, variant.counts, images->second);
 }
 
+bool DeferredPass::allocate_material_set(VkDescriptorSetLayout layout,
+    const std::array<uint32_t, SurfaceMaterialTextureCount>& counts, VkDescriptorSet& set) const
+{
+    if (compact_materials())
+    {
+        uint32_t descriptors = 0;
+        for (const auto count : counts)
+            descriptors += count;
+        return material_pools_.allocate(device_, vk_, layout, descriptors, set) == VK_SUCCESS;
+    }
+    VkDescriptorSetAllocateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    info.descriptorPool = pool_;
+    info.descriptorSetCount = 1;
+    info.pSetLayouts = &layout;
+    return vk_.allocate_descriptor_sets(device_, &info, &set) == VK_SUCCESS && set;
+}
+
+void DeferredPass::free_material_set(VkDescriptorSet set) const
+{
+    if (!material_pools_.release(device_, vk_, set))
+        vk_.free_descriptor_sets(device_, pool_, 1, &set);
+}
+
 VkDescriptorSet DeferredPass::material_descriptor_set(VkDescriptorSet set, const GamePipeline* pipeline) const
 {
     if (!pipeline || !pipeline->material_layout)
@@ -1193,17 +1228,13 @@ VkDescriptorSet DeferredPass::material_descriptor_set(VkDescriptorSet set, const
     auto& variants = material_descriptor_variants_[set];
     if (const auto found = variants.find(pipeline->material_layout); found != variants.end())
         return found->second.set;
-    VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    allocate.descriptorPool = pool_;
-    allocate.descriptorSetCount = 1;
-    allocate.pSetLayouts = &pipeline->material_layout;
     VkDescriptorSet result{};
-    if (vk_.allocate_descriptor_sets(device_, &allocate, &result) != VK_SUCCESS || !result)
+    if (!allocate_material_set(pipeline->material_layout, pipeline->material_descriptor_counts, result))
         return VK_NULL_HANDLE;
     if (!write_material_descriptor_set(result, pipeline->material_descriptor_counts, images->second))
     {
         if (vk_.free_descriptor_sets)
-            vk_.free_descriptor_sets(device_, pool_, 1, &result);
+            free_material_set(result);
         return VK_NULL_HANDLE;
     }
     variants.emplace(pipeline->material_layout,
@@ -1245,7 +1276,7 @@ bool DeferredPass::write_weather_descriptor_set(VkDescriptorSet target, const st
         return false;
     for (uint32_t binding = 0; binding < counts.size(); ++binding)
     {
-        const uint32_t count = std::max(counts[binding], 1u);
+        const uint32_t count = counts[binding];
         if (count > counts.size() - binding)
             return false;
         for (uint32_t element = 0; element < count; ++element)
@@ -1253,22 +1284,27 @@ bool DeferredPass::write_weather_descriptor_set(VkDescriptorSet target, const st
                 return false;
     }
     std::array<VkWriteDescriptorSet, 6> writes{};
+    uint32_t written = 0;
     for (uint32_t binding = 0; binding < counts.size(); ++binding)
     {
-        VkWriteDescriptorSet& write = writes[binding];
+        if (!counts[binding])
+            continue;
+        VkWriteDescriptorSet& write = writes[written++];
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         write.dstSet = target;
         write.dstBinding = binding;
-        write.descriptorCount = std::max(counts[binding], 1u);
+        write.descriptorCount = counts[binding];
         write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         write.pImageInfo = images.data() + binding;
     }
-    vk_.update_descriptor_sets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    vk_.update_descriptor_sets(device_, written, writes.data(), 0, nullptr);
     return true;
 }
 
 VkDescriptorSet DeferredPass::weather_descriptor_set(VkDescriptorSet set, const GamePipeline* pipeline) const
 {
+    if (pipeline && pipeline->omit_weather)
+        return VK_NULL_HANDLE;
     if (!pipeline || !pipeline->weather_layout)
         return set;
     const auto images = weather_image_descriptors_.find(set);
@@ -1301,7 +1337,7 @@ void DeferredPass::release_material_descriptor_sets(VkDescriptorSet set)
     if (found != material_descriptor_variants_.end() && device_ && pool_ && vk_.free_descriptor_sets)
         for (const auto& [layout, variant] : found->second)
             if (variant.set)
-                vk_.free_descriptor_sets(device_, pool_, 1, &variant.set);
+                free_material_set(variant.set);
     if (found != material_descriptor_variants_.end())
         material_descriptor_variants_.erase(found);
     const auto weather = weather_descriptor_variants_.find(set);
@@ -1384,14 +1420,16 @@ bool DeferredPass::surface_material(const std::array<VkImageView, SurfaceMateria
         error = "missing deferred material texture or sampler";
         return false;
     }
-    if (!allocate_set(material_layout_, set, error))
+    if (!pool_ || !allocate_material_set(material_layout_, base_material_counts_, set))
+    {
+        error = "could not allocate Vulkan surface material descriptors";
         return false;
+    }
     std::array<VkDescriptorImageInfo, SurfaceMaterialTextureCount> images;
     for (size_t binding = 0; binding < views.size(); ++binding)
         images[binding] = {binding == 1 && lightmap_sampler ? lightmap_sampler : sampler,
             views[binding], VK_IMAGE_LAYOUT_GENERAL};
-    constexpr std::array<uint32_t, SurfaceMaterialTextureCount> single_image_bindings{};
-    if (!write_material_descriptor_set(set, single_image_bindings, images))
+    if (!write_material_descriptor_set(set, base_material_counts_, images))
     {
         release_gbuffer(set);
         error = "could not write deferred material descriptors";
@@ -1424,7 +1462,7 @@ void DeferredPass::push_surface(const FrameRecordingContext &frame, VkPipelineLa
     }
 #endif
     parameters.external_normal = static_cast<float>(map_flags);
-    command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_,
                         offset, sizeof(parameters), &parameters);
 }
 
@@ -1436,17 +1474,22 @@ void DeferredPass::update_surface_textures(VkDescriptorSet set,
         return;
     std::array<VkDescriptorImageInfo, SurfaceMaterialExtraTextureCount> images{};
     std::array<VkWriteDescriptorSet, SurfaceMaterialExtraTextureCount> writes{};
+    uint32_t used = 0;
     for (uint32_t i = 0; i < views.size(); ++i)
     {
         images[i] = {sampler, views[i], VK_IMAGE_LAYOUT_GENERAL};
-        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[i].dstSet = set;
-        writes[i].dstBinding = i + 7;
-        writes[i].descriptorCount = 1;
-        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[i].pImageInfo = &images[i];
+        const uint32_t binding = i + SurfaceMaterialBaseTextureCount;
+        if (!base_material_counts_[binding])
+            continue;
+        auto& write = writes[used++];
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = set;
+        write.dstBinding = binding;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &images[i];
     }
-    vk_.update_descriptor_sets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    vk_.update_descriptor_sets(device_, used, writes.data(), 0, nullptr);
     update_level_material_images(set, SurfaceMaterialBaseTextureCount, images.data(), images.size());
     refresh_material_descriptor_sets(set);
 }
@@ -1649,42 +1692,60 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
     VkDescriptorSetLayout custom_material_layout{}, custom_weather_layout{};
     VkPipelineLayout custom_pipeline_layout{};
     VkPipelineLayout game_layout = skinned ? skinned_layout_ : geometry_layout_;
-    bool has_material_arrays = false, has_weather_arrays = false;
+    bool custom_material = false, has_weather_arrays = false;
+    uint32_t material_count = 0, weather_count = 0;
     for (uint32_t binding = 0; binding < stages.material_descriptor_counts.size(); ++binding)
     {
         const uint32_t count = stages.material_descriptor_counts[binding];
-        if (!count || count > stages.material_descriptor_counts.size() - binding)
+        if ((!count && !compact_materials()) || count > stages.material_descriptor_counts.size() - binding)
         {
             error = "invalid Vulkan game material descriptor count at binding " + std::to_string(binding);
             return false;
         }
-        has_material_arrays |= count > 1;
+        custom_material |= count > base_material_counts_[binding];
+        material_count += count;
     }
     for (uint32_t binding = 0; binding < stages.weather_descriptor_counts.size(); ++binding)
     {
         const uint32_t count = stages.weather_descriptor_counts[binding];
-        if (!count || count > stages.weather_descriptor_counts.size() - binding)
+        if ((!count && !compact_materials()) || count > stages.weather_descriptor_counts.size() - binding)
         {
             error = "invalid Vulkan game weather descriptor count at binding " + std::to_string(binding);
             return false;
         }
         has_weather_arrays |= count > 1;
+        weather_count += count;
     }
-    if (has_material_arrays || has_weather_arrays)
+    // Transparent materials use the two environment maps, while water and
+    // lighting need the entire six-image weather set. Keep their layouts separate.
+    const bool omit_weather = custom_material && !weather_count;
+    const bool custom_weather = has_weather_arrays || (custom_material && !omit_weather &&
+        weather_count < stages.weather_descriptor_counts.size());
+    const uint32_t layout_material_count = custom_material ? material_count :
+        uint32_t(std::count(base_material_counts_.begin(), base_material_counts_.end(), 1u));
+    const uint32_t layout_weather_count = omit_weather ? 0u : custom_weather ? weather_count :
+        uint32_t(stages.weather_descriptor_counts.size());
+    if (layout_material_count + layout_weather_count > vk_.sampler_limit)
     {
-        if ((has_material_arrays || has_weather_arrays) && !vk_.free_descriptor_sets)
+        error = "Vulkan sampler limit " + std::to_string(vk_.sampler_limit) +
+            " exceeded by " + vertex_name + " / " + fragment_name;
+        return false;
+    }
+    if (custom_material || custom_weather)
+    {
+        if (!vk_.free_descriptor_sets)
         {
             error = "Vulkan game descriptor arrays require vkFreeDescriptorSets";
             return false;
         }
-        if (has_material_arrays)
+        if (custom_material)
         {
             std::array<VkDescriptorSetLayoutBinding, SurfaceMaterialTextureCount> bindings{};
-            for (uint32_t binding = 0; binding < bindings.size(); ++binding)
-                bindings[binding] = {binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                    stages.material_descriptor_counts[binding], game_stage_flags_, nullptr};
             VkDescriptorSetLayoutCreateInfo descriptor_layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-            descriptor_layout.bindingCount = static_cast<uint32_t>(bindings.size());
+            for (uint32_t binding = 0; binding < bindings.size(); ++binding)
+                if (const auto count = stages.material_descriptor_counts[binding])
+                    bindings[descriptor_layout.bindingCount++] = {binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                        count, game_stage_flags_, nullptr};
             descriptor_layout.pBindings = bindings.data();
             if (!vk_.create_descriptor_set_layout ||
                 vk_.create_descriptor_set_layout(device_, &descriptor_layout, nullptr,
@@ -1694,14 +1755,14 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
                 return false;
             }
         }
-        if (has_weather_arrays)
+        if (custom_weather)
         {
             std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
-            for (uint32_t binding = 0; binding < bindings.size(); ++binding)
-                bindings[binding] = {binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                    stages.weather_descriptor_counts[binding], game_stage_flags_, nullptr};
             VkDescriptorSetLayoutCreateInfo descriptor_layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-            descriptor_layout.bindingCount = static_cast<uint32_t>(bindings.size());
+            for (uint32_t binding = 0; binding < bindings.size(); ++binding)
+                if (const auto count = stages.weather_descriptor_counts[binding])
+                    bindings[descriptor_layout.bindingCount++] = {binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                        count, game_stage_flags_, nullptr};
             descriptor_layout.pBindings = bindings.data();
             if (!vk_.create_descriptor_set_layout ||
                 vk_.create_descriptor_set_layout(device_, &descriptor_layout, nullptr,
@@ -1717,9 +1778,9 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
         const VkDescriptorSetLayout weather_set = custom_weather_layout ? custom_weather_layout : weather_set_layout_;
         const VkDescriptorSetLayout forward_sets[]{material_set, forward_layout_, weather_set};
         const VkDescriptorSetLayout skinned_sets[]{material_set, pose_layout_, forward_layout_, weather_set};
-        const VkPushConstantRange camera{game_stage_flags_, 0, sizeof(float) * 64};
+        const VkPushConstantRange camera{game_stage_flags_, 0, vk_.buffered_draws ? 128u : 256u};
         VkPipelineLayoutCreateInfo pipeline_layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        pipeline_layout.setLayoutCount = skinned ? 4 : 3;
+        pipeline_layout.setLayoutCount = (skinned ? 4 : 3) - int(omit_weather);
         pipeline_layout.pSetLayouts = skinned ? skinned_sets : forward_sets;
         pipeline_layout.pushConstantRangeCount = 1;
         pipeline_layout.pPushConstantRanges = &camera;
@@ -1857,6 +1918,7 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
             game_pipeline.material_images.push_back({binding + element, shape});
     }
     game_pipeline.material_descriptor_counts = stages.material_descriptor_counts;
+    game_pipeline.omit_weather = omit_weather;
     game_pipeline.weather_image_shapes = stages.weather_image_shapes;
     game_pipeline.weather_descriptor_counts = stages.weather_descriptor_counts;
     registry.emplace(std::move(key), std::move(game_pipeline));
@@ -1928,12 +1990,12 @@ void DeferredPass::push_texture_matrices(const FrameRecordingContext &frame, VkP
             pack_model_hemi(normal_rows ? normal_rows[axis * 4 + 3] : -1.f, model_hemi_negative_[axis]);
     if (tree_wave) { rows[2] = tree_wind_.direction[0]; rows[6] = tree_wind_.direction[1]; }
     if (detail_wave) rows[2] = detail_wind_.phase;
-    command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_,
                         128, sizeof(rows), rows);
     auto rotation = model_rotation_quaternion(normal_rows);
     if (tree_wave) std::copy_n(tree_wind_.wave, 4, rotation.begin());
     if (detail_wave) std::copy_n(detail_wind_.directions, 4, rotation.begin());
-    command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_,
                         240, sizeof(rotation), rotation.data());
 }
 
@@ -1974,19 +2036,19 @@ bool DeferredPass::record_skinned(const FrameRecordingContext &frame, VkBuffer v
     const VkDescriptorSet sets[]{draw_material_set, pose_set};
     vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 0,
                                  nullptr);
-    command_cache_.push(vk_, frame.command_buffer, layout,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout,
                         game_stage_flags_, 0, sizeof(mvp), mvp);
     const bool opaque_environment = mode == SurfaceMode::Opaque && pair->skinned_environment;
     push_surface(frame, layout, material_set, opaque_environment ? 96 : 80);
     if (opaque_environment)
     {
         const float origin[4]{};
-        command_cache_.push(vk_, frame.command_buffer, layout,
+        command_cache_.push_draw(vk_, frame.command_buffer, layout,
                             game_stage_flags_, 64, sizeof(origin),
                             environment_camera ? environment_camera : origin);
     }
     else
-        command_cache_.push(vk_, frame.command_buffer, layout,
+        command_cache_.push_draw(vk_, frame.command_buffer, layout,
                             game_stage_flags_, 68, sizeof(detail_scale),
                             &detail_scale);
     if (mode == SurfaceMode::AlphaTest ||
@@ -2000,28 +2062,31 @@ bool DeferredPass::record_skinned(const FrameRecordingContext &frame, VkBuffer v
           std::strstr(fragment_name, "skinned_model_set_fog_blended.ps") ||
           std::strstr(fragment_name, "object_wallmark_blended.ps") ||
           std::strstr(fragment_name, "glow_alpha_add.ps"))))
-        command_cache_.push(vk_, frame.command_buffer, layout,
+        command_cache_.push_draw(vk_, frame.command_buffer, layout,
                             game_stage_flags_, sizeof(mvp), sizeof(alpha_ref),
                             &alpha_ref);
     if (use_forward_lighting)
     {
-        vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2, 1,
-                                     &forward_sets_[frame.image_index], 0, nullptr);
+        if (!vk_.buffered_draws)
+            vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2, 1,
+                &forward_sets_[frame.image_index], 0, nullptr);
         if (draw_weather_set)
             vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 3, 1,
                                          &draw_weather_set, 0, nullptr);
     }
     push_texture_matrices(frame, layout, matrices);
     // Skinned shaders use the rotation from the pose instead of the rigid draw's quaternion.
-    command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_,
                         skinned_object_pose_index_offset, sizeof(object_pose_index), &object_pose_index);
     if (mode != SurfaceMode::Transparent && !opaque_environment)
     {
         const bool hud_environment = hud && fragment_name && std::strstr(fragment_name, "hud_model_environment.ps");
         const Fvector& source = hud_environment ? Device.vCameraDirection : Device.vCameraPosition;
         const float camera[4]{source.x, source.y, source.z, hud_environment ? 0.f : 1.f};
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(camera), camera);
+        command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(camera), camera);
     }
+    if (!command_cache_.bind_draw(draw_uniforms(), frame, layout, 2))
+        return false;
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, 0, 0);
     ++draw_calls_;
     triangles_ += index_count / 3;
@@ -2081,17 +2146,21 @@ void DeferredPass::update_terrain_material(
         return;
     std::array<VkDescriptorImageInfo, 7> images{};
     std::array<VkWriteDescriptorSet, 7> writes{};
+    uint32_t used = 0;
     for (uint32_t i = 0; i < views.size(); ++i)
     {
         images[i] = {i == 1 && lightmap_sampler ? lightmap_sampler : sampler, views[i], VK_IMAGE_LAYOUT_GENERAL};
-        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[i].dstSet = set;
-        writes[i].dstBinding = i;
-        writes[i].descriptorCount = 1;
-        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[i].pImageInfo = &images[i];
+        if (!base_material_counts_[i])
+            continue;
+        auto& write = writes[used++];
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = set;
+        write.dstBinding = i;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &images[i];
     }
-    vk_.update_descriptor_sets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    vk_.update_descriptor_sets(device_, used, writes.data(), 0, nullptr);
     update_level_material_images(set, 0, images.data(), images.size());
     refresh_material_descriptor_sets(set);
 }
@@ -2405,6 +2474,62 @@ void DeferredPass::set_water_reflection_lighting(const float* ambient, const flo
     }
 }
 
+void DeferredPass::configure_draw_uniforms(const VkPhysicalDeviceMemoryProperties& memory,
+    const BufferResourceDispatch& buffers)
+{
+    if (!vk_.buffered_draws)
+        return;
+    draw_memory_ = memory;
+    draw_buffers_ = buffers;
+    draw_binding_.layout = forward_layout_;
+    draw_binding_.bind = [this](const FrameRecordingContext& frame, VkPipelineLayout layout,
+        uint32_t set, const void* data) {
+        if (frame.image_index >= draw_images_.size())
+            return false;
+        auto& image = draw_images_[frame.image_index];
+        const size_t page_index = image.used / DrawsPerPage;
+        if (page_index == image.pages.size())
+        {
+            std::string error;
+            if (!add_draw_page(image, error))
+            {
+                Msg("! [renderer-vulkan] draw uniform allocation failed: %s", error.c_str());
+                return false;
+            }
+        }
+        auto& page = image.pages[page_index];
+        const uint32_t offset = uint32_t(image.used++ % DrawsPerPage) * DrawStride;
+        std::memcpy(static_cast<uint8_t*>(page.buffer.mapped_data()) + offset, data, DrawStride);
+        vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            layout, set, 1, &page.set, 1, &offset);
+        return true;
+    };
+}
+
+bool DeferredPass::add_draw_page(DrawImage& image, std::string& error)
+{
+    DrawPage page;
+    if (!page.buffer.initialize(device_, DrawStride * DrawsPerPage, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            draw_memory_, draw_buffers_, error) || !allocate_set(forward_layout_, page.set, error))
+        return false;
+    const VkDescriptorBufferInfo infos[]{{image.lights, 0, sizeof(ForwardLightUniform)},
+        {page.buffer.handle(), 0, DrawStride}};
+    VkWriteDescriptorSet writes[2]{};
+    for (uint32_t i = 0; i < 2; ++i)
+    {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = page.set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[i].descriptorCount = 1;
+        writes[i].pBufferInfo = &infos[i];
+    }
+    vk_.update_descriptor_sets(device_, 2, writes, 0, nullptr);
+    image.pages.push_back(std::move(page));
+    return true;
+}
+
 bool DeferredPass::forward_set(uint32_t image, VkBuffer buffer, std::string &error)
 {
     if (!pool_ || !forward_layout_ || !buffer || image >= 16)
@@ -2414,6 +2539,21 @@ bool DeferredPass::forward_set(uint32_t image, VkBuffer buffer, std::string &err
     }
     if (forward_sets_.size() <= image)
         forward_sets_.resize(image + 1);
+    if (vk_.buffered_draws)
+    {
+        if (draw_images_.size() <= image)
+            draw_images_.resize(image + 1);
+        auto& state = draw_images_[image];
+        for (auto& page : state.pages)
+            release_gbuffer(page.set);
+        state = {};
+        state.lights = buffer;
+        forward_sets_[image] = VK_NULL_HANDLE;
+        if (!add_draw_page(state, error))
+            return false;
+        forward_sets_[image] = state.pages.front().set;
+        return true;
+    }
     release_gbuffer(forward_sets_[image]);
     VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     allocation.descriptorPool = pool_;
@@ -2439,8 +2579,18 @@ bool DeferredPass::forward_set(uint32_t image, VkBuffer buffer, std::string &err
 
 void DeferredPass::release_forward_sets()
 {
-    for (auto &set : forward_sets_)
-        release_gbuffer(set);
+    if (draw_images_.empty())
+    {
+        for (auto &set : forward_sets_)
+            release_gbuffer(set);
+    }
+    else
+    {
+        for (auto& image : draw_images_)
+            for (auto& page : image.pages)
+                release_gbuffer(page.set);
+        draw_images_.clear();
+    }
     forward_sets_.clear();
 }
 
@@ -2513,8 +2663,13 @@ void DeferredPass::release_gbuffer(VkDescriptorSet &set)
     }
     if (device_ && pool_ && set && vk_.free_descriptor_sets)
     {
-        VkDescriptorSet sets[]{set, paired};
-        vk_.free_descriptor_sets(device_, pool_, paired ? 2 : 1, sets);
+        if (paired)
+        {
+            VkDescriptorSet sets[]{set, paired};
+            vk_.free_descriptor_sets(device_, pool_, 2, sets);
+        }
+        else
+            free_material_set(set);
     }
     set = VK_NULL_HANDLE;
 }
@@ -2567,26 +2722,26 @@ bool DeferredPass::record_geometry(const FrameRecordingContext &frame, VkBuffer 
     if (instances || indirect_commands)
         command_cache_.flush_draws();
     command_cache_.bind(vk_, frame, pipeline, layout, vertices, indices, draw_material_set);
-    command_cache_.push(vk_, frame.command_buffer, layout,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout,
                         game_stage_flags_, 0, sizeof(mvp), mvp);
     const bool environment_variant = pair && pair->geometry_environment;
     push_surface(frame, layout, material_set, environment_variant ? 96 : 80);
     if (mode == SurfaceMode::AlphaTest)
-        command_cache_.push(vk_, frame.command_buffer, layout,
+        command_cache_.push_draw(vk_, frame.command_buffer, layout,
                             game_stage_flags_, sizeof(mvp), sizeof(alpha_ref),
                             &alpha_ref);
     if (!environment_variant)
-        command_cache_.push(vk_, frame.command_buffer, layout,
+        command_cache_.push_draw(vk_, frame.command_buffer, layout,
                             game_stage_flags_, sizeof(mvp) + sizeof(alpha_ref),
                             sizeof(terrain_scale), &terrain_scale);
     if (environment_variant)
     {
         const float zero_camera[4]{};
-        command_cache_.push(vk_, frame.command_buffer, layout,
+        command_cache_.push_draw(vk_, frame.command_buffer, layout,
                             game_stage_flags_, 64, sizeof(zero_camera),
                             environment_camera ? environment_camera : zero_camera);
         if (environment_factor)
-            command_cache_.push(vk_, frame.command_buffer, layout,
+            command_cache_.push_draw(vk_, frame.command_buffer, layout,
                                 game_stage_flags_, 80, sizeof(float) * 4,
                                 environment_factor);
     }
@@ -2594,8 +2749,12 @@ bool DeferredPass::record_geometry(const FrameRecordingContext &frame, VkBuffer 
     if (!environment_variant)
     {
         const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 1.f};
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(camera), camera);
+        command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(camera), camera);
     }
+    if (vk_.buffered_draws && !pair)
+        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 0, sizeof(mvp), mvp);
+    if (!command_cache_.bind_draw(draw_uniforms(), frame, layout, 1))
+        return false;
     if (instances)
     {
         const VkDeviceSize offset = 0;
@@ -2669,20 +2828,34 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
                         sizeof(mvp), mvp);
     if (alpha_test)
     {
-        push_texture_matrices(frame, layout, matrices, nullptr, tree_wave && !pose);
-        command_cache_.push(vk_, frame.command_buffer, layout,
-                            game_stage_flags_, sizeof(mvp), sizeof(alpha_ref),
-                            &alpha_ref);
+        // Depth cutouts only use the two base UV rows. Their unused z
+        // components carry wind, just like the full material transform.
+        float rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
+        if (matrices && matrices->enabled[0])
+        {
+            const auto base = matrices->values[0].evaluate(Device.fTimeGlobal,
+                reinterpret_cast<const float*>(&Device.mView));
+            std::copy_n(base[0].begin(), 4, rows);
+            std::copy_n(base[1].begin(), 4, rows + 4);
+        }
+        if (tree_wave && !pose)
+        {
+            rows[2] = tree_wind_.direction[0];
+            rows[6] = tree_wind_.direction[1];
+        }
+        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 80, sizeof(rows), rows);
+        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 64, sizeof(alpha_ref), &alpha_ref);
     }
     else if (tree_wave && !pose)
     {
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 136, sizeof(float),
+        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 88, sizeof(float),
             &tree_wind_.direction[0]);
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 152, sizeof(float),
+        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 104, sizeof(float),
             &tree_wind_.direction[1]);
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 240, sizeof(tree_wind_.wave),
-            tree_wind_.wave);
     }
+    if (tree_wave && !pose)
+        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(tree_wind_.wave),
+            tree_wind_.wave);
     if (pose)
         vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &pose, 0,
                                      nullptr);
@@ -2763,20 +2936,21 @@ bool DeferredPass::record_transparent(const FrameRecordingContext &frame, VkBuff
     if (pair && pair->weather_layout && !draw_weather_set)
         return reject("failed to allocate weather descriptor array set");
     command_cache_.bind(vk_, frame, pipeline, layout, vertices, indices, draw_material_set);
-    command_cache_.push(vk_, frame.command_buffer, layout,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout,
                         game_stage_flags_, 0, sizeof(mvp), mvp);
     push_surface(frame, layout, material_set);
-    command_cache_.push(vk_, frame.command_buffer, layout,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout,
                         game_stage_flags_, 68, sizeof(detail_scale),
                         &detail_scale);
     if (pair && pair->forward_alpha_ref)
-        command_cache_.push(vk_, frame.command_buffer, layout,
+        command_cache_.push_draw(vk_, frame.command_buffer, layout,
                             game_stage_flags_, sizeof(mvp), sizeof(alpha_ref),
                             &alpha_ref);
     if (vertex_name || fragment_name)
     {
-        vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1,
-                                     &forward_sets_[frame.image_index], 0, nullptr);
+        if (!vk_.buffered_draws)
+            vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1,
+                &forward_sets_[frame.image_index], 0, nullptr);
         if (draw_weather_set)
             vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2, 1,
                                          &draw_weather_set, 0, nullptr);
@@ -2784,6 +2958,10 @@ bool DeferredPass::record_transparent(const FrameRecordingContext &frame, VkBuff
     push_texture_matrices(frame, layout, matrices, normal_rows, false, instanced);
     if (instances)
         vk_.cmd_bind_vertex_buffers(frame.command_buffer, 1, 1, &instances, &instance_offset);
+    if (vk_.buffered_draws && !pair)
+        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 0, sizeof(mvp), mvp);
+    if (!command_cache_.bind_draw(draw_uniforms(), frame, layout, 1))
+        return false;
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     ++draw_calls_;
     triangles_ += index_count / 3;
@@ -2822,7 +3000,7 @@ bool DeferredPass::record_hud(const FrameRecordingContext &frame, VkBuffer verti
     vk_.cmd_bind_index_buffer(frame.command_buffer, indices.buffer, 0, indices.type);
     vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1,
                                  &draw_material_set, 0, nullptr);
-    command_cache_.push(vk_, frame.command_buffer, layout,
+    command_cache_.push_draw(vk_, frame.command_buffer, layout,
                         game_stage_flags_, 0, sizeof(mvp), mvp);
     if (fragment_name &&
         ((std::strstr(fragment_name, "particle_") && std::strstr(fragment_name, "_set.ps") &&
@@ -2833,15 +3011,19 @@ bool DeferredPass::record_hud(const FrameRecordingContext &frame, VkBuffer verti
          std::strstr(fragment_name, "glow_alpha_add.ps") ||
          std::strstr(fragment_name, "hud_particle_screen_blended.ps") ||
          std::strstr(fragment_name, "hud_particle_screen_alpha_add.ps")))
-        command_cache_.push(vk_, frame.command_buffer, layout,
+        command_cache_.push_draw(vk_, frame.command_buffer, layout,
                             game_stage_flags_, sizeof(mvp), sizeof(alpha_ref),
                             &alpha_ref);
     if (fragment_name && std::strstr(fragment_name, "hud_model_environment.ps"))
     {
         const float camera[4]{Device.vCameraDirection.x, Device.vCameraDirection.y, Device.vCameraDirection.z, 0.f};
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(camera), camera);
+        command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(camera), camera);
     }
     push_texture_matrices(frame, layout, matrices, normal_rows);
+    if (vk_.buffered_draws && !pair)
+        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 0, sizeof(mvp), mvp);
+    if (!command_cache_.bind_draw(draw_uniforms(), frame, layout, 1))
+        return false;
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     ++draw_calls_;
     triangles_ += index_count / 3;
@@ -2938,12 +3120,16 @@ bool DeferredPass::record_rain(const FrameRecordingContext& frame, VkBuffer vert
         return false;
     command_cache_.bind(vk_, frame, rain_pipeline_, geometry_layout_, vertices, indices, material, attributes);
     vk_.cmd_bind_vertex_buffers(frame.command_buffer, 2, 1, &texcoords, &texcoord_offset);
-    command_cache_.push(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 0, sizeof(mvp), mvp);
+    command_cache_.push_draw(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 0, sizeof(mvp), mvp);
     push_surface(frame, geometry_layout_, material);
     constexpr float detail_scale = 1.f;
-    command_cache_.push(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 68,
+    command_cache_.push_draw(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 68,
         sizeof(detail_scale), &detail_scale);
     push_texture_matrices(frame, geometry_layout_, nullptr);
+    if (vk_.buffered_draws)
+        command_cache_.push(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 0, sizeof(mvp), mvp);
+    if (!command_cache_.bind_draw(draw_uniforms(), frame, geometry_layout_, 1))
+        return false;
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_offset, 0);
     ++draw_calls_;
     triangles_ += index_count / 3;
@@ -3139,6 +3325,7 @@ void DeferredPass::destroy()
         if (water_layout_)
             vk_.destroy_pipeline_layout(device_, water_layout_, nullptr);
     }
+    material_pools_.destroy(device_, vk_);
     if (device_ && vk_.destroy_descriptor_pool && pool_)
         vk_.destroy_descriptor_pool(device_, pool_, nullptr);
     if (device_ && vk_.destroy_descriptor_set_layout)

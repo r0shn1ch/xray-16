@@ -1,10 +1,12 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "BufferResource.h"
 #include "LevelModels.h"
 #include "ScenePass.h"
 #include "ForwardLighting.h"
 #include "GeometryCommandCache.h"
+#include "MaterialDescriptorPools.h"
 #include "ShaderPairCache.h"
 #include "ShaderReflection.h"
 #include "DetailWind.h"
@@ -402,8 +404,10 @@ class DeferredPass
     {
         frame_ready_ = std::move(callback);
     }
-    void notify_frame_ready(uint32_t slot) const
+    void notify_frame_ready(uint32_t slot, uint32_t image) const
     {
+        if (image < draw_images_.size())
+            draw_images_[image].used = 0;
         if (frame_ready_)
             frame_ready_(slot);
     }
@@ -438,6 +442,9 @@ class DeferredPass
     {
         return gbuffer_layout_;
     }
+    const DrawUniformBinding* draw_uniforms() const { return vk_.buffered_draws ? &draw_binding_ : nullptr; }
+    void configure_draw_uniforms(const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers);
+    bool compact_materials() const { return base_material_counts_.back() == 0; }
     VkDescriptorSetLayout material_layout() const { return material_layout_; }
     VkDescriptorSetLayout water_scene_layout() const { return water_set_layout_; }
     VkDescriptorSet water_scene_set(uint32_t image) const
@@ -601,6 +608,7 @@ class DeferredPass
         std::array<ShaderImageShape, 6> weather_image_shapes{};
         std::array<uint32_t, 6> weather_descriptor_counts{};
         VkDescriptorSetLayout weather_layout{};
+        bool omit_weather{};
     };
     mutable ShaderPairCache<GamePipeline> pipeline_lookup_cache_;
     uint64_t pipeline_generation_{};
@@ -679,13 +687,32 @@ class DeferredPass
     mutable std::array<float, 12> water_reflection_lighting_{};
     VkPipelineLayout geometry_layout_{}, skinned_layout_{}, light_layout_{}, weather_layout_{}, local_light_layout_{},
         water_layout_{};
+    std::array<uint32_t, SurfaceMaterialTextureCount> base_material_counts_{};
     VkDescriptorSetLayout material_layout_{}, pose_layout_{}, gbuffer_layout_{}, weather_set_layout_{},
         local_set_layout_{}, water_set_layout_{}, forward_layout_{};
     std::vector<VkDescriptorSet> water_sets_;
     std::vector<VkDescriptorSet> forward_sets_;
+    struct DrawPage { BufferResource buffer; VkDescriptorSet set{}; };
+    struct DrawImage
+    {
+        VkBuffer lights{};
+        std::vector<DrawPage> pages;
+        size_t used{};
+    };
+    static constexpr size_t DrawStride = 256; // Multiple of every legal minUniformBufferOffsetAlignment.
+    static constexpr size_t DrawsPerPage = 2048;
+    DrawUniformBinding draw_binding_;
+    VkPhysicalDeviceMemoryProperties draw_memory_{};
+    BufferResourceDispatch draw_buffers_{};
+    mutable std::vector<DrawImage> draw_images_;
+    bool add_draw_page(DrawImage& image, std::string& error);
     VkDescriptorSet forward_weather_{};
     float model_hemi_negative_[3]{};
     VkDescriptorPool pool_{};
+    mutable MaterialDescriptorPools material_pools_;
+    bool allocate_material_set(VkDescriptorSetLayout layout,
+        const std::array<uint32_t, SurfaceMaterialTextureCount>& counts, VkDescriptorSet& set) const;
+    void free_material_set(VkDescriptorSet set) const;
     ScenePassDispatch vk_{};
     VkShaderStageFlags game_stage_flags_{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT};
     GamePipelineRequest game_pipeline_request_;

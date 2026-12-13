@@ -687,10 +687,13 @@ int main(int argc, char **argv)
         };
         const auto vs = module("level_terrain.vs.spv");
         const auto terrain = module("level_terrain.ps.spv");
+        const auto terrain_flat = module("level_terrain_no_base_bump.ps.spv");
+        const auto terrain_legacy = module("level_terrain_legacy.ps.spv");
         const auto detail = module("level_detail.ps.spv");
         const auto flat = module("level_lightmap.ps.spv");
         const auto lod_vertex = module("level_lod.vs.spv");
         const auto lod_fragment = module("level_lod.ps.spv");
+        const auto laemb_multiply = module("level_laemb_multiply.ps.spv");
         const auto laemb = module("level_laemb_base.ps.spv");
         const auto reflection = module("level_environment.ps.spv");
         const auto deferred_particle = module("particle_world_deferred.ps.spv");
@@ -1634,6 +1637,14 @@ int main(int argc, char **argv)
         push.modes[0] = 0;
         push.modes[1] = 0;
         push.factors[3] = 15;
+        Push flat_base = push;
+        flat_base.modes[0] = 0;
+        const auto limited = execute(terrain_flat, flat_base);
+        const auto reference = execute(terrain_legacy, flat_base);
+        for (unsigned attachment = 0; attachment < 3; ++attachment)
+            for (unsigned channel = 0; channel < 4; ++channel)
+                near(limited[attachment][channel], reference[attachment][channel],
+                     "terrain without base bump preserves all G-buffer channels");
         auto terrain_result = execute(terrain, push);
         const float weight_sum = pixels[2][0] + pixels[2][1] + pixels[2][2] + pixels[2][3];
         float terrain_red = 0, terrain_gloss = 0;
@@ -1660,6 +1671,12 @@ int main(int argc, char **argv)
         environment.factors[1] = 0;
         environment.factors[2] = 0;
         environment.factors[3] = 1;
+        auto multiply = execute(laemb_multiply, environment);
+        for (unsigned c = 0; c < 3; ++c)
+        {
+            near(multiply[1][c], .5f, "LaEmB neutral normal multiplier");
+            near(multiply[2][c], .5f, "LaEmB neutral surface multiplier");
+        }
         auto reflected_2d = execute(laemb, environment);
         near(reflected_2d[0][0], pixels[1][0] + pixels[2][0] * .7f, "LaEmB environment 2D red");
         near(reflected_2d[0][1], pixels[1][1] + pixels[2][1] * .4f, "LaEmB environment 2D green");
@@ -3238,7 +3255,7 @@ int main(int argc, char **argv)
         std::cout << "surface channel readback: base/lightmap "
                      "sun+hemi/material/bump/aux/normal/detail/terrain/emission/environment2D/cube/particle OK\n";
         check(vkDeviceWaitIdle(device));
-        for (auto module_handle : {vs, terrain, detail, flat, laemb, reflection, deferred_particle, additive_particle,
+        for (auto module_handle : {vs, terrain, terrain_flat, terrain_legacy, detail, flat, laemb, laemb_multiply, reflection, deferred_particle, additive_particle,
                                    additive_world_set, distort_vs, distort_ps, ui_vs, ui_ps, weather_vs, weather_ps, lod_vertex, lod_fragment})
             vkDestroyShaderModule(device, module_handle, nullptr);
         vkDestroyCommandPool(device, commands, nullptr);
