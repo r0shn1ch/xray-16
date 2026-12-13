@@ -1,5 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "DeferredFrame.h"
+#include "OpaquePacket.h"
+#include <cstdlib>
 #include "FrameImageGraph.h"
 #include "ShadowStability.h"
 #include "LevelVisibility.h"
@@ -17,6 +19,25 @@ namespace xray::render::vulkan
 {
 namespace
 {
+bool opaque_packets_enabled()
+{
+    const char* value = std::getenv("XRAY_VK_OPAQUE_PACKETS");
+    return value && std::strcmp(value, "1") == 0;
+}
+
+void replay_opaque_packet(DeferredPass& pass, ScenePassDispatch& vk, VkCommandBuffer command,
+    uint32_t order, const std::function<void()>& produce)
+{
+    pass.invalidate_geometry_cache();
+    OpaqueCapture capture(vk, order);
+    produce();
+    pass.invalidate_geometry_cache();
+    const auto packet = capture.finish();
+    packet.replay(command);
+    if (vulkan_diagnostic_sample(Device.dwFrame))
+        Msg("[renderer-vulkan] opaque.packet order=%u draws=%u", packet.order(), packet.draws());
+}
+
 FrameRecordingContext::ShadowLodView local_shadow_lod_view(const LocalLightUniform& light, uint32_t face)
 {
     const auto& matrix = light.shadow_matrices[face];
@@ -764,25 +785,35 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             const auto first_triangle = context.pass_->triangles();
             if (context.render_world_ && !frame.probe_mode(PassBeginProbeMode::GBufferClearOnly))
             {
-                if (context.level_visuals_)
-                    context.level_visuals_(geometry_frame, context.level_data_);
-                else
-                {
-                    geometry_frame.mark_pass(SampledPass::GBufferLevel, 0);
-                    recorded = context.level_->record(geometry_frame, *context.pass_, transform,
-                        GeometryPhase::OpaqueAndAlphaTest);
-                    geometry_frame.mark_pass(SampledPass::GBufferLevel, 1);
-                }
+                const bool packets = !frame.pass_begin_probe && opaque_packets_enabled();
+                uint32_t order = 0;
+                const auto record_packet = [&](auto&& produce) {
+                    if (packets)
+                        replay_opaque_packet(*context.pass_, context.pass_->vk_, command, order++, produce);
+                    else
+                        produce();
+                };
+                record_packet([&] {
+                    if (context.level_visuals_)
+                        context.level_visuals_(geometry_frame, context.level_data_);
+                    else
+                    {
+                        geometry_frame.mark_pass(SampledPass::GBufferLevel, 0);
+                        recorded = context.level_->record(geometry_frame, *context.pass_, transform,
+                            GeometryPhase::OpaqueAndAlphaTest);
+                        geometry_frame.mark_pass(SampledPass::GBufferLevel, 1);
+                    }
+                });
                 if (context.visibility_gbuffer_)
                 {
                     geometry_frame.mark_pass(SampledPass::GBufferVisibilityResolve, 0);
-                    context.visibility_gbuffer_(geometry_frame, context.visibility_data_);
+                    record_packet([&] { context.visibility_gbuffer_(geometry_frame, context.visibility_data_); });
                     geometry_frame.mark_pass(SampledPass::GBufferVisibilityResolve, 1);
                 }
                 if (context.models_ && !frame.probe_mode(PassBeginProbeMode::GBufferNoModels))
                 {
                     geometry_frame.mark_pass(SampledPass::GBufferModels, 0);
-                    context.models_(geometry_frame, context.models_data_);
+                    record_packet([&] { context.models_(geometry_frame, context.models_data_); });
                     geometry_frame.mark_pass(SampledPass::GBufferModels, 1);
                 }
             }
@@ -1377,7 +1408,7 @@ void DeferredFrame::foreground(const FrameRecordingContext &frame, void *user_da
 }
 
 bool DeferredFrame::render(FrameContext &frame, GBufferTargets &targets, const GpuLevel &level,
-                           const DeferredPass &pass, const float (&mvp)[16], const DeferredLight &light,
+                           DeferredPass &pass, const float (&mvp)[16], const DeferredLight &light,
                            FrameStatus &status, std::string &error, FrameRecorder ui, void *ui_data, FrameRecorder hud,
                            void *hud_data, FrameRecorder models, void *models_data, FrameRecorder transparent,
                            void *transparent_data, FrameRecorder level_visuals, void *level_data, bool render_world,

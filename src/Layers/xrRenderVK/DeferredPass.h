@@ -121,6 +121,7 @@ bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, Vk
 struct PendingTextureUpload;
 class DeferredPass
 {
+    friend class DeferredFrame;
     struct GamePipeline;
 
   public:

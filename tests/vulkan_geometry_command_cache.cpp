@@ -1,4 +1,6 @@
 #include "src/Layers/xrRenderVK/GeometryCommandCache.h"
+#include "src/Layers/xrRenderVK/OpaquePacket.h"
+#include <thread>
 #include <cassert>
 #include <chrono>
 #include <iostream>
@@ -233,4 +235,73 @@ int main() {
     assert(cache.bind_draw(&stream, clipped, layout, 1));
     assert(bindless(clipped) && level_table_binds == 5);
     assert(!bindless(clipped) && level_table_binds == 5);
+
+    // Destroy the producer's stack and change its dispatch before replay.
+    // The consumer gets only a const packet and a different command buffer.
+    ScenePassDispatch source = vk;
+    source.cmd_draw_indexed = direct_draw;
+    source.cmd_draw_indexed_indirect = indirect_draw;
+    const auto produce = [&] {
+        GeometryCommandCache local;
+        OpaqueCapture capture(source, 7);
+        {
+            GeometryCommandCache::Batch batch(local);
+            auto view = frame;
+            view.geometry_scissor = VkRect2D{{5, 6}, {70, 80}};
+            local.bind(source, view, rain, layout, vertex, index, material);
+            uint32_t constant = 17;
+            local.push(source, view.command_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &constant);
+            local.draw_indexed(source, view.command_buffer, 6, 2, 45, -2, false, 9);
+            constant = 23;
+            local.push(source, view.command_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &constant);
+            local.draw_indexed(source, view.command_buffer, 12, 1, 51, 0, false, 11);
+        }
+        return capture.finish();
+    };
+    recorded_indices.clear();
+    recorded_instances.clear();
+    const auto packet = produce();
+    assert(recorded_indices.empty() && packet.order() == 7 && packet.draws() == 2);
+    assert(source.cmd_draw_indexed == direct_draw);
+    source = {};
+    current = {};
+    std::thread worker([&] { packet.replay(h<VkCommandBuffer>(88)); });
+    worker.join();
+    assert(current.pipeline == rain && current.material == material && current.vertices == vertex);
+    assert(current.scissor_offset.x == 5 && current.scissor.height == 80);
+    assert((recorded_indices == std::vector<std::pair<uint32_t, uint8_t>>{{45, 17}, {51, 23}}));
+    assert((recorded_instances == std::vector<uint32_t>{9, 11}));
+    ScenePassDispatch extended = vk;
+    extended.cmd_bind_descriptor_sets = [](VkCommandBuffer command, VkPipelineBindPoint, VkPipelineLayout,
+        uint32_t first, uint32_t count, const VkDescriptorSet* values, uint32_t dynamic_count, const uint32_t* offsets) {
+        assert(command == h<VkCommandBuffer>(89) && first == 1 && count == 2);
+        assert(values[0] == h<VkDescriptorSet>(70) && values[1] == h<VkDescriptorSet>(71));
+        assert(dynamic_count == 1 && offsets[0] == 256);
+        ++commands;
+    };
+    extended.cmd_draw_indexed_indirect_count = [](VkCommandBuffer command, VkBuffer buffer, VkDeviceSize offset,
+        VkBuffer counter, VkDeviceSize counter_offset, uint32_t count, uint32_t stride) {
+        assert(command == h<VkCommandBuffer>(89) && buffer == h<VkBuffer>(60) && offset == 24);
+        assert(counter == h<VkBuffer>(61) && counter_offset == 48 && count == 3 && stride == 20);
+        ++commands;
+    };
+    const auto before_extended = commands;
+    OpaqueCapture capture(extended, 8);
+    VkDescriptorSet sets[]{h<VkDescriptorSet>(70), h<VkDescriptorSet>(71)};
+    uint32_t dynamic = 256;
+    extended.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        layout, 1, 2, sets, 1, &dynamic);
+    extended.cmd_draw_indexed_indirect_count(frame.command_buffer, h<VkBuffer>(60), 24, h<VkBuffer>(61), 48, 3, 20);
+    const auto counted = capture.finish();
+    sets[0] = sets[1] = VK_NULL_HANDLE;
+    dynamic = 0;
+    assert(commands == before_extended);
+    counted.replay(h<VkCommandBuffer>(89));
+    assert(commands == before_extended + 2);
+    const auto before_empty = commands;
+    OpaqueCapture empty(vk, 8);
+    vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, rain);
+    const auto no_draws = empty.finish();
+    no_draws.replay(frame.command_buffer);
+    assert(!no_draws.draws() && commands == before_empty);
 }
