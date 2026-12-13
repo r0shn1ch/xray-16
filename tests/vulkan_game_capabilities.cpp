@@ -16,6 +16,8 @@ bool color_attachment = true;
 VkPhysicalDeviceFeatures enabled_features{};
 bool enabled_rt_address{}, enabled_rt_acceleration{}, enabled_rt_query{}, enabled_rt_pipeline{};
 bool enabled_bindless{};
+bool enabled_count{}, enabled_timeline{}, expose_count{};
+std::string count_entry;
 std::vector<std::string> enabled_extensions;
 bool rt_address = true, rt_acceleration = true, rt_query = true, rt_pipeline = true;
 bool bindless_features = true;
@@ -62,6 +64,8 @@ VkResult VKAPI_PTR create_device(VkPhysicalDevice, const VkDeviceCreateInfo* inf
         enabled_extensions.emplace_back(info->ppEnabledExtensionNames[i]);
     enabled_rt_address = enabled_rt_acceleration = enabled_rt_query = enabled_rt_pipeline = false;
     enabled_bindless = false;
+    enabled_count = enabled_timeline = false;
+    count_entry.clear();
     if (info->pNext)
     {
         assert(info->pEnabledFeatures == nullptr);
@@ -70,6 +74,16 @@ VkResult VKAPI_PTR create_device(VkPhysicalDevice, const VkDeviceCreateInfo* inf
         const VkBaseInStructure* next = static_cast<const VkBaseInStructure*>(features->pNext);
         while (next)
         {
+            if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
+            {
+                const auto* core = reinterpret_cast<const VkPhysicalDeviceVulkan12Features*>(next);
+                enabled_count = core->drawIndirectCount;
+                enabled_timeline = core->timelineSemaphore;
+                enabled_rt_address = core->bufferDeviceAddress;
+                enabled_bindless = core->shaderSampledImageArrayNonUniformIndexing &&
+                    core->runtimeDescriptorArray && core->descriptorBindingPartiallyBound &&
+                    core->descriptorBindingSampledImageUpdateAfterBind;
+            }
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES)
                 enabled_rt_address = reinterpret_cast<const VkPhysicalDeviceBufferDeviceAddressFeatures*>(next)
                     ->bufferDeviceAddress;
@@ -99,6 +113,12 @@ void VKAPI_PTR get_queue(VkDevice, uint32_t, uint32_t, VkQueue* output)
 { *output = reinterpret_cast<VkQueue>(uintptr_t(12)); }
 PFN_vkVoidFunction VKAPI_PTR device_proc(VkDevice, const char* name)
 {
+    if (std::strcmp(name, "vkCmdDrawIndexedIndirectCount") == 0 ||
+        std::strcmp(name, "vkCmdDrawIndexedIndirectCountKHR") == 0)
+    {
+        count_entry = name;
+        return expose_count ? reinterpret_cast<PFN_vkVoidFunction>(get_queue) : nullptr;
+    }
     if (std::strcmp(name, "vkGetDeviceQueue") == 0)
         return reinterpret_cast<PFN_vkVoidFunction>(get_queue);
     return nullptr;
@@ -288,6 +308,40 @@ int main()
     assert(!enabled_features.geometryShader && !enabled_features.tessellationShader &&
         !enabled_features.shaderStorageImageExtendedFormats);
     selected.properties.apiVersion = VK_API_VERSION_1_2;
+    {
+        auto indirect = selected;
+        indirect.draw_indirect_count_core = true;
+        indirect.features.multiDrawIndirect = VK_TRUE;
+        indirect.properties.limits.maxDrawIndirectCount = 64;
+        indirect.timeline_semaphore = true;
+        indirect.bindless_textures = true;
+        indirect.ray_tracing = {true, true, true};
+        EnabledDeviceInfo enabled;
+        assert(create_logical_device(indirect, {create_device, device_proc}, device, queue, error,
+            true, VK_API_VERSION_1_2, true, &enabled));
+        assert(enabled_count && enabled_timeline && enabled_rt_address && enabled_rt_query &&
+            enabled_rt_acceleration && enabled_rt_pipeline && enabled_bindless);
+        assert(!enabled.draw_indexed_indirect_count && count_entry == "vkCmdDrawIndexedIndirectCount");
+        expose_count = true;
+        const auto available = [&](uint32_t api) {
+            assert(create_logical_device(indirect, {create_device, device_proc}, device, queue, error,
+                false, api, false, &enabled));
+            return enabled.draw_indexed_indirect_count != nullptr;
+        };
+        assert(available(VK_API_VERSION_1_2) && enabled_count);
+        assert(!available(VK_API_VERSION_1_1) && count_entry.empty());
+        indirect.draw_indirect_count_extension = true;
+        assert(available(VK_API_VERSION_1_1) && !enabled_count &&
+            count_entry == "vkCmdDrawIndexedIndirectCountKHR");
+        assert(std::find(enabled_extensions.begin(), enabled_extensions.end(),
+            VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME) != enabled_extensions.end());
+        indirect.properties.limits.maxDrawIndirectCount = 1;
+        assert(!available(VK_API_VERSION_1_2) && count_entry.empty());
+        indirect.properties.limits.maxDrawIndirectCount = 64;
+        indirect.features.multiDrawIndirect = VK_FALSE;
+        assert(!available(VK_API_VERSION_1_2) && !enabled_count);
+        expose_count = false;
+    }
     selected.ray_tracing = {true, true, true};
     selected.bindless_textures = true;
     assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,

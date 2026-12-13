@@ -340,6 +340,8 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ShaderModule.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BufferUpload.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BufferResource.cpp")
+        # Several pass implementations have identically named file-local Vulkan loaders.
+        set_target_properties(vulkan_ray_capabilities_gpu_test PROPERTIES UNITY_BUILD OFF)
         target_include_directories(vulkan_ray_capabilities_gpu_test PRIVATE
             "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/src"
             "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")

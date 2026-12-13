@@ -630,6 +630,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             scene_dispatch.buffered_draws ? "uniform" : "push", scene_dispatch.sampler_limit,
             int(scene_dispatch.independent_blend));
         scene_dispatch.max_draw_indirect_count = std::max(physical.properties.limits.maxDrawIndirectCount, 1u);
+        scene_dispatch.cmd_draw_indexed_indirect_count = window_.draw_indexed_indirect_count();
         scene_dispatch.multi_draw_indirect = physical.features.multiDrawIndirect;
         scene_dispatch.draw_indirect_first_instance = physical.features.drawIndirectFirstInstance;
         if (physical.features.geometryShader)
