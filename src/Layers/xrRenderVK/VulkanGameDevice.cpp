@@ -2709,6 +2709,18 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (sample_cpu)
         window_.frame().sample_gpu_passes(Device.dwFrame, probe_mode);
     const bool ui_distortion = ui_.has_distortion();
+    if (fsr3_upscaler_.needs_mask_setup())
+    {
+        auto& context = window_.frame();
+        std::vector<VkImageView> depth;
+        for (uint32_t i = 0; i < context.image_count(); ++i)
+            depth.push_back(targets_.depth_view(i));
+        std::string mask_error;
+        if (!fsr3_upscaler_.setup_masks(context, depth, deferred_.material_layout(), deferred_.water_scene_layout(),
+                gpu_particle_graphics_ ? gpu_particle_graphics_->particle_layout() : VK_NULL_HANDLE,
+                pipeline_cache_.handle(), mask_error))
+            Msg("! [renderer-vulkan] FSR masks disabled for this surface: %s", mask_error.c_str());
+    }
     fsr3_upscaler_.begin_mask_sources();
     const auto before_submission = window_.frame().submission_serial();
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,

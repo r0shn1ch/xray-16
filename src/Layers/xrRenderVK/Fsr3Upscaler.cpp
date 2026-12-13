@@ -1,5 +1,7 @@
 #include "xrCore/stdafx.h"
 #include "Fsr3Upscaler.h"
+#include "DeferredShaderFactory.h"
+#include "ShaderModule.h"
 
 #include "xrCore/log.h"
 
@@ -339,8 +341,83 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
 #endif
 }
 
+bool Fsr3Upscaler::setup_masks(FrameContext& frame, const std::vector<VkImageView>& depth,
+    VkDescriptorSetLayout material, VkDescriptorSetLayout water, VkDescriptorSetLayout particles,
+    VkPipelineCache cache, std::string& error)
+{
+    if (!needs_mask_setup())
+        return masks_ready_;
+    mask_setup_attempted_ = true;
+    if (!matches_render_extent(frame.extent()) || !image_pool_ || !water || depth.size() != output_images_.size())
+    {
+        error = "FSR mask inputs do not match render targets";
+        return false;
+    }
+    ShaderModule vertex;
+    if (particles)
+    {
+        const ShaderModuleDispatch shaders{
+            reinterpret_cast<PFN_vkCreateShaderModule>(get_(device_, "vkCreateShaderModule")),
+            reinterpret_cast<PFN_vkDestroyShaderModule>(get_(device_, "vkDestroyShaderModule"))};
+        std::vector<uint8_t> bytes;
+        if (!read_engine_shader("vk/gpu_particle_draw.vs.spv", bytes, error) ||
+            !has_spirv_entry(bytes.data(), bytes.size(), 0, "main") ||
+            !vertex.initialize_bytes(device_, shaders, bytes.data(), bytes.size(), error))
+            return false;
+    }
+    if (!reactive_mask_.initialize(device_, get_, render_extent_, *image_pool_, sharing_, depth_format_, depth,
+            material, cache, error, particles, vertex.handle()) ||
+        !composition_mask_.initialize(device_, get_, render_extent_, *image_pool_, sharing_, depth_format_, depth,
+            material, cache, error, {}, {}, water))
+    {
+        reactive_mask_.destroy();
+        composition_mask_.destroy();
+        return false;
+    }
+    FrameContext::FsrMask reactive, composition;
+    for (uint32_t i = 0; i < depth.size(); ++i)
+    {
+        reactive.images.push_back(reactive_mask_.image(i));
+        composition.images.push_back(composition_mask_.image(i));
+    }
+    reactive.needed = [](void* data) {
+        const auto& sources = static_cast<Fsr3Upscaler*>(data)->mask_sources_;
+        return sources.reactive() && !sources.particles().empty();
+    };
+    composition.needed = [](void* data) {
+        const auto& sources = static_cast<Fsr3Upscaler*>(data)->mask_sources_;
+        return sources.composition() && !sources.surfaces().empty();
+    };
+    reactive.record = [](const FrameRecordingContext& context, void* data, std::string& reason) {
+        auto& self = *static_cast<Fsr3Upscaler*>(data);
+        if (self.reactive_mask_.record(context.command_buffer, context.image_index, self.mask_sources_))
+            return true;
+        reason = "FSR reactive mask recording failed";
+        return false;
+    };
+    composition.record = [](const FrameRecordingContext& context, void* data, std::string& reason) {
+        auto& self = *static_cast<Fsr3Upscaler*>(data);
+        if (self.composition_mask_.record(context.command_buffer, context.image_index, self.mask_sources_))
+            return true;
+        reason = "FSR composition mask recording failed";
+        return false;
+    };
+    if (!frame.attach_fsr_masks(std::move(reactive), std::move(composition), error))
+    {
+        reactive_mask_.destroy();
+        composition_mask_.destroy();
+        return false;
+    }
+    masks_ready_ = true;
+    return true;
+}
+
 void Fsr3Upscaler::release_output_resources()
 {
+    reactive_mask_.destroy();
+    composition_mask_.destroy();
+    mask_sources_.begin(false);
+    masks_ready_ = mask_setup_attempted_ = false;
     if (device_ && destroy_image_view_)
         for (VkImageView view : output_views_)
             if (view) destroy_image_view_(device_, view, nullptr);
@@ -670,6 +747,16 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
     dispatch.color = color;
     dispatch.depth = depth;
     dispatch.motionVectors = motion;
+    const auto mask_info = image_info(render_extent_, VK_FORMAT_R8_UNORM,
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    if (frame.fsr_reactive)
+        dispatch.reactive = ffxGetResourceVK(frame.fsr_reactive,
+            ffxGetImageResourceDescriptionVK(frame.fsr_reactive, mask_info), L"XRayReactive",
+            FFX_RESOURCE_STATE_COMPUTE_READ);
+    if (frame.fsr_composition)
+        dispatch.transparencyAndComposition = ffxGetResourceVK(frame.fsr_composition,
+            ffxGetImageResourceDescriptionVK(frame.fsr_composition, mask_info), L"XRayComposition",
+            FFX_RESOURCE_STATE_COMPUTE_READ);
     dispatch.upscaleOutput = output;
     dispatch.jitterOffset = {jitter_[0], jitter_[1]};
     // Both motion passes store previous UV minus current UV in image space.
