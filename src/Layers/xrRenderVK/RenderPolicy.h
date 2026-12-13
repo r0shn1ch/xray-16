@@ -140,10 +140,22 @@ std::array<int, SlotCount> retain_local_shadow_slots(std::array<uint64_t, SlotCo
     {
         for (std::size_t rank = 0; rank < SlotCount; ++rank)
         {
-            if (!ranked_lights[rank] || slots[rank] >= 0 || prefer_large[rank] != preferred)
+            if (!ranked_lights[rank] || prefer_large[rank] != preferred)
+                continue;
+            const int resident = slots[rank];
+            if (resident >= 0 && (!preferred || std::size_t(resident) < large_slots))
                 continue;
             // Keep offscreen residents until a visible light needs their space.
             auto slot = preferred ? find_slot(0, large_slots) : find_slot(large_slots, SlotCount);
+            if (resident >= 0)
+            {
+                // Promote only into an unclaimed tile. Keep the old address
+                // if all large tiles are still needed by visible lights.
+                if (slot == SlotCount)
+                    continue;
+                slot_lights[resident] = 0;
+                occupied[resident] = false;
+            }
             if (slot == SlotCount)
                 slot = find_slot(0, SlotCount);
             if (slot == SlotCount)
