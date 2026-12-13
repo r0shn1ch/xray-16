@@ -53,6 +53,9 @@ public:
 private:
     Library particles_;
     VulkanGameDevice& device_;
+    bool prepare_weather(const std::array<VkImageView, 6>& views);
+    void release_weather();
+    WeatherTextures requested_{};
     WeatherTextures weather_{};
     VkDescriptorSet weather_set_{};
     WeatherLighting lighting_{};

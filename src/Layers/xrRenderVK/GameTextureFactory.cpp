@@ -1297,6 +1297,45 @@ bool GameTextureFactory::image_shape(VkImageView view, ShaderImageShape& shape) 
     return false;
 }
 
+VkResult GameTextureFactory::prepare_weather(const std::array<VkImageView, 6>& views,
+    std::array<ShaderImageShape, 6>& shapes, std::string& error)
+{
+    retire_completed_uploads();
+    if (dispatch_.device_lost)
+    {
+        error = "device lost while preparing weather textures";
+        return VK_ERROR_DEVICE_LOST;
+    }
+    std::array<Asset*, 6> bindings{};
+    for (size_t i = 0; i < views.size(); ++i)
+    {
+        const bool cube = i != 2 && i != 3;
+        for (auto& entry : assets_)
+        {
+            auto& asset = entry.second;
+            if (!views[i] || asset.texture.view != views[i] || !asset.environment_refs)
+                continue;
+            if (asset.volume || asset.cube != cube || asset.layers != (cube ? 6u : 1u))
+                break;
+            if (!texture_ready_for_publication(asset.texture, pending_))
+                return VK_NOT_READY;
+            bindings[i] = &asset;
+            shapes[i] = {};
+            shapes[i].dimension = cube ? ShaderImageDimension::Cube : ShaderImageDimension::TwoD;
+            break;
+        }
+        if (!bindings[i])
+        {
+            error = "missing or incompatible weather texture at binding " + std::to_string(i);
+            return VK_ERROR_FORMAT_NOT_SUPPORTED;
+        }
+    }
+    // Acquire the whole set together, including duplicate bindings.
+    for (auto* asset : bindings)
+        ++asset->environment_refs;
+    return VK_SUCCESS;
+}
+
 void GameTextureFactory::release_environment(VkImageView view)
 {
     if (!view)

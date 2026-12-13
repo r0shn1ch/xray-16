@@ -99,6 +99,8 @@ class GameTextureFactory
     bool environment(const std::string &name, VkImageView &view, std::string &error);
     bool neutral_environment(VkImageView& view, std::string& error);
     bool image_shape(VkImageView view, ShaderImageShape& shape) const;
+    VkResult prepare_weather(const std::array<VkImageView, 6>& views,
+        std::array<ShaderImageShape, 6>& shapes, std::string& error);
     void release_environment(VkImageView view);
     VkSampler sampler() const
     {

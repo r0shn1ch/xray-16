@@ -12,6 +12,16 @@ struct WeatherTextures
     std::array<VkImageView, 6> views{};
     float blend{};
 
+    // A failed or still uploading pair must not change even the active blend.
+    template<class Prepare>
+    bool activate(const WeatherTextures& requested, Prepare prepare)
+    {
+        if (views != requested.views && !prepare(requested.views))
+            return false;
+        *this = requested;
+        return true;
+    }
+
     bool select(std::array<VkImageView, 6> next, float weight)
     {
         blend = weight;

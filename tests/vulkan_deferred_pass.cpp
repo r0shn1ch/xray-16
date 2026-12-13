@@ -1102,6 +1102,15 @@ int main()
             assert(selection.select(views, 0.f));
             assert(!selection.select(views, 0.25f));
         }
+        WeatherTextures active{recorded, 0.75f};
+        unsigned attempts = 0;
+        auto unavailable = [&](const auto&) { ++attempts; return false; };
+        assert(!active.activate(selection, unavailable));
+        assert(active.views == recorded && active.blend == 0.75f);
+        assert(active.activate(selection, [](const auto&) { return true; }));
+        selection.blend = 0.8f;
+        assert(active.activate(selection, unavailable));
+        assert(active.views == selection.views && active.blend == 0.8f && attempts == 1);
         assert(recorded[0] == handle<VkImageView>(60) && recorded[4] == recorded[0]);
     }
     WeatherLighting weather{};
