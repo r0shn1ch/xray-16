@@ -308,6 +308,51 @@ int main()
     FrameImageGraph::Resource initial;
     assert(graph.import_image(image, range, initial, error));
     {
+        FrameImageGraph reuse;
+        const auto first = reuse.add_pass("first owner", [] {});
+        const auto middle = reuse.add_pass("read first and fill second", [] {});
+        const auto last = reuse.add_pass("last owner", [] {});
+        assert(reuse.depends_on(last, middle, error));
+        FrameImageGraph::BufferResource buffers[5];
+        FrameImageGraph::Resource images[5];
+        VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        info.imageType = VK_IMAGE_TYPE_2D;
+        info.format = VK_FORMAT_R8_UNORM;
+        info.extent = {8, 8, 1};
+        info.mipLevels = info.arrayLayers = 1;
+        info.samples = VK_SAMPLE_COUNT_1_BIT;
+        info.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+        // Declare the last owner first to exercise non-monotonic resource indices.
+        for (int i = 4; i >= 0; --i)
+        {
+            auto& b = buffers[i];
+            auto& t = images[i];
+            const auto pass = i == 0 ? first : i == 1 ? middle : last;
+            auto desc = info;
+            if (i == 2) desc.format = VK_FORMAT_R8_UINT;
+            assert(reuse.declare_buffer(i == 2 ? 128 : 64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, b, error));
+            assert(reuse.declare_image(desc, VK_IMAGE_ASPECT_COLOR_BIT, t, error));
+            assert(reuse.allow_reuse(b) && reuse.allow_reuse(t));
+            if (i == 3)
+            {
+                assert(reuse.retain(b, FrameImageGraph::Retention::ExternalDescriptor));
+                assert(reuse.retain(t, FrameImageGraph::Retention::History));
+            }
+            assert(reuse.write_buffer(pass, b, BufferUse::ComputeWrite, b, error));
+            assert(reuse.write(pass, t, ImageUse::StorageWrite, t, error));
+        }
+        assert(reuse.read_buffer(middle, buffers[0], BufferUse::ComputeRead, error));
+        assert(reuse.read(middle, images[0], ImageUse::StorageRead, error));
+        FrameImageGraph::ResourceLifetimes plan;
+        assert(reuse.compile_resource_lifetimes(plan, error));
+        for (int i = 0; i < 5; ++i)
+        {
+            const int owner = i == 4 ? 0 : i;
+            assert(plan.buffers[buffers[i].index].slot == buffers[owner].index);
+            assert(plan.images[images[i].index].slot == images[owner].index);
+        }
+    }
+    {
         FrameImageGraph lifetime_graph;
         FrameImageGraph::Resource used, written, unused;
         const auto unused_image = reinterpret_cast<VkImage>(uintptr_t(3));

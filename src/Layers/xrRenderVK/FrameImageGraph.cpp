@@ -1155,6 +1155,24 @@ bool FrameImageGraph::validate_transient_usage(std::string& error) const
     return true;
 }
 
+bool FrameImageGraph::allow_reuse(Resource resource)
+{
+    if (resource.generation != generation_ || resource.index >= m_images.size()) return false;
+    auto& image = m_images[resource.index];
+    if (resource.version >= image.versions.size() || image.image || image.versions.imported()) return false;
+    image.reusable = true;
+    return true;
+}
+
+bool FrameImageGraph::allow_reuse(BufferResource resource)
+{
+    if (resource.generation != generation_ || resource.index >= m_buffers.size()) return false;
+    auto& buffer = m_buffers[resource.index];
+    if (resource.version >= buffer.versions.size() || buffer.buffer || buffer.versions.imported()) return false;
+    buffer.reusable = true;
+    return true;
+}
+
 bool FrameImageGraph::retain(Resource resource, Retention reason)
 {
     if (resource.generation != generation_ || resource.index >= m_images.size() ||
@@ -1235,6 +1253,56 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
         lifetime.bytes = buffer.size;
         compiled.buffers.push_back(lifetime);
     }
+    // Reuse the same VkBuffer/VkImage, never bind distinct objects to an
+    // assumed compatible memory range. Exact descriptors therefore share
+    // the device's actual size, alignment and memory type requirements.
+    const auto plan = [&](const auto& resources, auto& intervals, auto compatible)
+    {
+        std::vector<uint32_t> candidates;
+        for (uint32_t i = 0; i < intervals.size(); ++i)
+        {
+            auto& current = intervals[i];
+            if (current.imported || current.first_use == framegraph::INVALID_INDEX) continue;
+            current.slot = i;
+            if (resources[i].reusable && !resources[i].allocation && !current.history &&
+                !current.external_descriptor && current.queues == 1 && current.first_write == current.first_use)
+                candidates.push_back(i);
+        }
+        std::stable_sort(candidates.begin(), candidates.end(), [&](uint32_t a, uint32_t b) {
+            return intervals[a].first_use < intervals[b].first_use;
+        });
+        std::vector<uint32_t> tails;
+        for (uint32_t i : candidates)
+        {
+            auto tail = std::find_if(tails.begin(), tails.end(), [&](uint32_t j) {
+                return intervals[j].last_use < intervals[i].first_use && compatible(resources[j], resources[i]);
+            });
+            if (tail == tails.end())
+                tails.push_back(i);
+            else
+            {
+                intervals[i].slot = intervals[*tail].slot;
+                *tail = i;
+            }
+        }
+    };
+    plan(m_buffers, compiled.buffers, [](const Buffer& a, const Buffer& b) {
+        const auto& x = a.transient_description;
+        const auto& y = b.transient_description;
+        return x.size == y.size && x.usage == y.usage && x.memory_properties == y.memory_properties &&
+            x.pooled_memory == y.pooled_memory && x.shared_queue_flags == y.shared_queue_flags &&
+            !(x.memory_properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    });
+    plan(m_images, compiled.images, [](const Image& a, const Image& b) {
+        const auto& x = a.transient_info;
+        const auto& y = b.transient_info;
+        return x.flags == y.flags && x.imageType == y.imageType && x.format == y.format &&
+            x.extent.width == y.extent.width && x.extent.height == y.extent.height &&
+            x.extent.depth == y.extent.depth && x.mipLevels == y.mipLevels && x.arrayLayers == y.arrayLayers &&
+            x.samples == y.samples && x.tiling == y.tiling && x.usage == y.usage &&
+            x.initialLayout == y.initialLayout && x.sharingMode == y.sharingMode &&
+            a.sharing_queue_families == b.sharing_queue_families && a.range.aspectMask == b.range.aspectMask;
+    });
     lifetimes = std::move(compiled);
     return true;
 }

@@ -208,8 +208,13 @@ public:
         uint32_t queues{}; // bit per FrameSubmissionGraph::Queue
         VkDeviceSize bytes{}; // buffer range or image memory requirement, zero if unknown
         bool imported{}, history{}, external_descriptor{};
+        uint32_t slot = framegraph::INVALID_INDEX; // logical index of the first owner
     };
     enum class Retention { History, ExternalDescriptor };
+    // Opt in before materialization only if the first write initializes every
+    // byte/texel and no descriptor outside the declared passes observes it.
+    bool allow_reuse(Resource resource);
+    bool allow_reuse(BufferResource resource);
     bool retain(Resource resource, Retention reason);
     bool retain(BufferResource resource, Retention reason);
     using ImageBytes = std::function<VkDeviceSize(VkImage, const VkImageCreateInfo&)>;
@@ -276,6 +281,7 @@ private:
         std::vector<uint32_t> sharing_queue_families;
         framegraph::ResourceVersionSequence versions{};
         bool history{}, external_descriptor{};
+        bool reusable{};
         VkDeviceSize allocation_bytes{};
         VkImageCreateInfo transient_info{};
         std::shared_ptr<void> allocation;
@@ -302,6 +308,7 @@ private:
         std::vector<uint32_t> sharing_queue_families;
         framegraph::ResourceVersionSequence versions{};
         bool history{}, external_descriptor{};
+        bool reusable{};
         BufferDescription transient_description{};
         std::shared_ptr<void> allocation;
         nvrhi::IBuffer* nvrhi_buffer{};
