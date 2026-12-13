@@ -1479,7 +1479,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 ClusterCullGroup target{};
                 std::copy_n(source.center, 3, target.bounds);
                 target.bounds[3] = source.radius;
-                target.error = source.error;
+                target.error = data.selection_error(group_index);
                 cull_groups.push_back(target);
                 for (uint32_t i = 0; i < source.cluster_count; ++i)
                     cluster_owners[source.first_cluster + i] = static_cast<int32_t>(group_index);

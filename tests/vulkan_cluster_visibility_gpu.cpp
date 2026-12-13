@@ -1,4 +1,5 @@
 #include "Layers/xrRenderVK/ClusterVisibility.h"
+#include "Layers/xrRenderVK/ClusterLodBuilder.h"
 
 #include <vulkan/vulkan.h>
 
@@ -511,6 +512,37 @@ int main(int argc, char** argv)
         require(visibility.consume_camera_sample(frame.frame_index, serial, false, true).empty() &&
             serial == iteration && visibility.compact_offset(frame.frame_index, 0) == offset &&
             !visibility.needs_policy_sample(), "policy change affected a recorded frame or enabled diagnostics");
+    }
+    // A missing refinement must leave the parent in the indirect stream.
+    ClusterLodData hierarchy;
+    hierarchy.groups.resize(2);
+    hierarchy.pages.resize(2);
+    hierarchy.pages[0].parent_count = 1;
+    hierarchy.page_parents = {1};
+    for (auto& group : hierarchy.groups)
+        group.error = 10.f;
+    for (uint8_t resident : {0, 1})
+    {
+        require(hierarchy.publish_residency({resident, 1}), "failed to publish test hierarchy");
+        const std::vector<ClusterCullGroup> levels{
+            {{0.f, 0.f, .5f, .1f}, hierarchy.selection_error(0), {}},
+            {{0.f, 0.f, .5f, .1f}, hierarchy.selection_error(1), {}}};
+        const std::vector<ClusterCullRecord> surface{
+            {{0.f, 0.f, .5f, .1f}, -1, 0, 0, 6},
+            {{0.f, 0.f, .5f, .1f}, 0, 1, 6, 3}};
+        ClusterVisibility cut;
+        require(cut.initialize(fixture.device, vkGetDeviceProcAddr, VK_NULL_HANDLE, memory,
+            buffers, levels, surface, {{0, 2, 0, 2}}, 2, properties.limits.maxStorageBufferRange, error), error);
+        require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
+            vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "residency reset failed");
+        require(cut.record(frame, identity, identity, camera, 60.f, 64, error), error);
+        cut.sample_camera_commands(frame, 7);
+        require(vkEndCommandBuffer(command) == VK_SUCCESS &&
+            vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+            vkQueueWaitIdle(queue) == VK_SUCCESS, "residency dispatch failed");
+        cut.consume_camera_sample(frame.frame_index, serial, true, false, &camera_selection);
+        require(camera_selection == std::vector<uint8_t>{resident, uint8_t(!resident)},
+            "refinement drew a hole or duplicate surface");
     }
     vkDestroyImageView(fixture.device, hiz_sampling.view, nullptr);
     hiz_sampling.view = VK_NULL_HANDLE;

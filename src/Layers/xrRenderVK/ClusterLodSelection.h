@@ -124,7 +124,7 @@ inline ClusterLodSelection select_cluster_lod(const ClusterLodData& lod_data, Vk
         if (group.first_cluster > lod_data.clusters.size() ||
             group.cluster_count > lod_data.clusters.size() - group.first_cluster)
             return {};
-        group_errors[i] = projected_error(group.center, group.radius, group.error);
+        group_errors[i] = projected_error(group.center, group.radius, lod_data.selection_error(i));
     }
     bool use_cluster_geometry = false;
     std::vector<uint32_t> selected;

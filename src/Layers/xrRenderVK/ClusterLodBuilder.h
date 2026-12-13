@@ -45,6 +45,13 @@ struct ClusterLodData
     std::vector<uint32_t> indices;
     std::vector<ClusterIndexPage> pages;
     std::vector<uint32_t> page_parents;
+    // Empty for a fully uploaded hierarchy. Publish only at a frame boundary.
+    std::vector<uint8_t> reachable;
+    float selection_error(size_t id) const
+    {
+        return reachable.empty() || reachable[id] ? groups[id].error : 0.f;
+    }
+    bool publish_residency(const std::vector<uint8_t>& resident);
     struct CameraUse { uint32_t last{}, hits{}; };
     mutable std::vector<CameraUse> camera_use;
 };

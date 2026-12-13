@@ -374,6 +374,27 @@ bool build_cluster_lod(const ModelGeometry& mesh, const SlideWindow& window,
     return build_cluster_lod(level, result, error);
 }
 
+bool ClusterLodData::publish_residency(const std::vector<uint8_t>& resident)
+{
+    if (pages.size() != groups.size() || resident.size() != pages.size())
+        return false;
+    // A refinement replaces clusters in every parent simultaneously. Block
+    // descendants too, even if their own transfer has already finished.
+    std::vector<uint8_t> next(resident);
+    for (size_t id = pages.size(); id-- > 0;)
+    {
+        const auto& page = pages[id];
+        if (!page.parent_count && !resident[id])
+            return false; // Never publish an eviction of a terminal page.
+        for (uint32_t j = 0; j < page.parent_count && next[id]; ++j)
+            next[id] = next[page_parents[page.first_parent + j]];
+    }
+    if (std::find(next.begin(), next.end(), 0) == next.end())
+        next.clear();
+    reachable.swap(next);
+    return true;
+}
+
 // The builder emits children before parents. Multiple clusters in one
 // parent can refine the same child, and several parents can share it.
 static bool index_cluster_pages(ClusterLodData& data)

@@ -301,6 +301,45 @@ int main()
     const VkExtent2D extent{1920, 1080};
     const std::array<float, 3> near_camera{0.f, 0.f, -2.f};
     const std::array<float, 3> far_camera{0.f, 0.f, -100000.f};
+    {
+        ClusterLodData shared;
+        shared.groups.resize(4);
+        shared.clusters.resize(5);
+        shared.indices.resize(15);
+        const int children[] = {-1, 0, 0, 1, 2};
+        for (uint32_t i = 0; i < 5; ++i)
+        {
+            if (i < 4)
+            {
+                auto& group = shared.groups[i];
+                group.error = 10.f;
+                group.first_cluster = i;
+                group.cluster_count = i == 3 ? 2 : 1;
+            }
+            shared.clusters[i].refined_group = children[i];
+            shared.clusters[i].first_index = i * 3;
+            shared.clusters[i].index_count = 3;
+        }
+        uint32_t base{}, count{};
+        std::vector<uint32_t> packed;
+        assert(append_packed_cluster_indices(packed, shared, base, count, error));
+        auto check = [&](std::vector<uint32_t> expected) {
+            for (float scale : {0.f, 540.f})
+                assert(select_cluster_lod(shared, extent, identity, nullptr, near_camera, 60.f, scale).clusters == expected);
+        };
+        check({0});
+        assert(shared.publish_residency({1, 0, 1, 1}));
+        check({2, 3});
+        assert(!shared.publish_residency({1, 1, 1, 0}));
+        assert(!shared.publish_residency({1}));
+        check({2, 3});
+        assert(shared.publish_residency({1, 0, 0, 1}));
+        check({3, 4});
+        assert(shared.publish_residency({0, 1, 1, 1}));
+        check({1, 2});
+        assert(shared.publish_residency({1, 1, 1, 1}));
+        check({0});
+    }
     const auto near_result = select_cluster_lod(lod, extent, identity, nullptr, near_camera, 60.f);
     const auto far_result = select_cluster_lod(lod, extent, identity, nullptr, far_camera, 60.f);
     sample_cpu_clusters(lod, 1, near_result.clusters);
