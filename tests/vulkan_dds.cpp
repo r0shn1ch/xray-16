@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DdsTexture.h"
+#include "src/Layers/xrRenderVK/DdsDecodeWorker.h"
 #include <gli/texture.hpp>
 #include <gli/save_dds.hpp>
 #include <gli/convert.hpp>
@@ -57,6 +58,32 @@ std::array<uint8_t, 16> solid_bc7_mode6(uint8_t red, uint8_t green, uint8_t blue
 }
 int main()
 {
+    {
+        const auto owner = std::this_thread::get_id();
+        const auto file = legacy_dds(0x40, 24, 0xff0000, 0x00ff00, 0x0000ff, 0, {0x30, 0x20, 0x10});
+        unsigned released = 0;
+        auto pin = [&] {
+            return std::shared_ptr<const void>(file.data(), [&](const void*) {
+                assert(std::this_thread::get_id() == owner);
+                ++released;
+            });
+        };
+        {
+            DdsDecodeWorker worker;
+            DdsDecodeWorker::Result result;
+            assert(worker.submit({"a", pin(), file.size(), true}));
+            assert(!worker.take("b", result));
+            assert(worker.take("a", result) && result.ok && released == 1);
+            DdsTexture expected;
+            std::string error;
+            assert(decode_dds(file.data(), file.size(), true, expected, error));
+            assert(result.texture.pixels == expected.pixels && result.texture.format == expected.format);
+            assert(worker.submit({"b", pin(), 3, false}));
+            assert(worker.take("b", result) && !result.ok && !result.error.empty());
+            assert(worker.submit({"c", pin(), file.size(), false}));
+        }
+        assert(released == 3);
+    }
     // BC7 is uploaded without conversion when textureCompressionBC is
     // available and expanded to RGBA8 otherwise. Exercise partial blocks too.
     for (const bool srgb : {false, true})

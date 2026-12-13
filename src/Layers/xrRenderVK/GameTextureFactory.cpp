@@ -292,6 +292,35 @@ void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& req
         if (resolve_dds(request.name, request.atlas, request.linear, source, ignored))
             level_sources_.add(request.name, std::move(source));
     }
+    if (!level_sources_.sources().empty())
+    {
+        try { decoder_ = std::make_unique<DdsDecodeWorker>(); }
+        catch (const std::system_error&) { return; }
+        prefetch_next();
+    }
+}
+
+void GameTextureFactory::end_level_requests()
+{
+    decoder_.reset();
+    next_source_ = 0;
+    level_sources_.reset();
+}
+
+void GameTextureFactory::prefetch_next()
+{
+    const auto& sources = level_sources_.sources();
+    while (decoder_ && next_source_ < sources.size())
+    {
+        const auto& source = sources[next_source_++];
+        if (assets_.find(source.asset_key()) != assets_.end()) continue;
+        IReader* reader = FS.r_open(source.path.c_str());
+        if (!reader) continue;
+        std::shared_ptr<const void> bytes(reader->pointer(), [reader](const void*) mutable { FS.r_close(reader); });
+        if (decoder_->submit({source.job_key(level_sources_.generation()), std::move(bytes),
+                reader->length(), bc_supported_, source.limit, source.skip}))
+            break;
+    }
 }
 
 bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution,
@@ -328,9 +357,11 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
         return true;
     }
     const auto load_begin = Clock::now();
-    IReader *reader = FS.r_open(path);
+    DdsDecodeWorker::Result ready;
+    const bool prepared = decoder_ && decoder_->take(source->job_key(level_sources_.generation()), ready);
+    IReader *reader = prepared ? nullptr : FS.r_open(path);
     const auto after_open = Clock::now();
-    if (!reader)
+    if (!prepared && !reader)
     {
         error = "game DDS cannot be opened: " + normalized;
         return false;
@@ -342,11 +373,32 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     bool volume = false;
     EngineTextureTimings timings;
     timings.upload.detailed = profile_game_stalls;
-    const bool uploaded =
-        upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, reader->pointer(), reader->length(),
-                              bc_supported_, texture, pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip,
-                              force_linear, &layers, &volume, &timings);
-    FS.r_close(reader);
+    bool uploaded = false;
+    if (prepared)
+    {
+        prefetch_next();
+        timings.decode_ms = ready.milliseconds;
+        if (ready.ok)
+        {
+            auto& decoded = ready.texture;
+            apply_texture_color_space(decoded, force_linear);
+            extent = decoded.extent;
+            cube = decoded.cube;
+            volume = decoded.volume;
+            layers = decoded.layers;
+            uploaded = upload_texture(device_, queue_, pool_, memory_, dispatch_, decoded, texture,
+                pending_, states_, error, &timings.upload);
+        }
+        else
+            error = ready.error.empty() ? "background DDS decode failed" : ready.error;
+    }
+    else
+    {
+        uploaded = upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, reader->pointer(), reader->length(),
+            bc_supported_, texture, pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip,
+            force_linear, &layers, &volume, &timings);
+        FS.r_close(reader);
+    }
     using Milliseconds = std::chrono::duration<double, std::milli>;
     const double elapsed = Milliseconds(Clock::now() - load_begin).count();
     const double lookup = profile_game_stalls ? Milliseconds(load_begin - lookup_begin).count() : 0.;
