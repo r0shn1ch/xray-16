@@ -148,7 +148,11 @@ bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkForma
         attachments[4].format = input->output;
         attachments[4].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[4].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        for (uint32_t i = 0; i < 4; ++i) inputs[i] = {i, GBufferInput::layout(i)};
+        for (uint32_t i = 0; i < 4; ++i)
+        {
+            inputs[i] = {i, GBufferInput::layout(i)};
+            attachments[i].storeOp = input->store(i);
+        }
         auto& lighting = combined[1];
         lighting.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         lighting.inputAttachmentCount = 4;

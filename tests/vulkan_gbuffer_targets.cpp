@@ -218,6 +218,16 @@ int main()
             tile_shadow, sun).compatible();
     };
     assert(eligible() && !eligible(VK_SAMPLE_COUNT_2_BIT));
+    for (uint32_t readers : {0u, uint32_t(Reads::Water), uint32_t(Reads::LocalLights)})
+    {
+        const auto plan = GBufferInput::describe(VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
+            Reads::Combine | readers, tile_shadow, sun);
+        for (uint32_t i = 0; i <= 4; ++i)
+        {
+            const bool keep = i == 4 || readers == Reads::LocalLights || (i == 3 && readers == Reads::Water);
+            assert(plan.store(i) == (keep ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE));
+        }
+    }
     for (auto* setting : {&tile_shadow.options[1], &tile_shadow.options[3], &tile_shadow.hemi_color[3],
              &tile_shadow.ambient_color[3], &sun[1]})
     {

@@ -35,6 +35,15 @@ struct GBufferInput
             !diagnostics && reads.pixel_local() && reads.current == GBufferReads::All;
     }
 
+    VkAttachmentStoreOp store(uint32_t index) const
+    {
+        // Only a completed local combine can retire geometry data. The lit
+        // output and every attachment observed outside the pass must survive.
+        if (!compatible() || index >= 4 || (reads.later & (1u << index)))
+            return VK_ATTACHMENT_STORE_OP_STORE;
+        return VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    }
+
     static constexpr VkImageLayout layout(uint32_t index)
     {
         return index == 3 ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL :

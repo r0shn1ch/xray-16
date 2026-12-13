@@ -70,7 +70,7 @@ struct Device
     }
 };
 
-std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& dispatch, bool combined)
+std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& dispatch, bool combined, uint32_t readers)
 {
     std::string error;
     struct InputResources
@@ -113,7 +113,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     light.direction_ambient[1] = -1.f;
     SunShadowUniform shadow{};
     const auto input = GBufferInput::describe(color, VK_SAMPLE_COUNT_1_BIT,
-        GBufferReads::Combine | GBufferReads::LocalLights, shadow, light.color);
+        GBufferReads::Combine | readers, shadow, light.color);
     if (!create_gbuffer_render_pass(vk.device, color, color, color, VK_FORMAT_D32_SFLOAT, dispatch,
             resources.pass, error, VK_ATTACHMENT_LOAD_OP_CLEAR, combined ? &input : nullptr)) throw std::runtime_error(error);
     for (uint32_t i = 0; i < 6; ++i)
@@ -124,7 +124,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         image.extent = {2, 2, 1}; image.mipLevels = image.arrayLayers = 1;
         image.samples = VK_SAMPLE_COUNT_1_BIT; image.tiling = VK_IMAGE_TILING_OPTIMAL;
         image.usage = (is_depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
-            VK_IMAGE_USAGE_SAMPLED_BIT | (i < 4 ? VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT : VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | (i < 4 ? VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT : 0);
         check(vkCreateImage(vk.device, &image, nullptr, &resources.images[i]));
         VkMemoryRequirements req{}; vkGetImageMemoryRequirements(vk.device, resources.images[i], &req);
         uint32_t memory_type = UINT32_MAX;
@@ -332,6 +332,19 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.imageExtent = {2, 2, 1};
     vkCmdCopyImageToBuffer(vk.command, resources.images[4], barrier.newLayout, vk.readback, 1, &copy);
+    for (uint32_t i = 0; combined && i < 4; ++i)
+    {
+        if (!(input.reads.later & (1u << i))) continue;
+        barrier.image = resources.images[i];
+        barrier.oldLayout = GBufferInput::layout(i);
+        barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+        barrier.subresourceRange.aspectMask = i == 3 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+        vkCmdPipelineBarrier(vk.command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &barrier);
+        copy.bufferOffset = (i + 1) * 16;
+        copy.imageSubresource.aspectMask = barrier.subresourceRange.aspectMask;
+        vkCmdCopyImageToBuffer(vk.command, barrier.image, barrier.newLayout, vk.readback, 1, &copy);
+    }
     VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -343,10 +356,21 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     submit.pCommandBuffers = &vk.command;
     check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
     check(vkQueueWaitIdle(vk.queue));
-    check(vkMapMemory(vk.device, vk.readback_memory, 0, 16, 0, &data));
+    check(vkMapMemory(vk.device, vk.readback_memory, 0, 80, 0, &data));
     std::array<uint8_t, 16> pixels{};
     std::memcpy(pixels.data(), data, pixels.size());
+    std::array<uint8_t, 48> material{};
+    float depth[4]{};
+    if (combined && (input.reads.later & GBufferReads::Materials))
+        std::memcpy(material.data(), static_cast<uint8_t*>(data) + 16, material.size());
+    if (combined && (input.reads.later & GBufferReads::Depth))
+        std::memcpy(depth, static_cast<uint8_t*>(data) + 64, sizeof(depth));
     vkUnmapMemory(vk.device, vk.readback_memory);
+    if (combined && (input.reads.later & GBufferReads::Depth) && (depth[0] != .25f || depth[1] != .375f))
+        throw std::runtime_error("late depth reader lost geometry");
+    if (combined && (input.reads.later & GBufferReads::Materials) &&
+        (material[0] != 255 || material[18] != 255 || material[32] != 255 || material[36] != 0))
+        throw std::runtime_error("late material reader lost geometry");
     // Geometry covers the left column. The right column retains the clear
     // albedo and gets only the half-intensity ambient light.
     for (unsigned row : {0u, 8u})
@@ -691,7 +715,7 @@ int main(int argc, char** argv)
     command_info.commandBufferCount = 1;
     check(vkAllocateCommandBuffers(vk.device, &command_info, &vk.command));
     VkBufferCreateInfo buffer_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    buffer_info.size = 4 * sizeof(float);
+    buffer_info.size = 5 * 4 * sizeof(float);
     buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     check(vkCreateBuffer(vk.device, &buffer_info, nullptr, &vk.readback));
     VkMemoryRequirements requirements{};
@@ -717,9 +741,10 @@ int main(int argc, char** argv)
     dispatch.cmd_end_render_pass = vkCmdEndRenderPass;
     dispatch.cmd_pipeline_barrier = vkCmdPipelineBarrier;
     dispatch.cmd_copy_image = vkCmdCopyImage;
-    const auto reference = check_input_lighting(vk, dispatch, false);
-    if (check_input_lighting(vk, dispatch, true) != reference)
-        throw std::runtime_error("input attachments changed sampled lighting");
+    const auto reference = check_input_lighting(vk, dispatch, false, 0);
+    for (uint32_t readers : {0u, uint32_t(GBufferReads::Water), uint32_t(GBufferReads::LocalLights)})
+        if (check_input_lighting(vk, dispatch, true, readers) != reference)
+            throw std::runtime_error("input attachments changed sampled lighting");
     FrameImagePool image_pool;
     if (!image_pool.initialize(vk.device, vk.memory,
             {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
