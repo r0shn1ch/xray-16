@@ -496,6 +496,9 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         return fail("Vulkan texture view creation failed");
 
     static std::atomic<uint64_t> next_generation{1};
+    result.mips = {source.source_width ? source.source_width : source.extent.width,
+        source.source_height ? source.source_height : source.extent.height,
+        {source.first_mip, source.first_mip + source.mip_levels}};
     upload.generation = result.generation = next_generation.fetch_add(1, std::memory_order_relaxed);
     upload.copy_queue = queue;
     upload.fence_after_copy = vk.fence_after_copy;

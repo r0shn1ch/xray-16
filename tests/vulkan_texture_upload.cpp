@@ -59,6 +59,9 @@ int main() {
         assert(prepare_texture_reads(device, pool, vk, pending, queue, queue) == terminal);
         assert(wait_for_uploads(device, pool, vk, pending) == (terminal == VK_SUCCESS));
     }
+    data.source_width = 8;
+    data.source_height = 8;
+    data.first_mip = 2;
     for(bool deferred:{false,true}) {
         waits=waited_fences=0;auto vk=vk_mock::texture_dispatch();
         vk.fence_after_copy=true;vk.defer_fence_wait=deferred;vk.get_fence_status=pending_fence;vk.wait_for_fences=wait_batch;
@@ -66,6 +69,9 @@ int main() {
         std::array<UploadedTexture,4> textures;
         for(auto& texture:textures)
             assert(upload_texture(device,queue,pool,memory,vk,data,texture,pending,states,error));
+        for (const auto& texture : textures)
+            assert(texture.mips.width == 8 && texture.mips.height == 8 &&
+                texture.mips.resident.first == 2 && texture.mips.resident.end == 3);
         assert(waits==(deferred?0u:4u) && pending.size()==(deferred?4u:0u));
         if (deferred)
         {

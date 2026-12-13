@@ -2786,6 +2786,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     }
     if (sample_cpu)
     {
+        if (render_world) textures_.report_mip_demand(Device.dwFrame);
         const auto &timing = window_.frame().cpu_timing();
         const auto scene = window_.frame().extent();
         const auto& eye = Device.vCameraPosition;

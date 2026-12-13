@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DdsTexture.h"
+#include "src/Layers/xrRenderVK/TextureMip.h"
 #include "src/Layers/xrRenderVK/DdsDecodeWorker.h"
 #include <gli/texture.hpp>
 #include <gli/save_dds.hpp>
@@ -187,6 +188,7 @@ int main()
         assert(decode_dds(bytes.data(),bytes.size(),true,reduced,error,2));
         DdsTexture menu_lod;
         assert(decode_dds(bytes.data(),bytes.size(),true,menu_lod,error,0,1));
+        assert(menu_lod.source_width == 8 && menu_lod.first_mip == (cube ? 0u : 1u));
         assert(menu_lod.extent.width == (cube ? 8u : 4u) && menu_lod.mip_levels == (cube ? 4u : 3u));
         assert(reduced.extent.width==(cube?8u:2u) && reduced.mip_levels==(cube?4u:2u));
         for(const auto& copy:reduced.copies) {
@@ -228,6 +230,36 @@ int main()
     assert(decode_dds(large_bytes.data(),large_bytes.size(),false,large_small,large_error,256));
     assert(large_small.extent.width==256 && large_small.mip_levels==9);
     assert(large_small.pixels.size()*15<large_full.pixels.size());
+    assert(large_small.source_width == 1024 && large_small.source_height == 1024 && large_small.first_mip == 2);
+    {
+        const MipChain chain{1024, 1024, {4, 11}};
+        MipDemand demand;
+        demand.reset({2, 11});
+        demand.include(chain, 10, 32, MipRole::Lightmap);
+        assert(demand.requested.first == 5 && demand.requested.end == 11);
+        demand.include(chain, 10, 100, MipRole::Color);
+        demand.include(chain, 10, 16, MipRole::Lightmap);
+        assert(demand.requested.first == 3 && demand.pixels == 100 && chain.resident.first == 4);
+        demand.include(chain, 11, 16, MipRole::Color);
+        assert(demand.requested.first == 6 && demand.pixels == 16);
+        demand.include(chain, 11, 16, MipRole::Surface);
+        assert(demand.requested.first == 2);
+        demand.include(chain, 12, 4096, MipRole::Color);
+        assert(demand.requested.first == 2);
+        demand.include(chain, 13, 0, MipRole::Color);
+        assert(demand.frame == 12);
+        demand.include(chain, 13, 1, MipRole::Fixed);
+        assert(demand.requested.first == 2);
+        float mvp[16]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        float center[3]{};
+        assert(mip_screen_span(center, .25f, mvp, 1024, 512) == 256);
+        center[0] = 1;
+        assert(mip_screen_span(center, .25f, mvp, 1024, 512) == 128);
+        center[0] = 2;
+        assert(!mip_screen_span(center, .25f, mvp, 1024, 512));
+        mvp[15] = 0;
+        assert(mip_screen_span(center, .25f, mvp, 1024, 512) == UINT32_MAX);
+    }
     auto font = legacy_dds(0x2, 8, 0, 0, 0, 0xff, {0x80});
     DdsTexture decoded;
     std::string error;

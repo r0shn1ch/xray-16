@@ -21,6 +21,7 @@ struct DdsTexture
     bool volume{};
     std::vector<std::uint8_t> pixels;
     std::vector<VkBufferImageCopy> copies;
+    uint32_t source_width{}, source_height{}, first_mip{};
 };
 
 // Accepts legacy 2D/cube/volume DDS and DX10 2D/cube arrays and volumes from

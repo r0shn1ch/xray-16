@@ -446,6 +446,7 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     }
     auto inserted = assets_.emplace(key, Asset{}).first;
     inserted->second.texture = texture;
+    inserted->second.demand.reset(texture.mips.resident);
     inserted->second.cache_key = key;
     inserted->second.source_path = path;
     inserted->second.quality_name = normalized;
@@ -460,6 +461,48 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     inserted->second.bytes = texture.required_bytes;
     asset = &inserted->second;
     return true;
+}
+
+void GameTextureFactory::report_mip_demand(uint32_t frame) const
+{
+    unsigned visible = 0, finer = 0, coarser = 0;
+    for (const auto& entry : assets_)
+    {
+        const auto& asset = entry.second;
+        if (!asset.demand.roles || asset.demand.frame != frame) continue;
+        ++visible;
+        finer += asset.demand.requested.first < asset.texture.mips.resident.first;
+        coarser += asset.demand.requested.first > asset.texture.mips.resident.first;
+    }
+    Msg("[renderer-vulkan] texture.mips frame=%u visible=%u finer=%u coarser=%u",
+        frame, visible, finer, coarser);
+}
+
+void GameTextureFactory::track_material(const TerrainMaterial& material)
+{
+    auto& bindings = mip_bindings_[material.set];
+    for (size_t i = 0; i < material.count; ++i)
+    {
+        auto* asset = material.assets[i];
+        // Unused surface slots alias the base texture. Count each real
+        // asset once per descriptor, just like the material reference lease.
+        if (!asset || std::find(material.assets.begin(), material.assets.begin() + i, asset) !=
+                material.assets.begin() + i) continue;
+        bindings.push_back({asset, i == 0 ? MipRole::Color : i == 1 ? MipRole::Lightmap : MipRole::Surface});
+    }
+}
+
+void GameTextureFactory::visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed)
+{
+    if (!pixels) return;
+    const auto found = mip_bindings_.find(set);
+    if (found == mip_bindings_.end()) return;
+    for (const auto& binding : found->second)
+    {
+        auto& asset = *binding.asset;
+        asset.demand.include(asset.texture.mips, frame, pixels,
+            fixed || !asset.quality_managed ? MipRole::Fixed : binding.role);
+    }
 }
 
 bool GameTextureFactory::material(const std::string &texture_list, DeferredPass &pass, VkDescriptorSet &result,
@@ -491,6 +534,8 @@ bool GameTextureFactory::material(const std::string &texture_list, DeferredPass 
               "Vulkan material descriptor belongs to a different pass");
     request(asset->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
     asset->material_pass = &pass;
+    if (!(clamp ? asset->clamp_material_refs : asset->material_refs))
+        mip_bindings_[set] = {{asset, MipRole::Color}};
     ++(clamp ? asset->clamp_material_refs : asset->material_refs);
     result = set;
     error.clear();
@@ -537,6 +582,7 @@ bool GameTextureFactory::lightmapped_material(const std::string &diffuse_name, c
         pair.pass = &pass;
         pair.diffuse_path = diffuse->cache_key;
         pair.lightmap_path = lightmap->cache_key;
+        mip_bindings_[pair.set] = {{pair.diffuse, MipRole::Color}, {pair.lightmap, MipRole::Lightmap}};
         found = lightmapped_.emplace(std::move(key), std::move(pair)).first;
         ++diffuse->lightmap_refs;
         if (diffuse != lightmap)
@@ -564,6 +610,7 @@ void GameTextureFactory::release_lightmapped_material(VkDescriptorSet set, Defer
         if (--pair.refs)
             return;
         R_ASSERT2(retirement_idle(), "Vulkan lightmap retirement requires idle GPU frames");
+        mip_bindings_.erase(pair.set);
         pass.release_gbuffer(pair.set);
         --pair.diffuse->lightmap_refs;
         if (pair.diffuse != pair.lightmap)
@@ -624,6 +671,7 @@ bool GameTextureFactory::terrain_material(const std::string &diffuse_name, const
         for (size_t i = 0; i < item.count; ++i)
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 ++item.assets[i]->lightmap_refs;
+        track_material(item);
         found = terrain_.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan terrain belongs to another pass");
@@ -677,6 +725,7 @@ bool GameTextureFactory::detail_material(const std::string &diffuse_name, const 
         for (size_t i = 0; i < item.count; ++i)
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 ++item.assets[i]->lightmap_refs;
+        track_material(item);
         found = terrain_.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan detail belongs to another pass");
@@ -740,6 +789,7 @@ bool GameTextureFactory::environment_material(const std::string &diffuse_name, c
         for (size_t i = 0; i < item.count; ++i)
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 ++item.assets[i]->lightmap_refs;
+        track_material(item);
         found = terrain_.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan environment material belongs to another pass");
@@ -765,6 +815,7 @@ void GameTextureFactory::release_terrain_material(VkDescriptorSet set, DeferredP
         if (--item.refs)
             return;
         R_ASSERT2(retirement_idle(), "Vulkan terrain retirement requires idle GPU frames");
+        mip_bindings_.erase(set);
         pass.release_gbuffer(set);
         for (size_t i = 0; i < item.count; ++i)
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
@@ -854,6 +905,7 @@ bool GameTextureFactory::surface_material(
         for (size_t i = 0; i < item.count; ++i)
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 ++item.assets[i]->lightmap_refs;
+        track_material(item);
         found = terrain_.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan surface belongs to another pass");
@@ -1460,6 +1512,7 @@ void GameTextureFactory::release_material(VkDescriptorSet set, DeferredPass &pas
         if (--refs)
             return;
         R_ASSERT2(retirement_idle(), "Vulkan device did not become idle before material release");
+        mip_bindings_.erase(set);
         pass.release_gbuffer(set);
         if (clamp)
             asset.clamp_material_set = VK_NULL_HANDLE;
@@ -1554,6 +1607,7 @@ void GameTextureFactory::destroy()
     }
     ui_assets_.clear();
     dynamic_ui_assets_.clear();
+    mip_bindings_.clear();
     assets_.clear();
     detail_metadata_cache_.clear();
     lightmapped_.clear();
@@ -1732,6 +1786,7 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
         // Old views may still be referenced by multi-texture and bindless sets.
         // Transfer their ownership to the staged batch until all rebinds finish.
         std::swap(asset.texture, item.texture);
+        asset.demand.reset(asset.texture.mips.resident);
         asset.extent = {item.extent.width, item.extent.height};
         asset.layers = item.layers;
         asset.cube = item.cube;

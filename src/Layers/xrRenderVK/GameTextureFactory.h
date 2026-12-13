@@ -19,6 +19,8 @@ class ScenePass;
 class GameTextureFactory
 {
   public:
+    void report_mip_demand(uint32_t frame) const;
+    void visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed = false);
     struct DetailMetadata
     {
         std::string texture;
@@ -184,6 +186,7 @@ class GameTextureFactory
     struct Asset
     {
         UploadedTexture texture;
+        MipDemand demand;
         std::string cache_key;
         std::string source_path;
         std::string quality_name;
@@ -263,6 +266,9 @@ class GameTextureFactory
     ImageStateTracker states_;
     std::vector<PendingTextureUpload> pending_;
     TextureStagingCache staging_cache_;
+    struct MipBinding { Asset* asset; MipRole role; };
+    std::unordered_map<VkDescriptorSet, std::vector<MipBinding>> mip_bindings_;
+    void track_material(const TerrainMaterial& material);
     std::unordered_map<std::string, Asset> assets_;
     std::unordered_map<VkDescriptorSet, Asset *> ui_assets_;
     std::unordered_map<VkDescriptorSet, Asset *> dynamic_ui_assets_;
