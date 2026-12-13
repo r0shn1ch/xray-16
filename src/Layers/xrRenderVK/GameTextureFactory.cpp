@@ -447,6 +447,8 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     auto inserted = assets_.emplace(key, Asset{}).first;
     inserted->second.texture = texture;
     inserted->second.demand.reset(texture.mips.resident);
+    if (fixed_mip_source(normalized, quality_managed, source->atlas, volume, layers))
+        inserted->second.demand.pin();
     inserted->second.cache_key = key;
     inserted->second.source_path = path;
     inserted->second.quality_name = normalized;
@@ -465,17 +467,18 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
 
 void GameTextureFactory::report_mip_demand(uint32_t frame) const
 {
-    unsigned visible = 0, finer = 0, coarser = 0;
+    unsigned visible = 0, finer = 0, coarser = 0, pinned = 0;
     for (const auto& entry : assets_)
     {
         const auto& asset = entry.second;
         if (!asset.demand.roles || asset.demand.frame != frame) continue;
         ++visible;
+        pinned += asset.demand.pinned;
         finer += asset.demand.requested.first < asset.texture.mips.resident.first;
         coarser += asset.demand.requested.first > asset.texture.mips.resident.first;
     }
-    Msg("[renderer-vulkan] texture.mips frame=%u visible=%u finer=%u coarser=%u",
-        frame, visible, finer, coarser);
+    Msg("[renderer-vulkan] texture.mips frame=%u visible=%u finer=%u coarser=%u pinned=%u",
+        frame, visible, finer, coarser, pinned);
 }
 
 void GameTextureFactory::track_material(const TerrainMaterial& material)
@@ -490,6 +493,14 @@ void GameTextureFactory::track_material(const TerrainMaterial& material)
                 material.assets.begin() + i) continue;
         bindings.push_back({asset, i == 0 ? MipRole::Color : i == 1 ? MipRole::Lightmap : MipRole::Surface});
     }
+}
+
+void GameTextureFactory::pin_material(VkDescriptorSet set)
+{
+    const auto found = mip_bindings_.find(set);
+    if (found == mip_bindings_.end()) return;
+    for (const auto& binding : found->second)
+        binding.asset->demand.pin();
 }
 
 void GameTextureFactory::visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed)
@@ -1220,6 +1231,7 @@ bool GameTextureFactory::ui(const std::string &texture_name, ScenePass &pass, Vk
     }
     R_ASSERT2(!asset->ui_pass || asset->ui_pass == &pass, "Vulkan UI descriptor belongs to a different pass");
     request(asset->texture, TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    asset->demand.pin();
     asset->ui_pass = &pass;
     ++(clamp ? asset->ui_refs : asset->wrap_ui_refs);
     result = set;
@@ -1261,6 +1273,7 @@ bool GameTextureFactory::ui_pixels(const uint8_t *rgba, uint32_t width, uint32_t
     }
     asset.extent = {width, height};
     asset.bytes = asset.texture.required_bytes;
+    asset.demand.pin();
     (clamp ? asset.ui_refs : asset.wrap_ui_refs) = 1;
     request(asset.texture, TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     asset.ui_pass = &pass;
@@ -1337,6 +1350,7 @@ bool GameTextureFactory::projection_texture(const std::string &name, VkImageView
             error = "spot projection needs a 2D texture";
             return false;
         }
+        asset->demand.pin();
         ++asset->environment_refs;
         request(asset->texture, TextureConsumer::Compute,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1416,6 +1430,7 @@ bool GameTextureFactory::environment(const std::string &name, VkImageView &view,
         error = "weather and environment descriptors require a 2D texture or single cubemap DDS: " + name;
         return false;
     }
+    asset->demand.pin();
     ++asset->environment_refs;
     request(asset->texture, TextureConsumer::Environment,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);

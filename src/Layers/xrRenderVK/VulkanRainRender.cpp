@@ -72,6 +72,7 @@ void VulkanRainRender::load_splash()
         Msg("! [renderer-vulkan] rain impact texture: %s", error.c_str());
         return;
     }
+    device_.textures().pin_material(splash_material_);
     Fbox bounds;
     bounds.invalidate();
     for (const auto& vertex : mesh.vertices)
@@ -98,6 +99,7 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
             Msg("! [renderer-vulkan] rain texture: %s", error.c_str());
             return;
         }
+        device_.textures().pin_material(material_);
     }
     if (!splash_loaded_) load_splash();
 

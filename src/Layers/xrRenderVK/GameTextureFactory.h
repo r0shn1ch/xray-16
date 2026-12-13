@@ -20,6 +20,7 @@ class GameTextureFactory
 {
   public:
     void report_mip_demand(uint32_t frame) const;
+    void pin_material(VkDescriptorSet set);
     void visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed = false);
     struct DetailMetadata
     {

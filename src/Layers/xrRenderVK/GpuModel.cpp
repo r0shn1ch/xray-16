@@ -384,6 +384,8 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
                                       (definition.class_name == "S_SET   " || definition.class_name == "PARTICLE") &&
                                           definition.pass.clamp)))
             return false;
+        if (mesh.geometry.mode == SurfaceMode::AlphaTest || definition.role == MaterialDefinition::Role::Lod)
+            textures.pin_material(mesh.material);
         const auto material_ready = sample_time();
         const bool ray_eligible = ray_address_ && !mesh.tree_surface && !mesh.secondary_opaque &&
             mesh.geometry.mode != SurfaceMode::Transparent;

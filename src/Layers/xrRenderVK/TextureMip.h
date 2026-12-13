@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <limits>
+#include <string>
+#include <cctype>
 
 namespace xray::render::vulkan
 {
@@ -50,15 +51,41 @@ inline uint32_t mip_screen_span(const float* center, float radius, const float* 
     return static_cast<uint32_t>(std::ceil(span));
 }
 
+// Source restrictions are additive to consumer restrictions. The UI can
+// bind arbitrary world textures, so names alone cannot determine eligibility.
+inline bool fixed_mip_source(std::string name, bool managed, bool atlas, bool volume, uint32_t layers)
+{
+    if (!managed || atlas || volume || layers != 1 || name.empty() || name.front() == '$') return true;
+    for (char& ch : name)
+        ch = ch == '\\' ? '/' : char(std::tolower(static_cast<unsigned char>(ch)));
+    for (const char* prefix : {"ui/", "fonts/", "font/", "ed/", "effects/", "fx/", "particles/",
+             "shaders/", "sky/", "intro/", "map/", "wpn/wpn_crosshair"})
+        if (name.rfind(prefix, 0) == 0) return true;
+    return name.find("atlas") != std::string::npos || name.find("lmap") != std::string::npos ||
+        name.rfind("font_", 0) == 0 || name.find("/font_") != std::string::npos;
+}
+
 struct MipDemand
 {
     MipRange quality{}, requested{};
     uint32_t frame{}, pixels{};
     uint8_t roles{};
+    bool pinned{};
+
+    // Keep a pin until eviction, including frames where only a different
+    // consumer of the same asset is visible. Cancel a pending downgrade.
+    void pin()
+    {
+        pinned = true;
+        requested = quality;
+    }
+
+    bool replaceable() const { return !pinned && quality.end > quality.first + 1; }
 
     void reset(MipRange allowed)
     {
-        *this = {};
+        frame = pixels = 0;
+        roles = 0;
         quality = requested = allowed;
     }
 
@@ -77,7 +104,7 @@ struct MipDemand
         // Tiled surface maps can repeat many times within one mesh. Until
         // UV density is known, only reduce single-use color and light maps.
         auto first = quality.first;
-        if (role == MipRole::Color || role == MipRole::Lightmap)
+        if (replaceable() && (role == MipRole::Color || role == MipRole::Lightmap))
         {
             const auto dimension = (std::max)(chain.width, chain.height);
             while (first + 1 < quality.end && first < 31 && (dimension >> (first + 1)) >= span)

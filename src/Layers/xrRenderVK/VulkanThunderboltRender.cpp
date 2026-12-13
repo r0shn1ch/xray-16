@@ -139,6 +139,7 @@ void VulkanThunderboltDescRender::CreateModel(LPCSTR name)
         Msg("! [renderer-vulkan] lightning texture '%s': %s", texture.c_str(), error.c_str());
         return;
     }
+    device_.textures().pin_material(material_);
     name_ = name;
     vertices_ = std::move(vertices);
     indices_ = std::move(indices);

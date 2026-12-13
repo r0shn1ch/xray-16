@@ -40,6 +40,7 @@ bool GpuParticleMaterials::sync(GpuParticlePrograms& programs, const ParticleCat
         entry.priority = material.priority; entry.matrices = material.matrices;
         const bool clamp = (material.class_name == "S_SET   " || material.class_name == "PARTICLE") && material.pass.clamp;
         if (!textures.material(definition->texture, pass, entry.set, error, clamp)) return false;
+        textures.pin_material(entry.set);
         const uint32_t variant = entry.distortion ? 2u : entry.screen ? 1u : 0u;
         if (!programs.set_material(static_cast<uint32_t>(i), static_cast<uint32_t>(i), entry.blend, variant, error))
         { textures.release_material(entry.set, pass); return false; }

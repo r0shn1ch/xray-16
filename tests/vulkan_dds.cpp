@@ -260,6 +260,34 @@ int main()
         mvp[15] = 0;
         assert(mip_screen_span(center, .25f, mvp, 1024, 512) == UINT32_MAX);
     }
+    {
+        for (const char* name : {"UI\\hud", "Fonts/letters", "map/level", "$user$screen",
+                "ed/ed_dummy_bump", "particles/smoke", "fx/rain", "trees/OAK_ATLAS", "lmap#1"})
+            assert(fixed_mip_source(name, true, false, false, 1));
+        assert(!fixed_mip_source("act/coat", true, false, false, 1));
+        assert(fixed_mip_source("act/coat", false, false, false, 1));
+        assert(fixed_mip_source("act/coat", true, true, false, 1));
+        assert(fixed_mip_source("act/coat", true, false, true, 1));
+        assert(fixed_mip_source("act/coat", true, false, false, 6));
+        MipDemand shared;
+        const MipChain source{1024, 1024, {0, 11}};
+        shared.reset(source.resident);
+        assert(shared.replaceable());
+        shared.include(source, 1, 16, MipRole::Color);
+        assert(shared.requested.first == 6);
+        // A second consumer registers the same texture as an alpha mask or
+        // UI atlas after a request has already been made by the world.
+        shared.pin();
+        assert(!shared.replaceable() && shared.requested.first == 0);
+        shared.include(source, 2, 1, MipRole::Color);
+        assert(shared.requested.first == 0 && shared.requested.end == 11);
+        shared.reset({2, 11});
+        shared.include(source, 3, 32, MipRole::Lightmap);
+        assert(!shared.replaceable() && shared.requested.first == 2 && shared.requested.end == 11);
+        MipDemand single;
+        single.reset({3, 4});
+        assert(!single.replaceable());
+    }
     auto font = legacy_dds(0x2, 8, 0, 0, 0, 0xff, {0x80});
     DdsTexture decoded;
     std::string error;

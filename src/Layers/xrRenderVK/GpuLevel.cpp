@@ -1186,6 +1186,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     "' textures='" + material.textures + "': " + error;
             return false;
         }
+        if (mode == SurfaceMode::AlphaTest || mesh.lod_atlas || plan.atlas)
+            textures.pin_material(mesh.material);
         mesh.owns_material = true;
         for (uint8_t index = 0; index < mesh.pass_graph.count; ++index)
         {
@@ -1937,6 +1939,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             error = "level.details / " + prototype.texture + ": " + error;
             return false;
         }
+        textures.pin_material(mesh.material);
         mesh.index_count = static_cast<uint32_t>(prototype.indices.size());
         mesh.vertex_bytes = prototype.vertices.size() * sizeof(LevelVertex);
         mesh.index_bytes = prototype.indices.size() * sizeof(uint32_t);
