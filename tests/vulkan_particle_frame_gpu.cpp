@@ -4,6 +4,8 @@
 #include "src/Layers/xrRenderVK/DeferredShaders.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
+#include "src/Layers/xrRenderVK/DetailInstance.h"
+#include "src/Layers/xrRenderVK/ShadowShaders.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
 #include "src/Layers/xrRenderVK/DeferredAlphaTestShaders.h"
 #include "src/Layers/xrRenderVK/VulkanGameShaders.h"
@@ -1447,10 +1449,39 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
             load(2, deferred_shaders::GBufferAlphaTestFragment) && load(3, game_shaders::TransparentFragment) &&
             load(4, deferred_shaders::LightVertex) && load(5, deferred_shaders::LightFragment) &&
             load(6, weather_shaders::Fragment), error);
+        FrameDispatch fd{};
+        fd.allocate_memory = vkAllocateMemory;
+        fd.bind_image_memory = vkBindImageMemory;
+        fd.cmd_begin_render_pass = vkCmdBeginRenderPass;
+        fd.cmd_end_render_pass = vkCmdEndRenderPass;
+        fd.create_framebuffer = vkCreateFramebuffer;
+        fd.create_image = vkCreateImage;
+        fd.create_image_view = vkCreateImageView;
+        fd.create_render_pass = vkCreateRenderPass;
+        fd.destroy_framebuffer = vkDestroyFramebuffer;
+        fd.destroy_image = vkDestroyImage;
+        fd.destroy_image_view = vkDestroyImageView;
+        fd.destroy_render_pass = vkDestroyRenderPass;
+        fd.free_memory = vkFreeMemory;
+        fd.get_image_memory_requirements = vkGetImageMemoryRequirements;
+
+        SunShadowTargets caster;
+        require(caster.initialize(device, VK_FORMAT_D32_SFLOAT, 1, memory, fd, vk, vkCreateSampler,
+            vkDestroySampler, error, nullptr, 8), error);
+        std::array<ShaderModule, 4> depth_modules;
+        const auto depth_shader = [&](size_t i, const auto& words) {
+            require(depth_modules[i].initialize(device, modules, words, sizeof(words), error), error);
+        };
+        depth_shader(0, shadow_shaders::Vertex);
+        depth_shader(1, shadow_shaders::Opaque);
+        depth_shader(2, shadow_shaders::Cutout);
+        depth_shader(3, shadow_shaders::DetailVertex);
         DeferredPass pass;
         require(pass.initialize(device, geometry, forward, shaders[0].handle(), shaders[1].handle(),
             shaders[2].handle(), shaders[3].handle(), shaders[4].handle(), shaders[5].handle(),
-            shaders[6].handle(), dispatch, error), error);
+            shaders[6].handle(), dispatch, error, caster.render_pass(), depth_modules[0].handle(),
+            depth_modules[1].handle(), depth_modules[2].handle(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+            depth_modules[3].handle()), error);
         const auto load_game_shader = [&](ShaderModule& shader, const char* name)
         {
             std::ifstream file(shader_directory + "/" + name, std::ios::binary | std::ios::ate);
@@ -1477,25 +1508,6 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
         load_game_shader(rigid, "vk/hud_shadow.vs.spv");
         load_game_shader(skin, "vk/hud_shadow_skin.vs.spv");
         load_game_shader(fragment, "vk/hud_shadow.ps.spv");
-        FrameDispatch fd{};
-        fd.allocate_memory = vkAllocateMemory;
-        fd.bind_image_memory = vkBindImageMemory;
-        fd.cmd_begin_render_pass = vkCmdBeginRenderPass;
-        fd.cmd_end_render_pass = vkCmdEndRenderPass;
-        fd.create_framebuffer = vkCreateFramebuffer;
-        fd.create_image = vkCreateImage;
-        fd.create_image_view = vkCreateImageView;
-        fd.create_render_pass = vkCreateRenderPass;
-        fd.destroy_framebuffer = vkDestroyFramebuffer;
-        fd.destroy_image = vkDestroyImage;
-        fd.destroy_image_view = vkDestroyImageView;
-        fd.destroy_render_pass = vkDestroyRenderPass;
-        fd.free_memory = vkFreeMemory;
-        fd.get_image_memory_requirements = vkGetImageMemoryRequirements;
-
-        SunShadowTargets caster;
-        require(caster.initialize(device, VK_FORMAT_D32_SFLOAT, 1, memory, fd, vk, vkCreateSampler,
-            vkDestroySampler, error, nullptr, 8), error);
         require(pass.prepare_hud_shadow(caster.render_pass(), caster.sampler(), {caster.view(0)},
             rigid.handle(), skin.handle(), fragment.handle(), error), error);
 
@@ -1538,6 +1550,8 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
             vertices[i].position[0] = i == 1 ? 3.f : -1.f;
             vertices[i].position[1] = i == 2 ? 3.f : -1.f;
             vertices[i].position[2] = .5f;
+            vertices[i].uv[0] = i == 2 ? 2.f : 0.f;
+            vertices[i].uv[1] = .5f;
         }
         const uint32_t indices[]{0, 1, 2};
         uint8_t pixels[8][8][4]{};
@@ -1554,12 +1568,54 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
         require(vkAllocateCommandBuffers(device, &alloc, &cb) == VK_SUCCESS &&
             vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "HUD command buffer");
         FrameRecordingContext frame{cb, forward, fb, {8, 8}, 0, 0}, shadow{};
+        // A two-texel leaf mask must only cast on one half of the receiver.
+        const uint32_t mask[]{0x00ffffffu, 0xffffffffu};
+        const auto instance = detail_instance(0, 0, -.25f, 0, 1);
+        BufferResource upload, instances;
+        require(upload.initialize(device, sizeof(mask), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host, memory, vk, error) &&
+            upload.write(0, mask, sizeof(mask), error) &&
+            instances.initialize(device, sizeof(instance), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host, memory, vk, error) &&
+            instances.write(0, &instance, sizeof(instance), error), error);
+        VkImageCreateInfo leaf{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        leaf.imageType = VK_IMAGE_TYPE_2D;
+        leaf.format = VK_FORMAT_R8G8B8A8_UNORM;
+        leaf.extent = {2, 1, 1};
+        leaf.mipLevels = leaf.arrayLayers = 1;
+        leaf.samples = VK_SAMPLE_COUNT_1_BIT;
+        leaf.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        VkImage texture{};
+        require(images.acquire(leaf, texture, error), error);
+        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = texture;
+        vi.format = leaf.format;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkImageView leaf_view{};
+        require(vkCreateImageView(device, &vi, nullptr, &leaf_view) == VK_SUCCESS, "leaf view");
+        VkImageMemoryBarrier transition{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        transition.srcQueueFamilyIndex = transition.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        transition.image = texture;
+        transition.subresourceRange = vi.subresourceRange;
+        transition.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        transition.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &transition);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = leaf.extent;
+        vkCmdCopyBufferToImage(cb, upload.handle(), texture, transition.newLayout, 1, &region);
+        transition.oldLayout = transition.newLayout;
+        transition.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        transition.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        transition.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &transition);
+        VkDescriptorSet material{};
+        require(pass.material(leaf_view, caster.sampler(), material, error), error);
+        const float identity[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
         require(caster.begin(frame, caster.region(0, std::nullopt), shadow, error), error);
-        VkClearAttachment clear{};
-        clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-        clear.clearValue.depthStencil.depth = .25f;
-        VkClearRect rect{{{0, 0}, {8, 8}}, 0, 1};
-        vkCmdClearAttachments(cb, 1, &clear, 1, &rect);
+        require(pass.record_sun_shadow(shadow, vb.handle(), ib.handle(), 3, identity, material,
+            true, 0, .5f, 0, {}, false, nullptr, {}, 0, 0, 0, instances.handle()), "detail cutout draw");
         caster.end(shadow, true);
 
         VkClearValue values[2]{};
@@ -1573,10 +1629,11 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
         render.pClearValues = values;
         vkCmdBeginRenderPass(cb, &render, VK_SUBPASS_CONTENTS_INLINE);
         // An unrelated foreground surface occludes the right half of the receiver.
+        VkClearAttachment clear{};
+        clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
         clear.clearValue.depthStencil.depth = .125f;
-        rect.rect = {{4, 0}, {4, 8}};
+        VkClearRect rect{{{4, 0}, {4, 8}}, 0, 1};
         vkCmdClearAttachments(cb, 1, &clear, 1, &rect);
-        const float identity[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
         pass.set_hud_receiver(identity);
         pass.shade_hud_receiver(frame, vb.handle(), ib.handle(), 3, 0, identity, VK_NULL_HANDLE);
         pass.set_hud_receiver(nullptr);
@@ -1604,10 +1661,11 @@ void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysic
         vkFreeCommandBuffers(device, pool, 1, &cb);
         vkDestroyFramebuffer(device, fb, nullptr);
         for (auto view : views) vkDestroyImageView(device, view, nullptr);
+        vkDestroyImageView(device, leaf_view, nullptr);
         pass.release_hud_shadow();
-        require(pixels[3][2][0] >= 139 && pixels[3][2][0] <= 141 && pixels[3][2][3] == 255 &&
-            pixels[3][6][0] == 255, "HUD shadow receiver visibility");
-        std::cout << "HUD shadow receiver depth and alpha passed\n";
+        require(pixels[1][2][0] >= 139 && pixels[1][2][0] <= 141 && pixels[1][2][3] == 255 &&
+            pixels[1][6][0] == 255 && pixels[6][2][0] == 255, "HUD shadow receiver visibility");
+        std::cout << "HUD shadow receiver depth and alpha passed with instanced detail cutout\n";
     }
     vkDestroyRenderPass(device, forward, nullptr);
     vkDestroyRenderPass(device, geometry, nullptr);
