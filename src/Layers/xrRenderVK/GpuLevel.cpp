@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GpuLevel.h"
+#include "xrCore/Threading/ParallelFor.hpp"
 #include "VisibilityTerrain.h"
 #include "MaterialTextureRequests.h"
 #include "WaterVisibility.h"
@@ -1059,6 +1060,39 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         GameTextureFactory& factory;
         ~LevelRequestScope() { factory.end_level_requests(); }
     } request_scope{textures};
+    // Progressive windows share immutable input, but each DAG has its own
+    // output and scratch. Join before packing to retain authored window order.
+    const auto bake_windows = [](const LevelModel& source, bool tessellated,
+        std::vector<Mesh::ClusterWindow>& windows, std::string& issue) {
+        windows.resize(source.windows.size());
+        std::vector<std::string> errors(windows.size());
+        const auto bake = [&](size_t i) {
+            auto slice = source.windows[i];
+            // Tessellation replaces the authored active-vertex range.
+            if (tessellated) slice.vertex_count = 0;
+            auto& data = windows[i].data;
+            if (!build_cluster_lod(source, slice, data, errors[i]) || (slice.index_count && data.indices.empty()))
+                if (errors[i].empty()) errors[i] = "progressive window produced no cluster indices";
+        };
+        if (TaskScheduler && windows.size() > 1)
+        {
+            auto& task = xr_parallel_for(TaskRange<size_t>(0, windows.size(), 1), false,
+                [&bake](const TaskRange<size_t>& range) {
+                    for (auto i = range.begin(); i < range.end(); ++i) bake(i);
+                });
+            TaskScheduler->Wait(task);
+        }
+        else
+            for (size_t i = 0; i < windows.size(); ++i) bake(i);
+        for (const auto& error : errors)
+            if (!error.empty())
+            {
+                issue = error;
+                windows.clear();
+                return false;
+            }
+        return true;
+    };
     const auto upload_mesh = [&](LevelModel &model, Mesh &mesh) -> bool {
         if (prepared.pending_.size() >= 128 && !wait_for_buffer_uploads(device, pool, upload, prepared.pending_))
         {
@@ -1124,30 +1158,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     return;
                 }
             }
-            else
+            else if (!bake_windows(model, mesh.tessellation, mesh.cluster_lod_windows, cluster_error))
             {
-                mesh.cluster_lod_windows.reserve(model.windows.size());
-                for (const SlideWindow& source_window : model.windows)
-                {
-                    SlideWindow cluster_window = source_window;
-                    // Tessellation replaces the progressive vertex stream with
-                    // per-triangle vertices; the authored active-vertex limit
-                    // no longer describes the tessellated indices.
-                    if (mesh.tessellation)
-                        cluster_window.vertex_count = 0;
-                    Mesh::ClusterWindow window;
-                    if (!build_cluster_lod(model, cluster_window, window.data, cluster_error) ||
-                        (source_window.index_count && window.data.indices.empty()))
-                    {
-                        if (cluster_error.empty())
-                            cluster_error = "progressive level window produced no cluster indices";
-                        mesh.cluster_lod_windows.clear();
-                        Msg("! [renderer-vulkan] cluster DAG window bake skipped material=%u: %s",
-                            mesh.material_id, cluster_error.c_str());
-                        return;
-                    }
-                    mesh.cluster_lod_windows.push_back(std::move(window));
-                }
+                Msg("! [renderer-vulkan] cluster DAG window bake skipped material=%u: %s",
+                    mesh.material_id, cluster_error.c_str());
+                return;
             }
             mesh.cluster_index_bytes = mesh.cluster_index_count() * sizeof(uint32_t);
         };
@@ -1390,20 +1405,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     cluster_valid = build_cluster_lod(*model.fast, fast.cluster_lod, cluster_error);
                 else
                 {
-                    fast.cluster_lod_windows.reserve(model.fast->windows.size());
-                    for (const SlideWindow& source_window : model.fast->windows)
-                    {
-                        Mesh::ClusterWindow window;
-                        if (!build_cluster_lod(*model.fast, source_window, window.data, cluster_error) ||
-                            (source_window.index_count && window.data.indices.empty()))
-                        {
-                            if (cluster_error.empty())
-                                cluster_error = "progressive depth proxy produced no cluster indices";
-                            cluster_valid = false;
-                            break;
-                        }
-                        fast.cluster_lod_windows.push_back(std::move(window));
-                    }
+                    cluster_valid = bake_windows(*model.fast, false, fast.cluster_lod_windows, cluster_error);
                 }
                 if (!cluster_valid)
                 {
