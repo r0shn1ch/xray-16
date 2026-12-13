@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GameTextureFactory.h"
+#include "MaterialTextureRequests.h"
 
 #include "ScenePass.h"
 #include "TextureQuality.h"
@@ -689,23 +690,9 @@ bool GameTextureFactory::surface_material(
     key.push_back(clamp ? '\1' : '\0');
     key.push_back(cube_environment ? '\1' : '\0');
     std::array<std::pair<std::string, bool>, SurfaceMaterialTextureCount> requests;
-    const uint32_t surface_map_flags = static_cast<uint32_t>(parameters.external_normal + 0.5f);
-    const uint32_t terrain_map_flags = static_cast<uint32_t>(parameters.terrain_bump + 0.5f);
     for (size_t i = 0; i < names.size(); ++i)
     {
-        uint32_t terrain_pbr_flag = 0u;
-        if (i >= 20 && i < 24) terrain_pbr_flag = 1u << (4 + (i - 20));
-        else if (i < 28 && i >= 24) terrain_pbr_flag = 1u << (8 + (i - 24));
-        else if (i < 32 && i >= 28) terrain_pbr_flag = 1u << (12 + (i - 28));
-        else if (i < 36 && i >= 32) terrain_pbr_flag = 1u << (16 + (i - 32));
-        const bool pbr_data = (i == 19 && (surface_map_flags & SurfaceMapPackedPbr)) ||
-            (i == 16 && (surface_map_flags & SurfaceMapMetallic)) ||
-            (i == 17 && (surface_map_flags & SurfaceMapRoughness)) ||
-            (i == 18 && (surface_map_flags & SurfaceMapAo)) ||
-            (i == 36 && (surface_map_flags & SurfaceMapParallax)) ||
-            (i >= 37 && i < 41 && (terrain_map_flags & (1u << (20 + i - 37)))) ||
-            (terrain_pbr_flag != 0u && (terrain_map_flags & terrain_pbr_flag) != 0u);
-        const bool linear_data = pbr_data || (i == 15 && (surface_map_flags & SurfaceMapExternalNormal));
+        const bool linear_data = surface_linear_slot(i, parameters);
         auto& request = requests[i];
         request = {trim_texture_name(names[i].empty() ? names[0] : names[i]), linear_data};
         const std::string& name = request.first;

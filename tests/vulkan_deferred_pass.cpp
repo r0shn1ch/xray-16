@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include "src/Layers/xrRenderVK/WeatherTextures.h"
+#include "src/Layers/xrRenderVK/MaterialTextureRequests.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
 #include "src/Layers/xrRenderVK/TextureUpload.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
@@ -813,6 +814,27 @@ static void test_material_pools()
 
 int main()
 {
+    {
+        MaterialTextureRequests requests;
+        std::array<std::string, SurfaceMaterialTextureCount> names{};
+        names[0] = " base ";
+        names[7] = "bump";
+        names[8] = "bump#";
+        names[15] = "base";
+        names[20] = "terrain";
+        names[40] = "parallax";
+        SurfaceParameters settings{};
+        settings.external_normal = SurfaceMapExternalNormal;
+        settings.terrain_bump = float((1u << 4) | (1u << 23));
+        requests.surface(names, settings);
+        requests.surface(names, settings);
+        requests.add("base", true);
+        const auto& items = requests.items();
+        assert(items.size() == 7 && items[0].name == "base" && !items[0].linear);
+        assert(items[1].name == "bump" && items[2].name == "bump#");
+        assert(items[3].name == "base" && items[3].linear);
+        assert(items[4].linear && items[5].linear && items[6].atlas);
+    }
     test_material_pools();
     DeferredEnvironment environment;
     environment.sun_direction[0] = 0.f;
