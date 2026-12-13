@@ -34,6 +34,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <charconv>
 #include <limits>
 #include <unordered_set>
 #if defined(XR_PLATFORM_ANDROID)
@@ -257,7 +258,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     const VkPhysicalDeviceMemoryProperties &memory, const BufferUploadDispatch &upload,
                     GameTextureFactory &textures, DeferredPass &pass, std::string &error,
                     PFN_vkGetBufferDeviceAddress get_buffer_address,
-                    PFN_vkGetDeviceProcAddr get_device_proc, VkDeviceSize max_storage_buffer_range)
+                    PFN_vkGetDeviceProcAddr get_device_proc, VkDeviceSize max_storage_buffer_range,
+                    const PhysicalDevice* physical)
 {
     if (!device || !queue || !pool)
     {
@@ -383,7 +385,85 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                                  VK_BUFFER_USAGE_INDEX_BUFFER_BIT, batch.compact_indices))
                 return false;
         }
-        if (!packing.cluster_indices.empty() &&
+        if (!packing.cluster_indices.empty())
+        {
+            uint64_t allowance = packing.cluster_indices.size();
+            if (physical)
+            {
+                const auto budget = physical->memory_budget();
+                uint64_t available = 0;
+                bool known = false;
+                for (uint32_t i = 0; i < memory.memoryHeapCount; ++i)
+                    if ((memory.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && budget[i].known())
+                    {
+                        available = std::max<uint64_t>(available, budget[i].available());
+                        known = true;
+                    }
+                // Leave room for the next packed geometry upload.
+                if (known)
+                    allowance = std::min<uint64_t>(allowance,
+                        (available - std::min<uint64_t>(available, PackedLevelGeometry::TargetBytes)) / sizeof(uint32_t));
+            }
+            if (const char* value = std::getenv("XRAY_VK_CLUSTER_BATCH_BYTES"))
+            {
+                uint64_t bytes{};
+                const auto* end = value + std::strlen(value);
+                const auto parsed = std::from_chars(value, end, bytes);
+                if (parsed.ec == std::errc{} && parsed.ptr == end)
+                    allowance = std::min<uint64_t>(allowance, bytes / sizeof(uint32_t));
+            }
+            if (allowance < packing.cluster_indices.size())
+            {
+                std::vector<std::pair<ClusterLodData*, uint32_t>> sources;
+                for (auto* mesh : awaiting_batch)
+                {
+                    if (!mesh->cluster_lod.pages.empty())
+                        sources.emplace_back(&mesh->cluster_lod, mesh->cluster_first_index);
+                    for (auto& window : mesh->cluster_lod_windows)
+                        if (!window.data.pages.empty())
+                            sources.emplace_back(&window.data, window.first_index);
+                }
+                uint32_t pinned = 0;
+                for (const auto& source : sources)
+                    for (const auto& page : source.first->pages)
+                        if (!page.parent_count) pinned += page.index_count;
+                const auto capacity = std::max(pinned, uint32_t(allowance));
+                if (pinned && capacity < packing.cluster_indices.size())
+                {
+                    auto cache = std::make_unique<ClusterPageCache>(capacity);
+                    std::vector<uint32_t> roots;
+                    roots.reserve(pinned);
+                    bool valid = true;
+                    for (auto& source : sources)
+                        if (!cache->add(*source.first, packing.cluster_indices.data() + source.second, roots))
+                        {
+                            valid = false;
+                            break;
+                        }
+                    BufferResource mapped;
+                    constexpr auto flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+                    std::string issue;
+                    if (valid && mapped.initialize(device, VkDeviceSize(capacity) * sizeof(uint32_t),
+                            VK_BUFFER_USAGE_INDEX_BUFFER_BIT, flags, memory, upload.buffer, issue, true) &&
+                        mapped.write(0, roots.data(), roots.size() * sizeof(uint32_t), issue))
+                    {
+                        batch.cluster_indices = std::move(mapped);
+                        batch.cache = std::move(cache);
+                        if (!prepared.page_stream_)
+                            prepared.page_stream_ = std::make_unique<ClusterPageStream>();
+                    }
+                    else
+                    {
+                        for (auto& source : sources)
+                        {
+                            source.first->physical_indices.clear();
+                            source.first->reachable.clear();
+                        }
+                    }
+                }
+            }
+        }
+        if (!packing.cluster_indices.empty() && !batch.cache &&
             !upload_geometry(packing.cluster_indices.data(), packing.cluster_indices.size() * sizeof(uint32_t),
                              VK_BUFFER_USAGE_INDEX_BUFFER_BIT | geometry_storage, batch.cluster_indices))
             return false;
@@ -1435,7 +1515,9 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         }
     }
     prepared.cluster_draw_command_count_ = static_cast<uint32_t>(cluster_draw_count);
-    if (cluster_draw_count && pass.supports_multi_draw_indirect() && get_device_proc && max_storage_buffer_range)
+    // The GPU culling table stores immutable offsets. Use the existing CPU
+    // cut and indirect draws when page offsets can change between frames.
+    if (!prepared.page_stream_ && cluster_draw_count && pass.supports_multi_draw_indirect() && get_device_proc && max_storage_buffer_range)
     {
         std::vector<ClusterCullGroup> cull_groups;
         std::vector<ClusterCullRecord> cull_clusters;
@@ -1957,6 +2039,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     pass_ = prepared.pass_;
     pending_ = std::move(prepared.pending_);
     geometry_batches_ = std::move(prepared.geometry_batches_);
+    page_stream_ = std::move(prepared.page_stream_);
     sun_shadow_commands_ = std::move(prepared.sun_shadow_commands_);
     sun_shadow_groups_ = std::move(prepared.sun_shadow_groups_);
     visibility_draw_entries_ = std::move(prepared.visibility_draw_entries_);
@@ -2085,6 +2168,24 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
         if (!record(frame, pass, mvp, phase))
             return false;
     return true;
+}
+
+void GpuLevel::update_cluster_pages(uint32_t slot) const
+{
+    static_assert(FrameContext::FramesInFlight <= 32);
+    if (!page_stream_ || slot >= FrameContext::FramesInFlight) return;
+    const float eye[]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
+    for (uint32_t i = 0; i < geometry_batches_.size(); ++i)
+        if (auto& cache = geometry_batches_[i].cache)
+            cache->update(slot, i, eye, *page_stream_);
+    ClusterPageStream::Result result{};
+    while (page_stream_->take(result))
+    {
+        auto& batch = geometry_batches_[result.batch];
+        batch.cache->accept(result, static_cast<uint32_t*>(batch.cluster_indices.mapped_data()));
+    }
+    for (auto& batch : geometry_batches_)
+        if (batch.cache) batch.cache->publish(slot);
 }
 
 void GpuLevel::cluster_index_stats(ClusterIndexStats& stats) const
@@ -2368,7 +2469,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                                 if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(),
                                         mesh.packed_cluster_indices, cluster.index_count, sun_mvp, mesh.material,
                                         mesh.mode == SurfaceMode::AlphaTest,
-                                        window_cluster->first_index + cluster.first_index,
+                                        window_cluster->data.draw_index(window_cluster->first_index, cluster_index),
                                         float(mesh.alpha_ref) / 255.f, mesh.first_vertex, VK_NULL_HANDLE, false,
                                         &mesh.matrices))
                                     return false;
@@ -2413,7 +2514,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                                 if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
                                         cluster.index_count, sun_mvp, mesh.material,
                                         mesh.mode == SurfaceMode::AlphaTest,
-                                        mesh.cluster_first_index + cluster.first_index,
+                                        mesh.cluster_lod.draw_index(mesh.cluster_first_index, cluster_index),
                                         float(mesh.alpha_ref) / 255.f, mesh.first_vertex, VK_NULL_HANDLE, false,
                                         &mesh.matrices))
                                     return false;
@@ -3622,7 +3723,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                             for (uint32_t cluster_index : selection.clusters)
                             {
                                 const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                                const uint32_t first_index = window_cluster->first_index + cluster.first_index;
+                                const uint32_t first_index = window_cluster->data.draw_index(window_cluster->first_index, cluster_index);
                                 if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
                                         cluster.index_count, mvp, mesh.material, mesh.mode, first_index,
                                         vertex, fragment,
@@ -3704,7 +3805,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                             auto& command = commands[cluster_index];
                             command.indexCount = cluster.index_count;
                             command.instanceCount = 1;
-                            command.firstIndex = mesh.cluster_first_index + cluster.first_index;
+                            command.firstIndex = mesh.cluster_lod.draw_index(mesh.cluster_first_index, cluster_index);
                             command.vertexOffset = static_cast<int32_t>(mesh.first_vertex);
                         }
                         const VkDeviceSize command_offset = VkDeviceSize(mesh.cluster_first_draw_command) *
@@ -3740,7 +3841,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                                 const ClusterLodCluster& cluster = mesh.cluster_lod.clusters[cluster_index];
                                 if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
                                         cluster.index_count, mvp, mesh.material, mesh.mode,
-                                        mesh.cluster_first_index + cluster.first_index,
+                                        mesh.cluster_lod.draw_index(mesh.cluster_first_index, cluster_index),
                                         vertex, fragment,
                                         float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
                                         mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
@@ -3752,7 +3853,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                                     return false;
                                 }
                                 if (!record_followup_material_pass(mesh.packed_cluster_indices, cluster.index_count,
-                                        mesh.cluster_first_index + cluster.first_index, VK_NULL_HANDLE, 0, 0))
+                                        mesh.cluster_lod.draw_index(mesh.cluster_first_index, cluster_index), VK_NULL_HANDLE, 0, 0))
                                 {
                                     report_visual_record_failure(index, visual.mesh, phase, false,
                                         cluster.index_count, lod, "cluster DAG material pass 1 recording failed");
@@ -4110,7 +4211,7 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
                                 const ClusterLodCluster& cluster = cluster_data->clusters[cluster_index];
                                 pass.draw(frame, mesh.vertex_buffer(), mesh.vertex_buffer(),
                                     mesh.packed_cluster_indices, cluster.index_count,
-                                    cluster_first_index + cluster.first_index,
+                                    cluster_data->draw_index(cluster_first_index, cluster_index),
                                     static_cast<int32_t>(mesh.first_vertex), current_mvp, previous_mvp,
                                     cutout ? mesh.material : VK_NULL_HANDLE,
                                     float(mesh.alpha_ref) / 255.f, base_rows);
@@ -4261,6 +4362,7 @@ void GpuLevel::destroy()
     cluster_visibility_.destroy();
     meshes_.clear();
     mesh_geometry_bytes_ = 0;
+    page_stream_.reset();
     geometry_batches_.clear();
     sun_shadow_groups_.clear();
     for (auto& commands : sun_shadow_commands_)

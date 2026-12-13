@@ -47,6 +47,13 @@ struct ClusterLodData
     std::vector<uint32_t> page_parents;
     // Empty for a fully uploaded hierarchy. Publish only at a frame boundary.
     std::vector<uint8_t> reachable;
+    // Streaming batches share one address space. Keep the logical offsets
+    // intact for diagnostics, validation and backing-store lookups.
+    std::vector<uint32_t> physical_indices;
+    uint32_t draw_index(uint32_t base, uint32_t cluster) const
+    {
+        return physical_indices.empty() ? base + clusters[cluster].first_index : physical_indices[cluster];
+    }
     float selection_error(size_t id) const
     {
         return reachable.empty() || reachable[id] ? groups[id].error : 0.f;

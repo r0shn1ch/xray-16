@@ -4,6 +4,7 @@
 #include "Layers/xrRenderVK/ClusterIndexStats.h"
 #include "Layers/xrRenderVK/ClusterLodSelection.h"
 
+#include "Layers/xrRenderVK/ClusterPageStream.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -70,6 +71,84 @@ void verify_selection(const std::vector<uint32_t>& selected, const ClusterLodDat
 
 int main()
 {
+    {
+        ClusterPagePool pool(36);
+        assert(pool.reserve(12) == 0);
+        assert(pool.reserve(15) == 12);
+        assert(pool.reserve(9) == 27);
+        pool.retire(12, 15, 5);
+        pool.retire(0, 12, 1);
+        pool.retire(27, 9, 0);
+        pool.complete(2);
+        pool.complete(1);
+        assert(pool.reserve(10) == UINT32_MAX);
+        pool.complete(0);
+        assert(pool.reserve(36) == 0);
+        assert(pool.reserve(1) == UINT32_MAX);
+        ClusterPageStream stream;
+        const std::vector<uint32_t> indices{300, 5, 0, 0, 5, 300, 90000, 13, 1};
+        auto source = ClusterPageSource::encode(indices.data(), uint32_t(indices.size()));
+        assert(source && stream.request(1, 4, source));
+        ClusterPageStream::Result result{};
+        while (!stream.take(result))
+            std::this_thread::yield();
+        assert(result.batch == 1 && result.page == 4 && result.indices == indices);
+        for (unsigned i = 0; i < 128; ++i)
+            assert(stream.request(2, i, source));
+        stream.cancel();
+        assert(!stream.take(result) && !stream.request(3, 0, source));
+        assert(source.use_count() == 1);
+    }
+    {
+        ClusterPageCache cache(9);
+        ClusterPageStream stream;
+        std::vector<uint32_t> mapped;
+        ClusterLodData models[2];
+        for (uint32_t i = 0; i < 2; ++i)
+        {
+            auto& data = models[i];
+            data.groups.resize(2);
+            data.clusters.resize(2);
+            for (uint32_t j = 0; j < 2; ++j)
+            {
+                data.groups[j].center[0] = 100.f * i;
+                data.groups[j].error = 1.f;
+                data.groups[j].first_cluster = j;
+                data.groups[j].cluster_count = 1;
+                data.clusters[j].first_index = 3 * j;
+                data.clusters[j].index_count = 3;
+            }
+            data.clusters[1].refined_group = 0;
+            data.indices = {10 + i, 2, 1, 4 + i, 3, 0};
+            std::vector<uint32_t> packed;
+            uint32_t first{}, count{};
+            std::string issue;
+            assert(append_packed_cluster_indices(packed, data, first, count, issue));
+            assert(cache.add(data, packed.data(), mapped));
+        }
+        assert((mapped == std::vector<uint32_t>{4, 3, 0, 5, 3, 0}));
+        mapped.resize(9);
+        const auto receive = [&] {
+            ClusterPageStream::Result result{};
+            while (!stream.take(result)) std::this_thread::yield();
+            assert(result.batch == 8 && cache.accept(result, mapped.data()));
+        };
+        const float left[]{0, 0, 0}, right[]{100, 0, 0};
+        cache.update(0, 8, left, stream);
+        receive();
+        cache.publish(0);
+        assert(models[0].selection_error(0) && !models[1].selection_error(0));
+        assert(mapped[models[0].draw_index(100, 0)] == 10);
+        cache.update(1, 8, right, stream);
+        cache.publish(1);
+        assert(!models[0].selection_error(0) && !models[1].selection_error(0));
+        assert(mapped[6] == 10 && mapped[models[1].draw_index(200, 1)] == 5);
+        cache.update(0, 8, right, stream);
+        receive();
+        cache.publish(0);
+        assert(!models[0].selection_error(0) && models[1].selection_error(0));
+        assert(mapped[models[1].draw_index(200, 0)] == 11);
+    }
     LevelModel mesh = make_wavy_grid(24);
     ClusterLodData lod;
     std::string error;

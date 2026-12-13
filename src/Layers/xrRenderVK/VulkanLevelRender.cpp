@@ -2007,7 +2007,8 @@ void VulkanLevelRender::level_Load(IReader *reader)
     const VulkanWindowDevice* device_owner = game_device_ ? &game_device_->window() : nullptr;
     if (!level_.load(*reader, device_, queue_, pool_, memory_, upload_, *textures_, *pass_, error,
             ray_address, device_owner ? device_owner->device_proc() : nullptr,
-            device_owner ? device_owner->physical().properties.limits.maxStorageBufferRange : 0))
+            device_owner ? device_owner->physical().properties.limits.maxStorageBufferRange : 0,
+            device_owner ? &device_owner->physical() : nullptr))
     {
         Msg("! [renderer-vulkan] level.load file=$level$/level failed: %s", error.c_str());
         xrDebug::Fatal(DEBUG_INFO, "Vulkan level load file=$level$/level failed: %s", error.c_str());

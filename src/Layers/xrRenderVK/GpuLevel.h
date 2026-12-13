@@ -11,6 +11,8 @@
 #include "LevelHierarchyBounds.h"
 #include "HiZExclusions.h"
 #include "ClusterIndexStats.h"
+#include "ClusterPageStream.h"
+#include "VulkanHardware.h"
 #include "ClusterVisibility.h"
 #include "Layers/xrRenderGraph/VisibilityId.h"
 #include "VisibilityMaterialAnimation.h"
@@ -67,7 +69,8 @@ class GpuLevel
               GameTextureFactory &textures, DeferredPass &pass, std::string &error,
               PFN_vkGetBufferDeviceAddress get_buffer_address = nullptr,
               PFN_vkGetDeviceProcAddr get_device_proc = nullptr,
-              VkDeviceSize max_storage_buffer_range = 0);
+              VkDeviceSize max_storage_buffer_range = 0, const PhysicalDevice* physical = nullptr);
+    void update_cluster_pages(uint32_t slot) const;
     const std::vector<RayGeometryBatch>& ray_geometry_batches() const { return ray_batches_; }
     // Entries follow the same batch/geometry ordering as the RT metadata.
     const std::vector<std::vector<TextureMatrixSet>>& ray_texture_matrices() const { return ray_texture_matrices_; }
@@ -337,8 +340,10 @@ class GpuLevel
     struct GeometryBatch
     {
         BufferResource vertices, indices, compact_indices, cluster_indices;
+        std::unique_ptr<ClusterPageCache> cache;
     };
-    std::vector<GeometryBatch> geometry_batches_;
+    mutable std::vector<GeometryBatch> geometry_batches_;
+    std::unique_ptr<ClusterPageStream> page_stream_;
     struct ShadowDrawGroup
     {
         std::vector<VkDrawIndexedIndirectCommand> commands;

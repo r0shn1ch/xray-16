@@ -287,6 +287,8 @@ target_sources(xrRenderVK PRIVATE
     ClusterLodImplementation.cpp
     ClusterLodBuilder.cpp
     ClusterLodBuilder.h
+    ClusterPageStream.cpp
+    ClusterPageStream.h
     clusterlod.h
     ClusterBasis.cpp
     ClusterBasis.h

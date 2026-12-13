@@ -110,6 +110,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     context.gbuffer_input_producer_pass_ = frame.graphics_prepass_pass;
     context.depth_input_producer_pass_ = frame.graphics_prepass_pass;
     context.pass_->notify_frame_ready(frame.frame_index, frame.image_index);
+    if (context.level_)
+        context.level_->update_cluster_pages(frame.frame_index);
     if (context.water_ && context.water_->reflection_pass())
     {
         auto& water = *context.water_;
