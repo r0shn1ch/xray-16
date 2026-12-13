@@ -815,6 +815,24 @@ static void test_material_pools()
 int main()
 {
     {
+        LevelTextureSources sources;
+        DdsSource dds{"level/one.dds", "one", 512, 1};
+        sources.add("one", dds);
+        sources.add("one.dds", dds);
+        assert(sources.find("one", false, false) == sources.find("one.dds", false, false));
+        assert(sources.sources().size() == 1);
+        const auto key = dds.job_key(sources.generation());
+        dds.linear = true;
+        sources.add("one", dds);
+        dds.atlas = true;
+        sources.add("one", dds);
+        assert(sources.sources().size() == 3);
+        dds.linear = dds.atlas = false;
+        ++dds.skip;
+        assert(dds.job_key(sources.generation()) != key);
+        --dds.skip;
+        sources.reset();
+        assert(!sources.find("one", false, false) && dds.job_key(sources.generation()) != key);
         MaterialTextureRequests requests;
         std::array<std::string, SurfaceMaterialTextureCount> names{};
         names[0] = " base ";

@@ -976,6 +976,12 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     }
     if (vulkan_detailed_diagnostics())
         Msg("[renderer-vulkan] level.texture requests=%zu variants=%zu", requests.items().size(), plans.size());
+    textures.begin_level_requests(requests);
+    struct LevelRequestScope
+    {
+        GameTextureFactory& factory;
+        ~LevelRequestScope() { factory.end_level_requests(); }
+    } request_scope{textures};
     const auto upload_mesh = [&](LevelModel &model, Mesh &mesh) -> bool {
         if (prepared.pending_.size() >= 128 && !wait_for_buffer_uploads(device, pool, upload, prepared.pending_))
         {

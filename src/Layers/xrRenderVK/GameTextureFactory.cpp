@@ -236,18 +236,9 @@ void GameTextureFactory::request(const UploadedTexture& texture, TextureConsumer
         }
 }
 
-bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution,
-                              bool force_linear)
+static bool resolve_dds(const std::string& name, bool preserve_resolution, bool force_linear,
+    DdsSource& source, std::string& error)
 {
-    using Clock = std::chrono::steady_clock;
-    static const bool profile_game_stalls = std::strstr(Core.Params, "-profile-game-stalls") != nullptr;
-    const auto lookup_begin = profile_game_stalls ? Clock::now() : Clock::time_point{};
-    asset = nullptr;
-    if (!device_ || !sampler_ || name.empty())
-    {
-        error = "game texture factory or name is invalid";
-        return false;
-    }
     std::string normalized = name;
     // Particle and UI definitions commonly retain the source extension while
     // the mounted game texture was converted to DDS.
@@ -279,10 +270,56 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
             fallback, normalized.c_str());
         normalized = fallback;
     }
-    // A new level may have a different $level$ texture with the same name.
-    // Cache by the resolved VFS path, not the material's local texture name.
-    const std::string key = std::string(path) + (preserve_resolution ? "|atlas-native" : "") +
-        (force_linear ? "|linear" : "");
+    // An atlas limit applies to the entire sheet, not one tree facet. Keep
+    // authored LOD texel density while still selecting mip levels on the GPU.
+    const bool quality_managed = !preserve_resolution && world_texture_uses_quality(normalized);
+    uint32_t maximum_dimension = 0;
+    unsigned mip_skip = 0;
+    resolve_texture_quality(normalized, quality_managed, maximum_dimension, mip_skip);
+    source = {path, normalized, maximum_dimension, mip_skip, preserve_resolution, force_linear, quality_managed};
+    return true;
+}
+
+void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& requests)
+{
+    end_level_requests();
+    for (const auto& request : requests.items())
+    {
+        DdsSource source;
+        std::string ignored;
+        // An optional LOD atlas can be absent. Its ordinary material fallback
+        // is also in the plan. Required failures are reported by load().
+        if (resolve_dds(request.name, request.atlas, request.linear, source, ignored))
+            level_sources_.add(request.name, std::move(source));
+    }
+}
+
+bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution,
+                              bool force_linear)
+{
+    using Clock = std::chrono::steady_clock;
+    static const bool profile_game_stalls = std::strstr(Core.Params, "-profile-game-stalls") != nullptr;
+    const auto lookup_begin = profile_game_stalls ? Clock::now() : Clock::time_point{};
+    asset = nullptr;
+    if (!device_ || !sampler_ || name.empty())
+    {
+        error = "game texture factory or name is invalid";
+        return false;
+    }
+    DdsSource fallback;
+    const auto* source = level_sources_.find(name, preserve_resolution, force_linear);
+    if (!source)
+    {
+        if (!resolve_dds(name, preserve_resolution, force_linear, fallback, error))
+            return false;
+        source = &fallback;
+    }
+    const auto& normalized = source->name;
+    const auto* path = source->path.c_str();
+    const auto maximum_dimension = source->limit;
+    const auto mip_skip = source->skip;
+    const auto quality_managed = source->managed;
+    const auto key = source->asset_key();
     auto existing = assets_.find(key);
     if (existing != assets_.end())
     {
@@ -303,12 +340,6 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     uint32_t layers = 1;
     bool cube = false;
     bool volume = false;
-    // An atlas limit applies to the entire sheet, not one tree facet. Keep
-    // authored LOD texel density while still selecting mip levels on the GPU.
-    const bool quality_managed = !preserve_resolution && world_texture_uses_quality(normalized);
-    uint32_t maximum_dimension = 0;
-    unsigned mip_skip = 0;
-    resolve_texture_quality(normalized, quality_managed, maximum_dimension, mip_skip);
     EngineTextureTimings timings;
     timings.upload.detailed = profile_game_stalls;
     const bool uploaded =

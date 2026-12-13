@@ -2,6 +2,7 @@
 
 #include "DeferredPass.h"
 #include <unordered_set>
+#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -23,6 +24,63 @@ inline bool surface_linear_slot(size_t i, const SurfaceParameters& parameters)
         (terrain_pbr_flag != 0u && (terrain_map_flags & terrain_pbr_flag) != 0u);
     return pbr_data || (i == 15 && (surface_map_flags & SurfaceMapExternalNormal));
 }
+
+struct DdsSource
+{
+    std::string path, name;
+    uint32_t limit{}, skip{};
+    bool atlas{}, linear{}, managed{};
+
+    std::string asset_key() const
+    {
+        return path + (atlas ? "|atlas-native" : "") + (linear ? "|linear" : "");
+    }
+
+    std::string job_key(uint64_t generation) const
+    {
+        return asset_key() + "|" + std::to_string(limit) + "|" + std::to_string(skip) +
+            "|" + std::to_string(generation);
+    }
+};
+
+class LevelTextureSources
+{
+public:
+    void reset()
+    {
+        aliases_.clear();
+        unique_.clear();
+        sources_.clear();
+        ++generation_;
+    }
+
+    void add(const std::string& alias, DdsSource source)
+    {
+        const auto key = source.job_key(generation_);
+        auto [it, first] = unique_.emplace(key, sources_.size());
+        aliases_.emplace(alias_key(alias, source.atlas, source.linear), it->second);
+        if (first)
+            sources_.push_back(std::move(source));
+    }
+
+    const DdsSource* find(const std::string& name, bool atlas, bool linear) const
+    {
+        if (aliases_.empty()) return nullptr;
+        const auto it = aliases_.find(alias_key(name, atlas, linear));
+        return it == aliases_.end() ? nullptr : &sources_[it->second];
+    }
+    const std::vector<DdsSource>& sources() const { return sources_; }
+    uint64_t generation() const { return generation_; }
+
+private:
+    static std::string alias_key(const std::string& name, bool atlas, bool linear)
+    {
+        return name + char('0' + unsigned(atlas) + 2u * unsigned(linear));
+    }
+    uint64_t generation_{};
+    std::unordered_map<std::string, size_t> aliases_, unique_;
+    std::vector<DdsSource> sources_;
+};
 
 struct MaterialTextureRequest
 {
