@@ -1,6 +1,10 @@
 #include "src/Layers/xrRenderVK/ShaderReflection.h"
 #include "src/Layers/xrRenderVK/VulkanGameShaders.h"
 #include "src/Layers/xrRenderVK/DeferredShaders.h"
+#include "src/Layers/xrRenderVK/VertexInputLocations.h"
+#include "src/Layers/xrRenderVK/ShadowShaders.h"
+#include "src/Layers/xrRenderVK/WaterShaders.h"
+#include "src/Layers/xrRenderVK/DistortionShaders.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
 
 #include <cassert>
@@ -11,6 +15,20 @@
 int main()
 {
     using namespace xray::render::vulkan;
+    const auto check_locations = [](const auto& module, uint32_t expected) {
+        ShaderReflection vertex;
+        std::string reason;
+        assert(reflect_spirv_resources(module, sizeof(module), 0, "main", vertex, reason));
+        assert(vertex_inputs::declared(vertex) == expected);
+        vertex.interface_complete = false;
+        assert(vertex_inputs::declared(vertex) == UINT32_MAX);
+    };
+    check_locations(deferred_shaders::GBufferVertex, vertex_inputs::GBuffer);
+    check_locations(shadow_shaders::Vertex, vertex_inputs::Shadow);
+    check_locations(shadow_shaders::SkinVertex, vertex_inputs::ShadowSkin);
+    check_locations(water_shaders::ReflectionVertex, vertex_inputs::Reflection);
+    check_locations(water_shaders::ReflectionSkinVertex, vertex_inputs::ReflectionSkin);
+    check_locations(distortion_shaders::Vertex, vertex_inputs::Distortion);
     const std::vector<uint32_t> words{
         0x07230203, 0x00010000, 0, 16, 0,
         0x0005000f, 4, 1, 0x6e69616d, 0, // fragment main

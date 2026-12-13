@@ -128,6 +128,18 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache, uint32_t count, co
         assert(info->pMultisampleState->rasterizationSamples == VK_SAMPLE_COUNT_1_BIT);
         assert(info->pDepthStencilState->depthTestEnable && info->pDepthStencilState->depthWriteEnable);
         *output = handle<VkPipeline>(100 + pipeline_count++);
+        const bool skinned = info->pStages[0].module == handle<VkShaderModule>(218);
+        const auto& input = *info->pVertexInputState;
+        const auto* attributes = input.pVertexAttributeDescriptions;
+        assert(input.vertexAttributeDescriptionCount == (skinned ? 4u : 3u));
+        assert(attributes[0].location == 0 && attributes[1].location == 2);
+        if (skinned)
+        {
+            assert(attributes[2].location == 3 && attributes[2].offset == offsetof(ModelVertex, bones));
+            assert(attributes[3].location == 4 && attributes[3].offset == offsetof(ModelVertex, weights));
+        }
+        else
+            assert(attributes[2].location == 11 && attributes[2].offset == offsetof(LevelVertex, lightmap_uv));
         shadow_pipeline_passes.emplace(*output, info->renderPass);
         return VK_SUCCESS;
     }
@@ -305,13 +317,12 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache, uint32_t count, co
     {
         assert(info->renderPass == handle<VkRenderPass>(11));
         const auto& inputs = *info->pVertexInputState;
-        assert(inputs.vertexBindingDescriptionCount == 2 && inputs.vertexAttributeDescriptionCount == 12);
+        assert(inputs.vertexBindingDescriptionCount == 2 && inputs.vertexAttributeDescriptionCount == 10);
         assert(inputs.pVertexBindingDescriptions[1].stride == sizeof(DetailInstance) &&
             inputs.pVertexBindingDescriptions[1].inputRate == VK_VERTEX_INPUT_RATE_INSTANCE);
-        assert(inputs.pVertexAttributeDescriptions[8].location == 9 &&
-            inputs.pVertexAttributeDescriptions[9].location == 10 &&
-            inputs.pVertexAttributeDescriptions[10].location == 12);
-        const auto& hemisphere = inputs.pVertexAttributeDescriptions[11];
+        assert(inputs.pVertexAttributeDescriptions[7].location == 9 &&
+            inputs.pVertexAttributeDescriptions[8].location == 10);
+        const auto& hemisphere = inputs.pVertexAttributeDescriptions[9];
         assert(hemisphere.location == 13 && hemisphere.binding == 1 &&
             hemisphere.format == VK_FORMAT_R32_SFLOAT && hemisphere.offset == offsetof(DetailInstance, hemisphere));
         assert(info->pColorBlendState->attachmentCount == 1 &&
@@ -321,20 +332,17 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache, uint32_t count, co
     else if (pipeline_count < 2)
     {
         assert(info->renderPass == handle<VkRenderPass>(10));
-        assert(info->pVertexInputState->vertexAttributeDescriptionCount == 8);
+        assert(info->pVertexInputState->vertexAttributeDescriptionCount == 5);
         const auto *attributes = info->pVertexInputState->pVertexAttributeDescriptions;
         assert(attributes[0].format == VK_FORMAT_R32G32B32_SFLOAT &&
                attributes[0].offset == offsetof(LevelVertex, position));
         assert(attributes[1].format == VK_FORMAT_R32G32B32_SFLOAT &&
                attributes[1].offset == offsetof(LevelVertex, normal));
         assert(attributes[2].format == VK_FORMAT_R32G32_SFLOAT && attributes[2].offset == offsetof(LevelVertex, uv));
-        assert(attributes[3].location == 5 && attributes[3].offset == offsetof(LevelVertex, lightmap_uv));
-        assert(attributes[4].location == 6 && attributes[4].offset == offsetof(LevelVertex, baked));
-        assert(attributes[5].location == 7 && attributes[5].format == VK_FORMAT_R8G8B8A8_SNORM &&
-               attributes[5].offset == offsetof(LevelVertex, tangent));
-        assert(attributes[6].location == 8 && attributes[6].format == VK_FORMAT_R8G8B8A8_SNORM &&
-               attributes[6].offset == offsetof(LevelVertex, bitangent));
-        assert(attributes[7].location == 11 && attributes[7].offset == offsetof(LevelVertex, lightmap_uv));
+        assert(attributes[3].location == 7 && attributes[3].format == VK_FORMAT_R8G8B8A8_SNORM &&
+               attributes[3].offset == offsetof(LevelVertex, tangent));
+        assert(attributes[4].location == 8 && attributes[4].format == VK_FORMAT_R8G8B8A8_SNORM &&
+               attributes[4].offset == offsetof(LevelVertex, bitangent));
         assert(info->pColorBlendState->attachmentCount == 3);
         assert(info->pDepthStencilState->depthTestEnable == VK_TRUE);
         assert(info->pDepthStencilState->depthCompareOp == VK_COMPARE_OP_LESS_OR_EQUAL);
@@ -360,7 +368,9 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache, uint32_t count, co
     else
     {
         const bool skinned = pipeline_count == 8 || (pipeline_count >= 13 && pipeline_count <= 16);
-        assert(info->pVertexInputState->vertexAttributeDescriptionCount == (skinned ? 7u : 8u));
+        // The synthetic legacy vertex entry point declares no input variables.
+        const bool empty_interface = info->pStages[0].module == handle<VkShaderModule>(72);
+        assert(info->pVertexInputState->vertexAttributeDescriptionCount == (empty_interface ? 0u : skinned ? 7u : 8u));
         if (skinned)
         {
             assert(info->layout == skinned_layout);
@@ -553,8 +563,10 @@ VkResult VKAPI_PTR create_descriptor_layout(VkDevice, const VkDescriptorSetLayou
     if (info->bindingCount >= 2)
         assert(info->pBindings[1].binding == 1);
     if (info->bindingCount == 5)
-        assert(info->pBindings[4].binding == 4 &&
-               info->pBindings[4].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+        assert(info->pBindings[3].binding == 3 &&
+               info->pBindings[3].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
+               info->pBindings[4].binding == 4 &&
+               info->pBindings[4].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     if (info->bindingCount == SurfaceMaterialTextureCount ||
         info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
         for (uint32_t i = 0; i < info->bindingCount; ++i)
@@ -1260,8 +1272,11 @@ int main()
                                     SurfaceMode::AlphaTest, 0, "vk\\particle_sprite.vs", "vk\\particle_world_deferred.ps",
                                     200.f / 255.f));
     assert(draw_count == prior_draws + 3);
+    DeferredPass::GamePipelineStages detail_stages;
+    detail_stages.vertex_locations = ~((1u << 11) | (1u << 12));
     assert(deferred.create_game_pipeline("vk\\level_detail_instanced.vs", "vk\\level_detail_unlit_blended.ps",
-        handle<VkShaderModule>(204), handle<VkShaderModule>(203), SurfaceMode::Transparent, false, error));
+        handle<VkShaderModule>(204), handle<VkShaderModule>(203), SurfaceMode::Transparent, false, error, false,
+        detail_stages));
     instanced_detail_probe = true;
     expected_detail_wind = {{.1f, .2f, .3f, .4f}, .7f};
     deferred.set_detail_wind(expected_detail_wind);
