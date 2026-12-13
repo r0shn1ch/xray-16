@@ -1,5 +1,6 @@
 #pragma once
 
+#include "WaterSurfaceMask.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -21,14 +22,15 @@ public:
     // Five-point 2D Laplacian requires speed * dt / spacing <= 1/sqrt(2).
     static constexpr double step = 0.5 * spacing / speed;
 
-    bool center(uint64_t body, float elevation, float x, float z)
+    bool center(uint64_t body, float elevation, float x, float z, const WaterSurfaceMask* surface = nullptr)
     {
         if (!std::isfinite(elevation) || !(std::abs(x) < 1.e8f && std::abs(z) < 1.e8f))
             return false;
         const int left = index(x) - side / 2, top = index(z) - side / 2;
         const int dx = left - left_, dz = top - top_;
-        if (cells_.empty() || body != body_ || elevation != elevation_ ||
-            std::abs(dx) >= side || std::abs(dz) >= side)
+        const bool changed = cells_.empty() || body != body_ || elevation != elevation_ ||
+            bool(surface) != !wet_.empty();
+        if (changed || std::abs(dx) >= side || std::abs(dz) >= side)
         {
             cells_.assign(side * side, Cell{});
             scratch_.resize(cells_.size());
@@ -47,6 +49,10 @@ public:
         top_ = top;
         body_ = body;
         elevation_ = elevation;
+        if (!surface)
+            wet_.clear();
+        else if (changed || dx || dz)
+            surface->rasterize(wet_, side, spacing, origin_x(), origin_z(), elevation);
         return true;
     }
 
@@ -62,10 +68,12 @@ public:
         return i >= 0 && i < side && j >= 0 && j < side ? &cells_[j * side + i] : nullptr;
     }
 
+    bool wet(int p) const { return wet_.empty() || wet_[p]; }
+
     bool impulse(float x, float z, float velocity)
     {
         const auto* cell = sample(x, z);
-        if (!cell || !std::isfinite(velocity))
+        if (!cell || !wet(int(cell - cells_.data())) || !std::isfinite(velocity))
             return false;
         cells_[cell - cells_.data()].velocity = std::clamp(cell->velocity + velocity, -1.f, 1.f);
         return true;
@@ -108,6 +116,11 @@ private:
             for (int i = 1; i < side - 1; ++i)
             {
                 const int p = row + i;
+                if (!wet(p))
+                {
+                    scratch_[p] = {};
+                    continue;
+                }
                 const auto& c = cells_[p];
                 const float lap = cells_[p - 1].height + cells_[p + 1].height +
                     cells_[p - side].height + cells_[p + side].height - 4.f * c.height;
@@ -123,6 +136,7 @@ private:
 
     static int index(float position) { return static_cast<int>(std::floor(position / spacing)); }
     std::vector<Cell> cells_, scratch_;
+    std::vector<uint8_t> wet_;
     int left_{}, top_{};
     uint64_t body_{};
     float elevation_{};

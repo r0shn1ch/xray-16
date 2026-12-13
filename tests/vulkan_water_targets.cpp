@@ -229,6 +229,57 @@ int main()
         assert(step({{0.2f, Kind::Liquid}, {0.9f, Kind::Liquid}}) == 0.9f);
     }
     {
+        WaterSurfaceMask slope;
+        const float a[]{-1, -1, -1}, b[]{1, 1, -1}, c[]{0, 0, 1};
+        slope.add(a, b, c);
+        slope.add(a, a, b);
+        std::vector<uint8_t> wet;
+        slope.rasterize(wet, 8, .125f, -.5f, -.5f, .0625f);
+        for (int j = 0; j < 8; ++j)
+            for (int i = 0; i < 8; ++i)
+                assert(bool(wet[j * 8 + i]) == (i == 4));
+    }
+    {
+        WaterSurfaceMask surface;
+        const auto quad = [&](float left, float right, float height) {
+            const float a[]{left, height, -4}, b[]{right, height, -4};
+            const float c[]{right, height, 4}, d[]{left, height, 4};
+            surface.add(a, b, c);
+            surface.add(a, d, c); // Opposite winding at the shared diagonal.
+        };
+        quad(-4, -.25f, 2);
+        quad(.25f, 4, 2);
+        quad(-4, 4, 5);
+        WaterWaves waves;
+        waves.update(true, 0, 0, 0, false, &surface);
+        waves.contact(0, 2, 0, 1);
+        waves.update(true, 0, 0, 0, false, &surface);
+        assert(!waves.field(2)); // The dry bank is covered only at elevation 5.
+        for (float height : {2.f, 5.f}) waves.contact(-.5f, height, 0, 1);
+        waves.update(true, 0, 0, 0, false, &surface);
+        for (int i = 0; i < 24; ++i)
+            waves.update(true, i < 10 ? 0.f : 1.f, -.25f, WaterWaveField::step, false, &surface);
+        assert(waves.field(2) && waves.field(5));
+        assert(waves.field(2)->sample(-.5f, 0)->height != 0);
+        assert(waves.field(5)->sample(.5f, 0)->height != 0);
+        for (float x = -.25f; x < 4; x += WaterWaveField::spacing)
+        {
+            const auto* cell = waves.field(2)->sample(x, 0);
+            assert(cell && cell->height == 0 && cell->velocity == 0);
+        }
+        WaterWaveUpload upload{};
+        waves.pack(upload, 2);
+        assert(upload.count == 2 && upload.layers[0].elevation == 2);
+        const auto& layer = upload.layers[0];
+        for (int j = 0; j < WaterWaveUpload::width; ++j)
+            for (int i = 0; i < WaterWaveUpload::width; ++i)
+                if (layer.origin_x + i / layer.inverse_spacing > 0)
+                {
+                    const auto pair = layer.slopes[(j * WaterWaveUpload::width + i) / 2];
+                    assert(((pair >> (16 * (i % 2))) & 0xffffu) == 0);
+                }
+    }
+    {
         WaterWaves waves;
         waves.update(true, 0, 0, 0, false);
         waves.contact(0, 2, 0, 0.6f);

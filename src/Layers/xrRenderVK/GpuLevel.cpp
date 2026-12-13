@@ -1190,6 +1190,16 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             describe_upload_failure(model, uploaded_models, "regular");
             return false;
         }
+        if (mesh.water && !mesh.glass)
+        {
+            for (size_t i = 0; i + 2 < model.indices.size(); i += 3)
+            {
+                const auto* triangle = model.indices.data() + i;
+                if (std::max({triangle[0], triangle[1], triangle[2]}) < model.vertices.size())
+                    prepared.water_surface_.add(model.vertices[triangle[0]].position,
+                        model.vertices[triangle[1]].position, model.vertices[triangle[2]].position);
+            }
+        }
         if (mesh.tree_wave)
             for (const auto& vertex : model.vertices)
             {
@@ -1700,6 +1710,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     ray_diffuse_texture_names_ = std::move(prepared.ray_diffuse_texture_names_);
     ray_diffuse_texture_linear_ = std::move(prepared.ray_diffuse_texture_linear_);
     meshes_ = std::move(prepared.meshes_);
+    water_surface_ = std::move(prepared.water_surface_);
     has_water_ = prepared.has_water_;
     details_ = std::move(prepared.details_);
     detail_meshes_ = std::move(prepared.detail_meshes_);
@@ -3812,6 +3823,7 @@ void GpuLevel::destroy()
     ray_texture_names_.clear();
     ray_diffuse_texture_names_.clear();
     ray_diffuse_texture_linear_.clear();
+    water_surface_ = {};
     has_water_ = false;
     reflection_surfaces_.clear();
     detail_cull_.reset();

@@ -90,6 +90,7 @@ public:
                     for (int k = 0; k < 2; ++k)
                     {
                         const int p = (iz + j * 2) * side + ix + (i + k) * 2;
+                        if (!field.wet(p)) continue;
                         const auto sx = encode(cells[p - 1].height - cells[p + 1].height);
                         const auto sz = encode(cells[p - side].height - cells[p + side].height);
                         pair |= (sx | (sz << 8)) << (16 * k);
@@ -99,7 +100,7 @@ public:
         }
     }
 
-    void update(bool water, float x, float z, double dt, bool paused)
+    void update(bool water, float x, float z, double dt, bool paused, const WaterSurfaceMask* surface = nullptr)
     {
         if (!water)
         {
@@ -121,7 +122,7 @@ public:
         constexpr float span = WaterWaveField::side * WaterWaveField::spacing;
         for (auto& plane : planes_)
         {
-            plane.field.center(0, plane.elevation, x, z);
+            plane.field.center(0, plane.elevation, x, z, surface);
             plane.field.advance(dt, false);
             plane.age += dt;
         }
@@ -136,7 +137,10 @@ public:
             {
                 planes_.push_back({hit.y, {}, 0});
                 plane = planes_.end() - 1;
-                plane->field.center(0, hit.y, x, z);
+                plane->field.center(0, hit.y, x, z, surface);
+                if (!plane->field.impulse(hit.x, hit.z, -hit.power))
+                    planes_.pop_back();
+                continue;
             }
             if (plane->field.impulse(hit.x, hit.z, -hit.power))
                 plane->age = 0;
