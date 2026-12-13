@@ -10,6 +10,7 @@ enum VulkanQualityOption {
     SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.HIGH, range(0, 4, 1)),
     VIEW_DISTANCE("view-distance", "rs_vis_distance", R.string.view_distance, R.string.view_distance_help, Impact.VARIABLE, range(40, 150, 10)),
     WATER_REFLECTIONS("water-reflections", "r_vk_water_reflections", R.string.water_reflections, R.string.water_reflections_help, Impact.HIGH, range(0, 1, 1)),
+    WATER_WAVES("water-waves", "r_vk_water_waves", R.string.water_waves, R.string.water_waves_help, Impact.VARIABLE, range(0, 1, 1)),
     GRASS("grass", "r__detail_radius", R.string.grass, R.string.grass_help, Impact.MEDIUM, range(0, 80, 10)),
     OCCLUSION("occlusion", "r_vk_ao_strength", R.string.occlusion, R.string.occlusion_help, Impact.HIGH, range(0, 200, 10)),
     AO_QUALITY("ao-quality", "r_vk_ao_quality", R.string.ao_quality, R.string.ao_quality_help, Impact.HIGH, range(0, 4, 1)),
@@ -71,7 +72,7 @@ enum VulkanQualityOption {
 
     String preference() { return "vulkan_quality_" + key; }
 
-    boolean supportsInheritedValues() { return this != WATER_REFLECTIONS; }
+    boolean supportsInheritedValues() { return this != WATER_REFLECTIONS && this != WATER_WAVES; }
 
     int selection(int value) {
         if (!supportsInheritedValues())

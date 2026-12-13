@@ -127,6 +127,8 @@
     <string name="grass">"Дальность травы"</string>
     <string name="view_distance">Дальность прорисовки</string>
     <string name="water_reflections">Отражения в воде</string>
+    <string name="water_waves">Рябь от шагов и дождя</string>
+    <string name="water_waves_help">Добавляет круги на воде рядом с персонажами и в местах падения капель. Работает с обоими режимами отражений.</string>
     <string name="water_reflections_basic">Простые</string>
     <string name="water_reflections_advanced">Продвинутые</string>
     <string name="water_reflections_help">Простые отражают небо и объекты в кадре. Продвинутые отражают также объекты за краем кадра и сильнее нагружают видеочип.</string>

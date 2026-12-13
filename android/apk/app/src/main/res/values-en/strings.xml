@@ -127,6 +127,8 @@
     <string name="grass">"Grass distance"</string>
     <string name="view_distance">Draw distance</string>
     <string name="water_reflections">Water reflections</string>
+    <string name="water_waves">Footstep and rain ripples</string>
+    <string name="water_waves_help">Adds ripples where characters step in water and raindrops hit the surface. Works with both reflection modes.</string>
     <string name="water_reflections_basic">Basic</string>
     <string name="water_reflections_advanced">Advanced</string>
     <string name="water_reflections_help">Basic reflects the sky and objects visible on screen. Advanced also reflects off-screen objects and uses more GPU time.</string>

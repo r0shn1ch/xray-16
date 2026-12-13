@@ -985,6 +985,8 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&scene_resolution);
     Console->AddCommand(&frame_generation_option);
     Console->AddCommand(&water_reflections);
+    static CCC_Token water_waves("r_vk_water_waves", &water_waves_enabled, off_on_tokens);
+    Console->AddCommand(&water_waves);
     static CCC_Float detail_time("r_vk_detail_prepare_ms", &detail_prepare_ms, 0.1f, 20.f);
     Console->AddCommand(&detail_time);
     static CCC_Integer light_grid("r_vk_light_grid", &use_light_grid, 0, 1);

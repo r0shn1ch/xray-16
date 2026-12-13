@@ -417,6 +417,7 @@ public final class LauncherActivity extends Activity {
                 VulkanQualityOption.OCCLUSION, VulkanQualityOption.AO_QUALITY, VulkanQualityOption.VOLUMETRIC);
         addVulkanSettings(content, R.string.image_settings,
                 VulkanQualityOption.VIEW_DISTANCE, VulkanQualityOption.GRASS, VulkanQualityOption.WATER_REFLECTIONS,
+                VulkanQualityOption.WATER_WAVES,
                 VulkanQualityOption.ANTIALIASING, VulkanQualityOption.ANISOTROPY);
         addVulkanSettings(content, R.string.optimization_settings,
                 VulkanQualityOption.DIRECT_COMPOSITE, VulkanQualityOption.LEAN_COMPOSITE,

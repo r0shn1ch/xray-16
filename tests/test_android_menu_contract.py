@@ -124,7 +124,10 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertIn('water_reflections_tokens[]{{"basic", 0}, {"advanced", 1}', module)
         # setGameValue replaces the first choice, which is a real mode for water.
         refresh = launcher.split("void refreshSavedGraphics()", 1)[1].split("private void", 1)[0]
-        self.assertIn('return this != WATER_REFLECTIONS;', options)
+        self.assertIn('return this != WATER_REFLECTIONS && this != WATER_WAVES;', options)
+        self.assertIn('VulkanQualityOption.WATER_WAVES', launcher)
+        self.assertIn('WATER_WAVES("water-waves", "r_vk_water_waves"', options)
+        self.assertIn('CCC_Token water_waves("r_vk_water_waves", &water_waves_enabled, off_on_tokens)', module)
         self.assertRegex(refresh, r'if \(option\.supportsInheritedValues\(\)\)\s+vulkanQuality\[option\.ordinal\(\)\]\.setGameValue')
         self.assertNotIn("option.setGameValue(unavailable)", refresh)
         for folder in ("values", "values-en"):
@@ -132,6 +135,8 @@ class AndroidMenuContractTest(unittest.TestCase):
             labels = [strings.findtext(f"string[@name='water_reflections_{mode}']") for mode in ("basic", "advanced")]
             self.assertTrue(all(labels))
             self.assertNotEqual(*labels)
+            self.assertTrue(strings.findtext("string[@name='water_waves']"))
+            self.assertTrue(strings.findtext("string[@name='water_waves_help']"))
 
     def test_vulkan_anisotropy_has_persisted_console_value_and_uses_sampler(self):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
