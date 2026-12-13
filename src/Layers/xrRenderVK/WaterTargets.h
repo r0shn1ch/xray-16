@@ -4,6 +4,7 @@
 #include "BufferResource.h"
 #include "WaterVisibility.h"
 #include "WaterReflectionMath.h"
+#include "MemoryBudget.h"
 
 namespace xray::render::vulkan
 {
@@ -31,7 +32,7 @@ public:
         FrameImagePool* image_pool = nullptr, VkRenderPass mask_pass = VK_NULL_HANDLE,
         const std::vector<VkImageView>& depth_views = {});
     bool write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error);
-    bool initialize_reflection(VkFormat depth_format, std::string& error);
+    bool initialize_reflection(VkFormat depth_format, std::string& error, const MemoryBudget& budget = {});
     enum class ReflectionUpdate { Reuse, Full, Background, Models };
     const WaterVisibility& prepare_visibility(const FrameRecordingContext& frame, size_t surfaces, uint64_t revision)
     {
@@ -85,6 +86,7 @@ private:
         VkImageAspectFlags aspect, std::string& error);
     void release_image(Image& image);
     bool capture_images(VkCommandBuffer command, VkImage source, uint32_t index, bool distortion);
+    bool can_cache_reflection(VkFormat depth_format, const MemoryBudget& budget) const;
     bool create_reflection_targets(VkFormat depth_format, bool cache, std::string& error);
     void restore_background(VkCommandBuffer command) const;
     VkPhysicalDevice physical_{};

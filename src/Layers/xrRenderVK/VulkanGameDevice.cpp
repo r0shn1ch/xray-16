@@ -1202,7 +1202,7 @@ bool VulkanGameDevice::create_water_sets(std::string& error)
     else
     {
         ShaderModule vertex, skin, fragment;
-        if (!water_targets_.initialize_reflection(frame.depth_format(), error) ||
+        if (!water_targets_.initialize_reflection(frame.depth_format(), error, window_.physical().memory_budget()) ||
             !vertex.initialize(device, shaders, water_shaders::ReflectionVertex, sizeof(water_shaders::ReflectionVertex), error) ||
             !skin.initialize(device, shaders, water_shaders::ReflectionSkinVertex, sizeof(water_shaders::ReflectionSkinVertex), error) ||
             !fragment.initialize(device, shaders, water_shaders::ReflectionFragment, sizeof(water_shaders::ReflectionFragment), error) ||

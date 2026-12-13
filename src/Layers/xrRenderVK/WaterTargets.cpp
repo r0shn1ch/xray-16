@@ -13,8 +13,7 @@ bool WaterTargets::make_image(Image& target, std::string& error, bool attachment
         VK_IMAGE_ASPECT_COLOR_BIT, error);
 }
 
-bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage,
-    VkImageAspectFlags aspect, std::string& error)
+static VkImageCreateInfo water_image_info(VkFormat format, VkExtent2D extent, VkImageUsageFlags usage)
 {
     VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image.imageType = VK_IMAGE_TYPE_2D;
@@ -25,6 +24,13 @@ bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent,
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
     image.usage = usage;
     image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    return image;
+}
+
+bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage,
+    VkImageAspectFlags aspect, std::string& error)
+{
+    const auto image = water_image_info(format, extent, usage);
     if (image_pool_)
     {
         if (!image_pool_->acquire(image, target.image, error, ImageOwner::Reflection))
@@ -125,9 +131,46 @@ bool WaterTargets::write_uniform(uint32_t index, const WaterSceneUniform& value,
         targets_[index].constants.write(0, &value, sizeof(value), error);
 }
 
-bool WaterTargets::initialize_reflection(VkFormat depth_format, std::string& error)
+bool WaterTargets::can_cache_reflection(VkFormat depth_format, const MemoryBudget& budget) const
+{
+    if (std::none_of(budget.begin(), budget.end(), [](const HeapBudget& heap) { return heap.known(); }))
+        return true;
+    // Query the actual tiled requirements. The main and cached images have
+    // different transfer usage and can select different memory types.
+    MemoryForecast forecast;
+    for (bool background : {false, true})
+        for (bool depth : {false, true})
+        {
+            const auto format = depth ? depth_format : VK_FORMAT_R8G8B8A8_UNORM;
+            const auto usage = (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT :
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
+                (background ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : VK_IMAGE_USAGE_TRANSFER_DST_BIT) |
+                (!background && !depth ? VK_IMAGE_USAGE_SAMPLED_BIT : 0);
+            const auto info = water_image_info(format, reflection_extent_, usage);
+            VkImage probe{};
+            if (vk_.create_image(device_, &info, nullptr, &probe) != VK_SUCCESS)
+                return false;
+            VkMemoryRequirements requirements{};
+            vk_.get_image_memory_requirements(device_, probe, &requirements);
+            vk_.destroy_image(device_, probe, nullptr);
+            uint32_t type = 0;
+            for (; type < memory_.memoryTypeCount; ++type)
+            {
+                const auto flags = memory_.memoryTypes[type].propertyFlags;
+                if ((requirements.memoryTypeBits & (1u << type)) && (flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) &&
+                    !(flags & (VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT | VK_MEMORY_PROPERTY_PROTECTED_BIT)))
+                    break;
+            }
+            if (type == memory_.memoryTypeCount) return false;
+            forecast.add(memory_.memoryTypes[type].heapIndex, requirements.size, requirements.alignment);
+        }
+    return forecast.fits(budget);
+}
+
+bool WaterTargets::initialize_reflection(VkFormat depth_format, std::string& error, const MemoryBudget& budget)
 {
     destroy_reflection();
+    reflection_extent_ = {std::max(1u, extent_.width / 3), std::max(1u, extent_.height / 3)};
     const auto copyable = [&](VkFormat format) {
         VkFormatProperties properties{};
         vk_.get_format_properties(physical_, format, &properties);
@@ -135,7 +178,7 @@ bool WaterTargets::initialize_reflection(VkFormat depth_format, std::string& err
         return (properties.optimalTilingFeatures & required) == required;
     };
     if (copyable(depth_format) && copyable(VK_FORMAT_R8G8B8A8_UNORM) &&
-        create_reflection_targets(depth_format, true, error))
+        can_cache_reflection(depth_format, budget) && create_reflection_targets(depth_format, true, error))
         return true;
     // Keep the original single pass on drivers without compatible copy formats
     // or when the extra color/depth pair could not be allocated.

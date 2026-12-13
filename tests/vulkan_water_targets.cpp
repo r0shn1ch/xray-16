@@ -10,7 +10,14 @@
 using namespace xray::render::vulkan;
 namespace
 {
-uint32_t copies{}, barriers{};
+uint32_t copies{}, barriers{}, fail_allocation{};
+VkResult VKAPI_PTR allocate_water(VkDevice device, const VkMemoryAllocateInfo* info,
+    const VkAllocationCallbacks* callbacks, VkDeviceMemory* memory)
+{
+    if (fail_allocation && !--fail_allocation)
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    return vk_mock::allocate(device, info, callbacks, memory);
+}
 std::unordered_map<VkImage, VkImageLayout> image_layouts;
 std::unordered_set<VkImage> color_attachments;
 uint32_t mask_framebuffers{};
@@ -245,7 +252,7 @@ int main()
     dispatch.get_format_properties = formats;
     dispatch.destroy_image = vk_mock::destroy_image;
     dispatch.get_image_memory_requirements = vk_mock::image_requirements;
-    dispatch.allocate_memory = vk_mock::allocate;
+    dispatch.allocate_memory = allocate_water;
     dispatch.free_memory = vk_mock::free_memory;
     dispatch.bind_image_memory = vk_mock::bind_image;
     dispatch.create_image_view = vk_mock::image_view;
@@ -365,6 +372,15 @@ int main()
             VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     };
     initialize();
+    MemoryBudget constrained{};
+    constrained[0] = {128, 128};
+    assert(targets.initialize_reflection(VK_FORMAT_D16_UNORM, error, constrained));
+    assert(update(1) == Update::Full);
+    constrained[0] = {128u * 1024u * 1024u, 0};
+    fail_allocation = 3; // First cache image fails after a successful budget check.
+    assert(targets.initialize_reflection(VK_FORMAT_D16_UNORM, error, constrained));
+    assert(!fail_allocation && error.empty() && update(1) == Update::Full);
+    assert(targets.initialize_reflection(VK_FORMAT_D16_UNORM, error, constrained));
     assert(update(1) == Update::Background);
     targets.begin_reflection(frame, background, Update::Background);
     assert(background.reflection_capture && background.render_pass != targets.reflection_pass());
