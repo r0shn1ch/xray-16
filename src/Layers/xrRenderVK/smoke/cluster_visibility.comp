@@ -5,7 +5,7 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 struct Cluster
 {
     vec4 bounds;
-    // Padding, first index and index count.
+    // Index base, vertex offset, first index and index count.
     ivec4 data;
 };
 
@@ -38,7 +38,7 @@ layout(push_constant) uniform PushConstants
     mat4 mvp;
     // Hi-Z source dimensions, first range, range count
     uvec4 ranges;
-    // output first, first index base, vertex base, 0 perspective / 1 orthographic / >1 packet word offset
+    // Output first, reserved, reserved, compact packet word offset (zero for ordinary commands).
     uvec4 draw;
 } pc;
 
@@ -177,7 +177,7 @@ void main()
     if (pc.draw.x >= outputCapacity || localIndex >= outputCapacity - pc.draw.x)
         return;
 
-    DrawIndexedIndirectCommand command = DrawIndexedIndirectCommand(0u, 0u, 0u, int(pc.draw.z), 0u);
+    DrawIndexedIndirectCommand command = DrawIndexedIndirectCommand(0u, 0u, 0u, 0, 0u);
     uint clusterCapacity = uint(clusters.values.length());
     if (pc.ranges.z >= clusterCapacity || localIndex >= clusterCapacity - pc.ranges.z)
     {
@@ -189,7 +189,8 @@ void main()
     selected = selected && !occludedByPreviousDepth(cluster.bounds);
     command.indexCount = selected ? uint(max(cluster.data.w, 0)) : 0u;
     command.instanceCount = selected ? 1u : 0u;
-    command.firstIndex = pc.draw.y + uint(max(cluster.data.z, 0));
+    command.firstIndex = uint(cluster.data.x) + uint(cluster.data.z);
+    command.vertexOffset = cluster.data.y;
     storeCommand(5u * (pc.draw.x + localIndex), command);
 
     // Keep the original camera range intact for visibility and velocity consumers.

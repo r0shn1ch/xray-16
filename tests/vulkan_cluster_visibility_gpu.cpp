@@ -14,6 +14,20 @@ using namespace xray::render::vulkan;
 
 namespace
 {
+unsigned dispatches = 0;
+VKAPI_ATTR void VKAPI_CALL count_dispatch(VkCommandBuffer command, uint32_t x, uint32_t y, uint32_t z)
+{
+    ++dispatches;
+    vkCmdDispatch(command, x, y, z);
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice device, const char* name)
+{
+    if (std::string(name) == "vkCmdDispatch")
+        return reinterpret_cast<PFN_vkVoidFunction>(count_dispatch);
+    return vkGetDeviceProcAddr(device, name);
+}
+
 struct Fixture
 {
     VkInstance instance{};
@@ -182,18 +196,18 @@ int main(int argc, char** argv)
         vkAllocateMemory, vkFreeMemory, vkBindBufferMemory, vkMapMemory, vkUnmapMemory,
         nullptr, selected_family, selected_family, selected_family};
     const std::vector<ClusterCullRecord> clusters{
-        {{.2f, 0.f, .5f, .1f}, {}, 4, 3},
-        {{4.f, 0.f, .5f, .1f}, {}, 20, 6},
-        {{0.f, 0.f, .5f, .1f}, {}, 4, 3},
-        {{4.f, 0.f, .5f, .1f}, {}, 20, 6}};
+        {{.2f, 0.f, .5f, .1f}, 100, 3, 4, 3},
+        {{4.f, 0.f, .5f, .1f}, 100, 3, 20, 6},
+        {{0.f, 0.f, .5f, .1f}, 200, 7, 4, 3},
+        {{4.f, 0.f, .5f, .1f}, 200, 7, 20, 6}};
     // Independent mesh ranges have separate indirect-command segments.
     const std::vector<ClusterCullSpan> spans{
-        {0, 2, 0, 100, 3, 42, true},
-        {2, 2, 2, 200, 7, 42, true}};
+        {0, 2, 0, 42, true},
+        {2, 2, 2, 42, true}};
     const uint32_t command_count = 4;
     std::string error;
     ClusterVisibility visibility;
-    require(visibility.initialize(fixture.device, vkGetDeviceProcAddr, VK_NULL_HANDLE, memory,
+    require(visibility.initialize(fixture.device, device_proc, VK_NULL_HANDLE, memory,
             buffers, clusters, spans, command_count,
             properties.limits.maxStorageBufferRange, error, 2), error);
     require(ClusterVisibility::prefer_compact(128, 8, 64) &&
@@ -247,7 +261,9 @@ int main(int argc, char** argv)
     frame.compute_queue_flags = selected_queue.queueFlags;
     uint32_t serial{};
     require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "unexpected initial sample");
+    dispatches = 0;
     require(visibility.record(frame, identity, sun_mvp, error), error);
+    require(dispatches == 3, "expected two independent compact packets and one combined sun dispatch");
     visibility.sample_camera_commands(frame, 123);
 
     VkBufferMemoryBarrier command_read{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -328,7 +344,9 @@ int main(int argc, char** argv)
     require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
             vkBeginCommandBuffer(command, &begin) == VK_SUCCESS,
         "local-shadow command-buffer reset failed");
+    dispatches = 0;
     require(visibility.record_shadow_view(frame, identity, error), error);
+    require(dispatches == 1, "adjacent mesh ranges must share a local shadow dispatch");
     frame.shadow_command_view = 0;
     require(!visibility.record_shadow_view(frame, identity, error), "camera range overwritten");
     frame.shadow_command_view = visibility.shadow_capacity(frame.frame_index) + 1;

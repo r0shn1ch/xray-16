@@ -15,7 +15,8 @@ namespace xray::render::vulkan
 struct ClusterCullRecord
 {
     float bounds[4]{};
-    uint32_t padding[2]{};
+    uint32_t index_base{};
+    int32_t vertex_offset{};
     uint32_t first_index{};
     uint32_t index_count{};
 };
@@ -26,8 +27,6 @@ struct ClusterCullSpan
     uint32_t cluster_first{};
     uint32_t cluster_count{};
     uint32_t command_first{};
-    uint32_t first_index{};
-    int32_t vertex_offset{};
     uint32_t material_id{};
     bool opaque{};
     VkDeviceSize compact_offset{VK_WHOLE_SIZE};

@@ -1262,8 +1262,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             ClusterCullSpan span{};
             span.cluster_first = span.command_first = mesh.visibility_first;
             span.cluster_count = count;
-            span.first_index = mesh.first_index;
-            span.vertex_offset = static_cast<int32_t>(mesh.first_vertex);
             span.material_id = mesh.material_id;
             span.opaque = mesh.mode == SurfaceMode::Opaque;
             cull_spans.push_back(span);
@@ -1271,6 +1269,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             {
                 ClusterCullRecord record{};
                 std::copy_n(&visual.bounds[6], 4, record.bounds);
+                record.index_base = mesh.first_index;
+                record.vertex_offset = static_cast<int32_t>(mesh.first_vertex);
                 record.first_index = i * indices_per_entry;
                 record.index_count = std::min(indices_per_entry, mesh.index_count - record.first_index);
                 cull_clusters.push_back(record);
