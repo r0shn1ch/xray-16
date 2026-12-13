@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/GBufferTargets.h"
+#include "src/Layers/xrRenderVK/GBufferReads.h"
 
 #include <algorithm>
 #include <cassert>
@@ -191,6 +192,25 @@ int main()
     VkPhysicalDeviceMemoryProperties memory{};
     memory.memoryTypeCount = 1;
     memory.memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    using Reads = GBufferReads;
+    constexpr auto local = Reads::for_consumers(Reads::Combine | Reads::Water | Reads::Postprocess);
+    static_assert(local.pixel_local() && local.current == Reads::All);
+    static_assert(local.later == Reads::Depth && local.later_neighbours == Reads::Depth);
+    static_assert(Reads::for_consumers(Reads::LocalLights | Reads::LightGrid).later == Reads::All);
+    static_assert(Reads::for_consumers(Reads::RayVisibility).before == (Reads::Normal | Reads::Depth));
+    static_assert(Reads::for_consumers(Reads::IndirectRays).before == Reads::All);
+    static_assert(Reads::for_consumers(Reads::IndirectUpsample).neighbours == (Reads::Normal | Reads::Depth));
+    for (auto reader : {Reads::AmbientOcclusion, Reads::SunReceiver, Reads::IndirectUpsample,
+             Reads::HierarchicalDepth, Reads::Motion, Reads::VirtualShadows, Reads::IndirectRays, Reads::RayVisibility})
+        assert(!Reads::for_consumers(Reads::Combine | reader).pixel_local());
+    for (auto reader : {Reads::Water, Reads::TemporalResolve, Reads::Postprocess, Reads::SunShafts,
+             Reads::LocalReceiver, Reads::UiDepth, Reads::Transparent, Reads::UpscalerMasks})
+        assert(Reads::for_consumers(reader).later & Reads::Depth);
+    for (uint32_t i = 0; i <= 8; ++i)
+    {
+        assert(local.lighting_attachment(i, false) == (i < 3));
+        assert(local.lighting_attachment(i, true) == (i < 7));
+    }
     GBufferTargets targets;
     std::string error;
     depth_sampling_supported = false;

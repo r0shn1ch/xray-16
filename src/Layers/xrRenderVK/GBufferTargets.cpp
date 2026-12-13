@@ -1,4 +1,5 @@
 #include "GBufferTargets.h"
+#include "GBufferReads.h"
 #include "FrameImageGraph.h"
 
 #include <chrono>
@@ -352,10 +353,8 @@ VkImageAspectFlags GBufferTargets::graph_attachment_aspect(uint32_t attachment_i
 
 bool GBufferTargets::lighting_samples_attachment(uint32_t attachment_index) const
 {
-    const VkImageAspectFlags aspect = graph_attachment_aspect(attachment_index);
-    return aspect == VK_IMAGE_ASPECT_COLOR_BIT ||
-        (samples_ != VK_SAMPLE_COUNT_1_BIT &&
-            attachment_index == MultisampledDepthAttachment);
+    constexpr auto reads = GBufferReads::for_consumers(GBufferReads::Combine | GBufferReads::LocalLights);
+    return reads.lighting_attachment(attachment_index, samples_ != VK_SAMPLE_COUNT_1_BIT);
 }
 
 bool GBufferTargets::depth_copy_needed(uint32_t image_index, bool geometry_depth_is_clear) const
