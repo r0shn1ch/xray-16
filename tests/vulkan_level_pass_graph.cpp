@@ -2,6 +2,7 @@
 #include "src/Layers/xrRenderVK/TransparentDrawOrder.h"
 
 #include "src/Layers/xrRenderVK/VisibilityTerrain.h"
+#include "src/Layers/xrRenderVK/VisibilitySelection.h"
 #include <cassert>
 #include <string>
 #include <vector>
@@ -10,6 +11,25 @@ using namespace xray::render::vulkan;
 
 int main()
 {
+    {
+        VisibilitySelection frame;
+        frame.reset(101);
+        frame.select(28, 68);
+        assert(!frame.owns(28, 68)); // no completed resolve
+        frame.publish();
+        assert(frame.owns(28, 68) && frame.owns(32, 32));
+        assert(!frame.owns(27, 68) && !frame.owns(28, 69));
+        assert(!frame.owns(0, 0) && !frame.owns(UINT32_MAX, 2));
+        frame.reset(101); // different progressive window in this slot
+        frame.select(96, 5);
+        frame.select(20, UINT32_MAX);
+        frame.publish();
+        assert(!frame.owns(28, 68) && frame.owns(96, 5));
+        frame.reset();
+        assert(!frame.owns(96, 5) && !frame.ready());
+        assert(use_level_clusters(true, false) && !use_level_clusters(true, true));
+        assert(use_level_clusters(false, false) && use_level_clusters(false, true));
+    }
     LevelPassGraph graph;
     std::string error;
     LevelPassSelection base;

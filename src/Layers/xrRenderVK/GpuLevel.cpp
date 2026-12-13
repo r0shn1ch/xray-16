@@ -196,7 +196,7 @@ bool GpuLevel::visibility_geometry(uint32_t batch_index, VkDescriptorBufferInfo&
     return true;
 }
 
-void GpuLevel::mark_visibility_draws(uint32_t index, float lod, uint32_t* words, size_t word_count) const
+void GpuLevel::mark_visibility_draws(uint32_t index, float lod, VisibilitySelection& selection) const
 {
     if (index >= visuals_.size())
         return;
@@ -211,7 +211,7 @@ void GpuLevel::mark_visibility_draws(uint32_t index, float lod, uint32_t* words,
         const float dx = bounds[6] - Device.vCameraPosition.x;
         const float dy = bounds[7] - Device.vCameraPosition.y;
         const float dz = bounds[8] - Device.vCameraPosition.z;
-        mark_visibility_draws(child, lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz), words, word_count);
+        mark_visibility_draws(child, lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz), selection);
     }
     if (visual.mesh < 0 || size_t(visual.mesh) >= meshes_.size())
         return;
@@ -222,12 +222,7 @@ void GpuLevel::mark_visibility_draws(uint32_t index, float lod, uint32_t* words,
         return;
     const uint32_t first_draw = window ? window->first_draw_command : mesh.cluster_first_draw_command;
     const uint32_t count = window ? window->cull_cluster_count : mesh.cluster_cull_cluster_count;
-    for (uint32_t i = 0; i < count; ++i)
-    {
-        const auto draw = first_draw + i;
-        if (draw / 32 < word_count)
-            words[draw / 32] |= 1u << (draw % 32);
-    }
+    selection.select(first_draw, count);
 }
 
 bool GpuLevel::build_ray_scene(VkQueue queue, const AccelerationStructureDispatch& dispatch,
@@ -2307,7 +2302,7 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
 {
     const LevelSphereFrustum frustum(mvp);
     for (uint32_t root : roots_)
-        if (!record_visual(root, frame, pass, mvp, phase, 1.f, &frustum, false, -1, false))
+        if (!record_visual(root, frame, pass, mvp, phase, 1.f, &frustum, false, -1, nullptr))
             return false;
     if (phase == GeometryPhase::OpaqueAndAlphaTest && !record_details(frame, pass, mvp))
         return false;
@@ -3559,20 +3554,20 @@ bool GpuLevel::record_transparent_detail(size_t draw_index, const FrameRecording
 
 bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                              const float (&mvp)[16], GeometryPhase phase, float lod, bool cull_static,
-                             bool secondary_only, int priority_filter, bool visibility_rasterized,
+                             bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
                              const LevelSphereFrustum* shared_frustum) const
 {
     if (!cull_static || shared_frustum)
         return record_visual(index, frame, pass, mvp, phase, lod, cull_static ? shared_frustum : nullptr,
-            secondary_only, priority_filter, visibility_rasterized);
+            secondary_only, priority_filter, visibility_selection);
     const LevelSphereFrustum frustum(mvp);
     return record_visual(index, frame, pass, mvp, phase, lod, &frustum,
-        secondary_only, priority_filter, visibility_rasterized);
+        secondary_only, priority_filter, visibility_selection);
 }
 
 bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                              const float (&mvp)[16], GeometryPhase phase, float lod, const LevelSphereFrustum* frustum,
-                             bool secondary_only, int priority_filter, bool visibility_rasterized) const
+                             bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection) const
 {
     if (index >= visuals_.size())
         return false;
@@ -3584,7 +3579,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         !has_transparent_priority(index, static_cast<uint8_t>(priority_filter)))
         return true;
     const LevelVisual &visual = visuals_[index];
-    visibility_rasterized = visibility_rasterized && visual.type != 6;
+    if (visual.type == 6) visibility_selection = nullptr;
     // Rebuilt bounds enclose every descendant. Reject an offscreen branch
     // once instead of walking its leaves again for each material priority.
     const auto &sphere = cull_bounds_[index];
@@ -3679,8 +3674,11 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         const char *vertex = first.vertex_for_visual(&mesh != &base, visual.type);
         const char *fragment = first.fragment.c_str();
         auto* pipeline_ref = vertex == first.vertex.c_str() ? &mesh.geometry_pipeline_refs[0] : nullptr;
-        const bool visibility_owns_geometry = visibility_rasterized && phase == GeometryPhase::OpaqueAndAlphaTest &&
-            (window_cluster ? window_cluster->visibility_rasterizable : mesh.visibility_rasterizable);
+        const bool visibility_owns_geometry = visibility_selection && phase == GeometryPhase::OpaqueAndAlphaTest &&
+            (window_cluster ? window_cluster->visibility_rasterizable &&
+                visibility_selection->owns(window_cluster->first_draw_command, window_cluster->cull_cluster_count) :
+                mesh.visibility_rasterizable &&
+                visibility_selection->owns(mesh.cluster_first_draw_command, mesh.cluster_cull_cluster_count));
         if (selected && window.index_count && textures_)
             textures_->visible_material(mesh.material, Device.dwFrame,
                 mip_screen_span(sphere.data(), radius, mvp, frame.extent.width, frame.extent.height),
@@ -3721,7 +3719,9 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                     node.shader_variant_hash, &mesh.geometry_pipeline_refs[1]);
             };
             bool cluster_rendered = false;
-            if (!transparent && window_cluster && mesh.packed_cluster_indices &&
+            // The instance path disables the shared level-space frustum.
+            const bool use_clusters = use_level_clusters(mesh.terrain, frustum == nullptr);
+            if (use_clusters && !transparent && window_cluster && mesh.packed_cluster_indices &&
                 !window_cluster->data.groups.empty() && !window_cluster->data.clusters.empty())
             {
                 const bool gpu_window_ready = cluster_visibility_.ready() &&
@@ -3806,7 +3806,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                     }
                 }
             }
-            if (!cluster_rendered && !window_cluster && !transparent &&
+            if (use_clusters && !cluster_rendered && !window_cluster && !transparent &&
                 supports_cluster_lod_pass_graph(mesh.pass_graph) &&
                 mesh.packed_cluster_indices && !mesh.cluster_lod.groups.empty())
             {
@@ -3969,7 +3969,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         const float dz = bounds[8] - Device.vCameraPosition.z;
         const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz);
         if (!record_visual(child, frame, pass, mvp, phase, child_lod, frustum, secondary_only, priority_filter,
-                visibility_rasterized))
+                visibility_selection))
             return false;
     }
     return true;
@@ -4220,7 +4220,7 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
                 cluster_cull_count = mesh.cluster_cull_cluster_count;
             }
             bool clustered = false;
-            if (cluster_data && mesh.packed_cluster_indices &&
+            if (use_level_clusters(mesh.terrain, mark_base_geometry) && cluster_data && mesh.packed_cluster_indices &&
                 !cluster_data->groups.empty() && !cluster_data->clusters.empty())
             {
                 if (cluster_visibility_.ready() && cluster_cull_count == cluster_data->clusters.size())

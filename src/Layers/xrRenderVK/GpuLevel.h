@@ -14,6 +14,7 @@
 #include "ClusterPageStream.h"
 #include "VulkanHardware.h"
 #include "ClusterVisibility.h"
+#include "VisibilitySelection.h"
 #include "Layers/xrRenderGraph/VisibilityId.h"
 #include "VisibilityMaterialAnimation.h"
 #include "DetailGeneratePass.h"
@@ -58,7 +59,7 @@ class GpuLevel
     VkDescriptorBufferInfo visibility_camera_commands(uint32_t frame) const
     { return cluster_visibility_.camera_commands(frame); }
     bool visibility_geometry(uint32_t batch, VkDescriptorBufferInfo& vertices, VkDescriptorBufferInfo& indices) const;
-    void mark_visibility_draws(uint32_t visual, float lod, uint32_t* words, size_t word_count) const;
+    void mark_visibility_draws(uint32_t visual, float lod, VisibilitySelection& selection) const;
     GpuLevel() = default;
     ~GpuLevel();
     GpuLevel(const GpuLevel &) = delete;
@@ -106,7 +107,7 @@ class GpuLevel
     bool record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                        const float (&mvp)[16], GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest, float lod = 1.f,
                        bool cull_static = true, bool secondary_only = false, int priority_filter = -1,
-                       bool visibility_rasterized = false, const LevelSphereFrustum* shared_frustum = nullptr) const;
+                       const VisibilitySelection* visibility_selection = nullptr, const LevelSphereFrustum* shared_frustum = nullptr) const;
     bool record_hud_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                            const float (&mvp)[16], float lod = 1.f) const;
     bool record_object_velocity_visual(size_t index, const FrameRecordingContext& frame,
@@ -207,7 +208,7 @@ class GpuLevel
   private:
     bool record_visual(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&mvp)[16], GeometryPhase phase, float lod, const LevelSphereFrustum* frustum,
-        bool secondary_only, int priority_filter, bool visibility_rasterized) const;
+        bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection) const;
     bool record_object_velocity_visual(size_t index, const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&current_mvp)[16], const float (&previous_mvp)[16], float lod, bool mark_base_geometry,
         const LevelSphereFrustum& frustum) const;

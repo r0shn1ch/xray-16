@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VisibilityPasses.h"
+#include "VisibilitySelection.h"
 #include "BindlessTextureTable.h"
 
 #include "DeferredFrame.h"
@@ -529,7 +530,7 @@ class VulkanGameDevice
     VkDescriptorSetLayout visibility_descriptor_layout_{};
     VkDescriptorPool visibility_descriptor_pool_{};
     std::array<VkDescriptorSet, FrameContext::FramesInFlight> visibility_descriptors_{};
-    std::array<bool, FrameContext::FramesInFlight> visibility_recorded_{};
+    std::array<VisibilitySelection, FrameContext::FramesInFlight> visibility_selection_{};
     std::array<BufferResource, FrameContext::FramesInFlight> visibility_draw_masks_;
     std::array<VkBufferView, FrameContext::FramesInFlight> visibility_mask_views_{};
     PFN_vkDestroyBufferView destroy_visibility_mask_view_{};

@@ -411,8 +411,8 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     bindless.profile = sample_bindless && vulkan_detailed_diagnostics();
     DeferredPass::LevelBindlessScope materials(owner.deferred_, bindless.gpu_records ? &bindless : nullptr);
     auto command_batch = owner.deferred_.geometry_batch(indirect);
-    const bool visibility_ready = frame.frame_index < owner.visibility_recorded_.size() &&
-        owner.visibility_recorded_[frame.frame_index] &&
+    const bool visibility_ready = frame.frame_index < owner.visibility_selection_.size() &&
+        owner.visibility_selection_[frame.frame_index].ready() &&
         owner.visibility_targets_[frame.frame_index].extent.width == frame.extent.width &&
         owner.visibility_targets_[frame.frame_index].extent.height == frame.extent.height;
     float scene_mvp[16];
@@ -449,7 +449,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
             scene_static ? &scene_frustum : nullptr;
         if (!owner.current_level_->record_visual(draw.index, frame, owner.deferred_, mvp,
                 GeometryPhase::OpaqueAndAlphaTest, draw.lod, !draw.instance, false, -1,
-                visibility_ready && scene_static, frustum))
+                visibility_ready && scene_static ? &owner.visibility_selection_[frame.frame_index] : nullptr, frustum))
         {
             owner.level_recorded_ = false;
             owner.level_error_ = "Vulkan opaque level visual " + std::to_string(draw.index) +

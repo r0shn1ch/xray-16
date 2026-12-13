@@ -9,6 +9,7 @@
 #include "src/Layers/xrRenderVK/WeatherShaders.h"
 #include "src/Layers/xrRenderVK/VisibilityPasses.h"
 #include "src/Layers/xrRenderVK/VisibilityTerrain.h"
+#include "src/Layers/xrRenderVK/VisibilitySelection.h"
 #include "src/Layers/xrRenderVK/VisibilityMaterialAnimation.h"
 #include "src/Layers/xrRenderVK/LevelModels.h"
 #include "src/Layers/xrRenderVK/SkyProbeReducePass.h"
@@ -190,7 +191,13 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         for (uint32_t i = 3; i < 9; ++i)
             vertices[i].uv[0] = vertices[i].position[0] * 2.f;
     }
-    const uint32_t visible_draws = terrain_mip ? 0b1111u : 0b1011u;
+    VisibilitySelection selection;
+    selection.reset(4);
+    selection.select(0, 2);
+    selection.select(3, 1);
+    if (terrain_mip) selection.select(2, 1);
+    require(!selection.owns(1, 1), "premature visibility ownership");
+    const uint32_t visible_draws = selection.words().front();
     constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     BufferResource geometry[4], mask, readback, gradient;
     const auto upload = [&](BufferResource& buffer, const void* data, size_t bytes, VkBufferUsageFlags usage) {
@@ -443,6 +450,9 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
         "visibility test submit");
     vkFreeCommandBuffers(device, pool, 1, &cb);
+    selection.publish();
+    require(selection.owns(1, 1) && selection.owns(2, 1) == terrain_mip,
+        "visibility ownership disagrees with rasterized windows");
     uint32_t pixels[2][64]{};
     require(readback.read(0, pixels, sizeof(pixels), error), error);
     const bool rejected = alpha_cutoff > 0.5f || (parallax_cutout && (shift_cutout || transformed_cutout || clamp_cutout));
