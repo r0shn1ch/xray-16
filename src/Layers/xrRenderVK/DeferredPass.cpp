@@ -1218,6 +1218,32 @@ void DeferredPass::free_material_set(VkDescriptorSet set) const
         vk_.free_descriptor_sets(device_, pool_, 1, &set);
 }
 
+bool DeferredPass::prepare_particle_gbuffer()
+{
+    if (particle_gbuffer_layout())
+        return true;
+    if (!device_ || vk_.sampler_limit < std::size(ParticleGbufferBindings))
+        return false;
+    VkDescriptorSetLayoutBinding bindings[std::size(ParticleGbufferBindings)]{};
+    VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    info.pBindings = bindings;
+    for (const uint32_t slot : ParticleGbufferBindings)
+        bindings[info.bindingCount++] = {slot, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+            VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkDescriptorSetLayout layout{};
+    if (vk_.create_descriptor_set_layout(device_, &info, nullptr, &layout) != VK_SUCCESS || !layout)
+        return false;
+    particle_gbuffer_.material_layout = layout;
+    for (const uint32_t slot : ParticleGbufferBindings)
+        particle_gbuffer_.material_descriptor_counts[slot] = 1;
+    return true;
+}
+
+VkDescriptorSet DeferredPass::particle_gbuffer_set(VkDescriptorSet material) const
+{
+    return particle_gbuffer_layout() ? material_descriptor_set(material, &particle_gbuffer_) : VK_NULL_HANDLE;
+}
+
 VkDescriptorSet DeferredPass::material_descriptor_set(VkDescriptorSet set, const GamePipeline* pipeline) const
 {
     if (!pipeline || !pipeline->material_layout)
@@ -3336,6 +3362,8 @@ void DeferredPass::destroy()
         vk_.destroy_descriptor_pool(device_, pool_, nullptr);
     if (device_ && vk_.destroy_descriptor_set_layout)
     {
+        if (particle_gbuffer_layout())
+            vk_.destroy_descriptor_set_layout(device_, particle_gbuffer_layout(), nullptr);
         if (material_layout_)
             vk_.destroy_descriptor_set_layout(device_, material_layout_, nullptr);
         if (pose_layout_)
@@ -3369,6 +3397,7 @@ void DeferredPass::destroy()
     geometry_layout_ = skinned_layout_ = light_layout_ = weather_layout_ = VK_NULL_HANDLE;
     local_light_layout_ = VK_NULL_HANDLE;
     water_layout_ = VK_NULL_HANDLE;
+    particle_gbuffer_ = {};
     material_layout_ = pose_layout_ = gbuffer_layout_ = weather_set_layout_ = VK_NULL_HANDLE;
     local_set_layout_ = VK_NULL_HANDLE;
     water_set_layout_ = VK_NULL_HANDLE;

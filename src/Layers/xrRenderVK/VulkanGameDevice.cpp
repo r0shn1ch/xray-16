@@ -837,11 +837,9 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         {[this](VkDescriptorSet set) { return textures_.retain_ui(set, ui_pass_); },
          [this](VkDescriptorSet set) { retired_.defer([this, set] { textures_.release_ui(set, ui_pass_); }); }});
     deferred_.set_frame_ready([this](uint32_t slot) { collect_retired(slot); });
-    // The optional GPU particle G-buffer shader uses slots 7..19 in the
-    // shared layout. On smaller layouts use the regular particle renderer.
-    if (scene_dispatch.sampler_limit >= 31 && mobile_vulkan_quality.particle_draw_percent == 100 &&
+    if (mobile_vulkan_quality.particle_draw_percent == 100 &&
         Core.Params && strstr(Core.Params, "-vk-gpu-particles-draw") &&
-        (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT))
+        (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) && deferred_.prepare_particle_gbuffer())
     {
         auto runtime = std::make_unique<GpuParticleRuntime>();
         constexpr uint32_t root_slots = 512;
@@ -858,7 +856,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             auto graphics = std::make_unique<GpuParticleGraphics>();
             if (graphics->initialize(device, get, physical.properties.limits, physical.memory, buffer_upload_.buffer,
                     deferred_.material_layout(), pipeline_cache_.handle(), FrameContext::FramesInFlight, 512,
-                    read_engine_shader, error, targets_.samples(), object_velocity_.render_pass()))
+                    read_engine_shader, error, targets_.samples(), object_velocity_.render_pass(),
+                    deferred_.particle_gbuffer_layout()))
                 gpu_particle_graphics_ = std::move(graphics);
             else
             {

@@ -36,6 +36,16 @@ class GameShaderVariantsTest(unittest.TestCase):
     def test_precompiled_assets_match_current_sources(self):
         self.assertEqual(check_assets(SHADERS, MANIFEST), [])
 
+    def test_particle_gbuffer_material_layout(self):
+        code = instructions(SHADERS / "vk/gpu_particle_world_deferred.ps.spv")
+        decorations = {(args[0], args[1]): args[2] for op, args in code
+                       if op == 71 and len(args) >= 3}
+        slots = sorted(value for (identifier, kind), value in decorations.items()
+                       if kind == 33 and decorations.get((identifier, 34)) == 0)
+        header = (ROOT / "src/Layers/xrRenderVK/DeferredPass.h").read_text(encoding="utf-8")
+        bindings = header.split("ParticleGbufferBindings[]{", 1)[1].split("}", 1)[0]
+        self.assertEqual(slots, [int(slot) for slot in bindings.split(",")])
+
     def test_gpu_particle_vertex_bindings_and_outputs(self):
         code = list(instructions(SHADERS / "vk/gpu_particle_draw.vs.spv"))
         decorations = {(args[0], args[1]): args[2] for op, args in code if op == 71 and len(args) >= 3}

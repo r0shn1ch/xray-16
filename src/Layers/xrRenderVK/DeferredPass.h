@@ -446,6 +446,10 @@ class DeferredPass
     const DrawUniformBinding* draw_uniforms() const { return vk_.buffered_draws ? &draw_binding_ : nullptr; }
     void configure_draw_uniforms(const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers);
     bool compact_materials() const { return base_material_counts_.back() == 0; }
+    inline static constexpr uint32_t ParticleGbufferBindings[]{0, 2, 7, 8, 9, 10, 15, 16, 17, 18, 19, 36};
+    bool prepare_particle_gbuffer();
+    VkDescriptorSetLayout particle_gbuffer_layout() const { return particle_gbuffer_.material_layout; }
+    VkDescriptorSet particle_gbuffer_set(VkDescriptorSet material) const;
     VkDescriptorSetLayout material_layout() const { return material_layout_; }
     VkDescriptorSetLayout water_scene_layout() const { return water_set_layout_; }
     VkDescriptorSet water_scene_set(uint32_t image) const
@@ -615,6 +619,7 @@ class DeferredPass
         VkDescriptorSetLayout weather_layout{};
         bool omit_weather{};
     };
+    GamePipeline particle_gbuffer_{};
     mutable ShaderPairCache<GamePipeline> pipeline_lookup_cache_;
     uint64_t pipeline_generation_{};
     uint64_t material_generation_{};
