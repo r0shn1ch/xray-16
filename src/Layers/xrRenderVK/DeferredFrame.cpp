@@ -233,6 +233,12 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         context.light_grid_(compute_frame, context.light_grid_data_);
         compute_frame.mark_checkpoint(SampledPass::LightGridPrepare, 1);
     }
+    const bool update_sun_map = context.shadows_ && context.shadows_->needs_pass(frame.image_index, draw_sun_shadows);
+    const bool update_rain_map = context.rain_shadows_ &&
+        context.rain_shadows_->needs_pass(frame.image_index, draw_rain_shadows);
+    const float* receiver_projection = update_sun_map && draw_sun_shadows ? context.mvp_ : nullptr;
+    const uint32_t sun_size = context.shadows_ ? context.shadows_->size() : 0;
+    const SunShadowReceivers receivers(receiver_projection, context.shadow_uniform_.sun_view_projection, sun_size);
     if (context.render_world_)
     {
         float camera_mvp[16];
@@ -250,6 +256,13 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         if (!context.level_->record_detail_cull(frame, camera_mvp, error, context.pass_->detail_wind_amplitude()) &&
             Device.dwFrame % 300 == 0)
             Msg("! [renderer-vulkan] GPU details use CPU preparation: %s", error.c_str());
+        if (detail_shadow_radius > 0 && !context.level_->prepare_detail_shadows(frame,
+                context.pass_->detail_wind_amplitude(), receiver_projection ? &receivers : nullptr, error))
+        {
+            Msg("! [renderer-vulkan] detail shadow preparation failed: %s", error.c_str());
+            context.recorded_ = false;
+            return;
+        }
         if (!context.level_->record_detail_interaction(frame, error))
         {
             Msg("! [renderer-vulkan] GPU detail interaction failed: %s", error.c_str());
@@ -312,12 +325,6 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         }
         return true;
     };
-    const bool update_sun_map = context.shadows_ && context.shadows_->needs_pass(frame.image_index, draw_sun_shadows);
-    const bool update_rain_map = context.rain_shadows_ &&
-        context.rain_shadows_->needs_pass(frame.image_index, draw_rain_shadows);
-    const float* receiver_projection = update_sun_map && draw_sun_shadows ? context.mvp_ : nullptr;
-    const uint32_t sun_size = context.shadows_ ? context.shadows_->size() : 0;
-    const SunShadowReceivers receivers(receiver_projection, context.shadow_uniform_.sun_view_projection, sun_size);
     std::optional<VkRect2D> caster_scissor;
     if (receiver_projection && !frame.viewport_offset.x && !frame.viewport_offset.y)
     {
@@ -389,6 +396,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         {
             recorded = context.level_->record_sun_shadow(shadow_frame, *context.pass_, projection,
                 true, true, false, coverage);
+            if (recorded && sample == SampledPass::SunShadow && detail_shadow_radius > 0)
+                recorded = context.level_->record_detail_shadows(shadow_frame, *context.pass_, projection);
             if (context.shadow_models_)
                 context.shadow_models_(shadow_frame, projection, coverage, context.shadow_models_data_);
         }

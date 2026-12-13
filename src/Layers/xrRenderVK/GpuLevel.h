@@ -188,6 +188,10 @@ class GpuLevel
     bool detail_ground_source(uint32_t frame_index, DetailGroundSource& source, std::string& error) const;
     bool record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error,
         float wind_amplitude = 0.f) const;
+    bool prepare_detail_shadows(const FrameRecordingContext& frame, float wind, const SunShadowReceivers* receivers,
+        std::string& error) const;
+    bool record_detail_shadows(const FrameRecordingContext& frame, const DeferredPass& pass,
+        const float (&projection)[16]) const;
     void collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
         std::vector<size_t>& indices) const;
     void prepare_details(const Fvector &camera_position, float max_distance = 40.f);
@@ -387,6 +391,15 @@ class GpuLevel
     DetailAssets details_;
     std::vector<Mesh> detail_meshes_;
     std::unordered_map<size_t, std::vector<DetailPlacement>> detail_cache_;
+    struct DetailShadowBatch
+    {
+        struct Range { uint32_t model, first, count; };
+        BufferResource instances;
+        std::vector<Range> ranges;
+        uint32_t count{};
+    };
+    mutable std::array<DetailShadowBatch, FrameContext::FramesInFlight> detail_shadow_batches_;
+    mutable std::unordered_map<size_t, std::vector<DetailPlacement>> detail_shadow_cache_;
     float detail_spacing_{};
     std::vector<DetailPlacement> visible_details_;
     // Each frame slot is reused only after FrameContext has waited on its fence.
