@@ -139,7 +139,9 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
     {
         constexpr auto color = VK_FORMAT_R8G8B8A8_UNORM;
         const GBufferPassKey base{{color, color, color, depth_format}};
-        if (combine->measurement.allows(device, base, combine->input, extent, combine->workload) &&
+        const bool profiling = combine->queries && *combine->queries && combine->input.compatible() &&
+            combine->measurement.candidate == base.combined(combine->input);
+        if ((profiling || combine->measurement.allows(device, base, combine->input, extent, combine->workload)) &&
             initialize_targets(physical_device, device, extent, image_count, depth_format, memory, dispatch,
                 create_sampler, destroy_sampler, error, image_pool, false, nullptr, sharing, false, combine))
             return true;
@@ -219,6 +221,7 @@ bool GBufferTargets::initialize_targets(VkPhysicalDevice physical_device, VkDevi
     if (combine)
     {
         measurement_ = combine->measurement;
+        queries_ = combine->queries;
         if (!passes_.acquire(device, vk_, nullptr, measurement_.candidate, &combine->input, combined_pass_, error))
         {
             destroy();
@@ -314,9 +317,67 @@ bool GBufferTargets::initialize_targets(VkPhysicalDevice physical_device, VkDevi
     return true;
 }
 
+VkRenderPass GBufferTargets::trial_pass(const GBufferScenePlan& plan) const
+{
+    if (!queries_ || !plan.workload || !plan.input.compatible() ||
+        !(measurement_.candidate == base_key_.combined(plan.input))) return VK_NULL_HANDLE;
+    return combined_pass_;
+}
+
+bool GBufferTargets::profile(const FrameRecordingContext& frame, const GBufferScenePlan& plan, const float* matrix,
+    GBufferPassMeasurement& decision)
+{
+    decision = {};
+    trial_candidate_ = false;
+    if (!trial_pass(plan) || !matrix || frame.submission_graph || frame.pass_begin_probe ||
+        frame.image_index >= targets_.size() || frame.prepass_color_view != targets_[frame.image_index].combined_output ||
+        phase_ == QueryPhase::Finished || (query_frame_ != UINT32_MAX && frame.frame_index != query_frame_))
+        return false;
+    // FrameContext has waited for this frame slot. A reset and a performance
+    // query cannot share a submission, so alternate reset and sampled frames.
+    query_frame_ = frame.frame_index;
+    if (phase_ == QueryPhase::Pending)
+    {
+        GBufferQueries::Result result{};
+        if (!queries_->read(0, result))
+        {
+            phase_ = QueryPhase::Finished;
+            return false;
+        }
+        trial_.add({result.ticks, result.read + result.written});
+        if (trial_.done())
+        {
+            phase_ = QueryPhase::Finished;
+            if (!trial_.summarize(measurement_)) measurement_.workload = 0;
+            decision = measurement_;
+            return false;
+        }
+        phase_ = QueryPhase::Reset;
+    }
+    if (phase_ == QueryPhase::Reset)
+    {
+        if (queries_->reset(frame.command_buffer, 0)) phase_ = QueryPhase::Ready;
+        return false;
+    }
+    // A moving camera cannot complete the pair. Keep the reset slot
+    // available until the view settles instead of profiling every turn.
+    if (trial_.workload == plan.workload &&
+        std::memcmp(trial_.view.data(), matrix, sizeof(trial_.view)) != 0)
+    {
+        trial_.second = false;
+        std::memcpy(trial_.view.data(), matrix, sizeof(trial_.view));
+        return false;
+    }
+    if (!queries_->begin(frame.command_buffer, 0)) return false;
+    phase_ = QueryPhase::Pending;
+    trial_candidate_ = trial_.select(plan.workload, matrix);
+    return true;
+}
+
 VkRenderPass GBufferTargets::combined_pass(const GBufferInput& input, uint64_t workload) const
 {
-    return combined_pass_ && measurement_.allows(device_, base_key_, input, extent_, workload) ?
+    const bool trial = trial_candidate_ && workload == trial_.workload && trial_pass({input, workload});
+    return combined_pass_ && (trial || measurement_.allows(device_, base_key_, input, extent_, workload)) ?
         combined_pass_ : VK_NULL_HANDLE;
 }
 
@@ -675,6 +736,11 @@ void GBufferTargets::destroy()
     pass_ = VK_NULL_HANDLE;
     combined_pass_ = VK_NULL_HANDLE;
     measurement_ = {};
+    queries_ = nullptr;
+    phase_ = QueryPhase::Reset;
+    query_frame_ = UINT32_MAX;
+    trial_ = {};
+    trial_candidate_ = false;
     base_key_ = {};
     explicit_clear_pass_ = VK_NULL_HANDLE;
     sampler_ = VK_NULL_HANDLE;

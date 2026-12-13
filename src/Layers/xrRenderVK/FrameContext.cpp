@@ -2424,9 +2424,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     crash_stage("vulkan frame: begin command buffer");
     VkCommandBuffer command = VK_NULL_HANDLE;
     VkCommandBuffer compute_command = VK_NULL_HANDLE;
-    const bool record_async_compute = async_compute_requested && m_async_compute_enabled && prepass;
+    // A command-scoped performance query may not span command buffers.
+    // Keep both arms of the opt-in calibration on the same graphics queue.
+    const bool inline_profile = m_gbuffer_queries && lighting_overwrites_color_without_depth &&
+        interpass && (m_graphics_queue_flags & VK_QUEUE_COMPUTE_BIT);
+    const bool record_async_compute = async_compute_requested && m_async_compute_enabled && prepass && !inline_profile;
     m_cpu_timing.asynchronous_compute = record_async_compute;
-    const bool record_async_copy = prepass && m_async_copy_enabled;
+    const bool record_async_copy = prepass && m_async_copy_enabled && !inline_profile;
     bool split_async_frame = record_async_compute;
     FrameSubmissionGraph async_submissions;
     FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::InvalidPass;
@@ -2882,6 +2886,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingStore, 0, recording_command);
         const auto end_start = probe ? Clock::now() : Clock::time_point{};
         m_vk.cmd_end_render_pass(recording_command);
+        if (callback_context.gbuffer_query_started)
+            m_gbuffer_queries.end(recording_command, 0);
         if (lighting_readback)
         {
             VkBufferMemoryBarrier readback{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -4381,6 +4387,7 @@ void FrameContext::destroy()
         if (m_timestamp_pool) m_vk.destroy_query_pool(m_device, m_timestamp_pool, nullptr);
         if (m_command_pool)
             m_vk.destroy_command_pool(m_device, m_command_pool, nullptr);
+        m_gbuffer_queries.destroy();
     }
     m_device = VK_NULL_HANDLE;
     m_nvrhi_device = nullptr;

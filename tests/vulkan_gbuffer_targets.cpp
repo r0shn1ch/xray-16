@@ -434,6 +434,32 @@ int main()
     assert(!scene(42, 0, &weather).workload);
     light.color[0] = 1.f;
     assert(!scene(42, 0, nullptr).workload);
+    {
+        GBufferTrial trial{};
+        float view[16]{};
+        assert(!trial.select(1, view));
+        trial.add({10, 90});
+        view[0] = 1.f;
+        assert(!trial.select(1, view) && !trial.second);
+        trial.add({10, 90});
+        assert(!trial.select(2, view) && !trial.second);
+        GBufferPassMeasurement measured{};
+        assert(!trial.summarize(measured));
+        for (unsigned i = 0; i < GBufferTrial::Pairs; ++i)
+        {
+            for (unsigned half = 0; half < 2; ++half)
+            {
+                const bool combined = trial.select(2, view);
+                assert(combined == bool((i + half) & 1));
+                trial.add(combined ? GBufferTrial::Counters{7, 48} : GBufferTrial::Counters{8, 64});
+            }
+        }
+        assert(trial.done() && trial.summarize(measured) && measured.workload == 2);
+        assert(measured.combined.gpu_ticks == 7 && measured.sampled.external_bytes == 64);
+        for (unsigned i = 0; i < GBufferTrial::Pairs / 2; ++i)
+            trial.combined[i].external_bytes = 64;
+        assert(!trial.summarize(measured));
+    }
     request.outputs = {reinterpret_cast<VkImageView>(uintptr_t(100)), reinterpret_cast<VkImageView>(uintptr_t(101))};
     const auto initialize = [&] {
         assert(targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), device,

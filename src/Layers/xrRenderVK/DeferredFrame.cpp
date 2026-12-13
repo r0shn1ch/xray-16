@@ -718,6 +718,11 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             context.level_->revision(), consumers, context.shadow_uniform_, context.light_,
             context.weather_set_ ? &context.weather_ : nullptr);
     }
+    if (frame.prepass_color_view && vulkan_diagnostic_sample(Device.dwFrame))
+        Msg("[renderer-vulkan] gbuffer.plan eligible=%d visibility=%d hiz=%d motion=%d ray=%d vsm=%d ao=%g sun=%g indirect=%g",
+            int(plan.workload != 0), int(context.visibility_gbuffer_ != nullptr), int(context.hiz_dynamic_mask_enabled_),
+            int(context.camera_motion_enabled_), int(context.ray_ != nullptr), int(context.vsm_ != nullptr),
+            context.shadow_uniform_.options[3], context.light_.color[0], context.shadow_uniform_.hemi_color[3]);
     const auto geometry_pass = geometry_graph.add_checked_command_pass("G-buffer geometry",
         FrameSubmissionGraph::Queue::Graphics,
         [&context, &frame, &transform, plan, targets = context.targets_](
@@ -729,6 +734,23 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             if (context.render_world_)
                 recording_frame.mark_pass(SampledPass::GBuffer, 0);
             FrameRecordingContext geometry_frame;
+            if (plan.workload && context.pass_->input_geometry_ready(targets->trial_pass(plan), frame.image_index))
+            {
+                GBufferPassMeasurement decision{};
+                frame.gbuffer_query_started = targets->profile(recording_frame, plan, transform, decision);
+                if (decision.device)
+                    Msg("[renderer-vulkan] gbuffer.decision pairs=%u sampled-ticks=%llu combined-ticks=%llu "
+                        "sampled-bytes=%llu combined-bytes=%llu selected=%s", GBufferTrial::Pairs,
+                        static_cast<unsigned long long>(decision.sampled.gpu_ticks),
+                        static_cast<unsigned long long>(decision.combined.gpu_ticks),
+                        static_cast<unsigned long long>(decision.sampled.external_bytes),
+                        static_cast<unsigned long long>(decision.combined.external_bytes),
+                        targets->combined_pass(plan.input, plan.workload) ? "combined" : "sampled");
+                if (frame.gbuffer_query_started)
+                    Msg("[renderer-vulkan] gbuffer.profile frame=%u workload=%llu variant=%s", Device.dwFrame,
+                        static_cast<unsigned long long>(plan.workload),
+                        targets->combined_pass(plan.input, plan.workload) ? "combined" : "sampled");
+            }
             const bool combined = plan.workload && context.pass_->input_geometry_ready(
                 targets->combined_pass(plan.input, plan.workload), frame.image_index) &&
                 targets->begin_combined(recording_frame, geometry_frame, plan.input, plan.workload, true);

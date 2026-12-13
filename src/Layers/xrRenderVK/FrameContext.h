@@ -4,6 +4,7 @@
 #include "ImageStateTracker.h"
 #include "FrameImagePool.h"
 #include "FsrMaskSources.h"
+#include "GBufferQueries.h"
 
 #include <vulkan/vulkan.h>
 
@@ -174,6 +175,7 @@ struct FrameRecordingContext
     // when the continuation can load it without touching geometry depth.
     VkImageView prepass_color_view{};
     mutable bool prepass_color_written{};
+    mutable bool gbuffer_query_started{};
     VkBuffer* lighting_readback = nullptr;
     // Valid only while this frame is being recorded. Native-only recording
     // returns null; generated and asynchronous submissions resolve by buffer.
@@ -543,6 +545,12 @@ public:
     { m_display_output_recorder = recorder; m_display_output_data = data; }
     VkRenderPass render_pass() const { return m_render_pass; }
     bool prepare_prepass_color();
+    GBufferQueries* prepare_gbuffer_queries(PFN_vkGetDeviceProcAddr get, const GBufferCounters& counters)
+    {
+        if (!counters || !prepare_prepass_color()) return nullptr;
+        return m_gbuffer_queries || m_gbuffer_queries.initialize(m_device, get, m_queue_family, counters, 1)
+            ? &m_gbuffer_queries : nullptr;
+    }
     const std::vector<VkImageView>& scene_color_views() const { return m_scene_views; }
     VkRenderPass lighting_color_render_pass() const { return m_lighting_color_pass; }
     VkRenderPass overlay_render_pass() const { return m_overlay_pass; }
@@ -657,6 +665,7 @@ private:
     VkRenderPass m_overlay_pass = VK_NULL_HANDLE;
     VkRenderPass m_distortion_pass = VK_NULL_HANDLE;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
+    GBufferQueries m_gbuffer_queries;
     VkQueryPool m_timestamp_pool = VK_NULL_HANDLE;
     static constexpr uint32_t TimestampCount = 6;
     static constexpr uint32_t TimestampStride = TimestampCount + 2 * FrameRecordingContext::SampledPassCount;

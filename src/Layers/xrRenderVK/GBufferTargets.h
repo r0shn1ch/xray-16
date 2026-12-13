@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GBufferPassCache.h"
+#include "GBufferTrial.h"
 #include "FrameImagePool.h"
 
 namespace xray::render::vulkan
@@ -56,6 +56,7 @@ struct GBufferCombineRequest
     uint64_t workload{};
     // Borrowed scene color views in swapchain order. They must outlive the targets.
     std::vector<VkImageView> outputs;
+    GBufferQueries* queries{};
 };
 
 // Offscreen target triplets are indexed by the acquired swapchain image, so
@@ -80,6 +81,9 @@ public:
         const FrameImageSharing* sharing = nullptr, bool enable_pass_begin_probe = false,
         const GBufferCombineRequest* combine = nullptr);
     // Recheck the live consumers before selecting geometry and lighting pipelines.
+    VkRenderPass trial_pass(const GBufferScenePlan& plan) const;
+    bool profile(const FrameRecordingContext& frame, const GBufferScenePlan& plan, const float* matrix,
+        GBufferPassMeasurement& decision);
     VkRenderPass combined_pass(const GBufferInput& input, uint64_t workload) const;
     bool begin_combined(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
         const GBufferInput& input, uint64_t workload, bool sample_load = false) const;
@@ -168,6 +172,12 @@ private:
     VkRenderPass pass_{}, combined_pass_{};
     GBufferPassKey base_key_{};
     GBufferPassMeasurement measurement_{};
+    GBufferQueries* queries_{};
+    GBufferTrial trial_{};
+    enum class QueryPhase { Reset, Ready, Pending, Finished };
+    QueryPhase phase_{QueryPhase::Reset};
+    uint32_t query_frame_{UINT32_MAX};
+    bool trial_candidate_{};
     VkRenderPass explicit_clear_pass_{};
     VkSampler sampler_{};
     VkPhysicalDeviceMemoryProperties memory_{};
