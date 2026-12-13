@@ -244,6 +244,7 @@ struct FrameRecordingContext
     };
     // Static local faces may be reused while the player camera moves.
     std::optional<ShadowLodView> shadow_lod_view;
+    uint32_t shadow_command_view{1};
     // Only the forward overlay can contribute water visibility samples.
     WaterVisibility* water_visibility{};
     bool reflection_capture{};

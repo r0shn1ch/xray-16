@@ -94,6 +94,7 @@ class GpuLevel
         bool hiz_valid = false) const;
     bool record_cluster_shadow_visibility(const FrameRecordingContext& frame,
         const float (&shadow_mvp)[16], std::string& error) const;
+    uint32_t cluster_shadow_capacity(uint32_t frame) const { return cluster_visibility_.shadow_capacity(frame); }
     bool has_cluster_visibility() const { return cluster_visibility_.ready(); }
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                 GeometryPhase phase) const;

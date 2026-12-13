@@ -72,6 +72,12 @@ public:
     { return {command_buffer(frame_index), 0, VkDeviceSize(command_count_) * sizeof(VkDrawIndexedIndirectCommand)}; }
     VkDeviceSize command_offset(uint32_t view, uint32_t command) const
     { return (VkDeviceSize(view) * command_count_ + command) * sizeof(VkDrawIndexedIndirectCommand); }
+    uint32_t shadow_capacity(uint32_t frame) const
+    {
+        if (frame >= commands_.size() || !command_count_ || !commands_[frame].size())
+            return 0;
+        return uint32_t(commands_[frame].size() / command_offset(1, 0)) - 1;
+    }
     bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
     uint64_t bytes() const
     {

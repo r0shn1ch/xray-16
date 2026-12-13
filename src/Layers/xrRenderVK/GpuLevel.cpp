@@ -2181,7 +2181,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                                 mesh.packed_cluster_indices, 0, sun_mvp, mesh.material,
                                 mesh.mode == SurfaceMode::AlphaTest, 0, float(mesh.alpha_ref) / 255.f,
                                 mesh.first_vertex, VK_NULL_HANDLE, false, &mesh.matrices, commands,
-                                cluster_visibility_.command_offset(1, window_cluster->first_draw_command),
+                                cluster_visibility_.command_offset(frame.shadow_command_view, window_cluster->first_draw_command),
                                 window_cluster->cull_cluster_count))
                             return false;
                         cluster_rendered = true;
@@ -2242,7 +2242,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                                 mesh.packed_cluster_indices, 0, sun_mvp, mesh.material,
                                 mesh.mode == SurfaceMode::AlphaTest, 0, float(mesh.alpha_ref) / 255.f,
                                 mesh.first_vertex, VK_NULL_HANDLE, false, &mesh.matrices, commands,
-                                cluster_visibility_.command_offset(1, mesh.cluster_first_draw_command),
+                                cluster_visibility_.command_offset(frame.shadow_command_view, mesh.cluster_first_draw_command),
                                 mesh.cluster_cull_cluster_count))
                             return false;
                         cluster_rendered = true;
