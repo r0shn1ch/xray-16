@@ -314,6 +314,10 @@ void GameTextureFactory::prefetch_next()
     {
         const auto& source = sources[next_source_++];
         if (assets_.find(source.asset_key()) != assets_.end()) continue;
+        // Large textures stay on the demand path. Check before opening an
+        // archive entry, since opening can itself decompress the whole file.
+        const int length = FS.file_length(source.path.c_str());
+        if (length <= 0 || !DdsDecodeWorker::fits(size_t(length))) continue;
         IReader* reader = FS.r_open(source.path.c_str());
         if (!reader) continue;
         std::shared_ptr<const void> bytes(reader->pointer(), [reader](const void*) mutable { FS.r_close(reader); });
@@ -376,7 +380,6 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     bool uploaded = false;
     if (prepared)
     {
-        prefetch_next();
         timings.decode_ms = ready.milliseconds;
         if (ready.ok)
         {
@@ -398,6 +401,19 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
             bc_supported_, texture, pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip,
             force_linear, &layers, &volume, &timings);
         FS.r_close(reader);
+    }
+    // Submit the demanded texture first. Its staging resources now belong
+    // to pending_, so the decoded payload can be freed before reading ahead.
+    if (decoder_)
+    {
+        ready = {};
+        const auto index = level_sources_.index(*source);
+        if (prepared || (index < level_sources_.sources().size() && index >= next_source_ &&
+                decoder_->discard_ready()))
+        {
+            next_source_ = std::max(next_source_, index + 1);
+            prefetch_next();
+        }
     }
     using Milliseconds = std::chrono::duration<double, std::milli>;
     const double elapsed = Milliseconds(Clock::now() - load_begin).count();

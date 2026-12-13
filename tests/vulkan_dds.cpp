@@ -70,10 +70,15 @@ int main()
         };
         {
             DdsDecodeWorker worker;
+            assert(DdsDecodeWorker::fits(DdsDecodeWorker::max_input));
+            assert(!DdsDecodeWorker::fits(DdsDecodeWorker::max_input + 1));
+            assert(!DdsDecodeWorker::fits(0));
+            assert(!worker.discard_ready());
             DdsDecodeWorker::Result result;
             assert(worker.submit({"a", pin(), file.size(), true}));
             assert(!worker.take("b", result));
-            assert(worker.take("a", result) && result.ok && released == 1);
+            assert(!worker.submit({"second", pin(), file.size(), true}));
+            assert(worker.take("a", result) && result.ok && released == 2);
             DdsTexture expected;
             std::string error;
             assert(decode_dds(file.data(), file.size(), true, expected, error));
@@ -82,7 +87,7 @@ int main()
             assert(worker.take("b", result) && !result.ok && !result.error.empty());
             assert(worker.submit({"c", pin(), file.size(), false}));
         }
-        assert(released == 3);
+        assert(released == 4);
     }
     // BC7 is uploaded without conversion when textureCompressionBC is
     // available and expanded to RGBA8 otherwise. Exercise partial blocks too.

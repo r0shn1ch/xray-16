@@ -15,6 +15,15 @@ namespace xray::render::vulkan
 class DdsDecodeWorker
 {
 public:
+    // Bound the one speculative reader, GLI source copy and expanded pixels.
+    // BC1 -> RGBA8 and BC6H -> RGBA16F both expand by at most 8x. Reserve
+    // alignment and copy records for the decoder's largest DX10 cube array.
+    static constexpr size_t budget = 32u * 1024u * 1024u;
+    static constexpr size_t metadata = 2048u * 6u * 15u * (sizeof(VkBufferImageCopy) + 3u);
+    static_assert(budget > metadata);
+    static constexpr size_t max_input = (budget - metadata) / 10u;
+    static bool fits(size_t bytes) { return bytes && bytes <= max_input; }
+
     struct Job
     {
         std::string key;
@@ -45,10 +54,22 @@ public:
     bool submit(Job job)
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (state_ != State::Empty || !job.bytes || !job.size) return false;
+        if (state_ != State::Empty || !job.bytes || !fits(job.size)) return false;
         job_ = std::move(job);
         state_ = State::Queued;
         changed_.notify_one();
+        return true;
+    }
+
+    // A skipped optional binding must not stall a later visible request.
+    // Never wait on an unrelated decode. Release it once the worker is done.
+    bool discard_ready()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (state_ != State::Ready) return false;
+        result_ = {};
+        job_ = {};
+        state_ = State::Empty;
         return true;
     }
 

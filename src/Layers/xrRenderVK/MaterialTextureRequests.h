@@ -69,6 +69,11 @@ public:
         const auto it = aliases_.find(alias_key(name, atlas, linear));
         return it == aliases_.end() ? nullptr : &sources_[it->second];
     }
+    size_t index(const DdsSource& source) const
+    {
+        const auto it = unique_.find(source.job_key(generation_));
+        return it == unique_.end() ? sources_.size() : it->second;
+    }
     const std::vector<DdsSource>& sources() const { return sources_; }
     uint64_t generation() const { return generation_; }
 
