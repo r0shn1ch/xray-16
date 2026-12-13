@@ -5,6 +5,7 @@
 #include "FrameImagePool.h"
 #include "FsrMaskSources.h"
 #include "GBufferQueries.h"
+#include "OpaqueWorkerPools.h"
 
 #include <vulkan/vulkan.h>
 
@@ -74,6 +75,7 @@ struct FrameDispatch
     bool store_none{};
     PFN_vkCmdBeginQuery cmd_begin_query{};
     PFN_vkCmdEndQuery cmd_end_query{};
+    OpaquePoolDispatch opaque_pools{};
 };
 
 // Optional replacement-swapchain provider used by frame interpolation. The
@@ -176,6 +178,7 @@ struct FrameRecordingContext
     VkImageView prepass_color_view{};
     mutable bool prepass_color_written{};
     mutable bool gbuffer_query_started{};
+    OpaqueFramePools* opaque_pools{};
     VkBuffer* lighting_readback = nullptr;
     // Valid only while this frame is being recorded. Native-only recording
     // returns null; generated and asynchronous submissions resolve by buffer.
@@ -666,6 +669,7 @@ private:
     VkRenderPass m_distortion_pass = VK_NULL_HANDLE;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
     GBufferQueries m_gbuffer_queries;
+    std::array<OpaqueFramePools, FramesInFlight> m_opaque_pools;
     VkQueryPool m_timestamp_pool = VK_NULL_HANDLE;
     static constexpr uint32_t TimestampCount = 6;
     static constexpr uint32_t TimestampStride = TimestampCount + 2 * FrameRecordingContext::SampledPassCount;

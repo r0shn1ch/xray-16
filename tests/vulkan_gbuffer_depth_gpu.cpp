@@ -9,6 +9,7 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include "src/Layers/xrRenderVK/OpaqueWorkerPools.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -820,6 +821,54 @@ int main(int argc, char** argv) try
     command_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     command_info.commandBufferCount = 1;
     check(vkAllocateCommandBuffers(vk.device, &command_info, &vk.command));
+    {
+        const OpaquePoolDispatch dispatch{vkCreateCommandPool, vkDestroyCommandPool, vkResetCommandPool,
+            vkAllocateCommandBuffers, vkCreateDescriptorPool, vkDestroyDescriptorPool,
+            vkResetDescriptorPool, vkAllocateDescriptorSets};
+        VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT};
+        VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        info.bindingCount = 1;
+        info.pBindings = &binding;
+        VkDescriptorSetLayout layout{};
+        check(vkCreateDescriptorSetLayout(vk.device, &info, nullptr, &layout));
+        OpaqueFramePools pools;
+        for (uint32_t count : {1u, 2u, 1u})
+        {
+            pools.retire(vk.device, family, dispatch);
+            if (!pools.prepare(2)) throw std::runtime_error("worker preparation failed");
+            VkCommandBuffer secondary[2]{};
+            VkCommandBufferInheritanceInfo inheritance{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO};
+            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            begin.pInheritanceInfo = &inheritance;
+            for (uint32_t i = 0; i < 2; ++i)
+            {
+                auto* worker = pools.claim(i);
+                VkDescriptorPoolSize size{binding.descriptorType, count};
+                VkDescriptorSetLayout layouts[]{layout, layout};
+                VkDescriptorSet sets[2]{};
+                if (!worker || !worker->temporary_sets(&size, 1, layouts, count, sets) ||
+                    worker->temporary_sets(&size, 1, layouts, count, sets))
+                    throw std::runtime_error("invalid worker descriptor allocation");
+                secondary[i] = worker->command();
+                check(vkBeginCommandBuffer(secondary[i], &begin));
+                check(vkEndCommandBuffer(secondary[i]));
+            }
+            pools.seal();
+            begin.pInheritanceInfo = nullptr;
+            check(vkBeginCommandBuffer(vk.command, &begin));
+            vkCmdExecuteCommands(vk.command, 2, secondary);
+            check(vkEndCommandBuffer(vk.command));
+            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            submit.commandBufferCount = 1;
+            submit.pCommandBuffers = &vk.command;
+            check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+            check(vkQueueWaitIdle(vk.queue));
+            check(vkResetCommandBuffer(vk.command, 0));
+        }
+        pools.destroy();
+        vkDestroyDescriptorSetLayout(vk.device, layout, nullptr);
+    }
     VkBufferCreateInfo buffer_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     buffer_info.size = 5 * 4 * sizeof(float);
     buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;

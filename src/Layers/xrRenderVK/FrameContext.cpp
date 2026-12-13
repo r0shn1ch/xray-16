@@ -185,6 +185,14 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     XRAY_LOAD_DEVICE(destroy_command_pool, "vkDestroyCommandPool");
     XRAY_LOAD_DEVICE(allocate_command_buffers, "vkAllocateCommandBuffers");
     XRAY_LOAD_DEVICE(free_command_buffers, "vkFreeCommandBuffers");
+    dispatch.opaque_pools.create = dispatch.create_command_pool;
+    dispatch.opaque_pools.destroy = dispatch.destroy_command_pool;
+    dispatch.opaque_pools.allocate = dispatch.allocate_command_buffers;
+    XRAY_LOAD_DEVICE(opaque_pools.reset, "vkResetCommandPool");
+    XRAY_LOAD_DEVICE(opaque_pools.create_sets, "vkCreateDescriptorPool");
+    XRAY_LOAD_DEVICE(opaque_pools.destroy_sets, "vkDestroyDescriptorPool");
+    XRAY_LOAD_DEVICE(opaque_pools.reset_sets, "vkResetDescriptorPool");
+    XRAY_LOAD_DEVICE(opaque_pools.allocate_sets, "vkAllocateDescriptorSets");
     XRAY_LOAD_DEVICE(reset_command_buffer, "vkResetCommandBuffer");
     XRAY_LOAD_DEVICE(begin_command_buffer, "vkBeginCommandBuffer");
     XRAY_LOAD_DEVICE(cmd_begin_render_pass, "vkCmdBeginRenderPass");
@@ -2227,6 +2235,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         return false;
     }
     const auto frame_fence_end = Clock::now();
+    auto& opaque_pools = m_opaque_pools[m_current_frame];
+    opaque_pools.retire(m_device, m_queue_family, m_native_vk.opaque_pools);
     m_cpu_timing.fence_ms = std::chrono::duration<double, std::milli>(frame_fence_end - fence_begin).count();
     const uint32_t completed_image = m_completion_images[m_current_frame];
     // A slot is reused for later submissions. Forget its completed
@@ -2714,10 +2724,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         if (m_lighting_load_pass && lighting_overwrites_color_without_depth && interpass &&
             m_scene_depth_attached && !frame.pass_begin_probe && !frame.submission_graph)
             frame.prepass_color_view = m_scene_views[image_index];
+        frame.opaque_pools = &opaque_pools;
         prepass(frame, prepass_data);
+        frame.opaque_pools = nullptr;
         frame.prepass_color_written &= frame.prepass_color_view != VK_NULL_HANDLE;
         callback_context = frame;
     }
+    opaque_pools.seal();
     if (generated_frame_graph_groups)
     {
         if (graphics_continuation_pass == FrameSubmissionGraph::InvalidPass)
@@ -4387,6 +4400,7 @@ void FrameContext::destroy()
         if (m_timestamp_pool) m_vk.destroy_query_pool(m_device, m_timestamp_pool, nullptr);
         if (m_command_pool)
             m_vk.destroy_command_pool(m_device, m_command_pool, nullptr);
+        for (auto& pools : m_opaque_pools) pools.destroy();
         m_gbuffer_queries.destroy();
     }
     m_device = VK_NULL_HANDLE;

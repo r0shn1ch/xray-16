@@ -8,6 +8,7 @@
 #include <type_traits>
 #include <vector>
 #include <map>
+#include <thread>
 
 using namespace xray::render::vulkan;
 
@@ -187,8 +188,15 @@ void VKAPI_PTR destroy_semaphore(VkDevice, VkSemaphore, const VkAllocationCallba
 VkResult VKAPI_PTR fence(VkDevice, const VkFenceCreateInfo*, const VkAllocationCallbacks*, VkFence* out)
 { *out=handle<VkFence>(++next_handle); ++fences_created; return VK_SUCCESS; }
 void VKAPI_PTR destroy_fence(VkDevice, VkFence, const VkAllocationCallbacks*) { ++fences_destroyed; }
+bool fail_worker_wait{};
+unsigned worker_resets{};
+VkResult VKAPI_PTR reset_worker(VkDevice, VkCommandPool, VkCommandPoolResetFlags)
+{
+    ++worker_resets;
+    return VK_SUCCESS;
+}
 VkResult VKAPI_PTR wait_fences(VkDevice, uint32_t count, const VkFence* fences, VkBool32, uint64_t)
-{ assert(count == 1 && *fences); ++fence_waits; return VK_SUCCESS; }
+{ assert(count == 1 && *fences); ++fence_waits; return fail_worker_wait ? VK_ERROR_DEVICE_LOST : VK_SUCCESS; }
 VkResult VKAPI_PTR reset_fences(VkDevice, uint32_t count, const VkFence* fences)
 { assert(count == 1 && *fences); return VK_SUCCESS; }
 VkResult VKAPI_PTR acquire(VkDevice, VkSwapchainKHR chain, uint64_t, VkSemaphore semaphore, VkFence, uint32_t* index)
@@ -1397,6 +1405,49 @@ int main()
     const auto prior_idle = idle_calls;
     assert(frame.wait_for_submitted_frames(error));
     assert(fence_waits == prior_waits + FrameContext::FramesInFlight && idle_calls == prior_idle);
+    frame.destroy();
+
+    auto jobs = dispatch();
+    jobs.opaque_pools = {pool, destroy_pool, reset_worker, commands};
+    assert(frame.initialize(physical, device, surface, queue, 0, {640, 480}, jobs, error));
+    struct Record
+    {
+        OpaqueFramePools* pools{};
+        VkCommandBuffer command{};
+        unsigned count{};
+    } records[3]{};
+    const auto record_workers = [](const FrameRecordingContext& context, void* data)
+    {
+        auto& record = *static_cast<Record*>(data);
+        auto* pools = record.pools = context.opaque_pools;
+        assert(pools && !pools->claim(0) && pools->prepare(record.count));
+        assert(!pools->prepare(3) && !pools->claim(record.count));
+        OpaqueWorker* first{};
+        std::thread concurrent([&] { first = pools->claim(0); });
+        auto* second = pools->claim(0);
+        concurrent.join();
+        assert(bool(first) != bool(second));
+        auto* worker = first ? first : second;
+        assert(!worker->state().pipeline);
+        worker->state().pipeline = handle<VkPipeline>(1);
+        record.command = worker->command();
+        if (record.count == 2)
+        {
+            auto* other = pools->claim(1);
+            assert(other && other->command() != record.command && !other->state().pipeline);
+        }
+    };
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        records[i].count = i == 2 ? 1 : 2;
+        assert(frame.render_frame(clear, status, error, nullptr, nullptr, nullptr, nullptr, record_workers, &records[i]));
+        assert(records[i].pools && !records[i].pools->prepare(1));
+        assert(worker_resets == (i == 2 ? 2 : 0));
+    }
+    assert(records[0].command != records[1].command && records[0].command == records[2].command);
+    fail_worker_wait = true;
+    assert(!frame.render_frame(clear, status, error) && worker_resets == 2);
+    fail_worker_wait = false;
     frame.destroy();
     assert(swapchain_creates == swapchain_destroys && fences_created == fences_destroyed &&
         semaphores_created == semaphores_destroyed && query_creates == query_destroys && timestamp_writes >= 4);

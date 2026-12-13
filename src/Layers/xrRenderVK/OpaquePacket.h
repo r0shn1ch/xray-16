@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ScenePass.h"
+#include "OpaqueWorkerPools.h"
 #include <cassert>
 #include <cstring>
 #include <type_traits>
@@ -41,6 +42,12 @@ public:
 
     void replay(VkCommandBuffer command) const
     {
+        OpaqueReplayState state{};
+        replay(command, state);
+    }
+
+    void replay(VkCommandBuffer command, OpaqueReplayState& state) const
+    {
         if (!draws_) return;
         const auto& vk = dispatch_;
         constexpr auto graphics = VK_PIPELINE_BIND_POINT_GRAPHICS;
@@ -48,7 +55,10 @@ public:
             std::visit([&](const auto& op) {
                 using T = std::decay_t<decltype(op)>;
                 if constexpr (std::is_same_v<T, Pipeline>)
-                    vk.cmd_bind_pipeline(command, graphics, op.value);
+                {
+                    if (state.pipeline != op.value) vk.cmd_bind_pipeline(command, graphics, op.value);
+                    state.pipeline = op.value;
+                }
                 else if constexpr (std::is_same_v<T, VkViewport>)
                     vk.cmd_set_viewport(command, 0, 1, &op);
                 else if constexpr (std::is_same_v<T, VkRect2D>)
