@@ -3372,6 +3372,20 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     if (visibility) visibility->end(frame.command_buffer);
     frame.note_fsr_source(opacity < 0.f ? FsrMaskSource::Glass : FsrMaskSource::Water);
+    if (frame.fsr_mask_sources && !frame.reflection_capture && frame.fsr_mask_sources->capturing())
+    {
+        FsrMaskDraw draw(mvp, material);
+        draw.vertices = vertices;
+        draw.indices = indices.buffer;
+        draw.index_type = indices.type;
+        draw.first = first_index;
+        draw.count = index_count;
+        draw.base = vertex_base;
+        draw.auxiliary = water_sets_[frame.image_index];
+        draw.constants[16] = opacity;
+        draw.constants[17] = reflect_environment ? 1.f : 0.f;
+        frame.fsr_mask_sources->surface(draw);
+    }
     frame.mark_checkpoint(surface_pass, 1);
     ++draw_calls_;
     triangles_ += index_count / 3;

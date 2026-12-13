@@ -32,10 +32,12 @@ void FsrMaskPass::destroy()
 bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
     FrameImagePool& pool, const FrameImageSharing& sharing, VkFormat depth_format,
     const std::vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache,
-    std::string& error, VkDescriptorSetLayout particles, VkShaderModule particle_vertex)
+    std::string& error, VkDescriptorSetLayout particles, VkShaderModule particle_vertex,
+    VkDescriptorSetLayout water)
 {
     destroy();
-    if (!device || !get || !extent.width || !extent.height || !pool.initialized() || !material ||
+    composition_ = water != VK_NULL_HANDLE;
+    if ((composition_ && particles) || !device || !get || !extent.width || !extent.height || !pool.initialized() || !material ||
         depth.empty() || !depth_format || !!particles != !!particle_vertex ||
         std::any_of(depth.begin(), depth.end(), [](VkImageView view) { return !view; }))
     {
@@ -79,19 +81,21 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &color;
-    subpass.pDepthStencilAttachment = &depth_ref;
+    // Water uses the same sampled depth as its color pass. It can alias
+    // resolved depth, so never attach that image while sampling it.
+    subpass.pDepthStencilAttachment = composition_ ? nullptr : &depth_ref;
     VkRenderPassCreateInfo render{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    render.attachmentCount = 2;
+    render.attachmentCount = composition_ ? 1 : 2;
     render.pAttachments = attachments;
     render.subpassCount = 1;
     render.pSubpasses = &subpass;
     if (MASK_PROC(CreateRenderPass)(device, &render, nullptr, &pass_) != VK_SUCCESS)
         return fail("FSR mask render pass unavailable");
 
-    const VkDescriptorSetLayout sets[]{material, particles};
+    const VkDescriptorSetLayout sets[]{material, composition_ ? water : particles};
     const VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 128};
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layout.setLayoutCount = particles ? 2 : 1;
+    layout.setLayoutCount = sets[1] ? 2 : 1;
     layout.pSetLayouts = sets;
     layout.pushConstantRangeCount = 1;
     layout.pPushConstantRanges = &range;
@@ -101,8 +105,10 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     using namespace object_velocity_shaders;
     const ShaderModuleDispatch shaders{MASK_PROC(CreateShaderModule), MASK_PROC(DestroyShaderModule)};
     ShaderModule vertex, fragment;
-    if (!vertex.initialize(device, shaders, FsrParticleVertex, sizeof(FsrParticleVertex), error) ||
-        !fragment.initialize(device, shaders, FsrParticleFragment, sizeof(FsrParticleFragment), error))
+    if (!vertex.initialize(device, shaders, composition_ ? FsrSurfaceVertex : FsrParticleVertex,
+            composition_ ? sizeof(FsrSurfaceVertex) : sizeof(FsrParticleVertex), error) ||
+        !fragment.initialize(device, shaders, composition_ ? FsrSurfaceFragment : FsrParticleFragment,
+            composition_ ? sizeof(FsrSurfaceFragment) : sizeof(FsrParticleFragment), error))
     {
         destroy();
         return false;
@@ -110,7 +116,8 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     VkPipelineShaderStageCreateInfo stages[]{
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vertex.handle(), "main"},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fragment.handle(), "main"}};
-    const VkVertexInputBindingDescription binding{0, sizeof(ParticleSpriteVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    const VkVertexInputBindingDescription binding{0,
+        uint32_t(composition_ ? sizeof(LevelVertex) : sizeof(ParticleSpriteVertex)), VK_VERTEX_INPUT_RATE_VERTEX};
     const VkVertexInputAttributeDescription attributes[]{
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(ParticleSpriteVertex, position)},
         {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ParticleSpriteVertex, uv)},
@@ -118,7 +125,7 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     VkPipelineVertexInputStateCreateInfo inputs{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     inputs.vertexBindingDescriptionCount = 1;
     inputs.pVertexBindingDescriptions = &binding;
-    inputs.vertexAttributeDescriptionCount = 3;
+    inputs.vertexAttributeDescriptionCount = composition_ ? 1 : 3;
     inputs.pVertexAttributeDescriptions = attributes;
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -133,7 +140,7 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo test{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-    test.depthTestEnable = VK_TRUE;
+    test.depthTestEnable = !composition_;
     test.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
     VkPipelineColorBlendAttachmentState coverage{};
     coverage.blendEnable = VK_TRUE;
@@ -192,7 +199,7 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
         const VkImageView views[]{target.view, depth[i]};
         VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
         fb.renderPass = pass_;
-        fb.attachmentCount = 2;
+        fb.attachmentCount = render.attachmentCount;
         fb.pAttachments = views;
         fb.width = extent.width;
         fb.height = extent.height;
@@ -216,16 +223,16 @@ bool FsrMaskPass::record(VkCommandBuffer command, uint32_t index, const FsrMaskS
     info.pClearValues = &clear;
     begin_(command, &info, VK_SUBPASS_CONTENTS_INLINE);
     VkPipeline bound{};
-    for (const auto& draw : sources.particles())
+    for (const auto& draw : composition_ ? sources.surfaces() : sources.particles())
     {
         const auto pipeline = draw.indirect ? indirect_ : sprite_;
-        if (!pipeline || !draw.material || (draw.indirect ? !draw.particles :
-                !draw.vertices || !draw.indices || !draw.count))
+        if (!pipeline || !draw.material || ((composition_ || draw.indirect) && !draw.auxiliary) ||
+            (!draw.indirect && (!draw.vertices || !draw.indices || !draw.count)))
             continue;
         if (pipeline != bound)
             bind_pipeline_(command, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = pipeline);
-        const VkDescriptorSet sets[]{draw.material, draw.particles};
-        bind_sets_(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, draw.indirect ? 2 : 1, sets, 0, nullptr);
+        const VkDescriptorSet sets[]{draw.material, draw.auxiliary};
+        bind_sets_(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, draw.auxiliary ? 2 : 1, sets, 0, nullptr);
         push_(command, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
             sizeof(draw.constants), draw.constants.data());
         if (draw.indirect)

@@ -28,7 +28,9 @@ def generate(compiler):
             ('TransparentFragment', 'object_velocity.frag', 'frag',
                 ['-DXRAY_OBJECT_VELOCITY_CUTOUT', '-DXRAY_OBJECT_VELOCITY_TRANSPARENT']),
             ('FsrParticleVertex', 'fsr_particle.vert', 'vert', []),
-            ('FsrParticleFragment', 'fsr_particle.frag', 'frag', [])]:
+            ('FsrParticleFragment', 'fsr_particle.frag', 'frag', []),
+            ('FsrSurfaceVertex', 'fsr_surface.vert', 'vert', []),
+            ('FsrSurfaceFragment', 'fsr_surface.frag', 'frag', [])]:
             source = SHADERS / source_name
             output = Path(directory) / f'{name}.spv'
             if source_name.endswith('.hlsl'):

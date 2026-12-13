@@ -21,7 +21,7 @@ enum class FsrMaskSource : uint8_t
 struct FsrMaskDraw
 {
     std::array<float, 32> constants{};
-    VkDescriptorSet material{}, particles{};
+    VkDescriptorSet material{}, auxiliary{};
     VkBuffer vertices{}, indices{}, indirect{};
     VkDeviceSize indirect_offset{};
     uint32_t count{}, first{};
@@ -44,6 +44,7 @@ public:
         sources_ = 0;
         capture_ = capture;
         particles_.clear();
+        surfaces_.clear();
     }
 
     void include(FsrMaskSource source)
@@ -60,6 +61,13 @@ public:
     }
     const std::vector<FsrMaskDraw>& particles() const { return particles_; }
 
+    void surface(const FsrMaskDraw& draw)
+    {
+        if (capturing())
+            surfaces_.push_back(draw);
+    }
+    const std::vector<FsrMaskDraw>& surfaces() const { return surfaces_; }
+
     void seal() { collecting_ = false; }
     bool contains(FsrMaskSource source) const { return (sources_ & bit(source)) != 0; }
     bool reactive() const { return contains(FsrMaskSource::Particle) || contains(FsrMaskSource::Distortion); }
@@ -69,6 +77,6 @@ private:
     static constexpr uint32_t bit(FsrMaskSource source) { return 1u << static_cast<unsigned>(source); }
     uint32_t sources_{};
     bool collecting_{}, capture_{};
-    std::vector<FsrMaskDraw> particles_;
+    std::vector<FsrMaskDraw> particles_, surfaces_;
 };
 }

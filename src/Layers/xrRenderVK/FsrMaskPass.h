@@ -18,7 +18,8 @@ public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
         FrameImagePool& pool, const FrameImageSharing& sharing, VkFormat depth_format,
         const std::vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache,
-        std::string& error, VkDescriptorSetLayout particles = {}, VkShaderModule particle_vertex = {});
+        std::string& error, VkDescriptorSetLayout particles = {}, VkShaderModule particle_vertex = {},
+        VkDescriptorSetLayout water = {});
     void destroy();
     VkImage image(uint32_t index) const { return index < targets_.size() ? targets_[index].image : VK_NULL_HANDLE; }
     bool record(VkCommandBuffer command, uint32_t index, const FsrMaskSources& sources) const;
@@ -35,6 +36,7 @@ private:
     VkExtent2D extent_{};
     FrameImagePool* pool_{};
     std::vector<Target> targets_;
+    bool composition_{};
     VkRenderPass pass_{};
     VkPipelineLayout layout_{};
     VkPipeline sprite_{}, indirect_{};

@@ -111,7 +111,7 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
     if (!hud && !gbuffer && !frame.reflection_capture && frame.fsr_mask_sources && frame.fsr_mask_sources->capturing())
     {
         FsrMaskDraw draw(mvp, material);
-        draw.particles = bindings_.set(descriptor);
+        draw.auxiliary = bindings_.set(descriptor);
         draw.indirect = buffers.get(GpuParticleBuffers::DrawArguments).handle();
         draw.indirect_offset = VkDeviceSize(camera.bucket) * sizeof(VkDrawIndirectCommand);
         std::copy_n(constants + 32, 8, draw.constants.begin() + 16);
