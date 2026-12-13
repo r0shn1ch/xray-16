@@ -212,8 +212,8 @@ int main(int argc, char** argv)
     BufferResource depth_upload;
     FrameImagePool hiz_pool;
     HiZSampling hiz_sampling{fixture.device};
-    const VkDeviceSize command_bytes = sizeof(VkDrawIndexedIndirectCommand) * command_count * 2;
-    require(readback.initialize(fixture.device, command_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    const VkDeviceSize readback_bytes = second_packet + sizeof(uint32_t) + 2 * ClusterVisibility::CompactStride;
+    require(readback.initialize(fixture.device, readback_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             memory, buffers, error), error);
     const std::array<float, 3> clear_depths{1.f, 1.f, std::numeric_limits<float>::quiet_NaN()};
@@ -257,10 +257,10 @@ int main(int argc, char** argv)
     command_read.srcQueueFamilyIndex = command_read.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     command_read.buffer = visibility.command_buffer(frame.frame_index);
     command_read.offset = 0;
-    command_read.size = command_bytes;
+    command_read.size = readback_bytes;
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
         0, 0, nullptr, 1, &command_read, 0, nullptr);
-    const VkBufferCopy command_copy{0, 0, command_bytes};
+    const VkBufferCopy command_copy{0, 0, readback_bytes};
     vkCmdCopyBuffer(command, visibility.command_buffer(frame.frame_index), readback.handle(), 1, &command_copy);
     VkMemoryBarrier host_read{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     host_read.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -287,6 +287,31 @@ int main(int argc, char** argv)
     require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "repeated camera sample");
     std::array<VkDrawIndexedIndirectCommand, 8> commands{};
     require(readback.read(0, commands.data(), sizeof(commands), error), error);
+    const auto check_packets = [&] {
+        for (uint32_t i = 0; i < 2; ++i)
+        {
+            const auto offset = i ? second_packet : first_packet;
+            uint32_t count{};
+            require(readback.read(offset, &count, sizeof(count), error), error);
+            uint32_t expected = 0, seen = 0;
+            for (uint32_t j = 0; j < 2; ++j)
+                expected += commands[2 * i + j].indexCount != 0;
+            require(count == expected, "compact count mismatched source range");
+            for (uint32_t j = 0; j < count; ++j)
+            {
+                VkDrawIndexedIndirectCommand draw{};
+                uint32_t source{};
+                const auto entry = offset + sizeof(count) + j * ClusterVisibility::CompactStride;
+                require(readback.read(entry, &draw, sizeof(draw), error) &&
+                    readback.read(entry + sizeof(draw), &source, sizeof(source), error), error);
+                require(source / 2 == i && !(seen & (1u << source)) &&
+                    draw.indexCount && std::memcmp(&draw, &commands[source], sizeof(draw)) == 0,
+                    "compact draw lost its source cluster or changed material ranges");
+                seen |= 1u << source;
+            }
+        }
+    };
+    check_packets();
     require(same_command(commands[0], 3, 1, 104, 3) &&
             same_command(commands[1], 0, 0, 120, 3) &&
             same_command(commands[2], 3, 1, 204, 7) &&
@@ -339,6 +364,26 @@ int main(int argc, char** argv)
             same_command(commands[2], 3, 1, 204, 7) &&
             same_command(commands[3], 0, 0, 220, 7),
         "local-shadow culling did not refresh both progressive-window command ranges");
+
+    float wide[16];
+    std::memcpy(wide, identity, sizeof(wide));
+    wide[0] = .125f;
+    require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
+            vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "full packet reset failed");
+    require(visibility.record(frame, wide, sun_mvp, camera, 60.f, 64, error), error);
+    command_read.offset = 0;
+    command_read.size = readback_bytes;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 0, nullptr, 1, &command_read, 0, nullptr);
+    vkCmdCopyBuffer(command, visibility.command_buffer(frame.frame_index), readback.handle(), 1, &command_copy);
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+        0, 1, &host_read, 0, nullptr, 0, nullptr);
+    require(vkEndCommandBuffer(command) == VK_SUCCESS && vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+        vkQueueWaitIdle(queue) == VK_SUCCESS, "full packet dispatch failed");
+    require(readback.read(0, commands.data(), sizeof(commands), error), error);
+    require(commands[0].indexCount && commands[1].indexCount && commands[2].indexCount && commands[3].indexCount,
+        "wide view did not fill both packets");
+    check_packets();
 
     // A 65x65 source yields a 32x32 base. At mip 2 the first cluster spans
     // columns 3 through 5. A clear texel in column 4 must prevent occlusion.
@@ -418,7 +463,7 @@ int main(int argc, char** argv)
             identity, hiz_image, truncated ? truncated_hiz.view : hiz_sampling.view,
             hiz_sampling.sampler, &hiz_sharing, truncated ? 1u : hiz_levels, true), error);
         command_read.offset = 0;
-        command_read.size = command_bytes;
+        command_read.size = readback_bytes;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
             0, 0, nullptr, 1, &command_read, 0, nullptr);
         vkCmdCopyBuffer(command, visibility.command_buffer(frame.frame_index), readback.handle(), 1, &command_copy);
@@ -428,6 +473,7 @@ int main(int argc, char** argv)
                 vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
                 vkQueueWaitIdle(queue) == VK_SUCCESS, "Cluster DAG Hi-Z dispatch did not complete");
         require(readback.read(0, commands.data(), sizeof(commands), error), error);
+        check_packets();
         if (!same_command(commands[0], first_frame ? 0 : 3, first_frame ? 0 : 1, 104, 3))
         {
             std::cerr << "Unexpected visibility in Hi-Z scenario " << static_cast<int>(scenario) << '\n';

@@ -213,7 +213,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     const VkDeviceSize view_bytes = command_bytes / 2;
     const auto max_faces = (std::min)(VkDeviceSize(LocalShadowFaces), max_storage_buffer_range / view_bytes - 1);
     VkDeviceSize compact_bytes = 0;
-    count_limit_ = count_limit;
+    count_limit_ = (std::min)(count_limit, MaxDispatchGroupsX * LocalSize);
     for (size_t i = 0; i < spans_.size(); ++i)
     {
         auto& span = spans_[i];
@@ -371,7 +371,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
 
 bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set, const float (&mvp)[16],
     const float (&camera)[3], float projection_scale, uint32_t output_view, std::string& error,
-    VkExtent2D hiz_source_extent, bool orthographic) const
+    VkExtent2D hiz_source_extent, bool orthographic, VkDeviceSize compact_base) const
 {
     if (!command || !set || !std::isfinite(projection_scale) || projection_scale <= 0.f)
     {
@@ -390,9 +390,12 @@ bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set
             error = "Cluster DAG culling span is outside packed metadata";
             return false;
         }
+        const bool compact = compact_base && span.compact_offset != VK_WHOLE_SIZE;
+        auto packet = compact ? compact_base + span.compact_offset : 0;
         for (uint32_t chunk = 0; chunk < span.cluster_count;)
         {
-            const uint32_t chunk_count = std::min(span.cluster_count - chunk, MaxDispatchGroupsX * LocalSize);
+            const uint32_t chunk_count = std::min(span.cluster_count - chunk,
+                compact ? count_limit_ : MaxDispatchGroupsX * LocalSize);
             PushConstants push{};
             std::copy_n(mvp, 16, push.mvp);
             std::copy_n(camera, 3, push.camera_projection_scale);
@@ -409,6 +412,15 @@ bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set
             std::memcpy(&target_bits, &TargetErrorPixels, sizeof(target_bits));
             push.quality[0] = target_bits;
             push.quality[1] = chunk;
+            if (compact)
+            {
+                push.ranges[2] += chunk;
+                push.ranges[3] = chunk_count;
+                push.draw[0] += chunk;
+                push.draw[3] = uint32_t(packet / sizeof(uint32_t));
+                push.quality[1] = 0;
+                packet += sizeof(uint32_t) + CompactStride * chunk_count;
+            }
             push.quality[2] = hiz_source_extent.width;
             push.quality[3] = hiz_source_extent.height;
             push_constants_(command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
@@ -547,7 +559,7 @@ bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (
     const auto cull = graph.add_checked_command_pass("cluster DAG camera and sun culling",
         [&, use_hiz](VkCommandBuffer command, std::string& record_error) {
         if (!record_view(command, sets_[frame.frame_index], camera_mvp, camera,
-                projection_scale, 0, record_error, use_hiz ? frame.extent : VkExtent2D{}) ||
+                projection_scale, 0, record_error, use_hiz ? frame.extent : VkExtent2D{}, false, compact_base) ||
             !record_view(command, sets_[frame.frame_index], sun_mvp, camera,
                 shadow_projection_scale, 1, record_error, {}, orthographic_scale > 0.f))
             return false;

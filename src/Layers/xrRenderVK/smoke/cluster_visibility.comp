@@ -37,9 +37,9 @@ layout(set = 0, binding = 1, std430) readonly buffer Clusters
     Cluster values[];
 } clusters;
 
-layout(set = 0, binding = 2, std430) writeonly buffer DrawCommands
+layout(set = 0, binding = 2, std430) buffer DrawCommands
 {
-    DrawIndexedIndirectCommand values[];
+    uint words[];
 } commands;
 layout(set = 0, binding = 3) uniform sampler2D previous_hiz;
 layout(set = 0, binding = 4, std140) uniform PreviousViewProjection
@@ -53,7 +53,7 @@ layout(push_constant) uniform PushConstants
     vec4 cameraProjectionScale;
     // group first/count, cluster first/count
     uvec4 ranges;
-    // output first, first index base, vertex base, orthographic LOD
+    // output first, first index base, vertex base, 0 perspective / 1 orthographic / >1 packet word offset
     uvec4 draw;
     // target error bit pattern, chunk base, reserved
     uvec4 quality;
@@ -65,7 +65,7 @@ float projectedError(ClusterGroup group)
     if (isnan(error) || isinf(error) || error < 0.0)
         return 3.402823e+38;
 
-    if (pc.draw.w != 0u)
+    if (pc.draw.w == 1u)
         return error * pc.cameraProjectionScale.w;
 
     vec3 delta = group.bounds.xyz - pc.cameraProjectionScale.xyz;
@@ -190,12 +190,21 @@ bool occludedByPreviousDepth(vec4 sphere)
     return min(previous_nearest, current_nearest) > farthest_occluder + 0.002;
 }
 
+void storeCommand(uint offset, DrawIndexedIndirectCommand command)
+{
+    commands.words[offset] = command.indexCount;
+    commands.words[offset + 1u] = command.instanceCount;
+    commands.words[offset + 2u] = command.firstIndex;
+    commands.words[offset + 3u] = uint(command.vertexOffset);
+    commands.words[offset + 4u] = command.firstInstance;
+}
+
 void main()
 {
     if (pc.quality.y >= pc.ranges.w || gl_GlobalInvocationID.x >= pc.ranges.w - pc.quality.y)
         return;
     uint localIndex = gl_GlobalInvocationID.x + pc.quality.y;
-    uint outputCapacity = uint(commands.values.length());
+    uint outputCapacity = uint(commands.words.length()) / 5u;
     if (pc.draw.x >= outputCapacity || localIndex >= outputCapacity - pc.draw.x)
         return;
 
@@ -203,7 +212,7 @@ void main()
     uint clusterCapacity = uint(clusters.values.length());
     if (pc.ranges.z >= clusterCapacity || localIndex >= clusterCapacity - pc.ranges.z)
     {
-        commands.values[pc.draw.x + localIndex] = command;
+        storeCommand(5u * (pc.draw.x + localIndex), command);
         return;
     }
     float targetErrorPixels = uintBitsToFloat(pc.quality.x);
@@ -232,5 +241,20 @@ void main()
     command.indexCount = selected ? uint(max(cluster.data.w, 0)) : 0u;
     command.instanceCount = selected ? 1u : 0u;
     command.firstIndex = pc.draw.y + uint(max(cluster.data.z, 0));
-    commands.values[pc.draw.x + localIndex] = command;
+    storeCommand(5u * (pc.draw.x + localIndex), command);
+
+    // Keep the original camera range intact for visibility and velocity consumers.
+    uint packet = pc.draw.w;
+    if (packet <= 1u || command.indexCount == 0u)
+        return;
+    uint capacity = uint(commands.words.length());
+    if (packet >= capacity || pc.ranges.w > (capacity - packet - 1u) / 6u)
+        return;
+    uint destination = atomicAdd(commands.words[packet], 1u);
+    if (destination < pc.ranges.w)
+    {
+        uint offset = packet + 1u + 6u * destination;
+        storeCommand(offset, command);
+        commands.words[offset + 5u] = pc.ranges.z + localIndex;
+    }
 }

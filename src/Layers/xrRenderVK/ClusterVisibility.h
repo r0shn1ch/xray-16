@@ -115,7 +115,8 @@ private:
     static_assert(sizeof(PushConstants) == 128);
     bool record_view(VkCommandBuffer command, VkDescriptorSet set, const float (&mvp)[16],
         const float (&camera)[3], float projection_scale, uint32_t output_view,
-        std::string& error, VkExtent2D hiz_source_extent = {}, bool orthographic = false) const;
+        std::string& error, VkExtent2D hiz_source_extent = {}, bool orthographic = false,
+        VkDeviceSize compact_base = 0) const;
 
     VkDevice device_{};
     BufferResource groups_, clusters_;
