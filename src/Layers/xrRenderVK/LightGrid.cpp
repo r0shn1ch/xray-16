@@ -162,7 +162,7 @@ bool LightGrid::read_counters(uint32_t slot, uint32_t index, Counters& counters,
 }
 
 bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<LocalLightUniform> &lights,
-                        const std::vector<VkRect2D> &scissors, std::string &error, bool sample)
+                        const std::vector<VkRect2D> &scissors, std::string &error, bool sample, LightGridDepth depth)
 {
     if (frame.image_index >= images_.size() || lights.size() != scissors.size())
     {
@@ -205,7 +205,8 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     data.shape[1] = frame.extent.height;
     data.shape[2] = tiles_x;
     data.shape[3] = image.count;
-    const VkDeviceSize tile_bytes = VkDeviceSize(tiles_x) * tiles_y * 2 * sizeof(uint32_t);
+    data.depth = depth;
+    const VkDeviceSize tile_bytes = VkDeviceSize(tiles_x) * tiles_y * depth.layers() * 2 * sizeof(uint32_t);
     constexpr uint32_t group_size = XRAY_VK_LIGHT_GRID_GROUP_SIZE;
     const uint32_t groups_x = (tiles_x + group_size - 1) / group_size;
     const uint32_t groups_y = (tiles_y + group_size - 1) / group_size;

@@ -30,7 +30,8 @@ class LightGrid
                     PFN_vkCmdPipelineBarrier barrier, std::string &error,
                     VkRenderPass color_lighting_pass = VK_NULL_HANDLE, bool profile = false);
     bool prepare(const FrameRecordingContext &frame, const std::vector<LocalLightUniform> &lights,
-                 const std::vector<VkRect2D> &scissors, std::string &error, bool sample = false);
+                 const std::vector<VkRect2D> &scissors, std::string &error, bool sample = false,
+                 LightGridDepth depth = {});
     bool record(const FrameRecordingContext &frame, VkDescriptorSet gbuffer) const;
     bool contains(uint32_t image, uint32_t light) const;
     uint32_t count(uint32_t image) const;

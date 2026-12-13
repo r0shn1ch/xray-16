@@ -40,18 +40,30 @@ layout(location = 0) out vec4 color;
 void main()
 {
     uvec2 pixel = uvec2(gl_FragCoord.xy), tile = pixel / XRAY_VK_LIGHT_TILE_SIZE;
-    uvec2 mask = tiles.masks[tile.y * data.shape.z + tile.x];
-    if ((mask.x | mask.y) == 0u)
-        discard;
+    uint layers = data.splits.w == 4.0 ? 4u : 1u;
+    uint base = (tile.y * data.shape.z + tile.x) * layers;
 #ifdef GRID_PROFILE
-    uint candidates = bitCount(mask.x) + bitCount(mask.y);
     if (all(equal(pixel % XRAY_VK_LIGHT_TILE_SIZE, uvec2(0))))
     {
-        atomicAdd(counters.occupied, 1u);
-        atomicAdd(counters.entries, candidates);
+        for (uint z = 0u; z < layers; ++z)
+        {
+            uvec2 cell = tiles.masks[base + z];
+            if ((cell.x | cell.y) != 0u)
+            {
+                atomicAdd(counters.occupied, 1u);
+                atomicAdd(counters.entries, uint(bitCount(cell.x) + bitCount(cell.y)));
+            }
+        }
     }
     uint contributing = 0u;
 #endif
+    uvec2 mask = uvec2(0);
+    if (layers == 1u)
+    {
+        mask = tiles.masks[base];
+        if ((mask.x | mask.y) == 0u)
+            discard;
+    }
     ivec2 p = ivec2(pixel);
     float depth = texelFetch(depth_buffer, p, 0).r;
     if (depth >= .99999)
@@ -60,6 +72,16 @@ void main()
     vec4 clip = vec4(uv.x * 2 - 1, 1 - uv.y * 2, depth, 1);
     vec4 wp = data.inverse_vp * clip;
     vec3 world = wp.xyz / max(abs(wp.w), 1e-6) * sign(wp.w);
+    if (layers > 1u)
+    {
+        float camera_depth = dot(data.depth_plane, vec4(world, 1));
+        mask = tiles.masks[base + grid_layer(camera_depth, data.splits)];
+        if ((mask.x | mask.y) == 0u)
+            discard;
+    }
+#ifdef GRID_PROFILE
+    uint candidates = uint(bitCount(mask.x) + bitCount(mask.y));
+#endif
     float fog_visibility = clamp(dot(vec4(world, 1.0), shadow.fog_plane), 0.0, 1.0);
     if (fog_visibility <= 0.0)
         discard;

@@ -275,7 +275,7 @@ int main(int argc, char** argv)
     lights[0].color_type[0] = 1;
     lights[1].color_type[1] = 1;
     lights[2].shadow_params[2] = 1;
-    for (unsigned frame = 0; frame < 7; ++frame)
+    for (unsigned frame = 0; frame < 9; ++frame)
     {
         SunShadowUniform weather{};
         if (frame == 1)
@@ -358,7 +358,11 @@ int main(int argc, char** argv)
         const bool profile = enabled.fragmentStoresAndAtomics && frame >= 4;
         VkBuffer diagnostic{};
         context.lighting_readback = &diagnostic;
-        if (!grid.prepare(context, lights, rectangles, error, profile))
+        // The visible world plane is at z=.5. Exercise two different
+        // layer choices, including an exact split, with identical lighting.
+        const auto depth = frame < 7 ? LightGridDepth{} :
+            LightGridDepth::make({0, 0, frame == 7 ? -3.5f : -15.5f}, {0, 0, 1}, 1.f, 256.f);
+        if (!grid.prepare(context, lights, rectangles, error, profile, depth))
         {
             std::cerr << "light grid prepare failed frame=" << frame << ": " << error << '\n';
             return 1;
@@ -410,8 +414,16 @@ int main(int argc, char** argv)
         assert(grid.read_counters(0, 0, counts, error) == profile);
         if (profile)
         {
-            assert(counts.occupied == 2 && counts.entries == (split_grid ? 64 : 128));
-            assert(counts.tested == counts.entries * 16 && counts.contributing == counts.tested / (frame == 6 ? 2 : 1));
+            if (frame < 7)
+            {
+                assert(counts.occupied == 2 && counts.entries == (split_grid ? 64 : 128));
+                assert(counts.tested == counts.entries * 16 && counts.contributing == counts.tested / (frame == 6 ? 2 : 1));
+            }
+            else
+            {
+                assert(counts.occupied == 6 && counts.entries == 96);
+                assert(counts.tested == 512 && counts.contributing == 512);
+            }
             assert(!grid.read_counters(0, 0, counts, error));
         }
         float pixels[32][4]{};
@@ -425,7 +437,7 @@ int main(int argc, char** argv)
             const float fog = frame == 1 ? .35f + .1f * world_x : 1.f;
             const unsigned light_channel = (full_grid && !split_grid) || left ? 0 : 1;
             const float albedo = light_channel == 0 ? .25f : .4f;
-            const float intensity = full_grid ? (frame == 6 ? .16f : split_grid ? .32f : .64f) : left && frame == 1 ? .5f : 1.f;
+            const float intensity = full_grid ? (frame >= 6 ? .16f : split_grid ? .32f : .64f) : left && frame == 1 ? .5f : 1.f;
             const float value = albedo * intensity * (1.f - d2 / 25.f) * 1.5f / std::sqrt(d2) * fog;
             for (unsigned channel = 0; channel < 3; ++channel)
             {

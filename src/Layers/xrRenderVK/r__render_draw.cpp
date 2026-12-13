@@ -759,8 +759,17 @@ void VulkanGameDevice::prepare_light_grid(const FrameRecordingContext &frame, vo
         owner.light_grid_.discard_frame(frame.image_index);
         return;
     }
+    LightGridDepth depth{};
+    const auto& projection = Device.mProject;
+    if (projection._34 == 1.f && projection._44 == 0.f && projection._33 > 1.f && projection._43 < 0.f)
+    {
+        const auto& eye = Device.vCameraPosition;
+        const auto& forward = Device.vCameraDirection;
+        depth = LightGridDepth::make({eye.x, eye.y, eye.z}, {forward.x, forward.y, forward.z},
+            -projection._43 / projection._33, -projection._43 / (projection._33 - 1.f));
+    }
     if (!owner.light_grid_.prepare(frame, owner.local_uniforms_, owner.local_scissors_, owner.model_error_,
-            vulkan_detailed_diagnostics() && vulkan_diagnostic_sample(Device.dwFrame)))
+            vulkan_detailed_diagnostics() && vulkan_diagnostic_sample(Device.dwFrame), depth))
     {
         owner.light_grid_.discard_frame(frame.image_index);
         if (Device.dwFrame % 300 == 0)
