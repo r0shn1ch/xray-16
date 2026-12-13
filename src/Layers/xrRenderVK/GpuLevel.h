@@ -188,6 +188,8 @@ class GpuLevel
     bool detail_ground_source(uint32_t frame_index, DetailGroundSource& source, std::string& error) const;
     bool record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error,
         float wind_amplitude = 0.f) const;
+    void collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
+        std::vector<size_t>& indices) const;
     void prepare_details(const Fvector &camera_position, float max_distance = 40.f);
     bool record_details(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
     bool prepare_transparent_details(const FrameRecordingContext &frame, const float (&mvp)[16],

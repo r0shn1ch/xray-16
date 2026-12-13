@@ -2,6 +2,7 @@
 #include "src/Layers/xrRenderVK/LevelHierarchyBounds.h"
 #include "src/Layers/xrRenderVK/HiZExclusions.h"
 #include "src/Layers/xrRenderVK/ShadowStability.h"
+#include "src/Layers/xrRenderVK/DetailShadowCells.h"
 
 #include <cassert>
 
@@ -105,6 +106,12 @@ int main()
     assert(SunShadowReceivers(nullptr, sun_along_x, 32).visible(1.f, 0.f, 1.f, .1f));
     assert(!receivers.visible_box({1.f, 0.f, 1.f}, {.1f, .1f, .1f}));
     assert(receivers.visible_box({1.f, 0.f, 1.f}, {1.4f, .1f, .1f}));
+    const std::array<float, 4> detail_range{0, 0, 0, 10};
+    assert(DetailShadowCell::bounds(-2, 0, 0, 1, .2f).casts_into(detail_range, &receivers));
+    assert(!DetailShadowCell::bounds(2, 0, 0, 1, .2f).casts_into(detail_range, &receivers));
+    assert(!DetailShadowCell::bounds(-20, 0, 0, 1, .2f).casts_into(detail_range, &receivers));
+    assert(!DetailShadowCell::bounds(-2, 0, 5, 1, .2f).casts_into(detail_range, &receivers));
+    assert(DetailShadowCell::bounds(-2, 0, 1, 1, .5f).casts_into(detail_range, &receivers));
     const SunShadowReceivers raster_receivers(scaled_projection, sun_along_x, 1024);
     const auto raster = raster_receivers.raster_bounds(sun_along_x, 1024);
     assert(raster[0] >= 480 && raster[0] <= 484 && raster[2] == 1024);

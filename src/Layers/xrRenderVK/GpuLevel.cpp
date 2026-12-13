@@ -20,6 +20,7 @@
 #include "SlidingWindows.h"
 #include "ModelTessellation.h"
 #include "ShadowStability.h"
+#include "DetailShadowCells.h"
 #include "xrEngine/device.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
@@ -2707,9 +2708,41 @@ uint32_t detail_random(uint32_t value)
 }
 } // namespace
 
+void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
+    std::vector<size_t>& indices) const
+{
+    indices.clear();
+    auto range = detail_generation_camera_;
+    range[3] = std::min(range[3], distance);
+    if (!(range[3] > 0.f) || details_.cells.empty()) return;
+    if (detail_interaction_ && !detail_interaction_failed_) wind += 1.25f;
+    std::array<float, 63> reach{};
+    for (size_t i = 0; i < std::min(reach.size(), detail_meshes_.size()); ++i)
+    {
+        const auto& mesh = detail_meshes_[i];
+        reach[i] = detail_wind_radius(mesh.detail_radius, mesh.detail_wind_extent, wind) *
+            details_.prototypes[i].placement_scale_range()[1];
+    }
+    // Both placement paths register resident slots before any camera frustum culling.
+    for (const auto& entry : detail_cache_)
+    {
+        const auto index = entry.first;
+        const auto& cell = details_.cells[index];
+        float radius = 0.f;
+        for (auto id : cell.ids)
+            if (id < reach.size()) radius = std::max(radius, reach[id]);
+        if (!(radius > 0.f)) continue;
+        const auto bounds = DetailShadowCell::bounds(int(index % details_.width) - details_.offset_x,
+            int(index / details_.width) - details_.offset_z, cell.ground, cell.height, radius);
+        if (bounds.casts_into(range, receivers)) indices.push_back(index);
+    }
+    std::sort(indices.begin(), indices.end());
+}
+
 void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
 {
     visible_details_.clear();
+    detail_generation_camera_ = {};
     detail_generation_params_ = {};
     detail_ground_cell_count_ = 0;
     if (details_.cells.empty() || !g_pGameLevel || !std::isfinite(camera.x) || !std::isfinite(camera.y) ||
