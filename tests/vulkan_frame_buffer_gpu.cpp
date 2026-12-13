@@ -120,22 +120,48 @@ int main(int argc, char** argv)
     FrameImageGraph graph;
     FrameImageGraph::BufferResource source, destination, filled, copied;
     std::string error;
-    if (!graph.import_buffer(vk.source, 0, 64, BufferUse::Undefined, source, error) ||
-        !graph.import_buffer(vk.destination, 0, 64, BufferUse::Undefined, destination, error))
+    FrameImageGraph::BufferResource second, second_destination;
+    constexpr auto usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    if (!graph.declare_buffer(64, usage, source, error) || !graph.declare_buffer(64, usage, second, error) ||
+        !graph.allow_reuse(source) || !graph.allow_reuse(second) ||
+        !graph.import_buffer(vk.destination, 0, 32, BufferUse::Undefined, destination, error) ||
+        !graph.import_buffer(vk.destination, 32, 32, BufferUse::Undefined, second_destination, error))
         throw std::runtime_error(error);
     const auto readback = graph.add_pass("host readback", {});
     const auto copy = graph.add_pass("copy", [&] {
-        VkBufferCopy region{0, 0, 64};
-        vkCmdCopyBuffer(vk.command, vk.source, vk.destination, 1, &region);
+        VkBufferCopy region{0, 0, 32};
+        vkCmdCopyBuffer(vk.command, graph.buffer_handle(source), vk.destination, 1, &region);
     });
     const auto fill = graph.add_pass("fill", [&] {
-        vkCmdFillBuffer(vk.command, vk.source, 0, 64, 0x1234abcd);
+        vkCmdFillBuffer(vk.command, graph.buffer_handle(source), 0, 64, 0x1234abcd);
     });
     if (!graph.write_buffer(fill, source, BufferUse::TransferDestination, filled, error) ||
         !graph.read_buffer(copy, filled, BufferUse::TransferSource, error) ||
         !graph.write_buffer(copy, destination, BufferUse::TransferDestination, copied, error) ||
         !graph.read_buffer(readback, copied, BufferUse::HostRead, error))
         throw std::runtime_error(error);
+    const auto overwrite = graph.add_pass("new owner", [&] {
+        vkCmdFillBuffer(vk.command, graph.buffer_handle(second), 0, 64, 0x5678ef01);
+    });
+    const auto copy_second = graph.add_pass("copy new owner", [&] {
+        VkBufferCopy region{32, 32, 32};
+        vkCmdCopyBuffer(vk.command, graph.buffer_handle(second), vk.destination, 1, &region);
+    });
+    unsigned allocations = 0;
+    if (!graph.depends_on(overwrite, copy, error) ||
+        !graph.write_buffer(overwrite, second, BufferUse::TransferDestination, second, error) ||
+        !graph.read_buffer(copy_second, second, BufferUse::TransferSource, error) ||
+        !graph.write_buffer(copy_second, second_destination, BufferUse::TransferDestination, second_destination, error) ||
+        !graph.read_buffer(readback, second_destination, BufferUse::HostRead, error) ||
+        !graph.materialize_buffers([&](const auto&, auto& physical, auto&) {
+            ++allocations;
+            physical.handle = vk.source;
+            physical.owner = std::shared_ptr<void>(&vk, [](void*) {});
+            return true;
+        }, error))
+        throw std::runtime_error(error);
+    if (allocations != 1 || graph.buffer_handle(second) != graph.buffer_handle(source))
+        throw std::runtime_error("expected one physical buffer");
     ImageStateTracker empty_states;
     if (!graph.execute(vk.command, empty_states, {vkCmdPipelineBarrier}, error))
         throw std::runtime_error(error);
@@ -149,6 +175,6 @@ int main(int argc, char** argv)
     check(vkMapMemory(vk.device, vk.destination_memory, 0, 64, 0, &mapped));
     const auto* words = static_cast<const uint32_t*>(mapped);
     for (uint32_t i = 0; i < 16; ++i)
-        if (words[i] != 0x1234abcd) throw std::runtime_error("buffer graph copied incorrect data");
+        if (words[i] != (i < 8 ? 0x1234abcdu : 0x5678ef01u)) throw std::runtime_error("buffer graph copied incorrect data");
     vkUnmapMemory(vk.device, vk.destination_memory);
 }

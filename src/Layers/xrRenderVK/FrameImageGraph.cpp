@@ -180,6 +180,8 @@ bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDevi
     {
         if (existing.buffer != buffer)
             continue;
+        if (existing.shared_slot)
+        { error = "Frame image graph: a reused buffer cannot be imported"; return false; }
         if (existing.nvrhi_buffer && native_buffer && existing.nvrhi_buffer != native_buffer)
         { error = "Frame image graph: conflicting NVRHI handles for buffer"; return false; }
         if (existing.nvrhi_buffer) native_buffer = existing.nvrhi_buffer;
@@ -256,6 +258,7 @@ bool FrameImageGraph::allocate_buffers(const AllocateBuffer& allocate,
         const Buffer& buffer = m_buffers[index];
         if (buffer.buffer || lifetimes.buffers[index].first_use == framegraph::INVALID_INDEX)
             continue;
+        if (lifetimes.buffers[index].slot != index) continue;
         TransientBuffer physical;
         if (!allocate || !try_allocate_transient([&] {
                 return allocate(buffer.transient_description, physical, error);
@@ -274,6 +277,16 @@ bool FrameImageGraph::allocate_buffers(const AllocateBuffer& allocate,
         }
         allocations.emplace_back(index, std::move(physical));
     }
+    for (size_t i = 0; i < m_buffers.size(); ++i)
+    {
+        const auto slot = lifetimes.buffers[i].slot;
+        if (slot == framegraph::INVALID_INDEX || slot == i || m_buffers[i].buffer) continue;
+        const auto owner = std::find_if(allocations.begin(), allocations.end(),
+            [slot](const auto& entry) { return entry.first == slot; });
+        if (owner == allocations.end())
+        { error = "Frame image graph: missing planned buffer owner"; return false; }
+        allocations.push_back({i, owner->second});
+    }
     return true;
 }
 
@@ -288,7 +301,11 @@ void FrameImageGraph::bind_buffers(PendingBuffers& allocations, const ResourceLi
         buffer.sharing_mode = physical.sharing_mode;
         buffer.sharing_queue_families = std::move(physical.queue_families);
         buffer.allocation = std::move(physical.owner);
-        buffer.initial_queue = m_passes[lifetimes.pass_order[lifetimes.buffers[pending.first].first_use]].queue;
+        const auto& interval = lifetimes.buffers[pending.first];
+        buffer.initial_queue = m_passes[lifetimes.pass_order[lifetimes.buffers[interval.slot].first_use]].queue;
+        buffer.predecessor = interval.predecessor;
+        if (buffer.predecessor != framegraph::INVALID_INDEX)
+            buffer.shared_slot = m_buffers[buffer.predecessor].shared_slot = true;
     }
 }
 
@@ -324,6 +341,8 @@ void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirem
             buffer.buffer = VK_NULL_HANDLE;
             buffer.nvrhi_buffer = nullptr;
             buffer.allocation.reset();
+            buffer.predecessor = framegraph::INVALID_INDEX;
+            buffer.shared_slot = false;
         }
     for (auto& image : m_images)
         if (std::find(retired_images.begin(), retired_images.end(), image.image) != retired_images.end())
@@ -338,6 +357,7 @@ void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirem
 bool FrameImageGraph::valid_buffer(Pass pass, BufferResource resource, std::string& error) const
 {
     if (pass >= m_passes.size() || resource.generation != generation_ || resource.index >= m_buffers.size() ||
+        m_buffers[resource.index].shared_slot ||
         resource.version >= m_buffers[resource.index].versions.size())
     {
         error = "Frame image graph: invalid pass or buffer version";
@@ -1087,6 +1107,26 @@ bool FrameImageGraph::build_pass_graph(std::vector<std::set<Pass>>& edges,
     for (const Buffer& buffer : m_buffers)
         if (!graph.add_versions(buffer.versions))
         { error = "Frame image graph: invalid buffer version dependency"; return false; }
+    // Fix the chosen handoff order before adding hazards for imported aliases.
+    // In particular, declaration order need not match execution order.
+    const auto handoffs = [&](const auto& resources)
+    {
+        for (const auto& next : resources)
+        {
+            if (next.predecessor == framegraph::INVALID_INDEX) continue;
+            const auto first = next.versions[1].producer;
+            for (const auto& version : resources[next.predecessor].versions)
+            {
+                if (version.producer != framegraph::INVALID_INDEX && !graph.add_edge(version.producer, first))
+                    return false;
+                for (Pass reader : version.readers)
+                    if (!graph.add_edge(reader, first)) return false;
+            }
+        }
+        return true;
+    };
+    if (!handoffs(m_buffers))
+    { error = "Frame image graph: invalid buffer reuse dependency"; return false; }
     add_buffer_alias_hazard_edges(graph.edges(), graph.indegree());
     for (const Dependency& dependency : m_dependencies)
     {
@@ -1187,6 +1227,7 @@ bool FrameImageGraph::retain(BufferResource resource, Retention reason)
     if (resource.generation != generation_ || resource.index >= m_buffers.size() ||
         resource.version >= m_buffers[resource.index].versions.size()) return false;
     auto& buffer = m_buffers[resource.index];
+    if (buffer.shared_slot) return false;
     (reason == Retention::History ? buffer.history : buffer.external_descriptor) = true;
     return true;
 }
@@ -1281,6 +1322,7 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
                 tails.push_back(i);
             else
             {
+                intervals[i].predecessor = *tail;
                 intervals[i].slot = intervals[*tail].slot;
                 *tail = i;
             }

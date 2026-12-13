@@ -353,6 +353,38 @@ int main()
         }
     }
     {
+        FrameImageGraph reuse;
+        FrameImageGraph::BufferResource a, b;
+        const auto next = reuse.add_pass("overwrite", [] {});
+        const auto fill = reuse.add_pass("initialize", [] {});
+        const auto read = reuse.add_pass("consume", [] {});
+        assert(reuse.depends_on(next, read, error));
+        for (auto* buffer : {&b, &a})
+        {
+            assert(reuse.declare_buffer(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, *buffer, error));
+            assert(reuse.allow_reuse(*buffer));
+        }
+        assert(reuse.write_buffer(fill, a, BufferUse::ComputeWrite, a, error));
+        assert(reuse.read_buffer(read, a, BufferUse::ComputeRead, error));
+        assert(reuse.write_buffer(next, b, BufferUse::ComputeWrite, b, error));
+        unsigned calls = 0;
+        assert(reuse.materialize_buffers([&](const auto&, auto& output, auto&) {
+            output.handle = reinterpret_cast<VkBuffer>(uintptr_t(400 + ++calls));
+            output.owner = std::make_shared<int>(0);
+            return true;
+        }, error));
+        assert(calls == 1 && reuse.buffer_handle(a) == reuse.buffer_handle(b));
+        assert(!reuse.retain(b, FrameImageGraph::Retention::History));
+        assert(!reuse.read_buffer(next, a, BufferUse::ComputeRead, error));
+        const auto before = buffer_barriers.size();
+        assert(reuse.execute(command, states, {capture}, error));
+        assert(buffer_barriers.size() == before + 3);
+        assert(buffer_barriers.back().srcAccessMask == (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT) &&
+            buffer_barriers.back().dstAccessMask == VK_ACCESS_SHADER_WRITE_BIT);
+        buffer_barriers.resize(before);
+        buffer_stages.resize(before);
+    }
+    {
         FrameImageGraph lifetime_graph;
         FrameImageGraph::Resource used, written, unused;
         const auto unused_image = reinterpret_cast<VkImage>(uintptr_t(3));

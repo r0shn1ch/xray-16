@@ -208,6 +208,7 @@ public:
         uint32_t queues{}; // bit per FrameSubmissionGraph::Queue
         VkDeviceSize bytes{}; // buffer range or image memory requirement, zero if unknown
         bool imported{}, history{}, external_descriptor{};
+        uint32_t predecessor = framegraph::INVALID_INDEX;
         uint32_t slot = framegraph::INVALID_INDEX; // logical index of the first owner
     };
     enum class Retention { History, ExternalDescriptor };
@@ -309,6 +310,8 @@ private:
         framegraph::ResourceVersionSequence versions{};
         bool history{}, external_descriptor{};
         bool reusable{};
+        uint32_t predecessor = framegraph::INVALID_INDEX;
+        bool shared_slot{};
         BufferDescription transient_description{};
         std::shared_ptr<void> allocation;
         nvrhi::IBuffer* nvrhi_buffer{};
