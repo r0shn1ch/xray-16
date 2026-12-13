@@ -739,8 +739,8 @@ int main()
             const VkBuffer fixture_buffer = buffers.begin()->first;
             assert(pass.record_sun_shadow(vsm_frame, fixture_buffer, fixture_buffer, 3, mvp,
                 bound_textures.back(), true, 0, .5f, 0, VK_NULL_HANDLE, false, &shadow_matrix));
-            assert(last_texture_rows[0] == .5f && last_texture_rows[3] == .5f &&
-                last_texture_rows[5] == -.5f && last_texture_rows[7] == .5f);
+            assert(last_shadow_rows[0] == .5f && last_shadow_rows[3] == .5f &&
+                last_shadow_rows[5] == -.5f && last_shadow_rows[7] == .5f);
             Device.mView = previous_view;
             const auto static_pass = vsm_frame.render_pass;
             vsm_frame.render_pass = handle<VkRenderPass>(778);
