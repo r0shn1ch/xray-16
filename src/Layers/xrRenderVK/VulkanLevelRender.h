@@ -73,7 +73,7 @@ public:
     bool start_benchmark(uint32_t frames);
     VkExtent2D scene_extent() const;
     void interrupt_benchmark(const char* reason);
-    void request_sampler_settings_reset();
+    void request_graphics_settings_reset();
     void OnAppDeactivate() override { interrupt_benchmark("application deactivated"); }
     void Reset(SDL_Window* window, u32& width, u32& height,
         float& half_width, float& half_height) override;

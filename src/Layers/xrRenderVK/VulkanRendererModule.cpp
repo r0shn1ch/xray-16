@@ -55,6 +55,27 @@ const xr_token upscale_tokens[]{{"Bilinear", 0}, {"Cubic", 1}, {"Temporal", 2}, 
 const xr_token render_scale_tokens[]{{"Auto", 0}, {"50%", 50}, {"67%", 67}, {"75%", 75},
     {"83%", 83}, {"100%", 100}, {nullptr, 0}};
 const xr_token off_on_tokens[]{{"off", 0}, {"on", 1}, {nullptr, 0}};
+const xr_token water_reflections_tokens[]{{"basic", 0}, {"advanced", 1}, {nullptr, 0}};
+
+class VulkanWaterReflections final : public CCC_Token
+{
+public:
+    explicit VulkanWaterReflections(VulkanLevelRender& renderer)
+        : CCC_Token("r_vk_water_reflections", &water_reflections_mode, water_reflections_tokens), renderer_(renderer)
+    {
+    }
+
+    void Execute(pcstr args) override
+    {
+        const auto previous = water_reflections_mode;
+        CCC_Token::Execute(args);
+        if (previous != water_reflections_mode)
+            renderer_.request_graphics_settings_reset();
+    }
+
+private:
+    VulkanLevelRender& renderer_;
+};
 
 class VulkanPreset final : public CCC_Token
 {
@@ -72,7 +93,7 @@ class VulkanPreset final : public CCC_Token
         {
             set_vulkan_quality(quality_preset);
             if (quality_preset != previous_preset || effective_texture_anisotropy() != previous_anisotropy)
-                renderer_.request_sampler_settings_reset();
+                renderer_.request_graphics_settings_reset();
             const auto& quality = render_quality(quality_preset);
             Msg("[renderer-vulkan] quality preset=%s texture-limit=%u anisotropy=%d detail-distance=%d "
                 "detail-spacing=%.3f detail-updates=%d point-shadows=%d spot-shadows=%d sun-span=%.0f "
@@ -98,7 +119,7 @@ class VulkanSamplerAnisotropy final : public CCC_Integer
         const int previous = effective_texture_anisotropy();
         CCC_Integer::Execute(args);
         if (effective_texture_anisotropy() != previous)
-            renderer_.request_sampler_settings_reset();
+            renderer_.request_graphics_settings_reset();
     }
   private:
     VulkanLevelRender& renderer_;
@@ -117,7 +138,7 @@ class VulkanSamplerMipBias final : public CCC_Float
         CCC_Float::Execute(args);
         if (texture_mip_bias != previous)
         {
-            renderer_.request_sampler_settings_reset();
+            renderer_.request_graphics_settings_reset();
         }
     }
   private:
@@ -976,12 +997,14 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static VulkanSceneResolution scene_resolution(renderer);
     static CCC_Token frame_generation_option("r_vk_frame_generation", &frame_generation,
         off_on_tokens);
+    static VulkanWaterReflections water_reflections(renderer);
     Console->AddCommand(&aa);
     Console->AddCommand(&msaa);
     Console->AddCommand(&upscaler);
     Console->AddCommand(&render_scale);
     Console->AddCommand(&scene_resolution);
     Console->AddCommand(&frame_generation_option);
+    Console->AddCommand(&water_reflections);
     static CCC_Float detail_time("r_vk_detail_prepare_ms", &detail_prepare_ms, 0.1f, 20.f);
     Console->AddCommand(&detail_time);
     static CCC_Integer light_grid("r_vk_light_grid", &use_light_grid, 0, 1);

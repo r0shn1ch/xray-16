@@ -113,12 +113,32 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertEqual(catalog["graphics"][0]["preset"], "")
         self.assertEqual(catalog["renderer"][2], {"label": "Vulkan", "arg": "-renderer-vulkan"})
 
+    def test_water_reflection_modes_match_the_console_and_keep_both_labels(self):
+        launcher = (JAVA / "LauncherActivity.java").read_text()
+        options = (JAVA / "VulkanQualityOption.java").read_text()
+        module = (ENGINE / "VulkanRendererModule.cpp").read_text()
+        self.assertIn('VulkanQualityOption.WATER_REFLECTIONS', launcher)
+        self.assertIn('WATER_REFLECTIONS("water-reflections", "r_vk_water_reflections"', options)
+        self.assertIn('case WATER_REFLECTIONS: return value == 0 ? "basic" : "advanced"', options)
+        self.assertIn('CCC_Token("r_vk_water_reflections", &water_reflections_mode, water_reflections_tokens)', module)
+        self.assertIn('water_reflections_tokens[]{{"basic", 0}, {"advanced", 1}', module)
+        # setGameValue replaces the first choice, which is a real mode for water.
+        refresh = launcher.split("void refreshSavedGraphics()", 1)[1].split("private void", 1)[0]
+        self.assertIn('return this != WATER_REFLECTIONS;', options)
+        self.assertRegex(refresh, r'if \(option\.supportsInheritedValues\(\)\)\s+vulkanQuality\[option\.ordinal\(\)\]\.setGameValue')
+        self.assertNotIn("option.setGameValue(unavailable)", refresh)
+        for folder in ("values", "values-en"):
+            strings = ET.parse(ROOT / "android/apk/app/src/main/res" / folder / "strings.xml")
+            labels = [strings.findtext(f"string[@name='water_reflections_{mode}']") for mode in ("basic", "advanced")]
+            self.assertTrue(all(labels))
+            self.assertNotEqual(*labels)
+
     def test_vulkan_anisotropy_has_persisted_console_value_and_uses_sampler(self):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
         device = (ENGINE / "VulkanGameDevice.cpp").read_text()
         settings = (ENGINE / "VulkanSettings.h").read_text()
         self.assertIn('CCC_Integer("r__tf_aniso", &texture_anisotropy, 1, 16)', module)
-        self.assertIn('renderer_.request_sampler_settings_reset()', module)
+        self.assertIn('renderer_.request_graphics_settings_reset()', module)
         self.assertIn("Console->AddCommand(&anisotropy)", module)
         self.assertIn("float(effective_texture_anisotropy())", device)
         self.assertIn("return setting < 0 ? texture_anisotropy : setting;", settings)

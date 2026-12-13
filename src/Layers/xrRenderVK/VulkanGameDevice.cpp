@@ -1171,23 +1171,29 @@ bool VulkanGameDevice::create_water_sets(std::string& error)
     const auto& frame = window_.frame();
     const ShaderModuleDispatch shaders{proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
         proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
-    ShaderModule vertex, skin, fragment;
     deferred_.release_water_reflection();
-    if (!water_targets_.initialize_reflection(frame.depth_format(), error) ||
-        !vertex.initialize(device, shaders, water_shaders::ReflectionVertex, sizeof(water_shaders::ReflectionVertex), error) ||
-        !skin.initialize(device, shaders, water_shaders::ReflectionSkinVertex, sizeof(water_shaders::ReflectionSkinVertex), error) ||
-        !fragment.initialize(device, shaders, water_shaders::ReflectionFragment, sizeof(water_shaders::ReflectionFragment), error) ||
-        !deferred_.initialize_water_reflection(water_targets_.reflection_pass(), vertex.handle(), skin.handle(),
-            fragment.handle(), error))
-    {
-        Msg("! [renderer-vulkan] planar water reflection unavailable: %s", error.c_str());
+    if (water_reflections_mode == 0)
         water_targets_.destroy_reflection();
+    else
+    {
+        ShaderModule vertex, skin, fragment;
+        if (!water_targets_.initialize_reflection(frame.depth_format(), error) ||
+            !vertex.initialize(device, shaders, water_shaders::ReflectionVertex, sizeof(water_shaders::ReflectionVertex), error) ||
+            !skin.initialize(device, shaders, water_shaders::ReflectionSkinVertex, sizeof(water_shaders::ReflectionSkinVertex), error) ||
+            !fragment.initialize(device, shaders, water_shaders::ReflectionFragment, sizeof(water_shaders::ReflectionFragment), error) ||
+            !deferred_.initialize_water_reflection(water_targets_.reflection_pass(), vertex.handle(), skin.handle(),
+                fragment.handle(), error))
+        {
+            Msg("! [renderer-vulkan] planar water reflection unavailable: %s", error.c_str());
+            water_targets_.destroy_reflection();
+        }
     }
     for (uint32_t i = 0; i < frame.image_count(); ++i)
         if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
                 targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
                 water_targets_.uniform(i), error, water_targets_.reflection_image()))
             return false;
+    Msg("[renderer-vulkan] water.reflections mode=%s", water_targets_.reflection_pass() ? "advanced" : "basic");
     error.clear();
     return true;
 }

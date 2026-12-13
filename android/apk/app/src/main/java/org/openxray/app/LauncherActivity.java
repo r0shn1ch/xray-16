@@ -416,7 +416,7 @@ public final class LauncherActivity extends Activity {
                 VulkanQualityOption.POINT_SHADOWS, VulkanQualityOption.SPOT_SHADOWS,
                 VulkanQualityOption.OCCLUSION, VulkanQualityOption.AO_QUALITY, VulkanQualityOption.VOLUMETRIC);
         addVulkanSettings(content, R.string.image_settings,
-                VulkanQualityOption.VIEW_DISTANCE, VulkanQualityOption.GRASS,
+                VulkanQualityOption.VIEW_DISTANCE, VulkanQualityOption.GRASS, VulkanQualityOption.WATER_REFLECTIONS,
                 VulkanQualityOption.ANTIALIASING, VulkanQualityOption.ANISOTROPY);
         addVulkanSettings(content, R.string.optimization_settings,
                 VulkanQualityOption.DIRECT_COMPOSITE, VulkanQualityOption.LEAN_COMPOSITE,
@@ -599,12 +599,15 @@ public final class LauncherActivity extends Activity {
 
     private void refreshSavedGraphics() {
         Map<String, String> values = savedGameOptions();
+        for (VulkanQualityOption option : VulkanQualityOption.values()) {
+            if (option.supportsInheritedValues())
+                vulkanQuality[option.ordinal()].setGameValue(values == null
+                        ? getString(R.string.game_config_unavailable) : option.savedLabel(this, values));
+        }
         if (values == null) {
             String unavailable = getString(R.string.game_config_unavailable);
             graphicsPreset.setGameValue(unavailable);
             renderResolution.setGameValue(unavailable);
-            for (SettingChoice option : vulkanQuality)
-                option.setGameValue(unavailable);
             return;
         }
         String preset = values.get("_preset");
@@ -621,8 +624,6 @@ public final class LauncherActivity extends Activity {
         if ("auto".equalsIgnoreCase(scale))
             scale = getString(R.string.automatic_resolution);
         renderResolution.setGameValue(scale);
-        for (VulkanQualityOption option : VulkanQualityOption.values())
-            vulkanQuality[option.ordinal()].setGameValue(option.savedLabel(this, values));
     }
 
     private void refreshGameLanguages() {
