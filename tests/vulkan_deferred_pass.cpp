@@ -971,9 +971,15 @@ int main()
             DeferredPass::LevelBindlessScope scope(deferred, &frame);
             assert(frame.store_record(a, first, nullptr, 1, 1) == 0);
             assert(frame.store_record(b, second, nullptr, 1, 1) == 1);
+            auto animated = first;
+            animated.texture_rows[0][3] = 0.25f;
+            assert(frame.store_record(a, animated, nullptr, 1, 1) == 2);
+            assert(frame.store_record(a, first, nullptr, 1, 1) == 0);
+            assert(frame.store_record(a, animated, nullptr, 1, 1) == 2);
             assert(!frame.store_record(a, second, nullptr, 1, 1));
         }
-        assert(frame.uploaded_bytes == 2 * sizeof(Record));
+        assert(frame.uploaded_bytes == 3 * sizeof(Record));
+        assert(gpu[0].texture_rows[0][3] == 0.f && gpu[2].texture_rows[0][3] == 0.25f);
         usage = {};
         frame.count = frame.uploaded_bytes = 0;
         {

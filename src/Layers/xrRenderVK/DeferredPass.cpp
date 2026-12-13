@@ -409,7 +409,7 @@ std::optional<uint32_t> DeferredPass::LevelBindlessFrame::store_record(LevelBind
 {
     if (!record_use)
     {
-        if (count == capacity)
+        if (count >= capacity)
             return std::nullopt;
         cpu_records[count] = record;
         return count++;
@@ -417,39 +417,38 @@ std::optional<uint32_t> DeferredPass::LevelBindlessFrame::store_record(LevelBind
 
     if (matrices && !matrices->enabled[0] && !matrices->enabled[1])
         matrices = nullptr;
-    const auto found = std::find_if(material.records.begin(), material.records.end(),
-        [&](const auto& entry) { return entry.matrices == matrices && entry.alpha == alpha && entry.scale == scale; });
     auto& previous = *uploaded_records;
-    uint32_t index;
-    if (found == material.records.end())
+    // The same transform object may be evaluated with different values in
+    // one submission. Never rewrite a record already referenced by a draw.
+    uint32_t index = capacity;
+    for (const auto& entry : material.records)
     {
-        if (previous.size() == capacity)
+        if (entry.matrices != matrices || entry.alpha != alpha || entry.scale != scale)
+            continue;
+        if (entry.index >= previous.size() || entry.index >= capacity)
             return std::nullopt;
-        index = static_cast<uint32_t>(previous.size());
-        material.records.push_back({matrices, alpha, scale, index});
-        previous.emplace_back();
-        cpu_records[index] = record;
-        record_use[index] = LevelBindlessRecordUse::Dirty;
-    }
-    else
-    {
-        index = found->index;
-        auto& use = record_use[index];
-        const auto& original = use == LevelBindlessRecordUse::Dirty ? cpu_records[index] : previous[index];
+        auto& use = record_use[entry.index];
+        const auto& original = use == LevelBindlessRecordUse::Dirty ? cpu_records[entry.index] : previous[entry.index];
         if (std::memcmp(&original, &record, sizeof(record)) == 0)
         {
             if (use == LevelBindlessRecordUse::Unused)
                 use = LevelBindlessRecordUse::Retained;
+            ++count;
+            return entry.index;
         }
-        else
-        {
-            // A recorded draw may still reference this ID in the current submission.
-            if (use != LevelBindlessRecordUse::Unused)
-                return std::nullopt;
-            cpu_records[index] = record;
-            use = LevelBindlessRecordUse::Dirty;
-        }
+        if (use == LevelBindlessRecordUse::Unused && index == capacity)
+            index = entry.index;
     }
+    if (index == capacity)
+    {
+        if (previous.size() >= capacity)
+            return std::nullopt;
+        index = static_cast<uint32_t>(previous.size());
+        material.records.push_back({matrices, alpha, scale, index});
+        previous.emplace_back();
+    }
+    cpu_records[index] = record;
+    record_use[index] = LevelBindlessRecordUse::Dirty;
     ++count;
     return index;
 }
