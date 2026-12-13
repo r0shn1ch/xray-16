@@ -1,7 +1,9 @@
 #pragma once
 
 #include "LevelPassGraph.h"
+#include "../xrRenderGraph/VisibilityId.h"
 #include <cmath>
+#include <cstring>
 
 namespace xray::render::vulkan
 {
@@ -37,6 +39,33 @@ struct VisibilityTerrain
         return true;
     }
 };
+
+// Extra rows follow the complete indirect-command table. No visibility ID
+// points at a material row. The same row can serve several batches and LODs.
+struct VisibilityTerrainRow
+{
+    static constexpr uint32_t Tag = 0x54455252u;
+    uint32_t tag{Tag}, flags{}, variant{}, reserved{};
+    std::array<uint32_t, VisibilityTerrain::Slots> slots;
+
+    void store(visibility::DrawEntry& output) const
+    {
+        static_assert(sizeof(VisibilityTerrainRow) == sizeof(visibility::DrawEntry));
+        std::memcpy(static_cast<void*>(&output), this, sizeof(*this));
+    }
+    static void link(visibility::DrawEntry& entry, uint32_t row)
+    {
+        entry.detail_mode = Tag;
+        entry.detail_slot = row;
+    }
+};
+
+inline bool visibility_cluster_range(uint32_t base, uint32_t first, uint32_t count, uint64_t capacity)
+{
+    const uint64_t end = uint64_t(base) + first + count;
+    return count && !(count % 3) && count / 3 <= visibility::TrianglesPerEntry &&
+        end <= capacity && end <= UINT32_MAX;
+}
 
 inline VisibilityTerrain visibility_terrain(const LevelPassGraph& graph, uint32_t flags,
     bool base_bump, bool external_normal, float scale)

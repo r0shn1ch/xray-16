@@ -153,6 +153,33 @@ int main()
         (BaseRole | LightmapRole | MaskRole | TerrainRRole | TerrainGRole | TerrainBRole | TerrainARole));
     {
         using T = VisibilityTerrain;
+        namespace ids = xray::render::visibility;
+        std::vector<ids::DrawEntry> entries(4);
+        VisibilityTerrainRow row{};
+        row.slots.fill(UINT32_MAX);
+        row.slots[T::Mask] = 17;
+        row.flags = 0x800000;
+        row.store(entries[3]);
+        for (uint32_t lod = 0; lod < 2; ++lod)
+        {
+            auto& draw = entries[1 + lod];
+            draw.first_index = 9 + 12 * lod;
+            draw.index_count = 12;
+            VisibilityTerrainRow::link(draw, 3);
+            const auto id = ids::pack_id(1 + lod, 3);
+            assert(ids::entry_index(id) == 1 + lod && ids::triangle_index(id) == 3);
+            assert(entries[ids::entry_index(id)].detail_slot == 3);
+            assert(visibility_cluster_range(9, 12 * lod, draw.index_count, 33));
+            assert(draw.first_index + ids::triangle_index(id) * 3 == 18 + 12 * lod);
+        }
+        assert(entries[0].detail_mode != VisibilityTerrainRow::Tag);
+        VisibilityTerrainRow decoded{};
+        std::memcpy(static_cast<void*>(&decoded), &entries[3], sizeof(decoded));
+        assert(decoded.tag == VisibilityTerrainRow::Tag && decoded.flags == row.flags && decoded.slots == row.slots);
+        assert(!visibility_cluster_range(9, 12, 12, 32));
+        assert(!visibility_cluster_range(UINT32_MAX, 1, 3, UINT32_MAX));
+        assert(!visibility_cluster_range(0, 0, 387, 400));
+        assert(!visibility_cluster_range(0, 0, 4, 400));
         auto terrain = graph;
         std::array<std::string, T::Slots> names{};
         for (unsigned i = 0; i < 7; ++i) names[i] = "texture";

@@ -1176,7 +1176,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         if (const auto cached = material_cache.find(material_key); cached != material_cache.end())
         {
             const Mesh &source = *cached->second;
-            if (source.lightmapped && !model.lightmap_uv)
+            if (source.lightmapped && !source.terrain && !model.lightmap_uv)
             {
                 error = "level lightmap material has no TEXCOORD1: " + material.textures;
                 return false;
@@ -1336,7 +1336,9 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         mesh.index_count = static_cast<uint32_t>(model.indices.size());
         mesh.windows = model.windows;
         material_cache.emplace(material_key, &mesh);
-        plans.erase(material_key);
+        // The visibility table uses the exact names selected for the ordinary pass.
+        if (!mesh.terrain || !mesh.visibility_material_supported || model.tree || model.lod_pairs)
+            plans.erase(material_key);
         return true;
     };
     size_t released_cpu_bytes = 0;
@@ -1647,7 +1649,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         else if (!metadata_valid)
             Msg("! [renderer-vulkan] GPU cluster visibility metadata is invalid; retaining CPU selection");
 
-        const auto entry_bytes = VkDeviceSize(cluster_draw_count) * sizeof(visibility::DrawEntry);
+        auto entry_bytes = VkDeviceSize(cluster_draw_count) * sizeof(visibility::DrawEntry);
         if (prepared.cluster_visibility_.ready() && cluster_draw_count <= visibility::EntryCountLimit &&
             entry_bytes <= max_storage_buffer_range)
         {
@@ -1655,6 +1657,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             prepared.visibility_draw_ranges_.resize(prepared.geometry_batches_.size());
             std::unordered_map<std::string, uint32_t> texture_slots;
             std::unordered_map<std::string, uint32_t> cube_slots;
+            std::unordered_map<uint32_t, uint32_t> terrain_rows;
             const auto texture_slot = [&](std::string name, bool lightmap, bool linear = false, bool clamp = false) {
                 const auto [slot, inserted] = texture_slots.try_emplace(
                     (lightmap ? "L:" : linear ? "P:" : "B:") + std::string(clamp ? "C:" : "W:") + name,
@@ -1669,13 +1672,17 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                                             const std::array<uint32_t, 4>& pbr_slots,
                                             const std::array<uint32_t, 3>& normal_slots, uint32_t parallax_slot,
                                             const std::array<uint32_t, 3>& detail_slots, uint32_t cube_slot) -> bool {
-                if (!draw_count || draw_count > hierarchy.clusters.size() || first_draw > entries.size() ||
-                    draw_count > entries.size() - first_draw || mesh.geometry_batch >= prepared.geometry_batches_.size())
+                if (!draw_count || draw_count != hierarchy.clusters.size() || first_draw > cluster_draw_count ||
+                    draw_count > cluster_draw_count - first_draw || mesh.geometry_batch >= prepared.geometry_batches_.size())
                     return false;
                 const GeometryBatch& batch = prepared.geometry_batches_[mesh.geometry_batch];
                 if (batch.vertices.size() > max_storage_buffer_range ||
                     batch.cluster_indices.size() > max_storage_buffer_range)
                     return false;
+                for (const auto& cluster : hierarchy.clusters)
+                    if (!visibility_cluster_range(first_index, cluster.first_index, cluster.index_count,
+                            batch.cluster_indices.size() / sizeof(uint32_t)))
+                        return false;
                 for (uint32_t i = 0; i < draw_count; ++i)
                 {
                     const auto& cluster = hierarchy.clusters[i];
@@ -1687,9 +1694,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                         detail_slots[0], detail_slots[1], detail_slots[2], mesh.terrain_scale, mesh.visibility_detail_mode,
                         mesh.emissive ? 1.f : 0.f};
                     entries[first_draw + i].environment_cube = cube_slot;
+                    if (mesh.terrain)
+                        VisibilityTerrainRow::link(entries[first_draw + i], terrain_rows.at(mesh.material_id));
                 }
                 auto& range = prepared.visibility_draw_ranges_[mesh.geometry_batch];
-                if (mesh.matrices.enabled[0] || (mesh.single_detail && mesh.matrices.enabled[1]) ||
+                if (mesh.matrices.enabled[0] || ((mesh.single_detail || mesh.terrain) && mesh.matrices.enabled[1]) ||
                     (cube_slot != UINT32_MAX && mesh.matrices.enabled[2]))
                     prepared.visibility_matrix_ranges_.push_back({first_draw, draw_count, mesh.matrices});
                 if (!range.draw_count)
@@ -1732,9 +1741,30 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     mesh.environment_constant || mesh.laemb || mesh.lod_atlas || mesh.tree ||
                     mesh.tessellation || mesh.fog || mesh.depth_proxy ||
                     mesh.pass_graph.count != 1 ||
-                    !(simple_shader || cube_shader) ||
+                    !(simple_shader || cube_shader || (mesh.terrain && !cutout)) ||
                     mesh.material_id >= models.materials.size())
                     continue;
+                if (mesh.terrain && !terrain_rows.count(mesh.material_id))
+                {
+                    const auto it = plans.find(mesh.material_id);
+                    if (it == plans.end() || entries.size() >= max_storage_buffer_range / sizeof(visibility::DrawEntry))
+                        continue;
+                    const auto& plan = it->second;
+                    const auto layout = visibility_terrain(mesh.pass_graph, plan.terrain_flags, mesh.bump_mode >= 2,
+                        (plan.surface_flags & SurfaceMapExternalNormal) != 0, mesh.terrain_scale);
+                    if (!layout.complete(plan.names)) continue;
+                    VisibilityTerrainRow row{};
+                    row.flags = layout.layer_flags;
+                    row.variant = uint32_t(layout.variant);
+                    row.slots.fill(UINT32_MAX);
+                    for (uint32_t slot = 0; slot < row.slots.size(); ++slot)
+                        if (layout.needs(slot))
+                            row.slots[slot] = texture_slot(plan.names[slot], slot == VisibilityTerrain::Lightmap,
+                                VisibilityTerrain::linear(slot));
+                    terrain_rows.emplace(mesh.material_id, uint32_t(entries.size()));
+                    entries.emplace_back();
+                    row.store(entries.back());
+                }
                 const auto& list = models.materials[mesh.material_id].textures;
                 auto diffuse = list.substr(0, list.find(','));
                 const auto begin = diffuse.find_first_not_of(" \t\r\n");
@@ -1755,7 +1785,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 const std::array<uint32_t, 3> normal_slots{
                     has_bump ? optional_normal_slot(mesh.bump_texture) : UINT32_MAX,
                     has_bump ? optional_normal_slot(mesh.bump_texture + "#") : UINT32_MAX,
-                    optional_normal_slot(mesh.visibility_external_normal)};
+                    mesh.terrain ? optional_slot(mesh.visibility_external_normal) :
+                        optional_normal_slot(mesh.visibility_external_normal)};
                 const uint32_t parallax_slot = optional_slot(mesh.parallax_texture);
                 const std::array<uint32_t, 3> detail_slots{
                     mesh.single_detail ? texture_slot(mesh.visibility_detail_texture, false, false, mesh.visibility_clamp) : UINT32_MAX,
@@ -1776,6 +1807,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     window.visibility_rasterizable = append_entries(mesh, window.data, window.first_draw_command,
                         window.first_index, window.cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
             }
+            entry_bytes = VkDeviceSize(entries.size()) * sizeof(visibility::DrawEntry);
             auto& ranges = prepared.visibility_draw_ranges_;
             ranges.erase(std::remove_if(ranges.begin(), ranges.end(), [](const VisibilityDrawRange& range) {
                 return range.draw_count == 0;
