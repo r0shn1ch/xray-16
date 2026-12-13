@@ -190,6 +190,12 @@ inline int skip_unused_lighting_depth_io = 1;
 inline uint32_t ao_directions_override = 0;
 inline float dof_strength = 0.f;
 inline float dof_focus = 2.5f;
+struct OptionalDofValue
+{
+    float value;
+    bool specified{};
+};
+inline OptionalDofValue dof_kernel{5.f}, dof_sky{30.f};
 inline float motion_blur_strength = 0.f;
 inline float sun_shafts_strength = 1.f;
 inline uint32_t sun_shaft_samples_override = 0;
