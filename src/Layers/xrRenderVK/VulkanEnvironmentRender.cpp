@@ -186,7 +186,7 @@ bool VulkanEnvironmentRender::prepare_weather(const std::array<VkImageView, 6>& 
         weather_error_reported_ = true;
         return false;
     }
-    release_weather();
+    device_.retire_weather(weather_set_, weather_);
     weather_set_ = next;
     lighting_.shared_textures = 0;
     if (views[0] == views[1]) lighting_.shared_textures |= WeatherLighting::SharedSky;

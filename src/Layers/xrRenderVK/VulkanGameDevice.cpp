@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "VulkanGameDevice.h"
+#include "WeatherTextures.h"
 #include "VertexInputLocations.h"
 #include "xrEngine/AndroidRenderSize.h"
 #include "ShadowStability.h"
@@ -1944,6 +1945,18 @@ void VulkanGameDevice::release_level_glows()
     for (const auto &[name, set] : glow_textures_)
         textures_.release_ui(set, ui_pass_);
     glow_textures_.clear();
+}
+
+void VulkanGameDevice::retire_weather(VkDescriptorSet set, const WeatherTextures& textures)
+{
+    // The device outlives retired actions. The originating environment may
+    // already be gone when the last frame referencing this pair finishes.
+    textures.retire(retired_, set, [this](VkDescriptorSet old, const auto& views)
+    {
+        deferred_.release_gbuffer(old);
+        for (auto view : views)
+            textures_.release_environment(view);
+    });
 }
 
 void VulkanGameDevice::queue_weather(VkDescriptorSet set, const WeatherLighting &lighting, const float (&fog_color)[3],

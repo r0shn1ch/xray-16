@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ResourceRetirement.h"
 #include <array>
 #include <vulkan/vulkan.h>
 
@@ -20,6 +21,13 @@ struct WeatherTextures
             return false;
         *this = requested;
         return true;
+    }
+
+    template<class Release>
+    void retire(ResourceRetirement& retired, VkDescriptorSet set, Release release) const
+    {
+        if (set)
+            retired.defer([set, images = views, release] { release(set, images); });
     }
 
     bool select(std::array<VkImageView, 6> next, float weight)

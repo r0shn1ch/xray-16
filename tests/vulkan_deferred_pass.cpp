@@ -1,5 +1,8 @@
-#include "src/Layers/xrRenderVK/DeferredPass.h"
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "src/Layers/xrRenderVK/WeatherTextures.h"
+#include "src/Layers/xrRenderVK/DeferredPass.h"
 #include "src/Layers/xrRenderVK/TextureUpload.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
@@ -1111,6 +1114,20 @@ int main()
         selection.blend = 0.8f;
         assert(active.activate(selection, unavailable));
         assert(active.views == selection.views && active.blend == 0.8f && attempts == 1);
+        ResourceRetirement retired(2);
+        unsigned releases = 0;
+        const auto leased = active.views;
+        active.retire(retired, weather_set, [&](VkDescriptorSet old, const auto& images)
+        {
+            assert(old == weather_set && images == leased);
+            ++releases;
+        });
+        active = {};
+        retired.complete(1);
+        retired.complete(1);
+        assert(!releases && retired.size() == 1);
+        retired.complete(0);
+        assert(releases == 1 && retired.size() == 0);
         assert(recorded[0] == handle<VkImageView>(60) && recorded[4] == recorded[0]);
     }
     WeatherLighting weather{};
