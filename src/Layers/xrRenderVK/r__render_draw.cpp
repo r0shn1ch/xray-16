@@ -915,47 +915,70 @@ void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user
     }
 }
 
+void VulkanGameDevice::prepare_shadow_caster_bounds()
+{
+    if (shadow_caster_bounds_.size() == shadow_model_draws_.size())
+        return;
+    // Skinning bounds and transforms are the same in every shadow view of
+    // this frame, including the test for an empty dynamic atlas tile.
+    shadow_caster_bounds_.clear();
+    shadow_caster_bounds_.reserve(shadow_model_draws_.size());
+    for (const auto& draw : shadow_model_draws_)
+    {
+        Fsphere sphere{};
+        if (draw.skeleton)
+        {
+            draw.skeleton->CalculateBones();
+            sphere = draw.skeleton->dcast_RenderVisual()->getVisData().sphere;
+        }
+        else if (draw.has_shadow_sphere)
+        {
+            sphere.P.set(draw.shadow_sphere[0], draw.shadow_sphere[1], draw.shadow_sphere[2]);
+            sphere.R = draw.shadow_sphere[3];
+        }
+        Fmatrix world;
+        std::memcpy(&world, draw.world.data(), sizeof(world));
+        auto& bounds = shadow_caster_bounds_.emplace_back();
+        world.transform_tiny(bounds.P, sphere.P);
+        // Bound the squared maximum scale, including a sheared basis.
+        const float ij = std::abs(world.i.dotproduct(world.j));
+        const float ik = std::abs(world.i.dotproduct(world.k));
+        const float jk = std::abs(world.j.dotproduct(world.k));
+        bounds.R = sphere.R * std::sqrt(std::max({world.i.square_magnitude() + ij + ik,
+            world.j.square_magnitude() + ij + jk, world.k.square_magnitude() + ik + jk}));
+    }
+}
+
+bool VulkanGameDevice::has_shadow_models(const float (&vp)[16], VkRect2D rect, VkExtent2D size, void* user)
+{
+    auto& owner = *static_cast<VulkanGameDevice*>(user);
+    owner.prepare_shadow_caster_bounds();
+    FrameRecordingContext tile;
+    tile.extent = size;
+    tile.geometry_scissor = rect;
+    const auto opening = tile.geometry_clip_bounds();
+    const LevelSphereFrustum frustum(vp, opening ? &*opening : nullptr);
+    for (size_t i = 0; i < owner.shadow_model_draws_.size(); ++i)
+    {
+        const auto& sphere = owner.shadow_caster_bounds_[i];
+        if (!owner.shadow_model_draws_[i].hud && frustum.visible(sphere.P.x, sphere.P.y, sphere.P.z, sphere.R))
+            return true;
+    }
+    return false;
+}
+
 void VulkanGameDevice::record_shadow_models(const FrameRecordingContext &frame, const float (&vp)[16],
                                             const SunShadowReceivers* receivers, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
+    const auto command_batch = owner.deferred_.geometry_batch();
     PassCpuSample timing{receivers ? "sun-shadow-models" : "shadow-models", &owner.deferred_,
         owner.deferred_.draw_calls()};
     Fmatrix light;
     std::memcpy(&light, vp, sizeof(light));
     const auto opening = frame.geometry_clip_bounds();
     const LevelSphereFrustum frustum(vp, opening ? &*opening : nullptr);
-    if (owner.shadow_caster_bounds_.size() != owner.shadow_model_draws_.size())
-    {
-        // Skinning bounds and model transforms are the same for every view
-        // of this frame. Cull before building an MVP for a face.
-        owner.shadow_caster_bounds_.clear();
-        owner.shadow_caster_bounds_.reserve(owner.shadow_model_draws_.size());
-        for (const auto& draw : owner.shadow_model_draws_)
-        {
-            Fsphere sphere{};
-            if (draw.skeleton)
-            {
-                draw.skeleton->CalculateBones();
-                sphere = draw.skeleton->dcast_RenderVisual()->getVisData().sphere;
-            }
-            else if (draw.has_shadow_sphere)
-            {
-                sphere.P.set(draw.shadow_sphere[0], draw.shadow_sphere[1], draw.shadow_sphere[2]);
-                sphere.R = draw.shadow_sphere[3];
-            }
-            Fmatrix world;
-            std::memcpy(&world, draw.world.data(), sizeof(world));
-            auto& bounds = owner.shadow_caster_bounds_.emplace_back();
-            world.transform_tiny(bounds.P, sphere.P);
-            // Bound the squared maximum scale, including a sheared basis.
-            const float ij = std::abs(world.i.dotproduct(world.j));
-            const float ik = std::abs(world.i.dotproduct(world.k));
-            const float jk = std::abs(world.j.dotproduct(world.k));
-            bounds.R = sphere.R * std::sqrt(std::max({world.i.square_magnitude() + ij + ik,
-                world.j.square_magnitude() + ij + jk, world.k.square_magnitude() + ik + jk}));
-        }
-    }
+    owner.prepare_shadow_caster_bounds();
     const float shadow_scale = orthographic_shadow_scale(vp, frame.extent.width, frame.extent.height);
     for (size_t i = 0; i < owner.shadow_model_draws_.size(); ++i)
     {

@@ -477,7 +477,11 @@ class DeferredPass
             rain_shadow_pass_ = rain_shadow_pass;
     }
     void set_rain_shadow_pass(VkRenderPass pass) { rain_shadow_pass_ = pass; }
-    void set_local_shadow_graph_pass(VkRenderPass pass) { local_shadow_graph_pass_ = pass; }
+    void set_local_shadow_graph_pass(VkRenderPass pass, VkRenderPass cache_pass = VK_NULL_HANDLE)
+    {
+        local_shadow_graph_pass_ = pass;
+        local_shadow_cache_pass_ = cache_pass;
+    }
     // Caller guarantees compatibility with the depth-only shadow render pass
     // (same depth format and sample count) and clears this before destroying it.
     void set_vsm_shadow_pass(VkRenderPass pass, VkRenderPass dynamic_pass = VK_NULL_HANDLE)
@@ -642,7 +646,7 @@ class DeferredPass
                       uint32_t offset = 80) const;
     VkDevice device_{};
     VkRenderPass geometry_pass_{}, light_pass_{}, shadow_pass_{}, local_shadow_pass_{},
-        local_shadow_graph_pass_{}, vsm_shadow_pass_{},
+        local_shadow_graph_pass_{}, local_shadow_cache_pass_{}, vsm_shadow_pass_{},
         vsm_dynamic_shadow_pass_{}, rain_shadow_pass_{}, overlay_pass_{};
     bool lighting_compatible(const FrameRecordingContext &frame) const
     {

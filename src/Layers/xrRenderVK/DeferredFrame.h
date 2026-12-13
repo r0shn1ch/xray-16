@@ -11,6 +11,7 @@
 namespace xray::render::vulkan
 {
 using ShadowRecorder = void (*)(const FrameRecordingContext &, const float (&)[16], const SunShadowReceivers*, void *);
+using ShadowCasterQuery = bool (*)(const float (&)[16], VkRect2D, VkExtent2D, void*);
 // Connects the offscreen G-buffer, level draws, fullscreen lighting, and an
 // optional UI recorder to a single FrameContext submission and present.
 class DeferredFrame
@@ -26,9 +27,10 @@ class DeferredFrame
         rain_ = recorder;
         rain_data_ = user;
     }
-    void set_shadow_recorder(ShadowRecorder recorder, void *user)
+    void set_shadow_recorder(ShadowRecorder recorder, ShadowCasterQuery has_casters, void *user)
     {
         shadow_models_ = recorder;
+        has_shadow_models_ = has_casters;
         shadow_models_data_ = user;
     }
     void set_light_grid_recorder(FrameRecorder recorder, void *user)
@@ -95,6 +97,7 @@ class DeferredFrame
     void* object_velocity_data_{};
     void *light_grid_data_{};
     ShadowRecorder shadow_models_{};
+    ShadowCasterQuery has_shadow_models_{};
     void *shadow_models_data_{};
     static void geometry(const FrameRecordingContext &frame, void *user_data);
     static void record_motion(DeferredFrame& context, const FrameRecordingContext& frame,

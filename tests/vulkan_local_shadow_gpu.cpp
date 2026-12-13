@@ -157,7 +157,7 @@ int main(int argc, char** argv)
     VkPhysicalDeviceMemoryProperties memory{};
     vkGetPhysicalDeviceMemoryProperties(gpu, &memory);
     FrameDispatch dispatch{};
-    dispatch.create_image = vkCreateImage;
+    dispatch.create_image = create_readable_shadow_image;
     dispatch.destroy_image = vkDestroyImage;
     dispatch.get_image_memory_requirements = vkGetImageMemoryRequirements;
     dispatch.allocate_memory = vkAllocateMemory;

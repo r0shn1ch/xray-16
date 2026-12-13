@@ -2816,7 +2816,7 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
     const auto layout = pose ? skinned_layout_ : geometry_layout_;
     if (!pipeline || !frame.command_buffer ||
         (frame.render_pass != shadow_pass_ && frame.render_pass != local_shadow_pass_ &&
-         frame.render_pass != local_shadow_graph_pass_ &&
+         frame.render_pass != local_shadow_graph_pass_ && frame.render_pass != local_shadow_cache_pass_ &&
          frame.render_pass != rain_shadow_pass_ &&
          frame.render_pass != vsm_shadow_pass_ && frame.render_pass != vsm_dynamic_shadow_pass_) || !vertices || !indices ||
         (alpha_test && !material) || (!index_count && !indirect_commands) ||
@@ -3346,7 +3346,7 @@ void DeferredPass::destroy()
             vk_.destroy_descriptor_set_layout(device_, forward_layout_, nullptr);
     }
     device_ = VK_NULL_HANDLE;
-    geometry_pass_ = light_pass_ = shadow_pass_ = local_shadow_pass_ = local_shadow_graph_pass_ =
+    geometry_pass_ = light_pass_ = shadow_pass_ = local_shadow_pass_ = local_shadow_graph_pass_ = local_shadow_cache_pass_ =
          vsm_shadow_pass_ = overlay_pass_ = VK_NULL_HANDLE;
     vsm_dynamic_shadow_pass_ = VK_NULL_HANDLE;
     rain_shadow_pass_ = VK_NULL_HANDLE;

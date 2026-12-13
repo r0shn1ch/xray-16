@@ -2399,7 +2399,16 @@ int main(int argc, char **argv)
         upload_solid_cube(memory, queue, commands, cmd, static_atlas, {.25f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
         near(execute(local_fragment, push, false, weather_vs)[0][0], .1f,
             "cached static depth blocks a receiver lit by the dynamic atlas");
+        local_uniform.shadow_tiles[0][3] = ~0;
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], .1f,
+            "a tile without dynamic casters still uses its cached static shadow");
         upload_solid_cube(memory, queue, commands, cmd, static_atlas, {1, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas, {.25f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
+        near(execute(local_fragment, push, false, weather_vs)[0][0], lamp_value,
+            "a tile without current dynamic casters ignores stale dynamic depth");
+        local_uniform.shadow_tiles[0][3] = 0;
+        write_local();
         // At the tile centre, the inner four lit texels carry 9/16 of the
         // full tent. A 2x2 footprint would give the unshadowed light value.
         std::vector<uint8_t> tent_pixels(size_t(local_atlas.width) * local_atlas.height * sizeof(float) * 4);

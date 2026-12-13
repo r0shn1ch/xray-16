@@ -239,6 +239,8 @@ class VulkanGameDevice
     void render_lights(const float (&mvp)[16], bool render_world, const DeferredLight &light,
                        const SunShadowUniform &sun_uniform);
     static bool validate_frame_recording(void *user, std::string& error);
+    static bool has_shadow_models(const float (&vp)[16], VkRect2D rect, VkExtent2D size, void* user);
+    void prepare_shadow_caster_bounds();
     static void record_ui(const FrameRecordingContext &frame, void *user);
     static bool capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void *user,
         std::string& error);
