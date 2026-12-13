@@ -22,6 +22,15 @@ bool negotiate_gbuffer_msaa(VkPhysicalDevice physical, const VkPhysicalDevicePro
     const VkPhysicalDeviceDepthStencilResolveProperties& resolve_properties,
     PFN_vkCreateRenderPass2 create_render_pass, GBufferMsaaConfig& result, std::string& error,
     VkFormat scene_color_format = VK_FORMAT_UNDEFINED);
+struct GBufferCombineRequest
+{
+    GBufferInput input{};
+    GBufferPassMeasurement measurement{};
+    uint64_t workload{};
+    // Borrowed scene color views in swapchain order. They must outlive the targets.
+    std::vector<VkImageView> outputs;
+};
+
 // Offscreen target triplets are indexed by the acquired swapchain image, so
 // their reuse follows FrameContext's image fences. Destroy after GPU idle and
 // before destroying the device, command pool or DeferredPass descriptor pool.
@@ -41,7 +50,12 @@ public:
         // before resetting the pool or destroying its Vulkan device.
         FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false,
         const GBufferMsaaConfig* msaa = nullptr,
-        const FrameImageSharing* sharing = nullptr, bool enable_pass_begin_probe = false);
+        const FrameImageSharing* sharing = nullptr, bool enable_pass_begin_probe = false,
+        const GBufferCombineRequest* combine = nullptr);
+    // Recheck the live consumers before selecting geometry and lighting pipelines.
+    VkRenderPass combined_pass(const GBufferInput& input, uint64_t workload) const;
+    bool begin_combined(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
+        const GBufferInput& input, uint64_t workload, bool sample_load = false) const;
     bool bind_lighting(DeferredPass& pass, std::string& error);
     void bind_sun_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
     void bind_rain_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
@@ -89,6 +103,15 @@ public:
     void destroy();
 
 private:
+    bool initialize_targets(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count,
+        VkFormat depth_format, const VkPhysicalDeviceMemoryProperties& memory,
+        const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler,
+        PFN_vkDestroySampler destroy_sampler, std::string& error,
+        FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa,
+        const FrameImageSharing* sharing, bool enable_pass_begin_probe,
+        const GBufferCombineRequest* combine);
+    bool begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
+        bool sample_load, bool combined) const;
     static constexpr size_t MultisampledDepthAttachment = 3;
     struct Attachment
     {
@@ -100,7 +123,7 @@ private:
     {
         Attachment albedo, normal, surface, depth, sampled_depth, scene_depth;
         std::array<Attachment, 4> multisampled;
-        VkFramebuffer framebuffer{};
+        VkFramebuffer framebuffer{}, combined_framebuffer{};
         VkDescriptorSet lighting{}, multisampled_lighting{};
         mutable bool sampled_depth_clear{};
     };
@@ -112,7 +135,9 @@ private:
     VkExtent2D extent_{};
     VkSampleCountFlagBits samples_{VK_SAMPLE_COUNT_1_BIT};
     GBufferPassCache passes_;
-    VkRenderPass pass_{};
+    VkRenderPass pass_{}, combined_pass_{};
+    GBufferPassKey base_key_{};
+    GBufferPassMeasurement measurement_{};
     VkRenderPass explicit_clear_pass_{};
     VkSampler sampler_{};
     VkPhysicalDeviceMemoryProperties memory_{};

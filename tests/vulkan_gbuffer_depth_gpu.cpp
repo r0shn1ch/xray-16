@@ -483,6 +483,38 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
             std::abs(int(pixels[row + 4]) - 32) > 1 || std::abs(int(pixels[row + 5]) - 64) > 1 ||
             std::abs(int(pixels[row + 6]) - 96) > 1)
             throw std::runtime_error("input attachment lighting mismatch");
+    if (combined && !vk.traffic)
+    {
+        // Exercise the runtime target allocator and its per-frame gate with a
+        // synthetic qualifying pair, independently of the profiling run.
+        GBufferCombineRequest request{};
+        request.input = input;
+        request.outputs = {resources.views[4]};
+        request.workload = 1;
+        request.measurement = {vk.device, key, extent, request.workload, {3, 5}, {2, 4}};
+        GBufferTargets targets;
+        if (!targets.initialize(vk.physical, vk.device, extent, 1, VK_FORMAT_D32_SFLOAT, vk.memory,
+                dispatch, vkCreateSampler, vkDestroySampler, error, nullptr, false, nullptr, nullptr, false, &request))
+            throw std::runtime_error(error);
+        const VkImageView views[]{targets.albedo_view(0), targets.normal_view(0), targets.surface_view(0),
+            targets.depth_view(0)};
+        GBufferInput::update(vk.device, vkUpdateDescriptorSets, set, views, uniform,
+            {resources.sampler, resources.views[5], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+        check(vkResetCommandBuffer(vk.command, 0));
+        check(vkBeginCommandBuffer(vk.command, &begin));
+        FrameRecordingContext frame{vk.command, VK_NULL_HANDLE, VK_NULL_HANDLE, extent, 0, 0}, geometry;
+        if (!targets.begin_combined(frame, geometry, input, request.workload))
+            throw std::runtime_error("combined runtime target unavailable");
+        vkCmdBindPipeline(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, resources.pipelines[0]);
+        vkCmdDraw(vk.command, 6, 1, 0, 0);
+        if (!GBufferInput::record(commands, vkCmdNextSubpass, vk.command, extent, resources.pipelines[1],
+                resources.layout, set, VK_NULL_HANDLE, &light, sizeof(light)))
+            throw std::runtime_error("runtime input attachment recording failed");
+        targets.end(vk.command);
+        check(vkEndCommandBuffer(vk.command));
+        check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+        check(vkQueueWaitIdle(vk.queue));
+    }
     return pixels;
 }
 

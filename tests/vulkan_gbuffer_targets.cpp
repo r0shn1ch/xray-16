@@ -16,20 +16,23 @@ std::vector<VkImageMemoryBarrier> depth_copy_barriers;
 std::vector<std::pair<VkPipelineStageFlags, VkPipelineStageFlags>> depth_copy_stages;
 std::vector<std::pair<VkSharingMode, std::vector<uint32_t>>> image_sharing;
 bool depth_sampling_supported = true;
+uint32_t input_images{}, combined_attempts{}, reject_attempt{};
 VkResult VKAPI_PTR create_image(VkDevice, const VkImageCreateInfo* info,
     const VkAllocationCallbacks*, VkImage* output)
 {
+    if (info->usage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) ++input_images;
     std::vector<uint32_t> families;
     if (info->pQueueFamilyIndices)
         families.assign(info->pQueueFamilyIndices, info->pQueueFamilyIndices + info->queueFamilyIndexCount);
     image_sharing.emplace_back(info->sharingMode, std::move(families));
     if (info->format == VK_FORMAT_D24_UNORM_S8_UINT)
     {
-        assert(info->usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
-            info->usage == (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-            info->usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+        const auto usage = info->usage & ~VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+        assert(usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
+            usage == (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
+            usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
-            info->usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT));
+            usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT));
         ++depth_images;
     }
     else
@@ -74,7 +77,13 @@ void VKAPI_PTR formats(VkPhysicalDevice, VkFormat format, VkFormatProperties* ou
 VkResult VKAPI_PTR create_framebuffer(VkDevice, const VkFramebufferCreateInfo* info,
     const VkAllocationCallbacks*, VkFramebuffer* output)
 {
-    assert((info->attachmentCount == 1 || info->attachmentCount == 4 || info->attachmentCount == 8) && info->width == 640);
+    if (info->attachmentCount == 5)
+    {
+        assert(info->pAttachments[4]);
+        if (++combined_attempts == reject_attempt) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    else assert((info->attachmentCount == 1 || info->attachmentCount == 4 || info->attachmentCount == 8) &&
+        info->width == 640);
     *output = reinterpret_cast<VkFramebuffer>(uintptr_t(++framebuffers));
     return VK_SUCCESS;
 }
@@ -82,7 +91,9 @@ void VKAPI_PTR destroy_framebuffer(VkDevice, VkFramebuffer, const VkAllocationCa
 VkResult VKAPI_PTR create_pass(VkDevice, const VkRenderPassCreateInfo* info,
     const VkAllocationCallbacks*, VkRenderPass* output)
 {
-    assert(info->attachmentCount == 4 || info->attachmentCount == 1);
+    if (info->attachmentCount == 5)
+        assert(info->subpassCount == 2 && info->pSubpasses[1].inputAttachmentCount == 4);
+    else assert(info->attachmentCount == 4 || info->attachmentCount == 1);
     if (info->attachmentCount == 1)
     {
         assert(info->pSubpasses[0].colorAttachmentCount == 0 && info->pSubpasses[0].pDepthStencilAttachment);
@@ -399,6 +410,44 @@ int main()
         depth_copy_barriers[1].newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     assert(depth_copy_barriers[2].newLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
         depth_copy_barriers[3].newLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    targets.destroy();
+    assert(!images && !image_views && !framebuffers && !passes && !samplers);
+
+    constexpr auto color = VK_FORMAT_R8G8B8A8_UNORM;
+    const GBufferPassKey base{{color, color, color, VK_FORMAT_D24_UNORM_S8_UINT}};
+    GBufferCombineRequest request{};
+    request.input = GBufferInput::describe(color, VK_SAMPLE_COUNT_1_BIT, Reads::Combine | Reads::Water,
+        tile_shadow, sun);
+    request.workload = 42;
+    request.outputs = {reinterpret_cast<VkImageView>(uintptr_t(100)), reinterpret_cast<VkImageView>(uintptr_t(101))};
+    const auto initialize = [&] {
+        assert(targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), device,
+            {640, 480}, 2, VK_FORMAT_D24_UNORM_S8_UINT, memory, dispatch,
+            create_sampler, destroy_sampler, error, nullptr, false, nullptr, nullptr, false, &request));
+        assert(error.empty());
+    };
+    initialize();
+    assert(!input_images && !targets.combined_pass(request.input, request.workload));
+    request.measurement = {device, base.combined(request.input), {640, 480}, request.workload, {8, 64}, {7, 48}};
+    reject_attempt = 2;
+    initialize();
+    assert(combined_attempts == 2 && input_images == 8);
+    assert(!targets.combined_pass(request.input, request.workload));
+    assert(images == 10 && image_views == 10 && framebuffers == 2 && passes == 1 && samplers == 1);
+    initialize();
+    const auto pass = targets.combined_pass(request.input, request.workload);
+    assert(pass && pass != targets.render_pass() && framebuffers == 4 && passes == 2);
+    assert(!targets.begin_combined(frame, geometry, request.input, request.workload + 1));
+    auto changed = request.input;
+    changed.reads.later |= Reads::Materials;
+    assert(!targets.begin_combined(frame, geometry, changed, request.workload));
+    assert(targets.begin_combined(frame, geometry, request.input, request.workload));
+    assert(geometry.render_pass == pass);
+    const auto combined_framebuffer = geometry.framebuffer;
+    targets.end(frame.command_buffer);
+    assert(targets.begin(frame, geometry) && geometry.render_pass == targets.render_pass());
+    assert(geometry.framebuffer != combined_framebuffer);
+    targets.end(frame.command_buffer);
     targets.destroy();
     assert(!images && !image_views && !framebuffers && !passes && !samplers);
 }
