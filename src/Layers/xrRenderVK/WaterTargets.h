@@ -3,7 +3,7 @@
 #include "FrameContext.h"
 #include "BufferResource.h"
 #include "WaterVisibility.h"
-#include "WaterWaves.h"
+#include "WaterWaveUpload.h"
 #include "WaterReflectionMath.h"
 #include "MemoryBudget.h"
 
