@@ -2,6 +2,9 @@ package org.openxray.app;
 
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -12,8 +15,12 @@ import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.ImageView;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Locale;
@@ -25,6 +32,7 @@ public final class XRayActivity extends SDLActivity {
     private static final String TAG = "OpenXRay";
     private boolean immersiveMode = true;
     private TouchControlsView touchControls;
+    private ImageView startupLogo;
     private final Map<Integer, AndroidVideoPlayer> videoPlayers = new HashMap<>();
     private int nextVideoPlayerId = 1;
 
@@ -49,7 +57,39 @@ public final class XRayActivity extends SDLActivity {
             addContentView(touchControls, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        // A separate SDL splash window can initialize EGL before Vulkan.
+        // Keep the game surface intact and cover it only during engine startup.
+        if (getIntent().getBooleanExtra(LauncherActivity.EXTRA_SPLASH_ENABLED, false) &&
+                getIntent().getIntExtra(LauncherActivity.EXTRA_RENDERER_MODE,
+                        LauncherActivity.RENDERER_VULKAN) == LauncherActivity.RENDERER_VULKAN &&
+                !Arrays.asList(getArguments()).contains("-nosplash")) {
+            try (InputStream input = getAssets().open("logo.bmp")) {
+                Bitmap logo = BitmapFactory.decodeStream(input);
+                if (logo != null) {
+                    startupLogo = new ImageView(this);
+                    startupLogo.setBackgroundColor(Color.BLACK);
+                    startupLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    startupLogo.setImageBitmap(logo);
+                    addContentView(startupLogo, new ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+            } catch (IOException error) {
+                Log.w(TAG, "Cannot load startup logo", error);
+            }
+        }
         applyImmersiveMode();
+    }
+
+    // Called from CApplication::HideSplash on the engine thread.
+    public void dismissStartupLogo() {
+        runOnUiThread(() -> {
+            if (startupLogo == null)
+                return;
+            if (startupLogo.getParent() instanceof ViewGroup)
+                ((ViewGroup) startupLogo.getParent()).removeView(startupLogo);
+            startupLogo.setImageDrawable(null);
+            startupLogo = null;
+        });
     }
 
     private void configureGameSurfaceFrameRate() {
@@ -220,6 +260,8 @@ public final class XRayActivity extends SDLActivity {
         }
         if (showFps)
             args.add("-android-show-fps");
+        else
+            args.add("-android-hide-fps");
 
         if (BuildConfig.EXPORT_SHADERS_XR)
             args.add("-vk_export_shaders_xr");

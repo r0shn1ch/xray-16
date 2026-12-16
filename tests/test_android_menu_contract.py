@@ -56,6 +56,20 @@ class AndroidMenuContractTest(unittest.TestCase):
             found += 1
         self.assertGreaterEqual(found, 4)
 
+    def test_android_window_and_overlay_preferences(self):
+        activity = (JAVA / "XRayActivity.java").read_text()
+        engine = (ROOT / "src/xrEngine/x_ray.cpp").read_text()
+        self.assertIn("getBooleanExtra(LauncherActivity.EXTRA_KEEP_SCREEN_ON, true)", activity)
+        self.assertLess(engine.index('SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1")'),
+                        engine.index("SDL_Init(flags)"))
+        for flag, value in (("-android-show-fps", "on"), ("-android-hide-fps", "off")):
+            self.assertIn(f'args.add("{flag}")', activity)
+            self.assertLess(engine.index(flag), engine.index(f'Console->Execute("rs_fps {value}")'))
+        self.assertIn('getAssets().open("logo.bmp")', activity)
+        self.assertIn('public void dismissStartupLogo()', activity)
+        self.assertIn('GetMethodID(type, "dismissStartupLogo", "()V")', engine)
+        self.assertIn('"$asset_root/logo.bmp"', (ROOT / "android/build-apk-dual.sh").read_text())
+
     def test_launcher_restores_display_and_optional_quality_controls(self):
         launcher = (JAVA / "LauncherActivity.java").read_text()
         activity = (JAVA / "XRayActivity.java").read_text()

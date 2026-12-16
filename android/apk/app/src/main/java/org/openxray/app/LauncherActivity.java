@@ -1248,6 +1248,7 @@ public final class LauncherActivity extends Activity {
                 || normalized.equals("-android-mobile-preset")
                 || normalized.startsWith("-android-vk-")
                 || normalized.equals("-android-show-fps")
+                || normalized.equals("-android-hide-fps")
                 || normalized.equals("-headless-smoke")
                 || normalized.equals("-nogame")
                 || normalized.equals("-soc")
