@@ -314,9 +314,9 @@ class GpuLevel
         std::vector<VkDrawIndexedIndirectCommand> commands;
         uint32_t triangles{};
     };
-    mutable std::array<BufferResource, FrameContext::FramesInFlight> sun_shadow_commands_;
+    mutable std::array<BufferResource, FrameContext::FramesInFlight> shadow_commands_;
     // Two groups per packed batch, one for each of its index streams.
-    mutable std::vector<ShadowDrawGroup> sun_shadow_groups_;
+    mutable std::vector<ShadowDrawGroup> shadow_groups_;
     BufferResource visibility_draw_entries_;
     std::vector<VisibilityMatrixRange> visibility_matrix_ranges_;
     mutable std::vector<visibility::DrawEntry> visibility_dynamic_entries_;

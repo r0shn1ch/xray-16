@@ -162,7 +162,12 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
         weather_fragment.handle(), local_light.handle(), water.handle(), multisampled_light_fragment.handle(),
         multisampled_weather_fragment.handle(), multisampled_local_light.handle(), error, color_lighting_pass, water_environment.handle()))
         return false;
-    if (!pass.initialize_rain_pipeline(vertex.handle(), transparent_fragment.handle(), error))
+    ShaderModule rain_vertex, rain_fragment;
+    if (!rain_vertex.initialize(device, shader_dispatch, deferred_shaders::RainVertex,
+            sizeof(deferred_shaders::RainVertex), error) ||
+        !rain_fragment.initialize(device, shader_dispatch, deferred_shaders::RainFragment,
+            sizeof(deferred_shaders::RainFragment), error) ||
+        !pass.initialize_rain_pipeline(rain_vertex.handle(), rain_fragment.handle(), error))
         return false;
     ShaderModule distortion_vertex, distortion_fragment, distortion_composite;
     if (!distortion_vertex.initialize(device, shader_dispatch, distortion_shaders::Vertex,

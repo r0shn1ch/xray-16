@@ -25,6 +25,8 @@ def generate(glslc, inputs=False):
                     ("gbuffer.frag", "GBufferFragment", ()),
                     ("deferred.vert", "LightVertex", ()),
                     ("fog_volume.frag", "FogVolumeFragment", ()),
+                    ("rain.vert", "RainVertex", ()),
+                    ("rain.frag", "RainFragment", ()),
                     ("deferred.frag", "LightFragment", ()),
                     ("deferred.frag", "LightFragmentMsaa", ("GBUFFER_MSAA=1",)))
         for source, name, defines in variants:
