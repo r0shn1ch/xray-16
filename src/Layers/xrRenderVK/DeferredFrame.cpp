@@ -246,14 +246,17 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     const auto sun_region = context.shadows_ ? context.shadows_->region(frame.image_index, caster_scissor) :
         SunShadowTargets::Region{};
     std::optional<VkRect2D> rain_scissor;
+    std::optional<SunShadowReceivers> rain_receivers;
     const uint32_t rain_size = context.rain_shadows_ ? context.rain_shadows_->size() : 0;
     if (update_rain_map && draw_rain_shadows && !frame.viewport_offset.x && !frame.viewport_offset.y)
     {
         const auto& projection = context.shadow_uniform_.rain_view_projection;
         const auto wetness = rain_shadow_raster_bounds(context.shadow_uniform_.inverse_view_projection,
             projection, rain_size, context.shadow_uniform_.rain_params[2]);
-        const SunShadowReceivers rain_receivers(context.mvp_, projection, rain_size);
-        const auto visible = rain_receivers.raster_bounds(projection, rain_size);
+        // A scissor alone still submits every caster inside its enclosing
+        // rectangle. Keep the extruded frustum for mesh and model culling.
+        rain_receivers.emplace(context.mvp_, projection, rain_size);
+        const auto visible = rain_receivers->raster_bounds(projection, rain_size);
         const uint32_t left = std::max(wetness[0], visible[0]), top = std::max(wetness[1], visible[1]);
         const uint32_t right = std::min(wetness[2], visible[2]), bottom = std::min(wetness[3], visible[3]);
         if (right > left && bottom > top && (right - left < rain_size || bottom - top < rain_size))
@@ -319,7 +322,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                     context.shadow_uniform_.sun_view_projection, draw_sun_shadows, SampledPass::SunShadow,
                     receiver_projection ? &receivers : nullptr)) &&
             (!update_rain_map || record_shadow_map(*context.rain_shadows_, commands, rain_region,
-                    context.shadow_uniform_.rain_view_projection, draw_rain_shadows, SampledPass::RainShadow, nullptr));
+                    context.shadow_uniform_.rain_view_projection, draw_rain_shadows, SampledPass::RainShadow,
+                    rain_receivers ? &*rain_receivers : nullptr));
     };
     // The local atlas for static geometry is reused across frames. Draw the
     // dynamic faces into a separate cleared attachment on the graphics queue.
