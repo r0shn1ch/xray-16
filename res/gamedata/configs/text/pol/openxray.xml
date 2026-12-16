@@ -1,15 +1,7 @@
 <?xml version="1.0" encoding="windows-1250" ?>
 <string_table>
-	<string id="st_vk_hdr10"><text>Wyjście HDR10</text></string>
-	<string id="st_vk_hdr_white"><text>Biel HDR (nity)</text></string>
-	<string id="st_vk_hdr_peak"><text>Szczyt HDR (nity)</text></string>
-	<string id="st_vk_hdr_black"><text>Czerń HDR (nity)</text></string>
-	<string id="st_vk_hdr_pattern"><text>Wzorzec HDR</text></string>
-	<string id="st_vk_upscaling"><text>Skalowanie</text></string>	<string id="st_vk_render_scale"><text>Rozdzielczość 3D</text></string>	<string id="st_vk_bloom"><text>Poświata</text></string>	<string id="st_vk_frame_generation"><text>Generowanie klatek (FSR 3.1)</text></string>
-	<string id="st_vk_msaa"><text>MSAA</text></string>
-	<string id="st_vk_texture_mip_bias"><text>Przesunięcie mip</text></string>
-	<string id="st_vk_dof_focus"><text>Odległość ostrości DOF</text></string>
-	<string id="st_vk_motion_blur"><text>Rozmycie ruchu</text></string>
+<string id="st_vk_render_scale"><text>Rozdzielczość 3D</text></string>
+
 	<string id="st_unload_magazine_all">
 		<text>rozładuj wszystkie bronie</text>
 	</string>

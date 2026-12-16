@@ -27,7 +27,7 @@ struct alignas(16) SunShadowUniform
     float fog_plane[4]{0.f, 0.f, 0.f, 1.f};
     float fog_color[3]{};
     float rain_receiver_offset{.035f};
-    float ao_settings[4]{};
+    float ao_settings[4]{0.f, 1.f, 1.f, 0.f}; // directions, AO mode, sun filter, reserved
     AmbientOcclusionTaps ao_tap_offsets{};
 };
 static_assert(sizeof(SunShadowUniform) == 560);

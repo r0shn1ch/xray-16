@@ -29,23 +29,6 @@ function vulkan_mode(render_id)
 	return render_id==7
 end
 
-function vulkan_render_scale_available(render_id)
-	return vulkan_mode(render_id) and
-		(not android_launcher_locks_render_scale or not android_launcher_locks_render_scale())
-end
-
-function vulkan_rtgi_available(render_id)
-	return render_id==7 and get_console():get_integer("r_vk_rtgi_available")==1
-end
-
-function vulkan_frame_generation_available(render_id)
-	return render_id==7 and get_console():get_integer("r_vk_frame_generation_available")==1
-end
-
-function vulkan_hdr10_available(render_id)
-	return render_id==7 and get_console():get_integer("r_vk_hdr10_available")==1
-end
-
 function mode_1(render_id)
 	return render_id==0
 end
@@ -130,122 +113,8 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_ssample", _st)
 	ctl = xml:InitComboBox("video_adv:combo_ssample", _st)
-	table.insert(handler.m_preconditions, {func=mode_ge_3, control=_st})
+	table.insert(handler.m_preconditions, {func=mode_ge_3_or_vulkan, control=_st})
 
-	if xml.HasNode and xml:HasNode("video_adv:combo_vk_aa") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_aa", _st)
-		ctl = xml:InitComboBox("video_adv:combo_vk_aa", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:combo_vk_msaa") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_msaa", _st)
-		ctl = xml:InitComboBox("video_adv:combo_vk_msaa", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:combo_vk_upscale") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_upscale", _st)
-		xml:InitComboBox("video_adv:combo_vk_upscale", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:combo_vk_render_scale") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_render_scale", _st)
-		xml:InitComboBox("video_adv:combo_vk_render_scale", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_render_scale_available, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:combo_vk_framegen") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_framegen", _st)
-		xml:InitComboBox("video_adv:combo_vk_framegen", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_frame_generation_available, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:track_vk_ao") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_ao", _st)
-		xml:InitTrackBar("video_adv:track_vk_ao", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:combo_vk_ao_quality") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_ao_quality", _st)
-		xml:InitComboBox("video_adv:combo_vk_ao_quality", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:track_vk_mip_bias") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_mip_bias", _st)
-		xml:InitTrackBar("video_adv:track_vk_mip_bias", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:track_vk_rtgi") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_rtgi", _st)
-		xml:InitTrackBar("video_adv:track_vk_rtgi", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_rtgi_available, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:track_vk_dof") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_dof", _st)
-		xml:InitTrackBar("video_adv:track_vk_dof", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:track_vk_dof_focus") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_dof_focus", _st)
-		xml:InitTrackBar("video_adv:track_vk_dof_focus", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:track_vk_motion_blur") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_motion_blur", _st)
-		xml:InitTrackBar("video_adv:track_vk_motion_blur", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	for _, setting in ipairs({"hdr10", "hdr_white", "hdr_peak", "hdr_black", "hdr_pattern"}) do
-		local track = "video_adv:track_vk_" .. setting
-		if xml.HasNode and xml:HasNode(track) then
-			_st = xml:InitStatic("video_adv:templ_item", nil)
-			xml:InitStatic("video_adv:cap_vk_" .. setting, _st)
-			xml:InitTrackBar(track, _st)
-			table.insert(handler.m_preconditions, {func=vulkan_hdr10_available, control=_st})
-		end
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:track_vk_bloom") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_bloom", _st)
-		xml:InitTrackBar("video_adv:track_vk_bloom", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:track_vk_sun_shafts") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_sun_shafts", _st)
-		xml:InitTrackBar("video_adv:track_vk_sun_shafts", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
-
-	if xml.HasNode and xml:HasNode("video_adv:combo_vk_sun_shafts_quality") then
-		_st = xml:InitStatic("video_adv:templ_item", nil)
-		xml:InitStatic("video_adv:cap_vk_sun_shafts_quality", _st)
-		xml:InitComboBox("video_adv:combo_vk_sun_shafts_quality", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
-	end
 
 --  XXX: Fix UI size
 --	_st = xml:InitStatic("video_adv:templ_item", nil)
@@ -281,7 +150,7 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_r2_smap_size", _st)
 	ctl = xml:InitComboBox("video_adv:list_r2_smap_size", _st)
-	table.insert(handler.m_preconditions, {func=desktop_modes, control=_st})
+	table.insert(handler.m_preconditions, {func=all_modes, control=_st})
 
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_npc_torch", _st)
@@ -309,12 +178,12 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_r2_sun_quality", _st)
 	ctl = xml:InitComboBox("video_adv:list_r2_sun_quality", _st)
-	table.insert(handler.m_preconditions, {func=mode_ge_25, control=_st})
+	table.insert(handler.m_preconditions, {func=mode_ge_25_or_vulkan, control=_st})
 
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_sun_shafts", _st)
 	ctl = xml:InitComboBox("video_adv:combo_sun_shafts", _st)
-	table.insert(handler.m_preconditions, {func=mode_ge_25, control=_st})
+	table.insert(handler.m_preconditions, {func=mode_ge_25_or_vulkan, control=_st})
 
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	_st:SetWndSize(vector2():set(_st:GetWidth(), 106))
@@ -322,13 +191,13 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 	ctl = xml:InitTab("video_adv:radio_tab_ao_options", _st)
 	handler.tab_ao_opt = ctl
 	handler:Register(ctl, "tab_ao_opt")
-	table.insert(handler.m_preconditions, {func=mode_ge_25, control=_st})
+	table.insert(handler.m_preconditions, {func=mode_ge_25_or_vulkan, control=_st})
 
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_ssao", _st)
 	ctl = xml:InitComboBox("video_adv:combo_ssao", _st)
 	handler.combo_ssao = ctl
-	table.insert(handler.m_preconditions, {func=mode_ge_25, control=_st})
+	table.insert(handler.m_preconditions, {func=mode_ge_25_or_vulkan, control=_st})
 
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_soft_water", _st)
@@ -343,7 +212,7 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_dof", _st)
 	ctl = xml:InitCheck("video_adv:check_dof", _st)
-	table.insert(handler.m_preconditions, {func=mode_ge_25, control=_st})
+	table.insert(handler.m_preconditions, {func=mode_ge_25_or_vulkan, control=_st})
 
 	_st = xml:InitStatic("video_adv:templ_item", nil)
 	xml:InitStatic("video_adv:cap_volumetric_light", _st)

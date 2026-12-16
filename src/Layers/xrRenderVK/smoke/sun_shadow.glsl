@@ -90,6 +90,14 @@ SunShadowReceiver sun_shadow_receiver(vec4 world, vec2 screen_uv, float depth, i
     return SunShadowReceiver(coord, slope);
 }
 
+// Four cubic B-spline weights normalized to the same sum as the tent filter.
+vec4 shadow_cubic(float f)
+{
+    float g = 1.0 - f;
+    return vec4(g*g*g, 4.0 - 6.0*f*f + 3.0*f*f*f,
+        4.0 - 6.0*g*g + 3.0*g*g*g, f*f*f) * (4.0 / 6.0);
+}
+
 float shadow_filter(vec2 uv, float receiver_depth, vec2 slope)
 {
     vec2 size = vec2(textureSize(sun_shadow, 0));
@@ -99,6 +107,11 @@ float shadow_filter(vec2 uv, float receiver_depth, vec2 slope)
     vec2 f = position - base;
     vec4 wx = vec4(1.0 - f.x, 2.0 - f.x, 1.0 + f.x, f.x);
     vec4 wy = vec4(1.0 - f.y, 2.0 - f.y, 1.0 + f.y, f.y);
+    if (shadow.ao_settings.z > 1.5)
+    {
+        wx = shadow_cubic(f.x);
+        wy = shadow_cubic(f.y);
+    }
     vec2 lower = base * texel;
     vec2 upper = (base + 2.0) * texel;
     // Use the depth of the receiving plane at each sampled texel centre.
@@ -108,6 +121,11 @@ float shadow_filter(vec2 uv, float receiver_depth, vec2 slope)
     vec4 dy = clamp(base.y + offsets, 0.0, size.y - 1.0) - position.y;
     vec4 zx = receiver_depth + dx * (slope.x * texel.x);
     vec4 zy = dy * (slope.y * texel.y);
+    if (shadow.ao_settings.z < 0.5)
+    {
+        vec4 visibility = step(zx.yzzy + zy.zzyy, textureGather(sun_shadow, (base + 1.0) * texel));
+        return mix(mix(visibility.w, visibility.z, f.x), mix(visibility.x, visibility.y, f.x), f.y);
+    }
     // A gather returns texels in the order (0,1), (1,1), (1,0), (0,0)
     // relative to the footprint origin. The sampler clamps at the map boundary.
     vec4 a = step(zx.xyyx + zy.yyxx, textureGather(sun_shadow, lower));
