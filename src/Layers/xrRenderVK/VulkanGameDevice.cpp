@@ -498,7 +498,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     fsr3_upscaler_.request_frame_generation(frame_generation_requested());
     VkExtent2D scene_extent{};
     FrameSceneExtentResolver scene_extent_resolver = nullptr;
-    FrameVSyncPreference vsync_preference = nullptr;
+    FrameVSyncPreference vsync_preference = []() -> bool { return psDeviceFlags.test(rsVSync); };
 #if defined(XR_PLATFORM_ANDROID)
     if (!extent.width || !extent.height)
         return false;
@@ -511,7 +511,6 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
 #elif defined(XR_PLATFORM_WINDOWS)
     scene_extent = windows_scene_extent(extent);
     scene_extent_resolver = windows_scene_extent;
-    vsync_preference = []() -> bool { return psDeviceFlags.test(rsVSync); };
 #endif
     readback_enabled_ = window_.initialize(window, extent, true, error, true, true, true, scene_extent,
 #if defined(XRAY_HAS_FSR3)

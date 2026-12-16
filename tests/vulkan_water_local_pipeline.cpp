@@ -1,3 +1,4 @@
+#include "src/Layers/xrRenderVK/VulkanSettings.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
 #include "src/Layers/xrRenderVK/WaterTargets.h"
 #include "vulkan_mock_device.h"
@@ -57,8 +58,15 @@ int main()
     FrameRecordingContext frame{shadow.command_buffer, vk_mock::handle<VkRenderPass>(3),
         VK_NULL_HANDLE, {640,480}, 0, 0};
     assert(pass.record_local_light(frame, gbuffer, local, {{0, 0}, {640, 480}}));
+    FsrMaskSources masks;
+    masks.begin(true, true);
+    frame.fsr_mask_sources = &masks;
     assert(pass.record_water(frame, vertices, indices, 6, mvp, material, 0, 2.f));
     assert(vk_mock::draws == 2);
+    assert(masks.surfaces().size() == 1 && masks.surfaces().back().constants[18] == 1.f);
+    soft_water = 0;
+    assert(pass.record_water(frame, vertices, indices, 6, mvp, material, 0, 2.f));
+    assert(masks.surfaces().size() == 2 && masks.surfaces().back().constants[18] == 0.f);
     pass.release_water_sets();
     pass.release_gbuffer(gbuffer);
     pass.release_gbuffer(local);

@@ -179,7 +179,7 @@ private:
     Parameter parameter_;
 };
 
-class VulkanSwitch final : public CCC_Integer
+class VulkanSwitch : public CCC_Integer
 {
 public:
     VulkanSwitch(pcstr name, int* state) : CCC_Integer(name, state, 0, 1) {}
@@ -193,6 +193,15 @@ public:
         else
             InvalidSyntax();
     }
+};
+
+// Accept older Vulkan configurations without writing duplicate independent
+// settings that could override the game's original option on the next load.
+class VulkanSwitchAlias final : public VulkanSwitch
+{
+public:
+    using VulkanSwitch::VulkanSwitch;
+    void Save(IWriter*) override {}
 };
 
 class VulkanReadonlyState final : public CCC_Integer
@@ -1012,8 +1021,12 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&detail_time);
     static CCC_Integer light_grid("r_vk_light_grid", &use_light_grid, 0, 1);
     Console->AddCommand(&light_grid);
-    static VulkanSwitch steep_parallax_switch("r_vk_steep_parallax", &steep_parallax);
+    static VulkanSwitch steep_parallax_switch("r2_steep_parallax", &steep_parallax);
+    static VulkanSwitchAlias old_steep_parallax("r_vk_steep_parallax", &steep_parallax);
+    static VulkanSwitch soft_water_switch("r2_soft_water", &soft_water);
     Console->AddCommand(&steep_parallax_switch);
+    Console->AddCommand(&old_steep_parallax);
+    Console->AddCommand(&soft_water_switch);
     static VulkanSwitch wet_surfaces_switch("r3_dynamic_wet_surfaces", &dynamic_wet_surfaces);
     static CCC_Float wet_surfaces_near("r3_dynamic_wet_surfaces_near", &dynamic_wet_surfaces_near, 5.f, 70.f);
     static CCC_Float wet_surfaces_far("r3_dynamic_wet_surfaces_far", &dynamic_wet_surfaces_far, 20.f, 100.f);

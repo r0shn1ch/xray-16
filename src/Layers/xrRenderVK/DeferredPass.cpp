@@ -928,7 +928,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
                 vk_.create_pipeline_layout(device, &layout, nullptr, &local_light_layout_));
         const VkDescriptorSetLayout water_sets[]{material_layout_, water_set_layout_, weather_set_layout_};
         const VkPushConstantRange water_ranges[]{{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(float) * 16},
-                                                 {VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(float) * 16, sizeof(float) * 5}};
+                                                 {VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(float) * 16, sizeof(float) * 6}};
         layout.setLayoutCount = std::size(water_sets);
         layout.pSetLayouts = water_sets;
         layout.pushConstantRangeCount = 2;
@@ -3623,7 +3623,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     const bool has_normal_map = (static_cast<uint32_t>(material_surface(material).external_normal) &
         SurfaceMapExternalNormal) != 0;
     const float params[]{time, 1.f / frame.extent.width, 1.f / frame.extent.height, opacity,
-        has_normal_map ? 1.f : 0.f};
+        has_normal_map ? 1.f : 0.f, float(soft_water)};
     command_cache_.push(vk_, frame.command_buffer, water_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(mvp),
                         sizeof(params), params);
     using SampledPass = FrameRecordingContext::SampledPass;
@@ -3643,6 +3643,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
         draw.auxiliary = water_sets_[frame.image_index];
         draw.constants[16] = opacity;
         draw.constants[17] = reflect_environment ? 1.f : 0.f;
+        draw.constants[18] = float(soft_water);
         frame.fsr_mask_sources->surface(draw);
     }
     frame.mark_checkpoint(surface_pass, 1);

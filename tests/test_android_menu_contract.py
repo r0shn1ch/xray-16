@@ -198,25 +198,25 @@ class AndroidMenuContractTest(unittest.TestCase):
             self.assertEqual(precondition(control), expected, control)
 
         hidden = {
-            "track_geometry_lod": "desktop_modes",
+            "track_geometry_lod": "all_modes",
             "track_ssample": "mode_less_3",
             "combo_ssample": "mode_ge_3",
             "track_light_distance": "mode_ge_2a",
             "track_particles_distance": "desktop_modes",
             "list_r2_smap_size": "desktop_modes",
             "check_r2_detail_bump": "mode_ge_2",
-            "check_r2_steep_parallax": "mode_ge_25",
+            "check_r2_steep_parallax": "mode_ge_25_or_vulkan",
             "list_r2_sun_quality": "mode_ge_25",
             "combo_sun_shafts": "mode_ge_25",
             "radio_tab_ao_options": "mode_ge_25",
             "combo_ssao": "mode_ge_25",
-            "check_soft_water": "mode_ge_25",
+            "check_soft_water": "mode_ge_25_or_vulkan",
             "check_soft_particles": "mode_ge_25",
             "check_dof": "mode_ge_25",
             "check_r3_dynamic_wet_surfaces": "mode_ge_3_or_vulkan",
             "check_r3_volumetric_smoke": "mode_ge_3",
             "check_r3_msaa_opt": "mode_3",
-            "check_vsync": "desktop_modes",
+            "check_vsync": "all_modes",
         }
         for control, expected in hidden.items():
             self.assertEqual(precondition(control), expected, control)

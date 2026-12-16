@@ -45,6 +45,7 @@ inline float ssa_discard = 3.5f;
 inline float geometry_lod_scale = .75f;
 inline float skeleton_lod_threshold = 64.f;
 inline int steep_parallax = 0;
+inline int soft_water = 1;
 inline int dynamic_wet_surfaces = 1;
 inline float dynamic_wet_surfaces_near = 5.f;
 inline float dynamic_wet_surfaces_far = 20.f;
