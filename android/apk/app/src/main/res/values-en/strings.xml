@@ -140,12 +140,6 @@
     <string name="anisotropy_help">"Keeps textures such as roads, floors and distant terrain sharp when viewed at an angle. The FPS cost is usually small."</string>
     <string name="volumetric">"Volumetric lighting"</string>
     <string name="volumetric_help">"Makes light beams visible in the air. Turning it off can recover a few percent of FPS when shafts cover much of the screen. Lamps and flashlights still light the scene."</string>
-    <string name="direct_composite">"Direct compositing"</string>
-    <string name="direct_composite_help">"Lets the game present the finished frame without an extra copy. The gain is usually small, up to a few percent. Effects that need the intermediate copy still use it."</string>
-    <string name="lean_composite">"Lean compositing"</string>
-    <string name="lean_composite_help">"Simplifies the final step of assembling the frame. It can speed things up slightly or lower FPS, depending on the device. Switch it back if the game runs worse."</string>
-    <string name="indirect_batch">"Indirect draw batching"</string>
-    <string name="indirect_batch_help">"Groups level draw commands to give the CPU less work. This can gain a few percent of FPS in a busy, CPU-limited scene. Expect little change if the GPU is the bottleneck."</string>
     <string name="frame_generation">"FSR 3.1 frame generation"</string>
     <string name="frame_generation_help">"Inserts interpolated frames between frames rendered by the game. Motion can look smoother without making the controls more responsive. If the game already stutters, frame generation can add lag and artifacts."</string>
     <string-array name="tabs">

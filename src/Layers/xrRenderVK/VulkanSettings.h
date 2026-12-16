@@ -72,9 +72,6 @@ struct MobileVulkanQuality
     int anisotropy = -1;
     int volumetric_lights = -1;
     int frame_generation = -1;
-    int direct_composite = -1;
-    int lean_composite = -1;
-    int level_indirect_batch = -1;
 };
 inline MobileVulkanQuality mobile_vulkan_quality;
 
@@ -112,12 +109,6 @@ inline MobileVulkanQuality parse_mobile_vulkan_quality(const char* parameters)
             quality.volumetric_lights = number;
         else if (option == "-android-vk-frame-generation" && number <= 1)
             quality.frame_generation = number;
-        else if (option == "-android-vk-direct-composite" && number <= 1)
-            quality.direct_composite = number;
-        else if (option == "-android-vk-lean-composite" && number <= 1)
-            quality.lean_composite = number;
-        else if (option == "-android-vk-level-indirect-batch" && number <= 1)
-            quality.level_indirect_batch = number;
     }
     return quality;
 }
@@ -129,40 +120,8 @@ inline bool sun_shadow_draws_enabled(const char* command_line)
         (!command_line || !std::strstr(command_line, "-vk-no-sun-shadows"));
 }
 inline int tonemap_enabled = 1;
-inline int level_indirect_batch = 0;
-#if defined(XR_PLATFORM_ANDROID)
-inline int level_bindless_materials = 1;
-inline int hiz_pair_reduction = 1;
-inline int skinned_lod = 1;
-inline int vsm_async_casters = 1;
-#else
-inline int level_bindless_materials = 0;
-inline int hiz_pair_reduction = 0;
-inline int skinned_lod = 0;
-inline int vsm_async_casters = 0;
-#endif
 inline int level_bindless_indirect = 1;
 inline int level_bindless_stable_records = 1;
-inline int lean_composite = 0;
-inline int direct_composite = 1;
-
-inline bool effective_direct_composite()
-{
-    const int setting = mobile_vulkan_quality.direct_composite;
-    return (setting < 0 ? direct_composite : setting) != 0;
-}
-
-inline bool effective_lean_composite()
-{
-    const int setting = mobile_vulkan_quality.lean_composite;
-    return (setting < 0 ? lean_composite : setting) != 0;
-}
-
-inline bool effective_level_indirect_batch()
-{
-    const int setting = mobile_vulkan_quality.level_indirect_batch;
-    return (setting < 0 ? level_indirect_batch : setting) != 0;
-}
 inline float tonemap_middlegray = 1.f;
 inline float tonemap_amount = .7f;
 inline float tonemap_adaptation_speed = 1.5f;

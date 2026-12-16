@@ -1092,10 +1092,6 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
             effective_local_shadow_budget(spot_shadow_budget), effective_detail_radius(),
             mobile_vulkan_quality.particle_draw_percent, effective_ao_strength(), effective_volumetric_lights(),
             int(effective_local_lights()));
-        Msg("[android] Vulkan performance direct-composite=%d lean-composite=%d indirect-batch=%d "
-            "bindless=%d paired-hiz=%d skinned-lod=%d",
-            int(effective_direct_composite()), int(effective_lean_composite()),
-            int(effective_level_indirect_batch()), level_bindless_materials, hiz_pair_reduction, skinned_lod);
     }
     if (strstr(Core.Params, "-android-show-fps"))
     {

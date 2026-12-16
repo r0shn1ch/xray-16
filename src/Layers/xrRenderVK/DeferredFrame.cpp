@@ -952,7 +952,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     // Cluster visibility only consumes the pyramid with a valid dynamic mask.
     if (context.recorded_ && context.hiz_dynamic_mask_enabled_)
     {
-        context.recorded_ &= context.hiz_->record(geometry_consumers, true, hiz_pair_reduction,
+        context.recorded_ &= context.hiz_->record(geometry_consumers, true, true,
             context.hiz_exclusions_);
         if (context.recorded_ && vulkan_diagnostic_sample(Device.dwFrame))
             Msg("[renderer-vulkan] hiz.reduction frame=%u mips=%u dispatches=%u",

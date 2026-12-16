@@ -17,7 +17,7 @@ namespace xray::render::vulkan
 {
 SlideWindow GpuModel::Mesh::raster_window(float lod, bool allow_generated) const
 {
-    if (allow_generated && skinned_lod)
+    if (allow_generated)
     {
         const auto generated = select_skinned_lod_window(generated_lod, lod);
         if (generated.index_count)
@@ -345,7 +345,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             upload_path = BufferUploadPath::PreferUnifiedMemory;
 #endif
         mesh.full_index_count = static_cast<uint32_t>(mesh.geometry.indices.size());
-        if (skinned_lod && animated && !mesh.secondary_opaque && !mesh.wallmark &&
+        if (animated && !mesh.secondary_opaque && !mesh.wallmark &&
             mesh.geometry.mode == SurfaceMode::Opaque && !(tessellation_enabled && definition.tessellation))
         {
             const auto begin = std::chrono::steady_clock::now();

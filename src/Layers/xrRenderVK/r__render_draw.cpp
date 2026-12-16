@@ -346,13 +346,13 @@ void VulkanGameDevice::record_postprocess(const FrameRecordingContext &frame, vo
         else if (owner.window_.frame().spatial_fxaa_grades_scene())
             owner.spatial_fxaa_present_passes_[frame.image_index]->record(frame);
         else if (owner.window_.frame().spatial_fxaa_active())
-            lean = owner.spatial_fxaa_composite_passes_[frame.image_index]->record(frame, effective_lean_composite());
+            lean = owner.spatial_fxaa_composite_passes_[frame.image_index]->record(frame, true);
         else
         {
             auto& pass = *owner.postprocess_passes_[frame.image_index];
             if (pass.set_source_view(frame.postprocess_input))
                 pass.set_color_maps(owner.color_map_views_[0], owner.color_map_views_[1]);
-            lean = pass.record(frame, effective_lean_composite());
+            lean = pass.record(frame, true);
         }
         if (lean && Device.dwFrame % 60 == 0)
             Msg("[renderer-vulkan] composite.lean frame=%u", Device.dwFrame);
@@ -375,7 +375,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     PassCpuSample timing{"opaque-level", &owner.deferred_, owner.deferred_.draw_calls()};
     GeometryCommandCache::IndirectBuffer indirect{};
     const auto& physical = owner.window_.physical();
-    if ((effective_level_indirect_batch() || level_bindless_materials) && physical.features.multiDrawIndirect &&
+    if (physical.features.multiDrawIndirect &&
         physical.properties.limits.maxDrawIndirectCount > 1 && frame.frame_index < owner.level_indirect_buffers_.size())
     {
         // The frame slot's submission has retired before this callback. Coherent
@@ -398,7 +398,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
                 static_cast<size_t>(buffer.size() / sizeof(VkDrawIndexedIndirectCommand))};
     }
     DeferredPass::LevelBindlessFrame bindless{};
-    if (level_bindless_materials && indirect.handle && !owner.level_bindless_failed_)
+    if (indirect.handle && !owner.level_bindless_failed_)
     {
         std::string error;
         if (!owner.prepare_level_bindless(frame.frame_index, bindless, error))
@@ -498,7 +498,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
             bindless.textures->interned_images(), bindless.textures->capacity(), bindless.uploaded_bytes,
             int(bindless.record_use != nullptr), bindless.uploaded_records->size());
     }
-    if (indirect.handle && effective_level_indirect_batch() && vulkan_diagnostic_sample(Device.dwFrame))
+    if (indirect.handle && vulkan_diagnostic_sample(Device.dwFrame))
         Msg("[renderer-vulkan] opaque.level-indirect frame=%u saved-commands=%u", Device.dwFrame, merged_draws);
     if (frame.probe_mode(PassBeginProbeMode::GBufferNoDetails))
         return;
