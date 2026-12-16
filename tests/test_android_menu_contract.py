@@ -159,7 +159,7 @@ class AndroidMenuContractTest(unittest.TestCase):
             "check_soft_particles": "mode_ge_25_or_vulkan",
             "check_dof": "mode_ge_25_or_vulkan",
             "check_r3_dynamic_wet_surfaces": "mode_ge_3_or_vulkan",
-            "check_r3_volumetric_smoke": "mode_ge_3",
+            "check_r3_volumetric_smoke": "mode_ge_3_or_vulkan",
             "check_r3_msaa_opt": "mode_3",
             "check_vsync": "all_modes",
         }

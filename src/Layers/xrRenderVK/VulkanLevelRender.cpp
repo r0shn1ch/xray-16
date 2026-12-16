@@ -2136,6 +2136,8 @@ void VulkanLevelRender::level_Load(IReader *reader)
     }
     if (device_owner && !prepare_visibility_materials(*device_owner, error))
         Msg("! [renderer-vulkan] visibility buffer materials unavailable: %s", error.c_str());
+    if (game_device_)
+        game_device_->set_fog_volumes(load_fog_volumes());
     Lights.Load(*reader);
     Msg("[renderer-vulkan] level.load ready visuals=%zu models=%zu textures=%zu", level_.visual_count(),
         level_.model_count(), textures_->resident_count());
@@ -2155,7 +2157,10 @@ void VulkanLevelRender::WaterContact(const Fvector& position, float power)
 void VulkanLevelRender::level_Unload()
 {
     if (game_device_)
+    {
+        game_device_->set_fog_volumes({});
         game_device_->waves().reset();
+    }
     if (textures_)
         textures_->end_level_requests();
     last_camera_sector_ = IRender_Sector::INVALID_SECTOR_ID;

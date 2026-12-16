@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "FogVolumes.h"
 #include "OpaquePolicy.h"
 #include "BufferResource.h"
 #include "LevelModels.h"
@@ -591,6 +592,10 @@ class DeferredPass
                          bool allow_sunless_variant = false) const;
     bool record_local_light(const FrameRecordingContext &frame, VkDescriptorSet gbuffer_set, VkDescriptorSet local_set,
                             const VkRect2D &scissor) const;
+    bool volume_pipeline_ready() const { return volume_pipeline_ != VK_NULL_HANDLE; }
+    bool initialize_volume_pipeline(VkShaderModule vertex, VkShaderModule fragment, std::string& error);
+    bool record_volume(const FrameRecordingContext& frame, VkDescriptorSet gbuffer,
+        const FogVolumeDraw& draw, const VkRect2D& scissor) const;
     bool initialize_rain_pipeline(VkShaderModule vertex, VkShaderModule fragment, std::string& error);
     bool record_rain(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer attributes, VkBuffer texcoords,
         IndexBufferBinding indices, uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material,
@@ -735,7 +740,7 @@ class DeferredPass
     const float* hud_receiver_{};
     VkPipeline geometry_{}, alpha_test_{}, transparent_{}, hud_{}, lighting_{}, weather_pipeline_{},
         sunless_weather_pipeline_{},
-        local_light_pipeline_{}, water_pipeline_{}, water_environment_pipeline_{}, rain_pipeline_{}, distortion_pipeline_{}, distortion_composite_{},
+        local_light_pipeline_{}, water_pipeline_{}, water_environment_pipeline_{}, rain_pipeline_{}, volume_pipeline_{}, distortion_pipeline_{}, distortion_composite_{},
         multisampled_lighting_{}, multisampled_weather_pipeline_{}, multisampled_local_light_pipeline_{};
     struct ColorLightingPipelines
     {

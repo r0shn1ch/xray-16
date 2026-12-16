@@ -1110,6 +1110,11 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
         if (color_lighting_pass)
             build_sunless(color_lighting_pass, next.color_lighting.sunless_weather);
     }
+    if (volume_pipeline_)
+    {
+        vk_.destroy_pipeline(device_, volume_pipeline_, nullptr);
+        volume_pipeline_ = VK_NULL_HANDLE;
+    }
     std::swap(geometry_, next.geometry_);
     std::swap(alpha_test_, next.alpha_test_);
     std::swap(transparent_, next.transparent_);
@@ -3500,6 +3505,34 @@ bool DeferredPass::record_local_light(const FrameRecordingContext &frame, VkDesc
     return true;
 }
 
+bool DeferredPass::initialize_volume_pipeline(VkShaderModule vertex, VkShaderModule fragment, std::string& error)
+{
+    static_assert(sizeof(FogVolumeDraw) <= sizeof(WeatherLighting));
+    return volume_pipeline_ || make_pipeline(device_, light_pass_, weather_layout_, vertex, fragment,
+        PipelineFlag::Transparent, vk_, volume_pipeline_, error, "fog volume");
+}
+
+bool DeferredPass::record_volume(const FrameRecordingContext& frame, VkDescriptorSet gbuffer,
+    const FogVolumeDraw& draw, const VkRect2D& scissor) const
+{
+    if (!volume_pipeline_ || !lighting_compatible(frame) || !frame.command_buffer || !gbuffer || !vk_.cmd_draw)
+        return false;
+    command_cache_.invalidate();
+    vk_.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, volume_pipeline_);
+    viewport_scissor(frame, vk_);
+    vk_.cmd_set_scissor(frame.command_buffer, 0, 1, &scissor);
+    vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, weather_layout_,
+        0, 1, &gbuffer, 0, nullptr);
+    command_cache_.push(vk_, frame.command_buffer, weather_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(draw), &draw);
+    vk_.cmd_draw(frame.command_buffer, 3, 1, 0, 0);
+    ++draw_calls_;
+    ++triangles_;
+    const VkRect2D full{{0, 0}, frame.extent};
+    vk_.cmd_set_scissor(frame.command_buffer, 0, 1, &full);
+    command_cache_.invalidate();
+    return true;
+}
+
 bool DeferredPass::initialize_rain_pipeline(VkShaderModule vertex, VkShaderModule fragment, std::string& error)
 {
     VkPipeline replacement{};
@@ -3722,6 +3755,8 @@ void DeferredPass::destroy()
             vk_.destroy_pipeline(device_, distortion_composite_, nullptr);
         if (distortion_pipeline_)
             vk_.destroy_pipeline(device_, distortion_pipeline_, nullptr);
+        if (volume_pipeline_)
+            vk_.destroy_pipeline(device_, volume_pipeline_, nullptr);
         if (rain_pipeline_)
             vk_.destroy_pipeline(device_, rain_pipeline_, nullptr);
     }
@@ -3785,7 +3820,7 @@ void DeferredPass::destroy()
     color_lighting_ = {};
     water_pipeline_ = water_environment_pipeline_ = VK_NULL_HANDLE;
     distortion_pipeline_ = distortion_composite_ = VK_NULL_HANDLE;
-    rain_pipeline_ = VK_NULL_HANDLE;
+    volume_pipeline_ = rain_pipeline_ = VK_NULL_HANDLE;
     geometry_layout_ = skinned_layout_ = light_layout_ = weather_layout_ = VK_NULL_HANDLE;
     local_light_layout_ = VK_NULL_HANDLE;
     water_layout_ = VK_NULL_HANDLE;

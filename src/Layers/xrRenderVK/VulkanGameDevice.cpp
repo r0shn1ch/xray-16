@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "VulkanGameDevice.h"
 #include "DepthOfField.h"
+#include "DeferredShaders.h"
 #include "LevelBindlessLimits.h"
 #include "WeatherTextures.h"
 #include "VertexInputLocations.h"
@@ -2603,7 +2604,34 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             break;
     }
     frame_.set_distortion_recorder(render_world && world_refraction ? record_distortion : nullptr, this);
-    frame_.set_rain_recorder(!rain_draws_.empty() ? record_rain : nullptr, this);
+    bool render_volumes = render_world && volumetric_smoke && !fog_volumes_.empty() && !fog_pipeline_failed_;
+    if (render_volumes)
+    {
+        if (!deferred_.volume_pipeline_ready())
+        {
+            const auto device = window_.device();
+            const auto get = window_.device_proc();
+            const ShaderModuleDispatch modules{proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
+                proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
+            ShaderModule vertex, fragment;
+            using namespace deferred_shaders;
+            if (!vertex.initialize(device, modules, LightVertex, sizeof(LightVertex), error) ||
+                !fragment.initialize(device, modules, FogVolumeFragment, sizeof(FogVolumeFragment), error) ||
+                !deferred_.initialize_volume_pipeline(vertex.handle(), fragment.handle(), error))
+            {
+                Msg("! [renderer-vulkan] fog.volumes disabled: %s", error.c_str());
+                error.clear();
+                fog_pipeline_failed_ = true;
+                render_volumes = false;
+            }
+            else
+                Msg("[renderer-vulkan] fog.volumes pipeline ready");
+        }
+        std::copy_n(render_mvp, 16, fog_mvp_);
+        for (unsigned i = 0; i < 3; ++i)
+            fog_illumination_[i] = sun_uniform.hemi_color[i] + sun_uniform.ambient_color[i];
+    }
+    frame_.set_rain_recorder(render_volumes || !rain_draws_.empty() ? record_rain : nullptr, this);
     // Resolve GPU program materials before finishing this frame's texture uploads.
     // The compute recorder runs later and uploads the resulting program table.
     if (gpu_particles_ && !gpu_particle_failed_ && gpu_particle_catalog_ &&
@@ -4585,6 +4613,7 @@ void VulkanGameDevice::destroy()
     smoke_draw_.reset(); smoke_noise_.reset(); smoke_compute_.reset();
     trail_draw_.reset(); release_trail_texture(); trail_manager_.clear(); trail_enabled_ = trail_failed_ = false;
     smoke_controller_.reset(); smoke_recorded_ = {}; smoke_initialized_ = smoke_failed_ = false;
+    fog_pipeline_failed_ = false;
     gpu_particle_graphics_.reset(); gpu_particle_graphics_failed_ = false;
     gpu_particle_materials_.clear(textures_, deferred_);
     gpu_particle_catalog_.reset();

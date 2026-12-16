@@ -364,6 +364,7 @@ target_sources(xrRenderVK PRIVATE
     VulkanEnvironmentRender.cpp
     VulkanEnvironmentRender.h
     VulkanRainRender.cpp
+    FogVolumes.cpp
     VulkanRainRender.h
     VulkanLensFlareRender.cpp
     VulkanLensFlareRender.h
