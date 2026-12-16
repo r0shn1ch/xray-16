@@ -145,6 +145,38 @@ int main()
     }
     assert(rain_shadow_raster_bounds(inverse_rain_camera, rain_map, 1024, 100.f) == full_raster);
     assert(rain_shadow_raster_bounds(inverse_rain_camera, rain_map, 1024, 0.f) == full_raster);
+    SunShadowReceivers rain_coverage(nullptr, rain_map, 1024);
+    rain_coverage.limit_vertical_rain(inverse_rain_camera, rain_map, 1024, 20.f, .125f);
+    // Drop the corners of the square and geometry entirely below the wet
+    // receiver sphere. Retain tall roofs and bounds crossing its rim.
+    assert(!rain_coverage.visible(54.5f, 90.f, -32.5f, 1.f));
+    assert(!rain_coverage.visible(36.5f, -21.f, -50.5f, 1.f));
+    assert(rain_coverage.visible(56.7f, 90.f, -50.5f, .01f));
+    assert(rain_coverage.visible(59.f, 90.f, -50.5f, 3.f));
+    assert(!rain_coverage.visible_box({54.5f, 90.f, -32.5f}, {1.f, 100.f, 1.f}));
+    assert(rain_coverage.visible_box({54.5f, 90.f, -32.5f}, {5.f, 1.f, 5.f}));
+    for (const uint32_t size : {64u, 256u, 2048u})
+    {
+        const float texel = 100.f / float(size);
+        const float bias = std::max(.035f, 1.25f * texel);
+        rain_coverage.limit_vertical_rain(inverse_rain_camera, rain_map, size, 20.f, bias);
+        for (int i = 0; i < 360; ++i)
+        {
+            const float angle = i * .01745329252f;
+            const float dx = std::cos(angle), dz = std::sin(angle);
+            // Worst outward normal offset plus the four bilinear taps.
+            for (float tx : {-texel, texel})
+                for (float tz : {-texel, texel})
+                {
+                    const float x = 36.5f + dx * (20.f + bias) + tx;
+                    const float z = -50.5f + dz * (20.f + bias) + tz;
+                    assert(rain_coverage.visible(x, 120.f, z, .001f));
+                    assert(rain_coverage.visible_box({x, 120.f, z}, {.001f, .001f, .001f}));
+                }
+        }
+    }
+    rain_coverage.limit_vertical_rain(inverse_rain_camera, sun_along_x, 1024, 20.f, .125f);
+    assert(rain_coverage.visible(54.5f, 90.f, -32.5f, 1.f));
     for (const uint32_t size : {64u, 256u, 2048u})
     {
         const float span = rain_shadow_span(140.f, 100.f, size);
