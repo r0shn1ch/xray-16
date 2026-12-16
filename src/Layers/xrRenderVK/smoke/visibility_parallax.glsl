@@ -16,7 +16,7 @@ vec2 parallaxUv(vec2 uv, vec2 dx, vec2 dy, uint slot, float heightScale,
     vec3 view = finiteDirection(eyeAndSteep.xyz - position, geometric);
     vec3 tangentView = vec3(dot(view, tangent), dot(view, bitangent), dot(view, geometric));
     float scale = max(heightScale, 0.0) * (1.0 - smoothstep(32.0, 96.0, length(eyeAndSteep.xyz - position)));
-    if (eyeAndSteep.w < 0.5)
+    if ((uint(eyeAndSteep.w) & 1u) == 0u)
     {
         float height = textureGrad(baseColorTextures[nonuniformEXT(slot)], uv, dx, dy).r;
         return uv + finiteDirection(tangentView, vec3(0, 0, 1)).xy * (height - 0.5) * scale;

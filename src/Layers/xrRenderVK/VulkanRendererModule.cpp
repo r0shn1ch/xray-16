@@ -1073,6 +1073,10 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&light_grid);
     static VulkanSwitch steep_parallax_switch("r2_steep_parallax", &steep_parallax);
     static VulkanSwitchAlias old_steep_parallax("r_vk_steep_parallax", &steep_parallax);
+    static VulkanSwitch detail_bump_switch("r2_detail_bump", &detail_bump);
+    static VulkanSwitch soft_particles_switch("r2_soft_particles", &soft_particles);
+    Console->AddCommand(&detail_bump_switch);
+    Console->AddCommand(&soft_particles_switch);
     static VulkanSwitch soft_water_switch("r2_soft_water", &soft_water);
     Console->AddCommand(&steep_parallax_switch);
     Console->AddCommand(&old_steep_parallax);
@@ -1109,6 +1113,10 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static CCC_Float ambient("r2_sun_lumscale_amb", &ambient_scale, 0.f, 3.f);
     static CCC_Float hemisphere("r2_sun_lumscale_hemi", &hemisphere_scale, 0.f, 3.f);
     static CCC_Float sun("r2_sun_lumscale", &sun_scale, 0.f, 3.f);
+    static CCC_Float light_distance("r2_slight_fade", &light_fade, .2f, 1.f);
+    static CCC_Float shadow_quality("r2_ls_squality", &local_shadow_quality, .5f, 1.f);
+    Console->AddCommand(&light_distance);
+    Console->AddCommand(&shadow_quality);
     static VulkanSwitch sun_switch("r2_sun", &sun_enabled);
     static VulkanSwitch volumetric_switch("r2_volumetric_lights", &volumetric_lights_enabled);
     static VulkanSwitch tone_switch("r2_tonemap", &tonemap_enabled);

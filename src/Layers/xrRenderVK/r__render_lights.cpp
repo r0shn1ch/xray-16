@@ -185,7 +185,8 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
             {
                 const uint32_t resolution = preferred_resolution[candidate.shadow_rank] ?
                     local_shadow_resolution(candidate.distance, light_snapshot.range,
-                        std::abs(Device.mProject._22), extent.height, LocalShadowSize) : LocalShadowMinSize;
+                        std::abs(Device.mProject._22), extent.height, LocalShadowSize,
+                        light_fade, local_shadow_quality) : LocalShadowMinSize;
                 shadow_tiles[slot] = {resolution, spot ? 1u : LocalShadowFaces};
             }
             if (!scissor.extent.width || !scissor.extent.height)

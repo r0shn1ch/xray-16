@@ -649,6 +649,9 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
 
     LevelBindlessMaterial record{};
     record.surface = material_surface(material);
+    // Keep the diffuse channel selection when disabling the normal map.
+    if (!detail_bump)
+        record.surface.detail_normal = -record.surface.detail_normal;
     auto flags = static_cast<uint32_t>(std::max(record.surface.external_normal, 0.f) + .5f);
     if (steep_parallax)
         flags |= SurfaceMapSteepParallax;
@@ -1552,6 +1555,8 @@ void DeferredPass::push_surface(const FrameRecordingContext &frame, VkPipelineLa
     const auto found = surface_parameters_.find(material);
     const SurfaceParameters empty{};
     SurfaceParameters parameters = found == surface_parameters_.end() ? empty : found->second;
+    if (!detail_bump)
+        parameters.detail_normal = -parameters.detail_normal;
     uint32_t map_flags = static_cast<uint32_t>(std::max(parameters.external_normal, 0.f) + 0.5f);
     if (steep_parallax)
         map_flags |= SurfaceMapSteepParallax;
@@ -1831,8 +1836,9 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
     }
     // Transparent materials use the two environment maps, while water and
     // lighting need the entire six-image weather set. Keep their layouts separate.
-    const bool omit_weather = custom_material && !weather_count;
-    const bool custom_weather = has_weather_arrays || (custom_material && !omit_weather &&
+    const bool particle_depth = fragment_name.find("particle_world_soft_") != std::string::npos;
+    const bool omit_weather = !particle_depth && custom_material && !weather_count;
+    const bool custom_weather = has_weather_arrays || (!particle_depth && custom_material && !omit_weather &&
         weather_count < stages.weather_descriptor_counts.size());
     const uint32_t layout_material_count = custom_material ? material_count :
         uint32_t(std::count(base_material_counts_.begin(), base_material_counts_.end(), 1u));
@@ -1844,7 +1850,7 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
             " exceeded by " + vertex_name + " / " + fragment_name;
         return false;
     }
-    if (custom_material || custom_weather)
+    if (custom_material || custom_weather || particle_depth)
     {
         if (!vk_.free_descriptor_sets)
         {
@@ -1888,7 +1894,8 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
             }
         }
         const VkDescriptorSetLayout material_set = custom_material_layout ? custom_material_layout : material_layout_;
-        const VkDescriptorSetLayout weather_set = custom_weather_layout ? custom_weather_layout : weather_set_layout_;
+        const VkDescriptorSetLayout weather_set = particle_depth ? water_set_layout_ :
+            custom_weather_layout ? custom_weather_layout : weather_set_layout_;
         const VkDescriptorSetLayout forward_sets[]{material_set, forward_layout_, weather_set};
         const VkDescriptorSetLayout skinned_sets[]{material_set, pose_layout_, forward_layout_, weather_set};
         const VkPushConstantRange camera{game_stage_flags_, 0, vk_.buffered_draws ? 128u : 256u};
@@ -2000,6 +2007,7 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
     game_pipeline.layout = custom_pipeline_layout;
     game_pipeline.material_layout = custom_material_layout;
     game_pipeline.weather_layout = custom_weather_layout;
+    game_pipeline.particle_depth = particle_depth;
     game_pipeline.mode = mode;
     game_pipeline.hud = hud;
     game_pipeline.skinned = skinned;
@@ -3067,13 +3075,19 @@ bool DeferredPass::record_transparent(const FrameRecordingContext &frame, VkBuff
     const VkDescriptorSet draw_material_set = geometry_material(material_set, pair, pipeline_ref, failure);
     if (!draw_material_set)
         return false;
-    const VkDescriptorSet draw_weather_set = weather_descriptor_set(forward_weather_, pair);
-    if (pair && pair->weather_layout && !draw_weather_set)
+    const bool particle_depth = pair && pair->particle_depth;
+    const VkDescriptorSet draw_weather_set = particle_depth ? water_scene_set(frame.image_index) :
+        weather_descriptor_set(forward_weather_, pair);
+    if (pair && (particle_depth || pair->weather_layout) && !draw_weather_set)
         return reject("failed to allocate weather descriptor array set");
     command_cache_.bind(vk_, frame, pipeline, layout, vertices, indices, draw_material_set);
     command_cache_.push_draw(vk_, frame.command_buffer, layout,
                         game_stage_flags_, 0, sizeof(mvp), mvp);
-    push_surface(frame, layout, material_set);
+    if (particle_depth)
+        command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, 80,
+            sizeof(particle_projection_), particle_projection_.data());
+    else
+        push_surface(frame, layout, material_set);
     command_cache_.push_draw(vk_, frame.command_buffer, layout,
                         game_stage_flags_, 68, sizeof(detail_scale),
                         &detail_scale);

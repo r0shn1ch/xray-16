@@ -107,7 +107,7 @@ float shadow_filter(vec2 uv, float receiver_depth, vec2 slope)
     vec2 f = position - base;
     vec4 wx = vec4(1.0 - f.x, 2.0 - f.x, 1.0 + f.x, f.x);
     vec4 wy = vec4(1.0 - f.y, 2.0 - f.y, 1.0 + f.y, f.y);
-    if (shadow.ao_settings.z > 1.5)
+    if (shadow.ao_settings.z > 0.5)
     {
         wx = shadow_cubic(f.x);
         wy = shadow_cubic(f.y);
@@ -121,7 +121,7 @@ float shadow_filter(vec2 uv, float receiver_depth, vec2 slope)
     vec4 dy = clamp(base.y + offsets, 0.0, size.y - 1.0) - position.y;
     vec4 zx = receiver_depth + dx * (slope.x * texel.x);
     vec4 zy = dy * (slope.y * texel.y);
-    if (shadow.ao_settings.z < 0.5)
+    if (shadow.ao_settings.z < -0.5)
     {
         vec4 visibility = step(zx.yzzy + zy.zzyy, textureGather(sun_shadow, (base + 1.0) * texel));
         return mix(mix(visibility.w, visibility.z, f.x), mix(visibility.x, visibility.y, f.x), f.y);

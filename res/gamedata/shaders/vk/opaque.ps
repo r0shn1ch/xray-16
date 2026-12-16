@@ -104,9 +104,14 @@
 };
 #endif
 
+#ifdef VK_SOFT_PARTICLE
+[[vk::binding(2, 2)]] Texture2D<float> particle_depth : register(t2, space2);
+[[vk::binding(2, 2)]] SamplerState particle_sampler : register(s2, space2);
+#endif
+
 struct Fragment
 {
-#if defined(VK_TRANSPARENT) && !defined(VK_UNLIT)
+#if (defined(VK_TRANSPARENT) && !defined(VK_UNLIT)) || defined(VK_SOFT_PARTICLE)
     float4 position : SV_Position;
 #endif
     [[vk::location(0)]] float3 normal : TEXCOORD0;
@@ -378,7 +383,7 @@ float4 main(Fragment fragment) : SV_Target0
 #endif
     float4 texel = diffuse.Sample(diffuse_sampler, base_uv);
 #if defined(VK_DETAIL)
-    if (surface_modes.y < 0.5 || surface_modes.y > 1.5)
+    if (abs(surface_modes.y) < 0.5 || abs(surface_modes.y) > 1.5)
         texel.rgb *= 2.0 * single_detail.Sample(diffuse_sampler,
             detail_uv).rgb;
 #endif
@@ -429,6 +434,26 @@ float4 main(Fragment fragment) : SV_Target0
     color.rgb = lerp(fog_color_start.rgb, color.rgb, fog_visibility);
 #endif
 #if defined(VK_PARTICLE) && !defined(VK_PARTICLE_SCREEN)
+#ifdef VK_SOFT_PARTICLE
+    // Read the resolved opaque depth copy, never the active depth attachment.
+    uint width, height;
+    particle_depth.GetDimensions(width, height);
+    float z = particle_depth.SampleLevel(particle_sampler, fragment.position.xy / float2(width, height), 0);
+    if (z < 1.0 && surface_modes.y != 0.0)
+    {
+        float scene_z = surface_modes.y / (z - surface_modes.x);
+        float separation = scene_z - rcp(fragment.position.w);
+        float t = saturate((separation - 0.1) * 1.3);
+        float fade = t < 0.5 ? 2.0 * t * t : 1.0 - 2.0 * (1.0 - t) * (1.0 - t);
+#if defined(VK_MULTIPLY_2X)
+        color.rgb = lerp(0.5, color.rgb, fade);
+#elif defined(VK_MULTIPLY)
+        color.rgb = lerp(1.0, color.rgb, fade);
+#else
+        color *= fade;
+#endif
+    }
+#endif
     // Match gl/particle.ps: additive blending must not emit retained RGB
     // from fully transparent atlas texels.
     clip(color.a - (0.01 / 255.0));
@@ -443,6 +468,10 @@ float4 main(Fragment fragment) : SV_Target0
 #else
     float3 normal = normalize(fragment.normal);
     float gloss = 0.0;
+#if !defined(VK_DETAIL)
+    if (surface_modes.y < -1.5)
+        texel.rgb *= surface_detail.Sample(diffuse_sampler, detail_uv).rgb * 2.0;
+#endif
     if (surface_modes.x >= 2.0 || surface_modes.y > 0.5 || has_surface_map(1u))
     {
         float3 tangent_normal = float3(0.0, 0.0, 1.0);
@@ -893,7 +922,7 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
 #endif
 #if defined(VK_DETAIL)
     float4 detail_sample = SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.z, single_detail, diffuse_sampler, detail_uv);
-    if (surface_modes.y < 0.5 || surface_modes.y > 1.5)
+    if (abs(surface_modes.y) < 0.5 || abs(surface_modes.y) > 1.5)
         output.albedo.rgb *= 2.0 * detail_sample.rgb;
     if (surface_modes.y > 0.5)
     {
@@ -902,9 +931,11 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
         mapped_normal = normalize(mapped_normal + unpack_bump(detail_map, detail_aux) - float3(0.0, 0.0, 1.0));
         gloss *= detail_map.x * 2.0;
     }
-    else gloss *= detail_sample.a * 2.0;
+    else if (surface_modes.y != -1.0) gloss *= detail_sample.a * 2.0;
 #endif
 #if !defined(VK_DETAIL) && !defined(VK_TERRAIN)
+    if (surface_modes.y < -1.5)
+        output.albedo.rgb *= 2.0 * SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.z, surface_detail, diffuse_sampler, detail_uv).rgb;
     if (surface_modes.y > 0.5)
     {
         if (surface_modes.y > 1.5)

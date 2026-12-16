@@ -139,6 +139,8 @@ std::vector<std::string> engine_shader_defines(const VulkanWindowDevice& window,
         shaft_quality_id == AutoQuality ? quality : std::to_string(shaft_quality_id));
     add(effective_ao_strength() > 0.f, "SSAO_QUALITY",
         ao_quality_id == AutoQuality ? quality : std::to_string(ao_quality_id));
+    add(detail_bump != 0, "USE_DETAIL_BUMP");
+    add(soft_particles != 0, "USE_SOFT_PARTICLES");
     add(steep_parallax != 0, "ALLOW_STEEPPARALLAX");
     if (msaa_samples > 1)
     {

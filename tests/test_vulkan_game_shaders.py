@@ -36,6 +36,16 @@ class GameShaderVariantsTest(unittest.TestCase):
     def test_precompiled_assets_match_current_sources(self):
         self.assertEqual(check_assets(SHADERS, MANIFEST), [])
 
+    def test_soft_particle_variants_sample_scene_depth(self):
+        for prefix in ("", "gpu_"):
+            for blend in ("blended", "additive", "alpha_add", "multiply", "multiply_2x"):
+                path = SHADERS / f"vk/{prefix}particle_world_soft_{blend}.ps.spv"
+                decorations = {(args[0], args[1]): args[2] for op, args in instructions(path)
+                               if op == 71 and len(args) >= 3}
+                slots = [value for (identifier, kind), value in decorations.items()
+                         if kind == 33 and decorations.get((identifier, 34)) == 2]
+                self.assertEqual(slots, [2], path.name)
+
     def test_particle_gbuffer_material_layout(self):
         code = instructions(SHADERS / "vk/gpu_particle_world_deferred.ps.spv")
         decorations = {(args[0], args[1]): args[2] for op, args in code

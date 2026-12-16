@@ -2374,7 +2374,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     sun_uniform.ao_settings[0] = static_cast<float>(ao_directions_override() ?
         ao_directions_override() : PresetAODirections[ao_quality]);
     sun_uniform.ao_settings[1] = static_cast<float>(ao_mode);
-    sun_uniform.ao_settings[2] = static_cast<float>(sun_quality);
+    sun_uniform.ao_settings[2] = static_cast<float>(sun_quality) - 1.f;
     if (sun_uniform.options[3] > 0.f)
     {
         const auto ao_scene_extent = window_.frame().extent();
@@ -2427,6 +2427,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (render_world && vulkan_diagnostic_sample(Device.dwFrame))
         Msg("[renderer-vulkan] water.waves enabled=%u active=%u layers=%u", water_waves_enabled,
             unsigned(waves_.enabled()), unsigned(water_targets_.wave_upload_.count));
+    deferred_.set_particle_projection(Device.mProject._33, soft_particles ? Device.mProject._43 : 0.f);
     WaterSceneUniform water_uniform{};
     bool vsm_ready = false;
     {
@@ -4376,7 +4377,7 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     camera.viewport.extent[0] = static_cast<float>(frame.extent.width);
     camera.viewport.extent[1] = static_cast<float>(frame.extent.height);
     const float eye_and_steep[]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z,
-        steep_parallax ? 1.f : 0.f};
+        (steep_parallax ? 1.f : 0.f) + (detail_bump ? 0.f : 2.f)};
     if (!self.initialize_visibility_gbuffer(error))
     {
         Msg("! [renderer-vulkan] visibility G-buffer pipeline unavailable: %s", error.c_str());
