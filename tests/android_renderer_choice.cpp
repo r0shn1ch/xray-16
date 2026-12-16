@@ -1,3 +1,4 @@
+#include "src/Layers/xrRenderPC_GL/AndroidVertexOutputs.h"
 #include "src/xrEngine/AndroidRendererChoice.h"
 #include <cassert>
 
@@ -20,4 +21,14 @@ int main()
     assert(xray::render::android_native_splash_allowed("-renderer-auto"));
     assert(!xray::render::android_native_splash_allowed("-renderer-gles -nosplash"));
     assert(xray::render::android_native_splash_allowed("-renderer-gles"));
+
+    using xray::render::gles::implicit_vertex_block_size;
+    constexpr std::string_view position = "out gl_PerVertex { vec4 gl_Position; };";
+    constexpr std::string_view volume = "out gl_PerVertex\r\n{\n vec4 gl_Position;\n float gl_ClipDistance[6];\n};";
+    assert(implicit_vertex_block_size(position, false) == position.size());
+    assert(implicit_vertex_block_size(volume, true) == volume.size());
+    assert(implicit_vertex_block_size(volume, false) == 0);
+    assert(implicit_vertex_block_size("out gl_PerVertex {vec4 gl_Position; float gl_PointSize;};", true) == 0);
+    assert(implicit_vertex_block_size("out gl_PerVertex {vec4 gl_Position;", false) == 0);
+    assert(implicit_vertex_block_size("out vec4 color;", false) == 0);
 }
