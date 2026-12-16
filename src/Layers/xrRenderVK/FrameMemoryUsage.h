@@ -3,10 +3,10 @@
 
 namespace xray::render::vulkan
 {
-enum class ImageOwner : uint8_t { Frame, Shadow, Reflection, History };
+enum class ImageOwner : uint8_t { Frame, Shadow, Water, History };
 
 struct FrameMemoryUsage
 {
-    uint64_t frame{}, shadows{}, reflections{}, history{}, idle_images{}, idle_buffers{};
+    uint64_t frame{}, shadows{}, water{}, history{}, idle_images{}, idle_buffers{};
 };
 }

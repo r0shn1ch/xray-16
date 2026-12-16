@@ -55,7 +55,6 @@ enum class PipelineFlag : uint32_t
     Instanced = 1u << 17,
     ParticleSprite = 1u << 18,
     Rain = 1u << 19,
-    Reflection = 1u << 20,
     HudShadow = 1u << 21,
 };
 constexpr PipelineFlag operator|(PipelineFlag a, PipelineFlag b)
@@ -84,7 +83,6 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     const bool hud = has(options, PipelineFlag::Hud);
     const bool skinned = has(options, PipelineFlag::Skinned);
     const bool shadow = has(options, PipelineFlag::Shadow);
-    const bool reflection = has(options, PipelineFlag::Reflection);
     const bool additive = has(options, PipelineFlag::Additive);
     const bool alpha_additive = has(options, PipelineFlag::AlphaAdditive);
     const bool multiply = has(options, PipelineFlag::Multiply);
@@ -225,17 +223,17 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     raster.depthBiasConstantFactor = bias.constant;
     raster.depthBiasSlopeFactor = bias.slope;
     VkPipelineMultisampleStateCreateInfo multi{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    multi.rasterizationSamples = shadow || reflection ? VK_SAMPLE_COUNT_1_BIT : vk.gbuffer_samples;
+    multi.rasterizationSamples = shadow ? VK_SAMPLE_COUNT_1_BIT : vk.gbuffer_samples;
     VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     // The present pass has its own cleared depth attachment. HUD geometry
     // draws after world lighting, so depth testing here orders HUD surfaces
     // against one another without occluding the HUD with world geometry.
     depth.depthTestEnable =
-        (gbuffer || hud || transparent || shadow || reflection) &&
+        (gbuffer || hud || transparent || shadow) &&
             (!additive && !alpha_additive || transparent || hud) ? VK_TRUE
                                                                                                           : VK_FALSE;
     depth.depthWriteEnable = !legacy_multiply && ((gbuffer && !transparent) || (hud && !hud_set_no_depth_write) ||
-                                                  shadow || reflection || particle_set || water_depth_write)
+                                                  shadow || particle_set || water_depth_write)
                                  ? VK_TRUE
                                  : VK_FALSE;
     // Decal polygons lie on top of the level surface. Strict LESS rejects
@@ -833,19 +831,18 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
         {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        {3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
     VkDescriptorSetLayoutCreateInfo descriptor{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     std::array<VkDescriptorSetLayoutBinding, SurfaceMaterialTextureCount> material_bindings{};
-    // Water needs four additional scene samplers and six weather samplers.
+    // Water needs three additional scene samplers and six weather samplers.
     // Keep common material bindings shared. Only shaders using extra maps
     // need a sparse layout derived from their actual SPIR-V bindings.
     base_material_counts_.fill(0);
     for (uint32_t i = 0; i < material_bindings.size(); ++i)
     {
-        const bool shared = vk_.sampler_limit >= 31 ? i < 20 || i == 36 :
+        const bool shared = vk_.sampler_limit >= 30 ? i < 20 || i == 36 :
             i < 4 || i == 15 || i == 36;
-        if (!shared && (vk_.compact_materials || vk_.sampler_limit < SurfaceMaterialTextureCount + 10))
+        if (!shared && (vk_.compact_materials || vk_.sampler_limit < SurfaceMaterialTextureCount + 9))
             continue;
         base_material_counts_[i] = 1;
         material_bindings[descriptor.bindingCount++] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -895,7 +892,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         VK_STEP("vkCreateDescriptorPool(deferred)", vk_.create_descriptor_pool(device, &pool, nullptr, &pool_));
     }
     {
-        // Shadow and reflection pushes always fit the 128-byte core limit.
+        // Shadow pushes always fit the 128-byte core limit.
         const VkPushConstantRange camera{game_stage_flags_, 0, vk_.buffered_draws ? 128u : 256u};
         const VkPushConstantRange light{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(DeferredLight)};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -2545,7 +2542,7 @@ void DeferredPass::update_light_projection(VkDescriptorSet set, VkImageView proj
 
 bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkImageView distortion_field, VkImageView depth,
                              VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform,
-                             std::string &error, VkImageView reflection)
+                             std::string &error)
 {
     if (!pool_ || !refraction || !distortion_field || !depth || !sampler || !depth_sampler || !scene_uniform ||
         image_index >= 16)
@@ -2556,8 +2553,6 @@ bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkIma
     if (water_sets_.size() <= image_index)
         water_sets_.resize(image_index + 1);
     VkDescriptorSet &set = water_sets_[image_index];
-    // Switching reflection modes only changes the image bound at slot 4.
-    // The owner retires all frame references before rewriting this set.
     if (!set)
     {
         VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -2570,26 +2565,27 @@ bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkIma
             return false;
         }
     }
-    const VkImageView views[]{refraction, distortion_field, depth, reflection ? reflection : refraction};
-    VkDescriptorImageInfo images[4]{};
-    VkWriteDescriptorSet writes[5]{};
+    const VkImageView views[]{refraction, distortion_field, depth};
+    VkDescriptorImageInfo images[std::size(views)]{};
+    VkWriteDescriptorSet writes[std::size(views) + 1]{};
     for (uint32_t i = 0; i < std::size(views); ++i)
     {
         images[i] = {i == 2 ? depth_sampler : sampler, views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = set;
-        writes[i].dstBinding = i == 3 ? 4 : i;
+        writes[i].dstBinding = i;
         writes[i].descriptorCount = 1;
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[i].pImageInfo = &images[i];
     }
     const VkDescriptorBufferInfo buffer{scene_uniform, 0, WaterUniformRange};
-    writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[4].dstSet = set;
-    writes[4].dstBinding = 3;
-    writes[4].descriptorCount = 1;
-    writes[4].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    writes[4].pBufferInfo = &buffer;
+    auto& uniform = writes[std::size(views)];
+    uniform.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    uniform.dstSet = set;
+    uniform.dstBinding = 3;
+    uniform.descriptorCount = 1;
+    uniform.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    uniform.pBufferInfo = &buffer;
     vk_.update_descriptor_sets(device_, std::size(writes), writes, 0, nullptr);
     error.clear();
     return true;
@@ -2600,41 +2596,6 @@ void DeferredPass::release_water_sets()
     for (auto &set : water_sets_)
         release_gbuffer(set);
     water_sets_.clear();
-}
-
-bool DeferredPass::initialize_water_reflection(VkRenderPass target, VkShaderModule vertex, VkShaderModule skin,
-    VkShaderModule fragment, std::string& error)
-{
-    release_water_reflection();
-    constexpr auto flags = PipelineFlag::Geometry | PipelineFlag::Reflection;
-    if (!make_pipeline(device_, target, geometry_layout_, vertex, fragment, flags, vk_,
-            water_reflection_, error, "planar water reflection", vertex_inputs::Reflection) ||
-        !make_pipeline(device_, target, skinned_layout_, skin, fragment, flags | PipelineFlag::Skinned, vk_,
-            water_reflection_skin_, error, "skinned planar water reflection", vertex_inputs::ReflectionSkin))
-    {
-        release_water_reflection();
-        return false;
-    }
-    water_reflection_pass_ = target;
-    return true;
-}
-
-void DeferredPass::release_water_reflection()
-{
-    if (water_reflection_) vk_.destroy_pipeline(device_, water_reflection_, nullptr);
-    if (water_reflection_skin_) vk_.destroy_pipeline(device_, water_reflection_skin_, nullptr);
-    water_reflection_ = water_reflection_skin_ = VK_NULL_HANDLE;
-    water_reflection_pass_ = VK_NULL_HANDLE;
-}
-
-void DeferredPass::set_water_reflection_lighting(const float* ambient, const float* hemi, const DeferredLight& light) const
-{
-    for (size_t i = 0; i < 3; ++i)
-    {
-        water_reflection_lighting_[i] = std::clamp(ambient[i] + .65f * hemi[i], .04f, 1.f);
-        water_reflection_lighting_[4 + i] = -light.direction_ambient[i];
-        water_reflection_lighting_[8 + i] = light.color[i] * .60f;
-    }
 }
 
 void DeferredPass::configure_draw_uniforms(const VkPhysicalDeviceMemoryProperties& memory,
@@ -2971,30 +2932,8 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
                                      uint32_t indirect_draw_count, uint32_t indirect_triangles,
                                      VkBuffer detail_instances, uint32_t instance_count, uint32_t first_instance) const
 {
-    if (detail_instances && (pose || tree_wave || !alpha_test || !instance_count || frame.reflection_capture ||
-            frame.render_pass == water_reflection_pass_))
+    if (detail_instances && (pose || tree_wave || !alpha_test || !instance_count))
         return false;
-    if (water_reflection_pass_ && (frame.render_pass == water_reflection_pass_ || frame.reflection_capture))
-    {
-        if (!vertices || !indices || !material || !index_count || indirect_commands)
-            return false;
-        const auto pipeline = pose ? water_reflection_skin_ : water_reflection_;
-        const auto layout = pose ? skinned_layout_ : geometry_layout_;
-        require_material(material);
-        command_cache_.bind(vk_, frame, pipeline, layout, vertices, indices, material);
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 0, sizeof(mvp), mvp);
-        const float cutoff = alpha_test ? alpha_ref : 0.f;
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 64, sizeof(cutoff), &cutoff);
-        command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 80,
-            sizeof(water_reflection_lighting_), water_reflection_lighting_.data());
-        if (pose)
-            vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &pose, 0,
-                nullptr);
-        vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
-        ++draw_calls_;
-        triangles_ += index_count / 3;
-        return true;
-    }
     const auto& pipelines = frame.render_pass != shadow_pass_ && auxiliary_shadow_pipelines_.opaque ?
         auxiliary_shadow_pipelines_ : shadow_pipelines_;
     const VkPipeline pipeline = detail_instances ? pipelines.detail_cutout :
@@ -3659,7 +3598,7 @@ bool DeferredPass::record_distortion(const FrameRecordingContext &frame, VkBuffe
 
 bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer vertices, IndexBufferBinding indices,
                                 uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material,
-                                uint32_t first_index, float time, float opacity, int32_t vertex_base, uint32_t surface) const
+                                uint32_t first_index, float time, float opacity, int32_t vertex_base) const
 {
     command_cache_.invalidate();
     if (!water_pipeline_ || !lighting_compatible(frame) || !frame.command_buffer ||
@@ -3690,12 +3629,9 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     using SampledPass = FrameRecordingContext::SampledPass;
     const auto surface_pass = opacity < 0.f ? SampledPass::RefractiveGlass : SampledPass::WaterSurface;
     frame.mark_checkpoint(surface_pass, 0);
-    auto* visibility = opacity >= 0.f ? frame.water_visibility : nullptr;
-    if (visibility) visibility->begin(frame.command_buffer, surface);
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
-    if (visibility) visibility->end(frame.command_buffer);
     frame.note_fsr_source(opacity < 0.f ? FsrMaskSource::Glass : FsrMaskSource::Water);
-    if (frame.fsr_mask_sources && !frame.reflection_capture && frame.fsr_mask_sources->capturing())
+    if (frame.fsr_mask_sources && frame.fsr_mask_sources->capturing())
     {
         FsrMaskDraw draw(mvp, material);
         draw.vertices = vertices;
@@ -3721,7 +3657,6 @@ void DeferredPass::destroy()
     release_hud_shadow();
     uploads_ = nullptr;
     release_input_lighting();
-    release_water_reflection();
     release_level_bindless();
     invalidate_game_pipeline_refs();
     command_cache_.invalidate();

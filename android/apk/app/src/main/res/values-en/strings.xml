@@ -126,12 +126,8 @@
     <string name="spot_shadows_help">"Sets how many spotlights can use larger shadow maps. Other visible spotlights use smaller maps. Zero turns off spotlight shadows."</string>
     <string name="grass">"Grass distance"</string>
     <string name="view_distance">Draw distance</string>
-    <string name="water_reflections">Water reflections</string>
     <string name="water_waves">Footstep and rain ripples</string>
-    <string name="water_waves_help">Adds ripples where characters step in water and raindrops hit the surface. Works with both reflection modes.</string>
-    <string name="water_reflections_basic">Basic</string>
-    <string name="water_reflections_advanced">Advanced</string>
-    <string name="water_reflections_help">Basic reflects the sky and objects visible on screen. Advanced also reflects off-screen objects and uses more GPU time.</string>
+    <string name="water_waves_help">Adds ripples where characters step in water and raindrops hit the surface.</string>
     <string name="view_distance_help">A shorter distance draws fewer distant objects. This can noticeably raise FPS outdoors when rendering is the bottleneck. Indoors the difference is usually small.</string>
     <string name="grass_help">"Sets how far away grass is drawn. A shorter distance can gain a few percent of FPS in grassy areas, but brings the visible edge of the grass closer."</string>
     <string name="occlusion">"Ambient occlusion intensity"</string>

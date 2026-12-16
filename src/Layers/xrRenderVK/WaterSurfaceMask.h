@@ -16,6 +16,8 @@ class WaterSurfaceMask
     std::vector<Triangle> triangles_;
 
 public:
+    bool empty() const { return triangles_.empty(); }
+
     void add(const float* a, const float* b, const float* c)
     {
         for (const auto* p : {a, b, c})

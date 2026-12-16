@@ -55,7 +55,6 @@ const xr_token upscale_tokens[]{{"Bilinear", 0}, {"Cubic", 1}, {"Temporal", 2}, 
 const xr_token render_scale_tokens[]{{"Auto", 0}, {"50%", 50}, {"67%", 67}, {"75%", 75},
     {"83%", 83}, {"100%", 100}, {nullptr, 0}};
 const xr_token off_on_tokens[]{{"off", 0}, {"on", 1}, {nullptr, 0}};
-const xr_token water_reflections_tokens[]{{"basic", 0}, {"advanced", 1}, {nullptr, 0}};
 
 class VulkanPreset final : public CCC_Token
 {
@@ -1001,14 +1000,12 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static VulkanSceneResolution scene_resolution(renderer);
     static CCC_Token frame_generation_option("r_vk_frame_generation", &frame_generation,
         off_on_tokens);
-    static CCC_Token water_reflections("r_vk_water_reflections", &water_reflections_mode, water_reflections_tokens);
     Console->AddCommand(&aa);
     Console->AddCommand(&msaa);
     Console->AddCommand(&upscaler);
     Console->AddCommand(&render_scale);
     Console->AddCommand(&scene_resolution);
     Console->AddCommand(&frame_generation_option);
-    Console->AddCommand(&water_reflections);
     static CCC_Token water_waves("r_vk_water_waves", &water_waves_enabled, off_on_tokens);
     Console->AddCommand(&water_waves);
     static CCC_Float detail_time("r_vk_detail_prepare_ms", &detail_prepare_ms, 0.1f, 20.f);

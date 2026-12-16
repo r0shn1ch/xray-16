@@ -83,30 +83,6 @@ struct ReceiverBounds
         const int end_y = std::min(int(extent.height), int(std::ceil(project(bottom, extent.height))) + extra);
         return {{x, y}, {uint32_t(end_x - x), uint32_t(end_y - y)}};
     }
-
-    void include_water(const float (&projection)[16], float height, const float* box)
-    {
-        // water.frag samples the captured plane even between refreshes.
-        // Include all water at this elevation, including areas outside the current view.
-        if (height + .25f < box[1] || height - .25f > box[4])
-            return;
-        ReceiverPolygon quad;
-        for (unsigned i = 0; i < 4; ++i)
-        {
-            const float x = box[i == 1 || i == 2 ? 3 : 0];
-            const float z = box[i < 2 ? 2 : 5];
-            const auto row = [&](unsigned r) {
-                return x * projection[r] + height * projection[r + 4] + z * projection[r + 8] + projection[r + 12];
-            };
-            quad.points[i] = {row(0), row(1), row(3)};
-        }
-        // The normal-map ripple shifts each lookup by at most 0.006 UV.
-        quad.clip(1, 0, 1.04f);
-        quad.clip(-1, 0, 1.04f);
-        quad.clip(0, 1, 1.04f);
-        quad.clip(0, -1, 1.04f);
-        include(quad);
-    }
 };
 
 // Bound the directions on a point-light face that can reach the camera

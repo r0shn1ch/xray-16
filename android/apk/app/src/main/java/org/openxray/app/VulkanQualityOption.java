@@ -9,7 +9,6 @@ enum VulkanQualityOption {
     POINT_SHADOWS("point-shadows", "r_vk_point_shadows", R.string.point_shadows, R.string.point_shadows_help, Impact.HIGH, range(0, 2, 1)),
     SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.HIGH, range(0, 4, 1)),
     VIEW_DISTANCE("view-distance", "rs_vis_distance", R.string.view_distance, R.string.view_distance_help, Impact.VARIABLE, range(40, 150, 10)),
-    WATER_REFLECTIONS("water-reflections", "r_vk_water_reflections", R.string.water_reflections, R.string.water_reflections_help, Impact.HIGH, range(0, 1, 1)),
     WATER_WAVES("water-waves", "r_vk_water_waves", R.string.water_waves, R.string.water_waves_help, Impact.VARIABLE, range(0, 1, 1)),
     GRASS("grass", "r__detail_radius", R.string.grass, R.string.grass_help, Impact.MEDIUM, range(0, 80, 10)),
     OCCLUSION("occlusion", "r_vk_ao_strength", R.string.occlusion, R.string.occlusion_help, Impact.HIGH, range(0, 200, 10)),
@@ -72,7 +71,7 @@ enum VulkanQualityOption {
 
     String preference() { return "vulkan_quality_" + key; }
 
-    boolean supportsInheritedValues() { return this != WATER_REFLECTIONS && this != WATER_WAVES; }
+    boolean supportsInheritedValues() { return this != WATER_WAVES; }
 
     int selection(int value) {
         if (!supportsInheritedValues())
@@ -154,8 +153,6 @@ enum VulkanQualityOption {
                 return value == 0 ? context.getString(R.string.option_off) : context.getString(R.string.percent, value);
             case VIEW_DISTANCE:
                 return context.getString(R.string.percent, value);
-            case WATER_REFLECTIONS:
-                return context.getString(value == 0 ? R.string.water_reflections_basic : R.string.water_reflections_advanced);
             case POINT_SHADOWS:
             case SPOT_SHADOWS:
                 return value == 0 ? context.getString(R.string.option_off) : Integer.toString(value);
@@ -174,7 +171,6 @@ enum VulkanQualityOption {
         switch (this) {
             case OCCLUSION:
             case VIEW_DISTANCE: return Float.toString(value / 100f);
-            case WATER_REFLECTIONS: return value == 0 ? "basic" : "advanced";
             case AO_QUALITY: return AO_LEVELS[value];
             case ANTIALIASING: return value == 0 ? "off" : value == 1 ? "FXAA" : "TAA";
             case GRASS:

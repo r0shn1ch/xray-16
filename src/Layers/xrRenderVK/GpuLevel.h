@@ -1,5 +1,4 @@
 #pragma once
-#include "WaterReflectionMath.h"
 #include "WaterSurfaceMask.h"
 
 #include "BufferUpload.h"
@@ -86,12 +85,6 @@ class GpuLevel
     const LevelRayScene& ray_scene() const { return ray_scene_; }
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
     const WaterSurfaceMask& water_surface() const { return water_surface_; }
-    size_t reflection_surface_count() const { return reflection_surfaces_.size(); }
-    std::optional<ReflectionPlane> reflection_plane(const float (&camera)[16], const float* eye,
-        const WaterVisibility& visibility, std::optional<float> previous) const;
-    void bound_reflection(FrameRecordingContext& frame, const float (&projection)[16], float height) const;
-    bool record_reflection(const FrameRecordingContext& frame, const DeferredPass& pass,
-        const float (&projection)[16], const float* eye) const;
     bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
         const float (&sun_mvp)[16], std::string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE,
@@ -446,7 +439,6 @@ class GpuLevel
     uint64_t revision_{};
     WaterSurfaceMask water_surface_;
     bool has_water_{};
-    std::vector<uint32_t> reflection_surfaces_;
     mutable ResourceIssueCounter draw_failures_;
 };
 } // namespace xray::render::vulkan

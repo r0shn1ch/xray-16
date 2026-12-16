@@ -8,8 +8,7 @@
 
 namespace xray::render::vulkan
 {
-// Coverage belongs to the final scene view, never to the reflection camera
-// or presentation UI. The source list is a per-frame filter, not coverage.
+// Collect scene sources before the presentation UI. Coverage is recorded per draw.
 enum class FsrMaskSource : uint8_t
 {
     Opaque, Particle, Distortion, Water, Glass, Presentation

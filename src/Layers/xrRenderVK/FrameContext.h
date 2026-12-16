@@ -73,8 +73,6 @@ struct FrameDispatch
     PFN_vkGetQueryPoolResults get_query_pool_results{};
     PFN_vkSetHdrMetadataEXT set_hdr_metadata{};
     bool store_none{};
-    PFN_vkCmdBeginQuery cmd_begin_query{};
-    PFN_vkCmdEndQuery cmd_end_query{};
     OpaquePoolDispatch opaque_pools{};
 };
 
@@ -141,7 +139,6 @@ struct PassBeginProbe
     uint32_t material_draws{};
 };
 
-class WaterVisibility;
 struct FrameRecordingContext
 {
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
@@ -224,7 +221,7 @@ struct FrameRecordingContext
         WaterCapture, WaterOverlay, RainForeground,
         PostprocessCopy, TemporalUpscale, Fsr3Upscale, Exposure, Bloom, SpatialFxaa, Composite, HiZ,
         LocalShadowRaster, LocalShadowOverlay, WaterSurface, TransparentParticles, RefractiveGlass,
-        PreGeometryParticles, LightGridPrepare, WaterReflection, Count
+        PreGeometryParticles, LightGridPrepare, Count
     };
     static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);
     static constexpr std::array<const char*, SampledPassCount> PassNames{
@@ -237,7 +234,7 @@ struct FrameRecordingContext
         "water-capture", "water-overlay", "rain-foreground",
         "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz",
         "local-shadow-raster", "local-shadow-overlay", "water-surface", "transparent-particles", "refractive-glass",
-        "pre-geometry-particles", "light-grid-prepare", "water-reflection"};
+        "pre-geometry-particles", "light-grid-prepare"};
     std::array<TimestampRange, SampledPassCount> pass_timestamps;
     PFN_vkCmdSetCheckpointNV cmd_set_checkpoint{};
     uint32_t checkpoint_frame{};
@@ -257,13 +254,10 @@ struct FrameRecordingContext
     // Static local faces may be reused while the player camera moves.
     std::optional<ShadowLodView> shadow_lod_view;
     uint32_t shadow_command_view{1};
-    // Only the forward overlay can contribute water visibility samples.
-    WaterVisibility* water_visibility{};
-    bool reflection_capture{};
     FsrMaskSources* fsr_mask_sources{};
     void note_fsr_source(FsrMaskSource source) const
     {
-        if (fsr_mask_sources && !reflection_capture)
+        if (fsr_mask_sources)
             fsr_mask_sources->include(source);
     }
 

@@ -108,7 +108,7 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
     if (!found->second->record(frame, bindings_, buffers, material, camera_info, material_info,
             descriptor, camera.bucket, matrices, error, scene))
         return false;
-    if (!hud && !gbuffer && !frame.reflection_capture && frame.fsr_mask_sources && frame.fsr_mask_sources->capturing())
+    if (!hud && !gbuffer && frame.fsr_mask_sources && frame.fsr_mask_sources->capturing())
     {
         FsrMaskDraw draw(mvp, material);
         draw.auxiliary = bindings_.set(descriptor);

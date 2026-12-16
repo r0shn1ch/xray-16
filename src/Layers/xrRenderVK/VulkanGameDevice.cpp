@@ -1226,37 +1226,12 @@ bool VulkanGameDevice::create_forward_targets(std::string &error)
 
 bool VulkanGameDevice::create_water_sets(std::string& error)
 {
-    const auto device = window_.device();
-    const auto get = window_.device_proc();
     const auto& frame = window_.frame();
-    const ShaderModuleDispatch shaders{proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
-        proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
-    deferred_.release_water_reflection();
-    if (water_reflections_mode == 0)
-        water_targets_.destroy_reflection();
-    else
-    {
-        ShaderModule vertex, skin, fragment;
-        if (!water_targets_.initialize_reflection(frame.depth_format(), error, window_.physical().memory_budget()) ||
-            !vertex.initialize(device, shaders, water_shaders::ReflectionVertex, sizeof(water_shaders::ReflectionVertex), error) ||
-            !skin.initialize(device, shaders, water_shaders::ReflectionSkinVertex, sizeof(water_shaders::ReflectionSkinVertex), error) ||
-            !fragment.initialize(device, shaders, water_shaders::ReflectionFragment, sizeof(water_shaders::ReflectionFragment), error) ||
-            !deferred_.initialize_water_reflection(water_targets_.reflection_pass(), vertex.handle(), skin.handle(),
-                fragment.handle(), error))
-        {
-            Msg("! [renderer-vulkan] planar water reflection unavailable: %s", error.c_str());
-            water_targets_.destroy_reflection();
-        }
-    }
     for (uint32_t i = 0; i < frame.image_count(); ++i)
         if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
                 targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
-                water_targets_.uniform(i), error, water_targets_.reflection_image()))
+                water_targets_.uniform(i), error))
             return false;
-    // Remember the request even on fallback, so an allocation failure does
-    // not cause a retry on every frame.
-    water_mode_requested_ = water_reflections_mode;
-    Msg("[renderer-vulkan] water.reflections mode=%s", water_targets_.reflection_pass() ? "advanced" : "basic");
     error.clear();
     return true;
 }
@@ -2121,11 +2096,6 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     std::copy_n(render_mvp, 16, scene_mvp_.begin());
     ui_error_.clear();
     model_error_.clear();
-    if (water_mode_requested_ != water_reflections_mode)
-    {
-        if (!window_.frame().wait_for_submitted_frames(error) || !create_water_sets(error))
-            return false;
-    }
     if (!update_rain_shadow_resolution(error))
         return false;
     if (!refresh_color_maps(error))
@@ -2449,7 +2419,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             Device.dwFrame, sun_uniform.ambient_color[0], sun_uniform.ambient_color[1], sun_uniform.ambient_color[2],
             sun_uniform.hemi_color[0], sun_uniform.hemi_color[1], sun_uniform.hemi_color[2], light.color[0],
             light.color[1], light.color[2], weather_set_ ? "weather" : "plain", sun_uniform.options[1]);
-    waves_.update(water_waves_enabled && render_world && current_level_ && current_level_->reflection_surface_count(),
+    waves_.update(water_waves_enabled && render_world && current_level_ && !current_level_->water_surface().empty(),
         Device.vCameraPosition.x, Device.vCameraPosition.z, Device.fTimeDelta, Device.Paused(),
         current_level_ ? &current_level_->water_surface() : nullptr);
     waves_.pack(water_targets_.wave_upload_, Device.vCameraPosition.y);
@@ -2463,7 +2433,6 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         std::memcpy(&camera, render_mvp, sizeof(camera));
         inverse.invert_44(camera);
         std::memcpy(sun_uniform.inverse_view_projection, &inverse, sizeof(inverse));
-        std::memcpy(water_uniform.view_projection, &camera, sizeof(camera));
         std::memcpy(water_uniform.inverse_view_projection, &inverse, sizeof(inverse));
         std::memcpy(forward_lighting_.inverse_view_projection, &inverse, sizeof(inverse));
         std::copy_n(sun_uniform.fog_plane, 4, water_uniform.fog_plane);
@@ -2734,7 +2703,6 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     const auto discard_frame_history = [&] {
         history_.invalidate();
         level.discard_detail_interaction();
-        water_targets_.invalidate_reflection();
         // Shadow faces can be marked cached while recording the frame.
         local_shadows_.invalidate_cache();
         hiz_.reset_history();

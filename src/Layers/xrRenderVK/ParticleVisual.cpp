@@ -743,7 +743,7 @@ bool VulkanParticleEffect::record_prepared(const FrameRecordingContext& frame, c
         const bool recorded = pass.record_distortion(frame, buffers.vertices.handle(), buffers.indices.handle(),
             indices, mvp, material_, phase == GeometryPhase::Distortion);
         if (recorded && !hud && phase == GeometryPhase::Distortion &&
-            frame.fsr_mask_sources && !frame.reflection_capture)
+            frame.fsr_mask_sources)
         {
             frame.note_fsr_source(FsrMaskSource::Distortion);
             if (frame.fsr_mask_sources->capturing())
@@ -777,7 +777,7 @@ bool VulkanParticleEffect::record_forward(const FrameRecordingContext& frame, co
     const bool recorded = pass.record_transparent(frame, vertices, indices, index_count, mvp, material_, 0,
         shaders.vertex.c_str(), shaders.fragment.c_str(), nullptr, float(alpha_ref_) / 255.f,
         nullptr, 1.f, vertex_base, &matrices_, 0, VK_NULL_HANDLE, 0, &transparent_pipeline_);
-    if (recorded && index_count && frame.fsr_mask_sources && !frame.reflection_capture)
+    if (recorded && index_count && frame.fsr_mask_sources)
     {
         frame.note_fsr_source(FsrMaskSource::Particle);
         if (frame.fsr_mask_sources->capturing())

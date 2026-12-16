@@ -82,7 +82,7 @@ MemoryForecast FrameImagePool::forecast_resize(VkExtent2D scene, VkExtent2D next
             return (double(next.width) * next.height) / (double(old.width) * old.height);
         };
         double scale = 1.;
-        if (matches(scene) || entry.owner == ImageOwner::Reflection)
+        if (matches(scene) || entry.owner == ImageOwner::Water)
             scale = (std::max)(scale, growth(scene, next_scene));
         if (matches(output))
             scale = (std::max)(scale, growth(output, next_output));
@@ -105,7 +105,7 @@ FrameMemoryUsage FrameImagePool::usage() const
     {
         if (!entry.in_use) usage_.idle_images += entry.allocation;
         else if (entry.owner == ImageOwner::Shadow) usage_.shadows += entry.allocation;
-        else if (entry.owner == ImageOwner::Reflection) usage_.reflections += entry.allocation;
+        else if (entry.owner == ImageOwner::Water) usage_.water += entry.allocation;
         else if (entry.owner == ImageOwner::History) usage_.history += entry.allocation;
         else usage_.frame += entry.allocation;
     }

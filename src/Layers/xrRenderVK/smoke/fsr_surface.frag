@@ -1,7 +1,6 @@
 #version 450
 layout(set = 1, binding = 2) uniform sampler2D opaque_depth;
 layout(set = 1, binding = 3, std140) uniform Scene {
-    mat4 view_projection;
     mat4 inverse_view_projection;
     vec4 camera_position;
     vec4 fog_plane;
@@ -13,7 +12,7 @@ layout(push_constant) uniform Surface {
 layout(location = 0) out float composition;
 void main()
 {
-    // Match water.frag coverage without retracing the reflection.
+    // Match the coverage of water.frag using the same depth and fog inputs.
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float behind = texelFetch(opaque_depth, pixel, 0).r;
     if (gl_FragCoord.z > behind)

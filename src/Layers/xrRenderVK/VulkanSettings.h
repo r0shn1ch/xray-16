@@ -51,7 +51,6 @@ inline float dynamic_wet_surfaces_far = 20.f;
 inline int dynamic_wet_surfaces_resolution = 256;
 inline int point_shadow_budget = RenderQualities[DefaultVulkanQuality].point_shadows;
 inline int spot_shadow_budget = RenderQualities[DefaultVulkanQuality].spot_shadows;
-inline uint32_t water_reflections_mode = 1;
 inline uint32_t water_waves_enabled = 1;
 inline int ros_ray_budget = 128;
 inline float hemi_sky_scale = .08f;

@@ -221,8 +221,6 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     XRAY_LOAD_DEVICE(create_query_pool, "vkCreateQueryPool");
     XRAY_LOAD_DEVICE(destroy_query_pool, "vkDestroyQueryPool");
     XRAY_LOAD_DEVICE(cmd_reset_query_pool, "vkCmdResetQueryPool");
-    XRAY_LOAD_DEVICE(cmd_begin_query, "vkCmdBeginQuery");
-    XRAY_LOAD_DEVICE(cmd_end_query, "vkCmdEndQuery");
     XRAY_LOAD_DEVICE(cmd_write_timestamp, "vkCmdWriteTimestamp");
     XRAY_LOAD_DEVICE(get_query_pool_results, "vkGetQueryPoolResults");
 #undef XRAY_LOAD_DEVICE
@@ -2354,8 +2352,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                         using SampledPass = FrameRecordingContext::SampledPass;
                         const auto sampled_pass = static_cast<SampledPass>(pass);
                         const bool graphics_prepass = sampled_pass == SampledPass::HiZ ||
-                            (sampled_pass >= SampledPass::LocalShadowRaster && sampled_pass <= SampledPass::LocalShadowOverlay) ||
-                            sampled_pass == SampledPass::WaterReflection;
+                            (sampled_pass >= SampledPass::LocalShadowRaster && sampled_pass <= SampledPass::LocalShadowOverlay);
                         const uint32_t stage = graphics_prepass ? 0u :
                             sampled_pass >= SampledPass::PostprocessCopy ? 3u :
                             sampled_pass >= SampledPass::WaterCapture ? 2u :

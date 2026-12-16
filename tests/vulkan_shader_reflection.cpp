@@ -3,8 +3,8 @@
 #include "src/Layers/xrRenderVK/DeferredShaders.h"
 #include "src/Layers/xrRenderVK/VertexInputLocations.h"
 #include "src/Layers/xrRenderVK/ShadowShaders.h"
-#include "src/Layers/xrRenderVK/WaterShaders.h"
 #include "src/Layers/xrRenderVK/DistortionShaders.h"
+#include "src/Layers/xrRenderVK/WaterShaders.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
 
 #include <cassert>
@@ -26,9 +26,31 @@ int main()
     check_locations(deferred_shaders::GBufferVertex, vertex_inputs::GBuffer);
     check_locations(shadow_shaders::Vertex, vertex_inputs::Shadow);
     check_locations(shadow_shaders::SkinVertex, vertex_inputs::ShadowSkin);
-    check_locations(water_shaders::ReflectionVertex, vertex_inputs::Reflection);
-    check_locations(water_shaders::ReflectionSkinVertex, vertex_inputs::ReflectionSkin);
     check_locations(distortion_shaders::Vertex, vertex_inputs::Distortion);
+    const auto check_water = [](const auto& module, bool environment) {
+        ShaderReflection fragment;
+        std::string reason;
+        assert(reflect_spirv_resources(module, sizeof(module), 4, "main", fragment, reason));
+        uint32_t scene = 0, weather = 0;
+        for (const auto& resource : fragment.descriptors)
+        {
+            if (resource.set == 1)
+            {
+                assert(resource.binding <= 3);
+                scene |= 1u << resource.binding;
+            }
+            if (resource.set == 2)
+            {
+                assert(resource.binding == 4 || resource.binding == 5);
+                assert(resource.image.dimension == ShaderImageDimension::Cube);
+                weather |= 1u << resource.binding;
+            }
+        }
+        assert(scene == ((1u << 0) | (1u << 2) | (1u << 3)));
+        assert(weather == (environment ? (1u << 4) | (1u << 5) : 0u));
+    };
+    check_water(water_shaders::Fragment, false);
+    check_water(water_shaders::EnvironmentFragment, true);
     const std::vector<uint32_t> words{
         0x07230203, 0x00010000, 0, 16, 0,
         0x0005000f, 4, 1, 0x6e69616d, 0, // fragment main

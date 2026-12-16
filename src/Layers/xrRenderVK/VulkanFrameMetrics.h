@@ -135,7 +135,7 @@ class VulkanFrameMetrics
             << ",\n  \"memory_bytes\": {\"textures\": " << stats.texture_bytes
             << ", \"geometry\": " << stats.geometry_bytes << ", \"peak_textures\": " << stats.peak_texture_bytes
             << ", \"frame_targets\": " << stats.pools.frame << ", \"shadows\": " << stats.pools.shadows
-            << ", \"reflections\": " << stats.pools.reflections << ", \"history\": " << stats.pools.history
+            << ", \"water\": " << stats.pools.water << ", \"history\": " << stats.pools.history
             << ", \"idle_images\": " << stats.pools.idle_images << ", \"idle_buffers\": " << stats.pools.idle_buffers
             << ", \"peak_geometry\": " << stats.peak_geometry_bytes << "},\n  \"samples\": [\n";
         bool first = true;
@@ -151,7 +151,7 @@ class VulkanFrameMetrics
                 out << "null";
             out << ", \"textures\": " << sample.texture_bytes << ", \"geometry\": " << sample.geometry_bytes
                 << ", \"frame_targets\": " << sample.pools.frame << ", \"shadows\": " << sample.pools.shadows
-                << ", \"reflections\": " << sample.pools.reflections << ", \"history\": " << sample.pools.history
+                << ", \"water\": " << sample.pools.water << ", \"history\": " << sample.pools.history
                 << ", \"idle_images\": " << sample.pools.idle_images << ", \"idle_buffers\": " << sample.pools.idle_buffers
                 << ", \"draws\": " << sample.draws << '}';
         }
