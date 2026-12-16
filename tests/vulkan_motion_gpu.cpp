@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/MotionVectors.h"
 #include "src/Layers/xrRenderVK/FsrMaskPass.h"
+#include "src/Layers/xrRenderVK/WaterTargets.h"
 #include "src/Layers/xrRenderVK/ObjectVelocityPass.h"
 #include "src/Layers/xrRenderVK/LevelModels.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
@@ -139,13 +140,13 @@ struct Fixture
         alloc.pSetLayouts = &surface_layout;
         VkDescriptorSet set{};
         check(vkAllocateDescriptorSets(device, &alloc, &set));
-        std::array<float, 64> scene{};
-        scene[16 + 11] = -.5f;
-        scene[16 + 15] = scene[39] = 1.f;
+        WaterSceneUniform scene{};
+        scene.inverse_view_projection[11] = -.5f;
+        scene.inverse_view_projection[15] = 1.f;
         buffer(sizeof(scene), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, surface_uniform, surface_memory);
         void* data{};
         check(vkMapMemory(device, surface_memory, 0, sizeof(scene), 0, &data));
-        std::memcpy(data, scene.data(), sizeof(scene));
+        std::memcpy(data, &scene, sizeof(scene));
         vkUnmapMemory(device, surface_memory);
         const VkDescriptorImageInfo sampled{cutout_sampler, depth_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkDescriptorBufferInfo uniform{surface_uniform, 0, sizeof(scene)};
@@ -763,8 +764,8 @@ int run_test(int argc, char** argv)
         FsrMaskSources sources;
         const auto water = vk.make_surface_set();
         // Two overlapping sprites, empty texel, empty frame, glass, simple
-        // water, environment water with view-space thickness, empty frame.
-        constexpr int expected[]{128, 0, 0, 102, 204, 184, 0};
+        // water, environment water with and without shoreline fading, empty frame.
+        constexpr int expected[]{128, 0, 0, 102, 204, 184, 255, 0};
         for (unsigned test = 0; test < std::size(expected); ++test)
         {
             if (test == 3)
@@ -792,11 +793,12 @@ int run_test(int argc, char** argv)
                 draw.base = 3;
                 sources.particle(draw);
             }
-            if (test >= 3 && test <= 5)
+            if (test >= 3 && test <= 6)
             {
                 draw.auxiliary = water;
                 draw.constants[16] = test == 3 ? -.4f : .8f;
-                draw.constants[17] = test == 5 ? 1.f : 0.f;
+                draw.constants[17] = test >= 5 ? 1.f : 0.f;
+                draw.constants[18] = test == 5 ? 1.f : 0.f;
                 sources.surface(draw);
             }
             sources.seal();
