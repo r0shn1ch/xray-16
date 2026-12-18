@@ -21,7 +21,7 @@ public:
     using ShaderSource = std::function<bool(const char*, std::vector<uint8_t>&, std::string&)>;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t frame_slots, VkPipelineCache cache, const ShaderSource& source, std::string& error)
+        uint32_t frame_slots, VkPipelineCache cache, const ShaderSource& source, std::string& error, nvrhi::IDevice* rhi = nullptr)
     {
         std::vector<uint8_t> binary;
         if (!source("vk/sky_probe_reduce.cs.spv", binary, error))
@@ -35,7 +35,7 @@ public:
         std::memcpy(words.data(), binary.data(), binary.size());
         max_groups_ = limits.maxComputeWorkGroupCount[0];
         return pass_.initialize(device, get, frame_slots, 2, sizeof(Slice), limits.maxStorageBufferRange,
-            cache, words.data(), binary.size(), error);
+            cache, words.data(), binary.size(), error, rhi);
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& hits,

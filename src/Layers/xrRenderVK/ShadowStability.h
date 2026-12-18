@@ -13,7 +13,26 @@ inline float sun_shadow_span(uint32_t quality)
     // Default and higher keep the original long-range coverage.
     return render_quality(quality).sun_span;
 }
-inline void stabilize_shadow_projection(float *matrix, uint32_t size)
+
+inline float orthographic_shadow_scale(const float (&matrix)[16], uint32_t width, uint32_t height)
+{
+    if (matrix[3] != 0.f || matrix[7] != 0.f || matrix[11] != 0.f || matrix[15] != 1.f)
+        return 0.f;
+    const float x = std::hypot(matrix[0], matrix[4], matrix[8]) * float(width);
+    const float y = std::hypot(matrix[1], matrix[5], matrix[9]) * float(height);
+    return .5f * std::max(x, y);
+}
+
+inline float sun_caster_lod(float radius, float shadow_scale)
+{
+    if (!std::isfinite(radius) || radius <= 0.f || !std::isfinite(shadow_scale) || shadow_scale <= 0.f)
+        return 1.f;
+    // Choose the silhouette by the caster's size in shadow texels. Moving
+    // the eye closer does not make an orthographic shadow more detailed.
+    return std::clamp((radius * shadow_scale - 6.f) / 42.f, 0.f, 1.f);
+}
+
+inline void stabilize_shadow_projection(float *matrix, uint32_t size, uint32_t depth_levels = 0)
 {
     if (!matrix || !size)
         return;
@@ -23,6 +42,10 @@ inline void stabilize_shadow_projection(float *matrix, uint32_t size)
     for (unsigned index = 12; index < 14; ++index)
         if (std::isfinite(matrix[index]))
             matrix[index] = float(std::round(double(matrix[index]) * scale) / scale);
+    // Keep the receiver and caster aligned to the same fixed-point depth grid
+    // when the camera moves along the light direction.
+    if (depth_levels && std::isfinite(matrix[14]))
+        matrix[14] = float(std::round(double(matrix[14]) * depth_levels) / depth_levels);
 }
 
 inline float rain_shadow_span(float requested_span, float wetness_far, uint32_t size)
@@ -140,10 +163,38 @@ public:
         }
     }
 
+    // The wetness shader rejects receivers outside an eye-centred sphere.
+    // Extrude it upwards along vertical rain rays. A roof above that sphere
+    // still blocks rain, but the corners of its enclosing scissor cannot.
+    void limit_vertical_rain(const float (&inverse_camera)[16], const float (&rain)[16],
+        uint32_t size, float far_distance, float normal_offset)
+    {
+        rain_radius_ = 0.f;
+        if (!size || !(far_distance > 0.f) || !std::isfinite(normal_offset) ||
+            rain[1] != 0.f || rain[4] != 0.f || rain[5] != 0.f || rain[8] != 0.f ||
+            rain[2] != 0.f || rain[10] != 0.f || !(rain[6] < 0.f) ||
+            rain[3] != 0.f || rain[7] != 0.f || rain[11] != 0.f || rain[15] != 1.f)
+            return;
+        const float* eye = inverse_camera + (std::abs(inverse_camera[11]) < 1e-6f ? 12 : 8);
+        const float scale = std::min(std::abs(rain[0]), std::abs(rain[9]));
+        if (!(std::abs(eye[3]) >= 1e-6f) || !(scale > 0.f))
+            return;
+        for (size_t i = 0; i < 3; ++i)
+        {
+            rain_eye_[i] = eye[i] / eye[3];
+            if (!std::isfinite(rain_eye_[i]))
+                return;
+        }
+        // Two texels include the diagonal bilinear footprint and rounding.
+        rain_radius_ = far_distance + std::abs(normal_offset) + 4.f / (size * scale) + .05f;
+    }
+
     bool visible(float x, float y, float z, float radius) const
     {
         if (!(radius > 0.f) || !std::isfinite(radius))
             return true;
+        if (rain_radius_ > 0.f && outside_rain(x, y, z, 0.f, 0.f, 0.f, rain_radius_ + radius))
+            return false;
         for (size_t i = 0; i < count_; ++i)
         {
             const auto& plane = planes_[i];
@@ -156,6 +207,9 @@ public:
 
     bool visible_box(const std::array<float, 3>& center, const std::array<float, 3>& half_extent) const
     {
+        if (rain_radius_ > 0.f && outside_rain(center[0], center[1], center[2],
+                half_extent[0], half_extent[1], half_extent[2], rain_radius_))
+            return false;
         for (size_t i = 0; i < count_; ++i)
         {
             const auto& p = planes_[i];
@@ -263,6 +317,16 @@ public:
     }
 
 private:
+    bool outside_rain(float x, float y, float z, float ex, float ey, float ez, float reach) const
+    {
+        const float dx = std::max(std::abs(x - rain_eye_[0]) - ex, 0.f);
+        const float dy = std::max(rain_eye_[1] - y - ey, 0.f);
+        const float dz = std::max(std::abs(z - rain_eye_[2]) - ez, 0.f);
+        return dx * dx + dy * dy + dz * dz > reach * reach;
+    }
+
+    std::array<float, 3> rain_eye_{};
+    float rain_radius_{};
     // Five source planes and at most six entry/exit pairs.
     std::array<std::array<float, 4>, 11> planes_{};
     size_t count_{};

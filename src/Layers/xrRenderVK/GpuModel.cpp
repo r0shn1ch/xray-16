@@ -1,8 +1,8 @@
 #include "xrEngine/stdafx.h"
+#include "CommandBarriers.h"
 #include "GpuModel.h"
 #include "ObjectVelocityPass.h"
 #include "TangentBasis.h"
-#include "ClusterLodSelection.h"
 #include "ModelPoseConstants.h"
 #include "ModelTessellation.h"
 #include "SkeletonBones.h"
@@ -18,7 +18,7 @@ namespace xray::render::vulkan
 {
 SlideWindow GpuModel::Mesh::raster_window(float lod, bool allow_generated) const
 {
-    if (allow_generated && skinned_lod)
+    if (allow_generated)
     {
         const auto generated = select_skinned_lod_window(generated_lod, lod);
         if (generated.index_count)
@@ -89,6 +89,24 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         meshes_.emplace_back();
         auto &mesh = meshes_.back();
         mesh.geometry = std::move(decoded);
+        if (!mesh.geometry.vertices.empty())
+        {
+            const auto* first = mesh.geometry.vertices.front().position;
+            float low[3]{first[0], first[1], first[2]}, high[3]{first[0], first[1], first[2]};
+            for (const auto& vertex : mesh.geometry.vertices)
+                for (unsigned axis = 0; axis < 3; ++axis)
+                {
+                    low[axis] = (std::min)(low[axis], vertex.position[axis]);
+                    high[axis] = (std::max)(high[axis], vertex.position[axis]);
+                }
+            for (unsigned axis = 0; axis < 3; ++axis)
+            {
+                mesh.mip_bounds[axis] = (low[axis] + high[axis]) * .5f;
+                const float half = (high[axis] - low[axis]) * .5f;
+                mesh.mip_bounds[3] += half * half;
+            }
+            mesh.mip_bounds[3] = std::sqrt(mesh.mip_bounds[3]);
+        }
         mesh.wallmark = mesh.geometry.shader == "effects\\wallmark";
         mesh.ray_diffuse_texture = texture;
         MaterialDefinition definition;
@@ -206,57 +224,6 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         if (mesh.wallmark && mesh.geometry.mode == SurfaceMode::Transparent)
             mesh.pass_graph.passes[0].fragment = animated ? "vk\\skinned_object_wallmark_blended.ps" :
                                                             "vk\\object_wallmark_blended.ps";
-        const bool cluster_requested = Core.Params && std::strstr(Core.Params, "-vk-cluster-dag");
-        if (cluster_requested && !animated && !mesh.geometry.depth_only && !mesh.tree_surface &&
-            !mesh.secondary_opaque && !mesh.wallmark &&
-            mesh.geometry.mode != SurfaceMode::Transparent && mesh.pass_graph.count == 1 &&
-            mesh.geometry.indices.size() >= 128u * 3u &&
-            mesh.geometry.indices.size() <= std::numeric_limits<uint32_t>::max())
-        {
-            std::string cluster_error;
-            std::vector<uint32_t> packed_cluster_indices;
-            const size_t window_count = mesh.geometry.windows.empty() ? 1 : mesh.geometry.windows.size();
-            mesh.cluster_lod_windows.reserve(window_count);
-            bool cluster_windows_ready = true;
-            for (size_t window_index = 0; window_index < window_count; ++window_index)
-            {
-                const SlideWindow window = mesh.geometry.windows.empty()
-                    ? SlideWindow{0, static_cast<uint32_t>(mesh.geometry.indices.size()), 0}
-                    : mesh.geometry.windows[window_index];
-                ClusterLodData data;
-                if (!build_cluster_lod(mesh.geometry, window, data, cluster_error) ||
-                    (window.index_count && data.indices.empty()))
-                {
-                    if (cluster_error.empty()) cluster_error = "cluster DAG window produced no indices";
-                    cluster_windows_ready = false;
-                    break;
-                }
-                Mesh::ClusterWindow cluster_window;
-                uint32_t cluster_index_count = 0;
-                if (!append_packed_cluster_indices(packed_cluster_indices, data, cluster_window.first_index,
-                        cluster_index_count, cluster_error))
-                {
-                    cluster_windows_ready = false;
-                    break;
-                }
-                cluster_window.data = std::move(data);
-                mesh.cluster_lod_windows.push_back(std::move(cluster_window));
-            }
-            if (cluster_windows_ready && !packed_cluster_indices.empty())
-                cluster_windows_ready = upload_buffer(device, queue, pool, memory, upload,
-                    packed_cluster_indices.data(), packed_cluster_indices.size() * sizeof(uint32_t),
-                    VK_BUFFER_USAGE_INDEX_BUFFER_BIT, mesh.cluster_indices, pending_, cluster_error);
-            else if (cluster_error.empty())
-                cluster_error = "cluster DAG generated no usable window indices";
-            if (!cluster_windows_ready || !mesh.cluster_indices.handle())
-            {
-                if (!cluster_error.empty())
-                    Msg("! [renderer-vulkan] cluster DAG model bake skipped shader='%s': %s",
-                        mesh.geometry.shader.c_str(), cluster_error.c_str());
-                mesh.cluster_lod_windows.clear();
-                mesh.cluster_indices.destroy();
-            }
-        }
         auto &node = mesh.pass_graph.passes[0];
         const std::string &vertex = node.vertex;
         const std::string &fragment = node.fragment;
@@ -366,6 +333,8 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
                                       (definition.class_name == "S_SET   " || definition.class_name == "PARTICLE") &&
                                           definition.pass.clamp)))
             return false;
+        if (mesh.geometry.mode == SurfaceMode::AlphaTest || definition.role == MaterialDefinition::Role::Lod)
+            textures.pin_material(mesh.material);
         const auto material_ready = sample_time();
         const bool ray_eligible = ray_address_ && !mesh.tree_surface && !mesh.secondary_opaque &&
             mesh.geometry.mode != SurfaceMode::Transparent;
@@ -377,7 +346,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             upload_path = BufferUploadPath::PreferUnifiedMemory;
 #endif
         mesh.full_index_count = static_cast<uint32_t>(mesh.geometry.indices.size());
-        if (skinned_lod && animated && !mesh.secondary_opaque && !mesh.wallmark &&
+        if (animated && !mesh.secondary_opaque && !mesh.wallmark &&
             mesh.geometry.mode == SurfaceMode::Opaque && !(tessellation_enabled && definition.tessellation))
         {
             const auto begin = std::chrono::steady_clock::now();
@@ -539,8 +508,7 @@ bool GpuModel::retire_completed_uploads()
 
 bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                       const float *pose, size_t bones, std::string &error, GeometryPhase phase, float lod,
-                      const IKinematics *instance, const float *normal_rows, int priority_filter, float opacity,
-                      const float *world_transform)
+                      const IKinematics *instance, const float *normal_rows, int priority_filter, float opacity)
 {
     if (!device_ || frame.frame_index >= FrameContext::FramesInFlight)
     {
@@ -548,6 +516,9 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
         return false;
     }
     const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 1.f};
+    // Forward color replays the same opaque draws in the same frame slot.
+    // The prepass has already prepared the instance vertices and pose descriptors.
+    const bool replay = phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame);
     for (size_t index = 0; index < meshes_.size(); ++index)
     {
         auto &base = meshes_[index];
@@ -573,6 +544,11 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             if (!gpu_skinning)
             {
                 buffers = &mesh.instance_vertices[instance];
+                if (replay && !(*buffers)[frame.frame_index].handle())
+                {
+                    error = "Forward color requires skinned vertices from the depth pass";
+                    return false;
+                }
                 if (!(*buffers)[frame.frame_index].handle())
                     if (!(*buffers)[frame.frame_index].initialize(
                             device_, mesh.geometry.vertices.size() * sizeof(LevelVertex),
@@ -582,17 +558,23 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                         return false;
             }
         }
-        const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
         const SlideWindow window = mesh.raster_window(lod, phase != GeometryPhase::Hud);
         if (!window.index_count)
             continue;
+        if (textures_ && !replay)
+        {
+            const bool fixed = skinned || phase == GeometryPhase::Hud || mesh.geometry.mode == SurfaceMode::AlphaTest;
+            textures_->visible_material(mesh.material, Device.dwFrame, fixed ? UINT32_MAX :
+                mip_screen_span(mesh.mip_bounds.data(), mesh.mip_bounds[3], mvp,
+                    frame.extent.width, frame.extent.height), fixed);
+        }
         if (window.offset >= mesh.full_index_count)
             pass.count_skinned_lod_savings((mesh.full_index_count - window.index_count) / 3);
         if (gpu_skinning)
         {
             const bool hud = phase == GeometryPhase::Hud;
             const SurfaceMode draw_mode = mesh.secondary_opaque ? SurfaceMode::Transparent : mesh.geometry.mode;
-            if (!pose || !bones || bones > MaxVulkanSkeletonBones || mesh.max_bone_index >= bones)
+            if ((!replay && !pose) || !bones || bones > MaxVulkanSkeletonBones || mesh.max_bone_index >= bones)
             {
                 error = "Vulkan GPU skinning references a bone outside its pose";
                 return false;
@@ -601,6 +583,11 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             auto &pose_buffer = per_instance.buffers[frame.frame_index];
             auto &descriptor = per_instance.descriptors[frame.frame_index];
             const size_t pose_bytes = (bones + 1) * 16 * sizeof(float);
+            if (replay && (!pose_buffer.handle() || !descriptor))
+            {
+                error = "Forward color requires a skinning pose from the depth pass";
+                return false;
+            }
             if (!pose_buffer.handle())
                 if (!pose_buffer.initialize(device_, pose_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -611,13 +598,16 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                 error = "Vulkan skeletal pose grew after its descriptor was allocated";
                 return false;
             }
-            if (!descriptor && !pass_->pose_descriptor(pose_buffer.handle(), pose_buffer.size(), descriptor, error))
+            if (!descriptor && !pass_->storage_descriptor(pose_buffer.handle(), pose_buffer.size(), descriptor, error))
                 return false;
             const size_t bone_bytes = bones * 16 * sizeof(float);
-            const auto object_constants = model_pose_constants(normal_rows, pass.model_hemi_negative());
-            if (!pose_buffer.write(0, pose, bone_bytes, error) ||
-                !pose_buffer.write(bone_bytes, object_constants.data(), sizeof(object_constants), error))
-                return false;
+            if (!replay)
+            {
+                const auto object_constants = model_pose_constants(normal_rows, pass.model_hemi_negative());
+                if (!pose_buffer.write(0, pose, bone_bytes, error) ||
+                    !pose_buffer.write(bone_bytes, object_constants.data(), sizeof(object_constants), error))
+                    return false;
+            }
             RenderPassGraph hud_graph;
             if (hud && !build_render_pass_graph({RenderConsumer::Model, mesh.geometry.mode, true, true,
                                                  mesh.environment, mesh.tree_surface, mesh.geometry.skin_weights, 1, 0,
@@ -644,6 +634,9 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                     "Vulkan skeletal shader pair or render pass is unavailable: " + vertex_name + " / " + fragment_name;
                 return false;
             }
+            if (hud && mesh.hud_receiver())
+                pass.shade_hud_receiver(frame, mesh.skinned_vertices.handle(), mesh.indices.handle(),
+                    window.index_count, window.offset, mvp, descriptor);
             continue;
         }
         if (phase == GeometryPhase::Hud)
@@ -679,6 +672,9 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                     error = "Vulkan HUD model geometry recording failed";
                 return false;
             }
+            if (mesh.hud_receiver())
+                pass.shade_hud_receiver(frame, vertex_buffer->handle(), mesh.indices.handle(),
+                    window.index_count, window.offset, mvp, VK_NULL_HANDLE);
             continue;
         }
         const bool transparent = mesh.geometry.mode == SurfaceMode::Transparent || mesh.secondary_opaque;
@@ -695,61 +691,13 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
         BufferResource *vertex_buffer = &mesh.vertices[0];
         if (skinned)
         {
-            std::vector<LevelVertex> vertices;
-            if (!skin_model_mesh(mesh.geometry, pose, bones, vertices, error))
-                return false;
             vertex_buffer = &(*buffers)[frame.frame_index];
-            if (!vertex_buffer->write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error))
-                return false;
-        }
-        const Mesh::ClusterWindow* cluster_window = window_index < mesh.cluster_lod_windows.size()
-            ? &mesh.cluster_lod_windows[window_index] : nullptr;
-        if (!transparent && phase == GeometryPhase::OpaqueAndAlphaTest && world_transform && cluster_window &&
-            mesh.cluster_indices.handle() && !cluster_window->data.clusters.empty())
-        {
-            const std::array<float, 3> camera_position{
-                Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-            const ClusterLodSelection selection = select_cluster_lod(cluster_window->data,
-                frame.extent, mvp, world_transform, camera_position, Device.fFOV);
-            if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                continue;
-            const std::vector<uint32_t>& cluster_draws = selection.clusters;
-            bool valid_cluster_draws = selection.disposition == ClusterLodDisposition::UseClusters;
-            for (uint32_t cluster_index : cluster_draws)
+            if (!replay)
             {
-                if (cluster_index >= cluster_window->data.clusters.size())
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-                const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                const size_t packed_count = mesh.cluster_indices.size() / sizeof(uint32_t);
-                if (cluster_window->first_index > packed_count ||
-                    cluster.first_index > packed_count - cluster_window->first_index ||
-                    cluster.index_count > packed_count - cluster_window->first_index - cluster.first_index)
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-            }
-            if (valid_cluster_draws)
-            {
-                for (uint32_t cluster_index : cluster_draws)
-                {
-                    const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                    if (!pass.record_geometry(frame, vertex_buffer->handle(), mesh.cluster_indices.handle(),
-                            cluster.index_count, mvp, mesh.material, mesh.geometry.mode,
-                            cluster_window->first_index + cluster.first_index,
-                            named ? vertex : nullptr, named ? fragment : nullptr,
-                            float(mesh.alpha_ref) / 255.f, normal_rows, mesh.detail_scale,
-                            mesh.environment ? camera : nullptr, nullptr, 0, &mesh.matrices, VK_NULL_HANDLE, 1,
-                            VK_NULL_HANDLE, 0, 0, variant_hash))
-                    {
-                        error = "Vulkan clustered model geometry recording failed";
-                        return false;
-                    }
-                }
-                continue;
+                std::vector<LevelVertex> vertices;
+                if (!skin_model_mesh(mesh.geometry, pose, bones, vertices, error) ||
+                    !vertex_buffer->write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error))
+                    return false;
             }
         }
         if (!(transparent
@@ -775,7 +723,7 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
 
 bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
     const float* current_mvp, const float* previous_mvp, const IKinematics* instance,
-    float lod, std::string& error, const float* world_transform, bool previous_pose_valid) const
+    float lod, std::string& error, bool previous_pose_valid) const
 {
     static_assert(FrameContext::FramesInFlight == 2);
     if (!pass.ready() || !current_mvp || !previous_mvp || frame.frame_index >= FrameContext::FramesInFlight)
@@ -787,7 +735,6 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
         if ((mesh.geometry.mode != SurfaceMode::Opaque && mesh.geometry.mode != SurfaceMode::AlphaTest) ||
             mesh.secondary_opaque)
             continue;
-        const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
         const SlideWindow window = mesh.raster_window(lod);
         if (!window.index_count)
             continue;
@@ -828,49 +775,6 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
         }
         if (!current_vertices || !mesh.indices.handle())
         { error = "object velocity model buffer is unavailable"; return false; }
-        const Mesh::ClusterWindow* cluster_window = window_index < mesh.cluster_lod_windows.size()
-            ? &mesh.cluster_lod_windows[window_index] : nullptr;
-        if (world_transform && cluster_window && mesh.cluster_indices.handle() &&
-            !cluster_window->data.clusters.empty())
-        {
-            const std::array<float, 3> camera_position{
-                Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-            const ClusterLodSelection selection = select_cluster_lod(cluster_window->data,
-                frame.extent, current_mvp, world_transform, camera_position, Device.fFOV);
-            if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                continue;
-            const std::vector<uint32_t>& cluster_draws = selection.clusters;
-            bool valid_cluster_draws = selection.disposition == ClusterLodDisposition::UseClusters;
-            for (uint32_t cluster_index : cluster_draws)
-            {
-                if (cluster_index >= cluster_window->data.clusters.size())
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-                const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                const size_t packed_count = mesh.cluster_indices.size() / sizeof(uint32_t);
-                if (cluster_window->first_index > packed_count ||
-                    cluster.first_index > packed_count - cluster_window->first_index ||
-                    cluster.index_count > packed_count - cluster_window->first_index - cluster.first_index)
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-            }
-            if (valid_cluster_draws)
-            {
-                for (uint32_t cluster_index : cluster_draws)
-                {
-                    const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                    pass.draw(frame, current_vertices, previous_vertices, mesh.cluster_indices.handle(),
-                        cluster.index_count, cluster_window->first_index + cluster.first_index, 0,
-                        current_mvp, previous_mvp,
-                        cutout ? mesh.material : VK_NULL_HANDLE, float(mesh.alpha_ref) / 255.f, base_rows);
-                }
-                continue;
-            }
-        }
         pass.draw(frame, current_vertices, previous_vertices, mesh.indices.handle(), window.index_count,
             window.offset, 0, current_mvp, previous_mvp, cutout ? mesh.material : VK_NULL_HANDLE,
             float(mesh.alpha_ref) / 255.f, base_rows);
@@ -880,15 +784,14 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
 }
 
 bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
-                             IKinematics *skeleton, std::string &error, float lod,
-                             const float *world_transform)
+                             IKinematics *skeleton, std::string &error, float lod, bool hud_depth)
 {
     if (frame.frame_index >= FrameContext::FramesInFlight)
         return false;
     std::vector<float> pose;
     for (auto &mesh : meshes_)
     {
-        if (mesh.geometry.mode == SurfaceMode::Transparent)
+        if (mesh.geometry.mode == SurfaceMode::Transparent || (hud_depth && !mesh.hud_receiver()))
             continue;
         const bool skinned = mesh.geometry.type == 4 || mesh.geometry.type == 5;
         VkDescriptorSet descriptor = VK_NULL_HANDLE;
@@ -930,7 +833,7 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
                                        memory_, upload_.buffer, error))
                     return false;
                 if (!state.descriptors[frame.frame_index] &&
-                    !pass_->pose_descriptor(buffer.handle(), bytes, state.descriptors[frame.frame_index], error))
+                    !pass_->storage_descriptor(buffer.handle(), bytes, state.descriptors[frame.frame_index], error))
                     return false;
                 if (buffer.size() < bytes)
                 {
@@ -946,57 +849,9 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
             }
             vertices = mesh.skinned_vertices.handle();
         }
-        const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
-        const auto window = mesh.raster_window(lod);
+        const auto window = mesh.raster_window(lod, !hud_depth);
         if (!window.index_count)
             continue;
-        const Mesh::ClusterWindow* cluster_window = window_index < mesh.cluster_lod_windows.size()
-            ? &mesh.cluster_lod_windows[window_index] : nullptr;
-        if (!skinned && world_transform && cluster_window && mesh.cluster_indices.handle() &&
-            !cluster_window->data.clusters.empty())
-        {
-            const auto view = frame.shadow_lod_view.value_or(FrameRecordingContext::ShadowLodView{
-                {Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z}, Device.fFOV});
-            const ClusterLodSelection selection = select_cluster_lod(cluster_window->data,
-                frame.extent, mvp, world_transform, view.origin, view.fov);
-            if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                continue;
-            bool valid_cluster_draws = selection.disposition == ClusterLodDisposition::UseClusters;
-            const size_t packed_count = mesh.cluster_indices.size() / sizeof(uint32_t);
-            for (uint32_t cluster_index : selection.clusters)
-            {
-                if (cluster_index >= cluster_window->data.clusters.size())
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-                const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                if (cluster_window->first_index > packed_count ||
-                    cluster.first_index > packed_count - cluster_window->first_index ||
-                    cluster.index_count > packed_count - cluster_window->first_index - cluster.first_index)
-                {
-                    valid_cluster_draws = false;
-                    break;
-                }
-            }
-            if (valid_cluster_draws)
-            {
-                for (uint32_t cluster_index : selection.clusters)
-                {
-                    const ClusterLodCluster& cluster = cluster_window->data.clusters[cluster_index];
-                    if (!pass.record_sun_shadow(frame, vertices, mesh.cluster_indices.handle(), cluster.index_count,
-                            mvp, mesh.material, mesh.geometry.mode == SurfaceMode::AlphaTest,
-                            cluster_window->first_index + cluster.first_index, float(mesh.alpha_ref) / 255.f, 0,
-                            descriptor, false, &mesh.matrices))
-                    {
-                        if (error.empty())
-                            error = "shadow clustered model geometry recording failed";
-                        return false;
-                    }
-                }
-                continue;
-            }
-        }
         if (!pass.record_sun_shadow(frame, vertices, mesh.indices.handle(), window.index_count, mvp, mesh.material,
                                     mesh.geometry.mode == SurfaceMode::AlphaTest, window.offset,
                                     float(mesh.alpha_ref) / 255.f, 0, descriptor, false, &mesh.matrices))
@@ -1012,10 +867,12 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
 
 bool GpuModel::record_animated(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                                IKinematics &skeleton, std::string &error, GeometryPhase phase, float lod,
-                               const float *normal_rows, int priority_filter, float opacity,
-                               const float *world_transform)
+                               const float *normal_rows, int priority_filter, float opacity)
 {
     static_assert(sizeof(Fmatrix) == 16 * sizeof(float));
+    if (phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame))
+        return record(frame, pass, mvp, nullptr, skeleton.LL_BoneCount(), error, phase, lod, &skeleton,
+            normal_rows, priority_filter, opacity);
     skeleton.CalculateBones();
     const size_t count = skeleton.LL_BoneCount();
     if (!count || count > MaxVulkanSkeletonBones)
@@ -1028,7 +885,17 @@ bool GpuModel::record_animated(const FrameRecordingContext &frame, const Deferre
         std::memcpy(pose.data() + bone * 16, &skeleton.LL_GetBoneInstance(static_cast<u16>(bone)).mRenderTransform,
                     16 * sizeof(float));
     return record(frame, pass, mvp, pose.data(), count, error, phase, lod, &skeleton, normal_rows, priority_filter,
-                  opacity, world_transform);
+                  opacity);
+}
+
+void GpuModel::collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const
+{
+    for (size_t i = 0; i < meshes_.size(); ++i)
+    {
+        const auto& mesh = meshes_[i];
+        if (mesh.hud_receiver() && mesh.raster_window(lod, false).index_count)
+            output.push_back({index, i});
+    }
 }
 
 bool GpuModel::has_secondary_priority() const
@@ -1119,21 +986,44 @@ bool GpuModel::prepare_static_ray_blas(const AccelerationStructureDispatch& disp
     return true;
 }
 
+bool GpuModel::capture_ray_key(IKinematics* skeleton, uint32_t slot, ModelRayKey& key) const
+{
+    if (!ray_address_ || slot >= FrameContext::FramesInFlight) return false;
+    key.model = this;
+    key.skeleton = skeleton;
+    key.geometry = meshes_.data();
+    key.meshes = meshes_.size();
+    key.slot = slot;
+    const size_t bones = skeleton ? skeleton->LL_BoneCount() : 0;
+    if (skeleton && (!bones || bones > MaxVulkanSkeletonBones)) return false;
+    key.pose.resize(bones * 16);
+    for (size_t bone = 0; bone < bones; ++bone)
+        std::memcpy(key.pose.data() + bone * 16, &skeleton->LL_GetBoneInstance(static_cast<u16>(bone)).mRenderTransform, 64);
+    return true;
+}
+
 bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, IKinematics& skeleton,
     const AccelerationStructureDispatch& dispatch,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
     VkDeviceAddress& address, const std::vector<RayModelGeometry>*& geometry,
-    bool& recorded_update, std::string& error)
+    bool& recorded_update, std::string& error, const ModelRayKey* captured)
 {
     address = 0; geometry = nullptr; recorded_update = false;
     if (!device_ || !ray_address_ || !command || slot >= FrameContext::FramesInFlight || !upload_.cmd_pipeline_barrier)
     { error = "skinned ray geometry requires an acquired frame and device-address buffers"; return false; }
-    const size_t bones = skeleton.LL_BoneCount();
-    if (!bones || bones > MaxVulkanSkeletonBones)
-    { error = "skinned ray geometry has an invalid bone count"; return false; }
-    std::vector<float> pose(bones * 16);
-    for (size_t bone = 0; bone < bones; ++bone)
-        std::memcpy(pose.data() + bone * 16, &skeleton.LL_GetBoneInstance(static_cast<u16>(bone)).mRenderTransform, 64);
+    ModelRayKey local;
+    if (!captured)
+    {
+        if (!capture_ray_key(&skeleton, slot, local))
+        { error = "skinned ray geometry has an invalid bone count"; return false; }
+        captured = &local;
+    }
+    const auto& pose = captured->pose;
+    const size_t bones = pose.size() / 16;
+    if (captured->model != this || captured->skeleton != &skeleton || captured->slot != slot ||
+        captured->geometry != meshes_.data() || captured->meshes != meshes_.size() ||
+        !bones || bones > MaxVulkanSkeletonBones || pose.size() != bones * 16)
+    { error = "ray pose does not belong to this model and frame"; return false; }
     if (!wait_for_buffer_uploads(device_, pool_, upload_, pending_))
     { error = "skinned ray geometry uploads did not complete"; return false; }
     std::vector<const Mesh*> eligible;
@@ -1148,7 +1038,9 @@ bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, 
     if (eligible.empty()) { error.clear(); return true; }
     if (eligible.size() > properties.maxGeometryCount || primitive_total > properties.maxPrimitiveCount)
     { error = "skinned ray geometry exceeds acceleration structure limits"; return false; }
-    auto& state = ray_skin_[&skeleton][slot];
+    auto& owner = ray_skin_[&skeleton][slot];
+    if (!owner) owner = std::make_shared<RaySkinSlot>();
+    auto& state = *owner;
     if (!state.blas)
     {
         state.vertices.clear(); state.geometry.clear();
@@ -1209,17 +1101,18 @@ bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, 
     else
     {
         VkMemoryBarrier before{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-        before.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+        before.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
             VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-        before.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-        upload_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+        before.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+            VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        rhi_commands::barriers(upload_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-            VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &before, 0, nullptr, 0, nullptr);
+            VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
         if (!state.blas->record_build(command, geometries, counts, true, error)) return false;
         VkMemoryBarrier after{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         after.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         after.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-        upload_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        rhi_commands::barriers(upload_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 1, &after, 0, nullptr, 0, nullptr);
         recorded_update = true;
@@ -1240,7 +1133,7 @@ void GpuModel::release_instance(const IKinematics *skeleton)
         {
             for (auto &descriptor : it->second.descriptors)
                 if (pass_)
-                    pass_->release_pose_descriptor(descriptor);
+                    pass_->release_storage_descriptor(descriptor);
             mesh.poses.erase(it);
         }
         mesh.instance_vertices.erase(skeleton);
@@ -1256,7 +1149,7 @@ void GpuModel::destroy()
         {
             for (auto &[instance, pose] : mesh.poses)
                 for (auto &descriptor : pose.descriptors)
-                    pass_->release_pose_descriptor(descriptor);
+                    pass_->release_storage_descriptor(descriptor);
             if (mesh.environment || mesh.surface)
                 textures_->release_terrain_material(mesh.material, *pass_);
             else

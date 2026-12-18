@@ -1,8 +1,14 @@
 #pragma once
 
 #include "FrameSubmissionGraph.h"
+#include "NvrhiCommands.h"
+#include "CommandBarriers.h"
+#include "NvrhiTargets.h"
 #include "ImageStateTracker.h"
 #include "FrameImagePool.h"
+#include "FsrMaskSources.h"
+#include "GBufferQueries.h"
+#include "OpaqueWorkerPools.h"
 
 #include <vulkan/vulkan.h>
 
@@ -24,6 +30,7 @@ struct FrameDispatch
     PFN_vkGetSwapchainImagesKHR get_swapchain_images{};
     PFN_vkAcquireNextImageKHR acquire_next_image{};
     PFN_vkQueuePresentKHR queue_present{};
+    PFN_vkCmdSetCheckpointNV cmd_set_checkpoint{};
     PFN_vkCreateImageView create_image_view{};
     PFN_vkDestroyImageView destroy_image_view{};
     PFN_vkGetPhysicalDeviceFormatProperties get_format_properties{};
@@ -68,6 +75,10 @@ struct FrameDispatch
     PFN_vkCmdWriteTimestamp cmd_write_timestamp{};
     PFN_vkGetQueryPoolResults get_query_pool_results{};
     PFN_vkSetHdrMetadataEXT set_hdr_metadata{};
+    bool store_none{};
+    OpaquePoolDispatch opaque_pools{};
+    nvrhi::IDevice* compute_device{};
+    rhi_commands::Targets targets;
 };
 
 // Optional replacement-swapchain provider used by frame interpolation. The
@@ -164,6 +175,14 @@ struct FrameRecordingContext
     uint32_t copy_queue_family = VK_QUEUE_FAMILY_IGNORED;
     FrameSubmissionGraph::Queue command_queue = FrameSubmissionGraph::Queue::Graphics;
     bool lighting_without_depth = false;
+    // The prepass may publish a completed offscreen color attachment only
+    // when the continuation can load it without touching geometry depth.
+    VkImageView prepass_color_view{};
+    mutable bool prepass_color_written{};
+    mutable bool forward_points_written{};
+    mutable bool gbuffer_query_started{};
+    OpaqueFramePools* opaque_pools{};
+    VkBuffer* lighting_readback = nullptr;
     // Valid only while this frame is being recorded. Native-only recording
     // returns null; generated and asynchronous submissions resolve by buffer.
     std::function<nvrhi::ICommandList*(VkCommandBuffer)> resolve_nvrhi_command_list;
@@ -184,6 +203,7 @@ struct FrameRecordingContext
     PFN_vkCmdPipelineBarrier cmd_pipeline_barrier{};
     VkImageView postprocess_input{};
     VkImage fsr_scene_color{};
+    VkImage fsr_reactive{}, fsr_composition{};
     struct TimestampRange
     {
         VkQueryPool pool{};
@@ -206,10 +226,26 @@ struct FrameRecordingContext
         LightingInlineForward, LightingScene,
         WaterCapture, WaterOverlay, RainForeground,
         PostprocessCopy, TemporalUpscale, Fsr3Upscale, Exposure, Bloom, SpatialFxaa, Composite, HiZ,
-        LocalShadowRaster, LocalShadowCopy, LocalShadowOverlay, Count
+        LocalShadowRaster, LocalShadowOverlay, WaterSurface, TransparentParticles, RefractiveGlass,
+        PreGeometryParticles, LightGridPrepare, Count
     };
     static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);
+    static constexpr std::array<const char*, SampledPassCount> PassNames{
+        "sun-shadow", "detail-preparation", "gbuffer", "gbuffer-load", "gbuffer-drain",
+        "gbuffer-clear-albedo", "gbuffer-clear-normal", "gbuffer-clear-surface", "gbuffer-clear-depth",
+        "gbuffer-level", "gbuffer-details",
+        "gbuffer-visibility-resolve", "gbuffer-models", "gbuffer-store", "shadow-maps", "rain-shadow",
+        "depth-copy", "camera-motion", "object-motion", "individual-lights", "lighting-combine", "light-grid-shade",
+        "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store", "lighting-inline-forward", "lighting-scene",
+        "water-capture", "water-overlay", "rain-foreground",
+        "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz",
+        "local-shadow-raster", "local-shadow-overlay", "water-surface", "transparent-particles", "refractive-glass",
+        "pre-geometry-particles", "light-grid-prepare"};
     std::array<TimestampRange, SampledPassCount> pass_timestamps;
+    PFN_vkCmdSetCheckpointNV cmd_set_checkpoint{};
+    uint32_t checkpoint_frame{};
+    static constexpr uintptr_t CheckpointPassBits = 7;
+    static_assert(SampledPassCount * 2 <= (uintptr_t{1} << CheckpointPassBits));
     PassBeginProbe* pass_begin_probe{};
     bool probe_mode(PassBeginProbeMode mode) const
     {
@@ -223,6 +259,13 @@ struct FrameRecordingContext
     };
     // Static local faces may be reused while the player camera moves.
     std::optional<ShadowLodView> shadow_lod_view;
+    uint32_t shadow_command_view{1};
+    FsrMaskSources* fsr_mask_sources{};
+    void note_fsr_source(FsrMaskSource source) const
+    {
+        if (fsr_mask_sources)
+            fsr_mask_sources->include(source);
+    }
 
     std::optional<std::array<float, 4>> geometry_clip_bounds() const
     {
@@ -238,9 +281,25 @@ struct FrameRecordingContext
             (top + float(rect.extent.height)) * scale_y - 1.f};
     }
 
+    void (*opaque_boundary)(){};
+    void (*opaque_marker)(const FrameRecordingContext&, SampledPass, uint32_t, VkPipelineStageFlagBits){};
+
+    void mark_checkpoint(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE) const
+    {
+        if (!cmd_set_checkpoint)
+            return;
+        // The driver stores this opaque value without dereferencing it.
+        const uintptr_t marker = (uintptr_t{checkpoint_frame} << CheckpointPassBits) |
+            (static_cast<uintptr_t>(pass) * 2 + boundary);
+        cmd_set_checkpoint(commands ? commands : command_buffer, reinterpret_cast<const void*>(marker));
+    }
+
     void mark_pass(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE,
         VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) const
     {
+        if (opaque_marker && !commands)
+            return opaque_marker(*this, pass, boundary, stage);
+        mark_checkpoint(pass, boundary, commands);
         pass_timestamps[static_cast<size_t>(pass)].mark(commands ? commands : command_buffer, boundary, stage);
     }
 
@@ -250,7 +309,7 @@ struct FrameRecordingContext
             return;
         commands = commands ? commands : command_buffer;
         mark_pass(pass, 0, commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-        cmd_pipeline_barrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        rhi_commands::barriers(cmd_pipeline_barrier, commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
             0, 0, nullptr, 0, nullptr, 0, nullptr);
         mark_pass(pass, 1, commands);
     }
@@ -299,6 +358,7 @@ using FrameOutputSlot = uint32_t (*)(void* user_data);
 // per-frame resources are reused. The callback may read coherent GPU output.
 using FrameCompleted = bool (*)(uint32_t frame_index, uint32_t image_index, void* user_data,
     std::string& error);
+using PrepareFrameResources = VkResult (*)(void* user_data);
 using FrameSubmitted = void (*)(uint32_t frame_index, uint32_t image_index, void* user_data);
 using FrameReadbackRecorder = void (*)(VkCommandBuffer command, VkImage image, VkExtent2D extent, void* user_data);
 // Records offscreen work before the swapchain render pass. render_pass and
@@ -381,6 +441,13 @@ public:
     bool attach_fsr3_upscale(const std::vector<VkImage>& output_images,
         const std::vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
         FrameHistoryValid active, void* data, std::string& error);
+    struct FsrMask
+    {
+        std::vector<VkImage> images;
+        FrameCheckedRecorder record{};
+        FrameHistoryValid needed{};
+    };
+    bool attach_fsr_masks(FsrMask reactive, FsrMask composition, std::string& error);
     bool enable_interpass(std::string& error);
     // Swapchain release/recreation discards pending notifications; callers
     // must invalidate any pending work along with swapchain-sized resources.
@@ -388,8 +455,14 @@ public:
     { m_frame_completed = callback; m_frame_completed_data = data; }
     // Independent observer for systems that need submission and fence events
     // without replacing the existing VSM completion callback.
-    void set_frame_observer(FrameSubmitted submitted, FrameCompleted completed, void* data)
-    { m_frame_submitted = submitted; m_observer_completed = completed; m_frame_observer_data = data; }
+    void set_frame_observer(FrameSubmitted submitted, FrameCompleted completed, void* data,
+        PrepareFrameResources prepare = nullptr)
+    {
+        m_frame_submitted = submitted;
+        m_observer_completed = completed;
+        m_frame_observer_data = data;
+        m_prepare_resources = prepare;
+    }
     void set_frame_generation_ui(FrameGenerationUiActive active, FrameGenerationUiRegister register_ui,
         void* data)
     { m_frame_generation_ui_active = active; m_frame_generation_ui_register = register_ui; m_frame_generation_ui_data = data; }
@@ -400,6 +473,7 @@ public:
         VkExtent2D requested_extent, std::string& error);
     bool release_swapchain();
     bool wait_idle();
+    bool wait_for_submitted_frames(std::string& error);
     bool prefer_inline_spatial_compute() const;
     bool render_frame(const VkClearColorValue& clear, FrameStatus& status, std::string& error,
         FrameRecorder recorder = nullptr, void* user_data = nullptr,
@@ -456,6 +530,7 @@ public:
         std::optional<double> stage_ms;
         bool compute_queue{};
     };
+    void set_checkpoint_frame(uint32_t frame) { m_checkpoint_frame = frame; }
     void sample_gpu_passes(uint32_t frame, PassBeginProbeMode probe = PassBeginProbeMode::Off)
     {
         m_sample_gpu_passes_frame = frame;
@@ -471,12 +546,22 @@ public:
     bool hdr10_surface_available() const { return m_hdr10_surface_available; }
     bool hdr10_active() const { return m_color_space == VK_COLOR_SPACE_HDR10_ST2084_EXT; }
     void update_hdr_metadata(float paper_white, float peak, float black);
+    VkFormat bloom_format() const { return m_bloom_format; }
     VkFormat composite_format() const { return m_composite_format; }
     VkImageView composite_view(uint32_t index) const;
     VkRenderPass display_output_pass() const { return m_display_output_pass; }
     void set_display_output_recorder(FrameRecorder recorder, void* data)
     { m_display_output_recorder = recorder; m_display_output_data = data; }
+    const rhi_commands::Targets& targetOwners() const { return m_vk.targets; }
     VkRenderPass render_pass() const { return m_render_pass; }
+    bool prepare_prepass_color();
+    GBufferQueries* prepare_gbuffer_queries(PFN_vkGetDeviceProcAddr get, const GBufferCounters& counters)
+    {
+        if (!counters || !prepare_prepass_color()) return nullptr;
+        return m_gbuffer_queries || m_gbuffer_queries.initialize(m_device, get, m_queue_family, counters, 1)
+            ? &m_gbuffer_queries : nullptr;
+    }
+    const std::vector<VkImageView>& scene_color_views() const { return m_scene_views; }
     VkRenderPass lighting_color_render_pass() const { return m_lighting_color_pass; }
     VkRenderPass overlay_render_pass() const { return m_overlay_pass; }
     VkRenderPass distortion_render_pass() const { return m_distortion_pass; }
@@ -514,9 +599,13 @@ public:
     VkImageView bloom_view(size_t index) const { return m_bloom_views.at(index); }
     VkImageView bloom_level_view(size_t index, size_t mip) const { return m_bloom_level_views.at(index).at(mip); }
     uint32_t bloom_mip_levels() const { return m_bloom_mip_levels; }
+    bool supports_store_none() const { return m_vk.store_none; }
     VkFormat depth_format() const { return m_depth_format; }
     VkSampleCountFlagBits scene_samples() const { return m_scene_samples; }
     VkCommandPool command_pool() const { return m_command_pool; }
+    // Counts successful final submissions on both native and NVRHI paths.
+    // This is a CPU identity, not a timeline semaphore value.
+    uint64_t submission_serial() const { return m_submission_serial; }
     size_t image_count() const { return m_images.size(); }
     FrameImagePool& image_pool() { return m_frame_image_pool; }
     const FrameImageSharing& image_sharing() const { return m_frame_image_sharing; }
@@ -544,6 +633,7 @@ private:
 
     VkDevice m_device = VK_NULL_HANDLE;
     nvrhi::vulkan::DeviceHandle m_nvrhi_device;
+    std::shared_ptr<rhi_commands::Cache> m_command_cache;
     std::array<std::array<nvrhi::CommandListHandle, 3>, FramesInFlight> m_nvrhi_command_lists{};
     std::array<nvrhi::CommandListHandle, FramesInFlight> m_nvrhi_compute_command_lists{};
     std::array<std::array<std::vector<nvrhi::CommandListHandle>, 3>, FramesInFlight>
@@ -552,6 +642,7 @@ private:
     bool m_async_copy_available = false;
     bool m_async_compute_enabled = false;
     bool m_async_copy_enabled = false;
+    uint64_t m_submission_serial{};
     uint64_t m_last_graphics_submission{};
     VkQueueFlags m_graphics_queue_flags = VK_QUEUE_GRAPHICS_BIT;
     VkQueueFlags m_compute_queue_flags = VK_QUEUE_COMPUTE_BIT;
@@ -563,6 +654,7 @@ private:
     uint32_t m_compute_queue_family = VK_QUEUE_FAMILY_IGNORED;
     uint32_t m_copy_queue_family = VK_QUEUE_FAMILY_IGNORED;
     FrameImageSharing m_frame_image_sharing{};
+    uint32_t m_checkpoint_frame{};
     FrameDispatch m_vk{};
     FrameDispatch m_native_vk{};
     FrameSwapchainCreateContext m_swapchain_context{};
@@ -578,11 +670,14 @@ private:
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkRenderPass m_render_pass = VK_NULL_HANDLE;
     VkRenderPass m_lighting_color_pass = VK_NULL_HANDLE;
+    VkRenderPass m_lighting_load_pass = VK_NULL_HANDLE;
     VkRenderPass m_lighting_color_clear_pass = VK_NULL_HANDLE;
     std::vector<VkFramebuffer> m_lighting_color_framebuffers;
     VkRenderPass m_overlay_pass = VK_NULL_HANDLE;
     VkRenderPass m_distortion_pass = VK_NULL_HANDLE;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
+    GBufferQueries m_gbuffer_queries;
+    std::array<OpaqueFramePools, FramesInFlight> m_opaque_pools;
     VkQueryPool m_timestamp_pool = VK_NULL_HANDLE;
     static constexpr uint32_t TimestampCount = 6;
     static constexpr uint32_t TimestampStride = TimestampCount + 2 * FrameRecordingContext::SampledPassCount;
@@ -617,6 +712,7 @@ private:
     VkFormat m_depth_format = VK_FORMAT_UNDEFINED;
     VkPhysicalDeviceMemoryProperties m_memory_properties{};
     bool m_allow_readback = false;
+    bool m_offscreen_sdr = false;
     bool m_preserve_prepass_depth = false;
     bool m_postprocess = false;
     bool m_scene_average_fallback = true;
@@ -659,6 +755,7 @@ private:
     void* m_temporal_data{};
     std::vector<VkImage> m_fsr3_output_images;
     std::vector<VkImage> m_fsr3_motion_images;
+    FsrMask m_reactive_mask, m_composition_mask;
     FrameCheckedRecorder m_fsr3_recorder{};
     FrameHistoryValid m_fsr3_active{};
     void* m_fsr3_data{};
@@ -704,6 +801,7 @@ private:
     std::array<uint32_t, FramesInFlight> m_completion_images{};
     FrameCompleted m_frame_completed{};
     void* m_frame_completed_data{};
+    PrepareFrameResources m_prepare_resources{};
     FrameSubmitted m_frame_submitted{};
     FrameCompleted m_observer_completed{};
     void* m_frame_observer_data{};

@@ -1,4 +1,5 @@
 #pragma once
+#include "ModelRayKey.h"
 
 #include "GpuLevel.h"
 #include "BindlessTextureTable.h"
@@ -73,7 +74,7 @@ public:
     bool start_benchmark(uint32_t frames);
     VkExtent2D scene_extent() const;
     void interrupt_benchmark(const char* reason);
-    void request_sampler_settings_reset();
+    void request_graphics_settings_reset();
     void OnAppDeactivate() override { interrupt_benchmark("application deactivated"); }
     void Reset(SDL_Window* window, u32& width, u32& height,
         float& half_width, float& half_height) override;
@@ -119,6 +120,8 @@ public:
     void create() override;
     void destroy() override;
     void DumpStatistics(IGameFont& font, IPerformanceAlert* alert) override;
+    bool WantsWaterContacts() const override;
+    void WaterContact(const Fvector&, float) override;
     pcstr getShaderPath() override { return "vk\\"; }
     xrImTextureData GetImGuiTextureId(pcstr texture_name) override;
     void model_Logging(bool enabled) override { model_logging_ = enabled; }
@@ -166,7 +169,7 @@ private:
   void release_visibility_materials();
   bool acquire_model_ray_materials(const std::vector<RayModelGeometry>& geometry,
       std::vector<RayModelTextureSlots>& slots, std::string& error);
-  bool prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, uint32_t slot, VkCommandBuffer command,
+  bool prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key, VkCommandBuffer command,
       const VkTransformMatrixKHR& transform, RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices,
       bool& recorded_update, std::string& error);
   void flush_render_failures();
@@ -250,7 +253,6 @@ private:
     bool reset_in_progress_{};
     bool device_loss_reported_{};
     VulkanFrameMetrics metrics_;
-    VulkanFrameMetrics log_metrics_;
     VulkanFrameBenchmark benchmark_;
     VulkanFrameBenchmark::ScenePreparation scene_preparation_;
     std::string benchmark_context_;

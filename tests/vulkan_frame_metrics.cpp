@@ -12,7 +12,7 @@ int main()
     VulkanFrameMetrics metrics;
     for (int i = 0; i < 100; ++i)
         metrics.record({40., i < 94 ? 10. : 60., i % 2 ? std::optional<double>{5.} : std::nullopt,
-                        static_cast<uint64_t>(i + 1), 200, 3});
+                        static_cast<uint64_t>(i + 1), 200, 3, {11, 12, 13, 14, 15, 16}});
     const auto summary = metrics.summary();
     assert(summary.frames == 100 && summary.fps == 25.);
     assert(summary.cpu_p95_ms == 60. && summary.gpu_p95_ms.value() == 5.);
@@ -23,6 +23,8 @@ int main()
     std::ifstream input("vulkan-frame-metrics-test.json");
     const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
     assert(json.find("\"gpu_unavailable_frames\": 50") != std::string::npos);
+    assert(json.find("\"water\": 13") != std::string::npos && summary.pools.history == 14);
+    assert(summary.pools.idle_images == 15 && summary.pools.idle_buffers == 16);
     std::remove("vulkan-frame-metrics-test.json");
 
     VulkanFrameMetrics unsupported;

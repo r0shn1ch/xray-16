@@ -110,8 +110,8 @@ public:
                     memory, buffers, error)) return fail();
         ground_ = std::make_unique<DetailGroundHeightPass>();
         interaction_ = std::make_unique<DetailInteractionPass>();
-        if (!ground_->initialize(device_, get, limits, frame_slots, cache, error) ||
-            !interaction_->initialize(device_, get, limits, frame_slots, cache, error)) return fail();
+        if (!ground_->initialize(device_, get, limits, frame_slots, cache, error, buffers.nvrhi_device) ||
+            !interaction_->initialize(device_, get, limits, frame_slots, cache, error, buffers.nvrhi_device)) return fail();
         return true;
     }
 

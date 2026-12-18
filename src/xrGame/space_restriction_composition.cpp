@@ -77,7 +77,7 @@ void CSpaceRestrictionComposition::initialize()
         if (!m_space_restriction_holder->restriction(_GetItem(m_space_restrictors.c_str(), i, element))->initialized())
             return;
 
-    Fsphere* spheres = (Fsphere*)xr_alloca(n * sizeof(Fsphere));
+    xr_vector<Fsphere> spheres(n);
     for (u32 i = 0; i < n; ++i)
     {
         SpaceRestrictionHolder::CBaseRestrictionPtr restriction =

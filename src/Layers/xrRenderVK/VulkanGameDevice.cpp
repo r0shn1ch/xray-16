@@ -1,5 +1,14 @@
 #include "xrEngine/stdafx.h"
+#include "CommandBarriers.h"
 #include "VulkanGameDevice.h"
+#include "UploadCommands.h"
+#include "NvrhiDeferred.h"
+#include "NvrhiCommands.h"
+#include "DepthOfField.h"
+#include "DeferredShaders.h"
+#include "LevelBindlessLimits.h"
+#include "WeatherTextures.h"
+#include "VertexInputLocations.h"
 #include "xrEngine/AndroidRenderSize.h"
 #include "ShadowStability.h"
 #include "ParticleVisual.h"
@@ -10,6 +19,7 @@
 #include "EmbeddedShaderFingerprint.h"
 #include "ShaderModule.h"
 #include "PostProcessShaders.h"
+#include "WaterShaders.h"
 #include "TransparentDrawOrder.h"
 #include "VulkanGameLightingMath.h"
 #include "VulkanSettings.h"
@@ -32,6 +42,24 @@
 
 namespace xray::render::vulkan
 {
+namespace
+{
+struct SceneModules
+{
+    ShaderModule scene_vertex, scene_fragment, ui_vertex, ui_fragment;
+
+    bool load(VkDevice device, const ShaderModuleDispatch& shaders, nvrhi::IDevice* rhi, std::string& error)
+    {
+        if (rhi) return true; // ScenePass owns its NVRHI shaders across rebuilds.
+        const auto init = [&](ShaderModule& module, const auto& code) {
+            return module.initialize(device, shaders, code, sizeof(code), error);
+        };
+        return init(scene_vertex, scene_shaders::SceneVertex) && init(scene_fragment, scene_shaders::SceneFragment) &&
+            init(ui_vertex, scene_shaders::UiVertex) && init(ui_fragment, scene_shaders::UiFragment);
+    }
+};
+}
+
 bool vulkan_detailed_diagnostics()
 {
 #ifdef XRAY_VK_CAPTURE_DIAGNOSTICS
@@ -232,6 +260,7 @@ void VulkanGameDevice::collect_retired(uint32_t slot)
 {
     textures_.set_retirement_safe(true);
     retired_.complete(slot);
+    if (ray_device_.valid) model_ray_scenes_.complete(slot);
     textures_.set_retirement_safe(false);
 }
 bool VulkanGameDevice::wait_idle()
@@ -247,6 +276,8 @@ bool VulkanGameDevice::wait_idle()
         }
     textures_.set_retirement_safe(true);
     retired_.drain();
+    if (ray_device_.valid)
+        for (uint32_t slot = 0; slot < LevelRayScene::FrameSlots; ++slot) model_ray_scenes_.complete(slot);
     textures_.set_retirement_safe(false);
     return true;
 }
@@ -418,9 +449,30 @@ void VulkanGameDevice::disable_gpu_particles()
         gpu_particle_emitters_->disable();
 }
 
-bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t, void* user, std::string& error)
+VkResult VulkanGameDevice::prepare_frame_resources(void* user)
 {
     auto& owner = *static_cast<VulkanGameDevice*>(user);
+    if (!owner.textures_.pending_upload_count())
+        return VK_SUCCESS;
+    using Clock = std::chrono::steady_clock;
+    const auto begin = owner.sample_upload_wait_ ? Clock::now() : Clock::time_point{};
+    const auto result = owner.textures_.prepare_reads(owner.window_.compute_queue());
+    if (owner.sample_upload_wait_)
+        owner.upload_wait_ms_ += std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+    return result;
+}
+
+bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t image, void* user, std::string& error)
+{
+    auto& owner = *static_cast<VulkanGameDevice*>(user);
+    if (vulkan_detailed_diagnostics())
+    {
+        LightGrid::Counters counts{};
+        std::string ignored;
+        if (owner.light_grid_.read_counters(slot, image, counts, ignored))
+            Msg("[renderer-vulkan] light.grid occupied=%u entries=%u pixel-tests=%u contributing=%u",
+                counts.occupied, counts.entries, counts.tested, counts.contributing);
+    }
     if (slot < owner.sky_probe_submitted_end_.size())
     {
         owner.sky_probe_completed_end_ = std::max(owner.sky_probe_completed_end_,
@@ -469,7 +521,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     fsr3_upscaler_.request_frame_generation(frame_generation_requested());
     VkExtent2D scene_extent{};
     FrameSceneExtentResolver scene_extent_resolver = nullptr;
-    FrameVSyncPreference vsync_preference = nullptr;
+    FrameVSyncPreference vsync_preference = []() -> bool { return psDeviceFlags.test(rsVSync); };
 #if defined(XR_PLATFORM_ANDROID)
     if (!extent.width || !extent.height)
         return false;
@@ -482,7 +534,6 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
 #elif defined(XR_PLATFORM_WINDOWS)
     scene_extent = windows_scene_extent(extent);
     scene_extent_resolver = windows_scene_extent;
-    vsync_preference = []() -> bool { return psDeviceFlags.test(rsVSync); };
 #endif
     readback_enabled_ = window_.initialize(window, extent, true, error, true, true, true, scene_extent,
 #if defined(XRAY_HAS_FSR3)
@@ -497,8 +548,28 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         destroy();
         return false;
     }
+    if (window_.ray_tracing_enabled())
+    {
+        const auto& physical = window_.physical();
+        ray_device_.dispatch = load_acceleration_structure_dispatch(window_.device(), window_.device_proc(),
+            physical.properties.apiVersion >= VK_API_VERSION_1_2);
+        auto get = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+            window_.instance_proc()(window_.instance(), "vkGetPhysicalDeviceProperties2"));
+        if (!get)
+            get = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+                window_.instance_proc()(window_.instance(), "vkGetPhysicalDeviceProperties2KHR"));
+        if (get)
+        {
+            VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+            props.pNext = &ray_device_.acceleration;
+            if (window_.bindless_textures_enabled()) ray_device_.acceleration.pNext = &ray_device_.indexing;
+            get(physical.handle, &props);
+            ray_device_.acceleration.pNext = nullptr;
+            ray_device_.valid = true;
+        }
+    }
 #if defined(XRAY_HAS_FSR3)
-    frame_generation_available = window_.frame_generation_queues().enabled && !window_.frame().hdr10_active() ? 1 : 0;
+    frame_generation_available = window_.frame_generation_queues().enabled && !window_.frame().display_output_pass() ? 1 : 0;
     if (frame_generation_requested() && !fsr3_upscaler_.frame_generation_active())
     {
         frame_generation_available = 0;
@@ -514,6 +585,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     const VkDevice device = window_.device();
     const auto get = window_.device_proc();
     const auto &physical = window_.physical();
+    ScenePassDispatch scene_dispatch;
     auto &frame = window_.frame();
     frame.set_frame_generation_ui(Fsr3Upscaler::frame_generation_ui_active_callback,
         Fsr3Upscaler::register_frame_generation_ui_callback, &fsr3_upscaler_);
@@ -531,6 +603,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     if (!load_frame_dispatch(window_.instance(), window_.instance_proc(), device, get, frame_dispatch_, error))
         goto failed;
 
+    frame_dispatch_.compute_device = window_.nvrhi_device();
+    frame_dispatch_.targets = window_.frame().targetOwners();
 #define LOAD_TEXTURE(field, name) texture_dispatch_.field = proc<decltype(texture_dispatch_.field)>(device, get, name)
     LOAD_TEXTURE(create_buffer, "vkCreateBuffer");
     LOAD_TEXTURE(destroy_buffer, "vkDestroyBuffer");
@@ -561,6 +635,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     LOAD_TEXTURE(wait_for_fences, "vkWaitForFences");
 #undef LOAD_TEXTURE
     texture_dispatch_.nvrhi_device = window_.nvrhi_device();
+    texture_dispatch_.timeline = upload_timeline(window_.nvrhi_device(), device, get);
+    buffer_upload_.timeline = texture_dispatch_.timeline;
     texture_dispatch_.fence_after_copy = physical.properties.vendorID == 0x5143; // Qualcomm
 
     buffer_upload_.buffer = {texture_dispatch_.create_buffer,
@@ -606,7 +682,6 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         const auto destroy_sampler = proc<PFN_vkDestroySampler>(device, get, "vkDestroySampler");
         create_sampler_ = create_sampler;
         destroy_sampler_ = destroy_sampler;
-        ScenePassDispatch scene_dispatch;
         if (!load_scene_pass_dispatch(device, get, scene_dispatch, error) || !create_sampler || !destroy_sampler ||
             !buffer_upload_.cmd_copy_buffer)
         {
@@ -617,7 +692,18 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         if (physical.features.tessellationShader)
             scene_dispatch.game_stage_flags |= VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
                 VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
+        const auto& limits = physical.properties.limits;
+        scene_dispatch.buffered_draws = limits.maxPushConstantsSize < 256;
+        scene_dispatch.independent_blend = physical.features.independentBlend;
+        scene_dispatch.compact_materials = physical.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        scene_dispatch.sampler_limit = std::min({limits.maxPerStageDescriptorSamplers,
+            limits.maxPerStageDescriptorSampledImages, limits.maxDescriptorSetSamplers,
+            limits.maxDescriptorSetSampledImages});
+        Msg("[renderer-vulkan] draw.constants mode=%s samplers=%u independent-blend=%d",
+            scene_dispatch.buffered_draws ? "uniform" : "push", scene_dispatch.sampler_limit,
+            int(scene_dispatch.independent_blend));
         scene_dispatch.max_draw_indirect_count = std::max(physical.properties.limits.maxDrawIndirectCount, 1u);
+        scene_dispatch.cmd_draw_indexed_indirect_count = window_.draw_indexed_indirect_count();
         scene_dispatch.multi_draw_indirect = physical.features.multiDrawIndirect;
         scene_dispatch.draw_indirect_first_instance = physical.features.drawIndirectFirstInstance;
         if (physical.features.geometryShader)
@@ -722,25 +808,35 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         }
         frame_.set_hiz_pyramid(&hiz_);
         frame_.set_motion_vectors(&motion_);
-        configure_engine_shader_resources(device, shaders, shader_resources_,
+        auto game_shaders = shaders;
+        game_shaders.draw_uniform_set = scene_dispatch.buffered_draws ? 1u : 0u;
+        configure_engine_shader_resources(device, game_shaders, shader_resources_,
             physical.features.geometryShader, physical.features.tessellationShader);
+        deferred_.set_forward_only(targets_.depth_only());
         DeferredShaderFactory deferred_factory;
         Msg("[renderer-vulkan] device.deferred begin");
         const VkRenderPass auxiliary_shadow_pass = sun_shadows_.format() == rain_shadows_.format() ?
             VK_NULL_HANDLE : rain_shadows_.render_pass();
+        scene_dispatch.scene_device = window_.nvrhi_device();
+        scene_dispatch.scene_color = frame.scene_format();
+        scene_dispatch.presentation_color = frame.format();
+        scene_dispatch.scene_depth = frame.depth_format();
+        scene_dispatch.shadow_depth = sun_shadows_.format();
+        scene_dispatch.auxiliary_shadow_depth = rain_shadows_.format();
+        scene_dispatch.auxiliary_shadow_pass = auxiliary_shadow_pass;
         if (!deferred_factory.create(device, shaders, scene_dispatch, targets_.render_pass(), frame.render_pass(),
                                      deferred_, shader_resources_, error, sun_shadows_.render_pass(),
                                      local_shadows_.render_pass(), auxiliary_shadow_pass, frame.lighting_color_render_pass()) ||
             !targets_.bind_lighting(deferred_, error))
             goto failed;
+        deferred_.configure_draw_uniforms(physical.memory, buffer_upload_.buffer);
         // enable_interpass() creates a second, compatible render pass. Register it
         // on first startup as well as on swapchain recreation: transparent
         // geometry and UI are recorded there when the level uses water.
         deferred_.rebind_compatible_render_passes(targets_.render_pass(), frame.render_pass(),
                                                   sun_shadows_.render_pass(), local_shadows_.render_pass(),
                                                   frame.overlay_render_pass(), rain_shadows_.render_pass());
-        deferred_.set_local_shadow_graph_passes(local_shadows_.graph_render_pass(),
-            local_shadows_.graph_load_render_pass(), local_shadows_.load_render_pass());
+        deferred_.set_local_shadow_graph_pass(local_shadows_.graph_render_pass(), local_shadows_.cache_render_pass());
         if (motion_.color_attachment_ready())
         {
             std::vector<VkImageView> velocity_views, geometry_depth_views;
@@ -751,18 +847,21 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             }
             if (!object_velocity_.initialize(device, get, frame.extent(), frame.depth_format(),
                     velocity_views, geometry_depth_views, pipeline_cache_.handle(), error,
-                    deferred_.material_layout(), deferred_.pose_layout(),
+                    deferred_.material_layout(), deferred_.storage_layout(),
                     physical.features.multiDrawIndirect
-                        ? std::max(physical.properties.limits.maxDrawIndirectCount, 1u) : 1u))
+                        ? std::max(physical.properties.limits.maxDrawIndirectCount, 1u) : 1u,
+                    deferred_.draw_uniforms(), frame.supports_store_none(), deferred_.scene_dispatch().deferred_pipelines,
+                    physical.properties.vendorID, targets_.samples() != VK_SAMPLE_COUNT_1_BIT))
             {
                 Msg("! [renderer-vulkan] object velocity unavailable: %s", error.c_str());
                 error.clear();
             }
         }
-        if ((physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) &&
+        if (!targets_.depth_only() && (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) &&
             !light_grid_.initialize(device, get, frame.render_pass(), deferred_.gbuffer_layout(), physical.memory,
                                     buffer_upload_.buffer, scene_dispatch, shaders,
-                                    frame_dispatch_.cmd_pipeline_barrier, error, frame.lighting_color_render_pass()))
+                                    frame_dispatch_.cmd_pipeline_barrier, error, frame.lighting_color_render_pass(),
+                    vulkan_detailed_diagnostics() && physical.features.fragmentStoresAndAtomics))
         {
             Msg("! [renderer-vulkan] light grid unavailable; using individual lights: %s", error.c_str());
             error.clear();
@@ -770,6 +869,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         Msg("[renderer-vulkan] device.deferred ready");
         targets_.bind_sun_shadow(deferred_, sun_shadows_);
         targets_.bind_rain_shadow(deferred_, rain_shadows_);
+        targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+            sun_shadows_, rain_shadows_);
         if (Core.Params && strstr(Core.Params, "-vk-vsm") &&
             (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) && !prepare_vsm_frames(error))
         {
@@ -778,12 +879,9 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         }
         if (!create_forward_targets(error))
             goto failed;
-        ShaderModule scene_vertex, scene_fragment, ui_vertex, ui_fragment;
-        if (!scene_vertex.initialize(device, shaders, scene_shaders::SceneVertex, sizeof(scene_shaders::SceneVertex), error) ||
-            !scene_fragment.initialize(device, shaders, scene_shaders::SceneFragment, sizeof(scene_shaders::SceneFragment), error) ||
-            !ui_vertex.initialize(device, shaders, scene_shaders::UiVertex, sizeof(scene_shaders::UiVertex), error) ||
-            !ui_fragment.initialize(device, shaders, scene_shaders::UiFragment, sizeof(scene_shaders::UiFragment), error) ||
-            !ui_pass_.initialize(device, frame.render_pass(), scene_vertex.handle(), scene_fragment.handle(), ui_vertex.handle(), ui_fragment.handle(),
+        SceneModules modules;
+        if (!modules.load(device, shaders, window_.nvrhi_device(), error) ||
+            !ui_pass_.initialize(device, frame.render_pass(), modules.scene_vertex.handle(), modules.scene_fragment.handle(), modules.ui_vertex.handle(), modules.ui_fragment.handle(),
                                  scene_dispatch, error, true, frame.presentation_render_pass()) ||
             !textures_.initialize(device, window_.queue(), frame.command_pool(), physical.memory, physical.features.textureCompressionBC,
                 physical.features, physical.properties,
@@ -795,11 +893,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             physical.features.textureCompressionBC ? 1 : 0,
             physical.features.textureCompressionETC2 ? 1 : 0,
             physical.features.textureCompressionASTC_LDR ? 1 : 0);
-        for (uint32_t i = 0; i < frame.image_count(); ++i)
-            if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
-                                     targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
-                                     water_targets_.uniform(i), error))
-                goto failed;
+        if (!create_water_sets(error))
+            goto failed;
         ui_pass_.rebind_render_pass(frame.render_pass(), frame.overlay_render_pass(), frame.presentation_render_pass(),
             frame.composite_render_pass());
         if (!create_ui_scene_sets(error) || !create_postprocess(error))
@@ -824,10 +919,12 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         device, physical.memory, buffer_upload_.buffer, ui_pass_,
         {[this](VkDescriptorSet set) { return textures_.retain_ui(set, ui_pass_); },
          [this](VkDescriptorSet set) { retired_.defer([this, set] { textures_.release_ui(set, ui_pass_); }); }});
+    textures_.track_material_reads(deferred_);
+    object_velocity_.set_material_reader([this](VkDescriptorSet material) { deferred_.require_material(material); });
     deferred_.set_frame_ready([this](uint32_t slot) { collect_retired(slot); });
     if (mobile_vulkan_quality.particle_draw_percent == 100 &&
         Core.Params && strstr(Core.Params, "-vk-gpu-particles-draw") &&
-        (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT))
+        (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) && deferred_.prepare_particle_gbuffer())
     {
         auto runtime = std::make_unique<GpuParticleRuntime>();
         constexpr uint32_t root_slots = 512;
@@ -840,11 +937,17 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
                 frame_buffer_pool_.initialized() ? &frame_buffer_pool_ : nullptr))
         {
             gpu_particle_emitters_ = std::make_unique<GpuParticleEmitters>(runtime->programs(), runtime->commands(), capacity.roots);
+            Msg("* [renderer-vulkan] GPU particle simulation backend=%s storage=%s",
+                buffer_upload_.buffer.nvrhi_synchronization2_enabled && runtime->buffers().supports_nvrhi() ?
+                    "NVRHI" : "Vulkan",
+                runtime->buffers().get(GpuParticleBuffers::Particles).sharing_mode() == VK_SHARING_MODE_CONCURRENT ?
+                    "concurrent" : "exclusive");
             gpu_particles_ = std::move(runtime);
             auto graphics = std::make_unique<GpuParticleGraphics>();
             if (graphics->initialize(device, get, physical.properties.limits, physical.memory, buffer_upload_.buffer,
-                    deferred_.material_layout(), pipeline_cache_.handle(), FrameContext::FramesInFlight, 512,
-                    read_engine_shader, error, targets_.samples(), object_velocity_.render_pass()))
+                    deferred_.material_layout(), deferred_.scene_dispatch(), FrameContext::FramesInFlight, 512,
+                    read_engine_shader, error, targets_.samples(), object_velocity_.render_pass(),
+                    deferred_.particle_gbuffer_layout()))
                 gpu_particle_graphics_ = std::move(graphics);
             else
             {
@@ -879,7 +982,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     if (gpu_particles_ || smoke_compute_)
         frame_.set_compute_recorder(record_pre_geometry, this);
     // Sky-probe slices also advance and become readable through this observer.
-    window_.frame().set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this);
+    window_.frame().set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this, prepare_frame_resources);
     error.clear();
     return true;
 failed:
@@ -898,22 +1001,21 @@ failed:
 }
 
 bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame,
-    std::string& error)
+    std::string& error, uint32_t page)
 {
     const auto device = window_.device();
     const auto get = window_.device_proc();
     const auto& physical = window_.physical();
     constexpr uint32_t max_records = 8192;
     constexpr VkDeviceSize record_bytes = sizeof(DeferredPass::LevelBindlessMaterial) * max_records;
-    if (!window_.bindless_textures_enabled() || !physical.features.multiDrawIndirect ||
-        !physical.features.drawIndirectFirstInstance || slot >= level_bindless_storage_.size() ||
-        physical.properties.limits.maxStorageBufferRange < record_bytes)
+    if (slot >= level_bindless_storage_.size() || !supports_level_batch(physical.properties.limits,
+            physical.features, window_.bindless_textures_enabled(), record_bytes))
     {
         error = "device cannot record level bindless draws";
         return false;
     }
 
-    if (!level_bindless_records_layout_)
+    if (!level_bindless_page_limit_)
     {
         const auto properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
             window_.instance_proc()(window_.instance(), "vkGetPhysicalDeviceProperties2"));
@@ -927,76 +1029,40 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
         properties.pNext = &limits;
         properties2(physical.handle, &properties);
-        const auto pool_budget = limits.maxUpdateAfterBindDescriptorsInAllPools / FrameContext::FramesInFlight;
-        constexpr auto legacy_descriptors = SurfaceMaterialTextureCount;
-        const auto sampler_limit = std::min(limits.maxDescriptorSetUpdateAfterBindSamplers,
-            limits.maxPerStageDescriptorUpdateAfterBindSamplers);
-        const auto image_limit = std::min(limits.maxDescriptorSetUpdateAfterBindSampledImages,
-            limits.maxPerStageDescriptorUpdateAfterBindSampledImages);
-        if (sampler_limit <= legacy_descriptors || image_limit <= legacy_descriptors)
+        const auto slots = FrameContext::FramesInFlight * (targets_.depth_only() ? 2u : 1u);
+        const auto capacity = level_bindless_limits(limits, deferred_.shared_material_descriptors(),
+            slots, targets_.depth_only());
+        if (targets_.depth_only() && !supports_packed_level(physical.properties.limits, limits, capacity,
+                deferred_.shared_material_descriptors(), true))
         {
-            error = "descriptor indexing limits cannot hold both material layouts";
+            error = "Forward+ level lighting exceeds descriptor limits";
             return false;
         }
-        level_bindless_sampler_capacity_ = std::min(16u, sampler_limit - legacy_descriptors);
-        const auto reserved = level_bindless_sampler_capacity_ + legacy_descriptors + 1u;
-        if (!level_bindless_sampler_capacity_ ||
-            std::min(pool_budget, limits.maxPerStageUpdateAfterBindResources) <= reserved)
-        {
-            error = "descriptor indexing limits cannot hold level resources";
-            return false;
-        }
-        level_bindless_image_capacity_ = std::min({8192u, pool_budget - reserved,
-            limits.maxPerStageUpdateAfterBindResources - reserved, image_limit - legacy_descriptors});
+        level_bindless_sampler_capacity_ = capacity.samplers;
+        level_bindless_image_capacity_ = capacity.images;
         if (!level_bindless_image_capacity_)
         {
             error = "descriptor indexing limits cannot hold level images";
             return false;
         }
-        const VkDescriptorSetLayoutBinding records{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
-            VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        layout.bindingCount = 1;
-        layout.pBindings = &records;
-        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FrameContext::FramesInFlight};
-        VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool.maxSets = FrameContext::FramesInFlight;
-        pool.poolSizeCount = 1;
-        pool.pPoolSizes = &size;
-        if (proc<PFN_vkCreateDescriptorSetLayout>(device, get, "vkCreateDescriptorSetLayout")
-                (device, &layout, nullptr, &level_bindless_records_layout_) != VK_SUCCESS ||
-            proc<PFN_vkCreateDescriptorPool>(device, get, "vkCreateDescriptorPool")
-                (device, &pool, nullptr, &level_bindless_records_pool_) != VK_SUCCESS)
-        {
-            error = "level bindless record descriptors unavailable";
-            return false;
-        }
+        level_bindless_page_limit_ = limits.maxUpdateAfterBindDescriptorsInAllPools /
+            slots / (capacity.images + capacity.samplers);
     }
-    auto& storage = level_bindless_storage_[slot];
-    if (!storage.records.handle())
+    auto& pages = level_bindless_storage_[slot];
+    if (page >= level_bindless_page_limit_ || page > pages.size())
+        return false;
+    if (page == pages.size())
+        pages.emplace_back(std::make_unique<LevelBindlessStorage>());
+    auto& storage = *pages[page];
+    if (!storage.set)
     {
         storage.uploaded_records.reserve(max_records);
-        if (!storage.records.initialize(device, record_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        if (!storage.records.handle() && !storage.records.initialize(device, record_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 physical.memory, buffer_upload_.buffer, error))
             return false;
-        VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        alloc.descriptorPool = level_bindless_records_pool_;
-        alloc.descriptorSetCount = 1;
-        alloc.pSetLayouts = &level_bindless_records_layout_;
-        if (proc<PFN_vkAllocateDescriptorSets>(device, get, "vkAllocateDescriptorSets")
-                (device, &alloc, &storage.set) != VK_SUCCESS)
-        {
-            error = "level bindless record set allocation failed";
+        if (!deferred_.storage_descriptor(storage.records.handle(), record_bytes, storage.set, error))
             return false;
-        }
-        const VkDescriptorBufferInfo buffer{storage.records.handle(), 0, record_bytes};
-        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        write.dstSet = storage.set;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        write.pBufferInfo = &buffer;
-        proc<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets")(device, 1, &write, 0, nullptr);
     }
     const auto revision = deferred_.level_material_change();
     const bool rebuild_table = !storage.textures.set() ||
@@ -1004,7 +1070,7 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
     if (rebuild_table)
     {
         if (!storage.textures.initialize_separate(device, get, level_bindless_image_capacity_,
-                level_bindless_sampler_capacity_, error))
+                level_bindless_sampler_capacity_, error, window_.nvrhi_device()))
             return false;
         storage.texture_slots.clear();
         if (storage.stable_records)
@@ -1018,7 +1084,8 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         storage.stable_records = stable_records;
     }
     storage.material_revision = revision;
-    if (!deferred_.level_bindless_ready())
+    if (!deferred_.level_bindless_ready(deferred_.storage_layout(), storage.textures.capacity(),
+            storage.textures.sampler_capacity(), targets_.depth_only()))
     {
         GameShaderResource* vertex{};
         if (!shader_resources_.shader("vk\\level_bindless.vs", GameShaderStage::Vertex, "main", 0, vertex, error))
@@ -1027,52 +1094,83 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         for (size_t i = 0; i < fragments.size(); ++i)
         {
             GameShaderResource* fragment{};
-            if (!shader_resources_.shader(DeferredPass::level_bindless_variants[i].bindless,
-                    GameShaderStage::Pixel, "main", 0, fragment, error))
+            const auto& variant = DeferredPass::level_bindless_variants[i];
+            if (targets_.depth_only() && !variant.alpha_test) continue;
+            std::string name = variant.bindless;
+            if (targets_.depth_only()) name.insert(name.rfind(".ps"), "_depth");
+            if (!shader_resources_.shader(name, GameShaderStage::Pixel, "main", 0, fragment, error))
                 return false;
             fragments[i] = fragment->module.handle();
         }
-        if (!deferred_.initialize_level_bindless(storage.textures.layout(), level_bindless_records_layout_,
-                vertex->module.handle(), fragments, error))
+        GameShaderResource* wind{};
+        std::string wind_error;
+        if (!shader_resources_.shader("vk\\level_bindless_tree_w.vs", GameShaderStage::Vertex, "main", 0, wind, wind_error))
+            wind = nullptr;
+        if (!deferred_.initialize_level_bindless(storage.textures.layout(), deferred_.storage_layout(),
+                vertex->module.handle(), fragments, error, vertex_inputs::declared(vertex->reflection),
+                storage.textures.capacity(), storage.textures.sampler_capacity(),
+                wind ? wind->module.handle() : VK_NULL_HANDLE, wind ? vertex_inputs::declared(wind->reflection) : 0, targets_.depth_only()))
             return false;
+    }
+    if (targets_.depth_only() && deferred_.needs_direct_level())
+    {
+        std::array<VkShaderModule, 16> fragments{};
+        std::string shader_error, pipeline_error;
+        for (size_t i = 0; i < fragments.size(); ++i)
+        {
+            std::string name = DeferredPass::level_bindless_variants[i].bindless;
+            name.insert(name.rfind(".ps"), "_direct");
+            GameShaderResource* fragment{};
+            if (!shader_resources_.shader(name, GameShaderStage::Pixel, "main", 0, fragment, shader_error))
+                break;
+            fragments[i] = fragment->module.handle();
+        }
+        if (!deferred_.initialize_direct_level(storage.textures.layout(), fragments, pipeline_error))
+        {
+            error = shader_error.empty() ? pipeline_error : shader_error;
+            return false;
+        }
     }
     if (level_bindless_cpu_records_.empty())
         level_bindless_cpu_records_.resize(max_records);
-    frame = {&storage.textures, storage.set, level_bindless_cpu_records_.data(), storage.records.mapped_data(),
-        &storage.uploaded_records, &storage.texture_slots, max_records, 0};
+    if (!page)
+    {
+        frame = {};
+        frame.next_page = [this, slot](DeferredPass::LevelBindlessFrame& current) {
+            std::string page_error;
+            return prepare_level_bindless(slot, current, page_error, current.page + 1);
+        };
+    }
+    frame.textures = &storage.textures;
+    frame.records = storage.set;
+    frame.cpu_records = level_bindless_cpu_records_.data();
+    frame.gpu_records = storage.records.mapped_data();
+    frame.uploaded_records = &storage.uploaded_records;
+    frame.texture_slots = &storage.texture_slots;
+    frame.capacity = max_records;
+    frame.record_use = nullptr;
     if (stable_records)
     {
         level_bindless_record_use_.assign(max_records, DeferredPass::LevelBindlessRecordUse::Unused);
         frame.record_use = level_bindless_record_use_.data();
     }
-    frame.rebuilt_texture_table = rebuild_table;
+    frame.rebuilt_texture_table |= rebuild_table;
     return true;
 }
 
 void VulkanGameDevice::release_level_bindless()
 {
     deferred_.release_level_bindless();
-    const auto device = window_.device();
-    const auto get = window_.device_proc();
-    if (level_bindless_records_pool_)
-        proc<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool")
-            (device, level_bindless_records_pool_, nullptr);
-    if (level_bindless_records_layout_)
-        proc<PFN_vkDestroyDescriptorSetLayout>(device, get, "vkDestroyDescriptorSetLayout")
-            (device, level_bindless_records_layout_, nullptr);
-    level_bindless_records_layout_ = {};
-    level_bindless_records_pool_ = {};
+    for (auto& pages : level_bindless_storage_)
+    {
+        for (auto& storage : pages)
+            deferred_.release_storage_descriptor(storage->set);
+        pages.clear();
+    }
+    level_bindless_page_limit_ = 0;
     level_bindless_failed_ = false;
     level_bindless_cpu_records_.clear();
     level_bindless_record_use_.clear();
-    for (auto& storage : level_bindless_storage_)
-    {
-        storage.records.destroy();
-        storage.uploaded_records.clear();
-        storage.textures.destroy();
-        storage.texture_slots.clear();
-        storage.set = {};
-    }
 }
 
 bool VulkanGameDevice::reload_game_shaders(std::string &error)
@@ -1121,7 +1219,7 @@ bool VulkanGameDevice::create_ui_scene_sets(std::string &error)
 void VulkanGameDevice::release_ui_scene_sets()
 {
     window_.frame().set_display_output_recorder(nullptr, nullptr);
-    hdr_output_passes_.clear();
+    display_output_passes_.clear();
     display_grade_passes_.clear();
     for (auto &set : ui_scene_sets_)
         ui_pass_.release_ui_texture_set(set);
@@ -1137,9 +1235,13 @@ bool VulkanGameDevice::create_forward_targets(std::string &error)
     release_forward_targets();
     const auto &frame = window_.frame();
     forward_buffers_.resize(frame.image_count());
+    const VkDeviceSize bytes = targets_.depth_only() ? ForwardShadowOffset + sizeof(ForwardShadowUniform) :
+        sizeof(ForwardLightUniform);
+    if (targets_.depth_only()) forward_extra_buffers_.resize(frame.image_count());
     for (uint32_t i = 0; i < frame.image_count(); ++i)
-        if (!forward_buffers_[i].initialize(window_.device(), sizeof(ForwardLightUniform),
-                                            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        if (!forward_buffers_[i].initialize(window_.device(), bytes,
+                                            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                                                (targets_.depth_only() ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0u),
                                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                                             window_.physical().memory, buffer_upload_.buffer, error) ||
             !deferred_.forward_set(i, forward_buffers_[i].handle(), error))
@@ -1150,9 +1252,22 @@ bool VulkanGameDevice::create_forward_targets(std::string &error)
     return true;
 }
 
+bool VulkanGameDevice::create_water_sets(std::string& error)
+{
+    const auto& frame = window_.frame();
+    for (uint32_t i = 0; i < frame.image_count(); ++i)
+        if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
+                targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
+                water_targets_.uniform(i), error))
+            return false;
+    error.clear();
+    return true;
+}
+
 void VulkanGameDevice::release_forward_targets()
 {
     deferred_.release_forward_sets();
+    forward_extra_buffers_.clear();
     forward_buffers_.clear();
 }
 
@@ -1174,7 +1289,7 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
     temporal_.destroy();
     auto &frame = window_.frame();
     frame.set_display_output_recorder(nullptr, nullptr);
-    hdr_output_passes_.clear();
+    display_output_passes_.clear();
     const auto device = window_.device();
     const auto get = window_.device_proc();
     const auto &physical = window_.physical();
@@ -1317,14 +1432,39 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
             error = "Vulkan postprocess requires push constants";
         return false;
     }
-    ShaderModule hdr_fragment;
+    ShaderModule display_fragment;
     if (frame.display_output_pass())
     {
-        std::vector<uint8_t> bytes;
-        if (!read_engine_shader("vk/hdr10_output.ps.spv", bytes, error) ||
-            !hdr_fragment.initialize_bytes(device, modules, bytes.data(), bytes.size(), error))
-            return false;
+        if (frame.hdr10_active())
+        {
+            std::vector<uint8_t> bytes;
+            if (!read_engine_shader("vk/hdr10_output.ps.spv", bytes, error) ||
+                !display_fragment.initialize_bytes(device, modules, bytes.data(), bytes.size(), error))
+                return false;
+        }
+        else
+        {
+            Msg("[renderer-vulkan] presentation SDR via offscreen color (surface has no transfer source)");
+            if (!display_fragment.initialize(device, modules, postprocess_shaders::SpatialPresentFragment,
+                    sizeof(postprocess_shaders::SpatialPresentFragment), error))
+                return false;
+        }
     }
+    dispatch.pipeline_cache = pipeline_cache_.handle();
+    dispatch.scene_color = frame.composite_format();
+    if (auto* rhi = window_.nvrhi_device())
+        dispatch.deferred_pipelines = rhi_commands::makeDeferredPipelines(*rhi);
+    // Composite, shafts and bright pass, then one set per bloom upsample
+    // and one per optional reconstruction or output pass.
+    const uint32_t sets_per_image = 3u + (frame.bloom_mip_levels() ? frame.bloom_mip_levels() - 1 : 0) +
+        (fsr3_upscaler_.ready() ? 1u : 0u) + (temporal_upscale_ ? 2u : 0u) +
+        (frame.presentation_render_pass() ? 1u : 0u) + (display_fragment.handle() ? 1u : 0u);
+    if (!dispatch.reserve(device, uint32_t(frame.image_count()) * sets_per_image, error))
+        return false;
+    auto bloom_dispatch = dispatch;
+    bloom_dispatch.scene_color = frame.bloom_format();
+    auto output_dispatch = dispatch;
+    output_dispatch.scene_color = frame.format();
     for (size_t i = 0; i < frame.image_count(); ++i)
     {
         auto pass = std::make_unique<ScreenCopyPass>();
@@ -1379,7 +1519,7 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
         sun_shaft_passes_.push_back(std::move(sun_shafts));
         auto bright = std::make_unique<ScreenCopyPass>();
         if (!bright->initialize(device, frame.bloom_render_pass(), frame.postprocess_base_view(i),
-                textures_.sampler(), vertex.handle(), bright_fragment.handle(), dispatch, error))
+                textures_.sampler(), vertex.handle(), bright_fragment.handle(), bloom_dispatch, error))
         {
             postprocess_passes_.clear();
             bloom_bright_passes_.clear();
@@ -1392,7 +1532,7 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
             auto upsample = std::make_unique<ScreenCopyPass>();
             if (!upsample->initialize(device, frame.bloom_upsample_render_pass(),
                     frame.bloom_level_view(i, mip + 1), textures_.sampler(), vertex.handle(),
-                    upsample_fragment.handle(), dispatch, error, true))
+                    upsample_fragment.handle(), bloom_dispatch, error, true))
                 return false;
             bloom_upsample_passes_.back().push_back(std::move(upsample));
         }
@@ -1405,17 +1545,17 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
             display->set_bloom_view(frame.bloom_view(i));
             display_grade_passes_.push_back(std::move(display));
         }
-        if (hdr_fragment.handle())
+        if (display_fragment.handle())
         {
             auto output = std::make_unique<ScreenCopyPass>();
             if (!output->initialize(device, frame.display_output_pass(), frame.composite_view(static_cast<uint32_t>(i)),
-                    textures_.sampler(), vertex.handle(), hdr_fragment.handle(), dispatch, error))
+                    textures_.clamp_sampler(), vertex.handle(), display_fragment.handle(), output_dispatch, error))
                 return false;
-            hdr_output_passes_.push_back(std::move(output));
+            display_output_passes_.push_back(std::move(output));
         }
     }
-    if (!hdr_output_passes_.empty())
-        frame.set_display_output_recorder(record_hdr_output, this);
+    if (!display_output_passes_.empty())
+        frame.set_display_output_recorder(record_display_output, this);
 #if defined(__ANDROID__)
     const auto scene_extent = frame.extent(), output_extent = frame.presentation_extent();
     // Balance the extra color write and read against the number of display
@@ -1429,15 +1569,17 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
                 sizeof(postprocess_shaders::SpatialFxaaFragment), fxaa_error) &&
             present.initialize(device, modules, postprocess_shaders::SpatialPresentFragment,
                 sizeof(postprocess_shaders::SpatialPresentFragment), fxaa_error) &&
-            frame.create_spatial_fxaa_targets(fxaa_error))
+            frame.create_spatial_fxaa_targets(fxaa_error) &&
+            dispatch.reserve(device, uint32_t(frame.image_count()) * 3u, fxaa_error))
         {
+            bloom_dispatch.page = dispatch.page;
             for (uint32_t i = 0; i < frame.image_count(); ++i)
             {
                 auto filter = std::make_unique<ScreenCopyPass>();
                 auto composite = std::make_unique<ScreenCopyPass>();
                 auto output = std::make_unique<ScreenCopyPass>();
                 if (!filter->initialize(device, frame.bloom_render_pass(), frame.postprocess_base_view(i),
-                        textures_.clamp_sampler(), composite_vertex.handle(), fxaa.handle(), dispatch, fxaa_error) ||
+                        textures_.clamp_sampler(), composite_vertex.handle(), fxaa.handle(), bloom_dispatch, fxaa_error) ||
                     !composite->initialize(device, frame.composite_render_pass(), frame.spatial_fxaa_view(i),
                         textures_.clamp_sampler(), composite_vertex.handle(), fragment.handle(), dispatch, fxaa_error, false, true) ||
                     !output->initialize(device, frame.composite_render_pass(), frame.spatial_fxaa_view(i),
@@ -1471,10 +1613,15 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
     return true;
 }
 
-void VulkanGameDevice::record_hdr_output(const FrameRecordingContext& frame, void* user)
+void VulkanGameDevice::record_display_output(const FrameRecordingContext& frame, void* user)
 {
     auto& self = *static_cast<VulkanGameDevice*>(user);
-    auto& pass = *self.hdr_output_passes_[frame.image_index];
+    auto& pass = *self.display_output_passes_[frame.image_index];
+    if (!self.window_.frame().hdr10_active())
+    {
+        pass.record(frame);
+        return;
+    }
     const float peak = std::clamp(std::isfinite(hdr_peak_nits) ? hdr_peak_nits : 1000.f, 80.f, 10000.f);
     const float white = std::clamp(std::isfinite(hdr_paper_white_nits) ? hdr_paper_white_nits : 203.f, 80.f, peak);
     const float black = std::clamp(std::isfinite(hdr_black_nits) ? hdr_black_nits : 0.f, 0.f, white - 1.f);
@@ -1601,6 +1748,8 @@ bool VulkanGameDevice::update_rain_shadow_resolution(std::string& error)
     rain_shadows_.swap(replacement);
     deferred_.set_rain_shadow_pass(rain_shadows_.render_pass());
     targets_.bind_rain_shadow(deferred_, rain_shadows_);
+    targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+        sun_shadows_, rain_shadows_);
     Msg("[renderer-vulkan] rain shadow resolution=%u", rain_shadows_.size());
     error.clear();
     return true;
@@ -1618,7 +1767,7 @@ bool VulkanGameDevice::needs_model_shadow_casters() const
 void VulkanGameDevice::queue_model(GpuModel &model, IKinematics *skeleton, const float (&mvp)[16], bool hud,
                                    float sort_distance, const void *instance, float lod, const Fmatrix *world,
                                    const float *hemi_faces, bool shadow_only, const Fsphere *shadow_bounds,
-                                   float opacity, bool casts_shadow)
+                                   float opacity, bool casts_shadow, bool first_person_geometry)
 {
     ModelDraw draw;
     draw.model = &model;
@@ -1653,6 +1802,7 @@ void VulkanGameDevice::queue_model(GpuModel &model, IKinematics *skeleton, const
     draw.lod = lod;
     draw.opacity = std::clamp(opacity, 0.f, 1.f);
     draw.hud = hud;
+    draw.first_person_geometry = hud && first_person_geometry;
     if (!shadow_only)
         model_draws_.push_back(draw);
     if (!hud && casts_shadow)
@@ -1696,6 +1846,7 @@ void VulkanGameDevice::discard_model_draws(const void *instance)
     shadow_model_draws_.erase(std::remove_if(shadow_model_draws_.begin(), shadow_model_draws_.end(),
                                              [instance](const ModelDraw &draw) { return draw.instance == instance; }),
                               shadow_model_draws_.end());
+    shadow_caster_bounds_.clear();
     shadow_draw_lookup_.clear();
     for (size_t i = 0; i < shadow_model_draws_.size(); ++i)
         shadow_draw_lookup_.emplace(shadow_model_draws_[i].model, i);
@@ -1763,8 +1914,18 @@ void VulkanGameDevice::queue_level_visual(uint32_t index, const float (&mvp)[16]
     level_draw_lookup_.emplace(index, level_draws_.size() - 1);
 }
 
+void VulkanGameDevice::reset_temporal_sampling()
+{
+    temporal_.reset_history();
+    fsr3_upscaler_.reset_history();
+    temporal_sample_index_ = 0;
+    history_.publish(HistorySource::Taa, 0);
+    history_.publish(HistorySource::Fsr, 0);
+}
+
 void VulkanGameDevice::begin_frame()
 {
+    shadow_caster_bounds_.clear();
     if (frame_buffer_pool_.initialized())
         frame_buffer_pool_.tick();
     object_motion_.begin_frame();
@@ -1776,9 +1937,7 @@ void VulkanGameDevice::begin_frame()
         std::isfinite(jitter_x) && std::isfinite(jitter_y);
     if (temporal_jitter_uses_fsr_ != fsr3_selected)
     {
-        temporal_sample_index_ = 0;
-        temporal_.reset_history();
-        fsr3_upscaler_.reset_history();
+        reset_temporal_sampling();
         temporal_jitter_uses_fsr_ = fsr3_selected;
     }
     temporal_jitter_active_ = fsr3_selected ||
@@ -1849,6 +2008,7 @@ void VulkanGameDevice::release_level_glows()
             textures_.release_environment(entry.second);
     local_shadows_.invalidate_cache();
     local_shadow_slot_lights_.fill(0);
+    release_forward_scratch();
     light_projections_.clear();
     indirect_projections_.clear();
     failed_light_projections_.clear();
@@ -1861,6 +2021,18 @@ void VulkanGameDevice::release_level_glows()
     for (const auto &[name, set] : glow_textures_)
         textures_.release_ui(set, ui_pass_);
     glow_textures_.clear();
+}
+
+void VulkanGameDevice::retire_weather(VkDescriptorSet set, const WeatherTextures& textures)
+{
+    // The device outlives retired actions. The originating environment may
+    // already be gone when the last frame referencing this pair finishes.
+    textures.retire(retired_, set, [this](VkDescriptorSet old, const auto& views)
+    {
+        deferred_.release_gbuffer(old);
+        for (auto view : views)
+            textures_.release_environment(view);
+    });
 }
 
 void VulkanGameDevice::queue_weather(VkDescriptorSet set, const WeatherLighting &lighting, const float (&fog_color)[3],
@@ -1944,8 +2116,20 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                               FrameStatus &status, std::string &error, bool render_world, bool clear_target,
                               const DeferredEnvironment *environment)
 {
+    window_.frame().set_checkpoint_frame(Device.dwFrame);
+    if (!textures_.publish_visible_mips(window_.frame(), deferred_, [this](VkImageView previous, VkImageView next) {
+            for (auto& pages : level_bindless_storage_)
+                for (auto& page : pages)
+                    if (page->textures.set() && !page->textures.replace_view(previous, next))
+                    {
+                        page->textures.destroy();
+                        page->texture_slots.clear();
+                        page->uploaded_records.clear();
+                    }
+        }, error))
+        return false;
     // A prior frame can abort before its visibility output is consumed.
-    visibility_recorded_ = {};
+    for (auto& selection : visibility_selection_) selection.reset();
     float render_mvp[16];
     std::copy_n(mvp, 16, render_mvp);
     if (render_world && temporal_jitter_active_)
@@ -2005,12 +2189,12 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         (legacy_bloom_threshold - default_legacy_bloom_threshold), 0.f, 4.f);
     frame_postprocess.bloom[2] = bloom_mip;
     frame_postprocess.bloom[3] = bloom_fast ? -bloom_knee : bloom_knee;
-    float dof_range[3]{};
-    if (render_world && dof_strength > 0.f)
+    DofFrame dof_frame;
+    const bool dof_active = render_world && dof_strength > 0.f && (!dof_kernel.specified || dof_kernel.value > 0.f);
+    if (dof_active)
     {
         Fmatrix projection;
         std::memcpy(&projection, render_mvp, sizeof(projection));
-        float focus_distance = dof_focus;
         const auto project_distance = [&](float distance)
         {
             Fvector point;
@@ -2019,29 +2203,20 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             projection.transform(projected, point);
             return std::clamp(projected.z, 0.f, 1.f);
         };
-        Fvector3 gameplay_dof;
-        if (g_pGamePersistent && g_pGamePersistent->GetDofOverride(gameplay_dof) &&
-            std::isfinite(gameplay_dof.y))
-        {
-            focus_distance = gameplay_dof.y;
-            if (std::isfinite(gameplay_dof.x) && std::isfinite(gameplay_dof.z) &&
-                gameplay_dof.x < gameplay_dof.y && gameplay_dof.y < gameplay_dof.z)
-            {
-                dof_range[0] = project_distance(gameplay_dof.x);
-                dof_range[1] = project_distance(gameplay_dof.z);
-                dof_range[2] = 1.f;
-            }
-        }
-        frame_postprocess.tint[3] = project_distance(focus_distance);
+        Fvector3 gameplay_dof{0.f, 0.f, 0.f};
+        const bool override_focus = g_pGamePersistent && g_pGamePersistent->GetDofOverride(gameplay_dof);
+        dof_frame = resolve_dof(dof_focus, override_focus, gameplay_dof.x, gameplay_dof.y, gameplay_dof.z,
+            dof_kernel.specified, dof_kernel.value, dof_sky.specified, dof_sky.value, project_distance);
+        frame_postprocess.tint[3] = dof_frame.focus;
     }
-    frame_postprocess.add[3] = render_world ? dof_strength : 0.f;
+    frame_postprocess.add[3] = dof_active ? dof_strength : 0.f;
     sun_shafts_active_ = false;
     PostProcessConstants shafts{};
     shafts.tint[2] = 0.f;
     constexpr float minimum_sun_shafts_intensity = 0.0001f;
     const float environment_sun_shafts_intensity = g_pGamePersistent ?
         std::clamp(g_pGamePersistent->Environment().CurrentEnv.m_fSunShaftsIntensity, 0.f, 1.f) : 0.f;
-    const float sun_shaft_intensity = std::clamp(sun_shafts_strength, 0.f, 1.f) *
+    const float sun_shaft_intensity = std::clamp(effective_sun_shafts_strength(), 0.f, 1.f) *
         environment_sun_shafts_intensity;
     if (render_world && sun_shaft_intensity >= minimum_sun_shafts_intensity &&
         std::max({light.color[0], light.color[1], light.color[2]}) > 0.001f)
@@ -2065,8 +2240,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             shafts.tint[2] = sun_shaft_intensity;
             const uint32_t shaft_quality = std::min<uint32_t>(quality_preset,
                 static_cast<uint32_t>(std::size(PresetSunShaftSamples) - 1));
-            shafts.effect[0] = static_cast<float>(sun_shaft_samples_override ?
-                sun_shaft_samples_override : PresetSunShaftSamples[shaft_quality]);
+            shafts.effect[0] = static_cast<float>(sun_shaft_samples_override() ?
+                sun_shaft_samples_override() : PresetSunShaftSamples[shaft_quality]);
             for (int channel = 0; channel < 3; ++channel)
                 shafts.add[channel] = std::clamp(light.color[channel], 0.f, 2.f);
             sun_shafts_active_ = shafts.tint[0] >= -.5f && shafts.tint[0] <= 1.5f &&
@@ -2080,13 +2255,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     window_.frame().set_postprocess_effects(temporal_exposure, frame_postprocess.bloom[0] > 0.f);
     window_.frame().set_scene_average_fallback(
         frame_postprocess.grade[3] > 0.f && frame_postprocess.gray_weights[3] <= .5f);
-    window_.frame().set_direct_composite(effective_direct_composite() && !sun_shafts_active_);
+    window_.frame().set_direct_composite(!sun_shafts_active_);
     exposure_.set_parameters(tonemap_middlegray, tonemap_low_luminance,
         Device.fTimeDelta, tonemap_adaptation_speed);
     // The final compositor only uses bloom intensity. Its remaining bloom
     // slots carry the gameplay DOF range; the actual bloom passes keep their parameters.
     auto final_postprocess = frame_postprocess;
-    std::copy_n(dof_range, 3, final_postprocess.bloom + 1);
+    std::copy_n(dof_frame.range, 3, final_postprocess.bloom + 1);
     for (auto &pass : postprocess_passes_)
         pass->set_constants(final_postprocess);
     const bool spatial_fxaa = !spatial_fxaa_passes_.empty() && effective_spatial_upscaler() == 0 && effective_antialiasing() == 1 &&
@@ -2244,8 +2419,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         effective_ao_strength() : 0.f;
     const uint32_t ao_quality = std::min<uint32_t>(quality_preset,
         static_cast<uint32_t>(std::size(PresetAODirections) - 1));
-    sun_uniform.ao_settings[0] = static_cast<float>(ao_directions_override ?
-        ao_directions_override : PresetAODirections[ao_quality]);
+    sun_uniform.ao_settings[0] = static_cast<float>(ao_directions_override() ?
+        ao_directions_override() : PresetAODirections[ao_quality]);
+    sun_uniform.ao_settings[1] = static_cast<float>(ao_mode);
+    sun_uniform.ao_settings[2] = static_cast<float>(sun_quality) - 1.f;
     if (sun_uniform.options[3] > 0.f)
     {
         const auto ao_scene_extent = window_.frame().extent();
@@ -2279,6 +2456,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         sun_uniform.hemi_color[channel] = environment ? valid(environment->hemi_color[channel]) : valid(light.grade[3]);
         sun_uniform.hemi_color[channel] *= hemisphere_scale;
     }
+    deferred_.set_light_panels(sun_uniform.options[1] == 1.f || sun_uniform.options[1] == 6.f);
     if (sun_uniform.options[1] > .5f && (Device.dwFrame < 3 || Device.dwFrame % 300 == 0))
         Msg("[renderer-vulkan] lighting.diagnostic frame=%u mode=%u "
             "panels=1:base,sun,baked,albedo;6:env,hemi-one,sun-one,both;7:old-flat "
@@ -2291,18 +2469,28 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             Device.dwFrame, sun_uniform.ambient_color[0], sun_uniform.ambient_color[1], sun_uniform.ambient_color[2],
             sun_uniform.hemi_color[0], sun_uniform.hemi_color[1], sun_uniform.hemi_color[2], light.color[0],
             light.color[1], light.color[2], weather_set_ ? "weather" : "plain", sun_uniform.options[1]);
+    waves_.update(water_waves_enabled && render_world && current_level_ && !current_level_->water_surface().empty(),
+        Device.vCameraPosition.x, Device.vCameraPosition.z, Device.fTimeDelta, Device.Paused(),
+        current_level_ ? &current_level_->water_surface() : nullptr);
+    waves_.pack(water_targets_.wave_upload_, Device.vCameraPosition.y);
+    if (render_world && vulkan_diagnostic_sample(Device.dwFrame))
+        Msg("[renderer-vulkan] water.waves enabled=%u active=%u layers=%u", water_waves_enabled,
+            unsigned(waves_.enabled()), unsigned(water_targets_.wave_upload_.count));
+    deferred_.set_particle_projection(Device.mProject._33, soft_particles ? Device.mProject._43 : 0.f);
     WaterSceneUniform water_uniform{};
+    forward_visibility_view_ = forward_indirect_view_ = VK_NULL_HANDLE;
     bool vsm_ready = false;
     {
         Fmatrix camera, inverse, sun_view, sun_projection, sun_vp;
         std::memcpy(&camera, render_mvp, sizeof(camera));
         inverse.invert_44(camera);
         std::memcpy(sun_uniform.inverse_view_projection, &inverse, sizeof(inverse));
-        std::memcpy(water_uniform.view_projection, &camera, sizeof(camera));
         std::memcpy(water_uniform.inverse_view_projection, &inverse, sizeof(inverse));
         std::memcpy(forward_lighting_.inverse_view_projection, &inverse, sizeof(inverse));
         std::copy_n(sun_uniform.fog_plane, 4, water_uniform.fog_plane);
         std::copy_n(sun_uniform.fog_color, 3, water_uniform.fog_color);
+        if (!(weather_lighting_.shared_textures & WeatherLighting::SharedEnvironment))
+            water_uniform.environment_blend = std::clamp(weather_lighting_.sun_color_blend[3], 0.f, 1.f);
         forward_lighting_.fog_end_camera[1] = Device.vCameraPosition.x;
         forward_lighting_.fog_end_camera[2] = Device.vCameraPosition.y;
         forward_lighting_.fog_end_camera[3] = Device.vCameraPosition.z;
@@ -2316,9 +2504,15 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             direction.set(0.f, -1.f, 0.f);
         direction.normalize_safe();
         Fvector up;
-        up.set(0.f, 1.f, 0.f);
-        if (std::abs(direction.y) > .95f)
-            up.set(0.f, 0.f, 1.f);
+        up.set(0.f, 0.f, 1.f);
+        if (direction.y < 1.f - EPS)
+        {
+            // Transport north from the downward direction without switching
+            // axes as the sun approaches zenith.
+            Fvector axis;
+            axis.set(direction.x, direction.y - 1.f, direction.z);
+            up.mad(axis, -direction.z / (1.f - direction.y));
+        }
         Fvector origin;
         origin.mad(Device.vCameraPosition, direction, -140.f);
         sun_view.build_camera_dir(origin, direction, up);
@@ -2358,7 +2552,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 Device.dwFrame, quality_preset, shadow_span, shadow_span / sun_shadows_.size(), SunShadowReceiverOffset);
 #endif
         sun_vp.mul(sun_projection, sun_view);
-        stabilize_shadow_projection(reinterpret_cast<float *>(&sun_vp), sun_shadows_.size());
+        const uint32_t depth_levels = sun_shadows_.format() == VK_FORMAT_D16_UNORM ? UINT16_MAX : 0u;
+        stabilize_shadow_projection(reinterpret_cast<float *>(&sun_vp), sun_shadows_.size(), depth_levels);
         std::memcpy(sun_uniform.sun_view_projection, &sun_vp, sizeof(sun_vp));
 
         // Rain falls vertically. A world-aligned orthographic map plus texel
@@ -2384,6 +2579,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         rain_vp.mul(rain_projection, rain_view);
         stabilize_shadow_projection(reinterpret_cast<float *>(&rain_vp), rain_shadows_.size());
         std::memcpy(sun_uniform.rain_view_projection, &rain_vp, sizeof(rain_vp));
+        const float rain_texel_scale = rain_vp.i.magnitude() * float(rain_shadows_.size());
+        sun_uniform.rain_receiver_offset = std::max(.035f, 2.5f / std::max(rain_texel_scale, .0001f));
         sun_uniform.rain_params[0] = render_world ? wet_surface_rain_density() : 0.f;
         sun_uniform.rain_params[1] = rain_falloff_near;
         sun_uniform.rain_params[2] = rain_falloff_far;
@@ -2417,22 +2614,32 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             }
             indirect_projections_.emplace_back(source.texture, light_projection(source.texture));
         }
-    motion_.set_view(render_mvp, sun_uniform.inverse_view_projection);
-    if (!motion_.history_valid())
+    const auto& history_frame = window_.frame();
+    ViewHistoryKey history_key{&level, surface_generation_, history_frame.extent(),
+        history_frame.presentation_extent(), history_frame.scene_format(), history_frame.depth_format(), motion_.format()};
+    std::memcpy(history_key.projection.data(), &Device.mProject, sizeof(history_key.projection));
+    const bool retain_scene = !render_world && history_.retain_scene(history_key, Device.Paused(), clear_target);
+    if (!retain_scene)
+        motion_.set_view(render_mvp, sun_uniform.inverse_view_projection);
+    if (!retain_scene && history_.begin(history_key, !render_world || !motion_.history_valid()))
     {
+        hud_history_.finish(0);
+        motion_.reset_history();
         hiz_.reset_history();
-        temporal_.reset_history();
-        fsr3_upscaler_.reset_history();
+        reset_temporal_sampling();
+    }
+    if (!history_.begin_indirect(level.revision(), ray_active && indirect_active ? level.ray_scene_address() : 0,
+            history_frame.submission_serial(), indirect_temporal_.ready()))
+    {
         indirect_temporal_.reset_history();
         indirect_frames_.reset_reservoir_history();
-        temporal_sample_index_ = 0;
     }
     deferred_.set_forward_weather(render_world ? weather_set_ : VK_NULL_HANDLE);
     if (render_world && Device.dwFrame % 300 == 0)
         Msg("[renderer-vulkan] shadow.casters visible-models=%zu caster-models=%zu", model_draws_.size(),
             shadow_model_draws_.size());
-    frame_.set_shadow_recorder(record_shadow_models, this);
-    frame_.set_light_grid_recorder(effective_local_lights() ? prepare_light_grid : nullptr, this);
+    frame_.set_shadow_recorder(record_shadow_models, has_shadow_models, this);
+    frame_.set_light_grid_recorder((targets_.depth_only() || effective_local_lights()) ? prepare_light_grid : nullptr, this);
     bool particle_refraction = false;
     bool world_refraction = false;
     for (const auto &particle : particle_draws_)
@@ -2446,7 +2653,34 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             break;
     }
     frame_.set_distortion_recorder(render_world && world_refraction ? record_distortion : nullptr, this);
-    frame_.set_rain_recorder(!rain_draws_.empty() ? record_rain : nullptr, this);
+    bool render_volumes = render_world && volumetric_smoke && !fog_volumes_.empty() && !fog_pipeline_failed_;
+    if (render_volumes)
+    {
+        if (!deferred_.volume_pipeline_ready())
+        {
+            const auto device = window_.device();
+            const auto get = window_.device_proc();
+            const ShaderModuleDispatch modules{proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
+                proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
+            ShaderModule vertex, fragment;
+            using namespace deferred_shaders;
+            if (!vertex.initialize(device, modules, LightVertex, sizeof(LightVertex), error) ||
+                !fragment.initialize(device, modules, FogVolumeFragment, sizeof(FogVolumeFragment), error) ||
+                !deferred_.initialize_volume_pipeline(vertex.handle(), fragment.handle(), error))
+            {
+                Msg("! [renderer-vulkan] fog.volumes disabled: %s", error.c_str());
+                error.clear();
+                fog_pipeline_failed_ = true;
+                render_volumes = false;
+            }
+            else
+                Msg("[renderer-vulkan] fog.volumes pipeline ready");
+        }
+        std::copy_n(render_mvp, 16, fog_mvp_);
+        for (unsigned i = 0; i < 3; ++i)
+            fog_illumination_[i] = sun_uniform.hemi_color[i] + sun_uniform.ambient_color[i];
+    }
+    frame_.set_rain_recorder(render_volumes || !rain_draws_.empty() ? record_rain : nullptr, this);
     // Resolve GPU program materials before finishing this frame's texture uploads.
     // The compute recorder runs later and uploads the resulting program table.
     if (gpu_particles_ && !gpu_particle_failed_ && gpu_particle_catalog_ &&
@@ -2467,27 +2701,28 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         }
     }
     // All gameplay texture requests for this frame have now been gathered.
-    // The completed copy fences provide the Adreno transfer visibility before
-    // any rendering command can sample a newly loaded image.
     const bool sample_cpu = probe_mode != PassBeginProbeMode::Off || vulkan_diagnostic_sample(Device.dwFrame);
     const size_t pending_uploads = sample_cpu ? textures_.pending_upload_count() : 0;
-    const auto upload_begin = pending_uploads ? std::chrono::steady_clock::now() :
-        std::chrono::steady_clock::time_point{};
-    if (!textures_.finish_uploads())
-    {
-        error = "Vulkan gameplay texture batch did not complete";
-        reset_required_ = true;
-        return false;
-    }
-    const double upload_drain_ms = pending_uploads ? std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - upload_begin).count() : 0.;
-    bool hiz_dynamic_mask_enabled = render_world && scene_visibility_ && level.has_cluster_visibility() &&
-        hiz_.ready() && motion_.ready() && motion_.format() == VK_FORMAT_R16G16B16A16_SFLOAT &&
-        object_velocity_.ready() && object_velocity_.lod_ready();
-    if (hiz_dynamic_mask_enabled)
+    sample_upload_wait_ = sample_cpu;
+    upload_wait_ms_ = 0.;
+    HiZFrameStatus hiz_status;
+    hiz_status.invalid_projection = !motion_.current_view_valid();
+    hiz_.begin_view(level.revision(), !hiz_status.invalid_projection && render_world);
+    // Invalidate only the previous pyramid. The current frame can still
+    // rebuild it, even after a missing mask or an intervening UI submission.
+    if (!history_.hiz_matches(window_.frame().submission_serial()))
+        hiz_.reset_history();
+    hiz_status.eligible = render_world && scene_visibility_ && level.has_cluster_visibility() && hiz_.ready();
+    hiz_status.missing_history = !hiz_.history_valid() || !motion_.history_valid();
+    hiz_status.unsafe_history = hiz_.history_valid() && !hiz_.previous_view_is_dynamic_safe();
+    hiz_status.unsupported_format = hiz_.unsupported_format() ||
+        (motion_.ready() && motion_.format() != VK_FORMAT_R16G16B16A16_SFLOAT);
+    hiz_status.missing_velocity = !motion_.ready() || !object_velocity_.ready() || !object_velocity_.lod_ready();
+    const bool diagnose_mask = sample_cpu && render_world && scene_visibility_ && level.has_cluster_visibility();
+    if (diagnose_mask)
     {
         const bool gpu_particle_draw_active = gpu_particle_graphics_ && !gpu_particle_graphics_failed_;
-        hiz_dynamic_mask_enabled = std::none_of(particle_draws_.begin(), particle_draws_.end(),
+        hiz_status.particle_depth = std::any_of(particle_draws_.begin(), particle_draws_.end(),
             [gpu_particle_draw_active](const ParticleDraw& draw) {
                 if (draw.hud) return false;
                 if (draw.visual->getType() == 8)
@@ -2498,15 +2733,26 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                         false, gpu_particle_draw_active);
             });
     }
-    if (hiz_dynamic_mask_enabled)
+    // The velocity pass checks actual GPU particle coverage before reduction.
+    // Unknown bounds still reject the whole frame.
+    hiz_status.bounded = true;
+    const auto depth_extent = window_.frame().extent();
+    hiz_exclusions_.reset(depth_extent.width, depth_extent.height);
+    if (hiz_status.can_build() || diagnose_mask)
         for (const LevelDraw& draw : level_draws_)
             if (!draw.hud && !level.supports_dynamic_occluder_mask(draw.index))
             {
-                hiz_dynamic_mask_enabled = false;
-                break;
+                hiz_status.incomplete_geometry = true;
+                level.collect_hiz_exclusions(draw.index, draw.mvp.data(),
+                    draw.has_previous_mvp ? draw.previous_mvp.data() : nullptr,
+                    deferred_.tree_wind_amplitude(), hiz_exclusions_);
+                if (hiz_exclusions_.unknown)
+                    break;
             }
+    hiz_status.bounded = !hiz_exclusions_.unknown;
+    const bool hiz_dynamic_mask_enabled = hiz_status.can_build() && hiz_status.bounded;
     hiz_dynamic_mask_recorded_ = hiz_dynamic_mask_enabled;
-    frame_.set_hiz_dynamic_mask_enabled(hiz_dynamic_mask_enabled);
+    frame_.set_hiz_dynamic_mask_enabled(hiz_dynamic_mask_enabled, &hiz_exclusions_);
     object_motion_vectors_needed_ = render_world && (temporal_.active() || fsr3_upscaler_.active() ||
         motion_blur_strength > 0.f || (ray_active && indirect_active));
     const bool camera_motion_needed = motion_.ready() &&
@@ -2534,22 +2780,63 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             near_plane, far_plane, vertical_fov);
     }
     const auto discard_frame_history = [&] {
+        history_.invalidate();
         level.discard_detail_interaction();
         // Shadow faces can be marked cached while recording the frame.
         local_shadows_.invalidate_cache();
         hiz_.reset_history();
         object_motion_.reset();
+        hud_history_.finish(0);
         motion_.reset_history();
         indirect_temporal_.reset_history();
         indirect_frames_.reset_reservoir_history();
         exposure_.reset_history();
-        temporal_.reset_history();
-        fsr3_upscaler_.reset_history();
-        temporal_sample_index_ = 0;
+        reset_temporal_sampling();
     };
     if (sample_cpu)
         window_.frame().sample_gpu_passes(Device.dwFrame, probe_mode);
     const bool ui_distortion = ui_.has_distortion();
+    if (fsr3_upscaler_.needs_mask_setup())
+    {
+        auto& context = window_.frame();
+        std::vector<VkImageView> depth;
+        for (uint32_t i = 0; i < context.image_count(); ++i)
+            depth.push_back(targets_.depth_view(i));
+        std::string mask_error;
+        if (!fsr3_upscaler_.setup_masks(context, depth, deferred_.material_layout(), deferred_.water_scene_layout(),
+                gpu_particle_graphics_ ? gpu_particle_graphics_->particle_layout() : VK_NULL_HANDLE,
+                pipeline_cache_.handle(), mask_error, deferred_.scene_dispatch().deferred_pipelines))
+            Msg("! [renderer-vulkan] FSR masks disabled for this surface: %s", mask_error.c_str());
+    }
+    hud_draws_.clear();
+    for (size_t i = 0; i < level_draws_.size(); ++i)
+        hud_draws_.add(HudDrawList::Kind::Level, i, level_draws_[i].sort_distance, level_draws_[i].hud);
+    for (size_t i = 0; i < model_draws_.size(); ++i)
+        hud_draws_.add_model(i, model_draws_[i]);
+    for (size_t i = 0; i < particle_draws_.size(); ++i)
+        hud_draws_.add(HudDrawList::Kind::Particle, i, particle_draws_[i].sort_distance, particle_draws_[i].hud);
+    hud_draws_.sort();
+    hud_projection_.reset();
+    if (render_world && effective_local_lights() && !hud_draws_.receivers.empty())
+        prepare_hud_shadow_projection();
+    hud_depth_ready_ = false;
+    std::string hud_issue;
+    if (hud_projection_ && !initialize_hud_shadow(hud_issue))
+    {
+        Msg("! [renderer-vulkan] HUD shadow unavailable: %s", hud_issue.c_str());
+        hud_projection_.reset();
+    }
+    if (hud_projection_)
+    {
+        hud_history_.source = hud_projection_->light_id;
+        hud_history_.up = hud_projection_->up_axis;
+    }
+    else
+        hud_history_.finish(0);
+    frame_.set_hud_depth_recorder(hud_projection_ ? record_hud_depth : nullptr);
+    fsr3_upscaler_.begin_mask_sources();
+    const auto before_submission = window_.frame().submission_serial();
+    recorded_ray_slot_ = UINT32_MAX;
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,
                        record_hud, this, record_models, this, record_transparent, this,
                        scene_visibility_ ? record_level_visuals : nullptr, this, render_world, clear_target,
@@ -2564,6 +2851,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                        grade_display ? record_display_grade : nullptr, this,
                        validate_frame_recording, this))
     {
+        if (recorded_ray_slot_ != UINT32_MAX) model_ray_scenes_.invalidate(recorded_ray_slot_);
         discard_frame_history();
         level.discard_detail_generation();
         smoke_recorded_ = {};
@@ -2589,14 +2877,21 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         ui_.reset_frame();
         return false;
     }
-    if (!render_world)
+    const auto submitted = window_.frame().submission_serial();
+    const bool publish_frame = status == FrameStatus::Presented && submitted != before_submission;
+    if (recorded_ray_slot_ != UINT32_MAX && submitted == before_submission)
+        model_ray_scenes_.invalidate(recorded_ray_slot_);
+    if (publish_frame && render_world)
+    {
+        hiz_.commit_history(hiz_dynamic_mask_recorded_);
+        textures_.prefetch_visible_mips(Device.dwFrame, window_.physical());
+    }
+    else
     {
         level.discard_detail_interaction();
         hiz_.reset_history();
     }
-    else
-        hiz_.commit_history(hiz_dynamic_mask_recorded_);
-    if (indirect_recorded_image_ != UINT32_MAX)
+    if (publish_frame && render_world && indirect_recorded_image_ != UINT32_MAX)
     {
         indirect_frames_.mark_output_recorded(indirect_recorded_image_);
         indirect_frames_.commit_reservoir_history();
@@ -2609,38 +2904,40 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     }
     if (sample_cpu)
     {
+        if (render_world) textures_.report_mip_demand(Device.dwFrame);
         const auto &timing = window_.frame().cpu_timing();
         const auto scene = window_.frame().extent();
         const auto& eye = Device.vCameraPosition;
         const auto& direction = Device.vCameraDirection;
-        const bool probe_roof = vulkan_detailed_diagnostics() && render_world && g_pGameLevel;
-        float roof_distance = -1.f;
-        if (probe_roof)
-        {
-            Fvector up;
-            up.set(0.f, 1.f, 0.f);
-            collide::rq_result roof;
-            if (g_pGameLevel->ObjectSpace.RayPick(eye, up, 50.f, collide::rqtStatic, roof, nullptr))
-                roof_distance = roof.range;
-        }
         const float rain_density = render_world && g_pGamePersistent ?
             g_pGamePersistent->Environment().CurrentEnv.rain_density : 0.f;
         Msg("[renderer-vulkan] frame.context frame=%u world=%u preset=%u scene=%ux%u output=%ux%u "
             "camera=(%.3f,%.3f,%.3f) look=(%.4f,%.4f,%.4f) ao=%.2f ao-directions=%.0f "
-            "wetness=%.3f roof-m=%.3f water=%u grass=%d lights=%zu rain-density=%.3f roof-probe=%u",
+            "wetness=%.3f water=%u grass=%d lights=%zu rain-density=%.3f",
             Device.dwFrame, unsigned(render_world), quality_preset, scene.width, scene.height,
             output_size.width, output_size.height, eye.x, eye.y, eye.z, direction.x, direction.y, direction.z,
-            sun_uniform.options[3], sun_uniform.ao_settings[0], sun_uniform.rain_params[0], roof_distance,
-            unsigned(level.has_water()), effective_detail_radius(), local_uniforms_.size(), rain_density,
-            unsigned(probe_roof));
+            sun_uniform.options[3], sun_uniform.ao_settings[0], sun_uniform.rain_params[0],
+            unsigned(level.has_water()), effective_detail_radius(), local_uniforms_.size(), rain_density);
+        if (diagnose_mask)
+            Msg("[renderer-vulkan] hiz.frame frame=%u cull=%u built=%u unavailable=%u missing-history=%u "
+                "unsafe-history=%u unsupported-format=%u missing-velocity=%u incomplete-geometry=%u "
+                "particle-depth=%u particle-record-failed=%u excluded-rects=%zu unknown-bounds=%u invalid-projection=%u",
+                Device.dwFrame, unsigned(hiz_status.can_cull()), unsigned(hiz_dynamic_mask_recorded_),
+                unsigned(!hiz_status.eligible), unsigned(hiz_status.missing_history), unsigned(hiz_status.unsafe_history),
+                unsigned(hiz_status.unsupported_format), unsigned(hiz_status.missing_velocity),
+                unsigned(hiz_status.incomplete_geometry), unsigned(hiz_status.particle_depth),
+                unsigned(hiz_dynamic_mask_enabled && !hiz_dynamic_mask_recorded_),
+                hiz_exclusions_.rectangles.size(), unsigned(hiz_exclusions_.unknown), unsigned(hiz_status.invalid_projection));
+        const auto* masks = fsr3_upscaler_.mask_sources();
         Msg("[renderer-vulkan] frame.cpu frame=%u fence=%.3f acquire=%.3f record=%.3f submit=%.3f present=%.3f "
-            "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-drain=%.3f "
+            "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-wait=%.3f "
             "object-motion=%d motion-vectors=%d hiz-mask=%d aa=%u upscaler=%u shafts=%s camera-motion=%d scene-grade=%d "
             "completion=%s async-compute=%u combined-ui=%u ui-distortion=%u display-grade=%u lighting-depth-io-skipped=%u "
-            "composite-direct=%u host-cached-buffers=%llu fsr3-generation-ready=%u fsr3-presents=%llu",
+            "composite-direct=%u host-cached-buffers=%llu fsr3-generation-ready=%u fsr3-presents=%llu "
+            "fsr-reactive-draws=%zu fsr-composition-draws=%zu",
             Device.dwFrame, timing.fence_ms, timing.acquire_ms, timing.record_ms, timing.submit_ms, timing.present_ms,
             timing.fence_ms - timing.image_fence_ms, timing.image_fence_ms, timing.maintenance_ms,
-            pending_uploads, upload_drain_ms, int(object_motion_needed), int(object_motion_vectors_needed_),
+            pending_uploads, upload_wait_ms_, int(object_motion_needed), int(object_motion_vectors_needed_),
             int(hiz_dynamic_mask_recorded_), effective_antialiasing(), effective_spatial_upscaler(),
             sun_shafts_active_ ? (spatial_fxaa ? "scene" : "output") : "off", int(camera_motion_needed), int(spatial_grade),
             window_.frame().uses_completion_timeline() ? "timeline" : "fence", unsigned(timing.asynchronous_compute),
@@ -2648,7 +2945,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             unsigned(timing.lighting_depth_io_skipped), unsigned(timing.composite_reads_scene),
             static_cast<unsigned long long>(BufferResource::preferred_cached_allocations()),
             unsigned(fsr3_upscaler_.frame_generation_ready()),
-            static_cast<unsigned long long>(fsr3_upscaler_.frame_generation_present_count()));
+            static_cast<unsigned long long>(fsr3_upscaler_.frame_generation_present_count()),
+            masks ? masks->particles().size() : size_t{}, masks ? masks->surfaces().size() : size_t{});
         if (timing.pass_begin_probe.mode != PassBeginProbeMode::Off)
         {
             const auto& probe = timing.pass_begin_probe;
@@ -2680,16 +2978,6 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         Msg("[renderer-vulkan] frame.gpu frame=%u prepass=%.3f lighting=%.3f forward=%.3f postprocess=%.3f display=%.3f",
             *sampled_frame, gpu.prepass_ms, gpu.lighting_ms, gpu.forward_ms, gpu.postprocess_ms, gpu.display_ms);
     }
-    static constexpr std::array<const char*, FrameRecordingContext::SampledPassCount> pass_names{
-        "sun-shadow", "detail-preparation", "gbuffer", "gbuffer-load", "gbuffer-drain",
-        "gbuffer-clear-albedo", "gbuffer-clear-normal", "gbuffer-clear-surface", "gbuffer-clear-depth",
-        "gbuffer-level", "gbuffer-details",
-        "gbuffer-visibility-resolve", "gbuffer-models", "gbuffer-store", "shadow-maps", "rain-shadow",
-        "depth-copy", "camera-motion", "object-motion", "individual-lights", "lighting-combine", "light-grid-shade",
-        "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store", "lighting-inline-forward", "lighting-scene",
-        "water-capture", "water-overlay", "rain-foreground",
-        "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz",
-        "local-shadow-raster", "local-shadow-copy", "local-shadow-overlay"};
     const auto& pass_timings = window_.frame().gpu_pass_timings();
     for (size_t pass = 0; pass < pass_timings.size(); ++pass)
     {
@@ -2697,17 +2985,21 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         if (!timing)
             continue;
         if (timing->stage_ms)
-            Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.3f %s=%.3f",
-                timing->frame, pass_names[pass], timing->elapsed_ms, timing->stage, *timing->stage_ms);
+            Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.6f %s=%.3f",
+                timing->frame, FrameRecordingContext::PassNames[pass], timing->elapsed_ms, timing->stage, *timing->stage_ms);
         else if (timing->compute_queue)
-            Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.3f %s=unavailable queue=compute",
-                timing->frame, pass_names[pass], timing->elapsed_ms, timing->stage);
+            Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.6f %s=unavailable queue=compute",
+                timing->frame, FrameRecordingContext::PassNames[pass], timing->elapsed_ms, timing->stage);
         else
-            Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.3f %s=unavailable",
-                timing->frame, pass_names[pass], timing->elapsed_ms, timing->stage);
+            Msg("[renderer-vulkan] pass.gpu frame=%u pass=%s ms=%.6f %s=unavailable",
+                timing->frame, FrameRecordingContext::PassNames[pass], timing->elapsed_ms, timing->stage);
     }
-    if (status == FrameStatus::RecreateRequired)
+    if (!publish_frame)
     {
+        // Acquire can skip recording entirely. A failed presentation may
+        // instead leave submitted GPU work whose resources are still leased.
+        if (submitted == before_submission)
+            level.discard_detail_generation();
         reset_required_ = true;
         discard_frame_history();
     }
@@ -2720,8 +3012,11 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             previous_detail_wind_ = current_detail_wind_;
             object_motion_.commit_frame();
         }
+        else if (retain_scene)
+            object_motion_.discard_frame();
         else
         {
+            hud_history_.finish(0);
             motion_.reset_history();
             object_motion_.reset();
         }
@@ -2739,10 +3034,26 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         }
         else
         {
-            temporal_.reset_history();
-            fsr3_upscaler_.reset_history();
-            temporal_sample_index_ = 0;
+            reset_temporal_sampling();
         }
+        // Graphics joins the scene and postprocess groups before final
+        // submission. The next compute prepass waits on that joined value.
+        const auto publish = [&](HistorySource source, bool written)
+        {
+            history_.publish(source, render_world && written ? submitted : 0);
+        };
+        if (!retain_scene)
+        {
+            publish(HistorySource::Camera, motion_.history_valid());
+            publish(HistorySource::Objects, object_motion_needed && motion_.history_valid());
+        }
+        publish(HistorySource::HiZ, hiz_.history_valid());
+        publish(HistorySource::MotionMask, hiz_.previous_view_is_dynamic_safe());
+        publish(HistorySource::Taa, temporal_.active() && temporal_.history_valid());
+        publish(HistorySource::Fsr, fsr3_upscaler_.active() && fsr3_upscaler_.history_valid());
+        publish(HistorySource::Exposure, exposure_.history_valid());
+        publish(HistorySource::Indirect, indirect_temporal_.history_valid());
+        publish(HistorySource::Reservoir, indirect_recorded_image_ != UINT32_MAX);
         if (screenshot_requested_ && readback_enabled_)
             screenshot_ready_ = wait_idle();
     }
@@ -2805,7 +3116,7 @@ void VulkanGameDevice::record_sky_probe_slice(const FrameRecordingContext& frame
     VkMemoryBarrier host_read{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     host_read.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     host_read.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-    frame_dispatch_.cmd_pipeline_barrier(frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(frame_dispatch_.cmd_pipeline_barrier, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host_read, 0, nullptr, 0, nullptr);
     sky_probe_recorded_[frame.frame_index] = count;
 }
@@ -2838,27 +3149,22 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
             return a->world < b->world;
         });
         bool refit_tlas = false;
+        ModelRayKey key;
+        ModelRayRecording recording;
         for (const auto* draw : draws)
         {
             VkTransformMatrixKHR world{};
             for (unsigned row = 0; row < 3; ++row)
                 for (unsigned column = 0; column < 4; ++column)
                     world.matrix[row][column] = draw->world[column * 4 + row];
-            RayGeometryBatch batch;
-            std::vector<TextureMatrixSet> matrices;
+            if (!draw->model->capture_ray_key(draw->skeleton, frame.frame_index, key)) continue;
             std::string issue;
-            bool updated = false;
-            if (!device.model_ray_preparer_(*draw->model, draw->skeleton, frame.frame_index,
-                    frame.command_buffer, world, batch, matrices, updated, issue))
-            {
-                if (Device.dwFrame % 300 == 0)
-                    Msg("! [renderer-vulkan] model ray preparation skipped: %s", issue.c_str());
-                continue;
-            }
-            if (batch.geometries.empty()) continue;
-            refit_tlas |= updated;
-            model_matrices.insert(model_matrices.end(), matrices.begin(), matrices.end());
-            batches.push_back(std::move(batch));
+            if (!recording.append(key, world, batches, model_matrices, refit_tlas,
+                    [&](RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices, bool& updated) {
+                        return device.model_ray_preparer_(*draw->model, draw->skeleton, key,
+                            frame.command_buffer, world, batch, matrices, updated, issue);
+                    }) && Device.dwFrame % 300 == 0)
+                Msg("! [renderer-vulkan] model ray preparation skipped: %s", issue.c_str());
         }
         if (!model_matrices.empty())
         {
@@ -2898,21 +3204,14 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
                 }
             }
             const auto& window = device.window_;
-            auto get_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
-                window.instance_proc()(window.instance(), "vkGetPhysicalDeviceProperties2"));
-            if (get_properties)
+            const auto& ray = device.ray_device_;
+            if (ray.valid)
             {
-                VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{
-                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-                VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-                properties.pNext = &acceleration;
-                get_properties(window.physical().handle, &properties);
-                auto dispatch = load_acceleration_structure_dispatch(window.device(), window.device_proc(),
-                    window.physical().properties.apiVersion >= VK_API_VERSION_1_2);
                 std::vector<PendingBufferUpload> pending;
+                device.recorded_ray_slot_ = frame.frame_index;
                 if (device.model_ray_scenes_.prepare(frame.frame_index, revision, frame.command_buffer,
                         window.device(), window.queue(), window.frame().command_pool(), window.physical().memory,
-                        device.buffer_upload_, pending, batches, dispatch, acceleration, error, refit_tlas))
+                        device.buffer_upload_, pending, batches, ray.dispatch, ray.acceleration, error, refit_tlas))
                     ray_scene = device.model_ray_scenes_.scene(frame.frame_index);
                 else if (Device.dwFrame % 300 == 0)
                     Msg("! [renderer-vulkan] model ray scene unavailable: %s", error.c_str());
@@ -2979,8 +3278,11 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
     device.record_sky_probe_slice(frame, level.ray_scene());
     device.ray_frames_.mark_recorded(frame.image_index);
     const VkImageView visibility = device.ray_frames_.view(frame.image_index);
-    device.deferred_.bind_ray_visibility(device.targets_.lighting_set(frame.image_index),
-        visibility, device.targets_.sampler());
+    if (device.targets_.depth_only())
+        device.forward_visibility_view_ = device.vsm_ray_visibility_ ? visibility : VK_NULL_HANDLE;
+    else
+        device.deferred_.bind_ray_visibility(device.targets_.lighting_set(frame.image_index),
+            visibility, device.targets_.sampler());
     if (shadow.hemi_color[3] > 0.f && device.indirect_surfaces_ &&
         device.indirect_frames_.output_view(frame.image_index))
     {
@@ -3015,27 +3317,32 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
         std::vector<VkImageView> projection_views;
         for (const auto& projection : device.indirect_projections_) projection_views.push_back(projection.second);
         const VkImageView motion_view = device.motion_.ready() ? device.motion_.view(frame.image_index) :
+            device.targets_.depth_only() ? device.targets_.sampled_depth_view(frame.image_index) :
             device.targets_.normal_view(frame.image_index);
         const bool motion_history_valid = device.motion_.ready() && device.motion_.history_valid();
+        std::function<bool(const FrameRecordingContext&)> temporal_resolve;
+        if (device.indirect_temporal_.ready())
+            temporal_resolve = [&device](const FrameRecordingContext& recorded) {
+                return device.indirect_temporal_.record_standalone(recorded);
+            };
         if (!device.indirect_frames_.record(frame, *ray_scene, *device.indirect_surfaces_,
                 shadow.inverse_view_projection, 100.f, Device.dwFrame, direction, shadow.hemi_color,
                 light.color, indirect_lights, error, projection_views, device.textures_.sampler(),
                 motion_view, motion_history_valid, motion_history_valid,
                 device.motion_.ready() ? device.motion_.image(frame.image_index) : VK_NULL_HANDLE,
-                device.motion_.format() == VK_FORMAT_R16G16B16A16_SFLOAT))
+                device.motion_.format() == VK_FORMAT_R16G16B16A16_SFLOAT, temporal_resolve))
         {
             Msg("! [renderer-vulkan] indirect ray recording failed: %s", error.c_str());
             return false;
         }
         VkImageView indirect_view = device.indirect_frames_.output_view(frame.image_index);
         if (device.indirect_temporal_.ready())
-        {
-            if (!device.indirect_temporal_.record_standalone(frame))
-            { Msg("! [renderer-vulkan] indirect temporal resolve failed"); return false; }
             indirect_view = device.indirect_temporal_.view(device.indirect_temporal_.output_slot());
-        }
-        device.deferred_.bind_indirect_light(device.targets_.lighting_set(frame.image_index),
-            indirect_view, device.targets_.sampler());
+        if (device.targets_.depth_only())
+            device.forward_indirect_view_ = indirect_view;
+        else
+            device.deferred_.bind_indirect_light(device.targets_.lighting_set(frame.image_index),
+                indirect_view, device.targets_.sampler());
         device.indirect_recorded_image_ = frame.image_index;
     }
     return true;
@@ -3049,11 +3356,11 @@ bool VulkanGameDevice::prepare_ray_frames(std::string& error)
     for (uint32_t i = 0; i < frame.image_count(); ++i)
     {
         depth.push_back(targets_.sampled_depth_view(i));
-        normal.push_back(targets_.normal_view(i));
+        normal.push_back(targets_.depth_only() ? depth.back() : targets_.normal_view(i));
     }
     return ray_frames_.initialize(physical.handle, window_.device(), window_.device_proc(), frame.extent(),
         depth, normal, targets_.sampler(), physical.properties, physical.memory, buffer_upload_.buffer,
-        frame_dispatch_, frame.image_pool(), pipeline_cache_.handle(), error);
+        frame_dispatch_, frame.image_pool(), pipeline_cache_.handle(), error, targets_.depth_only());
 }
 
 bool VulkanGameDevice::prepare_vsm_frames(std::string& error)
@@ -3218,17 +3525,16 @@ bool VulkanGameDevice::record_vsm_requests(const FrameRecordingContext& frame, v
             VkMemoryBarrier before{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             before.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
             before.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-            owner.frame_dispatch_.cmd_pipeline_barrier(frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            rhi_commands::barriers(owner.frame_dispatch_.cmd_pipeline_barrier, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
-            const VkBufferCopy copy{0, 0, resources.visible_static_table.size()};
-            owner.buffer_upload_.cmd_copy_buffer(frame.command_buffer, previous.static_table.handle(),
-                resources.visible_static_table.handle(), 1, &copy);
-            owner.buffer_upload_.cmd_copy_buffer(frame.command_buffer, previous.dynamic_table.handle(),
-                resources.visible_dynamic_table.handle(), 1, &copy);
+            rhi_commands::copyBuffer(owner.buffer_upload_.cmd_copy_buffer, frame.command_buffer,
+                previous.static_table.handle(), resources.visible_static_table.handle(), resources.visible_static_table.size());
+            rhi_commands::copyBuffer(owner.buffer_upload_.cmd_copy_buffer, frame.command_buffer,
+                previous.dynamic_table.handle(), resources.visible_dynamic_table.handle(), resources.visible_dynamic_table.size());
             VkMemoryBarrier after{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             after.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             after.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-            owner.frame_dispatch_.cmd_pipeline_barrier(frame.command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            rhi_commands::barriers(owner.frame_dispatch_.cmd_pipeline_barrier, frame.command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &after, 0, nullptr, 0, nullptr);
             owner.vsm_visible_clipmap_ = owner.vsm_pending_clipmap_;
             owner.vsm_visible_level_ = owner.current_level_;
@@ -3271,8 +3577,11 @@ bool VulkanGameDevice::record_vsm_requests(const FrameRecordingContext& frame, v
             return false;
         }
         image.output_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        owner.deferred_.bind_ray_visibility(owner.targets_.lighting_set(frame.image_index), image.output_view,
-            owner.targets_.sampler());
+        if (owner.targets_.depth_only())
+            owner.forward_visibility_view_ = image.output_view;
+        else
+            owner.deferred_.bind_ray_visibility(owner.targets_.lighting_set(frame.image_index), image.output_view,
+                owner.targets_.sampler());
     }
     if (owner.vsm_work_state_ != VsmWorkState::Idle) return true;
     auto params = owner.vsm_clipmap_.cache;
@@ -3302,10 +3611,7 @@ bool VulkanGameDevice::record_vsm_requests(const FrameRecordingContext& frame, v
     owner.vsm_pending_frame_ = frame.frame_index;
     owner.vsm_pending_image_ = frame.image_index;
     owner.vsm_pending_level_ = owner.current_level_;
-    const bool async_casters = (vsm_async_casters ||
-        (Core.Params && std::strstr(Core.Params, "-vk-vsm-async-casters"))) &&
-        (!Core.Params || !std::strstr(Core.Params, "-vk-no-vsm-async-casters"));
-    if (async_casters && owner.current_level_ && !owner.current_level_->has_cluster_visibility())
+    if (owner.current_level_ && !owner.current_level_->has_cluster_visibility())
         owner.vsm_pending_caster_scene_ = owner.current_level_->vsm_caster_scene();
     owner.vsm_pending_clipmap_ = owner.vsm_clipmap_;
     owner.vsm_pending_cache_ = params;
@@ -3348,9 +3654,10 @@ bool VulkanGameDevice::prepare_indirect_frames(RaySurfacePass& surfaces,
     for (uint32_t i = 0; i < frame.image_count(); ++i)
     {
         depth.push_back(targets_.sampled_depth_view(i));
-        normal.push_back(targets_.normal_view(i));
+        normal.push_back(targets_.depth_only() ? depth.back() : targets_.normal_view(i));
         depth_images.push_back(targets_.sampled_depth_image(i));
-        normal_images.push_back(targets_.normal_image(i));
+        normal_images.push_back(targets_.depth_only() ? depth_images.back() : targets_.normal_image(i));
+        if (targets_.depth_only()) continue;
         albedo.push_back(targets_.albedo_view(i));
         surface.push_back(targets_.surface_view(i));
         albedo_images.push_back(targets_.albedo_image(i));
@@ -3379,7 +3686,7 @@ bool VulkanGameDevice::prepare_indirect_frames(RaySurfacePass& surfaces,
         if (indirect_frames_.initialize(window_.device(), window_.device_proc(), extent, depth, normal,
                 targets_.sampler(), physical.properties, physical.memory, buffer_upload_.buffer,
                 alpha_textures, pipeline_cache_.handle(), error, depth_images, normal_images,
-                albedo, surface, albedo_images, surface_images, &targets_.image_sharing()))
+                albedo, surface, albedo_images, surface_images, &targets_.image_sharing(), targets_.depth_only()))
         {
             if (indirect_frames_.prepare_output(physical.handle, window_.device(), window_.device_proc(),
                     frame_dispatch_, frame.image_pool(), pipeline_cache_.handle(), error))
@@ -3461,13 +3768,13 @@ void VulkanGameDevice::release_screen_ray_frames()
 
 GBufferMsaaConfig VulkanGameDevice::negotiate_requested_msaa()
 {
-    if (gbuffer_msaa_samples != 2 && gbuffer_msaa_samples != 4)
+    if (gbuffer_msaa_samples != 2 && gbuffer_msaa_samples != 4 && gbuffer_msaa_samples != 8)
         return {};
     const auto& physical = window_.physical();
     const auto& frame = window_.frame();
     GBufferMsaaConfig negotiated{};
     std::string error;
-    const auto requested = gbuffer_msaa_samples == 4 ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_2_BIT;
+    const auto requested = static_cast<VkSampleCountFlagBits>(gbuffer_msaa_samples);
     if (window_.gbuffer_msaa_resolve_available() &&
         negotiate_gbuffer_msaa(physical.handle, physical.properties, VK_FORMAT_R8G8B8A8_UNORM,
             frame.depth_format(), requested, window_.image_format_properties(),
@@ -3479,6 +3786,38 @@ GBufferMsaaConfig VulkanGameDevice::negotiate_requested_msaa()
     return {};
 }
 
+bool VulkanGameDevice::initialize_hud_shadow(std::string& error)
+{
+    if (hud_depth_.render_pass()) return true;
+    const auto device = window_.device();
+    const auto get = window_.device_proc();
+    const ShaderModuleDispatch modules{proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
+        proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
+    const auto load = [&](const char* name, ShaderModule& shader) {
+        std::vector<uint8_t> bytes;
+        return read_engine_shader(name, bytes, error) &&
+            shader.initialize_bytes(device, modules, bytes.data(), bytes.size(), error);
+    };
+    ShaderModule rigid, skin, fragment;
+    if (!load("vk/hud_shadow.vs.spv", rigid) || !load("vk/hud_shadow_skin.vs.spv", skin) ||
+        !load("vk/hud_shadow.ps.spv", fragment))
+        return false;
+    auto& frame = window_.frame();
+    const uint32_t size = std::min(frame.extent().height, SunShadowTargets::Size);
+    if (!hud_depth_.initialize(device, frame.depth_format(), uint32_t(frame.image_count()),
+            window_.physical().memory, frame_dispatch_, buffer_upload_.buffer, create_sampler_, destroy_sampler_,
+            error, frame.image_pool().initialized() ? &frame.image_pool() : nullptr, size))
+        return false;
+    std::vector<VkImageView> views;
+    for (uint32_t image = 0; image < frame.image_count(); ++image)
+        views.push_back(hud_depth_.view(image));
+    if (deferred_.prepare_hud_shadow(hud_depth_.render_pass(), hud_depth_.sampler(), views,
+            rigid.handle(), skin.handle(), fragment.handle(), error))
+        return true;
+    hud_depth_.destroy();
+    return false;
+}
+
 bool VulkanGameDevice::initialize_sun_shadow_targets(std::string& error)
 {
     auto& frame = window_.frame();
@@ -3488,10 +3827,15 @@ bool VulkanGameDevice::initialize_sun_shadow_targets(std::string& error)
     VkFormat format = previous_format != VK_FORMAT_UNDEFINED ? previous_format : frame.depth_format();
     uint32_t size = SunShadowTargets::Size;
 #if defined(XR_PLATFORM_ANDROID)
-    constexpr uint32_t preferred_size = 1536;
+    constexpr uint32_t preset_size = 1536;
+#else
+    const uint32_t preset_size = quality_preset >= DefaultVulkanQuality ? 2048u : size;
+#endif
+    const uint32_t preferred_size = sun_map_size ? sun_map_size : preset_size;
     const auto& limits = physical.properties.limits;
     if (std::min({limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxFramebufferHeight}) >= preferred_size)
         size = preferred_size;
+#if defined(XR_PLATFORM_ANDROID)
     const auto query = window_.image_format_properties();
     VkImageFormatProperties properties{};
     constexpr auto usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -3564,10 +3908,29 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error, const GBuf
         physical.compute_queue_family);
     const auto initialize = [&](const GBufferMsaaConfig* config)
     {
+        if (use_forward_plus)
+            return targets_.initialize_forward_depth(physical.handle, window_.device(), frame.extent(),
+                static_cast<uint32_t>(frame.image_count()), frame.depth_format(), physical.memory,
+                frame_dispatch_, create_sampler_, destroy_sampler_, error, &frame.image_pool(), false, config, &sharing);
+        GBufferCombineRequest trial{};
+        if (!config && !pass_begin_probe_enabled && physical.gbuffer_counters && skip_unused_lighting_depth_io)
+        {
+            trial.queries = frame.prepare_gbuffer_queries(window_.device_proc(), physical.gbuffer_counters);
+            if (trial.queries)
+            {
+                constexpr auto color = VK_FORMAT_R8G8B8A8_UNORM;
+                const GBufferPassKey base{{color, color, color, frame.depth_format()}};
+                const uint32_t readers = GBufferReads::Combine | GBufferReads::Water |
+                    (effective_local_lights() ? GBufferReads::LocalLights : 0u);
+                trial.input = {frame.scene_format(), VK_SAMPLE_COUNT_1_BIT, GBufferReads::for_consumers(readers)};
+                trial.measurement = {window_.device(), base.combined(trial.input), frame.extent()};
+                trial.outputs = frame.scene_color_views();
+            }
+        }
         return targets_.initialize(physical.handle, window_.device(), frame.extent(),
             static_cast<uint32_t>(frame.image_count()), frame.depth_format(), physical.memory,
             frame_dispatch_, create_sampler_, destroy_sampler_, error, &frame.image_pool(), false, config,
-            &sharing, pass_begin_probe_enabled);
+            &sharing, pass_begin_probe_enabled, trial.queries ? &trial : nullptr);
     };
     if (!initialize(msaa))
     {
@@ -3583,6 +3946,9 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error, const GBuf
         if (!initialize(nullptr))
             return false;
     }
+    if (physical.gbuffer_counters)
+        Msg("[renderer-vulkan] gbuffer.profile setup views=%u msaa=%d probe=%d",
+            unsigned(frame.scene_color_views().size()), int(msaa != nullptr), int(pass_begin_probe_enabled));
     gbuffer_msaa_config_ = msaa ? negotiated : GBufferMsaaConfig{};
     gbuffer_msaa_configured_ = true;
     Msg("[renderer-vulkan] gbuffer.samples=%u", static_cast<uint32_t>(targets_.samples()));
@@ -3603,6 +3969,12 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         return false;
     }
 
+    // Discard requests recorded against the previous surface, even if the
+    // replacement needs a retry. The environment still owns its last good set.
+    ++surface_generation_;
+    history_.invalidate();
+    weather_set_ = VK_NULL_HANDLE;
+    deferred_.set_forward_weather(VK_NULL_HANDLE);
     const auto previous_samples = targets_.samples();
     if (gbuffer_msaa_request_ != gbuffer_msaa_samples)
         gbuffer_msaa_configured_ = false;
@@ -3620,10 +3992,28 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     // A replacement surface is negotiated after SDL has created it.
     const bool preselect_msaa = !replace_surface && !gbuffer_msaa_configured_;
     auto selected_msaa = preselect_msaa ? negotiate_requested_msaa() : GBufferMsaaConfig{};
+#if defined(XR_PLATFORM_ANDROID)
+    if (!android_presentation_extent(scaled_android_window_, extent, error))
+        return false;
+    const VkExtent2D scene_extent = android_scene_extent(extent);
+#elif defined(XR_PLATFORM_WINDOWS)
+    const VkExtent2D scene_extent = windows_scene_extent(extent);
+#else
+    const VkExtent2D scene_extent = extent;
+#endif
+    auto& old_frame = window_.frame();
+    const auto forecast = old_frame.image_pool().forecast_resize(old_frame.extent(), scene_extent,
+        old_frame.presentation_extent(), extent, preselect_msaa ? selected_msaa.samples : previous_samples);
+    const auto budget = window_.physical().memory_budget();
+    if (!forecast.fits(budget))
+    {
+        old_frame.image_pool().trim(forecast, budget);
+        frame_buffer_pool_.trim();
+    }
     release_visibility_gbuffer();
     for (auto& target : visibility_targets_)
         release_visibility_targets(target);
-    const bool had_ray_frames = ray_frames_.count() != 0;
+    const bool had_ray_frames = ray_frames_.count() != 0 || ray_queries_ != nullptr;
     const bool had_vsm_frames = vsm_frames_.count() != 0;
     RayQueryBatch* previous_ray_queries = ray_queries_;
     RaySurfacePass* previous_indirect_surfaces = indirect_surfaces_;
@@ -3659,21 +4049,19 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     exposure_.destroy();
     temporal_.destroy();
     fsr3_upscaler_.reset_for_reinitialize();
-    temporal_sample_index_ = 0;
+    reset_temporal_sampling();
     temporal_jitter_active_ = false;
     hiz_.destroy();
     object_velocity_.destroy();
     motion_.destroy();
     water_targets_.destroy();
     targets_.destroy();
+    deferred_.release_hud_shadow();
+    hud_depth_.destroy();
     rain_shadows_.destroy();
-#if defined(XR_PLATFORM_ANDROID)
-    if (!android_presentation_extent(scaled_android_window_, extent, error))
-        return false;
-    const VkExtent2D scene_extent = android_scene_extent(extent);
-#elif defined(XR_PLATFORM_WINDOWS)
-    const VkExtent2D scene_extent = windows_scene_extent(extent);
-#endif
+    // The budget may change while views and framebuffers are retired.
+    // Recheck before allocating replacement images. Live leases stay intact.
+    old_frame.image_pool().trim(forecast, window_.physical().memory_budget());
 #if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
     const auto recreate = [&] { return replace_surface ? window_.recreate_surface(extent, scene_extent, error) :
         window_.recreate_frame(extent, scene_extent, error); };
@@ -3716,7 +4104,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     frame.set_frame_generation_ui(Fsr3Upscaler::frame_generation_ui_active_callback,
         Fsr3Upscaler::register_frame_generation_ui_callback, &fsr3_upscaler_);
     FrameImagePool* image_pool = frame.image_pool().initialized() ? &frame.image_pool() : nullptr;
-    frame.set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this);
+    frame.set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this, prepare_frame_resources);
 #if defined(XR_PLATFORM_ANDROID)
     Msg("[renderer-vulkan] resolution reset scene=%ux%u presentation=%ux%u", frame.extent().width,
         frame.extent().height, frame.presentation_extent().width, frame.presentation_extent().height);
@@ -3811,12 +4199,24 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
                 buffer_upload_.buffer, error, false, image_pool, frame.distortion_render_pass(), depth_views))
             return false;
     }
+    // A previous optional pipeline failure belongs to the old surface.
+    level_bindless_failed_ = false;
     deferred_.rebind_compatible_render_passes(targets_.render_pass(), frame.render_pass(), sun_shadows_.render_pass(),
                                               local_shadows_.render_pass(), frame.overlay_render_pass(),
                                               rain_shadows_.render_pass());
-    deferred_.set_local_shadow_graph_passes(local_shadows_.graph_render_pass(),
-        local_shadows_.graph_load_render_pass(), local_shadows_.load_render_pass());
-    if (previous_samples != targets_.samples())
+    deferred_.set_local_shadow_graph_pass(local_shadows_.graph_render_pass(), local_shadows_.cache_render_pass());
+    const bool switch_path = deferred_.forward_only() != targets_.depth_only();
+    if (switch_path)
+    {
+        release_level_bindless();
+        // The old frame slots have retired. Keep level data available for a
+        // switch back, but release masks and projection layers owned by this path.
+        release_visibility_scratch();
+        if (!targets_.depth_only())
+            release_forward_scratch();
+        deferred_.set_forward_only(targets_.depth_only());
+    }
+    if (switch_path || previous_samples != targets_.samples())
     {
         const auto device = window_.device();
         const auto get = window_.device_proc();
@@ -3827,16 +4227,13 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         if (!factory.rebuild_scene(device, shaders, targets_.samples(), targets_.render_pass(), frame.render_pass(),
                 deferred_, shader_resources_, error, local_shadows_.render_pass(), frame.lighting_color_render_pass()))
             return false;
-        ShaderModule scene_vertex, scene_fragment, ui_vertex, ui_fragment;
-        if (!scene_vertex.initialize(device, shaders, scene_shaders::SceneVertex, sizeof(scene_shaders::SceneVertex), error) ||
-            !scene_fragment.initialize(device, shaders, scene_shaders::SceneFragment, sizeof(scene_shaders::SceneFragment), error) ||
-            !ui_vertex.initialize(device, shaders, scene_shaders::UiVertex, sizeof(scene_shaders::UiVertex), error) ||
-            !ui_fragment.initialize(device, shaders, scene_shaders::UiFragment, sizeof(scene_shaders::UiFragment), error) ||
-            !ui_pass_.rebuild_scene_pipelines(frame.render_pass(), scene_vertex.handle(), scene_fragment.handle(),
-                ui_vertex.handle(), ui_fragment.handle(), targets_.samples(), true, error))
+        SceneModules modules;
+        if (!modules.load(device, shaders, window_.nvrhi_device(), error) ||
+            !ui_pass_.rebuild_scene_pipelines(frame.render_pass(), modules.scene_vertex.handle(), modules.scene_fragment.handle(),
+                modules.ui_vertex.handle(), modules.ui_fragment.handle(), targets_.samples(), true, error))
             return false;
         light_grid_.destroy();
-        if (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT)
+        if (!targets_.depth_only() && (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT))
         {
             ScenePassDispatch dispatch;
             if (!load_scene_pass_dispatch(device, get, dispatch, error))
@@ -3844,7 +4241,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
             dispatch.gbuffer_samples = targets_.samples();
             dispatch.pipeline_cache = pipeline_cache_.handle();
             if (!light_grid_.initialize(device, get, frame.render_pass(), deferred_.gbuffer_layout(), physical.memory,
-                    buffer_upload_.buffer, dispatch, shaders, frame_dispatch_.cmd_pipeline_barrier, error, frame.lighting_color_render_pass()))
+                    buffer_upload_.buffer, dispatch, shaders, frame_dispatch_.cmd_pipeline_barrier, error, frame.lighting_color_render_pass(),
+                    vulkan_detailed_diagnostics() && physical.features.fragmentStoresAndAtomics))
             {
                 Msg("! [renderer-vulkan] light grid unavailable after MSAA change: %s", error.c_str());
                 error.clear();
@@ -3861,9 +4259,11 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         }
         if (!object_velocity_.initialize(window_.device(), window_.device_proc(), frame.extent(),
                 frame.depth_format(), velocity_views, geometry_depth_views,
-                pipeline_cache_.handle(), error, deferred_.material_layout(), deferred_.pose_layout(),
+                pipeline_cache_.handle(), error, deferred_.material_layout(), deferred_.storage_layout(),
                 physical.features.multiDrawIndirect
-                    ? std::max(physical.properties.limits.maxDrawIndirectCount, 1u) : 1u))
+                    ? std::max(physical.properties.limits.maxDrawIndirectCount, 1u) : 1u,
+                    deferred_.draw_uniforms(), frame.supports_store_none(), deferred_.scene_dispatch().deferred_pipelines,
+                    physical.properties.vendorID, targets_.samples() != VK_SAMPLE_COUNT_1_BIT))
         {
             Msg("! [renderer-vulkan] object velocity unavailable after resize: %s", error.c_str());
             error.clear();
@@ -3877,16 +4277,17 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         return false;
     targets_.bind_sun_shadow(deferred_, sun_shadows_);
     targets_.bind_rain_shadow(deferred_, rain_shadows_);
-    if (had_vsm_frames && !prepare_vsm_frames(error))
+    targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+        sun_shadows_, rain_shadows_);
+    const bool resume_vsm = switch_path && Core.Params && strstr(Core.Params, "-vk-vsm") &&
+        (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT);
+    if ((had_vsm_frames || resume_vsm) && !prepare_vsm_frames(error))
     {
         Msg("! [renderer-vulkan] VSM resources unavailable after resize: %s", error.c_str());
         error.clear();
     }
-    for (uint32_t i = 0; i < frame.image_count(); ++i)
-        if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
-                                 targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
-                                 water_targets_.uniform(i), error))
-            return false;
+    if (!create_water_sets(error))
+        return false;
     if (!create_forward_targets(error))
         return false;
     if (!create_postprocess(error))
@@ -3894,7 +4295,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
 
 #if defined(XRAY_HAS_FSR3)
     const bool generation_requested = frame_generation_requested();
-    frame_generation_available = window_.frame_generation_queues().enabled && !frame.hdr10_active() &&
+    frame_generation_available = window_.frame_generation_queues().enabled && !frame.display_output_pass() &&
         (!generation_requested || fsr3_upscaler_.frame_generation_active()) ? 1 : 0;
 #endif
     reset_required_ = false;
@@ -3909,21 +4310,35 @@ void VulkanGameDevice::set_level_visibility(const VisibilityPasses* passes, cons
     frame_.set_visibility_recorder(passes && materials ? record_level_visibility : nullptr, this);
     frame_.set_visibility_gbuffer_recorder(passes && materials ? draw_level_visibility : nullptr);
     if (!passes)
+        release_visibility_scratch();
+}
+
+void VulkanGameDevice::release_forward_scratch()
+{
+    textures_.release_environment(forward_projection_view_);
+    forward_projection_view_ = VK_NULL_HANDLE;
+    forward_projection_names_.clear();
+    forward_projection_layers_.clear();
+    forward_level_draws_ = {};
+    std::vector<ForwardLightBlock>{}.swap(forward_extra_);
+}
+
+void VulkanGameDevice::release_visibility_scratch()
+{
+    release_visibility_gbuffer();
+    for (size_t slot = 0; slot < visibility_draw_masks_.size(); ++slot)
     {
-        release_visibility_gbuffer();
-        for (size_t slot = 0; slot < visibility_draw_masks_.size(); ++slot)
-        {
-            if (visibility_mask_views_[slot])
-                destroy_visibility_mask_view_(window_.device(), visibility_mask_views_[slot], nullptr);
-            visibility_mask_views_[slot] = VK_NULL_HANDLE;
-            visibility_draw_masks_[slot].destroy();
-        }
-        for (auto& target : visibility_targets_)
-            release_visibility_targets(target);
-        if (visibility_sampler_)
-            destroy_sampler_(window_.device(), visibility_sampler_, nullptr);
-        visibility_sampler_ = VK_NULL_HANDLE;
+        if (visibility_mask_views_[slot])
+            destroy_visibility_mask_view_(window_.device(), visibility_mask_views_[slot], nullptr);
+        visibility_mask_views_[slot] = VK_NULL_HANDLE;
+        visibility_draw_masks_[slot].destroy();
+        visibility_filtered_[slot].destroy();
     }
+    for (auto& target : visibility_targets_)
+        release_visibility_targets(target);
+    if (visibility_sampler_)
+        destroy_sampler_(window_.device(), visibility_sampler_, nullptr);
+    visibility_sampler_ = VK_NULL_HANDLE;
 }
 
 void VulkanGameDevice::release_visibility_targets(VisibilityPasses::Targets& targets)
@@ -3954,7 +4369,7 @@ bool VulkanGameDevice::ensure_visibility_targets(uint32_t slot, VkExtent2D exten
         return (properties.optimalTilingFeatures & required) == required;
     };
     if (!supports(VK_FORMAT_R32_UINT, features | VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT) ||
-        !supports(VK_FORMAT_R16G16B16A16_SFLOAT, features))
+        (!targets_.depth_only() && !supports(VK_FORMAT_R16G16B16A16_SFLOAT, features)))
     {
         error = "visibility image formats unavailable";
         return false;
@@ -3999,14 +4414,22 @@ bool VulkanGameDevice::ensure_visibility_targets(uint32_t slot, VkExtent2D exten
         return false;
     };
     if (!create(targets.depth, VK_FORMAT_R32_UINT) ||
-        !create(targets.base_color, VK_FORMAT_R16G16B16A16_SFLOAT) || !create(targets.normals, VK_FORMAT_R16G16B16A16_SFLOAT) ||
-        !create(targets.surface, VK_FORMAT_R16G16B16A16_SFLOAT))
+        (!targets_.depth_only() && (!create(targets.base_color, VK_FORMAT_R16G16B16A16_SFLOAT) || !create(targets.normals, VK_FORMAT_R16G16B16A16_SFLOAT) ||
+        !create(targets.surface, VK_FORMAT_R16G16B16A16_SFLOAT))))
     {
         release_visibility_targets(targets);
         return false;
     }
     targets.extent = extent;
     targets.id_sampler = visibility_sampler_;
+    // These views and their sampler stay fixed until the slot is resized or
+    // destroyed. The visibility pipeline is initialized before target creation.
+    const auto sampled = [&](VkImageView view) {
+        return VkDescriptorImageInfo{targets.id_sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    };
+    visibility_descriptors_.write(visibility_graphics_, slot, {
+        {0, sampled(targets.depth.view)}, {1, sampled(targets.base_color.view)},
+        {2, sampled(targets.normals.view)}, {3, sampled(targets.surface.view)}});
     return true;
 }
 
@@ -4016,8 +4439,9 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     auto& self = *static_cast<VulkanGameDevice*>(user);
     if (frame.frame_index >= self.visibility_targets_.size())
         return;
-    self.visibility_recorded_[frame.frame_index] = false;
-    if (!self.scene_visibility_ || self.targets_.samples() != VK_SAMPLE_COUNT_1_BIT || !frame.extent.width || !frame.extent.height ||
+    auto& selection = self.visibility_selection_[frame.frame_index];
+    selection.reset();
+    if (!std::equal(self.scene_mvp_.begin(), self.scene_mvp_.end(), mvp) || !self.scene_visibility_ || self.targets_.samples() != VK_SAMPLE_COUNT_1_BIT || !frame.extent.width || !frame.extent.height ||
         frame.viewport_offset.x || frame.viewport_offset.y)
         return;
     std::string error;
@@ -4025,12 +4449,13 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     const auto draw_count = commands.range / sizeof(VkDrawIndexedIndirectCommand);
     const auto words = (draw_count + 31) / 32;
     const auto& physical = self.window_.physical();
-    if (!words || words > physical.properties.limits.maxTexelBufferElements)
+    if (!words || draw_count > UINT32_MAX || words > physical.properties.limits.maxTexelBufferElements)
         return;
-    std::vector<uint32_t> selected(static_cast<size_t>(words));
+    selection.reset(static_cast<uint32_t>(draw_count));
+    const auto& selected = selection.words();
     for (const auto& draw : self.level_draws_)
         if (!draw.hud && !draw.instance && std::equal(draw.mvp.begin(), draw.mvp.end(), mvp))
-            level.mark_visibility_draws(draw.index, draw.lod, selected.data(), selected.size());
+            level.mark_visibility_draws(draw.index, selection);
     if (std::none_of(selected.begin(), selected.end(), [](uint32_t word) { return word != 0; }))
         return;
     auto& mask = self.visibility_draw_masks_[frame.frame_index];
@@ -4077,22 +4502,32 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     camera.viewport.extent[0] = static_cast<float>(frame.extent.width);
     camera.viewport.extent[1] = static_cast<float>(frame.extent.height);
     const float eye_and_steep[]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z,
-        steep_parallax ? 1.f : 0.f};
-    if (!self.initialize_visibility_gbuffer(error))
+        (steep_parallax ? 1.f : 0.f) + (detail_bump ? 0.f : 2.f)};
+    if (!self.targets_.depth_only() && !self.initialize_visibility_gbuffer(error))
     {
         Msg("! [renderer-vulkan] visibility G-buffer pipeline unavailable: %s", error.c_str());
         self.frame_.set_visibility_recorder(nullptr, nullptr);
         self.frame_.set_visibility_gbuffer_recorder(nullptr);
         return;
     }
-    if (!self.ensure_visibility_targets(frame.frame_index, frame.extent, error) ||
-        !self.visibility_passes_->record(frame, level, self.visibility_targets_[frame.frame_index], camera, eye_and_steep,
+    if (!self.ensure_visibility_targets(frame.frame_index, frame.extent, error)) return;
+    if (self.targets_.depth_only())
+    {
+        auto& filtered = self.visibility_filtered_[frame.frame_index];
+        if (filtered.size() != commands.range) filtered.destroy();
+        if (!filtered.handle() && !filtered.initialize(self.window_.device(), commands.range,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, physical.memory, self.buffer_upload_.buffer, error))
+            return;
+        self.visibility_targets_[frame.frame_index].filtered = {filtered.handle(), 0, commands.range};
+    }
+    if (!self.visibility_passes_->record(frame, level, self.visibility_targets_[frame.frame_index], camera, eye_and_steep,
             *self.visibility_materials_, mask, mask_view, self.window_.frame().image_pool(), self.retired_, error))
     {
-        Msg("! [renderer-vulkan] using conventional G-buffer for this frame: %s", error.c_str());
+        Msg("! [renderer-vulkan] using conventional geometry for this frame: %s", error.c_str());
         return;
     }
-    self.visibility_recorded_[frame.frame_index] = true;
+    selection.publish();
 }
 
 bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
@@ -4102,8 +4537,7 @@ bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
     const auto device = window_.device();
     const auto get = window_.device_proc();
     auto& vk = visibility_graphics_;
-    if (!load_screen_copy_dispatch(device, get, vk, error))
-        return false;
+    vk = deferred_.scene_dispatch();
     const auto fail = [&](const char* message) {
         if (error.empty())
             error = message;
@@ -4117,32 +4551,16 @@ bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
     layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     layout.bindingCount = static_cast<uint32_t>(bindings.size());
     layout.pBindings = bindings.data();
-    if (vk.create_descriptor_set_layout(device, &layout, nullptr, &visibility_descriptor_layout_) != VK_SUCCESS)
-        return fail("visibility G-buffer descriptor layout creation failed");
-
-    constexpr uint32_t slots = FrameContext::FramesInFlight;
-    const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, slots * 4};
-    VkDescriptorPoolCreateInfo pool{};
-    pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool.maxSets = slots;
-    pool.poolSizeCount = 1;
-    pool.pPoolSizes = &size;
-    if (vk.create_descriptor_pool(device, &pool, nullptr, &visibility_descriptor_pool_) != VK_SUCCESS)
-        return fail("visibility G-buffer descriptor pool creation failed");
-    std::array<VkDescriptorSetLayout, slots> layouts;
-    layouts.fill(visibility_descriptor_layout_);
-    VkDescriptorSetAllocateInfo allocation{};
-    allocation.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    allocation.descriptorPool = visibility_descriptor_pool_;
-    allocation.descriptorSetCount = slots;
-    allocation.pSetLayouts = layouts.data();
-    if (vk.allocate_descriptor_sets(device, &allocation, visibility_descriptors_.data()) != VK_SUCCESS)
+    if (!visibility_descriptors_.initialize(rhi_commands::deferredDevice(vk), device, get, layout,
+            FrameContext::FramesInFlight, 0))
         return fail("visibility G-buffer descriptor allocation failed");
+    const auto descriptor_layout = visibility_descriptors_.pipelineLayoutBinding();
     VkPipelineLayoutCreateInfo pipeline_layout{};
     pipeline_layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pipeline_layout.setLayoutCount = 1;
-    pipeline_layout.pSetLayouts = &visibility_descriptor_layout_;
-    if (vk.create_pipeline_layout(device, &pipeline_layout, nullptr, &visibility_gbuffer_layout_) != VK_SUCCESS)
+    pipeline_layout.pSetLayouts = &descriptor_layout;
+    if (rhi_commands::createLayout(vk, device, pipeline_layout, &visibility_gbuffer_layout_,
+            visibility_descriptors_.ownedLayout()) != VK_SUCCESS)
         return fail("visibility G-buffer pipeline layout creation failed");
 
     const ShaderModuleDispatch modules{proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
@@ -4163,32 +4581,14 @@ bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
 void VulkanGameDevice::draw_level_visibility(const FrameRecordingContext& frame, void* user)
 {
     auto& self = *static_cast<VulkanGameDevice*>(user);
-    if (frame.frame_index >= self.visibility_recorded_.size() || !self.visibility_recorded_[frame.frame_index])
+    if (frame.frame_index >= self.visibility_selection_.size() || !self.visibility_selection_[frame.frame_index].ready())
         return;
-    self.visibility_recorded_[frame.frame_index] = false;
+    self.visibility_selection_[frame.frame_index].reset();
     const auto& targets = self.visibility_targets_[frame.frame_index];
     if (targets.extent.width != frame.extent.width || targets.extent.height != frame.extent.height)
         return;
 
-    const auto set = self.visibility_descriptors_[frame.frame_index];
-    const VkDescriptorImageInfo images[]{
-        {targets.id_sampler, targets.depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-        {targets.id_sampler, targets.base_color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-        {targets.id_sampler, targets.normals.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-        {targets.id_sampler, targets.surface.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-    std::array<VkWriteDescriptorSet, 4> writes{};
-    for (uint32_t i = 0; i < writes.size(); ++i)
-    {
-        auto& write = writes[i];
-        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write.dstSet = set;
-        write.dstBinding = i;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        write.pImageInfo = &images[i];
-    }
-    self.visibility_graphics_.update_descriptor_sets(self.window_.device(),
-        static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    const auto set = self.visibility_descriptors_.binding(frame.frame_index);
     self.deferred_.draw_visibility_gbuffer(frame, self.visibility_gbuffer_pipeline_, self.visibility_gbuffer_layout_, set);
 }
 
@@ -4197,19 +4597,14 @@ void VulkanGameDevice::release_visibility_gbuffer()
     const auto device = window_.device();
     const auto& vk = visibility_graphics_;
     if (visibility_gbuffer_pipeline_)
-        vk.destroy_pipeline(device, visibility_gbuffer_pipeline_, nullptr);
+        rhi_commands::destroyPipeline(vk, device, visibility_gbuffer_pipeline_);
     if (visibility_gbuffer_layout_)
-        vk.destroy_pipeline_layout(device, visibility_gbuffer_layout_, nullptr);
-    if (visibility_descriptor_pool_)
-        vk.destroy_descriptor_pool(device, visibility_descriptor_pool_, nullptr);
-    if (visibility_descriptor_layout_)
-        vk.destroy_descriptor_set_layout(device, visibility_descriptor_layout_, nullptr);
+        rhi_commands::destroyLayout(vk, device, visibility_gbuffer_layout_);
+    visibility_descriptors_.clear();
     visibility_gbuffer_pipeline_ = VK_NULL_HANDLE;
     visibility_gbuffer_layout_ = VK_NULL_HANDLE;
-    visibility_descriptor_pool_ = VK_NULL_HANDLE;
-    visibility_descriptor_layout_ = VK_NULL_HANDLE;
-    visibility_descriptors_ = {};
-    visibility_recorded_ = {};
+    visibility_graphics_ = {};
+    for (auto& selection : visibility_selection_) selection.reset();
 }
 
 bool VulkanGameDevice::prepare_for_reset(std::string &error)
@@ -4234,12 +4629,11 @@ bool VulkanGameDevice::prepare_for_reset(std::string &error)
     level_draws_.clear();
     level_draw_lookup_.clear();
     current_level_ = nullptr;
+    hud_history_.finish(0);
     motion_.reset_history();
     object_motion_.reset();
     exposure_.reset_history();
-    temporal_.reset_history();
-    fsr3_upscaler_.reset_history();
-    temporal_sample_index_ = 0;
+    reset_temporal_sampling();
     ui_.setup_states();
     error.clear();
     return true;
@@ -4286,6 +4680,7 @@ void VulkanGameDevice::destroy()
     smoke_draw_.reset(); smoke_noise_.reset(); smoke_compute_.reset();
     trail_draw_.reset(); release_trail_texture(); trail_manager_.clear(); trail_enabled_ = trail_failed_ = false;
     smoke_controller_.reset(); smoke_recorded_ = {}; smoke_initialized_ = smoke_failed_ = false;
+    fog_pipeline_failed_ = false;
     gpu_particle_graphics_.reset(); gpu_particle_graphics_failed_ = false;
     gpu_particle_materials_.clear(textures_, deferred_);
     gpu_particle_catalog_.reset();
@@ -4342,7 +4737,7 @@ void VulkanGameDevice::destroy()
     exposure_.destroy();
     temporal_.destroy();
     fsr3_upscaler_.destroy();
-    temporal_sample_index_ = 0;
+    reset_temporal_sampling();
     temporal_jitter_active_ = false;
     hiz_.destroy();
     object_velocity_.destroy();
@@ -4358,6 +4753,8 @@ void VulkanGameDevice::destroy()
     local_descriptor_buffers_.clear();
     local_bound_projections_.clear();
     local_shadows_.destroy();
+    deferred_.release_hud_shadow();
+    hud_depth_.destroy();
     rain_shadows_.destroy();
     sun_shadows_.destroy();
     for (auto& buffer : level_indirect_buffers_)
@@ -4369,6 +4766,10 @@ void VulkanGameDevice::destroy()
     pipeline_cache_.destroy();
     shader_resources_.destroy();
     Msg("[renderer-vulkan] teardown window begin");
+    ray_device_ = {};
+    frame_dispatch_.targets = {};
+    if (texture_dispatch_.timeline.lists)
+        texture_dispatch_.timeline.lists->take();
     window_.destroy();
 #if defined(XR_PLATFORM_ANDROID)
     if (scaled_android_window_)

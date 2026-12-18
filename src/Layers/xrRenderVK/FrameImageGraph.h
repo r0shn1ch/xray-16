@@ -157,6 +157,7 @@ public:
         VkImageView view{};
         // Optional borrowed handle. Its lifetime must be covered by owner.
         nvrhi::ITexture* nvrhi_texture{};
+        VkDeviceSize bytes{};
     };
     using AllocateImage = std::function<bool(const VkImageCreateInfo&, const VkImageSubresourceRange&,
         TransientImage&, std::string&)>;
@@ -200,15 +201,34 @@ public:
         BufferResource& next, std::string& error);
     // Orders command groups by resource hazards.
     bool build_queue_groups(std::vector<QueueGroup>& groups, std::string& error) const;
+    struct ResourceInterval : framegraph::ResourceLifetime
+    {
+        uint32_t first_write = framegraph::INVALID_INDEX;
+        uint32_t last_read = framegraph::INVALID_INDEX;
+        uint32_t queues{}; // bit per FrameSubmissionGraph::Queue
+        VkDeviceSize bytes{}; // buffer range or image memory requirement, zero if unknown
+        bool imported{}, history{}, external_descriptor{};
+        uint32_t predecessor = framegraph::INVALID_INDEX;
+        uint32_t slot = framegraph::INVALID_INDEX; // logical index of the first owner
+    };
+    enum class Retention { History, ExternalDescriptor };
+    // Opt in before materialization only if the first write initializes every
+    // byte/texel and no descriptor outside the declared passes observes it.
+    bool allow_reuse(Resource resource);
+    bool allow_reuse(BufferResource resource);
+    bool retain(Resource resource, Retention reason);
+    bool retain(BufferResource resource, Retention reason);
+    using ImageBytes = std::function<VkDeviceSize(VkImage, const VkImageCreateInfo&)>;
     struct ResourceLifetimes
     {
         // First and last use are positions in pass_order, across all queues.
         // They describe recording order. GPU reuse additionally requires completion.
         std::vector<Pass> pass_order;
-        std::vector<framegraph::ResourceLifetime> images;
-        std::vector<framegraph::ResourceLifetime> buffers;
+        std::vector<ResourceInterval> images;
+        std::vector<ResourceInterval> buffers;
     };
-    bool compile_resource_lifetimes(ResourceLifetimes& lifetimes, std::string& error) const;
+    bool compile_resource_lifetimes(ResourceLifetimes& lifetimes, std::string& error,
+        const ImageBytes& image_bytes = {}) const;
     // Adds submissions, cross-queue waits and ownership transfers for exclusive resources.
     bool generate_submission_groups(FrameSubmissionGraph& submissions,
         const QueueFamilyForQueue& queue_family_for_queue,
@@ -261,6 +281,11 @@ private:
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
         std::vector<uint32_t> sharing_queue_families;
         framegraph::ResourceVersionSequence versions{};
+        bool history{}, external_descriptor{};
+        bool reusable{};
+        uint32_t predecessor = framegraph::INVALID_INDEX;
+        bool shared_slot{};
+        VkDeviceSize allocation_bytes{};
         VkImageCreateInfo transient_info{};
         std::shared_ptr<void> allocation;
         VkImageView view = VK_NULL_HANDLE;
@@ -285,6 +310,10 @@ private:
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
         std::vector<uint32_t> sharing_queue_families;
         framegraph::ResourceVersionSequence versions{};
+        bool history{}, external_descriptor{};
+        bool reusable{};
+        uint32_t predecessor = framegraph::INVALID_INDEX;
+        bool shared_slot{};
         BufferDescription transient_description{};
         std::shared_ptr<void> allocation;
         nvrhi::IBuffer* nvrhi_buffer{};

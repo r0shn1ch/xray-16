@@ -9,10 +9,45 @@
 #include <string>
 #include <vector>
 
+#include "VulkanKernelQueue.h"
+
 using namespace xray::render::vulkan;
 
 namespace
 {
+unsigned writes{}, templates{}, applied{};
+bool use_templates = true;
+void VKAPI_CALL count_write(VkDevice device, uint32_t count, const VkWriteDescriptorSet* values,
+    uint32_t copies, const VkCopyDescriptorSet* copy)
+{
+    ++writes;
+    vkUpdateDescriptorSets(device, count, values, copies, copy);
+}
+
+VkResult VKAPI_CALL count_create(VkDevice device, const VkDescriptorUpdateTemplateCreateInfo* info,
+    const VkAllocationCallbacks* allocator, VkDescriptorUpdateTemplate* result)
+{
+    ++templates;
+    return vkCreateDescriptorUpdateTemplate(device, info, allocator, result);
+}
+
+void VKAPI_CALL count_apply(VkDevice device, VkDescriptorSet set, VkDescriptorUpdateTemplate plan, const void* values)
+{
+    ++applied;
+    vkUpdateDescriptorSetWithTemplate(device, set, plan, values);
+}
+
+PFN_vkVoidFunction VKAPI_CALL tracked_proc(VkDevice device, const char* name)
+{
+    if (!std::strcmp(name, "vkUpdateDescriptorSets"))
+        return reinterpret_cast<PFN_vkVoidFunction>(count_write);
+    if (!std::strcmp(name, "vkCreateDescriptorUpdateTemplate"))
+        return use_templates ? reinterpret_cast<PFN_vkVoidFunction>(count_create) : nullptr;
+    if (!std::strcmp(name, "vkUpdateDescriptorSetWithTemplate"))
+        return reinterpret_cast<PFN_vkVoidFunction>(count_apply);
+    return vkGetDeviceProcAddr(device, name);
+}
+
 void check(VkResult value)
 {
     if (value != VK_SUCCESS) throw std::runtime_error("Vulkan exposure result " + std::to_string(value));
@@ -26,7 +61,7 @@ struct Fixture
     VkCommandPool pool{};
     VkCommandBuffer command{};
     VkImage scene{};
-    VkImageView scene_view{};
+    VkImageView scene_view{}, alternate{};
     VkDeviceMemory scene_memory{};
     VkBuffer upload{}, readback{};
     VkDeviceMemory upload_memory{}, readback_memory{};
@@ -36,6 +71,7 @@ struct Fixture
         if (device)
         {
             vkDeviceWaitIdle(device);
+            if (alternate) vkDestroyImageView(device, alternate, nullptr);
             if (scene_view) vkDestroyImageView(device, scene_view, nullptr);
             if (scene) vkDestroyImage(device, scene, nullptr);
             if (scene_memory) vkFreeMemory(device, scene_memory, nullptr);
@@ -95,8 +131,9 @@ void transition(VkCommandBuffer command, VkImage image, VkImageLayout before_lay
 int run_test(int argc, char** argv)
 {
     Fixture vk;
+    VulkanKernelQueue kernelQueue;
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    application.apiVersion = VK_API_VERSION_1_0;
+    application.apiVersion = kernelQueue.enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &application;
     check(vkCreateInstance(&instance_info, nullptr, &vk.instance));
@@ -140,6 +177,7 @@ int run_test(int argc, char** argv)
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
+    if (!kernelQueue.configure(vk.physical, device_info)) return 77;
     check(vkCreateDevice(vk.physical, &device_info, nullptr, &vk.device));
     vkGetDeviceQueue(vk.device, family, 0, &vk.queue);
     vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
@@ -172,9 +210,11 @@ int run_test(int argc, char** argv)
     view_info.format = VK_FORMAT_R32G32B32A32_SFLOAT;
     view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     check(vkCreateImageView(vk.device, &view_info, nullptr, &vk.scene_view));
+    check(vkCreateImageView(vk.device, &view_info, nullptr, &vk.alternate));
     vk.buffer(256 * 4 * sizeof(float), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, vk.upload, vk.upload_memory);
     vk.buffer(sizeof(float), VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk.readback, vk.readback_memory);
     FrameDispatch dispatch{};
+    dispatch.compute_device = kernelQueue.initialize(vk.instance, vk.physical, vk.device, vk.queue, family);
     dispatch.get_format_properties = vkGetPhysicalDeviceFormatProperties;
     dispatch.create_image = vkCreateImage;
     dispatch.destroy_image = vkDestroyImage;
@@ -191,7 +231,7 @@ int run_test(int argc, char** argv)
         throw std::runtime_error("exposure image pool initialization failed");
     TemporalExposure exposure;
     std::string error;
-    if (!exposure.initialize(vk.physical, vk.device, vkGetDeviceProcAddr,
+    if (!exposure.initialize(vk.physical, vk.device, tracked_proc,
             {vk.scene_view}, vk.memory, dispatch, VK_NULL_HANDLE, error, &image_pool))
         throw std::runtime_error(error);
     for (uint32_t iteration = 0; iteration < 10; ++iteration)
@@ -219,7 +259,7 @@ int run_test(int argc, char** argv)
         exposure.set_parameters(1.f, 0.1f, std::log(2.f), 1.f);
         check(vkResetCommandBuffer(vk.command, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        check(vkBeginCommandBuffer(vk.command, &begin));
+        check(kernelQueue.begin(vk.command, begin));
         transition(vk.command, vk.scene, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, 1);
@@ -241,6 +281,8 @@ int run_test(int argc, char** argv)
         FrameRecordingContext frame{};
         frame.command_buffer = vk.command;
         frame.extent = {16, 16};
+        // Alternate every two frames. Repeated inputs must not trigger writes.
+        frame.postprocess_input = (iteration / 2) % 2 ? vk.alternate : vk.scene_view;
         if (!exposure.record(frame)) throw std::runtime_error("exposure recording failed");
         transition(vk.command, exposure.image(), VK_IMAGE_LAYOUT_GENERAL,
             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT,
@@ -255,11 +297,7 @@ int run_test(int argc, char** argv)
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
             VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-        check(vkEndCommandBuffer(vk.command));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &vk.command;
-        check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+        check(kernelQueue.submit(vk.command, vk.queue));
         check(vkQueueWaitIdle(vk.queue));
         check(vkMapMemory(vk.device, vk.readback_memory, 0, sizeof(float), 0, &mapped));
         const float result = *static_cast<const float*>(mapped);
@@ -277,15 +315,23 @@ int run_test(int argc, char** argv)
             throw std::runtime_error("Recorded exposure did not commit its history");
     }
     check(vkDeviceWaitIdle(vk.device));
+    // One full update and four changes of the input image share two plans.
+    if (dispatch.compute_device ? templates != 2 || applied != 5 || writes != 0 :
+        templates != 0 || applied != 0 || writes != 5)
+        throw std::runtime_error("unexpected exposure descriptor updates");
+    const auto previous_writes = writes;
+    use_templates = false;
     const VkImage reused_image = exposure.image();
     exposure.destroy();
     exposure.commit_frame();
     if (TemporalExposure::history_valid_callback(&exposure))
         throw std::runtime_error("Unrecorded exposure pass retained valid history");
-    if (!exposure.initialize(vk.physical, vk.device, vkGetDeviceProcAddr,
+    if (!exposure.initialize(vk.physical, vk.device, tracked_proc,
             {vk.scene_view}, vk.memory, dispatch, VK_NULL_HANDLE, error, &image_pool) ||
         exposure.image() != reused_image)
         throw std::runtime_error("exposure image was not reused after GPU-idle rebuild: " + error);
+    if (writes != previous_writes + 1)
+        throw std::runtime_error("missing exposure fallback when update templates are unavailable");
     exposure.destroy();
     image_pool.reset();
     return 0;

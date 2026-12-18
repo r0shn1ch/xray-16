@@ -36,8 +36,10 @@ public:
     bool recreate_surface(VkExtent2D extent, std::string& error);
     bool recreate_surface(VkExtent2D extent, VkExtent2D scene_extent, std::string& error);
     void destroy();
+    void log_device_loss_checkpoints() const;
     VkDevice device() const { return m_device; }
     nvrhi::IDevice* nvrhi_device() const { return m_nvrhi_device.Get(); }
+    PFN_vkCmdDrawIndexedIndirectCount draw_indexed_indirect_count() const { return m_draw_indexed_indirect_count; }
     bool buffer_device_address_enabled() const { return m_buffer_device_address_enabled; }
     bool nvrhi_synchronization2_enabled() const { return m_nvrhi_synchronization2_enabled; }
     VkInstance instance() const { return m_instance; }
@@ -66,6 +68,7 @@ private:
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;
     VkDevice m_device = VK_NULL_HANDLE;
     nvrhi::vulkan::DeviceHandle m_nvrhi_device;
+    PFN_vkCmdDrawIndexedIndirectCount m_draw_indexed_indirect_count{};
     bool m_buffer_device_address_enabled{};
     bool m_nvrhi_synchronization2_enabled{};
     VkQueue m_queue = VK_NULL_HANDLE;
@@ -87,6 +90,7 @@ private:
     PFN_vkDestroySurfaceKHR m_destroy_surface{};
     PFN_vkDestroyDevice m_destroy_device{};
     PFN_vkDeviceWaitIdle m_wait_idle{};
+    PFN_vkGetQueueCheckpointDataNV m_get_queue_checkpoints{};
     VkDebugUtilsMessengerEXT m_debug_messenger = VK_NULL_HANDLE;
     PFN_vkDestroyDebugUtilsMessengerEXT m_destroy_debug_messenger{};
     std::FILE* m_validation_log{};

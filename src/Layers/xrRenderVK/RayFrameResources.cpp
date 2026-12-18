@@ -6,7 +6,7 @@ bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
     const std::vector<VkImageView>& depth, const std::vector<VkImageView>& normal,
     VkSampler sampler, const VkPhysicalDeviceProperties& properties,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-    const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache cache, std::string& error)
+    const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache cache, std::string& error, bool reconstruct_normals)
 {
     destroy();
     const uint64_t pixels = uint64_t(extent.width) * extent.height;
@@ -44,7 +44,7 @@ bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error) ||
             !hits_[i].initialize(device, pixels * sizeof(RayQueryHit), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error) ||
-            !pool.acquire(info, images_[i], error)) { destroy(); return false; }
+            !pool.acquire(info, images_[i], error, ImageOwner::Shadow)) { destroy(); return false; }
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = images_[i]; view.viewType = VK_IMAGE_VIEW_TYPE_2D; view.format = info.format;
         view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -52,8 +52,10 @@ bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
         { error = "ray visibility view creation failed"; destroy(); return false; }
         rays.push_back(&rays_[i]); hits.push_back(&hits_[i]);
     }
-    if (!generator_.initialize(device, get, extent, depth, normal, sampler, rays, cache, error) ||
-        !visibility_.initialize(device, get, extent, images_, views_, hits, cache, error))
+    if (!generator_.initialize(device, get, extent, depth, normal, sampler, rays, cache, error,
+            RayGeneratePass::Mode::Sun, {}, buffers.nvrhi_device, reconstruct_normals) ||
+        !visibility_.initialize(device, get, extent, images_, views_, hits, cache, error,
+            RayVisibilityPass::Mode::Visibility, buffers.nvrhi_device))
     { destroy(); return false; }
     error.clear(); return true;
 }

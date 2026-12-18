@@ -41,7 +41,7 @@ static void completed_motion(CBlend* blend)
 {
     auto& calls = *static_cast<unsigned*>(blend->CallbackParam);
     ++calls;
-    assert(blend->timeCurrent >= blend->timeTotal);
+    assert(std::abs(blend->timeCurrent - (blend->timeTotal - SAMPLE_SPF - EPS)) <= EPS);
     assert(blend->blend_state() != CBlend::eFREE_SLOT);
 }
 
@@ -87,6 +87,19 @@ static std::vector<uint8_t> legacy_motion_file()
 int main()
 {
     Core.Initialize("vulkan_kinematics_test", nullptr, false);
+    {
+        u8 first[] = {1, 2, 3};
+        u8 collision[] = {4, 5, 6};
+        constexpr u32 checksum = 1;
+        ref_smem<u8> a, duplicate, b;
+        a.create(checksum, sizeof(first), first);
+        duplicate.create(checksum, sizeof(first), first);
+        b.create(checksum, sizeof(collision), collision);
+        assert(a._get() == duplicate._get());
+        assert(a._get() != b._get() && a[0] == 1 && b[0] == 4);
+        g_pSharedMemoryContainer->clean();
+        assert(a[2] == 3 && b[2] == 6);
+    }
     {
     GpuParticleCollisionInput collision_input;
     collision_input.nodes.resize(1); collision_input.dynamic_triangles.resize(1);
@@ -241,7 +254,7 @@ int main()
     assert(animated->LL_PartID("all") == 0);
     assert(animated->PlayCycle("idle", FALSE, nullptr, nullptr, 0));
     assert(copied_animated->PlayCycle("idle", FALSE, nullptr, nullptr, 0));
-    animated->LL_UpdateTracks(1.f / 30.f, true, false);
+    animated->LL_UpdateTracks(1.f / 60.f, true, false);
     copied_animated->LL_UpdateTracks(0.01f, true, false);
     SKeyTable root_keys;
     animated->LL_BuldBoneMatrixDequatize(&pose->LL_GetData(0), 1, root_keys);

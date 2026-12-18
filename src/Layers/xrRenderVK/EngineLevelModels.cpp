@@ -64,6 +64,28 @@ bool load_engine_detail_assets(DetailAssets& result, std::string& error)
 namespace
 {
 void append_chunk(std::vector<uint8_t> &bytes, uint32_t id, const uint8_t *data, size_t size);
+void store_chunk_size(std::vector<uint8_t>& bytes, size_t payload, uint32_t size)
+{
+    for (unsigned i = 0; i < sizeof(size); ++i)
+        bytes[payload - sizeof(size) + i] = static_cast<uint8_t>(size >> (8 * i));
+}
+
+bool ordered_motion_chunks(IReader& motions, u32 clip_count)
+{
+    IReader table(motions.pointer(), motions.length());
+    for (u32 expected = 0; expected <= clip_count; ++expected)
+    {
+        if (table.elapsed() < 2 * sizeof(u32))
+            return false;
+        const u32 id = table.r_u32();
+        const u32 size = table.r_u32();
+        if (id != expected || !size || size > table.elapsed() || (!id && size != sizeof(u32)))
+            return false;
+        table.advance(size);
+    }
+    return table.eof();
+}
+
 bool normalize_chunks(IReader &reader, bool table, std::vector<uint8_t> &output, std::string &error, unsigned depth)
 {
     if (depth > 64 || reader.length() > 64 * 1024 * 1024)
@@ -73,7 +95,6 @@ bool normalize_chunks(IReader &reader, bool table, std::vector<uint8_t> &output,
     }
     reader.rewind();
     std::unordered_set<u32> seen;
-    std::vector<uint8_t> normalized;
     while (!reader.eof())
     {
         if (reader.elapsed() < 8)
@@ -91,10 +112,11 @@ bool normalize_chunks(IReader &reader, bool table, std::vector<uint8_t> &output,
         }
         if (!size)
         {
-            append_chunk(normalized, id, nullptr, 0);
+            append_chunk(output, id, nullptr, 0);
             continue;
         }
-        std::vector<uint8_t> unpacked;
+        const auto free_decoded = [](uint8_t* bytes) { xr_free(bytes); };
+        std::unique_ptr<uint8_t, decltype(free_decoded)> unpacked(nullptr, free_decoded);
         auto *body_data = static_cast<uint8_t *>(reader.pointer());
         size_t body_size = size;
         if (encoded & CFS_CompressMark)
@@ -117,25 +139,32 @@ bool normalize_chunks(IReader &reader, bool table, std::vector<uint8_t> &output,
                 error = "cannot decompress OGF chunk id=" + std::to_string(id);
                 return false;
             }
-            unpacked.assign(decoded, decoded + length);
-            xr_free(decoded);
-            body_data = unpacked.data();
-            body_size = unpacked.size();
+            unpacked.reset(decoded);
+            body_data = unpacked.get();
+            body_size = length;
         }
-        IReader body(body_data, body_size);
-        std::vector<uint8_t> nested;
         const bool recursive = table || id == OGF_CHILDREN || id == OGF_FASTPATH;
-        const bool loaded = !recursive || normalize_chunks(body, !table && id == OGF_CHILDREN, nested, error, depth + 1);
-        if (loaded)
-            append_chunk(normalized, id, recursive ? nested.data() : body_data, recursive ? nested.size() : body_size);
-        if (!loaded)
+        if (!recursive)
+            append_chunk(output, id, body_data, body_size);
+        else
         {
-            error = "chunk id=" + std::to_string(id) + " / " + error;
-            return false;
+            append_chunk(output, id, nullptr, 0);
+            const size_t payload = output.size();
+            IReader body(body_data, body_size);
+            if (!normalize_chunks(body, !table && id == OGF_CHILDREN, output, error, depth + 1))
+            {
+                error = "chunk id=" + std::to_string(id) + " / " + error;
+                return false;
+            }
+            if (output.size() - payload > UINT32_MAX)
+            {
+                error = "normalized OGF chunk exceeds format size";
+                return false;
+            }
+            store_chunk_size(output, payload, static_cast<uint32_t>(output.size() - payload));
         }
         reader.seek(end);
     }
-    output = std::move(normalized);
     return true;
 }
 LevelGameProfile game_profile()
@@ -147,17 +176,23 @@ LevelGameProfile game_profile()
 bool normalize_engine_visual_chunks(IReader &reader, bool table, std::vector<uint8_t> &result, std::string &error)
 {
     const size_t position = reader.tell();
-    const bool loaded = normalize_chunks(reader, table, result, error, 0);
+    std::vector<uint8_t> normalized;
+    if (reader.length() <= 64 * 1024 * 1024)
+        normalized.reserve(reader.length());
+    const bool loaded = normalize_chunks(reader, table, normalized, error, 0);
     reader.seek(position);
     if (loaded)
+    {
+        result = std::move(normalized);
         error.clear();
+    }
     return loaded;
 }
 
 bool load_engine_model_reader(IReader &reader, const char *name, VisualRecord &result, std::string &error)
 {
     std::vector<uint8_t> bytes;
-    if (normalize_engine_visual_chunks(reader, false, bytes, error) && parse_ogf_visual({bytes.data(), bytes.size()}, result, error))
+    if (normalize_engine_visual_chunks(reader, false, bytes, error) && parse_owned_ogf_visual(std::move(bytes), result, error))
         return true;
     error = std::string(name && *name ? name : "<reader>.ogf") + " / OGF decode: " + error;
     return false;
@@ -329,7 +364,7 @@ bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& res
             header->close();
             fast->close();
             VisualRecord variant;
-            if (!parse_ogf_visual({ nested.data(), nested.size() }, variant, error))
+            if (!parse_owned_ogf_visual(std::move(nested), variant, error))
                 return false;
             variant.texture = visual.texture;
             variant.shader = visual.shader;
@@ -384,34 +419,47 @@ bool load_engine_motion_files(const std::string& pattern, std::vector<MotionFile
         if (params && motions && params->length() <= UINT32_MAX)
         {
             IReader* count = motions->open_chunk(0);
-            std::vector<uint8_t> tracks;
             if (count && count->length() == sizeof(u32))
             {
-                append_chunk(tracks, 0, static_cast<const uint8_t*>(count->pointer()), count->length());
+                const auto* count_data = static_cast<const uint8_t*>(count->pointer());
                 const u32 clip_count = count->r_u32();
-                if (clip_count == 0 || clip_count >= 0x3fff)
-                    tracks.clear();
-                else
-                    for (u32 i = 1; i <= clip_count; ++i)
+                if (clip_count > 0 && clip_count < 0x3fff)
+                {
+                    if (params->length() <= bytes.max_size() - 4 * sizeof(uint32_t) &&
+                        motions->length() <= bytes.max_size() - 4 * sizeof(uint32_t) - params->length())
+                        bytes.reserve(params->length() + motions->length() + 4 * sizeof(uint32_t));
+                    append_chunk(bytes, OGF_S_SMPARAMS, static_cast<const uint8_t*>(params->pointer()), params->length());
+                    motions->rewind();
+                    if (motions->length() <= UINT32_MAX && ordered_motion_chunks(*motions, clip_count))
+                        append_chunk(bytes, OGF_S_MOTIONS,
+                            static_cast<const uint8_t*>(motions->pointer()), motions->length());
+                    else
                     {
-                        IReader* clip = motions->open_chunk(i);
-                        if (!clip || clip->length() > UINT32_MAX)
-                            tracks.clear();
-                        else if (!tracks.empty())
-                            append_chunk(tracks, i, static_cast<const uint8_t*>(clip->pointer()), clip->length());
-                        if (clip)
-                            clip->close();
-                        if (tracks.empty())
-                            break;
+                        append_chunk(bytes, OGF_S_MOTIONS, nullptr, 0);
+                        const size_t payload = bytes.size();
+                        append_chunk(bytes, 0, count_data, count->length());
+                        bool valid = true;
+                        for (u32 i = 1; i <= clip_count; ++i)
+                        {
+                            IReader* clip = motions->open_chunk(i);
+                            if (!clip || clip->length() > UINT32_MAX)
+                                valid = false;
+                            else
+                                append_chunk(bytes, i, static_cast<const uint8_t*>(clip->pointer()), clip->length());
+                            if (clip)
+                                clip->close();
+                            if (!valid)
+                                break;
+                        }
+                        if (valid && bytes.size() - payload <= UINT32_MAX)
+                            store_chunk_size(bytes, payload, static_cast<uint32_t>(bytes.size() - payload));
+                        else
+                            bytes.clear();
                     }
+                }
             }
             if (count)
                 count->close();
-            if (!tracks.empty())
-            {
-                append_chunk(bytes, OGF_S_SMPARAMS, static_cast<const uint8_t*>(params->pointer()), params->length());
-                append_chunk(bytes, OGF_S_MOTIONS, tracks.data(), tracks.size());
-            }
         }
         if (params)
             params->close();

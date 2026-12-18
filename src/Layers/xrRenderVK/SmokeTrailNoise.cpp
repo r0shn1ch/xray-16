@@ -1,4 +1,6 @@
 #include "xrEngine/stdafx.h"
+#include "CommandBarriers.h"
+#include "NvrhiCommands.h"
 #include "SmokeTrailNoise.h"
 #include "FrameImageGraph.h"
 #include "FrameBufferPool.h"
@@ -95,7 +97,7 @@ bool SmokeTrailNoise::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, c
     std::vector<uint32_t> words(shader.size() / 4); std::memcpy(words.data(), shader.data(), shader.size());
     const std::vector<StorageComputePass::Binding> bindings{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}};
     if (!compute_.initialize(device, get, frames, bindings, 0, limits.maxStorageBufferRange,
-            limits.maxUniformBufferRange, cache, words.data(), shader.size(), error)) { destroy(); return false; }
+            limits.maxUniformBufferRange, cache, words.data(), shader.size(), error, {}, dispatch.nvrhi_device)) { destroy(); return false; }
     for (uint32_t i = 0; i < frames; ++i)
     {
         auto uniform = std::make_unique<GpuParticleUniforms>();
@@ -142,7 +144,7 @@ bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time,
             : graph.import_buffer(buffer_.handle(), 0, buffer_.size(), BufferUse::AllCommandsReadWrite,
                 buffer_resource, error, recording_queue, 0, buffer_.sharing_mode(),
                 buffer_.sharing_queue_families());
-        if (!has_buffer ||
+        if (!has_buffer || (transient && !graph.allow_reuse(buffer_resource)) ||
             !graph.import_image(image_, range, image_resource, error,
                 FrameSubmissionGraph::Queue::Graphics, first ? 0 : previous_graphics_submission,
                 image_sharing_mode_, image_sharing_queue_families_))
@@ -160,8 +162,7 @@ bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time,
             {0, 0, 0}, {size_, size_, size_}};
         const auto upload_image = graph.add_command_pass("upload smoke noise image", recording_queue,
             [&](VkCommandBuffer recording_command) {
-                copy_(recording_command, graph.buffer_handle(generated_buffer), image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    1, &region);
+                rhi_commands::copyNoiseVolume(copy_, recording_command, graph.buffer_handle(generated_buffer), image_, region);
             });
         if (!graph.read_buffer(upload_image, generated_buffer, BufferUse::TransferSource, error) ||
             !graph.write(upload_image, image_resource, ImageUse::TransferDestination, uploaded_image, error))
@@ -274,7 +275,7 @@ bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time,
     VkMemoryBarrier before{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     before.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     before.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    barrier_(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 1, &before, 0, nullptr, 0, nullptr);
     if (!compute_.record(command, slot, {constants, storage}, nullptr, groups, groups * groups, error)) return false;
     // StorageComputePass dispatches z=1; the noise shader flattens Z into Y groups below.
@@ -287,18 +288,18 @@ bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time,
     image.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     const VkPipelineStageFlags source_stage = first || semaphore_handoff ?
         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
-    barrier_(command, source_stage,
+    rhi_commands::barriers(barrier_, command, source_stage,
         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
     VkBufferImageCopy region{}; region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.imageExtent = {size_, size_, size_};
-    copy_(command, buffer_.handle(), image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    rhi_commands::copyNoiseVolume(copy_, command, buffer_.handle(), image_, region);
     image.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; image.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     image.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     image.dstAccessMask = semaphore_handoff ? 0 : VK_ACCESS_SHADER_READ_BIT;
     const VkPipelineStageFlags destination_stage = semaphore_handoff ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT :
         ((queue_flags & VK_QUEUE_GRAPHICS_BIT) ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT :
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-    barrier_(command, VK_PIPELINE_STAGE_TRANSFER_BIT, destination_stage, 0, 0, nullptr, 0, nullptr, 1, &image);
+    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT, destination_stage, 0, 0, nullptr, 0, nullptr, 1, &image);
     error.clear(); return true;
 }
 void SmokeTrailNoise::destroy()

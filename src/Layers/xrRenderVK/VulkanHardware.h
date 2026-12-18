@@ -2,6 +2,8 @@
 
 #include <vulkan/vulkan.h>
 
+#include "MemoryBudget.h"
+#include "GBufferCounters.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,6 +21,9 @@ struct HardwareDispatch
     PFN_vkGetPhysicalDeviceMemoryProperties get_memory_properties{};
     PFN_vkGetPhysicalDeviceFormatProperties get_format_properties{};
     PFN_vkGetPhysicalDeviceFeatures2KHR get_physical_features2{};
+    PFN_vkGetPhysicalDeviceMemoryProperties2KHR get_memory_properties2{};
+    PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR enumerate_counters{};
+    PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR counter_passes{};
 };
 
 // Advertised support only. Device extensions and features are enabled when a
@@ -61,12 +66,18 @@ struct PhysicalDevice
     bool create_render_pass2_extension{};
     bool depth_stencil_resolve_extension{};
     bool draw_indirect_count_extension{};
+    bool draw_indirect_count_core{};
     bool frame_generation_queues{};
     bool fsr_shader_float16{};
     bool fsr_shader_float16_extension{};
     bool fsr_subgroup_size_control{};
     bool fsr_subgroup_size_control_extension{};
     bool hdr_metadata{};
+    bool diagnostic_checkpoints{};
+    const char* store_none_extension{};
+    PFN_vkGetPhysicalDeviceMemoryProperties2KHR query_budget{};
+    GBufferCounters gbuffer_counters{};
+    MemoryBudget memory_budget() const;
 };
 
 struct FrameGenerationQueues
@@ -81,6 +92,7 @@ struct DeviceDispatch
 {
     PFN_vkCreateDevice create_device{};
     PFN_vkGetDeviceProcAddr get_device_proc{};
+    bool enable_diagnostic_checkpoints{};
 };
 
 struct EnabledDeviceInfo
@@ -90,6 +102,9 @@ struct EnabledDeviceInfo
     bool descriptor_binding_uniform_buffer_update_after_bind{};
     bool timeline_semaphore{};
     bool synchronization2{};
+    bool store_none{};
+    bool performance_queries{};
+    PFN_vkCmdDrawIndexedIndirectCount draw_indexed_indirect_count{};
 };
 
 bool select_physical_device(VkInstance instance, VkSurfaceKHR surface,

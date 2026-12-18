@@ -3,6 +3,7 @@
 #include "FrameContext.h"
 #include "GeometryCommandCache.h"
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -24,9 +25,15 @@ public:
         VkFormat depth_format, const std::vector<VkImageView>& velocity_views,
         const std::vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
         VkDescriptorSetLayout material_layout = VK_NULL_HANDLE,
-        VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1);
+        VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1,
+        const DrawUniformBinding* draw_uniforms = nullptr, bool store_none = false,
+        std::shared_ptr<rhi_commands::DeferredPipelines> pipelines = {}, uint32_t vendor_id = 0,
+        bool resolved_depth = false);
+    void set_material_reader(std::function<void(VkDescriptorSet)> read) { material_reader_ = std::move(read); }
     bool begin(const FrameRecordingContext& frame) const;
-    // A scope for consecutive draw() and draw_lod() calls on this pass.
+    // External GPU particle draws bind their own pipeline and constants.
+    void invalidate_bindings() const { command_cache_.invalidate(); }
+    // A scope for consecutive mesh, detail or particle draws on this pass.
     GeometryCommandCache::Batch geometry_batch() const { return GeometryCommandCache::Batch(command_cache_); }
     void draw(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices, IndexBufferBinding indices,
         uint32_t index_count, uint32_t first_index, int32_t vertex_offset, const float* current_mvp,
@@ -49,9 +56,9 @@ public:
     void draw_lod(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices,
         uint32_t index_count, uint32_t first_index, const float* mvp,
         VkDescriptorSet material, float alpha_ref, float blend) const;
-    void draw_particle_velocity(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices,
+    bool draw_particle_velocity(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices,
         VkBuffer indices, uint32_t index_count, const float* current_mvp, const float* previous_mvp,
-        VkDescriptorSet material, float alpha_ref, const float* base_rows, bool transparent = false) const;
+        VkDescriptorSet material, float alpha_ref, const float* base_rows, bool transparent = false, int32_t vertex_base = 0) const;
     void end(const FrameRecordingContext& frame) const;
     bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
     bool lod_ready() const { return lod_pipeline_ != VK_NULL_HANDLE; }
@@ -59,6 +66,8 @@ public:
     void destroy();
 
 private:
+    std::function<void(VkDescriptorSet)> material_reader_;
+    const DrawUniformBinding* draw_uniforms_{};
     VkDevice device_{};
     VkExtent2D extent_{};
     VkRenderPass pass_{};
@@ -73,10 +82,11 @@ private:
     VkPipeline skinned_pipeline_{};
     VkPipeline skinned_cutout_pipeline_{};
     std::vector<VkFramebuffer> framebuffers_;
+    rhi_commands::Targets owners_;
     PFN_vkDestroyRenderPass destroy_pass_{};
     PFN_vkDestroyFramebuffer destroy_framebuffer_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
+    PFN_vkCmdPipelineBarrier order_skinned_{};
+    mutable bool wrote_skinned_{};
     PFN_vkCmdBeginRenderPass begin_pass_{};
     PFN_vkCmdEndRenderPass end_pass_{};
     PFN_vkCmdBindPipeline bind_pipeline_{};

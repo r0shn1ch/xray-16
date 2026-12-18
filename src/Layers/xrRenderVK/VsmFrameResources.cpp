@@ -68,7 +68,7 @@ bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
             !make(image.dynamic_pages, dynamic_pages * 16, storage, coherent) ||
             !make(image.dynamic_counts, (levels + 1) * 4, storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, coherent) ||
             !make(image.resolve_parameters, sizeof(VsmResolveParameters), storage, coherent) ||
-            !pool.acquire(info, image.output, error)) return fail();
+            !pool.acquire(info, image.output, error, ImageOwner::Shadow)) return fail();
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = image.output; view.viewType = VK_IMAGE_VIEW_TYPE_2D; view.format = info.format;
         view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -79,11 +79,11 @@ bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
         resolve_parameters.push_back(&image.resolve_parameters); outputs.push_back(image.output); views.push_back(image.output_view);
     }
     const auto count = static_cast<uint32_t>(images_.size());
-    if (!demand.initialize(device, get, extent, depth, depth_sampler, demand_parameters, needed, pipeline_cache, error) ||
-        !allocator.initialize(device, get, count, max_range, pipeline_cache, error) ||
-        !cache.initialize(device, get, count, max_range, pipeline_cache, error) ||
+    if (!demand.initialize(device, get, extent, depth, depth_sampler, demand_parameters, needed, pipeline_cache, error, buffers.nvrhi_device) ||
+        !allocator.initialize(device, get, count, max_range, pipeline_cache, error, buffers.nvrhi_device) ||
+        !cache.initialize(device, get, count, max_range, pipeline_cache, error, buffers.nvrhi_device) ||
         !resolve.initialize(device, get, extent, depth, static_atlas.view(), dynamic_atlas.view(), depth_sampler,
-            static_tables, dynamic_tables, resolve_parameters, outputs, views, pipeline_cache, error)) return fail();
+            static_tables, dynamic_tables, resolve_parameters, outputs, views, pipeline_cache, error, buffers.nvrhi_device)) return fail();
     error.clear(); return true;
 }
 void VsmFrameResources::destroy()

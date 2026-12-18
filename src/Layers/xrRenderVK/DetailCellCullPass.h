@@ -9,7 +9,7 @@ class DetailCellCullPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, VkPipelineCache cache, std::string& error)
+        uint32_t slots, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr)
     {
         update_ = reinterpret_cast<PFN_vkCmdUpdateBuffer>(get(device, "vkCmdUpdateBuffer"));
         fill_ = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
@@ -21,7 +21,7 @@ public:
             limits.maxPushConstantsSize < sizeof(Parameters))
         { if (error.empty()) error = "GPU detail cell culling unavailable"; return false; }
         return compute_.initialize(device, get, slots, 3, sizeof(Parameters), limits.maxStorageBufferRange,
-            cache, detail_cell_cull_shaders::Compute, sizeof(detail_cell_cull_shaders::Compute), error);
+            cache, detail_cell_cull_shaders::Compute, sizeof(detail_cell_cull_shaders::Compute), error, rhi);
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& cells,

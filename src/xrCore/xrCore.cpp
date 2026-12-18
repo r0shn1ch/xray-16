@@ -19,7 +19,9 @@
 
 #include <SDL.h>
 
-#if __has_include(".GitInfo.hpp")
+// CMake supplies the current revision. A header left by another build
+// system may describe a different branch in the same working tree.
+#if !defined(GIT_INFO_CURRENT_COMMIT) && !defined(GIT_INFO_CURRENT_BRANCH) && __has_include(".GitInfo.hpp")
 #include ".GitInfo.hpp"
 #endif
 

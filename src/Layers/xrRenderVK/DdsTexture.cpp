@@ -308,6 +308,9 @@ bool decode_legacy_pixels(const uint8_t* bytes, size_t size, uint32_t width,
         std::max(std::max(width>>first_mip,height>>first_mip), volume ? depth>>first_mip : 1u) > maximum_dimension)
         ++first_mip;
     DdsTexture decoded;
+    decoded.source_width = width;
+    decoded.source_height = height;
+    decoded.first_mip = first_mip;
     decoded.format = VK_FORMAT_R8G8B8A8_UNORM;
     decoded.extent = {std::max(1u,width>>first_mip),std::max(1u,height>>first_mip),
         volume ? std::max(1u, depth >> first_mip) : 1u};
@@ -531,6 +534,9 @@ bool decode_dds(const void* data, size_t size, bool bc_supported, DdsTexture& re
     }
 
     DdsTexture decoded;
+    decoded.source_width = width;
+    decoded.source_height = height;
+    decoded.first_mip = first_mip;
     decoded.format = format;
     decoded.extent = { output_width, output_height, output_depth };
     decoded.mip_levels = output_mips;

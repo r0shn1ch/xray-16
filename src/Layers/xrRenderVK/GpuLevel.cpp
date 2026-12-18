@@ -1,5 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "GpuLevel.h"
+#include "VisibilityTerrain.h"
+#include "MaterialTextureRequests.h"
 #include "ObjectVelocityPass.h"
 #include "TangentBasis.h"
 #include "DetailInstance.h"
@@ -9,13 +11,14 @@
 #include "VulkanSettings.h"
 #include "VsmPageRender.h"
 #include "PackedLevelGeometry.h"
-#include "ClusterLodSelection.h"
 #include "LevelVisibility.h"
+#include "ReceiverBounds.h"
 #include "VulkanVisual.h"
 #include "SpecialVisuals.h"
 #include "SlidingWindows.h"
 #include "ModelTessellation.h"
 #include "ShadowStability.h"
+#include "DetailShadowCells.h"
 #include "xrEngine/device.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
@@ -26,12 +29,12 @@
 #include "xrMaterialSystem/GameMtlLib.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <charconv>
 #include <limits>
 #include <unordered_set>
 #if defined(XR_PLATFORM_ANDROID)
@@ -150,13 +153,6 @@ float lod_billboard_alpha(const LevelVisual& visual, VkExtent2D extent, float fo
     return std::clamp((near_area - screen_area) / (near_area - far_area), 0.f, 1.f);
 }
 
-ClusterLodSelection select_cluster_lod(const ClusterLodData& lod_data,
-    const FrameRecordingContext& frame, const float (&mvp)[16], const Fvector& camera, float fov)
-{
-    const std::array<float, 3> camera_position{camera.x, camera.y, camera.z};
-    return select_cluster_lod(lod_data, frame.extent, mvp, nullptr, camera_position, fov);
-}
-
 FrameRecordingContext::ShadowLodView shadow_lod_view(const FrameRecordingContext& frame)
 {
     return frame.shadow_lod_view.value_or(FrameRecordingContext::ShadowLodView{
@@ -185,14 +181,14 @@ bool GpuLevel::visibility_geometry(uint32_t batch_index, VkDescriptorBufferInfo&
     if (batch_index >= geometry_batches_.size())
         return false;
     const auto& batch = geometry_batches_[batch_index];
-    if (!batch.vertices.handle() || !batch.cluster_indices.handle())
+    if (!batch.vertices.handle() || !batch.indices.handle())
         return false;
     vertices = {batch.vertices.handle(), 0, batch.vertices.size()};
-    indices = {batch.cluster_indices.handle(), 0, batch.cluster_indices.size()};
+    indices = {batch.indices.handle(), 0, batch.indices.size()};
     return true;
 }
 
-void GpuLevel::mark_visibility_draws(uint32_t index, float lod, uint32_t* words, size_t word_count) const
+void GpuLevel::mark_visibility_draws(uint32_t index, VisibilitySelection& selection) const
 {
     if (index >= visuals_.size())
         return;
@@ -200,30 +196,13 @@ void GpuLevel::mark_visibility_draws(uint32_t index, float lod, uint32_t* words,
     if (visual.type == 6)
         return;
     for (uint32_t child : visual.children)
-    {
-        if (child >= visuals_.size())
-            continue;
-        const auto& bounds = visuals_[child].bounds;
-        const float dx = bounds[6] - Device.vCameraPosition.x;
-        const float dy = bounds[7] - Device.vCameraPosition.y;
-        const float dz = bounds[8] - Device.vCameraPosition.z;
-        mark_visibility_draws(child, lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz), words, word_count);
-    }
+        mark_visibility_draws(child, selection);
     if (visual.mesh < 0 || size_t(visual.mesh) >= meshes_.size())
         return;
     const auto& mesh = meshes_[visual.mesh];
-    const size_t window_index = select_slide_window_index(mesh.windows, lod);
-    const auto* window = window_index < mesh.cluster_lod_windows.size() ? &mesh.cluster_lod_windows[window_index] : nullptr;
-    if (!(window ? window->visibility_rasterizable : mesh.visibility_rasterizable))
+    if (!mesh.visibility_rasterizable)
         return;
-    const uint32_t first_draw = window ? window->first_draw_command : mesh.cluster_first_draw_command;
-    const uint32_t count = window ? window->cull_cluster_count : mesh.cluster_cull_cluster_count;
-    for (uint32_t i = 0; i < count; ++i)
-    {
-        const auto draw = first_draw + i;
-        if (draw / 32 < word_count)
-            words[draw / 32] |= 1u << (draw % 32);
-    }
+    selection.select(mesh.visibility_first, mesh.visibility_count);
 }
 
 bool GpuLevel::build_ray_scene(VkQueue queue, const AccelerationStructureDispatch& dispatch,
@@ -314,7 +293,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     prepared.roots_ = std::move(models.roots);
     prepared.sectors_ = std::move(models.sectors);
     prepared.portals_ = std::move(models.portals);
-    prepared.meshes_.reserve(models.models.size());
     const auto upload_start = std::chrono::steady_clock::now();
     std::chrono::steady_clock::duration material_time{}, pipeline_time{};
     size_t uploaded_models = 0;
@@ -382,10 +360,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                                  VK_BUFFER_USAGE_INDEX_BUFFER_BIT, batch.compact_indices))
                 return false;
         }
-        if (!packing.cluster_indices.empty() &&
-            !upload_geometry(packing.cluster_indices.data(), packing.cluster_indices.size() * sizeof(uint32_t),
-                             VK_BUFFER_USAGE_INDEX_BUFFER_BIT | geometry_storage, batch.cluster_indices))
-            return false;
         RayGeometryBatch ray_batch;
         std::vector<TextureMatrixSet> ray_matrices;
         if (get_buffer_address)
@@ -558,7 +532,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         const VkBuffer vertices = batch.vertices.handle();
         const VkBuffer indices = batch.indices.handle();
         const VkBuffer compact_indices = batch.compact_indices.handle();
-        const VkBuffer cluster_indices = batch.cluster_indices.handle();
         const auto batch_index = static_cast<uint32_t>(prepared.geometry_batches_.size());
         prepared.geometry_batches_.push_back(std::move(batch));
         prepared.ray_batches_.push_back(std::move(ray_batch));
@@ -568,17 +541,17 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh->geometry_batch = batch_index;
             mesh->packed_vertices = vertices;
             mesh->packed_indices = mesh->index_type == VK_INDEX_TYPE_UINT16 ? compact_indices : indices;
-            if (mesh->has_cluster_lod())
-                mesh->packed_cluster_indices = cluster_indices;
         }
         awaiting_batch.clear();
         packing.reset();
         return true;
     };
+    const bool visibility_enabled = Core.Params && std::strstr(Core.Params, "-vk-visibility-buffer") &&
+        pass.supports_multi_draw_indirect() && get_device_proc && max_storage_buffer_range;
     const auto append_geometry = [&](const LevelModel& model, Mesh& mesh) -> bool {
         // Ray hit shaders read the original uint32 indices using device addresses.
-        const bool compact = !get_buffer_address && PackedLevelGeometry::fits_compact_indices(model);
-        if (packing.would_flush(model, mesh.cluster_index_count(), compact) && !flush_geometry())
+        const bool compact = !visibility_enabled && !get_buffer_address && PackedLevelGeometry::fits_compact_indices(model);
+        if (packing.would_flush(model, compact) && !flush_geometry())
             return false;
         if (!packing.append(model, mesh.first_vertex, mesh.first_index, error, compact))
             return false;
@@ -588,185 +561,25 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.sun_shadow_bounds = sun_shadow_index_bounds(model);
         return true;
     };
-    const auto upload_mesh = [&](LevelModel &model, Mesh &mesh) -> bool {
-        if (prepared.pending_.size() >= 128 && !wait_for_buffer_uploads(device, pool, upload, prepared.pending_))
-        {
-            error = "Vulkan level geometry upload batch did not complete";
-            return false;
-        }
-        if (model.material >= models.materials.size() || model.vertices.empty() || model.indices.empty() ||
-            model.indices.size() > std::numeric_limits<uint32_t>::max())
-        {
-            error = "invalid or empty Vulkan level model";
-            return false;
-        }
-        const auto &material = models.materials[model.material];
-        mesh.material_id = model.material;
-        mesh.shader = material.shader;
-        const auto tessellate = [&]() -> bool
-        {
-            if (mesh.tree_wave && (mesh.lightmapped || !pack_tree_wind_attributes(model)))
-            {
-                error = "tree wind requires unused lightmap coordinates and matching rigidity values";
-                return false;
-            }
-            if (mesh.wallmark_multiply || mesh.wallmark_blend)
-                offset_level_wallmark(model);
-            if (model.lod_pairs) return true;
-            if (!mesh.tessellation)
-            {
-                prepare_tangent_basis(model.vertices, model.indices);
-                return true;
-            }
-            const HeightField *height = nullptr;
-            if (mesh.tessellation & 2)
-            {
-                if (mesh.bump_mode < 2 || mesh.bump_texture.empty())
-                {
-                    error = "level HM tessellation requires a bump auxiliary texture";
-                    return false;
-                }
-                if (!textures.height_field(mesh.bump_texture + "#", height, error))
-                    return false;
-            }
-            if (!tessellate_level(model, mesh.tessellation, height, mesh.bump_height, error))
-                return false;
-            prepare_tangent_basis(model.vertices, model.indices);
-            return true;
-        };
-        const auto prepare_cluster_lod = [&]() {
-            if (!Core.Params || !std::strstr(Core.Params, "-vk-cluster-dag"))
-                return;
-            const LevelClusterLodEligibility eligibility{model.lod_pairs, mesh.tree,
-                mesh.tree && !mesh.tree_wave, mesh.water, mesh.glass,
-                mesh.lod_atlas, mesh.depth_proxy,
-                mesh.wallmark_multiply, mesh.wallmark_blend, mesh.mode, &mesh.pass_graph};
-            if (!supports_level_cluster_lod(eligibility))
-                return;
-            std::string cluster_error;
-            if (model.windows.empty())
-            {
-                if (!build_cluster_lod(model, mesh.cluster_lod, cluster_error))
-                {
-                    Msg("! [renderer-vulkan] cluster DAG bake skipped material=%u vertices=%zu indices=%zu: %s",
-                        mesh.material_id, model.vertices.size(), model.indices.size(), cluster_error.c_str());
-                    return;
-                }
-            }
-            else
-            {
-                mesh.cluster_lod_windows.reserve(model.windows.size());
-                for (const SlideWindow& source_window : model.windows)
-                {
-                    SlideWindow cluster_window = source_window;
-                    // Tessellation replaces the progressive vertex stream with
-                    // per-triangle vertices; the authored active-vertex limit
-                    // no longer describes the tessellated indices.
-                    if (mesh.tessellation)
-                        cluster_window.vertex_count = 0;
-                    Mesh::ClusterWindow window;
-                    if (!build_cluster_lod(model, cluster_window, window.data, cluster_error) ||
-                        (source_window.index_count && window.data.indices.empty()))
-                    {
-                        if (cluster_error.empty())
-                            cluster_error = "progressive level window produced no cluster indices";
-                        mesh.cluster_lod_windows.clear();
-                        Msg("! [renderer-vulkan] cluster DAG window bake skipped material=%u: %s",
-                            mesh.material_id, cluster_error.c_str());
-                        return;
-                    }
-                    mesh.cluster_lod_windows.push_back(std::move(window));
-                }
-            }
-            mesh.cluster_index_bytes = mesh.cluster_index_count() * sizeof(uint32_t);
-        };
-        const auto append_cluster_indices = [&]() -> bool {
-            if (!mesh.cluster_lod_windows.empty())
-            {
-                for (Mesh::ClusterWindow& window : mesh.cluster_lod_windows)
-                {
-                    if (!append_packed_cluster_indices(packing.cluster_indices, window.data,
-                            window.first_index, window.index_count, error))
-                        return false;
-                }
-                return true;
-            }
-            uint32_t index_count = 0;
-            if (!append_packed_cluster_indices(packing.cluster_indices, mesh.cluster_lod,
-                    mesh.cluster_first_index, index_count, error))
-                return false;
-            return true;
-        };
-        const uint32_t material_key = uint32_t(model.material) |
-            (uint32_t(model.lod_pairs) << 16) | (uint32_t(model.tree) << 17);
-        if (const auto cached = material_cache.find(material_key); cached != material_cache.end())
-        {
-            const Mesh &source = *cached->second;
-            if (source.lightmapped && !model.lightmap_uv)
-            {
-                error = "level lightmap material has no TEXCOORD1: " + material.textures;
-                return false;
-            }
-            mesh.material = source.material;
-            mesh.mode = source.mode;
-            mesh.secondary_opaque = source.secondary_opaque;
-            mesh.priority = source.priority;
-            mesh.alpha_ref = source.alpha_ref;
-            mesh.wallmark_multiply = source.wallmark_multiply;
-            mesh.wallmark_blend = source.wallmark_blend;
-            mesh.glow_alpha_add = source.glow_alpha_add;
-            mesh.emissive = source.emissive;
-            mesh.fog = source.fog;
-            mesh.lightmapped = source.lightmapped;
-            mesh.lightmap_texture_name = source.lightmap_texture_name;
-            mesh.lod_atlas = source.lod_atlas;
-            mesh.terrain = source.terrain;
-            mesh.surface = source.surface;
-            mesh.visibility_material_supported = source.visibility_material_supported;
-            mesh.visibility_clamp = source.visibility_clamp;
-            mesh.visibility_cubemap = source.visibility_cubemap;
-            mesh.visibility_material_class = source.visibility_material_class;
-            mesh.single_detail = source.single_detail;
-            mesh.environment = source.environment;
-            mesh.laemb = source.laemb;
-            mesh.environment_constant = source.environment_constant;
-            mesh.pass_graph = source.pass_graph;
-            mesh.constant_waveforms = source.constant_waveforms;
-            mesh.matrices = source.matrices;
-            mesh.tessellation = source.tessellation;
-            mesh.bump_texture = source.bump_texture;
-            mesh.visibility_external_normal = source.visibility_external_normal;
-            mesh.visibility_detail_texture = source.visibility_detail_texture;
-            mesh.visibility_detail_bump = source.visibility_detail_bump;
-            mesh.visibility_detail_mode = source.visibility_detail_mode;
-            mesh.pbr_texture = source.pbr_texture;
-            mesh.metallic_texture = source.metallic_texture;
-            mesh.roughness_texture = source.roughness_texture;
-            mesh.ao_texture = source.ao_texture;
-            mesh.parallax_texture = source.parallax_texture;
-            mesh.ray_normal_texture = source.ray_normal_texture;
-            mesh.terrain_ray_layers = source.terrain_ray_layers;
-            mesh.bump_mode = source.bump_mode;
-            mesh.bump_height = source.bump_height;
-            mesh.terrain_scale = source.terrain_scale;
-            mesh.water = source.water;
-            mesh.glass = source.glass;
-            mesh.tree = model.tree;
-            mesh.tree_wave = source.tree_wave;
-            prepared.has_water_ |= mesh.water;
-            if (!tessellate())
-                return false;
-            prepare_cluster_lod();
-            if (!append_geometry(model, mesh))
-                return false;
-            if (!append_cluster_indices())
-                return false;
-            awaiting_batch.push_back(&mesh);
-            mesh.vertex_bytes = model.vertices.size() * sizeof(LevelVertex);
-            mesh.index_count = static_cast<uint32_t>(model.indices.size());
-            mesh.windows = model.windows;
-            return true;
-        }
+    struct MaterialPlan
+    {
+        std::string diffuse, lightmap, detail, environment;
+        TerrainMaterialTextures terrain;
+        SurfaceParameters surface{};
+        std::array<std::string, SurfaceMaterialTextureCount> names;
+        uint32_t terrain_flags{}, surface_flags{};
+        bool clamp{}, atlas{};
+    };
+    MaterialTextureRequests requests;
+    std::unordered_map<uint32_t, MaterialPlan> plans;
+    const auto variant_key = [](const LevelModel& model) {
+        return uint32_t(model.material) | (uint32_t(model.lod_pairs) << 16) | (uint32_t(model.tree) << 17);
+    };
+    constexpr const char* terrain_fragment = "vk\\level_terrain.ps";
+    constexpr const char* legacy_terrain_fragment = "vk\\level_terrain_legacy.ps";
+    constexpr const char* flat_base_terrain = "vk\\level_terrain_no_base_bump.ps";
+    const auto describe_material = [&](const LevelModel& model, Mesh& mesh, MaterialPlan& plan) -> bool {
+        const auto& material = models.materials[model.material];
         const auto material_start = std::chrono::steady_clock::now();
         SurfaceMode mode;
         int blend_mode = -1;
@@ -899,14 +712,22 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.pass_graph.passes[0].fragment = "vk\\wallmark_blended.ps";
         mesh.tree_wave = model.tree && definition.class_name == "D_TREE  " && !definition.object_lod;
         if (mesh.tree_wave) mesh.pass_graph.passes[0].vertex = "vk\\level_tree_w.vs";
-        constexpr const char* terrain_fragment = "vk\\level_terrain.ps";
-        constexpr const char* legacy_terrain_fragment = "vk\\level_terrain_legacy.ps";
         if (mesh.terrain)
             mesh.terrain_scale = metadata.scale;
         if (mesh.single_detail)
             mesh.terrain_scale = metadata.scale;
+        std::string water_normal;
+        if (mesh.water && !mesh.glass)
+        {
+            water_normal = metadata.external_normal_texture;
+            string_path path;
+            // The stock water blender shares this normal map across its surface materials.
+            constexpr pcstr stock_water_normal = "water\\water_normal";
+            if (water_normal.empty() && FS.exist(path, "$game_textures$", stock_water_normal, ".dds"))
+                water_normal = stock_water_normal;
+        }
         const bool surface_roles = !model.lod_pairs && definition.role != MaterialDefinition::Role::Lod &&
-            (metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
+            (!water_normal.empty() || metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
              metadata.material != 1 || metadata.material_weight != 0.f || mesh.terrain ||
              (!mesh.pbr_texture.empty() || !mesh.metallic_texture.empty() ||
               !mesh.roughness_texture.empty() || !mesh.ao_texture.empty() ||
@@ -917,12 +738,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             (surface_roles || (!mesh.lightmapped && !mesh.single_detail && !mesh.terrain && !mesh.environment));
         mesh.visibility_material_supported = true;
         mesh.visibility_material_class = std::clamp((float(metadata.material) + metadata.material_weight) / 3.f, 0.f, 1.f);
-        bool surface_ready = false;
         uint32_t terrain_map_flags = 0u;
         uint32_t surface_map_flags = 0u;
         if (surface_roles)
         {
-            std::array<std::string, SurfaceMaterialTextureCount> names;
+            auto& names = plan.names;
             names.fill(diffuse);
             names[1] = lightmap.empty() ? diffuse : lightmap;
             if (mesh.environment)
@@ -991,6 +811,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             if (!metadata.external_normal_texture.empty())
                 names[15] = metadata.external_normal_texture;
             surface_map_flags = metadata.external_normal_texture.empty() ? 0u : SurfaceMapExternalNormal;
+            if (!water_normal.empty())
+            {
+                names[15] = water_normal;
+                surface_map_flags |= SurfaceMapExternalNormal;
+            }
             if (!mesh.terrain)
             {
                 if (!metadata.parallax_texture.empty())
@@ -1019,7 +844,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     surface_map_flags |= SurfaceMapAo;
                 }
             }
-            SurfaceParameters surface;
+            auto& surface = plan.surface;
             surface.bump_mode = float(metadata.bump_mode >= 2 ? metadata.bump_mode : 0);
             surface.external_normal = float(surface_map_flags);
             surface.material = float(metadata.material);
@@ -1035,7 +860,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 // map needs the full terrain shader.
                 auto& fragment = mesh.pass_graph.passes[0].fragment;
                 if ((terrain_map_flags & ~0xFu) == 0 && fragment == terrain_fragment)
-                    fragment = legacy_terrain_fragment;
+                    fragment = pass.compact_materials() && metadata.bump_mode < 2 ?
+                        flat_base_terrain : legacy_terrain_fragment;
             }
             if (metadata.normal && (mesh.single_detail || mesh.environment))
             {
@@ -1054,22 +880,211 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     mesh.visibility_detail_mode = metadata.diffuse ? 2u : 1u;
                 }
             }
-            surface_ready =
-                textures.surface_material(names, surface, pass, mesh.material, error, mesh.environment && !mesh.laemb,
-                                          definition.class_name == "S_SET   " && definition.pass.clamp);
+            requests.surface(names, surface);
         }
+        plan.diffuse = diffuse;
+        plan.lightmap = lightmap;
+        plan.detail = detail_texture;
+        plan.environment = definition.environment_texture;
+        plan.terrain = terrain;
+        plan.clamp = definition.class_name == "S_SET   " && definition.pass.clamp;
+        plan.atlas = definition.role == MaterialDefinition::Role::Lod;
+        plan.terrain_flags = terrain_map_flags;
+        plan.surface_flags = surface_map_flags;
+        mesh.mode = mode;
+        if (model.lod_pairs)
+        {
+            requests.add(diffuse, true);
+            requests.add(diffuse + "_nm", true);
+        }
+        if (!surface_roles)
+        {
+            requests.add(diffuse, plan.atlas && lightmap.empty() && !mesh.single_detail && !mesh.environment);
+            requests.add(lightmap);
+            if (mesh.single_detail) requests.add(detail_texture);
+            if (mesh.environment) requests.add(plan.environment);
+        }
+        material_time += std::chrono::steady_clock::now() - material_start;
+        return true;
+    };
+    prepared.meshes_.resize(models.models.size());
+    for (size_t index = 0; index < models.models.size(); ++index)
+    {
+        const auto& model = models.models[index];
+        if (model.material >= models.materials.size())
+        {
+            error = "invalid Vulkan level material index";
+            return false;
+        }
+        auto [it, first] = plans.try_emplace(variant_key(model));
+        if (first && !describe_material(model, prepared.meshes_[index], it->second))
+            return false;
+    }
+    for (const DetailPrototype& prototype : details.prototypes)
+    {
+        GameTextureFactory::DetailMetadata metadata;
+        if (!textures.texture_detail_metadata(prototype.texture, metadata, error))
+            return false;
+        requests.add(prototype.texture);
+        if (metadata.diffuse)
+            requests.add(metadata.texture);
+        if (metadata.bump_mode >= 2)
+        {
+            requests.add(metadata.bump_texture);
+            requests.add(metadata.bump_texture + "#");
+        }
+        if (metadata.normal)
+        {
+            GameTextureFactory::DetailMetadata detail;
+            if (!textures.texture_detail_metadata(metadata.texture, detail, error))
+                return false;
+            const auto bump = detail.bump_mode >= 2 ? detail.bump_texture : metadata.texture + "_bump";
+            requests.add(bump);
+            requests.add(bump + "#");
+        }
+        for (const auto* map : {&metadata.external_normal_texture, &metadata.parallax_texture,
+                &metadata.pbr_texture, &metadata.metallic_texture, &metadata.roughness_texture, &metadata.ao_texture})
+            requests.add(*map, false, true);
+    }
+    if (vulkan_detailed_diagnostics())
+        Msg("[renderer-vulkan] level.texture requests=%zu variants=%zu", requests.items().size(), plans.size());
+    textures.begin_level_requests(requests);
+    struct LevelRequestScope
+    {
+        GameTextureFactory& factory;
+        ~LevelRequestScope() { factory.end_level_requests(); }
+    } request_scope{textures};
+    const auto upload_mesh = [&](LevelModel &model, Mesh &mesh) -> bool {
+        if (prepared.pending_.size() >= 128 && !wait_for_buffer_uploads(device, pool, upload, prepared.pending_))
+        {
+            error = "Vulkan level geometry upload batch did not complete";
+            return false;
+        }
+        if (model.material >= models.materials.size() || model.vertices.empty() || model.indices.empty() ||
+            model.indices.size() > std::numeric_limits<uint32_t>::max())
+        {
+            error = "invalid or empty Vulkan level model";
+            return false;
+        }
+        const auto &material = models.materials[model.material];
+        mesh.material_id = model.material;
+        mesh.shader = material.shader;
+        const auto tessellate = [&]() -> bool
+        {
+            if (mesh.tree_wave && (mesh.lightmapped || !pack_tree_wind_attributes(model)))
+            {
+                error = "tree wind requires unused lightmap coordinates and matching rigidity values";
+                return false;
+            }
+            if (mesh.wallmark_multiply || mesh.wallmark_blend)
+                offset_level_wallmark(model);
+            if (model.lod_pairs) return true;
+            if (!mesh.tessellation)
+            {
+                prepare_tangent_basis(model.vertices, model.indices);
+                return true;
+            }
+            const HeightField *height = nullptr;
+            if (mesh.tessellation & 2)
+            {
+                if (mesh.bump_mode < 2 || mesh.bump_texture.empty())
+                {
+                    error = "level HM tessellation requires a bump auxiliary texture";
+                    return false;
+                }
+                if (!textures.height_field(mesh.bump_texture + "#", height, error))
+                    return false;
+            }
+            if (!tessellate_level(model, mesh.tessellation, height, mesh.bump_height, error))
+                return false;
+            prepare_tangent_basis(model.vertices, model.indices);
+            return true;
+        };
+        const uint32_t material_key = variant_key(model);
+        if (const auto cached = material_cache.find(material_key); cached != material_cache.end())
+        {
+            const Mesh &source = *cached->second;
+            if (source.lightmapped && !source.terrain && !model.lightmap_uv)
+            {
+                error = "level lightmap material has no TEXCOORD1: " + material.textures;
+                return false;
+            }
+            mesh.material = source.material;
+            mesh.mode = source.mode;
+            mesh.secondary_opaque = source.secondary_opaque;
+            mesh.priority = source.priority;
+            mesh.alpha_ref = source.alpha_ref;
+            mesh.wallmark_multiply = source.wallmark_multiply;
+            mesh.wallmark_blend = source.wallmark_blend;
+            mesh.glow_alpha_add = source.glow_alpha_add;
+            mesh.emissive = source.emissive;
+            mesh.fog = source.fog;
+            mesh.lightmapped = source.lightmapped;
+            mesh.lightmap_texture_name = source.lightmap_texture_name;
+            mesh.lod_atlas = source.lod_atlas;
+            mesh.terrain = source.terrain;
+            mesh.surface = source.surface;
+            mesh.visibility_material_supported = source.visibility_material_supported;
+            mesh.visibility_clamp = source.visibility_clamp;
+            mesh.visibility_cubemap = source.visibility_cubemap;
+            mesh.visibility_material_class = source.visibility_material_class;
+            mesh.single_detail = source.single_detail;
+            mesh.environment = source.environment;
+            mesh.laemb = source.laemb;
+            mesh.environment_constant = source.environment_constant;
+            mesh.pass_graph = source.pass_graph;
+            mesh.constant_waveforms = source.constant_waveforms;
+            mesh.matrices = source.matrices;
+            mesh.tessellation = source.tessellation;
+            mesh.bump_texture = source.bump_texture;
+            mesh.visibility_external_normal = source.visibility_external_normal;
+            mesh.visibility_detail_texture = source.visibility_detail_texture;
+            mesh.visibility_detail_bump = source.visibility_detail_bump;
+            mesh.visibility_detail_mode = source.visibility_detail_mode;
+            mesh.pbr_texture = source.pbr_texture;
+            mesh.metallic_texture = source.metallic_texture;
+            mesh.roughness_texture = source.roughness_texture;
+            mesh.ao_texture = source.ao_texture;
+            mesh.parallax_texture = source.parallax_texture;
+            mesh.ray_normal_texture = source.ray_normal_texture;
+            mesh.terrain_ray_layers = source.terrain_ray_layers;
+            mesh.bump_mode = source.bump_mode;
+            mesh.bump_height = source.bump_height;
+            mesh.terrain_scale = source.terrain_scale;
+            mesh.water = source.water;
+            mesh.glass = source.glass;
+            mesh.tree = model.tree;
+            mesh.tree_wave = source.tree_wave;
+            prepared.has_water_ |= mesh.water;
+            if (!tessellate())
+                return false;
+            if (!append_geometry(model, mesh))
+                return false;
+            awaiting_batch.push_back(&mesh);
+            mesh.vertex_bytes = model.vertices.size() * sizeof(LevelVertex);
+            mesh.index_count = static_cast<uint32_t>(model.indices.size());
+            mesh.windows = model.windows;
+            return true;
+        }
+        const auto material_start = std::chrono::steady_clock::now();
+        const auto& plan = plans.at(material_key);
+        const auto& diffuse = plan.diffuse;
+        const auto& lightmap = plan.lightmap;
+        const auto mode = mesh.mode;
+        const auto surface_map_flags = plan.surface_flags;
+        const auto terrain_map_flags = plan.terrain_flags;
         if (model.lod_pairs && textures.lightmapped_material(diffuse, diffuse + "_nm", pass, mesh.material, error, true))
             mesh.lod_atlas = true;
         const bool material_ready = mesh.lod_atlas ||
-            (surface_roles        ? surface_ready
-            : mesh.terrain       ? textures.terrain_material(diffuse, lightmap, terrain, pass, mesh.material, error)
+            (mesh.surface ? textures.surface_material(plan.names, plan.surface, pass, mesh.material, error,
+                                mesh.environment && !mesh.laemb, plan.clamp)
+            : mesh.terrain       ? textures.terrain_material(diffuse, lightmap, plan.terrain, pass, mesh.material, error)
             : mesh.single_detail ? textures.detail_material(diffuse, lightmap.empty() ? diffuse : lightmap,
-                                                            detail_texture, pass, mesh.material, error)
-            : mesh.environment   ? textures.environment_material(diffuse, lightmap, definition.environment_texture,
+                                                            plan.detail, pass, mesh.material, error)
+            : mesh.environment   ? textures.environment_material(diffuse, lightmap, plan.environment,
                                                                  !mesh.laemb, pass, mesh.material, error)
             : lightmap.empty()   ? textures.material(material.textures, pass, mesh.material, error,
-                                                     definition.class_name == "S_SET   " && definition.pass.clamp,
-                                                     definition.role == MaterialDefinition::Role::Lod)
+                                                     plan.clamp, plan.atlas)
                                  : textures.lightmapped_material(diffuse, lightmap, pass, mesh.material, error));
         if (!material_ready)
         {
@@ -1077,6 +1092,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     "' textures='" + material.textures + "': " + error;
             return false;
         }
+        if (mode == SurfaceMode::AlphaTest || mesh.lod_atlas || plan.atlas)
+            textures.pin_material(mesh.material);
         mesh.owns_material = true;
         for (uint8_t index = 0; index < mesh.pass_graph.count; ++index)
         {
@@ -1096,6 +1113,12 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             if (!pipeline_ready)
                 pipeline_ready = pass.request_game_pipeline(node.vertex, node.fragment, mode, false, false,
                     error, node.shader_defines, &node.shader_variant_hash);
+            if (!pipeline_ready && node.fragment == flat_base_terrain)
+            {
+                node.fragment = legacy_terrain_fragment;
+                pipeline_ready = pass.request_game_pipeline(node.vertex, node.fragment, mode, false, false,
+                    error, node.shader_defines, &node.shader_variant_hash);
+            }
             if (!pipeline_ready && node.fragment == legacy_terrain_fragment)
             {
                 node.fragment = terrain_fragment;
@@ -1110,6 +1133,13 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 return false;
             }
         }
+        if (mesh.terrain)
+        {
+            static_assert(VisibilityTerrain::Slots == SurfaceMaterialTextureCount);
+            const auto layout = visibility_terrain(mesh.pass_graph, terrain_map_flags, mesh.bump_mode >= 2,
+                (surface_map_flags & SurfaceMapExternalNormal) != 0, mesh.terrain_scale);
+            mesh.visibility_material_supported = mesh.surface && !lightmap.empty() && layout.complete(plan.names);
+        }
         if (mesh.terrain && vulkan_detailed_diagnostics())
             Msg("[renderer-vulkan] terrain.material id=%u maps=0x%x shader='%s'", model.material,
                 terrain_map_flags, mesh.pass_graph.passes[0].fragment.c_str());
@@ -1118,19 +1148,19 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         mesh.tree = model.tree;
         if (!tessellate())
             return false;
-        prepare_cluster_lod();
         if (!append_geometry(model, mesh))
         {
             error = "level material id=" + std::to_string(model.material) + " geometry batch upload: " + error;
             return false;
         }
-        if (!append_cluster_indices())
-            return false;
         awaiting_batch.push_back(&mesh);
         mesh.vertex_bytes = model.vertices.size() * sizeof(LevelVertex);
         mesh.index_count = static_cast<uint32_t>(model.indices.size());
         mesh.windows = model.windows;
         material_cache.emplace(material_key, &mesh);
+        // The visibility table uses the exact names selected for the ordinary pass.
+        if (!mesh.terrain || !mesh.visibility_material_supported || model.tree || model.lod_pairs)
+            plans.erase(material_key);
         return true;
     };
     size_t released_cpu_bytes = 0;
@@ -1153,12 +1183,21 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                            std::chrono::steady_clock::now() - upload_start)
                                            .count()));
-        prepared.meshes_.emplace_back();
-        Mesh &mesh = prepared.meshes_.back();
+        Mesh &mesh = prepared.meshes_[uploaded_models];
         if (!upload_mesh(model, mesh))
         {
             describe_upload_failure(model, uploaded_models, "regular");
             return false;
+        }
+        if (mesh.water && !mesh.glass)
+        {
+            for (size_t i = 0; i + 2 < model.indices.size(); i += 3)
+            {
+                const auto* triangle = model.indices.data() + i;
+                if (std::max({triangle[0], triangle[1], triangle[2]}) < model.vertices.size())
+                    prepared.water_surface_.add(model.vertices[triangle[0]].position,
+                        model.vertices[triangle[1]].position, model.vertices[triangle[2]].position);
+            }
         }
         if (mesh.tree_wave)
             for (const auto& vertex : model.vertices)
@@ -1179,82 +1218,22 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             fast.alpha_ref = mesh.alpha_ref;
             fast.windows = model.fast->windows;
             fast.depth_proxy = true;
-            if (Core.Params && std::strstr(Core.Params, "-vk-cluster-dag"))
-            {
-                std::string cluster_error;
-                bool cluster_valid = true;
-                if (model.fast->windows.empty())
-                    cluster_valid = build_cluster_lod(*model.fast, fast.cluster_lod, cluster_error);
-                else
-                {
-                    fast.cluster_lod_windows.reserve(model.fast->windows.size());
-                    for (const SlideWindow& source_window : model.fast->windows)
-                    {
-                        Mesh::ClusterWindow window;
-                        if (!build_cluster_lod(*model.fast, source_window, window.data, cluster_error) ||
-                            (source_window.index_count && window.data.indices.empty()))
-                        {
-                            if (cluster_error.empty())
-                                cluster_error = "progressive depth proxy produced no cluster indices";
-                            cluster_valid = false;
-                            break;
-                        }
-                        fast.cluster_lod_windows.push_back(std::move(window));
-                    }
-                }
-                if (!cluster_valid)
-                {
-                    fast.cluster_lod = {};
-                    fast.cluster_lod_windows.clear();
-                    Msg("! [renderer-vulkan] depth-proxy cluster bake skipped material=%u: %s",
-                        mesh.material_id, cluster_error.c_str());
-                }
-                else
-                {
-                    const size_t cluster_index_count = fast.cluster_index_count();
-                    if (cluster_index_count > std::numeric_limits<size_t>::max() / sizeof(uint32_t))
-                    {
-                        fast.cluster_lod = {};
-                        fast.cluster_lod_windows.clear();
-                        Msg("! [renderer-vulkan] depth-proxy cluster index size overflow material=%u",
-                            mesh.material_id);
-                    }
-                    else
-                        fast.cluster_index_bytes = cluster_index_count * sizeof(uint32_t);
-                }
-            }
             if (!append_geometry(*model.fast, fast))
             {
                 describe_upload_failure(*model.fast, uploaded_models, "fast level.geomX");
                 return false;
             }
-            if (!fast.cluster_lod_windows.empty())
-            {
-                for (Mesh::ClusterWindow& window : fast.cluster_lod_windows)
-                    if (!append_packed_cluster_indices(packing.cluster_indices, window.data,
-                            window.first_index, window.index_count, error))
-                        return false;
-            }
-            else if (!fast.cluster_lod.indices.empty())
-            {
-                uint32_t cluster_index_count = 0;
-                if (!append_packed_cluster_indices(packing.cluster_indices, fast.cluster_lod,
-                        fast.cluster_first_index, cluster_index_count, error))
-                    return false;
-            }
             fast.index_count = static_cast<uint32_t>(model.fast->indices.size());
             fast.vertex_bytes = model.fast->vertices.size() * sizeof(LevelVertex);
             awaiting_batch.push_back(&fast);
             released_cpu_bytes += model.fast->vertices.capacity() * sizeof(LevelVertex) +
-                                  model.fast->indices.capacity() * sizeof(uint32_t) +
-                                  fast.cluster_index_bytes;
+                                  model.fast->indices.capacity() * sizeof(uint32_t);
             model.fast.reset();
         }
         // The CPU batch now owns a copy. Release each decoded mesh while the
         // batch is assembled, before allocating its Vulkan buffers.
         released_cpu_bytes +=
-            model.vertices.capacity() * sizeof(LevelVertex) + model.indices.capacity() * sizeof(uint32_t) +
-            mesh.cluster_index_bytes;
+            model.vertices.capacity() * sizeof(LevelVertex) + model.indices.capacity() * sizeof(uint32_t);
         std::vector<LevelVertex>().swap(model.vertices);
         std::vector<uint32_t>().swap(model.indices);
         std::vector<SlideWindow>().swap(model.windows);
@@ -1266,174 +1245,58 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         error = "level geometry final batch upload: " + error;
         return false;
     }
-    uint64_t cluster_draw_count = 0;
-    for (Mesh& mesh : prepared.meshes_)
+    if (visibility_enabled)
     {
-        const auto reserve_commands = [&](size_t cluster_count, uint32_t& first_command) {
-            if (!cluster_count)
-                return true;
-            if (cluster_draw_count > std::numeric_limits<uint32_t>::max() ||
-                cluster_count > std::numeric_limits<uint32_t>::max() - cluster_draw_count)
-                return false;
-            first_command = static_cast<uint32_t>(cluster_draw_count);
-            cluster_draw_count += cluster_count;
-            return true;
-        };
-        if (!mesh.cluster_lod.groups.empty() && !mesh.cluster_lod.clusters.empty() &&
-            !reserve_commands(mesh.cluster_lod.clusters.size(), mesh.cluster_first_draw_command))
-        {
-            cluster_draw_count = 0;
-            break;
-        }
-        bool valid = true;
-        for (Mesh::ClusterWindow& window : mesh.cluster_lod_windows)
-        {
-            if (!window.data.groups.empty() && !window.data.clusters.empty() &&
-                !reserve_commands(window.data.clusters.size(), window.first_draw_command))
-            {
-                valid = false;
-                break;
-            }
-        }
-        if (valid && mesh.fast)
-        {
-            Mesh& fast = *mesh.fast;
-            if (!fast.cluster_lod.groups.empty() && !fast.cluster_lod.clusters.empty() &&
-                !reserve_commands(fast.cluster_lod.clusters.size(), fast.cluster_first_draw_command))
-                valid = false;
-            for (Mesh::ClusterWindow& window : fast.cluster_lod_windows)
-            {
-                if (!window.data.groups.empty() && !window.data.clusters.empty() &&
-                    !reserve_commands(window.data.clusters.size(), window.first_draw_command))
-                {
-                    valid = false;
-                    break;
-                }
-            }
-        }
-        if (!valid)
-        {
-            cluster_draw_count = 0;
-            break;
-        }
-    }
-    prepared.cluster_draw_command_count_ = static_cast<uint32_t>(cluster_draw_count);
-    if (cluster_draw_count && pass.supports_multi_draw_indirect() && get_device_proc && max_storage_buffer_range)
-    {
-        std::vector<ClusterCullGroup> cull_groups;
+        // Visibility IDs encode a bounded primitive number. Split the original
+        // index range at that boundary, without simplifying or copying triangles.
         std::vector<ClusterCullRecord> cull_clusters;
         std::vector<ClusterCullSpan> cull_spans;
-        bool metadata_valid = true;
-        const auto append_hierarchy = [&](const ClusterLodData& data, uint32_t command_first,
-            uint32_t first_index, int32_t vertex_offset, uint32_t& group_first, uint32_t& group_count,
-            uint32_t& cluster_first, uint32_t& cluster_count) -> bool
+        constexpr uint32_t indices_per_entry = visibility::TrianglesPerEntry * 3;
+        for (const auto& visual : prepared.visuals_)
         {
-            if (data.groups.empty() || data.clusters.empty())
-                return true;
-            if (data.groups.size() > std::numeric_limits<uint32_t>::max() ||
-                data.clusters.size() > std::numeric_limits<uint32_t>::max() ||
-                cull_groups.size() > std::numeric_limits<uint32_t>::max() - data.groups.size() ||
-                cull_clusters.size() > std::numeric_limits<uint32_t>::max() - data.clusters.size())
-                return false;
+            if (visual.mesh < 0 || size_t(visual.mesh) >= prepared.meshes_.size())
+                continue;
+            Mesh& mesh = prepared.meshes_[visual.mesh];
+            if (mesh.visibility_count || !mesh.windows.empty() || !mesh.index_count || mesh.index_count % 3 ||
+                mesh.index_type != VK_INDEX_TYPE_UINT32 || mesh.tree || mesh.water || mesh.glass ||
+                mesh.lod_atlas || mesh.depth_proxy || mesh.tessellation || mesh.secondary_opaque ||
+                mesh.wallmark_multiply || mesh.wallmark_blend || mesh.mode == SurfaceMode::Transparent ||
+                !supports_shared_geometry_passes(mesh.pass_graph))
+                continue;
+            const uint32_t count = 1 + (mesh.index_count - 1) / indices_per_entry;
+            if (count > visibility::EntryCountLimit - cull_clusters.size())
+                continue;
+            mesh.visibility_first = uint32_t(cull_clusters.size());
+            mesh.visibility_count = count;
             ClusterCullSpan span{};
-            span.group_first = static_cast<uint32_t>(cull_groups.size());
-            span.group_count = static_cast<uint32_t>(data.groups.size());
-            span.cluster_first = static_cast<uint32_t>(cull_clusters.size());
-            span.cluster_count = static_cast<uint32_t>(data.clusters.size());
-            span.command_first = command_first;
-            span.first_index = first_index;
-            span.vertex_offset = vertex_offset;
-            group_first = span.group_first;
-            group_count = span.group_count;
-            cluster_first = span.cluster_first;
-            cluster_count = span.cluster_count;
-
-            std::vector<int32_t> cluster_owners(data.clusters.size(), -1);
-            for (uint32_t group_index = 0; group_index < span.group_count; ++group_index)
-            {
-                const ClusterLodGroup& source = data.groups[group_index];
-                if (source.first_cluster > cluster_owners.size() ||
-                    source.cluster_count > cluster_owners.size() - source.first_cluster)
-                    return false;
-                ClusterCullGroup target{};
-                std::copy_n(source.center, 3, target.bounds);
-                target.bounds[3] = source.radius;
-                target.error = source.error;
-                cull_groups.push_back(target);
-                for (uint32_t i = 0; i < source.cluster_count; ++i)
-                    cluster_owners[source.first_cluster + i] = static_cast<int32_t>(group_index);
-            }
-            for (size_t i = 0; i < data.clusters.size(); ++i)
-            {
-                const ClusterLodCluster& source = data.clusters[i];
-                ClusterCullRecord target{};
-                std::copy_n(source.center, 3, target.bounds);
-                target.bounds[3] = source.radius;
-                target.refined_group = source.refined_group >= 0 &&
-                    size_t(source.refined_group) < span.group_count ? source.refined_group : -1;
-                target.owner_group = cluster_owners[i];
-                target.first_index = source.first_index;
-                target.index_count = source.index_count;
-                cull_clusters.push_back(target);
-            }
+            span.cluster_first = span.command_first = mesh.visibility_first;
+            span.cluster_count = count;
+            span.material_id = mesh.material_id;
+            span.opaque = mesh.mode == SurfaceMode::Opaque;
             cull_spans.push_back(span);
-            return true;
-        };
-        for (Mesh& mesh : prepared.meshes_)
-        {
-            if (!append_hierarchy(mesh.cluster_lod, mesh.cluster_first_draw_command,
-                    mesh.cluster_first_index, static_cast<int32_t>(mesh.first_vertex),
-                    mesh.cluster_cull_group_first, mesh.cluster_cull_group_count,
-                    mesh.cluster_cull_cluster_first, mesh.cluster_cull_cluster_count))
+            for (uint32_t i = 0; i < count; ++i)
             {
-                metadata_valid = false;
-                break;
+                ClusterCullRecord record{};
+                std::copy_n(&visual.bounds[6], 4, record.bounds);
+                record.index_base = mesh.first_index;
+                record.vertex_offset = static_cast<int32_t>(mesh.first_vertex);
+                record.first_index = i * indices_per_entry;
+                record.index_count = std::min(indices_per_entry, mesh.index_count - record.first_index);
+                cull_clusters.push_back(record);
             }
-            for (Mesh::ClusterWindow& window : mesh.cluster_lod_windows)
-            {
-                if (!append_hierarchy(window.data, window.first_draw_command, window.first_index,
-                        static_cast<int32_t>(mesh.first_vertex), window.cull_group_first,
-                        window.cull_group_count, window.cull_cluster_first, window.cull_cluster_count))
-                {
-                    metadata_valid = false;
-                    break;
-                }
-            }
-            if (metadata_valid && mesh.fast)
-            {
-                Mesh& fast = *mesh.fast;
-                if (!append_hierarchy(fast.cluster_lod, fast.cluster_first_draw_command,
-                        fast.cluster_first_index, static_cast<int32_t>(fast.first_vertex),
-                        fast.cluster_cull_group_first, fast.cluster_cull_group_count,
-                        fast.cluster_cull_cluster_first, fast.cluster_cull_cluster_count))
-                    metadata_valid = false;
-                for (Mesh::ClusterWindow& window : fast.cluster_lod_windows)
-                {
-                    if (!metadata_valid || !append_hierarchy(window.data, window.first_draw_command,
-                            window.first_index, static_cast<int32_t>(fast.first_vertex),
-                            window.cull_group_first, window.cull_group_count,
-                            window.cull_cluster_first, window.cull_cluster_count))
-                    {
-                        metadata_valid = false;
-                        break;
-                    }
-                }
-            }
-            if (!metadata_valid)
-                break;
         }
-        if (metadata_valid && !cull_spans.empty() &&
+        const uint32_t cluster_draw_count = uint32_t(cull_clusters.size());
+        if (!cull_spans.empty() &&
             !prepared.cluster_visibility_.initialize(device, get_device_proc, pass.pipeline_cache(), memory,
-                upload.buffer, cull_groups, cull_clusters, cull_spans,
-                static_cast<uint32_t>(cluster_draw_count), max_storage_buffer_range, error))
+                upload.buffer, cull_clusters, cull_spans,
+                static_cast<uint32_t>(cluster_draw_count), max_storage_buffer_range, error, pass.cluster_count_limit(),
+                pass.scene_device()))
         {
             Msg("! [renderer-vulkan] GPU cluster visibility unavailable; retaining CPU selection: %s", error.c_str());
             error.clear();
         }
-        else if (!metadata_valid)
-            Msg("! [renderer-vulkan] GPU cluster visibility metadata is invalid; retaining CPU selection");
 
-        const auto entry_bytes = VkDeviceSize(cluster_draw_count) * sizeof(visibility::DrawEntry);
+        auto entry_bytes = VkDeviceSize(cluster_draw_count) * sizeof(visibility::DrawEntry);
         if (prepared.cluster_visibility_.ready() && cluster_draw_count <= visibility::EntryCountLimit &&
             entry_bytes <= max_storage_buffer_range)
         {
@@ -1441,6 +1304,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             prepared.visibility_draw_ranges_.resize(prepared.geometry_batches_.size());
             std::unordered_map<std::string, uint32_t> texture_slots;
             std::unordered_map<std::string, uint32_t> cube_slots;
+            std::unordered_map<uint32_t, uint32_t> terrain_rows;
             const auto texture_slot = [&](std::string name, bool lightmap, bool linear = false, bool clamp = false) {
                 const auto [slot, inserted] = texture_slots.try_emplace(
                     (lightmap ? "L:" : linear ? "P:" : "B:") + std::string(clamp ? "C:" : "W:") + name,
@@ -1449,22 +1313,25 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     prepared.visibility_textures_.push_back({std::move(name), lightmap, linear, clamp});
                 return slot->second;
             };
-            const auto append_entries = [&](const Mesh& mesh, const ClusterLodData& hierarchy,
+            const auto append_entries = [&](const Mesh& mesh,
                                             uint32_t first_draw, uint32_t first_index, uint32_t draw_count,
                                             uint32_t material_slot, uint32_t lightmap_slot,
                                             const std::array<uint32_t, 4>& pbr_slots,
                                             const std::array<uint32_t, 3>& normal_slots, uint32_t parallax_slot,
                                             const std::array<uint32_t, 3>& detail_slots, uint32_t cube_slot) -> bool {
-                if (!draw_count || draw_count > hierarchy.clusters.size() || first_draw > entries.size() ||
-                    draw_count > entries.size() - first_draw || mesh.geometry_batch >= prepared.geometry_batches_.size())
+                if (!draw_count || first_draw > cluster_draw_count ||
+                    draw_count > cluster_draw_count - first_draw || mesh.geometry_batch >= prepared.geometry_batches_.size())
                     return false;
                 const GeometryBatch& batch = prepared.geometry_batches_[mesh.geometry_batch];
                 if (batch.vertices.size() > max_storage_buffer_range ||
-                    batch.cluster_indices.size() > max_storage_buffer_range)
+                    batch.indices.size() > max_storage_buffer_range)
                     return false;
                 for (uint32_t i = 0; i < draw_count; ++i)
                 {
-                    const auto& cluster = hierarchy.clusters[i];
+                    const auto& cluster = cull_clusters[first_draw + i];
+                    if (!visibility_cluster_range(first_index, cluster.first_index, cluster.index_count,
+                            batch.indices.size() / sizeof(uint32_t)))
+                        return false;
                     entries[first_draw + i] = {first_index + cluster.first_index, cluster.index_count,
                         static_cast<int32_t>(mesh.first_vertex), material_slot, mesh.geometry_batch, lightmap_slot,
                         mesh.visibility_material_class, pbr_slots[0], pbr_slots[1], pbr_slots[2], pbr_slots[3],
@@ -1473,9 +1340,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                         detail_slots[0], detail_slots[1], detail_slots[2], mesh.terrain_scale, mesh.visibility_detail_mode,
                         mesh.emissive ? 1.f : 0.f};
                     entries[first_draw + i].environment_cube = cube_slot;
+                    if (mesh.terrain)
+                        VisibilityTerrainRow::link(entries[first_draw + i], terrain_rows.at(mesh.material_id));
                 }
                 auto& range = prepared.visibility_draw_ranges_[mesh.geometry_batch];
-                if (mesh.matrices.enabled[0] || (mesh.single_detail && mesh.matrices.enabled[1]) ||
+                if (mesh.matrices.enabled[0] || ((mesh.single_detail || mesh.terrain) && mesh.matrices.enabled[1]) ||
                     (cube_slot != UINT32_MAX && mesh.matrices.enabled[2]))
                     prepared.visibility_matrix_ranges_.push_back({first_draw, draw_count, mesh.matrices});
                 if (!range.draw_count)
@@ -1513,14 +1382,35 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     : (node.textures & ~(BumpRole | BumpAuxRole | GlossRole | NormalRole)) == BaseRole &&
                         node.vertex == (cutout ? "vk\\level_cutout.vs" : "vk\\level_opaque.vs") &&
                         matches_surface_fragment(node.fragment, cutout ? "vk\\level_cutout.ps" : "vk\\level_opaque.ps");
-                if ((mesh.mode != SurfaceMode::Opaque && !cutout) || !mesh.packed_cluster_indices || mesh.secondary_opaque ||
-                    !mesh.visibility_material_supported || mesh.terrain || (mesh.environment && !cube_shader) ||
+                if ((mesh.mode != SurfaceMode::Opaque && !cutout) || !mesh.visibility_count || mesh.secondary_opaque ||
+                    !mesh.visibility_material_supported || (mesh.environment && !cube_shader) ||
                     mesh.environment_constant || mesh.laemb || mesh.lod_atlas || mesh.tree ||
                     mesh.tessellation || mesh.fog || mesh.depth_proxy ||
                     mesh.pass_graph.count != 1 ||
-                    !(simple_shader || cube_shader) ||
+                    !(simple_shader || cube_shader || (mesh.terrain && !cutout)) ||
                     mesh.material_id >= models.materials.size())
                     continue;
+                if (mesh.terrain && !terrain_rows.count(mesh.material_id))
+                {
+                    const auto it = plans.find(mesh.material_id);
+                    if (it == plans.end() || entries.size() >= max_storage_buffer_range / sizeof(visibility::DrawEntry))
+                        continue;
+                    const auto& plan = it->second;
+                    const auto layout = visibility_terrain(mesh.pass_graph, plan.terrain_flags, mesh.bump_mode >= 2,
+                        (plan.surface_flags & SurfaceMapExternalNormal) != 0, mesh.terrain_scale);
+                    if (!layout.complete(plan.names)) continue;
+                    VisibilityTerrainRow row{};
+                    row.flags = layout.layer_flags;
+                    row.variant = uint32_t(layout.variant);
+                    row.slots.fill(UINT32_MAX);
+                    for (uint32_t slot = 0; slot < row.slots.size(); ++slot)
+                        if (layout.needs(slot))
+                            row.slots[slot] = texture_slot(plan.names[slot], slot == VisibilityTerrain::Lightmap,
+                                VisibilityTerrain::linear(slot));
+                    terrain_rows.emplace(mesh.material_id, uint32_t(entries.size()));
+                    entries.emplace_back();
+                    row.store(entries.back());
+                }
                 const auto& list = models.materials[mesh.material_id].textures;
                 auto diffuse = list.substr(0, list.find(','));
                 const auto begin = diffuse.find_first_not_of(" \t\r\n");
@@ -1541,7 +1431,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 const std::array<uint32_t, 3> normal_slots{
                     has_bump ? optional_normal_slot(mesh.bump_texture) : UINT32_MAX,
                     has_bump ? optional_normal_slot(mesh.bump_texture + "#") : UINT32_MAX,
-                    optional_normal_slot(mesh.visibility_external_normal)};
+                    mesh.terrain ? optional_slot(mesh.visibility_external_normal) :
+                        optional_normal_slot(mesh.visibility_external_normal)};
                 const uint32_t parallax_slot = optional_slot(mesh.parallax_texture);
                 const std::array<uint32_t, 3> detail_slots{
                     mesh.single_detail ? texture_slot(mesh.visibility_detail_texture, false, false, mesh.visibility_clamp) : UINT32_MAX,
@@ -1555,13 +1446,10 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     if (inserted) prepared.visibility_cubemaps_.push_back(mesh.visibility_cubemap);
                     cube_slot = slot->second;
                 }
-                if (mesh.windows.empty())
-                    mesh.visibility_rasterizable = append_entries(mesh, mesh.cluster_lod, mesh.cluster_first_draw_command,
-                        mesh.cluster_first_index, mesh.cluster_cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
-                for (auto& window : mesh.cluster_lod_windows)
-                    window.visibility_rasterizable = append_entries(mesh, window.data, window.first_draw_command,
-                        window.first_index, window.cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
+                mesh.visibility_rasterizable = append_entries(mesh, mesh.visibility_first,
+                        mesh.first_index, mesh.visibility_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
             }
+            entry_bytes = VkDeviceSize(entries.size()) * sizeof(visibility::DrawEntry);
             auto& ranges = prepared.visibility_draw_ranges_;
             ranges.erase(std::remove_if(ranges.begin(), ranges.end(), [](const VisibilityDrawRange& range) {
                 return range.draw_count == 0;
@@ -1604,41 +1492,17 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             }
         }
     }
-    if (cluster_draw_count && pass.supports_multi_draw_indirect() && !prepared.cluster_visibility_.ready())
+    const auto shadow_meshes = pass.supports_multi_draw_indirect() ?
+        std::count_if(prepared.visuals_.begin(), prepared.visuals_.end(),
+            [](const LevelVisual& visual) { return visual.mesh >= 0; }) : 0;
+    if (shadow_meshes)
     {
-        if (cluster_draw_count > std::numeric_limits<VkDeviceSize>::max() /
-                sizeof(VkDrawIndexedIndirectCommand))
-        {
-            Msg("! [renderer-vulkan] cluster DAG indirect argument size overflow; retaining CPU draws");
-        }
-        else
-        {
-            const VkDeviceSize bytes = cluster_draw_count * sizeof(VkDrawIndexedIndirectCommand);
-            for (BufferResource& commands : prepared.cluster_draw_commands_)
-            {
-                if (!commands.initialize(device, bytes,
-                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                        memory, upload.buffer, error, true))
-                {
-                    for (BufferResource& allocated : prepared.cluster_draw_commands_)
-                        allocated.destroy();
-                    error.clear();
-                    Msg("! [renderer-vulkan] cluster DAG indirect buffers unavailable; retaining CPU draws");
-                    cluster_draw_count = 0;
-                    break;
-                }
-            }
-        }
-    }
-    if (pass.supports_multi_draw_indirect() && !prepared.visuals_.empty())
-    {
-        // Traversal visits each visual once, and each eligible visual
-        // contributes at most one command to the primary sun map.
-        const VkDeviceSize bytes = VkDeviceSize(prepared.visuals_.size()) * sizeof(VkDrawIndexedIndirectCommand);
+        // Each traversal visits a mesh visual at most once. Keep disjoint
+        // ranges: the sun draws may still be pending when we record rain.
+        const VkDeviceSize bytes = 2 * VkDeviceSize(shadow_meshes) * sizeof(VkDrawIndexedIndirectCommand);
         std::string issue;
         bool ready = true;
-        for (auto& commands : prepared.sun_shadow_commands_)
+        for (auto& commands : prepared.shadow_commands_)
             if (!commands.initialize(device, bytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                     memory, upload.buffer, issue, true))
@@ -1647,20 +1511,19 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 break;
             }
         if (ready)
-            prepared.sun_shadow_groups_.resize(prepared.geometry_batches_.size() * 2);
+            prepared.shadow_groups_.resize(prepared.geometry_batches_.size() * 2);
         else
         {
-            for (auto& commands : prepared.sun_shadow_commands_)
+            for (auto& commands : prepared.shadow_commands_)
                 commands.destroy();
-            Msg("! [renderer-vulkan] sun shadow indirect buffers unavailable: %s", issue.c_str());
+            Msg("! [renderer-vulkan] shadow indirect buffers unavailable: %s", issue.c_str());
         }
     }
     size_t geometry_buffers = 0;
     uint64_t compact_index_bytes = 0, full_index_bytes = 0;
     for (const auto& batch : prepared.geometry_batches_)
     {
-        geometry_buffers += 1 + bool(batch.indices.handle()) + bool(batch.compact_indices.handle()) +
-            bool(batch.cluster_indices.handle());
+        geometry_buffers += 1 + bool(batch.indices.handle()) + bool(batch.compact_indices.handle());
         compact_index_bytes += batch.compact_indices.size();
         full_index_bytes += batch.indices.size();
     }
@@ -1815,6 +1678,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             error = "level.details / " + prototype.texture + ": " + error;
             return false;
         }
+        textures.pin_material(mesh.material);
         mesh.index_count = static_cast<uint32_t>(prototype.indices.size());
         mesh.vertex_bytes = prototype.vertices.size() * sizeof(LevelVertex);
         mesh.index_bytes = prototype.indices.size() * sizeof(uint32_t);
@@ -1832,8 +1696,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     pass_ = prepared.pass_;
     pending_ = std::move(prepared.pending_);
     geometry_batches_ = std::move(prepared.geometry_batches_);
-    sun_shadow_commands_ = std::move(prepared.sun_shadow_commands_);
-    sun_shadow_groups_ = std::move(prepared.sun_shadow_groups_);
+    shadow_commands_ = std::move(prepared.shadow_commands_);
+    shadow_groups_ = std::move(prepared.shadow_groups_);
     visibility_draw_entries_ = std::move(prepared.visibility_draw_entries_);
     visibility_matrix_ranges_ = std::move(prepared.visibility_matrix_ranges_);
     visibility_dynamic_entries_ = std::move(prepared.visibility_dynamic_entries_);
@@ -1842,9 +1706,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     visibility_draw_ranges_ = std::move(prepared.visibility_draw_ranges_);
     visibility_textures_ = std::move(prepared.visibility_textures_);
     visibility_cubemaps_ = std::move(prepared.visibility_cubemaps_);
-    for (size_t frame = 0; frame < cluster_draw_commands_.size(); ++frame)
-        cluster_draw_commands_[frame] = std::move(prepared.cluster_draw_commands_[frame]);
-    cluster_draw_command_count_ = prepared.cluster_draw_command_count_;
     cluster_visibility_ = std::move(prepared.cluster_visibility_);
     ray_batches_ = std::move(prepared.ray_batches_);
     ray_texture_matrices_ = std::move(prepared.ray_texture_matrices_);
@@ -1852,6 +1713,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     ray_diffuse_texture_names_ = std::move(prepared.ray_diffuse_texture_names_);
     ray_diffuse_texture_linear_ = std::move(prepared.ray_diffuse_texture_linear_);
     meshes_ = std::move(prepared.meshes_);
+    water_surface_ = std::move(prepared.water_surface_);
     has_water_ = prepared.has_water_;
     details_ = std::move(prepared.details_);
     detail_meshes_ = std::move(prepared.detail_meshes_);
@@ -1859,9 +1721,9 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     cull_bounds_ = level_hierarchy_bounds(visuals_);
     // Mesh and fast-path sizes are fixed once this level's geometry is published.
     const auto mesh_bytes = [](const Mesh& mesh) {
-        uint64_t bytes = mesh.vertex_bytes + mesh.index_bytes + mesh.cluster_index_bytes;
+        uint64_t bytes = mesh.vertex_bytes + mesh.index_bytes;
         if (mesh.fast)
-            bytes += mesh.fast->vertex_bytes + mesh.fast->index_bytes + mesh.fast->cluster_index_bytes;
+            bytes += mesh.fast->vertex_bytes + mesh.fast->index_bytes;
         return bytes;
     };
     std::vector<float> wind_extents;
@@ -1954,7 +1816,7 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
 }
 
 bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
-    const float (&camera_mvp)[16], const float (&sun_mvp)[16], uint32_t shadow_height,
+    const float (&camera_mvp)[16], const float (&sun_mvp)[16],
     std::string& error, const float* previous_mvp, VkImage previous_hiz_image,
     VkImageView previous_hiz, VkSampler hiz_sampler,
     const FrameImageSharing* previous_hiz_sharing, uint32_t previous_hiz_levels, bool hiz_valid) const
@@ -1964,10 +1826,22 @@ bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
         error.clear();
         return true;
     }
-    const float camera[3]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-    return cluster_visibility_.record(frame, camera_mvp, sun_mvp, camera, Device.fFOV, shadow_height,
+    const bool report = vulkan_detailed_diagnostics();
+    const bool tune = cluster_visibility_.has_packets();
+    if (report || tune)
+    {
+        uint32_t serial{};
+        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial, report, tune))
+            Msg("[renderer-vulkan] clusters frame=%u material=%u selected=%u commands=%u empty=%.2f%%",
+                serial, stats.material, stats.selected, stats.total, stats.empty_percent());
+    }
+    const bool recorded = cluster_visibility_.record(frame, camera_mvp, sun_mvp,
         error, previous_mvp, previous_hiz_image, previous_hiz, hiz_sampler,
         previous_hiz_sharing, previous_hiz_levels, hiz_valid);
+    if (recorded && (cluster_visibility_.needs_policy_sample() ||
+            (tune && Device.dwFrame % 300u == 0) || (report && vulkan_diagnostic_sample(Device.dwFrame))))
+        cluster_visibility_.sample_camera_commands(frame, Device.dwFrame);
+    return recorded;
 }
 
 bool GpuLevel::record_cluster_shadow_visibility(const FrameRecordingContext& frame,
@@ -1978,9 +1852,7 @@ bool GpuLevel::record_cluster_shadow_visibility(const FrameRecordingContext& fra
         error.clear();
         return true;
     }
-    const auto lod_view = shadow_lod_view(frame);
-    const float eye[]{lod_view.origin[0], lod_view.origin[1], lod_view.origin[2]};
-    return cluster_visibility_.record_shadow_view(frame, shadow_mvp, eye, lod_view.fov, error);
+    return cluster_visibility_.record_shadow_view(frame, shadow_mvp, error);
 }
 
 bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
@@ -1988,7 +1860,7 @@ bool GpuLevel::record(const FrameRecordingContext &frame, const DeferredPass &pa
 {
     const LevelSphereFrustum frustum(mvp);
     for (uint32_t root : roots_)
-        if (!record_visual(root, frame, pass, mvp, phase, 1.f, &frustum, false, -1, false))
+        if (!record_visual(root, frame, pass, mvp, phase, 1.f, &frustum, false, -1, nullptr))
             return false;
     if (phase == GeometryPhase::OpaqueAndAlphaTest && !record_details(frame, pass, mvp))
         return false;
@@ -2029,21 +1901,16 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
 {
     auto command_batch = pass.geometry_batch();
     const auto lod_view = shadow_lod_view(frame);
-    const bool audit_lod = frame.shadow_lod_view && vulkan_detailed_diagnostics() &&
-        Core.Params && std::strstr(Core.Params, "-vk-local-lod-audit");
-    uint32_t audited_lods = 0, changed_lods = 0;
-    uint64_t light_lod_indices = 0, camera_lod_indices = 0;
-    const bool batch_static = receivers && pass.is_sun_shadow_pass(frame.render_pass) &&
-        frame.frame_index < sun_shadow_commands_.size() && !sun_shadow_groups_.empty();
+    const float shadow_scale = orthographic_shadow_scale(sun_mvp, frame.extent.width, frame.extent.height);
+    const bool rain = pass.is_rain_shadow_pass(frame.render_pass);
+    const bool batch_static = receivers && !prepared_casters && (rain || pass.is_sun_shadow_pass(frame.render_pass)) &&
+        frame.frame_index < shadow_commands_.size() && !shadow_groups_.empty();
     if (batch_static)
-        for (auto& group : sun_shadow_groups_)
+        for (auto& group : shadow_groups_)
         {
             group.commands.clear();
             group.triangles = 0;
         }
-    uint32_t outside_receivers = 0;
-    struct IndexCounts { uint64_t tested{}, culled{}; };
-    IndexCounts opaque_indices, cutout_indices, wind_indices;
     const auto draw_mesh = [&](uint32_t index) -> bool {
         if (index >= visuals_.size())
             return false;
@@ -2061,130 +1928,24 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                 const float dx = visual.bounds[6] - lod_view.origin[0];
                 const float dy = visual.bounds[7] - lod_view.origin[1];
                 const float dz = visual.bounds[8] - lod_view.origin[2];
-                const float lod = lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz);
+                const float lod = shadow_scale > 0.f ? sun_caster_lod(visual.bounds[9], shadow_scale) :
+                    lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz);
                 const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-                const size_t window_index = select_slide_window_index(mesh.windows, lod);
-                if (audit_lod && mesh.windows.size() > 1)
-                {
-                    const float x = visual.bounds[6] - Device.vCameraPosition.x;
-                    const float y = visual.bounds[7] - Device.vCameraPosition.y;
-                    const float z = visual.bounds[8] - Device.vCameraPosition.z;
-                    const auto camera_window = select_slide_window_index(mesh.windows,
-                        lod_for_distance(visual.bounds[9], x * x + y * y + z * z));
-                    ++audited_lods;
-                    changed_lods += uint32_t(camera_window != window_index);
-                    light_lod_indices += window.index_count;
-                    camera_lod_indices += mesh.windows[camera_window].index_count;
-                }
-                const Mesh::ClusterWindow* window_cluster = window_index < mesh.cluster_lod_windows.size()
-                    ? &mesh.cluster_lod_windows[window_index] : nullptr;
-                bool cluster_rendered = false;
-                if (window_cluster && mesh.packed_cluster_indices &&
-                    !window_cluster->data.groups.empty() && !window_cluster->data.clusters.empty())
-                {
-                    if (cluster_visibility_.ready() &&
-                        (pass.is_sun_shadow_pass(frame.render_pass) || use_cluster_visibility) &&
-                        window_cluster->cull_cluster_count == window_cluster->data.clusters.size())
-                    {
-                        const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                        if (!commands || !pass.record_sun_shadow(frame, mesh.vertex_buffer(),
-                                mesh.packed_cluster_indices, 0, sun_mvp, mesh.material,
-                                mesh.mode == SurfaceMode::AlphaTest, 0, float(mesh.alpha_ref) / 255.f,
-                                mesh.first_vertex, VK_NULL_HANDLE, false, &mesh.matrices, commands,
-                                cluster_visibility_.command_offset(1, window_cluster->first_draw_command),
-                                window_cluster->cull_cluster_count))
-                            return false;
-                        cluster_rendered = true;
-                    }
-                    if (!cluster_rendered)
-                    {
-                    const ClusterLodSelection selection = select_cluster_lod(
-                        window_cluster->data, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov);
-                    if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                        cluster_rendered = true;
-                    else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                    {
-                        bool valid = true;
-                        for (uint32_t cluster_index : selection.clusters)
-                        {
-                            if (cluster_index >= window_cluster->data.clusters.size())
-                            {
-                                valid = false;
-                                break;
-                            }
-                            const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                            if (!cluster.index_count || cluster.index_count % 3 ||
-                                cluster.first_index > window_cluster->index_count ||
-                                cluster.index_count > window_cluster->index_count - cluster.first_index ||
-                                window_cluster->first_index > UINT32_MAX - cluster.first_index ||
-                                cluster.index_count > UINT32_MAX - window_cluster->first_index - cluster.first_index)
-                            {
-                                valid = false;
-                                break;
-                            }
-                        }
-                        if (valid)
-                        {
-                            for (uint32_t cluster_index : selection.clusters)
-                            {
-                                const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                                if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(),
-                                        mesh.packed_cluster_indices, cluster.index_count, sun_mvp, mesh.material,
-                                        mesh.mode == SurfaceMode::AlphaTest,
-                                        window_cluster->first_index + cluster.first_index,
-                                        float(mesh.alpha_ref) / 255.f, mesh.first_vertex, VK_NULL_HANDLE, false,
-                                        &mesh.matrices))
-                                    return false;
-                            }
-                            cluster_rendered = true;
-                        }
-                    }
-                    }
-                }
-                else if (!window_cluster && mesh.packed_cluster_indices && !mesh.cluster_lod.groups.empty())
-                {
-                    if (cluster_visibility_.ready() &&
+                bool indirect_rendered = false;
+                if (mesh.visibility_count && cluster_visibility_.ready() &&
                         (pass.is_sun_shadow_pass(frame.render_pass) || use_cluster_visibility))
-                    {
-                        const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                        if (!commands || !pass.record_sun_shadow(frame, mesh.vertex_buffer(),
-                                mesh.packed_cluster_indices, 0, sun_mvp, mesh.material,
-                                mesh.mode == SurfaceMode::AlphaTest, 0, float(mesh.alpha_ref) / 255.f,
-                                mesh.first_vertex, VK_NULL_HANDLE, false, &mesh.matrices, commands,
-                                cluster_visibility_.command_offset(1, mesh.cluster_first_draw_command),
-                                mesh.cluster_cull_cluster_count))
-                            return false;
-                        cluster_rendered = true;
-                    }
-                    else
-                    {
-                        const ClusterLodSelection selection = select_cluster_lod(
-                            mesh.cluster_lod, frame.extent, sun_mvp, nullptr, lod_view.origin, lod_view.fov);
-                        if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                        {
-                            cluster_rendered = true;
-                        }
-                        else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                        {
-                            const std::vector<uint32_t>& cluster_draws = selection.clusters;
-                            for (uint32_t cluster_index : cluster_draws)
-                            {
-                                if (cluster_index >= mesh.cluster_lod.clusters.size())
-                                    return false;
-                                const ClusterLodCluster& cluster = mesh.cluster_lod.clusters[cluster_index];
-                                if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                        cluster.index_count, sun_mvp, mesh.material,
-                                        mesh.mode == SurfaceMode::AlphaTest,
-                                        mesh.cluster_first_index + cluster.first_index,
-                                        float(mesh.alpha_ref) / 255.f, mesh.first_vertex, VK_NULL_HANDLE, false,
-                                        &mesh.matrices))
-                                    return false;
-                            }
-                            cluster_rendered = true;
-                        }
-                    }
+                {
+                    const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
+                    if (!commands || !pass.record_sun_shadow(frame, mesh.vertex_buffer(),
+                            mesh.index_buffer(), 0, sun_mvp, mesh.material,
+                            mesh.mode == SurfaceMode::AlphaTest, 0, float(mesh.alpha_ref) / 255.f,
+                            mesh.first_vertex, VK_NULL_HANDLE, false, &mesh.matrices, commands,
+                            cluster_visibility_.command_offset(frame.shadow_command_view, mesh.visibility_first),
+                            mesh.visibility_count))
+                        return false;
+                    indirect_rendered = true;
                 }
-                if (mesh.mode != SurfaceMode::Transparent && window.index_count && !cluster_rendered)
+                if (mesh.mode != SurfaceMode::Transparent && window.index_count && !indirect_rendered)
                 {
                     SlideWindow shadow_window = window;
                     if (receivers && !mesh.sun_shadow_bounds.empty())
@@ -2200,22 +1961,13 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                                 }
                                 return receivers->visible_box(box.center, extent);
                             });
-                        const uint32_t removed = window.index_count - shadow_window.index_count;
-                        auto& counts = mesh.mode == SurfaceMode::AlphaTest ? cutout_indices : opaque_indices;
-                        counts.tested += window.index_count;
-                        counts.culled += removed;
-                        if (base.tree_wave)
-                        {
-                            wind_indices.tested += window.index_count;
-                            wind_indices.culled += removed;
-                        }
                     }
                     const uint32_t first_index = mesh.first_index + shadow_window.offset;
                     if (shadow_window.index_count && batch_static && mesh.mode == SurfaceMode::Opaque && !base.tree_wave &&
                         mesh.geometry_batch < geometry_batches_.size())
                     {
                         const size_t key = size_t(mesh.geometry_batch) * 2 + (mesh.index_type == VK_INDEX_TYPE_UINT16);
-                        auto& group = sun_shadow_groups_[key];
+                        auto& group = shadow_groups_[key];
                         group.commands.push_back({shadow_window.index_count, 1, first_index, int32_t(mesh.first_vertex), 0});
                         group.triangles += shadow_window.index_count / 3;
                     }
@@ -2254,10 +2006,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                 if (!frustum.visible(sphere[0], sphere[1], sphere[2], radius))
                     return true;
                 if (receivers && !receivers->visible(sphere[0], sphere[1], sphere[2], radius))
-                {
-                    ++outside_receivers;
                     return true;
-                }
             }
             if (!draw_mesh(index))
                 return false;
@@ -2270,20 +2019,15 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
             if (!visit(visit, root))
                 return false;
     }
-    if (audit_lod)
-        Msg("[renderer-vulkan] local-shadow.lod frame=%u origin=(%.3f,%.3f,%.3f) fov=%.2f "
-            "tile=(%d,%d) progressive=%u changed=%u light-indices=%llu camera-indices=%llu",
-            Device.dwFrame, lod_view.origin[0], lod_view.origin[1], lod_view.origin[2], lod_view.fov,
-            frame.viewport_offset.x, frame.viewport_offset.y, audited_lods, changed_lods,
-            static_cast<unsigned long long>(light_lod_indices), static_cast<unsigned long long>(camera_lod_indices));
     if (batch_static)
     {
-        auto& indirect = sun_shadow_commands_[frame.frame_index];
-        VkDeviceSize offset = 0;
-        uint32_t meshes = 0, groups = 0;
-        for (size_t key = 0; key < sun_shadow_groups_.size(); ++key)
+        auto& indirect = shadow_commands_[frame.frame_index];
+        const VkDeviceSize pass_bytes = indirect.size() / 2;
+        VkDeviceSize offset = rain ? pass_bytes : 0;
+        const VkDeviceSize end = offset + pass_bytes;
+        for (size_t key = 0; key < shadow_groups_.size(); ++key)
         {
-            const auto& group = sun_shadow_groups_[key];
+            const auto& group = shadow_groups_[key];
             if (group.commands.empty())
                 continue;
             const auto& buffers = geometry_batches_[key / 2];
@@ -2302,9 +2046,10 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
             {
                 const VkDeviceSize bytes = group.commands.size() * sizeof(VkDrawIndexedIndirectCommand);
                 std::string error;
-                if (!indirect.write(offset, group.commands.data(), static_cast<size_t>(bytes), error))
+                if (bytes > end - offset ||
+                    !indirect.write(offset, group.commands.data(), static_cast<size_t>(bytes), error))
                 {
-                    Msg("! [renderer-vulkan] sun shadow indirect upload failed: %s", error.c_str());
+                    Msg("! [renderer-vulkan] shadow indirect upload failed: %s", error.c_str());
                     return false;
                 }
                 if (!pass.record_sun_shadow(frame, vertices, indices, 0, sun_mvp, VK_NULL_HANDLE, false, 0, 0.f,
@@ -2313,20 +2058,11 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                     return false;
                 offset += bytes;
             }
-            ++groups;
-            meshes += static_cast<uint32_t>(group.commands.size());
         }
-        if (Device.dwFrame % 300 == 0)
-            Msg("[renderer-vulkan] shadow.static-batches frame=%u meshes=%u groups=%u",
-                Device.dwFrame, meshes, groups);
+        if (rain && vulkan_diagnostic_sample(Device.dwFrame))
+            Msg("[renderer-vulkan] rain.shadow indirect-draws=%llu",
+                static_cast<unsigned long long>((offset - pass_bytes) / sizeof(VkDrawIndexedIndirectCommand)));
     }
-    if (receivers && Device.dwFrame % 300 == 0)
-        Msg("[renderer-vulkan] shadow.receivers frame=%u level-branches-culled=%u opaque-indices-tested=%llu opaque-indices-culled=%llu "
-            "cutout-indices-tested=%llu cutout-indices-culled=%llu wind-indices-tested=%llu wind-indices-culled=%llu",
-            Device.dwFrame, outside_receivers, static_cast<unsigned long long>(opaque_indices.tested),
-            static_cast<unsigned long long>(opaque_indices.culled), static_cast<unsigned long long>(cutout_indices.tested),
-            static_cast<unsigned long long>(cutout_indices.culled), static_cast<unsigned long long>(wind_indices.tested),
-            static_cast<unsigned long long>(wind_indices.culled));
     return true;
 }
 
@@ -2342,9 +2078,244 @@ uint32_t detail_random(uint32_t value)
 }
 } // namespace
 
+template<class Accept, class Height, class Emit>
+static void generate_detail_slot(const DetailAssets& details, size_t index, unsigned grid_size,
+    float sample_spacing, float density, Accept accept, Height height, Emit emit)
+{
+    const auto& cell = details.cells[index];
+    const float slot_x = float(int(index % details.width) - details.offset_x) * 2.f;
+    const float slot_z = float(int(index / details.width) - details.offset_z) * 2.f;
+    for (unsigned rz = 0; rz < grid_size; ++rz)
+        for (unsigned rx = 0; rx < grid_size; ++rx)
+        {
+            const uint32_t seed = detail_random(uint32_t(index) ^ (uint32_t(rx + rz * grid_size) * 0x9e3779b9u));
+            const float u = (float(rx) + .5f) / grid_size;
+            const float v = (float(rz) + .5f) / grid_size;
+            float weights[4]{};
+            float sum = 0.f;
+            for (unsigned n = 0; n < 4; ++n)
+            {
+                if (cell.ids[n] == 63)
+                    continue;
+                const auto &p = cell.palette[n];
+                weights[n] = (p[0] * (1 - u) + p[1] * u) * (1 - v) + (p[2] * (1 - u) + p[3] * u) * v;
+                sum += weights[n];
+            }
+            if (sum <= 0.f || float(seed & 255u) / 255.f > density * std::min(1.f, sum / 15.f))
+                continue;
+            float choice = float((seed >> 8) & 65535u) / 65536.f * sum;
+            unsigned model = 0;
+            for (; model < 3 && choice >= weights[model]; ++model)
+                choice -= weights[model];
+            if (!accept(cell.ids[model])) continue;
+            const float jx = float((seed >> 16) & 15u) / 16.f - .5f;
+            const float jz = float((seed >> 20) & 15u) / 16.f - .5f;
+            const float x = slot_x + (float(rx) + .5f + jx * .5f) * sample_spacing;
+            const float z = slot_z + (float(rz) + .5f + jz * .5f) * sample_spacing;
+            const float ground = height(x, z);
+            if (ground < cell.ground)
+                continue;
+            const DetailPrototype &prototype = details.prototypes[cell.ids[model]];
+            const auto range = prototype.placement_scale_range();
+            const float t = float((seed >> 24) & 255u) / 255.f;
+            emit(cell.ids[model], cell.baked_hemisphere, x, ground, z,
+                                  float(seed & 65535u) * (6.2831853f / 65536.f),
+                                  range[0] + t * (range[1] - range[0]));
+        }
+}
+
+void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
+    const std::vector<LocalLightUniform>* lights, std::vector<DetailCasterCell>& indices) const
+{
+    indices.clear();
+    auto range = detail_generation_camera_;
+    range[3] = std::min(range[3], distance);
+    if (!(range[3] > 0.f) || details_.cells.empty()) return;
+    if (detail_interaction_ && !detail_interaction_failed_) wind += 1.25f;
+    std::array<float, 63> reach{};
+    for (size_t i = 0; i < std::min(reach.size(), detail_meshes_.size()); ++i)
+    {
+        const auto& mesh = detail_meshes_[i];
+        reach[i] = detail_wind_radius(mesh.detail_radius, mesh.detail_wind_extent, wind) *
+            details_.prototypes[i].placement_scale_range()[1];
+    }
+    struct Face
+    {
+        uint32_t index;
+        std::array<float, 4> sphere;
+        LevelSphereFrustum frustum;
+    };
+    std::vector<Face> faces;
+    if (lights)
+    {
+        for (const auto& light : *lights)
+        {
+            if (light.shadow_params[2] <= .5f) continue;
+            const auto first = uint32_t(light.shadow_params[0]);
+            if (first >= DetailSun || first % LocalShadowFaces) continue;
+            const auto& p = light.position_range;
+            const uint32_t count = light.color_type[3] >= .5f ? 1 : LocalShadowFaces;
+            for (uint32_t i = 0; i < count; ++i)
+                faces.push_back({first + i, {p[0], p[1], p[2], p[3]}, LevelSphereFrustum(light.shadow_matrices[i])});
+        }
+    }
+    if (!receivers && faces.empty()) return;
+    // Both placement paths register resident slots before any camera frustum culling.
+    for (const auto& entry : detail_cache_)
+    {
+        const auto index = entry.first;
+        const auto& cell = details_.cells[index];
+        float radius = 0.f;
+        for (auto id : cell.ids)
+            if (id < reach.size()) radius = std::max(radius, reach[id]);
+        if (!(radius > 0.f)) continue;
+        const auto bounds = DetailShadowCell::bounds(int(index % details_.width) - details_.offset_x,
+            int(index / details_.width) - details_.offset_z, cell.ground, cell.height, radius);
+        if (!bounds.casts_into(range, faces.empty() ? receivers : nullptr)) continue;
+        DetailCasterCell candidate{index, {}};
+        if (receivers && (faces.empty() || receivers->visible_box(bounds.center, bounds.extent))) candidate.faces.set(DetailSun);
+        for (const auto& face : faces)
+            if (bounds.casts_into_face(face.sphere, face.frustum))
+                candidate.faces.set(face.index);
+        if (candidate.faces.any()) indices.push_back(candidate);
+    }
+    std::sort(indices.begin(), indices.end(), [](const auto& a, const auto& b) { return a.index < b.index; });
+}
+
+bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float wind,
+    const SunShadowReceivers* receivers, const std::vector<LocalLightUniform>* lights, std::string& error) const
+{
+    auto& batch = detail_shadow_batches_[frame.frame_index];
+    batch.count = 0;
+    for (auto& ranges : batch.ranges) ranges.clear();
+    if (detail_shadow_radius <= 0) return true;
+    std::vector<DetailCasterCell> cells;
+    collect_detail_shadow_cells(float(detail_shadow_radius), wind, receivers, lights, cells);
+    if (cells.empty()) return true;
+
+    const auto& camera = detail_generation_camera_;
+    const float radius = std::min(camera[3], float(detail_shadow_radius));
+    std::bitset<DetailSun + 1> active;
+    for (const auto& cell : cells) active |= cell.faces;
+    std::vector<uint32_t> active_faces;
+    for (uint32_t face = 0; face <= DetailSun; ++face)
+        if (active.test(face)) active_faces.push_back(face);
+    struct Span { size_t cell; uint32_t count; };
+    std::vector<std::vector<Span>> spans(detail_meshes_.size());
+    std::vector<std::vector<DetailInstance>> groups(detail_meshes_.size());
+    for (size_t n = 0; n < cells.size(); ++n)
+    {
+        const size_t index = cells[n].index;
+        const float dx = float(int(index % details_.width) - details_.offset_x) * 2.f + 1.f - camera[0];
+        const float dz = float(int(index / details_.width) - details_.offset_z) * 2.f + 1.f - camera[2];
+        const auto lod = detail_shadow_lod(dx*dx + dz*dz, camera[3], radius);
+        if (lod.coverage <= 0.f) continue;
+        const auto append = [&](const DetailPlacement& p) {
+            auto& runs = spans[p.model];
+            if (runs.empty() || runs.back().cell != n) runs.push_back({n, 0});
+            ++runs.back().count;
+            // The depth-only stream uses the unused hemisphere channel for coverage.
+            groups[p.model].push_back(detail_instance(p.x, p.y, p.z, p.yaw, p.scale * lod.scale, lod.coverage));
+        };
+        for (const auto& p : detail_cache_.at(index)) append(p);
+        if (!detail_cache_gpu_only_) continue;
+        // The camera dispatch deliberately removes offscreen slots. Recreate
+        // opaque placements once from the same resident ground triangles.
+        const auto ground = detail_ground_cache_.find(index);
+        if (ground == detail_ground_cache_.end() || ground->second.empty()) continue;
+        auto [it, inserted] = detail_shadow_cache_.try_emplace(index);
+        if (inserted)
+        {
+            const auto& params = detail_generation_params_;
+            const auto& cell = details_.cells[index];
+            generate_detail_slot(details_, index, params.grid_size, params.sample_spacing, params.density,
+                [&](uint8_t model) {
+                    return model < detail_meshes_.size() && detail_meshes_[model].mode != SurfaceMode::Transparent;
+                },
+                [&](float x, float z) {
+                    float best = cell.ground - 5.f;
+                    for (const auto& t : ground->second)
+                    {
+                        const float ax = t.b[0]-t.a[0], az = t.b[2]-t.a[2];
+                        const float bx = t.c[0]-t.a[0], bz = t.c[2]-t.a[2];
+                        const float det = az*bx - ax*bz;
+                        if (det < 1e-6f) continue;
+                        const float u = (z-t.a[2])*bx - (x-t.a[0])*bz;
+                        const float v = (x-t.a[0])*az - (z-t.a[2])*ax;
+                        if (std::min(u,v) < 0.f || u+v > det) continue;
+                        const float y = t.a[1] + (u/det)*(t.b[1]-t.a[1]) + (v/det)*(t.c[1]-t.a[1]);
+                        if (y >= cell.ground && y <= cell.ground + cell.height + .1f) best = std::max(best, y);
+                    }
+                    return best;
+                },
+                [&](uint8_t model, uint8_t hemi, float x, float y, float z, float yaw, float scale) {
+                    it->second.push_back({model, hemi, x, y, z, yaw, scale});
+                });
+        }
+        for (const auto& p : it->second) append(p);
+    }
+    std::vector<DetailInstance> instances;
+    for (uint32_t i = 0; i < groups.size(); ++i)
+    {
+        const auto& group = groups[i];
+        if (group.empty()) continue;
+        // Upload each instance once. Merge adjacent slots independently for each light face.
+        uint32_t first = uint32_t(instances.size());
+        for (const auto& span : spans[i])
+        {
+            const auto& mask = cells[span.cell].faces;
+            for (uint32_t face : active_faces)
+            {
+                if (!mask.test(face)) continue;
+                auto& ranges = batch.ranges[face];
+                if (!ranges.empty() && ranges.back().model == i && ranges.back().first + ranges.back().count == first)
+                    ranges.back().count += span.count;
+                else
+                    ranges.push_back({i, first, span.count});
+            }
+            first += span.count;
+        }
+        instances.insert(instances.end(), group.begin(), group.end());
+    }
+    if (instances.empty()) return true;
+    auto& buffer = batch.instances;
+    const auto bytes = instances.size() * sizeof(DetailInstance);
+    if ((buffer.size() < bytes && !buffer.initialize(device_, std::max<VkDeviceSize>(bytes, buffer.size()*2),
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_, upload_.buffer, error)) ||
+        !buffer.write(0, instances.data(), bytes, error))
+        return false;
+    batch.count = uint32_t(instances.size());
+    return true;
+}
+
+bool GpuLevel::has_detail_shadow_face(uint32_t frame, uint32_t face) const
+{
+    const auto& batch = detail_shadow_batches_[frame];
+    return batch.count && face < DetailSun && !batch.ranges[face].empty();
+}
+
+bool GpuLevel::record_detail_shadows(const FrameRecordingContext& frame, const DeferredPass& pass,
+    const float (&projection)[16], uint32_t face) const
+{
+    const auto& batch = detail_shadow_batches_[frame.frame_index];
+    if (!batch.count) return true;
+    for (const auto& range : batch.ranges[face])
+    {
+        const auto& mesh = detail_meshes_[range.model];
+        const float cutoff = float(std::max(mesh.alpha_ref, 1)) / 255.f;
+        if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count,
+                projection, mesh.material, true, 0, cutoff, 0, {}, false, &mesh.matrices, {}, 0, 0, 0,
+                batch.instances.handle(), range.count, range.first))
+            return false;
+    }
+    return true;
+}
+
 void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
 {
     visible_details_.clear();
+    detail_generation_camera_ = {};
     detail_generation_params_ = {};
     detail_ground_cell_count_ = 0;
     if (details_.cells.empty() || !g_pGameLevel || !std::isfinite(camera.x) || !std::isfinite(camera.y) ||
@@ -2432,6 +2403,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
     if (detail_spacing_ != spacing || detail_cache_gpu_only_ != gpu_generation)
     {
         detail_cache_.clear();
+        detail_shadow_cache_.clear();
         detail_ground_cache_.clear();
         detail_generation_cells_.clear();
         detail_generation_triangles_.clear();
@@ -2499,36 +2471,14 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
                 });
             if (needs_cpu_placements)
             {
-                for (unsigned rz = 0; rz < grid_size; ++rz)
-                    for (unsigned rx = 0; rx < grid_size; ++rx)
-                    {
-                        const uint32_t seed = detail_random(uint32_t(index) ^ (uint32_t(rx + rz * grid_size) * 0x9e3779b9u));
-                        const float u = (float(rx) + .5f) / grid_size;
-                        const float v = (float(rz) + .5f) / grid_size;
-                        float weights[4]{};
-                        float sum = 0.f;
-                        for (unsigned n = 0; n < 4; ++n)
-                        {
-                            if (cell.ids[n] == 63)
-                                continue;
-                            const auto &p = cell.palette[n];
-                            weights[n] = (p[0] * (1 - u) + p[1] * u) * (1 - v) + (p[2] * (1 - u) + p[3] * u) * v;
-                            sum += weights[n];
-                        }
-                        if (sum <= 0.f || float(seed & 255u) / 255.f > density * std::min(1.f, sum / 15.f))
-                            continue;
-                        float choice = float((seed >> 8) & 65535u) / 65536.f * sum;
-                        unsigned model = 0;
-                        for (; model < 3 && choice >= weights[model]; ++model)
-                            choice -= weights[model];
-                        if (cell.ids[model] >= detail_meshes_.size() ||
-                            (gpu_generation && detail_meshes_[cell.ids[model]].mode != SurfaceMode::Transparent))
-                            continue;
-                        const float jx = float((seed >> 16) & 15u) / 16.f - .5f;
-                        const float jz = float((seed >> 20) & 15u) / 16.f - .5f;
+                generate_detail_slot(details_, index, grid_size, sample_spacing, density,
+                    [&](uint8_t model) {
+                        return model < detail_meshes_.size() &&
+                            (!gpu_generation || detail_meshes_[model].mode == SurfaceMode::Transparent);
+                    },
+                    [&](float x, float z) {
                         Fvector origin, down;
-                        origin.set(slot_x + (float(rx) + .5f + jx * .5f) * sample_spacing, cell.ground + cell.height + 5.f,
-                                   slot_z + (float(rz) + .5f + jz * .5f) * sample_spacing);
+                        origin.set(x, cell.ground + cell.height + 5.f, z);
                         down.set(0.f, -1.f, 0.f);
                         // Match the GLES decompressor: ignore passable faces
                         // and intersect only triangles belonging to this slot.
@@ -2549,15 +2499,11 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
                                     ground = std::max(ground, height);
                             }
                         }
-                        if (ground < cell.ground)
-                            continue;
-                        const DetailPrototype &prototype = details_.prototypes[cell.ids[model]];
-                        const auto range = prototype.placement_scale_range();
-                        const float t = float((seed >> 24) & 255u) / 255.f;
-                        placements.push_back({cell.ids[model], cell.baked_hemisphere, origin.x, ground, origin.z,
-                                              float(seed & 65535u) * (6.2831853f / 65536.f),
-                                              range[0] + t * (range[1] - range[0])});
-                    }
+                        return ground;
+                    },
+                    [&](uint8_t model, uint8_t hemi, float x, float y, float z, float yaw, float scale) {
+                        placements.push_back({model, hemi, x, y, z, yaw, scale});
+                    });
             }
             found = detail_cache_.emplace(index, std::move(placements)).first;
         }
@@ -2636,6 +2582,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
             if (std::abs(x - cx) > radius * 2 || std::abs(z - cz) > radius * 2)
             {
                 detail_ground_cache_.erase(it->first);
+                detail_shadow_cache_.erase(it->first);
                 it = detail_cache_.erase(it);
             }
             else
@@ -2652,7 +2599,7 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
     auto cull = std::make_unique<DetailCullPass>();
     const auto slots = detail_meshes_.size() * FrameContext::FramesInFlight;
     if (slots > 1024 || !cull->initialize(device_, get, limits, static_cast<uint32_t>(slots),
-            pass_->pipeline_cache(), error))
+            pass_->pipeline_cache(), error, pass_->scene_device()))
     {
         if (error.empty()) error = "too many GPU detail prototypes";
         return false;
@@ -2660,9 +2607,9 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
     auto generate = std::make_unique<DetailGeneratePass>();
     auto cell_cull = std::make_unique<DetailCellCullPass>();
     if (generate->initialize(device_, get, limits, FrameContext::FramesInFlight,
-            pass_->pipeline_cache(), read_engine_shader, error) &&
+            pass_->pipeline_cache(), read_engine_shader, error, pass_->scene_device()) &&
         cell_cull->initialize(device_, get, limits, FrameContext::FramesInFlight,
-            pass_->pipeline_cache(), error))
+            pass_->pipeline_cache(), error, pass_->scene_device()))
     {
         detail_generate_ = std::move(generate);
         detail_cell_cull_ = std::move(cell_cull);
@@ -2715,7 +2662,7 @@ bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDev
 {
     if (detail_interaction_) return true;
     if (!detail_generate_ || detail_meshes_.empty()) return true;
-    const size_t slots=(detail_meshes_.size()+1)*FrameContext::FramesInFlight;
+    const size_t slots=(detail_meshes_.size()+2)*FrameContext::FramesInFlight;
     if (slots>1024) { error="too many detail interaction prototypes"; return false; }
     auto pool=std::make_unique<FrameImagePool>();
     if (!pool->initialize(device_,memory_,{vk.create_image,vk.destroy_image,vk.get_image_memory_requirements,
@@ -2732,7 +2679,7 @@ bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDev
     if (!field->initialize(physical,device_,get,limits,memory_,upload_.buffer,vk,*pool,
             FrameContext::FramesInFlight,pass_->pipeline_cache(),error,field_size,field_texel)) return false;
     auto bend=std::make_unique<DetailBendPass>();
-    if (!bend->initialize(device_,get,limits,static_cast<uint32_t>(slots),pass_->pipeline_cache(),error)) return false;
+    if (!bend->initialize(device_,get,limits,static_cast<uint32_t>(slots),pass_->pipeline_cache(),error,pass_->scene_device())) return false;
     detail_interaction_pool_=std::move(pool);
     detail_interaction_=std::move(field);
     detail_bend_=std::move(bend);
@@ -2756,16 +2703,29 @@ bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, std
     if (!detail_interaction_->record(frame,ground,contacts.entities,camera,Device.fTimeDelta,1.f,.5f,field,error))
         return false;
     const auto& batches=gpu_detail_batches_[frame.frame_index];
-    const uint32_t first=static_cast<uint32_t>(frame.frame_index*(detail_meshes_.size()+1));
+    const uint32_t first=static_cast<uint32_t>(frame.frame_index*(detail_meshes_.size()+2));
+    detail_bend_->begin(frame.command_buffer);
+    bool recorded = true;
     for (size_t model=0; model<batches.size(); ++model)
     {
         const auto& batch=batches[model];
         if (batch.count && !detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(model),
-                batch.instances,&batch.arguments,batch.count,field,error)) return false;
+                batch.instances,&batch.arguments,batch.count,field,error))
+        {
+            recorded = false;
+            break;
+        }
     }
     const auto count=transparent_detail_draws_[frame.frame_index].size();
-    return !count || detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(detail_meshes_.size()),
-        transparent_detail_instances_[frame.frame_index],nullptr,static_cast<uint32_t>(count),field,error);
+    if (recorded && count)
+        recorded = detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(detail_meshes_.size()),
+            transparent_detail_instances_[frame.frame_index],nullptr,static_cast<uint32_t>(count),field,error);
+    const auto& shadow = detail_shadow_batches_[frame.frame_index];
+    if (recorded && detail_shadow_radius > 0 && shadow.count)
+        recorded = detail_bend_->record(frame.command_buffer, first + static_cast<uint32_t>(detail_meshes_.size()+1),
+            shadow.instances, nullptr, shadow.count, field, error);
+    detail_bend_->end(frame.command_buffer);
+    return recorded;
 }
 
 bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16],
@@ -2873,19 +2833,7 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
     if (!detail_cull_->record(frame.command_buffer, dispatches, mvp, error, &selection))
         return false;
     if (regenerate)
-    {
         data.pending_inputs = inputs;
-        ++detail_generations_;
-    }
-    else
-        ++detail_cache_hits_;
-    if (Device.dwFrame % 300 == 0)
-    {
-        Msg("[renderer-vulkan] detail.placement-cache frame=%u cells=%u generations=%u hits=%u previous=%d descriptor-reuses=%llu",
-            Device.dwFrame, params.slot_count, detail_generations_, detail_cache_hits_, data.placed_inputs ? 1 : 0,
-            static_cast<unsigned long long>(detail_cull_->descriptor_reuses()));
-        detail_generations_ = detail_cache_hits_ = 0;
-    }
     return true;
 }
 
@@ -2998,6 +2946,7 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
             if (!batch.count)
                 continue;
             const auto& mesh = detail_meshes_[i];
+            if (textures_) textures_->visible_material(mesh.material, Device.dwFrame, UINT32_MAX, true);
             const auto& node = mesh.pass_graph.passes[0];
             if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
                     mesh.material, mesh.mode, 0, node.vertex.c_str(), node.fragment.c_str(),
@@ -3060,6 +3009,7 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
         }
         if (!buffer.instance_count)
             continue;
+        if (textures_) textures_->visible_material(mesh.material, Device.dwFrame, UINT32_MAX, true);
         const auto &node = mesh.pass_graph.passes[0];
         if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
                                   mesh.material, mesh.mode, 0, node.vertex.c_str(), node.fragment.c_str(),
@@ -3103,9 +3053,8 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
 
     std::vector<DetailInstance> instances;
     instances.reserve(visible.size());
-    // Keep one instance per global transparent-sort entry. The draw binds its
-    // byte offset, so interleaving details with other transparent surfaces does
-    // not require transformed vertex/index copies or drawIndirectFirstInstance.
+    // A direct draw selects firstInstance in global transparency order.
+    // No per-instance stream rebind or indirect feature is required.
     for (const DetailPlacement *placement : visible)
     {
         if (instances.size() >= UINT32_MAX)
@@ -3190,20 +3139,21 @@ bool GpuLevel::record_transparent_detail(size_t draw_index, const FrameRecording
 
 bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                              const float (&mvp)[16], GeometryPhase phase, float lod, bool cull_static,
-                             bool secondary_only, int priority_filter, bool visibility_rasterized,
-                             const LevelSphereFrustum* shared_frustum) const
+                             bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
+                             const LevelSphereFrustum* shared_frustum, ForwardDraws* capture) const
 {
     if (!cull_static || shared_frustum)
         return record_visual(index, frame, pass, mvp, phase, lod, cull_static ? shared_frustum : nullptr,
-            secondary_only, priority_filter, visibility_rasterized);
+            secondary_only, priority_filter, visibility_selection, capture);
     const LevelSphereFrustum frustum(mvp);
     return record_visual(index, frame, pass, mvp, phase, lod, &frustum,
-        secondary_only, priority_filter, visibility_rasterized);
+        secondary_only, priority_filter, visibility_selection, capture);
 }
 
 bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                              const float (&mvp)[16], GeometryPhase phase, float lod, const LevelSphereFrustum* frustum,
-                             bool secondary_only, int priority_filter, bool visibility_rasterized) const
+                             bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
+                             ForwardDraws* capture) const
 {
     if (index >= visuals_.size())
         return false;
@@ -3215,20 +3165,13 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         !has_transparent_priority(index, static_cast<uint8_t>(priority_filter)))
         return true;
     const LevelVisual &visual = visuals_[index];
-    visibility_rasterized = visibility_rasterized && visual.type != 6;
+    if (visual.type == 6) visibility_selection = nullptr;
     // Rebuilt bounds enclose every descendant. Reject an offscreen branch
     // once instead of walking its leaves again for each material priority.
     const auto &sphere = cull_bounds_[index];
     const float radius = wind_expanded_radius(sphere[3], cull_wind_extents_[index], pass.tree_wind_amplitude());
     if (frustum && !frustum->visible(sphere[0], sphere[1], sphere[2], radius))
-    {
-        static std::atomic<uint64_t> culled{0};
-        const uint64_t count = ++culled;
-        if (count <= 4 || count % 1048576 == 0)
-            Msg("[renderer-vulkan] level.frustum culled=%llu last-visual=%zu phase=%d",
-                static_cast<unsigned long long>(count), index, static_cast<int>(phase));
         return true;
-    }
 #if defined(XR_PLATFORM_ANDROID)
     if (Device.dwPrecacheFrame)
     {
@@ -3263,6 +3206,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
             (transparent && (mesh.secondary_opaque != secondary_only ||
                              (!secondary_only && priority_filter >= 0 && mesh.priority != priority_filter))))
             return true;
+        if (textures_)
+            textures_->visible_material(mesh.material, Device.dwFrame, UINT32_MAX, true);
         const char *vertex = "vk\\level_lod.vs";
         const char *fragment = "vk\\level_lod.ps";
 #if defined(XR_PLATFORM_ANDROID)
@@ -3284,10 +3229,21 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         shifted.mul(view_projection, offset);
         float billboard_mvp[16];
         std::memcpy(billboard_mvp, &shifted, sizeof(billboard_mvp));
+        const uint32_t first_index = mesh.first_index + (views.second - views.first) * 6;
+        const float alpha_ref = (mesh.lod_atlas ? 1.f : -1.f) * (96.f/255.f) / billboard_alpha;
         const bool completed = pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), 6, billboard_mvp,
-            mesh.material, SurfaceMode::AlphaTest, mesh.first_index + (views.second - views.first) * 6,
-            vertex, fragment, (mesh.lod_atlas ? 1.f : -1.f) * (96.f/255.f) / billboard_alpha,
+            mesh.material, SurfaceMode::AlphaTest, first_index, vertex, fragment, alpha_ref,
             nullptr, views.weight, nullptr, nullptr, mesh.first_vertex);
+        if (completed && capture)
+        {
+            ForwardDraw& draw = capture->entries.emplace_back();
+            std::copy_n(billboard_mvp, 16, draw.mvp);
+            draw.visual = index;
+            draw.billboard_mesh = mesh_index;
+            draw.window = {first_index, 6};
+            draw.alpha_ref = alpha_ref;
+            draw.weight = views.weight;
+        }
         if (!completed)
             report_visual_record_failure(index, mesh_index, phase, mesh.water, mesh.index_count, lod, failure);
         if (!completed || billboard_alpha >= 1.f)
@@ -3299,302 +3255,24 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
     {
         if (static_cast<size_t>(visual.mesh) >= meshes_.size())
             return false;
-        const Mesh &base = meshes_[visual.mesh];
-        const Mesh &mesh = base;
+        const Mesh& mesh = meshes_[visual.mesh];
         const bool transparent = mesh.mode == SurfaceMode::Transparent;
         const bool selected = phase == GeometryPhase::Transparent
                                   ? transparent && mesh.secondary_opaque == secondary_only &&
                                         (secondary_only || priority_filter < 0 || mesh.priority == priority_filter)
                                   : phase == GeometryPhase::OpaqueAndAlphaTest && !transparent;
-        const char *failure = nullptr;
         const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-        const size_t window_index = select_slide_window_index(mesh.windows, lod);
-        const Mesh::ClusterWindow* window_cluster = window_index < mesh.cluster_lod_windows.size()
-            ? &mesh.cluster_lod_windows[window_index] : nullptr;
-        const auto &first = mesh.pass_graph.passes[0];
-        const char *vertex = first.vertex_for_visual(&mesh != &base, visual.type);
-        const char *fragment = first.fragment.c_str();
-        auto* pipeline_ref = vertex == first.vertex.c_str() ? &mesh.geometry_pipeline_refs[0] : nullptr;
-        const bool visibility_owns_geometry = visibility_rasterized && phase == GeometryPhase::OpaqueAndAlphaTest &&
-            (window_cluster ? window_cluster->visibility_rasterizable : mesh.visibility_rasterizable);
-        if (selected && window.index_count && !visibility_owns_geometry)
-        {
-            const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 0.f};
-            float factor[4]{1.f, 1.f, 1.f, 1.f};
-            if (mesh.environment_constant)
-                for (unsigned channel = 0; channel < 4; ++channel)
-                {
-                    WaveForm waveform = mesh.constant_waveforms[channel];
-                    factor[channel] = waveform.Calculate(Device.fTimeGlobal);
-                }
-            // Water uses a dedicated pipeline, so validate its named
-            // material separately. Other draws resolve it as they record.
-            if (mesh.water)
-            {
-                std::string shader_error;
-                if (!pass.require_game_pipeline(vertex, fragment, mesh.mode, false, false, shader_error,
-                        first.shader_variant_hash))
-                {
-                    Msg("! Vulkan level: %s", shader_error.c_str());
-                    return false;
-                }
-            }
-#if defined(XR_PLATFORM_ANDROID)
-            if (Device.dwPrecacheFrame)
-            {
-                char context[192];
-                std::snprintf(context, sizeof(context),
-                              "vulkan level visual=%zu mesh=%d phase=%d water=%d first=%u count=%u set=%llu", index,
-                              visual.mesh, static_cast<int>(phase), mesh.water ? 1 : 0, window.offset,
-                              window.index_count, descriptor_number(mesh.material));
-                android_set_load_context(context);
-            }
-#endif
-            const auto record_followup_material_pass = [&](IndexBufferBinding indices, uint32_t index_count,
-                uint32_t first_index, VkBuffer indirect_commands, VkDeviceSize indirect_offset,
-                uint32_t indirect_draw_count) {
-                if (mesh.pass_graph.count == 1)
-                    return true;
-                if (!supports_cluster_lod_pass_graph(mesh.pass_graph))
-                    return false;
-                const LevelPassNode& node = mesh.pass_graph.passes[1];
-                return pass.record_geometry(frame, mesh.vertex_buffer(), indices, index_count, mvp,
-                    mesh.material, mesh.mode, first_index, node.vertex.c_str(), node.fragment.c_str(),
-                    128.f / 255.f, nullptr, 1.f, nullptr, nullptr, mesh.first_vertex, &mesh.matrices,
-                    VK_NULL_HANDLE, 1, indirect_commands, indirect_offset, indirect_draw_count,
-                    node.shader_variant_hash, &mesh.geometry_pipeline_refs[1]);
-            };
-            bool cluster_rendered = false;
-            if (!transparent && window_cluster && mesh.packed_cluster_indices &&
-                !window_cluster->data.groups.empty() && !window_cluster->data.clusters.empty())
-            {
-                const bool gpu_window_ready = cluster_visibility_.ready() &&
-                    supports_cluster_lod_pass_graph(mesh.pass_graph) &&
-                    window_cluster->cull_cluster_count == window_cluster->data.clusters.size();
-                if (gpu_window_ready)
-                {
-                    const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                    const VkDeviceSize command_offset = cluster_visibility_.command_offset(
-                        0, window_cluster->first_draw_command);
-                    if (commands && pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                            0, mvp, mesh.material, mesh.mode, 0, vertex,
-                            fragment, float(mesh.alpha_ref) / 255.f, nullptr,
-                            mesh.terrain_scale, mesh.environment ? camera : nullptr,
-                            mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
-                            VK_NULL_HANDLE, 1, commands, command_offset,
-                            window_cluster->cull_cluster_count, first.shader_variant_hash, pipeline_ref))
-                    {
-                        if (!record_followup_material_pass(mesh.packed_cluster_indices, 0, 0, commands,
-                                command_offset, window_cluster->cull_cluster_count))
-                        {
-                            report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
-                                "windowed cluster DAG material pass recording failed");
-                            return false;
-                        }
-                        cluster_rendered = true;
-                    }
-                }
-                if (!cluster_rendered)
-                {
-                    const ClusterLodSelection selection = select_cluster_lod(
-                        window_cluster->data, frame, mvp, Device.vCameraPosition, Device.fFOV);
-                    if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                        cluster_rendered = true;
-                    else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                    {
-                        bool valid = true;
-                        for (uint32_t cluster_index : selection.clusters)
-                        {
-                            if (cluster_index >= window_cluster->data.clusters.size())
-                            {
-                                valid = false;
-                                break;
-                            }
-                            const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                            if (!cluster.index_count || cluster.index_count % 3 ||
-                                cluster.first_index > window_cluster->index_count ||
-                                cluster.index_count > window_cluster->index_count - cluster.first_index ||
-                                window_cluster->first_index > UINT32_MAX - cluster.first_index ||
-                                cluster.index_count > UINT32_MAX - window_cluster->first_index - cluster.first_index)
-                            {
-                                valid = false;
-                                break;
-                            }
-                        }
-                        if (valid)
-                        {
-                            for (uint32_t cluster_index : selection.clusters)
-                            {
-                                const ClusterLodCluster& cluster = window_cluster->data.clusters[cluster_index];
-                                const uint32_t first_index = window_cluster->first_index + cluster.first_index;
-                                if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                        cluster.index_count, mvp, mesh.material, mesh.mode, first_index,
-                                        vertex, fragment,
-                                        float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
-                                        mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
-                                        mesh.first_vertex, &mesh.matrices, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0, 0,
-                                        first.shader_variant_hash, pipeline_ref) ||
-                                    !record_followup_material_pass(mesh.packed_cluster_indices, cluster.index_count,
-                                        first_index, VK_NULL_HANDLE, 0, 0))
-                                {
-                                    report_visual_record_failure(index, visual.mesh, phase, false,
-                                        cluster.index_count, lod, "windowed cluster DAG draw failed");
-                                    return false;
-                                }
-                            }
-                            cluster_rendered = true;
-                        }
-                    }
-                }
-            }
-            if (!cluster_rendered && !window_cluster && !transparent &&
-                supports_cluster_lod_pass_graph(mesh.pass_graph) &&
-                mesh.packed_cluster_indices && !mesh.cluster_lod.groups.empty())
-            {
-                if (cluster_visibility_.ready())
-                {
-                    const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                    const VkDeviceSize command_offset = cluster_visibility_.command_offset(
-                        0, mesh.cluster_first_draw_command);
-                    if (commands && mesh.cluster_cull_cluster_count == mesh.cluster_lod.clusters.size() &&
-                        pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                            0, mvp, mesh.material, mesh.mode, 0, vertex,
-                            fragment, float(mesh.alpha_ref) / 255.f, nullptr,
-                            mesh.terrain_scale, mesh.environment ? camera : nullptr,
-                            mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
-                            VK_NULL_HANDLE, 1, commands, command_offset,
-                            mesh.cluster_cull_cluster_count, first.shader_variant_hash, pipeline_ref))
-                    {
-                        if (!record_followup_material_pass(mesh.packed_cluster_indices, 0, 0, commands,
-                                command_offset, mesh.cluster_cull_cluster_count))
-                        {
-                            report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
-                                "cluster DAG material pass 1 recording failed");
-                            return false;
-                        }
-                        cluster_rendered = true;
-                    }
-                    // GPU visibility is an optional draw optimization. Keep the
-                    // authored mesh visible if per-frame indirect data or its
-                    // metadata is unavailable on a device or frame.
-                }
-                else
-                {
-                    const ClusterLodSelection selection = select_cluster_lod(
-                        mesh.cluster_lod, frame, mvp, Device.vCameraPosition, Device.fFOV);
-                    if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                    {
-                        cluster_rendered = true;
-                    }
-                    else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                    {
-                        const std::vector<uint32_t>& cluster_draws = selection.clusters;
-                        bool recorded_indirect = false;
-                        if (pass.supports_multi_draw_indirect() && frame.frame_index < cluster_draw_commands_.size() &&
-                            cluster_draw_commands_[frame.frame_index].handle() &&
-                            mesh.cluster_first_draw_command <= cluster_draw_command_count_ &&
-                            mesh.cluster_lod.clusters.size() <= cluster_draw_command_count_ -
-                                mesh.cluster_first_draw_command)
-                        {
-                        std::vector<VkDrawIndexedIndirectCommand> commands(mesh.cluster_lod.clusters.size());
-                        for (uint32_t cluster_index : cluster_draws)
-                        {
-                            if (cluster_index >= mesh.cluster_lod.clusters.size())
-                                return false;
-                            const ClusterLodCluster& cluster = mesh.cluster_lod.clusters[cluster_index];
-                            auto& command = commands[cluster_index];
-                            command.indexCount = cluster.index_count;
-                            command.instanceCount = 1;
-                            command.firstIndex = mesh.cluster_first_index + cluster.first_index;
-                            command.vertexOffset = static_cast<int32_t>(mesh.first_vertex);
-                        }
-                        const VkDeviceSize command_offset = VkDeviceSize(mesh.cluster_first_draw_command) *
-                            sizeof(VkDrawIndexedIndirectCommand);
-                        std::string write_error;
-                        if (cluster_draw_commands_[frame.frame_index].write(command_offset, commands.data(),
-                                commands.size() * sizeof(VkDrawIndexedIndirectCommand), write_error) &&
-                            pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                0, mvp, mesh.material, mesh.mode, 0, vertex,
-                                fragment, float(mesh.alpha_ref) / 255.f, nullptr,
-                                mesh.terrain_scale, mesh.environment ? camera : nullptr,
-                                mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
-                                VK_NULL_HANDLE, 1, cluster_draw_commands_[frame.frame_index].handle(),
-                                command_offset, static_cast<uint32_t>(commands.size()), first.shader_variant_hash, pipeline_ref))
-                        {
-                            if (!record_followup_material_pass(mesh.packed_cluster_indices, 0, 0,
-                                    cluster_draw_commands_[frame.frame_index].handle(), command_offset,
-                                    static_cast<uint32_t>(commands.size())))
-                            {
-                                report_visual_record_failure(index, visual.mesh, phase, false, window.index_count,
-                                    lod, "cluster DAG material pass 1 recording failed");
-                                return false;
-                            }
-                            recorded_indirect = true;
-                        }
-                        }
-                        if (!recorded_indirect)
-                        {
-                            for (uint32_t cluster_index : cluster_draws)
-                            {
-                                if (cluster_index >= mesh.cluster_lod.clusters.size())
-                                    return false;
-                                const ClusterLodCluster& cluster = mesh.cluster_lod.clusters[cluster_index];
-                                if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.packed_cluster_indices,
-                                        cluster.index_count, mvp, mesh.material, mesh.mode,
-                                        mesh.cluster_first_index + cluster.first_index,
-                                        vertex, fragment,
-                                        float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
-                                        mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
-                                        mesh.first_vertex, &mesh.matrices, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0, 0,
-                                        first.shader_variant_hash, pipeline_ref))
-                                {
-                                    report_visual_record_failure(index, visual.mesh, phase, mesh.water,
-                                        cluster.index_count, lod, "cluster DAG geometry draw failed");
-                                    return false;
-                                }
-                                if (!record_followup_material_pass(mesh.packed_cluster_indices, cluster.index_count,
-                                        mesh.cluster_first_index + cluster.first_index, VK_NULL_HANDLE, 0, 0))
-                                {
-                                    report_visual_record_failure(index, visual.mesh, phase, false,
-                                        cluster.index_count, lod, "cluster DAG material pass 1 recording failed");
-                                    return false;
-                                }
-                            }
-                        }
-                        cluster_rendered = true;
-                    }
-                }
-            }
-            if (!cluster_rendered && !(transparent
-                      ? mesh.water
-                            ? pass.record_water(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count,
-                                                mvp, mesh.material, mesh.first_index + window.offset,
-                                                Device.fTimeGlobal, mesh.glass ? -.35f : .72f, mesh.first_vertex)
-                            : pass.record_transparent(
-                                  frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
-                                  mesh.material, mesh.first_index + window.offset, vertex,
-                                  fragment, &failure, float(mesh.alpha_ref) / 255.f, nullptr,
-                                  mesh.terrain_scale, mesh.first_vertex, &mesh.matrices, first.shader_variant_hash)
-                      : pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
-                                             mesh.material, mesh.mode, mesh.first_index + window.offset,
-                                             vertex, fragment,
-                                             float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
-                                             mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
-                                             mesh.first_vertex, &mesh.matrices, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0,
-                                             0, first.shader_variant_hash, pipeline_ref)))
-            {
-                report_visual_record_failure(index, visual.mesh, phase, mesh.water, window.index_count, lod, failure);
-                return false;
-            }
-            if (!cluster_rendered && mesh.pass_graph.count > 1 &&
-                !record_followup_material_pass(mesh.index_buffer(), window.index_count,
-                    mesh.first_index + window.offset, VK_NULL_HANDLE, 0, 0))
-            {
-                report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
-                                             "material pass 1 multiply failed");
-                return false;
-            }
-        }
+        const bool visibility_owns_geometry = visibility_selection && phase == GeometryPhase::OpaqueAndAlphaTest &&
+            mesh.visibility_rasterizable && visibility_selection->owns(mesh.visibility_first, mesh.visibility_count);
+        if (selected && window.index_count && textures_ &&
+            !(phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame)))
+            textures_->visible_material(mesh.material, Device.dwFrame,
+                mip_screen_span(sphere.data(), radius, mvp, frame.extent.width, frame.extent.height),
+                mesh.mode == SurfaceMode::AlphaTest);
+        if (selected && window.index_count && (!visibility_owns_geometry || capture) &&
+            !record_mesh(index, frame, pass, mvp, phase, lod, window, frustum != nullptr, capture,
+                visibility_owns_geometry && capture ? capture->filtered : VK_NULL_HANDLE))
+            return false;
     }
     for (uint32_t child : visual.children)
     {
@@ -3604,9 +3282,145 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         const float dx = bounds[6] - Device.vCameraPosition.x;
         const float dy = bounds[7] - Device.vCameraPosition.y;
         const float dz = bounds[8] - Device.vCameraPosition.z;
-        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz);
+        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz, geometry_lod_scale);
         if (!record_visual(child, frame, pass, mvp, phase, child_lod, frustum, secondary_only, priority_filter,
-                visibility_rasterized))
+                visibility_selection, capture))
+            return false;
+    }
+    return true;
+}
+
+bool GpuLevel::record_mesh(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass,
+    const float (&mvp)[16], GeometryPhase phase, float lod, SlideWindow window, bool allow_indirect,
+    ForwardDraws* capture, VkBuffer filtered) const
+{
+    const auto& visual = visuals_[index];
+    const Mesh& mesh = meshes_[visual.mesh];
+    const bool transparent = mesh.mode == SurfaceMode::Transparent;
+    const char *failure = nullptr;
+    const auto &first = mesh.pass_graph.passes[0];
+    const char *vertex = first.vertex_for_visual(false, visual.type);
+    const char *fragment = first.fragment.c_str();
+    auto* pipeline_ref = vertex == first.vertex.c_str() ? &mesh.geometry_pipeline_refs[0] : nullptr;
+    const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 0.f};
+    float factor[4]{1.f, 1.f, 1.f, 1.f};
+    if (mesh.environment_constant)
+        for (unsigned channel = 0; channel < 4; ++channel)
+        {
+            WaveForm waveform = mesh.constant_waveforms[channel];
+            factor[channel] = waveform.Calculate(Device.fTimeGlobal);
+        }
+#if defined(XR_PLATFORM_ANDROID)
+    if (Device.dwPrecacheFrame)
+    {
+        char context[192];
+        std::snprintf(context, sizeof(context),
+                      "vulkan level visual=%zu mesh=%d phase=%d water=%d first=%u count=%u set=%llu", index,
+                      visual.mesh, static_cast<int>(phase), mesh.water ? 1 : 0, window.offset,
+                      window.index_count, descriptor_number(mesh.material));
+        android_set_load_context(context);
+    }
+#endif
+    const auto record_followup_material_pass = [&](IndexBufferBinding indices, uint32_t index_count,
+        uint32_t first_index, VkBuffer indirect_commands, VkDeviceSize indirect_offset,
+        uint32_t indirect_draw_count) {
+        if (mesh.pass_graph.count == 1)
+            return true;
+        if (!supports_shared_geometry_passes(mesh.pass_graph))
+            return false;
+        const LevelPassNode& node = mesh.pass_graph.passes[1];
+        return pass.record_geometry(frame, mesh.vertex_buffer(), indices, index_count, mvp,
+            mesh.material, mesh.mode, first_index, node.vertex.c_str(), node.fragment.c_str(),
+            128.f / 255.f, nullptr, 1.f, nullptr, nullptr, mesh.first_vertex, &mesh.matrices,
+            VK_NULL_HANDLE, 1, indirect_commands, indirect_offset, indirect_draw_count,
+            node.shader_variant_hash, &mesh.geometry_pipeline_refs[1]);
+    };
+    bool indirect_rendered = false;
+    if (mesh.visibility_count && allow_indirect && !transparent && cluster_visibility_.ready())
+    {
+        const VkBuffer commands = filtered ? filtered : cluster_visibility_.command_buffer(frame.frame_index);
+        const VkDeviceSize command_offset = cluster_visibility_.command_offset(
+            0, mesh.visibility_first);
+        if (commands &&
+            pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(),
+                0, mvp, mesh.material, mesh.mode, 0, vertex,
+                fragment, float(mesh.alpha_ref) / 255.f, nullptr,
+                mesh.terrain_scale, mesh.environment ? camera : nullptr,
+                mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
+                VK_NULL_HANDLE, 1, commands, command_offset,
+                mesh.visibility_count, first.shader_variant_hash, pipeline_ref,
+                filtered ? VK_WHOLE_SIZE : cluster_visibility_.compact_offset(frame.frame_index, mesh.visibility_first)))
+        {
+            if (!record_followup_material_pass(mesh.index_buffer(), 0, 0, commands,
+                    command_offset, mesh.visibility_count))
+            {
+                report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
+                    "indirect material pass 1 recording failed");
+                return false;
+            }
+            indirect_rendered = true;
+        }
+        // GPU visibility is an optional draw optimization. Keep the
+        // authored mesh visible if per-frame indirect data or its
+        // metadata is unavailable on a device or frame.
+    }
+    if (!indirect_rendered && !(transparent
+              ? mesh.water
+                    ? pass.record_water(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count,
+                                        mvp, mesh.material, mesh.first_index + window.offset,
+                                        Device.fTimeGlobal, mesh.glass ? -.35f : .72f, mesh.first_vertex)
+                    : pass.record_transparent(
+                          frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
+                          mesh.material, mesh.first_index + window.offset, vertex,
+                          fragment, &failure, float(mesh.alpha_ref) / 255.f, nullptr,
+                          mesh.terrain_scale, mesh.first_vertex, &mesh.matrices, first.shader_variant_hash)
+              : pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
+                                     mesh.material, mesh.mode, mesh.first_index + window.offset,
+                                     vertex, fragment,
+                                     float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
+                                     mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
+                                     mesh.first_vertex, &mesh.matrices, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0,
+                                     0, first.shader_variant_hash, pipeline_ref)))
+    {
+        report_visual_record_failure(index, visual.mesh, phase, mesh.water, window.index_count, lod, failure);
+        return false;
+    }
+    if (!indirect_rendered && mesh.pass_graph.count > 1 &&
+        !record_followup_material_pass(mesh.index_buffer(), window.index_count,
+            mesh.first_index + window.offset, VK_NULL_HANDLE, 0, 0))
+    {
+        report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
+                                     "material pass 1 multiply failed");
+        return false;
+    }
+    if (capture)
+    {
+        ForwardDraw& draw = capture->entries.emplace_back();
+        std::copy_n(mvp, 16, draw.mvp);
+        draw.visual = index;
+        draw.window = window;
+        draw.lod = lod;
+        draw.indirect = indirect_rendered;
+        draw.filtered = filtered;
+    }
+    return true;
+}
+
+bool GpuLevel::record_forward_color(const FrameRecordingContext& frame, const DeferredPass& pass,
+    const ForwardDraws& draws) const
+{
+    for (const auto& draw : draws.entries)
+    {
+        if (draw.billboard_mesh >= 0)
+        {
+            const Mesh& mesh = meshes_[draw.billboard_mesh];
+            if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), draw.window.index_count,
+                    draw.mvp, mesh.material, SurfaceMode::AlphaTest, draw.window.offset, "vk\\level_lod.vs",
+                    "vk\\level_lod.ps", draw.alpha_ref, nullptr, draw.weight, nullptr, nullptr, mesh.first_vertex))
+                return false;
+        }
+        else if (!record_mesh(draw.visual, frame, pass, draw.mvp, GeometryPhase::OpaqueAndAlphaTest,
+                     draw.lod, draw.window, draw.indirect, nullptr, draw.filtered))
             return false;
     }
     return true;
@@ -3643,7 +3457,7 @@ bool GpuLevel::record_tree_velocity(const FrameRecordingContext& frame, const Ob
                 const float dy = visual.bounds[7] - Device.vCameraPosition.y;
                 const float dz = visual.bounds[8] - Device.vCameraPosition.z;
                 const auto window = select_slide_window(mesh.windows,
-                    lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz), mesh.index_count);
+                    lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz, geometry_lod_scale), mesh.index_count);
                 float rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
                 if (mesh.matrices.enabled[0])
                 {
@@ -3671,6 +3485,7 @@ bool GpuLevel::record_detail_velocity(const FrameRecordingContext& frame, const 
     const DetailWindParameters& current_wind, const DetailWindParameters& previous_wind) const
 {
     if (!pass.ready() || frame.frame_index >= detail_batches_.size()) return false;
+    auto geometry = pass.geometry_batch();
     const auto slot = frame.frame_index;
     for (size_t model = 0; model < detail_meshes_.size(); ++model)
     {
@@ -3704,6 +3519,41 @@ bool GpuLevel::record_detail_velocity(const FrameRecordingContext& frame, const 
                 float(mesh.alpha_ref) / 255.f, rows, arguments)) return false;
     }
     return true;
+}
+
+void GpuLevel::collect_hiz_exclusions(size_t visual, const float* current, const float* previous,
+    float wind, HiZExclusions& exclusions) const
+{
+    const auto visit = [&](auto&& self, size_t index, unsigned depth) -> void {
+        if (exclusions.unknown || supports_dynamic_occluder_mask(index))
+            return;
+        if (depth > 512 || index >= visuals_.size() || index >= cull_bounds_.size() ||
+            index >= cull_wind_extents_.size() || !(cull_bounds_[index][3] > 0.f))
+        {
+            exclusions.unknown = true;
+            return;
+        }
+        const auto& node = visuals_[index];
+        if (node.mesh >= 0)
+        {
+            if (size_t(node.mesh) >= meshes_.size())
+            {
+                exclusions.unknown = true;
+                return;
+            }
+            const auto& mesh = meshes_[node.mesh];
+            if (mesh.secondary_opaque && (mesh.mode == SurfaceMode::Opaque || mesh.mode == SurfaceMode::AlphaTest))
+            {
+                const auto& sphere = cull_bounds_[index];
+                exclusions.include(sphere.data(), wind_expanded_radius(sphere[3], cull_wind_extents_[index], wind),
+                    current, previous);
+                return; // Hierarchy bounds already include all children.
+            }
+        }
+        for (const auto child : node.children)
+            self(self, child, depth + 1);
+    };
+    visit(visit, visual, 0);
 }
 
 bool GpuLevel::supports_dynamic_occluder_mask(size_t index) const
@@ -3786,9 +3636,6 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
         if ((mesh.mode == SurfaceMode::Opaque || cutout) && !mesh.secondary_opaque)
         {
             const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-            const size_t window_index = select_slide_window_index(mesh.windows, lod);
-            const Mesh::ClusterWindow* window_cluster = window_index < mesh.cluster_lod_windows.size()
-                ? &mesh.cluster_lod_windows[window_index] : nullptr;
             if (!mesh.vertex_buffer() || !mesh.index_buffer()) return false;
             float base_rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
             if (cutout && mesh.matrices.enabled[0])
@@ -3798,94 +3645,7 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
                 for (size_t row = 0; row < 2; ++row)
                     std::copy(matrix[row].begin(), matrix[row].end(), base_rows + row * 4);
             }
-            const std::array<float, 3> camera_position{
-                Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-            const ClusterLodData* cluster_data = nullptr;
-            uint32_t cluster_first_index = 0;
-            uint64_t cluster_index_count = 0;
-            uint32_t cluster_first_draw_command = 0;
-            uint32_t cluster_cull_count = 0;
-            if (window_cluster)
-            {
-                cluster_data = &window_cluster->data;
-                cluster_first_index = window_cluster->first_index;
-                cluster_index_count = window_cluster->index_count;
-                cluster_first_draw_command = window_cluster->first_draw_command;
-                cluster_cull_count = window_cluster->cull_cluster_count;
-            }
-            else if (!mesh.cluster_lod.groups.empty() && !mesh.cluster_lod.clusters.empty())
-            {
-                cluster_data = &mesh.cluster_lod;
-                cluster_first_index = mesh.cluster_first_index;
-                cluster_index_count = mesh.cluster_index_bytes / sizeof(uint32_t);
-                cluster_first_draw_command = mesh.cluster_first_draw_command;
-                cluster_cull_count = mesh.cluster_cull_cluster_count;
-            }
-            bool clustered = false;
-            if (cluster_data && mesh.packed_cluster_indices &&
-                !cluster_data->groups.empty() && !cluster_data->clusters.empty())
-            {
-                if (cluster_visibility_.ready() && cluster_cull_count == cluster_data->clusters.size())
-                {
-                    const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                    if (commands)
-                    {
-                        pass.draw(frame, mesh.vertex_buffer(), mesh.vertex_buffer(),
-                            mesh.packed_cluster_indices, 0, 0, static_cast<int32_t>(mesh.first_vertex),
-                            current_mvp, previous_mvp, cutout ? mesh.material : VK_NULL_HANDLE,
-                            float(mesh.alpha_ref) / 255.f, base_rows, nullptr, nullptr, commands,
-                            cluster_visibility_.command_offset(0, cluster_first_draw_command),
-                            cluster_cull_count);
-                        clustered = true;
-                    }
-                }
-                if (!clustered)
-                {
-                    const ClusterLodSelection selection = select_cluster_lod(*cluster_data,
-                        frame.extent, current_mvp, nullptr, camera_position, Device.fFOV);
-                    if (selection.disposition == ClusterLodDisposition::FullyCulled)
-                        clustered = true;
-                    else if (selection.disposition == ClusterLodDisposition::UseClusters)
-                    {
-                        bool valid = true;
-                        for (uint32_t cluster_index : selection.clusters)
-                        {
-                            if (cluster_index >= cluster_data->clusters.size())
-                            {
-                                valid = false;
-                                break;
-                            }
-                            const ClusterLodCluster& cluster = cluster_data->clusters[cluster_index];
-                            // The CPU index vector is released after packing.
-                            // Validate the retained GPU range for this LOD.
-                            if (!cluster.index_count || cluster.index_count % 3 ||
-                                cluster.first_index > cluster_index_count ||
-                                cluster.index_count > cluster_index_count - cluster.first_index ||
-                                cluster_first_index > UINT32_MAX - cluster.first_index ||
-                                cluster.index_count > UINT32_MAX - cluster_first_index - cluster.first_index)
-                            {
-                                valid = false;
-                                break;
-                            }
-                        }
-                        if (valid)
-                        {
-                            for (uint32_t cluster_index : selection.clusters)
-                            {
-                                const ClusterLodCluster& cluster = cluster_data->clusters[cluster_index];
-                                pass.draw(frame, mesh.vertex_buffer(), mesh.vertex_buffer(),
-                                    mesh.packed_cluster_indices, cluster.index_count,
-                                    cluster_first_index + cluster.first_index,
-                                    static_cast<int32_t>(mesh.first_vertex), current_mvp, previous_mvp,
-                                    cutout ? mesh.material : VK_NULL_HANDLE,
-                                    float(mesh.alpha_ref) / 255.f, base_rows);
-                            }
-                            clustered = true;
-                        }
-                    }
-                }
-            }
-            if (!clustered && window.index_count)
+            if (window.index_count)
                 pass.draw(frame, mesh.vertex_buffer(), mesh.vertex_buffer(), mesh.index_buffer(),
                     window.index_count, mesh.first_index + window.offset,
                     static_cast<int32_t>(mesh.first_vertex), current_mvp, previous_mvp,
@@ -3899,7 +3659,7 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
         const float dx = bounds[6] - Device.vCameraPosition.x;
         const float dy = bounds[7] - Device.vCameraPosition.y;
         const float dz = bounds[8] - Device.vCameraPosition.z;
-        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz);
+        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz, geometry_lod_scale);
         if (!record_object_velocity_visual(child, frame, pass, current_mvp, previous_mvp,
                 child_lod, mark_base_geometry, frustum))
             return false;
@@ -4027,8 +3787,8 @@ void GpuLevel::destroy()
     meshes_.clear();
     mesh_geometry_bytes_ = 0;
     geometry_batches_.clear();
-    sun_shadow_groups_.clear();
-    for (auto& commands : sun_shadow_commands_)
+    shadow_groups_.clear();
+    for (auto& commands : shadow_commands_)
         commands.destroy();
     visibility_draw_entries_.destroy();
     for (auto& entries : visibility_frame_entries_) entries.destroy();
@@ -4037,14 +3797,12 @@ void GpuLevel::destroy()
     visibility_draw_ranges_.clear();
     visibility_textures_.clear();
     visibility_cubemaps_.clear();
-    for (BufferResource& commands : cluster_draw_commands_)
-        commands.destroy();
-    cluster_draw_command_count_ = 0;
     ray_batches_.clear();
     ray_texture_matrices_.clear();
     ray_texture_names_.clear();
     ray_diffuse_texture_names_.clear();
     ray_diffuse_texture_linear_.clear();
+    water_surface_ = {};
     has_water_ = false;
     detail_cull_.reset();
     detail_generate_.reset();
@@ -4057,7 +3815,6 @@ void GpuLevel::destroy()
     detail_gpu_generation_failed_ = detail_cache_gpu_only_ = false;
     detail_generation_frames_ = {};
     detail_streaming_origin_.reset();
-    detail_generations_ = detail_cache_hits_ = 0;
     detail_generation_prototypes_.destroy();
     detail_ground_generation_ = 0;
     detail_ground_cache_.clear();
@@ -4071,6 +3828,13 @@ void GpuLevel::destroy()
     detail_meshes_.clear();
     details_ = {};
     detail_cache_.clear();
+    detail_shadow_cache_.clear();
+    for (auto& batch : detail_shadow_batches_)
+    {
+        batch.instances.destroy();
+        for (auto& ranges : batch.ranges) ranges.clear();
+        batch.count = 0;
+    }
     visible_details_.clear();
     for (auto &buffers : detail_batches_)
         buffers.clear();

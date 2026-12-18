@@ -26,7 +26,7 @@ inline const char* shader_resource_kind_name(ShaderResourceKind kind)
 // Matches the descriptor layouts created by DeferredPass for game materials.
 inline bool validate_game_shader_interface(const ShaderReflection& reflection,
     bool skinned, const std::vector<ShaderSpecializationValue>& specialization_values,
-    std::string& error, bool allow_weather_arrays = false)
+    std::string& error, bool allow_weather_arrays = false, bool direct = false)
 {
     const uint32_t weather_set = skinned ? 3 : 2;
     const uint32_t forward_set = skinned ? 2 : 1;
@@ -46,6 +46,15 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection,
     for (size_t descriptor_index = 0; descriptor_index < reflection.descriptors.size(); ++descriptor_index)
     {
         const ShaderDescriptor& descriptor = reflection.descriptors[descriptor_index];
+        const bool direct_resource = direct && descriptor.set == weather_set && !descriptor.runtime_sized &&
+            ((descriptor.binding == 6 && descriptor.kind == ShaderResourceKind::StorageBuffer) ||
+                ((descriptor.binding == 7 || descriptor.binding == 9) && descriptor.kind == ShaderResourceKind::CombinedImageSampler &&
+                    descriptor.image.arrayed && descriptor.image.dimension == ShaderImageDimension::TwoD &&
+                    !descriptor.image.multisampled) ||
+                ((descriptor.binding == 10 || descriptor.binding == 11) && descriptor.kind == ShaderResourceKind::CombinedImageSampler &&
+                    !descriptor.image.arrayed && descriptor.image.dimension == ShaderImageDimension::TwoD &&
+                    !descriptor.image.multisampled) ||
+                (descriptor.binding == 8 && descriptor.kind == ShaderResourceKind::UniformBuffer));
         bool accepted = false;
         if (descriptor.set == 0)
             accepted = descriptor.binding < SurfaceMaterialTextureCount &&
@@ -55,8 +64,8 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection,
         else if (descriptor.set == forward_set)
             accepted = descriptor.binding == 0 && descriptor.kind == ShaderResourceKind::UniformBuffer;
         else if (descriptor.set == weather_set)
-            accepted = descriptor.binding < 6 &&
-                descriptor.kind == ShaderResourceKind::CombinedImageSampler;
+            accepted = direct_resource || (descriptor.binding < 6 &&
+                descriptor.kind == ShaderResourceKind::CombinedImageSampler);
         const bool count_available = descriptor_index < descriptor_counts.size();
         const uint32_t descriptor_count = count_available ? descriptor_counts[descriptor_index] : 0;
         const bool material_array_supported = descriptor.set == 0 && count_available &&
@@ -66,7 +75,7 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection,
             !descriptor.runtime_sized && descriptor.binding < 6 && descriptor_count > 0 &&
             descriptor_count <= 6 - descriptor.binding && (descriptor_count == 1 || allow_weather_arrays);
         const bool count_supported = descriptor.set == 0 ? material_array_supported :
-            descriptor.set == weather_set ? weather_array_supported :
+            descriptor.set == weather_set && !direct_resource ? weather_array_supported :
                 count_available && descriptor_count == 1;
         if (!accepted || !count_supported)
         {

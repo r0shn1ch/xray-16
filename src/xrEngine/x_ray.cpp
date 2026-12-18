@@ -19,6 +19,7 @@
 #if defined(XR_PLATFORM_ANDROID)
 #include <glad/gl.h>
 #include <SDL_system.h>
+#include <jni.h>
 #include "Common/d3d9compat.hpp"
 #define RENDER_NAMESPACE render_gl
 #include "Layers/xrRenderGL/glHW.h"
@@ -891,6 +892,9 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
 #if defined(XR_PLATFORM_ANDROID)
     android_install_crash_handler();
     android_engine_log_early("[android] CApplication entered");
+    // XRayActivity owns FLAG_KEEP_SCREEN_ON. SDL otherwise forces it on
+    // during video initialization, overriding the launcher preference.
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 #endif
     {
         ZoneScopedN("SDL_Init");
@@ -1092,16 +1096,14 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
             effective_local_shadow_budget(spot_shadow_budget), effective_detail_radius(),
             mobile_vulkan_quality.particle_draw_percent, effective_ao_strength(), effective_volumetric_lights(),
             int(effective_local_lights()));
-        Msg("[android] Vulkan performance direct-composite=%d lean-composite=%d indirect-batch=%d "
-            "bindless=%d paired-hiz=%d skinned-lod=%d",
-            int(effective_direct_composite()), int(effective_lean_composite()),
-            int(effective_level_indirect_batch()), level_bindless_materials, hiz_pair_reduction, skinned_lod);
     }
     if (strstr(Core.Params, "-android-show-fps"))
     {
         Msg("[android] enabling engine FPS overlay from launcher setting");
         Console->Execute("rs_fps on");
     }
+    else if (strstr(Core.Params, "-android-hide-fps"))
+        Console->Execute("rs_fps off");
 #endif
     InitializeDiscord();
 
@@ -1454,6 +1456,28 @@ void CApplication::SplashProc()
 
 void CApplication::HideSplash()
 {
+#if defined(XR_PLATFORM_ANDROID)
+    if (xray::render::android_renderer_needs_vulkan_probe(Core.Params))
+    {
+        if (auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv()))
+        {
+            jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+            jclass type = activity ? env->GetObjectClass(activity) : nullptr;
+            jmethodID dismiss = type ? env->GetMethodID(type, "dismissStartupLogo", "()V") : nullptr;
+            if (dismiss)
+                env->CallVoidMethod(activity, dismiss);
+            if (env->ExceptionCheck())
+            {
+                env->ExceptionClear();
+                Msg("! [android] Could not dismiss startup logo");
+            }
+            if (type)
+                env->DeleteLocalRef(type);
+            if (activity)
+                env->DeleteLocalRef(activity);
+        }
+    }
+#endif
     if (!m_window)
         return;
 

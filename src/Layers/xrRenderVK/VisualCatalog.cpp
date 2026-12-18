@@ -104,7 +104,7 @@ bool valid_optional_skeleton_lod(const std::string& name)
     return true;
 }
 
-bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, unsigned depth)
+bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, unsigned depth, bool copy_source = true)
 {
     if (depth > max_depth) return fail(&error, "OGF visual nesting limit exceeded");
     if (bytes.size > 64 * 1024 * 1024) return fail(&error, "OGF visual exceeds 64 MiB limit");
@@ -194,17 +194,17 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, un
     if (links && children) return fail(&error, "OGF visual has both linked and embedded children");
     if (skeleton_lod && visual.type != 3 && visual.type != 10)
         return fail(&error, "OGF skeleton LOD chunk used by visual type=" + std::to_string(visual.type));
-    visual.source.assign(bytes.data, bytes.data + bytes.size);
+    if (copy_source)
+        visual.source.assign(bytes.data, bytes.data + bytes.size);
     result = std::move(visual);
     error.clear();
     return true;
 }
-}
 
-bool parse_ogf_visual(LevelBytes bytes, VisualRecord& result, std::string& error)
+bool parse_standalone_visual(LevelBytes bytes, VisualRecord& result, std::string& error, bool copy_source)
 {
     error.clear();
-    if (!parse_visual(bytes, result, error, 0))
+    if (!parse_visual(bytes, result, error, 0, copy_source))
     {
         uint32_t type = UINT32_MAX, shader = UINT32_MAX;
         each_chunk(bytes, [&](uint32_t id, LevelBytes body) {
@@ -220,6 +220,22 @@ bool parse_ogf_visual(LevelBytes bytes, VisualRecord& result, std::string& error
         return false;
     }
     error.clear();
+    return true;
+}
+}
+
+bool parse_ogf_visual(LevelBytes bytes, VisualRecord& result, std::string& error)
+{
+    return parse_standalone_visual(bytes, result, error, true);
+}
+
+bool parse_owned_ogf_visual(std::vector<uint8_t>&& bytes, VisualRecord& result, std::string& error)
+{
+    VisualRecord parsed;
+    if (!parse_standalone_visual({bytes.data(), bytes.size()}, parsed, error, false))
+        return false;
+    parsed.source = std::move(bytes);
+    result = std::move(parsed);
     return true;
 }
 

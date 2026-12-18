@@ -83,20 +83,20 @@ bool CSpaceRestrictor::net_Spawn(CSE_Abstract* data)
     Level().space_restriction_manager().register_restrictor(
         this, RestrictionSpace::ERestrictorTypes(se_shape->m_space_restrictor_type));
 
+    m_restriction_registered = true;
     return (TRUE);
 }
 
 void CSpaceRestrictor::net_Destroy()
 {
+    // The registered shape delegates to this object's collision form, which
+    // CGameObject::net_Destroy releases.
+    if (m_restriction_registered)
+    {
+        Level().space_restriction_manager().unregister_restrictor(this);
+        m_restriction_registered = false;
+    }
     inherited::net_Destroy();
-
-    if (!ai().get_level_graph())
-        return;
-
-    if (RestrictionSpace::ERestrictorTypes(m_space_restrictor_type) == RestrictionSpace::eRestrictorTypeNone)
-        return;
-
-    Level().space_restriction_manager().unregister_restrictor(this);
 }
 
 bool CSpaceRestrictor::inside(const Fsphere& sphere) const

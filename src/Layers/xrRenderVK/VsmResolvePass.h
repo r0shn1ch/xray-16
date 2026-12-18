@@ -1,4 +1,5 @@
 #pragma once
+#include "FrameKernel.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
 #include <vector>
@@ -30,7 +31,7 @@ public:
         VkSampler sampler, const std::vector<BufferResource*>& static_tables,
         const std::vector<BufferResource*>& dynamic_tables, const std::vector<BufferResource*>& parameters,
         const std::vector<VkImage>& images, const std::vector<VkImageView>& views,
-        VkPipelineCache cache, std::string& error);
+        VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(const FrameRecordingContext& frame, const VsmResolveParameters& parameters,
         VkImageLayout old_layout, std::string& error, uint32_t table_image = UINT32_MAX,
         const BufferResource* static_override = nullptr, const BufferResource* dynamic_override = nullptr,
@@ -38,20 +39,12 @@ public:
     void destroy();
 private:
     VkDevice device_{}; VkExtent2D extent_{};
-    VkDescriptorSetLayout set_layout_{}; VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{}; VkPipeline pipeline_{};
-    std::vector<VkDescriptorSet> sets_;
+    FrameKernel kernel_;
+    FrameBindings sets_;
     std::vector<VkImage> images_;
     std::vector<VkImageView> fallback_views_;
     VkSampler fallback_sampler_{};
     std::vector<BufferResource*> static_tables_, dynamic_tables_, parameters_;
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdDispatch dispatch_{};
     PFN_vkCmdPipelineBarrier barrier_{};
     PFN_vkUpdateDescriptorSets update_sets_{};
 };

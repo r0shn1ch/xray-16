@@ -123,6 +123,7 @@ bool record_vsm_pages(const VsmAtlas& atlas, const FrameRecordingContext& frame,
         if (!build_vsm_page_matrix(projection, jobs[i], matrices[i], error))
             return false;
     }
+    if (!jobs.empty()) atlas.sync_compute_reads(frame.command_buffer, true);
     for (size_t i = 0; i < jobs.size(); ++i)
     {
         // Prepare visibility before begin_page enters the atlas render pass;
@@ -137,6 +138,7 @@ bool record_vsm_pages(const VsmAtlas& atlas, const FrameRecordingContext& frame,
         atlas.end_page(frame.command_buffer);
         if (!recorded) { if (error.empty()) error = "VSM page draw failed"; return false; }
     }
+    if (!jobs.empty()) atlas.sync_compute_reads(frame.command_buffer, false);
     error.clear(); return true;
 }
 }

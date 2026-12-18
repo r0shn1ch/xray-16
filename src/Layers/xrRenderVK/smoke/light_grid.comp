@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "../LightingLimits.h"
+#include "light_grid_depth.glsl"
 layout(local_size_x = XRAY_VK_LIGHT_GRID_GROUP_SIZE,
        local_size_y = XRAY_VK_LIGHT_GRID_GROUP_SIZE) in;
 struct PointLight
@@ -13,6 +14,8 @@ layout(set = 1, binding = 0, std430) readonly buffer Lights
 {
     mat4 inverse_vp;
     uvec4 shape;
+    vec4 depth_plane;
+    vec4 splits;
     PointLight lights[];
 }
 data;
@@ -28,15 +31,35 @@ void main()
     if (tile.x >= data.shape.z || tile.y >= tiles_y)
         return;
     ivec2 lo = ivec2(tile) * XRAY_VK_LIGHT_TILE_SIZE, hi = lo + ivec2(XRAY_VK_LIGHT_TILE_SIZE);
-    uvec2 mask = uvec2(0);
+    uint layers = data.splits.w == 4.0 ? 4u : 1u;
+    uvec2 masks[4];
+    for (uint z = 0u; z < layers; ++z)
+        masks[z] = uvec2(0);
     for (uint i = 0; i < data.shape.w; ++i)
     {
         ivec4 r = data.lights[i].rectangle;
         if (all(lessThan(lo, r.zw)) && all(lessThan(r.xy, hi)))
         {
             uint word = i >> 5u;
-            mask[word] |= 1u << (i & 31u);
+            uint bit = 1u << (i & 31u);
+            if (layers == 1u)
+            {
+                masks[0][word] |= bit;
+                continue;
+            }
+            vec4 sphere = data.lights[i].position_range;
+            float center = dot(data.depth_plane, vec4(sphere.xyz, 1));
+            // Include both sides at a touching boundary. Bound rounding
+            // error from the plane dot product at large world coordinates.
+            float scale = dot(abs(data.depth_plane), vec4(abs(sphere.xyz), 1)) + abs(sphere.w);
+            float radius = abs(sphere.w) + max(scale, 1.0) * 1.90734863e-6;
+            uint first = grid_layer(center - radius, data.splits);
+            uint last = grid_layer(center + radius, data.splits);
+            for (uint z = first; z <= last; ++z)
+                masks[z][word] |= bit;
         }
     }
-    tiles.masks[tile.y * data.shape.z + tile.x] = mask;
+    uint index = (tile.y * data.shape.z + tile.x) * layers;
+    for (uint z = 0u; z < layers; ++z)
+        tiles.masks[index + z] = masks[z];
 }

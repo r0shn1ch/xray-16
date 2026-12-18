@@ -2,8 +2,18 @@
     <style name="LauncherTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#2E7D32</item>
-        <item name="android:navigationBarColor">#101410</item>
-        <item name="android:statusBarColor">#1B5E20</item>
+        <item name="android:navigationBarColor">#F5F7F2</item>
+        <item name="android:statusBarColor">#F5F7F2</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="LauncherDarkTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#A5CF9D</item>
+        <item name="android:colorBackground">#171C18</item>
+        <item name="android:windowBackground">#171C18</item>
+        <item name="android:navigationBarColor">#111512</item>
+        <item name="android:statusBarColor">#111512</item>
     </style>
     <style name="EngineTheme" parent="android:style/Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">#000000</item>

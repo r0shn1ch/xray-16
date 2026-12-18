@@ -1,0 +1,31 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "visibility_common.glsl"
+
+// Preserve the original draw indices so both forward passes can consume
+// the same ranges. Only entries seen in the ID image are enabled.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform usampler2D ids;
+struct Draw { uint count; uint instances; uint first; int base; uint instance; };
+layout(binding = 1, std430) readonly buffer Source { Draw source[]; };
+layout(binding = 2, std430) buffer Filtered { Draw filtered[]; };
+layout(push_constant) uniform Parameters { uint initialize; } params;
+void main()
+{
+    if (params.initialize != 0u)
+    {
+        uint index = gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex;
+        if (index >= uint(source.length())) return;
+        Draw draw = source[index];
+        draw.instances = 0u;
+        filtered[index] = draw;
+        return;
+    }
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, textureSize(ids, 0)))) return;
+    uint id = texelFetch(ids, pixel, 0).r;
+    if (!visibilityIdValid(id)) return;
+    uint index = visibilityEntry(id);
+    if (index < uint(source.length()))
+        atomicOr(filtered[index].instances, source[index].instances);
+}

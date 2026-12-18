@@ -231,6 +231,9 @@ void CObjectList::Update(bool bForce)
         m_primary_crows.insert(m_primary_crows.end(), crows_list.cbegin(), crows_list.cend());
         crows_list.clear();
     }
+#if defined(XR_PLATFORM_ANDROID)
+    const u64 crowsDone = CPU::QPC();
+#endif
 
     if (!Device.Paused() || bForce)
     {
@@ -307,6 +310,9 @@ void CObjectList::Update(bool bForce)
     }
 
     // Destroy
+#if defined(XR_PLATFORM_ANDROID)
+    const u64 clientsDone = CPU::QPC();
+#endif
     if (!destroy_queue.empty())
     {
         ZoneScopedN("net_Relcase");
@@ -356,6 +362,9 @@ void CObjectList::Update(bool bForce)
         }
         destroy_queue.clear();
     }
+#if defined(XR_PLATFORM_ANDROID)
+    const u64 destroyDone = CPU::QPC();
+#endif
     if (grass_frame) xray::grass::publish_frame();
 #if defined(XR_PLATFORM_ANDROID)
     // The existing frame trace groups all engine work under "update".
@@ -366,6 +375,15 @@ void CObjectList::Update(bool bForce)
     static u32 updateSamples = 0;
     static u32 lastReport = 0;
     const u64 elapsed = CPU::QPC() - updateStart;
+    if (CPU::qpc_freq && elapsed * 1000 / CPU::qpc_freq >= 100)
+    {
+        const double ms = 1000.0 / CPU::qpc_freq;
+        Msg("[game] objects.stall frame=%u crows=%.2f clients=%.2f destroy=%.2f publish=%.2f "
+            "active=%u sleeping=%u",
+            Device.dwFrame, (crowsDone - updateStart) * ms, (clientsDone - crowsDone) * ms,
+            (destroyDone - clientsDone) * ms, (CPU::QPC() - destroyDone) * ms,
+            unsigned(objects_active.size()), unsigned(objects_sleeping.size()));
+    }
     updateTotal += elapsed;
     updateMaximum = std::max(updateMaximum, elapsed);
     ++updateSamples;

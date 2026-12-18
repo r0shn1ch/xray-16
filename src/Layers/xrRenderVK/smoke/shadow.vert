@@ -1,9 +1,9 @@
 #version 450
 layout(push_constant) uniform Camera {
     mat4 mvp;
-    layout(offset = 136) float wind_x;
-    layout(offset = 152) float wind_z;
-    layout(offset = 240) vec4 wave;
+    layout(offset = 88) float wind_x;
+    layout(offset = 104) float wind_z;
+    layout(offset = 112) vec4 wave;
 } camera;
 layout(location = 0) in vec3 position;
 layout(location = 2) in vec2 uv;

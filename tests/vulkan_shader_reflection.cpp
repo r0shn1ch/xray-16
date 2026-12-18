@@ -1,6 +1,11 @@
 #include "src/Layers/xrRenderVK/ShaderReflection.h"
 #include "src/Layers/xrRenderVK/VulkanGameShaders.h"
 #include "src/Layers/xrRenderVK/DeferredShaders.h"
+#include "src/Layers/xrRenderVK/VertexInputLocations.h"
+#include "src/Layers/xrRenderVK/ShadowShaders.h"
+#include "src/Layers/xrRenderVK/DistortionShaders.h"
+#include "src/Layers/xrRenderVK/WaterShaders.h"
+#include "src/Layers/xrRenderVK/FogVolumes.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
 
 #include <cassert>
@@ -11,6 +16,63 @@
 int main()
 {
     using namespace xray::render::vulkan;
+    const auto check_locations = [](const auto& module, uint32_t expected) {
+        ShaderReflection vertex;
+        std::string reason;
+        assert(reflect_spirv_resources(module, sizeof(module), 0, "main", vertex, reason));
+        assert(vertex_inputs::declared(vertex) == expected);
+        vertex.interface_complete = false;
+        assert(vertex_inputs::declared(vertex) == UINT32_MAX);
+    };
+    check_locations(deferred_shaders::GBufferVertex, vertex_inputs::GBuffer);
+    check_locations(shadow_shaders::Vertex, vertex_inputs::Shadow);
+    check_locations(shadow_shaders::SkinVertex, vertex_inputs::ShadowSkin);
+    check_locations(distortion_shaders::Vertex, vertex_inputs::Distortion);
+    {
+        ShaderReflection fog;
+        std::string reason;
+        const auto& module = deferred_shaders::FogVolumeFragment;
+        assert(reflect_spirv_resources(module, sizeof(module), 4, "main", fog, reason));
+        assert(fog.push_constant_extent_known && fog.push_constant_bytes == sizeof(FogVolumeDraw));
+        assert(fog.descriptors.size() == 2);
+        for (const auto& descriptor : fog.descriptors)
+            assert(descriptor.set == 0 && (descriptor.binding == 4 || descriptor.binding == 8));
+        assert(fog.descriptors[0].binding != fog.descriptors[1].binding);
+    }
+    check_locations(deferred_shaders::RainVertex, (1u << 0) | (1u << 2));
+    {
+        ShaderReflection rain;
+        std::string reason;
+        const auto& module = deferred_shaders::RainFragment;
+        assert(reflect_spirv_resources(module, sizeof(module), 4, "main", rain, reason));
+        assert(rain.push_constant_extent_known && rain.push_constant_bytes == 80);
+        assert(rain.descriptors.size() == 1);
+        assert(rain.descriptors[0].set == 0 && rain.descriptors[0].binding == 0);
+    }
+    const auto check_water = [](const auto& module, bool environment) {
+        ShaderReflection fragment;
+        std::string reason;
+        assert(reflect_spirv_resources(module, sizeof(module), 4, "main", fragment, reason));
+        uint32_t scene = 0, weather = 0;
+        for (const auto& resource : fragment.descriptors)
+        {
+            if (resource.set == 1)
+            {
+                assert(resource.binding <= 3);
+                scene |= 1u << resource.binding;
+            }
+            if (resource.set == 2)
+            {
+                assert(resource.binding == 4 || resource.binding == 5);
+                assert(resource.image.dimension == ShaderImageDimension::Cube);
+                weather |= 1u << resource.binding;
+            }
+        }
+        assert(scene == ((1u << 0) | (1u << 2) | (1u << 3)));
+        assert(weather == (environment ? (1u << 4) | (1u << 5) : 0u));
+    };
+    check_water(water_shaders::Fragment, false);
+    check_water(water_shaders::EnvironmentFragment, true);
     const std::vector<uint32_t> words{
         0x07230203, 0x00010000, 0, 16, 0,
         0x0005000f, 4, 1, 0x6e69616d, 0, // fragment main

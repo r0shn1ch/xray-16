@@ -6,7 +6,8 @@
 
 namespace xray::render::vulkan
 {
-// Owns the three upstream PAPI compute pipelines. The caller owns all buffers
+class GpuParticleBuffers;
+// Owns the four upstream PAPI compute pipelines. The caller owns all buffers
 // and supplies one descriptor-set slot per in-flight dispatch of each pass.
 class GpuParticleCompute
 {
@@ -21,17 +22,22 @@ public:
         nvrhi::IDevice* nvrhi_device = nullptr);
     bool record(Pass pass, VkCommandBuffer command, uint32_t slot,
         const std::vector<VkDescriptorBufferInfo>& buffers, uint32_t groups, std::string& error) const;
-    bool nvrhi_initialize_available() const { return bool(nvrhi_init_pipeline_); }
-    bool record_nvrhi_initialize(nvrhi::ICommandList& command, const void* constants, size_t constant_bytes,
-        const std::array<nvrhi::IBuffer*, 4>& buffers, uint32_t groups, std::string& error) const;
+    bool uses_nvrhi() const { return nvrhi_device_ != nullptr; }
+    bool record_nvrhi(Pass pass, nvrhi::ICommandList& command, const void* constants, size_t constant_bytes,
+        const float* planes, const GpuParticleBuffers& buffers, uint32_t groups, std::string& error);
     void destroy();
 private:
     StorageComputePass init_, simulate_, compact_, capture_motion_;
+    struct Kernel
+    {
+        nvrhi::BindingLayoutHandle layout;
+        nvrhi::ComputePipelineHandle pipeline;
+        nvrhi::BindingSetHandle bindings;
+        std::array<nvrhi::IBuffer*, 13> bound{};
+    };
     nvrhi::IDevice* nvrhi_device_{};
-    nvrhi::ShaderHandle nvrhi_init_shader_;
-    nvrhi::BindingLayoutHandle nvrhi_init_layout_;
-    nvrhi::ComputePipelineHandle nvrhi_init_pipeline_;
-    nvrhi::BufferHandle nvrhi_init_constants_;
+    std::array<Kernel, 4> kernels_;
+    nvrhi::BufferHandle constants_, planes_;
     uint32_t max_groups_{};
 };
 }

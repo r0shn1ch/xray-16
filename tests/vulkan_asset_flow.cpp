@@ -739,8 +739,8 @@ int main()
             const VkBuffer fixture_buffer = buffers.begin()->first;
             assert(pass.record_sun_shadow(vsm_frame, fixture_buffer, fixture_buffer, 3, mvp,
                 bound_textures.back(), true, 0, .5f, 0, VK_NULL_HANDLE, false, &shadow_matrix));
-            assert(last_texture_rows[0] == .5f && last_texture_rows[3] == .5f &&
-                last_texture_rows[5] == -.5f && last_texture_rows[7] == .5f);
+            assert(last_shadow_rows[0] == .5f && last_shadow_rows[3] == .5f &&
+                last_shadow_rows[5] == -.5f && last_shadow_rows[7] == .5f);
             Device.mView = previous_view;
             const auto static_pass = vsm_frame.render_pass;
             vsm_frame.render_pass = handle<VkRenderPass>(778);
@@ -781,8 +781,7 @@ int main()
         assert(buffers.empty() && allocations.empty() && images.empty());
     }
     {
-        // Exercise the real GpuLevel upload/packing/selection path. The CPU
-        // cluster index vectors have already been released when velocity runs.
+        // Shading and velocity must use the same authored geometry window.
         ShadowOfChernobylMode = true;
         ClearSkyMode = CallOfPripyatMode = false;
         constexpr unsigned cells = 24, side = cells + 1;
@@ -843,16 +842,12 @@ int main()
             chunk(level, 2, shaders); chunk(level, 3, visuals);
             IReader reader(level.data(), level.size());
             GpuLevel gpu;
-            char cluster_flag[] = "-vk-cluster-dag";
-            char* old_params = Core.Params;
-            Core.Params = cluster_flag;
             const bool loaded = gpu.load(reader, device, queue, pool_handle, memory, upload_dispatch(), textures, pass, error);
-            Core.Params = old_params;
-            assert(loaded && gpu.retire_completed_uploads() && !gpu.has_cluster_visibility());
+            assert(loaded && gpu.retire_completed_uploads());
             indexed_draws.clear();
             assert(gpu.record_visual(0, frame, pass, mvp, GeometryPhase::OpaqueAndAlphaTest, 1.f, false));
             const auto shaded_draws = indexed_draws;
-            assert(shaded_draws.size() > 1); // Confirm actual cluster selection.
+            assert(shaded_draws.size() == 1);
             indexed_draws.clear();
             assert(velocity.begin(frame));
             assert(gpu.record_object_velocity_visual(0, frame, velocity, mvp, mvp));

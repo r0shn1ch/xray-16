@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "FsrMaskPass.h"
 
 #include <array>
 #include <cstdint>
@@ -48,6 +49,12 @@ public:
     {
         return ready() && extent.width == render_extent_.width && extent.height == render_extent_.height;
     }
+    FsrMaskSources* mask_sources() { return active_ ? &mask_sources_ : nullptr; }
+    void begin_mask_sources() { mask_sources_.begin(active_, masks_ready_); }
+    bool needs_mask_setup() const { return active_ && !mask_setup_attempted_; }
+    bool setup_masks(FrameContext& frame, const std::vector<VkImageView>& depth,
+        VkDescriptorSetLayout material, VkDescriptorSetLayout water, VkDescriptorSetLayout particles,
+        VkPipelineCache cache, std::string& error, const std::shared_ptr<rhi_commands::DeferredPipelines>& pipelines);
     bool active() const { return active_; }
     void set_active(bool active)
     {
@@ -61,6 +68,7 @@ public:
         history_valid_ = interpolation_history_valid_ = false;
         upscale_recorded_ = interpolation_prepared_ = false;
     }
+    bool history_valid() const { return history_valid_; }
     void commit_frame()
     {
         if (!active_ || !upscale_recorded_)
@@ -162,6 +170,9 @@ private:
     bool interpolation_prepared_{};
     bool interpolation_history_valid_{};
     VkSwapchainKHR frame_interpolation_swapchain_ = VK_NULL_HANDLE;
+    FsrMaskSources mask_sources_{};
+    FsrMaskPass reactive_mask_, composition_mask_;
+    bool masks_ready_{}, mask_setup_attempted_{};
     bool active_{};
     bool upscale_recorded_{};
     bool history_valid_{};

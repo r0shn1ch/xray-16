@@ -192,6 +192,7 @@
     <ClCompile Include="XR_IOConsole_get.cpp" />
     <ClCompile Include="xr_ioc_cmd.cpp" />
     <ClCompile Include="xr_object_list.cpp" />
+    <ClCompile Include="GrassInteractionCollector.cpp" />
     <ClCompile Include="x_ray.cpp" />
   </ItemGroup>
   <ItemGroup>

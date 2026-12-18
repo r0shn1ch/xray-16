@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -14,10 +15,14 @@ struct ShaderModuleDispatch
 {
     PFN_vkCreateShaderModule create{};
     PFN_vkDestroyShaderModule destroy{};
+    // Only graphics modules whose draw constants are supplied by the
+    // per-image uniform stream opt in. Set zero always holds materials.
+    uint32_t draw_uniform_set{};
 };
 
 // Reject malformed binaries before creating a Vulkan shader module. SPIR-V
 // execution models 0..5 cover vertex, tessellation, geometry, fragment and compute.
+bool move_draw_constants_to_uniform(std::vector<uint32_t>& code, uint32_t set);
 bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry);
 
 class ShaderModule

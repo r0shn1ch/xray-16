@@ -4,6 +4,7 @@
 #include "Include/xrRender/particles_systems_library_interface.hpp"
 #include "ParticleCatalog.h"
 #include "DeferredPass.h"
+#include "WeatherTextures.h"
 #include "VulkanEnvDescriptorRender.h"
 #include "Layers/xrRender/ParticleGroupDef.h"
 #include <memory>
@@ -52,10 +53,12 @@ public:
 private:
     Library particles_;
     VulkanGameDevice& device_;
-    VkImageView sky_a_{}, sky_b_{}, environment_a_{}, environment_b_{}, clouds_a_{}, clouds_b_{};
+    bool prepare_weather(const std::array<VkImageView, 6>& views);
+    void release_weather();
+    WeatherTextures requested_{};
+    WeatherTextures weather_{};
     VkDescriptorSet weather_set_{};
     WeatherLighting lighting_{};
-    float blend_{};
     bool weather_error_reported_{};
 };
 }

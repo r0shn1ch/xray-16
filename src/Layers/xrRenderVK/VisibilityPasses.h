@@ -27,6 +27,7 @@ public:
         Target depth, base_color, normals, surface;
         VkExtent2D extent{};
         VkSampler id_sampler{};
+        VkDescriptorBufferInfo filtered{};
     };
 
     // Caller owns the outputs per in-flight slot. The graph allocates the ID image.
@@ -38,7 +39,7 @@ public:
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         uint32_t slots, uint32_t batch_count, VkPipelineCache cache, const BindlessTextureTable& materials, const Source& source,
-        std::string& error);
+        std::string& error, nvrhi::IDevice* rhi = nullptr);
 
     // Record all depth batches before any ID batch. Each batch and phase has
     // its own descriptor set in the frame slot.
@@ -59,7 +60,7 @@ public:
         visibility::MaterialResolveParameters parameters, std::string& error) const;
 
 private:
-    StorageComputePass raster_, resolve_;
+    StorageComputePass raster_, resolve_, filter_;
     uint32_t slots_{};
     uint32_t batch_count_{};
     VkDescriptorSetLayout material_layout_{};

@@ -1,18 +1,20 @@
+#include "NvrhiCommands.h"
 #include "VsmCasterBinning.h"
+#include "CommandBarriers.h"
 #include "VsmBinShaders.h"
 #include <cmath>
 
 namespace xray::render::vulkan
 {
 bool VsmCasterBinning::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots,
-    VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error)
+    VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device || !get) { error = "VSM caster binning needs a Vulkan device"; return false; }
     fill_ = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
     barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
     if (!fill_ || !barrier_ || !pass_.initialize(device, get, frame_slots, 4, 16, max_storage_range,
-            cache, vsm_bin_shaders::Casters, sizeof(vsm_bin_shaders::Casters), error))
+            cache, vsm_bin_shaders::Casters, sizeof(vsm_bin_shaders::Casters), error, rhi))
     { if (error.empty()) error = "VSM caster binning procedures unavailable"; destroy(); return false; }
     return true;
 }
@@ -40,14 +42,14 @@ bool VsmCasterBinning::record(VkCommandBuffer command, uint32_t frame_slot, uint
     VkMemoryBarrier before_fill{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     before_fill.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     before_fill.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier_(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
         0, 1, &before_fill, 0, nullptr, 0, nullptr);
-    fill_(command, pairs.handle(), 0, 16, 0);
-    fill_(command, jobs.handle(), 4, 4, 0);
+    rhi_commands::clearBuffer(fill_, command, pairs.handle(), 16);
+    rhi_commands::resetCounter(fill_, command, jobs.handle(), 4);
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-    barrier_(command, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
     if (!caster_count || !job_budget) { error.clear(); return true; }
     const uint32_t limits[]{caster_count, job_budget, pair_capacity, 0};

@@ -1,7 +1,8 @@
 #include "LightGrid.h"
+#include "NvrhiCommands.h"
 #include "LightGridShaders.h"
 #include "DeferredShaders.h"
-#include "ComputePipeline.h"
+#include "NvrhiDeferred.h"
 #include "FrameImageGraph.h"
 #include <cstring>
 #include <algorithm>
@@ -19,70 +20,63 @@ struct alignas(16) LightData
 {
     float inverse[16];
     uint32_t shape[4];
+    LightGridDepth depth;
     PointRecord points[LocalLightCapacity];
 };
-static_assert(offsetof(LightData, points) == 80 && sizeof(PointRecord) == 48);
+static_assert(offsetof(LightData, points) == 112 && sizeof(PointRecord) == 48);
 } // namespace
 bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRenderPass pass,
                            VkDescriptorSetLayout gbuffer, const VkPhysicalDeviceMemoryProperties &memory,
                            const BufferResourceDispatch &buffers, const ScenePassDispatch &graphics,
                            const ShaderModuleDispatch &shaders, PFN_vkCmdPipelineBarrier barrier, std::string &error,
-                           VkRenderPass color_lighting_pass)
+                           VkRenderPass color_lighting_pass, bool profile)
 {
     destroy();
     device_ = device;
     vk_ = graphics;
+    if (vk_.scene_device) vk_.deferred_pipelines = rhi_commands::makeDeferredPipelines(*vk_.scene_device);
     memory_ = memory;
     buffers_ = buffers;
     barrier_ = barrier;
-    dispatch_ = reinterpret_cast<PFN_vkCmdDispatch>(get(device, "vkCmdDispatch"));
-    auto create_compute = reinterpret_cast<PFN_vkCreateComputePipelines>(get(device, "vkCreateComputePipelines"));
     const auto fail = [&](const char *reason) {
         error = reason;
         destroy();
         return false;
     };
-    if (!dispatch_ || !create_compute || !barrier_)
+    if (!barrier_)
         return fail("light grid compute procedures unavailable");
     const VkDescriptorSetLayoutBinding bindings[]{
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
     VkDescriptorSetLayoutCreateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    si.bindingCount = 2;
+    si.bindingCount = profile ? 3 : 2;
     si.pBindings = bindings;
-    if (vk_.create_descriptor_set_layout(device_, &si, nullptr, &set_layout_) != VK_SUCCESS)
-        return fail("light grid set layout failed");
-    const VkDescriptorSetLayout layouts[]{gbuffer, set_layout_};
+    if (!sets_.initialize(vk_.scene_device, device_, get, si, uint32_t(images_.size()), 0))
+        return fail("light grid descriptor allocation failed");
+    const VkDescriptorSetLayout layouts[]{gbuffer, sets_.pipelineLayoutBinding()};
     VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     li.setLayoutCount = 2;
     li.pSetLayouts = layouts;
-    if (vk_.create_pipeline_layout(device_, &li, nullptr, &layout_) != VK_SUCCESS)
+    if (rhi_commands::createLayout(vk_, device_, li, &layout_, sets_.ownedLayout()) != VK_SUCCESS)
         return fail("light grid pipeline layout failed");
-    const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 32};
-    VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pi.maxSets = 16;
-    pi.poolSizeCount = 1;
-    pi.pPoolSizes = &size;
-    if (vk_.create_descriptor_pool(device_, &pi, nullptr, &pool_) != VK_SUCCESS)
-        return fail("light grid descriptor pool failed");
-    ShaderModule compute, vertex, fragment;
-    if (!compute.initialize(device, shaders, light_grid_shaders::Cull, sizeof(light_grid_shaders::Cull), error) ||
-        !vertex.initialize(device, shaders, deferred_shaders::LightVertex, sizeof(deferred_shaders::LightVertex),
+    ShaderModule vertex, fragment;
+    if (!vertex.initialize(device, shaders, deferred_shaders::LightVertex, sizeof(deferred_shaders::LightVertex),
                            error) ||
         !fragment.initialize(device, shaders, light_grid_shaders::Shade, sizeof(light_grid_shaders::Shade), error))
     {
         destroy();
         return false;
     }
-    if (!create_compute_pipeline(device_, vk_.pipeline_cache, layout_, compute.handle(), "main",
-            create_compute, vk_.destroy_pipeline, cull_, error))
+    if (!cull_.initialize(vk_.scene_device, device_, get, vk_.pipeline_cache, sets_, 0,
+            light_grid_shaders::Cull, sizeof(light_grid_shaders::Cull), error, gbuffer))
     {
         const std::string reason = "light grid compute pipeline: " + error;
         error = reason;
         destroy();
         return false;
     }
-    const VkPipelineShaderStageCreateInfo stages[]{{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+    VkPipelineShaderStageCreateInfo stages[]{{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                                                     VK_SHADER_STAGE_VERTEX_BIT, vertex.handle(), "main", nullptr},
                                                    {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                                                     VK_SHADER_STAGE_FRAGMENT_BIT, fragment.handle(), "main", nullptr}};
@@ -123,19 +117,45 @@ bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRende
     gp.pDepthStencilState = &depth;
     gp.layout = layout_;
     gp.renderPass = pass;
-    if (vk_.create_graphics_pipelines(device_, vk_.pipeline_cache, 1, &gp, nullptr, &shade_) != VK_SUCCESS)
+    if (rhi_commands::createDeferred(vk_, device_, gp, shade_) != VK_SUCCESS)
         return fail("light grid shade pipeline failed");
     if (color_lighting_pass)
     {
         gp.renderPass = color_lighting_pass;
-        if (vk_.create_graphics_pipelines(device_, vk_.pipeline_cache, 1, &gp, nullptr, &color_shade_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(vk_, device_, gp, color_shade_) != VK_SUCCESS)
             return fail("color-only light grid shade pipeline failed");
+    }
+    ShaderModule diagnostic;
+    if (profile && diagnostic.initialize(device, shaders, light_grid_shaders::Profile,
+            sizeof(light_grid_shaders::Profile), error))
+    {
+        stages[1].module = diagnostic.handle();
+        gp.renderPass = pass;
+        if (rhi_commands::createDeferred(vk_, device_, gp, profile_) != VK_SUCCESS)
+            profile_ = VK_NULL_HANDLE;
+        if (color_lighting_pass)
+        {
+            gp.renderPass = color_lighting_pass;
+            if (rhi_commands::createDeferred(vk_, device_, gp, color_profile_) != VK_SUCCESS)
+                color_profile_ = VK_NULL_HANDLE;
+        }
     }
     error.clear();
     return true;
 }
+
+bool LightGrid::read_counters(uint32_t slot, uint32_t index, Counters& counters, std::string& error)
+{
+    if (index >= images_.size() || images_[index].profile_slot != slot || slot == UINT32_MAX)
+        return false;
+    auto& image = images_[index];
+    image.profile_slot = UINT32_MAX;
+    return image.counters.read(0, &counters, sizeof(counters), error);
+}
+
 bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<LocalLightUniform> &lights,
-                        const std::vector<VkRect2D> &scissors, std::string &error)
+                        const std::vector<VkRect2D> &scissors, std::string &error, bool sample, LightGridDepth depth,
+                        uint32_t max_storage_range)
 {
     if (frame.image_index >= images_.size() || lights.size() != scissors.size())
     {
@@ -143,6 +163,7 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
         return false;
     }
     auto &image = images_[frame.image_index];
+    image.profile_slot = UINT32_MAX;
     image.count = 0;
     image.mask = 0;
     if (!device_)
@@ -153,7 +174,7 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     for (size_t i = 0; i < lights.size() && i < LocalLightCapacity; ++i)
     {
         const auto &light = lights[i];
-        if (light.color_type[3] >= .5f || light.shadow_params[2] >= .5f || light.debug_mode[0] > .5f ||
+        if (light.color_type[3] >= .5f || light.shadow_params[2] >= .5f || light.shadow_params[3] >= .5f || light.debug_mode[0] > .5f ||
             light.debug_mode[1] > 0.f)
             continue;
         auto &point = data.points[image.count++];
@@ -177,7 +198,40 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     data.shape[1] = frame.extent.height;
     data.shape[2] = tiles_x;
     data.shape[3] = image.count;
-    const VkDeviceSize tile_bytes = VkDeviceSize(tiles_x) * tiles_y * 2 * sizeof(uint32_t);
+    const VkDeviceSize cells = VkDeviceSize(tiles_x) * tiles_y;
+    const VkDeviceSize planar_bytes = cells * 2 * sizeof(uint32_t);
+    if (sizeof(data) > max_storage_range || planar_bytes > max_storage_range)
+    {
+        discard_frame(frame.image_index);
+        error = "light grid exceeds maxStorageBufferRange";
+        return false;
+    }
+    if (depth.layers() > 1)
+    {
+        // Estimate coverage from CPU scissors, without a GPU readback. Keep
+        // the planar path for sparse screens and depth-coincident lights.
+        std::array<uint64_t, 4> coverage{};
+        uint64_t total = 0;
+        for (uint32_t i = 0; i < image.count; ++i)
+        {
+            const auto& point = data.points[i];
+            const auto& rect = point.rectangle;
+            const auto& p = point.position;
+            const auto& plane = depth.plane;
+            const float center = p[0]*plane[0] + p[1]*plane[1] + p[2]*plane[2] + plane[3];
+            const float radius = std::abs(p[3]);
+            const auto area = uint64_t(rect[2] - rect[0]) * uint64_t(rect[3] - rect[1]);
+            total += area;
+            for (auto z = depth.layer(center - radius); z <= depth.layer(center + radius); ++z)
+                coverage[z] += area;
+        }
+        const uint64_t busiest = *std::max_element(coverage.begin(), coverage.end());
+        const uint64_t pixels = uint64_t(frame.extent.width) * frame.extent.height;
+        if (!depth.worthwhile(image.count, planar_bytes, max_storage_range, total - busiest, pixels))
+            depth = {};
+    }
+    data.depth = depth;
+    VkDeviceSize tile_bytes = planar_bytes * depth.layers();
     constexpr uint32_t group_size = XRAY_VK_LIGHT_GRID_GROUP_SIZE;
     const uint32_t groups_x = (tiles_x + group_size - 1) / group_size;
     const uint32_t groups_y = (tiles_y + group_size - 1) / group_size;
@@ -192,41 +246,47 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     }
     if (image.tiles.size() < tile_bytes)
     {
-        if (!image.tiles.initialize(device_, tile_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_, buffers_, error, true,
-                                    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))
-            return false;
-        image.tiles_ready = false;
-        changed = true;
-    }
-    if (!image.set)
-    {
-        VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        allocation.descriptorPool = pool_;
-        allocation.descriptorSetCount = 1;
-        allocation.pSetLayouts = &set_layout_;
-        if (vk_.allocate_descriptor_sets(device_, &allocation, &image.set) != VK_SUCCESS)
+        const auto allocate_tiles = [&] {
+            return image.tiles.initialize(device_, tile_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_, buffers_, error, true,
+                VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
+        };
+        if (!allocate_tiles())
         {
-            error = "light grid set allocation failed";
-            return false;
+            if (data.depth.layers() == 1)
+                return false;
+            data.depth = {};
+            tile_bytes = planar_bytes;
+            if (!allocate_tiles())
+                return false;
+            error.clear();
         }
+        image.tiles_ready = false;
         changed = true;
     }
     if (changed)
     {
-        const VkDescriptorBufferInfo infos[]{{image.lights.handle(), 0, sizeof(data)},
-                                             {image.tiles.handle(), 0, image.tiles.size()}};
-        VkWriteDescriptorSet writes[2]{};
-        for (uint32_t i = 0; i < 2; ++i)
+        sets_.write(vk_, frame.image_index, {
+            {0, VkDescriptorBufferInfo{image.lights.handle(), 0, sizeof(data)}, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
+            {1, VkDescriptorBufferInfo{image.tiles.handle(), 0, image.tiles.size()}, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}});
+    }
+    if (sample && (frame.lighting_without_depth ? color_profile_ : profile_))
+    {
+        std::string diagnostic_error;
+        const Counters zero{};
+        if ((image.counters.handle() || image.counters.initialize(device_, sizeof(zero),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_, buffers_, diagnostic_error)) &&
+            image.counters.write(0, &zero, sizeof(zero), diagnostic_error))
         {
-            writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            writes[i].dstSet = image.set;
-            writes[i].dstBinding = i;
-            writes[i].descriptorCount = 1;
-            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            writes[i].pBufferInfo = &infos[i];
+            if (!image.counters_bound)
+            {
+                sets_.write(vk_, frame.image_index, {{2, VkDescriptorBufferInfo{image.counters.handle(), 0, sizeof(zero)},
+                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}});
+                image.counters_bound = true;
+            }
+            image.profile_slot = frame.frame_index;
         }
-        vk_.update_descriptor_sets(device_, 2, writes, 0, nullptr);
     }
     if (!image.lights.write(0, &data, sizeof(data), error))
         return false;
@@ -248,10 +308,7 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
         return false;
     const auto cull = graph.add_command_pass("cull point lights", cull_queue,
         [&](VkCommandBuffer recording_command) {
-        vk_.cmd_bind_pipeline(recording_command, VK_PIPELINE_BIND_POINT_COMPUTE, cull_);
-        vk_.cmd_bind_descriptor_sets(recording_command, VK_PIPELINE_BIND_POINT_COMPUTE,
-            layout_, 1, 1, &image.set, 0, nullptr);
-        dispatch_(recording_command, groups_x, groups_y, 1);
+        cull_.record(recording_command, sets_.binding(frame.image_index), nullptr, groups_x, groups_y);
     });
     const auto shade = graph.add_pass("make light tiles visible to fragment shader",
         FrameSubmissionGraph::Queue::Graphics, {});
@@ -304,18 +361,23 @@ bool LightGrid::record(const FrameRecordingContext &frame, VkDescriptorSet gbuff
     const auto &image = images_[frame.image_index];
     if (image.extent.width != frame.extent.width || image.extent.height != frame.extent.height)
         return false;
-    const VkPipeline pipeline = frame.lighting_without_depth ? color_shade_ : shade_;
+    const VkPipeline diagnostic = frame.lighting_without_depth ? color_profile_ : profile_;
+    const VkPipeline pipeline = image.profile_slot == frame.frame_index && diagnostic ? diagnostic :
+        (frame.lighting_without_depth ? color_shade_ : shade_);
     if (!pipeline)
         return false;
-    vk_.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    if (frame.lighting_readback && pipeline == diagnostic)
+        *frame.lighting_readback = image.counters.handle();
+    rhi_commands::pipeline(vk_.cmd_bind_pipeline, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline, vk_.deferred_pipelines.get());
     const VkViewport viewport{0, 0, float(frame.extent.width), float(frame.extent.height), 0, 1};
     const VkRect2D scissor{{0, 0}, frame.extent};
-    vk_.cmd_set_viewport(frame.command_buffer, 0, 1, &viewport);
-    vk_.cmd_set_scissor(frame.command_buffer, 0, 1, &scissor);
-    const VkDescriptorSet sets[]{gbuffer, image.set};
-    vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 2, sets, 0,
-                                 nullptr);
-    vk_.cmd_draw(frame.command_buffer, 3, 1, 0, 0);
+    rhi_commands::rasterRegion(vk_.cmd_set_viewport, vk_.cmd_set_scissor, frame.command_buffer, &viewport, &scissor);
+    const auto grid = sets_.binding(frame.image_index);
+    const VkDescriptorSet sets[]{gbuffer, grid.set};
+    nvrhi::IBindingSet* owners[]{nullptr, grid.owner};
+    rhi_commands::sets(vk_.cmd_bind_descriptor_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        layout_, 0, 2, sets, 0, nullptr, owners);
+    rhi_commands::draw(vk_.cmd_draw, frame.command_buffer, 3, 1, 0, 0);
     return true;
 }
 bool LightGrid::contains(uint32_t image, uint32_t light) const
@@ -334,24 +396,23 @@ void LightGrid::destroy()
     {
         image.lights.destroy();
         image.tiles.destroy();
+        image.counters.destroy();
         image = {};
     }
+    if (profile_) rhi_commands::destroyPipeline(vk_, device_, profile_);
+    if (color_profile_) rhi_commands::destroyPipeline(vk_, device_, color_profile_);
+    profile_ = color_profile_ = VK_NULL_HANDLE;
     if (shade_)
-        vk_.destroy_pipeline(device_, shade_, nullptr);
+        rhi_commands::destroyPipeline(vk_, device_, shade_);
     if (color_shade_)
-        vk_.destroy_pipeline(device_, color_shade_, nullptr);
-    if (cull_)
-        vk_.destroy_pipeline(device_, cull_, nullptr);
-    if (pool_)
-        vk_.destroy_descriptor_pool(device_, pool_, nullptr);
+        rhi_commands::destroyPipeline(vk_, device_, color_shade_);
+    cull_.destroy();
     if (layout_)
-        vk_.destroy_pipeline_layout(device_, layout_, nullptr);
-    if (set_layout_)
-        vk_.destroy_descriptor_set_layout(device_, set_layout_, nullptr);
+        rhi_commands::destroyLayout(vk_, device_, layout_);
+    sets_.clear();
     device_ = VK_NULL_HANDLE;
-    shade_ = color_shade_ = cull_ = VK_NULL_HANDLE;
-    pool_ = VK_NULL_HANDLE;
+    vk_.deferred_pipelines.reset();
+    shade_ = color_shade_ = VK_NULL_HANDLE;
     layout_ = VK_NULL_HANDLE;
-    set_layout_ = VK_NULL_HANDLE;
 }
 } // namespace xray::render::vulkan

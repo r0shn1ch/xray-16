@@ -72,12 +72,16 @@ size_t select_slide_window_index(const std::vector<SlideWindow>& windows, float 
     return static_cast<size_t>((1.f - clamped) * float(windows.size() - 1) + 0.5f);
 }
 
-float lod_for_distance(float radius, float distance_squared)
+float lod_for_distance(float radius, float distance_squared, float geometry_lod)
 {
     if (!std::isfinite(radius) || radius <= 0.f ||
         !std::isfinite(distance_squared) || distance_squared < 0.f) return 1.f;
     // Approximate angular radius. A radius spanning roughly 10% of the view
     // stays at full detail; past 1% it uses the coarsest available window.
+    // Geometry detail scales projected area. Apply the ratio to squared
+    // distance so the default preserves the original window transitions.
+    if (geometry_lod != DefaultGeometryLod && std::isfinite(geometry_lod) && geometry_lod > 0.f)
+        distance_squared *= DefaultGeometryLod / geometry_lod;
     const float projected = radius / std::sqrt(std::max(distance_squared, 0.0001f));
     return std::clamp((projected - 0.01f) / 0.09f, 0.f, 1.f);
 }

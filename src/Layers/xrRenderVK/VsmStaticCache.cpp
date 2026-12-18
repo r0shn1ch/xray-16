@@ -1,4 +1,6 @@
+#include "NvrhiCommands.h"
 #include "VsmStaticCache.h"
+#include "CommandBarriers.h"
 #include "VsmCacheShaders.h"
 #include <algorithm>
 #include <limits>
@@ -10,7 +12,7 @@ namespace
 constexpr uint32_t PreparePhases = 5;
 }
 bool VsmStaticCache::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots,
-    VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error)
+    VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device || !get) { error = "VSM static cache needs a Vulkan device"; return false; }
@@ -19,9 +21,9 @@ bool VsmStaticCache::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
     if (!fill_ || !barrier_ ||
         frame_slots > UINT32_MAX / PreparePhases ||
         !prepare_.initialize(device, get, frame_slots * PreparePhases, 4, sizeof(VsmStaticCacheParameters), max_storage_range,
-            cache, vsm_cache_shaders::Prepare, sizeof(vsm_cache_shaders::Prepare), error) ||
+            cache, vsm_cache_shaders::Prepare, sizeof(vsm_cache_shaders::Prepare), error, rhi) ||
         !publish_.initialize(device, get, frame_slots, 4, sizeof(VsmStaticCacheParameters), max_storage_range,
-            cache, vsm_cache_shaders::Publish, sizeof(vsm_cache_shaders::Publish), error))
+            cache, vsm_cache_shaders::Publish, sizeof(vsm_cache_shaders::Publish), error, rhi))
     { if (error.empty()) error = "VSM static cache procedures unavailable"; destroy(); return false; }
     return true;
 }
@@ -30,11 +32,11 @@ bool VsmStaticCache::reset(VkCommandBuffer command, const BufferResource& slots,
 {
     if (!command || !fill_ || !barrier_ || !slots.handle() || !slots.size() || slots.size() % 16)
     { error = "invalid VSM static cache reset"; return false; }
-    fill_(command, slots.handle(), 0, slots.size(), 0);
+    rhi_commands::clearBuffer(fill_, command, slots.handle(), slots.size());
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-    barrier_(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 1, &barrier, 0, nullptr, 0, nullptr);
     error.clear(); return true;
 }
@@ -80,11 +82,11 @@ bool VsmStaticCache::record(bool publication, VkCommandBuffer command, uint32_t 
             { error = "VSM static cache page coordinates overflow"; return false; }
     if (!publication)
     {
-        fill_(command, work.handle(), 0, 16, 0);
+        rhi_commands::clearBuffer(fill_, command, work.handle(), 16);
         VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-        barrier_(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 1, &barrier, 0, nullptr, 0, nullptr);
     }
     const uint64_t items = publication ? std::max<uint64_t>(1, params.budget) : count;

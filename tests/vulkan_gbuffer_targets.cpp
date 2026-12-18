@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/GBufferTargets.h"
+#include "src/Layers/xrRenderVK/GBufferInput.h"
 
 #include <algorithm>
 #include <cassert>
@@ -15,20 +16,23 @@ std::vector<VkImageMemoryBarrier> depth_copy_barriers;
 std::vector<std::pair<VkPipelineStageFlags, VkPipelineStageFlags>> depth_copy_stages;
 std::vector<std::pair<VkSharingMode, std::vector<uint32_t>>> image_sharing;
 bool depth_sampling_supported = true;
+uint32_t input_images{}, combined_attempts{}, reject_attempt{};
 VkResult VKAPI_PTR create_image(VkDevice, const VkImageCreateInfo* info,
     const VkAllocationCallbacks*, VkImage* output)
 {
+    if (info->usage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) ++input_images;
     std::vector<uint32_t> families;
     if (info->pQueueFamilyIndices)
         families.assign(info->pQueueFamilyIndices, info->pQueueFamilyIndices + info->queueFamilyIndexCount);
     image_sharing.emplace_back(info->sharingMode, std::move(families));
     if (info->format == VK_FORMAT_D24_UNORM_S8_UINT)
     {
-        assert(info->usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
-            info->usage == (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-            info->usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+        const auto usage = info->usage & ~VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+        assert(usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
+            usage == (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
+            usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
-            info->usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT));
+            usage == (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT));
         ++depth_images;
     }
     else
@@ -73,7 +77,13 @@ void VKAPI_PTR formats(VkPhysicalDevice, VkFormat format, VkFormatProperties* ou
 VkResult VKAPI_PTR create_framebuffer(VkDevice, const VkFramebufferCreateInfo* info,
     const VkAllocationCallbacks*, VkFramebuffer* output)
 {
-    assert((info->attachmentCount == 1 || info->attachmentCount == 4 || info->attachmentCount == 8) && info->width == 640);
+    if (info->attachmentCount == 5)
+    {
+        assert(info->pAttachments[4]);
+        if (++combined_attempts == reject_attempt) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    else assert((info->attachmentCount == 1 || info->attachmentCount == 2 || info->attachmentCount == 4 || info->attachmentCount == 8) &&
+        info->width == 640);
     *output = reinterpret_cast<VkFramebuffer>(uintptr_t(++framebuffers));
     return VK_SUCCESS;
 }
@@ -81,7 +91,9 @@ void VKAPI_PTR destroy_framebuffer(VkDevice, VkFramebuffer, const VkAllocationCa
 VkResult VKAPI_PTR create_pass(VkDevice, const VkRenderPassCreateInfo* info,
     const VkAllocationCallbacks*, VkRenderPass* output)
 {
-    assert(info->attachmentCount == 4 || info->attachmentCount == 1);
+    if (info->attachmentCount == 5)
+        assert(info->subpassCount == 2 && info->pSubpasses[1].inputAttachmentCount == 4);
+    else assert(info->attachmentCount == 4 || info->attachmentCount == 1);
     if (info->attachmentCount == 1)
     {
         assert(info->pSubpasses[0].colorAttachmentCount == 0 && info->pSubpasses[0].pDepthStencilAttachment);
@@ -127,6 +139,7 @@ void VKAPI_PTR destroy_sampler(VkDevice, VkSampler, const VkAllocationCallbacks*
 void VKAPI_PTR begin(VkCommandBuffer, const VkRenderPassBeginInfo* info, VkSubpassContents)
 {
     assert((info->clearValueCount == 4 || info->clearValueCount == 1) && info->framebuffer);
+    if (info->clearValueCount == 1) assert(info->pClearValues[0].depthStencil.depth == 1.f);
     ++begun;
 }
 unsigned probed_clears{};
@@ -191,6 +204,73 @@ int main()
     VkPhysicalDeviceMemoryProperties memory{};
     memory.memoryTypeCount = 1;
     memory.memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    using Reads = GBufferReads;
+    constexpr auto local = Reads::for_consumers(Reads::Combine | Reads::Water | Reads::Postprocess);
+    static_assert(local.pixel_local() && local.current == Reads::All);
+    static_assert(local.later == Reads::Depth && local.later_neighbours == Reads::Depth);
+    static_assert(Reads::for_consumers(Reads::LocalLights | Reads::LightGrid).later == Reads::All);
+    static_assert(Reads::for_consumers(Reads::RayVisibility).before == (Reads::Normal | Reads::Depth));
+    static_assert(Reads::for_consumers(Reads::IndirectRays).before == Reads::All);
+    static_assert(Reads::for_consumers(Reads::IndirectUpsample).neighbours == (Reads::Normal | Reads::Depth));
+    for (auto reader : {Reads::AmbientOcclusion, Reads::SunReceiver, Reads::IndirectUpsample,
+             Reads::HierarchicalDepth, Reads::Motion, Reads::VirtualShadows, Reads::IndirectRays, Reads::RayVisibility})
+        assert(!Reads::for_consumers(Reads::Combine | reader).pixel_local());
+    for (auto reader : {Reads::Water, Reads::TemporalResolve, Reads::Postprocess, Reads::SunShafts,
+             Reads::LocalReceiver, Reads::UiDepth, Reads::Transparent, Reads::UpscalerMasks})
+        assert(Reads::for_consumers(reader).later & Reads::Depth);
+    for (uint32_t i = 0; i <= 8; ++i)
+    {
+        assert(local.lighting_attachment(i, false) == (i < 3));
+        assert(local.lighting_attachment(i, true) == (i < 7));
+    }
+    SunShadowUniform tile_shadow{};
+    float sun[3]{};
+    const auto eligible = [&](VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT) {
+        return GBufferInput::describe(VK_FORMAT_R8G8B8A8_UNORM, samples, Reads::Combine | Reads::Water,
+            tile_shadow, sun).compatible();
+    };
+    assert(eligible() && !eligible(VK_SAMPLE_COUNT_2_BIT));
+    for (uint32_t readers : {0u, uint32_t(Reads::Water), uint32_t(Reads::LocalLights)})
+    {
+        const auto plan = GBufferInput::describe(VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
+            Reads::Combine | readers, tile_shadow, sun);
+        const auto device = reinterpret_cast<VkDevice>(uintptr_t(2));
+        const GBufferPassKey base{{plan.output, plan.output, plan.output, VK_FORMAT_D32_SFLOAT}};
+        GBufferPassMeasurement pair{device, base.combined(plan), {640, 480}, 1};
+        const auto allowed = [&] { return pair.allows(device, base, plan, {640, 480}, 1); };
+        assert(!allowed());
+        pair.sampled = {10, 90};
+        pair.combined = {9, 90};
+        assert(!allowed());
+        pair.combined = {10, 80};
+        assert(!allowed());
+        pair.combined = {9, 80};
+        assert(allowed());
+        assert(!pair.allows(device, base, plan, {640, 481}, 1));
+        assert(!pair.allows(device, base, plan, {640, 480}, 2));
+        const auto original = pair.candidate;
+        pair.candidate.stores ^= Reads::Depth;
+        assert(!allowed());
+        pair.candidate = original;
+        pair.candidate.geometry[1] = VK_FORMAT_R16G16B16A16_SFLOAT;
+        assert(!allowed());
+        pair.candidate = original;
+        pair.candidate.samples = VK_SAMPLE_COUNT_4_BIT;
+        assert(!allowed());
+        for (uint32_t i = 0; i <= 4; ++i)
+        {
+            const bool keep = i == 4 || readers == Reads::LocalLights || (i == 3 && readers == Reads::Water);
+            assert(plan.store(i) == (keep ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE));
+        }
+    }
+    for (auto* setting : {&tile_shadow.options[1], &tile_shadow.options[3], &tile_shadow.hemi_color[3],
+             &tile_shadow.ambient_color[3], &sun[1]})
+    {
+        *setting = 1.f;
+        assert(!eligible());
+        *setting = 0.f;
+        assert(eligible());
+    }
     GBufferTargets targets;
     std::string error;
     depth_sampling_supported = false;
@@ -331,6 +411,118 @@ int main()
         depth_copy_barriers[1].newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     assert(depth_copy_barriers[2].newLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
         depth_copy_barriers[3].newLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    targets.destroy();
+    assert(!images && !image_views && !framebuffers && !passes && !samplers);
+
+    for (bool multisampled : {false, true})
+    {
+        depth_images = 0;
+        assert(targets.initialize_forward_depth(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), device,
+            {640, 480}, 2, VK_FORMAT_D24_UNORM_S8_UINT, memory, dispatch,
+            create_sampler, destroy_sampler, error, nullptr, false, multisampled ? &msaa : nullptr));
+        assert(targets.depth_only() && images == (multisampled ? 6u : 4u) && depth_images == images);
+        assert(!targets.albedo_view(1) && !targets.normal_view(1) && !targets.surface_view(1));
+        assert(!targets.albedo_image(1) && !targets.normal_image(1) && !targets.surface_image(1));
+        const auto count = targets.graph_attachment_count();
+        assert(count == (multisampled ? 2u : 1u));
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            assert(targets.graph_attachment_image(1, i));
+            assert(targets.graph_attachment_aspect(i) == VK_IMAGE_ASPECT_DEPTH_BIT);
+            assert(targets.lighting_samples_attachment(i) == (multisampled && !i));
+        }
+        assert(!targets.graph_attachment_image(1, count) && !targets.graph_attachment_aspect(count));
+        assert(targets.depth_image(1) == targets.graph_attachment_image(1, count - 1));
+        assert(targets.begin(frame, geometry));
+        targets.end(frame.command_buffer);
+        copied_source = copied_destination = VK_NULL_HANDLE;
+        assert(multisampled ? targets.copy_scene_depth(frame) : targets.copy_depth(frame));
+        assert(copied_source == targets.graph_attachment_image(1, 0));
+        assert(copied_destination == (multisampled ? targets.scene_depth_image(1) : targets.sampled_depth_image(1)));
+        targets.destroy();
+        assert(!targets.depth_only() && !images && !image_views && !framebuffers && !passes && !samplers);
+    }
+
+    constexpr auto color = VK_FORMAT_R8G8B8A8_UNORM;
+    const GBufferPassKey base{{color, color, color, VK_FORMAT_D24_UNORM_S8_UINT}};
+    GBufferCombineRequest request{};
+    request.input = GBufferInput::describe(color, VK_SAMPLE_COUNT_1_BIT, Reads::Combine | Reads::Water,
+        tile_shadow, sun);
+    DeferredLight light{};
+    WeatherLighting weather{};
+    const auto scene = [&](uint64_t level, uint32_t extra, const WeatherLighting* environment) {
+        return GBufferScenePlan::describe(color, VK_SAMPLE_COUNT_1_BIT, level,
+            Reads::Combine | Reads::Water | extra, tile_shadow, light, environment);
+    };
+    request.workload = scene(42, 0, nullptr).workload;
+    assert(request.workload && scene(43, 0, nullptr).workload != request.workload);
+    assert(scene(42, Reads::LocalLights, nullptr).workload != request.workload);
+    assert(scene(42, 0, &weather).workload != request.workload);
+    for (auto reader : {Reads::Motion, Reads::HierarchicalDepth, Reads::RayVisibility, Reads::VirtualShadows})
+        assert(!scene(42, reader, nullptr).workload);
+    weather.sun_color_blend[0] = 1.f;
+    assert(!scene(42, 0, &weather).workload);
+    light.color[0] = 1.f;
+    assert(!scene(42, 0, nullptr).workload);
+    {
+        GBufferTrial trial{};
+        float view[16]{};
+        assert(!trial.select(1, view));
+        trial.add({10, 90});
+        view[0] = 1.f;
+        assert(!trial.select(1, view) && !trial.second);
+        trial.add({10, 90});
+        assert(!trial.select(2, view) && !trial.second);
+        GBufferPassMeasurement measured{};
+        assert(!trial.summarize(measured));
+        for (unsigned i = 0; i < GBufferTrial::Pairs; ++i)
+        {
+            for (unsigned half = 0; half < 2; ++half)
+            {
+                const bool combined = trial.select(2, view);
+                assert(combined == bool((i + half) & 1));
+                trial.add(combined ? GBufferTrial::Counters{7, 48} : GBufferTrial::Counters{8, 64});
+            }
+        }
+        assert(trial.done() && trial.summarize(measured) && measured.workload == 2);
+        assert(measured.combined.gpu_ticks == 7 && measured.sampled.external_bytes == 64);
+        for (unsigned i = 0; i < GBufferTrial::Pairs / 2; ++i)
+            trial.combined[i].external_bytes = 64;
+        assert(!trial.summarize(measured));
+    }
+    request.outputs = {reinterpret_cast<VkImageView>(uintptr_t(100)), reinterpret_cast<VkImageView>(uintptr_t(101))};
+    const auto initialize = [&] {
+        assert(targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), device,
+            {640, 480}, 2, VK_FORMAT_D24_UNORM_S8_UINT, memory, dispatch,
+            create_sampler, destroy_sampler, error, nullptr, false, nullptr, nullptr, false, &request));
+        assert(error.empty());
+    };
+    initialize();
+    assert(!input_images && !targets.combined_pass(request.input, request.workload));
+    request.measurement = {device, base.combined(request.input), {640, 480}, request.workload, {8, 64}, {7, 48}};
+    reject_attempt = 2;
+    initialize();
+    assert(combined_attempts == 2 && input_images == 8);
+    assert(!targets.combined_pass(request.input, request.workload));
+    assert(images == 10 && image_views == 10 && framebuffers == 2 && passes == 1 && samplers == 1);
+    initialize();
+    const auto pass = targets.combined_pass(request.input, request.workload);
+    assert(pass && pass != targets.render_pass() && framebuffers == 4 && passes == 2);
+    assert(!targets.begin_combined(frame, geometry, request.input, request.workload));
+    frame.prepass_color_view = request.outputs[0];
+    assert(!targets.begin_combined(frame, geometry, request.input, request.workload));
+    frame.prepass_color_view = request.outputs[frame.image_index];
+    assert(!targets.begin_combined(frame, geometry, request.input, request.workload + 1));
+    auto changed = request.input;
+    changed.reads.later |= Reads::Materials;
+    assert(!targets.begin_combined(frame, geometry, changed, request.workload));
+    assert(targets.begin_combined(frame, geometry, request.input, request.workload));
+    assert(geometry.render_pass == pass);
+    const auto combined_framebuffer = geometry.framebuffer;
+    targets.end(frame.command_buffer);
+    assert(targets.begin(frame, geometry) && geometry.render_pass == targets.render_pass());
+    assert(geometry.framebuffer != combined_framebuffer);
+    targets.end(frame.command_buffer);
     targets.destroy();
     assert(!images && !image_views && !framebuffers && !passes && !samplers);
 }

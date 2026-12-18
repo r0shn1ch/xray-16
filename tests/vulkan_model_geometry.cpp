@@ -232,6 +232,13 @@ int main()
         ModelGeometry rejected;
         assert(!decode_model_geometry(changed(uv,std::numeric_limits<float>::infinity()),rejected,error));
         assert(error.find("non-finite texture coordinates")!=std::string::npos);
+        if (links == 2) {
+            ModelGeometry rounded;
+            assert(decode_model_geometry(changed(48, std::nextafter(1.f, 2.f)), rounded, error));
+            const auto& vertex = rounded.children[0].vertices[0];
+            assert(vertex.weights[0] == 0.f && vertex.weights[1] == 1.f);
+            assert(skin_model_mesh(rounded.children[0], &pose[0][0], 4, skinned, error));
+        }
         if(links>1) {
             assert(!decode_model_geometry(changed(48,2.f),rejected,error));
             assert(error.find("invalid skin weight influence=")!=std::string::npos);

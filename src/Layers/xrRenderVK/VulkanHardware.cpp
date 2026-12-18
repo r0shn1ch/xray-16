@@ -58,19 +58,39 @@ int64_t score_device(const VkPhysicalDeviceProperties &properties, uint64_t loca
 }
 } // namespace
 
+MemoryBudget PhysicalDevice::memory_budget() const
+{
+    MemoryBudget result{};
+    if (!handle || !query_budget || !memory.memoryHeapCount || memory.memoryHeapCount > result.size())
+        return result;
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    VkPhysicalDeviceMemoryProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+    properties.pNext = &budget;
+    query_budget(handle, &properties);
+    if (properties.memoryProperties.memoryHeapCount != memory.memoryHeapCount)
+        return result;
+    for (uint32_t i = 0; i < memory.memoryHeapCount; ++i)
+    {
+        const auto size = memory.memoryHeaps[i].size;
+        if (properties.memoryProperties.memoryHeaps[i].size != size || !budget.heapBudget[i] ||
+            budget.heapBudget[i] > size || budget.heapUsage[i] > size)
+            continue;
+        result[i] = {budget.heapBudget[i], budget.heapUsage[i]};
+    }
+    return result;
+}
+
 bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get,
                            const VkPhysicalDeviceProperties &properties, std::string &error)
 {
-    if (!get || properties.limits.maxPushConstantsSize < 256 || properties.limits.maxColorAttachments < 3 ||
+    if (!get || properties.limits.maxPushConstantsSize < 128 || properties.limits.maxColorAttachments < 3 ||
         properties.limits.maxImageDimension2D < 1024 ||
-        // The material set declares bindings 0..19 for fragment sampling.
-        // Pipeline layout creation counts the declared stage bindings, even
-        // when a particular variant only samples the first few roles.
-        properties.limits.maxPerStageDescriptorSamplers < 20 ||
-        properties.limits.maxPerStageDescriptorSampledImages < 20)
+        // Lighting and stock terrain both fit sixteen combined samplers.
+        properties.limits.maxPerStageDescriptorSamplers < 16 ||
+        properties.limits.maxPerStageDescriptorSampledImages < 16)
     {
-        error = "Vulkan gameplay needs 256 push-constant bytes, three color attachments, "
-                "1024px textures and 20 fragment sampled images/samplers";
+        error = "Vulkan gameplay needs 128 push-constant bytes, three color attachments, "
+                "1024px textures and 16 fragment sampled images/samplers";
         return false;
     }
     const auto supports = [&](VkFormat format, VkFormatFeatureFlags required) {
@@ -265,6 +285,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
         return false;
     }
 
+    std::string rejected;
     int64_t best_score = std::numeric_limits<int64_t>::min();
     std::vector<VkExtensionProperties> extensions;
     for (VkPhysicalDevice device : devices)
@@ -435,7 +456,10 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             vk.get_physical_properties(device, &candidate.properties);
             std::string requirements_error;
             if (!supports_game_formats(device, vk.get_format_properties, candidate.properties, requirements_error))
+            {
+                rejected = candidate.properties.deviceName + std::string(": ") + requirements_error;
                 continue;
+            }
             vk.get_physical_features(device, &candidate.features);
 #if defined(XRAY_HAS_FSR3)
             if (vk.get_physical_features2)
@@ -472,16 +496,38 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             candidate.synchronization2_extension = supports_extension(extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
             candidate.synchronization2 = probe_synchronization2_availability(device,
                 extensions, candidate.properties.apiVersion, vk.get_physical_features2);
+            candidate.diagnostic_checkpoints = supports_extension(extensions,
+                VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+            for (const char* name : {VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME,
+                     VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME})
+                if (supports_extension(extensions, name))
+                {
+                    candidate.store_none_extension = name;
+                    break;
+                }
+            if (vk.enumerate_counters && supports_extension(extensions, VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME))
+                candidate.gbuffer_counters = GBufferCounters::probe(device, family, families[family].timestampValidBits,
+                    vk.get_physical_features2, vk.enumerate_counters, vk.counter_passes);
             candidate.hdr_metadata = supports_extension(extensions, VK_EXT_HDR_METADATA_EXTENSION_NAME);
             candidate.create_render_pass2_extension = supports_extension(extensions,
                 VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
             candidate.depth_stencil_resolve_extension = supports_extension(extensions,
                 VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+            if (candidate.properties.apiVersion >= VK_API_VERSION_1_2 && vk.get_physical_features2)
+            {
+                VkPhysicalDeviceVulkan12Features core{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+                VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+                features.pNext = &core;
+                vk.get_physical_features2(device, &features);
+                candidate.draw_indirect_count_core = core.drawIndirectCount == VK_TRUE;
+            }
             candidate.draw_indirect_count_extension = supports_extension(extensions,
                 VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
-            if (!candidate.features.independentBlend)
-                continue;
             vk.get_memory_properties(device, &candidate.memory);
+            // Physical-device query only. Do not require a device extension
+            // or change device selection if budget reporting is unavailable.
+            if (supports_extension(extensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME))
+                candidate.query_budget = vk.get_memory_properties2;
             for (uint32_t heap = 0; heap < candidate.memory.memoryHeapCount; ++heap)
                 if (candidate.memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
                     candidate.local_memory_bytes += candidate.memory.memoryHeaps[heap].size;
@@ -504,7 +550,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
 
     if (!selected.handle)
     {
-        error = "no Vulkan graphics queue supports the surface and VK_KHR_swapchain";
+        error = rejected.empty() ? "no Vulkan graphics queue supports the surface and VK_KHR_swapchain" : rejected;
         return false;
     }
     error.clear();
@@ -530,11 +576,6 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         return false;
     }
 
-    if (!physical_device.features.independentBlend)
-    {
-        error = "Vulkan G-buffer requires independentBlend for multiply materials";
-        return false;
-    }
     if (enable_ray_tracing && (!physical_device.ray_tracing.acceleration_structure ||
         (!physical_device.ray_tracing.ray_query && !physical_device.ray_tracing.ray_tracing_pipeline)))
     {
@@ -595,6 +636,10 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         queue_info.pQueuePriorities = priorities.data();
     }
     std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    if (effective_api_version < VK_API_VERSION_1_3 && physical_device.store_none_extension)
+        extensions.push_back(physical_device.store_none_extension);
+    if (vk.enable_diagnostic_checkpoints && physical_device.diagnostic_checkpoints)
+        extensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
     const bool use_float16 = physical_device.fsr_shader_float16 &&
         (effective_api_version >= VK_API_VERSION_1_2 || physical_device.fsr_shader_float16_extension);
     const bool use_subgroup_size_control = physical_device.fsr_subgroup_size_control &&
@@ -636,6 +681,15 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         extensions.push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
         extensions.push_back(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
     }
+    const bool count_batches = physical_device.features.multiDrawIndirect &&
+        physical_device.properties.limits.maxDrawIndirectCount > 1;
+    const bool core_count = count_batches && effective_api_version >= VK_API_VERSION_1_2 &&
+        physical_device.draw_indirect_count_core;
+    const bool extension_count = count_batches && !core_count && physical_device.draw_indirect_count_extension;
+    if (extension_count)
+        extensions.push_back(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
+    bool profiling = physical_device.gbuffer_counters && effective_api_version >= VK_API_VERSION_1_1;
+    if (profiling) extensions.push_back(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = static_cast<uint32_t>(queue_infos.size());
     device_info.pQueueCreateInfos = queue_infos.data();
@@ -644,7 +698,11 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     // The world sampler enables this only on GPUs advertising the feature.
     VkPhysicalDeviceFeatures enabled_features{};
     enabled_features.samplerAnisotropy = physical_device.features.samplerAnisotropy;
-    enabled_features.independentBlend = VK_TRUE;
+    enabled_features.independentBlend = physical_device.features.independentBlend;
+#ifdef XRAY_VK_CAPTURE_DIAGNOSTICS
+    enabled_features.fragmentStoresAndAtomics = physical_device.features.fragmentStoresAndAtomics;
+#endif
+    enabled_features.textureCompressionBC = physical_device.features.textureCompressionBC;
     enabled_features.multiDrawIndirect = physical_device.features.multiDrawIndirect;
     enabled_features.drawIndirectFirstInstance = physical_device.features.drawIndirectFirstInstance;
     enabled_features.geometryShader = physical_device.features.geometryShader;
@@ -669,49 +727,58 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     VkPhysicalDeviceDescriptorIndexingFeatures indexing{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
     VkPhysicalDeviceSynchronization2Features sync2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
-    if (physical_device.timeline_semaphore)
+    // Promoted feature structures cannot coexist with Vulkan12Features.
+    VkPhysicalDeviceVulkan12Features core{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    if (core_count)
+    {
+        core.drawIndirectCount = VK_TRUE;
+        core.timelineSemaphore = physical_device.timeline_semaphore;
+        core.bufferDeviceAddress = enable_ray_tracing;
+        core.shaderFloat16 = use_float16;
+        core.shaderSampledImageArrayNonUniformIndexing = enable_bindless_textures;
+        core.runtimeDescriptorArray = enable_bindless_textures;
+        core.descriptorBindingPartiallyBound = enable_bindless_textures;
+        core.descriptorBindingSampledImageUpdateAfterBind = enable_bindless_textures;
+        features2.pNext = &core;
+    }
+    else if (physical_device.timeline_semaphore)
     {
         timeline.timelineSemaphore = VK_TRUE;
         features2.pNext = &timeline;
     }
     if (enable_ray_tracing)
     {
-        features2.features = enabled_features;
-        if (physical_device.timeline_semaphore)
-            timeline.pNext = &address;
+        if (core_count)
+            core.pNext = &acceleration;
         else
+        {
+            address.bufferDeviceAddress = VK_TRUE;
+            acceleration.pNext = features2.pNext;
             features2.pNext = &address;
-        address.bufferDeviceAddress = VK_TRUE;
-        address.pNext = &acceleration;
+            address.pNext = &acceleration;
+        }
         acceleration.accelerationStructure = VK_TRUE;
         if (physical_device.ray_tracing.ray_query)
         {
-            acceleration.pNext = &query;
             query.rayQuery = VK_TRUE;
+            query.pNext = acceleration.pNext;
+            acceleration.pNext = &query;
         }
         if (physical_device.ray_tracing.ray_tracing_pipeline)
         {
-            if (physical_device.ray_tracing.ray_query) query.pNext = &pipeline;
-            else acceleration.pNext = &pipeline;
             pipeline.rayTracingPipeline = VK_TRUE;
+            pipeline.pNext = acceleration.pNext;
+            acceleration.pNext = &pipeline;
         }
     }
-    if (enable_bindless_textures)
+    if (enable_bindless_textures && !core_count)
     {
         indexing.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
         indexing.runtimeDescriptorArray = VK_TRUE;
         indexing.descriptorBindingPartiallyBound = VK_TRUE;
         indexing.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
-        if (enable_ray_tracing)
-        {
-            if (physical_device.ray_tracing.ray_tracing_pipeline) pipeline.pNext = &indexing;
-            else if (physical_device.ray_tracing.ray_query) query.pNext = &indexing;
-            else acceleration.pNext = &indexing;
-        }
-        else if (physical_device.timeline_semaphore)
-            timeline.pNext = &indexing;
-        else
-            features2.pNext = &indexing;
+        indexing.pNext = features2.pNext;
+        features2.pNext = &indexing;
     }
     if (use_sync2)
     {
@@ -723,7 +790,7 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     // Enable those features on the logical device before it creates the pipelines.
     VkPhysicalDeviceShaderFloat16Int8Features float16{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
-    if (use_float16)
+    if (use_float16 && !core_count)
     {
         float16.shaderFloat16 = VK_TRUE;
         float16.pNext = features2.pNext;
@@ -737,6 +804,13 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         subgroup.pNext = features2.pNext;
         features2.pNext = &subgroup;
     }
+    VkPhysicalDevicePerformanceQueryFeaturesKHR queries{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR};
+    if (profiling)
+    {
+        queries.performanceCounterQueryPools = VK_TRUE;
+        queries.pNext = features2.pNext;
+        features2.pNext = &queries;
+    }
     if (features2.pNext)
     {
         features2.features = enabled_features;
@@ -744,7 +818,24 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         device_info.pNext = &features2;
     }
 
-    if (vk.create_device(physical_device.handle, &device_info, nullptr, &device) != VK_SUCCESS)
+    VkResult created = vk.create_device(physical_device.handle, &device_info, nullptr, &device);
+    if (profiling && created != VK_SUCCESS)
+    {
+        // Retry the same renderer features before any RT or bindless downgrade.
+        profiling = false;
+        extensions.pop_back();
+        device_info.enabledExtensionCount = uint32_t(extensions.size());
+        device_info.ppEnabledExtensionNames = extensions.data();
+        features2.pNext = queries.pNext;
+        if (!features2.pNext)
+        {
+            device_info.pNext = nullptr;
+            device_info.pEnabledFeatures = &enabled_features;
+        }
+        device = VK_NULL_HANDLE;
+        created = vk.create_device(physical_device.handle, &device_info, nullptr, &device);
+    }
+    if (created != VK_SUCCESS)
     {
         error = "vkCreateDevice failed for the selected Vulkan GPU";
         return false;
@@ -828,6 +919,12 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     if (enabled_info)
     {
         enabled_info->extensions = extensions;
+        enabled_info->performance_queries = profiling;
+        if (core_count || extension_count)
+            enabled_info->draw_indexed_indirect_count = reinterpret_cast<PFN_vkCmdDrawIndexedIndirectCount>(
+                vk.get_device_proc(device, core_count ? "vkCmdDrawIndexedIndirectCount" :
+                    "vkCmdDrawIndexedIndirectCountKHR"));
+        enabled_info->store_none = effective_api_version >= VK_API_VERSION_1_3 || physical_device.store_none_extension;
         enabled_info->buffer_device_address = enable_ray_tracing;
         // The engine currently enables sampled-image update-after-bind only.
         enabled_info->descriptor_binding_uniform_buffer_update_after_bind = false;

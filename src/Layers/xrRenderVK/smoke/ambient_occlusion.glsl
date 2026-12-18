@@ -11,7 +11,7 @@ vec3 ao_world_position(vec2 uv, float depth)
     return clip.xyz / clip.w;
 }
 
-float ambient_occlusion(float depth, vec2 uv, vec3 normal)
+float ambient_occlusion(float depth, vec2 uv, vec3 normal, vec4 center_clip)
 {
     if (!(shadow.options.w > 0.0 && depth >= 0.0 && depth < 1.0) ||
         any(isnan(normal)) || any(isinf(normal)))
@@ -20,20 +20,22 @@ float ambient_occlusion(float depth, vec2 uv, vec3 normal)
     vec2 pixel_center = uv * vec2(size);
     ivec2 center = clamp(ivec2(pixel_center), ivec2(0), size - 1);
     mat4 inverse_vp = shadow.inverse_view_projection;
-    vec4 center_clip = inverse_vp * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     vec3 position = center_clip.xyz / center_clip.w;
     if (any(isnan(position)) || any(isinf(position))) return 1.0;
     vec4 pixel_x = inverse_vp[0] * (2.0 / float(size.x));
     vec4 pixel_y = inverse_vp[1] * (-2.0 / float(size.y));
     vec2 center_to_texel = vec2(center) + 0.5 - pixel_center;
     int direction_count = clamp(int(shadow.ao_settings.x + 0.5), 4, maximum_ao_directions);
+    int mode = int(shadow.ao_settings.y);
     float occlusion = 0.0;
-    for (int ring = 0; ring < ao_ring_count; ++ring)
+    for (int i = 0; i < direction_count; ++i)
     {
-        for (int i = 0; i < direction_count; ++i)
+        if (mode == 2 && (i & 2) != 0) continue;
+        ivec4 taps = shadow.ao_tap_offsets[i];
+        float horizon = 0.08;
+        for (int ring = 0; ring < ao_ring_count; ++ring)
         {
-            vec4 taps = shadow.ao_tap_offsets[i];
-            ivec2 offset = ivec2(round(ring == 0 ? taps.xy : taps.zw));
+            ivec2 offset = ring == 0 ? taps.xy : taps.zw;
             if (all(equal(offset, ivec2(0))))
                 continue;
             ivec2 pixel = center + offset;
@@ -54,9 +56,34 @@ float ambient_occlusion(float depth, vec2 uv, vec3 normal)
             float distance_to_sample = sqrt(distance_squared);
             float facing = dot(normal, displacement) / distance_to_sample;
             float range_weight = 1.0 - smoothstep(0.15, 1.25, distance_to_sample);
-            occlusion += smoothstep(0.08, 0.35, facing) * range_weight;
+            if (mode == 3)
+            {
+                // HBAO integrates only the newly occluded part of the horizon
+                // along each ray. The inner sample can hide the outer sample.
+                occlusion += max(facing - horizon, 0.0) * range_weight;
+                horizon = max(horizon, facing);
+            }
+            else if (mode == 2)
+            {
+                // HDAO rejects silhouettes by testing a symmetric depth pair.
+                // Count each pair once, retaining the original normalization.
+                ivec2 opposite = center - offset;
+                if (any(lessThan(opposite, ivec2(0))) || any(greaterThanEqual(opposite, size))) continue;
+                float z = texelFetch(resolved_depth_buffer, opposite, 0).r;
+                if (!(z >= 0.0 && z < 1.0)) continue;
+                vec2 mirror_move = center_to_texel - vec2(offset);
+                vec4 delta = pixel_x * mirror_move.x + pixel_y * mirror_move.y + inverse_vp[2] * (z - depth);
+                vec3 other = (delta.xyz - position * delta.w) / (center_clip.w + delta.w);
+                float span = length(other);
+                if (!(span >= 0.01 && span < 1.25)) continue;
+                float pair_height = dot(normal, displacement + other) / (distance_to_sample + span);
+                occlusion += 2.0 * smoothstep(0.04, 0.25, pair_height) *
+                    (1.0 - smoothstep(0.15, 1.25, max(span, distance_to_sample)));
+            }
+            else
+                occlusion += smoothstep(0.08, 0.35, facing) * range_weight;
         }
     }
-    float sample_count = float(ao_ring_count * direction_count);
+    float sample_count = float((mode == 3 ? 1 : ao_ring_count) * direction_count);
     return clamp(1.0 - shadow.options.w * occlusion / sample_count, 0.2, 1.0);
 }

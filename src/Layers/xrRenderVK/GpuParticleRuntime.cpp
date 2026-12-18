@@ -16,15 +16,15 @@ bool GpuParticleRuntime::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     if (!frames || frames > 5) { error = "invalid GPU particle frame count"; return false; }
     if (capacity.commands < capacity.roots)
     { error = "GPU particle command capacity must allow one command per root"; return false; }
-    if (!compute_.initialize_from_source(device, get, limits, frames * 3, cache, source, error,
-            dispatch.nvrhi_synchronization2_enabled ? dispatch.nvrhi_device : nullptr) ||
-        !buffers_.initialize(device, limits, memory, dispatch, capacity, error, buffer_pool) ||
+    if (!buffers_.initialize(device, limits, memory, dispatch, capacity, error, buffer_pool) ||
+        !compute_.initialize_from_source(device, get, limits, frames * 3, cache, source, error,
+            dispatch.nvrhi_synchronization2_enabled && buffers_.supports_nvrhi() ? dispatch.nvrhi_device : nullptr) ||
         !frame_.initialize(device, get, error))
     { destroy(); return false; }
     for (uint32_t i = 0; i < frames; ++i)
     {
         auto slot = std::make_unique<Slot>();
-        if (!slot->uniforms.initialize(device, limits, memory, dispatch, 8, error) ||
+        if ((!compute_.uses_nvrhi() && !slot->uniforms.initialize(device, limits, memory, dispatch, 8, error)) ||
             !slot->upload.initialize(device, get, staging_bytes, memory, dispatch, error) ||
             !slot->readback.initialize(device, get, capacity.roots, memory, dispatch, error))
         { destroy(); return false; }

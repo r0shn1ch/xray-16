@@ -1,4 +1,5 @@
 #include "SunShadowTargets.h"
+#include "NvrhiCommands.h"
 #include "ShadowRenderPass.h"
 #include <algorithm>
 
@@ -44,14 +45,14 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
     pass.pSubpasses = &subpass;
     pass.dependencyCount = static_cast<uint32_t>(ShadowSubpassDependencies.size());
     pass.pDependencies = ShadowSubpassDependencies.data();
-    if (vk_.create_render_pass(device, &pass, nullptr, &pass_) != VK_SUCCESS)
+    if (vk_.targets.create(vk_.create_render_pass, device, pass, &pass_) != VK_SUCCESS)
     { error = "cannot create shadow render pass"; destroy(); return false; }
     if (get_granularity)
     {
         // Compatible with the full-clear pass and its framebuffer.
         depth.initialLayout = depth.finalLayout;
         VkRenderPass compatible{};
-        if (vk_.create_render_pass(device, &pass, nullptr, &compatible) == VK_SUCCESS)
+        if (vk_.targets.create(vk_.create_render_pass, device, pass, &compatible) == VK_SUCCESS)
         {
             partial_pass_ = compatible;
             get_granularity(device, partial_pass_, &granularity_);
@@ -61,7 +62,8 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    sampler.maxLod = 0;
+    sampler.maxLod = VK_LOD_CLAMP_NONE;
+    sampler.maxAnisotropy = 1.f;
     if (create_sampler(device, &sampler, nullptr, &sampler_) != VK_SUCCESS)
     { error = "cannot create shadow sampler"; destroy(); return false; }
     targets_.resize(image_count);
@@ -78,7 +80,7 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
         image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         if (image_pool_)
         {
-            if (!image_pool_->acquire(image, target.image, error))
+            if (!image_pool_->acquire(image, target.image, error, ImageOwner::Shadow))
             { error = "sun shadow image: " + error; destroy(); return false; }
         }
         else
@@ -115,7 +117,7 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
         framebuffer.pAttachments = &target.view;
         framebuffer.width = framebuffer.height = size_;
         framebuffer.layers = 1;
-        if (vk_.create_framebuffer(device, &framebuffer, nullptr, &target.framebuffer) != VK_SUCCESS ||
+        if (vk_.targets.create(vk_.create_framebuffer, device, framebuffer, &target.framebuffer) != VK_SUCCESS ||
             !target.constants.initialize(device, sizeof(SunShadowUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 memory, buffers, error))
@@ -181,7 +183,7 @@ bool SunShadowTargets::begin(const FrameRecordingContext& frame, const Region& r
     VkClearValue depth_clear{};
     depth_clear.depthStencil = {1.f, 0};
     begin.pClearValues = &depth_clear;
-    vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    rhi_commands::beginPass(vk_.cmd_begin_render_pass, frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE, 1, &vk_.targets);
     shadow_frame = frame;
     // The pipeline and shader selection use the compatible pass's canonical identity.
     shadow_frame.render_pass = pass_;
@@ -210,7 +212,7 @@ void SunShadowTargets::swap(SunShadowTargets& other) noexcept
 
 void SunShadowTargets::end(const FrameRecordingContext& frame, bool drew_casters)
 {
-    vk_.cmd_end_render_pass(frame.command_buffer);
+    rhi_commands::endPass(vk_.cmd_end_render_pass, frame.command_buffer);
     auto& target = targets_[frame.image_index];
     target.known_clear = !drew_casters;
     target.contents_valid = true;
@@ -242,7 +244,7 @@ void SunShadowTargets::destroy()
         for (Target& target : targets_)
         {
             target.constants.destroy();
-            if (target.framebuffer) vk_.destroy_framebuffer(device_, target.framebuffer, nullptr);
+            if (target.framebuffer) vk_.targets.destroy(vk_.destroy_framebuffer, device_, target.framebuffer);
             if (target.view) vk_.destroy_image_view(device_, target.view, nullptr);
             if (target.image)
             {
@@ -252,8 +254,8 @@ void SunShadowTargets::destroy()
             if (target.memory) vk_.free_memory(device_, target.memory, nullptr);
         }
         if (sampler_) destroy_sampler_(device_, sampler_, nullptr);
-        if (partial_pass_) vk_.destroy_render_pass(device_, partial_pass_, nullptr);
-        if (pass_) vk_.destroy_render_pass(device_, pass_, nullptr);
+        if (partial_pass_) vk_.targets.destroy(vk_.destroy_render_pass, device_, partial_pass_);
+        if (pass_) vk_.targets.destroy(vk_.destroy_render_pass, device_, pass_);
     }
     targets_.clear();
     device_ = VK_NULL_HANDLE;

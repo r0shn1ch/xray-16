@@ -1,13 +1,24 @@
 #include "xrEngine/stdafx.h"
+#include "VulkanKernelQueue.h"
+#include "src/Layers/xrRenderVK/BufferUpload.h"
+#include "src/Layers/xrRenderVK/TextureUpload.h"
+#include "src/Layers/xrRenderVK/UploadCommands.h"
+#include "src/Layers/xrRenderVK/ParticleVisual.h"
+#include "src/Layers/xrRenderVK/OpaqueSecondary.h"
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
 #include "src/Layers/xrRenderVK/FrameImagePool.h"
 #include "src/Layers/xrRenderVK/DeferredShaders.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
+#include "src/Layers/xrRenderVK/SunShadowTargets.h"
+#include "src/Layers/xrRenderVK/DetailInstance.h"
+#include "src/Layers/xrRenderVK/ShadowShaders.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
 #include "src/Layers/xrRenderVK/DeferredAlphaTestShaders.h"
 #include "src/Layers/xrRenderVK/VulkanGameShaders.h"
 #include "src/Layers/xrRenderVK/WeatherShaders.h"
 #include "src/Layers/xrRenderVK/VisibilityPasses.h"
+#include "src/Layers/xrRenderVK/VisibilityTerrain.h"
+#include "src/Layers/xrRenderVK/VisibilitySelection.h"
 #include "src/Layers/xrRenderVK/VisibilityMaterialAnimation.h"
 #include "src/Layers/xrRenderVK/LevelModels.h"
 #include "src/Layers/xrRenderVK/SkyProbeReducePass.h"
@@ -26,6 +37,13 @@
 #include "src/Layers/xrRenderVK/GpuParticleReadback.h"
 #include "src/Layers/xrRenderVK/GpuParticleRuntime.h"
 #include "src/Layers/xrRenderVK/GpuParticleGraphics.h"
+#include "src/Layers/xrRenderVK/ScenePass.h"
+#include "src/Layers/xrRenderVK/SceneShaders.h"
+#include "src/Layers/xrRenderVK/NvrhiCommands.h"
+#include "src/Layers/xrRenderVK/FrameBindings.h"
+#include "src/Layers/xrRenderVK/NvrhiSubpass.h"
+#include "src/Layers/xrRenderVK/NvrhiDeferred.h"
+#include "src/Layers/xrRenderVK/FsrMaskPass.h"
 #include "src/Layers/xrRenderVK/SmokeTrailCompute.h"
 #include "src/Layers/xrRenderVK/SmokeTrailDrawPass.h"
 #include "src/Layers/xrRenderVK/SmokeTrailNoise.h"
@@ -77,12 +95,223 @@ static PFN_vkVoidFunction VKAPI_PTR detail_cull_proc(VkDevice device, const char
     return vkGetDeviceProcAddr(device, name);
 }
 
+// Submit the same readback fixtures through either native Vulkan or an
+// attached NVRHI list. Reject silent fallback to the native dispatch path.
+struct ComputeSubmission
+{
+    VkDevice device;
+    VkQueue queue;
+    VkCommandPool pool;
+    VulkanKernelQueue kernels;
+    VkCommandBuffer cmd{};
+
+    VkCommandBuffer begin()
+    {
+        if (!kernels.enabled)
+        {
+            VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+            ai.commandPool = pool;
+            ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            ai.commandBufferCount = 1;
+            require(vkAllocateCommandBuffers(device, &ai, &cmd) == VK_SUCCESS, "allocate compute commands");
+        }
+        VkCommandBufferBeginInfo info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        require(kernels.begin(cmd, info) == VK_SUCCESS, "begin compute");
+        return cmd;
+    }
+
+    void finish(uint32_t expected)
+    {
+        const auto count = kernels.stats().kernels;
+        require(kernels.submit(cmd, queue, expected != 0) == VK_SUCCESS, "submit compute");
+        if (kernels.enabled)
+            require(count == expected, "unexpected NVRHI kernel count");
+        else
+        {
+            require(vkQueueWaitIdle(queue) == VK_SUCCESS, "wait for native compute");
+            vkFreeCommandBuffers(device, pool, 1, &cmd);
+        }
+    }
+};
+
+static VKAPI_ATTR VkResult VKAPI_CALL reject_upload_wait(VkDevice, const VkSemaphoreWaitInfo*, uint64_t)
+{
+    return VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
+static void exercise_queue_uploads(VkDevice device, VkQueue queue, VkCommandPool pool,
+    const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& vk)
+{
+    const auto timeline = upload_timeline(vk.nvrhi_device, device, vkGetDeviceProcAddr);
+    require(timeline.owner && timeline.queue == queue, "missing NVRHI graphics upload timeline");
+    BufferUploadDispatch buffers{vk, vkAllocateCommandBuffers, vkFreeCommandBuffers, vkBeginCommandBuffer,
+        vkEndCommandBuffer, vkCmdCopyBuffer, vkCmdPipelineBarrier, vkQueueSubmit, vkCreateFence,
+        vkDestroyFence, vkGetFenceStatus, vkWaitForFences, timeline};
+    std::vector<PendingBufferUpload> pending;
+    std::string error;
+    BufferResource first, second, readback;
+    const uint8_t bytes[]{11, 12, 13, 14, 15, 16, 17, 18};
+    constexpr auto usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    require(upload_buffer(device, queue, pool, memory, buffers, bytes, 8, usage, first, pending, error), error);
+    require(pending.size() == 1 && pending.back().serial && !pending.back().command_buffer &&
+        !pending.back().fence && !pending.back().staging.handle(), "inline NVRHI upload");
+    const auto serial = pending.back().serial;
+    auto cached = timeline.lists->take();
+    require(cached && !timeline.lists->take(), "upload recorder must be checked out exclusively");
+    timeline.lists->recycle(cached);
+    require(upload_buffer(device, queue, pool, memory, buffers, bytes, 7, usage, second, pending, error, true), error);
+    require(!pending.empty() && pending.back().serial > serial && !pending.back().fence &&
+        pending.back().staging.handle(), "padded pooled NVRHI upload");
+    require(timeline.lists->take().Get() == cached.Get(), "buffer upload recorder was not reused");
+    timeline.lists->recycle(cached);
+    buffers.timeline.wait = reject_upload_wait;
+    require(!wait_for_buffer_uploads(device, pool, buffers, pending) && !pending.empty() &&
+        pending.back().staging.handle(), "failed wait released upload staging");
+    buffers.timeline = timeline;
+    require(wait_for_buffer_uploads(device, pool, buffers, pending) && pending.empty(), "buffer upload retirement");
+
+    TextureUploadDispatch textures{};
+    textures.create_buffer = vkCreateBuffer;
+    textures.destroy_buffer = vkDestroyBuffer;
+    textures.get_buffer_memory_requirements = vkGetBufferMemoryRequirements;
+    textures.create_image = vkCreateImage;
+    textures.destroy_image = vkDestroyImage;
+    textures.get_image_memory_requirements = vkGetImageMemoryRequirements;
+    textures.allocate_memory = vkAllocateMemory;
+    textures.free_memory = vkFreeMemory;
+    textures.bind_buffer_memory = vkBindBufferMemory;
+    textures.bind_image_memory = vkBindImageMemory;
+    textures.map_memory = vkMapMemory;
+    textures.unmap_memory = vkUnmapMemory;
+    textures.create_image_view = vkCreateImageView;
+    textures.destroy_image_view = vkDestroyImageView;
+    textures.allocate_command_buffers = vkAllocateCommandBuffers;
+    textures.free_command_buffers = vkFreeCommandBuffers;
+    textures.reset_command_buffer = vkResetCommandBuffer;
+    textures.reset_fences = vkResetFences;
+    textures.begin_command_buffer = vkBeginCommandBuffer;
+    textures.end_command_buffer = vkEndCommandBuffer;
+    textures.cmd_pipeline_barrier = vkCmdPipelineBarrier;
+    textures.cmd_copy_buffer_to_image = [](VkCommandBuffer, VkBuffer, VkImage, VkImageLayout,
+        uint32_t, const VkBufferImageCopy*) { require(false, "NVRHI upload bypassed its command list"); };
+    textures.queue_submit = vkQueueSubmit;
+    textures.create_fence = vkCreateFence;
+    textures.destroy_fence = vkDestroyFence;
+    textures.get_fence_status = vkGetFenceStatus;
+    textures.wait_for_fences = vkWaitForFences;
+    textures.nvrhi_device = vk.nvrhi_device;
+    textures.timeline = timeline;
+    textures.fence_after_copy = true;
+    textures.defer_fence_wait = true;
+    ImageStateTracker states;
+    std::vector<PendingTextureUpload> copies;
+    DdsTexture data;
+    data.format = VK_FORMAT_R8G8B8A8_UNORM;
+    data.extent = {2, 1, 1};
+    data.mip_levels = 2;
+    data.pixels.assign(bytes, bytes + 8);
+    const uint8_t tail[]{71, 72, 73, 74};
+    data.pixels.insert(data.pixels.end(), tail, tail + sizeof(tail));
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = data.extent;
+    data.copies.push_back(region);
+    auto mip = region;
+    mip.bufferOffset = 8;
+    mip.imageExtent.width = 1;
+    mip.imageSubresource.mipLevel = 1;
+    data.copies.push_back(mip);
+    UploadedTexture texture;
+    require(upload_texture(device, queue, pool, memory, textures, data, texture, copies, states, error), error);
+    require(timeline.lists->take().Get() == cached.Get(), "texture upload did not reuse the buffer recorder");
+    timeline.lists->recycle(cached);
+    require(texture.nvrhi_texture && copies.size() == 1 && copies[0].serial > serial &&
+        !copies[0].command && !copies[0].fence, "NVRHI texture submission");
+    require(prepare_texture_reads(device, pool, textures, copies, queue, {}) == VK_SUCCESS &&
+        copies.size() == 1, "prefetch should not force a wait");
+    copies[0].request(TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, true);
+    textures.timeline.wait = reject_upload_wait;
+    require(prepare_texture_reads(device, pool, textures, copies, queue, {}) == VK_ERROR_OUT_OF_HOST_MEMORY &&
+        copies.size() == 1 && copies[0].staging.buffer, "failed wait published a texture");
+    textures.timeline = timeline;
+    require(prepare_texture_reads(device, pool, textures, copies, queue, {}) == VK_SUCCESS &&
+        copies.empty(), "required texture must retire before sampling");
+
+    require(readback.initialize(device, 24, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
+    ComputeSubmission submission{device, queue, pool, VulkanKernelQueue(vk.nvrhi_device)};
+    auto command = submission.begin();
+    VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 1, &barrier, 0, nullptr, 0, nullptr);
+    VkBufferCopy copy{0, 0, 8};
+    vkCmdCopyBuffer(command, first.handle(), readback.handle(), 1, &copy);
+    copy.dstOffset = 8;
+    vkCmdCopyBuffer(command, second.handle(), readback.handle(), 1, &copy);
+    region.bufferOffset = 16;
+    vkCmdCopyImageToBuffer(command, texture.image, VK_IMAGE_LAYOUT_GENERAL, readback.handle(), 1, &region);
+    barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+        0, 1, &barrier, 0, nullptr, 0, nullptr);
+    submission.finish(0);
+    uint8_t output[24]{};
+    require(readback.read(0, output, sizeof(output), error), error);
+    require(!std::memcmp(output, bytes, 8) && !std::memcmp(output + 8, bytes, 7) && !output[15] &&
+        !std::memcmp(output + 16, bytes, 8), "NVRHI buffer or texture upload contents");
+    UploadedTexture prefetched;
+    require(upload_texture(device, queue, pool, memory, textures, data, prefetched, copies, states, error), error);
+    require(vkQueueWaitIdle(queue) == VK_SUCCESS, "prefetch completion");
+    collect_completed_uploads(device, pool, textures, copies);
+    require(copies.empty(), "completed timeline upload did not retire on poll");
+    states.forget_image(prefetched.image);
+    destroy_texture(device, textures, prefetched);
+
+    PersistentTextureUpload video;
+    textures.fence_after_copy = false;
+    require(update_texture_pixels(device, queue, pool, memory, textures, texture, 2, 1, bytes, video, error), error);
+    const auto firstVideo = video.serial;
+    const auto staging = video.staging;
+    require(firstVideo && video.submitted && !video.command && !video.fence, "persistent graphics upload");
+    textures.fence_after_copy = true;
+    const uint8_t replacement[]{101, 102, 103, 104, 105, 106, 107, 108};
+    require(update_texture_pixels(device, queue, pool, memory, textures, texture, 2, 1,
+        replacement, video, error), error);
+    require(!video.submitted && video.serial > firstVideo && video.staging == staging, "persistent upload reuse");
+    command = submission.begin();
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 1, &barrier, 0, nullptr, 0, nullptr);
+    vkCmdCopyImageToBuffer(command, texture.image, VK_IMAGE_LAYOUT_GENERAL, readback.handle(), 1, &region);
+    vkCmdCopyImageToBuffer(command, texture.image, VK_IMAGE_LAYOUT_GENERAL, readback.handle(), 1, &mip);
+    barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+        0, 1, &barrier, 0, nullptr, 0, nullptr);
+    submission.finish(0);
+    require(readback.read(8, output, sizeof(tail), error) && !std::memcmp(output, tail, sizeof(tail)),
+        "bulk mip upload survives persistent base replacement");
+    require(readback.read(16, output, 8, error) && !std::memcmp(output, replacement, 8), "video frame readback");
+    destroy_persistent_texture_upload(device, pool, textures, video);
+    states.forget_image(texture.image);
+    destroy_texture(device, textures, texture);
+    std::cout << "NVRHI inline, staged, deferred and persistent texture upload readback passed\n";
+}
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL without_update_templates(VkDevice device, const char* name)
+{
+    if (!std::strcmp(name, "vkCreateDescriptorUpdateTemplate")) return nullptr;
+    return vkGetDeviceProcAddr(device, name);
+}
+
 static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& vk, const VisibilityPasses::Source& source, bool bindless, bool steep = false,
     float alpha_cutoff = -1.f, bool parallax_cutout = false, bool shift_cutout = true,
     uint32_t detail_mode = UINT32_MAX, bool detail_scale_test = false, bool transformed_cutout = false,
-    bool clamp_cutout = false, bool cube_test = false)
+    bool clamp_cutout = false, bool cube_test = false,
+    VisibilityTerrain::Variant terrain = VisibilityTerrain::Variant::Unsupported, bool force_fallback = false)
 {
     std::string error;
     std::vector<uint8_t> shader;
@@ -93,17 +322,33 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     StorageComputePass raster;
     constexpr auto image = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     constexpr auto storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    require(raster.initialize(device, vkGetDeviceProcAddr, 4,
+    require(raster.initialize(device, force_fallback ? without_update_templates : vkGetDeviceProcAddr, 4,
         {{0, image}, {1, storage}, {2, storage}, {3, storage}, {4, image}, {5, storage},
             {6, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER}}, sizeof(visibility::SoftwareRasterParameters),
         limits.maxStorageBufferRange, limits.maxUniformBufferRange, VK_NULL_HANDLE,
-        code.data(), shader.size(), error), error);
+        code.data(), shader.size(), error, {}, vk.nvrhi_device), error);
 
+    require(raster.uses_update_template() == (vk.nvrhi_device && !force_fallback), "mixed descriptor update path");
     std::vector<visibility::DrawEntry> entries{{0, 3, 0, 1, 0, UINT32_MAX, 1.f / 3.f, 0, UINT32_MAX, 0,
             UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, 0.3f, 0},
         {3, 3, 0, 0, 1, 0, 0.625f, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, 0, UINT32_MAX, 0.05f},
         {6, 3, 0, 0, 1},
         {9, 3, 0, 0, 1}};
+    using Variant = VisibilityTerrain::Variant;
+    const bool terrain_mip = terrain == Variant::FlatBase && steep;
+    if (terrain != Variant::Unsupported)
+    {
+        VisibilityTerrainRow row{};
+        row.variant = uint32_t(terrain);
+        row.flags = terrain == Variant::Full ? 0xffffffu : terrain == Variant::Legacy ? 15u : 0u;
+        row.slots.fill(0);
+        if (terrain_mip) row.slots[VisibilityTerrain::Diffuse] = 1;
+        entries.emplace_back();
+        row.store(entries.back());
+        VisibilityTerrainRow::link(entries[1], 4);
+        if (terrain == Variant::FlatBase)
+            entries[1].bump_slot = entries[1].bump_aux_slot = UINT32_MAX;
+    }
     entries[1].alpha_cutoff = alpha_cutoff;
     entries[0].emission = 1.f; // PBR stores emission in surface alpha.
     entries[1].emission = 1.f; // Legacy materials store it in surface blue.
@@ -161,7 +406,25 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     }
     if (parallax_cutout)
         for (uint32_t vertex = 3; vertex < 6; ++vertex) vertices[vertex].uv[0] = .54f;
-    constexpr uint32_t visible_draws = 0b1011u;
+    if (terrain_mip)
+    {
+        // A second draw shares the left edge of the clipped triangle.
+        vertices[6] = vertices[3];
+        vertices[7] = vertices[5];
+        vertices[8] = vertices[5];
+        vertices[8].position[0] = -.75f;
+        entries[2] = entries[1];
+        entries[2].first_index = 6;
+        for (uint32_t i = 3; i < 9; ++i)
+            vertices[i].uv[0] = vertices[i].position[0] * 2.f;
+    }
+    VisibilitySelection selection;
+    selection.reset(4);
+    selection.select(0, 2);
+    selection.select(3, 1);
+    if (terrain_mip) selection.select(2, 1);
+    require(!selection.owns(1, 1), "premature visibility ownership");
+    const uint32_t visible_draws = selection.words().front();
     constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     BufferResource geometry[4], mask, readback, gradient;
     const auto upload = [&](BufferResource& buffer, const void* data, size_t bytes, VkBufferUsageFlags usage) {
@@ -188,7 +451,8 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
 
     FrameImagePool images;
     require(images.initialize(device, memory, {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
-        vkAllocateMemory, vkFreeMemory, vkBindImageMemory}), "visibility image pool");
+        vkAllocateMemory, vkFreeMemory, vkBindImageMemory},
+        static_cast<nvrhi::vulkan::IDevice*>(vk.nvrhi_device)), "visibility image pool");
     struct Views
     {
         VkDevice device;
@@ -224,7 +488,8 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         info.imageType = VK_IMAGE_TYPE_2D;
         info.format = i < 2 ? VK_FORMAT_R32_UINT : VK_FORMAT_R16G16B16A16_SFLOAT;
         info.extent = {8, 8, 1};
-        info.mipLevels = info.arrayLayers = 1;
+        info.mipLevels = i == 6 && terrain_mip ? 2 : 1;
+        info.arrayLayers = 1;
         info.samples = VK_SAMPLE_COUNT_1_BIT;
         info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
             VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -234,9 +499,10 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
         view_info.format = info.format;
         view_info.subresourceRange = color;
+        view_info.subresourceRange.levelCount = info.mipLevels;
         require(vkCreateImageView(device, &view_info, nullptr, &views.images[i]) == VK_SUCCESS, "visibility image view");
-        require(graph.import_image(targets[i], color, resources[i], error) &&
-            states.register_image(targets[i], color, ImageUse::Undefined, error), error);
+        require(graph.import_image(targets[i], view_info.subresourceRange, resources[i], error) &&
+            states.register_image(targets[i], view_info.subresourceRange, ImageUse::Undefined, error), error);
     }
     BindlessTextureTable materials;
     VisibilityPasses visibility_passes;
@@ -263,6 +529,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         require(vkCreateImageView(device, &cube_view, nullptr, &views.cube) == VK_SUCCESS,
             "visibility cubemap view");
         VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        if (terrain_mip) sampler_info.maxLod = 1.f;
         require(vkCreateSampler(device, &sampler_info, nullptr, &views.sampler) == VK_SUCCESS, "visibility test sampler");
         if (clamp_cutout)
         {
@@ -278,7 +545,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         require(!materials.write_cube(1, views.cube, views.sampler, error, VK_IMAGE_LAYOUT_GENERAL),
             "cubemap descriptor capacity must be enforced");
         require(visibility_passes.initialize(device, vkGetDeviceProcAddr, limits, 1, 2, VK_NULL_HANDLE,
-            materials, source, error), error);
+            materials, source, error, vk.nvrhi_device), error);
     }
     const auto clear = graph.add_command_pass("clear visibility test", [&](VkCommandBuffer command) {
         VkClearColorValue value{};
@@ -298,6 +565,12 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
             VkBufferImageCopy gradient_copy{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {8, 8, 1}};
             vkCmdCopyBufferToImage(command, gradient.handle(), targets[6], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 1, &gradient_copy);
+            if (terrain_mip)
+            {
+                const VkImageSubresourceRange second{VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, 0, 1};
+                const VkClearColorValue green{{0.f, 1.f, 0.f, 1.f}};
+                vkCmdClearColorImage(command, targets[6], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &green, 1, &second);
+            }
         }
     });
     for (size_t i = 0; i < target_count; ++i)
@@ -389,22 +662,13 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     });
     for (size_t i = 0; i < (bindless ? 5u : 2u); ++i)
         require(graph.read(copy, resources[i], ImageUse::TransferSource, error), error);
-    VkCommandBuffer cb{};
-    VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-    allocation.commandPool = pool;
-    allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    allocation.commandBufferCount = 1;
-    const VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    require(vkAllocateCommandBuffers(device, &allocation, &cb) == VK_SUCCESS &&
-        vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "visibility test command buffer");
+    ComputeSubmission submission{device, queue, pool, VulkanKernelQueue(vk.nvrhi_device)};
+    auto cb = submission.begin();
     require(graph.execute(cb, states, {vkCmdPipelineBarrier}, error), error);
-    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "visibility test end");
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &cb;
-    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
-        "visibility test submit");
-    vkFreeCommandBuffers(device, pool, 1, &cb);
+    submission.finish(bindless ? 6 : 4);
+    selection.publish();
+    require(selection.owns(1, 1) && selection.owns(2, 1) == terrain_mip,
+        "visibility ownership disagrees with rasterized windows");
     uint32_t pixels[2][64]{};
     require(readback.read(0, pixels, sizeof(pixels), error), error);
     const bool rejected = alpha_cutoff > 0.5f || (parallax_cutout && (shift_cutout || transformed_cutout || clamp_cutout));
@@ -423,6 +687,38 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     {
         uint16_t output[3][64][4]{};
         require(readback.read(raster_bytes, output, sizeof(output), error), error);
+        if (terrain != Variant::Unsupported)
+        {
+            const auto close = [](uint16_t value, int expected) { return std::abs(int(value) - expected) <= 1; };
+            // The red mask weight is 1/11. Only that layer samples green mip 1.
+            require(close(output[0][36][0], terrain_mip ? 0x2f46 : 0x3000) &&
+                close(output[0][36][1], terrain_mip ? 0x385d : 0x3800) &&
+                close(output[0][36][2], terrain_mip ? 0x3f46 : 0x4000) && close(output[0][36][3], 0x3800),
+                "terrain RGBA detail blend and lightmap");
+            if (terrain_mip)
+            {
+                require(pixels[0][33] == visibility::pack_id(2, 0) &&
+                    pixels[0][34] == visibility::pack_id(1, 0), "terrain triangle boundary");
+                for (uint32_t channel = 0; channel < 4; ++channel)
+                    require(close(output[0][33][channel], output[0][34][channel]) &&
+                        close(output[0][34][channel], output[0][36][channel]), "terrain mip seam");
+            }
+            require(close(output[1][36][3], terrain == Variant::Full ? 0x3a7b : 0x3a00),
+                "terrain hemisphere encoding");
+            if (terrain == Variant::Full)
+                require(close(output[2][36][0], 0x3400) && close(output[2][36][1], 0x3400) &&
+                    close(output[2][36][2], 0x3400) && close(output[2][36][3], 0x3c00),
+                    "terrain PBR channel overrides");
+            else
+                require(close(output[2][36][0], terrain == Variant::Legacy ? 0x3000 : 0) &&
+                    close(output[2][36][1], 0x3900), "terrain layer gloss and class");
+            require(close(output[1][36][0], terrain == Variant::FlatBase ? 0 : 0x36fc) &&
+                close(output[1][36][1], terrain == Variant::FlatBase ? 0x3c00 : 0x32fc),
+                "terrain tangent normal blend");
+            require(output[0][20][3] == 0x3c00 && output[2][20][1] == 0x3400,
+                "terrain row overlapped ordinary draw");
+            return;
+        }
         const bool detail_color = detail_mode == 0 || detail_mode == 2;
         require(output[0][36][0] == (cube_test ? 0x3900 : detail_scale_test ? 0x3500 : detail_color ? 0x3000 : 0x3400) &&
             output[0][36][1] == (cube_test ? 0x3400 : detail_scale_test ? 0 : 0x3800) &&
@@ -495,21 +791,17 @@ static void exercise_collision_shader(VkPhysicalDevice physical, VkDevice device
     const std::vector<StorageComputePass::Binding> layout{{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
         {13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}};
     require(pass.initialize(device, vkGetDeviceProcAddr, 1, layout, 0, limits.maxStorageBufferRange,
-        limits.maxUniformBufferRange, VK_NULL_HANDLE, code.data(), size_t(size), error), error);
-    VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-    ai.commandPool = pool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = 1;
-    VkCommandBuffer cb{}; require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS, "collision command allocation");
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    require(vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "collision command begin");
+        limits.maxUniformBufferRange, VK_NULL_HANDLE, code.data(), size_t(size), error, {}, vk.nvrhi_device), error);
+    require(pass.uses_update_template() == (vk.nvrhi_device != nullptr), "collision descriptor update path");
+    ComputeSubmission submission{device, queue, pool, VulkanKernelQueue(vk.nvrhi_device)};
+    auto cb = submission.begin();
     const std::vector<VkDescriptorBufferInfo> descriptors{{output.handle(), 0, output.size()},
         {collision.handle(), 0, collision.size()}};
     require(pass.record(cb, 0, descriptors, nullptr, 1, 1, error), error);
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "collision command end");
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount = 1; submit.pCommandBuffers = &cb;
-    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS, "collision submit");
+    submission.finish(1);
     float result[32]{}; require(output.read(0, result, sizeof(result), error), error);
     require(result[0] == 1.f && result[1] == 1.f && result[2] < -.99f &&
         result[4] == 1.f && result[5] == 2.f && result[8] == 1.f && result[9] == 1.f &&
@@ -518,7 +810,6 @@ static void exercise_collision_shader(VkPhysicalDevice physical, VkDevice device
         result[24] == 1.f && result[25] == 1.f, "GPU collision ray or response results");
     require(result[28] == 255.f && result[29] == 255.f && result[30] == 0.f && result[31] == 123.f,
         "GPU particle animation wrapping");
-    vkFreeCommandBuffers(device, pool, 1, &cb);
     std::cout << "GPU particle collision shader passed\n";
     (void)physical;
 }
@@ -535,11 +826,9 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     SmokeTrailEmitParams emit{}; emit.current_x = 1.f; emit.lifetime = 2.f; emit.count = 2; emit.max_points = 256;
     SmokeTrailSimParams sim{}; sim.dt = .1f; sim.max_points = 256; sim.heat = 1.f;
     SmokeTrailCompactParams compact{}; compact.max_points = 256; compact.subdivisions = 1;
-    VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-    ai.commandPool = pool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = 1;
-    VkCommandBuffer cb{}; require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS, "smoke command allocation");
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    require(vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS && smoke.record(cb, 0, emit, sim, compact, true, error), error);
+    ComputeSubmission submission{device, queue, pool, VulkanKernelQueue(vk.nvrhi_device)};
+    auto cb = submission.begin();
+    require(smoke.record(cb, 0, emit, sim, compact, true, error), error);
     const VkBufferCopy state{0, 0, 16}, args{0, 16, 16}, points{0, 32, 128};
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), readback.handle(), 1, &state);
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::DrawArguments).handle(), readback.handle(), 1, &args);
@@ -547,38 +836,31 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "smoke command end");
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount = 1; submit.pCommandBuffers = &cb;
-    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS, "smoke submit");
+    submission.finish(3);
     uint32_t words[40]{}; require(readback.read(0, words, sizeof(words), error), error);
     float first_x{}, second_x{}, distance{};
     std::memcpy(&first_x, &words[8], 4); std::memcpy(&second_x, &words[16], 4); std::memcpy(&distance, &words[3], 4);
     require(words[0] == 2 && words[1] == 2 && words[2] == 2 && words[4] == 6 && words[5] == 128 &&
         std::abs(first_x - .25f) < .001f && std::abs(second_x - .75f) < .001f && std::abs(distance - .5f) < .001f,
         "smoke trail ordered emission, simulation and compaction");
-    vkFreeCommandBuffers(device, pool, 1, &cb);
     emit.previous_x = 10.f;
     emit.current_x = 11.f;
     emit.restart = 1;
-    require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
-        vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS && smoke.record(cb, 0, emit, sim, compact, false, error), error);
+    cb = submission.begin();
+    require(smoke.record(cb, 0, emit, sim, compact, false, error), error);
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), readback.handle(), 1, &state);
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::ControlPoints).handle(), readback.handle(), 1, &points);
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "restarted smoke command end");
-    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
-        "restarted smoke submit");
+    submission.finish(3);
     require(readback.read(0, words, sizeof(words), error), error);
     std::memcpy(&first_x, &words[8], 4); std::memcpy(&second_x, &words[16], 4);
     require(words[0] == 2 && words[1] == 2 && words[2] == 2 &&
         std::abs(first_x - 10.25f) < .001f && std::abs(second_x - 10.75f) < .001f,
         "restarted smoke ribbon retained control points from before the gap");
-    vkFreeCommandBuffers(device, pool, 1, &cb);
     // Force the monotonically increasing head across uint32 wrap. The ring is
     // full, but only the two points from the preceding restart are alive.
     emit.restart = 0; emit.previous_x = 20.f; emit.current_x = 21.f;
-    require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
-        vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "smoke wrap command begin");
+    cb = submission.begin();
     vkCmdFillBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), 0, 4, 0xfffffffeu);
     vkCmdFillBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), 4, 4, 256);
     VkMemoryBarrier seed_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -590,10 +872,8 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), readback.handle(), 1, &state);
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::ControlPoints).handle(), readback.handle(), 1, &points);
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "smoke wrap command end");
-    submit.pCommandBuffers = &cb;
-    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS &&
-        readback.read(0, words, sizeof(words), error), "smoke wrap submit");
+    submission.finish(3);
+    require(readback.read(0, words, sizeof(words), error), "smoke wrap submit");
     float third_x{}, fourth_x{};
     std::memcpy(&first_x, &words[8], 4); std::memcpy(&second_x, &words[16], 4);
     std::memcpy(&third_x, &words[24], 4); std::memcpy(&fourth_x, &words[32], 4);
@@ -601,40 +881,37 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
         std::abs(first_x - 10.25f) < .001f && std::abs(second_x - 10.75f) < .001f &&
         std::abs(third_x - 20.25f) < .001f && std::abs(fourth_x - 20.75f) < .001f,
         "smoke ring lost ordered points after head counter wrapped");
-    vkFreeCommandBuffers(device, pool, 1, &cb);
     smoke.destroy();
     FrameImagePool noise_images;
     require(noise_images.initialize(device, memory, {vkCreateImage, vkDestroyImage,
-        vkGetImageMemoryRequirements, vkAllocateMemory, vkFreeMemory, vkBindImageMemory}), "smoke noise image pool");
+        vkGetImageMemoryRequirements, vkAllocateMemory, vkFreeMemory, vkBindImageMemory},
+        static_cast<nvrhi::vulkan::IDevice*>(vk.nvrhi_device)), "smoke noise image pool");
     SmokeTrailNoise noise;
     require(noise.initialize(device, vkGetDeviceProcAddr, limits, memory, vk, 8, 1, VK_NULL_HANDLE,
         source, error, UINT32_MAX, UINT32_MAX, &noise_images), error);
     BufferResource noise_readback;
     require(noise_readback.initialize(device, 8 * 8 * 8 * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
-    require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS && vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS &&
-        noise.record(cb, 0, .25f, 4.f, true, error), error);
+    cb = submission.begin();
+    require(noise.record(cb, 0, .25f, 4.f, true, error), error);
     VkBufferCopy noise_copy{0, 0, 8 * 8 * 8 * 4};
     vkCmdCopyBuffer(cb, noise.buffer().handle(), noise_readback.handle(), 1, &noise_copy);
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "smoke noise end"); submit.pCommandBuffers = &cb;
-    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS, "smoke noise submit");
+    submission.finish(1);
     uint32_t voxels[8 * 8 * 8]{}; require(noise_readback.read(0, voxels, sizeof(voxels), error), error);
     bool varied = false;
     for (uint32_t voxel : voxels) { require((voxel >> 24) == 255, "smoke noise missing voxel"); varied |= voxel != voxels[0]; }
     require(varied && voxels[0] != voxels[7 * 8 * 8], "smoke noise did not span all volume slices");
     const uint32_t old_value = voxels[0];
-    vkFreeCommandBuffers(device, pool, 1, &cb);
-    require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS && vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS &&
-        noise.record(cb, 0, .75f, 4.f, false, error), error);
+    cb = submission.begin();
+    require(noise.record(cb, 0, .75f, 4.f, false, error), error);
     vkCmdCopyBuffer(cb, noise.buffer().handle(), noise_readback.handle(), 1, &noise_copy);
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "smoke noise update end"); submit.pCommandBuffers = &cb;
-    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS &&
-        noise_readback.read(0, voxels, sizeof(voxels), error) && voxels[0] != old_value, "smoke noise temporal update");
-    vkFreeCommandBuffers(device, pool, 1, &cb); noise.destroy();
+    submission.finish(1);
+    require(noise_readback.read(0, voxels, sizeof(voxels), error) && voxels[0] != old_value, "smoke noise temporal update");
+    noise.destroy();
     SkyProbeReducePass sky;
-    require(sky.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, source, error), error);
+    require(sky.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, source, error, vk.nvrhi_device), error);
     xray::render::framegraph::SkyProbeLayout layout;
     std::vector<RayQueryInput> generated_rays;
     require(layout.initialize({0, 2, 4}, {2, 4, 6}, 2, 8) &&
@@ -678,22 +955,35 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
         host_memory, memory, vk, error) &&
         probes.initialize(device, 2 * sizeof(SkyProbeVisibility), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             host_memory, memory, vk, error) && hits.write(0, rays.data(), sizeof(rays), error), error);
-    require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
-        vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS &&
-        sky.record(cb, 0, hits, probes, 1, 1, 2, error), error);
+    cb = submission.begin();
+    require(sky.record(cb, 0, hits, probes, 1, 1, 2, error), error);
     VkMemoryBarrier probe_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     probe_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     probe_barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
         0, 1, &probe_barrier, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "sky probe reduction end");
-    submit.pCommandBuffers = &cb;
-    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
-        vkQueueWaitIdle(queue) == VK_SUCCESS, "sky probe reduction submit");
+    submission.finish(1);
     SkyProbeVisibility sky_result{};
     require(probes.read(sizeof(sky_result), &sky_result, sizeof(sky_result), error) &&
         sky_result.faces == std::array<float, 6>{.5f, 0.f, 1.f, 1.f, 1.f, 1.f}, "sky probe face visibility");
-    vkFreeCommandBuffers(device, pool, 1, &cb);
+    if (vk.nvrhi_device)
+        std::cout << "NVRHI smoke emission, restart, wrap, noise and sky probe reduction passed\n";
+}
+
+static void exercise_native_grass(VkDevice device, VkQueue queue, VkCommandPool pool,
+    const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
+    const BufferResourceDispatch& vk, const GpuParticleCompute::Source& source)
+{
+    std::string error;
+    const auto host_memory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    ai.commandPool = pool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = 1;
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VkCommandBuffer cb{};
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.commandBufferCount = 1;
+    VkMemoryBarrier probe_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    probe_barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     DetailCullPass grass;
     require(grass.initialize(device, detail_cull_proc, limits, 2, VK_NULL_HANDLE, error), error);
     BufferResource placements, instances, detail_args, second_instances, second_args;
@@ -915,16 +1205,72 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     std::cout << "GPU smoke trail, cell selection, indirect detail generation and culling passed\n";
 }
 
+static void exercise_owned_grass(VkDevice device, const VkPhysicalDeviceLimits& limits,
+    const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers, nvrhi::IDevice* rhi)
+{
+    std::string error;
+    DetailCullPass grass;
+    require(grass.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, error, rhi), error);
+    BufferResource input, instances, args, cells, dispatch;
+    const auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    auto allocate = [&](BufferResource& dst, size_t size, VkBufferUsageFlags usage = 0) {
+        require(dst.initialize(device, size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | usage, host, memory, buffers, error), error);
+    };
+    const GeneratedDetail planted{{.25f, 0, .5f, 2.f}, 0, 7, .4f};
+    const uint32_t visible = 1;
+    allocate(input, sizeof(planted));
+    allocate(instances, sizeof(DetailInstance), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    allocate(args, sizeof(VkDrawIndexedIndirectCommand), VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+    allocate(cells, sizeof(visible));
+    allocate(dispatch, sizeof(VkDispatchIndirectCommand), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+    require(input.write(0, &planted, sizeof(planted), error) && cells.write(0, &visible, sizeof(visible), error), error);
+    const float identity[16]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    const DetailCullPass::CellSelection selection{cells, dispatch, 1};
+    std::shared_ptr<rhi_commands::Cache> cache;
+    // A zero indirect dispatch resets the draw count without executing the shader.
+    for (int groups : {-1, 0, 1, -1})
+    {
+        const VkDispatchIndirectCommand counts{groups == 0 ? 0u : 1u, 1, 1};
+        require(dispatch.write(0, &counts, sizeof(counts), error), error);
+        auto list = rhi->createCommandList();
+        list->open();
+        auto cmd = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
+        rhi_commands::Frame frame(cache, rhi);
+        frame.attach(cmd, list);
+        require(grass.record(cmd, {{0, input, instances, args, 1, 1, 12, 1.f, 7}},
+            identity, error, groups < 0 ? nullptr : &selection), error);
+        require(frame.stats().kernels == 1, "grass bypassed NVRHI compute");
+        VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        list->close();
+        rhi->executeCommandList(list);
+        require(rhi->waitForIdle(), "grass completion");
+        rhi->runGarbageCollection();
+        VkDrawIndexedIndirectCommand result{};
+        DetailInstance instance{};
+        require(args.read(0, &result, sizeof(result), error) && result.indexCount == 12 &&
+            result.instanceCount == counts.x, "grass indirect group count");
+        if (counts.x)
+            require(instances.read(0, &instance, sizeof(instance), error) && instance.position_scale[3] == 2.f &&
+                std::abs(instance.hemisphere - .4f) < 1e-6f, "NVRHI grass instance");
+    }
+    std::cout << "NVRHI grass direct, empty indirect and populated indirect passed\n";
+}
+
 static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& buffers)
 {
     std::string error;
     DetailInteractionPass interaction;
-    require(interaction.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, error), error);
+    require(interaction.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, error, buffers.nvrhi_device), error);
     FrameImagePool images;
     require(images.initialize(device, memory, {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
-        vkAllocateMemory, vkFreeMemory, vkBindImageMemory}), "interaction image pool");
+        vkAllocateMemory, vkFreeMemory, vkBindImageMemory},
+        static_cast<nvrhi::vulkan::IDevice*>(buffers.nvrhi_device)), "interaction image pool");
     struct Views {
         VkDevice device; VkImageView views[3]{}; VkSampler sampler{};
         ~Views() { if (sampler) vkDestroySampler(device,sampler,nullptr);
@@ -1176,7 +1522,7 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
         require(field.initialize(physical,device,vkGetDeviceProcAddr,limits,memory,buffers,image_dispatch,
             images,2,VK_NULL_HANDLE,error,8,1.f,1.f),error);
         DetailBendPass bend;
-        require(bend.initialize(device,vkGetDeviceProcAddr,limits,2,VK_NULL_HANDLE,error),error);
+        require(bend.initialize(device,vkGetDeviceProcAddr,limits,2,VK_NULL_HANDLE,error,buffers.nvrhi_device),error);
         BufferResource bend_instances, indirect_instances, indirect_args;
         require(bend_instances.initialize(device,2*sizeof(DetailInstance),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,host,memory,buffers,error) &&
@@ -1227,9 +1573,12 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
             const VkDrawIndexedIndirectCommand draw_args{3,1,0,0,0};
             require(bend_instances.write(0,blades,sizeof(blades),error) &&
                 indirect_instances.write(0,indirect_blades,sizeof(indirect_blades),error) &&
-                indirect_args.write(0,&draw_args,sizeof(draw_args),error) &&
+                indirect_args.write(0,&draw_args,sizeof(draw_args),error),error);
+            bend.begin(command);
+            require(
                 bend.record(command,0,bend_instances,nullptr,2,output,error) &&
                 bend.record(command,1,indirect_instances,&indirect_args,2,output,error),error);
+            bend.end(command);
             VkMemoryBarrier bend_host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             bend_host.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT; bend_host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
             vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,
@@ -1319,12 +1668,18 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
     std::cout << "GPU detail interaction contact, spring recovery, pause, scrolling and history reset passed\n";
 }
 
-void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& limits, const std::string& shader_directory)
+std::vector<uint8_t> exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
+    const BufferResourceDispatch& vk, VkDevice device, const VkPhysicalDeviceLimits& limits, const std::string& shader_directory,
+    float shadow_coverage, nvrhi::IDevice* rhi = nullptr)
 {
-    if (limits.maxPushConstantsSize < 256) return;
+    if (limits.maxPushConstantsSize < 256) return {};
+    std::vector<uint8_t> readback;
     std::string error;
     ScenePassDispatch dispatch;
     require(load_scene_pass_dispatch(device, vkGetDeviceProcAddr, dispatch, error), error);
+    dispatch.scene_device = rhi;
+    dispatch.scene_color = VK_FORMAT_R8G8B8A8_UNORM;
+    dispatch.scene_depth = dispatch.shadow_depth = VK_FORMAT_D32_SFLOAT;
     std::array<VkAttachmentDescription, 4> attachments{};
     for (size_t i = 0; i < attachments.size(); ++i)
     {
@@ -1349,6 +1704,7 @@ void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& li
     VkRenderPass geometry{}, forward{};
     require(vkCreateRenderPass(device, &info, nullptr, &geometry) == VK_SUCCESS, "startup G-buffer pass");
     attachments[1] = attachments[3];
+    attachments[0].loadOp = attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depth.attachment = 1; subpass.colorAttachmentCount = 1; info.attachmentCount = 2;
     require(vkCreateRenderPass(device, &info, nullptr, &forward) == VK_SUCCESS, "startup forward pass");
     {
@@ -1361,10 +1717,40 @@ void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& li
             load(2, deferred_shaders::GBufferAlphaTestFragment) && load(3, game_shaders::TransparentFragment) &&
             load(4, deferred_shaders::LightVertex) && load(5, deferred_shaders::LightFragment) &&
             load(6, weather_shaders::Fragment), error);
+        FrameDispatch fd{};
+        fd.allocate_memory = vkAllocateMemory;
+        fd.bind_image_memory = vkBindImageMemory;
+        fd.cmd_begin_render_pass = vkCmdBeginRenderPass;
+        fd.cmd_end_render_pass = vkCmdEndRenderPass;
+        fd.create_framebuffer = vkCreateFramebuffer;
+        fd.create_image = vkCreateImage;
+        fd.create_image_view = vkCreateImageView;
+        fd.create_render_pass = vkCreateRenderPass;
+        fd.destroy_framebuffer = vkDestroyFramebuffer;
+        fd.destroy_image = vkDestroyImage;
+        fd.destroy_image_view = vkDestroyImageView;
+        fd.destroy_render_pass = vkDestroyRenderPass;
+        fd.free_memory = vkFreeMemory;
+        fd.get_image_memory_requirements = vkGetImageMemoryRequirements;
+
+        SunShadowTargets caster;
+        require(caster.initialize(device, VK_FORMAT_D32_SFLOAT, 1, memory, fd, vk, vkCreateSampler,
+            vkDestroySampler, error, nullptr, 8), error);
+        std::array<ShaderModule, 5> depth_modules;
+        const auto depth_shader = [&](size_t i, const auto& words) {
+            require(depth_modules[i].initialize(device, modules, words, sizeof(words), error), error);
+        };
+        depth_shader(0, shadow_shaders::Vertex);
+        depth_shader(1, shadow_shaders::Opaque);
+        depth_shader(2, shadow_shaders::Cutout);
+        depth_shader(3, shadow_shaders::DetailVertex);
+        depth_shader(4, shadow_shaders::DetailCutout);
         DeferredPass pass;
         require(pass.initialize(device, geometry, forward, shaders[0].handle(), shaders[1].handle(),
             shaders[2].handle(), shaders[3].handle(), shaders[4].handle(), shaders[5].handle(),
-            shaders[6].handle(), dispatch, error), error);
+            shaders[6].handle(), dispatch, error, caster.render_pass(), depth_modules[0].handle(),
+            depth_modules[1].handle(), depth_modules[2].handle(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+            depth_modules[3].handle(), depth_modules[4].handle()), error);
         const auto load_game_shader = [&](ShaderModule& shader, const char* name)
         {
             std::ifstream file(shader_directory + "/" + name, std::ios::binary | std::ios::ate);
@@ -1377,6 +1763,23 @@ void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& li
             require(bool(file) && shader.initialize(device, modules, words.data(),
                 static_cast<size_t>(bytes), error), error);
         };
+        {
+            GpuParticleDrawBindings particles;
+            require(particles.initialize(device, vkGetDeviceProcAddr, limits, 2, error, rhi), error);
+            require(pass.prepare_particle_gbuffer(), "particle material layout");
+            ShaderModule vs, depth_ps, direct_ps;
+            load_game_shader(vs, "vk/gpu_particle_draw.vs.spv");
+            load_game_shader(depth_ps, "vk/gpu_particle_world_deferred_depth.ps.spv");
+            load_game_shader(direct_ps, "vk/gpu_particle_world_deferred_direct.ps.spv");
+            GpuParticleDrawPass prepass, color;
+            require(prepass.initialize(device, vkGetDeviceProcAddr, limits, caster.render_pass(),
+                pass.particle_gbuffer_layout(), particles.layout(), vs.handle(), depth_ps.handle(),
+                dispatch, 0, false, true, error, {}, VK_SAMPLE_COUNT_1_BIT, false, false, particles.ownedLayout(), ParticleTarget::Depth), error);
+            require(color.initialize(device, vkGetDeviceProcAddr, limits, forward,
+                pass.particle_gbuffer_layout(), particles.layout(), vs.handle(), direct_ps.handle(),
+                dispatch, 0, false, true, error, pass.forward_environment_layout(), VK_SAMPLE_COUNT_1_BIT,
+                false, false, particles.ownedLayout(), ParticleTarget::Direct), error);
+        }
         std::array<ShaderModule, 3> detail_shaders;
         const char* names[]{"vk/level_detail_instanced.vs.spv", "vk/level_vegetation_blended.ps.spv",
             "vk/level_vegetation_detail_blended.ps.spv"};
@@ -1387,10 +1790,178 @@ void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& li
                 i == 1 ? "vk\\level_vegetation_blended.ps" : "vk\\level_vegetation_detail_blended.ps",
                 detail_shaders[0].handle(), detail_shaders[i].handle(), SurfaceMode::Transparent, false, error), error);
 
+        ShaderModule rigid, skin, fragment;
+        load_game_shader(rigid, "vk/hud_shadow.vs.spv");
+        load_game_shader(skin, "vk/hud_shadow_skin.vs.spv");
+        load_game_shader(fragment, "vk/hud_shadow.ps.spv");
+        require(pass.prepare_hud_shadow(caster.render_pass(), caster.sampler(), {caster.view(0)},
+            rigid.handle(), skin.handle(), fragment.handle(), error), error);
+
+        FrameImagePool images;
+        require(images.initialize(device, memory, {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
+            vkAllocateMemory, vkFreeMemory, vkBindImageMemory}), "HUD image pool");
+        VkImage targets[2]{};
+        VkImageView views[2]{};
+        for (unsigned i = 0; i < 2; ++i)
+        {
+            VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            image.imageType = VK_IMAGE_TYPE_2D;
+            image.format = attachments[i].format;
+            image.extent = {8, 8, 1};
+            image.mipLevels = image.arrayLayers = 1;
+            image.samples = VK_SAMPLE_COUNT_1_BIT;
+            image.usage = i ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT :
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            require(images.acquire(image, targets[i], error), error);
+            VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+            view.image = targets[i];
+            view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            view.format = image.format;
+            view.subresourceRange = {VkImageAspectFlags(i ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, 1, 0, 1};
+            require(vkCreateImageView(device, &view, nullptr, &views[i]) == VK_SUCCESS, "HUD attachment");
+        }
+        VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        fi.renderPass = forward;
+        fi.attachmentCount = 2;
+        fi.pAttachments = views;
+        fi.width = fi.height = 8;
+        fi.layers = 1;
+        VkFramebuffer fb{};
+        require(vkCreateFramebuffer(device, &fi, nullptr, &fb) == VK_SUCCESS, "HUD framebuffer");
+        constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        BufferResource vb, ib, result;
+        LevelVertex vertices[3]{};
+        for (int i = 0; i < 3; ++i)
+        {
+            vertices[i].position[0] = i == 1 ? 3.f : -1.f;
+            vertices[i].position[1] = i == 2 ? 3.f : -1.f;
+            vertices[i].position[2] = .5f;
+            vertices[i].uv[0] = i == 2 ? 2.f : 0.f;
+            vertices[i].uv[1] = .5f;
+        }
+        const uint32_t indices[]{0, 1, 2};
+        uint8_t pixels[8][8][4]{};
+        require(vb.initialize(device, sizeof(vertices), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host, memory, vk, error) &&
+            vb.write(0, vertices, sizeof(vertices), error) &&
+            ib.initialize(device, sizeof(indices), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, host, memory, vk, error) &&
+            ib.write(0, indices, sizeof(indices), error) &&
+            result.initialize(device, sizeof(pixels), VK_BUFFER_USAGE_TRANSFER_DST_BIT, host, memory, vk, error), error);
+        VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        alloc.commandPool = pool;
+        alloc.commandBufferCount = 1;
+        VkCommandBuffer cb{};
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        require(vkAllocateCommandBuffers(device, &alloc, &cb) == VK_SUCCESS &&
+            vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "HUD command buffer");
+        FrameRecordingContext frame{cb, forward, fb, {8, 8}, 0, 0}, shadow{};
+        // A two-texel leaf mask must only cast on one half of the receiver.
+        const uint32_t mask[]{0x00ffffffu, 0xffffffffu};
+        const auto instance = detail_instance(0, 0, -.25f, 0, 1, shadow_coverage);
+        BufferResource upload, instances;
+        require(upload.initialize(device, sizeof(mask), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host, memory, vk, error) &&
+            upload.write(0, mask, sizeof(mask), error) &&
+            instances.initialize(device, sizeof(instance), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host, memory, vk, error) &&
+            instances.write(0, &instance, sizeof(instance), error), error);
+        VkImageCreateInfo leaf{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        leaf.imageType = VK_IMAGE_TYPE_2D;
+        leaf.format = VK_FORMAT_R8G8B8A8_UNORM;
+        leaf.extent = {2, 1, 1};
+        leaf.mipLevels = leaf.arrayLayers = 1;
+        leaf.samples = VK_SAMPLE_COUNT_1_BIT;
+        leaf.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        VkImage texture{};
+        require(images.acquire(leaf, texture, error), error);
+        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = texture;
+        vi.format = leaf.format;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkImageView leaf_view{};
+        require(vkCreateImageView(device, &vi, nullptr, &leaf_view) == VK_SUCCESS, "leaf view");
+        VkImageMemoryBarrier transition{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        transition.srcQueueFamilyIndex = transition.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        transition.image = texture;
+        transition.subresourceRange = vi.subresourceRange;
+        transition.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        transition.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &transition);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = leaf.extent;
+        vkCmdCopyBufferToImage(cb, upload.handle(), texture, transition.newLayout, 1, &region);
+        transition.oldLayout = transition.newLayout;
+        transition.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        transition.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        transition.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &transition);
+        VkDescriptorSet material{};
+        require(pass.material(leaf_view, caster.sampler(), material, error), error);
+        const float identity[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        require(caster.begin(frame, caster.region(0, std::nullopt), shadow, error), error);
+        require(pass.record_sun_shadow(shadow, vb.handle(), ib.handle(), 3, identity, material,
+            true, 0, .5f, 0, {}, false, nullptr, {}, 0, 0, 0, instances.handle()), "detail cutout draw");
+        caster.end(shadow, true);
+
+        VkClearValue values[2]{};
+        values[0].color = {{1, 1, 1, 1}};
+        values[1].depthStencil.depth = .5f;
+        VkRenderPassBeginInfo render{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        render.renderPass = forward;
+        render.framebuffer = fb;
+        render.renderArea.extent = {8, 8};
+        render.clearValueCount = 2;
+        render.pClearValues = values;
+        vkCmdBeginRenderPass(cb, &render, VK_SUBPASS_CONTENTS_INLINE);
+        // An unrelated foreground surface occludes the right half of the receiver.
+        VkClearAttachment clear{};
+        clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        clear.clearValue.depthStencil.depth = .125f;
+        VkClearRect rect{{{4, 0}, {4, 8}}, 0, 1};
+        vkCmdClearAttachments(cb, 1, &clear, 1, &rect);
+        pass.set_hud_receiver(identity);
+        pass.shade_hud_receiver(frame, vb.handle(), ib.handle(), 3, 0, identity, VK_NULL_HANDLE);
+        pass.set_hud_receiver(nullptr);
+        vkCmdEndRenderPass(cb);
+        VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = targets[0];
+        barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &barrier);
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {8, 8, 1};
+        vkCmdCopyImageToBuffer(cb, targets[0], barrier.newLayout, result.handle(), 1, &copy);
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &cb;
+        require(vkEndCommandBuffer(cb) == VK_SUCCESS && vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+            vkQueueWaitIdle(queue) == VK_SUCCESS, "HUD submit");
+        require(result.read(0, pixels, sizeof(pixels), error), error);
+        vkFreeCommandBuffers(device, pool, 1, &cb);
+        vkDestroyFramebuffer(device, fb, nullptr);
+        for (auto view : views) vkDestroyImageView(device, view, nullptr);
+        vkDestroyImageView(device, leaf_view, nullptr);
+        pass.release_hud_shadow();
+        const auto* base = &pixels[0][0][0];
+        readback.assign(base, base + sizeof(pixels));
+        const int intensity = pixels[1][2][0];
+        const bool expected = shadow_coverage == 1.f ? intensity >= 139 && intensity <= 141 :
+            shadow_coverage == 0.f ? intensity == 255 : intensity >= 190 && intensity <= 205;
+        require(expected && pixels[1][2][3] == 255 &&
+            pixels[1][6][0] == 255 && pixels[6][2][0] == 255, "HUD shadow receiver visibility");
+        std::cout << "HUD shadow receiver depth and alpha passed with instanced detail cutout\n";
     }
     vkDestroyRenderPass(device, forward, nullptr);
     vkDestroyRenderPass(device, geometry, nullptr);
     std::cout << "Deferred startup and instanced transparent detail pipelines passed\n";
+    return readback;
 }
 
 int main(int argc, char** argv)
@@ -1496,6 +2067,7 @@ int main(int argc, char** argv)
                 sync2_available ? static_cast<void*>(&sync2) : bindless ? static_cast<void*>(&indexing) : nullptr;
         }
         const char* device_extensions[]{VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME};
+        if (std::getenv("XRAY_TEST_NVRHI") && (!timeline_available || !sync2_available)) return 77;
         if (sync2_available)
         {
             di.enabledExtensionCount = 1;
@@ -1508,10 +2080,40 @@ int main(int argc, char** argv)
         VkPhysicalDeviceMemoryProperties memory{}; vkGetPhysicalDeviceMemoryProperties(physical, &memory);
         BufferResourceDispatch vk{vkCreateBuffer, vkDestroyBuffer, vkGetBufferMemoryRequirements, vkAllocateMemory,
             vkFreeMemory, vkBindBufferMemory, vkMapMemory, vkUnmapMemory};
-        exercise_deferred_startup(f.device, props.limits, shader_directory);
+        std::vector<std::vector<uint8_t>> referenceShadows;
+        for (float coverage : {1.f, .5f, 0.f})
+            referenceShadows.push_back(exercise_deferred_startup(queue, f.pool, memory, vk, f.device,
+                props.limits, shader_directory, coverage));
         exercise_detail_interaction(physical,f.device,queue,f.pool,props.limits,memory,vk);
         if (collision_shader) exercise_collision_shader(physical, f.device, queue, f.pool, props.limits, memory, vk, collision_shader);
         std::string error;
+        {
+            ParticleForwardUpload upload;
+            ParticleForwardUpload::MotionSlice a, b, c;
+            upload.begin();
+            require(!upload.append_motion(f.device, memory, vk, 0, a, error) && !a.indices &&
+                !upload.append_motion(f.device, memory, vk, UINT32_MAX, a, error), "invalid particle count");
+            auto* first = upload.append_motion(f.device, memory, vk, 2, a, error);
+            require(first && a.base == 0 && a.history && a.history_data, "first motion slice");
+            first[0].position[0] = 17.f;
+            const auto* second = upload.append_motion(f.device, memory, vk, 3, b, error);
+            require(second == first + 8 && b.base == 8 && a.vertices == b.vertices && a.history == b.history &&
+                static_cast<unsigned char*>(b.history_data) == static_cast<unsigned char*>(a.history_data) +
+                    8 * sizeof(ParticleHistoryVertex), "motion and color strides diverged");
+            require(upload.append_motion(f.device, memory, vk, 4096, c, error) && c.vertices != a.vertices &&
+                c.history != a.history && !c.base && first[0].position[0] == 17.f &&
+                upload.pages_used() == 2 && upload.motion_count() == 3, "motion page rollover");
+            require(upload.finish_upload(f.device, memory, vk, error) && a.indices == b.indices &&
+                b.indices == c.indices && a.indices->handle(), "shared motion indices");
+            uint32_t last[6]{};
+            require(a.indices->read(4095 * sizeof(last), last, sizeof(last), error) &&
+                last[0] == 16380 && last[5] == 16383, "motion index range");
+            upload.begin();
+            require(!upload.pages_used() && !upload.motion_count() &&
+                upload.append_motion(f.device, memory, vk, 1, c, error) == first && !c.base &&
+                c.history == a.history && c.history_data == a.history_data, "motion slot reuse");
+            std::cout << "Shared particle color and motion pages passed\n";
+        }
         GpuParticleCompute compute;
         const auto source = [&](const std::string& name, std::vector<uint8_t>& bytes, std::string& why) {
             std::ifstream file(shader_directory + "/" + name, std::ios::binary | std::ios::ate);
@@ -1522,9 +2124,15 @@ int main(int argc, char** argv)
             return true;
         };
         exercise_smoke_shader(f.device, queue, f.pool, props.limits, memory, vk, source);
+        exercise_native_grass(f.device, queue, f.pool, props.limits, memory, vk, source);
         exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, bindless);
         if (bindless)
         {
+            for (auto variant : {VisibilityTerrain::Variant::FlatBase, VisibilityTerrain::Variant::Legacy,
+                    VisibilityTerrain::Variant::Full})
+                for (bool steep : {false, true})
+                    exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source,
+                        true, steep, -1.f, false, true, UINT32_MAX, false, false, false, false, variant);
             exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, true);
             exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, false, 0.75f);
             exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, false, 0.5f);
@@ -1633,98 +2241,273 @@ int main(int argc, char** argv)
             description.bufferDeviceAddressSupported = address_available;
             auto device = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr);
             require(bool(device), "NVRHI particle test device");
+            {
+                // A surviving nonzero slot owns its pool even after the
+                // original slot vector and layout references are released.
+                const VkDescriptorSetLayoutBinding bindings[] = {
+                    {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+                    {13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+                VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+                info.bindingCount = 2;
+                info.pBindings = bindings;
+                FrameBindings frames;
+                require(frames.initialize(nullptr, f.device, vkGetDeviceProcAddr, info, 3, 16) &&
+                    frames.size() == 3 && frames.nativeLayout() && !frames.ownedLayout() &&
+                    frames[1] && frames[1] != frames[2] && !frames.binding(1).owner,
+                    "native frame descriptor slots");
+                require(frames.initialize(device.Get(), f.device, vkGetDeviceProcAddr, info, 3, 16) &&
+                    frames.size() == 3 && !frames.nativeLayout() && frames.ownedLayout() &&
+                    frames.binding(2).owner && frames.binding(2).owner->getLayout() == frames.ownedLayout() &&
+                    frames.binding(2).owner->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorSet).integer ==
+                        uint64_t(frames[2]), "owned frame descriptor slots");
+                require(!frames.initialize(device.Get(), f.device, vkGetDeviceProcAddr, info, 0, 16) &&
+                    !frames.size() && !frames.nativeLayout() && !frames.ownedLayout(), "failed frame slot rebuild");
+                std::vector<VkDescriptorSet> slots(3);
+                std::vector<nvrhi::BindingSetHandle> handles;
+                auto layout = rhi_commands::createFrameBindings(*device, info, 16, slots, handles);
+                require(layout && handles.size() == slots.size() && slots[0] != slots[2] &&
+                    handles[0]->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorPool).integer &&
+                    handles[2]->getLayout() == layout.Get() && handles[2]->getDesc()->trackLiveness &&
+                    layout->getDesc()->bindings.size() == 3, "NVRHI shared compute binding layout");
+                const VkDescriptorSetLayoutBinding graphics[] = {
+                    {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+                    {13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
+                info.pBindings = graphics;
+                require(frames.initialize(device.Get(), f.device, vkGetDeviceProcAddr, info, 3, 0) &&
+                    frames.binding(1).owner && frames.binding(1).owner->getLayout() == frames.ownedLayout() &&
+                    frames.ownedLayout()->getDesc()->visibility == (nvrhi::ShaderType::Vertex | nvrhi::ShaderType::Pixel),
+                    "mixed-stage graphics slot ownership");
+                auto retained = handles[2];
+                handles.clear();
+                layout = nullptr;
+                VkDescriptorBufferInfo buffer{buffers.get(GpuParticleBuffers::DrawArguments).handle(), 0, 16};
+                VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+                write.dstSet = slots[2];
+                write.dstBinding = 13;
+                write.descriptorCount = 1;
+                write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                write.pBufferInfo = &buffer;
+                vkUpdateDescriptorSets(f.device, 1, &write, 0, nullptr);
+            }
             auto nvrhi_dispatch = vk;
             nvrhi_dispatch.nvrhi_device = device.Get();
             nvrhi_dispatch.buffer_device_address_enabled = address_available;
             nvrhi_dispatch.graphics_queue_family = nvrhi_dispatch.compute_queue_family =
                 nvrhi_dispatch.transfer_queue_family = family;
-            GpuParticleBuffers nvrhi_buffers;
-            require(nvrhi_buffers.initialize(f.device, props.limits, memory, nvrhi_dispatch, capacity, error), error);
-            require(nvrhi_buffers.get(GpuParticleBuffers::Status).nvrhi_buffer(), "NVRHI status buffer");
-            GpuParticleCompute nvrhi_compute;
-            require(nvrhi_compute.initialize_from_source(f.device, vkGetDeviceProcAddr, props.limits, 3,
-                VK_NULL_HANDLE, source, error, device.Get()) && nvrhi_compute.nvrhi_initialize_available(),
-                "NVRHI particle compute pipeline");
-            GpuParticleReadback nvrhi_readback;
-            require(nvrhi_readback.initialize(f.device, vkGetDeviceProcAddr, 2, memory, vk, error), error);
-            GpuParticleUpload nvrhi_upload;
-            require(nvrhi_upload.initialize(f.device, vkGetDeviceProcAddr, 4096, memory, nvrhi_dispatch, error) &&
-                nvrhi_upload.nvrhi_staging_buffer(), "NVRHI particle staging wrapper");
-            fg::GpuPapiProgram uploaded_program{};
-            uploaded_program.maxParticles = 0x12345678u;
-            const std::vector<GpuParticleUpload::Update> nvrhi_updates{{
-                &nvrhi_buffers.get(GpuParticleBuffers::Programs), 0, &uploaded_program, sizeof(uploaded_program)}};
-            require(nvrhi_upload.prepare(nvrhi_updates, error), error);
-            BufferResource program_copy;
-            require(program_copy.initialize(f.device, sizeof(uploaded_program), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
-            BufferResource emitter_copy;
-            require(emitter_copy.initialize(f.device, sizeof(fg::GpuPapiEmitter), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
-            auto list = device->createCommandList();
-            require(bool(list), "NVRHI particle test command list");
-            list->open();
-            auto native = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
-            require(native != VK_NULL_HANDLE, "NVRHI particle native command buffer");
-            vkCmdFillBuffer(native, nvrhi_buffers.get(GpuParticleBuffers::Status).handle(), 0,
-                nvrhi_buffers.get(GpuParticleBuffers::Status).size(), 0xffffffffu);
-            vkCmdFillBuffer(native, nvrhi_buffers.get(GpuParticleBuffers::Emitters).handle(), 0,
-                nvrhi_buffers.get(GpuParticleBuffers::Emitters).size(), 0xffffffffu);
-            uint32_t resolved = 0;
-            const auto resolve = [&](VkCommandBuffer candidate) -> nvrhi::ICommandList* {
-                if (candidate != native) return nullptr;
-                ++resolved;
-                return list.Get();
+            nvrhi_dispatch.nvrhi_synchronization2_enabled = true;
+            exercise_queue_uploads(f.device, queue, f.pool, memory, nvrhi_dispatch);
+            if (collision_shader)
+                exercise_collision_shader(physical, f.device, queue, f.pool, props.limits, memory, nvrhi_dispatch, collision_shader);
+            exercise_detail_interaction(physical, f.device, queue, f.pool, props.limits, memory, nvrhi_dispatch);
+            exercise_owned_grass(f.device, props.limits, memory, vk, device.Get());
+            exercise_smoke_shader(f.device, queue, f.pool, props.limits, memory, nvrhi_dispatch, source);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, nvrhi_dispatch, source, bindless);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, nvrhi_dispatch, source, bindless,
+                false, -1.f, false, true, UINT32_MAX, false, false, false, false, VisibilityTerrain::Variant::Unsupported, true);
+            if (bindless)
+                exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, nvrhi_dispatch,
+                    source, true, false, .5f);
+            std::cout << "NVRHI visibility raster passed, bindless=" << bindless << '\n';
+            uint32_t family_count{};
+            vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, nullptr);
+            std::vector<VkQueueFamilyProperties> families(family_count);
+            vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, families.data());
+            for (uint32_t i = 0; i < family_count; ++i)
+                if (i != family && families[i].queueCount && (families[i].queueFlags & VK_QUEUE_TRANSFER_BIT))
+                {
+                    nvrhi_dispatch.transfer_queue_family = i;
+                    break;
+                }
+            const auto test_storage = [&](uint32_t transfer_family) {
+                nvrhi_dispatch.transfer_queue_family = transfer_family;
+                const bool concurrent = transfer_family != family;
+                GpuParticleBuffers nvrhi_buffers;
+                require(nvrhi_buffers.initialize(f.device, props.limits, memory, nvrhi_dispatch, capacity, error), error);
+                require(nvrhi_buffers.supports_nvrhi(), "incomplete NVRHI particle buffer set");
+                require(nvrhi_buffers.get(GpuParticleBuffers::Status).sharing_mode() ==
+                    (concurrent ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE), "particle sharing mode");
+                std::cout << "NVRHI particle storage " << (concurrent ? "concurrent" : "exclusive") << '\n';
+                GpuParticleCompute nvrhi_compute;
+                require(nvrhi_compute.initialize_from_source(f.device, vkGetDeviceProcAddr, props.limits, 3,
+                    VK_NULL_HANDLE, source, error, device.Get()) && nvrhi_compute.uses_nvrhi(),
+                    "NVRHI particle compute pipeline");
+                GpuParticleReadback nvrhi_readback;
+                require(nvrhi_readback.initialize(f.device, vkGetDeviceProcAddr, 2, memory, vk, error), error);
+                GpuParticleUpload nvrhi_upload;
+                require(nvrhi_upload.initialize(f.device, vkGetDeviceProcAddr, upload.capacity(), memory, nvrhi_dispatch, error) &&
+                    nvrhi_upload.nvrhi_staging_buffer(), "NVRHI particle staging wrapper");
+                fg::GpuPapiProgram uploaded_program{};
+                uploaded_program.maxParticles = 0x12345678u;
+                const std::vector<GpuParticleUpload::Update> nvrhi_updates{{
+                    &nvrhi_buffers.get(GpuParticleBuffers::Programs), 0, &uploaded_program, sizeof(uploaded_program)}};
+                require(nvrhi_upload.prepare(nvrhi_updates, error), error);
+                BufferResource program_copy;
+                require(program_copy.initialize(f.device, sizeof(uploaded_program), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
+                BufferResource emitter_copy;
+                require(emitter_copy.initialize(f.device, sizeof(fg::GpuPapiEmitter), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
+                auto list = device->createCommandList();
+                require(bool(list), "NVRHI particle test command list");
+                list->open();
+                auto native = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
+                require(native != VK_NULL_HANDLE, "NVRHI particle native command buffer");
+                vkCmdFillBuffer(native, nvrhi_buffers.get(GpuParticleBuffers::Status).handle(), 0,
+                    nvrhi_buffers.get(GpuParticleBuffers::Status).size(), 0xffffffffu);
+                vkCmdFillBuffer(native, nvrhi_buffers.get(GpuParticleBuffers::Emitters).handle(), 0,
+                    nvrhi_buffers.get(GpuParticleBuffers::Emitters).size(), 0xffffffffu);
+                uint32_t resolved = 0;
+                const auto resolve = [&](VkCommandBuffer candidate) -> nvrhi::ICommandList* {
+                    if (candidate != native) return nullptr;
+                    ++resolved;
+                    return list.Get();
+                };
+                uniforms.reset();
+                auto nvrhi_constants = constants;
+                nvrhi_constants.commandCount = 0;
+                require(frame.record(native, nvrhi_compute, nvrhi_buffers, uniforms, 0, nvrhi_constants, 0, 0, planes,
+                    true, error, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr,
+                    FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass, 0,
+                    VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+                    FrameSubmissionGraph::Queue::Graphics, VK_QUEUE_GRAPHICS_BIT, {}, {}, &nvrhi_upload, &nvrhi_updates,
+                    false, resolve), error);
+                require(resolved >= 2, "NVRHI particle clear and upload were not recorded");
+                require(nvrhi_readback.record(native, nvrhi_buffers, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, error), error);
+                VkBufferMemoryBarrier program_barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+                program_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                program_barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                program_barrier.srcQueueFamilyIndex = program_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                program_barrier.buffer = nvrhi_buffers.get(GpuParticleBuffers::Programs).handle();
+                program_barrier.offset = 0; program_barrier.size = sizeof(uploaded_program);
+                vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    0, 0, nullptr, 1, &program_barrier, 0, nullptr);
+                const VkBufferCopy program_region{0, 0, sizeof(uploaded_program)};
+                vkCmdCopyBuffer(native, program_barrier.buffer, program_copy.handle(), 1, &program_region);
+                VkBufferMemoryBarrier emitter_barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+                emitter_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                emitter_barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                emitter_barrier.srcQueueFamilyIndex = emitter_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                emitter_barrier.buffer = nvrhi_buffers.get(GpuParticleBuffers::Emitters).handle();
+                emitter_barrier.offset = 0; emitter_barrier.size = sizeof(fg::GpuPapiEmitter);
+                vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    0, 0, nullptr, 1, &emitter_barrier, 0, nullptr);
+                const VkBufferCopy emitter_region{0, 0, sizeof(fg::GpuPapiEmitter)};
+                vkCmdCopyBuffer(native, emitter_barrier.buffer, emitter_copy.handle(), 1, &emitter_region);
+                vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                    0, 1, &barrier, 0, nullptr, 0, nullptr);
+                list->close();
+                device->executeCommandList(list);
+                require(device->waitForIdle(), "NVRHI particle clear completion");
+                // Mirror FrameContext after its frame fence. NVRHI refreshes
+                // the completed queue IDs for volatile versions during collection.
+                device->runGarbageCollection();
+                require(nvrhi_readback.read(result, error) && result.errors == 0 && result.statuses[0].count == 0,
+                    "NVRHI particle clear/readback");
+                fg::GpuPapiProgram copied_program{};
+                require(program_copy.read(0, &copied_program, sizeof(copied_program), error) &&
+                    copied_program.maxParticles == uploaded_program.maxParticles, "NVRHI particle upload/readback");
+                fg::GpuPapiEmitter cleared_emitter{};
+                require(emitter_copy.read(0, &cleared_emitter, sizeof(cleared_emitter), error) &&
+                    cleared_emitter.active == 0 && cleared_emitter.capacity == 0, "NVRHI particle initialization/readback");
+                // Exercise the remaining three kernels with the same inputs as
+                // the Vulkan reference. No native compute pipelines exist here.
+                GpuParticleCommands again(2);
+                GpuParticleCommands::Batch one;
+                require(again.begin_generation(0, error) && again.enqueue(0, fg::GpuPapiCommand{}, error) &&
+                    again.snapshot(one, error), error);
+                list->open();
+                list->setEnableAutomaticBarriers(false);
+                native = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
+                GpuParticleFrameInputResult next;
+                require(upload_gpu_particle_frame(native, nvrhi_buffers, nvrhi_upload, programs, one, visible_roots,
+                    &collision, true, true, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, next, error,
+                    VK_NULL_HANDLE, 0, FrameSubmissionGraph::Queue::Graphics, FrameSubmissionGraph::Queue::Copy, true), error);
+                GpuParticleUniforms unused;
+                require(frame.record(native, nvrhi_compute, nvrhi_buffers, unused, 0, constants, next.pending_roots,
+                    next.visible_roots, planes, true, error, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr,
+                    FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass, 0,
+                    VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+                    FrameSubmissionGraph::Queue::Graphics, VK_QUEUE_GRAPHICS_BIT, {}, {}, &nvrhi_upload, &next.uploads,
+                    false, resolve), error);
+                require(nvrhi_readback.record(native, nvrhi_buffers, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, error), error);
+                VkMemoryBarrier to_copy{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                to_copy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                to_copy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    0, 1, &to_copy, 0, nullptr, 0, nullptr);
+                vkCmdCopyBuffer(native, nvrhi_buffers.get(GpuParticleBuffers::DrawArguments).handle(), draw.handle(), 1, &copy);
+                vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                    0, 1, &barrier, 0, nullptr, 0, nullptr);
+                list->close();
+                device->executeCommandList(list);
+                require(device->waitForIdle(), "NVRHI particle simulation completion");
+                device->runGarbageCollection();
+                require(nvrhi_readback.read(result, error) && result.errors == 0 &&
+                    result.statuses[0].generation == 1 && result.statuses[0].serial == 1, "NVRHI simulation status");
+                uint32_t compacted[28 * 4]{};
+                require(draw.read(0, compacted, sizeof(compacted), error), error);
+                for (size_t i = 0; i < 28 * 4; ++i)
+                    require(compacted[i] == draw_words[i], "NVRHI draw argument mismatch");
+                // Reallocate the indirect buffers after the first compact dispatch.
+                // A stale set would write the previous allocation instead.
+                require(nvrhi_buffers.resize_draw_buckets(f.device, 112, props.limits.maxStorageBufferRange,
+                    memory, nvrhi_dispatch, error), error);
+                fg::GpuPapiEmitter emitter{};
+                emitter.active = emitter.count = emitter.capacity = 1;
+                emitter.flags = GPU_PAPI_HUD | GPU_PAPI_LOCAL;
+                emitter.pad0 = GPU_PAPI_INVALID;
+                emitter.origin.set(2.f, 3.f, 4.f, 1.f);
+                emitter.basisX.set(1.f, 0.f, 0.f, 0.f);
+                fg::GpuPapiParticle particle{};
+                particle.position.set(.5f, 0.f, 0.f);
+                auto visible_program = program;
+                visible_program.materialID = visible_program.blendMode = visible_program.shaderVariant = 0;
+                visible_program.flags = 1;
+                const uint32_t root = 0;
+                const std::vector<GpuParticleUpload::Update> live{
+                    {&nvrhi_buffers.get(GpuParticleBuffers::Programs), 0, &visible_program, sizeof(visible_program)},
+                    {&nvrhi_buffers.get(GpuParticleBuffers::Emitters), 0, &emitter, sizeof(emitter)},
+                    {&nvrhi_buffers.get(GpuParticleBuffers::Particles), 0, &particle, sizeof(particle)},
+                    {&nvrhi_buffers.get(GpuParticleBuffers::VisibleRoots), 0, &root, sizeof(root)}};
+                require(nvrhi_upload.prepare(live, error), error);
+                BufferResource motion;
+                require(motion.initialize(f.device, sizeof(particle), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
+                list->open();
+                list->setEnableAutomaticBarriers(false);
+                native = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
+                require(frame.record(native, nvrhi_compute, nvrhi_buffers, unused, 0, nvrhi_constants, 0, 1, planes,
+                    false, error, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr,
+                    FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass, 0,
+                    VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+                    FrameSubmissionGraph::Queue::Graphics, VK_QUEUE_GRAPHICS_BIT, {}, {}, &nvrhi_upload, &live,
+                    false, resolve), error);
+                vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    0, 1, &to_copy, 0, nullptr, 0, nullptr);
+                const VkBufferCopy motion_region{0, 0, sizeof(particle)};
+                vkCmdCopyBuffer(native, nvrhi_buffers.get(GpuParticleBuffers::Particles).handle(),
+                    motion.handle(), 1, &motion_region);
+                vkCmdCopyBuffer(native, nvrhi_buffers.get(GpuParticleBuffers::DrawArguments).handle(), draw.handle(), 1, &copy);
+                vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                    0, 1, &barrier, 0, nullptr, 0, nullptr);
+                list->close();
+                device->executeCommandList(list);
+                require(device->waitForIdle(), "NVRHI particle motion completion");
+                require(motion.read(0, &particle, sizeof(particle), error) && particle.renderMotionValid == 1 &&
+                    particle.renderPreviousWorldPosition.x == 2.5f && particle.renderPreviousWorldPosition.y == 3.f &&
+                    particle.renderPreviousWorldPosition.z == 4.f, "NVRHI previous particle world position");
+                require(draw.read(0, compacted, sizeof(compacted), error) && compacted[6 * 4 + 1] == 1,
+                    "NVRHI live particle missing after bucket resize");
+                std::cout << "NVRHI particle simulation, motion and compaction passed\n";
+                list = nullptr;
+                nvrhi_buffers.destroy();
+                device->runGarbageCollection();
+                std::cout << "NVRHI particle upload, clear, initialization and native readback passed (device address "
+                    << (address_available ? "enabled" : "unavailable") << ")\n";
             };
-            uniforms.reset();
-            auto nvrhi_constants = constants;
-            nvrhi_constants.commandCount = 0;
-            require(frame.record(native, nvrhi_compute, nvrhi_buffers, uniforms, 0, nvrhi_constants, 0, 0, planes,
-                true, error, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr,
-                FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass, 0,
-                VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-                FrameSubmissionGraph::Queue::Graphics, VK_QUEUE_GRAPHICS_BIT, {}, {}, &nvrhi_upload, &nvrhi_updates,
-                false, resolve), error);
-            require(resolved >= 2, "NVRHI particle clear and upload were not recorded");
-            require(nvrhi_readback.record(native, nvrhi_buffers, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, error), error);
-            VkBufferMemoryBarrier program_barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
-            program_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            program_barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            program_barrier.srcQueueFamilyIndex = program_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            program_barrier.buffer = nvrhi_buffers.get(GpuParticleBuffers::Programs).handle();
-            program_barrier.offset = 0; program_barrier.size = sizeof(uploaded_program);
-            vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                0, 0, nullptr, 1, &program_barrier, 0, nullptr);
-            const VkBufferCopy program_region{0, 0, sizeof(uploaded_program)};
-            vkCmdCopyBuffer(native, program_barrier.buffer, program_copy.handle(), 1, &program_region);
-            VkBufferMemoryBarrier emitter_barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
-            emitter_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            emitter_barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            emitter_barrier.srcQueueFamilyIndex = emitter_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            emitter_barrier.buffer = nvrhi_buffers.get(GpuParticleBuffers::Emitters).handle();
-            emitter_barrier.offset = 0; emitter_barrier.size = sizeof(fg::GpuPapiEmitter);
-            vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                0, 0, nullptr, 1, &emitter_barrier, 0, nullptr);
-            const VkBufferCopy emitter_region{0, 0, sizeof(fg::GpuPapiEmitter)};
-            vkCmdCopyBuffer(native, emitter_barrier.buffer, emitter_copy.handle(), 1, &emitter_region);
-            vkCmdPipelineBarrier(native, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                0, 1, &barrier, 0, nullptr, 0, nullptr);
-            list->close();
-            device->executeCommandList(list);
-            require(device->waitForIdle(), "NVRHI particle clear completion");
-            require(nvrhi_readback.read(result, error) && result.errors == 0 && result.statuses[0].count == 0,
-                "NVRHI particle clear/readback");
-            fg::GpuPapiProgram copied_program{};
-            require(program_copy.read(0, &copied_program, sizeof(copied_program), error) &&
-                copied_program.maxParticles == uploaded_program.maxParticles, "NVRHI particle upload/readback");
-            fg::GpuPapiEmitter cleared_emitter{};
-            require(emitter_copy.read(0, &cleared_emitter, sizeof(cleared_emitter), error) &&
-                cleared_emitter.active == 0 && cleared_emitter.capacity == 0, "NVRHI particle initialization/readback");
-            list = nullptr;
-            nvrhi_buffers.destroy();
-            device->runGarbageCollection();
-            std::cout << "NVRHI particle upload, clear, initialization and native readback passed (device address "
-                << (address_available ? "enabled" : "unavailable") << ")\n";
+            const auto transfer = nvrhi_dispatch.transfer_queue_family;
+            test_storage(family);
+            if (transfer != family) test_storage(transfer);
         }
         else std::cout << "NVRHI particle initialization skipped (timeline semaphore or synchronization2 unavailable)\n";
         {
@@ -2307,11 +3090,28 @@ int main(int argc, char** argv)
             rp.pDependencies = &readback_dependency;
             VkRenderPass render_pass{};
             require(vkCreateRenderPass(f.device, &rp, nullptr, &render_pass) == VK_SUCCESS, "particle render pass");
+            nvrhi::vulkan::DeviceHandle particleDevice;
+            ScenePassDispatch particleApi{};
+            require(load_scene_pass_dispatch(f.device, vkGetDeviceProcAddr, particleApi, error), error);
+            particleApi.scene_color = attachments[0].format;
+            particleApi.scene_depth = attachments[1].format;
+            if (std::getenv("XRAY_TEST_NVRHI"))
+            {
+                nvrhi::vulkan::DeviceDesc description{};
+                description.instance = f.instance; description.physicalDevice = physical; description.device = f.device;
+                description.graphicsQueue = queue; description.graphicsQueueIndex = static_cast<int>(family);
+                description.bufferDeviceAddressSupported = address_available;
+                particleDevice = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr);
+                require(bool(particleDevice), "NVRHI particle graphics device");
+                particleApi.deferred_pipelines = rhi_commands::makeDeferredPipelines(*particleDevice);
+            }
+            VulkanKernelQueue particleQueue(particleDevice.Get());
             GpuParticleGraphics graphics;
             auto mobile_limits = props.limits;
             mobile_limits.maxPushConstantsSize = 128; // Vulkan's guaranteed minimum
             require(graphics.initialize(f.device, vkGetDeviceProcAddr, mobile_limits, memory, vk, material_layout,
-                VK_NULL_HANDLE, 1, 3, source, error, VK_SAMPLE_COUNT_1_BIT, render_pass) &&
+                // One draw per page forces descriptor growth twice before the pixel checks.
+                particleApi, 1, 1, source, error, VK_SAMPLE_COUNT_1_BIT, render_pass) &&
                 graphics.begin_frame(0, error), error);
             SmokeTrailCompute smoke_graph;
             SmokeTrailDrawPass smoke_draw;
@@ -2319,9 +3119,9 @@ int main(int argc, char** argv)
             SmokeTrailNoise noise_graph;
             require(smoke_graph.initialize(f.device, vkGetDeviceProcAddr, mobile_limits, memory, vk, 1,
                 VK_NULL_HANDLE, source, error) && smoke_draw.initialize(f.device, vkGetDeviceProcAddr, mobile_limits,
-                memory, vk, render_pass, VK_NULL_HANDLE, 1, source, error) &&
+                memory, vk, render_pass, particleApi, 1, source, error) &&
                 trail_draw.initialize(f.device, vkGetDeviceProcAddr, mobile_limits, memory, vk, render_pass,
-                    VK_NULL_HANDLE, 1, source, error, true) &&
+                    particleApi, 1, source, error, true) &&
                 noise_graph.initialize(f.device, vkGetDeviceProcAddr, mobile_limits, memory, vk, 8, 1,
                     VK_NULL_HANDLE, source, error), error);
             struct Images
@@ -2393,15 +3193,29 @@ int main(int argc, char** argv)
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
             const uint32_t atlas_pixels[]{0xffffffffu, 0xff0000ffu, 0xff004080u};
             require(white.write(0, atlas_pixels, sizeof(atlas_pixels), error), error);
-            require(image_readback.initialize(f.device, 32 * 32 * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            require(image_readback.initialize(f.device, 32 * 32 * 5, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
+            FrameImagePool mask_pool;
+            require(mask_pool.initialize(f.device, memory, {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
+                vkAllocateMemory, vkFreeMemory, vkBindImageMemory}, particleDevice.Get()), "particle mask pool");
+            ShaderModule mask_vertex;
+            std::vector<uint8_t> vertex_code;
+            require(source("vk/gpu_particle_draw.vs.spv", vertex_code, error) &&
+                mask_vertex.initialize_bytes(f.device, {vkCreateShaderModule, vkDestroyShaderModule},
+                    vertex_code.data(), vertex_code.size(), error), error);
+            FsrMaskPass mask;
+            require(mask.initialize(f.device, vkGetDeviceProcAddr, {32, 32}, mask_pool, {}, VK_FORMAT_D32_SFLOAT,
+                {images.views[1]}, material_layout, {}, error, graphics.particle_layout(), mask_vertex.handle(),
+                {}, particleApi.deferred_pipelines), error);
+            FsrMaskSources mask_sources;
+            mask_sources.begin(true, true);
             GpuParticleDrawParams draw_params{}; draw_params.camera_top[1] = 1.f; draw_params.camera_right[0] = 1.f;
             draw_params.camera_direction[2] = 1.f; draw_params.eye_position[2] = -1.f; draw_params.bucket = 6;
             draw_params.screen = {1.f / 32, 1.f / 32, 0.f, 0.f};
             draw_params.water_origin = {0.f, 0.f, .5f, 1.f}; draw_params.water_normal = {0.f, 0.f, 1.f, 0.f};
             float material_data[64]{}; material_data[32] = 1.f; material_data[37] = 1.f;
             const float mvp[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-            require(vkAllocateCommandBuffers(f.device, &ai, &cb) == VK_SUCCESS && vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "particle draw begin");
+            require(vkAllocateCommandBuffers(f.device, &ai, &cb) == VK_SUCCESS && particleQueue.begin(cb, begin) == VK_SUCCESS, "particle draw begin");
             VkImageMemoryBarrier image_barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
             image_barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED; image_barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
             image_barrier.srcQueueFamilyIndex = image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -2435,6 +3249,7 @@ int main(int argc, char** argv)
             rb.framebuffer = images.framebuffer; rb.renderArea.extent = {32,32}; rb.clearValueCount = 2; rb.pClearValues = clears;
             vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
             FrameRecordingContext draw_frame{}; draw_frame.command_buffer = cb; draw_frame.render_pass = render_pass;
+            draw_frame.fsr_mask_sources = &mask_sources;
             draw_frame.framebuffer = images.framebuffer; draw_frame.extent = {32,32};
             require(graphics.record(draw_frame, buffers, material, "vk/gpu_particle_distortion.ps", 1, false, false,
                 draw_params, material_data, mvp, error), error);
@@ -2442,11 +3257,11 @@ int main(int argc, char** argv)
             draw_params.water_origin[3] = 0.f;
             require(graphics.record(draw_frame, buffers, material, "vk/gpu_particle_world_blended.ps", 1, false, false,
                 draw_params, material_data, mvp, error), error);
+            mask_sources.seal();
+            require(mask_sources.particles().size() == 2, "GPU particle mask source capture");
             draw_params.bucket = 20;
             require(graphics.record(draw_frame, buffers, material, "vk/gpu_particle_hud_distortion.ps", 1, false, false,
                 draw_params, material_data, mvp, error, scene_layout, scene), error);
-            require(!graphics.record(draw_frame, buffers, material, "vk/gpu_particle_world_blended.ps", 1, false, false,
-                draw_params, material_data, mvp, error), "draw capacity not enforced");
             SmokeTrailDrawParams smoke_params{}; smoke_params.texcoord_factor = 1.f; smoke_params.edge_policy = 1;
             smoke_params.sphere_radius = 3.f; smoke_params.turbulence = .00001f; smoke_params.frequency = 2.f;
             const float smoke_mvp[]{100,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
@@ -2470,12 +3285,51 @@ int main(int argc, char** argv)
                 0, 1, &color_barrier, 0, nullptr, 0, nullptr);
             VkBufferImageCopy region{}; region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; region.imageExtent = {32,32,1};
             vkCmdCopyImageToBuffer(cb, color_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image_readback.handle(), 1, &region);
+
+            // Replay both world draws after descriptor page growth, with the original depth.
+            VkImageMemoryBarrier transitions[2]{image_barrier, image_barrier};
+            transitions[0].image = images.images[1];
+            transitions[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            transitions[0].oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            transitions[0].newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+            transitions[0].srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            transitions[0].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            auto& coverage = transitions[1];
+            coverage.image = mask.image(0);
+            coverage.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            coverage.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            coverage.srcAccessMask = 0;
+            coverage.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 2, transitions);
+            require(mask.record(cb, 0, mask_sources), "indirect particle mask");
+            coverage.oldLayout = coverage.newLayout;
+            coverage.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            coverage.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            coverage.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                0, 0, nullptr, 0, nullptr, 1, &coverage);
+            VkBufferImageCopy mask_region = region;
+            mask_region.bufferOffset = 32 * 32 * 4;
+            vkCmdCopyImageToBuffer(cb, mask.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image_readback.handle(), 1, &mask_region);
             vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-            require(vkEndCommandBuffer(cb) == VK_SUCCESS, "particle draw end"); submit.pCommandBuffers = &cb;
-            require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS, "particle draw submit");
+            if (particleDevice)
+            {
+                const auto stats = particleQueue.stats();
+                require(stats.indirect == 6 && stats.direct == 2 && stats.ownedTargets == 1, "particle graphics bypassed NVRHI");
+                std::cout << "NVRHI particle graphics draws=" << stats.direct + stats.indirect << '\n';
+            }
+            require(particleQueue.submit(cb, queue, false) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
+                "particle draw submit");
             std::vector<uint8_t> pixels(32 * 32 * 4); require(image_readback.read(0, pixels.data(), pixels.size(), error), error);
             const auto pixel_a = (16 * 32 + 7) * 4, pixel_b = (16 * 32 + 24) * 4;
             const auto pixel_child = (6 * 32 + 15) * 4;
+            std::array<uint8_t, 32 * 32> reactive{};
+            require(image_readback.read(mask_region.bufferOffset, reactive.data(), reactive.size(), error), error);
+            require(reactive[pixel_a / 4] == 255 && reactive[pixel_b / 4] == 255 && reactive[pixel_child / 4] == 0 &&
+                reactive.front() == 0, "FSR indirect water and world coverage, excluded HUD");
+            mask.destroy();
             const auto pixel_smoke = (22 * 32 + 16) * 4;
             const auto pixel_trail_a = (26 * 32 + 27) * 4, pixel_trail_b = (9 * 32 + 4) * 4;
             require(pixels[pixel_a] >= 75 && pixels[pixel_a] <= 95 &&
@@ -2488,6 +3342,385 @@ int main(int argc, char** argv)
             require(pixels[pixel_trail_a] >= 55 && pixels[pixel_trail_a] <= 70 && pixels[pixel_trail_a + 1] < 10 &&
                 pixels[pixel_trail_b] < 10 && pixels[pixel_trail_b + 1] >= 25 && pixels[pixel_trail_b + 1] <= 38,
                 "GPU camera-facing textured trail draws");
+            // Reuse the color/depth target and texture to compare legacy subpasses
+            // against NVRHI pipelines without requiring dynamic rendering.
+            if (timeline_available && sync2_available)
+            {
+                nvrhi::vulkan::DeviceDesc description{};
+                description.instance = f.instance; description.physicalDevice = physical; description.device = f.device;
+                description.graphicsQueue = queue; description.graphicsQueueIndex = static_cast<int>(family);
+                description.bufferDeviceAddressSupported = address_available;
+                auto device = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr);
+                require(bool(device), "NVRHI UI device");
+                if (!referenceShadows.front().empty())
+                {
+                    size_t sample = 0;
+                    for (float coverage : {1.f, .5f, 0.f})
+                        require(referenceShadows.at(sample++) == exercise_deferred_startup(queue, f.pool, memory,
+                            vk, f.device, props.limits, shader_directory, coverage, device.Get()),
+                            "NVRHI deferred shadow pixels differ");
+                    std::cout << "NVRHI deferred shadow pixels matched all three coverage values\n";
+                }
+                const UiVertex quad[] = {
+                    {{0,0},{.25f,.5f},0x804080c0u}, {{32,0},{.25f,.5f},0x804080c0u},
+                    {{0,23},{.25f,.5f},0x804080c0u}, {{32,23},{.25f,.5f},0x804080c0u}};
+                const uint16_t order[]{0,1,2,2,1,3};
+                const SceneVertex triangle[]{
+                    {{.5f,-1,.4f},{0,0,1},{0,1,0,1}},
+                    {{1,-1,.4f},{0,0,1},{0,1,0,1}},
+                    {{.5f,1,.4f},{0,0,1},{0,1,0,1}}};
+                SceneConstants lighting{};
+                std::copy_n(mvp, 16, lighting.model_view_projection);
+                lighting.light_direction_ambient[2] = -1.f;
+                lighting.light_direction_ambient[3] = 1.f;
+                BufferResource vb, ib, geometry;
+                const auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+                require(geometry.initialize(f.device, sizeof(triangle), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host, memory, vk, error) &&
+                    geometry.write(0, triangle, sizeof(triangle), error), error);
+                require(vb.initialize(f.device, sizeof(quad), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host, memory, vk, error) &&
+                    ib.initialize(f.device, sizeof(order), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, host, memory, vk, error) &&
+                    vb.write(0, quad, sizeof(quad), error) && ib.write(0, order, sizeof(order), error), error);
+                const auto render = [&](bool owned) {
+                    ScenePassDispatch api;
+                    require(load_scene_pass_dispatch(f.device, vkGetDeviceProcAddr, api, error), error);
+                    ShaderModule sv, sf, uv, uf;
+                    if (owned)
+                    {
+                        api.scene_device = device.Get();
+                        api.scene_color = attachments[0].format;
+                        api.scene_depth = attachments[1].format;
+                    }
+                    else
+                    {
+                        const ShaderModuleDispatch modules{vkCreateShaderModule, vkDestroyShaderModule};
+                        const auto load = [&](ShaderModule& module, const auto& code) {
+                            require(module.initialize(f.device, modules, code, sizeof(code), error), error);
+                        };
+                        load(sv, scene_shaders::SceneVertex); load(sf, scene_shaders::SceneFragment);
+                        load(uv, scene_shaders::UiVertex); load(uf, scene_shaders::UiFragment);
+                    }
+                    ScenePass pass;
+                    require(pass.initialize(f.device, render_pass, sv.handle(), sf.handle(), uv.handle(), uf.handle(),
+                        api, error, true), error);
+                    require(pass.rebuild_scene_pipelines(render_pass, sv.handle(), sf.handle(), uv.handle(), uf.handle(),
+                        VK_SAMPLE_COUNT_1_BIT, true, error), error);
+                    VkDescriptorSet texture_set{};
+                    require(pass.create_ui_texture_set(images.views[2], images.sampler, texture_set, error,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), error);
+                    auto list = device->createCommandList();
+                    require(bool(list), "NVRHI UI list");
+                    list->open();
+                    auto cmd = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
+                    std::shared_ptr<rhi_commands::Cache> storage;
+                    rhi_commands::Frame recording(storage, owned ? device.Get() : nullptr);
+                    recording.attach(cmd, list);
+                    auto frame = draw_frame;
+                    frame.command_buffer = cmd;
+                    clears[0].color = {{.1f, .3f, .7f, 1.f}};
+                    vkCmdBeginRenderPass(cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+                    require(pass.record_geometry(frame, geometry.handle(), ib.handle(), VK_INDEX_TYPE_UINT16, 3,
+                        lighting), "NVRHI geometry draw");
+                    for (int mode = 0; mode < 11; ++mode)
+                    {
+                        VkRect2D clip{{mode * 2, 0}, {2,32}};
+                        require(pass.record_ui(frame, vb.handle(), ib.handle(), VK_INDEX_TYPE_UINT16, 6, texture_set,
+                            &clip, 0, 0, 0.f, {}, mode), "UI blend draw");
+                    }
+                    vkCmdEndRenderPass(cmd);
+                    VkDescriptorSet retained{};
+                    if (owned)
+                    {
+                        require(recording.stats().direct == 12, "UI commands bypassed NVRHI");
+                        // The recorded list must retain both bindings even when the
+                        // UI cache releases the texture before queue submission.
+                        retained = texture_set;
+                        pass.release_ui_texture_set(texture_set);
+                        require(!texture_set, "released UI slot still visible");
+                        require(pass.create_ui_texture_set(images.views[2], images.sampler, texture_set, error,
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), error);
+                        require(texture_set != retained, "reused a pending NVRHI UI slot");
+                    }
+                    vkCmdCopyImageToBuffer(cmd, color_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        image_readback.handle(), 1, &region);
+                    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                        0, 1, &barrier, 0, nullptr, 0, nullptr);
+                    list->close();
+                    device->executeCommandList(list);
+                    require(device->waitForIdle(), "NVRHI UI completion");
+                    device->runGarbageCollection();
+                    if (owned)
+                    {
+                        VkDescriptorSet recycled{};
+                        require(pass.create_ui_texture_set(images.views[2], images.sampler, recycled, error,
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), error);
+                        require(recycled == retained, "retired NVRHI UI slot was not recycled");
+                        pass.release_ui_texture_set(recycled);
+                    }
+                    std::vector<uint8_t> result(pixels.size());
+                    require(image_readback.read(0, result.data(), result.size(), error), error);
+                    pass.release_ui_texture_set(texture_set);
+                    return result;
+                };
+                const auto reference = render(false);
+                require(reference[0] != reference[28 * 4] && reference[0] != reference[2 * 4], "UI reference is empty");
+                require(reference[(28 * 32 + 25) * 4 + 1] == 255, "scene triangle missing");
+                require(render(true) == reference, "NVRHI scene, UI blend or scissor mismatch");
+                std::cout << "NVRHI inherited UI pass matched all 11 Vulkan blend modes\n";
+                // The same descriptor at set 1 addresses two matrices. Losing the
+                // offset change leaves one triangle missing, even if the set is valid.
+                const uint32_t alignment = std::max(1u, uint32_t(props.limits.minUniformBufferOffsetAlignment));
+                const uint32_t stride = (sizeof(lighting) + alignment - 1) / alignment * alignment;
+                BufferResource page;
+                auto shifted = lighting;
+                shifted.model_view_projection[12] = -.5f;
+                require(page.initialize(f.device, 2 * stride, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, host, memory, vk, error) &&
+                    page.write(0, &lighting, sizeof(lighting), error) &&
+                    page.write(stride, &shifted, sizeof(shifted), error), error);
+                VkDescriptorSetLayoutBinding uniform{1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1,
+                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+                VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+                layoutInfo.bindingCount = 1;
+                layoutInfo.pBindings = &uniform;
+                VkDescriptorSetLayout drawLayout{};
+                ScenePassDispatch pages{};
+                pages.deferred_pipelines = rhi_commands::makeDeferredPipelines(*device);
+                pages.create_descriptor_set_layout = [](VkDevice, const VkDescriptorSetLayoutCreateInfo*,
+                    const VkAllocationCallbacks*, VkDescriptorSetLayout*) -> VkResult { return VK_ERROR_UNKNOWN; };
+                require(rhi_commands::createSetLayout(pages, f.device, layoutInfo, &drawLayout) == VK_SUCCESS,
+                    "NVRHI dynamic page layout");
+                // The native layout procedure above always fails. Exercise
+                // mixed stage masks, a sparse material array and subpass input.
+                const VkDescriptorSetLayoutBinding materialBindings[] = {
+                    {0, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+                    {36, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3,
+                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+                VkDescriptorSetLayoutCreateInfo materialInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+                materialInfo.bindingCount = 2;
+                materialInfo.pBindings = materialBindings;
+                VkDescriptorSetLayout materialLayout{};
+                require(rhi_commands::createSetLayout(pages, f.device, materialInfo, &materialLayout) == VK_SUCCESS &&
+                    materialLayout, "NVRHI sparse material layout");
+                auto& allocator = *pages.deferred_pipelines;
+                VkDescriptorSet first{}, second{}, recycled{};
+                require(rhi_commands::allocateDeferredSet(allocator, materialLayout, first) && first,
+                    "deferred material page allocation");
+                // Force the compiled path. This layout has a hole before the sampler array
+                // and an unrelated input attachment that must remain untouched.
+                pages.update_descriptor_sets = [](VkDevice, uint32_t, const VkWriteDescriptorSet*,
+                    uint32_t, const VkCopyDescriptorSet*) { throw std::runtime_error("unexpected native update fallback"); };
+                const VkDescriptorImageInfo sampled{images.sampler, images.views[2], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                const VkDescriptorImageInfo sparseImages[]{{}, sampled, sampled, sampled};
+                const uint32_t sparseCounts[]{0, 3, 0, 0};
+                rhi_commands::writeDeferredImages(pages, f.device, first, 35, 4, sparseImages, sparseCounts);
+                nvrhi::BindingSetHandle retained = rhi_commands::findDeferredSet(allocator, first);
+                require(retained && retained->getLayout()->getDesc()->bindings.back().getArraySize() == 3 &&
+                    rhi_commands::releaseDeferredSet(allocator, first) &&
+                    !rhi_commands::releaseDeferredSet(allocator, first) &&
+                    !rhi_commands::findDeferredSet(allocator, first), "released material binding still active");
+                require(rhi_commands::allocateDeferredSet(allocator, materialLayout, second) && second != first,
+                    "overwrote a referenced descriptor");
+                retained = nullptr;
+                require(rhi_commands::allocateDeferredSet(allocator, materialLayout, recycled) && recycled == first,
+                    "retired descriptor was not reused");
+                rhi_commands::writeDeferredImages(pages, f.device, second, 36, 1, &sampled);
+                rhi_commands::writeDeferredImages(pages, f.device, recycled, 35, 4, sparseImages, sparseCounts);
+                retained = rhi_commands::findDeferredSet(allocator, second);
+                rhi_commands::destroySetLayout(pages, f.device, materialLayout);
+                require(!rhi_commands::findDeferredSet(allocator, second) &&
+                    !rhi_commands::findDeferredSet(allocator, recycled) &&
+                    !rhi_commands::allocateDeferredSet(allocator, materialLayout, recycled) &&
+                    retained && retained->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorSet).integer ==
+                        uint64_t(second), "destroyed layout leaked slots or invalidated submitted bindings");
+                retained = nullptr;
+                VkDescriptorSet drawSet{};
+                require(rhi_commands::allocateDeferredSet(allocator, drawLayout, drawSet), "dynamic page set");
+                VkDescriptorBufferInfo range{page.handle(), 0, sizeof(lighting)};
+                rhi_commands::writeDeferred(pages, f.device, drawSet, {{uniform.binding, range, uniform.descriptorType}});
+                std::cout << "NVRHI sparse descriptor arrays and dynamic updates passed\n";
+                {
+                    nvrhi::GraphicsPipelineDesc desc;
+                    const auto shader = [&](const auto& words, nvrhi::ShaderType type) {
+                        std::vector<uint32_t> code(std::begin(words), std::end(words));
+                        require(move_draw_constants_to_uniform(code, 1), "adapt scene uniform");
+                        nvrhi::ShaderDesc stage;
+                        stage.shaderType = type;
+                        return device->createShader(stage, code.data(), code.size() * sizeof(uint32_t));
+                    };
+                    desc.VS = shader(scene_shaders::SceneVertex, nvrhi::ShaderType::Vertex);
+                    desc.PS = shader(scene_shaders::SceneFragment, nvrhi::ShaderType::Pixel);
+                    require(desc.VS && desc.PS, "page shaders");
+                    nvrhi::VertexAttributeDesc attrs[3];
+                    for (uint32_t i = 0; i < 3; ++i)
+                    {
+                        attrs[i].format = i == 2 ? nvrhi::Format::RGBA32_FLOAT : nvrhi::Format::RGB32_FLOAT;
+                        attrs[i].offset = i * 3 * sizeof(float);
+                        attrs[i].elementStride = sizeof(SceneVertex);
+                    }
+                    desc.inputLayout = device->createInputLayout(attrs, 3, desc.VS);
+                    desc.renderState.rasterState.cullMode = nvrhi::RasterCullMode::None;
+                    desc.renderState.depthStencilState.depthTestEnable = false;
+                    desc.renderState.depthStencilState.depthWriteEnable = false;
+                    desc.bindingLayouts.push_back(device->createBindingLayout(nvrhi::BindingLayoutDesc{}));
+                    desc.bindingLayouts.push_back(rhi_commands::importLayout(*device, drawLayout, 0));
+                    auto pso = rhi_commands::createSubpass(*device, render_pass, desc,
+                        attachments[0].format, attachments[1].format, 1);
+                    require(bool(pso), "page pipeline");
+                    VkPipeline pipeline{};
+                    VkPipelineLayout layout{};
+                    auto native = pso->getNativeObject(nvrhi::ObjectTypes::VK_Pipeline);
+                    std::memcpy(&pipeline, &native.integer, sizeof(pipeline));
+                    native = pso->getNativeObject(nvrhi::ObjectTypes::VK_PipelineLayout);
+                    std::memcpy(&layout, &native.integer, sizeof(layout));
+                    auto list = device->createCommandList();
+                    list->open();
+                    auto cmd = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
+                    std::shared_ptr<rhi_commands::Cache> storage;
+                    rhi_commands::Frame recording(storage, device.Get());
+                    recording.attach(cmd, list);
+                    vkCmdBeginRenderPass(cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+                    VkViewport viewport{0,0,32,32,0,1};
+                    VkRect2D clip{{0,0},{32,32}};
+                    vkCmdSetViewport(cmd, 0, 1, &viewport);
+                    vkCmdSetScissor(cmd, 0, 1, &clip);
+                    const auto point = VK_PIPELINE_BIND_POINT_GRAPHICS;
+                    // Retain a whole import table once, even when bindings change.
+                    // The native allocation and the wrapper have separate owners.
+                    struct Table final : nvrhi::RefCounter<nvrhi::IResource>
+                    {
+                        nvrhi::BufferHandle vertices;
+                    };
+                    auto table = nvrhi::RefCountPtr<Table>::Create(new Table);
+                    nvrhi::BufferDesc bufferDesc;
+                    bufferDesc.byteSize = 256;
+                    bufferDesc.isVertexBuffer = true;
+                    table->vertices = device->createBuffer(bufferDesc);
+                    require(bool(table->vertices), "grouped vertex buffer");
+                    const auto references = table->vertices->GetRefCount();
+                    nvrhi::vulkan::SubpassBindings group{};
+                    group.bufferTable = table.Get();
+                    nvrhi::GraphicsState grouped;
+                    grouped.pipeline = pso;
+                    const auto pipelineRefs = pso->GetRefCount();
+                    grouped.vertexBuffers.push_back({table->vertices.Get(), 0, 0});
+                    for (uint32_t i = 0; i < 16; ++i)
+                    {
+                        // Rebinding on the same list needs no additional lifetime reference.
+                        if (i == 8) list->clearState();
+                        grouped.vertexBuffers[0].offset = i * 4;
+                        nvrhi::vulkan::setSubpassState(*list, grouped, group);
+                    }
+                    require(group.entry(pipeline).pipeline == pso.Get() && pso->GetRefCount() == pipelineRefs + 1,
+                        "duplicate subpass pipeline references");
+                    require(group.retained && table->GetRefCount() == 2 &&
+                        table->vertices->GetRefCount() == references, "duplicate subpass buffer references");
+                    rhi_commands::pipeline(vkCmdBindPipeline, cmd, point, pipeline, &allocator);
+                    VkBuffer vertices = geometry.handle();
+                    VkDeviceSize zero{};
+                    rhi_commands::vertices(vkCmdBindVertexBuffers, cmd, 0, 1, &vertices, &zero);
+                    auto* dynamicBinding = rhi_commands::findDeferredSet(allocator, drawSet);
+                    require(dynamicBinding && dynamicBinding->GetRefCount() == 1, "initial dynamic set lifetime");
+                    for (uint32_t offset : {0u, 0u, stride, stride})
+                    {
+                        rhi_commands::sets(vkCmdBindDescriptorSets, cmd, point, layout, 1, 1, &drawSet, 1, &offset);
+                        rhi_commands::draw(vkCmdDraw, cmd, 3, 1, 0, 0);
+                    }
+                    vkCmdEndRenderPass(cmd);
+                    require(dynamicBinding->GetRefCount() == 2, "duplicate retained dynamic set on one list");
+                    require(recording.stats().dynamicSets == 2 && recording.stats().reusedSets == 2 &&
+                        recording.stats().graphicsStates == 2 && !recording.stats().stateClears, "page bind reuse");
+                    vkCmdCopyImageToBuffer(cmd, color_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        image_readback.handle(), 1, &region);
+                    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                        0, 1, &barrier, 0, nullptr, 0, nullptr);
+                    list->close();
+                    VkDescriptorSet replacement{};
+                    require(rhi_commands::releaseDeferredSet(allocator, drawSet) &&
+                        rhi_commands::allocateDeferredSet(allocator, drawLayout, replacement) && replacement != drawSet,
+                        "recorded dynamic descriptor recycled before execution");
+                    device->executeCommandList(list);
+                    require(table->GetRefCount() == 2, "subpass buffer table retired before collection");
+                    require(device->waitForIdle(), "page completion");
+                    device->runGarbageCollection();
+                    require(table->GetRefCount() == 1, "subpass buffer table leaked after collection");
+                    require(rhi_commands::allocateDeferredSet(allocator, drawLayout, recycled) && recycled == drawSet &&
+                        rhi_commands::releaseDeferredSet(allocator, replacement), "submitted descriptor did not retire");
+                    require(image_readback.read(0, pixels.data(), pixels.size(), error), error);
+                    const auto green = [&](int x) { return pixels[(28 * 32 + x) * 4 + 1]; };
+                    require(green(25) == 255 && green(17) == 255 && green(9) != 255, "dynamic matrix offset");
+                    std::cout << "NVRHI sparse dynamic uniform offsets passed without state clears\n";
+
+                    // Replay both offsets in independent secondary command buffers.
+                    // A worker can run inline without disturbing the primary's TLS.
+                    OpaquePoolDispatch poolApi{};
+                    poolApi.create = vkCreateCommandPool;
+                    poolApi.destroy = vkDestroyCommandPool;
+                    poolApi.reset = vkResetCommandPool;
+                    poolApi.allocate = vkAllocateCommandBuffers;
+                    poolApi.begin = vkBeginCommandBuffer;
+                    poolApi.end = vkEndCommandBuffer;
+                    poolApi.execute = vkCmdExecuteCommands;
+                    OpaqueFramePools workers;
+                    workers.retire(f.device, family, poolApi);
+                    ScenePassDispatch replay{};
+                    require(load_scene_pass_dispatch(f.device, vkGetDeviceProcAddr, replay, error), error);
+                    replay.deferred_pipelines = pages.deferred_pipelines;
+                    std::vector<OpaquePacket> packets;
+                    for (uint32_t offset : {0u, stride})
+                    {
+                        OpaqueCapture capture(replay, uint32_t(packets.size()));
+                        replay.cmd_set_viewport(cmd, 0, 1, &viewport);
+                        replay.cmd_set_scissor(cmd, 0, 1, &clip);
+                        replay.cmd_bind_pipeline(cmd, point, pipeline);
+                        replay.cmd_bind_vertex_buffers(cmd, 0, 1, &vertices, &zero);
+                        replay.cmd_bind_descriptor_sets(cmd, point, layout, 1, 1, &drawSet, 1, &offset);
+                        replay.cmd_draw(cmd, 3, 1, 0, 0);
+                        packets.push_back(capture.finish());
+                    }
+                    const auto reference = pixels;
+                    for (int iteration = 0; iteration < 2; ++iteration)
+                    {
+                        list->open();
+                        cmd = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
+                        recording.attach(cmd, list);
+                        FrameRecordingContext context{};
+                        context.command_buffer = cmd;
+                        context.render_pass = render_pass;
+                        context.framebuffer = rb.framebuffer;
+                        context.opaque_pools = &workers;
+                        OpaqueSecondary batch(packets, context);
+                        require(batch.prepare() == 2, "secondary worker allocation");
+                        batch.record(1);
+                        batch.record(0);
+                        workers.seal();
+                        require(batch.ready() && batch.recordedDraws() == 2 &&
+                            rhi_commands::Frame::recordingDevice(cmd) == device.Get(),
+                            "secondary draw bypassed NVRHI or lost primary");
+                        const auto before = recording.stats();
+                        rhi_commands::beginPass(vkCmdBeginRenderPass, cmd, &rb, VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS);
+                        batch.execute(cmd);
+                        rhi_commands::endPass(vkCmdEndRenderPass, cmd);
+                        const auto after = recording.stats();
+                        require(after.passes == before.passes + 1 && after.passEnds == before.passEnds + 1 &&
+                            after.secondaryBuffers == before.secondaryBuffers + 2, "secondary render pass escaped NVRHI");
+                        vkCmdCopyImageToBuffer(cmd, color_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                            image_readback.handle(), 1, &region);
+                        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                            0, 1, &barrier, 0, nullptr, 0, nullptr);
+                        list->close();
+                        device->executeCommandList(list);
+                        require(device->waitForIdle(), "secondary completion");
+                        device->runGarbageCollection();
+                        require(dynamicBinding->GetRefCount() == 3, "secondary descriptor retired early");
+                        workers.retire(f.device, family, poolApi);
+                        require(dynamicBinding->GetRefCount() == 1, "secondary descriptor was not retired");
+                        require(image_readback.read(0, pixels.data(), pixels.size(), error) && pixels == reference,
+                            "secondary output differs from inline rendering");
+                    }
+                    std::cout << "NVRHI secondary workers passed pixel comparison and retirement\n";
+                }
+                require(rhi_commands::releaseDeferredSet(allocator, drawSet), "recycled draw set");
+                rhi_commands::destroySetLayout(pages, f.device, drawLayout);
+            }
             trail_draw.destroy(); smoke_draw.destroy(); smoke_graph.destroy(); noise_graph.destroy();
             graphics.destroy();
             vkDestroyFramebuffer(f.device, images.framebuffer, nullptr); images.framebuffer = VK_NULL_HANDLE;

@@ -14,10 +14,12 @@ HEADER = ROOT / 'src/Layers/xrRenderVK/LightGridShaders.h'
 def generate(glslc):
     lines=['#pragma once', '#include <cstdint>', 'namespace xray::render::vulkan::light_grid_shaders', '{']
     with tempfile.TemporaryDirectory() as d:
-        for name,stage in [('Cull','comp'),('Shade','frag')]:
+        for name,stage in [('Cull','comp'),('Shade','frag'),('Profile','frag')]:
             output=Path(d)/'shader.spv'
             glslang = 'glslang' in Path(glslc).name.lower()
             options = ['-V', '--target-env', 'vulkan1.0'] if glslang else ['--target-env=vulkan1.0']
+            if name == "Profile":
+                options.append("-DGRID_PROFILE=1")
             subprocess.run([glslc,*options,'-o',str(output),str(ROOT/'src/Layers/xrRenderVK/smoke'/('light_grid.'+stage))],check=True)
             data=output.read_bytes()
             if len(data) < 20 or len(data) % 4 or data[:4] != b'\x03\x02\x23\x07':

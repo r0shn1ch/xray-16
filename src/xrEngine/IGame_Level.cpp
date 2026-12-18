@@ -185,8 +185,14 @@ void IGame_Level::OnRender()
 void IGame_Level::OnFrame()
 {
     ZoneScoped;
+#if defined(XR_PLATFORM_ANDROID)
+    const u64 frameStart = CPU::QPC();
+#endif
 
     SoundEvent_Dispatch();
+#if defined(XR_PLATFORM_ANDROID)
+    const u64 soundDone = CPU::QPC();
+#endif
 
     // Log ("- level:on-frame: ",u32(Device.dwFrame));
     // if (_abs(Device.fTimeDelta)<EPS_S) return;
@@ -194,7 +200,20 @@ void IGame_Level::OnFrame()
     // Update all objects
     VERIFY(bReady);
     Objects.Update(false);
+#if defined(XR_PLATFORM_ANDROID)
+    const u64 objectsDone = CPU::QPC();
+#endif
     pHUD->OnFrame();
+#if defined(XR_PLATFORM_ANDROID)
+    const u64 hudDone = CPU::QPC();
+    if (CPU::qpc_freq && (hudDone - frameStart) * 1000 / CPU::qpc_freq >= 100)
+    {
+        const double ms = 1000.0 / CPU::qpc_freq;
+        Msg("[game] world.stall frame=%u sound=%.2f objects=%.2f hud=%.2f",
+            Device.dwFrame, (soundDone - frameStart) * ms,
+            (objectsDone - soundDone) * ms, (hudDone - objectsDone) * ms);
+    }
+#endif
 
     // Ambience
     if (Sounds_Random.size() && (Device.dwTimeGlobal > Sounds_Random_dwNextTime))

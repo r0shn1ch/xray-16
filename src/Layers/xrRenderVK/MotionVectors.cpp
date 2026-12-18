@@ -1,4 +1,5 @@
 #include "MotionVectors.h"
+#include "NvrhiCommands.h"
 #include "MotionVectorShaders.h"
 #include "ComputePipeline.h"
 #include "FrameImageGraph.h"
@@ -138,35 +139,21 @@ bool MotionVectors::initialize(VkPhysicalDevice physical, VkDevice device, PFN_v
     sharing_ = sharing ? *sharing : FrameImageSharing{};
     auto create_sampler = procedure<PFN_vkCreateSampler>(device, get, "vkCreateSampler");
     destroy_sampler_ = procedure<PFN_vkDestroySampler>(device, get, "vkDestroySampler");
-    auto create_set_layout = procedure<PFN_vkCreateDescriptorSetLayout>(device, get, "vkCreateDescriptorSetLayout");
-    destroy_set_layout_ = procedure<PFN_vkDestroyDescriptorSetLayout>(device, get, "vkDestroyDescriptorSetLayout");
-    auto create_pool = procedure<PFN_vkCreateDescriptorPool>(device, get, "vkCreateDescriptorPool");
-    destroy_pool_ = procedure<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool");
-    auto allocate_sets = procedure<PFN_vkAllocateDescriptorSets>(device, get, "vkAllocateDescriptorSets");
     auto update_sets = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
-    auto create_layout = procedure<PFN_vkCreatePipelineLayout>(device, get, "vkCreatePipelineLayout");
-    destroy_layout_ = procedure<PFN_vkDestroyPipelineLayout>(device, get, "vkDestroyPipelineLayout");
-    auto create_pipeline = procedure<PFN_vkCreateComputePipelines>(device, get, "vkCreateComputePipelines");
-    destroy_pipeline_ = procedure<PFN_vkDestroyPipeline>(device, get, "vkDestroyPipeline");
-    bind_pipeline_ = procedure<PFN_vkCmdBindPipeline>(device, get, "vkCmdBindPipeline");
-    bind_sets_ = procedure<PFN_vkCmdBindDescriptorSets>(device, get, "vkCmdBindDescriptorSets");
-    push_constants_ = procedure<PFN_vkCmdPushConstants>(device, get, "vkCmdPushConstants");
-    dispatch_ = procedure<PFN_vkCmdDispatch>(device, get, "vkCmdDispatch");
     const auto fail = [&](const char* message) {
         error = message;
         destroy();
         return false;
     };
-    if (!create_sampler || !destroy_sampler_ || !create_set_layout || !destroy_set_layout_ ||
-        !create_pool || !destroy_pool_ || !allocate_sets || !update_sets || !create_layout ||
-        !destroy_layout_ || !create_pipeline || !destroy_pipeline_ || !bind_pipeline_ ||
-        !bind_sets_ || !push_constants_ || !dispatch_)
+    if (!create_sampler || !destroy_sampler_ || !update_sets)
         return fail("motion-vector compute procedures unavailable");
     // The pipeline layout uses the Vulkan 1.0 minimum of 128 push-constant bytes.
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler.maxLod = VK_LOD_CLAMP_NONE;
+    sampler.maxAnisotropy = 1.f;
     if (create_sampler(device_, &sampler, nullptr, &sampler_) != VK_SUCCESS)
         return fail("motion-vector sampler creation failed");
     const VkDescriptorSetLayoutBinding bindings[]{
@@ -175,44 +162,15 @@ bool MotionVectors::initialize(VkPhysicalDevice physical, VkDevice device, PFN_v
     VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     set_info.bindingCount = 2;
     set_info.pBindings = bindings;
-    if (create_set_layout(device_, &set_info, nullptr, &set_layout_) != VK_SUCCESS)
-        return fail("motion-vector descriptor layout creation failed");
-    VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, 128};
-    VkPipelineLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layout_info.setLayoutCount = 1;
-    layout_info.pSetLayouts = &set_layout_;
-    layout_info.pushConstantRangeCount = 1;
-    layout_info.pPushConstantRanges = &range;
-    if (create_layout(device_, &layout_info, nullptr, &layout_) != VK_SUCCESS)
-        return fail("motion-vector pipeline layout creation failed");
     const uint32_t count = static_cast<uint32_t>(depth_views.size());
-    const VkDescriptorPoolSize sizes[]{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count},
-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, count}};
-    VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool_info.maxSets = count;
-    pool_info.poolSizeCount = 2;
-    pool_info.pPoolSizes = sizes;
-    if (create_pool(device_, &pool_info, nullptr, &pool_) != VK_SUCCESS)
-        return fail("motion-vector descriptor pool creation failed");
-    ShaderModule shader;
+    if (!sets_.initialize(images.compute_device, device_, get, set_info, count, 128))
+        return fail("MotionVectors descriptor allocation failed");
     const uint32_t* code = format_ == VK_FORMAT_R16G16_SFLOAT
         ? motion_vector_shaders::FillRg : motion_vector_shaders::FillRgba;
     const size_t code_size = format_ == VK_FORMAT_R16G16_SFLOAT
         ? sizeof(motion_vector_shaders::FillRg) : sizeof(motion_vector_shaders::FillRgba);
-    if (!shader.initialize(device_, {procedure<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
-            procedure<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")},
-            code, code_size, error))
-    {
-        destroy();
-        return false;
-    }
-    if (!create_compute_pipeline(device_, cache, layout_, shader.handle(), "main", create_pipeline,
-            destroy_pipeline_, pipeline_, error))
-    {
-        destroy();
-        return false;
-    }
+    if (!pipeline_.initialize(images.compute_device, device_, get, cache, sets_, 128, code, code_size, error))
+    { destroy(); return false; }
     targets_.resize(count);
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -222,28 +180,9 @@ bool MotionVectors::initialize(VkPhysicalDevice physical, VkDevice device, PFN_v
             destroy();
             return false;
         }
-        VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        allocation.descriptorPool = pool_;
-        allocation.descriptorSetCount = 1;
-        allocation.pSetLayouts = &set_layout_;
-        if (allocate_sets(device_, &allocation, &target.set) != VK_SUCCESS)
-            return fail("motion-vector descriptor allocation failed");
         const VkDescriptorImageInfo input{sampler_, depth_views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkDescriptorImageInfo output{VK_NULL_HANDLE, target.view, VK_IMAGE_LAYOUT_GENERAL};
-        VkWriteDescriptorSet writes[2]{};
-        for (VkWriteDescriptorSet& write : writes)
-        {
-            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            write.dstSet = target.set;
-            write.descriptorCount = 1;
-        }
-        writes[0].dstBinding = 0;
-        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[0].pImageInfo = &input;
-        writes[1].dstBinding = 1;
-        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        writes[1].pImageInfo = &output;
-        update_sets(device_, 2, writes, 0, nullptr);
+        sets_.write(update_sets, i, {{0, input}, {1, output, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}});
     }
     reset_history();
     error.clear();
@@ -264,7 +203,7 @@ bool MotionVectors::create_target(Target& target, std::string& error)
     sharing_.apply(image);
     if (image_pool_)
     {
-        if (!image_pool_->acquire(image, target.image, error))
+        if (!image_pool_->acquire(image, target.image, error, ImageOwner::History))
         {
             error = "motion-vector image: " + error;
             return false;
@@ -388,11 +327,7 @@ bool MotionVectors::record(const FrameRecordingContext& frame, std::string* erro
         return fail(graph_error);
     const auto fill = graph.add_command_pass("camera motion vectors", compute_queue,
         [&](VkCommandBuffer command) {
-        bind_pipeline_(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
-        bind_sets_(command, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &target.set, 0, nullptr);
-        push_constants_(command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-            sizeof(matrices), matrices.data());
-        dispatch_(command, (extent_.width + 7) / 8, (extent_.height + 7) / 8, 1);
+        pipeline_.record(command, sets_.binding(frame.image_index), matrices.data(), (extent_.width + 7) / 8, (extent_.height + 7) / 8);
     });
     if (!graph.read(fill, depth, ImageUse::ComputeSampled, graph_error)) return fail(graph_error);
     if (!graph.write(fill, output, ImageUse::StorageWrite, output, graph_error))
@@ -442,10 +377,8 @@ void MotionVectors::destroy()
             }
             if (target.memory && images_.free_memory) images_.free_memory(device_, target.memory, nullptr);
         }
-        if (pipeline_ && destroy_pipeline_) destroy_pipeline_(device_, pipeline_, nullptr);
-        if (pool_ && destroy_pool_) destroy_pool_(device_, pool_, nullptr);
-        if (layout_ && destroy_layout_) destroy_layout_(device_, layout_, nullptr);
-        if (set_layout_ && destroy_set_layout_) destroy_set_layout_(device_, set_layout_, nullptr);
+        pipeline_.destroy();
+        sets_.clear();
         if (sampler_ && destroy_sampler_) destroy_sampler_(device_, sampler_, nullptr);
     }
     targets_.clear();
@@ -454,10 +387,6 @@ void MotionVectors::destroy()
     extent_ = {};
     format_ = VK_FORMAT_UNDEFINED;
     color_attachment_ready_ = false;
-    pipeline_ = VK_NULL_HANDLE;
-    pool_ = VK_NULL_HANDLE;
-    layout_ = VK_NULL_HANDLE;
-    set_layout_ = VK_NULL_HANDLE;
     sampler_ = VK_NULL_HANDLE;
     image_pool_ = nullptr;
     sharing_ = {};

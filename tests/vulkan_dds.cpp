@@ -1,4 +1,7 @@
 #include "src/Layers/xrRenderVK/DdsTexture.h"
+#include "src/Layers/xrRenderVK/ForwardProjection.h"
+#include "src/Layers/xrRenderVK/TextureMip.h"
+#include "src/Layers/xrRenderVK/DdsDecodeWorker.h"
 #include <gli/texture.hpp>
 #include <gli/save_dds.hpp>
 #include <gli/convert.hpp>
@@ -57,6 +60,76 @@ std::array<uint8_t, 16> solid_bc7_mode6(uint8_t red, uint8_t green, uint8_t blue
 }
 int main()
 {
+    {
+        DdsTexture first;
+        first.format = VK_FORMAT_B8G8R8A8_UNORM;
+        first.extent = {2, 1, 1};
+        first.mip_levels = 2;
+        first.pixels = {0, 0, 32, 255, 0, 0, 224, 255, 0, 0, 128, 255};
+        VkBufferImageCopy copy{};
+        copy.imageExtent = first.extent;
+        first.copies.push_back(copy);
+        copy.imageExtent.width = 1;
+        copy.bufferOffset = 8;
+        first.copies.push_back(copy);
+        DdsTexture second;
+        second.format = VK_FORMAT_R8G8B8A8_SRGB;
+        second.extent = {1, 1, 1};
+        second.pixels = {128, 64, 32, 255};
+        second.mip_levels = 1;
+        copy.bufferOffset = 0;
+        second.copies.push_back(copy);
+        DdsTexture array;
+        assert(make_forward_projection({first, second}, array));
+        assert(array.format == VK_FORMAT_R8_UNORM && array.layers == 2 && array.mip_levels == 2);
+        assert(array.copies.size() == 4 && array.copies[2].imageSubresource.baseArrayLayer == 1);
+        assert(array.pixels[0] == 32 && array.pixels[1] == 224 && array.pixels[4] == 128);
+        assert(array.pixels[8] == 55 && array.pixels[9] == 55 && array.pixels[12] == 55);
+        assert(make_forward_projection({first}, array) && array.layers == 2 && array.pixels[8] == 32);
+        first.pixels.pop_back();
+        assert(!make_forward_projection({first}, array));
+        assert(!make_forward_projection({}, array));
+    }
+    {
+        const auto owner = std::this_thread::get_id();
+        const auto file = legacy_dds(0x40, 24, 0xff0000, 0x00ff00, 0x0000ff, 0, {0x30, 0x20, 0x10});
+        unsigned released = 0;
+        auto pin = [&] {
+            return std::shared_ptr<const void>(file.data(), [&](const void*) {
+                assert(std::this_thread::get_id() == owner);
+                ++released;
+            });
+        };
+        {
+            DdsDecodeWorker worker;
+            assert(DdsDecodeWorker::fits(DdsDecodeWorker::max_input));
+            assert(!DdsDecodeWorker::fits(DdsDecodeWorker::max_input + 1));
+            assert(!DdsDecodeWorker::fits(0));
+            assert(!worker.discard_ready());
+            DdsDecodeWorker::Result result;
+            assert(worker.submit({"a", pin(), file.size(), true}));
+            assert(!worker.take("b", result));
+            assert(!worker.submit({"second", pin(), file.size(), true}));
+            assert(worker.take("a", result) && result.ok && released == 2);
+            DdsTexture expected;
+            std::string error;
+            assert(decode_dds(file.data(), file.size(), true, expected, error));
+            assert(result.texture.pixels == expected.pixels && result.texture.format == expected.format);
+            assert(worker.submit({"b", pin(), 3, false}));
+            assert(worker.take("b", result) && !result.ok && !result.error.empty());
+            assert(worker.submit({"same.dds|1", pin(), file.size(), false}));
+            assert(!worker.take("same.dds|2", result));
+        }
+        assert(released == 4);
+        {
+            DdsDecodeWorker replacement;
+            DdsDecodeWorker::Result result;
+            assert(replacement.submit({"same.dds|2", pin(), 3, true}));
+            assert(!replacement.take("same.dds|1", result));
+            assert(replacement.take("same.dds|2", result) && !result.ok && result.texture.pixels.empty());
+        }
+        assert(released == 5);
+    }
     // BC7 is uploaded without conversion when textureCompressionBC is
     // available and expanded to RGBA8 otherwise. Exercise partial blocks too.
     for (const bool srgb : {false, true})
@@ -146,6 +219,7 @@ int main()
         assert(decode_dds(bytes.data(),bytes.size(),true,reduced,error,2));
         DdsTexture menu_lod;
         assert(decode_dds(bytes.data(),bytes.size(),true,menu_lod,error,0,1));
+        assert(menu_lod.source_width == 8 && menu_lod.first_mip == (cube ? 0u : 1u));
         assert(menu_lod.extent.width == (cube ? 8u : 4u) && menu_lod.mip_levels == (cube ? 4u : 3u));
         assert(reduced.extent.width==(cube?8u:2u) && reduced.mip_levels==(cube?4u:2u));
         for(const auto& copy:reduced.copies) {
@@ -187,6 +261,127 @@ int main()
     assert(decode_dds(large_bytes.data(),large_bytes.size(),false,large_small,large_error,256));
     assert(large_small.extent.width==256 && large_small.mip_levels==9);
     assert(large_small.pixels.size()*15<large_full.pixels.size());
+    assert(large_small.source_width == 1024 && large_small.source_height == 1024 && large_small.first_mip == 2);
+    {
+        const MipChain full{1024, 1024, {0, 11}};
+        MipDemand moving;
+        moving.reset(full.resident);
+        assert(moving.trim_first(full, 0) == 0);
+        moving.include(full, 0, 1000, MipRole::Color);
+        const auto period = MipDemand::Window;
+        for (uint32_t frame = 1; frame < 2 * period; ++frame)
+        {
+            moving.include(full, frame, 120 + frame % 3, MipRole::Color);
+            assert(!moving.trim_first(full, frame));
+        }
+        moving.include(full, 2 * period, 120, MipRole::Color);
+        assert(moving.requested.first == 3 && moving.trim_first(full, 2 * period) == 2);
+        const MipChain trimmed{1024, 1024, {2, 11}};
+        for (uint32_t frame = 2 * period + 1; frame < 4 * period; ++frame)
+        {
+            moving.include(trimmed, frame, 126 + frame % 5, MipRole::Color);
+            assert(moving.prefetch_first(trimmed) >= trimmed.resident.first);
+            assert(moving.trim_first(trimmed, frame) == trimmed.resident.first);
+        }
+        moving.include(trimmed, 4 * period, 224, MipRole::Color);
+        assert(moving.prefetch_first(trimmed) == 1);
+        assert(moving.trim_first(trimmed, 4 * period) == 2);
+        assert(moving.trim_first(trimmed, 6 * period) == 3);
+        moving.include(trimmed, 6 * period + 1, 900, MipRole::Color);
+        assert(!moving.prefetch_first(trimmed));
+        moving.pin();
+        assert(moving.trim_first(trimmed, 20 * period) == trimmed.resident.first);
+    }
+    {
+        // The projected footprint will cross the current 256px level next
+        // frame. Start decoding before the current demand crosses that edge.
+        MipDemand demand;
+        demand.reset({0, 11});
+        const MipChain live{1024, 1024, {2, 11}};
+        demand.include(live, 100, 160, MipRole::Color);
+        assert(demand.prefetch_first(live) == 2);
+        demand.include(live, 101, 240, MipRole::Color);
+        assert(demand.requested.first == 2 && demand.prefetch_first(live) == 1);
+        DdsDecodeWorker worker;
+        const auto key = std::string("stone|generation=1");
+        auto bytes = std::shared_ptr<const void>(large_bytes.data(), [](const void*) {});
+        const auto job = DdsDecodeWorker::Job{key, bytes, large_bytes.size(), false, 0,
+            demand.prefetch_first(live)};
+        assert(worker.submit(job));
+        DdsDecodeWorker::Result ready;
+        assert(!worker.take("stone|generation=2", ready, false));
+        for (unsigned repeat = 0; repeat < 16; ++repeat)
+            assert(!worker.submit(job));
+        while (!worker.take(key, ready, false)) std::this_thread::yield();
+        assert(ready.ok && ready.texture.first_mip == 1 && ready.texture.mip_levels == 10);
+        assert(ready.texture.extent.width == 512 && large_small.extent.width == 256);
+        assert(!worker.take(key, ready, false));
+        demand.include(live, 103, 250, MipRole::Color);
+        assert(demand.prefetch_first(live) == 2);
+        demand.include(live, 104, 512, MipRole::Color);
+        assert(demand.prefetch_first(live) == 0);
+        demand.reset({1, 11});
+        demand.include(live, 105, 256, MipRole::Color);
+        demand.include(live, 106, UINT32_MAX, MipRole::Fixed);
+        assert(demand.prefetch_first(live) == 1);
+    }
+    {
+        const MipChain chain{1024, 1024, {4, 11}};
+        MipDemand demand;
+        demand.reset({2, 11});
+        demand.include(chain, 10, 32, MipRole::Lightmap);
+        assert(demand.requested.first == 5 && demand.requested.end == 11);
+        demand.include(chain, 10, 100, MipRole::Color);
+        demand.include(chain, 10, 16, MipRole::Lightmap);
+        assert(demand.requested.first == 3 && demand.pixels == 100 && chain.resident.first == 4);
+        demand.include(chain, 11, 16, MipRole::Color);
+        assert(demand.requested.first == 6 && demand.pixels == 16);
+        demand.include(chain, 11, 16, MipRole::Surface);
+        assert(demand.requested.first == 2);
+        demand.include(chain, 12, 4096, MipRole::Color);
+        assert(demand.requested.first == 2);
+        demand.include(chain, 13, 0, MipRole::Color);
+        assert(demand.frame == 12);
+        demand.include(chain, 13, 1, MipRole::Fixed);
+        assert(demand.requested.first == 2);
+        float mvp[16]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        float center[3]{};
+        assert(mip_screen_span(center, .25f, mvp, 1024, 512) == 256);
+        center[0] = 1;
+        assert(mip_screen_span(center, .25f, mvp, 1024, 512) == 128);
+        center[0] = 2;
+        assert(!mip_screen_span(center, .25f, mvp, 1024, 512));
+        mvp[15] = 0;
+        assert(mip_screen_span(center, .25f, mvp, 1024, 512) == UINT32_MAX);
+    }
+    {
+        for (const char* name : {"UI\\hud", "Fonts/letters", "map/level", "$user$screen",
+                "ed/ed_dummy_bump", "particles/smoke", "fx/rain", "trees/OAK_ATLAS", "lmap#1"})
+            assert(fixed_mip_source(name, true, false, false, 1));
+        assert(!fixed_mip_source("act/coat", true, false, false, 1));
+        assert(fixed_mip_source("act/coat", false, false, false, 1));
+        assert(fixed_mip_source("act/coat", true, true, false, 1));
+        assert(fixed_mip_source("act/coat", true, false, true, 1));
+        assert(fixed_mip_source("act/coat", true, false, false, 6));
+        MipDemand shared;
+        const MipChain source{1024, 1024, {0, 11}};
+        shared.reset(source.resident);
+        assert(shared.replaceable());
+        shared.include(source, 1, 16, MipRole::Color);
+        assert(shared.requested.first == 6);
+        // A second consumer registers the same texture as an alpha mask or
+        // UI atlas after a request has already been made by the world.
+        shared.pin();
+        assert(!shared.replaceable() && shared.requested.first == 0);
+        shared.include(source, 2, 1, MipRole::Color);
+        assert(shared.requested.first == 0 && shared.requested.end == 11);
+        shared.reset({2, 11});
+        shared.include(source, 3, 32, MipRole::Lightmap);
+        assert(!shared.replaceable() && shared.requested.first == 2 && shared.requested.end == 11);
+        MipDemand single;
+        single.reset({3, 4});
+        assert(!single.replaceable());
+    }
     auto font = legacy_dds(0x2, 8, 0, 0, 0, 0xff, {0x80});
     DdsTexture decoded;
     std::string error;

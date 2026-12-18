@@ -3,6 +3,7 @@
 
 #include "DetailCullPass.h"
 #include <array>
+#include <functional>
 
 namespace xray::render::vulkan
 {
@@ -19,6 +20,8 @@ static_assert(sizeof(DetailGenerateSlot) == 48 && sizeof(DetailGroundTriangle) =
 class DetailGeneratePass
 {
 public:
+    using Source = std::function<bool(const char*, std::vector<uint8_t>&, std::string&)>;
+
     struct Parameters
     {
         uint32_t slot_count{}, grid_size{};
@@ -29,7 +32,7 @@ public:
     static_assert(sizeof(Parameters) == 32);
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, VkPipelineCache cache, const DetailCullPass::Source& source, std::string& error)
+        uint32_t slots, VkPipelineCache cache, const Source& source, std::string& error, nvrhi::IDevice* rhi = nullptr)
     {
         if (limits.maxPerStageDescriptorStorageBuffers < 5 || limits.maxDescriptorSetStorageBuffers < 5)
         { error = "GPU detail generation needs five storage bindings"; return false; }
@@ -47,7 +50,7 @@ public:
         max_groups_y_ = std::min(limits.maxComputeWorkGroupCount[1], 65535u);
         max_candidates_ = limits.maxStorageBufferRange / sizeof(GeneratedDetail);
         return compute_.initialize(device, get, slots, 5, sizeof(Parameters), limits.maxStorageBufferRange,
-            cache, words.data(), binary.size(), error);
+            cache, words.data(), binary.size(), error, rhi);
     }
 
     bool candidate_count(const Parameters& params, uint32_t& count, std::string& error) const

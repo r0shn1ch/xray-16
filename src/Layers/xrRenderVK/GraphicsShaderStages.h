@@ -21,10 +21,10 @@ struct GraphicsShaderStages
 };
 
 inline bool build_graphics_shader_stages(const GraphicsShaderModules& modules,
-    GraphicsShaderStages& result, std::string& error)
+    GraphicsShaderStages& result, std::string& error, bool vertex_only = false)
 {
     result = {};
-    if (!modules.vertex || !modules.fragment || bool(modules.hull) != bool(modules.domain))
+    if (!modules.vertex || (!modules.fragment && !vertex_only) || bool(modules.hull) != bool(modules.domain))
     {
         error = "graphics pipeline needs vertex/fragment and paired hull/domain shaders";
         return false;

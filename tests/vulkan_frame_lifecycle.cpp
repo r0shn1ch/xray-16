@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/FrameContext.h"
+#include "src/Layers/xrRenderVK/ViewHistory.h"
 
 #include <algorithm>
 #include <cassert>
@@ -7,6 +8,7 @@
 #include <type_traits>
 #include <vector>
 #include <map>
+#include <thread>
 
 using namespace xray::render::vulkan;
 
@@ -59,6 +61,7 @@ void VKAPI_PTR set_hdr_metadata(VkDevice, uint32_t count, const VkSwapchainKHR* 
 unsigned frame_generation_ui_registrations{};
 bool frame_generation_ui_registered_after_overlay{};
 VkExtent2D advertised_extent{UINT32_MAX, UINT32_MAX};
+bool color_only_surface{};
 VkResult VKAPI_PTR capabilities(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabilitiesKHR* out)
 {
     if (surface_capabilities_result != VK_SUCCESS)
@@ -71,6 +74,8 @@ VkResult VKAPI_PTR capabilities(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabil
     out->maxImageExtent = {4096, 4096};
     out->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (color_only_surface)
+        out->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     out->supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     return VK_SUCCESS;
 }
@@ -95,6 +100,8 @@ VkResult VKAPI_PTR create_chain(VkDevice, const VkSwapchainCreateInfoKHR* info,
     const VkAllocationCallbacks*, VkSwapchainKHR* out)
 {
     assert(!active_swapchain && info->imageExtent.width && info->imageExtent.height);
+    if (color_only_surface)
+        assert(info->imageUsage == VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     if (swapchain_create_result != VK_SUCCESS)
         return swapchain_create_result;
     active_swapchain = *out = handle<VkSwapchainKHR>(++next_handle);
@@ -120,9 +127,15 @@ VkResult VKAPI_PTR view(VkDevice, const VkImageViewCreateInfo* info, const VkAll
   *out=handle<VkImageView>(++next_handle); viewed_images[*out]=info->image; return VK_SUCCESS; }
 void VKAPI_PTR destroy_view(VkDevice, VkImageView view, const VkAllocationCallbacks*)
 { assert(viewed_images.erase(view)==1); }
+VkRenderPass load_color_pass{};
+unsigned load_color_count{};
 VkResult VKAPI_PTR pass(VkDevice, const VkRenderPassCreateInfo* info, const VkAllocationCallbacks*, VkRenderPass* out)
 {
     *out = handle<VkRenderPass>(++next_handle);
+    if (info->attachmentCount == 1 && info->pAttachments[0].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD &&
+        info->pAttachments[0].initialLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+        info->pAttachments[0].finalLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+        load_color_pass = *out;
     auto& dependencies = render_pass_dependencies[*out];
     if (info->dependencyCount)
         dependencies.assign(info->pDependencies, info->pDependencies + info->dependencyCount);
@@ -175,8 +188,15 @@ void VKAPI_PTR destroy_semaphore(VkDevice, VkSemaphore, const VkAllocationCallba
 VkResult VKAPI_PTR fence(VkDevice, const VkFenceCreateInfo*, const VkAllocationCallbacks*, VkFence* out)
 { *out=handle<VkFence>(++next_handle); ++fences_created; return VK_SUCCESS; }
 void VKAPI_PTR destroy_fence(VkDevice, VkFence, const VkAllocationCallbacks*) { ++fences_destroyed; }
+bool fail_worker_wait{};
+unsigned worker_resets{};
+VkResult VKAPI_PTR reset_worker(VkDevice, VkCommandPool, VkCommandPoolResetFlags)
+{
+    ++worker_resets;
+    return VK_SUCCESS;
+}
 VkResult VKAPI_PTR wait_fences(VkDevice, uint32_t count, const VkFence* fences, VkBool32, uint64_t)
-{ assert(count == 1 && *fences); ++fence_waits; return VK_SUCCESS; }
+{ assert(count == 1 && *fences); ++fence_waits; return fail_worker_wait ? VK_ERROR_DEVICE_LOST : VK_SUCCESS; }
 VkResult VKAPI_PTR reset_fences(VkDevice, uint32_t count, const VkFence* fences)
 { assert(count == 1 && *fences); return VK_SUCCESS; }
 VkResult VKAPI_PTR acquire(VkDevice, VkSwapchainKHR chain, uint64_t, VkSemaphore semaphore, VkFence, uint32_t* index)
@@ -258,6 +278,11 @@ VkResult VKAPI_PTR end(VkCommandBuffer) { return VK_SUCCESS; }
 VkClearColorValue last_pass_clear{};
 void VKAPI_PTR begin_pass(VkCommandBuffer, const VkRenderPassBeginInfo* info, VkSubpassContents)
 {
+    if (load_color_pass && info->renderPass == load_color_pass)
+    {
+        assert(!info->clearValueCount);
+        ++load_color_count;
+    }
     if (info->clearValueCount)
         last_pass_clear = info->pClearValues[0].color;
 }
@@ -439,6 +464,64 @@ FrameDispatch dispatch()
 
 int main()
 {
+    {
+        ViewHistory history;
+        ViewHistoryKey key{&history, 1, {640, 360}, {1280, 720}, VK_FORMAT_R8G8B8A8_UNORM,
+            VK_FORMAT_D32_SFLOAT, VK_FORMAT_R16G16_SFLOAT};
+        key.projection[0] = 1.f;
+        assert(history.begin(key, false));
+        history.publish(HistorySource::Camera, 4);
+        assert(!history.begin(key, false) && history.written(HistorySource::Camera) == 4);
+        assert(!history.written(HistorySource::Taa));
+        assert(history.retain_scene(key, true, false));
+        assert(!history.retain_scene(key, true, true));
+        assert(!history.retain_scene(key, false, false));
+        auto restored = key;
+        ++restored.surface;
+        assert(!history.retain_scene(restored, true, false));
+        auto change = [&](auto modify)
+        {
+            const auto prior = history.generation();
+            history.publish(HistorySource::Taa, 6);
+            modify(key);
+            assert(history.begin(key, false) && history.generation() == prior + 1);
+            assert(!history.written(HistorySource::Camera) && !history.written(HistorySource::Taa));
+        };
+        change([](auto& k) { ++k.scene.width; });
+        change([](auto& k) { ++k.output.height; });
+        change([](auto& k) { ++k.surface; });
+        change([](auto& k) { k.view = nullptr; });
+        change([](auto& k) { k.color = VK_FORMAT_R16G16B16A16_SFLOAT; });
+        change([](auto& k) { k.depth = VK_FORMAT_D16_UNORM; });
+        change([](auto& k) { k.motion = VK_FORMAT_R16G16B16A16_SFLOAT; });
+        change([](auto& k) { k.projection[0] = 2.f; });
+        assert(history.begin(key, true));
+        assert(!history.hiz_matches(0));
+        history.publish(HistorySource::Camera, 7);
+        history.publish(HistorySource::HiZ, 7);
+        assert(!history.hiz_matches(7));
+        history.publish(HistorySource::MotionMask, 6);
+        assert(!history.hiz_matches(7));
+        history.publish(HistorySource::MotionMask, 7);
+        assert(history.hiz_matches(7) && !history.hiz_matches(8));
+        history.publish(HistorySource::Camera, 8);
+        assert(!history.hiz_matches(7) && !history.hiz_matches(8));
+        history.invalidate();
+        assert(!history.hiz_matches(7));
+        assert(!history.begin_indirect(2, 100, 8, true));
+        history.publish(HistorySource::Taa, 8);
+        history.publish(HistorySource::Reservoir, 8);
+        history.publish(HistorySource::Indirect, 8);
+        assert(history.begin_indirect(2, 100, 8, true));
+        assert(!history.begin_indirect(3, 100, 8, true));
+        assert(!history.written(HistorySource::Reservoir) && history.written(HistorySource::Taa) == 8);
+        history.publish(HistorySource::Reservoir, 9);
+        assert(history.begin_indirect(3, 100, 9, false));
+        assert(!history.begin_indirect(3, 100, 10, false));
+        history.publish(HistorySource::Reservoir, 10);
+        assert(!history.begin_indirect(3, 101, 10, false));
+        assert(history.written(HistorySource::Taa) == 8);
+    }
     bool surface_lost = false;
     FrameStatus status = FrameStatus::Presented;
     assert(!mark_surface_lost(VK_SUCCESS, surface_lost, status));
@@ -465,8 +548,10 @@ int main()
     assert(frame.render_frame(blue_clear, status, error) && status == FrameStatus::Presented);
     assert(last_pass_clear.float32[2] == 1.f && last_pass_clear.float32[3] == .5f);
     assert(submissions == 1 && presents == 1);
+    assert(frame.submission_serial() == 1);
     next_acquire = VK_ERROR_OUT_OF_DATE_KHR;
     assert(frame.render_frame(clear, status, error) && status == FrameStatus::RecreateRequired);
+    assert(frame.submission_serial() == 1);
     assert(submissions == 1); // No submission or unsignaled fence after failed acquire.
     assert(frame.recreate(physical, surface, {720, 1280}, error));
     assert(swapchain_destroys == 1 && swapchain_creates == 2);
@@ -511,8 +596,8 @@ int main()
         context.mark_pass(SampledPass::GBuffer, 0); // a missing end marker must skip just this pass
         context.mark_pass(SampledPass::ShadowMaps, 0, context.command_buffer);
         context.mark_pass(SampledPass::ShadowMaps, 1, context.command_buffer);
-        context.mark_pass(SampledPass::LocalShadowCopy, 0);
-        context.mark_pass(SampledPass::LocalShadowCopy, 1);
+        context.mark_pass(SampledPass::LocalShadowOverlay, 0);
+        context.mark_pass(SampledPass::LocalShadowOverlay, 1);
     };
     const auto mark_lighting = [](const FrameRecordingContext& context, void*) {
         using SampledPass = FrameRecordingContext::SampledPass;
@@ -528,7 +613,7 @@ int main()
     constexpr auto lighting_store = static_cast<size_t>(FrameRecordingContext::SampledPass::LightingStore);
     constexpr auto shadow_maps = static_cast<size_t>(FrameRecordingContext::SampledPass::ShadowMaps);
     constexpr auto rain_shadow = static_cast<size_t>(FrameRecordingContext::SampledPass::RainShadow);
-    constexpr auto local_shadow_copy = static_cast<size_t>(FrameRecordingContext::SampledPass::LocalShadowCopy);
+    constexpr auto local_shadow_overlay = static_cast<size_t>(FrameRecordingContext::SampledPass::LocalShadowOverlay);
     const auto& passes = frame.gpu_pass_timings();
     assert(frame.render_frame(clear, status, error, mark_lighting, nullptr, nullptr, nullptr, mark_passes));
     assert(!frame.sampled_gpu_timing_frame());
@@ -543,8 +628,8 @@ int main()
     assert(passes[1] && passes[1]->frame == 300 && passes[1]->elapsed_ms == .02 && passes[1]->stage_ms == .1);
     assert(!passes[2]);
     assert(passes[shadow_maps] && passes[shadow_maps]->frame == 300 && passes[shadow_maps]->stage_ms == .1);
-    assert(passes[local_shadow_copy] && passes[local_shadow_copy]->frame == 300 &&
-        passes[local_shadow_copy]->stage_ms == .1 && std::string_view(passes[local_shadow_copy]->stage) == "prepass");
+    assert(passes[local_shadow_overlay] && passes[local_shadow_overlay]->frame == 300 &&
+        passes[local_shadow_overlay]->stage_ms == .1 && std::string_view(passes[local_shadow_overlay]->stage) == "prepass");
     assert(!passes[rain_shadow]);
     for (const auto i : {lighting_combine, light_grid_shade})
         assert(passes[i] && passes[i]->frame == 300 && passes[i]->elapsed_ms == .03 &&
@@ -563,7 +648,7 @@ int main()
     assert(passes[lighting_load] && passes[lighting_load]->frame == 301);
     assert(passes[lighting_store] && passes[lighting_store]->frame == 301);
     struct Completion { uint32_t count{}, frame{}, image{}; } completion;
-    struct Observer { uint32_t submitted{}, completed{}, slot{}, image{}; } observer;
+    struct Observer { uint32_t submitted{}, completed{}, slot{}, image{}, prepared{}; } observer;
     frame.set_frame_completed_callback([](uint32_t slot, uint32_t image, void* user, std::string&) {
         auto& result = *static_cast<Completion*>(user);
         ++result.count; result.frame = slot; result.image = image; return true;
@@ -573,9 +658,15 @@ int main()
         ++result.submitted; result.slot = slot; result.image = image;
     }, [](uint32_t, uint32_t, void* user, std::string&) {
         ++static_cast<Observer*>(user)->completed; return true;
-    }, &observer);
+    }, &observer, [](void* user) {
+        auto& state = *static_cast<Observer*>(user);
+        assert(state.prepared == state.submitted);
+        ++state.prepared;
+        return VK_SUCCESS;
+    });
     assert(frame.render_frame(clear, status, error));
     assert(frame.render_frame(clear, status, error));
+    assert(observer.prepared == 2);
     assert(completion.count == 0 && observer.submitted == 2 && observer.completed == 0);
     assert(frame.render_frame(clear, status, error));
     assert(completion.count == 1 && completion.frame == 1 && completion.image < frame.image_count() &&
@@ -598,6 +689,7 @@ int main()
         {handle<VkImage>(901), handle<VkImage>(902)}, error));
     assert(frame.enable_interpass(error));
     check_scene_dependencies(frame);
+    assert(!frame.prepare_prepass_color()); // Direct presentation has no offscreen color.
     int opaque = 1, opaque_copy = 2, transparent = 3, world_copy = 4, distortion_and_hud = 5,
         ui_copy = 6, ui_distortion = 7;
     assert(frame.render_frame(clear, status, error, record_stage, &opaque, nullptr, nullptr,
@@ -615,6 +707,134 @@ int main()
     world_dispatch.cmd_copy_image=copy_image;
     world_dispatch.cmd_blit_image=blit_image;
     world_dispatch.cmd_pipeline_barrier=barrier;
+    {
+        assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
+            true, true, true, true, 0.f, 0, {320, 180}, {}, false,
+            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, VK_QUEUE_COMPUTE_BIT));
+        assert(frame.attach_scene_depth({handle<VkImageView>(801), handle<VkImageView>(802)},
+            {handle<VkImage>(901), handle<VkImage>(902)}, error));
+        assert(frame.enable_interpass(error));
+        assert(frame.scene_color_views().size() == 2);
+        load_color_pass = {};
+        assert(frame.prepare_prepass_color() && load_color_pass);
+        const auto load = load_color_pass;
+        assert(frame.prepare_prepass_color() && load == load_color_pass);
+        expected_presentation = {640, 360};
+        expected_bloom_pass = frame.bloom_render_pass();
+        expected_upsample_pass = frame.bloom_upsample_render_pass();
+        const auto publish = [](const FrameRecordingContext& context, void* data) {
+            assert(context.prepass_color_view);
+            context.prepass_color_written = *static_cast<bool*>(data);
+        };
+        const auto lighting = [](const FrameRecordingContext& context, void* data) {
+            assert(context.lighting_without_depth);
+            assert(context.prepass_color_written == *static_cast<bool*>(data));
+            pass_order.push_back(1);
+        };
+        for (bool wrote : {true, false})
+        {
+            pass_order.clear();
+            image_barriers.clear();
+            const auto before = load_color_count;
+            const bool ok = frame.render_frame(clear, status, error, lighting, &wrote,
+                nullptr, nullptr, publish, &wrote, false, scaled_output, nullptr,
+                capture_stage, &opaque_copy, record_stage, &transparent,
+                nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                false, nullptr, nullptr, nullptr, nullptr, true);
+            if (!ok) std::fprintf(stderr, "prepass color failed: %s\n", error.c_str());
+            assert(ok && load_color_count == before + unsigned(wrote));
+            assert(pass_order.size() >= 4 && pass_order[0] == 1 && pass_order[1] == 2 &&
+                pass_order[2] == 3 && pass_order.back() == 10);
+            upsample_levels.clear();
+            if (wrote)
+                assert(std::any_of(image_barriers.begin(), image_barriers.end(), [](const auto& barrier) {
+                    return barrier.oldLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+                        barrier.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+                        (barrier.srcAccessMask & VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT) &&
+                        (barrier.dstAccessMask & VK_ACCESS_COLOR_ATTACHMENT_READ_BIT);
+                }));
+        }
+        frame.destroy();
+        load_color_pass = {};
+        pass_order.clear();
+    }
+    for (bool multisampled : {false, true})
+    {
+        assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
+            true, true, true, true, 0.f, 0, {320, 180}, {}, false,
+            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, VK_QUEUE_COMPUTE_BIT));
+        assert(frame.attach_scene_depth({handle<VkImageView>(801), handle<VkImageView>(802)},
+            {handle<VkImage>(901), handle<VkImage>(902)}, error));
+        if (multisampled)
+        {
+            assert(frame.request_scene_samples(VK_SAMPLE_COUNT_2_BIT, error));
+            assert(frame.recreate(physical, surface, {640, 360}, error));
+            assert(frame.attach_scene_depth({handle<VkImageView>(801), handle<VkImageView>(802)},
+                {handle<VkImage>(901), handle<VkImage>(902)}, error));
+        }
+        assert(frame.attach_postprocess_depth({handle<VkImage>(903), handle<VkImage>(904)}, error));
+        struct MaskTest { bool active{true}, particles{true}, surfaces{true}; } state;
+        const auto upscale = [](const FrameRecordingContext& context, void* data, std::string&) {
+            auto& current = *static_cast<MaskTest*>(data);
+            assert(context.extent.width == 320 && context.extent.height == 180);
+            assert(context.fsr_reactive == (current.particles ? handle<VkImage>(9100 + context.image_index) : VK_NULL_HANDLE));
+            assert(context.fsr_composition == (current.surfaces ? handle<VkImage>(9200 + context.image_index) : VK_NULL_HANDLE));
+            pass_order.push_back(103);
+            return true;
+        };
+        assert(frame.attach_fsr3_upscale({handle<VkImage>(9300), handle<VkImage>(9301)},
+            {handle<VkImage>(9400), handle<VkImage>(9401)}, upscale,
+            [](void* p) { return static_cast<MaskTest*>(p)->active; }, &state, error));
+        FrameContext::FsrMask reactive{{handle<VkImage>(9100), handle<VkImage>(9101)},
+            [](const FrameRecordingContext& context, void*, std::string&) {
+                assert(context.extent.width == 320 && context.extent.height == 180);
+                pass_order.push_back(101);
+                return true;
+            }, [](void* p) { return static_cast<MaskTest*>(p)->particles; }};
+        FrameContext::FsrMask surface_mask{{handle<VkImage>(9200), handle<VkImage>(9201)},
+            [](const FrameRecordingContext&, void*, std::string&) {
+                pass_order.push_back(102);
+                return true;
+            }, [](void* p) { return static_cast<MaskTest*>(p)->surfaces; }};
+        assert(!frame.attach_fsr_masks(reactive, reactive, error));
+        assert(frame.attach_fsr_masks(reactive, surface_mask, error));
+        expected_bloom_pass = frame.bloom_render_pass();
+        expected_upsample_pass = frame.bloom_upsample_render_pass();
+        expected_presentation = {640, 360};
+        for (auto flags : {7, 5, 6, 4, 3})
+        {
+            state = {bool(flags & 4), bool(flags & 1), bool(flags & 2)};
+            pass_order.clear();
+            image_barriers.clear();
+            const bool ok = frame.render_frame(clear, status, error, scaled_scene, nullptr,
+                nullptr, nullptr, nullptr, nullptr, false, scaled_output);
+            if (!ok) std::fprintf(stderr, "FSR graph failed: %s\n", error.c_str());
+            assert(ok);
+            auto pos = [](int stage) { return std::find(pass_order.begin(), pass_order.end(), stage); };
+            assert((pos(103) != pass_order.end()) == state.active);
+            for (int i = 0; i < 2; ++i)
+            {
+                const bool needed = state.active && (i ? state.surfaces : state.particles);
+                assert((pos(101 + i) < pos(103)) == needed);
+                assert((pos(101 + i) != pass_order.end()) == needed);
+                const auto& images = i ? surface_mask.images : reactive.images;
+                bool readable = false;
+                for (auto& barrier : image_barriers)
+                    if (std::find(images.begin(), images.end(), barrier.image) != images.end())
+                    {
+                        assert(needed);
+                        readable |= barrier.oldLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+                            barrier.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+                            (barrier.dstAccessMask & VK_ACCESS_SHADER_READ_BIT);
+                    }
+                assert(readable == needed);
+            }
+        }
+        frame.destroy();
+        pass_order.clear();
+        upsample_levels.clear();
+    }
     framebuffer_extents.clear();
     assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
         true, false, false, true, 0.f, 0, {320, 180}, {}, false,
@@ -775,6 +995,7 @@ int main()
     assert(frame.cpu_timing().combined_presentation_ui);
     // A capture without its distortion draw must fail before submitting a frame.
     const auto submitted_before=submissions;
+    const auto history_before = frame.submission_serial();
     assert(!frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output,nullptr,
         nullptr,nullptr, nullptr,nullptr, nullptr,nullptr, nullptr,nullptr,
@@ -799,6 +1020,7 @@ int main()
         nullptr,nullptr,false,scaled_output));
     assert(error.find("recreate the swapchain") != std::string::npos);
     assert(fence_waits==waits_after_capture_failure && submissions==submitted_before);
+    assert(frame.submission_serial() == history_before);
     // Gameplay releases framebuffers before borrowed G-buffer depth and then
     // rebuilds the surface. Exercise that order repeatedly with a fixed scene
     // size and changing presentation size, including the final UI/grade pass.
@@ -1071,6 +1293,45 @@ int main()
     frame.destroy();
     assert(allocated_images.empty() && viewed_images.empty() && allocated_memory==freed_memory);
 
+    // A surface may expose presentation and color writes only. The independent
+    // image must contain the final composite before the SDR display draw.
+    color_only_surface = true;
+    assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
+        true, false, false, true, 0.f, 0, {320, 180}));
+    assert(frame.display_output_pass() && !frame.hdr10_active());
+    expected_bloom_pass = frame.bloom_render_pass();
+    expected_upsample_pass = frame.bloom_upsample_render_pass();
+    expected_presentation = {640, 360};
+    frame.set_display_output_recorder([](const FrameRecordingContext& context, void*) {
+        assert(context.extent.width == 640 && context.extent.height == 360);
+        pass_order.push_back(60);
+    }, nullptr);
+    const auto offscreen_readback = +[](VkCommandBuffer, VkImage image, VkExtent2D extent, void*) {
+        assert(allocated_images.count(image) && allocated_formats.at(image) == VK_FORMAT_B8G8R8A8_UNORM);
+        assert(extent.width == 640 && extent.height == 360);
+        pass_order.push_back(50);
+    };
+    frame.set_scene_average_fallback(false);
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        pass_order.clear();
+        assert(frame.render_frame(clear, status, error, scaled_scene, nullptr,
+            i == 1 ? nullptr : offscreen_readback, nullptr, nullptr, nullptr, false, scaled_output));
+        assert(pass_order == (i == 1 ? std::vector<int>{1,15,10,60} : std::vector<int>{1,15,10,50,60}));
+    }
+    frame.destroy();
+    // At native resolution the usual renderer uses the swapchain as the
+    // scene target. A write-only surface must instead receive only the final draw.
+    assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
+        true, false, false, true));
+    assert(frame.display_output_pass() && frame.presentation_render_pass());
+    assert(frame.extent().width == frame.presentation_extent().width);
+    color_only_surface = false;
+    assert(frame.recreate(physical, surface, {640, 360}, error));
+    assert(!frame.display_output_pass());
+    frame.destroy();
+    assert(allocated_images.empty() && viewed_images.empty() && allocated_memory == freed_memory);
+
     advertised_format = {VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT};
     world_dispatch.set_hdr_metadata = set_hdr_metadata;
     if (!frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
@@ -1140,6 +1401,53 @@ int main()
         assert(frame.render_frame(clear, status, error) && status == FrameStatus::Presented);
         assert(fence_waits - before == expected_waits);
     }
+    const auto prior_waits = fence_waits;
+    const auto prior_idle = idle_calls;
+    assert(frame.wait_for_submitted_frames(error));
+    assert(fence_waits == prior_waits + FrameContext::FramesInFlight && idle_calls == prior_idle);
+    frame.destroy();
+
+    auto jobs = dispatch();
+    jobs.opaque_pools = {pool, destroy_pool, reset_worker, commands};
+    assert(frame.initialize(physical, device, surface, queue, 0, {640, 480}, jobs, error));
+    struct Record
+    {
+        OpaqueFramePools* pools{};
+        VkCommandBuffer command{};
+        unsigned count{};
+    } records[3]{};
+    const auto record_workers = [](const FrameRecordingContext& context, void* data)
+    {
+        auto& record = *static_cast<Record*>(data);
+        auto* pools = record.pools = context.opaque_pools;
+        assert(pools && !pools->claim(0) && pools->prepare(record.count));
+        assert(!pools->prepare(3) && !pools->claim(record.count));
+        OpaqueWorker* first{};
+        std::thread concurrent([&] { first = pools->claim(0); });
+        auto* second = pools->claim(0);
+        concurrent.join();
+        assert(bool(first) != bool(second));
+        auto* worker = first ? first : second;
+        assert(!worker->state().pipeline);
+        worker->state().pipeline = handle<VkPipeline>(1);
+        record.command = worker->command();
+        if (record.count == 2)
+        {
+            auto* other = pools->claim(1);
+            assert(other && other->command() != record.command && !other->state().pipeline);
+        }
+    };
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        records[i].count = i == 2 ? 1 : 2;
+        assert(frame.render_frame(clear, status, error, nullptr, nullptr, nullptr, nullptr, record_workers, &records[i]));
+        assert(records[i].pools && !records[i].pools->prepare(1));
+        assert(worker_resets == (i == 2 ? 2 : 0));
+    }
+    assert(records[0].command != records[1].command && records[0].command == records[2].command);
+    fail_worker_wait = true;
+    assert(!frame.render_frame(clear, status, error) && worker_resets == 2);
+    fail_worker_wait = false;
     frame.destroy();
     assert(swapchain_creates == swapchain_destroys && fences_created == fences_destroyed &&
         semaphores_created == semaphores_destroyed && query_creates == query_destroys && timestamp_writes >= 4);

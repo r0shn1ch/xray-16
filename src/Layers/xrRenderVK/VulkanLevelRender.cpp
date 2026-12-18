@@ -135,8 +135,12 @@ std::vector<std::string> engine_shader_defines(const VulkanWindowDevice& window,
     add(motion_blur_strength > 0.f, "USE_MBLUR");
     add(dof_strength > 0.f, "USE_DOF");
     const std::string quality = std::to_string(quality_preset + 1);
-    add(sun_shafts_strength > 0.f, "SUN_SHAFTS_QUALITY", quality);
-    add(effective_ao_strength() > 0.f, "SSAO_QUALITY", quality);
+    add(effective_sun_shafts_strength() > 0.f, "SUN_SHAFTS_QUALITY",
+        shaft_quality_id == AutoQuality ? quality : std::to_string(shaft_quality_id));
+    add(effective_ao_strength() > 0.f, "SSAO_QUALITY",
+        ao_quality_id == AutoQuality ? quality : std::to_string(ao_quality_id));
+    add(detail_bump != 0, "USE_DETAIL_BUMP");
+    add(soft_particles != 0, "USE_SOFT_PARTICLES");
     add(steep_parallax != 0, "ALLOW_STEEPPARALLAX");
     if (msaa_samples > 1)
     {
@@ -840,9 +844,9 @@ bool VulkanLevelRender::start_benchmark(uint32_t frames)
             << ", \"scene_samples\": " << static_cast<uint32_t>(window.frame().scene_samples())
             << ", \"upscaler\": " << effective_spatial_upscaler()
             << ", \"render_scale_percent\": " << render_scale_percent
-            << ", \"ao_strength\": " << effective_ao_strength() << ", \"ao_directions_override\": " << ao_directions_override
-            << ", \"sun_shafts_strength\": " << sun_shafts_strength
-            << ", \"sun_shaft_samples_override\": " << sun_shaft_samples_override
+            << ", \"ao_strength\": " << effective_ao_strength() << ", \"ao_directions_override\": " << ao_directions_override()
+            << ", \"sun_shafts_strength\": " << effective_sun_shafts_strength()
+            << ", \"sun_shaft_samples_override\": " << sun_shaft_samples_override()
             << ", \"sun_shadow_draws\": " << sun_shadow_draws_enabled(Core.Params)
             << ", \"volumetric_lights\": " << effective_volumetric_lights()
             << ", \"motion_blur_strength\": " << motion_blur_strength << ", \"dof_strength\": " << dof_strength
@@ -856,7 +860,7 @@ bool VulkanLevelRender::start_benchmark(uint32_t frames)
     return true;
 }
 
-void VulkanLevelRender::request_sampler_settings_reset()
+void VulkanLevelRender::request_graphics_settings_reset()
 {
     if (textures_ && game_device_)
         game_device_->request_reset();
@@ -900,10 +904,7 @@ void VulkanLevelRender::save_benchmark()
 void VulkanLevelRender::Destroy()
 {
     interrupt_benchmark("device destroyed");
-    if (game_device_)
-        Msg("[renderer-vulkan] device.destroy begin level-models=%zu frame-count=%llu", models_.size(),
-            static_cast<unsigned long long>(metrics_.summary().frames));
-    if (metrics_.summary().frames)
+    if (metrics_.frame_count())
     {
         char *directory = SDL_GetPrefPath("OpenXRay", "vulkan-metrics");
         if (directory)
@@ -1187,10 +1188,17 @@ DeviceState VulkanLevelRender::GetDeviceState()
             device_loss_reported_ = true;
             Msg("! [renderer-vulkan] VK_ERROR_DEVICE_LOST: stopping gameplay; restart the app to create a new Vulkan "
                 "device");
+            Msg("[renderer-vulkan] device-loss.view frame=%u camera=(%.3f,%.3f,%.3f) look=(%.4f,%.4f,%.4f)",
+                Device.dwFrame, Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z,
+                Device.vCameraDirection.x, Device.vCameraDirection.y, Device.vCameraDirection.z);
+            game_device_->window().log_device_loss_checkpoints();
+            FlushLog();
             Engine.Event.Defer("KERNEL:quit");
         }
         return DeviceState::Lost;
     }
+    if (pass_ && pass_->forward_only() != bool(use_forward_plus))
+        game_device_->request_reset();
     if (textures_)
     {
         if (textures_->texture_quality_changed())
@@ -1508,7 +1516,7 @@ void VulkanLevelRender::Calculate()
         const Fvector center = visual_center(node);
         const float distance = distance_squared(center, camera_position);
         game_device_->queue_level_visual(root, view_projection, false, distance, nullptr,
-            lod_for_distance(node ? node->bounds[9] : 0.f, distance), nullptr,
+            lod_for_distance(node ? node->bounds[9] : 0.f, distance, geometry_lod_scale), nullptr,
             portal_openings.empty() ? nullptr : &portal_openings[index]);
     }
     if (sample_preparation)
@@ -1747,14 +1755,10 @@ void VulkanLevelRender::End()
             game_device_->queue_model(*mark.model, mark.skeleton, matrix, false,
                                       distance_squared(world_center, Device.vCameraPosition), mark.model.get(), 1.f,
                                       mark.transform, nullptr, false, nullptr, opacity);
+            // The final draw still references this model. Retire it on the next
+            // world frame, after this draw has been submitted.
             mark.remaining_ttl -= std::max(Device.fTimeDelta, 0.f) * (visible ? .1f : 1.f);
-            if (mark.remaining_ttl <= 0.f)
-            {
-                game_device_->retire(std::move(mark.model));
-                it = wallmarks_.erase(it);
-            }
-            else
-                ++it;
+            ++it;
         }
 
     const DeferredEnvironment environment = current_environment();
@@ -1801,10 +1805,6 @@ void VulkanLevelRender::End()
                                 ? std::chrono::duration<double, std::milli>(now - last_metric_frame_).count()
                                 : cpu_ms;
     last_metric_frame_ = now;
-    const auto geometry_metric_begin = std::chrono::steady_clock::now();
-    const uint64_t geometry_bytes = level_.geometry_bytes() + model_geometry_bytes();
-    const double geometry_metric_ms = std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - geometry_metric_begin).count();
     if (status == FrameStatus::Presented)
         save_screenshot();
     if (pass_)
@@ -1812,10 +1812,20 @@ void VulkanLevelRender::End()
         frame_draw_calls_ = pass_->draw_calls() + game_device_->last_ui_draw_calls();
         frame_triangles_ = pass_->triangles() + game_device_->last_ui_triangles();
     }
-    const VulkanFrameSample sample{frame_ms, cpu_ms, game_device_->window().frame().take_gpu_frame_ms(),
-                                   textures_ ? textures_->resident_bytes() : 0, geometry_bytes, frame_draw_calls_};
-    metrics_.record(sample);
-    log_metrics_.record(sample);
+    const auto gpu_ms = game_device_->window().frame().take_gpu_frame_ms();
+    VulkanFrameSample sample{};
+    if (benchmark_.active() || vulkan_detailed_diagnostics())
+    {
+        const auto start = capture_cpu_frame ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        const auto geometry_bytes = level_.geometry_bytes() + model_geometry_bytes();
+        if (capture_cpu_frame)
+            scene_preparation_.geometry_metric_ms = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - start).count();
+        sample = {frame_ms, cpu_ms, gpu_ms, textures_ ? textures_->resident_bytes() : 0,
+            geometry_bytes, frame_draw_calls_, game_device_->frame_memory()};
+        if (vulkan_detailed_diagnostics())
+            metrics_.record(sample);
+    }
     const bool was_recording = benchmark_.recording();
     const bool eligible = render_world && Device.dwPrecacheFrame == 0 && Device.b_is_Active &&
                           !Device.Paused() && (!Console || !Console->bVisible) &&
@@ -1841,7 +1851,6 @@ void VulkanLevelRender::End()
         const auto& stats = Device.GetStats();
         // The end-to-end interval starts at the end of the preceding render.
         // Its parallel wait is published after that render returns.
-        scene_preparation_.geometry_metric_ms = geometry_metric_ms;
         cpu_frame = {Device.dwFrame, stats.fFrameMoveReal, stats.fParallelWaitReal, timing.acquire_ms,
             timing.fence_ms - timing.image_fence_ms, timing.image_fence_ms, timing.record_ms,
             timing.recording.forward_ms, timing.present_ms, scene_preparation_};
@@ -1851,21 +1860,6 @@ void VulkanLevelRender::End()
         save_benchmark();
     else if (!was_recording && benchmark_.recording())
         Msg("[renderer-vulkan] benchmark.started frames=%u", benchmark_.requested_frames());
-    if (metrics_.frame_count() && metrics_.frame_count() % 300 == 0)
-    {
-        const auto sample = log_metrics_.summary();
-        Msg("[renderer-vulkan] frame.progress frames=%llu window=%llu fps=%.1f frame-p95=%.2fms cpu-p95=%.2fms gpu-p95=%.2fms "
-            "gpu-missing=%llu textures=%llu geometry=%llu geometry-metric-ms=%.2f draws=%u engine-frame=%u "
-            "frame-p99=%.2fms frame-max=%.2fms frames-over-50ms=%llu",
-            static_cast<unsigned long long>(metrics_.frame_count()),
-            static_cast<unsigned long long>(sample.frames), sample.fps, sample.frame_p95_ms, sample.cpu_p95_ms,
-            sample.gpu_p95_ms.value_or(-1.), static_cast<unsigned long long>(sample.gpu_unavailable_frames),
-            static_cast<unsigned long long>(sample.texture_bytes),
-            static_cast<unsigned long long>(sample.geometry_bytes), geometry_metric_ms,
-            frame_draw_calls_, Device.dwFrame, sample.frame_p99_ms, sample.frame_max_ms,
-            static_cast<unsigned long long>(sample.frames_over_50_ms));
-        log_metrics_ = {};
-    }
     if (status == FrameStatus::RecreateRequired)
         surface_state_.request_reset();
 }
@@ -1977,17 +1971,13 @@ void VulkanLevelRender::level_Load(IReader *reader)
     PFN_vkGetBufferDeviceAddress ray_address = nullptr;
     if (game_device_ && game_device_->window().ray_tracing_enabled())
     {
-        const auto& window = game_device_->window();
-        const char* name = window.physical().properties.apiVersion >= VK_API_VERSION_1_2 ?
-            "vkGetBufferDeviceAddress" : "vkGetBufferDeviceAddressKHR";
-        ray_address = reinterpret_cast<PFN_vkGetBufferDeviceAddress>(
-            window.device_proc()(device_, name));
+        ray_address = game_device_->ray_device().dispatch.get_buffer_address;
         R_ASSERT2(ray_address, "RT-enabled Vulkan device lacks buffer device address procedure");
     }
     const VulkanWindowDevice* device_owner = game_device_ ? &game_device_->window() : nullptr;
     if (!level_.load(*reader, device_, queue_, pool_, memory_, upload_, *textures_, *pass_, error,
             ray_address, device_owner ? device_owner->device_proc() : nullptr,
-            device_owner ? device_owner->physical().properties.limits.maxStorageBufferRange : 0))
+                device_owner ? device_owner->physical().properties.limits.maxStorageBufferRange : 0))
     {
         Msg("! [renderer-vulkan] level.load file=$level$/level failed: %s", error.c_str());
         xrDebug::Fatal(DEBUG_INFO, "Vulkan level load file=$level$/level failed: %s", error.c_str());
@@ -2001,20 +1991,12 @@ void VulkanLevelRender::level_Load(IReader *reader)
     if (ray_address)
     {
         const auto& window = game_device_->window();
-        auto get_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
-            window.instance_proc()(window.instance(), "vkGetPhysicalDeviceProperties2"));
-        if (get_properties)
+        const auto& ray = game_device_->ray_device();
+        if (ray.valid)
         {
-            VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{
-                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-            VkPhysicalDeviceDescriptorIndexingProperties indexing{
-                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
-            VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-            properties.pNext = &acceleration;
-            acceleration.pNext = &indexing;
-            get_properties(window.physical().handle, &properties);
-            auto dispatch = load_acceleration_structure_dispatch(device_, window.device_proc(),
-                window.physical().properties.apiVersion >= VK_API_VERSION_1_2);
+            const auto& acceleration = ray.acceleration;
+            const auto& indexing = ray.indexing;
+            const auto& dispatch = ray.dispatch;
             if (!level_.build_ray_scene(queue_, dispatch, acceleration, error))
                 Msg("! [renderer-vulkan] level ray scene unavailable: %s", error.c_str());
             else if (level_.ray_scene_address())
@@ -2052,7 +2034,7 @@ void VulkanLevelRender::level_Load(IReader *reader)
                 else
                 {
                     bool ready = ray_materials_.initialize(device_, window.device_proc(),
-                        required_slots + alpha_reserve, error);
+                        required_slots + alpha_reserve, error, 0, window.nvrhi_device());
                     for (size_t slot = 0; ready && slot < ray_names.size(); ++slot)
                     {
                         VkImageView view = VK_NULL_HANDLE;
@@ -2071,7 +2053,7 @@ void VulkanLevelRender::level_Load(IReader *reader)
                     }
                     if (ready && window.physical().ray_tracing.ray_query &&
                         !ray_queries_.initialize(device_, window.device_proc(), FrameContext::FramesInFlight,
-                            VK_NULL_HANDLE, ray_materials_, error))
+                            VK_NULL_HANDLE, ray_materials_, error, window.nvrhi_device()))
                         ready = false;
                     if (ready && ray_queries_.ready() && !game_device_->prepare_ray_frames(error))
                         ready = false;
@@ -2086,7 +2068,7 @@ void VulkanLevelRender::level_Load(IReader *reader)
                             pool_slots <= indexing.maxUpdateAfterBindDescriptorsInAllPools;
                         if (diffuse_ready)
                             diffuse_ready = ray_diffuse_materials_.initialize(device_, window.device_proc(),
-                                static_cast<uint32_t>(diffuse_slots + diffuse_reserve), error);
+                                static_cast<uint32_t>(diffuse_slots + diffuse_reserve), error, 0, window.nvrhi_device());
                         for (size_t slot = 0; diffuse_ready && slot < diffuse_names.size(); ++slot)
                         {
                             VkImageView view = VK_NULL_HANDLE;
@@ -2107,7 +2089,7 @@ void VulkanLevelRender::level_Load(IReader *reader)
                         if (diffuse_ready)
                             diffuse_ready = ray_surfaces_.initialize(device_, window.device_proc(),
                                 FrameContext::FramesInFlight, window.physical().properties.limits, indexing,
-                                ray_diffuse_materials_, VK_NULL_HANDLE, error);
+                                ray_diffuse_materials_, VK_NULL_HANDLE, error, window.nvrhi_device());
                         if (diffuse_ready)
                             diffuse_ready = game_device_->prepare_indirect_frames(ray_surfaces_, ray_materials_, error);
                         if (!diffuse_ready)
@@ -2119,10 +2101,10 @@ void VulkanLevelRender::level_Load(IReader *reader)
                         else
                         {
                             game_device_->set_model_ray_preparer([this](GpuModel& model, IKinematics* skeleton,
-                                uint32_t slot, VkCommandBuffer command, const VkTransformMatrixKHR& transform,
+                                const ModelRayKey& key, VkCommandBuffer command, const VkTransformMatrixKHR& transform,
                                 RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices,
                                 bool& updated, std::string& reason) {
-                                return prepare_model_ray_batch(model, skeleton, slot, command, transform, batch, matrices, updated, reason);
+                                return prepare_model_ray_batch(model, skeleton, key, command, transform, batch, matrices, updated, reason);
                             });
                             Msg("[renderer-vulkan] ray diffuse material table ready textures=%zu", diffuse_names.size());
                         }
@@ -2143,13 +2125,33 @@ void VulkanLevelRender::level_Load(IReader *reader)
     }
     if (device_owner && !prepare_visibility_materials(*device_owner, error))
         Msg("! [renderer-vulkan] visibility buffer materials unavailable: %s", error.c_str());
+    if (game_device_)
+        game_device_->set_fog_volumes(load_fog_volumes());
     Lights.Load(*reader);
     Msg("[renderer-vulkan] level.load ready visuals=%zu models=%zu textures=%zu", level_.visual_count(),
         level_.model_count(), textures_->resident_count());
 }
 
+bool VulkanLevelRender::WantsWaterContacts() const
+{
+    return game_device_ && game_device_->waves().enabled();
+}
+
+void VulkanLevelRender::WaterContact(const Fvector& position, float power)
+{
+    if (game_device_)
+        game_device_->waves().contact(position.x, position.y, position.z, power);
+}
+
 void VulkanLevelRender::level_Unload()
 {
+    if (game_device_)
+    {
+        game_device_->set_fog_volumes({});
+        game_device_->waves().reset();
+    }
+    if (textures_)
+        textures_->end_level_requests();
     last_camera_sector_ = IRender_Sector::INVALID_SECTOR_ID;
     interrupt_benchmark("level unloaded");
     Lights.Unload();
@@ -2210,7 +2212,7 @@ bool VulkanLevelRender::prepare_visibility_materials(const VulkanWindowDevice& w
         return false;
     }
     if (!visibility_materials_.initialize(device_, window.device_proc(), static_cast<uint32_t>(names.size()), error,
-            static_cast<uint32_t>(cubes.size())))
+            static_cast<uint32_t>(cubes.size()), window.nvrhi_device()))
         return false;
 
     const bool ready = refresh_visibility_views(error);
@@ -2219,7 +2221,7 @@ bool VulkanLevelRender::prepare_visibility_materials(const VulkanWindowDevice& w
         auto passes = std::make_unique<VisibilityPasses>();
         if (passes->initialize(device_, window.device_proc(), properties.properties.limits,
                 FrameContext::FramesInFlight, static_cast<uint32_t>(level_.visibility_draw_ranges().size()),
-                pass_->pipeline_cache(), visibility_materials_, read_engine_shader, error))
+                pass_->pipeline_cache(), visibility_materials_, read_engine_shader, error, pass_->scene_device()))
         {
             visibility_passes_ = std::move(passes);
             game_device_->set_level_visibility(visibility_passes_.get(), &visibility_materials_);
@@ -2319,30 +2321,23 @@ void VulkanLevelRender::release_ray_materials()
     ray_material_names_.clear();
 }
 
-bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, uint32_t slot,
+bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key,
     VkCommandBuffer command, const VkTransformMatrixKHR& transform, RayGeometryBatch& batch,
     std::vector<TextureMatrixSet>& matrices, bool& recorded_update, std::string& error)
 {
     recorded_update = false;
     if (!model.ray_geometry_enabled()) { error.clear(); return true; }
     if (!game_device_) { error = "model ray device unavailable"; return false; }
-    const auto& window = game_device_->window();
-    const auto get_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
-        window.instance_proc()(window.instance(), "vkGetPhysicalDeviceProperties2"));
-    if (!get_properties) { error = "model ray properties procedure unavailable"; return false; }
-    VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-    VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-    properties.pNext = &acceleration;
-    get_properties(window.physical().handle, &properties);
-    const auto dispatch = load_acceleration_structure_dispatch(device_, window.device_proc(),
-        window.physical().properties.apiVersion >= VK_API_VERSION_1_2);
+    const auto& ray = game_device_->ray_device();
+    if (!ray.valid) { error = "model ray properties unavailable"; return false; }
+    const auto& dispatch = ray.dispatch;
+    const auto& acceleration = ray.acceleration;
     VkDeviceAddress address = 0;
     const std::vector<RayModelGeometry>* geometry = nullptr;
     if (skeleton)
     {
-        if (!model.prepare_skinned_ray_blas(slot, command, *skeleton, dispatch, acceleration,
-                address, geometry, recorded_update, error)) return false;
+        if (!model.prepare_skinned_ray_blas(key.slot, command, *skeleton, dispatch, acceleration,
+                address, geometry, recorded_update, error, &key)) return false;
     }
     else
     {
@@ -2355,6 +2350,8 @@ bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* sk
     if (!acquire_model_ray_materials(*geometry, slots, error) ||
         !make_model_ray_batch(address, transform, *geometry, slots, batch, error))
         return false;
+    batch.external_owner = model.ray_owner(skeleton, key.slot);
+    if (!batch.external_owner) { error = "model BLAS owner unavailable"; return false; }
     matrices.clear();
     for (const auto& mesh : *geometry) matrices.push_back(mesh.texture_matrices);
     return true;
@@ -2564,6 +2561,12 @@ IRenderVisual *VulkanLevelRender::model_CreateParticles(pcstr name)
     std::string error;
     if (game_device_ && gpu_particle_emitters_)
         game_device_->set_gpu_particle_catalog(particle_catalog_);
+    const auto report_cpu_fallback = [&] {
+        const std::string context = "particle='" + std::string(name) + "' stage=GPU mirror reason=" +
+            error + ", using CPU simulation";
+        if (resource_failures_.record(context))
+            Msg("! [renderer-vulkan] %s", context.c_str());
+    };
     if (const auto *def = particle_catalog_->effect(name))
     {
         auto visual = std::make_unique<VulkanParticleEffect>(particle_catalog_, *def);
@@ -2572,7 +2575,7 @@ IRenderVisual *VulkanLevelRender::model_CreateParticles(pcstr name)
             return unavailable_particle(error.c_str());
         }
         if (gpu_particle_emitters_ && !visual->attach_gpu_emitter(*gpu_particle_emitters_, error))
-            Msg("! [renderer-vulkan] GPU particle mirror '%s' unavailable: %s", def->name.c_str(), error.c_str());
+            report_cpu_fallback();
         IRenderVisual *result = visual.get();
         particle_effects_.emplace(result, std::move(visual));
         return result;
@@ -2585,7 +2588,7 @@ IRenderVisual *VulkanLevelRender::model_CreateParticles(pcstr name)
             return unavailable_particle(error.c_str());
         }
         if (gpu_particle_emitters_ && !visual->attach_gpu_emitters(*gpu_particle_emitters_, error))
-            Msg("! [renderer-vulkan] GPU particle group mirror '%s' unavailable: %s", def->name.c_str(), error.c_str());
+            report_cpu_fallback();
         IRenderVisual *result = visual.get();
         particle_groups_.emplace(result, std::move(visual));
         return result;
@@ -2684,10 +2687,7 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
             PFN_vkGetBufferDeviceAddress ray_address = nullptr;
             if (game_device_ && game_device_->window().ray_tracing_enabled())
             {
-                const auto& window = game_device_->window();
-                const char* name = window.physical().properties.apiVersion >= VK_API_VERSION_1_2 ?
-                    "vkGetBufferDeviceAddress" : "vkGetBufferDeviceAddressKHR";
-                ray_address = reinterpret_cast<PFN_vkGetBufferDeviceAddress>(window.device_proc()(device_, name));
+                ray_address = game_device_->ray_device().dispatch.get_buffer_address;
             }
             bool loaded;
             if (decoded_skinned_mesh)
@@ -2976,7 +2976,7 @@ void VulkanLevelRender::queue_visual(IRenderable *root, IRenderVisual *visual, F
     const float radius =
         (model ? model->visibility().sphere.R : level_.visual_node(static_cast<size_t>(visual_index))->bounds[9]) *
         scale;
-    const float lod = lod_for_distance(radius, sort_distance);
+    const float lod = lod_for_distance(radius, sort_distance, shadow_only ? DefaultGeometryLod : geometry_lod_scale);
     const VkExtent2D scene_extent = game_device_->window().frame().extent();
     const float detail_scale = screen_detail_scale(scene_extent, Device.fFOV);
     const float ssa = screen_space_area(radius, sort_distance);
@@ -3035,7 +3035,7 @@ void VulkanLevelRender::queue_visual(IRenderable *root, IRenderVisual *visual, F
             }
             if (node.has_gpu())
                 game_device_->queue_model(node.gpu(), skeleton, transform, hud, sort_distance, model_owner, lod, &world,
-                                          hemi_faces, shadow_only, &node.visibility().sphere, 1.f, casts_shadow);
+                                          hemi_faces, shadow_only, &node.visibility().sphere, 1.f, casts_shadow, hud);
             for (const auto &child : node.children())
                 submit(*child, skeleton);
             if (!shadow_only && !node.linked().empty())

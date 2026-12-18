@@ -6,6 +6,8 @@ layout(set = 0, binding = 2) uniform sampler2D dynamic_occluder_mask;
 layout(push_constant) uniform BuildOptions
 {
     uint reject_dynamic_occluders;
+    uint exclusion_count;
+    uvec4 exclusions[7];
 } options;
 
 float reduce_source(ivec2 dst, ivec2 size)
@@ -24,6 +26,14 @@ float reduce_source(ivec2 dst, ivec2 size)
     ivec2 end = min(base + ivec2(2) + ivec2(
         dst.x == size.x - 1 && (source_size.x & 1) != 0,
         dst.y == size.y - 1 && (source_size.y & 1) != 0), source_size);
+    // A single untrusted source pixel invalidates the entire reduction cell.
+    // The pair variant also calls this function for the odd workgroup halo.
+    for (uint i = 0u; i < options.exclusion_count; ++i)
+    {
+        uvec4 rect = options.exclusions[i];
+        if (all(lessThan(uvec2(base), rect.zw)) && all(lessThan(rect.xy, uvec2(end))))
+            return 1.0;
+    }
     for (int y = base.y; y < end.y; ++y)
         for (int x = base.x; x < end.x; ++x)
         {

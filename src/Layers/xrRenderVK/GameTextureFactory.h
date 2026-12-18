@@ -2,6 +2,8 @@
 
 #include "DeferredPass.h"
 #include "EngineTextureSource.h"
+#include "MaterialTextureRequests.h"
+#include "DdsDecodeWorker.h"
 #include "ShaderMaterialLibrary.h"
 #include "ModelTessellation.h"
 
@@ -11,12 +13,19 @@
 namespace xray::render::vulkan
 {
 class ScenePass;
+struct PhysicalDevice;
 
 // The same engine VFS DDS becomes a sampled material or UI descriptor. The
 // caller waits for all in-flight frames before destroying the factory/passes.
 class GameTextureFactory
 {
   public:
+    void prefetch_visible_mips(uint32_t frame, const PhysicalDevice& physical);
+    bool publish_visible_mips(FrameContext& frames, DeferredPass& pass,
+        const std::function<void(VkImageView, VkImageView)>& update_tables, std::string& error);
+    void report_mip_demand(uint32_t frame) const;
+    void pin_material(VkDescriptorSet set);
+    void visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed = false);
     struct DetailMetadata
     {
         std::string texture;
@@ -54,6 +63,8 @@ class GameTextureFactory
                     const VkPhysicalDeviceProperties &properties, float requested_anisotropy,
                     const TextureUploadDispatch &dispatch, PFN_vkCreateSampler create_sampler,
                     PFN_vkDestroySampler destroy_sampler, PFN_vkDeviceWaitIdle wait_idle, std::string &error);
+    void begin_level_requests(const MaterialTextureRequests& requests);
+    void end_level_requests();
     bool material(const std::string &texture_list, DeferredPass &pass, VkDescriptorSet &result, std::string &error,
                   bool clamp = false, bool preserve_resolution = false);
     bool lightmapped_material(const std::string &diffuse, const std::string &lightmap, DeferredPass &pass,
@@ -93,12 +104,15 @@ class GameTextureFactory
                           uint32_t height, std::string &error);
     // Weather textures are leased independently of material/UI descriptor sets.
     // Cubemaps retain their cube image view for sky sampling.
+    bool forward_projection(const std::vector<std::string>& names, VkImageView& view, std::string& error);
     bool projection_texture(const std::string &name, VkImageView &view, std::string &error, bool force_linear = false);
     uint64_t asset_generation() const { return asset_generation_; }
     float sampler_mip_bias() const { return active_mip_bias_; }
     bool environment(const std::string &name, VkImageView &view, std::string &error);
     bool neutral_environment(VkImageView& view, std::string& error);
     bool image_shape(VkImageView view, ShaderImageShape& shape) const;
+    VkResult prepare_weather(const std::array<VkImageView, 6>& views,
+        std::array<ShaderImageShape, 6>& shapes, std::string& error);
     void release_environment(VkImageView view);
     VkSampler sampler() const
     {
@@ -112,6 +126,11 @@ class GameTextureFactory
     void release_ui(VkDescriptorSet set, ScenePass &pass);
     bool retain_ui(VkDescriptorSet set, ScenePass &pass);
     bool finish_uploads();
+    VkResult prepare_reads(VkQueue compute)
+    {
+        return prepare_texture_reads(device_, pool_, dispatch_, pending_, queue_, compute);
+    }
+    void track_material_reads(DeferredPass& pass) { pass.track_uploads(&pending_); }
     size_t pending_upload_count() const { return pending_.size(); }
     void retire_completed_uploads();
     void set_retirement_safe(bool value)
@@ -162,6 +181,7 @@ class GameTextureFactory
   private:
     bool retirement_safe_{};
     bool retirement_idle() const;
+    void rebind_surface_materials();
     std::unordered_map<std::string, HeightField> height_fields_;
     struct CachedMetadata
     {
@@ -173,6 +193,8 @@ class GameTextureFactory
     struct Asset
     {
         UploadedTexture texture;
+        MipDemand demand;
+        uint32_t failed_mip{UINT32_MAX};
         std::string cache_key;
         std::string source_path;
         std::string quality_name;
@@ -199,6 +221,23 @@ class GameTextureFactory
         DeferredPass *material_pass{};
         ScenePass *ui_pass{};
     };
+    // A single outstanding read and copy bounds staging pressure. Never
+    // retain pointers to assets across background work or cache eviction.
+    struct MipTransfer
+    {
+        std::string key;
+        uint64_t generation{};
+        uint32_t first{};
+        UploadedTexture candidate;
+        VkExtent2D extent{};
+        bool ready{};
+    };
+    MipTransfer mip_transfer_;
+    std::unique_ptr<DdsDecodeWorker> mip_decoder_;
+    Asset* mip_wanted_{};
+    uint32_t mip_frame_{};
+    Asset* trim_candidate(uint32_t frame, const PhysicalDevice& physical);
+    void discard_mip_transfer();
     struct LightmappedMaterial
     {
         VkDescriptorSet set{};
@@ -220,6 +259,8 @@ class GameTextureFactory
     };
     bool load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution = false,
               bool force_linear = false);
+    void request(const UploadedTexture& texture, TextureConsumer consumer,
+        VkPipelineStageFlags stages, bool required = true);
     void evict_if_unused(const std::string &name);
     VkDevice device_{};
     VkQueue queue_{};
@@ -234,6 +275,12 @@ class GameTextureFactory
     uint64_t asset_generation_{};
     int active_texture_lod_{};
     unsigned active_quality_preset_{};
+    void prefetch_next();
+    LevelTextureSources level_sources_;
+    std::unique_ptr<DdsDecodeWorker> decoder_;
+    size_t next_source_{};
+    int planned_lod_{};
+    unsigned planned_quality_{};
     TextureUploadDispatch dispatch_{};
     PFN_vkCreateSampler create_sampler_{};
     PFN_vkDestroySampler destroy_sampler_{};
@@ -244,6 +291,9 @@ class GameTextureFactory
     ImageStateTracker states_;
     std::vector<PendingTextureUpload> pending_;
     TextureStagingCache staging_cache_;
+    struct MipBinding { Asset* asset; MipRole role; };
+    std::unordered_map<VkDescriptorSet, std::vector<MipBinding>> mip_bindings_;
+    void track_material(const TerrainMaterial& material);
     std::unordered_map<std::string, Asset> assets_;
     std::unordered_map<VkDescriptorSet, Asset *> ui_assets_;
     std::unordered_map<VkDescriptorSet, Asset *> dynamic_ui_assets_;

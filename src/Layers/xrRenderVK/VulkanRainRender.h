@@ -37,11 +37,11 @@ private:
     Fsphere drop_bounds_{{0.f, 0.f, 0.f}, .6f};
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
     std::vector<RainVertex> vertices_;
-    BufferResource vertex_attributes_;
     VkDescriptorSet material_{};
     DetailPrototype splash_;
     VkDescriptorSet splash_material_{};
     uint32_t streak_count_{}, impact_count_{};
+    float tint_[4]{};
     bool splash_loaded_{};
     float mvp_[16]{};
 };

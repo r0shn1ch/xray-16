@@ -114,8 +114,8 @@ public:
         const SkyProbeReducePass::ShaderSource& source, std::string& error)
     {
         slots_.clear();
-        if (!query_.initialize(device, get, slots, cache, textures, error) ||
-            !reduce_.initialize(device, get, limits, slots, cache, source, error))
+        if (!query_.initialize(device, get, slots, cache, textures, error, dispatch.nvrhi_device) ||
+            !reduce_.initialize(device, get, limits, slots, cache, source, error, dispatch.nvrhi_device))
             return false;
 
         constexpr auto input_bytes = ProbesPerSlice * 6 * SkyProbeRaysPerFace * sizeof(RayQueryInput);

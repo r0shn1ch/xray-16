@@ -134,6 +134,17 @@ int main()
         FrameImageGraph::BufferResource second_buffer;
         assert(virtual_graph.declare_buffer(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, second_buffer, error));
         assert(virtual_graph.write_buffer(write, second_buffer, BufferUse::ComputeWrite, second_buffer, error));
+        FrameImageGraph::ResourceLifetimes inventory;
+        assert(virtual_graph.retain(second_buffer, FrameImageGraph::Retention::ExternalDescriptor));
+        assert(virtual_graph.compile_resource_lifetimes(inventory, error, [](VkImage native, const VkImageCreateInfo& desc) {
+            assert(!native && desc.extent.width == 4);
+            return VkDeviceSize(256);
+        }));
+        const auto& target = inventory.images[image.index];
+        assert(target.first_write == 0 && target.last_read == 1 && target.bytes == 256 && !target.imported);
+        assert(inventory.buffers[buffer.index].bytes == 64 && inventory.buffers[buffer.index].queues == 1);
+        assert(inventory.buffers[second_buffer.index].external_descriptor);
+        assert(inventory.buffers[second_buffer.index].last_read == xray::render::framegraph::INVALID_INDEX);
         std::weak_ptr<int> staged_buffer;
         unsigned attempts = 0;
         const auto allocate = [&](const FrameImageGraph::BufferDescription& description,
@@ -297,6 +308,194 @@ int main()
     FrameImageGraph::Resource initial;
     assert(graph.import_image(image, range, initial, error));
     {
+        FrameImageGraph reuse;
+        const auto first = reuse.add_pass("first owner", [] {});
+        const auto middle = reuse.add_pass("read first and fill second", [] {});
+        const auto last = reuse.add_pass("last owner", [] {});
+        assert(reuse.depends_on(last, middle, error));
+        FrameImageGraph::BufferResource buffers[5];
+        FrameImageGraph::Resource images[5];
+        VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        info.imageType = VK_IMAGE_TYPE_2D;
+        info.format = VK_FORMAT_R8_UNORM;
+        info.extent = {8, 8, 1};
+        info.mipLevels = info.arrayLayers = 1;
+        info.samples = VK_SAMPLE_COUNT_1_BIT;
+        info.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+        // Declare the last owner first to exercise non-monotonic resource indices.
+        for (int i = 4; i >= 0; --i)
+        {
+            auto& b = buffers[i];
+            auto& t = images[i];
+            const auto pass = i == 0 ? first : i == 1 ? middle : last;
+            auto desc = info;
+            if (i == 2) desc.format = VK_FORMAT_R8_UINT;
+            assert(reuse.declare_buffer(i == 2 ? 128 : 64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, b, error));
+            assert(reuse.declare_image(desc, VK_IMAGE_ASPECT_COLOR_BIT, t, error));
+            assert(reuse.allow_reuse(b) && reuse.allow_reuse(t));
+            if (i == 3)
+            {
+                assert(reuse.retain(b, FrameImageGraph::Retention::ExternalDescriptor));
+                assert(reuse.retain(t, FrameImageGraph::Retention::History));
+            }
+            assert(reuse.write_buffer(pass, b, BufferUse::ComputeWrite, b, error));
+            assert(reuse.write(pass, t, ImageUse::StorageWrite, t, error));
+        }
+        assert(reuse.read_buffer(middle, buffers[0], BufferUse::ComputeRead, error));
+        assert(reuse.read(middle, images[0], ImageUse::StorageRead, error));
+        FrameImageGraph::ResourceLifetimes plan;
+        assert(reuse.compile_resource_lifetimes(plan, error));
+        for (int i = 0; i < 5; ++i)
+        {
+            const int owner = i == 4 ? 0 : i;
+            assert(plan.buffers[buffers[i].index].slot == buffers[owner].index);
+            assert(plan.images[images[i].index].slot == images[owner].index);
+        }
+    }
+    {
+        FrameImageGraph reuse;
+        FrameImageGraph::BufferResource a, b;
+        const auto next = reuse.add_pass("overwrite", [] {});
+        const auto fill = reuse.add_pass("initialize", [] {});
+        const auto read = reuse.add_pass("consume", [] {});
+        assert(reuse.depends_on(next, read, error));
+        for (auto* buffer : {&b, &a})
+        {
+            assert(reuse.declare_buffer(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, *buffer, error));
+            assert(reuse.allow_reuse(*buffer));
+        }
+        assert(reuse.write_buffer(fill, a, BufferUse::ComputeWrite, a, error));
+        assert(reuse.read_buffer(read, a, BufferUse::ComputeRead, error));
+        assert(reuse.write_buffer(next, b, BufferUse::ComputeWrite, b, error));
+        unsigned calls = 0;
+        assert(reuse.materialize_buffers([&](const auto&, auto& output, auto&) {
+            output.handle = reinterpret_cast<VkBuffer>(uintptr_t(400 + ++calls));
+            output.owner = std::make_shared<int>(0);
+            return true;
+        }, error));
+        assert(calls == 1 && reuse.buffer_handle(a) == reuse.buffer_handle(b));
+        assert(!reuse.retain(b, FrameImageGraph::Retention::History));
+        assert(!reuse.read_buffer(next, a, BufferUse::ComputeRead, error));
+        const auto before = buffer_barriers.size();
+        assert(reuse.execute(command, states, {capture}, error));
+        assert(buffer_barriers.size() == before + 3);
+        assert(buffer_barriers.back().srcAccessMask == (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT) &&
+            buffer_barriers.back().dstAccessMask == VK_ACCESS_SHADER_WRITE_BIT);
+        buffer_barriers.resize(before);
+        buffer_stages.resize(before);
+    }
+    {
+        FrameImageGraph reuse;
+        FrameImageGraph::Resource a, b;
+        VkImageCreateInfo desc{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        desc.imageType = VK_IMAGE_TYPE_2D;
+        desc.format = VK_FORMAT_R8_UNORM;
+        desc.extent = {8, 8, 1};
+        desc.mipLevels = desc.arrayLayers = 1;
+        desc.samples = VK_SAMPLE_COUNT_1_BIT;
+        desc.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        const auto next = reuse.add_pass("clear attachment", [] {});
+        const auto fill = reuse.add_pass("upload", [] {});
+        const auto read = reuse.add_pass("sample", [] {});
+        assert(reuse.depends_on(next, read, error));
+        for (auto* resource : {&b, &a})
+        {
+            assert(reuse.declare_image(desc, VK_IMAGE_ASPECT_COLOR_BIT, *resource, error));
+            assert(reuse.allow_reuse(*resource));
+        }
+        assert(reuse.write(fill, a, ImageUse::TransferDestination, a, error));
+        assert(reuse.read(read, a, ImageUse::Sampled, error));
+        assert(reuse.write_render_pass(next, b, ImageUse::ColorAttachment, ImageUse::Sampled, b, error, ImageUse::Undefined));
+        unsigned calls = 0;
+        assert(reuse.materialize_images([&](const auto&, const auto&, auto& output, auto&) {
+            output.handle = reinterpret_cast<VkImage>(uintptr_t(500 + ++calls));
+            output.view = reinterpret_cast<VkImageView>(uintptr_t(600 + calls));
+            output.owner = std::make_shared<int>(0);
+            return true;
+        }, error));
+        assert(calls == 1 && reuse.image_handle(a) == reuse.image_handle(b) && reuse.image_view(a) == reuse.image_view(b));
+        assert(!reuse.retain(b, FrameImageGraph::Retention::History));
+        const auto before = barriers.size();
+        assert(reuse.execute(command, states, {capture}, error));
+        assert(barriers.size() == before + 3);
+        assert(barriers.back().oldLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+            barriers.back().newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+            (barriers.back().dstAccessMask & VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT));
+        barriers.resize(before);
+    }
+    {
+        using Queue = FrameSubmissionGraph::Queue;
+        for (int scenario = 0; scenario < 3; ++scenario)
+        {
+            FrameImageGraph g;
+            FrameImageGraph::Resource a, b;
+            FrameImageGraph::BufferResource x, y;
+            VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            info.imageType = VK_IMAGE_TYPE_2D;
+            info.format = VK_FORMAT_R8_UNORM;
+            info.extent = {4, 4, 1};
+            info.samples = VK_SAMPLE_COUNT_1_BIT;
+            info.mipLevels = info.arrayLayers = 1;
+            info.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+            for (auto* image : {&a, &b})
+            {
+                assert(g.declare_image(info, VK_IMAGE_ASPECT_COLOR_BIT, *image, error));
+                assert(g.allow_reuse(*image));
+            }
+            for (auto* buffer : {&x, &y})
+            {
+                assert(g.declare_buffer(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, *buffer, error));
+                assert(g.allow_reuse(*buffer));
+            }
+            const auto start = g.add_pass("first", Queue::Graphics, [] {});
+            const auto consume = g.add_pass("last reader", Queue::Graphics, [] {});
+            const auto bridge = g.add_pass("dependency", Queue::Copy, [] {});
+            const auto next = g.add_pass("second", Queue::Compute, [] {});
+            assert(g.write(start, a, ImageUse::StorageWrite, a, error));
+            assert(g.write_buffer(start, x, BufferUse::ComputeWrite, x, error));
+            assert(g.read(consume, a, ImageUse::StorageRead, error));
+            assert(g.read_buffer(consume, x, BufferUse::ComputeRead, error));
+            assert(g.write(next, b, ImageUse::StorageWrite, b, error));
+            assert(g.write_buffer(next, y, BufferUse::ComputeWrite, y, error));
+            if (scenario)
+            {
+                assert(g.depends_on(bridge, scenario == 1 ? start : consume, error));
+                assert(g.depends_on(next, bridge, error));
+            }
+            unsigned images = 0, buffers = 0;
+            assert(g.materialize_resources([&](const auto&, auto& out, auto&) {
+                out.handle = reinterpret_cast<VkBuffer>(uintptr_t(700 + ++buffers));
+                out.owner = std::make_shared<int>(0);
+                return true;
+            }, [&](const auto&, const auto&, auto& out, auto&) {
+                out.handle = reinterpret_cast<VkImage>(uintptr_t(800 + ++images));
+                out.owner = std::make_shared<int>(0);
+                return true;
+            }, error));
+            assert(images == (scenario == 2 ? 1u : 2u) && buffers == images);
+            FrameImageGraph::ResourceLifetimes bound;
+            assert(g.compile_resource_lifetimes(bound, error));
+            assert((bound.images[a.index].slot == bound.images[b.index].slot) == (scenario == 2));
+            assert((bound.buffers[x.index].slot == bound.buffers[y.index].slot) == (scenario == 2));
+            FrameSubmissionGraph submissions;
+            std::vector<FrameImageGraph::QueueGroup> groups;
+            std::vector<FrameSubmissionGraph::Pass> mapping;
+            assert(g.generate_submission_groups(submissions, [](Queue q) { return uint32_t(q); },
+                groups, mapping, error));
+            assert(groups.front().ownership_releases.size() == (scenario == 2 ? 2u : 0u));
+            assert(groups.back().ownership_acquires.size() == groups.front().ownership_releases.size());
+            FrameImageGraph::ExecutionState execution;
+            assert(g.begin_execution(execution, error));
+            ImageStateTracker tracker;
+            for (const auto& group : groups)
+                assert(g.execute_group(group, command, tracker, execution, {capture}, error,
+                    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_COMPUTE_BIT, true));
+        }
+        barriers.clear();
+        buffer_barriers.clear();
+        buffer_stages.clear();
+    }
+    {
         FrameImageGraph lifetime_graph;
         FrameImageGraph::Resource used, written, unused;
         const auto unused_image = reinterpret_cast<VkImage>(uintptr_t(3));
@@ -307,7 +506,12 @@ int main()
         assert(lifetime_graph.write(write, used, ImageUse::StorageWrite, written, error));
         assert(lifetime_graph.read(read, written, ImageUse::Sampled, error));
         FrameImageGraph::ResourceLifetimes lifetimes;
+        assert(lifetime_graph.retain(used, FrameImageGraph::Retention::History));
+        assert(!lifetime_graph.retain(initial, FrameImageGraph::Retention::History));
         assert(lifetime_graph.compile_resource_lifetimes(lifetimes, error));
+        assert(lifetimes.images[used.index].imported && lifetimes.images[used.index].history);
+        assert(lifetimes.images[used.index].queues == 3 && lifetimes.images[used.index].first_write == 0 &&
+            lifetimes.images[used.index].last_read == 1);
         assert((lifetimes.pass_order == std::vector<FrameImageGraph::Pass>{write, read}));
         assert(lifetimes.images[used.index].first_use == 0 && lifetimes.images[used.index].last_use == 1);
         assert(lifetimes.images[unused.index].first_use == xray::render::framegraph::INVALID_INDEX);

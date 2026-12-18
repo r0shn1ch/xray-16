@@ -1,5 +1,6 @@
 #include "GameShaderResources.h"
 #include "DeferredPass.h"
+#include "VertexInputLocations.h"
 #include "GameShaderInterface.h"
 
 #include <algorithm>
@@ -92,7 +93,7 @@ uint64_t hash_specializations(const std::array<const VkSpecializationInfo*, 5>& 
     return any ? hash : 0;
 }
 
-uint64_t hash_shader_resources(const std::array<const GameShaderResource*, 5>& resources)
+uint64_t hash_shader_resources(const std::array<const GameShaderResource*, 6>& resources)
 {
     uint64_t hash = 14695981039346656037ull;
     const auto append = [&hash](const void* data, size_t size) {
@@ -235,7 +236,37 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
     const uint64_t shader_variant_hash = hash_shader_defines(variant_defines);
     if (variant_hash)
         *variant_hash = shader_variant_hash;
-    GameShaderResource *vs = nullptr, *ps = nullptr;
+    // Keep material lookup and recipe keys independent of the frame layout.
+    const std::string material_pixel = pixel;
+    GameShaderResource *vs = nullptr, *ps = nullptr, *depth = nullptr;
+    if (pass.forward_only() && !hud && mode == SurfaceMode::Transparent)
+    {
+        const auto candidate = pixel.substr(0, pixel.size() - 3) + "_forward_lit.ps";
+        if (has_manifest_variant(candidate, GameShaderStage::Pixel, "main"))
+        {
+            pixel = candidate;
+            stages.direct_transparent = true;
+        }
+    }
+    else if (pass.forward_only() && !hud && mode != SurfaceMode::Transparent &&
+        pixel != "vk\\level_laemb_multiply.ps")
+    {
+        const auto stem = pixel.substr(0, pixel.size() - 3);
+        std::string depth_name = stem + "_depth.ps";
+        if (stem == "vk\\object_opaque" || stem == "vk\\skinned_opaque" ||
+            stem == "vk\\object_cutout" || stem == "vk\\skinned_cutout")
+        {
+            const std::string prefix = skinned ? "vk\\skinned_forward" : "vk\\object_forward";
+            pixel = prefix + stem.substr(stem.rfind('_')) + ".ps";
+            depth_name = prefix + "_depth.ps";
+        }
+        else
+            pixel = stem + "_direct.ps";
+        if (mode == SurfaceMode::AlphaTest &&
+            !shader(depth_name, GameShaderStage::Pixel, "main", 0, depth, error,
+                nullptr, 0, false, pixel_defines))
+            return false;
+    }
     if (!shader(vertex, GameShaderStage::Vertex, "main", 0, vs, error,
                 nullptr, 0, false, vertex_defines) ||
         !shader(pixel, GameShaderStage::Pixel, "main", 0, ps, error,
@@ -277,18 +308,20 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
         GameShaderResource** resource;
         const std::vector<ShaderSpecializationValue>* specialization_values;
     };
-    const std::array<StageInterface, 5> interfaces{{
+    const std::array<StageInterface, 6> interfaces{{
         {&vs, &vertex_values}, {&hs, &hull_values}, {&ds, &domain_values},
-        {&gs, &geometry_values}, {&ps, &pixel_values}}};
+        {&gs, &geometry_values}, {&ps, &pixel_values}, {&depth, &pixel_values}}};
     std::array<bool, SurfaceMaterialTextureCount> material_bindings_seen{};
     std::array<bool, 6> weather_bindings_seen{};
     const uint32_t weather_set_index = skinned ? 3u : 2u;
     const bool allow_weather_arrays = mode == SurfaceMode::Transparent && !hud;
+    const bool direct_surface = stages.direct_transparent ||
+        (pass.forward_only() && !hud && mode != SurfaceMode::Transparent);
     for (const StageInterface& stage_interface : interfaces)
     {
         GameShaderResource* resource = *stage_interface.resource;
         if (!resource || validate_game_shader_interface(resource->reflection,
-                skinned, *stage_interface.specialization_values, error, allow_weather_arrays))
+                skinned, *stage_interface.specialization_values, error, allow_weather_arrays, direct_surface))
             continue;
 
         const std::string precompiled_interface_error = error;
@@ -312,7 +345,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
                 runtime_error, runtime_source, resource->runtime_source.size(), true,
                 resource->runtime_defines) && runtime_resource &&
             validate_game_shader_interface(runtime_resource->reflection, skinned,
-                *stage_interface.specialization_values, runtime_error, allow_weather_arrays))
+                *stage_interface.specialization_values, runtime_error, allow_weather_arrays, direct_surface))
         {
             *stage_interface.resource = runtime_resource;
             continue;
@@ -338,7 +371,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
                 descriptor.kind == ShaderResourceKind::CombinedImageSampler;
             const bool weather = descriptor.set == weather_set_index &&
                 descriptor.kind == ShaderResourceKind::CombinedImageSampler;
-            if (!material && !weather)
+            if ((!material && !weather) || (direct_surface && weather && (descriptor.binding == 7 || (descriptor.binding >= 9 && descriptor.binding <= 11))))
                 continue;
             const uint32_t binding_limit = material ? SurfaceMaterialTextureCount : 6u;
             if (descriptor.binding >= binding_limit)
@@ -405,10 +438,20 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
             }
         }
     }
-    stages.shader_fingerprint = hash_shader_resources({vs, hs, ds, gs, ps});
+    if (pass.compact_materials())
+    {
+        for (size_t i = 0; i < material_bindings_seen.size(); ++i)
+            if (!material_bindings_seen[i])
+                stages.material_descriptor_counts[i] = 0;
+        for (size_t i = 0; i < weather_bindings_seen.size(); ++i)
+            if (!weather_bindings_seen[i])
+                stages.weather_descriptor_counts[i] = 0;
+    }
+    stages.shader_fingerprint = hash_shader_resources({vs, hs, ds, gs, ps, depth});
     stages.hull = hs ? hs->module.handle() : VK_NULL_HANDLE;
     stages.domain = ds ? ds->module.handle() : VK_NULL_HANDLE;
     stages.geometry = gs ? gs->module.handle() : VK_NULL_HANDLE;
+    stages.vertex_locations = vertex_inputs::declared(vs->reflection);
     const GameShaderResource* previous = vs;
     for (const GameShaderResource* next : {hs, ds, gs, ps})
     {
@@ -421,17 +464,38 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
         }
         previous = next;
     }
-    if (!pass.create_game_pipeline(vs->name, ps->name, vs->module.handle(), ps->module.handle(),
+    if (depth && !validate_shader_stage_link((gs ? gs : ds ? ds : vs)->reflection, depth->reflection, error))
+        return false;
+    const auto draw_module = [&](GameShaderResource* resource, VkShaderModule& module) {
+        if (!resource)
+            return true;
+        module = resource->module.handle();
+        if (resource->draw_code.empty())
+            return true;
+        auto& adapted = resource->uniform_modules[skinned ? 1 : 0];
+        auto dispatch = dispatch_;
+        dispatch.draw_uniform_set = skinned ? 2 : 1;
+        if (!adapted.handle() && !adapted.initialize_bytes(device_, dispatch, resource->draw_code.data(),
+                resource->draw_code.size(), error))
+            return false;
+        module = adapted.handle();
+        return true;
+    };
+    VkShaderModule vertex_module{}, fragment_module{};
+    if (!draw_module(vs, vertex_module) || !draw_module(ps, fragment_module) || !draw_module(hs, stages.hull) ||
+        !draw_module(ds, stages.domain) || !draw_module(gs, stages.geometry) || !draw_module(depth, stages.depth_fragment))
+        return false;
+    if (!pass.create_game_pipeline(vs->name, material_pixel, vertex_module, fragment_module,
             mode, hud, error, skinned, stages))
         return false;
     std::string key = vs->name;
     key.push_back('\0');
-    key += ps->name;
+    key += material_pixel;
     key.push_back('\0');
     key += std::to_string(stages.shader_variant_hash);
     if (pipeline_recipes_.find(key) == pipeline_recipes_.end())
     {
-        PipelineRecipe recipe{vs->name, ps->name, vs->module.handle(), ps->module.handle(), mode, hud, skinned, stages};
+        PipelineRecipe recipe{vs->name, material_pixel, vertex_module, fragment_module, mode, hud, skinned, stages};
         const VkSpecializationInfo** fields[]{&recipe.stages.vertex_specialization, &recipe.stages.hull_specialization,
             &recipe.stages.domain_specialization, &recipe.stages.geometry_specialization, &recipe.stages.fragment_specialization};
         for (size_t stage = 0; stage < recipe.specialization.size(); ++stage)
@@ -445,15 +509,23 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
             const auto* bytes = static_cast<const uint8_t*>(info->pData);
             data.bytes.assign(bytes, bytes + info->dataSize);
         }
+        recipe.defines = defines;
+        recipe.direct = pass.forward_only();
         pipeline_recipes_.emplace(std::move(key), std::move(recipe));
     }
     return true;
 }
 
-bool GameShaderResources::rebuild_pipelines(DeferredPass& pass, std::string& error) const
+bool GameShaderResources::rebuild_pipelines(DeferredPass& pass, std::string& error)
 {
     pass.begin_game_pipeline_reload();
-    for (const auto& entry : pipeline_recipes_)
+    // A render path switch changes the fragment interfaces. Retain the old
+    // recipes until the full replacement has succeeded.
+    decltype(pipeline_recipes_) previous;
+    if (!pipeline_recipes_.empty() && pipeline_recipes_.begin()->second.direct != pass.forward_only())
+        previous.swap(pipeline_recipes_);
+    const bool switching = !previous.empty();
+    for (const auto& entry : switching ? previous : pipeline_recipes_)
     {
         const auto& recipe = entry.second;
         auto stages = recipe.stages;
@@ -469,9 +541,16 @@ bool GameShaderResources::rebuild_pipelines(DeferredPass& pass, std::string& err
                 data.bytes.size(), data.bytes.data()};
             *fields[stage] = &info[stage];
         }
-        if (!pass.create_game_pipeline(recipe.vertex_name, recipe.fragment_name, recipe.vertex, recipe.fragment,
-                recipe.mode, recipe.hud, error, recipe.skinned, stages))
+        const bool ready = switching ?
+            pipeline(pass, recipe.vertex_name, recipe.fragment_name, recipe.mode, recipe.hud, recipe.skinned,
+                error, stages.hull_name, stages.domain_name, stages.geometry_name, stages.vertex_specialization,
+                stages.hull_specialization, stages.domain_specialization, stages.geometry_specialization,
+                stages.fragment_specialization, recipe.defines) :
+            pass.create_game_pipeline(recipe.vertex_name, recipe.fragment_name, recipe.vertex, recipe.fragment,
+                recipe.mode, recipe.hud, error, recipe.skinned, stages);
+        if (!ready)
         {
+            if (switching) previous.swap(pipeline_recipes_);
             pass.abort_game_pipeline_reload();
             return false;
         }

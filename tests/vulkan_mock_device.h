@@ -32,6 +32,7 @@ VkDeviceSize bound_index_offset{};
 VkIndexType bound_index_type{};
 std::vector<IndexedDraw> indexed_draws;
 std::array<float, 28> last_texture_rows{};
+std::array<float, 8> last_shadow_rows{};
 std::unordered_map<VkBuffer, VkDeviceSize> buffers;
 std::unordered_map<VkBuffer, VkBufferUsageFlags> buffer_usages;
 std::unordered_map<VkDeviceMemory, std::vector<uint8_t>> allocations;
@@ -127,6 +128,8 @@ void VKAPI_PTR bind_indices(VkCommandBuffer, VkBuffer b, VkDeviceSize offset, Vk
 void VKAPI_PTR push(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint32_t offset, uint32_t size, const void *data)
 {
     assert(size && data);
+    if (offset == 80 && size == sizeof(last_shadow_rows))
+        std::memcpy(last_shadow_rows.data(), data, size);
     if (offset == 128 && size == sizeof(last_texture_rows))
         std::memcpy(last_texture_rows.data(), data, size);
 }

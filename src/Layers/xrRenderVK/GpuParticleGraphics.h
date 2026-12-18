@@ -14,15 +14,18 @@ class GpuParticleGraphics
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-        VkDescriptorSetLayout material_layout, VkPipelineCache cache, uint32_t frames,
+        VkDescriptorSetLayout material_layout, const ScenePassDispatch& scene_api, uint32_t frames,
         uint32_t draws_per_frame, GpuParticleCompute::Source source, std::string& error,
         VkSampleCountFlagBits gbuffer_samples = VK_SAMPLE_COUNT_1_BIT,
-        VkRenderPass velocity_render_pass = VK_NULL_HANDLE);
+        VkRenderPass velocity_render_pass = VK_NULL_HANDLE,
+        VkDescriptorSetLayout gbuffer_layout = VK_NULL_HANDLE);
+    VkDescriptorSetLayout particle_layout() const { return bindings_.layout(); }
     bool begin_frame(uint32_t frame, std::string& error);
     bool record(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers,
         VkDescriptorSet material, const std::string& fragment, uint32_t blend, bool hud, bool gbuffer,
         const GpuParticleDrawParams& camera, const float* material_constants, const float* mvp,
-        std::string& error, VkDescriptorSetLayout scene_layout = VK_NULL_HANDLE, VkDescriptorSet scene = VK_NULL_HANDLE);
+        std::string& error, VkDescriptorSetLayout scene_layout = VK_NULL_HANDLE, VkDescriptorSet scene = VK_NULL_HANDLE,
+        ParticleTarget target = ParticleTarget::Default, VkDescriptorBufferInfo lighting = {});
     bool record_velocity(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers,
         VkDescriptorSet material, const GpuParticleDrawParams& camera, const float* material_constants,
         const float* current_mvp, const float* previous_mvp, bool transparent, std::string& error);
@@ -31,12 +34,32 @@ public:
     void destroy(); // Caller must wait for GPU idle first.
     ~GpuParticleGraphics() { destroy(); }
 private:
-    struct Slot { GpuParticleUniforms uniforms; uint32_t draws{}; };
+    struct Page
+    {
+        GpuParticleUniforms uniforms;
+        GpuParticleDrawBindings bindings;
+    };
+    struct Slot
+    {
+        GpuParticleUniforms uniforms;
+        std::vector<std::unique_ptr<Page>> overflow;
+        uint32_t draws{};
+    };
+    struct Draw
+    {
+        const GpuParticleDrawBindings* bindings{};
+        VkDescriptorBufferInfo camera{}, material{};
+        uint32_t descriptor{};
+    };
+    bool allocate_draw(uint32_t frame, const GpuParticleDrawParams& camera, const float* constants,
+        Draw& draw, std::string& error);
+    VkPhysicalDeviceMemoryProperties memory_{};
+    BufferResourceDispatch dispatch_{};
     VkDevice device_{};
     PFN_vkGetDeviceProcAddr get_{};
     VkPhysicalDeviceLimits limits_{};
-    VkDescriptorSetLayout material_layout_{};
-    VkPipelineCache cache_{};
+    VkDescriptorSetLayout material_layout_{}, gbuffer_layout_{};
+    ScenePassDispatch api_{};
     uint32_t draws_per_frame_{};
     VkSampleCountFlagBits gbuffer_samples_{VK_SAMPLE_COUNT_1_BIT};
     GpuParticleCompute::Source source_;

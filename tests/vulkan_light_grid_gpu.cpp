@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/LightGrid.h"
 #include "src/Layers/xrRenderVK/PipelineCache.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
+#include "VulkanKernelQueue.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -11,6 +12,15 @@
 #include <vector>
 #include <vulkan/vulkan.h>
 using namespace xray::render::vulkan;
+static unsigned grid_updates, counter_updates;
+static void VKAPI_CALL count_grid_updates(VkDevice device, uint32_t count, const VkWriteDescriptorSet* writes,
+    uint32_t copies, const VkCopyDescriptorSet* copy)
+{
+    if (writes[0].dstBinding == 2) ++counter_updates;
+    else ++grid_updates;
+    vkUpdateDescriptorSets(device, count, writes, copies, copy);
+}
+
 static void check(VkResult value)
 {
     if (value != VK_SUCCESS)
@@ -19,7 +29,8 @@ static void check(VkResult value)
 int main(int argc, char** argv)
 {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.apiVersion = VK_API_VERSION_1_0;
+    auto kernels = std::make_unique<VulkanKernelQueue>();
+    app.apiVersion = kernels->enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo ii{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ii.pApplicationInfo = &app;
     VkInstance instance{};
@@ -62,9 +73,19 @@ int main(int argc, char** argv)
     qi.queueCount = 1;
     qi.pQueuePriorities = &priority;
     VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    VkPhysicalDeviceFeatures available{}, enabled{};
+    vkGetPhysicalDeviceFeatures(gpu, &available);
+    enabled.fragmentStoresAndAtomics = available.fragmentStoresAndAtomics;
+    std::cout << "fragment counter support=" << enabled.fragmentStoresAndAtomics << '\n';
+    di.pEnabledFeatures = &enabled;
     di.queueCreateInfoCount = 1;
     di.pQueueCreateInfos = &qi;
     VkDevice device{};
+    if (!kernels->configure(gpu, di))
+    {
+        vkDestroyInstance(instance, nullptr);
+        return 77;
+    }
     check(vkCreateDevice(gpu, &di, nullptr, &device));
     VkQueue queue{};
     vkGetDeviceQueue(device, family, 0, &queue);
@@ -228,15 +249,28 @@ int main(int argc, char** argv)
     environment_write.pBufferInfo = &environment_info;
     vkUpdateDescriptorSets(device, 1, &environment_write, 0, nullptr);
     assert(load_scene_pass_dispatch(device, vkGetDeviceProcAddr, graphics, error));
+    graphics.scene_device = kernels->initialize(instance, gpu, device, queue, family);
+    graphics.scene_color = attachment.format;
+    graphics.update_descriptor_sets = count_grid_updates;
     ShaderModuleDispatch shaders{vkCreateShaderModule, vkDestroyShaderModule};
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(gpu, &properties);
     PipelineCache pipeline_cache;
     assert(pipeline_cache.initialize(device, vkGetDeviceProcAddr, properties, {}, 42));
     graphics.pipeline_cache = pipeline_cache.handle();
+    const auto slices = LightGridDepth::make({0, 0, 1}, {0, 0, 2}, 1.f, 256.f);
+    assert(slices.layers() == 4 && slices.plane[3] == -1.f);
+    assert(slices.layer(0.f) == 0 && slices.layer(4.f) == 1 && slices.layer(16.f) == 2);
+    assert(slices.layer(64.f) == 3 && slices.layer(1024.f) == 3);
+    assert(LightGridDepth::make({}, {}, 1.f, 256.f).layers() == 1);
+    assert(LightGridDepth::make({}, {0, 0, 1}, 1.f, 1.f).layers() == 1);
+    assert(slices.worthwhile(64, 4096, 16384, 2048, 1024));
+    assert(!slices.worthwhile(64, 4096, 16383, 2048, 1024));
+    assert(!slices.worthwhile(2, 4096, 16384, 2048, 1024));
+    assert(!slices.worthwhile(64, 4096, 16384, 32, 1024));
     LightGrid grid;
     assert(grid.initialize(device, vkGetDeviceProcAddr, pass, layout, memory, bd, graphics, shaders,
-                           vkCmdPipelineBarrier, error));
+                           vkCmdPipelineBarrier, error, VK_NULL_HANDLE, enabled.fragmentStoresAndAtomics));
     BufferResource readback;
     assert(readback.initialize(device, 32 * 16, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, bd,
@@ -264,7 +298,13 @@ int main(int argc, char** argv)
     lights[0].color_type[0] = 1;
     lights[1].color_type[1] = 1;
     lights[2].shadow_params[2] = 1;
-    for (unsigned frame = 0; frame < 6; ++frame)
+    {
+        FrameRecordingContext oversized{command, pass, framebuffer, {4096, 4096}, 0, 0};
+        assert(!grid.prepare(oversized, lights, rectangles, error, false, slices, 16384));
+        assert(grid.count(0) == 0 && !grid.contains(0, 0));
+        error.clear();
+    }
+    for (unsigned frame = 0; frame < 10; ++frame)
     {
         SunShadowUniform weather{};
         if (frame == 1)
@@ -284,7 +324,7 @@ int main(int argc, char** argv)
         assert(environment.write(0, &weather, sizeof(weather), error));
         check(vkResetCommandPool(device, commands, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        check(vkBeginCommandBuffer(command, &begin));
+        check(kernels->begin(command, begin));
         if (frame == 0)
         {
             VkImageMemoryBarrier b[4]{};
@@ -335,18 +375,42 @@ int main(int argc, char** argv)
                 }
             }
         }
+        if (frame == 6)
+        {
+            // Same tile coverage, but half the candidates cannot reach the surface.
+            for (unsigned i = 0; i < lights.size(); i += 2)
+                lights[i].position_range[2] = 100.f;
+        }
         FrameRecordingContext context{command, pass, framebuffer, {32, 1}, 0, 0};
+        // Alternate the pool endpoints, including the fragment-only
+        // diagnostics and repeated updates to a previously used slot.
+        const uint32_t imageIndex = (frame & 1) ? 15u : 0u;
+        context.image_index = imageIndex;
         context.command_queue_flags = queue_flags;
         context.graphics_queue_flags = queue_flags;
-        if (!grid.prepare(context, lights, rectangles, error))
+        const bool profile = enabled.fragmentStoresAndAtomics && frame >= 4;
+        VkBuffer diagnostic{};
+        context.lighting_readback = &diagnostic;
+        // The visible world plane is at z=.5. Exercise two different
+        // layer choices, including an exact split, with identical lighting.
+        const auto depth = frame < 7 ? LightGridDepth{} :
+            LightGridDepth::make({0, 0, frame == 7 ? -3.5f : -15.5f}, {0, 0, 1}, 1.f, 256.f);
+        if (frame == 9)
+        {
+            // The broad lights now overlap in depth. Extra masks save no work.
+            for (unsigned i = 0; i < lights.size(); i += 2)
+                lights[i].position_range[2] = 2.f;
+        }
+        if (!grid.prepare(context, lights, rectangles, error, profile, depth,
+                properties.limits.maxStorageBufferRange))
         {
             std::cerr << "light grid prepare failed frame=" << frame << ": " << error << '\n';
             return 1;
         }
         const bool full_grid = frame >= 3;
-        const bool split_grid = frame == 5;
-        assert(grid.count(0) == (frame == 2 ? 0 : full_grid ? 64 : 2));
-        assert(grid.contains(0, 2) == full_grid);
+        const bool split_grid = frame >= 5;
+        assert(grid.count(imageIndex) == (frame == 2 ? 0 : full_grid ? 64 : 2));
+        assert(grid.contains(imageIndex, 2) == full_grid);
         VkClearValue clear{};
         VkRenderPassBeginInfo rbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         rbi.renderPass = pass;
@@ -357,6 +421,15 @@ int main(int argc, char** argv)
         vkCmdBeginRenderPass(command, &rbi, VK_SUBPASS_CONTENTS_INLINE);
         assert(grid.record(context, set));
         vkCmdEndRenderPass(command);
+        assert(bool(diagnostic) == profile);
+        if (diagnostic)
+        {
+            VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            host.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                0, 1, &host, 0, nullptr, 0, nullptr);
+        }
         VkBufferImageCopy copy{};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         copy.imageExtent = {32, 1, 1};
@@ -370,12 +443,30 @@ int main(int argc, char** argv)
         rb.size = VK_WHOLE_SIZE;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &rb,
                              0, nullptr);
-        check(vkEndCommandBuffer(command));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &command;
-        check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+        if (kernels->enabled)
+        {
+            const unsigned active = frame == 2 ? 0u : 1u;
+            assert(kernels->stats().kernels == active && kernels->stats().direct == active);
+        }
+        check(kernels->submit(command, queue, frame != 2));
         check(vkQueueWaitIdle(queue));
+        LightGrid::Counters counts{};
+        assert(!grid.read_counters(1, imageIndex, counts, error));
+        assert(grid.read_counters(0, imageIndex, counts, error) == profile);
+        if (profile)
+        {
+            if (frame < 7 || frame == 9)
+            {
+                assert(counts.occupied == 2 && counts.entries == (split_grid ? 64 : 128));
+                assert(counts.tested == counts.entries * 16 && counts.contributing == counts.tested / (frame == 6 ? 2 : 1));
+            }
+            else
+            {
+                assert(counts.occupied == 6 && counts.entries == 96);
+                assert(counts.tested == 512 && counts.contributing == 512);
+            }
+            assert(!grid.read_counters(0, imageIndex, counts, error));
+        }
         float pixels[32][4]{};
         assert(readback.read(0, pixels, sizeof(pixels), error));
         for (unsigned x : {0u, 7u, 15u, 16u, 23u, 31u})
@@ -387,7 +478,7 @@ int main(int argc, char** argv)
             const float fog = frame == 1 ? .35f + .1f * world_x : 1.f;
             const unsigned light_channel = (full_grid && !split_grid) || left ? 0 : 1;
             const float albedo = light_channel == 0 ? .25f : .4f;
-            const float intensity = full_grid ? (split_grid ? .32f : .64f) : left && frame == 1 ? .5f : 1.f;
+            const float intensity = full_grid ? (frame >= 6 && frame < 9 ? .16f : split_grid ? .32f : .64f) : left && frame == 1 ? .5f : 1.f;
             const float value = albedo * intensity * (1.f - d2 / 25.f) * 1.5f / std::sqrt(d2) * fog;
             for (unsigned channel = 0; channel < 3; ++channel)
             {
@@ -410,6 +501,15 @@ int main(int argc, char** argv)
                 }
             }
         }
+    }
+    // Two alternating images each need a single profiling buffer binding,
+    // independent of the number of frames or tile-buffer resizes.
+    if (graphics.scene_device)
+        assert(!grid_updates && !counter_updates);
+    else
+    {
+        assert(grid_updates >= 2);
+        assert(counter_updates == (enabled.fragmentStoresAndAtomics ? 2u : 0u));
     }
     const auto persisted = pipeline_cache.snapshot(42);
     assert(PipelineCache::compatible(persisted, properties, 42));
@@ -435,6 +535,7 @@ int main(int argc, char** argv)
         vkDestroyImage(device, image.image, nullptr);
         vkFreeMemory(device, image.memory, nullptr);
     }
+    kernels.reset();
     vkDestroyDevice(device, nullptr);
     vkDestroyInstance(instance, nullptr);
     std::cout << "light grid GPU: tile boundaries, summed color, exclusion and frame reuse OK\n";

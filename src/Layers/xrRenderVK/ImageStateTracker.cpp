@@ -1,4 +1,5 @@
 #include "ImageStateTracker.h"
+#include "CommandBarriers.h"
 
 #include <algorithm>
 #include <limits>
@@ -299,7 +300,7 @@ bool ImageStateTracker::transition_ownership(VkCommandBuffer command, VkImage im
     barrier.dstQueueFamilyIndex = destination_family;
     barrier.image = image;
     barrier.subresourceRange = range;
-    vk.cmd_pipeline_barrier(command,
+    rhi_commands::barriers(vk.cmd_pipeline_barrier, command,
         acquire ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : before.stage,
         acquire ? after.stage : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
         0, 0, nullptr, 0, nullptr, 1, &barrier);
@@ -526,7 +527,7 @@ bool ImageStateTracker::transition_range(VkCommandBuffer command, VkImage image,
         vk_barriers.reserve(barriers.size());
         for (const ImageBarrier& barrier : barriers)
             vk_barriers.push_back(barrier.barrier);
-        vk.cmd_pipeline_barrier(command, source_stages, after.stage, 0, 0, nullptr, 0, nullptr,
+        rhi_commands::barriers(vk.cmd_pipeline_barrier, command, source_stages, after.stage, 0, 0, nullptr, 0, nullptr,
             static_cast<uint32_t>(vk_barriers.size()), vk_barriers.data());
 
         for (size_t aspect_index = 0; aspect_index < found->aspects.size(); ++aspect_index)

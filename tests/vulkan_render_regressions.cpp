@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DetailInstance.h"
+#include "src/Layers/xrRenderVK/ForwardLighting.h"
 #include "src/Layers/xrRenderGraph/SkyProbeLayout.h"
 #include "src/Layers/xrRenderVK/SkyProbeBakePass.h"
 #include "src/Layers/xrRenderGraph/LocalAtlasAllocator.h"
@@ -22,6 +23,65 @@
 using namespace xray::render::vulkan;
 int main()
 {
+    {
+        ForwardLightUniform lights{};
+        assert(lights.covers_opaque(0) && !lights.covers_opaque(1));
+        lights.opaque_points[0] = UINT32_MAX;
+        assert(lights.covers_opaque(32) && !lights.covers_opaque(33));
+        lights.opaque_points[1] = UINT32_MAX;
+        assert(lights.covers_opaque(64) && !lights.covers_opaque(65));
+        lights.opaque_points[0] &= ~(1u << 7);
+        assert(lights.covers_opaque(7) && !lights.covers_opaque(8) && !lights.covers_opaque(64));
+    }
+    {
+        for (const uint32_t width : {320u, 1600u, 2048u, 2049u, 3840u, 16384u})
+        {
+            const uint32_t height = width / 2 + 1;
+            const auto tile = ForwardLightTiles::tile_size(width, height);
+            assert(tile * ForwardLightTiles::Size >= width);
+            ForwardLightTiles grid{};
+            grid.rectangle(0, tile, 0, 0, tile, tile);
+            grid.rectangle(31, tile, 0, 0, width, height);
+            grid.rectangle(32, tile, tile - 1, tile - 1, tile + 1, tile + 1);
+            grid.rectangle(63, tile, width - 1, height - 1, width, height);
+            grid.rectangle(4, tile, 2, 1, 2, 3);
+            grid.finish();
+            for (unsigned y = 0; y < ForwardLightTiles::Size; ++y)
+                for (unsigned x = 0; x < ForwardLightTiles::Size; ++x)
+                {
+                    uint32_t lo = x == 0 && y == 0 ? 1u : 0u;
+                    if (x * tile < width && y * tile < height) lo |= 1u << 31;
+                    uint32_t hi = x <= 1 && y <= 1 ? 1u : 0u;
+                    if (x == (width - 1) / tile && y == (height - 1) / tile) hi |= 1u << 31;
+                    assert((grid.axes[x][0] & grid.axes[y][2]) == lo);
+                    assert((grid.axes[x][1] & grid.axes[y][3]) == hi);
+                }
+        }
+    }
+    {
+        static_assert(sizeof(ForwardLightTiles::radial) == 64 * 2 * sizeof(uint32_t));
+        for (const float distance : {0.f, .25f, 1.f, 2.f, 12.f, 64.f, 255.f, 256.f, 1000.f})
+            for (const float radius : {.2f, 1.f, 5.f, 128.f, 1000.f})
+            {
+                ForwardLightTiles grid{};
+                for (unsigned index : {0u, 31u, 32u, 63u})
+                    grid.sphere(index, distance, radius);
+                for (unsigned i = 0; i <= 256; ++i)
+                {
+                    const float d = std::abs(distance + radius * (float(i) / 128.f - 1.f));
+                    const auto shell = grid.shell(d * d);
+                    assert(shell < 64);
+                    for (unsigned word = 0; word < 2; ++word)
+                        assert(grid.radial[shell / 2][2 * (shell % 2) + word] == 0x80000001u);
+                }
+            }
+        ForwardLightTiles grid{};
+        grid.sphere(63, 512.f, 1.f);
+        assert(grid.radial[31][3] == 0x80000000u);
+        grid.sphere(32, 128.f, 2.f);
+        assert(grid.radial[0][1] == 0);
+        assert(grid.shell(1.f) == 0 && grid.shell(4.f) == 8 && grid.shell(65536.f) == 63);
+    }
     using Phase = xray::render::vulkan::ParticleGroupEntryPhase;
     using xray::render::vulkan::advance_particle_group_entry;
     assert(advance_particle_group_entry(Phase::Waiting, .01f, .02f, .03f) == Phase::Waiting);
@@ -258,6 +318,17 @@ int main()
     assert(detail_distance_scale(0.f) == 1.f && detail_distance_scale(.5625f) == 1.f);
     assert(detail_distance_scale(.78125f) == .5f);
     assert(detail_distance_scale(1.f) == 0.f && detail_distance_scale(1.1f) == 0.f);
+    assert(detail_shadow_lod(0, 40, 0).coverage == 0.f);
+    assert(detail_shadow_lod(400, 40, 20).coverage == 0.f);
+    assert(detail_shadow_lod(312.5f, 40, 20).coverage == .5f);
+    assert(detail_shadow_lod(312.5f, 40, 20).scale == 1.f);
+    for (unsigned i = 0; i <= 1600; ++i)
+    {
+        const auto lod = detail_shadow_lod(float(i), 40, 80);
+        assert(lod.scale == detail_distance_scale(float(i) / 1600.f));
+        assert(lod.coverage == (lod.scale > 0.f ? 1.f : 0.f));
+        assert(detail_shadow_lod(float(i), 40, 20).coverage >= detail_shadow_lod(float(i + 1), 40, 20).coverage);
+    }
     // The streaming apron contains every cell accepted by the GPU distance
     // test, including the exact horizontal and vertical boundaries.
     assert(detail_streaming_cell(80.f * 80.f, 82.f, 2.f, 80.f));
@@ -372,6 +443,10 @@ int main()
     assert(quality_preset == 4 && detail_radius == 37 && texture_anisotropy == 3);
 
     LocalShadowBudget slots{2, 1, 1};
+    assert(local_shadow_resolution(1.f, 2.f, 1.f, 1080, 512, .2f, .5f) == 256);
+    assert(local_shadow_resolution(100.f, 2.f, 1.f, 1080, 512, .2f, 1.f) == 128);
+    assert(local_shadow_resolution(100.f, 2.f, 1.f, 1080, 512, .5f, .75f) == 192);
+    assert(local_shadow_resolution(100.f, 2.f, 1.f, 1080, 512, 1.f, 1.f) == 256);
     assert(local_shadow_resolution(1.f, 2.f, 1.f, 1080, 512) == 512); // inside the light
     assert(local_shadow_resolution(100.f * 100.f, 2.f, 1.f, 1080, 512) == 128);
     assert(local_shadow_resolution(10.f * 10.f, 2.f, 1.f, 1080, 512) == 256);
@@ -380,6 +455,20 @@ int main()
     const auto challenger = local_shadow_rank_distance(3.86f * 3.86f, false);
     assert(local_shadow_rank_distance(3.91f * 3.91f, true) < challenger);
     assert(local_shadow_rank_distance(4.20f * 4.20f, true) > challenger);
+    assert(local_shadow_priority(true, false, 16.f, 0.f, false, 2) <
+        local_shadow_priority(false, true, 4.f, 0.f, true, 1));
+    // Two lamps can reach the camera, but the lamp toward the viewed
+    // geometry should receive the slot even when the other lamp is nearer.
+    assert(local_shadow_priority(true, true, 25.f, 4.5f, false, 2) <
+        local_shadow_priority(true, false, 9.f, -3.f, true, 1));
+    assert(local_shadow_priority(true, false, 25.f, 4.5f, false, 2) <
+        local_shadow_priority(true, false, 16.f, -3.f, true, 1));
+    assert(local_shadow_priority(true, false, 16.f, -3.f, true, 1) <
+        local_shadow_priority(true, false, 400.f, 20.f, false, 2));
+    assert(local_shadow_priority(true, false, 16.f, 0.f, false, 1) <
+        local_shadow_priority(true, false, 16.f, 0.f, false, 2));
+    LocalShadowBudget distant_visible{1, 0, 1};
+    assert(distant_visible.reserve(true, true, 400.f, 2.f, true) == 0);
     assert(slots.reserve(true, false, 400.f, 2.f) == -1); // distant point
     assert(slots.reserve(true, true, 4.f, 5.f) == 0);
     assert(slots.reserve(true, true, 9.f, 5.f) == -1);
@@ -439,8 +528,10 @@ int main()
     b[12] = .0002f;
     a[13] = -.0003f;
     b[13] = -.0004f;
-    stabilize_shadow_projection(a.data(), 1024);
-    stabilize_shadow_projection(b.data(), 1024);
+    a[14] = 10000.1f / 65535.f;
+    b[14] = 10000.3f / 65535.f;
+    stabilize_shadow_projection(a.data(), 1024, 65535);
+    stabilize_shadow_projection(b.data(), 1024, 65535);
     assert(a == b); // Small camera motion does not slide the shadow texel grid.
     b[12] += .002f;
     stabilize_shadow_projection(b.data(), 1024);

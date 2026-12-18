@@ -1,4 +1,7 @@
 #include "VsmAtlas.h"
+#include "CommandBarriers.h"
+#include "NvrhiCommands.h"
+#include "ShadowRenderPass.h"
 
 namespace xray::render::vulkan
 {
@@ -43,17 +46,13 @@ bool VsmAtlas::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetD
     const VkAttachmentReference reference{0, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription subpass{}; subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.pDepthStencilAttachment = &reference;
-    const VkSubpassDependency dependencies[]{
-        {VK_SUBPASS_EXTERNAL, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-            VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, 0},
-        {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, 0}};
     VkRenderPassCreateInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     pass.attachmentCount = 1; pass.pAttachments = &depth; pass.subpassCount = 1; pass.pSubpasses = &subpass;
-    pass.dependencyCount = 2; pass.pDependencies = dependencies;
-    if (vk_.create_render_pass(device, &pass, nullptr, &pass_) != VK_SUCCESS) return fail("cannot create VSM atlas render pass");
+    // Page casters reuse the ordinary shadow pipelines. Vulkan requires the
+    // subpass dependencies to match even though the atlas loads old pages.
+    pass.dependencyCount = static_cast<uint32_t>(ShadowSubpassDependencies.size());
+    pass.pDependencies = ShadowSubpassDependencies.data();
+    if (vk_.targets.create(vk_.create_render_pass, device, pass, &pass_) != VK_SUCCESS) return fail("cannot create VSM atlas render pass");
     VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image.imageType = VK_IMAGE_TYPE_2D; image.format = format; image.extent = {extent.width, extent.height, 1};
     image.mipLevels = image.arrayLayers = 1; image.samples = VK_SAMPLE_COUNT_1_BIT; image.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -61,7 +60,7 @@ bool VsmAtlas::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetD
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | (allow_readback ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     if (image_pool_)
     {
-        if (!image_pool_->acquire(image, image_, error))
+        if (!image_pool_->acquire(image, image_, error, ImageOwner::Shadow))
         { error = "VSM atlas image: " + error; destroy(); return false; }
     }
     else
@@ -85,7 +84,7 @@ bool VsmAtlas::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetD
     VkFramebufferCreateInfo framebuffer{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
     framebuffer.renderPass = pass_; framebuffer.attachmentCount = 1; framebuffer.pAttachments = &view_;
     framebuffer.width = extent.width; framebuffer.height = extent.height; framebuffer.layers = 1;
-    if (vk_.create_framebuffer(device, &framebuffer, nullptr, &framebuffer_) != VK_SUCCESS)
+    if (vk_.targets.create(vk_.create_framebuffer, device, framebuffer, &framebuffer_) != VK_SUCCESS)
         return fail("cannot create VSM atlas framebuffer");
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST; sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -103,15 +102,34 @@ bool VsmAtlas::initialize_layout(VkCommandBuffer command, std::string& error) co
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image_; barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
     barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vk_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
         0, 0, nullptr, 0, nullptr, 1, &barrier);
     const VkClearDepthStencilValue clear{1.f, 0};
     clear_depth_(command, image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &barrier.subresourceRange);
     barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; barrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    vk_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
     error.clear(); return true;
+}
+
+void VsmAtlas::sync_compute_reads(VkCommandBuffer command, bool before_pages) const
+{
+    // Only the atlas is sampled by compute. Synchronize once per batch so
+    // regular shadow passes need no compute stages or extra dependencies.
+    constexpr VkPipelineStageFlags depth = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+        VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    barrier.srcAccessMask = before_pages ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    barrier.dstAccessMask = before_pages ?
+        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT :
+        VK_ACCESS_SHADER_READ_BIT;
+    barrier.oldLayout = barrier.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image_;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, before_pages ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : depth,
+        before_pages ? depth : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
 bool VsmAtlas::begin_page(const FrameRecordingContext& frame, uint32_t slot, FrameRecordingContext& page_frame,
@@ -123,10 +141,10 @@ bool VsmAtlas::begin_page(const FrameRecordingContext& frame, uint32_t slot, Fra
         static_cast<int32_t>((slot / columns_) * page_size_)};
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     begin.renderPass = pass_; begin.framebuffer = framebuffer_; begin.renderArea = {offset, {page_size_, page_size_}};
-    vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    rhi_commands::beginPass(vk_.cmd_begin_render_pass, frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE, 1, &vk_.targets);
     VkClearAttachment clear{}; clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT; clear.clearValue.depthStencil = {1.f, 0};
     const VkClearRect rect{begin.renderArea, 0, 1};
-    vk_.cmd_clear_attachments(frame.command_buffer, 1, &clear, 1, &rect);
+    rhi_commands::clearRegion(vk_.cmd_clear_attachments, frame.command_buffer, clear, rect);
     page_frame = frame;
     page_frame.render_pass = pass_;
     page_frame.framebuffer = framebuffer_;
@@ -135,12 +153,12 @@ bool VsmAtlas::begin_page(const FrameRecordingContext& frame, uint32_t slot, Fra
     error.clear(); return true;
 }
 void VsmAtlas::end_page(VkCommandBuffer command) const
-{ if (command && pass_) vk_.cmd_end_render_pass(command); }
+{ if (command && pass_) rhi_commands::endPass(vk_.cmd_end_render_pass, command); }
 void VsmAtlas::destroy()
 {
     if (device_)
     {
-        if (framebuffer_) vk_.destroy_framebuffer(device_, framebuffer_, nullptr);
+        if (framebuffer_) vk_.targets.destroy(vk_.destroy_framebuffer, device_, framebuffer_);
         if (view_) vk_.destroy_image_view(device_, view_, nullptr);
         if (image_)
         {
@@ -149,7 +167,7 @@ void VsmAtlas::destroy()
         }
         if (memory_) vk_.free_memory(device_, memory_, nullptr);
         if (sampler_) destroy_sampler_(device_, sampler_, nullptr);
-        if (pass_) vk_.destroy_render_pass(device_, pass_, nullptr);
+        if (pass_) vk_.targets.destroy(vk_.destroy_render_pass, device_, pass_);
     }
     device_ = VK_NULL_HANDLE; vk_ = {}; image_pool_ = nullptr;
     image_ = VK_NULL_HANDLE; memory_ = VK_NULL_HANDLE; view_ = VK_NULL_HANDLE;

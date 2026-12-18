@@ -80,13 +80,6 @@ static_assert(sizeof(RainVertex) == 12);
 using RainTexcoord = std::array<float, 2>;
 static_assert(sizeof(RainTexcoord) == 8);
 
-struct RainVertexAttributes
-{
-    uint8_t baked[4]{255, 255, 255, 255};
-    int8_t normal[4]{0, 127, 0, 0};
-    uint8_t zero[4]{};
-};
-
 struct ParticleHistoryVertex
 {
     float position[3];

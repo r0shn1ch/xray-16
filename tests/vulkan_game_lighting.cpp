@@ -78,6 +78,15 @@ void check_light_screen_bounds()
 
 int main()
 {
+    // Crossing the previous vertical cutoff should preserve the authored roll.
+    const auto before = spot_shadow_up({0.f, -.9499f, .31255f}, {1.f, 0.f, 0.f});
+    const auto after = spot_shadow_up({0.f, -.9501f, .31195f}, {1.f, 0.f, 0.f});
+    assert(before[1] * after[1] + before[2] * after[2] > .9999f);
+    const auto vertical = spot_shadow_up({0.f, -1.f, 0.f}, {1.f, 0.f, 0.f});
+    assert((vertical == std::array{0.f, 0.f, 1.f}));
+    const auto degenerate = spot_shadow_up({0.f, -1.f, 0.f}, {0.f, -1.f, 0.f});
+    assert(degenerate == vertical);
+
     check_light_screen_bounds();
     std::vector<uint8_t> flight(108),baked(104);
     const auto integer=[](auto& b,size_t at,uint32_t v) { for(unsigned i=0;i<4;++i)b[at+i]=uint8_t(v>>(8*i)); };

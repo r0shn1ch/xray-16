@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "FrameKernel.h"
 #include <string>
 #include <vector>
 
@@ -21,12 +22,13 @@ public:
         const FrameDispatch& images, VkPipelineCache cache, std::string& error,
         FrameImagePool* image_pool = nullptr, FrameImageSharing sharing = {});
     void set_parameters(float middle_gray, float low_luminance, float delta_seconds, float adaptation_speed);
+    bool history_valid() const { return history_valid_; }
     void commit_frame() { history_valid_ = recorded_; recorded_ = false; }
     void reset_history() { history_valid_ = recorded_ = false; }
     bool record(const FrameRecordingContext& frame);
     static bool record_callback(const FrameRecordingContext& frame, void* user, std::string& error);
     static bool history_valid_callback(void* user);
-    bool ready() const { return pipeline_ != VK_NULL_HANDLE && histogram_pipeline_ != VK_NULL_HANDLE; }
+    bool ready() const { return bool(pipeline_) && bool(histogram_pipeline_); }
     VkImage image() const { return image_; }
     VkImageView view() const { return view_; }
     VkSampler sampler() const { return sampler_; }
@@ -40,11 +42,8 @@ private:
     VkSampler sampler_{};
     VkBuffer histogram_{};
     VkDeviceMemory histogram_memory_{};
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    std::vector<VkDescriptorSet> sets_;
+    FrameBindings sets_;
+    FrameKernel pipeline_{};
     std::vector<VkImageView> bound_scene_views_;
     FrameDispatch images_{};
     FrameImagePool* image_pool_{};
@@ -56,17 +55,9 @@ private:
     bool recorded_{};
     PFN_vkDestroySampler destroy_sampler_{};
     PFN_vkDestroyBuffer destroy_buffer_{};
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
     PFN_vkUpdateDescriptorSets update_sets_{};
     PFN_vkCmdFillBuffer fill_buffer_{};
     PFN_vkCmdPipelineBarrier barrier_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDispatch dispatch_{};
-    VkPipeline histogram_pipeline_{};
+    FrameKernel histogram_pipeline_{};
 };
 } // namespace xray::render::vulkan

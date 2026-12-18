@@ -1,6 +1,8 @@
 #include "src/Layers/xrRenderVK/LevelVisibility.h"
 #include "src/Layers/xrRenderVK/LevelHierarchyBounds.h"
+#include "src/Layers/xrRenderVK/HiZExclusions.h"
 #include "src/Layers/xrRenderVK/ShadowStability.h"
+#include "src/Layers/xrRenderVK/DetailShadowCells.h"
 
 #include <cassert>
 
@@ -33,6 +35,44 @@ LevelPortal facing_portal(uint16_t front, uint16_t back, float x, float z)
 
 int main()
 {
+    {
+        HiZExclusions mask;
+        mask.reset(100, 50);
+        float current[]{1,0,0,0, 0,1,0,0, 0,0,1,0, .5f,0,0,1};
+        float previous[]{1,0,0,0, 0,1,0,0, 0,0,1,0, -.5f,0,0,1};
+        float center[]{0,0,.5f};
+        struct Sprite { float position[3]; };
+        const Sprite quad[]{{{-.25f, -.25f, .5f}}, {{.25f, -.25f, .5f}},
+            {{.25f, .25f, .5f}}, {{-.25f, .25f, .5f}}};
+        mask.include_billboards(quad, 4, current);
+        assert((mask.rectangles.front() == HiZExclusions::Rect{61, 17, 89, 33}));
+        mask.pending_particles.push_back({current, 2});
+        mask.pending_particles.push_back({current, 3});
+        mask.cover_particle(previous, 3);
+        mask.cover_particle(current, 2);
+        assert(mask.pending_particles.size() == 1 && mask.pending_particles.front().bucket == 3);
+        mask.reset(100, 50);
+        assert(mask.pending_particles.empty() && mask.rectangles.empty());
+        mask.include(center, .25f, current, previous);
+        assert(!mask.unknown && mask.rectangles.size() == 1);
+        assert((mask.rectangles[0] == HiZExclusions::Rect{11, 17, 89, 33}));
+        current[12] = 2;
+        mask.include(center, .25f, current);
+        assert(mask.rectangles.size() == 1);
+        current[12] = 1;
+        mask.include(center, .25f, current);
+        assert(mask.rectangles.size() == 2 && mask.rectangles.back()[2] == 100);
+        current[15] = 0;
+        mask.include(center, .25f, current);
+        assert(mask.unknown);
+        mask.reset(100, 50);
+        mask.include(center, -1.f, previous);
+        assert(mask.unknown && mask.rectangles.empty());
+        mask.reset(100, 50);
+        previous[0] = std::numeric_limits<float>::quiet_NaN();
+        mask.include(center, .25f, previous);
+        assert(mask.unknown);
+    }
     const float scaled_projection[16]{
         2.f, 0.f, 0.f, 0.f,
         0.f, 3.f, 0.f, 0.f,
@@ -66,6 +106,17 @@ int main()
     assert(SunShadowReceivers(nullptr, sun_along_x, 32).visible(1.f, 0.f, 1.f, .1f));
     assert(!receivers.visible_box({1.f, 0.f, 1.f}, {.1f, .1f, .1f}));
     assert(receivers.visible_box({1.f, 0.f, 1.f}, {1.4f, .1f, .1f}));
+    const std::array<float, 4> detail_range{0, 0, 0, 10};
+    assert(DetailShadowCell::bounds(-2, 0, 0, 1, .2f).casts_into(detail_range, &receivers));
+    assert(!DetailShadowCell::bounds(2, 0, 0, 1, .2f).casts_into(detail_range, &receivers));
+    assert(!DetailShadowCell::bounds(-20, 0, 0, 1, .2f).casts_into(detail_range, &receivers));
+    assert(!DetailShadowCell::bounds(-2, 0, 5, 1, .2f).casts_into(detail_range, &receivers));
+    assert(DetailShadowCell::bounds(-2, 0, 1, 1, .5f).casts_into(detail_range, &receivers));
+    const auto near_grass = DetailShadowCell::bounds(0, 0, 0, .2f, .1f);
+    assert(near_grass.casts_into_face({0, 0, 0, 3}, frustum));
+    assert(!near_grass.casts_into_face({5, 0, 0, 1}, frustum)); // correct face, outside light radius
+    assert(!DetailShadowCell::bounds(2, 0, 0, .2f, .1f).casts_into_face({0, 0, 0, 8}, frustum));
+    assert(DetailShadowCell::bounds(0, -1, 0, .2f, .1f).casts_into_face({0, 0, 0, 3}, frustum)); // seam
     const SunShadowReceivers raster_receivers(scaled_projection, sun_along_x, 1024);
     const auto raster = raster_receivers.raster_bounds(sun_along_x, 1024);
     assert(raster[0] >= 480 && raster[0] <= 484 && raster[2] == 1024);
@@ -94,6 +145,38 @@ int main()
     }
     assert(rain_shadow_raster_bounds(inverse_rain_camera, rain_map, 1024, 100.f) == full_raster);
     assert(rain_shadow_raster_bounds(inverse_rain_camera, rain_map, 1024, 0.f) == full_raster);
+    SunShadowReceivers rain_coverage(nullptr, rain_map, 1024);
+    rain_coverage.limit_vertical_rain(inverse_rain_camera, rain_map, 1024, 20.f, .125f);
+    // Drop the corners of the square and geometry entirely below the wet
+    // receiver sphere. Retain tall roofs and bounds crossing its rim.
+    assert(!rain_coverage.visible(54.5f, 90.f, -32.5f, 1.f));
+    assert(!rain_coverage.visible(36.5f, -21.f, -50.5f, 1.f));
+    assert(rain_coverage.visible(56.7f, 90.f, -50.5f, .01f));
+    assert(rain_coverage.visible(59.f, 90.f, -50.5f, 3.f));
+    assert(!rain_coverage.visible_box({54.5f, 90.f, -32.5f}, {1.f, 100.f, 1.f}));
+    assert(rain_coverage.visible_box({54.5f, 90.f, -32.5f}, {5.f, 1.f, 5.f}));
+    for (const uint32_t size : {64u, 256u, 2048u})
+    {
+        const float texel = 100.f / float(size);
+        const float bias = std::max(.035f, 1.25f * texel);
+        rain_coverage.limit_vertical_rain(inverse_rain_camera, rain_map, size, 20.f, bias);
+        for (int i = 0; i < 360; ++i)
+        {
+            const float angle = i * .01745329252f;
+            const float dx = std::cos(angle), dz = std::sin(angle);
+            // Worst outward normal offset plus the four bilinear taps.
+            for (float tx : {-texel, texel})
+                for (float tz : {-texel, texel})
+                {
+                    const float x = 36.5f + dx * (20.f + bias) + tx;
+                    const float z = -50.5f + dz * (20.f + bias) + tz;
+                    assert(rain_coverage.visible(x, 120.f, z, .001f));
+                    assert(rain_coverage.visible_box({x, 120.f, z}, {.001f, .001f, .001f}));
+                }
+        }
+    }
+    rain_coverage.limit_vertical_rain(inverse_rain_camera, sun_along_x, 1024, 20.f, .125f);
+    assert(rain_coverage.visible(54.5f, 90.f, -32.5f, 1.f));
     for (const uint32_t size : {64u, 256u, 2048u})
     {
         const float span = rain_shadow_span(140.f, 100.f, size);
@@ -117,6 +200,12 @@ int main()
     assert(visible_rain[1] == 0 && visible_rain[3] < 140);
     assert(rain_receivers.visible(0.f, 15.f, 5.f, .1f)); // an offscreen roof above a visible receiver
     assert(!rain_receivers.visible(0.f, 0.f, -5.f, .1f));
+    // At z=5 a roof just outside x=5 can still affect the edge through
+    // the wet normal offset and bilinear rain taps. Farther away, an
+    // object can lie inside the rectangular map but outside the footprint.
+    assert(rain_receivers.visible_box({5.3f, 15.f, 5.f}, {.1f, .1f, .1f}));
+    assert(!rain_receivers.visible_box({12.f, 15.f, 5.f}, {.1f, .1f, .1f}));
+    assert(!rain_receivers.visible(-12.f, 15.f, 5.f, .2f));
     LevelModel shadow_mesh;
     shadow_mesh.vertices.resize(2);
     shadow_mesh.vertices[0].position[0] = 1.f;

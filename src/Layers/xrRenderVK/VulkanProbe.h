@@ -11,6 +11,7 @@ struct VulkanLoaderDispatch
     int (*load_library)(const char* path){};
     void (*unload_library)(){};
     PFN_vkGetInstanceProcAddr (*get_instance_proc_addr)(){};
+    const char* (*get_error)(){};
 };
 
 // Tests the loader, instance and a graphics device with the swapchain extension.

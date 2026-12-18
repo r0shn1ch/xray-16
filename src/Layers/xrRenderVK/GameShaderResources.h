@@ -35,6 +35,8 @@ struct GameShaderResource
     std::vector<uint8_t> runtime_source;
     std::vector<std::string> runtime_defines;
     ShaderModule module;
+    std::vector<uint8_t> draw_code;
+    std::array<ShaderModule, 2> uniform_modules;
     ShaderReflection reflection;
     uint64_t content_fingerprint{};
 };
@@ -83,7 +85,7 @@ class GameShaderResources
         pipeline_recipes_.clear();
         resources_.clear();
     }
-    bool rebuild_pipelines(DeferredPass& pass, std::string& error) const;
+    bool rebuild_pipelines(DeferredPass& pass, std::string& error);
     void destroy();
     size_t size() const
     {
@@ -107,6 +109,8 @@ class GameShaderResources
             std::vector<uint8_t> bytes;
         };
         std::array<Specialization, 5> specialization;
+        std::vector<std::string> defines;
+        bool direct{};
     };
     VkDevice device_{};
     ShaderModuleDispatch dispatch_{};

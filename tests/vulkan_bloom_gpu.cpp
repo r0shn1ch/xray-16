@@ -1,6 +1,9 @@
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
 #include "src/Layers/xrRenderVK/ScreenCopyPass.h"
+#include "src/Layers/xrRenderVK/NvrhiDeferred.h"
+#include "VulkanKernelQueue.h"
+#include "src/Layers/xrRenderVK/DepthOfField.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
 
 #include <vulkan/vulkan.h>
@@ -18,6 +21,14 @@ using namespace xray::render::vulkan;
 
 namespace
 {
+unsigned direct_updates{};
+void VKAPI_CALL count_updates(VkDevice device, uint32_t count, const VkWriteDescriptorSet* writes,
+    uint32_t copies, const VkCopyDescriptorSet* copy)
+{
+    ++direct_updates;
+    vkUpdateDescriptorSets(device, count, writes, copies, copy);
+}
+
 void check(VkResult result)
 {
     if (result != VK_SUCCESS)
@@ -170,8 +181,9 @@ struct Fixture
 int main(int argc, char** argv) try
 {
     Fixture vk;
+    VulkanKernelQueue graphics;
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    application.apiVersion = VK_API_VERSION_1_0;
+    application.apiVersion = graphics.enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &application;
     check(vkCreateInstance(&instance_info, nullptr, &vk.instance));
@@ -181,6 +193,17 @@ int main(int argc, char** argv) try
     std::vector<VkPhysicalDevice> physical(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, physical.data()));
     uint32_t family = UINT32_MAX;
+    const auto resolve = [](bool active) {
+        return resolve_dof(3.f, active, 1.f, 4.f, 12.f, true, 6.f, true, 4.f,
+            [](float z) { return 1.f - .1f / z; });
+    };
+    const auto base = resolve(false);
+    const auto gameplay = resolve(true);
+    const auto restored = resolve(false);
+    if (base.focus != restored.focus || base.focus == gameplay.focus || gameplay.range[2] != -dof_control(false, true, 6.f, 0.f) ||
+        base.range[2] <= 0.f || restored.range[0] || restored.range[1] || base.range[2] != restored.range[2] ||
+        gameplay.range[2] != resolve(true).range[2])
+        throw std::runtime_error("gameplay focus changed persistent DOF parameters");
     const int requested_gpu = argc > 1 ? std::stoi(argv[1]) : -1;
     for (size_t index = 0; index < physical.size(); ++index)
     {
@@ -216,6 +239,7 @@ int main(int argc, char** argv) try
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
+    if (!graphics.configure(vk.physical, device_info)) return 77;
     check(vkCreateDevice(vk.physical, &device_info, nullptr, &vk.device));
     vkGetDeviceQueue(vk.device, family, 0, &vk.queue);
     vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
@@ -243,8 +267,7 @@ int main(int argc, char** argv) try
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     const auto dof_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scene_extent, 1,
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-    const auto focused_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scene_extent, 1,
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    const auto focused_image = dof_image;
     const auto shafts_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scene_extent, 1,
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     const auto linear_image = vk.image(VK_FORMAT_R8G8B8A8_UNORM, scaled_extent, 1,
@@ -304,11 +327,20 @@ int main(int argc, char** argv) try
     ScreenCopyDispatch dispatch;
     if (!load_screen_copy_dispatch(vk.device, vkGetDeviceProcAddr, dispatch, error))
         throw std::runtime_error(error);
+    if (auto* rhi = graphics.initialize(vk.instance, vk.physical, vk.device, vk.queue, family))
+        dispatch.deferred_pipelines = rhi_commands::makeDeferredPipelines(*rhi);
+    dispatch.update_descriptor_sets = count_updates;
+    direct_updates = 0;
+    dispatch.scene_color = VK_FORMAT_R8G8B8A8_UNORM;
+    if (!dispatch.reserve(vk.device, 8, error))
+        throw std::runtime_error(error);
+    auto hdr = dispatch;
+    hdr.scene_color = VK_FORMAT_R16G16B16A16_SFLOAT;
     ScreenCopyPass bright, upsample, composite, dof, focused, shafts, linear_scale, cubic_scale;
     if (!bright.initialize(vk.device, bright_render_pass, scene_view, vk.sampler,
-            vertex.handle(), bright_shader.handle(), dispatch, error) ||
+            vertex.handle(), bright_shader.handle(), hdr, error) ||
         !upsample.initialize(vk.device, upsample_render_pass, bloom_view1, vk.sampler,
-            vertex.handle(), upsample_shader.handle(), dispatch, error, true) ||
+            vertex.handle(), upsample_shader.handle(), hdr, error, true) ||
         !composite.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
             composite_vertex.handle(), composite_shader.handle(), dispatch, error) ||
         !dof.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
@@ -322,11 +354,22 @@ int main(int argc, char** argv) try
         !shafts.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
             vertex.handle(), shafts_shader.handle(), dispatch, error, true))
         throw std::runtime_error(error);
+    if (dispatch.remaining() || hdr.remaining())
+        throw std::runtime_error("screen passes did not share the reserved descriptor page");
+    // All eight sets must stay valid through submission without the allocator.
+    dispatch.page.reset();
+    hdr.page.reset();
+    if (!composite.set_source_view(full_bloom_view) || !composite.set_source_view(scene_view))
+        throw std::runtime_error("screen source was not rebound");
+    composite.set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    composite.set_motion_view(scene_view);
     composite.set_bloom_view(full_bloom_view);
     dof.set_depth_view(depth_view, vk.sampler);
     focused.set_depth_view(depth_view, vk.sampler);
     focused.set_exposure_view(exposure_view, vk.sampler);
     shafts.set_depth_view(shaft_depth_view, vk.sampler);
+    if (direct_updates != (dispatch.deferred_pipelines ? 0u : 17u))
+        throw std::runtime_error("unexpected screen binding update path");
     PostProcessConstants shaft_constants;
     shaft_constants.tint[0] = .25f;
     shaft_constants.tint[1] = -.05f;
@@ -345,11 +388,16 @@ int main(int argc, char** argv) try
     constants.bloom[0] = 0.f;
     constants.tint[3] = .998f;
     constants.add[3] = 1.f;
+    const std::string mode = argc > 2 ? argv[2] : "";
+    if (mode == "kernel" || mode == "zero")
+        constants.bloom[3] = dof_control(false, true, mode == "kernel" ? 10.f : 0.f);
+    if (mode == "sky" || mode == "far" || mode == "edge")
+        constants.bloom[3] = dof_control(false, false, 0.f, 0.f);
     dof.set_constants(constants);
-    constants.tint[3] = .9998f;
+    constants.tint[3] = (mode == "sky" || mode == "edge") ? 1.f : .9998f;
     constants.bloom[1] = .95f;
     constants.bloom[2] = 1.f;
-    constants.bloom[3] = 1.f;
+    constants.bloom[3] = mode == "kernel" ? gameplay.range[2] : 1.f;
     constants.grade[3] = 1.f;
     constants.gray_weights[3] = 1.f;
     focused.set_constants(constants);
@@ -392,6 +440,11 @@ int main(int argc, char** argv) try
     vkUnmapMemory(vk.device, upload_memory);
     std::array<float, 64> depth_pixels{};
     depth_pixels.fill(.9998f);
+    if (mode == "sky" || mode == "edge")
+    {
+        depth_pixels.fill(1.f);
+        if (mode == "edge") depth_pixels[3 * 8 + 4] = .9998f;
+    }
     check(vkMapMemory(vk.device, depth_upload_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(mapped, depth_pixels.data(), scene_bytes);
     vkUnmapMemory(vk.device, depth_upload_memory);
@@ -404,7 +457,7 @@ int main(int argc, char** argv) try
     vkUnmapMemory(vk.device, shaft_depth_upload_memory);
 
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    check(vkBeginCommandBuffer(command, &begin));
+    check(graphics.begin(command, begin));
     ImageStateTracker states;
     const VkImageSubresourceRange scene_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     const VkImageSubresourceRange bloom_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 0, 1};
@@ -424,8 +477,6 @@ int main(int argc, char** argv) try
         !states.register_image(shaft_depth_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(bloom_image, bloom_range, ImageUse::Undefined, error) ||
         !states.register_image(output_image, scene_range, ImageUse::Undefined, error) ||
-        !states.register_image(dof_image, scene_range, ImageUse::Undefined, error) ||
-        !states.register_image(focused_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(linear_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(cubic_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(shafts_image, scene_range, ImageUse::Undefined, error) ||
@@ -459,14 +510,22 @@ int main(int argc, char** argv) try
 
     FrameImageGraph graph;
     FrameImageGraph::Resource scene, depth, shaft_depth, bloom0, bloom1, output_resource, dof_resource, focused_resource, shafts_resource, linear_resource, cubic_resource;
+    VkImageCreateInfo target{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    target.imageType = VK_IMAGE_TYPE_2D;
+    target.format = VK_FORMAT_R8G8B8A8_UNORM;
+    target.extent = {scene_extent.width, scene_extent.height, 1};
+    target.mipLevels = target.arrayLayers = 1;
+    target.samples = VK_SAMPLE_COUNT_1_BIT;
+    target.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (!graph.import_image(scene_image, scene_range, scene, error) ||
         !graph.import_image(depth_image, scene_range, depth, error) ||
         !graph.import_image(shaft_depth_image, scene_range, shaft_depth, error) ||
         !graph.import_image(bloom_image, mip0, bloom0, error) ||
         !graph.import_image(bloom_image, mip1, bloom1, error) ||
         !graph.import_image(output_image, scene_range, output_resource, error) ||
-        !graph.import_image(dof_image, scene_range, dof_resource, error) ||
-        !graph.import_image(focused_image, scene_range, focused_resource, error) ||
+        !graph.declare_image(target, VK_IMAGE_ASPECT_COLOR_BIT, dof_resource, error) ||
+        !graph.declare_image(target, VK_IMAGE_ASPECT_COLOR_BIT, focused_resource, error) ||
+        !graph.allow_reuse(dof_resource) || !graph.allow_reuse(focused_resource) ||
         !graph.import_image(linear_image, scene_range, linear_resource, error) ||
         !graph.import_image(cubic_image, scene_range, cubic_resource, error) ||
         !graph.import_image(shafts_image, scene_range, shafts_resource, error))
@@ -576,6 +635,14 @@ int main(int argc, char** argv) try
         !graph.read(dof_pass, depth, ImageUse::Sampled, error) ||
         !graph.write(dof_pass, dof_resource, ImageUse::ColorAttachment, dof_resource, error))
         throw std::runtime_error(error);
+    const auto read_dof = graph.add_pass("read depth of field", [&] {
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {8, 8, 1};
+        vkCmdCopyImageToBuffer(command, graph.image_handle(dof_resource), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            dof_readback, 1, &region);
+    });
+    if (!graph.read(read_dof, dof_resource, ImageUse::TransferSource, error)) throw std::runtime_error(error);
     const auto focused_pass = graph.add_pass("focused scene", [&] {
         VkClearValue clear{};
         VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -588,7 +655,8 @@ int main(int argc, char** argv) try
         focused.record({command, composite_render_pass, focused_framebuffer, scene_extent, 0, 0});
         vkCmdEndRenderPass(command);
     });
-    if (!graph.read(focused_pass, scene, ImageUse::Sampled, error) ||
+    if (!graph.depends_on(focused_pass, read_dof, error) ||
+        !graph.read(focused_pass, scene, ImageUse::Sampled, error) ||
         !graph.read(focused_pass, depth, ImageUse::Sampled, error) ||
         !graph.write(focused_pass, focused_resource, ImageUse::ColorAttachment, focused_resource, error))
         throw std::runtime_error(error);
@@ -638,13 +706,6 @@ int main(int argc, char** argv) try
             vkCmdCopyImageToBuffer(command, shafts_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 shafts_readback, 1, &region);
         }), shafts_resource, ImageUse::TransferSource, error) ||
-        !graph.read(graph.add_pass("read depth of field", [&] {
-            VkBufferImageCopy region{};
-            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            region.imageExtent = {8, 8, 1};
-            vkCmdCopyImageToBuffer(command, dof_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                dof_readback, 1, &region);
-        }), dof_resource, ImageUse::TransferSource, error) ||
         !graph.read(graph.add_pass("read focused scene", [&] {
             VkBufferImageCopy region{};
             region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -652,13 +713,18 @@ int main(int argc, char** argv) try
             vkCmdCopyImageToBuffer(command, focused_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 focused_readback, 1, &region);
         }), focused_resource, ImageUse::TransferSource, error) ||
+        !graph.materialize_images([&](const auto&, const auto&, auto& output, auto&) {
+            output.handle = dof_image;
+            output.owner = std::shared_ptr<void>(&vk, [](void*) {});
+            return true;
+        }, error) ||
         !graph.execute(command, states, {vkCmdPipelineBarrier}, error))
         throw std::runtime_error(error);
-    check(vkEndCommandBuffer(command));
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &command;
-    check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+    const auto recorded = graphics.stats();
+    check(graphics.submit(command, vk.queue, false));
+    // Bright, upsample, two composites, shafts, two DOF draws and four scale variants.
+    if (graphics.enabled && recorded.direct != 11)
+        throw std::runtime_error("postprocessing NVRHI draw count: " + std::to_string(recorded.direct));
     check(vkQueueWaitIdle(vk.queue));
 
     std::array<uint8_t, scaled_bytes> linear_pixels{}, lean_pixels{}, cubic_pixels{};
@@ -719,7 +785,16 @@ int main(int argc, char** argv) try
     check(vkMapMemory(vk.device, dof_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(dof_pixels.data(), mapped, scene_bytes);
     vkUnmapMemory(vk.device, dof_memory);
-    if (dof_pixels[(1 * 8 + 1) * 4] <= 20 || dof_pixels[(3 * 8 + 3) * 4] >= 250)
+    if (mode == "zero" || mode == "sky")
+    {
+        if (dof_pixels != pixels) throw std::runtime_error("zero defocus modified scene color");
+    }
+    else if (mode == "edge")
+    {
+        if (dof_pixels[(3 * 8 + 3) * 4] >= 250 || dof_pixels[(1 * 8 + 1) * 4] != 20)
+            throw std::runtime_error("sky focus crossed a depth silhouette");
+    }
+    else if (dof_pixels[(1 * 8 + 1) * 4] <= 20 || dof_pixels[(3 * 8 + 3) * 4] >= 250)
         throw std::runtime_error("depth of field did not spread a bright scene region");
     std::array<uint8_t, scene_bytes> focused_pixels{};
     check(vkMapMemory(vk.device, focused_memory, 0, scene_bytes, 0, &mapped));

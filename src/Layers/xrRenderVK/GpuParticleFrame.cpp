@@ -1,3 +1,4 @@
+#include "NvrhiCommands.h"
 #include "xrEngine/stdafx.h"
 #include "GpuParticleFrame.h"
 #include "FrameImageGraph.h"
@@ -77,20 +78,17 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
             { clear_error = std::string("NVRHI particle buffer clear failed: ") + exception.what(); return false; }
         }
         else
-            fill_(recording_command, buffer.handle(), 0, bytes, 0);
+            rhi_commands::clearBuffer(fill_, recording_command, buffer.handle(), bytes);
         clear_error.clear(); return true;
     };
     auto dispatch = [&](VkCommandBuffer recording_command, P pass, uint32_t slot,
                         fg::GpuPapiConstants params,
                         VkDescriptorBufferInfo visibility, uint32_t count, std::string& dispatch_error) {
-        if (pass == P::Initialize && compute.nvrhi_initialize_available() && resolve_nvrhi_command_list)
+        if (compute.uses_nvrhi())
         {
-            auto* list = resolve_nvrhi_command_list(recording_command);
-            const std::array<nvrhi::IBuffer*, 4> native{{buffers.get(B::Emitters).nvrhi_buffer(),
-                buffers.get(B::ParticleAllocation).nvrhi_buffer(), buffers.get(B::StateAllocation).nvrhi_buffer(),
-                buffers.get(B::Errors).nvrhi_buffer()}};
-            if (list && std::all_of(native.begin(), native.end(), [](auto* buffer) { return buffer != nullptr; }))
-                return compute.record_nvrhi_initialize(*list, &params, sizeof(params), native, count, dispatch_error);
+            auto* list = resolve_nvrhi_command_list ? resolve_nvrhi_command_list(recording_command) : nullptr;
+            if (!list) { dispatch_error = "missing NVRHI particle command list"; return false; }
+            return compute.record_nvrhi(pass, *list, &params, sizeof(params), planes, buffers, count, dispatch_error);
         }
         VkDescriptorBufferInfo constants{};
         std::vector<VkDescriptorBufferInfo> descriptors;
@@ -256,7 +254,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         if (!write(clear_arguments, B::DrawArguments, BufferUse::TransferDestination)) return false;
 
         VkDescriptorBufferInfo visibility{};
-        if (!uniforms.append(planes, 6 * 16, visibility, error)) return false;
+        if (!compute.uses_nvrhi() && !uniforms.append(planes, 6 * 16, visibility, error)) return false;
         params.rootCapacity = visible_roots; params.pad = 0;
         params.phase = 0;
         const auto count_visible = graph.add_checked_command_pass("count visible GPU particles",

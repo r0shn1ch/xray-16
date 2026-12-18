@@ -24,9 +24,6 @@
 #endif
 
 #include "xrLuaFix/xrLuaFix.h"
-#if XRAY_USE_LUAJIT
-#include "XrLuaUserdataScan.h"
-#endif
 
 #include <tracy/TracyLua.hpp>
 
@@ -35,7 +32,6 @@
 #include <stdarg.h>
 
 Flags32 g_LuaDebug;
-Flags32 g_LuaOptimizations;
 int g_LuaDumpDepth = 0;
 
 #define SCRIPT_GLOBAL_NAMESPACE "_G"
@@ -151,26 +147,6 @@ void CScriptEngine::reinit()
     }
 #if defined(XR_PLATFORM_ANDROID) && XRAY_USE_LUAJIT
     Msg("[android] LuaJIT VM initialized with internal allocator");
-#endif
-#if XRAY_USE_LUAJIT
-#if defined(XR_PLATFORM_ANDROID)
-    const auto* mobile_scan = strstr(Core.Params, "-android-vk-luajit-userdata-scan ");
-    if (mobile_scan)
-    {
-        const bool enabled = mobile_scan[sizeof("-android-vk-luajit-userdata-scan ") - 1] == '1';
-        if (enabled)
-            xr_luajit_configure_userdata_scan(m_virtual_machine, 1);
-        Msg("[android] LuaJIT userdata scan enabled=%d", int(enabled));
-    }
-    else
-#endif
-    {
-        const bool enable_scan = strstr(Core.Params, "-lua-gc-userdata-scan=on") != nullptr;
-        const bool profile_reference = strstr(Core.Params, "-lua-gc-userdata-scan=off") != nullptr;
-        const bool scan_enabled = enable_scan || (!profile_reference && g_LuaOptimizations.test(LuaOrderedUserdataScan));
-        if (scan_enabled || profile_reference)
-            xr_luajit_configure_userdata_scan(m_virtual_machine, scan_enabled);
-    }
 #endif
     RegisterState(m_virtual_machine, this);
     if (strstr(Core.Params, "-_g"))

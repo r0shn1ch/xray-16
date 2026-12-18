@@ -52,6 +52,48 @@ bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char*
     return found;
 }
 
+// The engine's draw blocks use explicit offsets and std140-compatible rows.
+// Keep the original module for reflection and disk caching. Adapt only the
+// copy handed to Vulkan, including pointers used by OpAccessChain.
+bool move_draw_constants_to_uniform(std::vector<uint32_t>& code, uint32_t set)
+{
+    if (code.size() < 5 || code[0] != SpirvMagic || !set)
+        return false;
+    constexpr uint32_t push = 9, uniform = 2;
+    uint32_t variable = 0;
+    size_t annotations_end = 0;
+    for (size_t i = 5; i < code.size();)
+    {
+        const auto count = code[i] >> 16;
+        const auto op = code[i] & 0xffffu;
+        if (!count || count > code.size() - i)
+            return false;
+        if (op == 71 || op == 72) // OpDecorate / OpMemberDecorate
+            annotations_end = i + count;
+        if (op == 32 && count == 4 && code[i + 2] == push) // OpTypePointer
+            code[i + 2] = uniform;
+        if (op == 59 && count >= 4 && code[i + 3] == push) // OpVariable
+        {
+            if (variable || !code[i + 2] || code[i + 2] >= code[3])
+                return false;
+            variable = code[i + 2];
+            code[i + 3] = uniform;
+        }
+        i += count;
+    }
+    if (variable)
+    {
+        if (!annotations_end)
+            return false;
+        constexpr uint32_t decorate = (4u << 16) | 71u;
+        code.insert(code.begin() + annotations_end, {
+            decorate, variable, 34u, set, // DescriptorSet
+            decorate, variable, 33u, 1u  // Binding
+        });
+    }
+    return true;
+}
+
 ShaderModule::~ShaderModule()
 {
     destroy();
@@ -86,6 +128,19 @@ bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispa
     {
         error = "invalid SPIR-V shader module input";
         return false;
+    }
+
+    std::vector<uint32_t> adapted;
+    if (dispatch.draw_uniform_set)
+    {
+        adapted.assign(code, code + size / sizeof(uint32_t));
+        if (!move_draw_constants_to_uniform(adapted, dispatch.draw_uniform_set))
+        {
+            error = "cannot adapt SPIR-V draw constants to a uniform buffer";
+            return false;
+        }
+        code = adapted.data();
+        size = adapted.size() * sizeof(uint32_t);
     }
 
     VkShaderModuleCreateInfo info{};

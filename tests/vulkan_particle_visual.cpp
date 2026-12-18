@@ -102,6 +102,16 @@ int main()
     xadd.particle_screen_set = particle_uses_screen_program("particles\\xadd", "S_SET   ");
     assert(build_render_pass_graph(xadd, graph, error));
     assert(graph.passes[0].fragment == "vk\\particle_world_additive.ps");
+    xadd.particle_depth = true;
+    assert(build_render_pass_graph(xadd, graph, error));
+    assert(graph.passes[0].fragment == "vk\\particle_world_soft_additive.ps");
+    xadd.hud = true;
+    assert(build_render_pass_graph(xadd, graph, error));
+    assert(graph.passes[0].fragment == "vk\\particle_hud_additive.ps");
+    xadd.hud = false;
+    xadd.particle_screen_set = true;
+    assert(build_render_pass_graph(xadd, graph, error));
+    assert(graph.passes[0].fragment == "vk\\particle_world_additive.ps");
     xrDebug::Initialize(nullptr);
     Core.Initialize("vulkan_particle_visual_test", nullptr, false);
     SetLogCB({ [](void*, const char* line) { std::fprintf(stderr, "%s\n", line); }, nullptr });
@@ -247,6 +257,7 @@ int main()
     assert(emitter_commands.acknowledge(emitter_status, program_error) &&
         emitter_manager.apply(emitter_status, program_error));
     assert(!emitter_manager.visible_index(emitter_handle, visible_root));
+    assert(emitter_manager.can_allocate(1));
     GpuParticleEmitters::Handle replacement{};
     assert(emitter_manager.create(translated_def, replacement, program_error) && replacement != emitter_handle);
     assert(!emitter_manager.visible_index(replacement, visible_root));
@@ -283,6 +294,7 @@ int main()
         assert(!draw_emitters.children(root, GPU_PAPI_INVALID, 99, GPU_PAPI_INVALID, 2, program_error));
         assert(draw_emitters.draw_programs(root)->size() == 2);
         assert(draw_emitters.destroy(root, program_error) && !draw_emitters.draw_programs(root));
+        assert(!draw_emitters.can_allocate(1));
     }
     translated_def.actions.pop_back();
     assert(!TranslateGpuParticleDefinition(translated_def, program, actions, translate_error));
@@ -349,6 +361,16 @@ int main()
         VulkanParticleGroup instance(catalog, group);
         assert(instance.getType() == 9 && instance.getSubModel(0) && instance.getSubModel(1));
         assert(instance.getSubModel(2) == nullptr);
+        {
+            GpuParticlePrograms small_programs;
+            GpuParticleCommands small_commands(1);
+            GpuParticleEmitters small(small_programs, small_commands, 1);
+            assert(!instance.attach_gpu_emitters(small, program_error));
+            GpuParticleCommands::Batch unused;
+            assert(small_commands.snapshot(unused, program_error) && unused.commands.empty());
+            assert(small.can_allocate(1) && !small.can_allocate(2));
+            assert(!instance.effects()[0]->gpu_draw_compatible() && !instance.effects()[1]->gpu_draw_compatible());
+        }
         assert(instance.attach_gpu_emitters(group_gpu_emitters, program_error));
         assert(!instance.attach_gpu_emitters(group_gpu_emitters, program_error));
         GpuParticleCommands::Batch group_batch;

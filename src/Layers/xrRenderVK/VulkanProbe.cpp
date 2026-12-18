@@ -2,6 +2,7 @@
 #include "VulkanHardware.h"
 
 #include <SDL_vulkan.h>
+#include <SDL_error.h>
 
 #include <algorithm>
 #include <cstring>
@@ -38,9 +39,17 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     bool loaded_here = false;
     if (!get_instance_proc)
     {
-        if (!dispatch.load_library || !dispatch.unload_library || dispatch.load_library(nullptr) != 0)
+        if (!dispatch.load_library || !dispatch.unload_library)
+        {
+            error = "Vulkan loader load or unload function is unavailable";
+            return false;
+        }
+        if (dispatch.load_library(nullptr) != 0)
         {
             error = "SDL could not load the platform Vulkan loader";
+            const char* detail = dispatch.get_error ? dispatch.get_error() : nullptr;
+            if (detail && *detail)
+                error += ": " + std::string(detail);
             return false;
         }
         loaded_here = true;
@@ -118,6 +127,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     const auto get_formats = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
         get_instance_proc(instance, "vkGetPhysicalDeviceFormatProperties"));
     bool suitable = false;
+    std::string requirements_error;
     if (fetch_result == VK_SUCCESS && get_queues && get_extensions && get_properties && get_formats)
         for (uint32_t i = 0; i < device_count && !suitable; ++i)
         {
@@ -141,7 +151,6 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
             {
                 VkPhysicalDeviceProperties properties{};
                 get_properties(devices[i], &properties);
-                std::string requirements_error;
                 suitable = supports_game_formats(devices[i], get_formats, properties, requirements_error);
             }
         }
@@ -149,6 +158,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     if (!suitable)
     {
         error = fetch_result != VK_SUCCESS ? "could not enumerate Vulkan physical devices" :
+            !requirements_error.empty() ? requirements_error :
             "no Vulkan device with graphics and compute queue, VK_KHR_swapchain and gameplay formats/limits is available";
         return false;
     }
@@ -160,7 +170,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
 bool probe_vulkan_loader(std::string& error)
 {
     static const VulkanLoaderDispatch sdl_dispatch{
-        load_sdl_vulkan, unload_sdl_vulkan, get_sdl_instance_proc_addr};
+        load_sdl_vulkan, unload_sdl_vulkan, get_sdl_instance_proc_addr, SDL_GetError};
     return probe_vulkan_loader(error, sdl_dispatch);
 }
 }

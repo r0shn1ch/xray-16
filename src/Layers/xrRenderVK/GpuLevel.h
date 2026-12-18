@@ -1,4 +1,5 @@
 #pragma once
+#include "WaterSurfaceMask.h"
 
 #include "BufferUpload.h"
 #include "LevelRayScene.h"
@@ -8,13 +9,17 @@
 #include "TransparentDrawOrder.h"
 #include "LevelPassGraph.h"
 #include "LevelHierarchyBounds.h"
-#include "ClusterLodBuilder.h"
+#include "HiZExclusions.h"
+#include "VulkanHardware.h"
 #include "ClusterVisibility.h"
+#include "VisibilitySelection.h"
 #include "Layers/xrRenderGraph/VisibilityId.h"
 #include "VisibilityMaterialAnimation.h"
 #include "DetailGeneratePass.h"
 #include "DetailCellCullPass.h"
 #include "DetailBendPass.h"
+#include "LocalShadowTargets.h"
+#include <bitset>
 #include "ResourceIssueCounter.h"
 #include "xrCore/_matrix.h"
 #include <algorithm>
@@ -54,7 +59,7 @@ class GpuLevel
     VkDescriptorBufferInfo visibility_camera_commands(uint32_t frame) const
     { return cluster_visibility_.camera_commands(frame); }
     bool visibility_geometry(uint32_t batch, VkDescriptorBufferInfo& vertices, VkDescriptorBufferInfo& indices) const;
-    void mark_visibility_draws(uint32_t visual, float lod, uint32_t* words, size_t word_count) const;
+    void mark_visibility_draws(uint32_t visual, VisibilitySelection& selection) const;
     GpuLevel() = default;
     ~GpuLevel();
     GpuLevel(const GpuLevel &) = delete;
@@ -79,21 +84,44 @@ class GpuLevel
     VkDeviceAddress ray_scene_address() const { return ray_scene_.address(); }
     const LevelRayScene& ray_scene() const { return ray_scene_; }
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
+    const WaterSurfaceMask& water_surface() const { return water_surface_; }
     bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
-        const float (&sun_mvp)[16], uint32_t shadow_height, std::string& error,
+        const float (&sun_mvp)[16], std::string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE,
         VkImageView previous_hiz = VK_NULL_HANDLE, VkSampler hiz_sampler = VK_NULL_HANDLE,
         const FrameImageSharing* previous_hiz_sharing = nullptr, uint32_t previous_hiz_levels = 0,
         bool hiz_valid = false) const;
     bool record_cluster_shadow_visibility(const FrameRecordingContext& frame,
         const float (&shadow_mvp)[16], std::string& error) const;
+    uint32_t cluster_shadow_capacity(uint32_t frame) const { return cluster_visibility_.shadow_capacity(frame); }
     bool has_cluster_visibility() const { return cluster_visibility_.ready(); }
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                 GeometryPhase phase) const;
+    // Frame-local opaque draws, in depth order. Copy the transform because portal
+    // and billboard transforms are temporary and can differ for the same visual.
+    struct ForwardDraw
+    {
+        float mvp[16];
+        size_t visual;
+        SlideWindow window;
+        float lod;
+        bool indirect;
+        VkBuffer filtered{};
+        int32_t billboard_mesh{-1};
+        float alpha_ref{}, weight{};
+    };
+    struct ForwardDraws
+    {
+        std::vector<ForwardDraw> entries;
+        VkBuffer filtered{};
+    };
+    bool record_forward_color(const FrameRecordingContext& frame, const DeferredPass& pass,
+        const ForwardDraws& draws) const;
     bool record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                        const float (&mvp)[16], GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest, float lod = 1.f,
                        bool cull_static = true, bool secondary_only = false, int priority_filter = -1,
-                       bool visibility_rasterized = false, const LevelSphereFrustum* shared_frustum = nullptr) const;
+                       const VisibilitySelection* visibility_selection = nullptr, const LevelSphereFrustum* shared_frustum = nullptr,
+                       ForwardDraws* capture = nullptr) const;
     bool record_hud_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                            const float (&mvp)[16], float lod = 1.f) const;
     bool record_object_velocity_visual(size_t index, const FrameRecordingContext& frame,
@@ -101,6 +129,8 @@ class GpuLevel
         const float (&previous_mvp)[16], float lod = 1.f, bool mark_base_geometry = true,
         const LevelSphereFrustum* shared_frustum = nullptr) const;
     bool supports_dynamic_occluder_mask(size_t visual) const;
+    void collect_hiz_exclusions(size_t visual, const float* current, const float* previous,
+        float wind, HiZExclusions& exclusions) const;
     bool record_tree_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&current_mvp)[16], const float (&previous_mvp)[16],
         const TreeWindParameters& current_wind, const TreeWindParameters& previous_wind) const;
@@ -115,8 +145,6 @@ class GpuLevel
     uint64_t geometry_bytes() const
     {
         uint64_t bytes = mesh_geometry_bytes_ + cluster_visibility_.bytes();
-        for (const BufferResource& commands : cluster_draw_commands_)
-            bytes += commands.size();
         return bytes;
     }
     size_t visual_count() const
@@ -171,6 +199,11 @@ class GpuLevel
     bool detail_ground_source(uint32_t frame_index, DetailGroundSource& source, std::string& error) const;
     bool record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error,
         float wind_amplitude = 0.f) const;
+    bool prepare_detail_shadows(const FrameRecordingContext& frame, float wind, const SunShadowReceivers* receivers,
+        const std::vector<LocalLightUniform>* lights, std::string& error) const;
+    bool record_detail_shadows(const FrameRecordingContext& frame, const DeferredPass& pass,
+        const float (&projection)[16], uint32_t face = LocalShadowSlots * LocalShadowFaces) const;
+    bool has_detail_shadow_face(uint32_t frame, uint32_t face) const;
     void prepare_details(const Fvector &camera_position, float max_distance = 40.f);
     bool record_details(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
     bool prepare_transparent_details(const FrameRecordingContext &frame, const float (&mvp)[16],
@@ -191,7 +224,11 @@ class GpuLevel
   private:
     bool record_visual(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&mvp)[16], GeometryPhase phase, float lod, const LevelSphereFrustum* frustum,
-        bool secondary_only, int priority_filter, bool visibility_rasterized) const;
+        bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
+        ForwardDraws* capture = nullptr) const;
+    bool record_mesh(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass,
+        const float (&mvp)[16], GeometryPhase phase, float lod, SlideWindow window, bool allow_indirect,
+        ForwardDraws* capture, VkBuffer filtered) const;
     bool record_object_velocity_visual(size_t index, const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&current_mvp)[16], const float (&previous_mvp)[16], float lod, bool mark_base_geometry,
         const LevelSphereFrustum& frustum) const;
@@ -215,7 +252,6 @@ class GpuLevel
         float detail_radius{}, detail_wind_extent{};
         uint32_t first_vertex{}, first_index{};
         uint64_t vertex_bytes{}, index_bytes{};
-        uint64_t cluster_index_bytes{};
         VkBuffer vertex_buffer() const
         {
             return packed_vertices ? packed_vertices : vertices.handle();
@@ -225,36 +261,7 @@ class GpuLevel
             return {packed_indices ? packed_indices : indices.handle(), index_type};
         }
         uint32_t index_count{};
-        uint32_t cluster_first_index{};
-        uint32_t cluster_first_draw_command{};
-        uint32_t cluster_cull_group_first{}, cluster_cull_group_count{};
-        uint32_t cluster_cull_cluster_first{}, cluster_cull_cluster_count{};
-        VkBuffer packed_cluster_indices{};
-        ClusterLodData cluster_lod;
-        struct ClusterWindow
-        {
-            ClusterLodData data;
-            uint32_t first_index{};
-            uint32_t index_count{};
-            uint32_t first_draw_command{};
-            uint32_t cull_group_first{}, cull_group_count{};
-            uint32_t cull_cluster_first{}, cull_cluster_count{};
-            bool visibility_rasterizable{};
-        };
-        std::vector<ClusterWindow> cluster_lod_windows;
-        size_t cluster_index_count() const
-        {
-            size_t count = cluster_lod.indices.size();
-            for (const ClusterWindow& window : cluster_lod_windows)
-                count += window.data.indices.size();
-            return count;
-        }
-        bool has_cluster_lod() const
-        {
-            if (!cluster_lod.clusters.empty()) return true;
-            return std::any_of(cluster_lod_windows.begin(), cluster_lod_windows.end(),
-                [](const ClusterWindow& window) { return !window.data.clusters.empty(); });
-        }
+        uint32_t visibility_first{}, visibility_count{};
         std::vector<SlideWindow> windows;
         std::vector<LevelCullBox> sun_shadow_bounds;
         VkDescriptorSet material{};
@@ -324,17 +331,17 @@ class GpuLevel
     std::vector<PendingBufferUpload> pending_;
     struct GeometryBatch
     {
-        BufferResource vertices, indices, compact_indices, cluster_indices;
+        BufferResource vertices, indices, compact_indices;
     };
-    std::vector<GeometryBatch> geometry_batches_;
+    mutable std::vector<GeometryBatch> geometry_batches_;
     struct ShadowDrawGroup
     {
         std::vector<VkDrawIndexedIndirectCommand> commands;
         uint32_t triangles{};
     };
-    mutable std::array<BufferResource, FrameContext::FramesInFlight> sun_shadow_commands_;
+    mutable std::array<BufferResource, FrameContext::FramesInFlight> shadow_commands_;
     // Two groups per packed batch, one for each of its index streams.
-    mutable std::vector<ShadowDrawGroup> sun_shadow_groups_;
+    mutable std::vector<ShadowDrawGroup> shadow_groups_;
     BufferResource visibility_draw_entries_;
     std::vector<VisibilityMatrixRange> visibility_matrix_ranges_;
     mutable std::vector<visibility::DrawEntry> visibility_dynamic_entries_;
@@ -344,8 +351,6 @@ class GpuLevel
     std::vector<std::string> visibility_cubemaps_;
     // CPU-authored indirect arguments use one fenced buffer per frame slot.
     // The command array is also storage-capable for the planned GPU culler.
-    mutable std::array<BufferResource, FrameContext::FramesInFlight> cluster_draw_commands_;
-    uint32_t cluster_draw_command_count_{};
     ClusterVisibility cluster_visibility_;
     std::vector<RayGeometryBatch> ray_batches_;
     std::vector<std::vector<TextureMatrixSet>> ray_texture_matrices_;
@@ -366,6 +371,23 @@ class GpuLevel
     DetailAssets details_;
     std::vector<Mesh> detail_meshes_;
     std::unordered_map<size_t, std::vector<DetailPlacement>> detail_cache_;
+    static constexpr uint32_t DetailSun = LocalShadowSlots * LocalShadowFaces;
+    struct DetailCasterCell
+    {
+        size_t index;
+        std::bitset<DetailSun + 1> faces;
+    };
+    void collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
+        const std::vector<LocalLightUniform>* lights, std::vector<DetailCasterCell>& indices) const;
+    struct DetailShadowBatch
+    {
+        struct Range { uint32_t model, first, count; };
+        BufferResource instances;
+        std::array<std::vector<Range>, DetailSun + 1> ranges;
+        uint32_t count{};
+    };
+    mutable std::array<DetailShadowBatch, FrameContext::FramesInFlight> detail_shadow_batches_;
+    mutable std::unordered_map<size_t, std::vector<DetailPlacement>> detail_shadow_cache_;
     float detail_spacing_{};
     std::vector<DetailPlacement> visible_details_;
     // Each frame slot is reused only after FrameContext has waited on its fence.
@@ -381,7 +403,6 @@ class GpuLevel
     std::array<float, 4> detail_generation_camera_{};
     std::optional<Fvector> detail_streaming_origin_;
     mutable bool detail_gpu_generation_failed_{};
-    mutable unsigned detail_generations_{}, detail_cache_hits_{};
     bool detail_cache_gpu_only_{};
     struct DetailPlacementInputs
     {
@@ -441,6 +462,7 @@ class GpuLevel
     std::vector<std::unique_ptr<VulkanVisual>> visual_objects_;
     std::unordered_map<const IRenderVisual *, uint32_t> visual_indices_;
     uint64_t revision_{};
+    WaterSurfaceMask water_surface_;
     bool has_water_{};
     mutable ResourceIssueCounter draw_failures_;
 };

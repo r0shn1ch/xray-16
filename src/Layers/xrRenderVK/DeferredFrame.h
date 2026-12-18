@@ -10,7 +10,9 @@
 
 namespace xray::render::vulkan
 {
+using LocalLightRecorder = void (*)(const FrameRecordingContext&, const LocalShadowTargets::FaceMasks&, void*);
 using ShadowRecorder = void (*)(const FrameRecordingContext &, const float (&)[16], const SunShadowReceivers*, void *);
+using ShadowCasterQuery = bool (*)(const float (&)[16], VkRect2D, VkExtent2D, void*);
 // Connects the offscreen G-buffer, level draws, fullscreen lighting, and an
 // optional UI recorder to a single FrameContext submission and present.
 class DeferredFrame
@@ -26,11 +28,14 @@ class DeferredFrame
         rain_ = recorder;
         rain_data_ = user;
     }
-    void set_shadow_recorder(ShadowRecorder recorder, void *user)
+    void set_hud_depth_recorder(FrameRecorder recorder) { hud_depth_ = recorder; }
+    void set_shadow_recorder(ShadowRecorder recorder, ShadowCasterQuery has_casters, void *user)
     {
         shadow_models_ = recorder;
+        has_shadow_models_ = has_casters;
         shadow_models_data_ = user;
     }
+    const LocalShadowTargets::FaceMasks& dynamic_shadow_faces() const { return dynamic_shadow_faces_; }
     void set_light_grid_recorder(FrameRecorder recorder, void *user)
     {
         light_grid_ = recorder;
@@ -39,7 +44,11 @@ class DeferredFrame
     void set_hiz_pyramid(HiZPyramid* pyramid) { hiz_ = pyramid; }
     void set_motion_vectors(MotionVectors* vectors) { motion_ = vectors; }
     void set_camera_motion_enabled(bool enabled) { camera_motion_enabled_ = enabled; }
-    void set_hiz_dynamic_mask_enabled(bool enabled) { hiz_dynamic_mask_enabled_ = enabled; }
+    void set_hiz_dynamic_mask_enabled(bool enabled, const HiZExclusions* exclusions = nullptr)
+    {
+        hiz_dynamic_mask_enabled_ = enabled;
+        hiz_exclusions_ = enabled ? exclusions : nullptr;
+    }
     using VisibilityRecorder = void (*)(const FrameRecordingContext&, const GpuLevel&, const float (&)[16], void*);
     void set_visibility_recorder(VisibilityRecorder recorder, void* user)
     { visibility_ = recorder; visibility_data_ = user; }
@@ -53,7 +62,7 @@ class DeferredFrame
     void set_ray_recorder(RayRecorder recorder, void* user) { ray_ = recorder; ray_data_ = user; }
     using VsmRecorder = bool (*)(const FrameRecordingContext&, void*);
     void set_vsm_recorder(VsmRecorder recorder, void* user) { vsm_ = recorder; vsm_data_ = user; }
-    bool render(FrameContext &frame, GBufferTargets &targets, const GpuLevel &level, const DeferredPass &pass,
+    bool render(FrameContext &frame, GBufferTargets &targets, const GpuLevel &level, DeferredPass &pass,
                 const float (&mvp)[16], const DeferredLight &light, FrameStatus &status, std::string &error,
                 FrameRecorder ui = nullptr, void *ui_data = nullptr, FrameRecorder hud = nullptr,
                 void *hud_data = nullptr, FrameRecorder models = nullptr, void *models_data = nullptr,
@@ -64,7 +73,7 @@ class DeferredFrame
                 void *readback_data = nullptr, FrameRecorder compositor = nullptr, void *compositor_data = nullptr,
                 SunShadowTargets *shadows = nullptr, const SunShadowUniform *shadow_uniform = nullptr,
                 LocalShadowTargets *local_shadows = nullptr,
-                const std::vector<LocalLightUniform> *local_lights = nullptr, FrameRecorder local_lighting = nullptr,
+                const std::vector<LocalLightUniform> *local_lights = nullptr, LocalLightRecorder local_lighting = nullptr,
                 void *local_data = nullptr, WaterTargets *water = nullptr,
                 SunShadowTargets *rain_shadows = nullptr,
                 const WaterSceneUniform *water_uniform = nullptr, FrameInterpassRecorder final_capture = nullptr,
@@ -91,10 +100,13 @@ class DeferredFrame
     MotionVectors* motion_{};
     bool camera_motion_enabled_{};
     bool hiz_dynamic_mask_enabled_{};
+    const HiZExclusions* hiz_exclusions_{};
     FrameCheckedRecorder object_velocity_{};
     void* object_velocity_data_{};
     void *light_grid_data_{};
+    FrameRecorder hud_depth_{};
     ShadowRecorder shadow_models_{};
+    ShadowCasterQuery has_shadow_models_{};
     void *shadow_models_data_{};
     static void geometry(const FrameRecordingContext &frame, void *user_data);
     static void record_motion(DeferredFrame& context, const FrameRecordingContext& frame,
@@ -117,13 +129,14 @@ class DeferredFrame
     FrameSubmissionGraph::Pass depth_input_producer_pass_ = FrameSubmissionGraph::InvalidPass;
     LocalShadowTargets *local_shadows_{};
     const std::vector<LocalLightUniform> *local_lights_{};
-    FrameRecorder local_lighting_{};
+    LocalLightRecorder local_lighting_{};
+    LocalShadowTargets::FaceMasks dynamic_shadow_faces_{};
     void *local_data_{};
     WaterTargets *water_{};
     WaterSceneUniform water_uniform_{};
     FrameContext *frame_{};
     const GpuLevel *level_{};
-    const DeferredPass *pass_{};
+    DeferredPass *pass_{};
     const float *mvp_{};
     DeferredLight light_{};
     VkDescriptorSet weather_set_{};
