@@ -108,8 +108,10 @@ DLLs and engine assets to `build/windows/`. Launch `xr_3da.exe` with the game
 installation as its working directory. Use `-cop -renderer-vulkan` for Call of
 Pripyat.
 
-Vulkan uses Deferred shading by default. Enter `r_vk_forward_plus 1` in the
-game console to enable Forward+ or `r_vk_forward_plus 0` to return to Deferred.
+Vulkan uses Deferred shading by default. On Android, choose **Deferred** or
+**Forward+** under **Vulkan optimizations → Rendering mode** in the launcher.
+The game console also accepts `r_vk_forward_plus 1` for Forward+ and
+`r_vk_forward_plus 0` for Deferred.
 Changing the mode rebuilds the render targets.
 
 `python tools/build-release.py android` packages the ARM64 release APK in
