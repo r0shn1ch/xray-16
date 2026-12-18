@@ -104,6 +104,7 @@ class GameTextureFactory
                           uint32_t height, std::string &error);
     // Weather textures are leased independently of material/UI descriptor sets.
     // Cubemaps retain their cube image view for sky sampling.
+    bool forward_projection(const std::vector<std::string>& names, VkImageView& view, std::string& error);
     bool projection_texture(const std::string &name, VkImageView &view, std::string &error, bool force_linear = false);
     uint64_t asset_generation() const { return asset_generation_; }
     float sampler_mip_bias() const { return active_mip_bias_; }
@@ -180,6 +181,7 @@ class GameTextureFactory
   private:
     bool retirement_safe_{};
     bool retirement_idle() const;
+    void rebind_surface_materials();
     std::unordered_map<std::string, HeightField> height_fields_;
     struct CachedMetadata
     {

@@ -1,4 +1,7 @@
 #include "AccelerationStructure.h"
+#include "CommandBarriers.h"
+#include "NvrhiCommands.h"
+#include "RayBuildSubmission.h"
 
 #include <algorithm>
 #include <limits>
@@ -217,8 +220,7 @@ bool AccelerationStructure::record_build(VkCommandBuffer command_buffer,
     std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges(geometries.size());
     for (size_t i = 0; i < ranges.size(); ++i)
         ranges[i].primitiveCount = primitive_counts[i];
-    const VkAccelerationStructureBuildRangeInfoKHR* range_ptr = ranges.data();
-    vk_.cmd_build(command_buffer, 1, &build, &range_ptr);
+    rhi_commands::buildAcceleration(vk_.cmd_build, command_buffer, build, ranges.data());
     error.clear();
     return true;
 }
@@ -253,51 +255,20 @@ bool build_ray_blas_sync(VkDevice device, VkQueue queue, VkCommandPool pool,
         !upload.begin_command_buffer || !upload.end_command_buffer || !upload.cmd_pipeline_barrier ||
         !upload.create_fence || !upload.destroy_fence || !upload.queue_submit || !upload.wait_for_fences)
     { error = "ray BLAS build needs a queue and complete submission procedures"; return false; }
-    VkCommandBuffer command = VK_NULL_HANDLE;
-    VkFence fence = VK_NULL_HANDLE;
-    bool submitted = false, completed = false;
-    do
+    return submit_ray_build(device, queue, pool, upload, [&](VkCommandBuffer command)
     {
-        VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-        allocate.commandPool = pool;
-        allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocate.commandBufferCount = 1;
-        if (upload.allocate_command_buffers(device, &allocate, &command) != VK_SUCCESS)
-        { error = "ray BLAS command allocation failed"; break; }
-        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        if (upload.begin_command_buffer(command, &begin) != VK_SUCCESS)
-        { error = "ray BLAS command begin failed"; break; }
         VkMemoryBarrier before{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         before.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
         before.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-        upload.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+        rhi_commands::barriers(upload.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &before, 0, nullptr, 0, nullptr);
-        if (!structure.record_build(command, geometries, primitive_counts, false, error)) break;
+        if (!structure.record_build(command, geometries, primitive_counts, false, error)) return false;
         VkMemoryBarrier after{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         after.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         after.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-        upload.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        rhi_commands::barriers(upload.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &after, 0, nullptr, 0, nullptr);
-        if (upload.end_command_buffer(command) != VK_SUCCESS)
-        { error = "ray BLAS command end failed"; break; }
-        VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        if (upload.create_fence(device, &fence_info, nullptr, &fence) != VK_SUCCESS)
-        { error = "ray BLAS fence creation failed"; break; }
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &command;
-        if (upload.queue_submit(queue, 1, &submit, fence) != VK_SUCCESS)
-        { error = "ray BLAS queue submission failed"; break; }
-        submitted = true;
-        if (upload.wait_for_fences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
-        { error = "ray BLAS build did not complete"; break; }
-        completed = true;
-    } while (false);
-    if (submitted && !completed) upload.wait_for_fences(device, 1, &fence, VK_TRUE, UINT64_MAX);
-    if (fence) upload.destroy_fence(device, fence, nullptr);
-    if (command) upload.free_command_buffers(device, pool, 1, &command);
-    if (completed) error.clear();
-    return completed;
+        return true;
+    }, error);
 }
 }

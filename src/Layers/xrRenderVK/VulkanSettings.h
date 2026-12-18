@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include "RenderPolicy.h"
+#include "SlidingWindows.h"
 #include <string>
 #include <sstream>
 #include <algorithm>
@@ -14,10 +15,11 @@ namespace xray::render::vulkan
 {
 bool vulkan_detailed_diagnostics();
 inline int use_light_grid = 1;
+inline int use_forward_plus = 0;
 
 inline bool vulkan_diagnostic_sample(uint32_t frame)
 {
-    return frame % (vulkan_detailed_diagnostics() ? 60u : 300u) == 0;
+    return vulkan_detailed_diagnostics() && frame % 60u == 0;
 }
 
 // Values exposed through the game's renderer console. The Vulkan renderer
@@ -42,7 +44,7 @@ inline int texture_anisotropy = PresetAnisotropy[DefaultVulkanQuality];
 inline float texture_mip_bias = 0.f;
 inline float detail_prepare_ms = 2.f;
 inline float ssa_discard = 3.5f;
-inline float geometry_lod_scale = .75f;
+inline float geometry_lod_scale = DefaultGeometryLod;
 inline float skeleton_lod_threshold = 64.f;
 inline int steep_parallax = 0;
 inline int soft_water = 1;

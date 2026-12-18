@@ -49,10 +49,11 @@ void VKAPI_PTR indirect_draw(VkCommandBuffer command, VkBuffer, VkDeviceSize off
 void VKAPI_PTR pipeline(VkCommandBuffer,VkPipelineBindPoint,VkPipeline p) { current.pipeline=p; ++commands; }
 void VKAPI_PTR viewport(VkCommandBuffer,uint32_t,uint32_t,const VkViewport* p) { current.viewport={uint32_t(p->width),uint32_t(p->height)}; current.viewport_offset={int32_t(p->x),int32_t(p->y)}; ++commands; }
 void VKAPI_PTR scissor(VkCommandBuffer,uint32_t,uint32_t,const VkRect2D* p) { current.scissor=p->extent; current.scissor_offset=p->offset; ++commands; }
-void VKAPI_PTR vertices(VkCommandBuffer,uint32_t,uint32_t count,const VkBuffer* p,const VkDeviceSize*)
+void VKAPI_PTR vertices(VkCommandBuffer,uint32_t,uint32_t count,const VkBuffer* p,const VkDeviceSize* offsets)
 {
     current.vertices = p[0];
     previous_vertex = count == 2 ? p[1] : VK_NULL_HANDLE;
+    assert(offsets[0] == 0 && (count == 1 || offsets[1] == 0));
     ++vertex_binds;
     ++commands;
 }
@@ -64,7 +65,7 @@ void VKAPI_PTR descriptor(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout
         current.material = sets[0];
     else
     {
-        assert(first == 1 && count == 2);
+        assert(first == 1 && (count == 1 || count == 2) && sets[0] && (count == 1 || sets[1]));
         ++level_table_binds;
     }
     ++commands;
@@ -209,6 +210,11 @@ int main() {
     assert(vertex_binds == 5);
     cache.bind(vk, frame, rain, layout, vertex, index, material, new_previous);
     assert(vertex_binds == 6 && previous_vertex == new_previous);
+    cache.bind_buffers(vk, frame, rain, layout, vertex, index, material, new_previous);
+    assert(vertex_binds == 6);
+    cache.invalidate();
+    cache.bind_buffers(vk, frame, rain, layout, vertex, index, material, new_previous);
+    assert(vertex_binds == 7);
 
     const auto bindless_layout = h<VkPipelineLayout>(21);
     const auto incompatible_layout = h<VkPipelineLayout>(22);
@@ -216,7 +222,7 @@ int main() {
     const auto textures = h<VkDescriptorSet>(71);
     const auto bindless = [&](const auto& recording) {
         cache.bind(vk, recording, rain, bindless_layout, vertex, index, VK_NULL_HANDLE);
-        return cache.bind_level_materials(vk, recording.command_buffer, bindless_layout, layout, records, textures);
+        return cache.bind_auxiliary_sets(vk, recording.command_buffer, bindless_layout, layout, records, textures);
     };
     assert(bindless(frame) && level_table_binds == 1);
     cache.bind(vk, frame, rain, layout, vertex, index, material);
@@ -236,6 +242,31 @@ int main() {
     assert(cache.bind_draw(&stream, clipped, layout, 1));
     assert(bindless(clipped) && level_table_binds == 5);
     assert(!bindless(clipped) && level_table_binds == 5);
+
+    const auto lighting = [&](VkDescriptorSet sky) {
+        return cache.bind_auxiliary_sets(vk, clipped.command_buffer, layout, layout, records, sky);
+    };
+    cache.bind(vk, clipped, rain, layout, vertex, index, material);
+    assert(lighting(textures));
+    cache.bind(vk, clipped, rain, layout, vertex, index, h<VkDescriptorSet>(99));
+    assert(!lighting(textures));
+    assert(lighting(h<VkDescriptorSet>(98)));
+    assert(lighting(VK_NULL_HANDLE) && !lighting(VK_NULL_HANDLE));
+    assert(bindless(clipped) && level_table_binds == 9);
+
+    // A draw uniform at set 3 preserves the pose pair at sets 1 and 2.
+    const auto poses = [&](VkDescriptorSet previous) {
+        return cache.bind_auxiliary_sets(vk, clipped.command_buffer, layout, VK_NULL_HANDLE, records, previous);
+    };
+    cache.bind_buffers(vk, clipped, rain, layout, vertex, index, material);
+    assert(poses(textures));
+    stream.bind = [](const auto&, auto, auto set, const void*) { return set == 3; };
+    assert(cache.bind_draw(&stream, clipped, layout, 3));
+    assert(!poses(textures));
+    assert(poses(records));
+    assert(poses(textures));
+    cache.invalidate();
+    assert(poses(textures));
 
     // Destroy the producer's stack and change its dispatch before replay.
     // The consumer gets only a const packet and a different command buffer.
@@ -405,6 +436,28 @@ int main() {
     auto expensive = balanced;
     expensive.total = 120.;
     assert(!select(expensive, true).choose(42, 4));
+    // A cold-start win must not force slow secondary recording throughout
+    // the level. Roll the initial comparisons out with fresh paired samples.
+    auto stale = select(balanced, true);
+    auto stable = select(balanced, true);
+    unsigned direct = 0;
+    for (unsigned i = 0; i < 200; ++i)
+    {
+        const bool attempt = stale.choose(42, 4);
+        stale.observe(100, attempt, attempt, attempt ? expensive : OpaqueCost{100.});
+        const bool keep = stable.choose(42, 4);
+        direct += !keep;
+        stable.observe(100, keep, keep, keep ? balanced : OpaqueCost{100.});
+    }
+    assert(direct && direct < 20);
+    for (unsigned i = 0; i < 10; ++i)
+    {
+        assert(!stale.choose(42, 4));
+        stale.observe(100, false, false, {100.});
+    }
+    assert(stable.choose(42, 4));
+    stable.observe(100, true, false, balanced);
+    assert(!stable.choose(42, 4));
     OpaquePolicy changing;
     assert(!changing.choose(42, 4));
     changing.observe(100, false, false, {100.});

@@ -20,6 +20,7 @@ public:
         FrameImagePool* image_pool = nullptr);
     bool initialize_layout(VkCommandBuffer command, std::string& error) const;
     void mark_initialized() { initialized_ = true; }
+    void sync_compute_reads(VkCommandBuffer command, bool before_pages) const;
     bool begin_page(const FrameRecordingContext& frame, uint32_t slot, FrameRecordingContext& page_frame,
         std::string& error) const;
     void end_page(VkCommandBuffer command) const;

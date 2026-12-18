@@ -257,6 +257,7 @@ int main()
     assert(emitter_commands.acknowledge(emitter_status, program_error) &&
         emitter_manager.apply(emitter_status, program_error));
     assert(!emitter_manager.visible_index(emitter_handle, visible_root));
+    assert(emitter_manager.can_allocate(1));
     GpuParticleEmitters::Handle replacement{};
     assert(emitter_manager.create(translated_def, replacement, program_error) && replacement != emitter_handle);
     assert(!emitter_manager.visible_index(replacement, visible_root));
@@ -293,6 +294,7 @@ int main()
         assert(!draw_emitters.children(root, GPU_PAPI_INVALID, 99, GPU_PAPI_INVALID, 2, program_error));
         assert(draw_emitters.draw_programs(root)->size() == 2);
         assert(draw_emitters.destroy(root, program_error) && !draw_emitters.draw_programs(root));
+        assert(!draw_emitters.can_allocate(1));
     }
     translated_def.actions.pop_back();
     assert(!TranslateGpuParticleDefinition(translated_def, program, actions, translate_error));
@@ -359,6 +361,16 @@ int main()
         VulkanParticleGroup instance(catalog, group);
         assert(instance.getType() == 9 && instance.getSubModel(0) && instance.getSubModel(1));
         assert(instance.getSubModel(2) == nullptr);
+        {
+            GpuParticlePrograms small_programs;
+            GpuParticleCommands small_commands(1);
+            GpuParticleEmitters small(small_programs, small_commands, 1);
+            assert(!instance.attach_gpu_emitters(small, program_error));
+            GpuParticleCommands::Batch unused;
+            assert(small_commands.snapshot(unused, program_error) && unused.commands.empty());
+            assert(small.can_allocate(1) && !small.can_allocate(2));
+            assert(!instance.effects()[0]->gpu_draw_compatible() && !instance.effects()[1]->gpu_draw_compatible());
+        }
         assert(instance.attach_gpu_emitters(group_gpu_emitters, program_error));
         assert(!instance.attach_gpu_emitters(group_gpu_emitters, program_error));
         GpuParticleCommands::Batch group_batch;

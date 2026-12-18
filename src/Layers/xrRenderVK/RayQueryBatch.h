@@ -1,4 +1,5 @@
 #pragma once
+#include "FrameKernel.h"
 
 #include "BufferResource.h"
 #include "LevelRayScene.h"
@@ -39,31 +40,20 @@ public:
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         uint32_t frame_slots, VkPipelineCache cache,
-        const BindlessTextureTable& textures, std::string& error);
+        const BindlessTextureTable& textures, std::string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t frame_slot,
         const LevelRayScene& scene, const BufferResource& rays,
         const BufferResource& hits, uint32_t ray_count, std::string& error) const;
     void destroy();
-    bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
+    bool ready() const { return bool(kernel_); }
 
 private:
     VkDevice device_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
-    VkDescriptorPool pool_ = VK_NULL_HANDLE;
-    VkPipelineLayout layout_ = VK_NULL_HANDLE;
-    VkPipeline pipeline_ = VK_NULL_HANDLE;
-    VkDescriptorSet texture_set_ = VK_NULL_HANDLE;
+    FrameKernel kernel_;
+    TableBinding texture_set_ = VK_NULL_HANDLE;
     uint32_t texture_capacity_{};
-    std::vector<VkDescriptorSet> sets_;
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
+    FrameBindings sets_;
     PFN_vkUpdateDescriptorSets update_sets_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDispatch dispatch_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };
 }

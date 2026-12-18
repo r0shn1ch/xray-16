@@ -46,6 +46,7 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
     local_uniforms_.clear();
     local_scissors_.clear();
     local_projection_views_.clear();
+    const size_t previous_layers = forward_projection_names_.size();
     shadow_candidates_.clear();
     light_candidates_.clear();
     if (render_world && effective_local_lights())
@@ -223,7 +224,14 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
             for (unsigned axis = 0; axis < 3; ++axis)
                 local.spot_right[axis] = light_snapshot.right[axis];
             local.spot_right[3] = std::tan(cone * .5f);
-            local_projection_views_.push_back(light_projection(cookie ? light_snapshot.texture : std::string{}));
+            const auto& texture = light_snapshot.texture;
+            local_projection_views_.push_back(light_projection(cookie ? texture : std::string{}));
+            if (cookie && targets_.depth_only() && !failed_light_projections_.count(texture))
+            {
+                const auto layer = uint32_t(forward_projection_names_.size() + 1);
+                if (forward_projection_layers_.try_emplace(local_projection_views_.back(), layer).second)
+                    forward_projection_names_.push_back(texture);
+            }
             if (cast)
             {
                 const float directions[6][3]{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -253,6 +261,27 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
             local_uniforms_.push_back(local);
             local_scissors_.push_back(scissor);
         }
+        auto& names = forward_projection_names_;
+        if (names.size() != previous_layers)
+        {
+            VkImageView next{};
+            std::string error;
+            if (names.size() <= window_.physical().properties.limits.maxImageArrayLayers &&
+                textures_.forward_projection(names, next, error))
+            {
+                if (auto old = forward_projection_view_)
+                    retired_.defer([this, old] { textures_.release_environment(old); });
+                forward_projection_view_ = next;
+            }
+            else
+            {
+                Msg("! [renderer-vulkan] Forward+ projection array failed (%zu layers): %s", names.size(), error.c_str());
+                // Keep older layers and the individual images used for volumetric lighting.
+                for (auto& entry : forward_projection_layers_)
+                    if (entry.second > previous_layers) entry.second = 0;
+                names.resize(previous_layers);
+            }
+        }
         local_shadows_.layout_tiles(shadow_tiles);
         // The atlas can downsize a light while packing it. Match the guard
         // texels to the allocated tile, and leave spot cones and cookies alone.
@@ -275,14 +304,92 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
     const VkExtent2D forward_extent = window_.frame().extent();
     forward_lighting_.viewport[0] = forward_extent.width ? 1.f / forward_extent.width : 0.f;
     forward_lighting_.viewport[1] = forward_extent.height ? 1.f / forward_extent.height : 0.f;
+    forward_lighting_.viewport[3] = 0.f;
+    forward_lighting_.opaque_points[0] = forward_lighting_.opaque_points[1] = 0;
+    std::copy_n(sun_uniform.rain_view_projection, 16, forward_lighting_.rain_projection);
+    std::copy_n(sun_uniform.rain_params, 4, forward_lighting_.rain_params);
+    forward_lighting_.rain_offset[0] = sun_uniform.rain_receiver_offset;
+    std::copy_n(sun_uniform.sun_view_projection, 16, forward_lighting_.sun_projection);
+    std::copy_n(sun_uniform.options, 4, forward_lighting_.receiver_options);
+    std::copy_n(sun_uniform.ao_settings, 4, forward_lighting_.ao_settings);
+    forward_lighting_.ao_offsets = sun_uniform.ao_tap_offsets;
+    const bool shadowed_sun = sun_uniform.options[2] >= 0.f &&
+        (light.color[0] > 1e-4f || light.color[1] > 1e-4f || light.color[2] > 1e-4f);
+    forward_lighting_.receiver_effects = (shadowed_sun ? XRAY_VK_FORWARD_SUN_SHADOW : 0u) |
+        (sun_uniform.options[3] > 0.f ? XRAY_VK_FORWARD_AO : 0u);
+    forward_lighting_.extra_blocks = 0;
+    forward_extra_.clear();
+    deferred_.enable_forward_points(false);
+    if (targets_.depth_only() && forward_extent.width && forward_extent.height)
+    {
+        const auto tile = ForwardLightTiles::tile_size(forward_extent.width, forward_extent.height);
+        forward_lighting_.tiles = {};
+        const auto count = local_uniforms_.size();
+        forward_extra_.resize(count ? (count - 1) / ForwardLightCapacity : 0);
+        forward_lighting_.extra_blocks = static_cast<uint32_t>(forward_extra_.size());
+        for (size_t i = 0; i < count; ++i)
+        {
+            const uint32_t slot = i % ForwardLightCapacity;
+            const size_t block = i / ForwardLightCapacity;
+            auto& tiles = block ? forward_extra_[block - 1].tiles : forward_lighting_.tiles;
+            if (!block) forward_lighting_.opaque_points[slot / 32] |= 1u << (slot % 32);
+            const auto& bounds = local_scissors_[i];
+            const uint32_t x = static_cast<uint32_t>(bounds.offset.x);
+            const uint32_t y = static_cast<uint32_t>(bounds.offset.y);
+            tiles.rectangle(slot, tile, x, y, x + bounds.extent.width, y + bounds.extent.height);
+            const auto& sphere = local_uniforms_[i].position_range;
+            const auto& eye = forward_lighting_.fog_end_camera;
+            const float dx = sphere[0] - eye[1], dy = sphere[1] - eye[2], dz = sphere[2] - eye[3];
+            tiles.sphere(slot, std::sqrt(dx * dx + dy * dy + dz * dz), sphere[3]);
+        }
+        forward_lighting_.tiles.finish();
+        for (auto& block : forward_extra_) block.tiles.finish();
+        forward_lighting_.viewport[3] = 1.f / tile;
+    }
     forward_lighting_.viewport[2] = std::clamp(weather_lighting_.sun_color_blend[3], 0.f, 1.f);
     forward_lighting_.hemi_color[3] = render_world && weather_set_ ? 1.f : 0.f;
     forward_lighting_.ambient_color[3] = (weather_lighting_.shared_textures & WeatherLighting::SharedEnvironment) != 0;
-    for (uint32_t i = 0; i < forward_count; ++i)
+    const size_t copied = forward_extra_.empty() ? forward_count : local_uniforms_.size();
+    for (size_t i = 0; i < copied; ++i)
     {
-        std::copy_n(local_uniforms_[i].position_range, 4, forward_lighting_.local[i].position_range);
-        std::copy_n(local_uniforms_[i].direction_cone, 4, forward_lighting_.local[i].direction_cone);
-        std::copy_n(local_uniforms_[i].color_type, 4, forward_lighting_.local[i].color_type);
+        auto& dst = i < ForwardLightCapacity ? forward_lighting_.local[i] :
+            forward_extra_[i / ForwardLightCapacity - 1].lights[i % ForwardLightCapacity];
+        std::copy_n(local_uniforms_[i].position_range, 4, dst.position_range);
+        std::copy_n(local_uniforms_[i].direction_cone, 4, dst.direction_cone);
+        std::copy_n(local_uniforms_[i].color_type, 4, dst.color_type);
+        const auto& params = local_uniforms_[i].shadow_params;
+        if (targets_.depth_only() && dst.color_type[3] >= .5f)
+        {
+            float* projection = i < ForwardLightCapacity ? forward_lighting_.projectors[i] :
+                forward_extra_[i / ForwardLightCapacity - 1].projectors[i % ForwardLightCapacity];
+            projection[3] = 0.f;
+            const auto layer = forward_projection_layers_.find(local_projection_views_[i]);
+            if (params[3] > 0.f && layer != forward_projection_layers_.end() && layer->second)
+            {
+                const auto& axis = dst.direction_cone;
+                const auto& right = local_uniforms_[i].spot_right;
+                const float length2 = axis[0]*axis[0] + axis[1]*axis[1] + axis[2]*axis[2];
+                const float along = (right[0]*axis[0] + right[1]*axis[1] + right[2]*axis[2]) /
+                    std::max(length2, 1e-12f);
+                for (unsigned j = 0; j < 3; ++j) projection[j] = right[j] - axis[j] * along;
+                const float length = std::hypot(projection[0], projection[1], projection[2]);
+                if (length > 1e-6f)
+                {
+                    const float scale = 1.f / (length * right[3]);
+                    for (unsigned j = 0; j < 3; ++j) projection[j] *= scale;
+                    projection[3] = float(layer->second);
+                    forward_lighting_.receiver_effects |= XRAY_VK_FORWARD_PROJECTION;
+                }
+            }
+        }
+        if (targets_.depth_only() && params[2] > .5f)
+        {
+            // Unshadowed point/spot tags are 0/1. Extend away from this interval
+            // so transparent shaders can still use their original cone test.
+            const float slot = params[0] / LocalShadowFaces + 1.f;
+            dst.color_type[3] = dst.color_type[3] >= .5f ? 1.f + slot : -slot;
+            forward_lighting_.receiver_effects |= XRAY_VK_FORWARD_LOCAL_SHADOW;
+        }
     }
 }
 } // namespace xray::render::vulkan

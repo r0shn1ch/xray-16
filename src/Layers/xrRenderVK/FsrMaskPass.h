@@ -1,6 +1,8 @@
 #pragma once
 
 #include "FrameImagePool.h"
+#include "NvrhiTargets.h"
+#include "ScenePassDispatch.h"
 #include "FsrMaskSources.h"
 
 namespace xray::render::vulkan
@@ -19,7 +21,7 @@ public:
         FrameImagePool& pool, const FrameImageSharing& sharing, VkFormat depth_format,
         const std::vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache,
         std::string& error, VkDescriptorSetLayout particles = {}, VkShaderModule particle_vertex = {},
-        VkDescriptorSetLayout water = {});
+        VkDescriptorSetLayout water = {}, std::shared_ptr<rhi_commands::DeferredPipelines> pipelines = {});
     void destroy();
     VkImage image(uint32_t index) const { return index < targets_.size() ? targets_[index].image : VK_NULL_HANDLE; }
     bool record(VkCommandBuffer command, uint32_t index, const FsrMaskSources& sources) const;
@@ -37,6 +39,10 @@ private:
     FrameImagePool* pool_{};
     std::vector<Target> targets_;
     bool composition_{};
+    rhi_commands::Targets owners_;
+    ScenePassDispatch geometry_{};
+    PFN_vkCmdSetViewport viewport_{};
+    PFN_vkCmdSetScissor scissor_{};
     VkRenderPass pass_{};
     VkPipelineLayout layout_{};
     VkPipeline sprite_{}, indirect_{};

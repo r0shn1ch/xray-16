@@ -424,9 +424,19 @@ target_link_libraries(xrRenderVK
     PRIVATE SDL2::SDL2 xrCDB xrImGui meshoptimizer
 )
 
+# Pass tests link this same command recorder independently of the game.
+add_library(xrVulkanCommands STATIC NvrhiCommands.cpp NvrhiDeferred.cpp NvrhiTargets.cpp)
+target_include_directories(xrVulkanCommands PRIVATE "${CMAKE_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+target_link_libraries(xrVulkanCommands PRIVATE ${XRAY_NVRHI_LIBRARIES})
+target_compile_definitions(xrVulkanCommands PRIVATE NOMINMAX PUBLIC XRAY_VK_COMMAND_LISTS)
 if (TARGET nvrhi_vk)
-    target_sources(xrRenderVK PRIVATE NvrhiVulkanDispatch.cpp)
+    target_sources(xrVulkanCommands PRIVATE NvrhiVulkanDispatch.cpp)
+    target_include_directories(xrVulkanCommands PRIVATE "${xray_nvrhi_SOURCE_DIR}/src/vulkan")
 endif()
+if (MSVC)
+    target_compile_options(xrVulkanCommands PRIVATE /EHsc)
+endif()
+target_link_libraries(xrRenderVK PUBLIC xrVulkanCommands)
 
 if (MSVC)
     # ReleaseMasterGold disables exceptions project-wide, but the Vulkan

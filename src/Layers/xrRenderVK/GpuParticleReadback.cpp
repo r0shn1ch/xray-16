@@ -1,3 +1,4 @@
+#include "NvrhiCommands.h"
 #include "xrEngine/stdafx.h"
 #include "GpuParticleReadback.h"
 #include "FrameImageGraph.h"
@@ -38,9 +39,8 @@ bool GpuParticleReadback::record(VkCommandBuffer command, const GpuParticleBuffe
             readback_resource, error)) return false;
     const auto copy_pass = graph.add_command_pass("copy GPU particle readback", recording_queue,
         [&](VkCommandBuffer recording_command) {
-        const VkBufferCopy status_copy{0, 0, bytes}, error_copy{0, bytes, sizeof(uint32_t)};
-        copy_(recording_command, statuses.handle(), buffer_.handle(), 1, &status_copy);
-        copy_(recording_command, errors.handle(), buffer_.handle(), 1, &error_copy);
+        rhi_commands::copyBuffer(copy_, recording_command, statuses.handle(), buffer_.handle(), bytes);
+        rhi_commands::copyBuffer(copy_, recording_command, errors.handle(), buffer_.handle(), sizeof(uint32_t), 0, bytes);
     });
     if (!graph.read_buffer(copy_pass, status_resource, BufferUse::TransferSource, error) ||
         !graph.read_buffer(copy_pass, error_resource, BufferUse::TransferSource, error) ||

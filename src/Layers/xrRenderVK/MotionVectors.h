@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "FrameKernel.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -38,7 +39,7 @@ public:
     bool prepare_unused_image(const FrameRecordingContext& frame, std::string& error) const;
     VkImage image(uint32_t index) const;
     VkImageView view(uint32_t index) const;
-    bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
+    bool ready() const { return bool(pipeline_); }
     VkFormat format() const { return format_; }
     bool color_attachment_ready() const { return color_attachment_ready_; }
     void destroy();
@@ -49,7 +50,6 @@ private:
         VkImage image{};
         VkDeviceMemory memory{};
         VkImageView view{};
-        VkDescriptorSet set{};
     };
     bool create_target(Target& target, std::string& error);
     VkDevice device_{};
@@ -68,18 +68,8 @@ private:
     bool current_view_valid_{};
     bool history_valid_{};
     VkSampler sampler_{};
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
+    FrameBindings sets_;
+    FrameKernel pipeline_{};
     PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDispatch dispatch_{};
 };
 } // namespace xray::render::vulkan

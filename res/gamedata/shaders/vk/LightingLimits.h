@@ -3,4 +3,10 @@
 // Shared C++/GLSL/HLSL buffer-layout limits, packaged for runtime shader includes.
 #define XRAY_VK_MAX_LOCAL_LIGHTS 64
 #define XRAY_VK_LIGHT_TILE_SIZE 16
+#define XRAY_VK_FORWARD_AXES 128
+#define XRAY_VK_FORWARD_SHADOW_SLOTS 24
+#define XRAY_VK_FORWARD_LOCAL_SHADOW 4u
+#define XRAY_VK_FORWARD_PROJECTION 8u
+#define XRAY_VK_FORWARD_AO 1u
+#define XRAY_VK_FORWARD_SUN_SHADOW 2u
 #endif

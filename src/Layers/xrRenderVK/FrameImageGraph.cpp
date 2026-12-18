@@ -1,4 +1,5 @@
 #include "FrameImageGraph.h"
+#include "CommandBarriers.h"
 #include "FrameBufferPool.h"
 
 #include <algorithm>
@@ -2831,7 +2832,7 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                     barrier.buffer = segment.buffer;
                     barrier.offset = segment.offset;
                     barrier.size = segment.size;
-                    vk.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                    rhi_commands::barriers(vk.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                         destination.stage, 0, 0, nullptr, 1, &barrier, 0, nullptr);
                     segment.use = transfer.destination_buffer_use;
                     segment.queue = recording_queue;
@@ -2879,7 +2880,7 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                 barrier.buffer = segment.buffer;
                 barrier.offset = segment.offset;
                 barrier.size = segment.size;
-                vk.cmd_pipeline_barrier(command, before.stage, after.stage, 0, 0, nullptr,
+                rhi_commands::barriers(vk.cmd_pipeline_barrier, command, before.stage, after.stage, 0, 0, nullptr,
                     1, &barrier, 0, nullptr);
             }
             previous = access.use;
@@ -2980,7 +2981,7 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                 barrier.buffer = segment.buffer;
                 barrier.offset = segment.offset;
                 barrier.size = segment.size;
-                vk.cmd_pipeline_barrier(command, before.stage, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                rhi_commands::barriers(vk.cmd_pipeline_barrier, command, before.stage, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
                     0, 0, nullptr, 1, &barrier, 0, nullptr);
                 segment.pending_destination_family = transfer.destination_family;
             }

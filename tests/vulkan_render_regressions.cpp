@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DetailInstance.h"
+#include "src/Layers/xrRenderVK/ForwardLighting.h"
 #include "src/Layers/xrRenderGraph/SkyProbeLayout.h"
 #include "src/Layers/xrRenderVK/SkyProbeBakePass.h"
 #include "src/Layers/xrRenderGraph/LocalAtlasAllocator.h"
@@ -22,6 +23,65 @@
 using namespace xray::render::vulkan;
 int main()
 {
+    {
+        ForwardLightUniform lights{};
+        assert(lights.covers_opaque(0) && !lights.covers_opaque(1));
+        lights.opaque_points[0] = UINT32_MAX;
+        assert(lights.covers_opaque(32) && !lights.covers_opaque(33));
+        lights.opaque_points[1] = UINT32_MAX;
+        assert(lights.covers_opaque(64) && !lights.covers_opaque(65));
+        lights.opaque_points[0] &= ~(1u << 7);
+        assert(lights.covers_opaque(7) && !lights.covers_opaque(8) && !lights.covers_opaque(64));
+    }
+    {
+        for (const uint32_t width : {320u, 1600u, 2048u, 2049u, 3840u, 16384u})
+        {
+            const uint32_t height = width / 2 + 1;
+            const auto tile = ForwardLightTiles::tile_size(width, height);
+            assert(tile * ForwardLightTiles::Size >= width);
+            ForwardLightTiles grid{};
+            grid.rectangle(0, tile, 0, 0, tile, tile);
+            grid.rectangle(31, tile, 0, 0, width, height);
+            grid.rectangle(32, tile, tile - 1, tile - 1, tile + 1, tile + 1);
+            grid.rectangle(63, tile, width - 1, height - 1, width, height);
+            grid.rectangle(4, tile, 2, 1, 2, 3);
+            grid.finish();
+            for (unsigned y = 0; y < ForwardLightTiles::Size; ++y)
+                for (unsigned x = 0; x < ForwardLightTiles::Size; ++x)
+                {
+                    uint32_t lo = x == 0 && y == 0 ? 1u : 0u;
+                    if (x * tile < width && y * tile < height) lo |= 1u << 31;
+                    uint32_t hi = x <= 1 && y <= 1 ? 1u : 0u;
+                    if (x == (width - 1) / tile && y == (height - 1) / tile) hi |= 1u << 31;
+                    assert((grid.axes[x][0] & grid.axes[y][2]) == lo);
+                    assert((grid.axes[x][1] & grid.axes[y][3]) == hi);
+                }
+        }
+    }
+    {
+        static_assert(sizeof(ForwardLightTiles::radial) == 64 * 2 * sizeof(uint32_t));
+        for (const float distance : {0.f, .25f, 1.f, 2.f, 12.f, 64.f, 255.f, 256.f, 1000.f})
+            for (const float radius : {.2f, 1.f, 5.f, 128.f, 1000.f})
+            {
+                ForwardLightTiles grid{};
+                for (unsigned index : {0u, 31u, 32u, 63u})
+                    grid.sphere(index, distance, radius);
+                for (unsigned i = 0; i <= 256; ++i)
+                {
+                    const float d = std::abs(distance + radius * (float(i) / 128.f - 1.f));
+                    const auto shell = grid.shell(d * d);
+                    assert(shell < 64);
+                    for (unsigned word = 0; word < 2; ++word)
+                        assert(grid.radial[shell / 2][2 * (shell % 2) + word] == 0x80000001u);
+                }
+            }
+        ForwardLightTiles grid{};
+        grid.sphere(63, 512.f, 1.f);
+        assert(grid.radial[31][3] == 0x80000000u);
+        grid.sphere(32, 128.f, 2.f);
+        assert(grid.radial[0][1] == 0);
+        assert(grid.shell(1.f) == 0 && grid.shell(4.f) == 8 && grid.shell(65536.f) == 63);
+    }
     using Phase = xray::render::vulkan::ParticleGroupEntryPhase;
     using xray::render::vulkan::advance_particle_group_entry;
     assert(advance_particle_group_entry(Phase::Waiting, .01f, .02f, .03f) == Phase::Waiting);

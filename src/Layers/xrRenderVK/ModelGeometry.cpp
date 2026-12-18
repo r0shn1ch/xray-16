@@ -105,7 +105,9 @@ bool vertex(const uint8_t* p, unsigned links, ModelVertex& out, std::string& err
     }
     if (!std::isfinite(out.uv[0]) || !std::isfinite(out.uv[1]))
     { error = "non-finite texture coordinates"; return false; }
+    bool repair = false;
     for (unsigned i = 0; i < links; ++i)
+    {
         if (!std::isfinite(out.weights[i]) || out.weights[i] < -0.0001f ||
             out.weights[i] > 1.0001f)
         {
@@ -113,6 +115,21 @@ bool vertex(const uint8_t* p, unsigned links, ModelVertex& out, std::string& err
                 " value=" + std::to_string(out.weights[i]);
             return false;
         }
+        repair |= out.weights[i] < 0.f;
+    }
+    // Rounded OGF weights may leave a tiny negative residual. Share the
+    // same valid pose between raster skinning and ray geometry.
+    if (repair)
+    {
+        float sum = 0.f;
+        for (unsigned i = 0; i < links; ++i)
+        {
+            if (out.weights[i] < 0.f) out.weights[i] = 0.f;
+            sum += out.weights[i];
+        }
+        for (unsigned i = 0; i < links; ++i)
+            out.weights[i] /= sum;
+    }
     return true;
 }
 

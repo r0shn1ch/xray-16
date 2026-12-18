@@ -12,7 +12,7 @@ class DetailBendPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, VkPipelineCache cache, std::string& error)
+        uint32_t slots, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr)
     {
         if (!get || limits.maxPushConstantsSize < sizeof(Parameters))
         { error = "detail bend compute limits unavailable"; return false; }
@@ -25,7 +25,7 @@ public:
             {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},{2,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER},
             {3,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER}},sizeof(Parameters),limits.maxStorageBufferRange,
             limits.maxUniformBufferRange,cache,detail_bend_shaders::Compute,
-            sizeof(detail_bend_shaders::Compute),error);
+            sizeof(detail_bend_shaders::Compute),error,{},rhi);
     }
 
     void begin(VkCommandBuffer command) const

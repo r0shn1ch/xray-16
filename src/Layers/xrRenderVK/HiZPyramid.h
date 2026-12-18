@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "FrameKernel.h"
 #include "HiZExclusions.h"
 #include <string>
 #include <vector>
@@ -66,7 +67,7 @@ public:
     uint32_t levels() const { return levels_; }
     VkExtent2D extent() const { return extent_; }
     bool unsupported_format() const { return unsupported_format_; }
-    bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
+    bool ready() const { return bool(pipeline_); }
     void destroy();
 
 private:
@@ -76,7 +77,6 @@ private:
         VkDeviceMemory memory{};
         VkImageView view{};
         std::vector<VkImageView> mips;
-        std::vector<VkDescriptorSet> sets;
         bool initialized{};
     };
     bool create_target(Target& target, std::string& error);
@@ -84,25 +84,15 @@ private:
     VkExtent2D source_extent_{}, extent_{};
     uint32_t levels_{};
     VkSampler sampler_{};
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    VkPipeline pair_pipeline_{};
+    FrameBindings sets_;
+    FrameKernel pipeline_{};
+    FrameKernel pair_pipeline_{};
     uint32_t recorded_dispatches_{};
     VkPhysicalDeviceMemoryProperties memory_{};
     FrameDispatch images_{};
     FrameImagePool* image_pool_{};
     FrameImageSharing sharing_{};
     PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDispatch dispatch_{};
     std::vector<Target> targets_;
     std::vector<VkImage> depth_images_;
     std::vector<VkImage> motion_images_;

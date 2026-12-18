@@ -17,12 +17,13 @@ struct GBufferPassKey
     VkFormat lighting = VK_FORMAT_UNDEFINED;
     uint32_t subpasses = 1;
     uint32_t stores = GBufferReads::All;
+    bool depth_only{};
 
     bool operator==(const GBufferPassKey& other) const
     {
-        return std::tie(geometry, samples, depth, stencil, load, lighting, subpasses, stores) ==
+        return std::tie(geometry, samples, depth, stencil, load, lighting, subpasses, stores, depth_only) ==
             std::tie(other.geometry, other.samples, other.depth, other.stencil, other.load,
-                other.lighting, other.subpasses, other.stores);
+                other.lighting, other.subpasses, other.stores, other.depth_only);
     }
 
     GBufferPassKey combined(const GBufferInput& input) const
@@ -69,8 +70,9 @@ public:
     void clear()
     {
         for (const auto& entry : entries_)
-            destroy_(device_, entry.second, nullptr);
+            owners_.destroy(destroy_, device_, entry.second);
         entries_.clear();
+        owners_ = {};
         device_ = VK_NULL_HANDLE;
     }
 
@@ -80,6 +82,7 @@ public:
         pass = VK_NULL_HANDLE;
         const bool msaa = key.samples != VK_SAMPLE_COUNT_1_BIT;
         if (!device || (device_ && device_ != device) || !vk.destroy_render_pass ||
+            (key.depth_only && input) ||
             (msaa && key.load != VK_ATTACHMENT_LOAD_OP_CLEAR) ||
             (!msaa && (key.depth || key.stencil)) ||
             (input ? (!input->compatible() || key.samples != input->samples || !(key == key.combined(*input))) :
@@ -97,11 +100,12 @@ public:
             }
         const auto& f = key.geometry;
         if (!(msaa ? create_msaa_gbuffer_render_pass(device, f[0], f[1], f[2], f[3], key.samples,
-                  key.depth, key.stencil, create_msaa, pass, error) :
-              create_gbuffer_render_pass(device, f[0], f[1], f[2], f[3], vk, pass, error, key.load, input)))
+                  key.depth, key.stencil, create_msaa, pass, error, vk.targets, key.depth_only) :
+              create_gbuffer_render_pass(device, f[0], f[1], f[2], f[3], vk, pass, error, key.load, input, key.depth_only)))
             return false;
         device_ = device;
         destroy_ = vk.destroy_render_pass;
+        owners_ = vk.targets;
         entries_.emplace_back(key, pass);
         return true;
     }
@@ -109,6 +113,7 @@ public:
 private:
     VkDevice device_{};
     PFN_vkDestroyRenderPass destroy_{};
+    rhi_commands::Targets owners_;
     std::vector<std::pair<GBufferPassKey, VkRenderPass>> entries_;
 };
 }

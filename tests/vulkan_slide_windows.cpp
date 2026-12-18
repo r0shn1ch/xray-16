@@ -51,6 +51,14 @@ int main()
     assert(select_slide_window(windows, std::numeric_limits<float>::quiet_NaN(), indices.size()).offset == 0);
     assert(select_slide_window({}, 0.f, indices.size()).index_count == indices.size());
     assert(lod_for_distance(0.f, 10000.f) == 1.f);
+    const float normal = lod_for_distance(1.f, 400.f);
+    assert(std::abs(normal - (0.05f - 0.01f) / 0.09f) < 1e-6f);
+    assert(lod_for_distance(1.f, 400.f, DefaultGeometryLod) == normal);
+    assert(lod_for_distance(1.f, 400.f, 0.1f) < normal);
+    assert(lod_for_distance(1.f, 400.f, 2.f) > normal);
+    assert(select_slide_window_index(windows, lod_for_distance(1.f, 400.f, 0.1f)) == 1);
+    assert(select_slide_window_index(windows, lod_for_distance(1.f, 400.f, 2.f)) == 0);
+    assert(lod_for_distance(1.f, 400.f, std::numeric_limits<float>::quiet_NaN()) == normal);
 
     source[20 + 8] = 8; // The second window extends past the index buffer.
     assert(!decode_slide_windows(source.data(), source.size(), indices, 4, windows, error));

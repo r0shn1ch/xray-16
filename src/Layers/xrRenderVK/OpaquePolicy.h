@@ -30,7 +30,7 @@ class OpaquePolicy
     struct Band
     {
         std::array<double, Pairs> savings{};
-        unsigned pairs{};
+        unsigned pairs{}, next{}, until_probe{};
         uint32_t baseline_draws{};
         double baseline{};
         bool parallel{};
@@ -60,7 +60,8 @@ public:
         // commands, even before accounting for task scheduling.
         if (workers < 2 || previous_ <= 2 * 2 + 1) return false;
         const auto& b = bands_[band(previous_)];
-        return b.pairs == Pairs ? b.parallel : b.baseline_draws != 0;
+        if (b.pairs < Pairs) return b.baseline_draws != 0;
+        return b.parallel && (b.until_probe || b.baseline_draws);
     }
 
     void observe(uint32_t draws, bool attempted, bool executed, const OpaqueCost& cost)
@@ -71,8 +72,20 @@ public:
         auto& b = bands_[band(draws)];
         if (b.pairs == Pairs)
         {
-            if (attempted && !executed) b.parallel = false;
-            return;
+            if (!b.parallel) return;
+            if (attempted && !executed)
+            {
+                b.parallel = false;
+                return;
+            }
+            // Recheck the winning parallel path after warm-up. Measure the
+            // next adjacent serial/parallel pair in this same workload band.
+            if (band(old) != band(draws)) return;
+            if (b.until_probe)
+            {
+                if (attempted) --b.until_probe;
+                return;
+            }
         }
         if (!attempted)
         {
@@ -87,12 +100,18 @@ public:
         const double serial = b.baseline * draws;
         const bool useful = executed && cost.jobs >= 2 && serial * overlap > cost.assembly &&
             cost.wait + cost.assembly < serial;
-        b.savings[b.pairs++] = useful ? b.baseline - cost.total / draws : -b.baseline;
+        b.savings[b.next] = useful ? b.baseline - cost.total / draws : -b.baseline;
+        b.next = (b.next + 1) % Pairs;
+        if (b.pairs < Pairs) ++b.pairs;
         b.baseline_draws = 0;
         if (b.pairs == Pairs)
         {
-            std::sort(b.savings.begin(), b.savings.end());
-            b.parallel = b.savings[Pairs / 2] > 0;
+            auto ordered = b.savings;
+            std::sort(ordered.begin(), ordered.end());
+            // Require a saving at the lower quartile, tolerating one
+            // scheduling outlier without locking in a noisy startup win.
+            b.parallel = ordered[Pairs / 4] > 0;
+            b.until_probe = Pairs * Pairs;
         }
     }
 

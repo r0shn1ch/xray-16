@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "FrameKernel.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -45,7 +46,7 @@ public:
     void set_active(bool active) { if (!active) reset_history(); active_ = active; }
     void set_history_weight(float weight);
     void set_jitter(float x, float y);
-    bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
+    bool ready() const { return bool(pipeline_); }
     bool active() const { return active_; }
     bool history_valid() const { return history_valid_; }
     uint32_t output_slot() const { return output_slot_; }
@@ -63,11 +64,8 @@ private:
     FrameImagePool* image_pool_{};
     FrameImageSharing sharing_{};
     VkSampler sampler_{};
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    std::vector<VkDescriptorSet> sets_;
+    FrameBindings sets_;
+    FrameKernel pipeline_{};
     uint32_t output_slot_{};
     bool history_valid_{};
     bool recorded_{};
@@ -79,14 +77,6 @@ private:
     std::array<float, 2> current_jitter_{}, previous_jitter_{};
     float history_weight_{.9f};
     PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDispatch dispatch_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };
 }

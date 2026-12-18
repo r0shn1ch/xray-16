@@ -1,4 +1,6 @@
+#include "NvrhiCommands.h"
 #include "VsmPageAllocator.h"
+#include "CommandBarriers.h"
 #include "VsmAllocateShaders.h"
 #include <algorithm>
 #include <limits>
@@ -11,7 +13,7 @@ constexpr uint32_t allocation_phases = 4;
 }
 
 bool VsmPageAllocator::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots,
-    VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error)
+    VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device || !get || frame_slots > UINT32_MAX / allocation_phases)
@@ -19,7 +21,7 @@ bool VsmPageAllocator::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
     fill_ = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
     barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
     if (!fill_ || !barrier_ || !pass_.initialize(device, get, frame_slots * allocation_phases, 4, 20, max_storage_range,
-            cache, vsm_allocate_shaders::Dynamic, sizeof(vsm_allocate_shaders::Dynamic), error))
+            cache, vsm_allocate_shaders::Dynamic, sizeof(vsm_allocate_shaders::Dynamic), error, rhi))
     { if (error.empty()) error = "VSM page allocator procedures unavailable"; destroy(); return false; }
     return true;
 }
@@ -40,11 +42,11 @@ bool VsmPageAllocator::record(VkCommandBuffer command, uint32_t frame_slot, uint
     const uint32_t groups = static_cast<uint32_t>((count64 + 63) / 64);
     const uint32_t groups_x = std::min(groups, 65535u);
     uint32_t constants[]{count, axis, physical_pages, groups_x, 0};
-    fill_(command, counters.handle(), 0, (VkDeviceSize(levels) + 1) * 4, 0);
+    rhi_commands::clearBuffer(fill_, command, counters.handle(), (VkDeviceSize(levels) + 1) * 4);
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-    barrier_(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 1, &barrier, 0, nullptr, 0, nullptr);
     const std::vector<VkDescriptorBufferInfo> buffers{
         {needed.handle(), 0, needed.size()}, {table.handle(), 0, table.size()},

@@ -10,8 +10,8 @@ directory when the capture completes. On Android this is normally
 `/data/user/0/org.openxray.stalker/files/frame-benchmark.json`. Look for
 `benchmark.finished complete=1 saved=1` in the engine log and check the JSON's
 `capture.complete` and exact requested/sample counts before accepting a run.
-The ordinary `frame-metrics.json` remains a whole-session diagnostic and
-includes loading, menus and background gaps; do not use it as a gameplay run.
+Builds with `XRAY_VK_CAPTURE_DIAGNOSTICS` also write `frame-metrics.json`.
+This whole-session report includes loading, menus and background gaps.
 
 Opening the console/menu, pausing, losing application focus, resetting the
 surface, unloading the level or failing to present interrupts an active run.

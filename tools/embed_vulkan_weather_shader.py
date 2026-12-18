@@ -15,8 +15,11 @@ HEADER = ROOT / "src/Layers/xrRenderVK/WeatherShaders.h"
 
 def generate(compiler):
     with tempfile.TemporaryDirectory() as temp:
-        variants = (("weather.spv", "Fragment", SOURCE, ()),
-                    ("weather_msaa.spv", "FragmentMsaa", SOURCE, ("GBUFFER_MSAA=1",)))
+        variants = (("forward_sky.spv", "ForwardSky", SOURCE.with_name("forward_sky.frag"), ()),
+                    ("weather.spv", "Fragment", SOURCE, ()),
+                    ("weather_msaa.spv", "FragmentMsaa", SOURCE, ("GBUFFER_MSAA=1",)),
+                    ("weather_tiles.spv", "FragmentTiles", SOURCE, ("FORWARD_TILES=1",)),
+                    ("weather_tiles_msaa.spv", "FragmentTilesMsaa", SOURCE, ("FORWARD_TILES=1", "GBUFFER_MSAA=1")))
         binaries = []
         glslang = "glslang" in Path(compiler).name.lower()
         options = ["-V", "--target-env", "vulkan1.0"] if glslang else ["--target-env=vulkan1.0"]

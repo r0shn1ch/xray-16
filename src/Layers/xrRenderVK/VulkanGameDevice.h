@@ -290,7 +290,8 @@ class VulkanGameDevice
     static void record_rain(const FrameRecordingContext &frame, void *user);
     static void record_distortion(const FrameRecordingContext &frame, void *user);
     static void prepare_light_grid(const FrameRecordingContext &frame, void *user);
-    static void record_local_lights(const FrameRecordingContext &frame, void *user);
+    static void record_local_lights(const FrameRecordingContext &frame,
+        const LocalShadowTargets::FaceMasks& dynamic_faces, void *user);
     static void record_level_visuals(const FrameRecordingContext &frame, void *user);
     static bool record_object_velocity(const FrameRecordingContext &frame, void *user, std::string& error);
     static void record_readback(VkCommandBuffer command, VkImage image, VkExtent2D extent, void *user);
@@ -419,6 +420,7 @@ class VulkanGameDevice
     bool vsm_previous_valid_{};
     bool vsm_visible_valid_{};
     bool vsm_ray_visibility_{};
+    VkImageView forward_visibility_view_{}, forward_indirect_view_{};
     std::vector<VsmPageJob> vsm_dynamic_jobs_;
     std::shared_ptr<const VsmCasterScene> vsm_pending_caster_scene_;
     std::future<VsmPreparedCasters> vsm_caster_job_;
@@ -494,6 +496,9 @@ class VulkanGameDevice
     std::array<uint64_t, LocalShadowSlots> local_shadow_slot_lights_{};
 
     ResourceRetirement retired_{FrameContext::FramesInFlight};
+    VkImageView forward_projection_view_{};
+    std::vector<std::string> forward_projection_names_;
+    std::unordered_map<VkImageView, uint32_t> forward_projection_layers_;
     std::unordered_set<std::string> failed_light_projections_;
     std::unordered_map<std::string, VkImageView> light_projections_;
     std::vector<std::pair<std::string, VkImageView>> indirect_projections_;
@@ -501,8 +506,9 @@ class VulkanGameDevice
     std::vector<std::vector<VkImageView>> local_bound_projections_;
     std::vector<LocalLightUniform> local_uniforms_;
     std::vector<VkRect2D> local_scissors_;
-    std::vector<BufferResource> forward_buffers_;
-    std::array<BufferResource, FrameContext::FramesInFlight> level_indirect_buffers_;
+    std::vector<BufferResource> forward_buffers_, forward_extra_buffers_;
+    std::vector<ForwardLightBlock> forward_extra_;
+    std::array<BufferResource, FrameContext::FramesInFlight * 2> level_indirect_buffers_;
     bool level_indirect_allocation_failed_{};
     struct LevelBindlessStorage
     {
@@ -511,15 +517,13 @@ class VulkanGameDevice
         std::vector<DeferredPass::LevelBindlessMaterial> uploaded_records;
         DeferredPass::LevelBindlessSlots texture_slots;
         VkDescriptorSet set{};
-        VkDescriptorPool pool{};
         uint64_t material_revision{};
         bool stable_records{};
     };
     using LevelPages = std::vector<std::unique_ptr<LevelBindlessStorage>>;
-    std::array<LevelPages, FrameContext::FramesInFlight> level_bindless_storage_;
+    std::array<LevelPages, FrameContext::FramesInFlight * 2> level_bindless_storage_;
     std::vector<DeferredPass::LevelBindlessMaterial> level_bindless_cpu_records_;
     std::vector<DeferredPass::LevelBindlessRecordUse> level_bindless_record_use_;
-    VkDescriptorSetLayout level_bindless_records_layout_{};
     uint32_t level_bindless_page_limit_{};
     uint32_t level_bindless_image_capacity_{}, level_bindless_sampler_capacity_{};
     bool level_bindless_failed_{};
@@ -541,20 +545,20 @@ class VulkanGameDevice
     static void draw_level_visibility(const FrameRecordingContext&, void*);
     bool initialize_visibility_gbuffer(std::string& error);
     void release_visibility_gbuffer();
+    void release_visibility_scratch();
+    void release_forward_scratch();
     bool ensure_visibility_targets(uint32_t slot, VkExtent2D extent, std::string& error);
     void release_visibility_targets(VisibilityPasses::Targets& targets);
     const VisibilityPasses* visibility_passes_{};
     const BindlessTextureTable* visibility_materials_{};
     std::array<VisibilityPasses::Targets, FrameContext::FramesInFlight> visibility_targets_{};
     VkSampler visibility_sampler_{};
-    ScreenCopyDispatch visibility_graphics_{};
+    ScenePassDispatch visibility_graphics_{};
     VkPipeline visibility_gbuffer_pipeline_{};
     VkPipelineLayout visibility_gbuffer_layout_{};
-    VkDescriptorSetLayout visibility_descriptor_layout_{};
-    VkDescriptorPool visibility_descriptor_pool_{};
-    std::array<VkDescriptorSet, FrameContext::FramesInFlight> visibility_descriptors_{};
+    FrameBindings visibility_descriptors_;
     std::array<VisibilitySelection, FrameContext::FramesInFlight> visibility_selection_{};
-    std::array<BufferResource, FrameContext::FramesInFlight> visibility_draw_masks_;
+    std::array<BufferResource, FrameContext::FramesInFlight> visibility_draw_masks_, visibility_filtered_;
     std::array<VkBufferView, FrameContext::FramesInFlight> visibility_mask_views_{};
     PFN_vkDestroyBufferView destroy_visibility_mask_view_{};
     std::vector<std::unique_ptr<ScreenCopyPass>> postprocess_passes_;
@@ -594,6 +598,7 @@ class VulkanGameDevice
     void record_fog_volumes(const FrameRecordingContext& frame);
     std::vector<VulkanThunderboltRender *> thunderbolt_draws_;
     std::vector<LevelDraw> level_draws_;
+    GpuLevel::ForwardDraws forward_level_draws_;
     // A visual can be submitted through several sector roots. Look up only
     // submissions for the same visual instead of scanning every draw.
     std::unordered_multimap<uint32_t, size_t> level_draw_lookup_;

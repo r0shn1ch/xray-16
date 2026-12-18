@@ -1,5 +1,9 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#ifdef FORWARD_VOLUME
+layout(set = 0, binding = 1) uniform sampler2D depth_buffer;
+layout(push_constant) uniform Volume { vec4 fog_plane; } volume_params;
+#else
 #include "local_light_surface.glsl"
 #ifdef GBUFFER_MSAA
 layout(set = 0, binding = 0) uniform sampler2DMS albedo_buffer;
@@ -11,6 +15,7 @@ layout(set = 0, binding = 0) uniform sampler2D albedo_buffer;
 layout(set = 0, binding = 1) uniform sampler2D normal_buffer;
 layout(set = 0, binding = 2) uniform sampler2D depth_buffer;
 layout(set = 0, binding = 5) uniform sampler2D surface_buffer;
+#endif
 #endif
 layout(set = 1, binding = 0) uniform sampler2DArray shadow_array;
 layout(set = 1, binding = 3) uniform sampler2DArray static_shadow_array;
@@ -29,6 +34,7 @@ layout(set=1,binding=2) uniform sampler2D spot_projection;
 layout(location = 0) in vec2 texcoord;
 layout(location = 0) out vec4 pixel_color;
 
+#ifndef FORWARD_VOLUME
 ivec2 gbuffer_pixel(vec2 uv, ivec2 size)
 {
     return clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
@@ -118,6 +124,7 @@ vec4 gbuffer_surface(vec2 uv, int sample_index)
 #endif
 }
 
+#endif
 int shadow_layer(ivec4 tile)
 {
     return tile.w >= 0 ? tile.w : ~tile.w;
@@ -322,6 +329,21 @@ vec3 volumetric_light(vec2 uv, float depth)
     return light.color_type.rgb * (sum * step_length / radius) * light.debug_mode.y;
 }
 
+#ifdef FORWARD_VOLUME
+void main()
+{
+    float depth = texture(depth_buffer, texcoord).r;
+    vec3 radiance = volumetric_light(texcoord, depth);
+    if (depth < 0.99999)
+    {
+        vec2 ndc = vec2(texcoord.x * 2.0 - 1.0, 1.0 - texcoord.y * 2.0);
+        vec4 clip = light.inverse_view_projection * vec4(ndc, depth, 1.0);
+        vec3 world = clip.xyz / max(abs(clip.w), 1e-6) * sign(clip.w);
+        radiance *= clamp(dot(vec4(world, 1.0), volume_params.fog_plane), 0.0, 1.0);
+    }
+    pixel_color = vec4(radiance, 0.0);
+}
+#else
 void shade_local_light_sample(int sample_index, out vec4 output_color)
 {
     // Use the base panel's G-buffer coordinates in the four-panel view.
@@ -394,3 +416,4 @@ void main()
     shade_local_light_sample(0, pixel_color);
 #endif
 }
+#endif

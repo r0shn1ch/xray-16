@@ -1,4 +1,6 @@
 #include "FsrMaskPass.h"
+#include "NvrhiCommands.h"
+#include "NvrhiDeferred.h"
 #include "FsrMaskCapabilities.h"
 #include "LevelModels.h"
 #include "ObjectVelocityShaders.h"
@@ -14,27 +16,29 @@ void FsrMaskPass::destroy()
         return;
     for (const auto& target : targets_)
     {
-        if (target.framebuffer) MASK_PROC(DestroyFramebuffer)(device_, target.framebuffer, nullptr);
+        if (target.framebuffer) owners_.destroy(MASK_PROC(DestroyFramebuffer), device_, target.framebuffer);
         if (target.view) MASK_PROC(DestroyImageView)(device_, target.view, nullptr);
         if (target.image) pool_->release(target.image);
     }
     targets_.clear();
-    if (indirect_) MASK_PROC(DestroyPipeline)(device_, indirect_, nullptr);
-    if (sprite_) MASK_PROC(DestroyPipeline)(device_, sprite_, nullptr);
-    if (layout_) MASK_PROC(DestroyPipelineLayout)(device_, layout_, nullptr);
-    if (pass_) MASK_PROC(DestroyRenderPass)(device_, pass_, nullptr);
+    if (indirect_) rhi_commands::destroyPipeline(geometry_, device_, indirect_);
+    if (sprite_) rhi_commands::destroyPipeline(geometry_, device_, sprite_);
+    if (layout_) rhi_commands::destroyLayout(geometry_, device_, layout_);
+    if (pass_) owners_.destroy(MASK_PROC(DestroyRenderPass), device_, pass_);
     indirect_ = sprite_ = {};
     layout_ = {};
     pass_ = {};
     device_ = {};
     pool_ = nullptr;
+    owners_ = {};
+    geometry_ = {};
 }
 
 bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
     FrameImagePool& pool, const FrameImageSharing& sharing, VkFormat depth_format,
     const std::vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache,
     std::string& error, VkDescriptorSetLayout particles, VkShaderModule particle_vertex,
-    VkDescriptorSetLayout water)
+    VkDescriptorSetLayout water, std::shared_ptr<rhi_commands::DeferredPipelines> pipelines)
 {
     destroy();
     composition_ = water != VK_NULL_HANDLE;
@@ -49,11 +53,22 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     get_ = get;
     extent_ = extent;
     pool_ = &pool;
+    owners_.initialize(pool.nvrhi_device());
     const auto fail = [&](const char* reason) {
         error = reason;
         destroy();
         return false;
     };
+    geometry_.pipeline_cache = cache;
+    geometry_.scene_color = VK_FORMAT_R8_UNORM;
+    geometry_.scene_depth = composition_ ? VK_FORMAT_UNDEFINED : depth_format;
+    geometry_.deferred_pipelines = std::move(pipelines);
+    geometry_.create_pipeline_layout = MASK_PROC(CreatePipelineLayout);
+    geometry_.destroy_pipeline_layout = MASK_PROC(DestroyPipelineLayout);
+    geometry_.create_graphics_pipelines = MASK_PROC(CreateGraphicsPipelines);
+    geometry_.destroy_pipeline = MASK_PROC(DestroyPipeline);
+    viewport_ = MASK_PROC(CmdSetViewport);
+    scissor_ = MASK_PROC(CmdSetScissor);
     begin_ = MASK_PROC(CmdBeginRenderPass);
     end_ = MASK_PROC(CmdEndRenderPass);
     bind_pipeline_ = MASK_PROC(CmdBindPipeline);
@@ -66,8 +81,8 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     if (!begin_ || !end_ || !bind_pipeline_ || !bind_sets_ || !vertices_ || !indices_ || !push_ ||
         !indexed_ || !indirect_draw_ || !MASK_PROC(CreateRenderPass) || !MASK_PROC(DestroyRenderPass) ||
         !MASK_PROC(CreateFramebuffer) || !MASK_PROC(DestroyFramebuffer) || !MASK_PROC(CreateImageView) ||
-        !MASK_PROC(DestroyImageView) || !MASK_PROC(CreatePipelineLayout) || !MASK_PROC(DestroyPipelineLayout) ||
-        !MASK_PROC(CreateGraphicsPipelines) || !MASK_PROC(DestroyPipeline))
+        !MASK_PROC(DestroyImageView) || !geometry_.create_pipeline_layout || !geometry_.destroy_pipeline_layout ||
+        !geometry_.create_graphics_pipelines || !geometry_.destroy_pipeline || !viewport_ || !scissor_)
         return fail("missing FSR mask procedures");
 
     constexpr auto color_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -90,7 +105,7 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     render.pAttachments = attachments;
     render.subpassCount = 1;
     render.pSubpasses = &subpass;
-    if (MASK_PROC(CreateRenderPass)(device, &render, nullptr, &pass_) != VK_SUCCESS)
+    if (owners_.create(MASK_PROC(CreateRenderPass), device, render, &pass_) != VK_SUCCESS)
         return fail("FSR mask render pass unavailable");
 
     const VkDescriptorSetLayout sets[]{material, composition_ ? water : particles};
@@ -100,7 +115,7 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     layout.pSetLayouts = sets;
     layout.pushConstantRangeCount = 1;
     layout.pPushConstantRanges = &range;
-    if (MASK_PROC(CreatePipelineLayout)(device, &layout, nullptr, &layout_) != VK_SUCCESS)
+    if (rhi_commands::createLayout(geometry_, device, layout, &layout_) != VK_SUCCESS)
         return fail("FSR mask pipeline layout unavailable");
 
     using namespace object_velocity_shaders;
@@ -130,12 +145,12 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     inputs.pVertexAttributeDescriptions = attributes;
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    const VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
-    const VkRect2D rect{{}, extent};
+    const VkDynamicState states[]{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = states;
     VkPipelineViewportStateCreateInfo view{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     view.viewportCount = view.scissorCount = 1;
-    view.pViewports = &viewport;
-    view.pScissors = &rect;
     VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     raster.lineWidth = 1.f;
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
@@ -162,14 +177,14 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     pipeline.pColorBlendState = &blend;
     pipeline.layout = layout_;
     pipeline.renderPass = pass_;
-    const auto create = MASK_PROC(CreateGraphicsPipelines);
-    if (create(device, cache, 1, &pipeline, nullptr, &sprite_) != VK_SUCCESS)
+    pipeline.pDynamicState = &dynamic;
+    if (rhi_commands::createDeferred(geometry_, device, pipeline, sprite_) != VK_SUCCESS)
         return fail("FSR sprite mask pipeline unavailable");
     if (particle_vertex)
     {
         inputs.vertexAttributeDescriptionCount = inputs.vertexBindingDescriptionCount = 0;
         stages[0].module = particle_vertex;
-        if (create(device, cache, 1, &pipeline, nullptr, &indirect_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(geometry_, device, pipeline, indirect_) != VK_SUCCESS)
             return fail("FSR indirect particle mask pipeline unavailable");
     }
 
@@ -205,7 +220,7 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
         fb.width = extent.width;
         fb.height = extent.height;
         fb.layers = 1;
-        if (MASK_PROC(CreateFramebuffer)(device, &fb, nullptr, &target.framebuffer) != VK_SUCCESS)
+        if (owners_.create(MASK_PROC(CreateFramebuffer), device, fb, &target.framebuffer) != VK_SUCCESS)
             return fail("FSR mask framebuffer unavailable");
     }
     return true;
@@ -222,7 +237,9 @@ bool FsrMaskPass::record(VkCommandBuffer command, uint32_t index, const FsrMaskS
     info.renderArea.extent = extent_;
     info.clearValueCount = 1;
     info.pClearValues = &clear;
-    begin_(command, &info, VK_SUBPASS_CONTENTS_INLINE);
+    rhi_commands::beginPass(begin_, command, &info, VK_SUBPASS_CONTENTS_INLINE, 1, &owners_);
+    const VkViewport viewport{0, 0, float(extent_.width), float(extent_.height), 0, 1};
+    rhi_commands::rasterRegion(viewport_, scissor_, command, &viewport, &info.renderArea);
     VkPipeline bound{};
     for (const auto& draw : composition_ ? sources.surfaces() : sources.particles())
     {
@@ -231,22 +248,23 @@ bool FsrMaskPass::record(VkCommandBuffer command, uint32_t index, const FsrMaskS
             (!draw.indirect && (!draw.vertices || !draw.indices || !draw.count)))
             continue;
         if (pipeline != bound)
-            bind_pipeline_(command, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = pipeline);
+            rhi_commands::pipeline(bind_pipeline_, command, VK_PIPELINE_BIND_POINT_GRAPHICS, bound = pipeline,
+                geometry_.deferred_pipelines.get());
         const VkDescriptorSet sets[]{draw.material, draw.auxiliary};
-        bind_sets_(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, draw.auxiliary ? 2 : 1, sets, 0, nullptr);
-        push_(command, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+        rhi_commands::sets(bind_sets_, command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, draw.auxiliary ? 2 : 1, sets, 0, nullptr);
+        rhi_commands::constantRange(push_, command, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
             sizeof(draw.constants), draw.constants.data());
         if (draw.indirect)
-            indirect_draw_(command, draw.indirect, draw.indirect_offset, 1, sizeof(VkDrawIndirectCommand));
+            rhi_commands::indirect(indirect_draw_, command, draw.indirect, draw.indirect_offset, 1, sizeof(VkDrawIndirectCommand));
         else
         {
             const VkDeviceSize offset = 0;
-            vertices_(command, 0, 1, &draw.vertices, &offset);
-            indices_(command, draw.indices, 0, draw.index_type);
-            indexed_(command, draw.count, 1, draw.first, draw.base, 0);
+            rhi_commands::vertices(vertices_, command, 0, 1, &draw.vertices, &offset);
+            rhi_commands::indices(indices_, command, draw.indices, 0, draw.index_type);
+            rhi_commands::indexed(indexed_, command, draw.count, 1, draw.first, draw.base, 0);
         }
     }
-    end_(command);
+    rhi_commands::endPass(end_, command);
     return true;
 }
 #undef MASK_PROC

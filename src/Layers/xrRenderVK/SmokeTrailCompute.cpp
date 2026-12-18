@@ -1,3 +1,4 @@
+#include "NvrhiCommands.h"
 #include "xrEngine/stdafx.h"
 #include "SmokeTrailCompute.h"
 #include "FrameImageGraph.h"
@@ -60,7 +61,7 @@ bool SmokeTrailCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         for (uint32_t n = 0; n < binding_counts[i]; ++n)
             bindings.push_back({n, n ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
         if (!passes_[i].initialize(device, get, frames, bindings, 0, limits.maxStorageBufferRange,
-                limits.maxUniformBufferRange, cache, words.data(), bytes.size(), error))
+                limits.maxUniformBufferRange, cache, words.data(), bytes.size(), error, {}, dispatch.nvrhi_device))
         { destroy(); return false; }
     }
     for (uint32_t i = 0; i < frames; ++i)
@@ -121,7 +122,7 @@ bool SmokeTrailCompute::record(VkCommandBuffer command, uint32_t slot, const Smo
         const auto clear_pass = resource_graph.add_command_pass("clear smoke trail buffers",
             recording_queue, [&](VkCommandBuffer recording_command) {
                 for (const auto& buffer : buffers_)
-                    fill_(recording_command, buffer->handle(), 0, buffer->size(), 0);
+                    rhi_commands::clearBuffer(fill_, recording_command, buffer->handle(), buffer->size());
             });
         for (uint32_t i = 0; i < ResourceCount; ++i)
             if (!write(clear_pass, static_cast<Resource>(i), BufferUse::TransferDestination)) return false;

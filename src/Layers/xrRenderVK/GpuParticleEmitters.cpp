@@ -16,12 +16,18 @@ const GpuParticleEmitters::Root* GpuParticleEmitters::find(Handle handle) const
 }
 GpuParticleEmitters::Root* GpuParticleEmitters::find(Handle handle)
 { return const_cast<Root*>(static_cast<const GpuParticleEmitters*>(this)->find(handle)); }
+bool GpuParticleEmitters::can_allocate(size_t count) const
+{
+    if (!enabled_ || count > roots_.size() - first_free_) return false;
+    for (size_t i = first_free_; count && i < roots_.size(); ++i)
+        if (!roots_[i].live && !roots_[i].retiring) --count;
+    return count == 0;
+}
 bool GpuParticleEmitters::create(const ParticleEffectDef& definition, Handle& handle, std::string& error)
 {
     if (!enabled_)
     { error = "GPU particle simulation is disabled"; return false; }
-    size_t index = 0;
-    while (index < roots_.size() && (roots_[index].live || roots_[index].retiring)) ++index;
+    const size_t index = first_free_;
     if (index >= roots_.size() || index >= UINT32_MAX)
     { error = "GPU particle root emitter capacity exhausted"; return false; }
     uint32_t program = 0, generation = 0, serial = 0;
@@ -32,7 +38,9 @@ bool GpuParticleEmitters::create(const ParticleEffectDef& definition, Handle& ha
         !commands_.state(static_cast<uint32_t>(index), generation, serial)) return false;
     Root root{}; root.generation = generation; root.lifecycle_serial = serial; root.live = true;
     root.draw_programs.push_back(program);
-    roots_[index] = std::move(root); handle = (uint64_t(generation) << 32) | (index + 1); error.clear(); return true;
+    roots_[index] = std::move(root);
+    do { ++first_free_; } while (first_free_ < roots_.size() && (roots_[first_free_].live || roots_[first_free_].retiring));
+    handle = (uint64_t(generation) << 32) | (index + 1); error.clear(); return true;
 }
 bool GpuParticleEmitters::enqueue(Handle handle, fg::GpuPapiCommand command, bool lifecycle, std::string& error)
 {
@@ -104,11 +112,17 @@ bool GpuParticleEmitters::apply(const std::vector<fg::GpuPapiStatus>& statuses, 
         if (status.generation == root.generation && status.error && status.retired)
         {
             root.live = root.retiring = root.has_snapshot = false;
+            first_free_ = std::min(first_free_, i);
             continue;
         }
         if (status.generation != root.generation || status.serial < root.lifecycle_serial ||
             (root.has_snapshot && status.serial < root.snapshot.serial)) continue;
-        if (root.retiring && status.retired) { root.retiring = false; root.has_snapshot = false; }
+        if (root.retiring && status.retired)
+        {
+            root.retiring = false;
+            root.has_snapshot = false;
+            first_free_ = std::min(first_free_, i);
+        }
         else if (root.live) { root.snapshot = status; root.has_snapshot = true; }
     }
     error.clear(); return true;

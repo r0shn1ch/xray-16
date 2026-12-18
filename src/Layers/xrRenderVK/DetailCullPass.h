@@ -30,7 +30,7 @@ class DetailCullPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, VkPipelineCache cache, std::string& error)
+        uint32_t slots, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr)
     {
         cached_bindings_.clear();
         update_ = reinterpret_cast<PFN_vkCmdUpdateBuffer>(get(device, "vkCmdUpdateBuffer"));
@@ -44,7 +44,7 @@ public:
             return false;
         }
         if (!compute_.initialize(device, get, slots, 4, sizeof(Parameters), limits.maxStorageBufferRange,
-                cache, detail_cull_shaders::Compute, sizeof(detail_cull_shaders::Compute), error))
+                cache, detail_cull_shaders::Compute, sizeof(detail_cull_shaders::Compute), error, rhi))
             return false;
         cached_bindings_.resize(slots);
         return true;

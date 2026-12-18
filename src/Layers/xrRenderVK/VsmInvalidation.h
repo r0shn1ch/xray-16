@@ -20,7 +20,8 @@ class VsmInvalidation
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots,
-        VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error);
+        VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error,
+        nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t frame_slot, uint32_t change_count,
         const VsmInvalidationParameters& params, const BufferResource& changes,
         BufferResource& params_buffer, const BufferResource& slots, std::string& error) const;

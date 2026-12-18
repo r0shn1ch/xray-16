@@ -1,4 +1,5 @@
 #include "LocalShadowTargets.h"
+#include "NvrhiCommands.h"
 #include "ShadowRenderPass.h"
 #include "../xrRenderGraph/LocalAtlasAllocator.h"
 
@@ -53,21 +54,21 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
     pass.pSubpasses = &subpass;
     pass.dependencyCount = static_cast<uint32_t>(ShadowSubpassDependencies.size());
     pass.pDependencies = ShadowSubpassDependencies.data();
-    if (vk_.create_render_pass(device, &pass, nullptr, &pass_) != VK_SUCCESS)
+    if (vk_.targets.create(vk_.create_render_pass, device, pass, &pass_) != VK_SUCCESS)
     {
         error = "cannot create local shadow render pass";
         destroy();
         return false;
     }
     depth.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    if (vk_.create_render_pass(device, &pass, nullptr, &tile_pass_) != VK_SUCCESS)
+    if (vk_.targets.create(vk_.create_render_pass, device, pass, &tile_pass_) != VK_SUCCESS)
     {
         error = "cannot create local shadow tile pass";
         destroy();
         return false;
     }
     depth.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    if (vk_.create_render_pass(device, &pass, nullptr, &graph_pass_) != VK_SUCCESS)
+    if (vk_.targets.create(vk_.create_render_pass, device, pass, &graph_pass_) != VK_SUCCESS)
     {
         error = "cannot create graph-managed local shadow pass";
         destroy();
@@ -76,7 +77,7 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
     if (vk_.cmd_clear_attachments)
     {
         depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-        if (vk_.create_render_pass(device, &pass, nullptr, &cache_pass_) != VK_SUCCESS)
+        if (vk_.targets.create(vk_.create_render_pass, device, pass, &cache_pass_) != VK_SUCCESS)
         {
             error = "cannot create local shadow cache pass";
             destroy();
@@ -207,7 +208,7 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
         framebuffer.width = atlas_extent_.width;
         framebuffer.height = atlas_extent_.height;
         framebuffer.layers = 1;
-        if (vk_.create_framebuffer(device, &framebuffer, nullptr, &target.framebuffer) != VK_SUCCESS)
+        if (vk_.targets.create(vk_.create_framebuffer, device, framebuffer, &target.framebuffer) != VK_SUCCESS)
         {
             error = "cannot create local shadow atlas framebuffer";
             destroy();
@@ -321,8 +322,8 @@ bool LocalShadowTargets::initialize_layers(const FrameRecordingContext &frame, b
         clear.depthStencil = {1.f, 0};
         begin.clearValueCount = 1;
         begin.pClearValues = &clear;
-        vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
-        vk_.cmd_end_render_pass(frame.command_buffer);
+        rhi_commands::beginPass(vk_.cmd_begin_render_pass, frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE, 1, &vk_.targets);
+        rhi_commands::endPass(vk_.cmd_end_render_pass, frame.command_buffer);
         target.initialized = true;
         return true;
     };
@@ -350,7 +351,7 @@ bool LocalShadowTargets::begin_face(const FrameRecordingContext &frame, uint32_t
     clear.depthStencil = {1.f, 0};
     begin.clearValueCount = 1;
     begin.pClearValues = &clear;
-    vk_.cmd_begin_render_pass(frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    rhi_commands::beginPass(vk_.cmd_begin_render_pass, frame.command_buffer, &begin, VK_SUBPASS_CONTENTS_INLINE, 1, &vk_.targets);
     shadow_frame = frame;
     shadow_frame.render_pass = begin.renderPass;
     shadow_frame.framebuffer = framebuffer;
@@ -416,7 +417,7 @@ bool LocalShadowTargets::begin_faces(const FrameRecordingContext& frame, const F
     clear.depthStencil = {1.f, 0};
     pass.clearValueCount = 1;
     pass.pClearValues = &clear;
-    vk_.cmd_begin_render_pass(frame.command_buffer, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    rhi_commands::beginPass(vk_.cmd_begin_render_pass, frame.command_buffer, &pass, VK_SUBPASS_CONTENTS_INLINE, 1, &vk_.targets);
     atlas = frame;
     atlas.render_pass = render_pass;
     atlas.framebuffer = pass.framebuffer;
@@ -432,7 +433,7 @@ bool LocalShadowTargets::clear_cached_face(const FrameRecordingContext& atlas, u
     clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
     clear.clearValue.depthStencil = {1.f, 0};
     const VkClearRect tile{{recording.viewport_offset, recording.extent}, 0, 1};
-    vk_.cmd_clear_attachments(atlas.command_buffer, 1, &clear, 1, &tile);
+    rhi_commands::clearRegion(vk_.cmd_clear_attachments, atlas.command_buffer, clear, tile);
     return true;
 }
 
@@ -480,7 +481,7 @@ void LocalShadowTargets::commit_cache()
 void LocalShadowTargets::end(VkCommandBuffer command) const
 {
     if (command && pass_)
-        vk_.cmd_end_render_pass(command);
+        rhi_commands::endPass(vk_.cmd_end_render_pass, command);
 }
 
 VkImageView LocalShadowTargets::view(uint32_t image) const
@@ -501,7 +502,7 @@ void LocalShadowTargets::destroy()
         {
             target.constants.destroy();
             if (target.framebuffer)
-                vk_.destroy_framebuffer(device_, target.framebuffer, nullptr);
+                vk_.targets.destroy(vk_.destroy_framebuffer, device_, target.framebuffer);
             if (target.array_view)
                 vk_.destroy_image_view(device_, target.array_view, nullptr);
             if (target.image)
@@ -515,13 +516,13 @@ void LocalShadowTargets::destroy()
         if (sampler_)
             destroy_sampler_(device_, sampler_, nullptr);
         if (pass_)
-            vk_.destroy_render_pass(device_, pass_, nullptr);
+            vk_.targets.destroy(vk_.destroy_render_pass, device_, pass_);
         if (tile_pass_)
-            vk_.destroy_render_pass(device_, tile_pass_, nullptr);
+            vk_.targets.destroy(vk_.destroy_render_pass, device_, tile_pass_);
         if (graph_pass_)
-            vk_.destroy_render_pass(device_, graph_pass_, nullptr);
+            vk_.targets.destroy(vk_.destroy_render_pass, device_, graph_pass_);
         if (cache_pass_)
-            vk_.destroy_render_pass(device_, cache_pass_, nullptr);
+            vk_.targets.destroy(vk_.destroy_render_pass, device_, cache_pass_);
     }
     targets_.clear();
     device_ = VK_NULL_HANDLE;

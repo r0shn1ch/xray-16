@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ScenePass.h"
+#include "NvrhiCommands.h"
 #include "OpaqueWorkerPools.h"
 #include <cassert>
 #include <cstring>
@@ -70,38 +71,39 @@ public:
                 else if (!draws_) return;
                 else if constexpr (std::is_same_v<T, Pipeline>)
                 {
-                    if (state.pipeline != op.value) vk.cmd_bind_pipeline(command, graphics, op.value);
+                    if (state.pipeline != op.value) rhi_commands::pipeline(vk.cmd_bind_pipeline,
+                        command, graphics, op.value, vk.deferred_pipelines.get());
                     state.pipeline = op.value;
                 }
                 else if constexpr (std::is_same_v<T, VkViewport>)
-                    vk.cmd_set_viewport(command, 0, 1, &op);
+                    rhi_commands::rasterRegion(vk.cmd_set_viewport, nullptr, command, &op, nullptr);
                 else if constexpr (std::is_same_v<T, VkRect2D>)
-                    vk.cmd_set_scissor(command, 0, 1, &op);
+                    rhi_commands::rasterRegion(nullptr, vk.cmd_set_scissor, command, nullptr, &op);
                 else if constexpr (std::is_same_v<T, Vertices>)
-                    vk.cmd_bind_vertex_buffers(command, op.first, op.count, vertices_.data() + op.start,
+                    rhi_commands::vertices(vk.cmd_bind_vertex_buffers, command, op.first, op.count, vertices_.data() + op.start,
                         offsets_.data() + op.start);
                 else if constexpr (std::is_same_v<T, Indices>)
-                    vk.cmd_bind_index_buffer(command, op.buffer, op.offset, op.type);
+                    rhi_commands::indices(vk.cmd_bind_index_buffer, command, op.buffer, op.offset, op.type);
                 else if constexpr (std::is_same_v<T, Sets>)
-                    vk.cmd_bind_descriptor_sets(command, graphics, op.layout, op.first, op.count,
+                    rhi_commands::sets(vk.cmd_bind_descriptor_sets, command, graphics, op.layout, op.first, op.count,
                         sets_.data() + op.start, op.dynamic_count,
                         op.dynamic_count ? dynamic_.data() + op.dynamic_start : nullptr);
                 else if constexpr (std::is_same_v<T, Push>)
-                    vk.cmd_push_constants(command, op.layout, op.stages, op.offset, op.size,
+                    rhi_commands::constantRange(vk.cmd_push_constants, command, op.layout, op.stages, op.offset, op.size,
                         constants_.data() + op.start);
                 else if constexpr (std::is_same_v<T, VkDrawIndexedIndirectCommand>)
-                    vk.cmd_draw_indexed(command, op.indexCount, op.instanceCount, op.firstIndex,
+                    rhi_commands::indexed(vk.cmd_draw_indexed, command, op.indexCount, op.instanceCount, op.firstIndex,
                         op.vertexOffset, op.firstInstance);
                 else if constexpr (std::is_same_v<T, Indirect>)
                 {
                     if (op.counter)
-                        vk.cmd_draw_indexed_indirect_count(command, op.buffer, op.offset, op.counter,
+                        rhi_commands::indexedCount(vk.cmd_draw_indexed_indirect_count, command, op.buffer, op.offset, op.counter,
                             op.counter_offset, op.count, op.stride);
                     else
-                        vk.cmd_draw_indexed_indirect(command, op.buffer, op.offset, op.count, op.stride);
+                        rhi_commands::indexedIndirect(vk.cmd_draw_indexed_indirect, command, op.buffer, op.offset, op.count, op.stride);
                 }
                 else
-                    vk.cmd_draw(command, op.count, op.instances, op.first, op.base);
+                    rhi_commands::draw(vk.cmd_draw, command, op.count, op.instances, op.first, op.base);
             }, entry);
     }
 };
@@ -132,6 +134,7 @@ class OpaqueCapture
     }
     ScenePassDispatch& vk_;
     Packet packet_;
+    rhi_commands::Cache* previous_{};
 
     static void VKAPI_PTR pipeline(VkCommandBuffer, VkPipelineBindPoint point, VkPipeline value)
     {
@@ -204,6 +207,7 @@ class OpaqueCapture
     void restore()
     {
         if (active_ != &packet_) return;
+        rhi_commands::resume(previous_);
         vk_ = packet_.dispatch_;
         active_ = nullptr;
         output_ = nullptr;
@@ -212,6 +216,7 @@ public:
     OpaqueCapture(ScenePassDispatch& vk, uint32_t order) : vk_(vk), packet_(order, vk)
     {
         assert(!active_);
+        previous_ = rhi_commands::suspend();
         active_ = &packet_;
         vk.cmd_bind_pipeline = pipeline;
         vk.cmd_set_viewport = viewport;

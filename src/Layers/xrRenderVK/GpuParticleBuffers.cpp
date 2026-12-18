@@ -156,26 +156,13 @@ bool GpuParticleBuffers::descriptors(GpuParticleCompute::Pass pass, VkDescriptor
     if (!params.buffer || params.range < sizeof(fg::GpuPapiConstants) ||
         (pass == GpuParticleCompute::Pass::Compact && (!visibility.buffer || visibility.range < 6 * 16)))
     { error = "invalid GPU particle uniform buffer"; return false; }
-    const Resource init[]{Emitters, ParticleAllocation, StateAllocation, Errors};
-    const Resource simulation[]{Particles, Emitters, ActionState, Programs, Actions, Commands, RootCommands,
-        Noise, ParticleAllocation, StateAllocation, Errors, Status, Collision};
-    const Resource capture_motion[]{Particles, Emitters};
-    const Resource compact[]{VisibleRoots, Particles, Emitters, Programs, Indices, DrawArguments, BucketOffsets, BucketCursors};
-    const Resource* selected = nullptr;
-    size_t count = 0;
-    switch (pass)
-    {
-    case GpuParticleCompute::Pass::Initialize: selected = init; count = std::size(init); break;
-    case GpuParticleCompute::Pass::Simulate: selected = simulation; count = std::size(simulation); break;
-    case GpuParticleCompute::Pass::Compact: selected = compact; count = std::size(compact); break;
-    case GpuParticleCompute::Pass::CaptureMotion: selected = capture_motion; count = std::size(capture_motion); break;
-    default: error = "invalid GPU particle compute pass"; return false;
-    }
+    const auto& selected = bindings(pass);
+    if (selected.empty()) { error = "invalid GPU particle compute pass"; return false; }
     std::vector<VkDescriptorBufferInfo> result{params};
     if (pass == GpuParticleCompute::Pass::Compact) result.push_back(visibility);
-    for (size_t i = 0; i < count; ++i)
+    for (const auto& binding : selected)
     {
-        const auto& buffer = get(selected[i]);
+        const auto& buffer = get(binding.resource);
         if (!buffer.handle() || !buffer.size())
         { error = "GPU particle buffers are not initialized"; return false; }
         result.push_back({buffer.handle(), 0, buffer.size()});

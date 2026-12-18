@@ -4,7 +4,7 @@
 // level-zero lightmap sampler carried by binding 1.
 [[vk::binding(0, 0)]] SamplerState diffuse_sampler : register(s0);
 [[vk::binding(1, 0)]] SamplerState lightmap_sampler : register(s1);
-#if defined(VK_LIGHTMAP)
+#if defined(VK_LIGHTMAP) || defined(VK_LOD)
 [[vk::binding(1, 0)]] Texture2D<float4> lightmap : register(t1);
 #endif
 #if !defined(VK_BINDLESS_LEVEL) && ((!defined(VK_ENV_CUBE) && !defined(VK_LAEMB_BASE)) || defined(VK_TRANSPARENT))
@@ -111,17 +111,22 @@
 
 struct Fragment
 {
-#if (defined(VK_TRANSPARENT) && !defined(VK_UNLIT)) || defined(VK_SOFT_PARTICLE)
+#if (defined(VK_TRANSPARENT) && !defined(VK_UNLIT)) || defined(VK_SOFT_PARTICLE) || defined(VK_FORWARD_OPAQUE)
     float4 position : SV_Position;
 #endif
     [[vk::location(0)]] float3 normal : TEXCOORD0;
     [[vk::location(1)]] float2 uv : TEXCOORD1;
-#if defined(LEVEL_GEOMETRY)
+#if defined(VK_LOD)
+    [[vk::location(2)]] float2 uv1 : TEXCOORD2;
+    [[vk::location(3)]] float hemi : TEXCOORD3;
+#elif defined(LEVEL_GEOMETRY)
     [[vk::location(2)]] float2 lightmap_uv : TEXCOORD2;
     [[vk::location(3)]] float4 baked : COLOR0;
 #endif
     [[vk::location(4)]] float3 world_position : TEXCOORD4;
+#if !defined(VK_LOD)
     [[vk::location(5)]] float hemi : TEXCOORD5;
+#endif
     [[vk::location(6)]] float3 tangent : TEXCOORD6;
     [[vk::location(7)]] float3 bitangent : TEXCOORD7;
 #if defined(VK_BINDLESS_LEVEL)
@@ -233,7 +238,7 @@ float3 pbr_environment_brdf(float3 albedo, float metallic, float roughness, floa
     return max(f0 * ab.x + ab.y, 0.0);
 }
 
-#if defined(VK_TRANSPARENT)
+#if defined(VK_TRANSPARENT) || defined(VK_FORWARD_OPAQUE)
 #if !defined(VK_UNLIT) || defined(VK_WORLD_SET_FOG)
 struct LocalLight
 {
@@ -241,14 +246,22 @@ struct LocalLight
     float4 direction_cone;
     float4 color_type;
 };
-#if defined(VK_SKINNED)
+#if defined(VK_BINDLESS_LEVEL)
+[[vk::binding(0, 3)]]
+#elif defined(VK_GPU_PARTICLE)
+[[vk::binding(7, 1)]]
+#elif defined(VK_SKINNED)
 [[vk::binding(0, 2)]]
 #else
 [[vk::binding(0, 1)]]
 #endif
 cbuffer ForwardLighting
 {
+#if defined(VK_FORWARD_OPAQUE) || defined(VK_FORWARD_TRANSPARENT)
+    float4 inverse_columns[4];
+#else
     float4x4 inverse_view_projection;
+#endif
     float4 sun_direction_ambient;
     float4 sun_color_count;
     float4 viewport;
@@ -258,14 +271,146 @@ cbuffer ForwardLighting
     float4 ambient_color;
     float4 hemi_color;
     LocalLight local_lights[XRAY_VK_MAX_LOCAL_LIGHTS];
+    uint4 forward_flags;
+    uint4 forward_axes[XRAY_VK_FORWARD_AXES];
+    uint4 forward_radial[32];
+#if defined(VK_FORWARD_OPAQUE) || defined(VK_FORWARD_TRANSPARENT)
+    float4 rain_projection[4];
+    float4 rain_params;
+    float4 rain_offset;
+    float4 sun_projection[4];
+    float4 receiver_options;
+    float4 ao_settings;
+    int4 ao_offsets[16];
+    float4 spot_projectors[XRAY_VK_MAX_LOCAL_LIGHTS];
+#endif
 };
+#if defined(VK_FORWARD_OPAQUE) || defined(VK_FORWARD_TRANSPARENT)
+struct ForwardLightBlock
+{
+    uint4 axes[XRAY_VK_FORWARD_AXES];
+    uint4 radial[32];
+    LocalLight lights[XRAY_VK_MAX_LOCAL_LIGHTS];
+    float4 projectors[XRAY_VK_MAX_LOCAL_LIGHTS];
+};
+#if defined(VK_BINDLESS_LEVEL) || defined(VK_SKINNED)
+[[vk::binding(6, 3)]]
+#else
+[[vk::binding(6, 2)]]
+#endif
+StructuredBuffer<ForwardLightBlock> extra_blocks;
+#if defined(VK_FORWARD_OPAQUE)
+#if defined(VK_BINDLESS_LEVEL)
+[[vk::combinedImageSampler]][[vk::binding(11, 3)]] Texture2D<float4> screen_shadow;
+[[vk::combinedImageSampler]][[vk::binding(12, 3)]] Texture2D<float4> screen_indirect;
+[[vk::combinedImageSampler]][[vk::binding(11, 3)]] SamplerState screen_shadow_sampler;
+[[vk::combinedImageSampler]][[vk::binding(12, 3)]] SamplerState screen_indirect_sampler;
+#else
+#define screen_shadow_sampler diffuse_sampler
+#define screen_indirect_sampler diffuse_sampler
 #if defined(VK_SKINNED)
+[[vk::binding(10, 3)]] Texture2D<float4> screen_shadow : register(t40);
+[[vk::binding(11, 3)]] Texture2D<float4> screen_indirect : register(t41);
+#else
+[[vk::binding(10, 2)]] Texture2D<float4> screen_shadow : register(t40);
+[[vk::binding(11, 2)]] Texture2D<float4> screen_indirect : register(t41);
+#endif
+#endif
+#endif
+#if defined(VK_BINDLESS_LEVEL)
+[[vk::combinedImageSampler]][[vk::binding(4, 3)]] Texture2D<float4> forward_sun;
+[[vk::combinedImageSampler]][[vk::binding(4, 3)]] SamplerState forward_sun_sampler;
+[[vk::combinedImageSampler]][[vk::binding(5, 3)]] Texture2D<float4> forward_depth;
+[[vk::combinedImageSampler]][[vk::binding(5, 3)]] SamplerState forward_depth_sampler;
+#else
+#define forward_sun_sampler diffuse_sampler
+#define forward_depth_sampler diffuse_sampler
+#if defined(VK_SKINNED)
+[[vk::binding(0, 3)]] Texture2D<float4> forward_sun : register(t23);
+[[vk::binding(1, 3)]] Texture2D<float4> forward_depth : register(t24);
+#else
+[[vk::binding(0, 2)]] Texture2D<float4> forward_sun : register(t23);
+[[vk::binding(1, 2)]] Texture2D<float4> forward_depth : register(t24);
+#endif
+#endif
+#endif
+#if defined(VK_BINDLESS_LEVEL)
+[[vk::combinedImageSampler]][[vk::binding(3, 3)]] Texture2D<float4> rain_shadow;
+[[vk::combinedImageSampler]][[vk::binding(3, 3)]] SamplerState rain_sampler;
+// DXC keeps the indexed 2D textures and samplers separate. The two
+// environment maps use the combined image samplers in the lighting set.
+[[vk::combinedImageSampler]][[vk::binding(1, 3)]] TextureCube<float4> weather_environment_a;
+[[vk::combinedImageSampler]][[vk::binding(1, 3)]] SamplerState weather_sampler_a;
+[[vk::combinedImageSampler]][[vk::binding(2, 3)]] TextureCube<float4> weather_environment_b;
+[[vk::combinedImageSampler]][[vk::binding(2, 3)]] SamplerState weather_sampler_b;
+#elif defined(VK_SKINNED)
+#if defined(VK_FORWARD_OPAQUE)
+[[vk::binding(2, 3)]] Texture2D<float4> rain_shadow : register(t22);
+#endif
 [[vk::binding(4, 3)]] TextureCube<float4> weather_environment_a : register(t20);
 [[vk::binding(5, 3)]] TextureCube<float4> weather_environment_b : register(t21);
 #else
+#if defined(VK_FORWARD_OPAQUE)
+[[vk::binding(2, 2)]] Texture2D<float4> rain_shadow : register(t22);
+#endif
 [[vk::binding(4, 2)]] TextureCube<float4> weather_environment_a : register(t20);
 [[vk::binding(5, 2)]] TextureCube<float4> weather_environment_b : register(t21);
 #endif
+
+#if defined(VK_FORWARD_TRANSPARENT)
+#include "forward_visibility.h"
+#include "forward_local_shadow.h"
+#include "forward_projector.h"
+#endif
+
+#if defined(VK_FORWARD_TRANSPARENT) || (defined(VK_FORWARD_OPAQUE) && defined(OBJECT_GEOMETRY))
+float3 forward_world_position(float4 position)
+{
+    float2 ndc = position.xy * viewport.xy * float2(2.0, -2.0) + float2(-1.0, 1.0);
+    float4 world = inverse_columns[0] * ndc.x + inverse_columns[1] * ndc.y +
+        inverse_columns[2] * position.z + inverse_columns[3];
+    return world.xyz / max(abs(world.w), 1e-6) * sign(world.w);
+}
+#endif
+
+void add_forward_light(uint index,
+#if defined(VK_FORWARD_TRANSPARENT)
+    uint group_index, ForwardReceiver receiver,
+#endif
+    float3 world, float3 normal, float3 view_direction,
+    bool use_pbr, float3 albedo, float3 pbr, inout float3 illumination, inout float3 pbr_illumination)
+{
+    LocalLight light;
+#if defined(VK_FORWARD_TRANSPARENT)
+    if (group_index != 0u) light = extra_blocks[group_index - 1u].lights[index];
+    else
+#endif
+        light = local_lights[index];
+    float4 sphere = light.position_range;
+    float3 delta = world - sphere.xyz;
+    float distance2 = dot(delta, delta);
+    float range = max(sphere.w, 0.01);
+    float range2 = range * range;
+    if (distance2 >= range2 || distance2 < 1e-10) return;
+    float3 ray = delta * rsqrt(distance2);
+    float diffuse = dot(normal, -ray);
+    if (diffuse <= 0.0) return;
+    float attenuation = max(1.0 - distance2 / range2, 0.0);
+    float4 color = light.color_type;
+#if defined(VK_FORWARD_TRANSPARENT)
+    attenuation *= forward_light_visibility(light, world, -delta, -ray, normal, receiver, index, group_index);
+#else
+    if (color.w > 0.5)
+    {
+        float4 cone = light.direction_cone;
+        attenuation *= smoothstep(cone.w, min(1.0, cone.w + 0.05), dot(ray, normalize(cone.xyz)));
+    }
+#endif
+    illumination += color.rgb * attenuation * diffuse;
+    if (use_pbr)
+        pbr_illumination += color.rgb * attenuation *
+            pbr_direct(albedo, pbr.r, pbr.g, normal, view_direction, -ray);
+}
 
 float environment_diffuse_factor(float hemi, float material)
 {
@@ -293,6 +438,9 @@ float environment_specular_factor(float hemi, float reflection, float material)
     return lerp(phong, metal, category - 2.0);
 }
 #endif
+#endif
+
+#if defined(VK_TRANSPARENT)
 float3 material_camera_position()
 {
 #if defined(VK_TRANSPARENT) && !defined(VK_UNLIT)
@@ -504,13 +652,21 @@ float4 main(Fragment fragment) : SV_Target0
     float4 baked_light = lightmap.Sample(lightmap_sampler, fragment.lightmap_uv);
     hemisphere = baked_light.a;
 #endif
-    float3 illumination = ambient_color.rgb + hemi_color.rgb * hemisphere +
-        sun_color_count.rgb *
-        max(dot(normal, normalize(-sun_direction_ambient.xyz)), 0.0);
+    float3 sunlight = sun_color_count.rgb;
+#if defined(VK_FORWARD_TRANSPARENT)
+    float3 world = forward_world_position(fragment.position);
+    ForwardReceiver receiver = forward_receiver(world);
+    if (forward_flags.y & XRAY_VK_FORWARD_SUN_SHADOW)
+        sunlight *= forward_visibility(receiver);
+#else
     float2 uv = fragment.position.xy * viewport.xy;
     float4 world_clip = mul(inverse_view_projection,
         float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, fragment.position.z, 1.0));
     float3 world = world_clip.xyz / max(abs(world_clip.w), 1e-6) * sign(world_clip.w);
+#endif
+    float3 illumination = ambient_color.rgb + hemi_color.rgb * hemisphere +
+        sunlight *
+        max(dot(normal, normalize(-sun_direction_ambient.xyz)), 0.0);
     bool use_pbr = (surface_map_flags() & 30u) != 0u;
     float3 pbr = float3(0.0, 1.0, 1.0);
     if (use_pbr)
@@ -576,25 +732,59 @@ float4 main(Fragment fragment) : SV_Target0
             }
         }
     }
-    for (int i = 0; i < min(int(sun_color_count.w), XRAY_VK_MAX_LOCAL_LIGHTS); ++i)
+    // Keep the original iteration order in both paths. Select the list
+    // once per fragment, outside the per-light loop.
+#if defined(VK_FORWARD_TRANSPARENT)
+    for (uint group_index = 0u; group_index <= forward_flags.x; ++group_index)
+#else
+    if (viewport.w > 0.0)
+#endif
     {
-        float3 delta = world - local_lights[i].position_range.xyz;
-        float distance = length(delta);
-        float range = max(local_lights[i].position_range.w, 0.01);
-        if (distance >= range || distance < 1e-5) continue;
-        float3 ray = delta / distance;
-        float normalized_distance = distance / range;
-        float attenuation = max(1.0 - normalized_distance * normalized_distance, 0.0);
-        if (local_lights[i].color_type.w > 0.5)
-            attenuation *= smoothstep(local_lights[i].direction_cone.w,
-                min(1.0, local_lights[i].direction_cone.w + 0.05),
-                dot(ray, normalize(local_lights[i].direction_cone.xyz)));
-        illumination += local_lights[i].color_type.rgb * attenuation *
-            max(dot(normal, -ray), 0.0);
-        if (use_pbr)
-            pbr_local_illumination += local_lights[i].color_type.rgb * attenuation *
-                pbr_direct(texel.rgb, pbr.r, pbr.g, normal, view_direction, -ray);
+        uint2 tile = min(uint2(fragment.position.xy * viewport.w), uint(XRAY_VK_FORWARD_AXES - 1));
+
+        // Match ForwardLightTiles::shell without a logarithm or square root.
+        float3 eye_delta = fog_end_camera.yzw - world;
+        uint shell = clamp(asuint(dot(eye_delta, eye_delta)) >> 21, 508u, 571u) - 508u;
+        uint2 mask;
+        uint4 pair;
+#if defined(VK_FORWARD_TRANSPARENT)
+        if (group_index != 0u)
+        {
+            uint page = group_index - 1u;
+            mask = extra_blocks[page].axes[tile.x].xy & extra_blocks[page].axes[tile.y].zw;
+            pair = extra_blocks[page].radial[shell >> 1];
+        }
+        else
+#endif
+        {
+            mask = forward_axes[tile.x].xy & forward_axes[tile.y].zw;
+            pair = forward_radial[shell >> 1];
+        }
+        mask &= (shell & 1u) != 0u ? pair.zw : pair.xy;
+        [unroll] for (uint word = 0; word < 2; ++word)
+        {
+            uint remaining = mask[word];
+            while (remaining != 0u)
+            {
+                uint i = word * 32 + firstbitlow(remaining);
+                remaining &= remaining - 1;
+                add_forward_light(i,
+#if defined(VK_FORWARD_TRANSPARENT)
+                    group_index, receiver,
+#endif
+                    world, normal, view_direction, use_pbr, texel.rgb, pbr,
+                    illumination, pbr_local_illumination);
+            }
+        }
     }
+#if !defined(VK_FORWARD_TRANSPARENT)
+    else
+    {
+        for (int i = 0; i < min(int(sun_color_count.w), XRAY_VK_MAX_LOCAL_LIGHTS); ++i)
+            add_forward_light(i, world, normal, view_direction, use_pbr, texel.rgb, pbr,
+                illumination, pbr_local_illumination);
+    }
+#endif
 #if defined(VK_ENV_CUBE)
     float3 reflection = reflect(normalize(world - fog_end_camera.yzw), normal);
     texel.rgb = lerp(environment_cube.Sample(diffuse_sampler, float3(dot(float4(reflection, 0.0), environment_matrix_u), dot(float4(reflection, 0.0), environment_matrix_v), dot(float4(reflection, 0.0), environment_matrix_z))).rgb, texel.rgb, texel.a);
@@ -606,7 +796,7 @@ float4 main(Fragment fragment) : SV_Target0
             environment_diffuse_illumination;
         lit = texel.rgb * (1.0 - pbr.r) * pbr.b * ambient_diffuse +
             pbr_direct(texel.rgb, pbr.r, pbr.g, normal, view_direction,
-                normalize(-sun_direction_ambient.xyz)) * sun_color_count.rgb +
+                normalize(-sun_direction_ambient.xyz)) * sunlight +
             pbr_local_illumination + environment_specular;
     }
     if (!use_pbr && gloss > 0.0)
@@ -615,7 +805,7 @@ float4 main(Fragment fragment) : SV_Target0
         float3 half_ray = normalize(view_ray - normalize(sun_direction_ambient.xyz));
         lit += pow(max(dot(normal, half_ray), 0.0), lerp(4.0, 64.0, gloss)) *
             gloss * lerp(0.04, 0.2, saturate((surface_modes.w + surface_factors.x) / 3.0)) *
-            sun_color_count.rgb;
+            sunlight;
     }
     lit += texel.rgb * saturate(surface_factors.z);
 #if defined(VK_FOG)
@@ -773,12 +963,60 @@ struct GBuffer
 };
 
 
+#if defined(VK_FORWARD_OPAQUE)
+#include "forward_opaque.h"
+#endif
+#if defined(VK_FORWARD_DEPTH)
+void main(Fragment fragment, bool front_face : SV_IsFrontFace)
+#elif defined(VK_FORWARD_OPAQUE)
+float4 main(Fragment fragment, bool front_face : SV_IsFrontFace) : SV_Target0
+#else
 GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
+#endif
 {
 #if defined(VK_BINDLESS_LEVEL)
     bindless_material = bindless_materials[fragment.material_index];
 #endif
+#if defined(VK_FORWARD_OPAQUE)
+    uint probe = uint(max(receiver_options.y, 0.0));
+    uint pane = 0;
+    if (probe == 1u || probe == 6u)
+    {
+        float2 uv = fragment.position.xy * viewport.xy * 2.0;
+        pane = uint(uv.x) + 2u * uint(uv.y);
+        fragment.position.xy = frac(uv) / viewport.xy;
+    }
+#if defined(OBJECT_GEOMETRY)
+    // Rigid and skinned vertex outputs omit the translation encoded in MVP.
+    // Keep material coordinates identical to the alpha-tested depth pass.
+    float3 lighting_world = forward_world_position(fragment.position);
+#else
+    float3 lighting_world = fragment.world_position;
+#endif
+    ForwardReceiver receiver = forward_receiver(lighting_world);
+#endif
     GBuffer output;
+#if defined(VK_LOD)
+    // Billboard atlases interpolate two views. The sign selects baked normals.
+    output.albedo = lerp(diffuse.Sample(diffuse_sampler, fragment.uv1),
+        diffuse.Sample(diffuse_sampler, fragment.uv), terrain_scale);
+    clip(output.albedo.a - abs(terrain_alpha_threshold));
+#if !defined(VK_FORWARD_DEPTH)
+    output.albedo.a = 1.0;
+    float3 normal = normalize(fragment.normal);
+    if (terrain_alpha_threshold > 0)
+    {
+        float4 baked = lerp(lightmap.Sample(lightmap_sampler, fragment.uv1),
+            lightmap.Sample(lightmap_sampler, fragment.uv), terrain_scale);
+        float3 mapped = baked.rgb * 2.0 - 1.0;
+        if (dot(mapped, mapped) > 1e-6) normal = normalize(mapped);
+        fragment.hemi *= baked.a * 3.1;
+    }
+    output.normal = float4(normal * 0.5 + 0.5, 0.875 + 0.125 * saturate(fragment.hemi));
+    output.surface = float4(0, 1.0 / 3.0, 0, 0);
+    const bool has_pbr = false;
+#endif
+#else
     float2 base_uv = matrix_uv(fragment.uv, base_matrix_u, base_matrix_v);
     #if defined(VK_ENV_CUBE) && !defined(VK_TRANSPARENT) || defined(VK_LAEMB_BASE)
     float2 detail_uv = matrix_uv(fragment.uv, detail_matrix_u, detail_matrix_v) * max(surface_factors.w, 1.0);
@@ -803,6 +1041,7 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     output.albedo *= fragment.baked;
     clip(output.albedo.a - terrain_alpha_threshold);
 #endif
+#if !defined(VK_FORWARD_DEPTH)
     // R=gloss, G=material category/3, B=emission, A=height.
     // Flat materials explicitly write zero instead of inheriting stale data.
     output.surface = float4(0.0, 0.0, 0.0, 0.0);
@@ -1034,12 +1273,50 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
         output.normal.a = 0.82 + 0.05 * saturate(fragment.hemi);
 #endif
     }
+#elif defined(VK_FORWARD_OPAQUE)
+    const bool has_pbr = false;
 #endif
 #if defined(VK_LAEMB_MULTIPLY)
     // Without independentBlend, all three attachments use 2 * src * dst.
     // Preserve normal and surface RGB. The pipeline masks alpha writes.
     output.normal = output.surface = float4(0.5, 0.5, 0.5, 0.5);
 #endif
+#endif
+#endif
+#if !defined(VK_FORWARD_DEPTH)
+#if defined(VK_FORWARD_OPAQUE)
+    // The deferred path clamps detail-modulated base color in RGBA8 before lighting.
+    output.albedo.rgb = saturate(output.albedo.rgb);
+#if !defined(VK_LIGHTMAP)
+    float hemisphere = saturate(fragment.hemi);
+#endif
+    // Full-screen lighting probes read the current material before fog and lighting.
+    uint diagnostic = probe == 1u ? 2u + pane : probe;
+    if (diagnostic == 3u)
+    {
+        float visibility = (forward_flags.y & XRAY_VK_FORWARD_SUN_SHADOW) ? opaque_visibility(receiver, fragment.position.xy) : 1.0;
+        return float4(visibility.xxx, 1.0);
+    }
+    if (diagnostic == 4u)
+    {
+#if defined(VK_LIGHTMAP)
+        return float4(output.albedo.a, hemisphere, 0.0, 1.0);
+#else
+        return float4(1.0, hemisphere, 1.0, 1.0);
+#endif
+    }
+    if (diagnostic == 5u) return float4(output.albedo.rgb, 1.0);
+    if (diagnostic == 8u || (probe == 6u && (pane & 1u))) hemisphere = 1.0;
+    fragment.world_position = lighting_world;
+    uint2 sources = opaque_sources(fragment.position.xy);
+    uint2 candidates = opaque_candidates(sources, fog_end_camera.yzw - fragment.world_position);
+    OpaqueLighting light = shade_opaque(fragment, output, has_pbr, hemisphere, candidates, receiver);
+    if (diagnostic != 9u && !(probe == 6u && pane >= 2u) && (forward_flags.y & XRAY_VK_FORWARD_SUN_SHADOW) && any(light.sun > 0.0))
+        light.sun *= opaque_visibility(receiver, fragment.position.xy);
+    return fog_opaque(light, output.albedo.a);
+#else
     return output;
+#endif
+#endif
 }
 #endif

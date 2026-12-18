@@ -54,7 +54,7 @@ public:
     bool needs_mask_setup() const { return active_ && !mask_setup_attempted_; }
     bool setup_masks(FrameContext& frame, const std::vector<VkImageView>& depth,
         VkDescriptorSetLayout material, VkDescriptorSetLayout water, VkDescriptorSetLayout particles,
-        VkPipelineCache cache, std::string& error);
+        VkPipelineCache cache, std::string& error, const std::shared_ptr<rhi_commands::DeferredPipelines>& pipelines);
     bool active() const { return active_; }
     void set_active(bool active)
     {

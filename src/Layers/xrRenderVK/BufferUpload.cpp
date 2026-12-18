@@ -1,4 +1,7 @@
 #include "BufferUpload.h"
+#include "CommandBarriers.h"
+#include "UploadCommands.h"
+#include "NvrhiCommands.h"
 #include "Common/Platform.hpp"
 #if defined(XR_PLATFORM_ANDROID)
 extern void android_set_load_context(const char* context);
@@ -101,7 +104,7 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
             pending_bytes > MaxPendingBufferStagingBytes - buffer_size))
     {
         PendingBufferUpload& oldest = pending_uploads.front();
-        const VkResult waited = vk.wait_for_fences(device, 1, &oldest.fence, VK_TRUE, UINT64_MAX);
+        const VkResult waited = wait_upload(device, vk, oldest);
         if (waited != VK_SUCCESS)
         {
             error = "Vulkan buffer upload fence wait failed: " + std::to_string(waited);
@@ -125,17 +128,6 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         return false;
     };
 
-    if (!upload.staging.initialize(device, buffer_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, memory_properties, vk.buffer, error))
-    {
-        cleanup();
-        return false;
-    }
-    if (!write_buffer(upload.staging, data, size, padded_size, error))
-    {
-        cleanup();
-        return false;
-    }
     if (!destination.initialize(device, buffer_size, destination_usage,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_properties, vk.buffer, error, pooled_destination))
     {
@@ -143,22 +135,43 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         return false;
     }
 
-    VkCommandBufferAllocateInfo allocate_info{};
-    allocate_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocate_info.commandPool = pool;
-    allocate_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    allocate_info.commandBufferCount = 1;
-    if (vk.allocate_command_buffers(device, &allocate_info, &upload.command_buffer) != VK_SUCCESS)
-        return fail("vkAllocateCommandBuffers failed for buffer upload");
-
-    VkCommandBufferBeginInfo begin_info{};
-    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vk.begin_command_buffer(upload.command_buffer, &begin_info) != VK_SUCCESS)
-        return fail("vkBeginCommandBuffer failed for buffer upload");
+    // NVRHI records vkCmdUpdateBuffer up to its Vulkan limit. Its backend
+    // rounds sizes up to four bytes, so never expose an unpadded source.
+    const bool inline_write = vk.timeline.owner && vk.timeline.queue == queue &&
+        destination.nvrhi_buffer() && size == padded_size && size <= 65536;
+    if (!inline_write && (!upload.staging.initialize(device, buffer_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, memory_properties, vk.buffer, error) ||
+        !write_buffer(upload.staging, data, size, padded_size, error)))
+    {
+        cleanup();
+        return false;
+    }
+    UploadCommands commands;
+    VkCommandBuffer command{};
+    if (!commands.begin(device, queue, pool, vk, upload.command_buffer, command))
+        return fail("could not begin buffer upload commands");
 
     const VkBufferCopy copy{0, 0, buffer_size};
-    vk.cmd_copy_buffer(upload.command_buffer, upload.staging.handle(), destination.handle(), 1, &copy);
+    if (inline_write)
+    {
+        try { commands.list()->writeBuffer(destination.nvrhi_buffer(), data, size); }
+        catch (...) { return fail("NVRHI buffer write failed"); }
+    }
+    else
+    {
+        bool recorded = false;
+        if (auto* list = commands.list())
+        {
+            try
+            {
+                recorded = rhi_commands::copyUploadBuffer(*vk.timeline.owner, *list, upload.staging.handle(),
+                    destination.handle(), destination.nvrhi_buffer(), buffer_size);
+            }
+            catch (...) { return fail("NVRHI staging buffer copy failed"); }
+        }
+        if (!recorded)
+            vk.cmd_copy_buffer(command, upload.staging.handle(), destination.handle(), 1, &copy);
+    }
     VkBufferMemoryBarrier destination_barrier{};
     destination_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
     destination_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -168,14 +181,14 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     destination_barrier.buffer = destination.handle();
     destination_barrier.offset = 0;
     destination_barrier.size = buffer_size;
-    vk.cmd_pipeline_barrier(upload.command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    rhi_commands::barriers(vk.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 1, &destination_barrier, 0, nullptr);
-    if (vk.end_command_buffer(upload.command_buffer) != VK_SUCCESS)
+    if (commands.end(vk, command) != VK_SUCCESS)
         return fail("vkEndCommandBuffer failed for buffer upload");
 
     VkFenceCreateInfo fence_info{};
     fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    if (vk.create_fence(device, &fence_info, nullptr, &upload.fence) != VK_SUCCESS)
+    if (!commands.list() && vk.create_fence(device, &fence_info, nullptr, &upload.fence) != VK_SUCCESS)
         return fail("vkCreateFence failed for buffer upload");
 
     try
@@ -195,14 +208,10 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         return fail("pending Vulkan buffer upload queue allocation failed");
     }
 
-    VkSubmitInfo submit{};
-    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &upload.command_buffer;
 #if defined(XR_PLATFORM_ANDROID)
     android_set_load_context("vulkan buffer: queue submit");
 #endif
-    const VkResult submitted = vk.queue_submit(queue, 1, &submit, upload.fence);
+    const VkResult submitted = commands.submit(queue, vk, command, upload.fence, upload.serial);
 #if defined(XR_PLATFORM_ANDROID)
     android_set_load_context(nullptr);
 #endif
@@ -218,10 +227,11 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
 void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool,
     const BufferUploadDispatch& vk, std::vector<PendingBufferUpload>& pending_uploads)
 {
+    UploadPoll poll;
     auto it = pending_uploads.begin();
     while (it != pending_uploads.end())
     {
-        if (vk.get_fence_status(device, it->fence) == VK_SUCCESS)
+        if (poll.status(device, vk, *it) == VK_SUCCESS)
         {
             release_upload(device, pool, vk, *it);
             it = pending_uploads.erase(it);
@@ -234,14 +244,21 @@ void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool,
 bool wait_for_buffer_uploads(VkDevice device, VkCommandPool pool,
     const BufferUploadDispatch& vk, std::vector<PendingBufferUpload>& pending_uploads)
 {
-    bool device_lost = false;
+    uint64_t last = 0;
+    VkResult result = VK_SUCCESS;
     for (const auto& upload : pending_uploads)
     {
-        const VkResult result = vk.wait_for_fences(device, 1, &upload.fence, VK_TRUE, UINT64_MAX);
-        if (result == VK_ERROR_DEVICE_LOST) device_lost = true;
-        else if (result != VK_SUCCESS)
-            return false;
+        if (upload.serial)
+        {
+            if (upload.serial > last) last = upload.serial;
+            continue;
+        }
+        result = wait_upload(device, vk, upload);
+        if (result != VK_SUCCESS) break;
     }
+    if (result == VK_SUCCESS && last) result = wait_upload_serial(device, vk.timeline, last);
+    const bool device_lost = result == VK_ERROR_DEVICE_LOST;
+    if (result != VK_SUCCESS && !device_lost) return false;
     for (auto& upload : pending_uploads)
         release_upload(device, pool, vk, upload);
     pending_uploads.clear();

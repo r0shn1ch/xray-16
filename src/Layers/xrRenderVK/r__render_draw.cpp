@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "CommandBarriers.h"
 #include "VulkanGameDevice.h"
 #include "ShadowStability.h"
 #include "ParticleVisual.h"
@@ -171,6 +172,20 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
         scene_layout = deferred_.water_scene_layout();
         scene = deferred_.water_scene_set(frame.image_index);
     }
+    ParticleTarget target = ParticleTarget::Default;
+    VkDescriptorBufferInfo lighting{};
+    if (gbuffer && targets_.depth_only())
+    {
+        const bool direct = deferred_.direct_color_pass(frame);
+        target = direct ? ParticleTarget::Direct : ParticleTarget::Depth;
+        fragment.insert(fragment.rfind(".ps"), direct ? "_direct" : "_depth");
+        if (direct)
+        {
+            scene_layout = deferred_.forward_environment_layout();
+            scene = deferred_.forward_environment();
+            lighting = {forward_buffers_[frame.image_index].handle(), 0, sizeof(ForwardLightUniform)};
+        }
+    }
     if (scene_layout && !scene) return false;
     if (!draw.hud && effect.gpu_water_contact())
     {
@@ -186,7 +201,7 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
     deferred_.invalidate_geometry_cache();
     if (!gpu_particle_graphics_->record(frame, gpu_particles_->buffers(), draw_material, fragment,
             material->distortion ? 1u : static_cast<uint32_t>(material->blend), draw.hud && !material->distortion, gbuffer,
-            camera, constants.data(), draw.mvp.data(), error, scene_layout, scene))
+            camera, constants.data(), draw.mvp.data(), error, scene_layout, scene, target, lighting))
     {
         Msg("! [renderer-vulkan] GPU particle graphics disabled: %s", error.c_str());
         gpu_particle_graphics_failed_ = true;
@@ -194,7 +209,7 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
     }
     if (!gbuffer && !draw.hud)
         frame.note_fsr_source(material->distortion ? FsrMaskSource::Distortion : FsrMaskSource::Particle);
-    if (gbuffer && !draw.hud)
+    if (gbuffer && !draw.hud && target != ParticleTarget::Direct)
     {
         hiz_exclusions_.pending_particles.push_back({&draw, bucket});
         effect.invalidate_dynamic_occluder_history(frame.frame_index);
@@ -256,6 +271,7 @@ bool VulkanGameDevice::record_gpu_particle_motion(const FrameRecordingContext& f
             constants, error)) return false;
     if (gpu_transparent) constants[16] = 0.01f;
     deferred_.require_material(material->set);
+    object_velocity_.invalidate_bindings();
     if (!gpu_particle_graphics_->record_velocity(frame, gpu_particles_->buffers(), material->set, camera,
             constants.data(), current_mvp, previous_mvp, gpu_transparent, error))
     {
@@ -381,12 +397,16 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     PassCpuSample timing{"opaque-level", &owner.deferred_, owner.deferred_.draw_calls()};
     GeometryCommandCache::IndirectBuffer indirect{};
     const auto& physical = owner.window_.physical();
+    // Both command streams execute after CPU recording. Their material pages
+    // and indirect arguments may differ when a draw falls back from bindless.
+    const auto slot = frame.frame_index +
+        (owner.deferred_.direct_color_pass(frame) ? FrameContext::FramesInFlight : 0u);
     if (physical.features.multiDrawIndirect &&
-        physical.properties.limits.maxDrawIndirectCount > 1 && frame.frame_index < owner.level_indirect_buffers_.size())
+        physical.properties.limits.maxDrawIndirectCount > 1 && frame.frame_index < FrameContext::FramesInFlight)
     {
         // The frame slot's submission has retired before this callback. Coherent
         // writes are visible to the next submission's indirect draw reads.
-        auto& buffer = owner.level_indirect_buffers_[frame.frame_index];
+        auto& buffer = owner.level_indirect_buffers_[slot];
         if (!buffer.handle() && !owner.level_indirect_allocation_failed_)
         {
             constexpr VkDeviceSize capacity = 4096 * sizeof(VkDrawIndexedIndirectCommand);
@@ -407,12 +427,14 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     if (indirect.handle && !owner.level_bindless_failed_)
     {
         std::string error;
-        if (!owner.prepare_level_bindless(frame.frame_index, bindless, error))
+        if (!owner.prepare_level_bindless(slot, bindless, error))
         {
             owner.level_bindless_failed_ = true;
             Msg("! [renderer-vulkan] opaque bindless level unavailable: %s", error.c_str());
         }
     }
+    if (bindless.gpu_records && frame.image_index < owner.forward_buffers_.size())
+        bindless.lighting = owner.deferred_.direct_level_lighting(frame, owner.forward_buffers_[frame.image_index].handle());
     const bool sample_bindless = bindless.gpu_records && vulkan_diagnostic_sample(Device.dwFrame);
     bindless.profile = sample_bindless && vulkan_detailed_diagnostics();
     DeferredPass::LevelBindlessScope materials(owner.deferred_, bindless.gpu_records ? &bindless : nullptr);
@@ -423,44 +445,62 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
         owner.visibility_targets_[frame.frame_index].extent.height == frame.extent.height;
     float scene_mvp[16];
     std::copy(owner.scene_mvp_.begin(), owner.scene_mvp_.end(), scene_mvp);
-    const LevelSphereFrustum scene_frustum(scene_mvp);
-    const auto first_draw = owner.deferred_.draw_calls();
-    auto split_at = owner.deferred_.opaque_split();
-    for (const auto &draw : owner.level_draws_)
+    auto& draws = owner.forward_level_draws_;
+    if (owner.deferred_.direct_color_pass(frame))
     {
-        if (frame.opaque_boundary && split_at && owner.deferred_.draw_calls() - first_draw >= split_at)
-        {
-            split_at = 0;
-            owner.deferred_.invalidate_geometry_cache();
-            frame.opaque_boundary();
-        }
-        if (draw.hud)
-            continue;
-        float mvp[16];
-        std::copy(draw.mvp.begin(), draw.mvp.end(), mvp);
-        const bool scene_static = !draw.instance && draw.mvp == owner.scene_mvp_;
-        std::optional<LevelSphereFrustum> portal_frustum;
-        if (scene_static && !visibility_ready && draw.portal_opening)
-        {
-            auto opening = *draw.portal_opening;
-            // Keep edge pixels and temporal subpixel jitter inside the cull volume.
-            const float x = 4.f / float(frame.extent.width), y = 4.f / float(frame.extent.height);
-            opening[0] = std::max(-1.f, opening[0] - x);
-            opening[1] = std::max(-1.f, opening[1] - y);
-            opening[2] = std::min(1.f, opening[2] + x);
-            opening[3] = std::min(1.f, opening[3] + y);
-            portal_frustum.emplace(mvp, &opening);
-        }
-        const LevelSphereFrustum* frustum = portal_frustum ? &*portal_frustum :
-            scene_static ? &scene_frustum : nullptr;
-        if (!owner.current_level_->record_visual(draw.index, frame, owner.deferred_, mvp,
-                GeometryPhase::OpaqueAndAlphaTest, draw.lod, !draw.instance, false, -1,
-                visibility_ready && scene_static ? &owner.visibility_selection_[frame.frame_index] : nullptr, frustum))
+        if (!owner.level_recorded_)
+            return;
+        if (!owner.current_level_->record_forward_color(frame, owner.deferred_, draws))
         {
             owner.level_recorded_ = false;
-            owner.level_error_ = "Vulkan opaque level visual " + std::to_string(draw.index) +
-                                 " failed (lod=" + std::to_string(draw.lod) + ")";
+            owner.level_error_ = "Vulkan Forward+ level color recording failed";
             return;
+        }
+    }
+    else
+    {
+        draws.entries.clear();
+        draws.filtered = visibility_ready ? owner.visibility_targets_[frame.frame_index].filtered.buffer : VK_NULL_HANDLE;
+        auto* capture = owner.targets_.depth_only() ? &draws : nullptr;
+        const LevelSphereFrustum scene_frustum(scene_mvp);
+        const auto first_draw = owner.deferred_.draw_calls();
+        auto split_at = owner.deferred_.opaque_split();
+        for (const auto &draw : owner.level_draws_)
+        {
+            if (frame.opaque_boundary && split_at && owner.deferred_.draw_calls() - first_draw >= split_at)
+            {
+                split_at = 0;
+                owner.deferred_.invalidate_geometry_cache();
+                frame.opaque_boundary();
+            }
+            if (draw.hud)
+                continue;
+            float mvp[16];
+            std::copy(draw.mvp.begin(), draw.mvp.end(), mvp);
+            const bool scene_static = !draw.instance && draw.mvp == owner.scene_mvp_;
+            std::optional<LevelSphereFrustum> portal_frustum;
+            if (scene_static && (!visibility_ready || capture) && draw.portal_opening)
+            {
+                auto opening = *draw.portal_opening;
+                // Keep edge pixels and temporal subpixel jitter inside the cull volume.
+                const float x = 4.f / float(frame.extent.width), y = 4.f / float(frame.extent.height);
+                opening[0] = std::max(-1.f, opening[0] - x);
+                opening[1] = std::max(-1.f, opening[1] - y);
+                opening[2] = std::min(1.f, opening[2] + x);
+                opening[3] = std::min(1.f, opening[3] + y);
+                portal_frustum.emplace(mvp, &opening);
+            }
+            const LevelSphereFrustum* frustum = portal_frustum ? &*portal_frustum :
+                scene_static ? &scene_frustum : nullptr;
+            if (!owner.current_level_->record_visual(draw.index, frame, owner.deferred_, mvp,
+                    GeometryPhase::OpaqueAndAlphaTest, draw.lod, !draw.instance, false, -1,
+                    visibility_ready && scene_static ? &owner.visibility_selection_[frame.frame_index] : nullptr, frustum, capture))
+            {
+                owner.level_recorded_ = false;
+                owner.level_error_ = "Vulkan opaque level visual " + std::to_string(draw.index) +
+                                     " failed (lod=" + std::to_string(draw.lod) + ")";
+                return;
+            }
         }
     }
     const auto finish_begin = bindless.profile ? std::chrono::steady_clock::now() :
@@ -531,8 +571,8 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &input, vo
     PassCpuSample timing{"transparent", &owner.deferred_, owner.deferred_.draw_calls()};
     auto command_batch = owner.deferred_.geometry_batch();
     if (frame.image_index >= owner.forward_buffers_.size() ||
-        !owner.forward_buffers_[frame.image_index].write(0, &owner.forward_lighting_, sizeof(owner.forward_lighting_),
-                                                         owner.model_error_))
+        (!owner.targets_.depth_only() && !frame.forward_points_written && !owner.forward_buffers_[frame.image_index].write(0,
+            &owner.forward_lighting_, sizeof(owner.forward_lighting_), owner.model_error_)))
     {
         owner.models_recorded_ = false;
         return;
@@ -706,7 +746,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &input, vo
             auto pass = std::make_unique<SmokeTrailDrawPass>();
             const auto& physical = owner.window_.physical();
             if (pass->initialize(owner.window_.device(), owner.window_.device_proc(), physical.properties.limits,
-                    physical.memory, owner.buffer_upload_.buffer, frame.render_pass, owner.pipeline_cache_.handle(),
+                    physical.memory, owner.buffer_upload_.buffer, frame.render_pass, owner.deferred_.scene_dispatch(),
                     FrameContext::FramesInFlight, read_engine_shader, error, false,
                     owner.targets_.samples()))
                 owner.smoke_draw_ = std::move(pass);
@@ -731,7 +771,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &input, vo
                 auto pass = std::make_unique<SmokeTrailDrawPass>();
                 const auto& physical = owner.window_.physical();
                 if (pass->initialize(owner.window_.device(), owner.window_.device_proc(), physical.properties.limits,
-                        physical.memory, owner.buffer_upload_.buffer, frame.render_pass, owner.pipeline_cache_.handle(),
+                        physical.memory, owner.buffer_upload_.buffer, frame.render_pass, owner.deferred_.scene_dispatch(),
                         FrameContext::FramesInFlight, read_engine_shader, error, true,
                         owner.targets_.samples()))
                     owner.trail_draw_ = std::move(pass);
@@ -780,6 +820,98 @@ void VulkanGameDevice::record_rain(const FrameRecordingContext &frame, void *use
 void VulkanGameDevice::prepare_light_grid(const FrameRecordingContext &frame, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
+    const auto& lights = owner.forward_lighting_;
+    if (owner.targets_.depth_only())
+    {
+        const auto image = frame.image_index;
+        owner.light_grid_.discard_frame(image);
+        const VkDescriptorImageInfo sun{owner.sun_shadows_.sampler(), owner.sun_shadows_.view(image),
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+        const VkDescriptorImageInfo depth{owner.targets_.sampler(), owner.targets_.sampled_depth_view(image),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        if (image >= owner.forward_buffers_.size() || image >= owner.forward_extra_buffers_.size())
+        {
+            owner.local_lights_recorded_ = false;
+            return;
+        }
+        // A valid descriptor is required even if no overflow block is accessed.
+        VkDescriptorBufferInfo extra{owner.forward_buffers_[image].handle(), 0, sizeof(lights)};
+        if (!owner.forward_extra_.empty())
+        {
+            auto& buffer = owner.forward_extra_buffers_[image];
+            const auto& physical = owner.window_.physical();
+            const VkDeviceSize size = owner.forward_extra_.size() * sizeof(ForwardLightBlock);
+            if (size > physical.properties.limits.maxStorageBufferRange ||
+                (buffer.size() < size && !buffer.initialize(owner.window_.device(), size,
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, physical.memory, owner.buffer_upload_.buffer, owner.model_error_)) ||
+                !buffer.write(0, owner.forward_extra_.data(), size, owner.model_error_))
+            {
+                Msg("! [renderer-vulkan] Forward+ light buffer upload failed: %s", owner.model_error_.c_str());
+                owner.local_lights_recorded_ = false;
+                return;
+            }
+            extra = {buffer.handle(), 0, buffer.size()};
+        }
+        static_assert(LocalShadowSlots == XRAY_VK_FORWARD_SHADOW_SLOTS && LocalShadowFaces == 6);
+        if (lights.receiver_effects & XRAY_VK_FORWARD_LOCAL_SHADOW)
+        {
+            ForwardShadowUniform shadows;
+            size_t used = 0;
+            for (const auto& local : owner.local_uniforms_)
+            {
+                if (local.shadow_params[2] <= .5f) continue;
+                const auto index = uint32_t(local.shadow_params[0]) / LocalShadowFaces;
+                if (index >= LocalShadowSlots) continue;
+                auto& slot = shadows.slots[index];
+                if (!owner.local_shadows_.light_tiles(local, slot.tiles, owner.frame_.dynamic_shadow_faces()))
+                    continue;
+                std::memcpy(slot.matrices, local.shadow_matrices, sizeof(slot.matrices));
+                std::memcpy(slot.parameters, local.shadow_params, sizeof(slot.parameters));
+                used = std::max(used, (index + 1) * sizeof(slot));
+            }
+            if (!used || !owner.forward_buffers_[image].write(ForwardShadowOffset, &shadows, used, owner.model_error_))
+            {
+                owner.local_lights_recorded_ = false;
+                return;
+            }
+        }
+        const VkDescriptorImageInfo dynamic_atlas{owner.local_shadows_.sampler(), owner.local_shadows_.view(image),
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+        const VkDescriptorImageInfo static_atlas{owner.local_shadows_.sampler(), owner.local_shadows_.cache_view(),
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+        const VkDescriptorBufferInfo shadows{owner.forward_buffers_[image].handle(), ForwardShadowOffset,
+            sizeof(ForwardShadowUniform)};
+        const VkDescriptorImageInfo projection = owner.forward_projection_view_ ?
+            VkDescriptorImageInfo{owner.textures_.sampler(), owner.forward_projection_view_, VK_IMAGE_LAYOUT_GENERAL} :
+            static_atlas;
+        const VkDescriptorImageInfo visibility = owner.forward_visibility_view_ ?
+            VkDescriptorImageInfo{owner.targets_.sampler(), owner.forward_visibility_view_,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL} : depth;
+        const VkDescriptorImageInfo indirect = owner.forward_indirect_view_ ?
+            VkDescriptorImageInfo{owner.targets_.sampler(), owner.forward_indirect_view_,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL} : depth;
+        owner.forward_lighting_.rain_offset[2] = owner.forward_indirect_view_ ? rtgi_strength : 0.f;
+        owner.forward_lighting_.rain_offset[3] = owner.forward_visibility_view_ ? 1.f : 0.f;
+        if (!owner.deferred_.prepare_direct_weather(frame, owner.rain_shadows_.view(image),
+                owner.rain_shadows_.sampler(), sun, depth, extra, dynamic_atlas, static_atlas, shadows, projection, visibility, indirect) ||
+            !owner.forward_buffers_[image].write(0, &lights, sizeof(lights), owner.model_error_))
+            owner.local_lights_recorded_ = false;
+        return;
+    }
+    const uint64_t mask = lights.opaque_mask();
+    const bool tiled = mask && (mask & (mask - 1));
+    if (owner.deferred_.enable_forward_points(tiled && owner.weather_set_ &&
+            !frame.pass_begin_probe &&
+            frame.image_index < owner.forward_buffers_.size()))
+    {
+        if (owner.forward_buffers_[frame.image_index].write(0, &lights, sizeof(lights), owner.model_error_))
+        {
+            owner.light_grid_.discard_frame(frame.image_index);
+            return;
+        }
+        owner.deferred_.enable_forward_points(false);
+    }
     if (!use_light_grid || owner.targets_.samples() != VK_SAMPLE_COUNT_1_BIT)
     {
         owner.light_grid_.discard_frame(frame.image_index);
@@ -804,9 +936,14 @@ void VulkanGameDevice::prepare_light_grid(const FrameRecordingContext &frame, vo
     }
 }
 
-void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, void *user)
+void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame,
+    const LocalShadowTargets::FaceMasks& dynamic_faces, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
+    const bool direct = owner.targets_.depth_only();
+    if (direct && std::none_of(owner.local_uniforms_.begin(), owner.local_uniforms_.end(),
+            [](const auto& light) { return light.volumetric(); }))
+        return;
     PassCpuSample timing{"local-lights", &owner.deferred_, owner.deferred_.draw_calls()};
     if (frame.image_index >= owner.local_sets_.size())
     {
@@ -815,7 +952,7 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, v
     }
     if (owner.local_bound_projections_.size() != owner.local_sets_.size())
         owner.local_bound_projections_.resize(owner.local_sets_.size());
-    const bool use_grid_for_frame = use_light_grid && owner.targets_.samples() == VK_SAMPLE_COUNT_1_BIT;
+    const bool use_grid_for_frame = !direct && use_light_grid && owner.targets_.samples() == VK_SAMPLE_COUNT_1_BIT;
     if (!owner.local_lights_recorded_)
         return;
     if (use_grid_for_frame && owner.light_grid_.count(frame.image_index))
@@ -833,6 +970,16 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, v
     if (Device.dwFrame % 300 == 0)
         Msg("[renderer-vulkan] light.grid frame=%u point-lights=%u total=%zu", Device.dwFrame,
             owner.light_grid_.count(frame.image_index), owner.local_uniforms_.size());
+    // Only the recorded lighting pipeline determines which sources still
+    // need per-light uniforms. A failed tiled setup must retain every light.
+    if (!direct && frame.forward_points_written && owner.forward_lighting_.covers_opaque(owner.local_uniforms_.size()))
+        return;
+    if (!owner.local_shadows_.reserve_lights(frame.image_index, owner.local_uniforms_.size(), owner.model_error_))
+    {
+        Msg("! [renderer-vulkan] local light storage: %s", owner.model_error_.c_str());
+        owner.local_lights_recorded_ = false;
+        return;
+    }
     auto &sets = owner.local_sets_[frame.image_index];
     auto &projections = owner.local_bound_projections_[frame.image_index];
     owner.local_descriptor_buffers_.resize(owner.local_sets_.size());
@@ -853,8 +1000,20 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, v
     frame.mark_pass(sampled_pass, 0);
     for (uint32_t i = 0; i < owner.local_uniforms_.size(); ++i)
     {
+        if (direct && !owner.local_uniforms_[i].volumetric())
+            continue;
+        if (!direct && frame.forward_points_written && i < ForwardLightCapacity &&
+            (owner.forward_lighting_.opaque_points[i / 32] & (1u << (i % 32))))
+            continue;
         if (use_grid_for_frame && owner.light_grid_.contains(frame.image_index, i))
             continue;
+        if (!owner.local_shadows_.write_light(frame.image_index, i, owner.local_uniforms_[i],
+                dynamic_faces, owner.model_error_))
+        {
+            Msg("! [renderer-vulkan] local light uniform write failed: %s", owner.model_error_.c_str());
+            owner.local_lights_recorded_ = false;
+            return;
+        }
         VkDescriptorSet &set = owner.local_sets_[frame.image_index][i];
         auto &bound = owner.local_bound_projections_[frame.image_index][i];
         if (!set)
@@ -887,7 +1046,8 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, v
             scissor.extent.height = (bottom + 1) / 2 - uint32_t(scissor.offset.y);
         }
         if (!owner.deferred_.record_local_light(frame,
-                owner.targets_.multisampled_lighting_set(frame.image_index), set, scissor))
+                direct ? VK_NULL_HANDLE : owner.targets_.multisampled_lighting_set(frame.image_index),
+                set, scissor, direct ? owner.forward_lighting_.fog_plane : nullptr))
         {
             owner.local_lights_recorded_ = false;
             return;
@@ -1220,38 +1380,48 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
     timing.checkpoint("velocity-begin");
     // Forward particles and transparent details only need velocity when a
     // temporal effect consumes it. Hi-Z reads depth copied before forward draws.
-    if (owner.object_motion_vectors_needed_)
-    for (const ParticleDraw& draw : owner.particle_draws_)
+    if (owner.object_motion_vectors_needed_ && frame.frame_index < owner.particle_forward_uploads_.size())
     {
-        if (draw.hud) continue;
-        float particle_mvp[16];
-        std::copy(draw.mvp.begin(), draw.mvp.end(), particle_mvp);
-        bool ok = false;
-        if (draw.visual->getType() == 8)
-            ok = static_cast<VulkanParticleEffect *>(draw.visual)->prepare_motion_geometry(frame, owner.deferred_,
-                particle_mvp, draw.right, draw.up, false, gpu_draw_active, owner.model_error_);
-        else if (draw.visual->getType() == 9)
-            ok = static_cast<VulkanParticleGroup *>(draw.visual)->prepare_motion_geometry(frame, owner.deferred_,
-                particle_mvp, draw.right, draw.up, false, gpu_draw_active, owner.model_error_);
-        if (!ok)
+        auto& upload = owner.particle_forward_uploads_[frame.frame_index];
+        upload.begin();
+        for (const ParticleDraw& draw : owner.particle_draws_)
         {
-            owner.models_recorded_ = false;
-            owner.model_error_ = "Vulkan transparent particle motion geometry preparation failed";
-            break;
+            if (draw.hud) continue;
+            float particle_mvp[16];
+            std::copy(draw.mvp.begin(), draw.mvp.end(), particle_mvp);
+            bool ok = false;
+            if (draw.visual->getType() == 8)
+                ok = static_cast<VulkanParticleEffect *>(draw.visual)->prepare_motion_geometry(frame, owner.deferred_,
+                    particle_mvp, draw.right, draw.up, false, gpu_draw_active, owner.model_error_, &upload);
+            else if (draw.visual->getType() == 9)
+                ok = static_cast<VulkanParticleGroup *>(draw.visual)->prepare_motion_geometry(frame, owner.deferred_,
+                    particle_mvp, draw.right, draw.up, false, gpu_draw_active, owner.model_error_, &upload);
+            if (!ok)
+            {
+                owner.models_recorded_ = false;
+                owner.model_error_ = "Vulkan transparent particle motion geometry preparation failed";
+                break;
+            }
         }
+        if (owner.models_recorded_ && !upload.finish_upload(owner.window_.device(), owner.window_.physical().memory,
+                owner.buffer_upload_.buffer, owner.model_error_))
+            owner.models_recorded_ = false;
     }
     timing.checkpoint("velocity-particle-prepare");
-    for (const ModelDraw& draw : owner.model_draws_)
     {
-        if (draw.hud)
-            continue;
-        const bool previous_valid = owner.motion_.history_valid() && draw.has_previous_mvp;
-        const float* previous_mvp = previous_valid ? draw.previous_mvp.data() : draw.mvp.data();
-        if (!draw.model->record_object_velocity(frame, owner.object_velocity_, draw.mvp.data(),
-                previous_mvp, draw.skeleton, draw.lod, owner.model_error_, previous_valid))
+        const auto batch = owner.object_velocity_.geometry_batch();
+        for (const ModelDraw& draw : owner.model_draws_)
         {
-            owner.models_recorded_ = false;
-            break;
+            if (draw.hud)
+                continue;
+            const bool previous_valid = owner.motion_.history_valid() && draw.has_previous_mvp;
+            const float* previous_mvp = previous_valid ? draw.previous_mvp.data() : draw.mvp.data();
+            if (!draw.model->record_object_velocity(frame, owner.object_velocity_, draw.mvp.data(),
+                    previous_mvp, draw.skeleton, draw.lod, owner.model_error_, previous_valid))
+            {
+                owner.models_recorded_ = false;
+                break;
+            }
         }
     }
     timing.checkpoint("velocity-models");
@@ -1368,6 +1538,7 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
     timing.checkpoint("velocity-trees-details");
     if (owner.object_motion_vectors_needed_ && owner.models_recorded_ && owner.level_recorded_)
     {
+        const auto batch = owner.object_velocity_.geometry_batch();
         std::vector<TransparentDrawRef> transparent_motion_draws;
         for (size_t i = 0; i < owner.particle_draws_.size(); ++i)
         {
@@ -1465,15 +1636,15 @@ void VulkanGameDevice::record_readback(VkCommandBuffer command, VkImage image, V
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource.layerCount = 1;
     region.imageExtent = {extent.width, extent.height, 1};
-    owner.frame_dispatch_.cmd_copy_image_to_buffer(command, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                                   owner.screenshot_buffer_.handle(), 1, &region);
+    rhi_commands::readback(owner.frame_dispatch_.cmd_copy_image_to_buffer, command, image,
+        owner.window_.frame().format(), owner.screenshot_buffer_.handle(), owner.screenshot_buffer_.size(), region);
     VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.buffer = owner.screenshot_buffer_.handle();
     barrier.size = VK_WHOLE_SIZE;
-    owner.frame_dispatch_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
+    rhi_commands::barriers(owner.frame_dispatch_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
                                                0, nullptr, 1, &barrier, 0, nullptr);
 }
 } // namespace xray::render::vulkan

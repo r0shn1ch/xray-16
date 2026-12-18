@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/VulkanHardware.h"
+#include "src/Layers/xrRenderVK/UploadCommands.h"
 #include "src/Layers/xrRenderVK/AccelerationStructure.h"
 #include "src/Layers/xrRenderVK/LevelRayScene.h"
 #include "src/Layers/xrRenderVK/RayQueryBatch.h"
@@ -13,6 +14,7 @@
 #include "src/Layers/xrRenderVK/VsmFrameResources.h"
 #include "src/Layers/xrRenderVK/VsmClipmap.h"
 #include "src/Layers/xrRenderVK/VsmAtlas.h"
+#include "src/Layers/xrRenderVK/ShadowRenderPass.h"
 #include "src/Layers/xrRenderVK/VsmResolvePass.h"
 #include "src/Layers/xrRenderVK/VsmCasterBinning.h"
 #include "src/Layers/xrRenderVK/VsmInvalidation.h"
@@ -22,6 +24,7 @@
 #include "src/Layers/xrRenderVK/GpuParticleUpload.h"
 #include "src/Layers/xrRenderVK/GpuParticleUniforms.h"
 #include <vulkan/vulkan.h>
+#include "VulkanKernelQueue.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -31,7 +34,31 @@
 #include <stdexcept>
 #include <vector>
 
+static VKAPI_ATTR VkResult VKAPI_CALL reject_native_build(VkQueue, uint32_t, const VkSubmitInfo*, VkFence)
+{
+    return VK_ERROR_INITIALIZATION_FAILED;
+}
+
 using namespace xray::render::vulkan;
+
+// The page readback test clears depth without binding a caster pipeline.
+// Check compatibility with the actual shadow passes before creating the atlas.
+static VkResult VKAPI_CALL create_test_atlas_pass(VkDevice device, const VkRenderPassCreateInfo* info,
+    const VkAllocationCallbacks* allocator, VkRenderPass* output)
+{
+    if (info->dependencyCount != ShadowSubpassDependencies.size()) return VK_ERROR_VALIDATION_FAILED_EXT;
+    for (uint32_t i = 0; i < info->dependencyCount; ++i)
+    {
+        const auto& a = info->pDependencies[i];
+        const auto& b = ShadowSubpassDependencies[i];
+        if (a.srcSubpass != b.srcSubpass || a.dstSubpass != b.dstSubpass ||
+            a.srcStageMask != b.srcStageMask || a.dstStageMask != b.dstStageMask ||
+            a.srcAccessMask != b.srcAccessMask || a.dstAccessMask != b.dstAccessMask ||
+            a.dependencyFlags != b.dependencyFlags)
+            return VK_ERROR_VALIDATION_FAILED_EXT;
+    }
+    return vkCreateRenderPass(device, info, allocator, output);
+}
 
 static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice device, VkQueue queue,
     uint32_t family, const VkPhysicalDeviceLimits& limits, const char* directory)
@@ -194,7 +221,7 @@ static bool record_test_vsm_page(const FrameRecordingContext& frame, const float
     return true;
 }
 
-static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
+static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device, nvrhi::IDevice* rhi)
 {
     BindlessTextureTable table;
     VkImage image = VK_NULL_HANDLE;
@@ -206,7 +233,7 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
     bool ok = false;
     do
     {
-        if (!table.initialize(device, vkGetDeviceProcAddr, 1, error)) break;
+        if (!table.initialize(device, vkGetDeviceProcAddr, 1, error, 2, rhi)) break;
         VkImageCreateInfo image_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         image_info.imageType = VK_IMAGE_TYPE_2D;
         image_info.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -242,10 +269,14 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
         if (vkCreateSampler(device, &sampler_info, nullptr, &sampler) != VK_SUCCESS) break;
         sampler_info.addressModeU = sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         if (vkCreateSampler(device, &sampler_info, nullptr, &clamp) != VK_SUCCESS) break;
-        ok = table.write(0, view, sampler, error) && table.set() && table.layout() &&
+        ok = table.write(0, view, sampler, error) && table.write_cube(1, next_view, clamp, error) &&
+            !table.write_cube(2, next_view, clamp, error) && (!rhi || table.table()) && table.set() && table.layout() &&
             table.capacity() == 1 && !table.write(1, view, sampler, error) &&
             !table.intern({sampler, view, VK_IMAGE_LAYOUT_GENERAL}, error) &&
-            table.initialize_separate(device, vkGetDeviceProcAddr, 2, 1, error) &&
+            table.initialize_separate(device, vkGetDeviceProcAddr, 2, 1, error, rhi) &&
+            (!rhi || (table.table() && table.table()->getCapacity() == 2 &&
+                table.table()->getLayout()->getBindlessDesc() &&
+                table.table()->getLayout()->getBindlessDesc()->registerSpaces.size() == 2)) &&
             table.set() && table.layout() && table.capacity() == 2 && table.sampler_capacity() == 1 &&
             !table.write(0, view, sampler, error);
         if (ok)
@@ -253,6 +284,7 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
             const VkDescriptorImageInfo general{sampler, view, VK_IMAGE_LAYOUT_GENERAL};
             const VkDescriptorImageInfo read_only{sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             const VkDescriptorImageInfo clamp_general{clamp, view, VK_IMAGE_LAYOUT_GENERAL};
+            nvrhi::DescriptorTableHandle retained = table.table();
             bool full{};
             ok = table.intern(general, error) == 0 && !table.intern(clamp_general, error, &full) && full &&
                  table.intern(read_only, error) == 1 &&
@@ -262,7 +294,9 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
                  table.intern({sampler, next_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, error) == 1 &&
                  !table.intern(general, error, &full) && full && table.interned_images() == 2 &&
                  !table.intern({sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL}, error, &full) && !full &&
-                 table.initialize_separate(device, vkGetDeviceProcAddr, 1, 2, error) &&
+                 table.initialize_separate(device, vkGetDeviceProcAddr, 1, 2, error, rhi) &&
+                 (!rhi || (table.table() && table.table()->getCapacity() == 1 &&
+                     retained->getCapacity() == 2 && retained.Get() != table.table())) &&
                  table.intern(general, error) == 0 && !table.intern(read_only, error, &full) && full &&
                  table.intern(clamp_general, error) == (1u << 16) && table.intern(general, error) == 0 &&
                  table.replace_view(view, next_view) &&
@@ -282,11 +316,83 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
     return ok;
 }
 
+static unsigned query_updates, query_plans;
+static void VKAPI_CALL track_query_update(VkDevice device, uint32_t count, const VkWriteDescriptorSet* writes,
+    uint32_t copies, const VkCopyDescriptorSet* copy)
+{
+    ++query_updates;
+    vkUpdateDescriptorSets(device, count, writes, copies, copy);
+}
+
+static VkResult VKAPI_CALL track_query_plan(VkDevice device, const VkDescriptorUpdateTemplateCreateInfo* info,
+    const VkAllocationCallbacks* allocator, VkDescriptorUpdateTemplate* result)
+{
+    ++query_plans;
+    return vkCreateDescriptorUpdateTemplate(device, info, allocator, result);
+}
+
+static PFN_vkVoidFunction VKAPI_CALL query_proc(VkDevice device, const char* name)
+{
+    if (!std::strcmp(name, "vkUpdateDescriptorSets"))
+        return reinterpret_cast<PFN_vkVoidFunction>(track_query_update);
+    if (!std::strcmp(name, "vkCreateDescriptorUpdateTemplate"))
+        return reinterpret_cast<PFN_vkVoidFunction>(track_query_plan);
+    return vkGetDeviceProcAddr(device, name);
+}
+
+static unsigned native_upload_copies;
+static VKAPI_ATTR void VKAPI_CALL count_upload_copy(VkCommandBuffer command, VkBuffer from, VkBuffer to,
+    uint32_t count, const VkBufferCopy* regions)
+{
+    ++native_upload_copies;
+    vkCmdCopyBuffer(command, from, to, count, regions);
+}
+
+static bool check_staging_copy(VkDevice device, VkQueue queue, VkCommandPool pool, VkCommandBuffer command,
+    const VkPhysicalDeviceMemoryProperties& memory, BufferUploadDispatch upload, std::string& error)
+{
+    upload.cmd_copy_buffer = count_upload_copy;
+    upload.get_fence_status = vkGetFenceStatus;
+    upload.buffer.nvrhi_device = upload.timeline.owner;
+    // Force staging and exercise the zero padding past a non-aligned source.
+    std::vector<uint8_t> expected(65540), actual(expected.size());
+    for (size_t i = 0; i < expected.size() - 3; ++i) expected[i] = uint8_t(i * 37 + 11);
+    for (bool pooled : {false, true})
+    {
+        BufferResource target, readback;
+        std::vector<PendingBufferUpload> pending;
+        native_upload_copies = 0;
+        if (!upload_buffer(device, queue, pool, memory, upload, expected.data(), expected.size() - 3,
+                VK_BUFFER_USAGE_TRANSFER_SRC_BIT, target, pending, error, pooled) ||
+            !wait_for_buffer_uploads(device, pool, upload, pending) ||
+            !readback.initialize(device, actual.size(), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, memory, upload.buffer, error)) return false;
+        if (native_upload_copies != (upload.timeline.owner ? 0u : 1u))
+        { error = "unexpected staging copy path"; return false; }
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        if (vkBeginCommandBuffer(command, &begin) != VK_SUCCESS) return false;
+        const VkBufferCopy region{0, 0, actual.size()};
+        vkCmdCopyBuffer(command, target.handle(), readback.handle(), 1, &region);
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &command;
+        if (vkEndCommandBuffer(command) != VK_SUCCESS ||
+            vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS ||
+            vkQueueWaitIdle(queue) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
+            !readback.read(0, actual.data(), actual.size(), error) || actual != expected)
+        { error = "staging copy readback failed"; return false; }
+    }
+    std::cout << "Staging readback passed, NVRHI=" << bool(upload.timeline.owner) << '\n';
+    return true;
+}
+
 static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
-    VkQueue queue, uint32_t family, uint32_t api_version)
+    VkQueue queue, uint32_t family, uint32_t api_version, VulkanKernelQueue& kernels, nvrhi::IDevice* rhi)
 {
     auto vk = load_acceleration_structure_dispatch(device, vkGetDeviceProcAddr,
         api_version >= VK_API_VERSION_1_2);
+    auto compute_buffers = vk.buffers;
+    compute_buffers.nvrhi_device = rhi;
     if (!vk.create || !vk.destroy || !vk.get_build_sizes || !vk.cmd_build ||
         !vk.get_address || !vk.get_buffer_address) return false;
     VkPhysicalDeviceMemoryProperties memory{};
@@ -483,7 +589,14 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         blas_upload.begin_command_buffer = vkBeginCommandBuffer;
         blas_upload.end_command_buffer = vkEndCommandBuffer;
         blas_upload.cmd_pipeline_barrier = vkCmdPipelineBarrier;
+        blas_upload.timeline = upload_timeline(rhi, device, vkGetDeviceProcAddr);
         blas_upload.queue_submit = vkQueueSubmit;
+        if (rhi)
+        {
+            if (blas_upload.timeline.queue != queue) { error = "missing ray build queue"; break; }
+            // Any accidental submission outside the NVRHI graphics list fails this test.
+            blas_upload.queue_submit = reject_native_build;
+        }
         blas_upload.create_fence = vkCreateFence;
         blas_upload.destroy_fence = vkDestroyFence;
         blas_upload.wait_for_fences = vkWaitForFences;
@@ -521,10 +634,12 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         upload.begin_command_buffer = vkBeginCommandBuffer;
         upload.end_command_buffer = vkEndCommandBuffer;
         upload.cmd_pipeline_barrier = vkCmdPipelineBarrier;
-        upload.queue_submit = vkQueueSubmit;
+        upload.timeline = blas_upload.timeline;
+        upload.queue_submit = blas_upload.queue_submit;
         upload.create_fence = vkCreateFence;
         upload.destroy_fence = vkDestroyFence;
         upload.wait_for_fences = vkWaitForFences;
+        if (!check_staging_copy(device, queue, pool, command, memory, upload, error)) break;
         std::vector<RayGeometryBatch> level_batches(3);
         level_batches[0].geometries = {blas_geometry[0]};
         level_batches[0].primitive_counts = {1};
@@ -602,7 +717,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         atlas_dispatch.allocate_memory = vkAllocateMemory; atlas_dispatch.free_memory = vkFreeMemory;
         atlas_dispatch.bind_image_memory = vkBindImageMemory; atlas_dispatch.create_image_view = vkCreateImageView;
         atlas_dispatch.destroy_image_view = vkDestroyImageView; atlas_dispatch.create_framebuffer = vkCreateFramebuffer;
-        atlas_dispatch.destroy_framebuffer = vkDestroyFramebuffer; atlas_dispatch.create_render_pass = vkCreateRenderPass;
+        atlas_dispatch.destroy_framebuffer = vkDestroyFramebuffer; atlas_dispatch.create_render_pass = create_test_atlas_pass;
         atlas_dispatch.destroy_render_pass = vkDestroyRenderPass; atlas_dispatch.cmd_begin_render_pass = vkCmdBeginRenderPass;
         atlas_dispatch.cmd_end_render_pass = vkCmdEndRenderPass; atlas_dispatch.cmd_pipeline_barrier = vkCmdPipelineBarrier;
         atlas_dispatch.cmd_clear_attachments = vkCmdClearAttachments;
@@ -623,7 +738,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !vsm_counters.initialize(device, 3 * 4, storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 coherent, memory, vk.buffers, error) ||
             !vsm_allocator.initialize(device, vkGetDeviceProcAddr, 1, properties.properties.limits.maxStorageBufferRange,
-                VK_NULL_HANDLE, error) ||
+                VK_NULL_HANDLE, error, rhi) ||
             !vsm_parameters.initialize(device, sizeof(VsmDemandParameters), storage, coherent, memory, vk.buffers, error) ||
             !vsm_cache_slots.initialize(device, 8 * 16, storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 coherent, memory, vk.buffers, error) ||
@@ -637,17 +752,17 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !vsm_pairs.initialize(device, 16 + 3 * 8, storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 coherent, memory, vk.buffers, error) ||
             !vsm_static_cache.initialize(device, vkGetDeviceProcAddr, 1, properties.properties.limits.maxStorageBufferRange,
-                VK_NULL_HANDLE, error) ||
+                VK_NULL_HANDLE, error, rhi) ||
             !vsm_binning.initialize(device, vkGetDeviceProcAddr, 1, properties.properties.limits.maxStorageBufferRange,
-                VK_NULL_HANDLE, error) ||
+                VK_NULL_HANDLE, error, rhi) ||
             !vsm_invalidation.initialize(device, vkGetDeviceProcAddr, 1, properties.properties.limits.maxStorageBufferRange,
-                VK_NULL_HANDLE, error)) break;
+                VK_NULL_HANDLE, error, rhi)) break;
         const uint8_t alpha_pixels[16]{128, 128, 255, 0, 128, 128, 255, 255,
             128, 128, 255, 255, 255, 255, 255, 255};
         if (!alpha_upload.initialize(device, sizeof(alpha_pixels), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                 coherent, memory, vk.buffers, error) ||
             !alpha_upload.write(0, alpha_pixels, sizeof(alpha_pixels), error) ||
-            !alpha_textures.initialize(device, vkGetDeviceProcAddr, 2, error)) break;
+            !alpha_textures.initialize(device, vkGetDeviceProcAddr, 2, error, 0, rhi)) break;
         VkImageCreateInfo alpha_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         alpha_info.imageType = VK_IMAGE_TYPE_2D;
         alpha_info.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -690,7 +805,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !alpha_textures.write(1, alpha_views[1], alpha_sampler, error))
         { if (error.empty()) error = "alpha texture setup failed"; break; }
         if (!vsm_demand.initialize(device, vkGetDeviceProcAddr, {1, 1}, {alpha_views[1]}, alpha_sampler,
-                {&vsm_parameters}, {&vsm_needed}, VK_NULL_HANDLE, error)) break;
+                {&vsm_parameters}, {&vsm_needed}, VK_NULL_HANDLE, error, rhi)) break;
         VkImageCreateInfo visibility_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         visibility_info.imageType = VK_IMAGE_TYPE_2D;
         visibility_info.format = VK_FORMAT_R32_SFLOAT;
@@ -741,7 +856,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         if (vkCreateImageView(device, &vsm_resolve_view_info, nullptr, &vsm_resolve_view) != VK_SUCCESS ||
             !vsm_resolve.initialize(device, vkGetDeviceProcAddr, {1, 1}, {alpha_views[1]}, vsm_atlas.view(),
                 vsm_atlas.view(), vsm_atlas.sampler(), {&vsm_resolve_table}, {&vsm_resolve_table},
-                {&vsm_resolve_parameters}, {vsm_resolve_image}, {vsm_resolve_view}, VK_NULL_HANDLE, error))
+                {&vsm_resolve_parameters}, {vsm_resolve_image}, {vsm_resolve_view}, VK_NULL_HANDLE, error, rhi))
         { if (error.empty()) error = "VSM resolve setup failed"; break; }
         VkImageCreateInfo indirect_info = visibility_info;
         indirect_info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -774,14 +889,14 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !background_ray.initialize(device, sizeof(RayQueryInput), storage, coherent,
                 memory, vk.buffers, error) ||
             !generate_pass.initialize(device, vkGetDeviceProcAddr, {1, 1}, {alpha_views[1]},
-                {alpha_views[1]}, alpha_sampler, {&generated_ray}, VK_NULL_HANDLE, error) ||
+                {alpha_views[1]}, alpha_sampler, {&generated_ray}, VK_NULL_HANDLE, error, RayGeneratePass::Mode::Sun, {}, rhi) ||
             !indirect_primary_surfaces.initialize(device, sizeof(uint32_t) * 2, storage,
                 coherent, memory, vk.buffers, error) ||
             !indirect_pass.initialize(device, vkGetDeviceProcAddr, {1, 1}, {alpha_views[1]},
                 {alpha_views[1]}, alpha_sampler, {&indirect_ray}, VK_NULL_HANDLE, error,
-                RayGeneratePass::Mode::Indirect, {&indirect_primary_surfaces}) ||
+                RayGeneratePass::Mode::Indirect, {&indirect_primary_surfaces}, rhi) ||
             !background_pass.initialize(device, vkGetDeviceProcAddr, {1, 1}, {alpha_views[2]},
-                {alpha_views[1]}, alpha_sampler, {&background_ray}, VK_NULL_HANDLE, error) ||
+                {alpha_views[1]}, alpha_sampler, {&background_ray}, VK_NULL_HANDLE, error, RayGeneratePass::Mode::Sun, {}, rhi) ||
             !query_hits.initialize(device, sizeof(RayQueryHit) * 4, storage, coherent,
                 memory, vk.buffers, error) ||
             !bump_hits.initialize(device, sizeof(RayQueryHit) * 4, storage, coherent,
@@ -791,13 +906,13 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !bump_surfaces.initialize(device, sizeof(RaySurface) * 4, storage, coherent,
                 memory, vk.buffers, error) ||
             !surface_pass.initialize(device, vkGetDeviceProcAddr, 2, properties.properties.limits,
-                indexing_properties, alpha_textures, VK_NULL_HANDLE, error) ||
+                indexing_properties, alpha_textures, VK_NULL_HANDLE, error, rhi) ||
             !bump_surface_pass.initialize(device, vkGetDeviceProcAddr, 1, properties.properties.limits,
-                indexing_properties, alpha_textures, VK_NULL_HANDLE, error) ||
+                indexing_properties, alpha_textures, VK_NULL_HANDLE, error, rhi) ||
             !indirect_surface_pass.initialize(device, vkGetDeviceProcAddr, 2, properties.properties.limits,
-                indexing_properties, alpha_textures, VK_NULL_HANDLE, error) ||
+                indexing_properties, alpha_textures, VK_NULL_HANDLE, error, rhi) ||
             !indirect_frames.initialize(device, vkGetDeviceProcAddr, {1, 1}, {alpha_views[1]},
-                {alpha_views[1]}, alpha_sampler, properties.properties, memory, vk.buffers,
+                {alpha_views[1]}, alpha_sampler, properties.properties, memory, compute_buffers,
                 alpha_textures, VK_NULL_HANDLE, error) ||
             !indirect_frames.attach_output(device, vkGetDeviceProcAddr, {indirect_image},
                 {indirect_image_view}, VK_NULL_HANDLE, error) ||
@@ -815,18 +930,18 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !local_test_hits.initialize(device, sizeof(RayQueryHit) * 2, storage, coherent, memory, vk.buffers, error) ||
             !local_test_generator.initialize(device, vkGetDeviceProcAddr, 1, 3, 16,
                 properties.properties.limits.maxStorageBufferRange, VK_NULL_HANDLE, indirect_local_shaders::Generate,
-                sizeof(indirect_local_shaders::Generate), error) ||
-            !local_test_query.initialize(device, vkGetDeviceProcAddr, 1, VK_NULL_HANDLE, alpha_textures, error) ||
+                sizeof(indirect_local_shaders::Generate), error, rhi) ||
+            !local_test_query.initialize(device, vkGetDeviceProcAddr, 1, VK_NULL_HANDLE, alpha_textures, error, rhi) ||
             !visibility_readback.initialize(device, 4 * sizeof(float), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 coherent, memory, vk.buffers, error) ||
             !visibility_pass.initialize(device, vkGetDeviceProcAddr, {4, 1}, {visibility_image},
-                {visibility_view}, {&query_hits}, VK_NULL_HANDLE, error) ||
+                {visibility_view}, {&query_hits}, VK_NULL_HANDLE, error, RayVisibilityPass::Mode::Visibility, rhi) ||
             !generated_hit.initialize(device, sizeof(RayQueryHit), storage, coherent,
                 memory, vk.buffers, error) ||
-            !query_pass.initialize(device, vkGetDeviceProcAddr, 2, VK_NULL_HANDLE,
-                alpha_textures, error) ||
+            !query_pass.initialize(device, query_proc, 2, VK_NULL_HANDLE,
+                alpha_textures, error, rhi) ||
             !bump_query_pass.initialize(device, vkGetDeviceProcAddr, 1, VK_NULL_HANDLE,
-                alpha_textures, error)) break;
+                alpha_textures, error, rhi)) break;
         const auto& ray_limits = properties.properties.limits;
         const uint64_t path_trace_sampled_descriptors = uint64_t(alpha_textures.capacity()) +
             std::min(8u, alpha_textures.capacity()) + 1u;
@@ -846,7 +961,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             << (indirect_frames.reference_path_trace_enabled() ? "enabled" : "unsupported by device limits")
             << '\n';
         VkCommandBufferBeginInfo query_begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        if (vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS)
+        if (kernels.begin(command, query_begin) != VK_SUCCESS)
         { error = "ray query command begin failed"; break; }
         if (!vsm_allocator.record(command, 0, 2, 2, 3, vsm_needed, vsm_table, vsm_pages, vsm_counters, error)) break;
         VkImageMemoryBarrier alpha_barriers[3]{};
@@ -890,6 +1005,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !indirect_pass.record(generate_frame, inverse, indirect_direction) ||
             !background_pass.record(generate_frame, inverse, direction))
         { error = "ray generation recording failed"; break; }
+        query_updates = query_plans = 0;
         if (!query_pass.record(command, 1, level_scene, generated_ray, generated_hit, 1, error))
         { if (error.empty()) error = "generated ray query recording failed"; break; }
         VkMemoryBarrier host_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -899,6 +1015,10 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host_barrier, 0, nullptr, 0, nullptr);
         if (!query_pass.record(command, 0, level_scene, query_rays, query_hits, 4, error))
         { if (error.empty()) error = "ray query recording failed"; break; }
+        // A single plan must serve both retired slots. The native path uses
+        // one chained acceleration-structure update per slot instead.
+        if (rhi ? query_plans != 1 || query_updates != 0 : query_plans != 0 || query_updates != 2)
+        { error = "unexpected ray query binding update path"; break; }
         if (!surface_pass.record(command, 0, level_scene, query_rays, query_hits, query_surfaces, 4, error))
         { if (error.empty()) error = "ray surface recording failed"; break; }
         if (!bump_query_pass.record(command, 0, bump_scene, query_rays, bump_hits, 4, error) ||
@@ -939,7 +1059,8 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         distant_light.position_range[0] = 100.f;
         if (!indirect_frames.record(generate_frame, level_scene, indirect_surface_pass, inverse, 10.f, 0,
                 secondary_sun, sky_color, sun_color, {local_light, distant_light, distant_light}, error,
-                {}, alpha_sampler, alpha_views[1]))
+                // No history yet. The supplied view is deliberately still undefined.
+                {}, alpha_sampler, indirect_image_view))
         { if (error.empty()) error = "indirect ray sequence recording failed"; break; }
         VkBufferMemoryBarrier indirect_readback_barriers[3]{};
         const VkBuffer indirect_readback_buffers[]{indirect_frames.surfaces(0).handle(),
@@ -1007,13 +1128,32 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         visibility_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
             0, 1, &visibility_host, 0, nullptr, 0, nullptr);
-        if (vkEndCommandBuffer(command) != VK_SUCCESS) { error = "command end failed"; break; }
+        const auto kernel_count = kernels.stats().kernels;
+        const auto dispatch_count = kernels.stats().compute;
+        if (kernels.submit(command, queue) != VK_SUCCESS || vkQueueWaitIdle(queue) != VK_SUCCESS)
+        { error = "ray query dispatch failed"; break; }
+        if (rhi)
+        {
+            std::cout << "NVRHI ray scene kernels=" << kernel_count << '\n';
+            if (kernel_count < 2 || kernel_count != dispatch_count) { error = "ray scene skipped owned compute"; break; }
+        }
+        const auto begin_compute = [&] {
+            if (vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
+                kernels.begin(command, query_begin) != VK_SUCCESS) return false;
+            generate_frame.command_buffer = command;
+            return true;
+        };
+        const auto finish_compute = [&] {
+            const auto stats = kernels.stats();
+            if (kernels.submit(command, queue) != VK_SUCCESS || vkQueueWaitIdle(queue) != VK_SUCCESS)
+                return false;
+            generate_frame.command_buffer = command;
+            return !rhi || (stats.kernels && stats.kernels == stats.compute);
+        };
+        generate_frame.command_buffer = command;
         VkSubmitInfo query_submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         query_submit.commandBufferCount = 1;
         query_submit.pCommandBuffers = &command;
-        if (vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
-        { error = "ray query dispatch failed"; break; }
         RayQueryHit query_result[4]{};
         RaySurface surface_result[4]{};
         RaySurface indirect_surface{};
@@ -1041,8 +1181,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         bool indirect_output_in_transfer_layout = true;
         if (indirect_frames.reference_path_trace_enabled())
         {
-            if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-                vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS)
+            if (!begin_compute())
             { error = "path-trace history command begin failed"; break; }
             indirect_copy.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
             indirect_copy.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -1052,10 +1191,24 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
                 0, 0, nullptr, 0, nullptr, 1, &indirect_copy);
             indirect_output_in_transfer_layout = false;
             indirect_frames.mark_output_recorded(0);
+            unsigned temporal_calls = 0;
+            const auto temporal_consumer = [&](const FrameRecordingContext& recorded) {
+                ++temporal_calls;
+                if (recorded.command_buffer != command || recorded.image_index != generate_frame.image_index)
+                    return false;
+                // Validate that the resolve has already published the sampled image.
+                auto sampled = indirect_copy;
+                sampled.oldLayout = sampled.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                sampled.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                sampled.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                vkCmdPipelineBarrier(recorded.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &sampled);
+                return true;
+            };
             if (!indirect_frames.record(generate_frame, level_scene, indirect_surface_pass, inverse, 10.f, 1,
                     secondary_sun, sky_color, sun_color, {local_light, distant_light, distant_light}, error,
-                    {}, alpha_sampler, alpha_views[1], true, true, alpha_images[1]) ||
-                !indirect_frames.reference_path_trace_history_reused())
+                    {}, alpha_sampler, alpha_views[1], true, true, alpha_images[1], false, temporal_consumer) ||
+                temporal_calls != 1 || !indirect_frames.reference_path_trace_history_reused())
             {
                 if (error.empty()) error = "reference path trace did not reuse valid motion-reprojected history";
                 break;
@@ -1077,8 +1230,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             history_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
             vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                 0, 1, &history_host, 0, nullptr, 0, nullptr);
-            if (vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-                vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+            if (!finish_compute())
             { error = "reference path trace history dispatch failed"; break; }
             float history_radiance[4]{};
             if (!indirect_radiance_readback.read(0, history_radiance, sizeof(history_radiance), error) ||
@@ -1098,8 +1250,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             bool projection_ok = true;
             for (unsigned sample = 0; sample < 2 && projection_ok; ++sample)
             {
-                projection_ok = vkResetFences(device, 1, &fence) == VK_SUCCESS &&
-                    vkResetCommandBuffer(command, 0) == VK_SUCCESS && vkBeginCommandBuffer(command, &query_begin) == VK_SUCCESS;
+                projection_ok = begin_compute();
                 if (!projection_ok) break;
                 if (sample == 0 && indirect_output_in_transfer_layout)
                 {
@@ -1119,9 +1270,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
                 host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
                 vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                     0, 1, &host, 0, nullptr, 0, nullptr);
-                projection_ok = vkEndCommandBuffer(command) == VK_SUCCESS &&
-                    vkQueueSubmit(queue, 1, &query_submit, fence) == VK_SUCCESS &&
-                    vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+                projection_ok = finish_compute();
                 float values[4]{};
                 if (projection_ok) projection_ok = indirect_radiance_readback.read(0, values, sizeof(values), error);
                 results[sample] = values[0];
@@ -1145,7 +1294,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             VsmFrameResources resources;
             if (!resources.initialize(physical, device, vkGetDeviceProcAddr, {1, 1},
                     {alpha_views[1], alpha_views[1]}, alpha_sampler, VK_FORMAT_D32_SFLOAT, 2, 2, 8, 2, 1,
-                    properties.properties, memory, vk.buffers, atlas_dispatch, indirect_pool, VK_NULL_HANDLE, error) ||
+                    properties.properties, memory, compute_buffers, atlas_dispatch, indirect_pool, VK_NULL_HANDLE, error) ||
                 resources.count() != 2 || !resources.image(0).output_view || !resources.image(1).output_view ||
                 resources.static_atlas.page_count() != 8 || resources.dynamic_atlas.page_count() != 2 ||
                 !resources.image(0).static_work.host_visible() || !resources.image(1).dynamic_pages.host_visible())
@@ -1374,8 +1523,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             resolve_params.dynamic_columns = vsm_atlas.columns(); resolve_params.dynamic_slots = declared_slots;
             BufferResource& resolve_mapping = dynamic ? vsm_table : vsm_resolve_table;
             if (!resolve_mapping.write(0, mapping, sizeof(mapping), error) ||
-                vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-                vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+                !begin_compute() ||
                 !vsm_resolve.record(generate_frame, resolve_params, scenario == 0 ? VK_IMAGE_LAYOUT_UNDEFINED :
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, error, UINT32_MAX, &resolve_mapping, &resolve_mapping,
                     scenario == 5 ? alpha_views[1] : VK_NULL_HANDLE, scenario == 5 ? alpha_sampler : VK_NULL_HANDLE))
@@ -1396,8 +1544,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 0, 0, nullptr, 0, nullptr, 1, &read);
             float visible{};
-            if (vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-                vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            if (!finish_compute() ||
                 !vsm_resolve_readback.read(0, &visible, sizeof(visible), error) ||
                 std::abs(visible - (scenario == 8 ? 5.f / 9.f : scenario == 5 ? 128.f / 255.f :
                     scenario == 2 || scenario == 4 ? 1.f : 0.f)) > .001f)
@@ -1410,12 +1557,10 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         demand.level[0][0] = demand.level[0][1] = -1.f; demand.level[0][2] = 2.f;
         demand.level[1][0] = demand.level[1][1] = -2.f; demand.level[1][2] = 4.f;
         demand.axis = 2; demand.levels = 2; demand.step = 1;
-        if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+        if (!begin_compute() ||
             !vsm_demand.record(generate_frame, demand, error) ||
             !vsm_allocator.record(command, 0, 2, 2, 3, vsm_needed, vsm_table, vsm_pages, vsm_counters, error) ||
-            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !finish_compute() ||
             !vsm_needed.read(0, page_table, sizeof(page_table), error) ||
             !vsm_counters.read(0, page_counts, sizeof(page_counts), error))
         { if (error.empty()) error = "VSM demand and allocation failed"; break; }
@@ -1434,14 +1579,12 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         demand.page_size = 8;
         VsmStaticCacheParameters filter_budget{};
         filter_budget.axis = 2; filter_budget.levels = 2; filter_budget.budget = 1;
-        if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+        if (!begin_compute() ||
             !vsm_demand.record(generate_frame, demand, error) ||
             !vsm_static_cache.reset(command, vsm_cache_slots, error) ||
             !vsm_static_cache.prepare(command, 0, filter_budget, vsm_needed, vsm_table, vsm_cache_slots,
                 vsm_cache_work, error) ||
-            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !finish_compute() ||
             !vsm_needed.read(0, page_table, sizeof(page_table), error))
         { if (error.empty()) error = "VSM filter demand failed"; break; }
         for (uint32_t i = 0; i < 8; ++i)
@@ -1454,11 +1597,9 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             filter_jobs[0].x != 1 || filter_jobs[0].y != 1)
         { if (error.empty()) error = "VSM filter neighbors displaced a directly requested static page"; break; }
         demand.page_size = 0;
-        if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+        if (!begin_compute() ||
             !vsm_demand.record(generate_frame, demand, error) ||
-            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !finish_compute() ||
             !vsm_needed.read(0, page_table, sizeof(page_table), error))
         { if (error.empty()) error = "VSM biased demand failed"; break; }
         for (uint32_t i = 0; i < 8; ++i)
@@ -1468,12 +1609,10 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         VsmStaticCacheParameters cache_params{};
         cache_params.axis = 2; cache_params.levels = 2; cache_params.refresh_interval = 20; cache_params.budget = 8;
         uint32_t cache_work[36]{};
-        if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+        if (!begin_compute() ||
             !vsm_static_cache.reset(command, vsm_cache_slots, error) ||
             !vsm_static_cache.prepare(command, 0, cache_params, vsm_needed, vsm_table, vsm_cache_slots, vsm_cache_work, error) ||
-            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !finish_compute() ||
             !vsm_table.read(0, page_table, sizeof(page_table), error) ||
             !vsm_cache_work.read(0, cache_work, sizeof(cache_work), error))
         { if (error.empty()) error = "VSM static cache prepare failed"; break; }
@@ -1483,11 +1622,9 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             decoded_jobs.size() != 1 || decoded_jobs[0].slot != 7 || decoded_jobs[0].level != 1 ||
             decoded_jobs[0].x != 1 || decoded_jobs[0].y != 1)
         { if (error.empty()) error = "VSM static job readback mismatch"; break; }
-        if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+        if (!begin_compute() ||
             !vsm_static_cache.publish(command, 0, cache_params, vsm_needed, vsm_table, vsm_cache_slots, vsm_cache_work, error) ||
-            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !finish_compute() ||
             !vsm_table.read(0, page_table, sizeof(page_table), error))
         { if (error.empty()) error = "VSM static page publication failed"; break; }
         if (page_table[7] != 7) { error = "VSM static page publication mismatch"; break; }
@@ -1495,11 +1632,9 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         const uint32_t extra_request = 1;
         const uint32_t no_request = 0;
         if (!vsm_needed.write(6 * sizeof(uint32_t), &extra_request, sizeof(extra_request), error) ||
-            vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+            !begin_compute() ||
             !vsm_static_cache.prepare(command, 0, cache_params, vsm_needed, vsm_table, vsm_cache_slots, vsm_cache_work, error) ||
-            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !finish_compute() ||
             !vsm_table.read(0, page_table, sizeof(page_table), error) ||
             !vsm_cache_work.read(0, cache_work, sizeof(cache_work), error) ||
             !vsm_needed.write(6 * sizeof(uint32_t), &no_request, sizeof(no_request), error))
@@ -1507,11 +1642,9 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         if (page_table[7] != 7 || cache_work[0] != 2 || cache_work[5] != 6 || cache_work[6] != 1)
         { error = "VSM refresh displaced a missing receiver page"; break; }
         cache_params.frame = 1; cache_params.force_dirty = 1; cache_params.budget = 0;
-        if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+        if (!begin_compute() ||
             !vsm_static_cache.prepare(command, 0, cache_params, vsm_needed, vsm_table, vsm_cache_slots, vsm_cache_work, error) ||
-            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !finish_compute() ||
             !vsm_table.read(0, page_table, sizeof(page_table), error) ||
             !vsm_cache_work.read(0, cache_work, sizeof(cache_work), error))
         { if (error.empty()) error = "VSM forced invalidation failed"; break; }
@@ -1520,11 +1653,9 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         cache_params.frame = 1;
         cache_params.force_dirty = 0; cache_params.budget = 8;
         cache_params.base[1][0] = 1;
-        if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+        if (!begin_compute() ||
             !vsm_static_cache.prepare(command, 0, cache_params, vsm_needed, vsm_table, vsm_cache_slots, vsm_cache_work, error) ||
-            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !finish_compute() ||
             !vsm_table.read(0, page_table, sizeof(page_table), error) ||
             !vsm_cache_work.read(0, cache_work, sizeof(cache_work), error))
         { if (error.empty()) error = "VSM static cache movement failed"; break; }
@@ -1543,14 +1674,11 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         bool bin_ok = true;
         for (uint32_t capacity : {1u, 3u})
         {
-            if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-                vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+            if (!begin_compute() ||
                 !vsm_binning.record(command, 0, 3, 8, capacity, bin_params, vsm_casters, vsm_cache_work,
                     vsm_bin_parameters, vsm_pairs, error) ||
                 !vsm_static_cache.publish(command, 0, cache_params, vsm_needed, vsm_table, vsm_cache_slots, vsm_cache_work, error) ||
-                vkEndCommandBuffer(command) != VK_SUCCESS ||
-                vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-                vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+                !finish_compute())
             { bin_ok = false; break; }
             uint32_t pairs[10]{};
             if (!vsm_pairs.read(0, pairs, sizeof(pairs), error) ||
@@ -1606,13 +1734,11 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         {
             const auto& change = casters[scenario == 0 ? 1 : 0];
             if (!vsm_casters.write(0, &change, sizeof(change), error) ||
-                vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
-                vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+                !begin_compute() ||
                 !vsm_invalidation.record(command, 0, 1, invalidate_params, vsm_casters,
                     vsm_invalidation_parameters, vsm_cache_slots, error) ||
                 !vsm_static_cache.prepare(command, 0, cache_params, vsm_needed, vsm_table, vsm_cache_slots, vsm_cache_work, error) ||
-                vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
-                vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+                !finish_compute() ||
                 !vsm_table.read(0, page_table, sizeof(page_table), error) ||
                 !vsm_cache_work.read(0, cache_work, sizeof(cache_work), error))
             { bin_ok = false; break; }
@@ -2050,6 +2176,14 @@ int main(int argc, char** argv)
             selected.draw_indirect_count_core = core.drawIndirectCount;
             selected.timeline_semaphore = core.timelineSemaphore;
         }
+        auto kernels = std::make_unique<VulkanKernelQueue>();
+        VkDeviceCreateInfo requirements{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        if (!kernels->configure(devices[i], requirements)) continue;
+        if (kernels->enabled)
+        {
+            selected.synchronization2 = true;
+            selected.synchronization2_extension = true;
+        }
         EnabledDeviceInfo enabled;
         VkDevice device{};
         VkQueue queue{};
@@ -2080,12 +2214,6 @@ int main(int argc, char** argv)
             vkDestroyInstance(instance, nullptr);
             return 1;
         }
-        if (bindless && !exercise_bindless_table(devices[i], device))
-        {
-            vkDestroyDevice(device, nullptr);
-            vkDestroyInstance(instance, nullptr);
-            return 1;
-        }
         if (shader_directory && !exercise_particle_pipelines(devices[i], device, queue,
                 graphics_family, properties.limits, shader_directory))
         {
@@ -2093,8 +2221,12 @@ int main(int argc, char** argv)
             vkDestroyInstance(instance, nullptr);
             return 1;
         }
-        if (!build_triangle_scene(devices[i], device, queue, graphics_family,
-                properties.apiVersion))
+        auto* rhi = kernels->initialize(instance, devices[i], device, queue, graphics_family);
+        const bool passed = exercise_bindless_table(devices[i], device, rhi) &&
+            build_triangle_scene(devices[i], device, queue, graphics_family,
+            properties.apiVersion, *kernels, rhi);
+        kernels.reset();
+        if (!passed)
         {
             vkDestroyDevice(device, nullptr);
             vkDestroyInstance(instance, nullptr);

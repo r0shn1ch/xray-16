@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
-#include "LightingLimits.h"
+#include "ForwardLightTiles.h"
+#include "AmbientOcclusionTaps.h"
 
 namespace xray::render::vulkan
 {
@@ -23,8 +25,73 @@ struct alignas(16) ForwardLightUniform
         float direction_cone[4]{};
         float color_type[4]{};
     } local[ForwardLightCapacity]{};
-    alignas(16) float sun_visibility_mask{};
-    float indirect_available{};
+    alignas(16) uint32_t extra_blocks{};
+    uint32_t receiver_effects{};
+    // Sources shaded by the tiled combine or by the material itself.
+    uint32_t opaque_points[2]{};
+    uint64_t opaque_mask() const
+    {
+        return opaque_points[0] | (uint64_t(opaque_points[1]) << 32);
+    }
+
+    bool covers_opaque(std::size_t count) const
+    {
+        static_assert(ForwardLightCapacity == 64);
+        if (!count || count > ForwardLightCapacity)
+            return !count;
+        const auto required = UINT64_MAX >> (ForwardLightCapacity - count);
+        return (opaque_mask() & required) == required;
+    }
+
+    ForwardLightTiles tiles;
+    float rain_projection[16]{};
+    float rain_params[4]{};
+    float rain_offset[4]{};
+    float sun_projection[16]{};
+    float receiver_options[4]{};
+    float ao_settings[4]{};
+    AmbientOcclusionTaps ao_offsets{};
+    // xyz = orthogonal projector right vector / tan(half cone), w = layer + 1.
+    float projectors[ForwardLightCapacity][4]{};
 };
-static_assert(sizeof(ForwardLightUniform) == 64 + 128 + 48 * ForwardLightCapacity + 16);
+// Same addressing as the first 64 lights, stored only on frames that overflow.
+struct alignas(16) ForwardLightBlock
+{
+    ForwardLightTiles tiles;
+    ForwardLightUniform::Local lights[ForwardLightCapacity]{};
+    float projectors[ForwardLightCapacity][4]{};
+};
+static_assert(sizeof(ForwardLightUniform::Local) == 48);
+static_assert(offsetof(ForwardLightBlock, lights) == 2560);
+static_assert(offsetof(ForwardLightBlock, projectors) == 5632);
+static_assert(sizeof(ForwardLightBlock) == 6656);
+static_assert(offsetof(ForwardLightUniform, local) == 192);
+static_assert(offsetof(ForwardLightUniform, extra_blocks) == 3264);
+static_assert(offsetof(ForwardLightUniform, tiles) == 3280);
+static_assert(offsetof(ForwardLightUniform, tiles) + offsetof(ForwardLightTiles, radial) == 5328);
+static_assert(offsetof(ForwardLightUniform, rain_projection) == 5840);
+static_assert(offsetof(ForwardLightUniform, rain_params) == 5904);
+static_assert(offsetof(ForwardLightUniform, rain_offset) == 5920);
+static_assert(offsetof(ForwardLightUniform, sun_projection) == 5936);
+static_assert(offsetof(ForwardLightUniform, receiver_options) == 6000);
+static_assert(offsetof(ForwardLightUniform, ao_settings) == 6016);
+static_assert(offsetof(ForwardLightUniform, ao_offsets) == 6032);
+static_assert(offsetof(ForwardLightUniform, projectors) == 6288);
+static_assert(sizeof(ForwardLightUniform) == 7312);
+static_assert(sizeof(ForwardLightUniform) <= 16384);
+
+// Two individually addressable UBO ranges in one image-owned allocation.
+// Vulkan guarantees minUniformBufferOffsetAlignment is at most 256 bytes.
+constexpr size_t ForwardShadowOffset = (sizeof(ForwardLightUniform) + 255u) & ~size_t(255u);
+struct alignas(16) ForwardShadowUniform
+{
+    struct alignas(16) Slot
+    {
+        float matrices[6][16]{};
+        int32_t tiles[6][4]{};
+        float parameters[4]{};
+    } slots[XRAY_VK_FORWARD_SHADOW_SLOTS]{};
+};
+static_assert(sizeof(ForwardShadowUniform::Slot) == 496);
+static_assert(sizeof(ForwardShadowUniform) <= 16384);
 }

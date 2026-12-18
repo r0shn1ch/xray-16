@@ -1,5 +1,6 @@
 #include "xrCore/stdafx.h"
 #include "Fsr3Upscaler.h"
+#include "NvrhiCommands.h"
 #include "FsrMaskCapabilities.h"
 #include "DeferredShaderFactory.h"
 #include "ShaderModule.h"
@@ -344,7 +345,7 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
 
 bool Fsr3Upscaler::setup_masks(FrameContext& frame, const std::vector<VkImageView>& depth,
     VkDescriptorSetLayout material, VkDescriptorSetLayout water, VkDescriptorSetLayout particles,
-    VkPipelineCache cache, std::string& error)
+    VkPipelineCache cache, std::string& error, const std::shared_ptr<rhi_commands::DeferredPipelines>& pipelines)
 {
     if (!needs_mask_setup())
         return masks_ready_;
@@ -376,9 +377,9 @@ bool Fsr3Upscaler::setup_masks(FrameContext& frame, const std::vector<VkImageVie
             return false;
     }
     if (!reactive_mask_.initialize(device_, get_, render_extent_, *image_pool_, sharing_, depth_format_, depth,
-            material, cache, error, particles, vertex.handle()) ||
+            material, cache, error, particles, vertex.handle(), {}, pipelines) ||
         !composition_mask_.initialize(device_, get_, render_extent_, *image_pool_, sharing_, depth_format_, depth,
-            material, cache, error, {}, {}, water))
+            material, cache, error, {}, {}, water, pipelines))
     {
         reactive_mask_.destroy();
         composition_mask_.destroy();
@@ -793,6 +794,7 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
             std::array<VkImage, 4>{color_image, depth_images_[index], motion_images_[index], output_images_[index]};
         FsrViewScope views(sdk_image_views_, reusable);
 #endif
+        rhi_commands::invalidate(frame.command_buffer);
         result = ffxFsr3ContextDispatchUpscale(&context_, &dispatch);
     }
     if (result != FFX_OK)

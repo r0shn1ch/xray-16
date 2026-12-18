@@ -1,6 +1,8 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "FrameBindings.h"
+#include "ScenePassDispatch.h"
 
 #include <vulkan/vulkan.h>
 
@@ -8,24 +10,13 @@
 
 namespace xray::render::vulkan
 {
-struct ScreenCopyDispatch
+struct ScreenCopyPage;
+struct ScreenCopyDispatch : ScenePassDispatch
 {
-    PFN_vkCreateDescriptorSetLayout create_descriptor_set_layout{};
-    PFN_vkDestroyDescriptorSetLayout destroy_descriptor_set_layout{};
-    PFN_vkCreateDescriptorPool create_descriptor_pool{};
-    PFN_vkDestroyDescriptorPool destroy_descriptor_pool{};
-    PFN_vkAllocateDescriptorSets allocate_descriptor_sets{};
-    PFN_vkUpdateDescriptorSets update_descriptor_sets{};
-    PFN_vkCreatePipelineLayout create_pipeline_layout{};
-    PFN_vkDestroyPipelineLayout destroy_pipeline_layout{};
-    PFN_vkCreateGraphicsPipelines create_graphics_pipelines{};
-    PFN_vkDestroyPipeline destroy_pipeline{};
-    PFN_vkCmdBindPipeline cmd_bind_pipeline{};
-    PFN_vkCmdBindDescriptorSets cmd_bind_descriptor_sets{};
-    PFN_vkCmdSetViewport cmd_set_viewport{};
-    PFN_vkCmdSetScissor cmd_set_scissor{};
-    PFN_vkCmdDraw cmd_draw{};
-    PFN_vkCmdPushConstants cmd_push_constants{};
+    // Dispatch copies for HDR and presentation share the same allocation.
+    std::shared_ptr<ScreenCopyPage> page;
+    bool reserve(VkDevice device, uint32_t count, std::string& error);
+    size_t remaining() const;
 };
 
 struct PostProcessConstants
@@ -77,9 +68,9 @@ public:
 private:
     VkDevice m_device = VK_NULL_HANDLE;
     VkRenderPass m_render_pass = VK_NULL_HANDLE;
-    ScreenCopyDispatch m_vk{};
-    VkDescriptorSetLayout m_descriptor_layout = VK_NULL_HANDLE;
-    VkDescriptorPool m_descriptor_pool = VK_NULL_HANDLE;
+    ScenePassDispatch m_vk{};
+    std::shared_ptr<ScreenCopyPage> m_page;
+    nvrhi::IBindingSet* m_owner{};
     VkDescriptorSet m_descriptor_set = VK_NULL_HANDLE;
     VkImageView m_source_view = VK_NULL_HANDLE;
     PostProcessConstants m_constants{};

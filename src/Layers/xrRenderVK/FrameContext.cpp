@@ -1,4 +1,6 @@
 #include "FrameContext.h"
+#include "CommandBarriers.h"
+#include "NvrhiCommands.h"
 #include "Common/Platform.hpp"
 #include "FrameImageGraph.h"
 #include "FrameSubmissionGraph.h"
@@ -355,7 +357,8 @@ bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device,
         queue_family : copy_queue_family;
     m_frame_image_sharing = frame_image_sharing(m_queue_family, m_compute_queue_family);
     m_vk = dispatch;
-    m_native_vk = dispatch;
+    m_vk.targets.initialize(m_nvrhi_device.Get());
+    m_native_vk = m_vk;
     m_swapchain_context = swapchain_context ? *swapchain_context : FrameSwapchainCreateContext{};
     m_swapchain_create = swapchain_create;
     m_scene_extent_resolver = scene_extent_resolver;
@@ -916,7 +919,7 @@ bool FrameContext::prepare_prepass_color()
     info.dependencyCount = uint32_t(dependencies.size());
     info.pDependencies = dependencies.data();
     VkRenderPass pass{};
-    if (m_vk.create_render_pass(m_device, &info, nullptr, &pass) != VK_SUCCESS) return false;
+    if (m_vk.targets.create(m_vk.create_render_pass, m_device, info, &pass) != VK_SUCCESS) return false;
     m_lighting_load_pass = pass;
     return true;
 }
@@ -998,7 +1001,7 @@ bool FrameContext::create_render_targets(std::string& error)
     render_pass_info.pSubpasses = &subpass;
     render_pass_info.dependencyCount = static_cast<uint32_t>(dependencies.size());
     render_pass_info.pDependencies = dependencies.data();
-    if (m_vk.create_render_pass(m_device, &render_pass_info, nullptr, &m_render_pass) != VK_SUCCESS)
+    if (m_vk.targets.create(m_vk.create_render_pass, m_device, render_pass_info, &m_render_pass) != VK_SUCCESS)
     {
         error = "vkCreateRenderPass failed";
         return false;
@@ -1014,14 +1017,14 @@ bool FrameContext::create_render_targets(std::string& error)
         // dependency belongs to the later forward overlay.
         const auto color_dependencies = scene_pass_dependencies(false);
         render_pass_info.pDependencies = color_dependencies.data();
-        if (m_vk.create_render_pass(m_device, &render_pass_info, nullptr, &m_lighting_color_pass) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_render_pass, m_device, render_pass_info, &m_lighting_color_pass) != VK_SUCCESS)
         {
             error = "cannot create Vulkan color-only lighting pass";
             return false;
         }
 #ifdef XRAY_VK_PASS_BEGIN_PROBE
         attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        if (m_vk.create_render_pass(m_device, &render_pass_info, nullptr, &m_lighting_color_clear_pass) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_render_pass, m_device, render_pass_info, &m_lighting_color_clear_pass) != VK_SUCCESS)
         {
             error = "cannot create Vulkan color-only lighting clear probe";
             return false;
@@ -1147,7 +1150,7 @@ bool FrameContext::create_render_targets(std::string& error)
             const VkFramebufferCreateInfo lighting_info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, nullptr, 0,
                 m_lighting_color_pass, 1, framebuffer_views, m_extent.width, m_extent.height, 1};
             VkFramebuffer framebuffer = VK_NULL_HANDLE;
-            if (m_vk.create_framebuffer(m_device, &lighting_info, nullptr, &framebuffer) != VK_SUCCESS)
+            if (m_vk.targets.create(m_vk.create_framebuffer, m_device, lighting_info, &framebuffer) != VK_SUCCESS)
             {
                 error = "cannot create Vulkan color-only lighting framebuffer";
                 return false;
@@ -1168,7 +1171,7 @@ bool FrameContext::create_render_targets(std::string& error)
         framebuffer_info.height = m_extent.height;
         framebuffer_info.layers = 1;
         VkFramebuffer framebuffer = VK_NULL_HANDLE;
-        if (m_vk.create_framebuffer(m_device, &framebuffer_info, nullptr, &framebuffer) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_framebuffer, m_device, framebuffer_info, &framebuffer) != VK_SUCCESS)
         {
             error = "vkCreateFramebuffer failed";
             return false;
@@ -1223,7 +1226,7 @@ bool FrameContext::create_spatial_fxaa_targets(std::string& error)
             break;
         }
         framebuffer.pAttachments = &target.view;
-        if (m_vk.create_framebuffer(m_device, &framebuffer, nullptr, &target.framebuffer) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_framebuffer, m_device, framebuffer, &target.framebuffer) != VK_SUCCESS)
         {
             error = "could not create the spatial FXAA framebuffer";
             break;
@@ -1239,7 +1242,7 @@ void FrameContext::destroy_spatial_fxaa_targets()
 {
     for (const auto& target : m_spatial_fxaa_targets)
     {
-        if (target.framebuffer) m_vk.destroy_framebuffer(m_device, target.framebuffer, nullptr);
+        if (target.framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, target.framebuffer);
         if (target.view) m_vk.destroy_image_view(m_device, target.view, nullptr);
         if (target.image)
         {
@@ -1314,7 +1317,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     pass.pSubpasses = &subpass;
     pass.dependencyCount = 2;
     pass.pDependencies = deps;
-    if (m_vk.create_render_pass(m_device, &pass, nullptr, &m_composite_pass) != VK_SUCCESS)
+    if (m_vk.targets.create(m_vk.create_render_pass, m_device, pass, &m_composite_pass) != VK_SUCCESS)
     {
         error = "could not create Vulkan postprocess render pass";
         return false;
@@ -1332,7 +1335,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
             0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0};
         output_pass.dependencyCount = 1;
         output_pass.pDependencies = &acquire_dependency;
-        if (m_vk.create_render_pass(m_device, &output_pass, nullptr, &m_display_output_pass) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_render_pass, m_device, output_pass, &m_display_output_pass) != VK_SUCCESS)
         {
             error = "could not create Vulkan display encoding render pass";
             return false;
@@ -1342,7 +1345,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     {
         color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         color.initialLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        if (m_vk.create_render_pass(m_device, &pass, nullptr, &m_presentation_pass) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_render_pass, m_device, pass, &m_presentation_pass) != VK_SUCCESS)
         {
             error = "could not create native-resolution UI load pass";
             return false;
@@ -1356,7 +1359,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
         ui_color.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         VkRenderPassCreateInfo ui_pass = pass;
         ui_pass.pAttachments = &ui_color;
-        if (m_vk.create_render_pass(m_device, &ui_pass, nullptr, &m_ui_clear_pass) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_render_pass, m_device, ui_pass, &m_ui_clear_pass) != VK_SUCCESS)
         {
             error = "could not create FSR UI composition clear render pass";
             return false;
@@ -1374,13 +1377,13 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     bloom_pass.pAttachments = &bloom_color;
     bloom_pass.subpassCount = 1;
     bloom_pass.pSubpasses = &subpass;
-    if (m_vk.create_render_pass(m_device, &bloom_pass, nullptr, &m_bloom_pass) != VK_SUCCESS)
+    if (m_vk.targets.create(m_vk.create_render_pass, m_device, bloom_pass, &m_bloom_pass) != VK_SUCCESS)
     {
         error = "could not create Vulkan bloom render pass";
         return false;
     }
     bloom_color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    if (m_vk.create_render_pass(m_device, &bloom_pass, nullptr, &m_bloom_upsample_pass) != VK_SUCCESS)
+    if (m_vk.targets.create(m_vk.create_render_pass, m_device, bloom_pass, &m_bloom_upsample_pass) != VK_SUCCESS)
     {
         error = "could not create Vulkan bloom upsample render pass";
         return false;
@@ -1485,7 +1488,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
         bloom_framebuffer.height = m_bloom_extent.height;
         bloom_framebuffer.layers = 1;
         VkFramebuffer bloom_output = VK_NULL_HANDLE;
-        if (m_vk.create_framebuffer(m_device, &bloom_framebuffer, nullptr, &bloom_output) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_framebuffer, m_device, bloom_framebuffer, &bloom_output) != VK_SUCCESS)
         {
             error = "could not create Vulkan bloom framebuffer";
             return false;
@@ -1512,7 +1515,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
             level_framebuffer.height = std::max(1u, m_bloom_extent.height >> mip);
             level_framebuffer.layers = 1;
             VkFramebuffer level_output = VK_NULL_HANDLE;
-            if (m_vk.create_framebuffer(m_device, &level_framebuffer, nullptr, &level_output) != VK_SUCCESS)
+            if (m_vk.targets.create(m_vk.create_framebuffer, m_device, level_framebuffer, &level_output) != VK_SUCCESS)
             {
                 error = "could not create Vulkan bloom upsample framebuffer";
                 return false;
@@ -1559,7 +1562,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
         framebuffer.height = m_presentation_extent.height;
         framebuffer.layers = 1;
         VkFramebuffer output = VK_NULL_HANDLE;
-        if (m_vk.create_framebuffer(m_device, &framebuffer, nullptr, &output) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_framebuffer, m_device, framebuffer, &output) != VK_SUCCESS)
         {
             error = "could not create Vulkan postprocess framebuffer";
             return false;
@@ -1570,7 +1573,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
             framebuffer.renderPass = m_display_output_pass;
             framebuffer.pAttachments = &m_image_views[i];
             VkFramebuffer encoded{};
-            if (m_vk.create_framebuffer(m_device, &framebuffer, nullptr, &encoded) != VK_SUCCESS)
+            if (m_vk.targets.create(m_vk.create_framebuffer, m_device, framebuffer, &encoded) != VK_SUCCESS)
             {
                 error = "could not create Vulkan display encoding framebuffer";
                 return false;
@@ -1619,7 +1622,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
             ui_framebuffer.height = m_presentation_extent.height;
             ui_framebuffer.layers = 1;
             VkFramebuffer ui_output = VK_NULL_HANDLE;
-            if (m_vk.create_framebuffer(m_device, &ui_framebuffer, nullptr, &ui_output) != VK_SUCCESS)
+            if (m_vk.targets.create(m_vk.create_framebuffer, m_device, ui_framebuffer, &ui_output) != VK_SUCCESS)
             {
                 error = "could not create FSR UI composition framebuffer";
                 return false;
@@ -1668,15 +1671,15 @@ bool FrameContext::attach_scene_depth(const std::vector<VkImageView>& views,
         info.height = m_extent.height;
         info.layers = 1;
         VkFramebuffer framebuffer = VK_NULL_HANDLE;
-        if (m_vk.create_framebuffer(m_device, &info, nullptr, &framebuffer) != VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_framebuffer, m_device, info, &framebuffer) != VK_SUCCESS)
         {
-            for (auto created : replacements) m_vk.destroy_framebuffer(m_device, created, nullptr);
+            for (auto created : replacements) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, created);
             error = "could not attach Vulkan scene depth to swapchain";
             return false;
         }
         replacements.push_back(framebuffer);
     }
-    for (auto old : m_framebuffers) m_vk.destroy_framebuffer(m_device, old, nullptr);
+    for (auto old : m_framebuffers) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, old);
     m_framebuffers.swap(replacements);
     m_scene_depth_images = images;
     m_scene_depth_attached = !views.empty();
@@ -1900,7 +1903,7 @@ bool FrameContext::enable_interpass(std::string& error)
     info.pSubpasses = &subpass;
     info.dependencyCount = static_cast<uint32_t>(dependencies.size());
     info.pDependencies = dependencies.data();
-    if (m_vk.create_render_pass(m_device, &info, nullptr, &m_overlay_pass) != VK_SUCCESS)
+    if (m_vk.targets.create(m_vk.create_render_pass, m_device, info, &m_overlay_pass) != VK_SUCCESS)
     { error = "cannot create Vulkan water overlay pass"; return false; }
     if (m_scene_samples == VK_SAMPLE_COUNT_1_BIT)
     {
@@ -1914,7 +1917,7 @@ bool FrameContext::enable_interpass(std::string& error)
         if (m_vk.store_none)
             attachments[depth_attachment].storeOp = VK_ATTACHMENT_STORE_OP_NONE;
         VkRenderPass distortion{};
-        if (m_vk.create_render_pass(m_device, &info, nullptr, &distortion) == VK_SUCCESS)
+        if (m_vk.targets.create(m_vk.create_render_pass, m_device, info, &distortion) == VK_SUCCESS)
             m_distortion_pass = distortion;
     }
     error.clear();
@@ -1934,7 +1937,7 @@ void FrameContext::record_distortion_mask(VkCommandBuffer command, uint32_t imag
         begin.clearValueCount = 1;
         begin.pClearValues = &mask_clear;
     }
-    m_vk.cmd_begin_render_pass(command, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    rhi_commands::beginPass(m_vk.cmd_begin_render_pass, command, &begin, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
     if (!target)
     {
         VkClearAttachment clear{};
@@ -1943,10 +1946,10 @@ void FrameContext::record_distortion_mask(VkCommandBuffer command, uint32_t imag
         VkClearRect rect{};
         rect.rect.extent = m_extent;
         rect.layerCount = 1;
-        m_vk.cmd_clear_attachments(command, 1, &clear, 1, &rect);
+        rhi_commands::clearRegion(m_vk.cmd_clear_attachments, command, clear, rect);
     }
     recorder({command, m_overlay_pass, begin.framebuffer, m_extent, image_index, m_current_frame}, data);
-    m_vk.cmd_end_render_pass(command);
+    rhi_commands::endPass(m_vk.cmd_end_render_pass, command);
 }
 
 void FrameContext::clear_depth(VkCommandBuffer command) const
@@ -1957,7 +1960,7 @@ void FrameContext::clear_depth(VkCommandBuffer command) const
     VkClearRect rect{};
     rect.rect.extent = m_extent;
     rect.layerCount = 1;
-    m_vk.cmd_clear_attachments(command, 1, &attachment, 1, &rect);
+    rhi_commands::clearRegion(m_vk.cmd_clear_attachments, command, attachment, rect);
 }
 
 bool FrameContext::create_commands(std::string& error)
@@ -2454,11 +2457,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     bool generated_frame_graph_groups = false;
     bool acquire_wait_queued = false;
     std::vector<std::pair<VkCommandBuffer, nvrhi::ICommandList*>> nvrhi_recordings;
+    rhi_commands::Frame recording(m_command_cache, m_nvrhi_device.Get());
     const auto register_nvrhi_recording = [&](VkCommandBuffer command_buffer, nvrhi::ICommandList* list) {
         const auto found = std::find_if(nvrhi_recordings.begin(), nvrhi_recordings.end(),
             [command_buffer](const auto& item) { return item.first == command_buffer; });
         if (found == nvrhi_recordings.end()) nvrhi_recordings.emplace_back(command_buffer, list);
         else found->second = list;
+        recording.attach(command_buffer, list);
     };
     const auto resolve_nvrhi_recording = [&](VkCommandBuffer command_buffer) -> nvrhi::ICommandList* {
         const auto found = std::find_if(nvrhi_recordings.begin(), nvrhi_recordings.end(),
@@ -2876,7 +2881,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingLoad, 0, recording_command);
         auto* probe = callback_context.pass_begin_probe;
         const auto start = probe ? Clock::now() : Clock::time_point{};
-        m_vk.cmd_begin_render_pass(recording_command, &render_info, VK_SUBPASS_CONTENTS_INLINE);
+        rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &render_info, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
         if (probe)
         {
             probe->lighting_begin_cpu_ms = milliseconds(start);
@@ -2898,7 +2903,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
         callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingStore, 0, recording_command);
         const auto end_start = probe ? Clock::now() : Clock::time_point{};
-        m_vk.cmd_end_render_pass(recording_command);
+        rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
         if (callback_context.gbuffer_query_started)
             m_gbuffer_queries.end(recording_command, 0);
         if (lighting_readback)
@@ -2909,7 +2914,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             readback.srcQueueFamilyIndex = readback.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             readback.buffer = lighting_readback;
             readback.size = VK_WHOLE_SIZE;
-            m_vk.cmd_pipeline_barrier(recording_command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            rhi_commands::barriers(m_vk.cmd_pipeline_barrier, recording_command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                 VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &readback, 0, nullptr);
         }
         if (probe)
@@ -3188,13 +3193,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     VkRenderPassBeginInfo overlay_info = render_info;
                     overlay_info.renderPass = m_overlay_pass;
                     overlay_info.framebuffer = m_framebuffers[image_index];
-                    m_vk.cmd_begin_render_pass(recording_command, &overlay_info,
-                        VK_SUBPASS_CONTENTS_INLINE);
+                    rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &overlay_info,
+                        VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
                     const FrameRecordingContext overlay_frame = make_frame_recording_context(
                         callback_context, recording_command, m_overlay_pass, m_framebuffers[image_index],
                         m_extent, 0, {}, FrameSubmissionGraph::Queue::Graphics);
                     draw(overlay_frame, draw_data);
-                    m_vk.cmd_end_render_pass(recording_command);
+                    rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
                     pass_error.clear();
                     return true;
                 });
@@ -3360,12 +3365,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         {
             const auto copy = graph.add_command_pass("postprocess scene copy", [&](VkCommandBuffer recording_command) {
                 callback_context.mark_pass(SampledPass::PostprocessCopy, 0, recording_command);
-                VkImageCopy region{};
-                region.srcSubresource.aspectMask = region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-                region.srcSubresource.layerCount = region.dstSubresource.layerCount = 1;
-                region.extent = {m_extent.width, m_extent.height, 1};
-                m_vk.cmd_copy_image(recording_command, scene_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    post_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+                rhi_commands::copyColor(m_vk.cmd_copy_image, recording_command, scene_image, post_image,
+                    m_scene_format, m_extent, m_post_mip_levels);
                 callback_context.mark_pass(SampledPass::PostprocessCopy, 1, recording_command);
             });
             if (!graph.read(copy, scene_color, ImageUse::TransferSource, error) ||
@@ -3488,8 +3489,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 region.srcSubresource.layerCount = region.dstSubresource.layerCount = 1;
                 region.srcOffsets[1] = {int32_t(m_temporal_extent.width), int32_t(m_temporal_extent.height), 1};
                 region.dstOffsets[1] = {int32_t(m_extent.width), int32_t(m_extent.height), 1};
-                m_vk.cmd_blit_image(recording_command, m_temporal_images[output_slot], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    post_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_NEAREST);
+                rhi_commands::blit(m_vk.cmd_blit_image, recording_command, m_temporal_images[output_slot], post_image, region, VK_FILTER_NEAREST);
             });
             if (!graph.read(copy_resolved, output, ImageUse::TransferSource, error) ||
                 !graph.write(copy_resolved, mips[0], ImageUse::TransferDestination, mips[0], error))
@@ -3510,8 +3510,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 blit.srcSubresource.layerCount = blit.dstSubresource.layerCount = 1;
                 blit.srcOffsets[1] = {int32_t(width), int32_t(height), 1};
                 blit.dstOffsets[1] = {int32_t(next_width), int32_t(next_height), 1};
-                m_vk.cmd_blit_image(recording_command, post_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    post_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+                rhi_commands::blit(m_vk.cmd_blit_image, recording_command, post_image, post_image, blit, VK_FILTER_LINEAR);
             });
             if (!graph.read(blit_pass, mips[mip - 1], ImageUse::TransferSource, error) ||
                 !graph.write(blit_pass, mips[mip], ImageUse::TransferDestination, mips[mip], error))
@@ -3557,13 +3556,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 info.renderArea.extent = m_bloom_extent;
                 info.clearValueCount = 1;
                 info.pClearValues = &clear;
-                m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
+                rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &info, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
                 FrameRecordingContext context = make_frame_recording_context(callback_context,
                     recording_command, m_bloom_pass, m_bloom_framebuffers[image_index], m_bloom_extent,
                     0, {}, FrameSubmissionGraph::Queue::Graphics);
                 context.postprocess_input = postprocess_view;
                 compositor(context, compositor_data);
-                m_vk.cmd_end_render_pass(recording_command);
+                rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
                 if (m_bloom_mip_levels == 1)
                     callback_context.mark_pass(SampledPass::Bloom, 1, recording_command);
             });
@@ -3585,8 +3584,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     blit.srcSubresource.layerCount = blit.dstSubresource.layerCount = 1;
                     blit.srcOffsets[1] = {int32_t(width), int32_t(height), 1};
                     blit.dstOffsets[1] = {int32_t(next_width), int32_t(next_height), 1};
-                    m_vk.cmd_blit_image(recording_command, bloom_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                        bloom_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+                    rhi_commands::blit(m_vk.cmd_blit_image, recording_command, bloom_image, bloom_image, blit, VK_FILTER_LINEAR);
                 });
                 if (!graph.read(blit_pass, bloom_mips[mip - 1], ImageUse::TransferSource, error) ||
                     !graph.write(blit_pass, bloom_mips[mip], ImageUse::TransferDestination,
@@ -3607,12 +3605,12 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     info.renderPass = m_bloom_upsample_pass;
                     info.framebuffer = m_bloom_upsample_framebuffers[image_index][target_mip];
                     info.renderArea.extent = target_extent;
-                    m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
+                    rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &info, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
                     const FrameRecordingContext context = make_frame_recording_context(callback_context,
                         recording_command, m_bloom_upsample_pass, info.framebuffer, target_extent,
                         target_mip, {}, FrameSubmissionGraph::Queue::Graphics);
                     compositor(context, compositor_data);
-                    m_vk.cmd_end_render_pass(recording_command);
+                    rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
                     if (!target_mip)
                         callback_context.mark_pass(SampledPass::Bloom, 1, recording_command);
                 });
@@ -3638,12 +3636,12 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 info.renderArea.extent = m_extent;
                 info.clearValueCount = 1;
                 info.pClearValues = &clear;
-                m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
+                rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &info, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
                 auto context = make_frame_recording_context(callback_context, recording_command,
                     m_bloom_pass, framebuffer, m_extent, 0, {}, FrameSubmissionGraph::Queue::Graphics);
                 context.postprocess_input = postprocess_view;
                 m_spatial_fxaa_recorder(context, m_spatial_fxaa_data);
-                m_vk.cmd_end_render_pass(recording_command);
+                rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
                 callback_context.mark_pass(SampledPass::SpatialFxaa, 1, recording_command);
             });
             if (!graph.read(fxaa, postprocess_input, ImageUse::Sampled, error) ||
@@ -3663,7 +3661,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             composite.renderPass = m_composite_pass;
             composite.framebuffer = m_composite_framebuffers[image_index];
             composite.renderArea.extent = m_presentation_extent;
-            m_vk.cmd_begin_render_pass(recording_command, &composite, VK_SUBPASS_CONTENTS_INLINE);
+            rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &composite, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
             FrameRecordingContext context = make_frame_recording_context(callback_context,
                 recording_command, m_composite_pass, m_composite_framebuffers[image_index],
                 m_presentation_extent, 0, {}, FrameSubmissionGraph::Queue::Graphics);
@@ -3671,7 +3669,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             compositor(context, compositor_data);
             if (combined_presentation_ui)
                 presentation_overlay(context, presentation_overlay_data);
-            m_vk.cmd_end_render_pass(recording_command);
+            rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
             callback_context.mark_pass(SampledPass::Composite, 1, recording_command);
         });
         for (const auto mip : mips)
@@ -3914,8 +3912,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     clear_info.renderArea.extent = m_presentation_extent;
                     clear_info.clearValueCount = 1;
                     clear_info.pClearValues = &transparent;
-                    m_vk.cmd_begin_render_pass(recording_command, &clear_info, VK_SUBPASS_CONTENTS_INLINE);
-                    m_vk.cmd_end_render_pass(recording_command);
+                    rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &clear_info, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
+                    rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
                 });
                 if (!overlay_graph.write_render_pass(clear_ui, overlay_color,
                         ImageUse::ColorAttachment, ImageUse::TransferSource,
@@ -3929,12 +3927,12 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 info.renderPass = m_presentation_pass;
                 info.framebuffer = overlay_framebuffer;
                 info.renderArea.extent = m_presentation_extent;
-                m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
+                rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &info, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
                 const FrameRecordingContext output = make_frame_recording_context(callback_context,
                     recording_command, m_presentation_pass, overlay_framebuffer, m_presentation_extent,
                     0, {}, FrameSubmissionGraph::Queue::Graphics);
                 presentation_overlay(output, presentation_overlay_data);
-                m_vk.cmd_end_render_pass(recording_command);
+                rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
                 pass_error.clear();
                 return true;
             });
@@ -4003,13 +4001,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                         info.renderPass = m_presentation_pass;
                         info.framebuffer = framebuffer;
                         info.renderArea.extent = m_presentation_extent;
-                        m_vk.cmd_begin_render_pass(recording_command, &info,
-                            VK_SUBPASS_CONTENTS_INLINE);
+                        rhi_commands::beginPass(m_vk.cmd_begin_render_pass, recording_command, &info,
+                            VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
                         const FrameRecordingContext output = make_frame_recording_context(callback_context,
                             recording_command, m_presentation_pass, framebuffer, m_presentation_extent,
                             0, {}, FrameSubmissionGraph::Queue::Graphics);
                         grade(output, grade_data);
-                        m_vk.cmd_end_render_pass(recording_command);
+                        rhi_commands::endPass(m_vk.cmd_end_render_pass, recording_command);
                         pass_error.clear();
                         return true;
                     });
@@ -4107,11 +4105,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             begin.renderPass = m_display_output_pass;
             begin.framebuffer = m_display_output_framebuffers[image_index];
             begin.renderArea.extent = m_presentation_extent;
-            m_vk.cmd_begin_render_pass(cb, &begin, VK_SUBPASS_CONTENTS_INLINE);
+            rhi_commands::beginPass(m_vk.cmd_begin_render_pass, cb, &begin, VK_SUBPASS_CONTENTS_INLINE, 1, &m_vk.targets);
             const auto recording = make_frame_recording_context(callback_context, cb, begin.renderPass, begin.framebuffer,
                 m_presentation_extent, 0, {}, FrameSubmissionGraph::Queue::Graphics);
             m_display_output_recorder(recording, m_display_output_data);
-            m_vk.cmd_end_render_pass(cb);
+            rhi_commands::endPass(m_vk.cmd_end_render_pass, cb);
         });
         if (!output_graph.read(output, linear, ImageUse::Sampled, error) ||
             !output_graph.write_render_pass(output, swapchain, ImageUse::ColorAttachment, ImageUse::Present,
@@ -4404,6 +4402,7 @@ void FrameContext::destroy()
         m_gbuffer_queries.destroy();
     }
     m_device = VK_NULL_HANDLE;
+    m_command_cache.reset();
     m_nvrhi_device = nullptr;
     m_queue = VK_NULL_HANDLE;
     m_queue_family = UINT32_MAX;
@@ -4540,14 +4539,14 @@ void FrameContext::destroy_swapchain_resources()
     m_completion_pending = {};
     m_completion_images = {};
     for (VkFramebuffer framebuffer : m_framebuffers)
-        if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
+        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (VkFramebuffer framebuffer : m_lighting_color_framebuffers)
-        if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
+        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (VkFramebuffer framebuffer : m_composite_framebuffers)
-        if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
+        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (VkFramebuffer framebuffer : m_display_output_framebuffers)
-        if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
-    if (m_display_output_pass) m_vk.destroy_render_pass(m_device, m_display_output_pass, nullptr);
+        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
+    if (m_display_output_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_display_output_pass);
     m_display_output_framebuffers.clear();
     m_display_output_pass = VK_NULL_HANDLE;
     for (VkImageView view : m_composite_views)
@@ -4555,13 +4554,13 @@ void FrameContext::destroy_swapchain_resources()
     for (VkImage image : m_composite_images)
         if (image) m_frame_image_pool.release(image);
     for (VkFramebuffer framebuffer : m_frame_generation_ui_framebuffers)
-        if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
+        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
     destroy_spatial_fxaa_targets();
     for (VkFramebuffer framebuffer : m_bloom_framebuffers)
-        if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
+        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (const auto& image_framebuffers : m_bloom_upsample_framebuffers)
         for (VkFramebuffer framebuffer : image_framebuffers)
-            if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
+            if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (VkImageView view : m_scene_views)
         if (view) m_vk.destroy_image_view(m_device, view, nullptr);
     for (VkImageView view : m_frame_generation_ui_views)
@@ -4589,16 +4588,16 @@ void FrameContext::destroy_swapchain_resources()
             if (view) m_vk.destroy_image_view(m_device, view, nullptr);
     for (VkImage image : m_bloom_images)
         if (image) m_frame_image_pool.release(image);
-    if (m_bloom_pass) m_vk.destroy_render_pass(m_device, m_bloom_pass, nullptr);
-    if (m_bloom_upsample_pass) m_vk.destroy_render_pass(m_device, m_bloom_upsample_pass, nullptr);
-    if (m_composite_pass) m_vk.destroy_render_pass(m_device, m_composite_pass, nullptr);
-    if (m_presentation_pass) m_vk.destroy_render_pass(m_device, m_presentation_pass, nullptr);
-    if (m_ui_clear_pass) m_vk.destroy_render_pass(m_device, m_ui_clear_pass, nullptr);
-    if (m_distortion_pass) m_vk.destroy_render_pass(m_device, m_distortion_pass, nullptr);
-    if (m_overlay_pass) m_vk.destroy_render_pass(m_device, m_overlay_pass, nullptr);
-    if (m_lighting_color_clear_pass) m_vk.destroy_render_pass(m_device, m_lighting_color_clear_pass, nullptr);
-    if (m_lighting_load_pass) m_vk.destroy_render_pass(m_device, m_lighting_load_pass, nullptr);
-    if (m_lighting_color_pass) m_vk.destroy_render_pass(m_device, m_lighting_color_pass, nullptr);
+    if (m_bloom_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_bloom_pass);
+    if (m_bloom_upsample_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_bloom_upsample_pass);
+    if (m_composite_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_composite_pass);
+    if (m_presentation_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_presentation_pass);
+    if (m_ui_clear_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_ui_clear_pass);
+    if (m_distortion_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_distortion_pass);
+    if (m_overlay_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_overlay_pass);
+    if (m_lighting_color_clear_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_lighting_color_clear_pass);
+    if (m_lighting_load_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_lighting_load_pass);
+    if (m_lighting_color_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_lighting_color_pass);
     for (VkImageView view : m_image_views)
         if (view) m_vk.destroy_image_view(m_device, view, nullptr);
     for (VkImageView view : m_depth_views)
@@ -4611,7 +4610,7 @@ void FrameContext::destroy_swapchain_resources()
         }
     for (VkDeviceMemory memory : m_depth_memories)
         if (memory) m_vk.free_memory(m_device, memory, nullptr);
-    if (m_render_pass) m_vk.destroy_render_pass(m_device, m_render_pass, nullptr);
+    if (m_render_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_render_pass);
     for (VkSemaphore semaphore : m_render_finished)
         if (semaphore) m_vk.destroy_semaphore(m_device, semaphore, nullptr);
     for (VkSemaphore semaphore : m_image_available)

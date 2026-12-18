@@ -12,7 +12,8 @@ class VsmPageAllocator
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots,
-        VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error);
+        VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error,
+        nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t frame_slot, uint32_t axis, uint32_t levels,
         uint32_t physical_pages, const BufferResource& needed, const BufferResource& table,
         const BufferResource& pages, const BufferResource& counters, std::string& error) const;

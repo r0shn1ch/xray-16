@@ -23,7 +23,7 @@ class DetailGroundHeightPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, VkPipelineCache cache, std::string& error)
+        uint32_t slots, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr)
     {
         if (limits.maxPushConstantsSize<sizeof(DetailGroundHeightParameters))
         { error="GPU detail heightmap push constants unavailable"; return false; }
@@ -31,7 +31,7 @@ public:
         return pass_.initialize(device,get,slots,{{0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
             {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},{2,VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}},
             sizeof(DetailGroundHeightParameters),limits.maxStorageBufferRange,limits.maxUniformBufferRange,
-            cache,detail_ground_height_shaders::Compute,sizeof(detail_ground_height_shaders::Compute),error);
+            cache,detail_ground_height_shaders::Compute,sizeof(detail_ground_height_shaders::Compute),error, {}, rhi);
     }
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& cells, const BufferResource& triangles,
         VkImageView destination, const DetailGroundHeightParameters& params, std::string& error) const

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DdsTexture.h"
+#include "src/Layers/xrRenderVK/ForwardProjection.h"
 #include "src/Layers/xrRenderVK/TextureMip.h"
 #include "src/Layers/xrRenderVK/DdsDecodeWorker.h"
 #include <gli/texture.hpp>
@@ -59,6 +60,36 @@ std::array<uint8_t, 16> solid_bc7_mode6(uint8_t red, uint8_t green, uint8_t blue
 }
 int main()
 {
+    {
+        DdsTexture first;
+        first.format = VK_FORMAT_B8G8R8A8_UNORM;
+        first.extent = {2, 1, 1};
+        first.mip_levels = 2;
+        first.pixels = {0, 0, 32, 255, 0, 0, 224, 255, 0, 0, 128, 255};
+        VkBufferImageCopy copy{};
+        copy.imageExtent = first.extent;
+        first.copies.push_back(copy);
+        copy.imageExtent.width = 1;
+        copy.bufferOffset = 8;
+        first.copies.push_back(copy);
+        DdsTexture second;
+        second.format = VK_FORMAT_R8G8B8A8_SRGB;
+        second.extent = {1, 1, 1};
+        second.pixels = {128, 64, 32, 255};
+        second.mip_levels = 1;
+        copy.bufferOffset = 0;
+        second.copies.push_back(copy);
+        DdsTexture array;
+        assert(make_forward_projection({first, second}, array));
+        assert(array.format == VK_FORMAT_R8_UNORM && array.layers == 2 && array.mip_levels == 2);
+        assert(array.copies.size() == 4 && array.copies[2].imageSubresource.baseArrayLayer == 1);
+        assert(array.pixels[0] == 32 && array.pixels[1] == 224 && array.pixels[4] == 128);
+        assert(array.pixels[8] == 55 && array.pixels[9] == 55 && array.pixels[12] == 55);
+        assert(make_forward_projection({first}, array) && array.layers == 2 && array.pixels[8] == 32);
+        first.pixels.pop_back();
+        assert(!make_forward_projection({first}, array));
+        assert(!make_forward_projection({}, array));
+    }
     {
         const auto owner = std::this_thread::get_id();
         const auto file = legacy_dds(0x40, 24, 0xff0000, 0x00ff00, 0x0000ff, 0, {0x30, 0x20, 0x10});

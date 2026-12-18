@@ -52,13 +52,14 @@ public:
 
     bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
         const FrameImagePoolDispatch& dispatch, nvrhi::vulkan::DeviceHandle nvrhi_device = {});
+    nvrhi::IDevice* nvrhi_device() const { return nvrhi_device_.Get(); }
     bool initialized() const { return device_ != VK_NULL_HANDLE; }
     bool acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error,
         ImageOwner owner = ImageOwner::Frame);
     FrameMemoryUsage usage() const;
     MemoryForecast forecast_resize(VkExtent2D scene, VkExtent2D next_scene,
         VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const;
-    // Borrowed while the image remains acquired; some native images cannot be wrapped.
+    // Borrowed while acquired. Native-only formats and image flags have no NVRHI handle.
     nvrhi::ITexture* nvrhi_texture(VkImage image) const;
     VkDeviceSize allocation_bytes(VkImage image) const
     {

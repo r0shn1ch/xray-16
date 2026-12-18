@@ -9,6 +9,7 @@ namespace xray::render::vulkan
 {
 bool GBufferTargets::bind_lighting(DeferredPass& deferred, std::string& error)
 {
+    if (depth_only_) return true;
     if (!device_ || !sampler_ || targets_.empty())
     {
         error = "G-buffer targets are not initialized";
@@ -35,6 +36,7 @@ bool GBufferTargets::bind_lighting(DeferredPass& deferred, std::string& error)
 
 void GBufferTargets::bind_sun_shadow(DeferredPass& deferred, const SunShadowTargets& shadow)
 {
+    if (depth_only_) return;
     for (uint32_t i = 0; i < targets_.size(); ++i)
     {
         deferred.bind_sun_shadow(targets_[i].lighting, shadow.view(i), shadow.sampler(), shadow.uniform(i));
@@ -43,6 +45,7 @@ void GBufferTargets::bind_sun_shadow(DeferredPass& deferred, const SunShadowTarg
 
 void GBufferTargets::bind_rain_shadow(DeferredPass& deferred, const SunShadowTargets& shadow)
 {
+    if (depth_only_) return;
     for (uint32_t i = 0; i < targets_.size(); ++i)
     {
         deferred.bind_rain_shadow(targets_[i].lighting, shadow.view(i), shadow.sampler());

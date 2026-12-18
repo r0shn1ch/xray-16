@@ -1,5 +1,6 @@
 {
   "variants": [
-    {"source":"opaque.vs","stage":"vs","output":"vk/level_bindless.vs.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1"]}
+    {"source":"opaque.vs","stage":"vs","output":"vk/level_bindless.vs.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1"]},
+    {"source":"opaque.vs","stage":"vs","output":"vk/level_bindless_tree_w.vs.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1","VK_TREE_WAVE=1"]}
   ]
 }

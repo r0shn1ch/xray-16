@@ -2,7 +2,6 @@
 #include "DeferredFrame.h"
 #include "OpaqueSecondary.h"
 #include "xrCore/Threading/ParallelFor.hpp"
-#include <cstdlib>
 #include "FrameImageGraph.h"
 #include "ShadowStability.h"
 #include "LevelVisibility.h"
@@ -20,22 +19,6 @@ namespace xray::render::vulkan
 {
 namespace
 {
-enum class OpaqueMode { Direct, Automatic, Forced };
-
-OpaqueMode read_opaque_mode()
-{
-    const char* value = std::getenv("XRAY_VK_OPAQUE_PACKETS");
-    if (value && std::strcmp(value, "1") == 0) return OpaqueMode::Forced;
-    if (value && std::strcmp(value, "0") == 0) return OpaqueMode::Direct;
-    return OpaqueMode::Automatic;
-}
-
-OpaqueMode opaque_mode()
-{
-    static const auto mode = read_opaque_mode();
-    return mode;
-}
-
 using OpaqueClock = std::chrono::steady_clock;
 double elapsed_us(OpaqueClock::time_point start)
 {
@@ -44,7 +27,7 @@ double elapsed_us(OpaqueClock::time_point start)
 
 bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTargets& targets,
     const FrameRecordingContext& frame, FrameRecordingContext& geometry,
-    const std::function<void()>& produce, bool& secondary, OpaqueCost& cost, bool forced)
+    const std::function<void()>& produce, bool& secondary, OpaqueCost& cost)
 {
     geometry = frame;
     geometry.render_pass = targets.render_pass();
@@ -63,7 +46,7 @@ bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTar
     OpaqueSecondary batch(packets, geometry);
     for (const auto& packet : packets)
         if (packet.draws()) cost.packet(packet.command_count());
-    const auto count = TaskScheduler && (forced || cost.jobs > 1) ? batch.prepare() : 0u;
+    const auto count = TaskScheduler && cost.jobs > 1 ? batch.prepare() : 0u;
     if (count)
     {
         auto& task = xr_parallel_for(TaskRange<uint32_t>(0, count, 1), false, [&batch](const TaskRange<uint32_t>& range) {
@@ -84,12 +67,6 @@ bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTar
     else
         for (const auto& packet : packets) packet.replay(frame.command_buffer);
     cost.assembly = elapsed_us(assembly);
-    if (forced && vulkan_diagnostic_sample(Device.dwFrame))
-    {
-        Msg("[renderer-vulkan] opaque.secondary jobs=%u executed=%d", count, int(secondary));
-        for (const auto& packet : packets)
-            Msg("[renderer-vulkan] opaque.packet order=%u draws=%u", packet.order(), packet.draws());
-    }
     return true;
 }
 
@@ -135,7 +112,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         }
         compute_frame.mark_checkpoint(SampledPass::PreGeometryParticles, 1);
     }
-    if (context.render_world_ && context.light_grid_)
+    if (context.render_world_ && context.light_grid_ && !context.targets_->depth_only())
     {
         compute_frame.mark_checkpoint(SampledPass::LightGridPrepare, 0);
         context.light_grid_(compute_frame, context.light_grid_data_);
@@ -209,30 +186,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         if (context.visibility_)
             context.visibility_(frame, *context.level_, camera_mvp, context.visibility_data_);
     }
-    const auto has_local_shadow_inputs = [&context] {
-        return context.local_shadows_ && context.render_world_ && context.local_lights_ &&
-            !context.local_lights_->empty();
-    };
-    LocalShadowTargets::FaceMasks dynamic_shadow_faces{};
-    const auto prepare_local_shadow_lights = [&context, &has_local_shadow_inputs, &dynamic_shadow_faces](uint32_t image) {
-        if (!has_local_shadow_inputs())
-            return true;
-        std::string error;
-        if (!context.local_shadows_->reserve_lights(image, context.local_lights_->size(), error))
-        {
-            Msg("! [renderer-vulkan] local light storage: %s", error.c_str());
-            return false;
-        }
-        for (uint32_t i = 0; i < context.local_lights_->size(); ++i)
-        {
-            if (!context.local_shadows_->write_light(image, i, (*context.local_lights_)[i], dynamic_shadow_faces, error))
-            {
-                Msg("! [renderer-vulkan] local light uniform write failed: %s", error.c_str());
-                return false;
-            }
-        }
-        return true;
-    };
+    auto& dynamic_shadow_faces = context.dynamic_shadow_faces_;
+    dynamic_shadow_faces = {};
     std::optional<VkRect2D> caster_scissor;
     if (receiver_projection && !frame.viewport_offset.x && !frame.viewport_offset.y)
     {
@@ -329,8 +284,15 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     };
     // The local atlas for static geometry is reused across frames. Draw the
     // dynamic faces into a separate cleared attachment on the graphics queue.
-    if (context.recorded_ &&
-        (update_sun_map || update_rain_map || has_local_shadow_inputs()))
+    // Unshadowed draws may bind both atlases, so initialize their layouts
+    // once. Subsequent light-only frames can reuse the read-only images.
+    const bool local_shadow_graph = context.local_shadows_ && context.render_world_ && context.local_lights_ &&
+        (context.targets_->depth_only() || !context.local_lights_->empty()) &&
+        (!context.local_shadows_->layers_initialized(frame.image_index) ||
+            !context.local_shadows_->cache_layers_initialized() ||
+            std::any_of(context.local_lights_->begin(), context.local_lights_->end(),
+                [](const LocalLightUniform& light) { return light.shadow_params[2] > .5f; }));
+    if (context.recorded_ && (update_sun_map || update_rain_map || local_shadow_graph))
     {
         FrameImageGraph graph(FrameSubmissionGraph::Queue::Graphics);
         const VkImageSubresourceRange shadow_range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
@@ -338,7 +300,6 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         FrameImageGraph::Resource rain_shadow{};
         FrameImageGraph::Resource local_current_array{};
         FrameImageGraph::Resource local_cache_array{};
-        const bool local_shadow_graph = has_local_shadow_inputs();
         const VkImageSubresourceRange local_shadow_range{
             local_shadow_graph ? context.local_shadows_->image_aspects() : VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT),
             0, 1, 0, 1};
@@ -720,8 +681,6 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         if (context.render_world_ && context.recorded_)
             frame.mark_pass(SampledPass::ShadowMaps, 1);
     }
-    if (context.recorded_ && !prepare_local_shadow_lights(frame.image_index))
-        context.recorded_ = false;
     float transform[16];
     std::memcpy(transform, context.mvp_, sizeof(transform));
     FrameImageGraph geometry_graph(FrameSubmissionGraph::Queue::Graphics);
@@ -751,7 +710,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             geometry_states.register_image(image, range, ImageUse::Undefined, geometry_error);
     }
     GBufferScenePlan plan{};
-    if (frame.prepass_color_view && context.render_world_ && context.water_ &&
+    if (!context.targets_->depth_only() && frame.prepass_color_view && context.render_world_ && context.water_ &&
         !context.visibility_gbuffer_ && !frame.submission_graph && !frame.pass_begin_probe)
     {
         using Reads = GBufferReads;
@@ -828,7 +787,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                         geometry_frame.mark_pass(SampledPass::GBufferLevel, 1);
                     }
                 }
-                if (context.visibility_gbuffer_)
+                if (context.visibility_gbuffer_ && !targets->depth_only())
                 {
                     geometry_frame.mark_pass(SampledPass::GBufferVisibilityResolve, 0);
                     record_packet([&] { context.visibility_gbuffer_(geometry_frame, context.visibility_data_); });
@@ -841,19 +800,17 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                     geometry_frame.mark_pass(SampledPass::GBufferModels, 1);
                 }
             };
-            const auto mode = opaque_mode();
             auto& policy = context.pass_->opaque_policy_;
-            const bool eligible = !combined && draw_world && !frame.pass_begin_probe &&
-                !frame.gbuffer_query_started && frame.opaque_pools && TaskScheduler && mode != OpaqueMode::Direct;
-            const bool automatic = eligible && mode == OpaqueMode::Automatic;
-            const bool attempt = eligible && (!automatic ||
-                policy.choose(context.level_->revision(), TaskScheduler->GetWorkersCount()));
+            const bool automatic = !combined && draw_world && !frame.pass_begin_probe &&
+                !frame.gbuffer_query_started && frame.opaque_pools && TaskScheduler;
+            const bool attempt = automatic &&
+                policy.choose(context.level_->revision(), TaskScheduler->GetWorkersCount());
             OpaqueCost cost{};
             const auto recording_start = automatic ? OpaqueClock::now() : OpaqueClock::time_point{};
             if (attempt)
             {
                 if (!record_opaque_packets(*context.pass_, context.pass_->vk_, *targets,
-                        recording_frame, geometry_frame, produce_geometry, secondary, cost, !automatic))
+                        recording_frame, geometry_frame, produce_geometry, secondary, cost))
                 {
                     pass_error = "G-buffer packet render pass could not begin";
                     return false;
@@ -872,14 +829,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             {
                 cost.total = elapsed_us(recording_start);
                 const auto draws = context.pass_->draw_calls() - first_draw;
-                const bool calibrated = policy.calibrated();
                 policy.observe(draws, attempt, secondary, cost);
-                if ((!calibrated && policy.calibrated()) || vulkan_diagnostic_sample(Device.dwFrame))
-                    Msg("[renderer-vulkan] opaque.auto draws=%u attempted=%d secondary=%d jobs=%u "
-                        "commands=%llu largest=%llu total-us=%.2f wait-us=%.2f assembly-us=%.2f calibrated=%d",
-                        draws, int(attempt), int(secondary), cost.jobs,
-                        static_cast<unsigned long long>(cost.commands), static_cast<unsigned long long>(cost.largest),
-                        cost.total, cost.wait, cost.assembly, int(policy.calibrated()));
             }
             if (frame.pass_begin_probe)
             {
@@ -1053,6 +1003,13 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         }
         else
             context.recorded_ &= context.vsm_(geometry_consumers, context.vsm_data_);
+    }
+    // Direct light uploads consume the completed shadow selection and optional screen visibility.
+    if (context.recorded_ && context.render_world_ && context.light_grid_ && context.targets_->depth_only())
+    {
+        frame.mark_checkpoint(SampledPass::LightGridPrepare, 0);
+        context.light_grid_(frame, context.light_grid_data_);
+        frame.mark_checkpoint(SampledPass::LightGridPrepare, 1);
     }
 }
 
@@ -1269,20 +1226,42 @@ void DeferredFrame::lighting(const FrameRecordingContext &frame, void *user_data
         frame.probe_mode(PassBeginProbeMode::LightingNoCombine) && frame.pass_begin_probe->lighting_color_clear;
     if (clear_only)
         return;
+    frame.forward_points_written = false;
     // Local lights and forward overlays still consume the loaded scene color.
     if (context.render_world_ && !omit_combine && !frame.prepass_color_written)
     {
         constexpr auto sampled_pass = FrameRecordingContext::SampledPass::LightingCombine;
         frame.mark_pass(sampled_pass, 0);
         context.recorded_ &= context.pass_->record_lighting(frame,
-            context.targets_->multisampled_lighting_set(frame.image_index), context.light_,
+            context.targets_->depth_only() ? VK_NULL_HANDLE : context.targets_->multisampled_lighting_set(frame.image_index), context.light_,
             context.weather_set_, context.weather_set_ ? &context.weather_ : nullptr,
             context.shadow_uniform_.options[1] <= .5f);
+        if (context.targets_->depth_only() && context.recorded_ &&
+            !frame.probe_mode(PassBeginProbeMode::GBufferClearOnly))
+        {
+            // Reuse visibility, skinning, detail culling and material selection
+            // from the prepass. Each timestamp query may only be written once.
+            auto color = frame;
+            color.pass_timestamps = {};
+            context.pass_->invalidate_geometry_cache();
+            if (context.level_visuals_)
+                context.level_visuals_(color, context.level_data_);
+            else
+            {
+                float transform[16];
+                std::memcpy(transform, context.mvp_, sizeof(transform));
+                context.recorded_ &= context.level_->record(color, *context.pass_, transform,
+                    GeometryPhase::OpaqueAndAlphaTest);
+            }
+            if (context.models_ && !frame.probe_mode(PassBeginProbeMode::GBufferNoModels))
+                context.models_(color, context.models_data_);
+            context.pass_->invalidate_geometry_cache();
+        }
         frame.mark_pass(sampled_pass, 1);
     }
     if (context.render_world_ && context.local_lighting_ && context.shadow_uniform_.options[1] < 2.5f &&
         !frame.probe_mode(PassBeginProbeMode::LightingNoLocal))
-        context.local_lighting_(frame, context.local_data_);
+        context.local_lighting_(frame, context.dynamic_shadow_faces_, context.local_data_);
     if (!context.water_)
         overlay(frame, user_data);
 }
@@ -1336,7 +1315,7 @@ bool DeferredFrame::lighting_inputs(uint32_t image_index, const FrameSampledImag
             ImageUse::DepthStencilReadOnly}, error))
         return false;
     if (context.render_world_ && context.local_shadows_ && context.local_lights_ &&
-        !context.local_lights_->empty())
+        (context.targets_->depth_only() || !context.local_lights_->empty()))
     {
         const VkImageSubresourceRange local_range{context.local_shadows_->image_aspects(),
             0, 1, 0, 1};
@@ -1479,7 +1458,7 @@ bool DeferredFrame::render(FrameContext &frame, GBufferTargets &targets, const G
                            FrameReadbackRecorder readback, void *readback_data, FrameRecorder compositor,
                            void *compositor_data, SunShadowTargets *shadows, const SunShadowUniform *shadow_uniform,
                            LocalShadowTargets *local_shadows, const std::vector<LocalLightUniform> *local_lights,
-                           FrameRecorder local_lighting, void *local_data, WaterTargets *water,
+                           LocalLightRecorder local_lighting, void *local_data, WaterTargets *water,
                            SunShadowTargets *rain_shadows, const WaterSceneUniform *water_uniform,
                            FrameInterpassRecorder final_capture,
                            void *final_capture_data, FrameRecorder final_overlay, void *final_overlay_data,
@@ -1528,7 +1507,7 @@ bool DeferredFrame::render(FrameContext &frame, GBufferTargets &targets, const G
     const VkClearColorValue clear{{0, 0, 0, 1}};
     const bool refract_world = distortion_ && water_ && render_world_;
     const bool request_async_compute = render_world && (compute_ ||
-        (light_grid_ && (ray_ || vsm_ || !frame.prefer_inline_spatial_compute())));
+        (light_grid_ && !targets_->depth_only() && (ray_ || vsm_ || !frame.prefer_inline_spatial_compute())));
     const auto capture_scene = water_ ? capture : nullptr;
     const bool rendered = frame.render_frame(clear, status, error, lighting, this, readback, readback_data,
                             geometry, this, clear_target,
@@ -1543,7 +1522,7 @@ bool DeferredFrame::render(FrameContext &frame, GBufferTargets &targets, const G
                             display_capture, display_capture_data, display_grade, display_grade_data,
                             request_async_compute,
                             DeferredFrame::validate_recording, this, DeferredFrame::lighting_inputs, this,
-                            render_world_ && water_ && skip_unused_lighting_depth_io);
+                            !targets_->depth_only() && render_world_ && water_ && skip_unused_lighting_depth_io);
     if (!rendered || !recorded_)
     {
         targets.invalidate_sampled_depth();

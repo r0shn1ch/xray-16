@@ -1,6 +1,8 @@
 #pragma once
+#include "FrameBindings.h"
 
 #include "GBufferReads.h"
+#include "NvrhiCommands.h"
 #include "ScenePass.h"
 #include "SunShadowTargets.h"
 #include <vulkan/vulkan.h>
@@ -61,24 +63,24 @@ struct GBufferInput
     }
 
     static bool record(const ScenePassDispatch& vk, PFN_vkCmdNextSubpass next, VkCommandBuffer command,
-        VkExtent2D extent, VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet inputs,
+        VkExtent2D extent, VkPipeline pipeline, VkPipelineLayout layout, FrameBinding inputs,
         VkDescriptorSet weather, const void* constants, uint32_t bytes)
     {
-        if (!next || !command || !extent.width || !extent.height || !pipeline || !layout || !inputs ||
+        if (!next || !command || !extent.width || !extent.height || !pipeline || !layout || !inputs.set ||
             !constants || !bytes || !vk.cmd_bind_pipeline || !vk.cmd_set_viewport || !vk.cmd_set_scissor ||
             !vk.cmd_bind_descriptor_sets || !vk.cmd_push_constants || !vk.cmd_draw)
             return false;
-        next(command, VK_SUBPASS_CONTENTS_INLINE);
+        rhi_commands::nextSubpass(next, command, VK_SUBPASS_CONTENTS_INLINE);
         const VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
         const VkRect2D rect{{0, 0}, extent};
-        vk.cmd_set_viewport(command, 0, 1, &viewport);
-        vk.cmd_set_scissor(command, 0, 1, &rect);
-        vk.cmd_bind_pipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        const VkDescriptorSet sets[]{inputs, weather};
-        vk.cmd_bind_descriptor_sets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, weather ? 2 : 1,
-            sets, 0, nullptr);
-        vk.cmd_push_constants(command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes, constants);
-        vk.cmd_draw(command, 3, 1, 0, 0);
+        rhi_commands::rasterRegion(vk.cmd_set_viewport, vk.cmd_set_scissor, command, &viewport, &rect);
+        rhi_commands::pipeline(vk.cmd_bind_pipeline, command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline, vk.deferred_pipelines.get());
+        const VkDescriptorSet sets[]{inputs.set, weather};
+        nvrhi::IBindingSet* owners[]{inputs.owner, nullptr};
+        rhi_commands::sets(vk.cmd_bind_descriptor_sets, command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, weather ? 2 : 1,
+            sets, 0, nullptr, owners);
+        rhi_commands::constantRange(vk.cmd_push_constants, command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes, constants);
+        rhi_commands::draw(vk.cmd_draw, command, 3, 1, 0, 0);
         return true;
     }
 

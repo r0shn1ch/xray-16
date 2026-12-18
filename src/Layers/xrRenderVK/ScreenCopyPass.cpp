@@ -1,4 +1,6 @@
 #include "ScreenCopyPass.h"
+#include "NvrhiCommands.h"
+#include "NvrhiDeferred.h"
 
 namespace xray::render::vulkan
 {
@@ -11,7 +13,7 @@ void ScreenCopyPass::set_hdr_calibration(float paper_white, float peak, float bl
 }
 namespace
 {
-bool complete(const ScreenCopyDispatch& vk)
+bool screen_copy_complete(const ScreenCopyDispatch& vk)
 {
     return vk.create_descriptor_set_layout && vk.destroy_descriptor_set_layout && vk.create_descriptor_pool &&
         vk.destroy_descriptor_pool && vk.allocate_descriptor_sets && vk.update_descriptor_sets &&
@@ -57,12 +59,61 @@ bool load_screen_copy_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_devi
     XRAY_LOAD_DEVICE(cmd_push_constants, "vkCmdPushConstants");
 #undef XRAY_LOAD_DEVICE
 
-    if (!complete(dispatch))
+    if (!screen_copy_complete(dispatch))
     {
         dispatch = {};
         error = "required Vulkan screen-copy procedures are unavailable";
         return false;
     }
+    error.clear();
+    return true;
+}
+
+struct ScreenCopyPage
+{
+    VkDevice device{};
+    nvrhi::IDevice* rhi{};
+    FrameBindings sets;
+    static constexpr VkDescriptorSetLayoutBinding bindings[] = {
+        {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {2, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {3, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
+    };
+
+    void write(const ScenePassDispatch& api, FrameBinding slot, uint32_t first,
+        std::initializer_list<VkDescriptorImageInfo> images)
+    {
+        sets.writeImages(api, slot, first, images, bindings);
+    }
+    size_t next{};
+};
+
+size_t ScreenCopyDispatch::remaining() const
+{
+    return page ? page->sets.size() - page->next : 0;
+}
+
+bool ScreenCopyDispatch::reserve(VkDevice device, uint32_t count, std::string& error)
+{
+    VkDescriptorSetLayoutCreateInfo descriptor_layout_info{};
+    descriptor_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    descriptor_layout_info.bindingCount = std::size(ScreenCopyPage::bindings);
+    descriptor_layout_info.pBindings = ScreenCopyPage::bindings;
+    auto allocation = std::make_shared<ScreenCopyPage>();
+    allocation->device = device;
+    allocation->rhi = rhi_commands::deferredDevice(*this);
+    if (!allocation->sets.initialize(allocation->rhi, device, nullptr, descriptor_layout_info, count, 0, this))
+    {
+        error = "screen-copy descriptor allocation failed";
+        return false;
+    }
+    page = std::move(allocation);
     error.clear();
     return true;
 }
@@ -78,7 +129,7 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
 {
     destroy();
     if (!device || !render_pass || !source_view || !sampler || !vertex_shader || !fragment_shader ||
-        !complete(dispatch))
+        !screen_copy_complete(dispatch))
     {
         error = "Vulkan screen-copy pass requires shaders, a source image, a render pass and procedures";
         return false;
@@ -89,109 +140,39 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
     m_vk = dispatch;
     m_source_view = source_view;
 
-    const VkDescriptorSetLayoutBinding bindings[] = {
-        {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {2, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {3, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
-            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-        {7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
-    };
-    VkDescriptorSetLayoutCreateInfo descriptor_layout_info{};
-    descriptor_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    descriptor_layout_info.bindingCount = static_cast<uint32_t>(sizeof(bindings) / sizeof(bindings[0]));
-    descriptor_layout_info.pBindings = bindings;
-    if (m_vk.create_descriptor_set_layout(m_device, &descriptor_layout_info, nullptr,
-            &m_descriptor_layout) != VK_SUCCESS)
+    auto allocation = dispatch;
+    if (!allocation.remaining() && !allocation.reserve(device, 1, error))
     {
-        error = "vkCreateDescriptorSetLayout failed for screen-copy pass";
         destroy();
         return false;
     }
-
-    const VkDescriptorPoolSize pool_sizes[] = {
-        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 5},
-        {VK_DESCRIPTOR_TYPE_SAMPLER, 1},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2}
-    };
-    VkDescriptorPoolCreateInfo pool_info{};
-    pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool_info.maxSets = 1;
-    pool_info.poolSizeCount = static_cast<uint32_t>(sizeof(pool_sizes) / sizeof(pool_sizes[0]));
-    pool_info.pPoolSizes = pool_sizes;
-    if (m_vk.create_descriptor_pool(m_device, &pool_info, nullptr, &m_descriptor_pool) != VK_SUCCESS)
+    m_page = allocation.page;
+    if (m_page->device != device || m_page->rhi != rhi_commands::deferredDevice(dispatch))
     {
-        error = "vkCreateDescriptorPool failed for screen-copy pass";
+        error = "screen-copy descriptor page belongs to a different device";
         destroy();
         return false;
     }
+    const auto binding = m_page->sets.binding(m_page->next++);
+    m_descriptor_set = binding.set;
+    m_owner = binding.owner;
+    const auto descriptor_layout = m_page->sets.pipelineLayoutBinding();
 
-    VkDescriptorSetAllocateInfo set_info{};
-    set_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    set_info.descriptorPool = m_descriptor_pool;
-    set_info.descriptorSetCount = 1;
-    set_info.pSetLayouts = &m_descriptor_layout;
-    if (m_vk.allocate_descriptor_sets(m_device, &set_info, &m_descriptor_set) != VK_SUCCESS)
-    {
-        error = "vkAllocateDescriptorSets failed for screen-copy pass";
-        destroy();
-        return false;
-    }
-
-    VkDescriptorImageInfo image_info{};
-    image_info.imageView = source_view;
-    image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkDescriptorImageInfo sampler_info{};
-    sampler_info.sampler = sampler;
-    VkWriteDescriptorSet writes[8]{};
-    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[0].dstSet = m_descriptor_set;
-    writes[0].dstBinding = 0;
-    writes[0].descriptorCount = 1;
-    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    writes[0].pImageInfo = &image_info;
-    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[1].dstSet = m_descriptor_set;
-    writes[1].dstBinding = 1;
-    writes[1].descriptorCount = 1;
-    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-    writes[1].pImageInfo = &sampler_info;
-    for (uint32_t i = 2; i != 5; ++i)
-    {
-        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[i].dstSet = m_descriptor_set;
-        writes[i].dstBinding = i;
-        writes[i].descriptorCount = 1;
-        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        writes[i].pImageInfo = &image_info;
-    }
-    VkDescriptorImageInfo exposure_info = image_info;
-    exposure_info.sampler = sampler;
-    writes[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[5].dstSet = m_descriptor_set;
-    writes[5].dstBinding = 5;
-    writes[5].descriptorCount = 1;
-    writes[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    writes[5].pImageInfo = &exposure_info;
-    writes[6] = writes[5];
-    writes[6].dstBinding = 6;
-    writes[7] = writes[0];
-    writes[7].dstBinding = 7;
-    m_vk.update_descriptor_sets(m_device, static_cast<uint32_t>(sizeof(writes) / sizeof(writes[0])), writes,
-        0, nullptr);
+    const VkDescriptorImageInfo source{VK_NULL_HANDLE, source_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const VkDescriptorImageInfo combined{sampler, source_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    m_page->write(m_vk, binding, 0, {source, {sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+        source, source, source, combined, combined, source});
 
     VkPipelineLayoutCreateInfo pipeline_layout_info{};
     pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pipeline_layout_info.setLayoutCount = 1;
-    pipeline_layout_info.pSetLayouts = &m_descriptor_layout;
+    pipeline_layout_info.pSetLayouts = &descriptor_layout;
     const VkPushConstantRange constants{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(PostProcessConstants)};
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges = &constants;
-    if (m_vk.create_pipeline_layout(m_device, &pipeline_layout_info, nullptr, &m_pipeline_layout) != VK_SUCCESS)
+    if (rhi_commands::createLayout(m_vk, m_device, pipeline_layout_info, &m_pipeline_layout,
+            m_page->sets.ownedLayout()) != VK_SUCCESS)
     {
         error = "vkCreatePipelineLayout failed for screen-copy pass";
         destroy();
@@ -259,14 +240,15 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
     pipeline_info.pInputAssemblyState = &input_assembly;
     pipeline_info.pViewportState = &viewport_state;
     pipeline_info.pRasterizationState = &rasterization;
+    const VkPipelineDepthStencilStateCreateInfo no_depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    pipeline_info.pDepthStencilState = &no_depth;
     pipeline_info.pMultisampleState = &multisample;
     pipeline_info.pColorBlendState = &color_blend;
     pipeline_info.pDynamicState = &dynamic_state;
     pipeline_info.layout = m_pipeline_layout;
     pipeline_info.renderPass = render_pass;
     pipeline_info.subpass = 0;
-    if (m_vk.create_graphics_pipelines(m_device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
-            &m_pipeline) != VK_SUCCESS)
+    if (rhi_commands::createDeferred(m_vk, m_device, pipeline_info, m_pipeline) != VK_SUCCESS)
     {
         error = "vkCreateGraphicsPipelines failed for screen-copy pass";
         destroy();
@@ -278,8 +260,7 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
         const VkSpecializationMapEntry map{0, 0, sizeof(full_reconstruction)};
         const VkSpecializationInfo info{1, &map, sizeof(full_reconstruction), &full_reconstruction};
         stages[1].pSpecializationInfo = &info;
-        if (m_vk.create_graphics_pipelines(m_device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr,
-                &m_bilinear_pipeline) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_vk, m_device, pipeline_info, m_bilinear_pipeline) != VK_SUCCESS)
         {
             error = "vkCreateGraphicsPipelines failed for bilinear screen-copy pass";
             destroy();
@@ -291,10 +272,10 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
             const VkBool32 constants[]{reconstruct, VK_FALSE};
             const VkSpecializationInfo info{2, lean_map, sizeof(constants), constants};
             stages[1].pSpecializationInfo = &info;
-            if (m_vk.create_graphics_pipelines(m_device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &target) != VK_SUCCESS)
+            if (rhi_commands::createDeferred(m_vk, m_device, pipeline_info, target) != VK_SUCCESS)
             {
                 if (target)
-                    m_vk.destroy_pipeline(m_device, target, nullptr);
+                    rhi_commands::destroyPipeline(m_vk, m_device, target);
                 target = VK_NULL_HANDLE;
             }
         };
@@ -309,21 +290,15 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
 bool ScreenCopyPass::set_source_view(VkImageView source)
 {
     if (!m_descriptor_set || !source || source == m_source_view) return false;
-    const VkDescriptorImageInfo image{VK_NULL_HANDLE, source, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = m_descriptor_set;
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    write.pImageInfo = &image;
-    m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
+    m_page->write(m_vk, {m_descriptor_set, m_owner}, 0,
+        {{VK_NULL_HANDLE, source, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}});
     m_source_view = source;
     return true;
 }
 
 void ScreenCopyPass::set_color_maps(VkImageView first, VkImageView second)
 {
-    if (!m_descriptor_set || !m_vk.update_descriptor_sets) return;
+    if (!m_descriptor_set) return;
     VkDescriptorImageInfo images[2]{};
     images[0].imageView = first ? first : m_source_view;
     images[1].imageView = second ? second : m_source_view;
@@ -331,72 +306,35 @@ void ScreenCopyPass::set_color_maps(VkImageView first, VkImageView second)
     // transitioned to SHADER_READ_ONLY_OPTIMAL by the frame context.
     images[0].imageLayout = first ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     images[1].imageLayout = second ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet writes[2]{};
-    for (uint32_t i = 0; i < 2; ++i)
-    {
-        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[i].dstSet = m_descriptor_set;
-        writes[i].dstBinding = i + 2;
-        writes[i].descriptorCount = 1;
-        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        writes[i].pImageInfo = &images[i];
-    }
-    m_vk.update_descriptor_sets(m_device, 2, writes, 0, nullptr);
+    m_page->write(m_vk, {m_descriptor_set, m_owner}, 2, {images[0], images[1]});
 }
 
 void ScreenCopyPass::set_bloom_view(VkImageView bloom)
 {
-    if (!m_descriptor_set || !m_vk.update_descriptor_sets) return;
-    VkDescriptorImageInfo image{};
-    image.imageView = bloom ? bloom : m_source_view;
-    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet write{};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet = m_descriptor_set;
-    write.dstBinding = 4;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    write.pImageInfo = &image;
-    m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
+    if (!m_descriptor_set) return;
+    m_page->write(m_vk, {m_descriptor_set, m_owner}, 4,
+        {{VK_NULL_HANDLE, bloom ? bloom : m_source_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}});
 }
 
 void ScreenCopyPass::set_exposure_view(VkImageView exposure, VkSampler sampler)
 {
-    if (!m_descriptor_set || !m_vk.update_descriptor_sets || !exposure || !sampler) return;
-    const VkDescriptorImageInfo image{sampler, exposure, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = m_descriptor_set;
-    write.dstBinding = 5;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &image;
-    m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
+    if (!m_descriptor_set || !exposure || !sampler) return;
+    m_page->write(m_vk, {m_descriptor_set, m_owner}, 5,
+        {{sampler, exposure, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}});
 }
 
 void ScreenCopyPass::set_depth_view(VkImageView depth, VkSampler sampler)
 {
-    if (!m_descriptor_set || !m_vk.update_descriptor_sets || !depth || !sampler) return;
-    const VkDescriptorImageInfo image{sampler, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = m_descriptor_set;
-    write.dstBinding = 6;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &image;
-    m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
+    if (!m_descriptor_set || !depth || !sampler) return;
+    m_page->write(m_vk, {m_descriptor_set, m_owner}, 6,
+        {{sampler, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}});
 }
 
 void ScreenCopyPass::set_motion_view(VkImageView motion)
 {
-    if (!m_descriptor_set || !m_vk.update_descriptor_sets || !motion) return;
-    const VkDescriptorImageInfo image{VK_NULL_HANDLE, motion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = m_descriptor_set;
-    write.dstBinding = 7;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    write.pImageInfo = &image;
-    m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
+    if (!m_descriptor_set || !motion) return;
+    m_page->write(m_vk, {m_descriptor_set, m_owner}, 7,
+        {{VK_NULL_HANDLE, motion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}});
 }
 
 bool ScreenCopyPass::record(const FrameRecordingContext& frame, bool allow_lean) const
@@ -418,17 +356,16 @@ bool ScreenCopyPass::record(const FrameRecordingContext& frame, bool allow_lean)
     const bool lean = allow_lean && lean_pipeline && skip_motion && m_constants.add[3] <= 0.f &&
         m_constants.effect[0] <= 0.f && m_constants.color_map[0] <= 0.f && m_constants.noise[0] <= 0.f;
     const VkPipeline pipeline = lean ? lean_pipeline : (bilinear ? m_bilinear_pipeline : m_pipeline);
-    m_vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        pipeline);
-    m_vk.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline_layout,
-        0, 1, &m_descriptor_set, 0, nullptr);
+    rhi_commands::pipeline(m_vk.cmd_bind_pipeline, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipeline, m_vk.deferred_pipelines.get());
+    rhi_commands::sets(m_vk.cmd_bind_descriptor_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline_layout,
+        0, 1, &m_descriptor_set, 0, nullptr, &m_owner);
     if (m_vk.cmd_push_constants)
-        m_vk.cmd_push_constants(frame.command_buffer, m_pipeline_layout,
+        rhi_commands::constantRange(m_vk.cmd_push_constants, frame.command_buffer, m_pipeline_layout,
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             0, sizeof(m_constants), &m_constants);
-    m_vk.cmd_set_viewport(frame.command_buffer, 0, 1, &viewport);
-    m_vk.cmd_set_scissor(frame.command_buffer, 0, 1, &scissor);
-    m_vk.cmd_draw(frame.command_buffer, 3, 1, 0, 0);
+    rhi_commands::rasterRegion(m_vk.cmd_set_viewport, m_vk.cmd_set_scissor, frame.command_buffer, &viewport, &scissor);
+    rhi_commands::draw(m_vk.cmd_draw, frame.command_buffer, 3, 1, 0, 0);
     return lean;
 }
 
@@ -441,19 +378,17 @@ void ScreenCopyPass::record_callback(const FrameRecordingContext& frame, void* u
 void ScreenCopyPass::destroy()
 {
     if (m_device && m_pipeline && m_vk.destroy_pipeline)
-        m_vk.destroy_pipeline(m_device, m_pipeline, nullptr);
+        rhi_commands::destroyPipeline(m_vk, m_device, m_pipeline);
     if (m_device && m_bilinear_pipeline && m_vk.destroy_pipeline)
-        m_vk.destroy_pipeline(m_device, m_bilinear_pipeline, nullptr);
+        rhi_commands::destroyPipeline(m_vk, m_device, m_bilinear_pipeline);
     if (m_device && m_lean_pipeline && m_vk.destroy_pipeline)
-        m_vk.destroy_pipeline(m_device, m_lean_pipeline, nullptr);
+        rhi_commands::destroyPipeline(m_vk, m_device, m_lean_pipeline);
     if (m_device && m_lean_bilinear_pipeline && m_vk.destroy_pipeline)
-        m_vk.destroy_pipeline(m_device, m_lean_bilinear_pipeline, nullptr);
+        rhi_commands::destroyPipeline(m_vk, m_device, m_lean_bilinear_pipeline);
     if (m_device && m_pipeline_layout && m_vk.destroy_pipeline_layout)
-        m_vk.destroy_pipeline_layout(m_device, m_pipeline_layout, nullptr);
-    if (m_device && m_descriptor_pool && m_vk.destroy_descriptor_pool)
-        m_vk.destroy_descriptor_pool(m_device, m_descriptor_pool, nullptr);
-    if (m_device && m_descriptor_layout && m_vk.destroy_descriptor_set_layout)
-        m_vk.destroy_descriptor_set_layout(m_device, m_descriptor_layout, nullptr);
+        rhi_commands::destroyLayout(m_vk, m_device, m_pipeline_layout);
+    m_owner = nullptr;
+    m_page.reset();
     m_device = VK_NULL_HANDLE;
     m_render_pass = VK_NULL_HANDLE;
     m_vk = {};
@@ -462,9 +397,7 @@ void ScreenCopyPass::destroy()
     m_lean_pipeline = VK_NULL_HANDLE;
     m_lean_bilinear_pipeline = VK_NULL_HANDLE;
     m_pipeline_layout = VK_NULL_HANDLE;
-    m_descriptor_pool = VK_NULL_HANDLE;
     m_descriptor_set = VK_NULL_HANDLE;
-    m_descriptor_layout = VK_NULL_HANDLE;
     m_source_view = VK_NULL_HANDLE;
 }
 }

@@ -2,11 +2,10 @@
 #include <cmath>
 
 #include <algorithm>
-#include <cstring>
-#include <exception>
 #include <utility>
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
+#include "NvrhiFrameTexture.h"
 namespace
 {
 nvrhi::Format to_nvrhi_format(VkFormat format)
@@ -19,7 +18,6 @@ nvrhi::Format to_nvrhi_format(VkFormat format)
     }
     return nvrhi::Format::UNKNOWN;
 }
-
 }
 #endif
 
@@ -100,7 +98,7 @@ FrameMemoryUsage FrameImagePool::usage() const
 {
     if (!usage_dirty_) return usage_;
     usage_ = {};
-    // Native allocation is the owner, including when NVRHI wraps its image.
+    // Count each allocation once, regardless of which backend owns it.
     for (const auto& entry : entries_)
     {
         if (!entry.in_use) usage_.idle_images += entry.allocation;
@@ -174,77 +172,72 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
         return true;
     }
 
-    VkImage created{};
-    if (vk_.create_image(device_, &info, nullptr, &created) != VK_SUCCESS)
-    {
-        error = "frame image pool could not create image";
-        return false;
-    }
     VkMemoryRequirements requirements{};
-    vk_.get_requirements(device_, created, &requirements);
-    uint32_t regular = UINT32_MAX, lazy = UINT32_MAX;
-    for (uint32_t i = 0; i < memory_.memoryTypeCount; ++i)
-    {
-        const auto flags = memory_.memoryTypes[i].propertyFlags;
-        if (!(requirements.memoryTypeBits & (1u << i)) || !(flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ||
-            (flags & VK_MEMORY_PROPERTY_PROTECTED_BIT))
-            continue;
-        if (flags & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT)
-        {
-            if ((info.usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT) && lazy == UINT32_MAX)
-                lazy = i;
-        }
-        else if (regular == UINT32_MAX)
-            regular = i;
-    }
-    if (regular == UINT32_MAX && lazy == UINT32_MAX)
-    {
-        vk_.destroy_image(device_, created, nullptr);
-        error = "frame image pool has no device-local memory type";
-        return false;
-    }
     VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    allocation.allocationSize = requirements.size;
-    allocation.memoryTypeIndex = lazy != UINT32_MAX ? lazy : regular;
+    const auto allocate = [&](VkImage created, const VkAllocationCallbacks* callbacks, VkDeviceMemory& memory) {
+        vk_.get_requirements(device_, created, &requirements);
+        uint32_t regular = UINT32_MAX, lazy = UINT32_MAX;
+        for (uint32_t i = 0; i < memory_.memoryTypeCount; ++i)
+        {
+            const auto flags = memory_.memoryTypes[i].propertyFlags;
+            if (!(requirements.memoryTypeBits & (1u << i)) || !(flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ||
+                (flags & VK_MEMORY_PROPERTY_PROTECTED_BIT))
+                continue;
+            if (flags & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT)
+            {
+                if ((info.usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT) && lazy == UINT32_MAX)
+                    lazy = i;
+            }
+            else if (regular == UINT32_MAX)
+                regular = i;
+        }
+        if (regular == UINT32_MAX && lazy == UINT32_MAX)
+        {
+            error = "frame image pool has no device-local memory type";
+            return false;
+        }
+        allocation.allocationSize = requirements.size;
+        allocation.memoryTypeIndex = lazy != UINT32_MAX ? lazy : regular;
+        VkResult allocated = vk_.allocate_memory(device_, &allocation, callbacks, &memory);
+        if (allocated == VK_ERROR_OUT_OF_DEVICE_MEMORY && lazy != UINT32_MAX && regular != UINT32_MAX)
+        {
+            allocation.memoryTypeIndex = regular;
+            allocated = vk_.allocate_memory(device_, &allocation, callbacks, &memory);
+        }
+        if (allocated == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        {
+            const auto before = entries_.size();
+            entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [&](Entry& entry) {
+                if (entry.in_use)
+                    return false;
+                destroy(entry);
+                return true;
+            }), entries_.end());
+            if (entries_.size() != before)
+                allocated = vk_.allocate_memory(device_, &allocation, callbacks, &memory);
+        }
+        if (allocated != VK_SUCCESS)
+        {
+            error = "frame image pool could not allocate memory";
+            return false;
+        }
+        if (vk_.bind_memory(device_, created, memory, 0) != VK_SUCCESS)
+        {
+            vk_.free_memory(device_, memory, callbacks);
+            memory = VK_NULL_HANDLE;
+            error = "frame image pool could not bind memory";
+            return false;
+        }
+        return true;
+    };
+    VkImage created{};
     VkDeviceMemory memory{};
-    VkResult allocated = vk_.allocate_memory(device_, &allocation, nullptr, &memory);
-    if (allocated == VK_ERROR_OUT_OF_DEVICE_MEMORY && lazy != UINT32_MAX && regular != UINT32_MAX)
-    {
-        allocation.memoryTypeIndex = regular;
-        allocated = vk_.allocate_memory(device_, &allocation, nullptr, &memory);
-    }
-    if (allocated == VK_ERROR_OUT_OF_DEVICE_MEMORY)
-    {
-        const auto before = entries_.size();
-        entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [&](Entry& entry) {
-            if (entry.in_use)
-                return false;
-            destroy(entry);
-            return true;
-        }), entries_.end());
-        if (entries_.size() != before)
-            allocated = vk_.allocate_memory(device_, &allocation, nullptr, &memory);
-    }
-    if (allocated != VK_SUCCESS)
-    {
-        vk_.destroy_image(device_, created, nullptr);
-        error = "frame image pool could not allocate memory";
-        return false;
-    }
-    if (vk_.bind_memory(device_, created, memory, 0) != VK_SUCCESS)
-    {
-        vk_.free_memory(device_, memory, nullptr);
-        vk_.destroy_image(device_, created, nullptr);
-        error = "frame image pool could not bind memory";
-        return false;
-    }
     nvrhi::TextureHandle texture;
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    // Wrap the pooled image after checked native allocation. The pool owns
-    // the VkImage and its memory; NVRHI holds a non-owning resource handle.
-    if (nvrhi_device_ && info.sharingMode == VK_SHARING_MODE_EXCLUSIVE &&
-        info.flags == 0 && info.tiling == VK_IMAGE_TILING_OPTIMAL &&
-        info.initialLayout == VK_IMAGE_LAYOUT_UNDEFINED && !(info.usage & ~reusable_usage))
+    constexpr VkImageUsageFlags frame_usage = reusable_usage | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+    if (nvrhi_device_ && !info.flags && info.tiling == VK_IMAGE_TILING_OPTIMAL &&
+        info.initialLayout == VK_IMAGE_LAYOUT_UNDEFINED && !(info.usage & ~frame_usage))
     {
         const nvrhi::Format format = to_nvrhi_format(info.format);
         if (format != nvrhi::Format::UNKNOWN)
@@ -273,21 +266,36 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
             texture_desc.isUAV = (info.usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0;
             texture_desc.debugName = "Vulkan frame image pool";
 
-            uint64_t native_handle{};
-            static_assert(sizeof(created) <= sizeof(native_handle));
-            std::memcpy(&native_handle, &created, sizeof(created));
-            try
+            nvrhi::vulkan::FrameTextureRequest request(texture_desc, info, allocate);
+            error.clear();
+            texture = nvrhi_device_->createTexture(texture_desc);
+            if (!texture)
             {
-                texture = nvrhi_device_->createHandleForNativeTexture(nvrhi::ObjectTypes::VK_Image,
-                    nvrhi::Object(native_handle), texture_desc);
+                if (error.empty()) error = "NVRHI frame texture creation failed";
+                return false;
             }
-            catch (const std::exception&)
+            created = static_cast<VkImage>(texture->getNativeObject(nvrhi::ObjectTypes::VK_Image).pointer);
+            if (!created || !allocation.allocationSize)
             {
-                // Native Vulkan rendering can still use this image.
+                error = "NVRHI frame texture did not use the frame pool allocator";
+                return false;
             }
         }
     }
 #endif
+    if (!texture)
+    {
+        if (vk_.create_image(device_, &info, nullptr, &created) != VK_SUCCESS)
+        {
+            error = "frame image pool could not create image";
+            return false;
+        }
+        if (!allocate(created, nullptr, memory))
+        {
+            vk_.destroy_image(device_, created, nullptr);
+            return false;
+        }
+    }
     entries_.push_back({descriptor, created, memory, std::move(texture), frame_, true, owner,
         allocation.allocationSize, memory_.memoryTypes[allocation.memoryTypeIndex].heapIndex, requirements.alignment});
     image = created;
@@ -319,8 +327,9 @@ bool FrameImagePool::release(VkImage image)
 void FrameImagePool::destroy(Entry& entry)
 {
     usage_dirty_ = true;
-    entry.nvrhi_texture = nullptr;
-    if (entry.image)
+    if (entry.nvrhi_texture)
+        entry.nvrhi_texture = nullptr;
+    else if (entry.image)
         vk_.destroy_image(device_, entry.image, nullptr);
     if (entry.memory)
         vk_.free_memory(device_, entry.memory, nullptr);

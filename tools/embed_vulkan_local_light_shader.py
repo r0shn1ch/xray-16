@@ -15,6 +15,7 @@ HEADER = ROOT / "src/Layers/xrRenderVK/LocalLightShaders.h"
 def generate(glslc):
     with tempfile.TemporaryDirectory() as directory:
         variants = (("local_light.spv", "Fragment", ()),
+                    ("forward_volume.spv", "ForwardVolume", ("FORWARD_VOLUME=1",)),
                     ("local_light_msaa.spv", "FragmentMsaa", ("GBUFFER_MSAA=1",)))
         glslang = "glslang" in Path(glslc).name.lower()
         options = ["-V", "--target-env", "vulkan1.0"] if glslang else ["--target-env=vulkan1.0"]
