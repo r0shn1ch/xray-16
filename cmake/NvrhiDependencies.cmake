@@ -18,8 +18,8 @@ endif()
 set(NVRHI_FETCH_VULKAN_HEADERS OFF CACHE BOOL "Use the engine's Vulkan headers" FORCE)
 set(NVRHI_INSTALL OFF CACHE BOOL "Install NVRHI" FORCE)
 FetchContent_Declare(xray_nvrhi
-    GIT_REPOSITORY https://github.com/OpenXRay/NVRHI.git
-    GIT_TAG 1f503c0e06465025b73e6357f7b7ea82a710555c
+    URL https://codeload.github.com/OpenXRay/NVRHI/tar.gz/1f503c0e06465025b73e6357f7b7ea82a710555c
+    URL_HASH SHA256=6d163b73533fc3ffee961ada2a56108ba8243b142e063f18b1d1726cf9bec5bc
 )
 FetchContent_MakeAvailable(xray_nvrhi)
 

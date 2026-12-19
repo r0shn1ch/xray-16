@@ -1,0 +1,3 @@
+set(VCPKG_TARGET_ARCHITECTURE arm64)
+set(OPENXRAY_ANDROID_ABI arm64-v8a)
+include("${CMAKE_CURRENT_LIST_DIR}/android.cmake")

@@ -4,29 +4,30 @@ set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 
-kit_root=${XRAY_ANDROID_KIT_ROOT:-}
-if [ -z "$kit_root" ]; then
-    for candidate in "$repo_dir"/../openxray-android-build-kit-v* \
-        "$repo_dir/.openxray-android-build-kit"; do
-        if [ -f "$candidate/build-kit-env.sh" ]; then
-            kit_root="$candidate"
-        fi
-    done
-fi
-if [ -n "$kit_root" ]; then
-    export XRAY_ANDROID_KIT_ROOT="$kit_root"
-    . "$kit_root/build-kit-env.sh"
-fi
-
 sdk_environment=$(python3 "$script_dir/sdk-environment.py")
 eval "$sdk_environment"
 ndk_dir=$ANDROID_NDK_HOME
 sdk_dir=$ANDROID_SDK_ROOT
 deps_prefix=${ANDROID_DEPS_PREFIX:-}
-sdl_dir=${SDL2_ANDROID_HOME:-}
+if [ -n "$deps_prefix" ]; then
+    dependency_environment=$(python3 "$script_dir/native-dependencies.py" armeabi-v7a --apk --prefix "$deps_prefix")
+else
+    dependency_environment=$(python3 "$script_dir/native-dependencies.py" armeabi-v7a --apk)
+fi
+eval "$dependency_environment"
+deps_prefix=$ANDROID_DEPS_PREFIX
+sdl_dir=$SDL2_ANDROID_HOME
 gradle_bin=${GRADLE_BIN:-}
 android_lto=${XRAY_ANDROID_ENABLE_LTO:-OFF}
 build_dir=${XRAY_ANDROID_APK_BUILD_DIR:-"$repo_dir/build/android-apk-armv7"}
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ndk_host_tag=windows-x86_64; executable_suffix=.exe ;;
+    Darwin*) ndk_host_tag=darwin-x86_64; executable_suffix= ;;
+    *) ndk_host_tag=linux-x86_64; executable_suffix= ;;
+esac
+ndk_host="$ndk_dir/toolchains/llvm/prebuilt/$ndk_host_tag"
+ndk_readelf="$ndk_host/bin/llvm-readelf$executable_suffix"
+ndk_strip="$ndk_host/bin/llvm-strip$executable_suffix"
 
 remove_path()
 {
@@ -39,11 +40,11 @@ if [ -z "$ndk_dir" ] || [ ! -f "$ndk_dir/build/cmake/android.toolchain.cmake" ];
     echo "ANDROID_NDK_HOME must point to an installed Android NDK" >&2
     exit 2
 fi
-if [ -z "$sdk_dir" ] || [ ! -x "$sdk_dir/platform-tools/adb" ]; then
+if [ -z "$sdk_dir" ] || [ ! -x "$sdk_dir/platform-tools/adb$executable_suffix" ]; then
     echo "ANDROID_SDK_ROOT must point to an installed Android SDK" >&2
     exit 2
 fi
-if [ -z "$deps_prefix" ] || [ ! -f "$deps_prefix/lib/cmake/SDL2/SDL2Config.cmake" ]; then
+if [ ! -f "$deps_prefix/include/SDL2/SDL_version.h" ]; then
     echo "ANDROID_DEPS_PREFIX must contain the Android/armeabi-v7a dependency prefix" >&2
     exit 2
 fi
@@ -67,25 +68,8 @@ fi
 
 project_dir=$(mktemp -d "$build_dir/gradle-project.XXXXXXXX")
 trap 'remove_path "$project_dir"' EXIT
-cp -R "$sdl_dir/android-project/." "$project_dir/"
-python3 "$script_dir/apk/stage_sdl_java.py" --project "$project_dir" \
+python3 "$script_dir/apk/stage_sdl_java.py" --prepare-project --project "$project_dir" \
     --version-header "$deps_prefix/include/SDL2/SDL_version.h" --sdl-source "$sdl_dir"
-
-# A reusable SDL tree may contain Gradle task history and outputs from an
-# earlier OpenXRay package. Never let those copied files make assembleDebug
-# consider a stale APK up to date after the launcher manifest or native engine
-# changed.
-for stale_path in \
-    "$project_dir/.gradle" \
-    "$project_dir/.cxx" \
-    "$project_dir/build" \
-    "$project_dir/app/.cxx" \
-    "$project_dir/app/build" \
-    "$project_dir/app/src/main/java/org/openxray" \
-    "$project_dir/app/src/main/jniLibs" \
-    "$project_dir/app/src/main/assets"; do
-    remove_path "$stale_path"
-done
 
 cp "$repo_dir/android/apk/app/build.gradle" "$project_dir/app/build.gradle"
 cp "$repo_dir/android/PORT_VERSION" "$project_dir/android-version.txt"
@@ -101,11 +85,6 @@ asset_root="$project_dir/app/src/main/assets"
 remove_path "$asset_root"
 mkdir -p "$asset_root/gamedata"
 cp "$repo_dir/res/fsgame.ltx" "$asset_root/fsgame.ltx"
-glslc_bin=${GLSLC_BIN:-glslc}
-python3 "$repo_dir/tools/compile_vulkan_visibility_shaders.py" --glslc "$glslc_bin"
-python3 "$repo_dir/tools/compile_vulkan_shader.py" --compiler glslc --dxc "$glslc_bin" \
-    --manifest "$repo_dir/res/gamedata/shaders/vk/opaque-variants.json" \
-    --output-dir "$repo_dir/res/gamedata/shaders"
 cp -R "$repo_dir/res/gamedata/." "$asset_root/gamedata/"
 # Compiler scratch files and an accidentally nested output directory are not
 # engine assets, including after an interrupted local shader build.
@@ -124,7 +103,7 @@ native_lib_dir="$project_dir/app/src/main/jniLibs/armeabi-v7a"
 mkdir -p "$native_lib_dir"
 cp "$native_lib" "$native_lib_dir/libmain.so"
 cp "$deps_prefix/lib/libopenal.so" "$native_lib_dir/libopenal.so"
-cp "$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so" \
+cp "$ndk_host/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so" \
     "$native_lib_dir/libc++_shared.so"
 # Optional official validation binary, supplied by the Android Vulkan SDK.
 # Keep it out of release builds and ensure the ELF matches the packaged ABI.
@@ -134,17 +113,15 @@ if [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARMV7:-}" ]; then
         echo "Android validation layer does not exist: $validation_layer" >&2
         exit 2
     fi
-    readelf_bin="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-    if ! "$readelf_bin" -h "$validation_layer" | grep -Eq 'Machine:.*ARM($|[[:space:]])'; then
+    if ! "$ndk_readelf" -h "$validation_layer" | grep -Eq 'Machine:.*ARM($|[[:space:]])'; then
         echo "Android validation layer must be an ARMv7 ELF" >&2
         exit 2
     fi
     cp "$validation_layer" "$native_lib_dir/libVkLayer_khronos_validation.so"
 fi
 
-strip_bin="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-if [ -x "$strip_bin" ]; then
-    "$strip_bin" --strip-unneeded \
+if [ -x "$ndk_strip" ]; then
+    "$ndk_strip" --strip-unneeded \
         "$native_lib_dir/libmain.so" \
         "$native_lib_dir/libopenal.so" \
         "$native_lib_dir/libc++_shared.so"
@@ -171,26 +148,23 @@ python3 "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --apk "$apk"
 python3 "$repo_dir/tools/check_android_vulkan_route.py" \
     --repo "$repo_dir" --sdl-root "$sdl_dir" --native-lib "$native_lib" \
-    --readelf "$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" --apk "$apk"
+    --readelf "$ndk_readelf" --apk "$apk"
 mkdir -p "$repo_dir/build"
-port_version=$(sed -n '1p' "$project_dir/android-version.txt")
-port_version_code=$(sed -n '2p' "$project_dir/android-version.txt")
+port_version=$(sed -n '1p' "$project_dir/android-version.txt" | tr -d '\r')
+port_version_code=$(sed -n '2p' "$project_dir/android-version.txt" | tr -d '\r')
 if ! cmp -s "$script_dir/PORT_VERSION" "$project_dir/android-version.txt"; then
     echo "Android version changed during the build; rebuild from a stable commit" >&2
     exit 1
 fi
 output_apk="$repo_dir/build/openxray-armv7-launcher-v$port_version-debug.apk"
 
-# AGP 8.1 aligns uncompressed native-library ZIP entries to 4 KiB. Re-align
-# those package entries to 16 KiB before signing. This is package-level
-# alignment; it does not rewrite the ELF segments of the pinned ARMv7
-# dependencies. The Gradle debug build above creates the standard debug
-# keystore when it is not present yet.
+# Align uncompressed native libraries to 16 KiB before signing.
 build_tools_dir=$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d -print | sort -V | tail -1)
-zipalign_bin="$build_tools_dir/zipalign"
-apksigner_bin="$build_tools_dir/apksigner"
-aapt_bin="$build_tools_dir/aapt"
-if [ ! -x "$zipalign_bin" ] || [ ! -x "$apksigner_bin" ] || [ ! -x "$aapt_bin" ]; then
+zipalign_bin="$build_tools_dir/zipalign$executable_suffix"
+aapt_bin="$build_tools_dir/aapt$executable_suffix"
+# The JAR exists on both hosts and avoids invoking a batch file from Git Bash.
+apksigner_jar="$build_tools_dir/lib/apksigner.jar"
+if [ ! -x "$zipalign_bin" ] || [ ! -f "$apksigner_jar" ] || [ ! -x "$aapt_bin" ]; then
     echo "Android SDK build-tools with aapt, zipalign and apksigner are required" >&2
     exit 2
 fi
@@ -243,7 +217,7 @@ fi
 
 aligned_apk="$build_dir/app-debug-16k-aligned.apk"
 "$zipalign_bin" -f -P 16 4 "$apk" "$aligned_apk"
-"$apksigner_bin" sign \
+"$JAVA_HOME/bin/java$executable_suffix" -jar "$apksigner_jar" sign \
     --ks "$debug_keystore" \
     --ks-pass "pass:${ANDROID_DEBUG_KEYSTORE_PASS:-android}" \
     --key-pass "pass:${ANDROID_DEBUG_KEY_PASS:-android}" \
@@ -253,7 +227,7 @@ aligned_apk="$build_dir/app-debug-16k-aligned.apk"
     "$aligned_apk"
 unlink "$aligned_apk"
 "$zipalign_bin" -c -P 16 4 "$output_apk"
-"$apksigner_bin" verify "$output_apk"
+"$JAVA_HOME/bin/java$executable_suffix" -jar "$apksigner_jar" verify "$output_apk"
 python3 "$script_dir/create-update-manifest.py" \
     --apk "$output_apk" \
     --output "$build_dir/android-update.json"

@@ -511,11 +511,10 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
     dispatch.motionVectors = motion;
     dispatch.upscaleOutput = output;
     dispatch.jitterOffset = {jitter_[0], jitter_[1]};
-    // XRay motion vectors are previous-UV minus current-UV. FSR expects NDC
-    // motion scaled by half the render extent; UV already contributes the 0.5,
-    // and the Vulkan screen-space Y axis is inverted.
+    // Both motion passes store previous UV minus current UV in image space.
+    // Convert that UV delta to pixels for FidelityFX on both axes.
     dispatch.motionVectorScale = {static_cast<float>(render_extent_.width),
-        -static_cast<float>(render_extent_.height)};
+        static_cast<float>(render_extent_.height)};
     dispatch.renderSize = {render_extent_.width, render_extent_.height};
     dispatch.upscaleSize = {display_extent_.width, display_extent_.height};
     dispatch.enableSharpening = true;
