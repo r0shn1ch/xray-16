@@ -530,6 +530,17 @@ int main()
         assert(result.profile == profile && result.visuals[0].lod_facets[7] == 7);
     }
     assert(select_lod_facet(result.visuals[0].lod_normals, {0, 0, -1}) == 0);
+    assert(result.models[0].lod_pairs && result.models[0].vertices.size() == 32 && result.models[0].indices.size() == 48);
+    // Each pair keeps both positions/UVs for GPU interpolation; selection is
+    // continuous at the bisector and prefers the authored view head-on.
+    assert(result.models[0].vertices[4].normal[2] == 1.f);
+    auto ranked = result.visuals[0].lod_normals;
+    ranked[0] = {1,0,0}; ranked[1] = {0,0,1};
+    for (unsigned i=2;i<8;++i) ranked[i] = {-1,0,-1};
+    auto mix = select_lod_views(ranked,{1,0,1});
+    assert(mix.first != mix.second && std::abs(mix.weight-.5f)<1e-6f);
+    auto head = select_lod_views(ranked,{1,0,0});
+    assert(head.first == 0 && head.weight > mix.weight);
     auto directional = result.visuals[0].lod_normals;
     directional[3] = {1.f, 0.f, 0.f};
     assert(select_lod_facet(directional, {1.f, 0.f, 0.f}) == 3);
@@ -546,13 +557,67 @@ int main()
     for (int i = 0; i < 16; ++i)
         f32(tree_def, i == 0 || i == 5 || i == 10 || i == 15 ? 1.f :
             i == 12 ? 3.f : 0.f);
-    tree_def.insert(tree_def.end(), 40, 0);
+    for (int i = 0; i < 10; ++i)
+        f32(tree_def, i == 3 ? .6f : i == 8 ? .1f : 0.f);
     header[1] = 7;
     part(tree_visual, 1, header); part(tree_visual, 21, container);
     part(tree_visual, 12, tree_def); part(tree_visuals, 0, tree_visual);
     assert(load_level_models(input(shaders), input(vb), input(ib), input(tree_visuals), result, error));
     assert(result.models[0].vertices[1].position[0] == 4.f);
+    assert(std::abs(result.models[0].vertices[1].baked[3] - .7f) < .001f);
     assert(result.visuals[0].bounds[9] >= 1.f);
+    // Packed tree UVs use FTreeVisual's 16/32768 scale, not the ordinary
+    // level shader's 32/32768 scale and T/B alpha fractions. Exercise both
+    // SHORT2 and SHORT4, negative coordinates and a shared nonzero VB base.
+    for (uint8_t uv_type : {6, 7})
+    {
+        Bytes packed_tree_vb;
+        u32(packed_tree_vb, 1);
+        decl(packed_tree_vb, 0, 2, 0);
+        decl(packed_tree_vb, 12, 4, 3);
+        decl(packed_tree_vb, 16, 4, 6);
+        decl(packed_tree_vb, 20, 4, 7);
+        decl(packed_tree_vb, 24, uv_type, 5);
+        packed_tree_vb.insert(packed_tree_vb.end(), {0xff, 0, 0, 0, 17, 0, 0, 0});
+        u32(packed_tree_vb, 4);
+        for (unsigned v = 0; v < 4; ++v)
+        {
+            f32(packed_tree_vb, float(v));
+            f32(packed_tree_vb, 0); f32(packed_tree_vb, 0);
+            u32(packed_tree_vb, 0x008080ff);
+            u32(packed_tree_vb, 0x7f0080ff);
+            u32(packed_tree_vb, 0x3f80ff80);
+            u16(packed_tree_vb, uint16_t(v * 1024));
+            u16(packed_tree_vb, uint16_t(-int(v) * 1024));
+            if (uv_type == 7) { u16(packed_tree_vb, 321); u16(packed_tree_vb, 0); }
+        }
+        Bytes shared_container = container;
+        shared_container[4] = 1; // vbase: skip the first shared-buffer vertex
+        for (uint8_t type : {0, 7, 11})
+        {
+            Bytes packed_visual, packed_visuals;
+            header[1] = type;
+            part(packed_visual, 1, header); part(packed_visual, 21, shared_container);
+            if (type != 0) part(packed_visual, 12, tree_def);
+            Bytes windows, reference;
+            u32(windows, 1); windows.insert(windows.end(), 16, 0);
+            u32(windows, 1); u32(windows, 0); u16(windows, 1); u16(windows, 3);
+            if (type == 11) { u32(reference, 0); part(packed_visual, 20, reference); }
+            part(packed_visuals, 0, packed_visual);
+            assert(load_level_models(input(shaders), input(packed_tree_vb), input(ib), input(packed_visuals),
+                                     result, error, {}, {}, input(windows)));
+            const auto &uv = result.models[0].vertices[0].uv;
+            if (type == 0)
+            {
+                const float u_fraction = uv_type == 6 ? 127.f / 255.f : 0.f;
+                const float v_fraction = uv_type == 6 ? 63.f / 255.f : 0.f;
+                assert(std::abs(uv[0] - (1024.f + u_fraction) / 1024.f) < 1e-6f);
+                assert(std::abs(uv[1] - (-1024.f + v_fraction) / 1024.f) < 1e-6f);
+            }
+            else
+                assert(uv[0] == .5f && uv[1] == -.5f);
+        }
+    }
     header[1] = 11;
     tree_visual.clear(); tree_visuals.clear();
     part(tree_visual, 1, header); part(tree_visual, 21, container);

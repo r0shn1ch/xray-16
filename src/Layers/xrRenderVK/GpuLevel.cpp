@@ -118,6 +118,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         error = "Vulkan level requires a device and command pool";
         return false;
     }
+    textures.invalidate_metadata();
     LevelModelData models;
     if (!load_engine_level_models(level, models, error))
         return false;
@@ -231,9 +232,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         const auto &material = models.materials[model.material];
         mesh.material_id = model.material;
         mesh.shader = material.shader;
-        const auto tessellate = [&]() -> bool {
-            if (mesh.wallmark_multiply)
+        const auto tessellate = [&]() -> bool
+        {
+            if (mesh.wallmark_multiply || mesh.wallmark_blend)
                 offset_level_wallmark(model);
+            if (model.lod_pairs) return true;
             if (!mesh.tessellation)
             {
                 prepare_tangent_basis(model.vertices, model.indices);
@@ -255,7 +258,9 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             prepare_tangent_basis(model.vertices, model.indices);
             return true;
         };
-        if (const auto cached = material_cache.find(model.material); cached != material_cache.end())
+        const uint32_t material_key = uint32_t(model.material) |
+            (uint32_t(model.lod_pairs) << 16) | (uint32_t(model.tree) << 17);
+        if (const auto cached = material_cache.find(material_key); cached != material_cache.end())
         {
             const Mesh &source = *cached->second;
             if (source.lightmapped && !model.lightmap_uv)
@@ -269,9 +274,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.priority = source.priority;
             mesh.alpha_ref = source.alpha_ref;
             mesh.wallmark_multiply = source.wallmark_multiply;
+            mesh.wallmark_blend = source.wallmark_blend;
             mesh.glow_alpha_add = source.glow_alpha_add;
             mesh.fog = source.fog;
             mesh.lightmapped = source.lightmapped;
+            mesh.lod_atlas = source.lod_atlas;
             mesh.terrain = source.terrain;
             mesh.surface = source.surface;
             mesh.single_detail = source.single_detail;
@@ -383,6 +390,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             return false;
         }
         mesh.wallmark_multiply = blend_mode == 6;
+        mesh.wallmark_blend = definition.role == MaterialDefinition::Role::WallmarkBlend;
         mesh.glow_alpha_add = blend_mode == 5;
         mesh.fog = definition.class_name == "S_SET   " && definition.pass.fog;
         mesh.laemb = definition.class_name == "LaEmB   ";
@@ -406,16 +414,22 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                                (!metadata.external_normal_texture.empty() || metadata.normal ? NormalRole : 0u);
         if (mesh.secondary_opaque)
             mesh.pass_graph = secondary_opaque_level_graph(roles, mesh.lightmapped);
-        else if (!build_render_pass_graph(
-                     LevelPassSelection{mode, mesh.lightmapped, mesh.terrain, mesh.single_detail, mesh.environment,
-                                        mesh.laemb, mesh.wallmark_multiply, mesh.glow_alpha_add, mesh.fog, roles,
-                                        definition.class_name == "S_SET   " ? blend_mode : -1, definition.object_lod},
-                     mesh.pass_graph, error))
+        else if (!build_render_pass_graph(LevelPassSelection{mode, mesh.lightmapped, mesh.terrain, mesh.single_detail,
+                                                             mesh.environment, mesh.laemb, mesh.wallmark_multiply,
+                                                             mesh.glow_alpha_add, mesh.fog, roles,
+                                                             definition.class_name == "S_SET   " &&
+                                                                     definition.role != MaterialDefinition::Role::Lod
+                                                                 ? blend_mode
+                                                                 : -1,
+                                                             definition.object_lod || model.tree},
+                                          mesh.pass_graph, error))
         {
             error =
                 "level / material id=" + std::to_string(model.material) + " shader='" + material.shader + "': " + error;
             return false;
         }
+        if (mesh.wallmark_blend)
+            mesh.pass_graph.passes[0].fragment = "vk\\wallmark_blended.ps";
         for (uint8_t index = 0; index < mesh.pass_graph.count; ++index)
         {
             const auto &node = mesh.pass_graph.passes[index];
@@ -430,9 +444,9 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.terrain_scale = metadata.scale;
         if (mesh.single_detail)
             mesh.terrain_scale = metadata.scale;
-        const bool surface_roles = metadata.bump_mode >= 2 || metadata.normal ||
-                                   !metadata.external_normal_texture.empty() || metadata.material != 1 ||
-                                   metadata.material_weight != 0.f || mesh.terrain;
+        const bool surface_roles = !model.lod_pairs && definition.role != MaterialDefinition::Role::Lod &&
+            (metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
+             metadata.material != 1 || metadata.material_weight != 0.f || mesh.terrain);
         mesh.surface = surface_roles;
         bool surface_ready = false;
         if (surface_roles)
@@ -497,22 +511,26 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 textures.surface_material(names, surface, pass, mesh.material, error, mesh.environment && !mesh.laemb,
                                           definition.class_name == "S_SET   " && definition.pass.clamp);
         }
-        const bool material_ready =
-            surface_roles        ? surface_ready
+        if (model.lod_pairs && textures.lightmapped_material(diffuse, diffuse + "_nm", pass, mesh.material, error, true))
+            mesh.lod_atlas = true;
+        const bool material_ready = mesh.lod_atlas ||
+            (surface_roles        ? surface_ready
             : mesh.terrain       ? textures.terrain_material(diffuse, lightmap, terrain, pass, mesh.material, error)
             : mesh.single_detail ? textures.detail_material(diffuse, lightmap.empty() ? diffuse : lightmap,
                                                             detail_texture, pass, mesh.material, error)
             : mesh.environment   ? textures.environment_material(diffuse, lightmap, definition.environment_texture,
                                                                  !mesh.laemb, pass, mesh.material, error)
             : lightmap.empty()   ? textures.material(material.textures, pass, mesh.material, error,
-                                                     definition.class_name == "S_SET   " && definition.pass.clamp)
-                                 : textures.lightmapped_material(diffuse, lightmap, pass, mesh.material, error);
+                                                     definition.class_name == "S_SET   " && definition.pass.clamp,
+                                                     definition.role == MaterialDefinition::Role::Lod)
+                                 : textures.lightmapped_material(diffuse, lightmap, pass, mesh.material, error));
         if (!material_ready)
         {
             error = "level material id=" + std::to_string(model.material) + " shader='" + material.shader +
                     "' textures='" + material.textures + "': " + error;
             return false;
         }
+        mesh.owns_material = true;
         if (!tessellate())
             return false;
         if (packing.would_flush(model) && !flush_geometry())
@@ -528,7 +546,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         mesh.index_count = static_cast<uint32_t>(model.indices.size());
         mesh.windows = model.windows;
         mesh.mode = mode;
-        material_cache.emplace(model.material, &mesh);
+        material_cache.emplace(material_key, &mesh);
         return true;
     };
     size_t released_cpu_bytes = 0;
@@ -541,6 +559,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                        models.materials[model.material].textures + "'";
         error = context + " / GPU preparation: " + error;
     };
+    if (!pass.request_game_pipeline("vk\\level_lod.vs", "vk\\level_lod.ps", SurfaceMode::AlphaTest, false, false, error))
+        return false;
     for (LevelModel &model : models.models)
     {
         if (uploaded_models % 64 == 0)
@@ -1223,12 +1243,42 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         android_set_load_context(context);
     }
 #endif
-    if (visual.type == 6 && lod < .33f)
+    float billboard_alpha = 0.f;
+    if (visual.type == 6 && visual.bounds[9] > 0.f)
+    {
+        // GL/R2 uses corrected radius/distance², scaled by viewport area,
+        // FOV and the default global LOD quality. Both representations
+        // participate between the two thresholds.
+        const auto &b = visual.bounds;
+        const float radius = b[9];
+        std::array<float, 3> half_extents{(b[3]-b[0])*.5f, (b[4]-b[1])*.5f, (b[5]-b[2])*.5f};
+        std::sort(half_extents.begin(), half_extents.end());
+        const float ratio = std::clamp(half_extents[1] / radius, 0.f, 1.f);
+        const float factor = (2.f / 3.14159265f) * (std::asin(ratio) + ratio * std::sqrt(1.f-ratio*ratio));
+        const float dx = b[6] - Device.vCameraPosition.x;
+        const float dy = b[7] - Device.vCameraPosition.y;
+        const float dz = b[8] - Device.vCameraPosition.z;
+        const float fov = 90.f / std::max(Device.fFOV, 1.f);
+        const float ssa = radius * factor / std::max(dx*dx+dy*dy+dz*dz, 1e-6f) *
+            float(frame.extent.width) * float(frame.extent.height) * fov*fov * .75f;
+        if (ssa < 3.5f * 3.5f)
+            return true;
+        constexpr float near_ssa = (64.f/3.f)*(64.f/3.f);
+        constexpr float far_ssa = (48.f/3.f)*(48.f/3.f);
+        billboard_alpha = std::clamp((near_ssa - ssa) / (near_ssa - far_ssa), 0.f, 1.f);
+    }
+    if (billboard_alpha >= 96.f/255.f && phase == GeometryPhase::OpaqueAndAlphaTest)
     {
         Fvector direction;
         direction.set(visual.bounds[6] - Device.vCameraPosition.x, visual.bounds[7] - Device.vCameraPosition.y,
                       visual.bounds[8] - Device.vCameraPosition.z);
-        const auto facet = select_lod_facet(visual.lod_normals, {direction.x, direction.y, direction.z});
+        auto views = select_lod_views(visual.lod_normals, {direction.x, direction.y, direction.z});
+        if (views.first > views.second)
+        {
+            std::swap(views.first, views.second);
+            views.weight = 1.f - views.weight;
+        }
+        const auto facet = views.first;
         const int32_t mesh_index = visual.lod_facets[facet];
         if (mesh_index < 0 || size_t(mesh_index) >= meshes_.size())
             return false;
@@ -1238,9 +1288,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
             (transparent && (mesh.secondary_opaque != secondary_only ||
                              (!secondary_only && priority_filter >= 0 && mesh.priority != priority_filter))))
             return true;
-        const auto &first = mesh.pass_graph.passes[0];
-        const char *vertex = first.vertex_for_visual(false, visual.type);
-        const char *fragment = first.fragment.c_str();
+        const char *vertex = "vk\\level_lod.vs";
+        const char *fragment = "vk\\level_lod.ps";
         std::string shader_error;
         const bool named = pass.require_game_pipeline(vertex, fragment, mesh.mode, false, false, shader_error);
         if (!named)
@@ -1260,40 +1309,24 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         }
 #endif
         const char *failure = nullptr;
-        const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 0.f};
-        float factor[4]{1.f, 1.f, 1.f, 1.f};
-        if (mesh.environment_constant)
-            for (unsigned channel = 0; channel < 4; ++channel)
-            {
-                WaveForm waveform = mesh.constant_waveforms[channel];
-                factor[channel] = waveform.Calculate(Device.fTimeGlobal);
-            }
-        const bool recorded =
-            mesh.water && transparent
-                ? pass.record_water(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
-                                    mesh.material, mesh.first_index, Device.fTimeGlobal, mesh.glass ? -.35f : .72f,
-                                    mesh.first_vertex)
-            : transparent
-                ? pass.record_transparent(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
-                                          mesh.material, mesh.first_index, named ? vertex : nullptr,
-                                          named ? fragment : nullptr, &failure, float(mesh.alpha_ref) / 255.f, nullptr,
-                                          mesh.terrain_scale, mesh.first_vertex, &mesh.matrices)
-                : pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
-                                       mesh.material, mesh.mode, mesh.first_index, named ? vertex : nullptr,
-                                       named ? fragment : nullptr, float(mesh.alpha_ref) / 255.f, nullptr,
-                                       mesh.terrain_scale, mesh.environment ? camera : nullptr,
-                                       mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices);
-        const bool completed =
-            recorded &&
-            (mesh.pass_graph.count < 2 ||
-             pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
-                                  mesh.material, mesh.mode, mesh.first_index, mesh.pass_graph.passes[1].vertex.c_str(),
-                                  mesh.pass_graph.passes[1].fragment.c_str(), 128.f / 255.f, nullptr, 1.f, nullptr,
-                                  nullptr, mesh.first_vertex));
+        Fmatrix view_projection, offset, shifted;
+        std::memcpy(&view_projection, mvp, sizeof(mvp));
+        direction.normalize_safe().mul(-.5f * visual.bounds[9]);
+        offset.translate(direction);
+        shifted.mul(view_projection, offset);
+        float billboard_mvp[16];
+        std::memcpy(billboard_mvp, &shifted, sizeof(billboard_mvp));
+        const bool completed = pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), 6, billboard_mvp,
+            mesh.material, SurfaceMode::AlphaTest, mesh.first_index + (views.second - views.first) * 6,
+            vertex, fragment, (mesh.lod_atlas ? 1.f : -1.f) * (96.f/255.f) / billboard_alpha,
+            nullptr, views.weight, nullptr, nullptr, mesh.first_vertex);
         if (!completed)
             report_visual_record_failure(index, mesh_index, phase, mesh.water, mesh.index_count, lod, failure);
-        return completed;
+        if (!completed || billboard_alpha >= 1.f)
+            return completed;
     }
+    if (billboard_alpha >= 1.f)
+        return true;
     if (visual.mesh >= 0)
     {
         if (static_cast<size_t>(visual.mesh) >= meshes_.size())
@@ -1392,19 +1425,6 @@ bool GpuLevel::record_hud_visual(size_t index, const FrameRecordingContext &fram
     if (index >= visuals_.size())
         return false;
     const LevelVisual &visual = visuals_[index];
-    if (visual.type == 6 && lod < .33f)
-    {
-        Fvector direction;
-        direction.set(visual.bounds[6] - Device.vCameraPosition.x, visual.bounds[7] - Device.vCameraPosition.y,
-                      visual.bounds[8] - Device.vCameraPosition.z);
-        const auto facet = select_lod_facet(visual.lod_normals, {direction.x, direction.y, direction.z});
-        const int32_t mesh_index = visual.lod_facets[facet];
-        if (mesh_index < 0 || size_t(mesh_index) >= meshes_.size())
-            return false;
-        const Mesh &mesh = meshes_[mesh_index];
-        return pass.record_hud(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp, mesh.material,
-                               mesh.first_index, nullptr, nullptr, 0.f, nullptr, mesh.first_vertex, &mesh.matrices);
-    }
     if (visual.mesh >= 0)
     {
         if (static_cast<size_t>(visual.mesh) >= meshes_.size())
@@ -1484,15 +1504,14 @@ void GpuLevel::destroy()
         wait_for_buffer_uploads(device_, pool_, upload_, pending_);
     visual_indices_.clear();
     visual_objects_.clear();
-    std::unordered_set<uint32_t> released_level_materials;
     if (textures_ && pass_)
         for (const Mesh &mesh : meshes_)
         {
-            if (!released_level_materials.insert(mesh.material_id).second)
+            if (!mesh.owns_material || !mesh.material)
                 continue;
-            if (!mesh.material)
-                continue;
-            if (mesh.surface || mesh.terrain || mesh.single_detail || mesh.environment)
+            if (mesh.lod_atlas)
+                textures_->release_lightmapped_material(mesh.material, *pass_);
+            else if (mesh.surface || mesh.terrain || mesh.single_detail || mesh.environment)
                 textures_->release_terrain_material(mesh.material, *pass_);
             else if (mesh.lightmapped)
                 textures_->release_lightmapped_material(mesh.material, *pass_);

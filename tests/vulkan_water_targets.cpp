@@ -35,8 +35,9 @@ void VKAPI_PTR barrier(VkCommandBuffer, VkPipelineStageFlags, VkPipelineStageFla
     VkDependencyFlags, uint32_t, const VkMemoryBarrier*, uint32_t,
     const VkBufferMemoryBarrier*, uint32_t count, const VkImageMemoryBarrier* images)
 {
-    assert(count == 2 && images[0].image && images[1].image);
-    if (barriers == 0)
+    assert((count == 1 || count == 2) && images[0].image);
+    if (count == 2) assert(images[1].image);
+    if (barriers % 2 == 0)
         assert(images[0].oldLayout == VK_IMAGE_LAYOUT_UNDEFINED &&
             images[0].newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     else
@@ -71,13 +72,19 @@ int main()
     assert(targets.initialize(vk_mock::handle<VkPhysicalDevice>(4),
         vk_mock::handle<VkDevice>(1), VK_FORMAT_B8G8R8A8_UNORM,
         {800, 600}, 2, memory, dispatch, buffers, error));
-    assert(vk_mock::images.size() == 4 && targets.refraction(0) && targets.reflection(1));
+    assert(vk_mock::images.size() == 4 && targets.refraction(0) && targets.distortion_field(1));
     WaterSceneUniform scene{};
     scene.camera_position[3] = 1.f;
     assert(targets.uniform(1) && targets.write_uniform(1, scene, error));
     assert(targets.capture(vk_mock::handle<VkCommandBuffer>(2),
         vk_mock::handle<VkImage>(3), 1));
-    assert(copies == 2 && barriers == 2);
+    assert(copies == 1 && barriers == 2);
+    assert(targets.capture_refraction(vk_mock::handle<VkCommandBuffer>(2),
+        vk_mock::handle<VkImage>(3), 1));
+    assert(copies == 2 && barriers == 4);
+    assert(targets.capture_distortion(vk_mock::handle<VkCommandBuffer>(2),
+        vk_mock::handle<VkImage>(3), 1));
+    assert(copies == 3 && barriers == 6);
     assert(!targets.capture(vk_mock::handle<VkCommandBuffer>(2),
         vk_mock::handle<VkImage>(3), 2));
     targets.destroy();

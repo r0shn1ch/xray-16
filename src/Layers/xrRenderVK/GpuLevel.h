@@ -115,6 +115,7 @@ class GpuLevel
         uint32_t index_count{};
         std::vector<SlideWindow> windows;
         VkDescriptorSet material{};
+        bool owns_material{};
         uint32_t material_id{};
         std::string shader;
         SurfaceMode mode{SurfaceMode::Opaque};
@@ -122,9 +123,11 @@ class GpuLevel
         uint8_t priority{1};
         int alpha_ref{128};
         bool wallmark_multiply{};
+        bool wallmark_blend{};
         bool glow_alpha_add{};
         bool fog{};
         bool lightmapped{};
+        bool lod_atlas{};
         bool terrain{};
         bool surface{};
         bool single_detail{};

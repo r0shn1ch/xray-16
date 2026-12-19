@@ -145,6 +145,20 @@ int main()
     assert(quality_preset == 4 && detail_radius == 20);
     apply_vulkan_launch_settings("-vk-hemi-scale nan -vk-detail-distance invalid");
     assert(hemisphere_scale == 1 && detail_radius == 20);
+    assert(texture_anisotropy == 16);
+    apply_vulkan_launch_settings("-vk-anisotropy 3");
+    assert(texture_anisotropy == 3);
+    // Commands loaded from user.ltx can override the preset independently.
+    detail_radius = 37;
+    apply_vulkan_launch_settings("-cop -renderer-vulkan -android-render-width 640");
+    assert(quality_preset == 4 && detail_radius == 37 && texture_anisotropy == 3);
+
+    LocalShadowBudget slots{2, 1, 1};
+    assert(slots.reserve(true, false, 400.f, 2.f) == -1); // distant point
+    assert(slots.reserve(true, true, 4.f, 5.f) == 0);
+    assert(slots.reserve(true, true, 9.f, 5.f) == -1);
+    assert(slots.reserve(true, false, 9.f, 5.f) == 1);
+    assert(slots.reserve(true, false, 16.f, 5.f) == -1);
     ShaderPairCache<int> pair_cache;
     int first = 11, replacement = 22;
     assert(!pair_cache.find("model.vs", "flat.ps"));
@@ -202,6 +216,15 @@ int main()
     b[12] += .002f;
     stabilize_shadow_projection(b.data(), 1024);
     assert(std::abs(b[12] - a[12] - 2.f / 1024.f) < 1e-6f);
+    for (const auto &direction : {std::array<float, 3>{0, 1, 0}, std::array<float, 3>{0, 0, 0}})
+    {
+        const auto plane = particle_face_basis(direction);
+        for (unsigned corner = 0; corner < 4; ++corner)
+        {
+            const auto vertex = particle_sprite_corner(corner, 2, 3, .7f);
+            assert(std::abs(plane.right[1] * vertex.right + plane.up[1] * vertex.up) < 1e-6f);
+        }
+    }
     const std::string minimum = "-cop -android-mobile-preset Minimum -renderer-vulkan";
     for (const char *name : {"ui\\ui_actor_menu", "UI\\ui_font", "intro\\intro_zaton_1", "map\\zaton", "lmap#1",
                              "sky\\sky_1_cube", "wpn\\wpn_crosshair"})

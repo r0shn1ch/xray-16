@@ -167,6 +167,7 @@ class VulkanGameDevice
     static void record_shadow_models(const FrameRecordingContext &frame, const float (&vp)[16], void *user);
     static void record_models(const FrameRecordingContext &frame, void *user);
     static void record_transparent(const FrameRecordingContext &frame, void *user);
+    static void record_distortion(const FrameRecordingContext &frame, void *user);
     static void prepare_light_grid(const FrameRecordingContext &frame, void *user);
     static void record_local_lights(const FrameRecordingContext &frame, void *user);
     static void record_level_visuals(const FrameRecordingContext &frame, void *user);
@@ -218,20 +219,20 @@ class VulkanGameDevice
     WaterTargets water_targets_;
     SunShadowTargets sun_shadows_;
     LocalShadowTargets local_shadows_;
-    std::vector<std::array<VkDescriptorSet, LocalLightCapacity>> local_sets_;
+    std::vector<std::vector<VkDescriptorSet>> local_sets_;
+    std::vector<VkBuffer> local_descriptor_buffers_;
     std::vector<VulkanLightSnapshot> light_snapshots_;
     struct LightCandidate
     {
         const VulkanLightSnapshot *light;
         float distance;
-        VkRect2D scissor;
     };
     std::vector<LightCandidate> light_candidates_;
     ResourceRetirement retired_{FrameContext::FramesInFlight};
     std::unordered_set<std::string> failed_light_projections_;
     std::unordered_map<std::string, VkImageView> light_projections_;
     std::vector<VkImageView> local_projection_views_;
-    std::vector<std::array<VkImageView, LocalLightCapacity>> local_bound_projections_;
+    std::vector<std::vector<VkImageView>> local_bound_projections_;
     std::vector<LocalLightUniform> local_uniforms_;
     std::vector<VkRect2D> local_scissors_;
     std::vector<BufferResource> forward_buffers_;
@@ -252,7 +253,6 @@ class VulkanGameDevice
     std::string active_map_names_[2];
     VkImageView color_map_views_[2]{};
     bool ui_recorded_{true};
-    bool launch_settings_applied_{};
     std::string ui_error_;
     LightGrid light_grid_;
     PipelineCache pipeline_cache_;

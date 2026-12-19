@@ -245,8 +245,13 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
     GeometryPhase phase)
 {
     if (!material_ || !device_) return true;
+    // Refraction samples a snapshot of the completed transparent world.
+    // Ordinary geometry phases must not consume the earlier opaque snapshot.
+    if (distortion_ ? (hud ? phase != GeometryPhase::Transparent && phase != GeometryPhase::Hud
+                          : phase != GeometryPhase::Distortion)
+                    : phase == GeometryPhase::Distortion) return true;
     const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
-    if (!particle_records_in_phase(hud, screen_set_, blend_mode_, phase)) return true;
+    if (!distortion_ && !particle_records_in_phase(hud, screen_set_, blend_mode_, phase)) return true;
     PAPI::Particle* particles = nullptr;
     u32 count = 0;
     PAPI::ParticleManager()->GetParticles(effect_, particles, count);
@@ -266,12 +271,19 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
             !indices.initialize(device_, capacity * 6 * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 memory_, dispatch_, error)) return false;
+        std::vector<uint32_t> quad_indices(capacity * 6);
+        constexpr uint32_t corners[]{0, 1, 2, 0, 2, 3};
+        for (size_t particle = 0; particle < capacity; ++particle)
+            for (size_t corner = 0; corner < 6; ++corner)
+                quad_indices[particle * 6 + corner] = uint32_t(particle * 4) + corners[corner];
+        if (!indices.write(0, quad_indices.data(), quad_indices.size() * sizeof(uint32_t), error))
+            return false;
         buffers.vertices = std::move(vertices);
         buffers.indices = std::move(indices);
         buffers.capacity = capacity;
     }
-    std::vector<LevelVertex> vertices(count * 4);
-    std::vector<uint32_t> indices(count * 6);
+    auto &vertices = buffers.scratch;
+    vertices.resize(count * 4);
     for (u32 i = 0; i < count; ++i)
     {
         const auto& p = particles[i];
@@ -283,31 +295,34 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
         const float speed=velocity.magnitude();
         if(def_->flags & (1u<<18))
         { sx+=speed*def_->velocity_scale[0];sy+=speed*def_->velocity_scale[1]; }
-        if(def_->flags & (1u<<15))
+        if (def_->flags & (1u << 15))
         {
-            if(speed<EPS_S && (def_->flags & (1u<<20)))
+            if (speed < EPS_S && (def_->flags & (1u << 20)))
             {
-                Fmatrix basis;basis.setXYZ(def_->align_rotation[0],def_->align_rotation[1],def_->align_rotation[2]);
-                basis.mulA_43(transform_);sprite_right=basis.i;sprite_up=basis.k;
+                Fmatrix basis;
+                basis.setXYZ(def_->align_rotation[0], def_->align_rotation[1], def_->align_rotation[2]);
+                basis.mulA_43(transform_);
+                sprite_right = basis.i;
+                sprite_up = basis.k;
             }
-            else if(speed>=EPS_S && (def_->flags & (1u<<21)))
+            else if (speed >= EPS_S && (def_->flags & (1u << 21)))
             {
-                Fmatrix basis;basis.identity();basis.k.div(velocity,speed);basis.j.set(0,1,0);
-                if(std::abs(basis.j.dotproduct(basis.k))>.99f) basis.j.set(0,0,1);
-                basis.i.crossproduct(basis.j,basis.k).normalize_safe();
-                basis.j.crossproduct(basis.k,basis.i).normalize_safe();
-                basis.mulA_43(transform_);sprite_right=basis.i;sprite_up=basis.j;
+                const auto basis = particle_face_basis({velocity.x / speed, velocity.y / speed, velocity.z / speed});
+                const Fvector local_right{basis.right[0], basis.right[1], basis.right[2]};
+                const Fvector local_up{basis.up[0], basis.up[1], basis.up[2]};
+                transform_.transform_dir(sprite_right, local_right);
+                transform_.transform_dir(sprite_up, local_up);
             }
             else
             {
-                Fvector direction,camera_direction;
-                if(speed>=EPS_S) direction.div(velocity,speed);
-                else direction.setHP(-def_->align_rotation[1],-def_->align_rotation[0]);
-                transform_.transform_dir(direction);camera_direction.crossproduct(right,up);
-                const auto basis=particle_path_basis({direction.x,direction.y,direction.z},
-                    {camera_direction.x,camera_direction.y,camera_direction.z});
-                sprite_right.set(basis.right[0],basis.right[1],basis.right[2]);
-                sprite_up.set(basis.up[0],basis.up[1],basis.up[2]);
+                Fvector direction, transformed;
+                if (speed >= EPS_S)
+                    direction.div(velocity, speed);
+                else
+                    direction.setHP(-def_->align_rotation[1], -def_->align_rotation[0]);
+                transform_.transform_dir(transformed, direction);
+                sprite_up = transformed;
+                sprite_right.crossproduct(sprite_up, Device.vCameraDirection).normalize_safe();
             }
         }
         const u32 sprite_frame = p.frame / 255u % def_->frame_count;
@@ -334,15 +349,12 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
             v.baked[2] = float(p.color & 255) / 255.f;
             v.baked[3] = float((p.color >> 24) & 255) / 255.f;
         }
-        for (u32 j = 0; j < 6; ++j)
-            indices[i * 6 + j] = i * 4 + (j == 0 || j == 3 ? 0 :
-                j == 1 ? 1 : j == 2 || j == 4 ? 2 : 3);
     }
-    if (!buffers.vertices.write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error) ||
-        !buffers.indices.write(0, indices.data(), indices.size() * sizeof(uint32_t), error)) return false;
+    if (!buffers.vertices.write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error))
+        return false;
     if (distortion_)
         return pass.record_distortion(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_);
+            count * 6, mvp, material_, phase == GeometryPhase::Distortion);
     RenderPassGraph graph;
     if (!build_render_pass_graph({RenderConsumer::Particle,
             deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
@@ -515,10 +527,16 @@ bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const Defer
     return true;
 }
 
+bool VulkanParticleEffect::has_active_distortion() const
+{
+    return distortion_ && material_ && effect_ >= 0 &&
+        PAPI::ParticleManager()->GetParticlesCount(effect_) != 0;
+}
+
 bool VulkanParticleGroup::has_distortion() const
 {
-    for (const auto& effect : effects_) if (effect->distortion()) return true;
-    for (const auto& child : triggered_) if (child.effect->distortion()) return true;
+    for (const auto& effect : effects_) if (effect->has_active_distortion()) return true;
+    for (const auto& child : triggered_) if (child.effect->has_active_distortion()) return true;
     return false;
 }
 
@@ -542,6 +560,8 @@ void VulkanParticleGroup::on_particle(size_t index, bool birth, PAPI::Particle& 
     Fvector velocity;
     velocity.sub(particle.pos, particle.posB);
     velocity.div(step_seconds);
+    if (transform_parent_)
+        parent_.transform_dir(velocity);
     pending_.push_back({name, position, velocity});
 }
 
@@ -569,8 +589,9 @@ void VulkanParticleGroup::spawn(const std::string& name, const Fvector& position
         effect = child.get();
         triggered_.push_back({name, std::move(child)});
     }
-    Fmatrix parent;
-    parent.identity();
+    // Child actions inherit the emitter frame, as in ParticleGroup::StartFreeChild.
+    // Translation alone loses the surface orientation of water impact emitters.
+    Fmatrix parent = transform_parent_ ? parent_ : Fidentity;
     parent.c.set(position);
     effect->SetHudMode(hud_);
     effect->UpdateParent(parent, velocity, FALSE);

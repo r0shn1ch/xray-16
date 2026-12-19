@@ -111,6 +111,8 @@ public:
     bool attach_scene_depth(const std::vector<VkImageView>& views, std::string& error);
     bool enable_interpass(std::string& error);
     void clear_depth(VkCommandBuffer command) const;
+    void record_distortion_mask(VkCommandBuffer command, uint32_t image_index,
+        FrameRecorder recorder, void* data) const;
     bool recreate(VkPhysicalDevice physical_device, VkSurfaceKHR surface,
         VkExtent2D requested_extent, std::string& error);
     bool release_swapchain();
@@ -124,7 +126,9 @@ public:
         FrameInterpassRecorder interpass = nullptr, void* interpass_data = nullptr,
         FrameRecorder overlay = nullptr, void* overlay_data = nullptr,
         FrameInterpassRecorder final_capture = nullptr, void* final_capture_data = nullptr,
-        FrameRecorder final_overlay = nullptr, void* final_overlay_data = nullptr);
+        FrameRecorder final_overlay = nullptr, void* final_overlay_data = nullptr,
+        FrameInterpassRecorder refraction_capture = nullptr, void* refraction_capture_data = nullptr,
+        FrameRecorder refraction_overlay = nullptr, void* refraction_overlay_data = nullptr);
     void destroy();
 
     struct CpuTiming

@@ -8,6 +8,8 @@
 #include "../src/Layers/xrRenderVK/GeometryDepth.h"
 #include "../src/Layers/xrRenderVK/SceneShaders.h"
 #include "../src/Layers/xrRenderVK/WeatherShaders.h"
+#include "../src/Layers/xrRenderVK/WaterShaders.h"
+#include "../src/Layers/xrRenderVK/RenderPolicy.h"
 #include "../src/Layers/xrRenderVK/DeferredShaders.h"
 #include "../src/Layers/xrRenderVK/LocalLightShaders.h"
 #include "../src/Layers/xrRenderVK/LocalShadowTargets.h"
@@ -208,7 +210,7 @@ int main(int argc, char **argv)
         for (auto &target : output)
             target = image(memory, format, VK_IMAGE_TILING_OPTIMAL,
                            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                           VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 1, 128, 1, 2);
+                           VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 1, 128, 1, 96);
         // Each slot and each channel has a different value; neutral slots are
         // overridden for the variant under test below.
         std::array<std::array<float, 4>, 20> pixels{};
@@ -262,11 +264,11 @@ int main(int argc, char **argv)
         layout_info.pBindings = bindings.data();
         VkDescriptorSetLayout descriptor_layout{};
         check(vkCreateDescriptorSetLayout(device, &layout_info, nullptr, &descriptor_layout));
-        const VkDescriptorPoolSize pool_sizes[]{{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 84},
-                                                {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3},
+        const VkDescriptorPoolSize pool_sizes[]{{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 92},
+                                                {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4},
                                                 {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}};
         VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool_info.maxSets = 7;
+        pool_info.maxSets = 8;
         pool_info.poolSizeCount = 3;
         pool_info.pPoolSizes = pool_sizes;
         VkDescriptorPool pool{};
@@ -325,7 +327,7 @@ int main(int argc, char **argv)
         check(vkCreatePipelineLayout(device, &pipeline_layout_info, nullptr, &skinned_pipeline_layout));
         const Image floor_depth =
             image(memory, VK_FORMAT_D32_SFLOAT, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 1, 128, 1, 2);
+                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 1, 128, 1, 96);
         std::array<VkAttachmentDescription, 4> attachments{};
         std::array<VkAttachmentReference, 3> references{};
         for (uint32_t i = 0; i < 3; ++i)
@@ -377,7 +379,7 @@ int main(int argc, char **argv)
         framebuffer_info.attachmentCount = 4;
         framebuffer_info.pAttachments = views.data();
         framebuffer_info.width = 128;
-        framebuffer_info.height = 2;
+        framebuffer_info.height = 96;
         framebuffer_info.layers = 1;
         VkFramebuffer framebuffer{};
         check(vkCreateFramebuffer(device, &framebuffer_info, nullptr, &framebuffer));
@@ -401,6 +403,8 @@ int main(int argc, char **argv)
         for (auto &vertex : triangle)
         {
             vertex.normal[2] = 1;
+            vertex.static_tangent[0] = 127;
+            vertex.static_bitangent[1] = -127;
             vertex.uv[0] = vertex.uv[1] = .5f;
             vertex.lightmap_uv[0] = vertex.lightmap_uv[1] = .5f;
             vertex.baked[0] = .5f;
@@ -408,9 +412,8 @@ int main(int argc, char **argv)
             vertex.baked[2] = .75f;
             vertex.baked[3] = 1.f;
         }
-        // Normal mapping reconstructs a tangent frame from screen-space UV
-        // derivatives. Constant UVs exercise the degenerate fallback instead
-        // of the normal maps this fixture is intended to verify.
+        // Match the prepared mesh tangent frame to these UVs, independently
+        // of screen derivatives and camera angle.
         triangle[0].uv[0] = 0;
         triangle[0].uv[1] = 0;
         triangle[1].uv[0] = 2;
@@ -449,7 +452,7 @@ int main(int argc, char **argv)
         pose_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         pose_write.pBufferInfo = &pose_info;
         vkUpdateDescriptorSets(device, 1, &pose_write, 0, nullptr);
-        buffer_info.size = 256 * 3 * 16;
+        buffer_info.size = 128 * 96 * 3 * 16;
         buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         VkBuffer readback{};
         check(vkCreateBuffer(device, &buffer_info, nullptr, &readback));
@@ -535,6 +538,8 @@ int main(int argc, char **argv)
         const auto terrain = module("level_terrain.ps.spv");
         const auto detail = module("level_detail.ps.spv");
         const auto flat = module("level_lightmap.ps.spv");
+        const auto lod_vertex = module("level_lod.vs.spv");
+        const auto lod_fragment = module("level_lod.ps.spv");
         const auto laemb = module("level_laemb_base.ps.spv");
         const auto reflection = module("level_environment.ps.spv");
         const auto deferred_particle = module("particle_world_deferred.ps.spv");
@@ -554,6 +559,8 @@ int main(int argc, char **argv)
         const auto ui_vs = embedded(scene_shaders::UiVertex, sizeof(scene_shaders::UiVertex));
         const auto ui_ps = embedded(scene_shaders::UiFragment, sizeof(scene_shaders::UiFragment));
         std::array<std::array<float, 4>, 128> last_ui_pixels{};
+        std::array<std::array<float, 4>, 128 * 96> scene_pixels{};
+        bool scene_test = false;
         std::array<std::array<float, 4>, 4> sprite_pixels{};
         const auto weather_ps = embedded(weather_shaders::Fragment, sizeof(weather_shaders::Fragment));
         const auto weather_vs = embedded(deferred_shaders::LightVertex, sizeof(deferred_shaders::LightVertex));
@@ -800,6 +807,26 @@ int main(int argc, char **argv)
         forward_pipeline_info.pPushConstantRanges = &range;
         VkPipelineLayout forward_pipeline_layout{};
         check(vkCreatePipelineLayout(device, &forward_pipeline_info, nullptr, &forward_pipeline_layout));
+        VkDescriptorSetLayoutBinding composite_bindings[]{bindings[0], bindings[1], bindings[2],
+            {3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        VkDescriptorSetLayoutCreateInfo composite_layout_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        composite_layout_info.bindingCount = 4;
+        composite_layout_info.pBindings = composite_bindings;
+        VkDescriptorSetLayout composite_descriptor{};
+        check(vkCreateDescriptorSetLayout(device, &composite_layout_info, nullptr, &composite_descriptor));
+        alloc.pSetLayouts = &composite_descriptor;
+        VkDescriptorSet composite_set{};
+        check(vkAllocateDescriptorSets(device, &alloc, &composite_set));
+        const VkDescriptorSetLayout composite_layouts[]{descriptor_layout, composite_descriptor};
+        auto composite_pipeline_info = pipeline_layout_info;
+        composite_pipeline_info.setLayoutCount = 2;
+        composite_pipeline_info.pSetLayouts = composite_layouts;
+        composite_pipeline_info.pPushConstantRanges = &range;
+        VkPipelineLayout composite_pipeline_layout{};
+        check(vkCreatePipelineLayout(device, &composite_pipeline_info, nullptr, &composite_pipeline_layout));
+        const auto composite_ps = embedded(distortion_shaders::Composite, sizeof(distortion_shaders::Composite));
+        const auto water_ps = embedded(water_shaders::Fragment, sizeof(water_shaders::Fragment));
+        const auto water_vs = embedded(deferred_shaders::GBufferVertex, sizeof(deferred_shaders::GBufferVertex));
         bool cube_initialized = false;
         bool material_mips_initialized = false;
         auto execute = [&](VkShaderModule fragment, const Push &push, bool use_cube = false,
@@ -826,12 +853,13 @@ int main(int argc, char **argv)
             const bool local = fragment == local_fragment;
             const bool forward = fragment == forward_fragment;
             const bool instanced = custom_vertex == instanced_vertex;
-            const bool wide = ui || weather;
+            const bool wide = ui || weather || scene_test;
             viewport.width = wide ? 128.f : sprite ? 2.f : 1.f;
             scissor.extent.width = wide ? 128 : sprite ? 2 : 1;
-            viewport.height = sprite ? 2.f : 1.f;
-            scissor.extent.height = sprite ? 2 : 1;
-            pipeline_info.layout = forward   ? forward_pipeline_layout
+            viewport.height = scene_test ? 96.f : sprite ? 2.f : 1.f;
+            scissor.extent.height = scene_test ? 96 : sprite ? 2 : 1;
+            pipeline_info.layout = (fragment == composite_ps || fragment == water_ps) ? composite_pipeline_layout
+                                   : forward   ? forward_pipeline_layout
                                    : local   ? local_pipeline_layout
                                    : weather ? weather_pipeline_layout
                                    : skinned ? skinned_pipeline_layout
@@ -940,7 +968,7 @@ int main(int argc, char **argv)
             rp.framebuffer = framebuffer;
             rp.renderArea.extent = {1, 1};
             rp.renderArea.extent.width = wide ? 128 : sprite ? 2 : 1;
-            rp.renderArea.extent.height = sprite ? 2 : 1;
+            rp.renderArea.extent.height = scene_test ? 96 : sprite ? 2 : 1;
             rp.clearValueCount = 4;
             rp.pClearValues = clear.data();
             vkCmdBeginRenderPass(cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
@@ -948,6 +976,7 @@ int main(int argc, char **argv)
             const VkDescriptorSet draw_sets[]{weather ? weather_set : set, local     ? local_set
                                                                            : weather ? weather_environment_set
                                                                            : skinned ? pose_set
+                                                                           : (fragment == composite_ps || fragment == water_ps) ? composite_set
                                                                                      : scene_set};
             const VkDescriptorSet forward_sets[]{set, forward_set, weather_environment_set};
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_info.layout, 0, forward ? 3 : 2,
@@ -962,10 +991,10 @@ int main(int argc, char **argv)
             std::array<VkBufferImageCopy, 3> copies{};
             for (uint32_t i = 0; i < 3; ++i)
             {
-                copies[i].bufferOffset = i * 256 * 16;
+                copies[i].bufferOffset = i * (128 * 96) * 16;
                 copies[i].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
                 copies[i].imageSubresource.layerCount = 1;
-                copies[i].imageExtent = {wide ? 128u : sprite ? 2u : 1u, sprite ? 2u : 1u, 1};
+                copies[i].imageExtent = {wide ? 128u : sprite ? 2u : 1u, scene_test ? 96u : sprite ? 2u : 1u, 1};
             }
             for (uint32_t i = 0; i < 3; ++i)
                 vkCmdCopyImageToBuffer(cmd, output[i].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback, 1,
@@ -974,7 +1003,7 @@ int main(int argc, char **argv)
             host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
             host.buffer = readback;
-            host.size = 256 * 48;
+            host.size = 128 * 96 * 48;
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
                                  &host, 0, nullptr);
             check(vkEndCommandBuffer(cmd));
@@ -987,7 +1016,9 @@ int main(int argc, char **argv)
             void *data{};
             check(vkMapMemory(device, readback_memory, 0, VK_WHOLE_SIZE, 0, &data));
             for (unsigned i = 0; i < 3; ++i)
-                std::memcpy(result[i].data(), static_cast<uint8_t *>(data) + i * 256 * 16, 16);
+                std::memcpy(result[i].data(), static_cast<uint8_t *>(data) + i * (128 * 96) * 16, 16);
+            if (scene_test)
+                std::memcpy(scene_pixels.data(), data, sizeof(scene_pixels));
             if (wide)
                 std::memcpy(last_ui_pixels.data(), data, sizeof(last_ui_pixels));
             if (sprite)
@@ -1061,6 +1092,33 @@ int main(int argc, char **argv)
             vkDestroySampler(device, material_sampler, nullptr);
             vkDestroySampler(device, lightmap_sampler, nullptr);
         }
+        // Singular level frames use the uploaded geometric normal rather
+        // than a UV derivative frame that changes with the view projection.
+        const auto prepared_triangle = triangle;
+        for (auto &v : triangle)
+            for (unsigned axis = 0; axis < 4; ++axis)
+                v.static_tangent[axis] = v.static_bitangent[axis] = 0;
+        check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, triangle.data(), sizeof(triangle));
+        vkUnmapMemory(device, vertex_memory);
+        auto level_normal_push = push;
+        level_normal_push.modes[2] = 1;
+        for (float angle : {-.4f, 0.f, .4f})
+        {
+            auto camera = level_normal_push;
+            camera.mvp[0] = camera.mvp[10] = std::cos(angle);
+            camera.mvp[2] = -std::sin(angle);
+            camera.mvp[8] = std::sin(angle);
+            camera.mvp[14] = .5f;
+            auto level = execute(flat, camera);
+            near(level[1][0], .5f, "singular level normal X is camera independent");
+            near(level[1][1], .5f, "singular level normal Y is camera independent");
+            near(level[1][2], 1.f, "singular level normal Z is camera independent");
+        }
+        triangle = prepared_triangle;
+        check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, triangle.data(), sizeof(triangle));
+        vkUnmapMemory(device, vertex_memory);
         // An authored frame rotated relative to the UV gradients must survive
         // GPU skinning, world rotation and changes to fragment material data.
         auto character_push = push;
@@ -1083,8 +1141,7 @@ int main(int argc, char **argv)
                 near(changed[1][c], character[1][c], "material constants do not overwrite model transform");
             vkDestroyShaderModule(device, character_vertex, nullptr);
         }
-        // A decoder-sanitized optional frame must select finite UV-derivative
-        // normal mapping in the production skinned shaders, for every skin mode.
+        // Singular UV frames keep a geometric normal in every skin mode.
         const auto authored_triangle = triangle;
         for (auto &v : triangle)
             for (unsigned axis = 0; axis < 3; ++axis)
@@ -1096,9 +1153,19 @@ int main(int argc, char **argv)
         {
             auto vertex = module("skinned_" + std::to_string(links) + ".vs.spv");
             auto fallback = execute(character_fragment, character_push, false, vertex, false, true);
-            near(fallback[1][0], .8f, "missing authored basis uses UV tangent X");
-            near(fallback[1][1], .5f, "missing authored basis uses UV tangent Y");
-            near(fallback[1][2], .9f, "missing authored basis preserves normal Z");
+            near(fallback[1][0], .5f, "missing frame geometric X");
+            near(fallback[1][1], .5f, "missing frame geometric Y");
+            near(fallback[1][2], 1.f, "missing frame geometric Z");
+            for (float angle : {-.4f, .2f, .5f})
+            {
+                auto camera = character_push;
+                camera.mvp[0] = camera.mvp[5] = std::cos(angle);
+                camera.mvp[1] = std::sin(angle);
+                camera.mvp[4] = -std::sin(angle);
+                auto turned = execute(character_fragment, camera, false, vertex, false, true);
+                for (unsigned axis = 0; axis < 3; ++axis)
+                    near(turned[1][axis], fallback[1][axis], "singular model normal is camera independent");
+            }
             vkDestroyShaderModule(device, vertex, nullptr);
         }
         for (auto &v : triangle)
@@ -1114,8 +1181,8 @@ int main(int argc, char **argv)
         {
             auto vertex = module("skinned_" + std::to_string(links) + ".vs.spv");
             auto fallback = execute(character_fragment, character_push, false, vertex, false, true);
-            near(fallback[1][0], .8f, "finite collapsed tangent frame falls back to UV basis");
-            near(fallback[1][2], .9f, "collapsed tangent frame keeps finite normal");
+            near(fallback[1][0], .5f, "collapsed frame keeps geometric X");
+            near(fallback[1][2], 1.f, "collapsed frame keeps geometric Z");
             vkDestroyShaderModule(device, vertex, nullptr);
         }
         triangle = authored_triangle;
@@ -1140,13 +1207,25 @@ int main(int argc, char **argv)
         auto paper = execute(paper_fragment, push, false, VK_NULL_HANDLE, false, false, true);
         near(paper[0][0], pixels[0][0] * triangle[0].baked[0], "coplanar paper decal survives floor depth");
         vkDestroyShaderModule(device, paper_fragment, nullptr);
-        auto cutout_paper = module("level_cutout.ps.spv");
-        auto paper_push = push;
-        paper_push.mvp[14] = std::nextafter(.5f, 1.f);
-        const auto cutout_result =
-            execute(cutout_paper, paper_push, false, VK_NULL_HANDLE, false, false, true, false, true);
-        near(cutout_result[0][0], pixels[0][0], "cutout paper survives one ULP of floor-depth error");
-        vkDestroyShaderModule(device, cutout_paper, nullptr);
+        // Wallmark Lua uses simple.ps: zero baked COLOR must not erase alpha.
+        const auto paper_vertices = triangle;
+        for (auto &v : triangle)
+            std::fill_n(v.baked, 4, 0.f);
+        check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, triangle.data(), sizeof(triangle));
+        vkUnmapMemory(device, vertex_memory);
+        auto generic_paper = module("world_set_blended.ps.spv");
+        auto hidden_paper = execute(generic_paper, push, false, VK_NULL_HANDLE, false, false, true);
+        near(hidden_paper[0][0], 0.f, "old generic SET erases the zero-COLOR decal");
+        vkDestroyShaderModule(device, generic_paper, nullptr);
+        auto simple_paper = module("wallmark_blended.ps.spv");
+        auto visible_paper = execute(simple_paper, push, false, VK_NULL_HANDLE, false, false, true);
+        near(visible_paper[0][0], pixels[0][0], "wallmark ignores zero baked RGB and alpha");
+        vkDestroyShaderModule(device, simple_paper, nullptr);
+        triangle = paper_vertices;
+        check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, triangle.data(), sizeof(triangle));
+        vkUnmapMemory(device, vertex_memory);
         // Static model rotation also lives outside fragment material bytes.
         auto object_vertex = module("object_opaque.vs.spv"), object_fragment = module("object_opaque.ps.spv");
         auto object_push = push;
@@ -1716,6 +1795,22 @@ int main(int argc, char **argv)
         write_local();
         fill(memory, cube, {.25f, 0, 0, 1}, 6);
         near(execute(local_fragment, push, false, weather_vs)[0][0], .1f, "local shadow blocks receiver");
+        // A fixed eye sees the same receiver at the center and at the
+        // clipped edge of the viewport. The old 5% scissor threshold
+        // illuminated the shadowed receiver after turning the camera.
+        for (unsigned coverage : {8u, 3u})
+        {
+            LocalShadowBudget slots{2, 0, 1};
+            const auto slot = slots.reserve(true, true, 4.f, 10.f);
+            local_uniform.shadow_params[2] = coverage >= 5;
+            write_local();
+            near(execute(local_fragment, push, false, weather_vs)[0][0],
+                 coverage >= 5 ? .1f : lamp_value, "old camera coverage reproduces light popping");
+            local_uniform.shadow_params[2] = slot >= 0;
+            write_local();
+            near(execute(local_fragment, push, false, weather_vs)[0][0], .1f,
+                 "fixed camera position retains the lamp shadow on a turn");
+        }
         fill(memory, cube, {.75f, 0, 0, 1}, 6);
         near(execute(local_fragment, push, false, weather_vs)[0][0], lamp_value, "local shadow keeps visible receiver");
         // At 50 m, a one-metre caster/receiver gap is only 0.00004 in
@@ -1737,6 +1832,39 @@ int main(int argc, char **argv)
         fill(memory, cube, {projected_depth(51), 0, 0, 1}, 6);
         near(execute(local_fragment, push, false, weather_vs)[0][0], .4f,
              "world-space bias preserves visible distant receivers");
+        // Execute the paired-view foliage shaders, including both endpoint
+        // weights and the facet bisector, with the real static vertex layout.
+        triangle = prepared_triangle;
+        for (auto &v : triangle)
+        {
+            std::copy_n(v.position, 3, v.normal);
+            for (unsigned k=0;k<4;++k) v.static_tangent[k]=v.static_bitangent[k]=0;
+            v.static_tangent[2]=v.static_bitangent[2]=127;
+            v.baked[0]=v.baked[1]=.5f;
+        }
+        check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, triangle.data(), sizeof(triangle));
+        vkUnmapMemory(device, vertex_memory);
+        fill(memory, input[0], {.4f,.3f,.2f,1});
+        Push lod_push{};
+        for (unsigned i=0;i<16;i+=5) lod_push.mvp[i]=1;
+        lod_push.threshold=-96.f/255.f;
+        for (float weight : {0.f,.5f,1.f})
+        {
+            lod_push.scale=weight;
+            auto lod_pixel=execute(lod_fragment,lod_push,false,lod_vertex);
+            near(lod_pixel[0][0],.4f,"paired foliage preserves albedo");
+            near(lod_pixel[1][2],1.f,"paired foliage normal survives view interpolation");
+            near(lod_pixel[1][3],.9375f,"paired foliage preserves baked hemisphere");
+        }
+        fill(memory, input[1], {.5f, 1.f, .5f, .2f});
+        lod_push.threshold = 96.f / 255.f;
+        const auto atlas_pixel = execute(lod_fragment, lod_push, false, lod_vertex);
+        near(atlas_pixel[1][1], 1.f, "foliage uses the authored normal atlas");
+        near(atlas_pixel[1][3], .875f + .125f * .5f * .2f * 3.1f, "atlas modulates baked hemisphere");
+        lod_push.threshold = 1.1f;
+        near(execute(lod_fragment, lod_push, false, lod_vertex)[0][0], 0.f, "LOD fade removes coverage");
+        fill(memory, input[1], pixels[1]);
         std::array<Vertex, 6> grass_quad{};
         const float quad_positions[6][2]{{-1, -1}, {1, -1}, {-1, 1}, {-1, 1}, {1, -1}, {1, 1}};
         for (unsigned i = 0; i < 6; ++i)
@@ -1763,7 +1891,7 @@ int main(int argc, char **argv)
         near(grass_result[1][2], 1, "first grass normal uses instance yaw");
         check(vkMapMemory(device, readback_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
         float right_normal[4];
-        std::memcpy(right_normal, static_cast<char *>(mapped) + 256 * 16 + 16, 16);
+        std::memcpy(right_normal, static_cast<char *>(mapped) + (128 * 96) * 16 + 16, 16);
         vkUnmapMemory(device, readback_memory);
         near(right_normal[2], 0, "second grass normal rotates independently");
         fill(memory, input[0], {.7f, .3f, .2f, 0});
@@ -1773,6 +1901,188 @@ int main(int argc, char **argv)
         for (const auto &pixel : sprite_pixels)
             near(pixel[0], 0, "instanced cutout discards transparent grass texels");
         vkDestroyShaderModule(device, grass_cutout, nullptr);
+        // A real two-dimensional scene exposes vertical sampling errors and
+        // stale opaque snapshots that a 128x1 strip cannot detect. The red
+        // channel is X, green is Y, and blue marks transparent water.
+        const auto scene_image = image(memory, format, VK_IMAGE_TILING_LINEAR, VK_IMAGE_USAGE_SAMPLED_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 1, 128, 1, 96);
+        check(vkMapMemory(device, scene_image.memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        VkImageSubresource scene_subresource{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0};
+        VkSubresourceLayout scene_layout{};
+        vkGetImageSubresourceLayout(device, scene_image.image, &scene_subresource, &scene_layout);
+        for (unsigned y = 0; y < 96; ++y)
+            for (unsigned x = 0; x < 128; ++x)
+            {
+                const float rgba[]{float(x) / 127, float(y) / 95, .85f, 1};
+                std::memcpy(static_cast<uint8_t *>(mapped) + scene_layout.offset + y * scene_layout.rowPitch + x * 16,
+                            rgba, sizeof(rgba));
+            }
+        vkUnmapMemory(device, scene_image.memory);
+        check(vkResetCommandPool(device, commands, 0));
+        VkCommandBufferBeginInfo scene_begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        check(vkBeginCommandBuffer(cmd, &scene_begin));
+        VkImageMemoryBarrier scene_barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        scene_barrier.oldLayout = VK_IMAGE_LAYOUT_PREINITIALIZED;
+        scene_barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        scene_barrier.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT;
+        scene_barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        scene_barrier.srcQueueFamilyIndex = scene_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        scene_barrier.image = scene_image.image;
+        scene_barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &scene_barrier);
+        check(vkEndCommandBuffer(cmd));
+        VkSubmitInfo scene_submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        scene_submit.commandBufferCount = 1;
+        scene_submit.pCommandBuffers = &cmd;
+        check(vkQueueSubmit(queue, 1, &scene_submit, VK_NULL_HANDLE));
+        check(vkQueueWaitIdle(queue));
+        scene_test = true;
+        triangle = prepared_triangle;
+        for (auto &vertex : triangle)
+            vertex.position[2] = .5f;
+        check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, triangle.data(), sizeof(triangle));
+        vkUnmapMemory(device, vertex_memory);
+        fill(memory, input[19], {1, 0, 0, 1});
+        fill(memory, input[0], {127.f / 255, 127.f / 255, .1f, 1});
+        Push scene_push = push;
+        scene_push.threshold = 0;
+        scene_push.scale = 1.f / 128;
+        scene_push.padding[0] = 1.f / 96;
+        scene_images[0].imageView = scene_image.view;
+        vkUpdateDescriptorSets(device, 1, &scene_writes[0], 0, nullptr);
+        execute(distort_ps, scene_push, false, distort_vs);
+        for (unsigned y = 1; y < 95; y += 7)
+            for (unsigned x = 1; x < 127; x += 9)
+            {
+                const auto &p = scene_pixels[y * 128 + x];
+                near(p[0], float(x) / 127, "2D neutral refraction preserves X");
+                near(p[1], float(y) / 95, "2D neutral refraction preserves Y");
+                near(p[2], .85f, "2D refraction retains transparent water");
+            }
+        // Both axes, both signs, and all four screen edges: a one-row
+        // fixture cannot expose a vertical inversion or a wrong Y pixel size.
+        for (const auto &field : std::array<std::array<float, 4>, 4>{{
+                 {1, 127.f / 255, 0, 1}, {0, 127.f / 255, 0, 1},
+                 {127.f / 255, 1, 0, 1}, {127.f / 255, 0, 0, 1}}})
+        {
+            fill(memory, input[0], field);
+            execute(distort_ps, scene_push, false, distort_vs);
+            for (unsigned y : {0u, 32u, 63u, 95u})
+                for (unsigned x : {0u, 42u, 85u, 127u})
+                {
+                    const float sx = std::clamp((x + .5f) / 128 + (field[0] - 127.f / 255) * .05f,
+                                                .5f / 128, 1 - .5f / 128);
+                    const float sy = std::clamp((y + .5f) / 96 + (field[1] - 127.f / 255) * .05f,
+                                                .5f / 96, 1 - .5f / 96);
+                    const auto &p = scene_pixels[y * 128 + x];
+                    near(p[0], (sx * 128 - .5f) / 127, "2D refraction X displacement and edge clamp");
+                    near(p[1], (sy * 96 - .5f) / 95, "2D refraction Y displacement and edge clamp");
+                }
+        }
+        // Foreground geometry must not be pulled into the particle.
+        fill(memory, input[19], {0, 0, 0, 1});
+        execute(distort_ps, scene_push, false, distort_vs);
+        near(scene_pixels[32 * 128 + 42][1], 32.f / 95, "2D foreground depth cancels displaced sampling");
+        fill(memory, input[19], {1, 0, 0, 1});
+        fill(memory, input[0], {127.f / 255, 127.f / 255, .1f, 1});
+        // Encode the particle field first, then use that output to displace
+        // the complete scene. No scene color enters the particle pass.
+        fill(memory, input[0], {1, 127.f / 255, 0, 1});
+        scene_push.padding[1] = 1;
+        execute(distort_ps, scene_push, false, distort_vs);
+        near(scene_pixels[48 * 128 + 64][0], 1.f, "particle pass stores field rather than scene color");
+        const auto field = image(memory, format, VK_IMAGE_TILING_LINEAR, VK_IMAGE_USAGE_SAMPLED_BIT,
+                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                 1, 128, 1, 96);
+        VkSubresourceLayout field_layout{};
+        vkGetImageSubresourceLayout(device, field.image, &scene_subresource, &field_layout);
+        check(vkMapMemory(device, field.memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        for (unsigned y = 0; y < 96; ++y)
+            std::memcpy(static_cast<uint8_t *>(mapped) + field_layout.offset + y * field_layout.rowPitch,
+                        scene_pixels.data() + y * 128, 128 * 16);
+        vkUnmapMemory(device, field.memory);
+        check(vkResetCommandPool(device, commands, 0));
+        check(vkBeginCommandBuffer(cmd, &scene_begin));
+        scene_barrier.image = field.image;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &scene_barrier);
+        check(vkEndCommandBuffer(cmd));
+        check(vkQueueSubmit(queue, 1, &scene_submit, VK_NULL_HANDLE));
+        check(vkQueueWaitIdle(queue));
+        float scene_constants[36]{};
+        for (unsigned i = 0; i < 16; i += 5) scene_constants[16+i] = 1;
+        check(vkMapMemory(device, weather_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, scene_constants, sizeof(scene_constants));
+        vkUnmapMemory(device, weather_memory);
+        const VkDescriptorBufferInfo scene_info{weather_uniform, 0, sizeof(scene_constants)};
+        const VkDescriptorImageInfo composite_images[]{{sampler, scene_image.view, VK_IMAGE_LAYOUT_GENERAL},
+            {sampler, field.view, VK_IMAGE_LAYOUT_GENERAL}, {sampler, input[19].view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet composite_writes[4]{};
+        for (uint32_t i = 0; i < 4; ++i)
+        {
+            auto &write = composite_writes[i];
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = composite_set;
+            write.dstBinding = i;
+            write.descriptorCount = 1;
+            write.descriptorType = i < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            if (i < 3) write.pImageInfo = &composite_images[i];
+            else write.pBufferInfo = &scene_info;
+        }
+        vkUpdateDescriptorSets(device, 4, composite_writes, 0, nullptr);
+        execute(composite_ps, scene_push, false, weather_vs);
+        const auto &composited = scene_pixels[48 * 128 + 64];
+        near(composited[0], (64.f + (1.f - 127.f / 255) * .05f * 128) / 127, "field displaces complete scene once");
+        near(composited[1], 48.f / 95, "neutral vertical component");
+        near(composited[2], .85f, "composite preserves water in scene snapshot");
+        // A ray that exits the screen above a flat water surface must not
+        // import a landmark from the vertically mirrored opaque frame.
+        for (unsigned i = 0; i < 16; i += 5)
+            scene_constants[i] = 1.f;
+        scene_constants[33] = 1.5f;
+        check(vkMapMemory(device, weather_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, scene_constants, sizeof(scene_constants));
+        vkUnmapMemory(device, weather_memory);
+        for (auto& vertex : triangle)
+        {
+            vertex.normal[0] = vertex.normal[2] = 0.f;
+            vertex.normal[1] = 1.f;
+        }
+        check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, triangle.data(), sizeof(triangle));
+        vkUnmapMemory(device, vertex_memory);
+        fill(memory, input[0], {.5f, .5f, .5f, 1});
+        scene_push.padding[1] = .5f;
+        for (float time : {0.f, .12f, .24f})
+        {
+            scene_push.threshold = time;
+            execute(water_ps, scene_push, false, water_vs);
+            near(scene_pixels[80 * 128 + 64][1], .82f * (80.f / 95.f) + .18f * .16f,
+                 "moving water ray miss samples only the submerged scene");
+        }
+        scene_push.threshold = 0.f;
+        vkDestroyShaderModule(device, water_ps, nullptr);
+        vkDestroyShaderModule(device, water_vs, nullptr);
+        vkDestroyImageView(device, field.view, nullptr);
+        vkDestroyImage(device, field.image, nullptr);
+        vkFreeMemory(device, field.memory, nullptr);
+        vkDestroyShaderModule(device, composite_ps, nullptr);
+        vkDestroyPipelineLayout(device, composite_pipeline_layout, nullptr);
+        vkDestroyDescriptorSetLayout(device, composite_descriptor, nullptr);
+        scene_push.padding[1] = 0;
+        fill(memory, input[0], {127.f / 255, 127.f / 255, .1f, 1});
+
+        // Negative control: the old opaque-only snapshot contains no water.
+        scene_images[0].imageView = input[3].view;
+        vkUpdateDescriptorSets(device, 1, &scene_writes[0], 0, nullptr);
+        fill(memory, input[3], {.2f, .3f, .05f, 1});
+        execute(distort_ps, scene_push, false, distort_vs);
+        near(scene_pixels[48 * 128 + 64][2], .05f, "stale snapshot visibly replaces water with the opaque background");
+        vkDestroyImageView(device, scene_image.view, nullptr);
+        vkDestroyImage(device, scene_image.image, nullptr);
+        vkFreeMemory(device, scene_image.memory, nullptr);
         vkDestroyShaderModule(device, instanced_vertex, nullptr);
         vkDestroyBuffer(device, instance_buffer, nullptr);
         vkFreeMemory(device, instance_memory, nullptr);
@@ -1787,7 +2097,7 @@ int main(int argc, char **argv)
                      "sun+hemi/material/bump/aux/normal/detail/terrain/emission/environment2D/cube/particle OK\n";
         check(vkDeviceWaitIdle(device));
         for (auto module_handle : {vs, terrain, detail, flat, laemb, reflection, deferred_particle, additive_particle,
-                                   additive_world_set, distort_vs, distort_ps, ui_vs, ui_ps, weather_vs, weather_ps})
+                                   additive_world_set, distort_vs, distort_ps, ui_vs, ui_ps, weather_vs, weather_ps, lod_vertex, lod_fragment})
             vkDestroyShaderModule(device, module_handle, nullptr);
         vkDestroyCommandPool(device, commands, nullptr);
         vkDestroyBuffer(device, readback, nullptr);
