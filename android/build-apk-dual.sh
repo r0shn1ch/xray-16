@@ -156,7 +156,13 @@ for abi in $abis; do
 done
 
 mkdir -p "$build_dir"
-project_dir=$(mktemp -d "$build_dir/gradle-project.XXXXXXXX")
+if [ "$ndk_host_tag" = linux-x86_64 ]; then
+    # Keep temporary native files on the host filesystem. On WSL an in-place
+    # llvm-strip can lose its destination on a mounted Windows volume.
+    project_dir=$(mktemp -d "${TMPDIR:-/tmp}/openxray-gradle.XXXXXXXX")
+else
+    project_dir=$(mktemp -d "$build_dir/gradle-project.XXXXXXXX")
+fi
 trap 'remove_path "$project_dir"' EXIT
 (
     set -- --prepare-project --project "$project_dir" --sdl-source "$sdl_dir"

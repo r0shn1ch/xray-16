@@ -2543,7 +2543,8 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
                                                                         const std::string &inherited_texture,
                                                                         const std::string &cache_name,
                                                                         std::string &error, bool skeletal_child,
-                                                                        unsigned skeleton_lod_depth)
+                                                                        unsigned skeleton_lod_depth,
+                                                                        ModelGeometry *decoded_skinned_mesh)
 {
     const bool skeleton = record.type == 3 || record.type == 10;
     const bool skinned = record.type == 4 || record.type == 5;
@@ -2586,8 +2587,18 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
                     "vkGetBufferDeviceAddress" : "vkGetBufferDeviceAddressKHR";
                 ray_address = reinterpret_cast<PFN_vkGetBufferDeviceAddress>(window.device_proc()(device_, name));
             }
-            if (!gpu->load_record(record, inherited_texture, device_, queue_, pool_, memory_, upload_, *textures_,
-                                  *pass_, error, ray_address))
+            bool loaded;
+            if (decoded_skinned_mesh)
+            {
+                if (decoded_skinned_mesh->texture.empty())
+                    decoded_skinned_mesh->texture = inherited_texture;
+                loaded = gpu->load_decoded(std::move(*decoded_skinned_mesh), device_, queue_, pool_, memory_,
+                                           upload_, *textures_, *pass_, error, ray_address);
+            }
+            else
+                loaded = gpu->load_record(record, inherited_texture, device_, queue_, pool_, memory_, upload_,
+                                          *textures_, *pass_, error, ray_address);
+            if (!loaded)
             {
                 if (!ray_address) return nullptr;
                 Msg("! [renderer-vulkan] model ray buffers unavailable, retrying raster: %s", error.c_str());
@@ -2733,20 +2744,26 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
         }
         model->set_skeleton(std::move(instance));
     }
-    const std::string texture = record.texture.empty() ? inherited_texture : record.texture;
-    for (const auto &child : record.embedded_children)
+    ModelGeometry skeleton_geometry;
+    if (skeleton)
     {
+        // Bone queries retain their copy of the authored mesh. Upload the
+        // same decoded skinned children instead of reading their OGF again.
+        if (!decode_model_geometry(record, skeleton_geometry, error) ||
+            !model->skeleton()->attach_geometry(skeleton_geometry, error))
+            return nullptr;
+    }
+    const std::string texture = record.texture.empty() ? inherited_texture : record.texture;
+    for (size_t index = 0; index < record.embedded_children.size(); ++index)
+    {
+        const auto &child = record.embedded_children[index];
+        auto *decoded_child = skeleton && (child.type == 4 || child.type == 5) ?
+            &skeleton_geometry.children[index] : nullptr;
         auto instance = create_model_tree(child, texture, "", error, skeletal_child || skeleton,
-                                          skeleton_lod_depth);
+                                          skeleton_lod_depth, decoded_child);
         if (!instance)
             return nullptr;
         model->add_child(std::move(instance));
-    }
-    if (skeleton)
-    {
-        ModelGeometry geometry;
-        if (!decode_model_geometry(record, geometry, error) || !model->skeleton()->attach_geometry(geometry, error))
-            return nullptr;
     }
     return model;
 }

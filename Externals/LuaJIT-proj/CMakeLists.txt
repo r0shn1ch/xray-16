@@ -79,6 +79,7 @@ execute_process(
     COMMAND make clean
     WORKING_DIRECTORY ${LUAJIT_DIR}
 )
+include(XrLuaJITSource.cmake)
 
 add_library(xrLuaJIT)
 
@@ -165,7 +166,18 @@ endif()
 target_compile_options(xrLuaJIT PRIVATE ${CCOPTIONS})
 
 if (LUAJIT_ARCH_PROBE_COMPILER STREQUAL "")
-    set(LUAJIT_ARCH_PROBE_COMPILER "${CMAKE_C_COMPILER}")
+    if (MSVC)
+        find_program(luajit_arch_clang NAMES clang
+            HINTS "${CMAKE_GENERATOR_INSTANCE}" "$ENV{VSINSTALLDIR}"
+            PATH_SUFFIXES VC/Tools/Llvm/x64/bin VC/Tools/Llvm/ARM64/bin VC/Tools/Llvm/bin
+            NO_CACHE)
+        if (NOT luajit_arch_clang)
+            message(FATAL_ERROR "Install Clang for Windows or set LUAJIT_ARCH_PROBE_COMPILER to clang.exe")
+        endif()
+        set(LUAJIT_ARCH_PROBE_COMPILER "${luajit_arch_clang}")
+    else()
+        set(LUAJIT_ARCH_PROBE_COMPILER "${CMAKE_C_COMPILER}")
+    endif()
 endif()
 
 if (MSVC)
@@ -385,7 +397,7 @@ target_compile_options(xrLuaJIT
 )
 
 set(DASM_DASC "${LUAJIT_DIR}/vm_${DASM_ARCH}.dasc")
-set(DASM "${LUAJIT_DIR}/../dynasm/dynasm.lua")
+set(DASM "${LUAJIT_VENDOR_DIR}/../dynasm/dynasm.lua")
 set(BUILDVM_ARCH "${CMAKE_CURRENT_BINARY_DIR}/buildvm_arch.h")
 
 # Generate buildvm arch header
@@ -463,6 +475,7 @@ add_custom_command(
         -DHOST_ALDFLAGS="${HOST_ALDFLAGS}"
         ${LUAJIT_HOST_CMAKE_ARGS}
     COMMAND ${CMAKE_COMMAND} --build ${BUILDVM_BINARY_DIR} --config Release --verbose
+    DEPENDS "${LUAJIT_DIR}/lj_dispatch.h" "${LUAJIT_DIR}/lj_obj.h"
 )
 
 add_custom_target(buildvm
@@ -499,7 +512,7 @@ macro(add_buildvm_target target mode)
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${target}"
         COMMAND ${LUAJIT_HOST_EXECUTABLE_PREFIX} "${BUILDVM_FILE}" ARGS -m ${mode} -o ${CMAKE_CURRENT_BINARY_DIR}/${target} ${ARGN}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        DEPENDS buildvm ${ARGN}
+        DEPENDS buildvm "${BUILDVM_FILE}" ${ARGN}
     )
 endmacro()
 
@@ -667,7 +680,8 @@ endif()
 
 target_include_directories(xrLuaJIT
     PUBLIC
-    "${XRAY_SOURCE_DIR}/Externals/LuaJIT/src"
+    "${LUAJIT_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
 
     PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"

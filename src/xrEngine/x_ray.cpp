@@ -375,6 +375,15 @@ void android_native_crash_handler(int signal, siginfo_t* info, void* raw_context
         program_counter = context->uc_mcontext.pc;
         stack_pointer = context->uc_mcontext.sp;
         link_register = context->uc_mcontext.regs[30];
+        std::copy_n(context->uc_mcontext.regs, 4, argument_registers);
+#elif defined(__x86_64__)
+        const auto& registers = context->uc_mcontext.gregs;
+        program_counter = registers[REG_RIP];
+        stack_pointer = registers[REG_RSP];
+        argument_registers[0] = registers[REG_RDI];
+        argument_registers[1] = registers[REG_RSI];
+        argument_registers[2] = registers[REG_RDX];
+        argument_registers[3] = registers[REG_RCX];
 #endif
     }
 
@@ -389,7 +398,7 @@ void android_native_crash_handler(int signal, siginfo_t* info, void* raw_context
     destination = android_append_decimal(destination, end, info ? info->si_code : 0);
     destination = android_append_text(destination, end, " fault=");
     destination = android_append_hex(destination, end,
-        info ? reinterpret_cast<uintptr_t>(info->si_addr) : 0);
+        info && info->si_code > 0 ? reinterpret_cast<uintptr_t>(info->si_addr) : 0);
     destination = android_append_text(destination, end, " pc=");
     destination = android_append_hex(destination, end, program_counter);
     destination = android_append_text(destination, end, " sp=");
@@ -492,9 +501,8 @@ void android_install_crash_handler()
     {
         android_open_early_crash_logs();
 
-        // Resolve ASLR once while normal runtime services are available. The
-        // signal handler can then emit symbolizable libmain-relative offsets
-        // using only async-signal-safe formatting and write calls.
+        // Resolve libmain's base while normal runtime services are available
+        // so the crash report can also give libmain-relative offsets.
         Dl_info moduleInfo{};
         if (dladdr(reinterpret_cast<const void*>(&android_install_crash_handler), &moduleInfo) != 0 &&
             moduleInfo.dli_fbase)
@@ -879,8 +887,6 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
 
     xrDebug::Initialize(commandLine);
 #if defined(XR_PLATFORM_ANDROID)
-    // xrDebug installs its legacy signal hooks.  Reinstall the Android
-    // handler afterwards so the crash record remains async-signal-safe.
     android_install_crash_handler();
     android_engine_log_early("[android] CApplication entered");
 #endif

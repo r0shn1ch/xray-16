@@ -30,6 +30,11 @@ add_subdirectory(xrScriptEngine)
 add_subdirectory(xrSound)
 
 if (XRAY_BUILD_VULKAN_TESTS)
+    if (XRAY_USE_LUAJIT)
+        add_executable(luajit_userdata_scan_test "${XRAY_SOURCE_DIR}/tests/luajit_userdata_scan.cpp")
+        target_link_libraries(luajit_userdata_scan_test PRIVATE xrLuaJIT)
+        add_test(NAME luajit_userdata_scan COMMAND luajit_userdata_scan_test)
+    endif()
     add_executable(android_renderer_choice_test "${XRAY_SOURCE_DIR}/tests/android_renderer_choice.cpp")
     target_include_directories(android_renderer_choice_test PRIVATE "${XRAY_SOURCE_DIR}")
     target_compile_options(android_renderer_choice_test PRIVATE
@@ -694,7 +699,8 @@ if (XRAY_BUILD_VULKAN_TESTS)
         $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
     )
     target_compile_definitions(vulkan_model_geometry_test PRIVATE SDL_MAIN_HANDLED)
-    target_link_libraries(vulkan_model_geometry_test PRIVATE xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
+    target_link_libraries(vulkan_model_geometry_test PRIVATE
+        xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem xrParticles)
     add_test(NAME vulkan_model_geometry COMMAND vulkan_model_geometry_test)
 
     add_executable(vulkan_kinematics_test
@@ -706,7 +712,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
     )
     target_compile_definitions(vulkan_kinematics_test PRIVATE SDL_MAIN_HANDLED PURE_DYNAMIC_CAST)
-    target_link_libraries(vulkan_kinematics_test PRIVATE xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
+    target_link_libraries(vulkan_kinematics_test PRIVATE xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem xrParticles)
     add_test(NAME vulkan_kinematics COMMAND vulkan_kinematics_test)
 
     add_executable(vulkan_particle_visual_test

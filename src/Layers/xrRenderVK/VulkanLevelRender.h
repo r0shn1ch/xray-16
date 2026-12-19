@@ -173,7 +173,8 @@ private:
   void retire_model_uploads();
   std::unique_ptr<VulkanModelVisual> create_model_tree(const VisualRecord &record, const std::string &inherited_texture, const std::string &cache_name,
                                                        std::string &error, bool skeletal_child = false,
-                                                       unsigned skeleton_lod_depth = 0);
+                                                       unsigned skeleton_lod_depth = 0,
+                                                       ModelGeometry *decoded_skinned_mesh = nullptr);
   std::unique_ptr<VulkanModelVisual> load_model_base(pcstr name, IReader *data, const std::string &cache_name, std::string &error, bool skeletal_child = false);
   VulkanModelVisual *get_model_base(pcstr name, IReader *data, const std::string &cache_name, std::string &error, bool skeletal_child = false);
   void destroy_all_models();

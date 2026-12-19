@@ -308,6 +308,9 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         !create_logical_device(m_physical, devices, m_device, m_queue, error, false, app.apiVersion,
             false, &enabled_device_info, &m_compute_queue, frame_generation_queues,
             &m_transfer_queue)) return fail();
+    const bool separate_compute = m_compute_queue && m_compute_queue != m_queue;
+    const bool separate_transfer = m_transfer_queue && m_transfer_queue != m_queue &&
+        m_transfer_queue != m_compute_queue;
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     nvrhi::vulkan::DeviceDesc nvrhi_desc{};
     nvrhi_desc.instance = m_instance;
@@ -318,9 +321,6 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
     // NVRHI tracks submissions independently for each advertised queue.
     // A shared VkQueue must have one owner; the frame graph records its
     // synchronous compute work on the graphics command list.
-    const bool separate_compute = m_compute_queue && m_compute_queue != m_queue;
-    const bool separate_transfer = m_transfer_queue && m_transfer_queue != m_queue &&
-        m_transfer_queue != m_compute_queue;
     if (separate_compute)
     {
         nvrhi_desc.computeQueue = m_compute_queue;
