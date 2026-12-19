@@ -2,12 +2,14 @@
 #include "src/Layers/xrRenderVK/EngineLevelModels.h"
 #include "src/Layers/xrRenderVK/GpuModel.h"
 #include "src/Layers/xrRenderVK/VulkanModelVisual.h"
+#include "src/Layers/xrRenderVK/ShaderAssetFingerprint.h"
 #include "src/Layers/xrRenderVK/VulkanVisual.h"
 #include "src/Layers/xrRenderVK/VulkanUIShader.h"
 #include "src/Layers/xrRenderVK/VulkanUIRender.h"
 #include "xrEngine/device.h"
 #include "src/xrEngine/defines.h"
 #include "vulkan_mock_device.h"
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <gli/save_dds.hpp>
@@ -158,6 +160,36 @@ int main()
     FS.append_path("$level$", directory.string().c_str(), nullptr, false);
     FS.append_path("$game_textures$", base_textures.string().c_str(), nullptr, false);
     FS.append_path("$game_meshes$", directory.string().c_str(), nullptr, false);
+    {
+        const auto game_shaders = directory / "game_shaders";
+        const auto engine_shaders = directory / "engine_shaders";
+        std::filesystem::remove_all(game_shaders);
+        std::filesystem::remove_all(engine_shaders);
+        std::filesystem::create_directories(game_shaders / "vk");
+        std::filesystem::create_directories(engine_shaders / "vk");
+        save(engine_shaders / "vk" / "overlay.spv", Bytes{'o', 'v', 'e', 'r', 'l', 'a', 'y'});
+        auto *shader_path = FS.append_path("$game_shaders$", game_shaders.string().c_str(), nullptr, true);
+        shader_path->_set_overlay(engine_shaders.string().c_str());
+        FS.rescan_path(shader_path->m_Overlay, true);
+
+        uint64_t overlay_fingerprint = 0;
+        std::string fingerprint_error;
+        assert(shader_asset_fingerprint(overlay_fingerprint, fingerprint_error));
+        assert(fingerprint_error.empty());
+
+        save(engine_shaders / "vk" / "overlay.spv", Bytes{'c', 'h', 'a', 'n', 'g', 'e', 'd'});
+        uint64_t changed_fingerprint = 0;
+        assert(shader_asset_fingerprint(changed_fingerprint, fingerprint_error));
+        assert(changed_fingerprint != overlay_fingerprint);
+
+        // A loose game/mod shader with the same relative name must be the
+        // effective input because r_open gives it priority over the overlay.
+        save(game_shaders / "vk" / "overlay.spv", Bytes{'o', 'v', 'e', 'r', 'r', 'i', 'd', 'e'});
+        FS.rescan_path(shader_path->m_Path, true);
+        uint64_t override_fingerprint = 0;
+        assert(shader_asset_fingerprint(override_fingerprint, fingerprint_error));
+        assert(override_fingerprint != changed_fingerprint);
+    }
     using namespace vk_mock;
     const auto device = handle<VkDevice>(1);
     const auto queue = handle<VkQueue>(2);
@@ -410,6 +442,8 @@ int main()
     mvp[0] = mvp[5] = mvp[10] = mvp[15] = 1;
     assert(pass.create_game_pipeline("vk\\level_opaque.vs", "vk\\level_opaque.ps", handle<VkShaderModule>(5), handle<VkShaderModule>(6), SurfaceMode::Opaque,
                                      false, error));
+    assert(pass.create_game_pipeline("vk\\level_lod.vs", "vk\\level_lod.ps", handle<VkShaderModule>(5), handle<VkShaderModule>(6), SurfaceMode::AlphaTest,
+                                     false, error));
     for (auto profile : {LevelGameProfile::SoC, LevelGameProfile::CS, LevelGameProfile::CoP})
     {
         ShadowOfChernobylMode = profile == LevelGameProfile::SoC;
@@ -472,7 +506,10 @@ int main()
             assert(pass.create_game_pipeline("vk\\level_lightmap.vs","vk\\level_lightmap.ps",
                 handle<VkShaderModule>(5),handle<VkShaderModule>(6),SurfaceMode::Opaque,false,error));
         GpuLevel gpu;
-        assert(gpu.load(reader, device, queue, pool_handle, memory, upload_dispatch(), textures, pass, error));
+        const bool level_loaded = gpu.load(reader, device, queue, pool_handle, memory, upload_dispatch(), textures, pass, error);
+        if (!level_loaded)
+            std::fprintf(stderr, "vulkan_asset_flow: GpuLevel::load failed: %s\n", error.c_str());
+        assert(level_loaded);
         assert(gpu.visual_count() == 1 && gpu.model_count() == 1 && textures.finish_uploads());
         if (profile == LevelGameProfile::SoC)
         {

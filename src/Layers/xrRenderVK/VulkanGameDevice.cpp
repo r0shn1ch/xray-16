@@ -5,6 +5,7 @@
 #include "VulkanRainRender.h"
 #include "VulkanThunderboltRender.h"
 #include "SceneShaders.h"
+#include "ShaderAssetFingerprint.h"
 #include "ShaderModule.h"
 #include "PostProcessShaders.h"
 #include "TransparentDrawOrder.h"
@@ -23,6 +24,61 @@
 
 namespace xray::render::vulkan
 {
+bool shader_asset_fingerprint(uint64_t &result, std::string &error)
+{
+    if (!FS.path_exist("$game_shaders$"))
+    {
+        error = "game shader path is unavailable";
+        return false;
+    }
+    FS_FileSet files;
+    // Android indexes bundled engine shaders under an overlay directory.
+    // file_list on $game_shaders$ only walks the game's physical directory,
+    // which can be empty even though r_open resolves shaders from the overlay.
+    const FS_Path *shader_path = FS.get_path("$game_shaders$");
+    if (shader_path->m_Overlay)
+        FS.file_list(files, shader_path->m_Overlay, FS_ListFiles);
+    FS.file_list(files, "$game_shaders$", FS_ListFiles);
+    PipelineCacheFingerprint fingerprint(xrCore::GetBuildCommit());
+    size_t bytes_hashed = 0;
+    size_t count = 0;
+    for (const auto &file : files)
+    {
+        const std::string_view name(file.name.c_str());
+        if (name.size() < 4 || name.substr(name.size() - 4) != ".spv")
+            continue;
+        if (++count > 4096)
+        {
+            error = "too many precompiled game shaders for pipeline cache validation";
+            return false;
+        }
+        IReader *reader = FS.r_open("$game_shaders$", file.name.c_str());
+        if (!reader)
+        {
+            error = "could not hash precompiled game shader: " + std::string(name);
+            return false;
+        }
+        const size_t size = reader->length();
+        if (size > PipelineCache::MaximumBytes - bytes_hashed)
+        {
+            FS.r_close(reader);
+            error = "precompiled game shaders exceed pipeline cache validation limit";
+            return false;
+        }
+        fingerprint.append(name, reader->pointer(), size);
+        bytes_hashed += size;
+        FS.r_close(reader);
+    }
+    if (!count)
+    {
+        error = "no precompiled game shaders available for pipeline cache validation";
+        return false;
+    }
+    result = fingerprint.value();
+    error.clear();
+    return true;
+}
+
 namespace
 {
 
@@ -166,16 +222,22 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             goto failed;
         }
         std::vector<uint8_t> cached;
+        uint64_t shader_fingerprint = 0;
+        std::string fingerprint_error;
+        const bool fingerprint_valid = shader_asset_fingerprint(shader_fingerprint, fingerprint_error);
+        if (!fingerprint_valid)
+            Msg("! [renderer-vulkan] pipeline cache reuse disabled: %s", fingerprint_error.c_str());
         string_path cache_path;
-        if (FS.path_exist("$app_data_root$") && FS.exist(cache_path, "$app_data_root$", "vulkan-pipelines.cache"))
+        if (fingerprint_valid && FS.path_exist("$app_data_root$") &&
+            FS.exist(cache_path, "$app_data_root$", "vulkan-pipelines.cache"))
             if (IReader *reader = FS.r_open(cache_path))
             {
-                if (reader->length() <= PipelineCache::MaximumBytes + 24)
+                if (reader->length() <= PipelineCache::MaximumDiskBytes)
                     cached.assign(static_cast<const uint8_t *>(reader->pointer()),
                                   static_cast<const uint8_t *>(reader->pointer()) + reader->length());
                 FS.r_close(reader);
             }
-        if (pipeline_cache_.initialize(device, get, physical.properties, cached))
+        if (pipeline_cache_.initialize(device, get, physical.properties, cached, shader_fingerprint))
         {
             scene_dispatch.pipeline_cache = pipeline_cache_.handle();
             Msg("[renderer-vulkan] pipeline.cache loaded-bytes=%zu", pipeline_cache_.loaded_bytes());
@@ -995,18 +1057,26 @@ void VulkanGameDevice::save_pipeline_cache()
 {
     if (!pipeline_cache_.handle() || !FS.path_exist("$app_data_root$"))
         return;
-    const auto bytes = pipeline_cache_.snapshot();
+    uint64_t shader_fingerprint = 0;
+    std::string fingerprint_error;
+    if (!shader_asset_fingerprint(shader_fingerprint, fingerprint_error))
+    {
+        Msg("! [renderer-vulkan] pipeline cache save skipped: %s", fingerprint_error.c_str());
+        return;
+    }
+    const auto bytes = pipeline_cache_.snapshot(shader_fingerprint);
     if (bytes.empty())
         return;
-    string_path destination, temporary;
+    string_path destination;
     FS.update_path(destination, "$app_data_root$", "vulkan-pipelines.cache");
-    FS.update_path(temporary, "$app_data_root$", "vulkan-pipelines.cache.tmp");
-    if (IWriter *writer = FS.w_open(temporary))
+    if (IWriter *writer = FS.w_open(destination))
     {
         writer->w(bytes.data(), bytes.size());
         FS.w_close(writer);
-        FS.file_rename(temporary, destination, true);
-        Msg("[renderer-vulkan] pipeline.cache saved-bytes=%zu", bytes.size());
+        if (FS.file_length(destination) == static_cast<int>(bytes.size()))
+            Msg("[renderer-vulkan] pipeline.cache saved-bytes=%zu", bytes.size());
+        else
+            Msg("! [renderer-vulkan] pipeline cache write verification failed: %s", destination);
     }
 }
 
