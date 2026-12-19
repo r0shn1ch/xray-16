@@ -4,11 +4,12 @@
 const int ao_ring_count = 2;
 const int maximum_ao_directions = 16;
 const int ao_ring_radii[ao_ring_count] = int[ao_ring_count](4, 12);
+// Every quality tier uses complete rotations around the center.
 const ivec2 ao_directions[maximum_ao_directions] = ivec2[maximum_ao_directions](
-    ivec2(1, 0), ivec2(1, 1), ivec2(0, 1), ivec2(-1, 1),
-    ivec2(-1, 0), ivec2(-1, -1), ivec2(0, -1), ivec2(1, -1),
-    ivec2(2, 1), ivec2(1, 2), ivec2(-1, 2), ivec2(-2, 1),
-    ivec2(-2, -1), ivec2(-1, -2), ivec2(1, -2), ivec2(2, -1));
+    ivec2(1, 0), ivec2(0, 1), ivec2(-1, 0), ivec2(0, -1),
+    ivec2(1, 1), ivec2(-1, 1), ivec2(-1, -1), ivec2(1, -1),
+    ivec2(2, 1), ivec2(-1, 2), ivec2(-2, -1), ivec2(1, -2),
+    ivec2(1, 2), ivec2(-2, 1), ivec2(-1, -2), ivec2(2, -1));
 
 vec3 ao_world_position(vec2 uv, float depth)
 {
@@ -25,6 +26,10 @@ float ambient_occlusion(float depth, vec2 uv, vec3 normal)
     ivec2 center = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     vec3 position = ao_world_position(uv, depth);
     int direction_count = clamp(int(shadow.ao_settings.x + 0.5), 4, maximum_ao_directions);
+    // The rings are specified in presentation pixels.
+    vec2 scene_scale = shadow.ao_settings.yz;
+    if (any(lessThanEqual(scene_scale, vec2(0.0))))
+        scene_scale = vec2(1.0);
     float occlusion = 0.0;
     for (int ring = 0; ring < ao_ring_count; ++ring)
     {
@@ -32,8 +37,10 @@ float ambient_occlusion(float depth, vec2 uv, vec3 normal)
         {
             if (i >= direction_count)
                 break;
-            ivec2 pixel = clamp(center + ao_directions[i] * ao_ring_radii[ring],
-                ivec2(0), size - 1);
+            ivec2 offset = ivec2(round(vec2(ao_directions[i] * ao_ring_radii[ring]) * scene_scale));
+            ivec2 pixel = center + offset;
+            if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, size)))
+                continue;
             float sample_depth = texelFetch(resolved_depth_buffer, pixel, 0).r;
             if (sample_depth >= 0.99999)
                 continue;

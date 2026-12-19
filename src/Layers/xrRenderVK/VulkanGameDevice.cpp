@@ -1605,15 +1605,34 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         (legacy_bloom_threshold - default_legacy_bloom_threshold), 0.f, 4.f);
     frame_postprocess.bloom[2] = bloom_mip;
     frame_postprocess.bloom[3] = bloom_fast ? -bloom_knee : bloom_knee;
+    float dof_range[3]{};
     if (render_world && dof_strength > 0.f)
     {
         Fmatrix projection;
         std::memcpy(&projection, render_mvp, sizeof(projection));
-        Fvector focus_point;
-        focus_point.mad(Device.vCameraPosition, Device.vCameraDirection, std::max(dof_focus, .2f));
-        Fvector4 projected;
-        projection.transform(projected, focus_point);
-        frame_postprocess.tint[3] = std::clamp(projected.z, 0.f, 1.f);
+        float focus_distance = dof_focus;
+        const auto project_distance = [&](float distance)
+        {
+            Fvector point;
+            point.mad(Device.vCameraPosition, Device.vCameraDirection, std::max(distance, .2f));
+            Fvector4 projected;
+            projection.transform(projected, point);
+            return std::clamp(projected.z, 0.f, 1.f);
+        };
+        Fvector3 gameplay_dof;
+        if (g_pGamePersistent && g_pGamePersistent->GetDofOverride(gameplay_dof) &&
+            std::isfinite(gameplay_dof.y))
+        {
+            focus_distance = gameplay_dof.y;
+            if (std::isfinite(gameplay_dof.x) && std::isfinite(gameplay_dof.z) &&
+                gameplay_dof.x < gameplay_dof.y && gameplay_dof.y < gameplay_dof.z)
+            {
+                dof_range[0] = project_distance(gameplay_dof.x);
+                dof_range[1] = project_distance(gameplay_dof.z);
+                dof_range[2] = 1.f;
+            }
+        }
+        frame_postprocess.tint[3] = project_distance(focus_distance);
     }
     frame_postprocess.add[3] = render_world ? dof_strength : 0.f;
     sun_shafts_active_ = false;
@@ -1658,12 +1677,16 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         exposure_.ready() && render_world && tonemap_enabled ? 1.f : 0.f;
     exposure_.set_parameters(tonemap_middlegray, tonemap_low_luminance,
         Device.fTimeDelta, tonemap_adaptation_speed);
+    // The final compositor only uses bloom intensity. Its remaining bloom
+    // slots carry the gameplay DOF range; the actual bloom passes keep their parameters.
+    auto final_postprocess = frame_postprocess;
+    std::copy_n(dof_range, 3, final_postprocess.bloom + 1);
     for (auto &pass : postprocess_passes_)
-        pass->set_constants(frame_postprocess);
+        pass->set_constants(final_postprocess);
     for (auto& pair : temporal_upscale_passes_)
-        for (auto& pass : pair) pass->set_constants(frame_postprocess);
+        for (auto& pass : pair) pass->set_constants(final_postprocess);
     for (auto& pass : fsr3_upscale_passes_)
-        pass->set_constants(frame_postprocess);
+        pass->set_constants(final_postprocess);
     for (auto &pass : bloom_bright_passes_)
         pass->set_constants(frame_postprocess);
     for (auto &image_passes : bloom_upsample_passes_)
@@ -1751,7 +1774,11 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     sun_uniform.options[3] = render_world ? ao_strength : 0.f;
     const uint32_t ao_quality = std::min<uint32_t>(quality_preset,
         static_cast<uint32_t>(std::size(PresetAODirections) - 1));
-    sun_uniform.ao_settings[0] = static_cast<float>(PresetAODirections[ao_quality]);
+    sun_uniform.ao_settings[0] = static_cast<float>(ao_directions_override ?
+        ao_directions_override : PresetAODirections[ao_quality]);
+    const auto ao_scene_extent = window_.frame().extent();
+    sun_uniform.ao_settings[1] = float(ao_scene_extent.width) / std::max(1u, output_size.width);
+    sun_uniform.ao_settings[2] = float(ao_scene_extent.height) / std::max(1u, output_size.height);
     if (render_world && Core.Params)
     {
         // The old argument remains accepted for existing custom launchers.
@@ -2704,43 +2731,40 @@ void VulkanGameDevice::release_ray_frames()
     ray_frames_.destroy();
 }
 
-bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error)
+GBufferMsaaConfig VulkanGameDevice::negotiate_requested_msaa()
 {
+    if (gbuffer_msaa_samples != 2 && gbuffer_msaa_samples != 4)
+        return {};
+    const auto& physical = window_.physical();
+    const auto& frame = window_.frame();
+    GBufferMsaaConfig negotiated{};
+    std::string error;
+    const auto requested = gbuffer_msaa_samples == 4 ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_2_BIT;
+    if (window_.gbuffer_msaa_resolve_available() &&
+        negotiate_gbuffer_msaa(physical.handle, physical.properties, VK_FORMAT_R8G8B8A8_UNORM,
+            frame.depth_format(), requested, window_.image_format_properties(),
+            window_.depth_stencil_resolve_properties(), window_.create_render_pass2(), negotiated, error,
+            frame.scene_format()))
+        return negotiated;
+    Msg("! [renderer-vulkan] requested %ux G-buffer MSAA unavailable; using single-sample rendering: %s",
+        gbuffer_msaa_samples, error.empty() ? "render-pass depth resolve unsupported" : error.c_str());
+    return {};
+}
+
+bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error, const GBufferMsaaConfig* preselected)
+{
+    gbuffer_msaa_request_ = gbuffer_msaa_samples;
     const auto& physical = window_.physical();
     auto& frame = window_.frame();
-    GBufferMsaaConfig negotiated{};
-    const GBufferMsaaConfig* msaa = nullptr;
-    if (gbuffer_msaa_configured_)
-    {
-        if (gbuffer_msaa_config_.samples != VK_SAMPLE_COUNT_1_BIT)
-            msaa = &gbuffer_msaa_config_;
-    }
-    else if (gbuffer_msaa_samples == 2 || gbuffer_msaa_samples == 4)
-    {
-        const VkSampleCountFlagBits requested = gbuffer_msaa_samples == 4 ?
-            VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_2_BIT;
-        if (window_.gbuffer_msaa_resolve_available() &&
-            negotiate_gbuffer_msaa(physical.handle, physical.properties, VK_FORMAT_R8G8B8A8_UNORM,
-                frame.depth_format(), requested, window_.image_format_properties(),
-                window_.depth_stencil_resolve_properties(), window_.create_render_pass2(), negotiated, error,
-                frame.scene_format()))
-        {
-            msaa = &negotiated;
-        }
-        else
-        {
-            Msg("! [renderer-vulkan] requested %ux G-buffer MSAA unavailable; using single-sample rendering: %s",
-                gbuffer_msaa_samples, error.empty() ? "render-pass depth resolve unsupported" : error.c_str());
-            error.clear();
-        }
-    }
-
+    const auto negotiated = gbuffer_msaa_configured_ ? gbuffer_msaa_config_ :
+        preselected ? *preselected : negotiate_requested_msaa();
+    const auto* msaa = negotiated.samples != VK_SAMPLE_COUNT_1_BIT ? &negotiated : nullptr;
     const VkSampleCountFlagBits requested_scene_samples = msaa ? msaa->samples : VK_SAMPLE_COUNT_1_BIT;
     const VkExtent2D presentation_extent = frame.presentation_extent();
     if (frame.scene_samples() != requested_scene_samples &&
         !window_.recreate_frame(presentation_extent, requested_scene_samples, error))
     {
-        if (gbuffer_msaa_configured_ || !msaa)
+        if (gbuffer_msaa_configured_ || !msaa || frame.device_lost() || frame.surface_lost())
             return false;
         Msg("! [renderer-vulkan] %ux MSAA scene creation failed; retrying single-sample: %s",
             gbuffer_msaa_samples, error.c_str());
@@ -2771,9 +2795,6 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error)
             return false;
         if (!initialize(nullptr))
             return false;
-        negotiated = {};
-        gbuffer_msaa_config_ = {};
-        gbuffer_msaa_configured_ = true;
     }
     if (!gbuffer_msaa_configured_)
     {
@@ -2798,10 +2819,17 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         return false;
     }
 
+    const auto previous_samples = targets_.samples();
+    if (gbuffer_msaa_request_ != gbuffer_msaa_samples)
+        gbuffer_msaa_configured_ = false;
     if (gpu_particle_graphics_) gpu_particle_graphics_->clear_pipelines();
     smoke_draw_.reset();
     trail_draw_.reset();
-    const bool replace_surface = recreate_surface || window_.frame().surface_lost();
+    bool replace_surface = recreate_surface || window_.frame().surface_lost();
+    // The existing frame supplies the attachment formats for a same-surface reset.
+    // A replacement surface is negotiated after SDL has created it.
+    const bool preselect_msaa = !replace_surface && !gbuffer_msaa_configured_;
+    auto selected_msaa = preselect_msaa ? negotiate_requested_msaa() : GBufferMsaaConfig{};
     release_visibility_gbuffer();
     for (auto& target : visibility_targets_)
         release_visibility_targets(target);
@@ -2849,16 +2877,40 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     if (!android_presentation_extent(scaled_android_window_, extent, error))
         return false;
     const VkExtent2D scene_extent = scaled_scene_extent(extent, spatial_upscaler, render_scale_percent);
-    if (!(replace_surface ? window_.recreate_surface(extent, scene_extent, error) :
-            window_.recreate_frame(extent, scene_extent, error)))
-        return false;
+    const auto recreate = [&] { return replace_surface ? window_.recreate_surface(extent, scene_extent, error) :
+        window_.recreate_frame(extent, scene_extent, error); };
 #else
-    if (!(replace_surface ? window_.recreate_surface(extent, error) : window_.recreate_frame(extent, error)))
-        return false;
+    const auto recreate = [&] { return replace_surface ? window_.recreate_surface(extent, error) :
+        window_.recreate_frame(extent, error); };
 #endif
+    const auto recreate_with_surface_recovery = [&]
+    {
+        if (recreate())
+            return true;
+        if (replace_surface || !window_.frame().surface_lost() || window_.frame().device_lost())
+            return false;
+        Msg("! [renderer-vulkan] surface lost during swapchain reset; creating a replacement");
+        replace_surface = true;
+        return recreate();
+    };
+    if (preselect_msaa && !window_.frame().request_scene_samples(selected_msaa.samples, error))
+        return false;
+    if (!recreate_with_surface_recovery())
+    {
+        if (!preselect_msaa || selected_msaa.samples == VK_SAMPLE_COUNT_1_BIT ||
+            window_.frame().device_lost() || window_.frame().surface_lost())
+            return false;
+        Msg("! [renderer-vulkan] %ux MSAA scene creation failed; retrying single-sample: %s",
+            gbuffer_msaa_samples, error.c_str());
+        selected_msaa = {};
+        if (!window_.frame().request_scene_samples(selected_msaa.samples, error) || !recreate_with_surface_recovery())
+            return false;
+    }
 
     auto &frame = window_.frame();
     const auto &physical = window_.physical();
+    if (!initialize_gbuffer_targets(error, preselect_msaa ? &selected_msaa : nullptr))
+        return false;
     frame.set_frame_generation_ui(Fsr3Upscaler::frame_generation_ui_active_callback,
         Fsr3Upscaler::register_frame_generation_ui_callback, &fsr3_upscaler_);
     FrameImagePool* image_pool = frame.image_pool().initialized() ? &frame.image_pool() : nullptr;
@@ -2867,8 +2919,11 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     Msg("[renderer-vulkan] resolution reset scene=%ux%u presentation=%ux%u", frame.extent().width,
         frame.extent().height, frame.presentation_extent().width, frame.presentation_extent().height);
 #endif
-    if (!initialize_gbuffer_targets(error))
-        return false;
+    if (gpu_particle_graphics_)
+    {
+        gpu_particle_graphics_->rebind_gbuffer_samples(targets_.samples());
+        gpu_particle_graphics_failed_ = false;
+    }
     if (had_ray_frames && !prepare_ray_frames(error))
     {
         Msg("! [renderer-vulkan] RT frame resources unavailable after resize: %s", error.c_str());
@@ -2962,6 +3017,41 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
                                               rain_shadows_.render_pass());
     deferred_.set_local_shadow_graph_passes(local_shadows_.graph_render_pass(),
         local_shadows_.graph_load_render_pass(), local_shadows_.load_render_pass());
+    if (previous_samples != targets_.samples())
+    {
+        const auto device = window_.device();
+        const auto get = window_.device_proc();
+        const ShaderModuleDispatch shaders{
+            proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
+            proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
+        DeferredShaderFactory factory;
+        if (!factory.rebuild_scene(device, shaders, targets_.samples(), targets_.render_pass(), frame.render_pass(),
+                deferred_, shader_resources_, error, local_shadows_.render_pass()))
+            return false;
+        ShaderModule scene_vertex, scene_fragment, ui_vertex, ui_fragment;
+        if (!scene_vertex.initialize(device, shaders, scene_shaders::SceneVertex, sizeof(scene_shaders::SceneVertex), error) ||
+            !scene_fragment.initialize(device, shaders, scene_shaders::SceneFragment, sizeof(scene_shaders::SceneFragment), error) ||
+            !ui_vertex.initialize(device, shaders, scene_shaders::UiVertex, sizeof(scene_shaders::UiVertex), error) ||
+            !ui_fragment.initialize(device, shaders, scene_shaders::UiFragment, sizeof(scene_shaders::UiFragment), error) ||
+            !ui_pass_.rebuild_scene_pipelines(frame.render_pass(), scene_vertex.handle(), scene_fragment.handle(),
+                ui_vertex.handle(), ui_fragment.handle(), targets_.samples(), true, error))
+            return false;
+        light_grid_.destroy();
+        if (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT)
+        {
+            ScenePassDispatch dispatch;
+            if (!load_scene_pass_dispatch(device, get, dispatch, error))
+                return false;
+            dispatch.gbuffer_samples = targets_.samples();
+            dispatch.pipeline_cache = pipeline_cache_.handle();
+            if (!light_grid_.initialize(device, get, frame.render_pass(), deferred_.gbuffer_layout(), physical.memory,
+                    buffer_upload_.buffer, dispatch, shaders, frame_dispatch_.cmd_pipeline_barrier, error))
+            {
+                Msg("! [renderer-vulkan] light grid unavailable after MSAA change: %s", error.c_str());
+                error.clear();
+            }
+        }
+    }
     if (motion_.color_attachment_ready())
     {
         std::vector<VkImageView> velocity_views, geometry_depth_views;

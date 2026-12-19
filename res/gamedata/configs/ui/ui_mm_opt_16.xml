@@ -233,7 +233,7 @@
             <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_msaa</text>
         </cap_vk_msaa>
         <combo_vk_msaa x="144" y="0" width="188" height="20" list_length="3" always_show_scroll="0">
-            <options_item entry="r_vk_msaa" group="mm_opt_video_adv" depend="restart"/>
+            <options_item entry="r_vk_msaa" group="mm_opt_video_adv" depend="vid"/>
             <list_font r="170" g="170" b="170" font="letterica16"/>
             <text_color>
                 <e r="170" g="170" b="170"/>
@@ -291,6 +291,18 @@
         <track_vk_ao x="144" y="6" width="188" height="16" step="0.1">
             <options_item entry="r_vk_ao_strength" group="mm_opt_video_adv"/>
         </track_vk_ao>
+
+        <cap_vk_ao_quality x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">AO quality</text>
+        </cap_vk_ao_quality>
+        <combo_vk_ao_quality x="144" y="0" width="188" height="20" list_length="5" always_show_scroll="0">
+            <options_item entry="r_vk_ao_quality" group="mm_opt_video_adv"/>
+            <list_font r="170" g="170" b="170" font="letterica16"/>
+            <text_color>
+                <e r="170" g="170" b="170"/>
+                <d r="70" g="70" b="70"/>
+            </text_color>
+        </combo_vk_ao_quality>
 
         <cap_vk_rtgi x="16" y="3" width="108" height="24">
             <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">RTGI</text>

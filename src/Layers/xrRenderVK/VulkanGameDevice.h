@@ -253,7 +253,8 @@ class VulkanGameDevice
     bool refresh_color_maps(std::string &error);
     bool update_rain_shadow_resolution(std::string &error);
     bool create_forward_targets(std::string &error);
-    bool initialize_gbuffer_targets(std::string &error);
+    GBufferMsaaConfig negotiate_requested_msaa();
+    bool initialize_gbuffer_targets(std::string& error, const GBufferMsaaConfig* preselected = nullptr);
     void release_forward_targets();
     struct LevelDraw
     {
@@ -338,6 +339,7 @@ class VulkanGameDevice
     GBufferTargets targets_;
     GBufferMsaaConfig gbuffer_msaa_config_{};
     bool gbuffer_msaa_configured_{};
+    uint32_t gbuffer_msaa_request_{1};
     RayFrameResources ray_frames_;
     VsmFrameResources vsm_frames_;
     TreeWindParameters current_tree_wind_{}, previous_tree_wind_{};

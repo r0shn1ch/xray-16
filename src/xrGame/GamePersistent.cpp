@@ -434,10 +434,6 @@ void CGamePersistent::update_logo_intro()
 extern int g_keypress_on_start;
 void CGamePersistent::game_loaded()
 {
-    Msg("[load-trace] game-loaded.check precache=%u level-ready=%d keypress=%d wait-input=%d single=%d",
-        Device.dwPrecacheFrame, g_pGameLevel && g_pGameLevel->bReady ? 1 : 0,
-        g_keypress_on_start, load_screen_renderer.NeedsUserInput() ? 1 : 0,
-        m_game_params.m_e_game_type == eGameIDSingle ? 1 : 0);
     if (Device.dwPrecacheFrame <= 2)
     {
         m_intro_event = nullptr;
@@ -448,7 +444,6 @@ void CGamePersistent::game_loaded()
             m_intro = xr_new<CUISequencer>();
             m_intro->m_on_destroy_event.bind(this, &CGamePersistent::update_game_loaded);
             const bool started = m_intro->Start("game_loaded");
-            Msg("[load-trace] game-loaded.sequencer started=%d", started ? 1 : 0);
             if (!started)
                 m_intro->Destroy();
         }
@@ -457,7 +452,6 @@ void CGamePersistent::game_loaded()
 
 void CGamePersistent::update_game_loaded()
 {
-    Msg("[load-trace] game-loaded.dismiss frame=%u", Device.dwFrame);
     xr_delete(m_intro);
     load_screen_renderer.Stop();
     start_game_intro();
@@ -465,10 +459,6 @@ void CGamePersistent::update_game_loaded()
 
 void CGamePersistent::start_game_intro()
 {
-    Msg("[load-trace] game-intro.check allowed=%d ready=%d precache=%u new=%d",
-        allow_game_intro() ? 1 : 0, g_pGameLevel && g_pGameLevel->bReady ? 1 : 0,
-        Device.dwPrecacheFrame, m_game_params.m_new_or_load[0] &&
-            xr_stricmp(m_game_params.m_new_or_load, "new") == 0 ? 1 : 0);
     if (!allow_game_intro())
     {
         return;
@@ -799,6 +789,13 @@ void CGamePersistent::SetPickableEffectorDOF(bool bSet)
 }
 
 void CGamePersistent::GetCurrentDof(Fvector3& dof) { dof = m_dof[1]; }
+bool CGamePersistent::GetDofOverride(Fvector3& dof) const
+{
+    if (!m_bPickableDOF && m_dof[1].similar(m_dof[3]))
+        return false;
+    dof = m_dof[1];
+    return true;
+}
 void CGamePersistent::SetBaseDof(const Fvector3& dof) { m_dof[0] = m_dof[1] = m_dof[2] = m_dof[3] = dof; }
 void CGamePersistent::SetEffectorDOF(const Fvector& needed_dof)
 {
