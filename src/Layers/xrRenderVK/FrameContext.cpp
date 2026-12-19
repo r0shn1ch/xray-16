@@ -318,8 +318,8 @@ bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device,
 
     m_device = device;
     m_nvrhi_device = std::move(nvrhi_device);
-    m_async_compute_enabled = async_compute_queue && bool(m_nvrhi_device);
-    m_async_copy_enabled = async_copy_queue && bool(m_nvrhi_device);
+    m_async_compute_available = async_compute_queue && bool(m_nvrhi_device);
+    m_async_copy_available = async_copy_queue && bool(m_nvrhi_device);
     m_graphics_queue_flags = graphics_queue_flags;
     m_compute_queue_flags = compute_queue_flags;
     m_copy_queue_flags = copy_queue_flags;
@@ -1701,6 +1701,9 @@ void FrameContext::clear_depth(VkCommandBuffer command) const
 
 bool FrameContext::create_commands(std::string& error)
 {
+    // A previous command-list allocation failure may have been transient.
+    m_async_compute_enabled = m_async_compute_available;
+    m_async_copy_enabled = m_async_copy_available;
     if (!m_command_pool)
     {
         VkCommandPoolCreateInfo pool_info{};
@@ -1716,6 +1719,18 @@ bool FrameContext::create_commands(std::string& error)
 
     if (m_nvrhi_device)
     {
+        const auto create_optional_graphics_list = [&]() -> nvrhi::CommandListHandle
+        {
+            try
+            {
+                return m_nvrhi_device->createCommandList();
+            }
+            catch (...)
+            {
+                // Optional split submissions fall back to the main list.
+                return {};
+            }
+        };
         try
         {
             for (auto& frame_lists : m_nvrhi_command_lists)
@@ -1729,14 +1744,14 @@ bool FrameContext::create_commands(std::string& error)
                     return false;
                 }
                 if ((m_async_compute_enabled || m_async_copy_enabled) && !frame_lists[1])
-                    frame_lists[1] = m_nvrhi_device->createCommandList();
+                    frame_lists[1] = create_optional_graphics_list();
                 if ((m_async_compute_enabled || m_async_copy_enabled) && !frame_lists[1])
                 {
                     m_async_compute_enabled = false;
                     m_async_copy_enabled = false;
                 }
                 if (m_async_compute_enabled && !frame_lists[2])
-                    frame_lists[2] = m_nvrhi_device->createCommandList();
+                    frame_lists[2] = create_optional_graphics_list();
                 if (m_async_compute_enabled && !frame_lists[2])
                     m_async_compute_enabled = false;
             }
@@ -1772,15 +1787,15 @@ bool FrameContext::create_commands(std::string& error)
             {
                 m_async_compute_enabled = false;
             }
-            if (!m_async_compute_enabled)
+        }
+        if (!m_async_compute_enabled)
+        {
+            m_nvrhi_compute_command_lists = {};
+            for (auto& frame_lists : m_nvrhi_command_lists)
             {
-                m_nvrhi_compute_command_lists = {};
-                for (auto& frame_lists : m_nvrhi_command_lists)
-                {
-                    frame_lists[2] = nullptr;
-                    if (!m_async_copy_enabled)
-                        frame_lists[1] = nullptr;
-                }
+                frame_lists[2] = nullptr;
+                if (!m_async_copy_enabled)
+                    frame_lists[1] = nullptr;
             }
         }
     }
@@ -3624,8 +3639,8 @@ void FrameContext::destroy()
     m_nvrhi_command_lists = {};
     m_nvrhi_compute_command_lists = {};
     m_nvrhi_frame_graph_command_lists = {};
-    m_async_compute_enabled = false;
-    m_async_copy_enabled = false;
+    m_async_compute_available = m_async_compute_enabled = false;
+    m_async_copy_available = m_async_copy_enabled = false;
     m_last_graphics_submission = 0;
     m_nvrhi_graphics_list_index = 0;
     if (m_device)

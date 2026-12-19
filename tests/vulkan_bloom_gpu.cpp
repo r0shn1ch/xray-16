@@ -323,7 +323,7 @@ int main(int argc, char** argv) try
     shafts.set_depth_view(shaft_depth_view, vk.sampler);
     PostProcessConstants shaft_constants;
     shaft_constants.tint[0] = .25f;
-    shaft_constants.tint[1] = .05f;
+    shaft_constants.tint[1] = -.05f;
     shaft_constants.tint[2] = 1.f;
     shaft_constants.add[0] = shaft_constants.add[1] = shaft_constants.add[2] = 1.f;
     shaft_constants.effect[0] = 16.f;
@@ -383,6 +383,7 @@ int main(int argc, char** argv) try
     check(vkMapMemory(vk.device, depth_upload_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(mapped, depth_pixels.data(), scene_bytes);
     vkUnmapMemory(vk.device, depth_upload_memory);
+    depth_pixels.fill(.99995f);
     for (unsigned y = 0; y < 2; ++y)
         for (unsigned x = 0; x < 4; ++x)
             depth_pixels[y * 8 + x] = 1.f;

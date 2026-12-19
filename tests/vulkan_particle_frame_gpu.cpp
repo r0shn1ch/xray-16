@@ -693,6 +693,56 @@ int main(int argc, char** argv)
         require(result.statuses[0].generation == 1 && result.statuses[0].serial == 1 && result.errors == 0, "simulation status");
         require(commands.acknowledge(result.statuses, error) && commands.snapshot(batch, error) && batch.commands.empty(), error);
         for (size_t i = 0; i < 28; ++i) require(draw_words[i * 4] == 6 && draw_words[i * 4 + 1] == 0, "draw arguments");
+        for (const uint32_t scenario : {0u, 1u, 2u})
+        {
+            // Test a full parent, then a parent that can emit two particles
+            // with zero and one free child slots respectively.
+            fg::GpuPapiEmitter full_emitters[4]{};
+            auto& root = full_emitters[0];
+            root.active = root.generation = 1;
+            root.completedSerial = 1;
+            root.flags = GPU_PAPI_PLAYING;
+            root.capacity = 2;
+            root.count = scenario == 0 ? 2 : 0;
+            root.childBirth = 0;
+            root.childPlay = root.childDead = root.pad0 = GPU_PAPI_INVALID;
+            full_emitters[1].active = 1;
+            full_emitters[3].active = scenario == 2 ? 0 : 1;
+            fg::GpuPapiProgram source_program = program;
+            source_program.actionCount = 1;
+            fg::GpuPapiAction source_action{};
+            source_action.type = 21;
+            source_action.stateIndex = GPU_PAPI_INVALID;
+            source_action.p0.y = 100.f;
+            fg::GpuPapiCommand tick{};
+            tick.type = 6;
+            tick.generation = 1;
+            tick.serial = 2;
+            tick.p0 = 33;
+            const uint32_t tick_range[]{0, 1};
+            const std::vector<GpuParticleUpload::Update> tick_updates{
+                {&buffers.get(GpuParticleBuffers::Programs), 0, &source_program, sizeof(source_program)},
+                {&buffers.get(GpuParticleBuffers::Actions), 0, &source_action, sizeof(source_action)},
+                {&buffers.get(GpuParticleBuffers::Emitters), 0, full_emitters, sizeof(full_emitters)},
+                {&buffers.get(GpuParticleBuffers::Commands), 0, &tick, sizeof(tick)},
+                {&buffers.get(GpuParticleBuffers::RootCommands), 0, tick_range, sizeof(tick_range)}};
+            require(vkAllocateCommandBuffers(f.device, &ai, &cb) == VK_SUCCESS &&
+                vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "full emitter tick begin");
+            require(upload.record(cb, tick_updates, VK_QUEUE_TRANSFER_BIT, error,
+                FrameSubmissionGraph::Queue::Copy), error);
+            uniforms.reset();
+            require(frame.record(cb, compute, buffers, uniforms, 0, constants, 1, 0, planes, false, error), error);
+            require(readback.record(cb, buffers, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, error), error);
+            submit.pCommandBuffers = &cb;
+            require(vkEndCommandBuffer(cb) == VK_SUCCESS &&
+                vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+                vkQueueWaitIdle(queue) == VK_SUCCESS, "full emitter tick submit");
+            require(readback.read(result, error), error);
+            require(result.statuses[0].serial == 2 && !result.statuses[0].retired &&
+                result.statuses[0].playing && result.statuses[0].count == (scenario == 2 ? 4 : 2),
+                "child pressure interrupted the root tick or lost an allocatable child");
+            require(result.errors == (scenario == 0 ? 0u : 2u), "unexpected child allocation diagnostics");
+        }
         uniforms.reset();
         require(buffers.resize_draw_buckets(f.device, 112, props.limits.maxStorageBufferRange, memory, vk, error), error);
         fg::GpuPapiEmitter emitters[3]{}; emitters[0].active = 1; emitters[0].flags = GPU_PAPI_HUD;
@@ -741,6 +791,21 @@ int main(int argc, char** argv)
         require(index_values[0] == 0 && index_values[1] == 2 && index_values[2] == 1, "root and child particle indices");
         FrameBufferPool buffer_pool;
         require(buffer_pool.initialize(f.device, memory, vk), "particle frame buffer pool");
+        {
+            constexpr auto memory_flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+            BufferResource* broad{};
+            BufferResource* narrow{};
+            const auto broad_usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            require(buffer_pool.acquire(256, broad_usage, memory_flags, false, broad, error), error);
+            require(buffer_pool.acquire(256, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_flags, false, narrow, error), error);
+            require(broad != narrow && buffer_pool.release(broad) && buffer_pool.release(narrow), "pool releases");
+            BufferResource* reused{};
+            require(buffer_pool.acquire(256, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_flags, false, reused, error), error);
+            require(reused == narrow, "pool prefers exact usage");
+            require(buffer_pool.acquire(256, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_flags, false, reused, error), error);
+            require(reused == broad, "pool reuses available compatible usage");
+            require(buffer_pool.release(narrow) && buffer_pool.release(broad), "pool releases reused buffers");
+        }
         GpuParticleRuntime runtime;
         require(runtime.initialize(f.device, vkGetDeviceProcAddr, props.limits, memory, vk, capacity,
             1, 16384, VK_NULL_HANDLE, source, error, &buffer_pool), error);

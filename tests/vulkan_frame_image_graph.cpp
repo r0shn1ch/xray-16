@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +32,57 @@ int main()
     const auto command = reinterpret_cast<VkCommandBuffer>(uintptr_t(2));
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     std::string error;
+    {
+        FrameImageGraph virtual_graph;
+        FrameImageGraph::Resource image;
+        FrameImageGraph::BufferResource buffer;
+        VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        info.extent = {4, 4, 1};
+        info.mipLevels = info.arrayLayers = 1;
+        info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        assert(virtual_graph.declare_image(info, VK_IMAGE_ASPECT_COLOR_BIT, image, error));
+        assert(virtual_graph.declare_buffer(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, buffer, error));
+        const auto write = virtual_graph.add_pass("initialize virtual resources", [] { return true; });
+        const auto read = virtual_graph.add_pass("read virtual resources", [] { return true; });
+        FrameImageGraph::Resource written_image;
+        FrameImageGraph::BufferResource written_buffer;
+        assert(!virtual_graph.read(read, image, ImageUse::ComputeSampled, error));
+        assert(!virtual_graph.read_write(read, image, written_image, error));
+        assert(!virtual_graph.read_buffer(read, buffer, BufferUse::ComputeRead, error));
+        assert(!virtual_graph.read_write_buffer(read, buffer, BufferUse::ComputeReadWrite, written_buffer, error));
+        assert(virtual_graph.write(write, image, ImageUse::StorageWrite, written_image, error));
+        assert(virtual_graph.write_buffer(write, buffer, BufferUse::ComputeWrite, written_buffer, error));
+        assert(virtual_graph.read(read, written_image, ImageUse::ComputeSampled, error));
+        assert(virtual_graph.read_buffer(read, written_buffer, BufferUse::ComputeRead, error));
+        FrameImageGraph::BufferResource second_buffer;
+        assert(virtual_graph.declare_buffer(64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, second_buffer, error));
+        assert(virtual_graph.write_buffer(write, second_buffer, BufferUse::ComputeWrite, second_buffer, error));
+        std::weak_ptr<int> staged_buffer;
+        unsigned attempts = 0;
+        const auto allocate = [&](VkDeviceSize, VkBufferUsageFlags, FrameImageGraph::TransientBuffer& out,
+            std::string&) {
+            auto owner = std::make_shared<int>(0);
+            staged_buffer = owner;
+            out.handle = (VkBuffer)(uintptr_t)(++attempts);
+            out.owner = owner;
+            return true;
+        };
+        assert(!virtual_graph.materialize_buffers([&](auto size, auto usage, auto& out, auto& reason) {
+            if (attempts)
+                throw std::runtime_error("allocation interrupted");
+            return allocate(size, usage, out, reason);
+        }, error));
+        assert(staged_buffer.expired() && !virtual_graph.buffer_handle(written_buffer) &&
+            !virtual_graph.buffer_handle(second_buffer));
+        assert(error.find("allocation interrupted") != std::string::npos);
+        assert(virtual_graph.materialize_buffers(allocate, error));
+        assert(virtual_graph.buffer_handle(written_buffer) && virtual_graph.buffer_handle(second_buffer));
+        const auto copy = virtual_graph.add_pass("copy unflagged image", [] { return true; });
+        assert(virtual_graph.read(copy, written_image, ImageUse::TransferSource, error));
+        FrameImageGraph::ResourceLifetimes lifetimes;
+        assert(!virtual_graph.compile_resource_lifetimes(lifetimes, error));
+        assert(error.find("transient image usage does not support pass copy unflagged image") != std::string::npos);
+    }
     ImageStateTracker states;
     assert(states.register_image(image, range, ImageUse::Undefined, error));
 

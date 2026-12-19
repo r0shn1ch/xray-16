@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <exception>
 #include <set>
 #include <utility>
 #include <limits>
@@ -10,6 +11,58 @@ namespace xray::render::vulkan
 {
 namespace
 {
+VkImageUsageFlags required_image_usage(ImageUse use)
+{
+    switch (use)
+    {
+    case ImageUse::TransferSource: return VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    case ImageUse::ColorAttachmentWriteTransferSource:
+        return VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    case ImageUse::TransferDestination:
+    case ImageUse::TransferDestinationGeneral: return VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    case ImageUse::Sampled:
+    case ImageUse::ComputeSampled:
+    case ImageUse::SampledGraphicsCompute: return VK_IMAGE_USAGE_SAMPLED_BIT;
+    case ImageUse::StorageRead:
+    case ImageUse::StorageWrite:
+    case ImageUse::StorageReadWrite: return VK_IMAGE_USAGE_STORAGE_BIT;
+    case ImageUse::ColorAttachment: return VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    case ImageUse::DepthStencilAttachment:
+    case ImageUse::DepthStencilProduced:
+    case ImageUse::DepthStencilReadOnly: return VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    default: return 0;
+    }
+}
+
+VkBufferUsageFlags required_buffer_usage(BufferUse use)
+{
+    switch (use)
+    {
+    case BufferUse::TransferSource: return VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    case BufferUse::TransferDestination: return VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    case BufferUse::IndirectRead: return VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    case BufferUse::IndirectAndComputeRead: return VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    case BufferUse::ComputeWrite:
+    case BufferUse::ComputeReadWrite: return VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    default: return 0;
+    }
+}
+
+template <typename Allocate>
+bool try_allocate_transient(Allocate&& allocate, std::string& error)
+{
+    error.clear();
+    try
+    {
+        return allocate();
+    }
+    catch (const std::exception& exception)
+    {
+        error = std::string("Frame image graph: transient allocation threw: ") + exception.what();
+        return false;
+    }
+}
+
 bool valid_sharing_metadata(VkSharingMode mode, const std::vector<uint32_t>& queue_families)
 {
     if (mode == VK_SHARING_MODE_EXCLUSIVE)
@@ -179,7 +232,9 @@ bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, std::s
         if (buffer.buffer || lifetimes.buffers[index].first_use == framegraph::INVALID_INDEX)
             continue;
         TransientBuffer physical;
-        if (!allocate || !allocate(buffer.size, buffer.transient_usage, physical, error) ||
+        if (!allocate || !try_allocate_transient([&] {
+                return allocate(buffer.size, buffer.transient_usage, physical, error);
+            }, error) ||
             !physical.handle || !physical.owner ||
             !valid_sharing_metadata(physical.sharing_mode, physical.queue_families))
         {
@@ -325,6 +380,11 @@ bool FrameImageGraph::read_buffer(Pass pass, BufferResource resource,
         return false;
     }
     const Buffer& buffer = m_buffers[resource.index];
+    if (!resource.version && buffer.transient_usage)
+    {
+        error = "Frame image graph: transient buffer read requires a written version";
+        return false;
+    }
     if (buffer.versions[resource.version].producer == pass)
     {
         error = "Frame image graph: a pass cannot read its own buffer output";
@@ -384,6 +444,11 @@ bool FrameImageGraph::read_write_buffer(Pass pass, BufferResource resource,
     BufferUse use, BufferResource& next, std::string& error)
 {
     if (!valid_buffer(pass, resource, error)) return false;
+    if (!resource.version && m_buffers[resource.index].transient_usage)
+    {
+        error = "Frame image graph: transient buffer read/write requires a written version";
+        return false;
+    }
     if (use != BufferUse::ComputeReadWrite)
     {
         error = "Frame image graph: invalid buffer read/write use";
@@ -526,7 +591,8 @@ bool FrameImageGraph::materialize_images(const AllocateImage& allocate, std::str
         info.pQueueFamilyIndices = image.sharing_queue_families.empty()
             ? nullptr : image.sharing_queue_families.data();
         TransientImage physical;
-        if (!allocate || !allocate(info, physical, error) || !physical.handle || !physical.owner)
+        if (!allocate || !try_allocate_transient([&] { return allocate(info, physical, error); }, error) ||
+            !physical.handle || !physical.owner)
         {
             if (error.empty())
                 error = "Frame image graph: transient image allocation failed";
@@ -711,6 +777,11 @@ bool FrameImageGraph::read(Pass pass, Resource resource, ImageUse use, std::stri
 {
     if (!valid(pass, resource, error))
         return false;
+    if (!resource.version && m_images[resource.index].transient_info.sType == VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO)
+    {
+        error = "Frame image graph: transient image read requires a written version";
+        return false;
+    }
     if (use != ImageUse::TransferSource && use != ImageUse::Sampled &&
         use != ImageUse::ComputeSampled && use != ImageUse::SampledGraphicsCompute &&
         use != ImageUse::DepthStencilReadOnly && use != ImageUse::StorageRead &&
@@ -840,6 +911,11 @@ bool FrameImageGraph::read_write(Pass pass, Resource resource, Resource& next, s
 {
     if (!valid(pass, resource, error))
         return false;
+    if (!resource.version && m_images[resource.index].transient_info.sType == VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO)
+    {
+        error = "Frame image graph: transient image read/write requires a written version";
+        return false;
+    }
     if (use != ImageUse::StorageReadWrite && use != ImageUse::ColorAttachment)
     {
         error = "Frame image graph: invalid read/write use";
@@ -914,17 +990,44 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
 
     compiled.images.resize(m_images.size());
     compiled.buffers.resize(m_buffers.size());
+    const auto record_image = [&](const Access& access, uint32_t index)
+    {
+        const auto usage = m_images[access.resource.index].transient_info.usage;
+        const auto required = required_image_usage(access.use) | required_image_usage(access.final_use);
+        if (usage && ((usage & required) != required || access.use == ImageUse::Present ||
+                access.final_use == ImageUse::Present))
+        {
+            error = "Frame image graph: transient image usage does not support pass " +
+                m_passes[compiled.pass_order[index]].name;
+            return false;
+        }
+        compiled.images[access.resource.index].record_use(index);
+        return true;
+    };
+    const auto record_buffer = [&](const BufferAccess& access, uint32_t index)
+    {
+        const auto usage = m_buffers[access.resource.index].transient_usage;
+        const auto required = required_buffer_usage(access.use);
+        if (usage && (usage & required) != required)
+        {
+            error = "Frame image graph: transient buffer usage does not support pass " +
+                m_passes[compiled.pass_order[index]].name;
+            return false;
+        }
+        compiled.buffers[access.resource.index].record_use(index);
+        return true;
+    };
     for (uint32_t index = 0; index < compiled.pass_order.size(); ++index)
     {
         const PassInfo& pass = m_passes[compiled.pass_order[index]];
         for (const auto& access : pass.reads)
-            compiled.images[access.resource.index].record_use(index);
+            if (!record_image(access, index)) return false;
         for (const auto& access : pass.writes)
-            compiled.images[access.resource.index].record_use(index);
+            if (!record_image(access, index)) return false;
         for (const auto& access : pass.buffer_reads)
-            compiled.buffers[access.resource.index].record_use(index);
+            if (!record_buffer(access, index)) return false;
         for (const auto& access : pass.buffer_writes)
-            compiled.buffers[access.resource.index].record_use(index);
+            if (!record_buffer(access, index)) return false;
     }
     lifetimes = std::move(compiled);
     return true;
