@@ -178,6 +178,24 @@ def run_openxray_models(directory, diffuse, normal, sessions=None):
     return packed, albedo8, parallax
 
 
+def downsample_mip(values):
+    for axis in (0, 1):
+        rows = np.moveaxis(values, axis, 0)
+        size = rows.shape[0]
+        half = size // 2
+        if not half:
+            continue
+        if size % 2:
+            # Each destination interval spans 2 + 1/half source texels.
+            index = np.arange(half, dtype=np.float32).reshape((half,) + (1,) * (rows.ndim - 1))
+            reduced = (rows[:-2:2] * (half - index) + rows[1:-1:2] * half +
+                       rows[2::2] * (index + 1)) / size
+        else:
+            reduced = (rows[::2] + rows[1::2]) * 0.5
+        values = np.moveaxis(reduced, 0, axis)
+    return values
+
+
 def write_dds(file, image, srgb=False):
     width, height = image.size
     mip_count = max(width, height).bit_length()
@@ -189,23 +207,23 @@ def write_dds(file, image, srgb=False):
               32, 4, dx10, 0, 0, 0, 0, 0, caps, 0, 0, 0, 0]
     file.write(b"DDS " + struct.pack("<31I", *header) + struct.pack("<5I", 29 if srgb else 28, 3, 0, 1, 0))
     linear_rgb = None
+    linear_channels = None
     if srgb and mip_count > 1:
         rgba = np.asarray(image, dtype=np.float32) / 255.0
         encoded, coverage = rgba[..., :3], rgba[..., 3]
         linear_rgb = np.where(encoded <= 0.04045, encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4)
         linear_rgb *= coverage[..., None]
+    elif mip_count > 1:
+        linear_channels = np.asarray(image, dtype=np.float32)
     for level in range(mip_count):
         if level:
-            size = (max(1, image.width // 2), max(1, image.height // 2))
             if linear_rgb is None:
-                # Packed PBR channels, including parallax alpha, are already linear.
-                image = Image.merge("RGBA", tuple(channel.resize(size, Image.Resampling.BOX) for channel in image.split()))
+                # Quantize only the DDS bytes, keeping each channel independent.
+                linear_channels = downsample_mip(linear_channels)
+                image = Image.fromarray(np.rint(linear_channels).astype(np.uint8))
             else:
-                linear_rgb = np.stack([
-                    np.asarray(Image.fromarray(channel).resize(size, Image.Resampling.BOX))
-                    for channel in linear_rgb.transpose(2, 0, 1)
-                ], axis=-1)
-                coverage = np.asarray(Image.fromarray(coverage).resize(size, Image.Resampling.BOX))
+                linear_rgb = downsample_mip(linear_rgb)
+                coverage = downsample_mip(coverage)
                 color = np.divide(linear_rgb, coverage[..., None], out=np.zeros_like(linear_rgb),
                                   where=coverage[..., None] > 0)
                 encoded = np.where(color <= 0.0031308, color * 12.92,
@@ -297,7 +315,11 @@ def main():
         if path.resolve() in inputs:
             parser.error("outputs must be distinct and differ from every input")
         inputs.add(path.resolve())
-        if path.exists() and not args.overwrite:
+        if not path.parent.is_dir():
+            parser.error(f"output directory does not exist: {path.parent}")
+        if path.is_dir():
+            parser.error(f"output is a directory: {path}")
+        if (path.exists() or path.is_symlink()) and not args.overwrite:
             parser.error(f"output exists: {path}")
 
     sessions = {} if len(args.diffuse) > 1 else None

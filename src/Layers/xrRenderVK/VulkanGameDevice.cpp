@@ -16,6 +16,7 @@
 #include "xrEngine/x_ray.h"
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/IGame_Level.h"
+#include "xrEngine/XR_IOConsole.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1132,7 +1133,9 @@ void VulkanGameDevice::record_hdr_output(const FrameRecordingContext& frame, voi
     self.window_.frame().update_hdr_metadata(white, peak, black);
     const bool menu_active = g_pGamePersistent && g_pGamePersistent->m_pMainMenu &&
         g_pGamePersistent->m_pMainMenu->IsActive();
-    pass.set_hdr_calibration(white, peak, black, hdr_calibration_pattern != 0 && !menu_active);
+    // Show the composed frame while the player adjusts calibration values.
+    const bool calibration_controls_visible = menu_active || (Console && Console->bVisible);
+    pass.set_hdr_calibration(white, peak, black, hdr_calibration_pattern != 0 && !calibration_controls_visible);
     pass.record(frame);
 }
 
@@ -1386,7 +1389,11 @@ void VulkanGameDevice::begin_frame()
         frame_buffer_pool_.tick();
     object_motion_.begin_frame();
     const VkExtent2D extent = window_.frame().extent();
-    const bool fsr3_selected = spatial_upscaler == 3 && fsr3_upscaler_.matches_render_extent(extent);
+    float jitter_x = 0.f, jitter_y = 0.f;
+    const bool fsr3_selected = spatial_upscaler == 3 && extent.width && extent.height &&
+        fsr3_upscaler_.matches_render_extent(extent) &&
+        fsr3_upscaler_.jitter_offset(temporal_jitter_uses_fsr_ ? temporal_sample_index_ : 0u, jitter_x, jitter_y) &&
+        std::isfinite(jitter_x) && std::isfinite(jitter_y);
     if (temporal_jitter_uses_fsr_ != fsr3_selected)
     {
         temporal_sample_index_ = 0;
@@ -1399,18 +1406,8 @@ void VulkanGameDevice::begin_frame()
     temporal_jitter_ndc_ = {};
     if (fsr3_selected)
     {
-        float jitter_x = 0.f, jitter_y = 0.f;
-        if (extent.width && extent.height &&
-            fsr3_upscaler_.jitter_offset(temporal_sample_index_, jitter_x, jitter_y))
-        {
-            temporal_jitter_ndc_ = {2.f * jitter_x / float(extent.width),
-                -2.f * jitter_y / float(extent.height)};
-        }
-        else
-        {
-            temporal_jitter_active_ = false;
-            jitter_x = jitter_y = 0.f;
-        }
+        temporal_jitter_ndc_ = {2.f * jitter_x / float(extent.width),
+            -2.f * jitter_y / float(extent.height)};
         fsr3_upscaler_.set_jitter(jitter_x, jitter_y);
     }
     else if (temporal_jitter_active_)
@@ -1601,7 +1598,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     }
     // Resolve the saved console value each frame. Menus and loading screens
     // bypass AA, and changing AA needs neither vid_restart nor a new pipeline.
-    const bool fsr3_active = render_world && temporal_jitter_active_ &&
+    const bool fsr3_active = render_world && temporal_jitter_uses_fsr_ &&
         spatial_upscaler == 3 && fsr3_upscaler_.matches_render_extent(window_.frame().extent());
     fsr3_upscaler_.set_active(fsr3_active);
     temporal_.set_active(render_world && temporal_jitter_active_ && !fsr3_active);
