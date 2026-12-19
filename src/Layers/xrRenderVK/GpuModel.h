@@ -4,6 +4,7 @@
 #include "DeferredPass.h"
 #include "EngineLevelModels.h"
 #include "GameTextureFactory.h"
+#include "LevelPassGraph.h"
 
 #include <array>
 #include <unordered_map>
@@ -87,6 +88,11 @@ private:
         uint16_t max_bone_index{};
         size_t fast_index = SIZE_MAX;
         bool fast_variant = false;
+        bool environment{};
+        bool surface{};
+        float detail_scale{1.f};
+        bool tree_surface{};
+        RenderPassGraph pass_graph;
     };
     bool add_meshes(ModelGeometry&& geometry, const std::string& inherited_texture,
         VkDevice device, VkQueue queue, VkCommandPool pool,

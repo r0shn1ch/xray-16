@@ -29,9 +29,16 @@ bool validate_level_header(LevelGameProfile profile, LevelBytes header, std::str
     // All three shipped R2 level formats use hdrLEVEL v14. The profile is
     // selected by the game, never inferred from a vertex declaration.
     const bool known = profile == LevelGameProfile::SoC || profile == LevelGameProfile::CS || profile == LevelGameProfile::CoP;
-    if (!known || !header.data || header.size != 4 || header.data[0] != 14 || header.data[1] != 0 || header.data[2] > 2 || header.data[3] != 0)
+    if (!known || !header.data || header.size != 4)
     {
-        error = std::string(level_profile_name(profile)) + " level / header: unsupported version or quality";
+        error = std::string(level_profile_name(profile)) + " level / header: invalid or truncated header";
+        return false;
+    }
+    if (header.data[0] != 14 || header.data[1] != 0 || header.data[2] > 2 || header.data[3] != 0)
+    {
+        error = std::string(level_profile_name(profile)) + " level / header: unsupported version=" +
+            std::to_string(unsigned(header.data[0]) | unsigned(header.data[1]) << 8) +
+            " quality=" + std::to_string(header.data[2]);
         return false;
     }
     error.clear();
@@ -51,27 +58,6 @@ bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBy
         file = "level.geomX";
     error = std::string(level_profile_name(profile)) + " " + file + " / decode: " + error;
     return false;
-}
-
-SurfaceMode classify_surface_material(const std::string &shader, const std::string &texture)
-{
-    std::string name;
-    name.reserve(shader.size() + texture.size() + 1);
-    for (unsigned char ch : shader) name.push_back(static_cast<char>(std::tolower(ch)));
-    name.push_back(' ');
-    for (unsigned char ch : texture) name.push_back(static_cast<char>(std::tolower(ch)));
-
-    // Blend modes take precedence when names contain both an alpha marker and
-    // a blend marker (for example a transparent foliage texture).
-    for (const char* marker : {"transparent", "translucent", "_blend", "blend_",
-             "glass", "water", "flare", "glow", "particle"})
-        if (name.find(marker) != std::string::npos)
-            return SurfaceMode::Transparent;
-    for (const char* marker : {"alpha_test", "alphatest", "aref",
-             "cutout", "foliage", "leaves", "leaf", "grass", "tree"})
-        if (name.find(marker) != std::string::npos)
-            return SurfaceMode::AlphaTest;
-    return SurfaceMode::Opaque;
 }
 
 namespace
@@ -309,7 +295,9 @@ bool read_materials(LevelBytes bytes, std::vector<LevelMaterial>& materials)
         {
             material.shader = name.substr(0, slash);
             material.textures = name.substr(slash + 1);
-            material.mode = classify_surface_material(material.shader, material.textures);
+            // The blender library is loaded after the level's geometry. Keep
+            // the mode unresolved until ShaderMaterialLibrary selects a pass.
+            material.mode = SurfaceMode::Unresolved;
         }
         materials.push_back(std::move(material));
     }
@@ -521,7 +509,8 @@ bool read_visuals(LevelBytes bytes, const std::vector<VertexBuffer> &vertices, c
     for (size_t i = 0; i < records.size(); ++i)
         if (!decode_visual(records[i], vertices, indices, material_count, loaded.models, loaded.visuals, i, 0, fast_vertices, fast_indices, tree_windows))
         {
-            error = "unsupported or invalid level OGF visual id=" + std::to_string(i);
+            error = "level OGF visual id=" + std::to_string(i) +
+                " (unsupported type, layout, material ID or invalid geometry)";
             return false;
         }
     std::vector<uint8_t> state(loaded.visuals.size()), referenced(loaded.visuals.size());
@@ -551,9 +540,11 @@ bool read_visuals(LevelBytes bytes, const std::vector<VertexBuffer> &vertices, c
 }
 
 bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers, LevelBytes visuals, LevelModelData& result, std::string& error,
-    LevelBytes fast_vertex_buffers, LevelBytes fast_index_buffers, LevelBytes tree_windows, bool* skipped_fast_geometry)
+    LevelBytes fast_vertex_buffers, LevelBytes fast_index_buffers, LevelBytes tree_windows,
+    bool* skipped_fast_geometry, std::string* fast_fallback_reason)
 {
     if (skipped_fast_geometry) *skipped_fast_geometry = false;
+    if (fast_fallback_reason) fast_fallback_reason->clear();
     LevelModelData loaded;
     std::vector<VertexBuffer> vertices;
     std::vector<std::vector<uint16_t>> indices;
@@ -569,10 +560,18 @@ bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes
         error = "invalid level index buffers";
     else
     {
-        if (has_fast && (!fast_vertex_buffers.data || !fast_index_buffers.data ||
-            !read_vertices(fast_vertex_buffers, fast_vertices) || !read_indices(fast_index_buffers, fast_indices)))
+        const bool valid_fast_vertices = !has_fast ||
+            (fast_vertex_buffers.data && read_vertices(fast_vertex_buffers, fast_vertices));
+        const bool valid_fast_indices = !has_fast ||
+            (fast_index_buffers.data && read_indices(fast_index_buffers, fast_indices));
+        if (has_fast && (!valid_fast_vertices || !valid_fast_indices))
         {
             if (skipped_fast_geometry) *skipped_fast_geometry = true;
+            if (fast_fallback_reason)
+                *fast_fallback_reason = !fast_vertex_buffers.data ? "missing vertex chunk" :
+                    !fast_index_buffers.data ? "missing index chunk" :
+                    !valid_fast_vertices ? "unsupported or invalid vertex declaration" :
+                    "invalid index buffer";
             has_fast = false;
             fast_vertices.clear();
             fast_indices.clear();

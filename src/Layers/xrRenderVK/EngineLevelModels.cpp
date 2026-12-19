@@ -266,7 +266,7 @@ bool decode_container_geometry(const VisualRecord& visual, pcstr geometry_name, 
     converted.type = visual.type;
     converted.shader = visual.shader;
     converted.texture = visual.texture;
-    converted.mode = classify_surface_material(converted.shader, converted.texture);
+    converted.mode = SurfaceMode::Unresolved;
     converted.indices = std::move(model.indices);
     converted.windows = std::move(model.windows);
     converted.vertices.reserve(model.vertices.size());
@@ -334,7 +334,8 @@ bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& res
             auto fast_geometry = std::make_shared<ModelGeometry>();
             if (!decode_container_geometry(variant, "level.geomX", *fast_geometry, error))
             {
-                Msg("! [renderer-vulkan] standalone model fast geometry unavailable: %s; using regular geometry", error.c_str());
+                Msg("! [renderer-vulkan] OGF visual type=%u shader='%s' file=level.geomX fast geometry unavailable: %s; fallback=embedded/level.geom regular geometry",
+                    visual.type, visual.shader.c_str(), error.c_str());
                 error.clear();
             }
             else
@@ -482,6 +483,7 @@ bool load_engine_level_models(IReader &level, LevelModelData &result, std::strin
         }
         CStreamReader* fast = FS.rs_open("$level$", "level.geomX");
         xr_vector<uint8_t> fast_vb_bytes, fast_ib_bytes;
+        bool missing_fast_chunks = false;
         if (fast)
         {
             CStreamReader* fast_vb = fast->open_chunk(fsL_VB);
@@ -494,7 +496,7 @@ bool load_engine_level_models(IReader &level, LevelModelData &result, std::strin
                 fast_ib->r(fast_ib_bytes.data(), fast_ib_bytes.size());
             }
             else
-                error = "level.geomX is missing vertex or index chunks";
+                missing_fast_chunks = true;
             if (fast_vb)
                 fast_vb->close();
             if (fast_ib)
@@ -505,13 +507,19 @@ bool load_engine_level_models(IReader &level, LevelModelData &result, std::strin
         if (error.empty() && normalize_engine_visual_chunks(*visuals, true, visual_bytes, error))
         {
             bool skipped_fast_geometry = false;
+            std::string fast_fallback_reason;
             load_level_models({static_cast<const uint8_t *>(shaders->pointer()), shaders->length()}, {vb_bytes.data(), vb_bytes.size()},
                               {ib_bytes.data(), ib_bytes.size()}, {visual_bytes.data(), visual_bytes.size()}, result, error,
                               fast_vb_bytes.empty() ? LevelBytes{} : LevelBytes{fast_vb_bytes.data(), fast_vb_bytes.size()},
                               fast_ib_bytes.empty() ? LevelBytes{} : LevelBytes{fast_ib_bytes.data(), fast_ib_bytes.size()},
-                              {swi_bytes.data(), swi_bytes.size()}, &skipped_fast_geometry);
+                              {swi_bytes.data(), swi_bytes.size()}, &skipped_fast_geometry,
+                              &fast_fallback_reason);
             if (skipped_fast_geometry)
-                Msg("! [renderer-vulkan] level.geomX buffers are incompatible; using regular level.geom for progressive visuals");
+                Msg("! [renderer-vulkan] profile=%s resource=$level$/level.geomX fallback=level.geom reason='%s'",
+                    level_profile_name(profile), fast_fallback_reason.c_str());
+            else if (missing_fast_chunks && error.empty())
+                Msg("! [renderer-vulkan] profile=%s resource=$level$/level.geomX fallback=level.geom reason='missing vertex and/or index chunk'",
+                    level_profile_name(profile));
             Msg("[renderer-vulkan] level.decode complete models=%zu visuals=%zu error='%s'",
                 result.models.size(), result.visuals.size(), error.c_str());
         }

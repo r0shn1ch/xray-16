@@ -13,12 +13,11 @@ namespace xray::render::vulkan
 struct VisualRecord;
 enum class SurfaceMode : uint8_t
 {
+    Unresolved,
     Opaque,
     AlphaTest,
     Transparent
 };
-
-SurfaceMode classify_surface_material(const std::string& shader, const std::string& texture);
 
 // Decoded static subset of level.geom and the level's OGF visual table. The
 // caller supplies decompressed chunk payloads from the engine's IReader.
@@ -41,7 +40,7 @@ struct LevelMaterial
 {
     std::string shader;
     std::string textures;
-    SurfaceMode mode{SurfaceMode::Opaque};
+    SurfaceMode mode{SurfaceMode::Unresolved};
 };
 
 struct LevelVertex
@@ -104,7 +103,8 @@ struct LevelModelData
 // can be omitted, leaving the full quality level.geom models available.
 bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers, LevelBytes visuals, LevelModelData &result, std::string &error,
                        LevelBytes fast_vertex_buffers = {}, LevelBytes fast_index_buffers = {}, LevelBytes tree_windows = {},
-                       bool* skipped_fast_geometry = nullptr);
+                       bool* skipped_fast_geometry = nullptr,
+                       std::string* fast_fallback_reason = nullptr);
 bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers,
                             LevelBytes visuals, LevelModelData &result, std::string &error, LevelBytes fast_vertex_buffers = {},
                             LevelBytes fast_index_buffers = {}, LevelBytes tree_windows = {});

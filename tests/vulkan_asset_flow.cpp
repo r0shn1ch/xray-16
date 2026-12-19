@@ -172,10 +172,70 @@ int main()
                                          handle<VkShaderModule>(6), SurfaceMode::Opaque, true, error, true));
     }
     GameTextureFactory textures;
+    {
+        Bytes params(8, 0), extension{'m','o','d','\\','d','e','t','a','i','l',0};
+        params[6] = 0x80; // flDiffuseDetail (bit 23)
+        putfloat(extension, 2.5f);
+        GameTextureFactory::DetailMetadata metadata;
+        assert(GameTextureFactory::decode_detail_metadata(params.data(), params.size(),
+            extension.data(), extension.size(), metadata, error));
+        assert(metadata.diffuse && !metadata.normal && metadata.texture == "mod\\detail" &&
+            metadata.scale == 2.5f);
+        params[7] = 0x04; // flBumpDetail (bit 26)
+        assert(GameTextureFactory::decode_detail_metadata(params.data(), params.size(),
+            extension.data(), extension.size(), metadata, error) && metadata.normal);
+        assert(!GameTextureFactory::decode_detail_metadata(params.data(), 7,
+            extension.data(), extension.size(), metadata, error) &&
+            error.find("TEXTUREPARAM") != std::string::npos);
+        assert(!GameTextureFactory::decode_detail_metadata(params.data(), params.size(),
+            extension.data(), 10, metadata, error) &&
+            error.find("DETAIL_EXT") != std::string::npos);
+        Bytes bump;
+        putfloat(bump, .08f);
+        bump.insert(bump.end(), {2, 0, 0, 0, 'm', 'o', 'd', '\\', 'n', 'o', 'r', 'm', 'a', 'l', 0});
+        Bytes material{2, 0, 0, 0};
+        putfloat(material, .4f);
+        Bytes normal{'m', 'o', 'd', '\\', 'e', 'x', 't', 0};
+        GameTextureFactory::MetadataExtras extras{bump.data(), bump.size(),
+            material.data(), material.size(), normal.data(), normal.size()};
+        assert(GameTextureFactory::decode_detail_metadata(params.data(), params.size(),
+            extension.data(), extension.size(), metadata, error, extras));
+        assert(metadata.bump_mode == 2 && metadata.bump_texture == "mod\\normal" &&
+            metadata.external_normal_texture == "mod\\ext" && metadata.material == 2 &&
+            metadata.material_weight > .39f && metadata.material_weight < .41f);
+        extras.bump_size = 8;
+        assert(!GameTextureFactory::decode_detail_metadata(params.data(), params.size(),
+            extension.data(), extension.size(), metadata, error, extras) &&
+            error.find("BUMP") != std::string::npos);
+        extras.bump_size = bump.size();
+        extras.external_normal_size = normal.size() - 1;
+        assert(!GameTextureFactory::decode_detail_metadata(params.data(), params.size(),
+            extension.data(), extension.size(), metadata, error, extras) &&
+            error.find("NORMALMAP") != std::string::npos);
+    }
     VkPhysicalDeviceFeatures features{};
     VkPhysicalDeviceProperties properties{};
     assert(textures.initialize(device, queue, pool_handle, memory, false,
         features, properties, 1.0f, texture_dispatch(), sampler, destroy_sampler, idle, error));
+    VkDescriptorSet wrap_set{}, clamp_set{};
+    assert(textures.material("fixture", pass, wrap_set, error) &&
+        textures.material("fixture", pass, clamp_set, error, true));
+    assert(wrap_set && clamp_set && wrap_set != clamp_set);
+    textures.release_material(wrap_set, pass);
+    textures.release_material(clamp_set, pass);
+    // The mock uses an actual serialized blender definition. Runtime loading
+    // must never infer alpha/depth behavior from a texture or shader name.
+    {
+        Bytes blender(176, 0), records, library;
+        const char cls[] = "LM      ";
+        for (size_t i = 0; i < 8; ++i) blender[i] = cls[7 - i];
+        std::memcpy(blender.data() + 8, "default", 8);
+        blender[172] = 1;
+        chunk(records, 0, blender);
+        chunk(library, 2, records);
+        IReader reader(library.data(), library.size());
+        assert(textures.load_blender_library(reader, error));
+    }
     FrameRecordingContext frame{handle<VkCommandBuffer>(12), rp, handle<VkFramebuffer>(13), {960, 540}, 0, 0};
     float mvp[16]{};
     mvp[0] = mvp[5] = mvp[10] = mvp[15] = 1;
@@ -251,6 +311,17 @@ int main()
         }
         const auto before = draws;
         assert(gpu.record(frame, pass, mvp) && draws == before + 1);
+        // A mod may supply an incomplete optional geomX. Keep the valid
+        // primary geometry for each profile and report the fallback at VFS load.
+        Bytes partial_fast;
+        chunk(partial_fast, 9, vb);
+        save(directory / "level.geomX", partial_fast);
+        FS.rescan_path(FS.get_path("$level$")->m_Path, false);
+        LevelModelData fallback;
+        assert(load_engine_level_models(reader, fallback, error) &&
+            fallback.models.size() == 1 && fallback.models[0].indices.size() == 3);
+        std::filesystem::remove(directory / "level.geomX");
+        FS.rescan_path(FS.get_path("$level$")->m_Path, false);
         // A missing VB chunk must leave the uploaded scene available.
         Bytes missing;
         chunk(missing, 10, ib);

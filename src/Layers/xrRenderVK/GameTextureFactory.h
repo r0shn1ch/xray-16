@@ -16,6 +16,24 @@ class ScenePass;
 class GameTextureFactory
 {
 public:
+    struct DetailMetadata
+    {
+        std::string texture;
+        float scale{1.f};
+        bool diffuse{}, normal{};
+        std::string bump_texture, external_normal_texture;
+        uint32_t bump_mode{1}, material{1};
+        float bump_height{.05f}, material_weight{};
+    };
+    struct MetadataExtras
+    {
+        const uint8_t* bump{};
+        size_t bump_size{};
+        const uint8_t* material{};
+        size_t material_size{};
+        const uint8_t* external_normal{};
+        size_t external_normal_size{};
+    };
     ~GameTextureFactory() { destroy(); }
     GameTextureFactory() = default;
     GameTextureFactory(const GameTextureFactory&) = delete;
@@ -29,15 +47,36 @@ public:
         PFN_vkDestroySampler destroy_sampler, PFN_vkDeviceWaitIdle wait_idle,
         std::string& error);
     bool material(const std::string& texture_list, DeferredPass& pass,
-        VkDescriptorSet& result, std::string& error);
+        VkDescriptorSet& result, std::string& error, bool clamp = false);
     bool lightmapped_material(const std::string& diffuse, const std::string& lightmap,
         DeferredPass& pass, VkDescriptorSet& result, std::string& error);
     void release_lightmapped_material(VkDescriptorSet set, DeferredPass& pass);
     bool terrain_material(const std::string& diffuse, const std::string& lightmap,
         const TerrainMaterialTextures& terrain, DeferredPass& pass,
         VkDescriptorSet& result, std::string& error);
+    bool detail_material(const std::string& diffuse, const std::string& lightmap,
+        const std::string& detail, DeferredPass& pass,
+        VkDescriptorSet& result, std::string& error);
+    bool environment_material(const std::string& diffuse, const std::string& lightmap,
+        const std::string& environment, bool cube, DeferredPass& pass,
+        VkDescriptorSet& result, std::string& error);
+    bool surface_material(const std::array<std::string, 20>& names,
+        const SurfaceParameters& parameters, DeferredPass& pass,
+        VkDescriptorSet& result, std::string& error);
     void release_terrain_material(VkDescriptorSet set, DeferredPass& pass);
     float terrain_detail_scale(const std::string& diffuse) const;
+    bool texture_detail_metadata(const std::string& diffuse, DetailMetadata& detail,
+        std::string& error) const;
+    static bool decode_detail_metadata(const uint8_t* params, size_t params_size,
+        const uint8_t* extension, size_t extension_size,
+        DetailMetadata& detail, std::string& error)
+    {
+        return decode_detail_metadata(params, params_size, extension, extension_size,
+            detail, error, MetadataExtras{});
+    }
+    static bool decode_detail_metadata(const uint8_t* params, size_t params_size,
+        const uint8_t* extension, size_t extension_size,
+        DetailMetadata& detail, std::string& error, const MetadataExtras& extras);
     bool ui(const std::string& texture_name, ScenePass& pass,
         VkDescriptorSet& result, std::string& error, VkExtent2D* extent = nullptr);
     bool ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height,
@@ -68,19 +107,15 @@ public:
         int* blend_mode = nullptr, bool particle_pipeline = false,
         bool screen_pipeline = false, bool level_pipeline = false,
         bool water_pipeline = false, uint32_t* material_flags = nullptr,
-        TerrainMaterialTextures* terrain = nullptr) const
+        TerrainMaterialTextures* terrain = nullptr,
+        MaterialDefinition* definition = nullptr) const
     {
         if (materials_.size()) return materials_.resolve(shader, mode, error, alpha_ref, blend_mode,
-            particle_pipeline, screen_pipeline, level_pipeline, water_pipeline, material_flags, terrain);
-        if (terrain) *terrain = {};
-        // Standalone mock-GPU tests have no game archive; gameplay loads the
-        // shaders.xr library at OnDeviceCreate before any level or OGF.
-        mode = classify_surface_material(shader, texture);
-        if (alpha_ref) *alpha_ref = 128;
-        if (blend_mode) *blend_mode = -1;
-        if (material_flags) *material_flags = 0;
-        error.clear();
-        return true;
+            particle_pipeline, screen_pipeline, level_pipeline, water_pipeline, material_flags, terrain, definition);
+        mode = SurfaceMode::Unresolved;
+        error = "shaders.xr material library is not loaded for shader='" + shader +
+            "' texture='" + texture + "'";
+        return false;
     }
     void destroy();
 
@@ -89,10 +124,13 @@ private:
     {
         UploadedTexture texture;
         VkDescriptorSet material_set{};
+        VkDescriptorSet clamp_material_set{};
         VkDescriptorSet ui_set{};
         VkExtent2D extent{};
+        bool cube{};
         uint64_t bytes{};
         size_t material_refs{};
+        size_t clamp_material_refs{};
         size_t lightmap_refs{};
         size_t ui_refs{};
         size_t environment_refs{};
@@ -111,8 +149,9 @@ private:
     struct TerrainMaterial
     {
         VkDescriptorSet set{};
-        std::array<Asset*, 7> assets{};
-        std::array<std::string, 7> paths{};
+        std::array<Asset*, 20> assets{};
+        std::array<std::string, 20> paths{};
+        size_t count{7};
         DeferredPass* pass{};
         size_t refs{};
     };

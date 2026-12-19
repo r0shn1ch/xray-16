@@ -4,6 +4,7 @@
 #include "DeferredPass.h"
 #include "EngineLevelModels.h"
 #include "GameTextureFactory.h"
+#include "LevelPassGraph.h"
 #include "xrCore/_matrix.h"
 #include <array>
 #include <memory>
@@ -63,17 +64,25 @@ public:
     void prepare_details(const Fvector& camera_position);
     bool record_details(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&mvp)[16]) const;
+    bool prepare_transparent_details(const FrameRecordingContext& frame,
+        const float (&mvp)[16], std::vector<float>& sort_distances) const;
+    bool record_transparent_detail(size_t draw_index, const FrameRecordingContext& frame,
+        const DeferredPass& pass, const float (&mvp)[16]) const;
     bool record_sun_shadow(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&sun_mvp)[16]) const;
     void destroy();
 
 private:
+    void report_visual_record_failure(size_t visual, int32_t mesh, GeometryPhase phase,
+        bool water, uint32_t indices, float lod, const char* reason) const;
     struct Mesh
     {
         BufferResource vertices, indices;
         uint32_t index_count{};
         std::vector<SlideWindow> windows;
         VkDescriptorSet material{};
+        uint32_t material_id{};
+        std::string shader;
         SurfaceMode mode{SurfaceMode::Opaque};
         int alpha_ref{128};
         bool wallmark_multiply{};
@@ -81,6 +90,13 @@ private:
         bool fog{};
         bool lightmapped{};
         bool terrain{};
+        bool surface{};
+        bool single_detail{};
+        bool environment{};
+        bool laemb{};
+        bool environment_constant{};
+        LevelPassGraph pass_graph;
+        std::array<WaveForm, 4> constant_waveforms{};
         float terrain_scale{1.f};
         bool water{};
         bool glass{};
@@ -111,6 +127,9 @@ private:
     // Each frame slot is reused only after FrameContext has waited on its fence.
     mutable std::array<std::vector<DetailBatch>, FrameContext::FramesInFlight> detail_batches_;
     mutable std::array<uint64_t, FrameContext::FramesInFlight> detail_signatures_{};
+    mutable std::array<std::vector<DetailBatch>, FrameContext::FramesInFlight> transparent_detail_batches_;
+    struct TransparentDetailDraw { uint8_t model; uint32_t first, count; };
+    mutable std::array<std::vector<TransparentDetailDraw>, FrameContext::FramesInFlight> transparent_detail_draws_;
     std::vector<LevelVisual> visuals_;
     std::vector<uint8_t> visual_phases_; // opaque/cutout bit 1, transparent bit 2
     std::vector<uint32_t> roots_;
@@ -120,5 +139,6 @@ private:
     std::unordered_map<const IRenderVisual*, uint32_t> visual_indices_;
     uint64_t revision_{};
     bool has_water_{};
+    mutable std::unordered_map<std::string, uint64_t> draw_failures_;
 };
 }

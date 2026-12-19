@@ -113,6 +113,22 @@ if (XRAY_BUILD_VULKAN_TESTS)
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
     )
     add_test(NAME vulkan_deferred_pass COMMAND vulkan_deferred_pass_test)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if (Python3_Interpreter_FOUND)
+        add_test(NAME vulkan_detail_spirv COMMAND "${Python3_EXECUTABLE}"
+            "${XRAY_SOURCE_DIR}/tests/vulkan_detail_spirv.py"
+            "${XRAY_SOURCE_DIR}/res/gamedata/shaders")
+    endif()
+
+    add_executable(vulkan_scene_pass_test
+        "${XRAY_SOURCE_DIR}/tests/vulkan_scene_pass.cpp"
+        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ScenePass.cpp")
+    target_include_directories(vulkan_scene_pass_test PRIVATE
+        "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+    target_compile_options(vulkan_scene_pass_test PRIVATE
+        $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
+        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+    add_test(NAME vulkan_scene_pass COMMAND vulkan_scene_pass_test)
 
     add_executable(vulkan_level_visibility_test
         "${XRAY_SOURCE_DIR}/tests/vulkan_level_visibility.cpp"
@@ -157,6 +173,14 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_link_libraries(vulkan_shader_material_library_test PRIVATE xrRenderVK xrEngine xrScriptEngine xrCDB xrCore)
     add_test(NAME vulkan_shader_material_library COMMAND vulkan_shader_material_library_test)
 
+    add_executable(vulkan_level_pass_graph_test
+        "${XRAY_SOURCE_DIR}/tests/vulkan_level_pass_graph.cpp")
+    target_include_directories(vulkan_level_pass_graph_test PRIVATE "${XRAY_SOURCE_DIR}")
+    target_compile_options(vulkan_level_pass_graph_test PRIVATE
+        $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
+        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+    add_test(NAME vulkan_level_pass_graph COMMAND vulkan_level_pass_graph_test)
+
     add_executable(vulkan_detail_assets_test
         "${XRAY_SOURCE_DIR}/tests/vulkan_detail_assets.cpp"
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/DetailAssets.cpp")
@@ -194,6 +218,17 @@ if (XRAY_BUILD_VULKAN_TESTS)
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
     add_test(NAME vulkan_water_targets COMMAND vulkan_water_targets_test)
+
+    add_executable(vulkan_gbuffer_targets_test
+        "${XRAY_SOURCE_DIR}/tests/vulkan_gbuffer_targets.cpp"
+        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/GBufferTargets.cpp"
+        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/DeferredPass.cpp")
+    target_include_directories(vulkan_gbuffer_targets_test PRIVATE
+        "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+    target_compile_options(vulkan_gbuffer_targets_test PRIVATE
+        $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
+        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+    add_test(NAME vulkan_gbuffer_targets COMMAND vulkan_gbuffer_targets_test)
 
     add_executable(vulkan_water_local_pipeline_test
         "${XRAY_SOURCE_DIR}/tests/vulkan_water_local_pipeline.cpp"

@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cstring>
 #include <memory>
+#include <unordered_map>
+#include <cmath>
 
 namespace xray::render::vulkan
 {
@@ -41,7 +43,7 @@ std::string lower(std::string value)
 bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
     SurfaceMode& mode, bool& supported, std::string& cls_name,
     uint16_t& version, int& alpha_ref, int& blending, uint32_t& screen_flags,
-    TerrainMaterialTextures& terrain, std::string& error)
+    TerrainMaterialTextures& terrain, std::vector<BlenderProperty>& properties, std::string& error)
 {
     // CBlender_DESC is pack(4): CLASS_ID[8], cName[128], cComputer[32],
     // cTime[4], version[2], trailing padding[2]. All fields are little endian.
@@ -58,6 +60,8 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
     alpha_ref = -1;
     screen_flags = 0;
     terrain = {};
+    properties.clear();
+    std::string scope;
     while (cursor.offset < cursor.size)
     {
         uint32_t type;
@@ -85,7 +89,10 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
         default: error = "unknown shaders.xr property type=" + std::to_string(type) + " in '" + name + "'"; return false;
         }
         if (!cursor.skip(length)) { error = "truncated blender property in '" + name + "'"; return false; }
-        if (cls_name == "BmmDold " || cls_name == "LmBmmD  ")
+        if (type == 0) scope = property;
+        properties.push_back({scope, property, type,
+            std::vector<uint8_t>(bytes + start, bytes + start + length)});
+        if (cls_name == "BmmDold " || cls_name == "BmmD    " || cls_name == "LmBmmD  ")
         {
             constexpr const char* channels[]{"R2-R", "R2-G", "R2-B", "R2-A"};
             for (size_t channel = 0; channel < 4; ++channel)
@@ -144,10 +151,10 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
         cls == "MODEL   " ? 2 :
         cls == "PARTICLE" || cls == "D_STILL " || cls == "LaEmB   " ? 0 : 1;
     supported &= version <= max_version;
-    if (cls == "BmmDold " || cls == "LmBmmD  ")
+    if (cls == "BmmDold " || cls == "BmmD    " || cls == "LmBmmD  ")
     {
         const bool any = std::any_of(terrain.detail.begin(), terrain.detail.end(),
-            [](const std::string& texture) { return !texture.empty(); });
+            [](const std::string& texture) { return !texture.empty() && texture != "$null"; });
         const bool all = std::all_of(terrain.detail.begin(), terrain.detail.end(),
             [](const std::string& texture) { return !texture.empty() && texture != "$null"; });
         if (any && !all)
@@ -163,7 +170,7 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
     // higher thresholds use the depth-writing deferred base_aref pass.
     const bool model_cutout = cls == "MODEL   " && blend && alpha_ref >= 16;
     if ((cls == "PARTICLE" && blending != 0) || strict || (cls == "S_SET   " && blending != 0) ||
-        ((cls == "LM_AREF " || cls == "V_AREF  " || cls == "MODELEbB") && blend) ||
+        ((cls == "LM_AREF " || cls == "V_AREF  " || cls == "MODELEbB" || cls == "LmEbB   ") && blend) ||
         (cls == "MODEL   " && blend && !model_cutout))
         mode = SurfaceMode::Transparent;
     else if ((cls == "PARTICLE" && blending == 0) || cls == "LM_AREF " || cls == "V_AREF  " || cls == "D_TREE  " ||
@@ -179,6 +186,31 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
 {
     clear();
     error.clear();
+    std::unordered_map<std::string, std::array<WaveForm, 4>> constants;
+    std::unique_ptr<IReader, void(*)(IReader*)> constants_chunk(file.open_chunk(0),
+        [](IReader* p) { if (p) p->close(); });
+    if (constants_chunk)
+    {
+        Cursor cursor{static_cast<const uint8_t*>(constants_chunk->pointer()), constants_chunk->length(), 0};
+        while (cursor.offset < cursor.size)
+        {
+            std::string name;
+            if (!cursor.string(name) || name.empty() || cursor.size - cursor.offset < sizeof(WaveForm) * 4)
+            { error = "shaders.xr constant table is truncated"; return false; }
+            std::array<WaveForm, 4> waveforms;
+            std::memcpy(waveforms.data(), cursor.bytes + cursor.offset, sizeof(WaveForm) * 4);
+            cursor.offset += sizeof(WaveForm) * 4;
+            for (const WaveForm& wave : waveforms)
+            {
+                if (wave.F > WaveForm::fINVSAWTOOTH ||
+                    std::any_of(std::begin(wave.arg), std::end(wave.arg),
+                        [](float value) { return !std::isfinite(value); }))
+                { error = "shaders.xr constant='" + name + "' has invalid waveform"; return false; }
+            }
+            if (!constants.emplace(lower(name), waveforms).second)
+            { error = "shaders.xr duplicate constant='" + name + "'"; return false; }
+        }
+    }
     std::unique_ptr<IReader, void(*)(IReader*)> blenders(file.open_chunk(2), [](IReader* p) { if (p) p->close(); });
     if (!blenders) { error = "shaders.xr has no blender chunk"; return false; }
     // open_chunk_iterator trusts chunk lengths. Validate the entire table first
@@ -201,9 +233,13 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
         int alpha_ref = -1, blending = -1;
         uint32_t screen_flags = 0;
         TerrainMaterialTextures terrain;
+        std::vector<BlenderProperty> properties;
         if (!parse_record(static_cast<const uint8_t*>(record->pointer()), record->length(),
-                name, mode, supported, cls, version, alpha_ref, blending, screen_flags, terrain, error) || name.empty() ||
-            !entries_.emplace(name, Entry{id, mode, cls, supported, version, alpha_ref, blending, screen_flags, terrain}).second)
+                name, mode, supported, cls, version, alpha_ref, blending, screen_flags,
+                terrain, properties, error) || name.empty() ||
+            !entries_.emplace(name, MaterialDefinition{id, name, cls, version, mode, supported,
+                {}, alpha_ref, blending, screen_flags, MaterialDefinition::Role::Standard,
+                terrain, {}, {}, {}, {}, {}, false, std::move(properties)}).second)
         {
             if (error.empty()) error = "duplicate or empty shaders.xr blender name: " + name;
             error = "shaders.xr blender id=" + std::to_string(id) +
@@ -213,10 +249,215 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             clear();
             return false;
         }
-        Msg("[renderer-vulkan] material.definition file=shaders.xr id=%u name='%s' class='%s' version=%u mode=%s alpha-ref=%d blending=%d terrain=%d supported=%d",
+        auto& definition = entries_.at(name);
+        const bool strict_sorting = std::any_of(definition.properties.begin(), definition.properties.end(),
+            [](const BlenderProperty& property)
+            { return property.name == "Strict sorting" && property.type == 6 &&
+                property.data.size() == 4 && le32(property.data.data()) != 0; });
+        // The game's water S_SET variant declares depth-tested, depth-writing,
+        // lit and sorted transparent geometry. Its role comes from serialized
+        // state, so a mod can rename the shader and texture without rerouting.
+        if (cls == "S_SET   " && blending == 0 && strict_sorting &&
+            (screen_flags & 14u) == 14u)
+            definition.role = MaterialDefinition::Role::Water;
+        if (cls == "LmEbB   " || cls == "MODELEbB" || cls == "LaEmB   ")
+        {
+            for (const BlenderProperty& property : definition.properties)
+            {
+                if (property.scope != "Environment map" ||
+                    (property.name != "Name" && property.name != "Transform" && property.name != "Constant")) continue;
+                const uint32_t expected_type = property.name == "Transform" ? 1u :
+                    property.name == "Constant" ? 2u : 3u;
+                if (property.type != expected_type ||
+                    property.data.empty() || !std::memchr(property.data.data(), 0, property.data.size()))
+                {
+                    definition.pipeline_supported = false;
+                    definition.unsupported_reason = "Environment map / " + property.name + " (invalid property)";
+                    break;
+                }
+                const std::string value = lower(reinterpret_cast<const char*>(property.data.data()));
+                if (property.name == "Name") definition.environment_texture = value;
+                if (property.name == "Transform") definition.environment_transform = value;
+                if (property.name == "Constant") definition.environment_constant = value;
+            }
+            const bool needs_environment = cls != "MODELEbB" || mode == SurfaceMode::Transparent;
+            if (definition.pipeline_supported && needs_environment &&
+                (definition.environment_texture.empty() || definition.environment_texture == "$null"))
+            {
+                definition.pipeline_supported = false;
+                definition.unsupported_reason = "Environment map / Name (required texture)";
+            }
+            if (definition.pipeline_supported && needs_environment &&
+                !definition.environment_transform.empty() && definition.environment_transform != "$null")
+            {
+                definition.pipeline_supported = false;
+                definition.unsupported_reason = "Environment map / Transform (animated matrix not implemented)";
+            }
+            if (definition.pipeline_supported && cls == "LaEmB   " &&
+                !definition.environment_constant.empty() && definition.environment_constant != "$null")
+            {
+                const auto constant = constants.find(definition.environment_constant);
+                if (constant == constants.end())
+                {
+                    definition.pipeline_supported = false;
+                    definition.unsupported_reason = "Environment map / Constant '" +
+                        definition.environment_constant + "' (missing shaders.xr constant)";
+                }
+                else
+                {
+                    definition.constant_waveforms = constant->second;
+                    definition.has_environment_constant = true;
+                }
+            }
+            if (definition.pipeline_supported && cls == "MODELEbB" && mode != SurfaceMode::Transparent)
+            {
+                definition.pipeline_supported = false;
+                definition.unsupported_reason = "opaque MODELEbB G-buffer environment pass is not implemented";
+            }
+        }
+        // Older BmmD records carry one detail texture in the Detail map
+        // scope. Keep its exact slot separate from the four-channel terrain.
+        if (cls == "BmmDold " || cls == "BmmD    " || cls == "LmBmmD  ")
+        {
+            if (!terrain.enabled)
+            {
+                definition.pipeline_supported = false;
+                definition.unsupported_reason = "Detail map / R2-R/G/B/A (single detail variant has no Vulkan pipeline)";
+            }
+            for (const BlenderProperty& property : definition.properties)
+            {
+                if (property.scope != "Detail map" || property.name != "Name") continue;
+                if (property.type != 3 || property.data.empty() ||
+                    !std::memchr(property.data.data(), 0, property.data.size()))
+                {
+                    definition.pipeline_supported = false;
+                    definition.unsupported_reason = "Detail map / Name (invalid texture slot)";
+                    break;
+                }
+                const std::string detail(reinterpret_cast<const char*>(property.data.data()));
+                if (!detail.empty() && lower(detail) != "$null")
+                {
+                    definition.detail_texture = lower(detail);
+                    if (terrain.enabled)
+                    {
+                        definition.pipeline_supported = false;
+                        definition.unsupported_reason = "Detail map / Name alongside R2-R/G/B/A";
+                    }
+                    else if (supported)
+                    {
+                        definition.pipeline_supported = true;
+                        definition.unsupported_reason.clear();
+                    }
+                }
+                break;
+            }
+        }
+        // Preserve every serialized property, but only advertise a renderable
+        // material when all non-default properties have an implemented path.
+        // Modded shaders.xr can add properties without changing the class ID.
+        for (const BlenderProperty& property : definition.properties)
+        {
+            if (!definition.pipeline_supported) break;
+            const auto& name = property.name;
+            const auto& scope = property.scope;
+            if (property.type == 0)
+            {
+                const bool detail_class = cls == "BmmDold " || cls == "BmmD    " || cls == "LmBmmD  ";
+                const bool environment_class = cls == "LmEbB   " || cls == "MODELEbB" || cls == "LaEmB   ";
+                if (name != "General" && name != "Base Texture" &&
+                    !(name == "Detail map" && detail_class) &&
+                    !(name == "Environment map" && environment_class))
+                {
+                    definition.pipeline_supported = false;
+                    definition.unsupported_reason = name + " (scope does not belong to blender class)";
+                }
+                continue;
+            }
+            const bool common = (scope == "General" &&
+                (name == "Priority" || name == "Strict sorting")) ||
+                (scope == "Base Texture" && (name == "Name" || name == "Transform"));
+            const bool detail_class = cls == "BmmDold " || cls == "BmmD    " || cls == "LmBmmD  ";
+            const bool environment_class = cls == "LmEbB   " || cls == "MODELEbB" || cls == "LaEmB   ";
+            const bool screen_class = cls == "S_SET   ";
+            const bool particle_class = cls == "PARTICLE";
+            // Properties follow the Save() schema of the concrete blender,
+            // not just a shared spelling. An accepted but unused property
+            // would falsely advertise a material as renderable.
+            const bool known = common ||
+                (scope == "Base Texture" && (
+                    (name == "Alpha ref" && (cls == "LM_AREF " || cls == "V_AREF  " ||
+                        (cls == "MODEL   " && version >= 1) || screen_class || particle_class)) ||
+                    (name == "Alpha-blend" && ((cls == "LM_AREF " && version >= 1) ||
+                        (cls == "V_AREF  " && version >= 1) ||
+                        cls == "D_TREE  " || cls == "D_STILL ")) ||
+                    (name == "Use alpha-channel" && cls == "MODEL   " && version >= 1) ||
+                    (name == "Object LOD" && cls == "D_TREE  " && version >= 1) ||
+                    (name == "Tessellation" && ((cls == "LM      " || cls == "V       ") &&
+                        version >= 1 || cls == "MODEL   " && version >= 2)) ||
+                    (name == "Blending" && (screen_class || particle_class)) ||
+                    (name == "Texture clamp" && (screen_class || particle_class)) ||
+                    ((name == "Z-test" || name == "Z-write" || name == "Lighting" ||
+                        name == "Fog") && screen_class))) ||
+                (scope == "Detail map" && detail_class &&
+                    (name == "Name" || name == "Transform" ||
+                     (version >= 3 && (name == "R2-R" || name == "R2-G" ||
+                        name == "R2-B" || name == "R2-A")))) ||
+                (scope == "Environment map" && environment_class &&
+                    (name == "Name" || name == "Transform" ||
+                     (name == "Constant" && cls == "LaEmB   ") ||
+                     (name == "Alpha-Blend" && cls != "LaEmB   " && version >= 1)));
+            const std::string path = scope + " / " + name;
+            const auto reject = [&](const char* reason)
+            {
+                definition.pipeline_supported = false;
+                definition.unsupported_reason = path + " (" + reason + ")";
+            };
+            if (!known) { reject("unknown material semantics"); break; }
+            const bool boolean = name == "Strict sorting" || name == "Alpha-blend" ||
+                name == "Alpha-Blend" || name == "Use alpha-channel" ||
+                name == "Object LOD" || name == "Texture clamp" ||
+                name == "Z-test" || name == "Z-write" || name == "Lighting" || name == "Fog";
+            const bool string_slot = name == "Name" || name == "Transform" ||
+                name == "Constant" || name == "R2-R" || name == "R2-G" ||
+                name == "R2-B" || name == "R2-A";
+            if ((boolean && (property.type != 6 || property.data.size() != 4)) ||
+                (name == "Priority" && (property.type != 4 || property.data.size() != 12)) ||
+                (name == "Alpha ref" && (property.type != 4 || property.data.size() != 12)) ||
+                ((name == "Tessellation" || name == "Blending") &&
+                    property.type != 7 && property.type != 8) ||
+                (string_slot && ((name == "Transform" ? property.type != 1 :
+                    name == "Constant" ? property.type != 2 : property.type != 3) ||
+                    property.data.size() != 64 ||
+                    !std::memchr(property.data.data(), 0, property.data.size()))))
+            { reject("invalid property type or value"); break; }
+            if (name == "Priority" && property.type == 4 && property.data.size() == 12 &&
+                le32(property.data.data()) != 1)
+                reject("render priority is not implemented");
+            if (name == "Tessellation" && (property.type == 7 || property.type == 8) &&
+                property.data.size() >= 4 && le32(property.data.data()) != 0)
+                reject("tessellation variant is not implemented");
+            if (name == "Object LOD" && property.type == 6 && property.data.size() == 4 &&
+                le32(property.data.data()) != 0)
+                reject("tree_s shader variant is not implemented");
+            if (name == "Transform" && (scope == "Base Texture" || scope == "Detail map") &&
+                property.type == 1 && property.data[0] &&
+                std::strcmp(reinterpret_cast<const char*>(property.data.data()), "$null") != 0)
+                reject("named texture matrix is not implemented");
+            if (name == "Name" && scope == "Base Texture" &&
+                property.type == 3 && property.data[0] &&
+                std::strcmp(reinterpret_cast<const char*>(property.data.data()), "$base0") != 0)
+                reject("base texture selector is not implemented");
+        }
+        Msg("[renderer-vulkan] material.definition file=shaders.xr id=%u name='%s' class='%s' version=%u mode=%s alpha-ref=%d blending=%d flags=0x%x role=%s terrain=%d detail='%s' environment='%s' transform='%s' constant='%s' passes=%u properties=%zu supported=%d reason='%s'",
             id, name.c_str(), cls.c_str(), version,
             mode == SurfaceMode::Transparent ? "transparent" : mode == SurfaceMode::AlphaTest ? "cutout" : "opaque",
-            alpha_ref, blending, terrain.enabled ? 1 : 0, supported ? 1 : 0);
+            alpha_ref, blending, definition.screen_flags,
+            definition.role == MaterialDefinition::Role::Water ? "water" : "standard",
+            terrain.enabled ? 1 : 0, definition.detail_texture.c_str(),
+            definition.environment_texture.c_str(), definition.environment_transform.c_str(),
+            definition.environment_constant.c_str(), cls == "LaEmB   " ? 2u : 1u,
+            definition.properties.size(), definition.pipeline_supported ? 1 : 0,
+            definition.unsupported_reason.c_str());
     }
     if (entries_.empty()) { error = "shaders.xr contains no blender definitions"; return false; }
     error.clear();
@@ -226,7 +467,8 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
 bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode,
     std::string& error, int* alpha_ref, int* blend_mode,
     bool particle_pipeline, bool screen_pipeline, bool level_pipeline,
-    bool water_pipeline, uint32_t* material_flags, TerrainMaterialTextures* terrain) const
+    bool water_pipeline, uint32_t* material_flags, TerrainMaterialTextures* terrain,
+    MaterialDefinition* definition) const
 {
     const auto it = entries_.find(lower(shader));
     if (it == entries_.end())
@@ -235,8 +477,9 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
     const std::string context = "shaders.xr blender id=" + std::to_string(material.id) +
         " class='" + material.class_name + "' version=" + std::to_string(material.version) +
         " shader='" + shader + "'";
-    if (!material.supported)
-    { error = "unsupported " + context; return false; }
+    if (!material.pipeline_supported)
+    { error = "unsupported " + context + (material.unsupported_reason.empty() ? "" :
+        " property='" + material.unsupported_reason + "'"); return false; }
     if (screen_pipeline && material.class_name != "S_SET   ")
     { error = "unsupported screen class in " + context; return false; }
     // World decals and tracers use S_SET too. Their Z-test=1/Z-write=0
@@ -246,13 +489,27 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
     const bool scene_depth_test = !screen_pipeline && material.mode == SurfaceMode::Transparent;
     const uint32_t supported_flags = screen_pipeline ? 0u :
         1u | (scene_depth_test ? 2u : 0u) |
-        (level_pipeline ? 16u : 0u) | (water_pipeline ? 12u : 0u);
+        (level_pipeline ? 16u : 0u) |
+        ((water_pipeline || (level_pipeline && material.role == MaterialDefinition::Role::Water)) ? 12u : 0u);
     const uint32_t unsupported_flags = material.screen_flags & ~supported_flags;
     if (material.class_name == "S_SET   " && unsupported_flags)
     {
         const char* property = unsupported_flags & 1 ? "Texture clamp" : unsupported_flags & 2 ? "Z-test" :
             unsupported_flags & 4 ? "Z-write" : unsupported_flags & 8 ? "Lighting" : "Fog";
         error = "unsupported screen property='" + std::string(property) + "' in " + context;
+        return false;
+    }
+    if (material.class_name == "S_SET   " && level_pipeline &&
+        !(material.screen_flags & 2u))
+    {
+        error = "unsupported world property='Z-test=0' in " + context;
+        return false;
+    }
+    if (material.class_name == "S_SET   " && level_pipeline &&
+        material.mode != SurfaceMode::Transparent &&
+        !(material.screen_flags & 4u))
+    {
+        error = "unsupported world property='Z-write=0' in " + context;
         return false;
     }
     // Scene geometry has a separate multiply-2x wallmark pipeline. Other
@@ -276,11 +533,13 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
         (material.blending == 3 || material.blending == 4))
     { error = "unsupported blending=" + std::to_string(material.blending) + " in " + context; return false; }
     mode = it->second.mode;
-    if (alpha_ref) *alpha_ref = it->second.alpha_ref >= 0 ?
+    if (alpha_ref) *alpha_ref = material.class_name == "PARTICLE" && material.blending == 0 ? 200 :
+        it->second.alpha_ref >= 0 ?
         std::clamp(it->second.alpha_ref, 0, 255) : 128;
     if (blend_mode) *blend_mode = material.blending;
     if (material_flags) *material_flags = material.screen_flags;
     if (terrain) *terrain = material.terrain;
+    if (definition) *definition = material;
     error.clear();
     return true;
 }
@@ -288,6 +547,12 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
 bool ShaderMaterialLibrary::contains(const std::string& shader) const
 {
     return entries_.find(lower(shader)) != entries_.end();
+}
+
+const MaterialDefinition* ShaderMaterialLibrary::find(const std::string& shader) const
+{
+    const auto it = entries_.find(lower(shader));
+    return it == entries_.end() ? nullptr : &it->second;
 }
 
 }
