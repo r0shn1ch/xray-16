@@ -104,12 +104,15 @@ BufferUseInfo describe(BufferUse use)
     case BufferUse::HostRead: return {VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT, false};
     case BufferUse::TransferSource: return {VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, false};
     case BufferUse::TransferDestination: return {VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, true};
-    case BufferUse::ComputeRead: return {VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, false};
+    case BufferUse::ComputeRead: return {VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, false};
     case BufferUse::ComputeWrite: return {VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, true};
     case BufferUse::ComputeReadWrite: return {VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, true};
-    case BufferUse::VertexRead: return {VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, false};
-    case BufferUse::FragmentRead: return {VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false};
+    case BufferUse::VertexRead: return {VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT,
+        VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, false};
+    case BufferUse::FragmentRead: return {VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false};
     case BufferUse::IndirectRead: return {VK_ACCESS_INDIRECT_COMMAND_READ_BIT,
         VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, false};
     case BufferUse::IndirectAndComputeRead: return {VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT,
@@ -1054,13 +1057,8 @@ bool FrameImageGraph::build_pass_graph(std::vector<std::set<Pass>>& edges,
     return true;
 }
 
-bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, std::string& error) const
+bool FrameImageGraph::validate_transient_usage(std::string& error) const
 {
-    ResourceLifetimes compiled;
-    std::vector<std::set<Pass>> edges;
-    if (!build_pass_graph(edges, compiled.pass_order, error))
-        return false;
-
     const auto validate_image = [&](const Access& access, const PassInfo& pass)
     {
         const auto usage = m_images[access.resource.index].transient_info.usage;
@@ -1078,19 +1076,20 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     {
         const auto usage = m_buffers[access.resource.index].transient_description.usage;
         const auto required = required_buffer_usage(access.use);
-        if (usage && (usage & required) != required)
+        const bool shader_read = access.use == BufferUse::ComputeRead || access.use == BufferUse::VertexRead ||
+            access.use == BufferUse::FragmentRead;
+        constexpr VkBufferUsageFlags shader_read_usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT |
+            VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
+        if (usage && ((usage & required) != required || (shader_read && !(usage & shader_read_usage))))
         {
             error = "Frame image graph: transient buffer usage does not support pass " + pass.name;
             return false;
         }
         return true;
     };
-    std::vector<uint32_t> execution_indices(compiled.pass_order.size());
-    for (uint32_t index = 0; index < compiled.pass_order.size(); ++index)
+    for (const PassInfo& pass : m_passes)
     {
-        const Pass id = compiled.pass_order[index];
-        execution_indices[id] = index;
-        const PassInfo& pass = m_passes[id];
         for (const auto& access : pass.reads)
             if (!validate_image(access, pass)) return false;
         for (const auto& access : pass.writes)
@@ -1100,6 +1099,18 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
         for (const auto& access : pass.buffer_writes)
             if (!validate_buffer(access, pass)) return false;
     }
+    return true;
+}
+
+bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, std::string& error) const
+{
+    ResourceLifetimes compiled;
+    std::vector<std::set<Pass>> edges;
+    if (!build_pass_graph(edges, compiled.pass_order, error) || !validate_transient_usage(error))
+        return false;
+    std::vector<uint32_t> execution_indices(compiled.pass_order.size());
+    for (uint32_t index = 0; index < compiled.pass_order.size(); ++index)
+        execution_indices[compiled.pass_order[index]] = index;
     compiled.images.reserve(m_images.size());
     for (const auto& image : m_images)
         compiled.images.push_back(framegraph::resource_lifetime(image.versions, execution_indices));
@@ -2166,6 +2177,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
 bool FrameImageGraph::begin_execution(ExecutionState& state, std::string& error) const
 {
     state = {};
+    if (!validate_transient_usage(error)) return false;
     for (const Image& image : m_images)
         if (!image.image && (image.versions.size() > 1 || !image.versions.front().readers.empty()))
         {

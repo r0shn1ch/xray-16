@@ -33,6 +33,23 @@ int main()
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     std::string error;
     {
+        FrameImageGraph graph;
+        FrameImageGraph::BufferResource buffer;
+        assert(graph.declare_buffer(64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, buffer, error));
+        const auto upload = graph.add_pass("upload virtual buffer", [] {});
+        assert(graph.write_buffer(upload, buffer, BufferUse::TransferDestination, buffer, error));
+        assert(graph.materialize_buffers([](const auto&, auto& out, std::string&) {
+            out.handle = reinterpret_cast<VkBuffer>(uintptr_t(1));
+            out.owner = std::make_shared<int>(0);
+            return true;
+        }, error));
+        const auto sample = graph.add_pass("read transfer-only buffer", [] {});
+        assert(graph.read_buffer(sample, buffer, BufferUse::ComputeRead, error));
+        FrameImageGraph::ExecutionState execution;
+        assert(!graph.begin_execution(execution, error));
+        assert(error.find("transient buffer usage does not support pass read transfer-only buffer") != std::string::npos);
+    }
+    {
         FrameImageGraph virtual_graph;
         FrameImageGraph::Resource image;
         FrameImageGraph::BufferResource buffer;
@@ -493,12 +510,13 @@ int main()
     assert((buffer_order == std::vector<int>{1, 2}));
     assert(buffer_barriers.size() == before_buffers + 3);
     assert(buffer_barriers[before_buffers].srcAccessMask == VK_ACCESS_HOST_WRITE_BIT);
-    assert(buffer_barriers[before_buffers].dstAccessMask == VK_ACCESS_SHADER_READ_BIT);
+    const auto shader_read_access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT;
+    assert(buffer_barriers[before_buffers].dstAccessMask == shader_read_access);
     assert(buffer_stages[before_buffers].first == VK_PIPELINE_STAGE_HOST_BIT);
-    assert(buffer_barriers[before_buffers + 1].srcAccessMask == VK_ACCESS_SHADER_READ_BIT);
+    assert(buffer_barriers[before_buffers + 1].srcAccessMask == shader_read_access);
     assert(buffer_barriers[before_buffers + 1].dstAccessMask == VK_ACCESS_SHADER_WRITE_BIT);
     assert(buffer_barriers[before_buffers + 2].srcAccessMask == VK_ACCESS_SHADER_WRITE_BIT);
-    assert(buffer_barriers[before_buffers + 2].dstAccessMask == VK_ACCESS_SHADER_READ_BIT);
+    assert(buffer_barriers[before_buffers + 2].dstAccessMask == shader_read_access);
 
     // Imports can carry the last queue submission that produced their initial version.
     FrameImageGraph external_graph;
