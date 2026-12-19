@@ -22,6 +22,7 @@ VkImageUsageFlags required_image_usage(ImageUse use)
     case ImageUse::TransferDestination:
     case ImageUse::TransferDestinationGeneral: return VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     case ImageUse::Sampled:
+    case ImageUse::VertexSampled:
     case ImageUse::ComputeSampled:
     case ImageUse::SampledGraphicsCompute: return VK_IMAGE_USAGE_SAMPLED_BIT;
     case ImageUse::StorageRead:
@@ -224,9 +225,16 @@ bool FrameImageGraph::declare_buffer(const BufferDescription& description,
 bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, std::string& error)
 {
     ResourceLifetimes lifetimes;
-    if (!compile_resource_lifetimes(lifetimes, error))
+    PendingBuffers allocations;
+    if (!compile_resource_lifetimes(lifetimes, error) || !allocate_buffers(allocate, lifetimes, allocations, error))
         return false;
-    std::vector<std::pair<size_t, TransientBuffer>> allocations;
+    bind_buffers(allocations, lifetimes);
+    return true;
+}
+
+bool FrameImageGraph::allocate_buffers(const AllocateBuffer& allocate,
+    const ResourceLifetimes& lifetimes, PendingBuffers& allocations, std::string& error) const
+{
     std::set<VkBuffer> handles;
     for (const auto& buffer : m_buffers)
         if (buffer.buffer) handles.insert(buffer.buffer);
@@ -253,6 +261,11 @@ bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, std::s
         }
         allocations.emplace_back(index, std::move(physical));
     }
+    return true;
+}
+
+void FrameImageGraph::bind_buffers(PendingBuffers& allocations, const ResourceLifetimes& lifetimes)
+{
     for (auto& pending : allocations)
     {
         Buffer& buffer = m_buffers[pending.first];
@@ -263,7 +276,6 @@ bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, std::s
         buffer.allocation = std::move(physical.owner);
         buffer.initial_queue = m_passes[lifetimes.pass_order[lifetimes.buffers[pending.first].first_use]].queue;
     }
-    return true;
 }
 
 VkBuffer FrameImageGraph::buffer_handle(BufferResource resource) const
@@ -276,17 +288,28 @@ VkBuffer FrameImageGraph::buffer_handle(BufferResource resource) const
 
 void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirement, uint32_t slots)
 {
-    const auto retire = [&](auto& resource, auto& handle) {
-        if (!resource.allocation)
-            return;
-        retirement.defer_for_slots(slots, [owner = resource.allocation]() mutable { owner.reset(); });
-        resource.allocation.reset();
-        handle = VK_NULL_HANDLE;
-    };
+    std::vector<std::shared_ptr<void>> owners;
+    for (const auto& buffer : m_buffers)
+        if (buffer.allocation) owners.push_back(buffer.allocation);
+    for (const auto& image : m_images)
+        if (image.allocation) owners.push_back(image.allocation);
+    if (owners.empty())
+        return;
+    retirement.defer_for_slots(slots, [owners = std::move(owners)]() mutable { owners.clear(); });
+
     for (auto& buffer : m_buffers)
-        retire(buffer, buffer.buffer);
+        if (buffer.allocation)
+        {
+            buffer.buffer = VK_NULL_HANDLE;
+            buffer.allocation.reset();
+        }
     for (auto& image : m_images)
-        retire(image, image.image);
+        if (image.allocation)
+        {
+            image.image = VK_NULL_HANDLE;
+            image.view = VK_NULL_HANDLE;
+            image.allocation.reset();
+        }
 }
 
 bool FrameImageGraph::valid_buffer(Pass pass, BufferResource resource, std::string& error) const
@@ -588,9 +611,16 @@ bool FrameImageGraph::declare_image(const VkImageCreateInfo& info, VkImageAspect
 bool FrameImageGraph::materialize_images(const AllocateImage& allocate, std::string& error)
 {
     ResourceLifetimes lifetimes;
-    if (!compile_resource_lifetimes(lifetimes, error))
+    PendingImages allocations;
+    if (!compile_resource_lifetimes(lifetimes, error) || !allocate_images(allocate, lifetimes, allocations, error))
         return false;
-    std::vector<std::pair<size_t, TransientImage>> allocations;
+    bind_images(allocations, lifetimes);
+    return true;
+}
+
+bool FrameImageGraph::allocate_images(const AllocateImage& allocate,
+    const ResourceLifetimes& lifetimes, PendingImages& allocations, std::string& error) const
+{
     std::set<VkImage> handles;
     for (const auto& image : m_images)
         if (image.image) handles.insert(image.image);
@@ -603,7 +633,7 @@ bool FrameImageGraph::materialize_images(const AllocateImage& allocate, std::str
         info.pQueueFamilyIndices = image.sharing_queue_families.empty()
             ? nullptr : image.sharing_queue_families.data();
         TransientImage physical;
-        if (!allocate || !try_allocate_transient([&] { return allocate(info, physical, error); }, error) ||
+        if (!allocate || !try_allocate_transient([&] { return allocate(info, image.range, physical, error); }, error) ||
             !physical.handle || !physical.owner)
         {
             if (error.empty())
@@ -617,14 +647,19 @@ bool FrameImageGraph::materialize_images(const AllocateImage& allocate, std::str
         }
         allocations.emplace_back(index, std::move(physical));
     }
+    return true;
+}
+
+void FrameImageGraph::bind_images(PendingImages& allocations, const ResourceLifetimes& lifetimes)
+{
     for (auto& pending : allocations)
     {
         auto& image = m_images[pending.first];
         image.image = pending.second.handle;
+        image.view = pending.second.view;
         image.allocation = std::move(pending.second.owner);
         image.initial_queue = m_passes[lifetimes.pass_order[lifetimes.images[pending.first].first_use]].queue;
     }
-    return true;
 }
 
 VkImage FrameImageGraph::image_handle(Resource resource) const
@@ -635,25 +670,24 @@ VkImage FrameImageGraph::image_handle(Resource resource) const
     return resource.version < image.versions.size() ? image.image : VK_NULL_HANDLE;
 }
 
+VkImageView FrameImageGraph::image_view(Resource resource) const
+{
+    return image_handle(resource) ? m_images[resource.index].view : VK_NULL_HANDLE;
+}
+
 bool FrameImageGraph::materialize_resources(const AllocateBuffer& allocate_buffer,
     const AllocateImage& allocate_image, std::string& error)
 {
-    std::vector<size_t> unbound_buffers;
-    for (size_t index = 0; index < m_buffers.size(); ++index)
-        if (!m_buffers[index].buffer) unbound_buffers.push_back(index);
-    if (!materialize_buffers(allocate_buffer, error)) return false;
-    if (materialize_images(allocate_image, error)) return true;
-
-    for (size_t index : unbound_buffers)
-    {
-        auto& buffer = m_buffers[index];
-        buffer.buffer = VK_NULL_HANDLE;
-        buffer.allocation.reset();
-        buffer.sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
-        buffer.sharing_queue_families.clear();
-        buffer.initial_queue = default_queue_;
-    }
-    return false;
+    ResourceLifetimes lifetimes;
+    PendingBuffers buffers;
+    PendingImages images;
+    if (!compile_resource_lifetimes(lifetimes, error) ||
+        !allocate_buffers(allocate_buffer, lifetimes, buffers, error) ||
+        !allocate_images(allocate_image, lifetimes, images, error))
+        return false;
+    bind_buffers(buffers, lifetimes);
+    bind_images(images, lifetimes);
+    return true;
 }
 
 FrameImageGraph::Pass FrameImageGraph::add_pass(const char* name, Record record)
@@ -820,7 +854,7 @@ bool FrameImageGraph::read(Pass pass, Resource resource, ImageUse use, std::stri
         error = "Frame image graph: transient image read requires a written version";
         return false;
     }
-    if (use != ImageUse::TransferSource && use != ImageUse::Sampled &&
+    if (use != ImageUse::TransferSource && use != ImageUse::Sampled && use != ImageUse::VertexSampled &&
         use != ImageUse::ComputeSampled && use != ImageUse::SampledGraphicsCompute &&
         use != ImageUse::DepthStencilReadOnly && use != ImageUse::StorageRead &&
         use != ImageUse::Present)
@@ -902,6 +936,7 @@ bool FrameImageGraph::write_render_pass(Pass pass, Resource resource,
     case ImageUse::TransferDestination:
     case ImageUse::TransferDestinationGeneral:
     case ImageUse::Sampled:
+    case ImageUse::VertexSampled:
     case ImageUse::ComputeSampled:
     case ImageUse::SampledGraphicsCompute:
     case ImageUse::StorageRead:
@@ -939,7 +974,7 @@ bool FrameImageGraph::write_render_pass(Pass pass, Resource resource,
     next = {resource.index, uint32_t(image.versions.size()), generation_};
     image.versions.push_back({pass, {}});
     m_passes[pass].writes.push_back({next,
-        initial_use == ImageUse::Undefined ? attachment_use : initial_use, final_use});
+        initial_use == ImageUse::Undefined ? attachment_use : initial_use, final_use, attachment_use});
     error.clear();
     return true;
 }
@@ -1026,47 +1061,51 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     if (!build_pass_graph(edges, compiled.pass_order, error))
         return false;
 
-    compiled.images.resize(m_images.size());
-    compiled.buffers.resize(m_buffers.size());
-    const auto record_image = [&](const Access& access, uint32_t index)
+    const auto validate_image = [&](const Access& access, const PassInfo& pass)
     {
         const auto usage = m_images[access.resource.index].transient_info.usage;
-        const auto required = required_image_usage(access.use) | required_image_usage(access.final_use);
+        const auto required = required_image_usage(access.use) | required_image_usage(access.final_use) |
+            required_image_usage(access.attachment_use);
         if (usage && ((usage & required) != required || access.use == ImageUse::Present ||
                 access.final_use == ImageUse::Present))
         {
-            error = "Frame image graph: transient image usage does not support pass " +
-                m_passes[compiled.pass_order[index]].name;
+            error = "Frame image graph: transient image usage does not support pass " + pass.name;
             return false;
         }
-        compiled.images[access.resource.index].record_use(index);
         return true;
     };
-    const auto record_buffer = [&](const BufferAccess& access, uint32_t index)
+    const auto validate_buffer = [&](const BufferAccess& access, const PassInfo& pass)
     {
         const auto usage = m_buffers[access.resource.index].transient_description.usage;
         const auto required = required_buffer_usage(access.use);
         if (usage && (usage & required) != required)
         {
-            error = "Frame image graph: transient buffer usage does not support pass " +
-                m_passes[compiled.pass_order[index]].name;
+            error = "Frame image graph: transient buffer usage does not support pass " + pass.name;
             return false;
         }
-        compiled.buffers[access.resource.index].record_use(index);
         return true;
     };
+    std::vector<uint32_t> execution_indices(compiled.pass_order.size());
     for (uint32_t index = 0; index < compiled.pass_order.size(); ++index)
     {
-        const PassInfo& pass = m_passes[compiled.pass_order[index]];
+        const Pass id = compiled.pass_order[index];
+        execution_indices[id] = index;
+        const PassInfo& pass = m_passes[id];
         for (const auto& access : pass.reads)
-            if (!record_image(access, index)) return false;
+            if (!validate_image(access, pass)) return false;
         for (const auto& access : pass.writes)
-            if (!record_image(access, index)) return false;
+            if (!validate_image(access, pass)) return false;
         for (const auto& access : pass.buffer_reads)
-            if (!record_buffer(access, index)) return false;
+            if (!validate_buffer(access, pass)) return false;
         for (const auto& access : pass.buffer_writes)
-            if (!record_buffer(access, index)) return false;
+            if (!validate_buffer(access, pass)) return false;
     }
+    compiled.images.reserve(m_images.size());
+    for (const auto& image : m_images)
+        compiled.images.push_back(framegraph::resource_lifetime(image.versions, execution_indices));
+    compiled.buffers.reserve(m_buffers.size());
+    for (const auto& buffer : m_buffers)
+        compiled.buffers.push_back(framegraph::resource_lifetime(buffer.versions, execution_indices));
     lifetimes = std::move(compiled);
     return true;
 }

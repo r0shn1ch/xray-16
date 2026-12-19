@@ -85,23 +85,50 @@ int main()
         assert(staged_buffer.expired() && !virtual_graph.buffer_handle(written_buffer) &&
             !virtual_graph.buffer_handle(second_buffer));
         assert(error.find("handle already in use") != std::string::npos);
-        assert(!virtual_graph.materialize_resources(allocate, [](const auto&, auto&, auto&) {
+        assert(!virtual_graph.materialize_resources(allocate, [&](const auto&, const auto&, auto&, auto&) {
+            assert(!virtual_graph.buffer_handle(written_buffer) && !virtual_graph.buffer_handle(second_buffer));
             return false;
         }, error));
         assert(staged_buffer.expired() && !virtual_graph.buffer_handle(written_buffer) &&
             !virtual_graph.buffer_handle(second_buffer) && !virtual_graph.image_handle(written_image));
-        assert(virtual_graph.materialize_resources(allocate, [](const auto&, auto& out, auto&) {
+        assert(virtual_graph.materialize_resources(allocate, [](const auto&, const auto& range, auto& out, auto&) {
+            assert(range.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT && range.levelCount == 1 && range.layerCount == 1);
             out.handle = (VkImage)(uintptr_t)1;
             out.owner = std::make_shared<int>(0);
+            out.view = (VkImageView)(uintptr_t)2;
             return true;
         }, error));
         assert(virtual_graph.buffer_handle(written_buffer) && virtual_graph.buffer_handle(second_buffer));
         assert(virtual_graph.image_handle(written_image));
+        assert(virtual_graph.image_view(written_image) == (VkImageView)(uintptr_t)2);
         const auto copy = virtual_graph.add_pass("copy unflagged image", [] { return true; });
         assert(virtual_graph.read(copy, written_image, ImageUse::TransferSource, error));
         FrameImageGraph::ResourceLifetimes lifetimes;
         assert(!virtual_graph.compile_resource_lifetimes(lifetimes, error));
         assert(error.find("transient image usage does not support pass copy unflagged image") != std::string::npos);
+        xray::render::framegraph::ResourceRetirement retirement(2);
+        virtual_graph.retire_allocations(retirement, 3);
+        assert(retirement.size() == 1 && !staged_buffer.expired());
+        assert(!virtual_graph.buffer_handle(written_buffer) && !virtual_graph.image_view(written_image));
+        retirement.complete(0);
+        assert(!staged_buffer.expired());
+        retirement.complete(1);
+        assert(retirement.size() == 0 && staged_buffer.expired());
+    }
+    {
+        FrameImageGraph graph;
+        VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        info.extent = {4, 4, 1};
+        info.mipLevels = info.arrayLayers = 1;
+        info.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+        FrameImageGraph::Resource attachment;
+        assert(graph.declare_image(info, VK_IMAGE_ASPECT_COLOR_BIT, attachment, error));
+        const auto pass = graph.add_pass("draw virtual attachment", [] {});
+        assert(graph.write_render_pass(pass, attachment, ImageUse::ColorAttachment,
+            ImageUse::Sampled, attachment, error, ImageUse::Sampled));
+        FrameImageGraph::ResourceLifetimes lifetimes;
+        assert(!graph.compile_resource_lifetimes(lifetimes, error));
+        assert(error.find("transient image usage does not support pass draw virtual attachment") != std::string::npos);
     }
     ImageStateTracker states;
     assert(states.register_image(image, range, ImageUse::Undefined, error));

@@ -144,12 +144,17 @@ public:
     {
         VkImage handle{};
         std::shared_ptr<void> owner;
+        VkImageView view{};
     };
-    using AllocateImage = std::function<bool(const VkImageCreateInfo&, TransientImage&, std::string&)>;
+    using AllocateImage = std::function<bool(const VkImageCreateInfo&, const VkImageSubresourceRange&,
+        TransientImage&, std::string&)>;
     bool declare_image(const VkImageCreateInfo& info, VkImageAspectFlags aspects,
         Resource& resource, std::string& error);
     bool materialize_images(const AllocateImage& allocate, std::string& error);
     bool materialize_images(FrameImagePool& pool, std::string& error);
+    bool materialize_2d_image_views(FrameImagePool& pool, VkDevice device, PFN_vkCreateImageView create_view,
+        PFN_vkDestroyImageView destroy_view, std::string& error);
+    VkImageView image_view(Resource resource) const;
     bool materialize_resources(const AllocateBuffer& allocate_buffer, const AllocateImage& allocate_image,
         std::string& error);
     VkImage image_handle(Resource resource) const;
@@ -221,6 +226,14 @@ public:
         bool semaphore_handoff = false) const;
 
 private:
+    using PendingBuffers = std::vector<std::pair<size_t, TransientBuffer>>;
+    using PendingImages = std::vector<std::pair<size_t, TransientImage>>;
+    bool allocate_buffers(const AllocateBuffer& allocate, const ResourceLifetimes& lifetimes,
+        PendingBuffers& allocations, std::string& error) const;
+    bool allocate_images(const AllocateImage& allocate, const ResourceLifetimes& lifetimes,
+        PendingImages& allocations, std::string& error) const;
+    void bind_buffers(PendingBuffers& allocations, const ResourceLifetimes& lifetimes);
+    void bind_images(PendingImages& allocations, const ResourceLifetimes& lifetimes);
     using Version = framegraph::ResourceVersion;
     struct Image
     {
@@ -235,12 +248,14 @@ private:
         std::vector<Version> versions{{}};
         VkImageCreateInfo transient_info{};
         std::shared_ptr<void> allocation;
+        VkImageView view = VK_NULL_HANDLE;
     };
     struct Access
     {
         Resource resource;
         ImageUse use = ImageUse::Undefined;
         ImageUse final_use = ImageUse::Undefined;
+        ImageUse attachment_use = ImageUse::Undefined;
     };
     struct Buffer
     {
