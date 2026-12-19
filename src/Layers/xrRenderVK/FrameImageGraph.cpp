@@ -1,4 +1,5 @@
 #include "FrameImageGraph.h"
+#include "FrameBufferPool.h"
 
 #include <algorithm>
 #include <array>
@@ -202,17 +203,17 @@ bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDevi
     return true;
 }
 
-bool FrameImageGraph::declare_buffer(VkDeviceSize size, VkBufferUsageFlags usage,
+bool FrameImageGraph::declare_buffer(const BufferDescription& description,
     BufferResource& resource, std::string& error)
 {
-    if (!size || !usage)
+    if (!description.size || !description.usage)
     {
         error = "Frame image graph: transient buffer requires size and usage";
         return false;
     }
     Buffer buffer;
-    buffer.size = size;
-    buffer.transient_usage = usage;
+    buffer.size = description.size;
+    buffer.transient_description = description;
     buffer.initial_queue = default_queue_;
     m_buffers.push_back(std::move(buffer));
     resource = {uint32_t(m_buffers.size() - 1), 0, generation_};
@@ -233,7 +234,7 @@ bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, std::s
             continue;
         TransientBuffer physical;
         if (!allocate || !try_allocate_transient([&] {
-                return allocate(buffer.size, buffer.transient_usage, physical, error);
+                return allocate(buffer.transient_description, physical, error);
             }, error) ||
             !physical.handle || !physical.owner ||
             !valid_sharing_metadata(physical.sharing_mode, physical.queue_families))
@@ -380,7 +381,7 @@ bool FrameImageGraph::read_buffer(Pass pass, BufferResource resource,
         return false;
     }
     const Buffer& buffer = m_buffers[resource.index];
-    if (!resource.version && buffer.transient_usage)
+    if (!resource.version && buffer.transient_description.usage)
     {
         error = "Frame image graph: transient buffer read requires a written version";
         return false;
@@ -444,7 +445,7 @@ bool FrameImageGraph::read_write_buffer(Pass pass, BufferResource resource,
     BufferUse use, BufferResource& next, std::string& error)
 {
     if (!valid_buffer(pass, resource, error)) return false;
-    if (!resource.version && m_buffers[resource.index].transient_usage)
+    if (!resource.version && m_buffers[resource.index].transient_description.usage)
     {
         error = "Frame image graph: transient buffer read/write requires a written version";
         return false;
@@ -1006,7 +1007,7 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     };
     const auto record_buffer = [&](const BufferAccess& access, uint32_t index)
     {
-        const auto usage = m_buffers[access.resource.index].transient_usage;
+        const auto usage = m_buffers[access.resource.index].transient_description.usage;
         const auto required = required_buffer_usage(access.use);
         if (usage && (usage & required) != required)
         {
@@ -2101,9 +2102,15 @@ bool FrameImageGraph::begin_execution(ExecutionState& state, std::string& error)
             error = "Frame image graph: used transient buffer has not been materialized";
             return false;
         }
-    state.graph = this;
     try
     {
+        for (const Image& image : m_images)
+            if (image.allocation &&
+                !state.transient_images.register_image(image.image, image.range, ImageUse::Undefined, error))
+            {
+                state = {};
+                return false;
+            }
         for (size_t i = 0; i < m_buffers.size(); ++i)
         {
             const VkBuffer handle = m_buffers[i].buffer;
@@ -2140,6 +2147,7 @@ bool FrameImageGraph::begin_execution(ExecutionState& state, std::string& error)
         error = "Frame image graph: execution state allocation failed";
         return false;
     }
+    state.graph = this;
     error.clear();
     return true;
 }
@@ -2217,6 +2225,9 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
         error = "Frame image graph: execution state belongs to a different graph";
         return false;
     }
+    const auto image_tracker = [&](const Image& image) -> ImageStateTracker& {
+        return image.allocation ? state.transient_images : states;
+    };
     std::vector<std::set<Pass>> edges;
     std::vector<Pass> order;
     if (!build_pass_graph(edges, order, error))
@@ -2313,13 +2324,13 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
         for (const Access& access : info.reads)
         {
             const Image& image = m_images[access.resource.index];
-            if (!states.can_transition(image.image, image.range, access.use, error))
+            if (!image_tracker(image).can_transition(image.image, image.range, access.use, error))
                 return false;
         }
         for (const Access& access : info.writes)
         {
             const Image& image = m_images[access.resource.index];
-            if (!states.can_transition(image.image, image.range, access.use, error))
+            if (!image_tracker(image).can_transition(image.image, image.range, access.use, error))
                 return false;
         }
     }
@@ -2350,14 +2361,14 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                     error = "Frame image graph: image ownership acquire does not match its destination pass";
                     return false;
                 }
-                if (!states.acquire_ownership(command, image.image, range,
+                if (!image_tracker(image).acquire_ownership(command, image.image, range,
                         transfer.source_image_use, transfer.destination_image_use,
                         transfer.source_family, transfer.destination_family, vk, error, queue_flags))
                     return false;
                 acquired_image_transfers.insert(&transfer);
             }
         }
-        return states.transition(command, image.image, image.range, access.use, vk, error,
+        return image_tracker(image).transition(command, image.image, image.range, access.use, vk, error,
             queue_flags, semaphore_handoff);
     };
     std::set<std::pair<const QueueGroup::OwnershipTransfer*, VkDeviceSize>> acquired_buffer_segments;
@@ -2525,7 +2536,7 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                 const Image& image = m_images[transfer.resource_id];
                 const VkImageSubresourceRange& range = transfer.image_range.levelCount &&
                     transfer.image_range.layerCount ? transfer.image_range : image.range;
-                if (!states.release_ownership(command, image.image, range,
+                if (!image_tracker(image).release_ownership(command, image.image, range,
                         transfer.source_image_use, transfer.destination_image_use,
                         transfer.source_family, transfer.destination_family, vk, error, queue_flags))
                     return false;
@@ -2643,7 +2654,7 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
             if (access.final_use == ImageUse::Undefined)
                 continue;
             const Image& image = m_images[access.resource.index];
-            if (!states.set_render_pass_final_state(image.image, image.range,
+            if (!image_tracker(image).set_render_pass_final_state(image.image, image.range,
                     access.final_use, error))
                 return false;
         }

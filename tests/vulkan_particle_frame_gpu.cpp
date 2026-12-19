@@ -61,10 +61,12 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         limits.maxStorageBufferRange, limits.maxUniformBufferRange, VK_NULL_HANDLE,
         code.data(), shader.size(), error), error);
 
-    const visibility::DrawEntry entries[]{{0, 3, 0, 0, 0}, {3, 3, 0, 0, 1, 0}, {6, 3, 0, 0, 1}};
-    const VkDrawIndexedIndirectCommand commands[]{{3, 1, 0, 0, 0}, {3, 1, 3, 0, 0}, {3, 1, 6, 0, 0}};
-    const uint32_t indices[]{0, 1, 2, 3, 4, 5, 6, 7, 8};
-    LevelVertex vertices[9]{};
+    const visibility::DrawEntry entries[]{{0, 3, 0, 0, 0}, {3, 3, 0, 0, 1, 0}, {6, 3, 0, 0, 1},
+        {9, 3, 0, 0, 1}};
+    const VkDrawIndexedIndirectCommand commands[]{{3, 1, 0, 0, 0}, {3, 1, 3, 0, 0}, {3, 1, 6, 0, 0},
+        {3, 1, 9, 0, 0}};
+    const uint32_t indices[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    LevelVertex vertices[12]{};
     for (uint32_t draw = 0; draw < 3; ++draw)
     {
         const float depths[]{0.75f, 0.5f, 0.0625f};
@@ -77,7 +79,13 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
             vertices[3 * draw + vertex].normal[1] = 1.f;
         }
     }
-    constexpr uint32_t visible_draws = 0b011u;
+    const float far_points[][3]{{.5f, -.9f, 1.f}, {.89f, -.85f, 1.f}, {.91f, .5f, 1.f}};
+    for (uint32_t vertex = 0; vertex < 3; ++vertex)
+    {
+        std::copy_n(far_points[vertex], 3, vertices[9 + vertex].position);
+        vertices[9 + vertex].normal[1] = 1.f;
+    }
+    constexpr uint32_t visible_draws = 0b1011u;
     constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     BufferResource geometry[4], mask, readback;
     const auto upload = [&](BufferResource& buffer, const void* data, size_t bytes, VkBufferUsageFlags usage) {
@@ -173,7 +181,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
             for (uint32_t batch = 0; batch < 2; ++batch)
             {
                 params.first_draw = batch;
-                params.draw_count = 1 + batch;
+                params.draw_count = batch ? 3 : 1;
                 params.geometry_batch = batch;
                 if (!raster.record_mixed(cb, 2 * phase + batch, buffers, descriptors, &params, params.draw_count, 1,
                         why, VK_NULL_HANDLE, views.mask))
@@ -204,7 +212,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
             for (uint32_t batch = 0; batch < 2; ++batch)
             {
                 params.first_draw = batch;
-                params.draw_count = 1 + batch;
+                params.draw_count = batch ? 3 : 1;
                 params.geometry_batch = batch;
                 if (!visibility_passes.resolve(cb, 0, batch, input, ids, materials, views.images[2], views.images[3],
                         {8, 8}, params, why))
@@ -257,6 +265,8 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     require(std::abs(depth - 0.1875f) < 1e-6f, "visibility depth after near clipping");
     require(pixels[0][20] == visibility::pack_id(0, 0), "near clipping must expose the triangle behind it");
     require(pixels[0][0] == visibility::Background && pixels[1][0] == 0x3f800000u, "visibility background clear");
+    require(pixels[0][23] == visibility::pack_id(3, 0) && pixels[1][23] == 0x3f800000u,
+        "far-plane triangle must retain its ID at an interior pixel");
     if (bindless)
     {
         uint16_t output[2][64][4]{};
@@ -462,7 +472,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     DetailCullPass grass;
     require(grass.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, source, error), error);
     BufferResource placements, instances, detail_args;
-    const std::array<DetailCullInput, 2> planted{{{0, 0, .5f, 0, 2}, {40, 0, .5f, 0, 1}}};
+    const std::array<DetailCullInput, 2> planted{{{2.5f, 0, .5f, 0, 2}, {3.5f, 0, .5f, 0, 1}}};
     require(placements.initialize(device, sizeof(planted), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
         host_memory, memory, vk, error) &&
         instances.initialize(device, 2 * sizeof(DetailInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
@@ -470,10 +480,11 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
         detail_args.initialize(device, sizeof(VkDrawIndexedIndirectCommand), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
             VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
             host_memory, memory, vk, error) && placements.write(0, planted.data(), sizeof(planted), error), error);
-    const float identity[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    // Uniform clip-space scaling leaves the frustum and world-space radius unchanged.
+    const float identity[16]{2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2};
     require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
         vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS &&
-        grass.record(cb, 0, placements, instances, detail_args, identity, 2, 12, error), error);
+        grass.record(cb, 0, placements, instances, detail_args, identity, 2, 12, 1.f, error), error);
     probe_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &probe_barrier, 0, nullptr, 0, nullptr);
@@ -505,7 +516,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
             host_memory, memory, vk, error), error);
     require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS && vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS &&
         generate.record(cb, 0, cell_data, ground, prototype, generated, {2, 1, 2.f, 1.f}, error), error);
-    require(grass.record(cb, 0, generated, instances, detail_args, identity, 2, 12, error, 0), error);
+    require(grass.record(cb, 0, generated, instances, detail_args, identity, 2, 12, 1.f, error, 0), error);
     probe_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_HOST_BIT,
@@ -820,7 +831,9 @@ int main(int argc, char** argv)
                 vkGetImageMemoryRequirements, vkAllocateMemory, vkFreeMemory, vkBindImageMemory}), "transient image pool");
             FrameImageGraph graph;
             FrameImageGraph::BufferResource transient, written, unused;
-            require(graph.declare_buffer(64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, transient, error) &&
+            const FrameImageGraph::BufferDescription readback_description{64, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, false};
+            require(graph.declare_buffer(readback_description, transient, error) &&
                 graph.declare_buffer(128, VK_BUFFER_USAGE_TRANSFER_DST_BIT, unused, error), error);
             VkImageCreateInfo image_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
             image_info.imageType = VK_IMAGE_TYPE_2D;
@@ -848,52 +861,47 @@ int main(int argc, char** argv)
                 graph.read(fill, cleared, ImageUse::TransferSource, error) &&
                 graph.write_buffer(fill, transient, BufferUse::TransferDestination, written, error) &&
                 graph.read_buffer(host, written, BufferUse::HostRead, error), error);
-            require(graph.materialize_images([&image_pool](const VkImageCreateInfo& info,
-                FrameImageGraph::TransientImage& output, std::string& failure) {
-                if (!image_pool.acquire(info, output.handle, failure))
-                    return false;
-                output.owner = std::shared_ptr<void>(new VkImage(output.handle), [&image_pool](void* resource) {
-                    const std::unique_ptr<VkImage> image(static_cast<VkImage*>(resource));
-                    image_pool.release(*image);
-                });
-                return true;
-            }, error), error);
-            BufferResource* physical = nullptr;
-            require(graph.materialize_buffers([&](VkDeviceSize size, VkBufferUsageFlags usage,
-                FrameImageGraph::TransientBuffer& output, std::string& failure) {
-                if (!buffer_pool.acquire(size, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, false, physical, failure))
-                    return false;
-                output.handle = physical->handle();
-                output.owner = std::shared_ptr<void>(physical, [&buffer_pool](void* buffer) {
-                    buffer_pool.release(static_cast<BufferResource*>(buffer));
-                });
-                return true;
-            }, error), error);
-            require(physical && !graph.buffer_handle(unused), "unused transient buffer was allocated");
+            require(graph.materialize_images(image_pool, error), error);
+            const VkImage materialized_image = graph.image_handle(image);
+            require(graph.materialize_buffers(buffer_pool, error), error);
+            const VkBuffer materialized = graph.buffer_handle(written);
+            require(materialized && !graph.buffer_handle(unused), "unexpected transient buffer allocation");
             VkCommandBuffer transient_command{};
             require(vkAllocateCommandBuffers(f.device, &ai, &transient_command) == VK_SUCCESS &&
                 vkBeginCommandBuffer(transient_command, &begin) == VK_SUCCESS, "transient buffer begin");
             ImageStateTracker states;
-            require(states.register_image(graph.image_handle(image), color_range, ImageUse::Undefined, error), error);
             require(graph.execute(transient_command, states, {vkCmdPipelineBarrier}, error,
                 frame_queue_flags), error);
+            require(!states.has_image(graph.image_handle(image)), "transient image leaked into imported image state");
             require(vkEndCommandBuffer(transient_command) == VK_SUCCESS, "transient buffer end");
             xray::render::framegraph::ResourceRetirement retirement(2);
             graph.retire_allocations(retirement, 1u << 1);
             retirement.complete(0);
             require(retirement.size() == 2 && !graph.buffer_handle(written) && !graph.image_handle(image),
                 "transient resource ownership handoff");
+            VkImage other_image{};
+            require(image_pool.acquire(image_info, other_image, error), error);
+            require(other_image != materialized_image, "transient image recycled before frame completion");
             VkSubmitInfo transient_submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
             transient_submit.commandBufferCount = 1;
             transient_submit.pCommandBuffers = &transient_command;
             require(vkQueueSubmit(queue, 1, &transient_submit, VK_NULL_HANDLE) == VK_SUCCESS &&
                 vkQueueWaitIdle(queue) == VK_SUCCESS, "transient buffer submit");
-            uint32_t result{};
-            require(physical->read(0, &result, sizeof(result), error) && result == 0xff0000ffu, "transient image result");
             vkFreeCommandBuffers(f.device, f.pool, 1, &transient_command);
             retirement.complete(1);
             require(retirement.size() == 0, "transient buffer retirement");
+            VkImage reused_image{};
+            require(image_pool.acquire(image_info, reused_image, error), error);
+            require(reused_image == materialized_image && image_pool.release(reused_image),
+                "transient image was not recycled after frame completion");
+            require(image_pool.release(other_image), "release second pooled image");
+            BufferResource* physical = nullptr;
+            require(buffer_pool.acquire(readback_description.size, readback_description.usage,
+                readback_description.memory_properties, readback_description.pooled_memory, physical, error), error);
+            uint32_t result{};
+            require(physical->handle() == materialized &&
+                physical->read(0, &result, sizeof(result), error) && result == 0xff0000ffu, "transient image result");
+            require(buffer_pool.release(physical), "release transient readback buffer");
         }
         FrameSubmissionGraph runtime_submission_graph;
         const auto runtime_continuation = runtime_submission_graph.add_pass(
