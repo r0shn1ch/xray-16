@@ -652,6 +652,8 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     enabled_features.tessellationShader = physical_device.features.tessellationShader;
     enabled_features.shaderStorageImageExtendedFormats =
         physical_device.features.shaderStorageImageExtendedFormats;
+    enabled_features.shaderStorageImageWriteWithoutFormat =
+        physical_device.features.shaderStorageImageWriteWithoutFormat;
     device_info.pEnabledFeatures = &enabled_features;
     VkPhysicalDeviceFeatures2 features2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     VkPhysicalDeviceTimelineSemaphoreFeatures timeline{

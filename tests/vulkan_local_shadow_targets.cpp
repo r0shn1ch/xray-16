@@ -102,7 +102,7 @@ void VKAPI_PTR copy_image(VkCommandBuffer, VkImage, VkImageLayout source, VkImag
         const auto& region = copy[i];
         assert(region.srcSubresource.baseArrayLayer == 0 && region.dstSubresource.baseArrayLayer == 0 &&
             region.srcOffset.x == region.dstOffset.x && region.srcOffset.y == region.dstOffset.y &&
-            (region.srcOffset.x || region.srcOffset.y) && region.extent.width == expected_tile_size);
+            region.extent.width == (count == LocalShadowFaces + 1 && i == 0 ? 512 : expected_tile_size));
         for (uint32_t previous = 0; previous < i; ++previous)
             assert(copy[previous].dstOffset.x != region.dstOffset.x ||
                 copy[previous].dstOffset.y != region.dstOffset.y);
@@ -193,7 +193,9 @@ int main()
     assert(!targets.cached_face(1, 1, matrix)); // Recorded work is not submitted yet.
     targets.commit_cache();
     assert(targets.cached_face(1, 1, matrix));
-    assert(targets.copy_cached_faces(frame, 1, 1, 1) && copies == 1 && barriers == 2);
+    const LocalShadowTargets::FaceRanges single_face{{{}, {1, 1}}};
+    assert(targets.copy_cached_faces(frame, {}) && copies == 0 && barriers == 0);
+    assert(targets.copy_cached_faces(frame, single_face) && copies == 1 && barriers == 2);
     assert(targets.begin_face(frame, 1, 1, shadow, false, true));
     targets.end(frame.command_buffer);
     assert(targets.begin_face(frame, 1, 1, shadow, false, true, true));
@@ -215,9 +217,9 @@ int main()
     assert(targets.face_extent(1, 5).width == 128);
     assert(targets.begin_face(frame, 1, 1, shadow) && shadow.extent.width == 128);
     targets.end(frame.command_buffer);
-    expected_copy_regions = LocalShadowFaces;
-    assert(targets.copy_cached_faces(frame, 1, 0, LocalShadowFaces) && copies == 2 && barriers == 4);
-    assert(!targets.copy_cached_faces(frame, 0, 0, 2) && copies == 2 && barriers == 4);
+    expected_copy_regions = LocalShadowFaces + 1;
+    assert(targets.copy_cached_faces(frame, {{{0, 1}, {0, LocalShadowFaces}}}) && copies == 2 && barriers == 4);
+    assert(!targets.copy_cached_faces(frame, {{{0, 2}}}) && copies == 2 && barriers == 4);
     const uint32_t previous_begins = begins;
     std::array<FrameRecordingContext, LocalShadowFaces> overlay;
     assert(targets.begin_cached_overlay(frame, 1, LocalShadowFaces, overlay) && begins == previous_begins + 1);
@@ -263,7 +265,7 @@ int main()
     assert(!targets.cached_face(1, 1, matrix));
     assert(!targets.begin_face(frame, 1, 1, shadow));
     assert(!targets.record_cached_face_copy(frame.command_buffer, frame.image_index, 1, 1));
-    assert(!targets.copy_cached_faces(frame, 1, 1, 1) && barriers == previous_barriers && copies == 2);
+    assert(!targets.copy_cached_faces(frame, single_face) && barriers == previous_barriers && copies == 2);
     targets.destroy();
     assert(framebuffers == 0 && passes == 0 && vk_mock::images.empty() && vk_mock::buffers.empty() &&
            vk_mock::allocations.empty());

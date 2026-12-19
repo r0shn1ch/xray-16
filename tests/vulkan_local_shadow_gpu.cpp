@@ -194,7 +194,7 @@ int main(int argc, char** argv)
         if (!targets.initialize(device, format, 2, memory, dispatch, buffers, vkCreateSampler, vkDestroySampler, error))
             throw std::runtime_error(error);
         BufferResource readback;
-        constexpr VkDeviceSize readback_bytes = 10 * sizeof(uint32_t);
+        constexpr VkDeviceSize readback_bytes = 11 * sizeof(uint32_t);
         if (!readback.initialize(device, readback_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory,
                                  buffers, error))
@@ -218,9 +218,15 @@ int main(int argc, char** argv)
         const VkClearRect second_rect{{shadow.viewport_offset, shadow.extent}, 0, 1};
         vkCmdClearAttachments(command, 1, &clear, 1, &second_rect);
         targets.end(command);
+        FrameRecordingContext spot;
+        assert(targets.begin_face(frame, 0, 0, spot, true));
+        clear.clearValue.depthStencil.depth = .45f;
+        const VkClearRect spot_rect{{spot.viewport_offset, spot.extent}, 0, 1};
+        vkCmdClearAttachments(command, 1, &clear, 1, &spot_rect);
+        targets.end(command);
         targets.remember_face(1, 1, matrix);
         assert(!targets.cached_face(1, 1, matrix)); // Recording does not publish the cache.
-        assert(targets.copy_cached_faces(frame, 1, 0, LocalShadowFaces));
+        assert(targets.copy_cached_faces(frame, {{{0, 1}, {0, LocalShadowFaces}}}));
         std::array<FrameRecordingContext, LocalShadowFaces> overlay;
         assert(targets.begin_cached_overlay(frame, 1, LocalShadowFaces, overlay));
         shadow = overlay[1];
@@ -266,10 +272,12 @@ int main(int argc, char** argv)
         shadow = overlay[2];
         read_depth(0, 32, 1, 0); // Keep the copied depth beside the dynamic caster.
         read_depth(0, 36);
+        shadow = spot;
+        read_depth(0, 40);
         frame.image_index = 1;
         frame.frame_index = 1;
         assert(targets.initialize_layers(frame));
-        assert(targets.copy_cached_faces(frame, 1, 1, 1));
+        assert(targets.copy_cached_faces(frame, {{{}, {1, 1}}}));
         assert(targets.begin_face(frame, 1, 1, shadow, false, true));
         targets.end(command);
         read_depth(1, 4);
@@ -468,7 +476,7 @@ int main(int argc, char** argv)
         check(vkQueueWaitIdle(queue));
         targets.commit_cache();
         assert(targets.cached_face(1, 1, matrix));
-        uint32_t values[10]{};
+        uint32_t values[11]{};
         assert(readback.read(0, values, readback_bytes, error));
         for (unsigned i = 0; i < std::size(values); ++i)
         {
@@ -477,7 +485,7 @@ int main(int argc, char** argv)
                 std::memcpy(&actual, &values[i], 4);
             else
                 actual = float(values[i] & 0xffffff) / 16777215.f;
-            constexpr float expected[]{.1f, .2f, .1f, .15f, .2f, .25f, 1.f, .1f, .7f, .3f};
+            constexpr float expected[]{.1f, .2f, .1f, .15f, .2f, .25f, 1.f, .1f, .7f, .3f, .45f};
             if (std::abs(actual - expected[i]) > .001f)
                 throw std::runtime_error("local shadow cache, skinning, or point guard depth mismatch");
         }

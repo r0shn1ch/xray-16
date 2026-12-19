@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <tuple>
 #include <utility>
 
 #if defined(XRAY_HAS_FSR3) && defined(XR_PLATFORM_ANDROID)
@@ -65,6 +66,65 @@ template <typename T> T device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get
 // even when Vulkan 1.1 makes the equivalent core function available.
 PFN_vkGetDeviceProcAddr fsr_device_proc = nullptr;
 
+#if defined(XR_PLATFORM_ANDROID)
+using FsrImageViews = std::vector<std::pair<VkImageViewCreateInfo, VkImageView>>;
+
+struct FsrViewScope;
+thread_local FsrViewScope* fsr_view_scope = nullptr;
+
+struct FsrViewScope
+{
+    FsrViewScope(FsrImageViews& views, std::array<VkImage, 4> images = {})
+        : views(views), images(images), previous(std::exchange(fsr_view_scope, this)) {}
+    ~FsrViewScope() { fsr_view_scope = previous; }
+
+    FsrImageViews& views;
+    std::array<VkImage, 4> images;
+    FsrViewScope* previous;
+};
+
+auto image_view_key(const VkImageViewCreateInfo& info)
+{
+    const auto& c = info.components;
+    const auto& r = info.subresourceRange;
+    return std::tie(info.image, info.flags, info.viewType, info.format, c.r, c.g, c.b, c.a,
+        r.aspectMask, r.baseMipLevel, r.levelCount, r.baseArrayLayer, r.layerCount);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL fsr_create_image_view(VkDevice device, const VkImageViewCreateInfo* info,
+    const VkAllocationCallbacks* allocator, VkImageView* view)
+{
+    const auto scope = fsr_view_scope;
+    const bool reusable = scope && !allocator && !info->pNext && info->image &&
+        std::find(scope->images.begin(), scope->images.end(), info->image) != scope->images.end();
+    if (reusable)
+    {
+        for (const auto& entry : scope->views)
+            if (image_view_key(entry.first) == image_view_key(*info))
+            {
+                *view = entry.second;
+                return VK_SUCCESS;
+            }
+    }
+    const auto create = device_proc<PFN_vkCreateImageView>(device, fsr_device_proc, "vkCreateImageView");
+    const VkResult result = create(device, info, allocator, view);
+    if (reusable && result == VK_SUCCESS)
+        scope->views.emplace_back(*info, *view);
+    return result;
+}
+
+VKAPI_ATTR void VKAPI_CALL fsr_destroy_image_view(VkDevice device, VkImageView view,
+    const VkAllocationCallbacks* allocator)
+{
+    const auto scope = fsr_view_scope;
+    if (scope && std::any_of(scope->views.begin(), scope->views.end(),
+        [view](const auto& entry) { return entry.second == view; }))
+        return;
+    const auto destroy = device_proc<PFN_vkDestroyImageView>(device, fsr_device_proc, "vkDestroyImageView");
+    destroy(device, view, allocator);
+}
+#endif
+
 // Some SDK effects can report successful context creation after a pipeline
 // failed. Check those callbacks before allowing the context to record commands.
 FfxCreatePipelineFunc fsr_backend_create_pipeline = nullptr;
@@ -115,6 +175,12 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL fsr_get_device_proc(VkDevice device, co
 {
     if (std::strcmp(name, "vkCreateDescriptorPool") == 0)
         return reinterpret_cast<PFN_vkVoidFunction>(fsr_create_descriptor_pool);
+#if defined(XR_PLATFORM_ANDROID)
+    if (std::strcmp(name, "vkCreateImageView") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(fsr_create_image_view);
+    if (std::strcmp(name, "vkDestroyImageView") == 0)
+        return reinterpret_cast<PFN_vkVoidFunction>(fsr_destroy_image_view);
+#endif
     auto proc = fsr_device_proc(device, name);
     if (!proc && std::strcmp(name, "vkGetBufferMemoryRequirements2KHR") == 0)
         proc = fsr_device_proc(device, "vkGetBufferMemoryRequirements2");
@@ -290,10 +356,21 @@ void Fsr3Upscaler::release_output_resources()
     output_views_.clear();
 }
 
+void Fsr3Upscaler::release_swapchain_views()
+{
+#if defined(XRAY_HAS_FSR3) && defined(XR_PLATFORM_ANDROID)
+    if (!sdk_image_views_.empty())
+        destroy_context();
+#endif
+}
+
 void Fsr3Upscaler::reset_for_reinitialize()
 {
     if (frame_generation_requested_)
+    {
+        release_swapchain_views();
         release_output_resources();
+    }
     else
         destroy();
 }
@@ -610,7 +687,17 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
     dispatch.cameraFovAngleVertical = camera_fov_vertical_;
     dispatch.viewSpaceToMetersFactor = 1.f;
     dispatch.frameID = frame_id_;
-    const FfxErrorCode result = ffxFsr3ContextDispatchUpscale(&context_, &dispatch);
+    FfxErrorCode result;
+    {
+#if defined(XR_PLATFORM_ANDROID)
+        // The game device releases the upscaling context before these attachments.
+        // Interpolation has its own queue and continues to own its SDK views.
+        const auto reusable = frame_generation_requested_ || frame_generation_context_ ? std::array<VkImage, 4>{} :
+            std::array<VkImage, 4>{color_image, depth_images_[index], motion_images_[index], output_images_[index]};
+        FsrViewScope views(sdk_image_views_, reusable);
+#endif
+        result = ffxFsr3ContextDispatchUpscale(&context_, &dispatch);
+    }
     if (result != FFX_OK)
     {
         error = "ffxFsr3ContextDispatchUpscale failed with code " +
@@ -762,7 +849,17 @@ void Fsr3Upscaler::destroy_context()
 {
     if (context_initialized_)
     {
-        ffxFsr3ContextDestroy(&context_);
+        {
+#if defined(XR_PLATFORM_ANDROID)
+            FsrViewScope views(sdk_image_views_);
+#endif
+            ffxFsr3ContextDestroy(&context_);
+        }
+#if defined(XR_PLATFORM_ANDROID)
+        for (const auto& entry : sdk_image_views_)
+            destroy_image_view_(device_, entry.second, nullptr);
+        sdk_image_views_.clear();
+#endif
         context_initialized_ = false;
     }
     std::memset(&context_, 0, sizeof(context_));

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(XRAY_HAS_FSR3)
@@ -39,6 +40,7 @@ public:
     bool frame_generation_active() const { return frame_generation_context_; }
     uint64_t frame_generation_present_count() const;
     bool frame_generation_ready() const { return frame_generation_frame_enabled_ && interpolation_prepared_; }
+    void release_swapchain_views();
     void reset_for_reinitialize();
     void destroy();
     bool ready() const { return context_initialized_; }
@@ -129,6 +131,9 @@ private:
     std::vector<VkImage> depth_images_;
     std::vector<VkImage> motion_images_;
     std::vector<VkImage> output_images_;
+#if defined(XRAY_HAS_FSR3) && defined(XR_PLATFORM_ANDROID)
+    std::vector<std::pair<VkImageViewCreateInfo, VkImageView>> sdk_image_views_;
+#endif
     std::vector<VkImageView> output_views_;
 #if defined(XRAY_HAS_FSR3)
     std::vector<uint8_t> scratch_shared_;

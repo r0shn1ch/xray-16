@@ -204,7 +204,7 @@ struct FrameRecordingContext
         DepthCopy, CameraMotion, ObjectMotion,
         IndividualLights, LightingCombine, LightGridShade, LightingInputs, LightingLoad, LightingDrain, LightingStore,
         LightingInlineForward, LightingScene,
-        WaterCapture, WaterOverlay,
+        WaterCapture, WaterOverlay, RainForeground,
         PostprocessCopy, TemporalUpscale, Fsr3Upscale, Exposure, Bloom, SpatialFxaa, Composite, HiZ, Count
     };
     static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);

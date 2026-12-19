@@ -2687,7 +2687,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         "gbuffer-visibility-resolve", "gbuffer-models", "gbuffer-store", "shadow-maps", "rain-shadow",
         "depth-copy", "camera-motion", "object-motion", "individual-lights", "lighting-combine", "light-grid-shade",
         "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store", "lighting-inline-forward", "lighting-scene",
-        "water-capture", "water-overlay",
+        "water-capture", "water-overlay", "rain-foreground",
         "postprocess-copy", "temporal-upscale", "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz"};
     const auto& pass_timings = window_.frame().gpu_pass_timings();
     for (size_t pass = 0; pass < pass_timings.size(); ++pass)
@@ -3649,6 +3649,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     bloom_bright_passes_.clear();
     bloom_upsample_passes_.clear();
     frame_generation_available = 0;
+    fsr3_upscaler_.release_swapchain_views();
     if (!window_.frame().release_swapchain())
     {
         error = "could not release Vulkan framebuffers before scene depth";
@@ -4334,6 +4335,7 @@ void VulkanGameDevice::destroy()
     Msg("[renderer-vulkan] teardown textures begin");
     textures_.destroy();
     Msg("[renderer-vulkan] teardown textures end");
+    fsr3_upscaler_.release_swapchain_views();
     if (window_.device())
         window_.frame().release_swapchain();
     exposure_.destroy();

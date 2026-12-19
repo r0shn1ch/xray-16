@@ -49,6 +49,7 @@ void dxRainRender::Render(CEffect_Rain& owner)
         return;
 
     const u32 desired_items = iFloor(0.5f * (1.f + factor) * float(max_desired_items));
+    const Fvector birth_axis = CEffect_Rain::BirthAxis();
 
     // born _new_ if needed
     if (owner.items.size() < desired_items)
@@ -57,7 +58,7 @@ void dxRainRender::Render(CEffect_Rain& owner)
         while (owner.items.size() < desired_items)
         {
             CEffect_Rain::Item one;
-            owner.Born(one, source_radius);
+            owner.Born(one, source_radius, birth_axis);
             owner.items.push_back(one);
         }
     }
@@ -89,7 +90,7 @@ void dxRainRender::Render(CEffect_Rain& owner)
         if (one.dwTime_Hit < Device.dwTimeGlobal)
             owner.Hit(one.Phit);
         if (one.dwTime_Life < Device.dwTimeGlobal)
-            owner.Born(one, source_radius);
+            owner.Born(one, source_radius, birth_axis);
 
         // последняя дельта ??
         //.		float xdt		= float(one.dwTime_Hit-Device.dwTimeGlobal)/1000.f;

@@ -63,6 +63,17 @@ inline uint32_t local_shadow_resolution(float distance_squared, float range, flo
     return std::min(maximum, diameter <= 160. ? 128u : diameter <= 320. ? 256u : maximum);
 }
 
+inline float local_shadow_rank_distance(float distance_squared, bool retained)
+{
+    // Let a challenger take the slot once it is clearly closer. Eligibility
+    // and atlas resolution still use the actual distance to the light.
+    if (!retained)
+        return distance_squared;
+    constexpr float switch_margin = .25f; // meters
+    const float distance = std::max(0.f, std::sqrt(distance_squared) - switch_margin);
+    return distance * distance;
+}
+
 // Assign slots before viewport clipping. An offscreen lamp keeps its place
 // in the budget without recording a shadow pass for that frame.
 struct LocalShadowBudget

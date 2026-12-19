@@ -88,7 +88,8 @@ private:
     void p_free(Particle* P);
 
     // Some methods
-    void Born(Item& dest, float radius);
+    static Fvector BirthAxis();
+    void Born(Item& dest, float radius, const Fvector& axis);
     void Hit(Fvector& pos);
     void Hit(Fvector& pos, float elapsed);
     bool RayPick(const Fvector& s, const Fvector& d, float& range, collide::rq_target tgt);

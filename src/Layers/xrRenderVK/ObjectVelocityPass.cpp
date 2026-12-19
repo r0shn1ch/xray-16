@@ -532,7 +532,8 @@ void ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& fra
         std::memcpy(params.base_u, base_rows, sizeof(float) * 4);
         std::memcpy(params.base_v, base_rows + 4, sizeof(float) * 4);
     }
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 128, sizeof(params), &params);
+    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+        128, sizeof(params), &params);
     draw_indexed_(frame.command_buffer, index_count, 1, 0, 0, 0);
 }
 

@@ -44,6 +44,40 @@ target_link_libraries(xr_3da
 if (WIN32)
     set_target_properties(xr_3da PROPERTIES WIN32_EXECUTABLE ON)
     target_link_libraries(xr_3da PRIVATE xrRenderPC_R4)
+
+    if (CMAKE_HOST_WIN32)
+        if (MSVC)
+            get_filename_component(linker_directory "${CMAKE_LINKER}" DIRECTORY)
+            find_program(xray_dumpbin NAMES dumpbin HINTS "${linker_directory}")
+            set(runtime_tool dumpbin)
+            set(runtime_command "${xray_dumpbin}")
+        else()
+            set(runtime_tool objdump)
+            set(runtime_command "${CMAKE_OBJDUMP}")
+        endif()
+
+        if (runtime_command)
+            set(runtime_directories "")
+            foreach (dependency SDL2::SDL2 OpenAL::OpenAL Ogg::Ogg Vorbis::Vorbis
+                                Vorbis::VorbisFile Theora::Theora JPEG::JPEG LZO::LZO)
+                if (TARGET ${dependency})
+                    list(APPEND runtime_directories "$<TARGET_FILE_DIR:${dependency}>"
+                        "$<TARGET_FILE_DIR:${dependency}>/../bin")
+                endif()
+            endforeach()
+            list(REMOVE_DUPLICATES runtime_directories)
+            add_custom_command(TARGET xr_3da POST_BUILD
+                COMMAND "${CMAKE_COMMAND}"
+                    "-Dexecutable=$<TARGET_FILE:xr_3da>"
+                    "-Dlinked_runtime=$<TARGET_RUNTIME_DLLS:xr_3da>"
+                    "-Ddependency_directories=${runtime_directories}"
+                    "-Ddependency_tool=${runtime_tool}"
+                    "-Ddependency_command=${runtime_command}"
+                    -P "${XRAY_SOURCE_DIR}/cmake/StageWindowsRuntime.cmake"
+                VERBATIM
+            )
+        endif()
+    endif()
 endif()
 
 if (ANDROID AND XRAY_ANDROID_SHARED)
