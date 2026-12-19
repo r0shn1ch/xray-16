@@ -6,6 +6,7 @@
 #include "xr_object_list.h"
 
 #include "xr_object.h"
+#include "GrassInteractionCollector.h"
 #include "xrCore/net_utils.h"
 
 #include "CustomHUD.h"
@@ -214,9 +215,7 @@ void CObjectList::clear_crow_vec(Objects& o)
 void CObjectList::Update(bool bForce)
 {
     ZoneScoped;
-#if defined(XR_PLATFORM_ANDROID)
-    const u64 updateStart = CPU::QPC();
-#endif
+    bool grass_frame = false;
 
     if (statsFrame != Device.dwFrame)
     {
@@ -237,6 +236,9 @@ void CObjectList::Update(bool bForce)
         // Clients
         if (Device.fTimeDelta > EPS_S || bForce)
         {
+            const float focus[]{Device.vCameraPosition.x,Device.vCameraPosition.y,Device.vCameraPosition.z};
+            xray::grass::begin_frame(Device.dwFrame,Device.dwTimeGlobal,focus);
+            grass_frame = true;
             // Select Crow-Mode
             stats.Updated = 0;
 
@@ -351,29 +353,7 @@ void CObjectList::Update(bool bForce)
         }
         destroy_queue.clear();
     }
-#if defined(XR_PLATFORM_ANDROID)
-    // The existing frame trace groups all engine work under "update".
-    // Measure the object list separately so a CPU optimization can be
-    // checked against real gameplay rather than a renderer-only benchmark.
-    static u64 updateTotal = 0;
-    static u64 updateMaximum = 0;
-    static u32 updateSamples = 0;
-    static u32 lastReport = 0;
-    const u64 elapsed = CPU::QPC() - updateStart;
-    updateTotal += elapsed;
-    updateMaximum = std::max(updateMaximum, elapsed);
-    ++updateSamples;
-    if (Device.dwTimeContinual - lastReport >= 5000 && CPU::qpc_freq)
-    {
-        const double tickToMs = 1000.0 / CPU::qpc_freq;
-        Msg("[update-trace] objects=%.2fms max=%.2fms samples=%u crows=%u active=%u total=%u",
-            tickToMs * updateTotal / updateSamples, tickToMs * updateMaximum,
-            updateSamples, stats.Crows, stats.Active, stats.Total);
-        updateTotal = updateMaximum = 0;
-        updateSamples = 0;
-        lastReport = Device.dwTimeContinual;
-    }
-#endif
+    if (grass_frame) xray::grass::publish_frame();
 }
 
 void CObjectList::net_Register(IGameObject* O)
@@ -488,12 +468,14 @@ return (it==map_NETID.end())?0:it->second;
 */
 void CObjectList::Load()
 {
+    xray::grass::reset();
     R_ASSERT(/*map_NETID.empty() &&*/ objects_active.empty() && destroy_queue.empty() && objects_sleeping.empty());
 }
 
 void CObjectList::Unload()
 {
     ZoneScoped;
+    xray::grass::reset();
 
     if (objects_sleeping.size() || objects_active.size())
         Msg("! objects-leaked: %d", objects_sleeping.size() + objects_active.size());
@@ -539,6 +521,7 @@ void CObjectList::Destroy(IGameObject* game_obj)
 {
     if (nullptr == game_obj)
         return;
+    xray::grass::forget(game_obj);
     net_Unregister(game_obj);
 
     {
