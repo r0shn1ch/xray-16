@@ -581,7 +581,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !vsm_resolve_parameters.initialize(device, sizeof(VsmResolveParameters), storage, coherent, memory, vk.buffers, error) ||
             !vsm_resolve_readback.initialize(device, sizeof(float), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 coherent, memory, vk.buffers, error)) break;
-        const uint32_t requested_pages[]{1, 1, 0, 1, 0, 1, 1, 1};
+        const uint32_t requested_pages[]{2, 2, 0, 1, 0, 2, 1, 3};
         if (!vsm_needed.initialize(device, sizeof(requested_pages), storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 coherent, memory, vk.buffers, error) ||
             !vsm_needed.write(0, requested_pages, sizeof(requested_pages), error) ||
@@ -1156,8 +1156,8 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         for (uint32_t i = 0; i < 8; ++i)
         {
             const auto slot = page_table[i];
-            if (!requested_pages[i] && slot != UINT32_MAX)
-            { error = "VSM allocated an unrequested page"; break; }
+            if (((requested_pages[i] & 1u) != 0) != (slot != UINT32_MAX))
+            { error = "VSM failed to prioritize directly requested pages"; break; }
             if (slot == UINT32_MAX) continue;
             if (slot >= 3 || seen[slot] || page_list[slot][0] != i / 4 ||
                 page_list[slot][1] != i % 2 || page_list[slot][2] != (i % 4) / 2)
@@ -1166,6 +1166,17 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         }
         if (!error.empty() || !seen[0] || !seen[1] || !seen[2])
         { if (error.empty()) error = "VSM physical allocation incomplete"; break; }
+        std::vector<VsmPageJob> overflow_jobs;
+        if (!read_vsm_dynamic_jobs(vsm_counters, vsm_pages, 2, 2, 3, overflow_jobs, error) ||
+            overflow_jobs.size() != 3)
+        { if (error.empty()) error = "VSM overflow did not produce three renderable jobs"; break; }
+        const uint32_t inconsistent_counts[]{6, 0, 0};
+        std::string readback_error;
+        if (!vsm_counters.write(0, inconsistent_counts, sizeof(inconsistent_counts), error) ||
+            read_vsm_dynamic_jobs(vsm_counters, vsm_pages, 2, 2, 3, overflow_jobs, readback_error) ||
+            !overflow_jobs.empty() || readback_error != "inconsistent VSM dynamic page counters" ||
+            !vsm_counters.write(0, page_counts, sizeof(page_counts), error))
+        { if (error.empty()) error = "VSM readback accepted inconsistent overflow counters"; break; }
         RaySurface bump_result[4]{};
         if (!bump_surfaces.read(0, bump_result, sizeof(bump_result), error)) break;
         const float bump_component = 1.f / std::sqrt(3.f);
@@ -1302,18 +1313,24 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         std::copy_n(inverse, 16, resolve_params.light_view);
         resolve_params.level[0][0] = resolve_params.level[0][1] = -1.f; resolve_params.level[0][2] = 2.f;
         resolve_params.level[1][0] = resolve_params.level[1][1] = -2.f; resolve_params.level[1][2] = 4.f;
-        resolve_params.axis = 2; resolve_params.levels = 2; resolve_params.page_size = 8;
-        resolve_params.static_columns = 2; resolve_params.static_slots = 2; resolve_params.inverse_depth_range = 1.f;
+        resolve_params.axis = 2; resolve_params.levels = 2; resolve_params.page_size = vsm_atlas.page_size();
+        resolve_params.static_columns = vsm_atlas.columns();
+        resolve_params.inverse_depth_range = 1.f;
         bool resolve_ok = true;
-        for (uint32_t scenario = 0; scenario < 6 && resolve_ok; ++scenario)
+        for (uint32_t scenario = 0; scenario < 9 && resolve_ok; ++scenario)
         {
             uint32_t mapping[8]; std::fill_n(mapping, 8, UINT32_MAX);
             if (scenario < 2) mapping[scenario == 0 ? 3 : 7] = 0;
-            if (scenario >= 3) mapping[3] = scenario == 3 ? 0 : 1;
-            resolve_params.static_slots = scenario >= 3 ? 0 : 2;
-            resolve_params.dynamic_enabled = scenario >= 3 ? 1 : 0;
-            resolve_params.dynamic_columns = 2; resolve_params.dynamic_slots = 2;
-            BufferResource& resolve_mapping = scenario >= 3 ? vsm_table : vsm_resolve_table;
+            if (scenario >= 3 && scenario <= 5) mapping[3] = scenario == 3 ? 0 : 1;
+            if (scenario == 6 || scenario == 7) { mapping[3] = 2; mapping[7] = 0; }
+            if (scenario == 8) { mapping[0] = mapping[1] = mapping[2] = 1; mapping[3] = 0; }
+            const bool dynamic = (scenario >= 3 && scenario <= 5) || scenario == 7;
+            const uint32_t declared_slots = static_cast<uint32_t>(vsm_atlas.page_count()) +
+                (scenario == 6 || scenario == 7 ? 1u : 0u);
+            resolve_params.static_slots = dynamic ? 0 : declared_slots;
+            resolve_params.dynamic_enabled = dynamic ? 1 : 0;
+            resolve_params.dynamic_columns = vsm_atlas.columns(); resolve_params.dynamic_slots = declared_slots;
+            BufferResource& resolve_mapping = dynamic ? vsm_table : vsm_resolve_table;
             if (!resolve_mapping.write(0, mapping, sizeof(mapping), error) ||
                 vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
                 vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
@@ -1340,7 +1357,8 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             if (vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
                 vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
                 !vsm_resolve_readback.read(0, &visible, sizeof(visible), error) ||
-                std::abs(visible - (scenario == 5 ? 128.f / 255.f : scenario == 2 || scenario == 4 ? 1.f : 0.f)) > .001f)
+                std::abs(visible - (scenario == 8 ? 5.f / 9.f : scenario == 5 ? 128.f / 255.f :
+                    scenario == 2 || scenario == 4 ? 1.f : 0.f)) > .001f)
             { resolve_ok = false; break; }
         }
         if (!resolve_ok) { if (error.empty()) error = "VSM visibility or parent-page fallback mismatch"; break; }
@@ -1371,6 +1389,29 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             decoded_jobs[1].y != 1 || decoded_jobs[0].level == decoded_jobs[1].level)
         { if (error.empty()) error = "VSM dynamic job readback mismatch"; break; }
         demand.lod_bias = 1;
+        demand.page_size = 8;
+        VsmStaticCacheParameters filter_budget{};
+        filter_budget.axis = 2; filter_budget.levels = 2; filter_budget.budget = 1;
+        if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
+            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+            !vsm_demand.record(generate_frame, demand, error) ||
+            !vsm_static_cache.reset(command, vsm_cache_slots, error) ||
+            !vsm_static_cache.prepare(command, 0, filter_budget, vsm_needed, vsm_table, vsm_cache_slots,
+                vsm_cache_work, error) ||
+            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
+            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !vsm_needed.read(0, page_table, sizeof(page_table), error))
+        { if (error.empty()) error = "VSM filter demand failed"; break; }
+        for (uint32_t i = 0; i < 8; ++i)
+            if (page_table[i] != (i == 7 ? 1u : i >= 4 ? 2u : 0u))
+            { error = "VSM filter demand omitted a neighbor or escaped its clipmap level"; break; }
+        if (!error.empty()) break;
+        std::vector<VsmPageJob> filter_jobs;
+        if (!read_vsm_static_jobs(vsm_cache_work, 2, 2, 1, 8, filter_jobs, error) ||
+            filter_jobs.size() != 1 || filter_jobs[0].level != 1 ||
+            filter_jobs[0].x != 1 || filter_jobs[0].y != 1)
+        { if (error.empty()) error = "VSM filter neighbors displaced a directly requested static page"; break; }
+        demand.page_size = 0;
         if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
             vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
             !vsm_demand.record(generate_frame, demand, error) ||
@@ -1408,6 +1449,21 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !vsm_table.read(0, page_table, sizeof(page_table), error))
         { if (error.empty()) error = "VSM static page publication failed"; break; }
         if (page_table[7] != 7) { error = "VSM static page publication mismatch"; break; }
+        cache_params.frame = 20; cache_params.budget = 1;
+        const uint32_t extra_request = 1;
+        const uint32_t no_request = 0;
+        if (!vsm_needed.write(6 * sizeof(uint32_t), &extra_request, sizeof(extra_request), error) ||
+            vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
+            vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
+            !vsm_static_cache.prepare(command, 0, cache_params, vsm_needed, vsm_table, vsm_cache_slots, vsm_cache_work, error) ||
+            vkEndCommandBuffer(command) != VK_SUCCESS || vkQueueSubmit(queue, 1, &query_submit, fence) != VK_SUCCESS ||
+            vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
+            !vsm_table.read(0, page_table, sizeof(page_table), error) ||
+            !vsm_cache_work.read(0, cache_work, sizeof(cache_work), error) ||
+            !vsm_needed.write(6 * sizeof(uint32_t), &no_request, sizeof(no_request), error))
+        { if (error.empty()) error = "VSM cache priority submission failed"; break; }
+        if (page_table[7] != 7 || cache_work[0] != 2 || cache_work[5] != 6 || cache_work[6] != 1)
+        { error = "VSM refresh displaced a missing receiver page"; break; }
         cache_params.frame = 1; cache_params.force_dirty = 1; cache_params.budget = 0;
         if (vkResetFences(device, 1, &fence) != VK_SUCCESS || vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
             vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||

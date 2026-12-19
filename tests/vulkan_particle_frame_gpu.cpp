@@ -435,6 +435,16 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     require(sample_sky_probes(layout, grid, {1.f, 3.f, 5.f}, sampled) &&
         sampled == std::array<float, 6>{.5f, .5f, .5f, .5f, .5f, .5f} &&
         !sample_sky_probes(layout, grid, {-1.f, 3.f, 5.f}, sampled), "sky probe interpolation");
+    xray::render::framegraph::SkyProbeLayout translated_grid;
+    std::array<float, 3> endpoint{};
+    require(translated_grid.initialize({1000000.f, 2.f, 4.f}, {1000000.f, 2.f, 4.f}, .3f, 8) &&
+        translated_grid.position(7, endpoint) && sample_sky_probes(translated_grid, grid, endpoint, sampled) &&
+        sampled == grid.back().faces, "sky probe interpolation at a rounded grid endpoint");
+    const std::vector<SkyProbeVisibility> baked_prefix(grid.begin(), grid.begin() + 2);
+    require(sample_sky_probes(layout, baked_prefix, {1.f, 2.f, 4.f}, sampled) &&
+        sampled == std::array<float, 6>{.5f, .5f, .5f, .5f, .5f, .5f} &&
+        !sample_sky_probes(layout, baked_prefix, {1.f, 3.f, 5.f}, sampled) &&
+        sampled == std::array<float, 6>{.5f, .5f, .5f, .5f, .5f, .5f}, "partially baked sky probe interpolation");
     for (size_t i = 0; i < generated_rays.size(); ++i)
     {
         const auto& ray = generated_rays[i];
@@ -501,16 +511,19 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     DetailGeneratePass generate;
     require(generate.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, source, error), error);
     const std::array<DetailGenerateSlot, 2> cells{{
-        {{0, 0, 0, 2}, {0, 0x3f3f3f00u, 0, 1}, {0x0f0f0f0fu}},
+        {{0, 0, 0, 2}, {0, 0x3f3f3f00u, 0, 3}, {0x0f0f0f0fu}},
         {{0, 0, 0, 2}, {0, 0x3f3f3f00u, 0, 0}, {0x0f0f0f0fu}}}};
-    const DetailGroundTriangle triangle{{0, 1, 0, 0}, {0, 1, 2, 0}, {2, 1, 0, 0}};
+    const DetailGroundTriangle triangles[]{
+        {{0, .75f, 0, 0}, {0, .75f, 2, 0}, {2, .75f, 0, 0}},
+        {{0, .5f, 0, 0}, {0, 1.5f, 2, 0}, {2, 1.5f, 0, 0}},
+        {{0, 2, 0, 0}, {2, 2, 0, 0}, {0, 2, 2, 0}}};
     const std::array<float, 2> scales{2, 3};
     BufferResource cell_data, ground, prototype, generated;
     const auto upload_data = [&](BufferResource& buffer, const void* data, size_t bytes) {
         return buffer.initialize(device, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_memory, memory, vk, error) &&
             buffer.write(0, data, bytes, error);
     };
-    require(upload_data(cell_data, cells.data(), sizeof(cells)) && upload_data(ground, &triangle, sizeof(triangle)) &&
+    require(upload_data(cell_data, cells.data(), sizeof(cells)) && upload_data(ground, triangles, sizeof(triangles)) &&
         upload_data(prototype, scales.data(), sizeof(scales)) &&
         generated.initialize(device, 2 * sizeof(GeneratedDetail), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             host_memory, memory, vk, error), error);

@@ -256,7 +256,7 @@ void LocalShadowTargets::layout_tiles(const std::array<TileRequest, LocalShadowS
     for (uint32_t slot : slots)
     {
         const auto request = requests[slot];
-        if (!request.faces)
+        if (!request.faces || !request.resolution)
             continue;
         std::array<uint32_t, LocalShadowFaces> nodes{};
         if (!atlas.AllocateFaces(atlas.LevelOf(request.resolution), request.faces, nodes))
@@ -280,8 +280,11 @@ void LocalShadowTargets::layout_tiles(const std::array<TileRequest, LocalShadowS
             for (uint32_t face = 0; face < std::min(requests[slot].faces, LocalShadowFaces); ++face)
             {
                 auto& tile = packed[slot * LocalShadowFaces + face];
-                tile.offset = fixed_tiles_[slot * LocalShadowFaces + face].offset;
-                tile.extent = {requests[slot].resolution, requests[slot].resolution};
+                const auto& reserved = fixed_tiles_[slot * LocalShadowFaces + face];
+                if (!requests[slot].resolution)
+                    continue;
+                const uint32_t size = std::min(requests[slot].resolution, reserved.extent.width);
+                tile = {reserved.offset, {size, size}};
             }
     }
 
@@ -304,16 +307,25 @@ bool LocalShadowTargets::write_light(uint32_t image, uint32_t index, const Local
     if (image >= image_count_ || index >= targets_[image].constants.size() / uniform_stride_)
         return false;
     LocalLightUniform uniform = value;
-    const uint32_t base = static_cast<uint32_t>(value.shadow_params[0]);
-    if (value.shadow_params[2] > .5f && base <= tiles_.size() - LocalShadowFaces)
-        for (uint32_t face = 0; face < LocalShadowFaces; ++face)
+    uniform.shadow_params[2] = 0.f;
+    const float requested_base = value.shadow_params[0];
+    if (value.shadow_params[2] > .5f && requested_base >= 0.f &&
+        requested_base <= static_cast<float>(tiles_.size() - LocalShadowFaces))
+    {
+        const uint32_t base = static_cast<uint32_t>(requested_base);
+        if (requested_base == static_cast<float>(base) && base % LocalShadowFaces == 0)
         {
-            const auto& tile = tiles_[base + face];
-            uniform.shadow_tiles[face][0] = tile.offset.x;
-            uniform.shadow_tiles[face][1] = tile.offset.y;
-            uniform.shadow_tiles[face][2] = int32_t(tile.extent.width);
-            uniform.shadow_tiles[face][3] = 0;
+            uniform.shadow_params[2] = value.shadow_params[2];
+            for (uint32_t face = 0; face < LocalShadowFaces; ++face)
+            {
+                const auto& tile = tiles_[base + face];
+                uniform.shadow_tiles[face][0] = tile.offset.x;
+                uniform.shadow_tiles[face][1] = tile.offset.y;
+                uniform.shadow_tiles[face][2] = int32_t(tile.extent.width);
+                uniform.shadow_tiles[face][3] = 0;
+            }
         }
+    }
     return targets_[image].constants.write(VkDeviceSize(index) * uniform_stride_, &uniform, sizeof(uniform), error);
 }
 
@@ -349,7 +361,7 @@ bool LocalShadowTargets::begin_face(const FrameRecordingContext &frame, uint32_t
                                     bool graph_managed_layouts) const
 {
     if (!frame.command_buffer || frame.image_index >= image_count_ || slot >= LocalShadowSlots ||
-        face >= LocalShadowFaces || (cached && !caching()))
+        face >= LocalShadowFaces || (cached && !caching()) || !face_extent(slot, face).width)
         return false;
     const VkFramebuffer framebuffer =
         targets_[cached ? cache_index_ : frame.image_index].framebuffer;
@@ -384,18 +396,18 @@ uint64_t shadow_signature(const float *matrix)
 } // namespace
 bool LocalShadowTargets::cached_face(uint32_t slot, uint32_t face, const float *matrix) const
 {
-    return caching() && slot < LocalShadowSlots && face < LocalShadowFaces &&
+    return caching() && matrix && face_extent(slot, face).width &&
            cache_signatures_[slot * LocalShadowFaces + face] == shadow_signature(matrix);
 }
 void LocalShadowTargets::remember_face(uint32_t slot, uint32_t face, const float *matrix)
 {
-    if (slot < LocalShadowSlots && face < LocalShadowFaces)
+    if (matrix && face_extent(slot, face).width)
         cache_signatures_[slot * LocalShadowFaces + face] = shadow_signature(matrix);
 }
 bool LocalShadowTargets::record_cached_face_copy(VkCommandBuffer command, uint32_t image,
     uint32_t slot, uint32_t face) const
 {
-    if (!caching() || !command || image >= image_count_ || slot >= LocalShadowSlots || face >= LocalShadowFaces)
+    if (!caching() || !command || image >= image_count_ || !face_extent(slot, face).width)
         return false;
     const uint32_t layer = slot * LocalShadowFaces + face;
     VkImageCopy copy{};
@@ -410,10 +422,9 @@ bool LocalShadowTargets::record_cached_face_copy(VkCommandBuffer command, uint32
 
 bool LocalShadowTargets::copy_cached_face(const FrameRecordingContext &frame, uint32_t slot, uint32_t face) const
 {
-    if (!caching() || frame.image_index >= image_count_ || slot >= LocalShadowSlots || face >= LocalShadowFaces)
+    if (!caching() || !frame.command_buffer || frame.image_index >= image_count_ || !face_extent(slot, face).width)
         return false;
     VkImageMemoryBarrier barriers[2]{};
-    const uint32_t layer = slot * LocalShadowFaces + face;
     for (unsigned i = 0; i < 2; ++i)
     {
         auto &b = barriers[i];
@@ -430,13 +441,7 @@ bool LocalShadowTargets::copy_cached_face(const FrameRecordingContext &frame, ui
                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
                                  VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
-    VkImageCopy copy{};
-    copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-    const auto& tile = tiles_[layer];
-    copy.srcOffset = copy.dstOffset = {tile.offset.x, tile.offset.y, 0};
-    copy.extent = {tile.extent.width, tile.extent.height, 1};
-    vk_.cmd_copy_image(frame.command_buffer, barriers[0].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, barriers[1].image,
-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    record_cached_face_copy(frame.command_buffer, frame.image_index, slot, face);
     for (unsigned i = 0; i < 2; ++i)
     {
         auto &b = barriers[i];

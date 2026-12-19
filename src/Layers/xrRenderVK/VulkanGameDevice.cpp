@@ -174,7 +174,7 @@ bool VulkanGameDevice::wait_idle()
     if (window_.device() && !window_.frame().device_lost() && !window_.frame().wait_idle() &&
         !window_.frame().device_lost())
         return false;
-    if (gpu_particles_ && !window_.frame().device_lost())
+    if (!window_.frame().device_lost())
         for (uint32_t slot = 0; slot < gpu_particle_pending_.size(); ++slot)
         {
             std::string ignored;
@@ -320,8 +320,7 @@ void VulkanGameDevice::gpu_particles_submitted(uint32_t slot, uint32_t, void* us
         if (owner.sky_probe_recorded_[slot])
         {
             owner.sky_probe_next_ += owner.sky_probe_recorded_[slot];
-            if (owner.sky_probe_next_ == owner.sky_probe_layout_.count)
-                owner.sky_probe_last_slot_ = slot;
+            owner.sky_probe_submitted_end_[slot] = owner.sky_probe_next_;
         }
         owner.sky_probe_recorded_[slot] = 0;
     }
@@ -352,16 +351,23 @@ void VulkanGameDevice::disable_gpu_particles()
 bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t, void* user, std::string& error)
 {
     auto& owner = *static_cast<VulkanGameDevice*>(user);
-    if (slot == owner.sky_probe_last_slot_)
+    if (slot < owner.sky_probe_submitted_end_.size())
     {
-        owner.sky_probe_last_slot_ = UINT32_MAX;
-        owner.sky_probe_cpu_.resize(owner.sky_probe_layout_.count);
-        if (!owner.sky_probe_results_.read(0, owner.sky_probe_cpu_.data(),
-                owner.sky_probe_cpu_.size() * sizeof(SkyProbeVisibility), error))
+        const uint32_t end = std::exchange(owner.sky_probe_submitted_end_[slot], 0u);
+        const size_t first = owner.sky_probe_cpu_.size();
+        // Bake slices run on the same graphics queue in submission order.
+        // A completed slice makes its prefix available, even if a callback
+        // for an earlier slot has not been delivered yet.
+        if (end > first)
         {
-            owner.sky_probe_cpu_.clear();
-            Msg("! [renderer-vulkan] sky probe readback: %s", error.c_str());
-            error.clear();
+            owner.sky_probe_cpu_.resize(end);
+            if (!owner.sky_probe_results_.read(first * sizeof(SkyProbeVisibility),
+                    owner.sky_probe_cpu_.data() + first, (end - first) * sizeof(SkyProbeVisibility), error))
+            {
+                owner.sky_probe_cpu_.resize(first);
+                Msg("! [renderer-vulkan] sky probe readback: %s", error.c_str());
+                error.clear();
+            }
         }
     }
     if (!owner.gpu_particles_ || slot >= owner.gpu_particle_pending_.size() || !owner.gpu_particle_pending_[slot])
@@ -1869,8 +1875,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 light_matrix[10] * camera_world[2];
             const float near_depth = std::floor(camera_depth / 64.f) * 64.f - 256.f;
             std::string vsm_error;
+            const auto& atlas = vsm_frames_.static_atlas;
+            const uint32_t axis = atlas.columns();
             vsm_ready = build_vsm_clipmap(sun_uniform.inverse_view_projection, light_matrix, camera_world,
-                8, 3, 32.f, near_depth, near_depth + 512.f, vsm_clipmap_, vsm_error);
+                axis, axis ? atlas.rows() / axis : 0, 32.f, near_depth, near_depth + 512.f, vsm_clipmap_, vsm_error);
             if (!vsm_ready && Device.dwFrame % 300 == 0)
                 Msg("! [renderer-vulkan] VSM clipmap unavailable: %s", vsm_error.c_str());
         }
@@ -2197,14 +2205,11 @@ void VulkanGameDevice::record_sky_probe_slice(const FrameRecordingContext& frame
         Msg("! [renderer-vulkan] sky probe recording: %s", error.c_str());
         return;
     }
-    if (sky_probe_next_ + count == sky_probe_layout_.count)
-    {
-        VkMemoryBarrier host_read{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-        host_read.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        host_read.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-        frame_dispatch_.cmd_pipeline_barrier(frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host_read, 0, nullptr, 0, nullptr);
-    }
+    VkMemoryBarrier host_read{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    host_read.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    host_read.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    frame_dispatch_.cmd_pipeline_barrier(frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host_read, 0, nullptr, 0, nullptr);
     sky_probe_recorded_[frame.frame_index] = count;
 }
 
@@ -2547,7 +2552,9 @@ bool VulkanGameDevice::record_vsm_requests(const FrameRecordingContext& frame, v
     {
         auto resolve = owner.vsm_visible_clipmap_.resolve;
         std::copy_n(owner.vsm_clipmap_.resolve.inverse_view_projection, 16, resolve.inverse_view_projection);
-        resolve.page_size = 64; resolve.static_columns = 8; resolve.dynamic_columns = 8;
+        resolve.page_size = resources.static_atlas.page_size();
+        resolve.static_columns = resources.static_atlas.columns();
+        resolve.dynamic_columns = resources.dynamic_atlas.columns();
         resolve.static_slots = static_cast<uint32_t>(resources.static_atlas.page_count());
         resolve.dynamic_slots = static_cast<uint32_t>(resources.dynamic_atlas.page_count());
         resolve.dynamic_enabled = 1; resolve.bias = .0015f;
@@ -2569,6 +2576,8 @@ bool VulkanGameDevice::record_vsm_requests(const FrameRecordingContext& frame, v
     params.frame = Device.dwFrame; params.refresh_interval = 120; params.budget = 24;
     const auto& previous = owner.vsm_previous_clipmap_.projection;
     const auto& current = owner.vsm_clipmap_.projection;
+    auto demand = owner.vsm_clipmap_.demand;
+    demand.page_size = resources.static_atlas.page_size();
     params.force_dirty = !owner.vsm_previous_valid_ || owner.current_level_ != owner.vsm_previous_level_ ||
         std::memcmp(previous.light_view, current.light_view, sizeof(current.light_view)) != 0 ||
         previous.near_depth != current.near_depth || previous.far_depth != current.far_depth;
@@ -2576,7 +2585,7 @@ bool VulkanGameDevice::record_vsm_requests(const FrameRecordingContext& frame, v
             (!resources.static_atlas.initialize_layout(frame.command_buffer, error) ||
              !resources.dynamic_atlas.initialize_layout(frame.command_buffer, error) ||
              !resources.cache.reset(frame.command_buffer, resources.static_slots, error))) ||
-        !resources.demand.record(frame, owner.vsm_clipmap_.demand, error) ||
+        !resources.demand.record(frame, demand, error) ||
         !resources.cache.prepare(frame.command_buffer, frame.frame_index, params, image.needed, image.static_table,
             resources.static_slots, image.static_work, error) ||
         !resources.allocator.record(frame.command_buffer, frame.frame_index, params.axis, params.levels,
@@ -2720,7 +2729,7 @@ void VulkanGameDevice::release_ray_frames()
     sky_probe_results_.destroy();
     sky_probe_layout_ = {};
     sky_probe_next_ = 0;
-    sky_probe_last_slot_ = UINT32_MAX;
+    sky_probe_submitted_end_ = {};
     sky_probe_cpu_.clear();
     sky_probe_failed_ = false;
     sky_probe_recorded_ = {};
