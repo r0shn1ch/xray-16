@@ -7,10 +7,12 @@ extern void android_set_load_context(const char* context);
 extern void android_set_vulkan_stage(const char* stage);
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <exception>
 #include <limits>
+#include <utility>
 
 namespace xray::render::vulkan
 {
@@ -121,21 +123,89 @@ bool create_nvrhi_staging_buffer(nvrhi::IDevice* nvrhi_device, VkDevice device,
     }
 }
 
+TextureStagingBuffer* staging_slot(TextureStagingCache* cache, VkDeviceSize size)
+{
+    if (!cache)
+        return nullptr;
+    const auto& capacities = TextureStagingCache::capacities;
+    const auto capacity = std::lower_bound(capacities.begin(), capacities.end(), size);
+    return capacity == capacities.end() ? nullptr : &cache->idle[capacity - capacities.begin()];
+}
+
+void unmap_staging(VkDevice device, const TextureUploadDispatch& vk, TextureStagingBuffer& staging)
+{
+    if (!staging.mapped)
+        return;
+    if (staging.nvrhi_buffer)
+        vk.nvrhi_device->unmapBuffer(staging.nvrhi_buffer);
+    else
+        vk.unmap_memory(device, staging.memory);
+    staging.mapped = nullptr;
+}
+
+void release_staging(VkDevice device, const TextureUploadDispatch& vk, TextureStagingBuffer& staging)
+{
+    unmap_staging(device, vk, staging);
+    if (!staging.nvrhi_buffer && staging.buffer)
+        vk.destroy_buffer(device, staging.buffer, nullptr);
+    if (staging.memory)
+        vk.free_memory(device, staging.memory, nullptr);
+    staging = {};
+}
+
+constexpr VkMemoryPropertyFlags coherent_staging =
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+constexpr VkMemoryPropertyFlags cached_staging = coherent_staging | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+
+const char* allocate_native_staging(VkDevice device, const TextureUploadDispatch& vk,
+    const VkPhysicalDeviceMemoryProperties& memory_types, VkDeviceSize bytes,
+    VkMemoryPropertyFlags properties, TextureStagingBuffer& staging)
+{
+    VkBufferCreateInfo buffer_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    buffer_info.size = bytes;
+    buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vk.create_buffer(device, &buffer_info, nullptr, &staging.buffer) != VK_SUCCESS)
+        return "Vulkan staging buffer creation failed";
+    VkMemoryRequirements requirements{};
+    vk.get_buffer_memory_requirements(device, staging.buffer, &requirements);
+    const uint32_t type = memory_index(memory_types, requirements.memoryTypeBits, properties);
+    if (type == VK_MAX_MEMORY_TYPES)
+        return "Vulkan staging memory type is unavailable";
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocate.allocationSize = requirements.size;
+    allocate.memoryTypeIndex = type;
+    if (vk.allocate_memory(device, &allocate, nullptr, &staging.memory) != VK_SUCCESS ||
+        vk.bind_buffer_memory(device, staging.buffer, staging.memory, 0) != VK_SUCCESS)
+        return "Vulkan staging memory allocation failed";
+    if (vk.map_memory(device, staging.memory, 0, bytes, 0, &staging.mapped) != VK_SUCCESS)
+        return "Vulkan staging memory mapping failed";
+    return nullptr;
+}
+
 void release_upload(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    PendingTextureUpload& upload)
+    PendingTextureUpload& upload, bool completed = false)
 {
     if (upload.fence)
         vk.destroy_fence(device, upload.fence, nullptr);
     if (upload.command)
         vk.free_command_buffers(device, pool, 1, &upload.command);
-    if (upload.nvrhi_staging)
-        upload.nvrhi_staging = nullptr;
-    else if (upload.staging)
-        vk.destroy_buffer(device, upload.staging, nullptr);
-    if (upload.staging_memory)
-        vk.free_memory(device, upload.staging_memory, nullptr);
+    auto* slot = completed && upload.staging.mapped ? staging_slot(vk.staging_cache, upload.staging.capacity) : nullptr;
+    if (slot && upload.staging.capacity > slot->capacity)
+    {
+        release_staging(device, vk, *slot);
+        *slot = std::move(upload.staging);
+    }
+    else
+        release_staging(device, vk, upload.staging);
     upload = {};
 }
+}
+
+void destroy_texture_staging_cache(VkDevice device, const TextureUploadDispatch& vk, TextureStagingCache& cache)
+{
+    for (auto& staging : cache.idle)
+        release_staging(device, vk, staging);
 }
 
 void destroy_texture(VkDevice device, const TextureUploadDispatch& vk, UploadedTexture& texture)
@@ -187,8 +257,13 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     constexpr VkDeviceSize max_pending_bytes = 32u * 1024u * 1024u;
     VkDeviceSize pending_bytes = 0;
     for (const auto& entry : pending_uploads)
-        pending_bytes += entry.staging_bytes;
-    const VkDeviceSize next_bytes = source.pixels.size();
+        pending_bytes += entry.staging.capacity;
+    const VkDeviceSize source_bytes = source.pixels.size();
+    auto* idle_staging = staging_slot(vk.staging_cache, source_bytes);
+    const auto staging_capacity = [idle_staging, source_bytes] {
+        return idle_staging ? std::max(source_bytes, idle_staging->capacity) : source_bytes;
+    };
+    VkDeviceSize next_bytes = staging_capacity();
     while (!pending_uploads.empty() &&
         (pending_uploads.size() >= max_pending_uploads ||
             next_bytes > max_pending_bytes || pending_bytes > max_pending_bytes - next_bytes))
@@ -203,16 +278,19 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
             error = "Vulkan texture upload fence wait failed: " + std::to_string(waited);
             return false;
         }
-        pending_bytes -= oldest.staging_bytes;
-        release_upload(device, pool, vk, oldest);
+        pending_bytes -= oldest.staging.capacity;
+        release_upload(device, pool, vk, oldest, true);
         pending_uploads.erase(pending_uploads.begin());
+        next_bytes = staging_capacity();
     }
     const auto prepare_begin = timings ? Clock::now() : Clock::time_point{};
     if (timings)
         timings->retire_ms = std::chrono::duration<double, std::milli>(prepare_begin - retire_begin).count();
+    const bool detailed = timings && timings->detailed;
+    const auto sample_time = [detailed] { return detailed ? Clock::now() : Clock::time_point{}; };
 
     PendingTextureUpload upload;
-    upload.staging_bytes = next_bytes;
+    auto& staging = upload.staging;
     auto cleanup = [&]
     {
         release_upload(device, pool, vk, upload);
@@ -227,41 +305,36 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         return false;
     };
 
-    void* mapped = nullptr;
-    const bool use_nvrhi_staging = create_nvrhi_staging_buffer(vk.nvrhi_device, device, memory_types,
-        vk, source.pixels.size(), "xrRenderVK DDS upload staging", upload.nvrhi_staging,
-        upload.staging, mapped);
-    if (use_nvrhi_staging)
-    {
-        std::memcpy(mapped, source.pixels.data(), source.pixels.size());
-        vk.nvrhi_device->unmapBuffer(upload.nvrhi_staging);
-    }
+    const bool reused_staging = idle_staging && idle_staging->capacity >= source_bytes;
+    if (reused_staging)
+        staging = std::exchange(*idle_staging, {});
     else
     {
-        VkBufferCreateInfo buffer_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        buffer_info.size = source.pixels.size();
-        buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        if (vk.create_buffer(device, &buffer_info, nullptr, &upload.staging) != VK_SUCCESS)
-            return fail("Vulkan staging buffer creation failed");
-        VkMemoryRequirements requirements{};
-        vk.get_buffer_memory_requirements(device, upload.staging, &requirements);
-        const uint32_t staging_type = memory_index(memory_types, requirements.memoryTypeBits,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        if (staging_type == VK_MAX_MEMORY_TYPES)
-            return fail("Vulkan host-visible coherent memory is unavailable");
-        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        allocate.allocationSize = requirements.size;
-        allocate.memoryTypeIndex = staging_type;
-        if (vk.allocate_memory(device, &allocate, nullptr, &upload.staging_memory) != VK_SUCCESS ||
-            vk.bind_buffer_memory(device, upload.staging, upload.staging_memory, 0) != VK_SUCCESS)
-            return fail("Vulkan staging memory allocation failed");
-        if (vk.map_memory(device, upload.staging_memory, 0, source.pixels.size(), 0, &mapped) != VK_SUCCESS)
-            return fail("Vulkan staging memory mapping failed");
-        std::memcpy(mapped, source.pixels.data(), source.pixels.size());
-        vk.unmap_memory(device, upload.staging_memory);
+        // The staging cache is used for Android DDS uploads. Prefer a cached
+        // coherent mapping for CPU writes when the buffer's memory mask allows it.
+        if (idle_staging && memory_index(memory_types, UINT32_MAX, cached_staging) != VK_MAX_MEMORY_TYPES)
+        {
+            if (allocate_native_staging(device, vk, memory_types, next_bytes, cached_staging, staging))
+                release_staging(device, vk, staging);
+            else
+                staging.preferred_cached = true;
+        }
+        if (!staging.buffer && !create_nvrhi_staging_buffer(vk.nvrhi_device, device, memory_types, vk, next_bytes,
+                "xrRenderVK DDS upload staging", staging.nvrhi_buffer, staging.buffer, staging.mapped))
+        {
+            if (const char* reason = allocate_native_staging(device, vk, memory_types,
+                    next_bytes, coherent_staging, staging))
+                return fail(reason);
+        }
     }
+    staging.capacity = next_bytes;
+    const auto write_begin = sample_time();
+    std::memcpy(staging.mapped, source.pixels.data(), source.pixels.size());
+    const auto write_end = sample_time();
+    if (!idle_staging)
+        unmap_staging(device, vk, staging);
 
+    const auto staging_ready = sample_time();
     VkImageCreateInfo image_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image_info.imageType = source.volume ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     image_info.format = source.format;
@@ -340,6 +413,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
             return fail("Vulkan texture image memory allocation failed");
     }
 
+    const auto image_ready = sample_time();
     VkCommandBufferAllocateInfo command_info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     command_info.commandPool = pool;
     command_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -362,7 +436,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         destroy_texture(device, vk, result);
         return false;
     }
-    vk.cmd_copy_buffer_to_image(upload.command, upload.staging, result.image, VK_IMAGE_LAYOUT_GENERAL,
+    vk.cmd_copy_buffer_to_image(upload.command, staging.buffer, result.image, VK_IMAGE_LAYOUT_GENERAL,
         static_cast<uint32_t>(source.copies.size()), source.copies.data());
 #if defined(XR_PLATFORM_ANDROID)
     android_set_vulkan_stage("texture transfer write to shader read");
@@ -389,6 +463,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         return fail(reason.c_str());
     }
 
+    const auto commands_ready = sample_time();
     VkImageViewCreateInfo view_info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     view_info.image = result.image;
     view_info.viewType = source.volume ? VK_IMAGE_VIEW_TYPE_3D :
@@ -401,6 +476,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     if (vk.create_image_view(device, &view_info, nullptr, &result.view) != VK_SUCCESS)
         return fail("Vulkan texture view creation failed");
 
+    const auto view_ready = sample_time();
     VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     if (vk.create_fence(device, &fence_info, nullptr, &upload.fence) != VK_SUCCESS)
         return fail("Vulkan upload fence creation failed");
@@ -433,6 +509,18 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     {
         timings->prepare_ms = std::chrono::duration<double, std::milli>(submit_begin - prepare_begin).count();
         timings->submit_ms = std::chrono::duration<double, std::milli>(Clock::now() - submit_begin).count();
+    }
+    if (detailed)
+    {
+        using Milliseconds = std::chrono::duration<double, std::milli>;
+        timings->staging_ms = Milliseconds(staging_ready - prepare_begin).count();
+        timings->staging_write_ms = Milliseconds(write_end - write_begin).count();
+        timings->image_ms = Milliseconds(image_ready - staging_ready).count();
+        timings->commands_ms = Milliseconds(commands_ready - image_ready).count();
+        timings->view_ms = Milliseconds(view_ready - commands_ready).count();
+        timings->fence_ms = Milliseconds(submit_begin - view_ready).count();
+        timings->staging_reused = reused_staging;
+        timings->staging_preferred_cached = staging.preferred_cached;
     }
     if (submitted != VK_SUCCESS)
         return fail("Vulkan texture upload submission failed");
@@ -468,7 +556,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         android_set_vulkan_stage(nullptr);
         android_set_load_context(nullptr);
 #endif
-        release_upload(device, pool, vk, upload);
+        release_upload(device, pool, vk, upload, true);
         error.clear();
         return true;
     }
@@ -711,7 +799,7 @@ void collect_completed_uploads(VkDevice device, VkCommandPool pool, const Textur
     {
         if (vk.get_fence_status(device, it->fence) == VK_SUCCESS)
         {
-            release_upload(device, pool, vk, *it);
+            release_upload(device, pool, vk, *it, true);
             it = pending_uploads.erase(it);
         }
         else
@@ -731,7 +819,7 @@ bool wait_for_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDi
     const bool device_lost = waited == VK_ERROR_DEVICE_LOST;
     if (waited != VK_SUCCESS && !device_lost) return false;
     for (auto& upload : pending_uploads)
-        release_upload(device, pool, vk, upload);
+        release_upload(device, pool, vk, upload, !device_lost);
     pending_uploads.clear();
     return !device_lost;
 }

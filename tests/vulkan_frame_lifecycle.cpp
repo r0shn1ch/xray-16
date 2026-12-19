@@ -205,43 +205,52 @@ void VKAPI_PTR write_timestamp(VkCommandBuffer, VkPipelineStageFlagBits, VkQuery
     ++timestamp_writes;
 }
 VkResult VKAPI_PTR query_results(VkDevice, VkQueryPool, uint32_t first, uint32_t count,
-    size_t, void* output, VkDeviceSize, VkQueryResultFlags)
+    size_t size, void* output, VkDeviceSize stride, VkQueryResultFlags flags)
 {
+    assert(first % frame_query_stride == 0);
     auto* ticks = static_cast<uint64_t*>(output);
-    if (count == 2)
+    if (count == 6)
     {
-        const uint32_t offset = first % frame_query_stride;
-        assert(offset >= 6 && offset % 2 == 0);
-        if (!query_available.at(first) || !query_available.at(first + 1))
-            return VK_NOT_READY;
-        using SampledPass = FrameRecordingContext::SampledPass;
-        const auto pass = static_cast<SampledPass>((offset - 6) / 2);
-        if (pass == SampledPass::LightingCombine || pass == SampledPass::LightGridShade)
-        {
-            ticks[0] = pass == SampledPass::LightingCombine ? 110100 : 150100;
-            ticks[1] = ticks[0] + 30000;
-            return VK_SUCCESS;
-        }
-        if (pass == SampledPass::LightingLoad || pass == SampledPass::LightingStore)
-        {
-            ticks[0] = pass == SampledPass::LightingLoad ? 105100 : 190100;
-            ticks[1] = ticks[0] + 10000;
-            return VK_SUCCESS;
-        }
-        if (pass == SampledPass::LightingInputs)
-        {
-            ticks[0] = 100100;
-            ticks[1] = 105100;
-            return VK_SUCCESS;
-        }
-        ticks[0] = 20100;
-        ticks[1] = offset == 6 ? 75100 : 40100;
+        assert(size == count * sizeof(uint64_t) && stride == sizeof(uint64_t) && flags == VK_QUERY_RESULT_64_BIT);
+        for (uint32_t i = 0; i < count; ++i)
+            ticks[i] = 100 + 100000 * i;
         return VK_SUCCESS;
     }
-    assert(count == 6 && first % frame_query_stride == 0);
+
+    assert(count == frame_query_stride && size == count * 2 * sizeof(uint64_t) && stride == 2 * sizeof(uint64_t) &&
+        flags == (VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT));
+    bool all_available = true;
     for (uint32_t i = 0; i < count; ++i)
-        ticks[i] = 100 + 100000 * i;
-    return VK_SUCCESS;
+    {
+        const bool available = query_available.at(first + i);
+        ticks[2 * i + 1] = available ? 1 : 0;
+        if (!available)
+        {
+            all_available = false;
+            continue;
+        }
+        if (i < 6)
+        {
+            ticks[2 * i] = 100 + 100000 * i;
+            continue;
+        }
+
+        using SampledPass = FrameRecordingContext::SampledPass;
+        const auto pass = static_cast<SampledPass>((i - 6) / 2);
+        uint64_t start = 20100;
+        uint64_t end = pass == SampledPass::SunShadow ? 75100 : 40100;
+        switch (pass)
+        {
+        case SampledPass::LightingCombine: start = 110100; end = 140100; break;
+        case SampledPass::LightGridShade: start = 150100; end = 180100; break;
+        case SampledPass::LightingLoad: start = 105100; end = 115100; break;
+        case SampledPass::LightingStore: start = 190100; end = 200100; break;
+        case SampledPass::LightingInputs: start = 100100; end = 105100; break;
+        default: break;
+        }
+        ticks[2 * i] = i % 2 ? end : start;
+    }
+    return all_available ? VK_SUCCESS : VK_NOT_READY;
 }
 VkResult VKAPI_PTR success_command(VkCommandBuffer, VkCommandBufferResetFlags) { return VK_SUCCESS; }
 VkResult VKAPI_PTR begin(VkCommandBuffer, const VkCommandBufferBeginInfo*) { return VK_SUCCESS; }
@@ -502,6 +511,8 @@ int main()
         context.mark_pass(SampledPass::GBuffer, 0); // a missing end marker must skip just this pass
         context.mark_pass(SampledPass::ShadowMaps, 0, context.command_buffer);
         context.mark_pass(SampledPass::ShadowMaps, 1, context.command_buffer);
+        context.mark_pass(SampledPass::LocalShadowCopy, 0);
+        context.mark_pass(SampledPass::LocalShadowCopy, 1);
     };
     const auto mark_lighting = [](const FrameRecordingContext& context, void*) {
         using SampledPass = FrameRecordingContext::SampledPass;
@@ -517,6 +528,7 @@ int main()
     constexpr auto lighting_store = static_cast<size_t>(FrameRecordingContext::SampledPass::LightingStore);
     constexpr auto shadow_maps = static_cast<size_t>(FrameRecordingContext::SampledPass::ShadowMaps);
     constexpr auto rain_shadow = static_cast<size_t>(FrameRecordingContext::SampledPass::RainShadow);
+    constexpr auto local_shadow_copy = static_cast<size_t>(FrameRecordingContext::SampledPass::LocalShadowCopy);
     const auto& passes = frame.gpu_pass_timings();
     assert(frame.render_frame(clear, status, error, mark_lighting, nullptr, nullptr, nullptr, mark_passes));
     assert(!frame.sampled_gpu_timing_frame());
@@ -531,6 +543,8 @@ int main()
     assert(passes[1] && passes[1]->frame == 300 && passes[1]->elapsed_ms == .02 && passes[1]->stage_ms == .1);
     assert(!passes[2]);
     assert(passes[shadow_maps] && passes[shadow_maps]->frame == 300 && passes[shadow_maps]->stage_ms == .1);
+    assert(passes[local_shadow_copy] && passes[local_shadow_copy]->frame == 300 &&
+        passes[local_shadow_copy]->stage_ms == .1 && std::string_view(passes[local_shadow_copy]->stage) == "prepass");
     assert(!passes[rain_shadow]);
     for (const auto i : {lighting_combine, light_grid_shade})
         assert(passes[i] && passes[i]->frame == 300 && passes[i]->elapsed_ms == .03 &&

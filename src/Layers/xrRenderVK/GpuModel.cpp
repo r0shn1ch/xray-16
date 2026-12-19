@@ -76,12 +76,16 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
     auto children = std::move(geometry.children);
     geometry.children.clear();
     geometry.fast.reset();
+    static const bool profile_game_stalls = std::strstr(Core.Params, "-profile-game-stalls") != nullptr;
+    using Clock = std::chrono::steady_clock;
+    const auto sample_time = [] { return profile_game_stalls ? Clock::now() : Clock::time_point{}; };
     const auto upload_mesh = [&](ModelGeometry &&decoded) -> bool {
         if (texture.empty() || decoded.indices.empty() || decoded.indices.size() > UINT32_MAX)
         {
             error = "OGF model mesh is missing a texture or triangle indices";
             return false;
         }
+        const auto started = sample_time();
         meshes_.emplace_back();
         auto &mesh = meshes_.back();
         mesh.geometry = std::move(decoded);
@@ -256,6 +260,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         auto &node = mesh.pass_graph.passes[0];
         const std::string &vertex = node.vertex;
         const std::string &fragment = node.fragment;
+        const auto prepared = sample_time();
         if (!pass.request_game_pipeline(vertex, fragment,
                                         mesh.secondary_opaque ? SurfaceMode::Transparent : mesh.geometry.mode, false,
                                         animated, error, node.shader_defines, &node.shader_variant_hash))
@@ -280,10 +285,12 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             }
             mesh.hud_variant_hash = hud_node.shader_variant_hash;
         }
-        Msg("[renderer-vulkan] model.material shader='%s' texture='%s' mode=%u priority=%u weights=%u bump=%u "
-            "material=%u",
-            mesh.geometry.shader.c_str(), texture.c_str(), unsigned(mesh.geometry.mode), mesh.priority,
-            mesh.geometry.skin_weights, metadata.bump_mode, metadata.material);
+        const auto pipeline_ready = sample_time();
+        if (vulkan_detailed_diagnostics())
+            Msg("[renderer-vulkan] model.material shader='%s' texture='%s' mode=%u priority=%u weights=%u bump=%u "
+                "material=%u",
+                mesh.geometry.shader.c_str(), texture.c_str(), unsigned(mesh.geometry.mode), mesh.priority,
+                mesh.geometry.skin_weights, metadata.bump_mode, metadata.material);
         mesh.detail_scale = metadata.scale;
         bool surface_ready = false;
         if (mesh.surface)
@@ -351,6 +358,15 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             surface_ready = textures.surface_material(names, surface, pass, mesh.material, error, mesh.environment,
                                                       definition.class_name == "S_SET   " && definition.pass.clamp);
         }
+        if (!(mesh.surface ? surface_ready
+              : mesh.environment
+                  ? textures.environment_material(texture, {}, definition.environment_texture, true, pass,
+                                                  mesh.material, error)
+                  : textures.material(texture, pass, mesh.material, error,
+                                      (definition.class_name == "S_SET   " || definition.class_name == "PARTICLE") &&
+                                          definition.pass.clamp)))
+            return false;
+        const auto material_ready = sample_time();
         const bool ray_eligible = ray_address_ && !mesh.tree_surface && !mesh.secondary_opaque &&
             mesh.geometry.mode != SurfaceMode::Transparent;
         const VkBufferUsageFlags ray_usage = ray_eligible ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
@@ -372,14 +388,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
                     mesh.generated_lod[1].index_count / 3,
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
         }
-        if (!(mesh.surface ? surface_ready
-              : mesh.environment
-                  ? textures.environment_material(texture, {}, definition.environment_texture, true, pass,
-                                                  mesh.material, error)
-                  : textures.material(texture, pass, mesh.material, error,
-                                      (definition.class_name == "S_SET   " || definition.class_name == "PARTICLE") &&
-                                          definition.pass.clamp)) ||
-            !upload_buffer(device, queue, pool, memory, upload, mesh.geometry.indices.data(),
+        if (!upload_buffer(device, queue, pool, memory, upload, mesh.geometry.indices.data(),
                            mesh.geometry.indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | ray_usage,
                            mesh.indices, pending_, error, false, upload_path))
             return false;
@@ -439,6 +448,18 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         else if (mesh.gpu_skinning && !ray_address_)
             std::vector<ModelVertex>().swap(mesh.geometry.vertices);
         std::vector<uint32_t>().swap(mesh.geometry.indices);
+        if (profile_game_stalls)
+        {
+            const auto uploaded = Clock::now();
+            using Milliseconds = std::chrono::duration<double, std::milli>;
+            const double total = Milliseconds(uploaded - started).count();
+            if (total >= 5.)
+                Msg("[renderer-vulkan] model.mesh-slow frame=%u texture='%s' shader='%s' total=%.2f "
+                    "prepare=%.2f pipeline=%.2f material=%.2f geometry=%.2f",
+                    Device.dwFrame, texture.c_str(), mesh.geometry.shader.c_str(), total,
+                    Milliseconds(prepared - started).count(), Milliseconds(pipeline_ready - prepared).count(),
+                    Milliseconds(material_ready - pipeline_ready).count(), Milliseconds(uploaded - material_ready).count());
+        }
         return true;
     };
     if (!geometry.vertices.empty())
