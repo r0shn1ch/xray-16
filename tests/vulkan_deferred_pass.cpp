@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/DeferredPass.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
 #include "src/Layers/xrRenderVK/GameShaderResources.h"
+#include "src/Layers/xrRenderVK/LevelPassGraph.h"
 
 #include <cassert>
 #include <cstddef>
@@ -22,10 +23,16 @@ template <typename T> T handle(uintptr_t value)
 uint32_t pipeline_count{}, draw_count{}, descriptor_updates{}, descriptor_frees{};
 uint32_t pipeline_destroys{};
 uint32_t expected_first_index{};
+int32_t expected_vertex_base{};
 bool weather_bind{}, weather_push{};
 bool cutout_alpha_push{}, cutout_scale_push{}, forward_detail_scale_push{};
 SurfaceParameters expected_surface{};
 bool surface_push{};
+bool environment_camera_push{}, environment_surface_push{};
+bool world_alpha_push{};
+float expected_world_alpha_ref{.25f};
+bool distinct_surface_images{}, surface_bindings_checked{};
+float expected_environment_camera[4]{2.f, 3.f, 4.f, 1.f};
 VkPipeline bound_pipeline{};
 VkPipelineLayout geometry_layout{}, skinned_layout{}, lighting_layout{}, weather_layout{};
 VkDescriptorSet updated_material{};
@@ -56,7 +63,7 @@ VkResult VKAPI_PTR create_layout(VkDevice, const VkPipelineLayoutCreateInfo* inf
     if (range.stageFlags & VK_SHADER_STAGE_VERTEX_BIT)
     {
         assert(range.stageFlags == (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT));
-        assert(range.size == sizeof(float) * 32);
+        assert(range.size == sizeof(float) * 60);
         *output = info->setLayoutCount == 3 ?
             (skinned_layout = handle<VkPipelineLayout>(44)) :
             (geometry_layout = handle<VkPipelineLayout>(41));
@@ -83,7 +90,125 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache, uint32_t count,
     const VkGraphicsPipelineCreateInfo* info, const VkAllocationCallbacks*, VkPipeline* output)
 {
     assert(count == 1 && info->stageCount == 2);
-    if (info->pStages[1].module == handle<VkShaderModule>(95) ||
+    if (info->pStages[1].module == handle<VkShaderModule>(103) ||
+        info->pStages[1].module == handle<VkShaderModule>(105))
+    {
+        assert(info->renderPass == handle<VkRenderPass>(10));
+        assert(info->layout == (info->pStages[1].module == handle<VkShaderModule>(105) ?
+            skinned_layout : geometry_layout));
+        assert(info->pDepthStencilState->depthTestEnable &&
+            info->pDepthStencilState->depthWriteEnable);
+        assert(info->pColorBlendState->attachmentCount == 3 &&
+            !info->pColorBlendState->pAttachments[0].blendEnable);
+    }
+    else if (uintptr_t(info->pStages[1].module) >= 107 &&
+        uintptr_t(info->pStages[1].module) <= 109)
+    {
+        assert(info->renderPass == handle<VkRenderPass>(11) && info->layout == geometry_layout);
+        assert(info->pDepthStencilState->depthTestEnable &&
+            !info->pDepthStencilState->depthWriteEnable);
+        const auto& color = info->pColorBlendState->pAttachments[0];
+        assert(info->pColorBlendState->attachmentCount == 1 && color.blendEnable);
+        const auto module = uintptr_t(info->pStages[1].module);
+        assert(color.srcColorBlendFactor == (module == 107 ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_DST_COLOR));
+        assert(color.dstColorBlendFactor == (module == 107 ? VK_BLEND_FACTOR_ONE :
+            module == 108 ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_SRC_COLOR));
+    }
+    else if (uintptr_t(info->pStages[1].module) >= 110 &&
+        uintptr_t(info->pStages[1].module) <= 113)
+    {
+        assert(info->renderPass == handle<VkRenderPass>(11) && info->layout == geometry_layout);
+        assert(info->pDepthStencilState->depthTestEnable &&
+            !info->pDepthStencilState->depthWriteEnable);
+        const auto& color = info->pColorBlendState->pAttachments[0];
+        assert(info->pColorBlendState->attachmentCount == 1);
+        const bool replace = info->pStages[1].module == handle<VkShaderModule>(110);
+        assert(color.blendEnable == (replace ? VK_FALSE : VK_TRUE));
+        if (!replace)
+            assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_SRC_ALPHA &&
+                color.dstColorBlendFactor == VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+    }
+    else if (info->pStages[1].module == handle<VkShaderModule>(114))
+    {
+        assert(info->renderPass == handle<VkRenderPass>(11) && info->layout == geometry_layout);
+        assert(info->pDepthStencilState->depthTestEnable &&
+            info->pDepthStencilState->depthWriteEnable);
+        assert(info->pColorBlendState->attachmentCount == 1 &&
+            !info->pColorBlendState->pAttachments[0].blendEnable);
+    }
+    else if (info->pStages[1].module == handle<VkShaderModule>(116))
+    {
+        assert(info->renderPass == handle<VkRenderPass>(11) && info->layout == skinned_layout);
+        assert(info->pVertexInputState->pVertexBindingDescriptions[0].stride == sizeof(ModelVertex));
+        assert(info->pDepthStencilState->depthTestEnable &&
+            !info->pDepthStencilState->depthWriteEnable);
+        const auto& color = info->pColorBlendState->pAttachments[0];
+        assert(color.blendEnable && color.srcColorBlendFactor == VK_BLEND_FACTOR_SRC_ALPHA &&
+            color.dstColorBlendFactor == VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+    }
+    else if (uintptr_t(info->pStages[1].module) >= 117 &&
+        uintptr_t(info->pStages[1].module) <= 126)
+    {
+        const unsigned mode = unsigned(uintptr_t(info->pStages[1].module) - 117);
+        const auto& color = info->pColorBlendState->pAttachments[0];
+        assert(info->renderPass == handle<VkRenderPass>(11) &&
+            info->pColorBlendState->attachmentCount == 1);
+        assert(info->pDepthStencilState->depthTestEnable &&
+            info->pDepthStencilState->depthWriteEnable == (mode == 0));
+        assert(color.blendEnable == (mode != 0 && mode != 7));
+        if (mode == 2) assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_ONE &&
+            color.dstColorBlendFactor == VK_BLEND_FACTOR_ONE);
+        if (mode == 3 || mode == 4 || mode == 6)
+            assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_DST_COLOR &&
+                color.dstColorBlendFactor == (mode == 3 ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_SRC_COLOR));
+        if (mode == 5) assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_SRC_ALPHA &&
+            color.dstColorBlendFactor == VK_BLEND_FACTOR_ONE);
+    }
+    else if (uintptr_t(info->pStages[1].module) >= 128 &&
+        uintptr_t(info->pStages[1].module) <= 147)
+    {
+        const unsigned module = unsigned(uintptr_t(info->pStages[1].module));
+        const unsigned mode = module >= 138 ? module - 138 : module - 128;
+        const auto& color = info->pColorBlendState->pAttachments[0];
+        assert(info->renderPass == handle<VkRenderPass>(11) &&
+            info->layout == (module >= 138 ? skinned_layout : geometry_layout));
+        assert(info->pDepthStencilState->depthTestEnable &&
+            info->pDepthStencilState->depthWriteEnable == (mode == 0));
+        assert(color.blendEnable == (mode != 0 && mode != 7));
+        if (mode == 2) assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_ONE &&
+            color.dstColorBlendFactor == VK_BLEND_FACTOR_ONE);
+        if (mode == 3 || mode == 4 || mode == 6)
+            assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_DST_COLOR &&
+                color.dstColorBlendFactor == (mode == 3 ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_SRC_COLOR));
+        if (mode == 5) assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_SRC_ALPHA &&
+            color.dstColorBlendFactor == VK_BLEND_FACTOR_ONE);
+    }
+    else if (uintptr_t(info->pStages[1].module) >= 148 &&
+        uintptr_t(info->pStages[1].module) <= 153)
+    {
+        const unsigned mode = unsigned(uintptr_t(info->pStages[1].module) - 148);
+        const auto& color = info->pColorBlendState->pAttachments[0];
+        assert(info->renderPass == handle<VkRenderPass>(11) &&
+            info->pDepthStencilState->depthTestEnable &&
+            info->pDepthStencilState->depthWriteEnable == (mode == 0));
+        assert(color.blendEnable == (mode != 0));
+        if (mode == 2) assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_ONE &&
+            color.dstColorBlendFactor == VK_BLEND_FACTOR_ONE);
+        if (mode == 3 || mode == 4)
+            assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_DST_COLOR &&
+                color.dstColorBlendFactor == (mode == 3 ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_SRC_COLOR));
+        if (mode == 5) assert(color.srcColorBlendFactor == VK_BLEND_FACTOR_SRC_ALPHA &&
+            color.dstColorBlendFactor == VK_BLEND_FACTOR_ONE);
+    }
+    else if (info->pStages[1].module == handle<VkShaderModule>(127))
+    {
+        assert(info->renderPass == handle<VkRenderPass>(11) &&
+            info->pColorBlendState->attachmentCount == 1 &&
+            info->pColorBlendState->pAttachments[0].blendEnable);
+        assert(info->pDepthStencilState->depthTestEnable &&
+            !info->pDepthStencilState->depthWriteEnable);
+    }
+    else if (info->pStages[1].module == handle<VkShaderModule>(95) ||
         info->pStages[1].module == handle<VkShaderModule>(101))
     {
         assert(info->renderPass == handle<VkRenderPass>(10));
@@ -121,6 +246,21 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache, uint32_t count,
             VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT));
         assert(attachments[1].colorWriteMask == 0);
         assert(attachments[2].colorWriteMask == 0);
+    }
+    else if (info->pStages[1].module == handle<VkShaderModule>(201))
+    {
+        assert(info->renderPass == handle<VkRenderPass>(10));
+        assert(info->pDepthStencilState->depthTestEnable &&
+            info->pDepthStencilState->depthWriteEnable);
+        assert(info->pColorBlendState->attachmentCount == 3 &&
+            !info->pColorBlendState->pAttachments[0].blendEnable);
+    }
+    else if (info->pStages[1].module == handle<VkShaderModule>(202))
+    {
+        assert(info->renderPass == handle<VkRenderPass>(10));
+        assert(info->pDepthStencilState->depthTestEnable &&
+            info->pDepthStencilState->depthWriteEnable);
+        assert(!info->pColorBlendState->pAttachments[0].blendEnable);
     }
     else if (pipeline_count < 2)
     {
@@ -206,6 +346,32 @@ void VKAPI_PTR push_constants(VkCommandBuffer, VkPipelineLayout layout, VkShader
     assert(layout == geometry_layout || layout == skinned_layout);
     if (stage == VK_SHADER_STAGE_FRAGMENT_BIT)
     {
+        if (offset == 128)
+        {
+            assert(size == sizeof(float) * 28);
+            const float* rows = static_cast<const float*>(data);
+            assert(rows[0] == 1.f && rows[5] == 1.f && rows[8] == 1.f &&
+                rows[13] == 1.f && rows[16] == 1.f && rows[21] == 1.f && rows[26] == 1.f);
+            return;
+        }
+        if (offset == 96)
+        {
+            assert(size == sizeof(SurfaceParameters) &&
+                std::memcmp(data, &expected_surface, sizeof(expected_surface)) == 0);
+            environment_surface_push = true;
+            return;
+        }
+        if (offset == 64 && size == sizeof(expected_environment_camera))
+        {
+            assert(std::memcmp(data, expected_environment_camera, size) == 0);
+            environment_camera_push = true;
+            return;
+        }
+        if (offset == 64 && size == sizeof(float) && uintptr_t(bound_pipeline) >= 128)
+        {
+            assert(*static_cast<const float*>(data) == expected_world_alpha_ref);
+            world_alpha_push = true;
+        }
         if (offset == 80)
         {
             assert(size == sizeof(SurfaceParameters) &&
@@ -240,12 +406,21 @@ void VKAPI_PTR push_constants(VkCommandBuffer, VkPipelineLayout layout, VkShader
     assert(std::memcmp(data, expected_mvp, sizeof(expected_mvp)) == 0);
 }
 void VKAPI_PTR draw_indexed(VkCommandBuffer, uint32_t count, uint32_t instances,
-    uint32_t first_index, int32_t, uint32_t)
+    uint32_t first_index, int32_t vertex_base, uint32_t)
 {
     assert(count == 6 && instances == 1);
     assert(first_index == expected_first_index);
-    constexpr uintptr_t expected_pipelines[]{100, 106, 108, 101, 102, 107, 103, 119, 120, 121, 122};
+    assert(vertex_base == expected_vertex_base);
+    constexpr uintptr_t expected_pipelines[]{100, 106, 108, 101, 102, 107, 103, 119,
+        120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133,
+        134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144,
+        145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155,
+        156, 157, 158, 159, 160, 161, 162, 163, 164, 165,
+        166, 167, 168, 169, 170, 171, 118, 172};
     assert(draw_count < std::size(expected_pipelines));
+    if (bound_pipeline != handle<VkPipeline>(expected_pipelines[draw_count]))
+        std::fprintf(stderr, "draw=%u expected pipeline=%zu actual=%zu\n", draw_count,
+            size_t(expected_pipelines[draw_count]), size_t(uintptr_t(bound_pipeline)));
     assert(bound_pipeline == handle<VkPipeline>(expected_pipelines[draw_count]));
     ++draw_count;
 }
@@ -321,14 +496,21 @@ void VKAPI_PTR update_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet*
         for (uint32_t i = 0; i < count; ++i)
             assert(writes[i].dstBinding == i);
     if (count == 13)
+    {
         for (uint32_t i = 0; i < count; ++i)
+        {
             assert(writes[i].dstBinding == i + 7);
+            if (distinct_surface_images)
+                assert(writes[i].pImageInfo->imageView == handle<VkImageView>(201 + i));
+        }
+        if (distinct_surface_images) surface_bindings_checked = true;
+    }
     updated_albedo = writes[0].pImageInfo->imageView;
     updated_sampler = writes[0].pImageInfo->sampler;
     ++descriptor_updates;
 }
 void VKAPI_PTR bind_sets(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout layout,
-    uint32_t, uint32_t count, const VkDescriptorSet* sets, uint32_t, const uint32_t*)
+    uint32_t first_set, uint32_t count, const VkDescriptorSet* sets, uint32_t, const uint32_t*)
 {
     if (layout == weather_layout)
     {
@@ -338,7 +520,8 @@ void VKAPI_PTR bind_sets(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout 
     }
     if (layout == skinned_layout)
     {
-        assert(count == 2 && sets[0] == updated_material && sets[1]);
+        if (first_set == 2) assert(count == 1 && sets[0]);
+        else assert(first_set == 0 && count == 2 && sets[0] == updated_material && sets[1]);
         return;
     }
     assert(layout == geometry_layout && count == 1 && *sets == updated_material);
@@ -480,8 +663,12 @@ int main()
     FrameRecordingContext geometry_frame{handle<VkCommandBuffer>(17),
         handle<VkRenderPass>(10), handle<VkFramebuffer>(18), {640, 480}, 0, 0};
     for (unsigned i = 0; i < 16; ++i) expected_mvp[i] = static_cast<float>(i + 1);
+    expected_vertex_base = 7;
     assert(deferred.record_geometry(geometry_frame, handle<VkBuffer>(20),
-        handle<VkBuffer>(21), 6, expected_mvp, material, SurfaceMode::Opaque));
+        handle<VkBuffer>(21), 6, expected_mvp, material, SurfaceMode::Opaque,
+        0, nullptr, nullptr, 128.f / 255.f, nullptr, 1.f, nullptr, nullptr,
+        expected_vertex_base));
+    expected_vertex_base = 0;
     assert(bound_pipeline == handle<VkPipeline>(100));
     assert(surface_push);
     assert(deferred.record_geometry(geometry_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
@@ -616,6 +803,13 @@ int main()
     for (size_t i = 0; i < views.size(); ++i) views[i] = handle<VkImageView>(101 + i);
     VkDescriptorSet detail{};
     assert(deferred.terrain_material(views, sampler, detail, error));
+    std::array<VkImageView, 13> surface_images{};
+    for (size_t i = 0; i < surface_images.size(); ++i)
+        surface_images[i] = handle<VkImageView>(201 + i);
+    distinct_surface_images = true;
+    deferred.update_surface_textures(detail, surface_images, sampler);
+    assert(surface_bindings_checked);
+    distinct_surface_images = false;
     expected_surface = {};
     assert(deferred.record_geometry(geometry_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
         6, expected_mvp, detail, SurfaceMode::AlphaTest, 3,
@@ -640,6 +834,148 @@ int main()
     assert(deferred.record_geometry(geometry_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
         6, expected_mvp, detail, SurfaceMode::AlphaTest, 3,
         "vk\\level_detail_cutout.vs", "vk\\level_detail_unlit_cutout.ps", .4f, nullptr, 2.5f));
+    assert(deferred.create_game_pipeline("vk\\object_environment.vs", "vk\\object_environment_opaque.ps",
+        handle<VkShaderModule>(102), handle<VkShaderModule>(103), SurfaceMode::Opaque, false, error));
+    assert(deferred.create_game_pipeline("vk\\skinned_2.vs", "vk\\skinned_environment_opaque.ps",
+        handle<VkShaderModule>(104), handle<VkShaderModule>(105), SurfaceMode::Opaque, false, error, true));
+    expected_first_index = 0;
+    environment_camera_push = environment_surface_push = false;
+    assert(deferred.record_geometry(geometry_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+        6, expected_mvp, detail, SurfaceMode::Opaque, 0,
+        "vk\\object_environment.vs", "vk\\object_environment_opaque.ps", 0.f, nullptr, 1.f,
+        expected_environment_camera));
+    assert(environment_camera_push && environment_surface_push);
+    environment_camera_push = environment_surface_push = false;
+    assert(deferred.pose_descriptor(handle<VkBuffer>(23), sizeof(float) * 16, pose, error));
+    assert(deferred.record_skinned(geometry_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+        6, expected_mvp, detail, pose, SurfaceMode::Opaque, false, 0,
+        "vk\\skinned_2.vs", "vk\\skinned_environment_opaque.ps", 0.f, nullptr, 1.f,
+        expected_environment_camera));
+    assert(environment_camera_push && environment_surface_push);
+    for (unsigned blend = 0; blend < 3; ++blend)
+    {
+        const char* fragment = blend == 0 ? "vk\\world_set_additive.ps" :
+            blend == 1 ? "vk\\world_set_multiply.ps" : "vk\\world_set_multiply_2x.ps";
+        assert(deferred.create_game_pipeline("vk\\level_opaque.vs", fragment,
+            handle<VkShaderModule>(106), handle<VkShaderModule>(107 + blend),
+            SurfaceMode::Transparent, false, error));
+        assert(deferred.record_transparent(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+            6, expected_mvp, detail, 0, "vk\\level_opaque.vs", fragment));
+    }
+    for (unsigned blend = 0; blend < 4; ++blend)
+    {
+        const char* fragment = blend == 0 ? "vk\\world_set_set_2r.ps" :
+            blend == 1 ? "vk\\world_set_blend_2r.ps" :
+            blend == 2 ? "vk\\world_set_blend_4r.ps" : "vk\\world_set_blended.ps";
+        assert(deferred.create_game_pipeline("vk\\level_opaque.vs", fragment,
+            handle<VkShaderModule>(106), handle<VkShaderModule>(110 + blend),
+            SurfaceMode::Transparent, false, error));
+        world_alpha_push = false;
+        assert(deferred.record_transparent(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+            6, expected_mvp, detail, 0, "vk\\level_opaque.vs", fragment, nullptr, .25f));
+        assert(world_alpha_push);
+    }
+    assert(deferred.create_game_pipeline("vk\\level_opaque.vs", "vk\\world_set_set.ps",
+        handle<VkShaderModule>(106), handle<VkShaderModule>(114),
+        SurfaceMode::Transparent, false, error));
+    assert(deferred.record_transparent(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+        6, expected_mvp, detail, 0, "vk\\level_opaque.vs", "vk\\world_set_set.ps"));
+    assert(deferred.create_game_pipeline("vk\\skinned_2.vs", "vk\\model_set_blended.ps",
+        handle<VkShaderModule>(115), handle<VkShaderModule>(116),
+        SurfaceMode::Transparent, false, error, true));
+    world_alpha_push = false;
+    assert(deferred.record_skinned(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+        6, expected_mvp, detail, pose, SurfaceMode::Transparent, false, 0,
+        "vk\\skinned_2.vs", "vk\\model_set_blended.ps", .25f));
+    assert(world_alpha_push);
+    const char* model_fragments[]{"set", "blended", "additive", "multiply",
+        "multiply_2x", "alpha_add", "wallmark_multiply_2x", "set_2r",
+        "blend_2r", "blend_4r"};
+    for (unsigned mode = 0; mode < 10; ++mode)
+    {
+        const std::string fragment = std::string("vk\\model_set_") + model_fragments[mode] + ".ps";
+        assert(deferred.create_game_pipeline("vk\\object_blended.vs", fragment,
+            handle<VkShaderModule>(106), handle<VkShaderModule>(117 + mode),
+            SurfaceMode::Transparent, false, error));
+        assert(deferred.record_transparent(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+            6, expected_mvp, detail, 0, "vk\\object_blended.vs", fragment.c_str(),
+            nullptr, .25f));
+    }
+    assert(deferred.create_game_pipeline("vk\\level_opaque.vs", "vk\\level_fog.ps",
+        handle<VkShaderModule>(106), handle<VkShaderModule>(127),
+        SurfaceMode::Transparent, false, error));
+    world_alpha_push = false;
+    assert(deferred.record_transparent(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+        6, expected_mvp, detail, 0, "vk\\level_opaque.vs", "vk\\level_fog.ps",
+        nullptr, .25f));
+    assert(world_alpha_push);
+    for (unsigned mode = 0; mode < 10; ++mode)
+    {
+        const std::string fragment = std::string("vk\\hud_model_set_") + model_fragments[mode] + ".ps";
+        assert(deferred.create_game_pipeline("vk\\object_blended.vs", fragment,
+            handle<VkShaderModule>(106), handle<VkShaderModule>(128 + mode),
+            SurfaceMode::Opaque, true, error));
+        expected_world_alpha_ref = mode == 7 ? 0.f : .25f;
+        world_alpha_push = false;
+        assert(deferred.record_hud(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+            6, expected_mvp, detail, 0, "vk\\object_blended.vs", fragment.c_str(),
+            expected_world_alpha_ref));
+        assert(world_alpha_push == (mode == 1 || mode == 5 || mode == 7 || mode == 8 || mode == 9));
+    }
+    for (unsigned mode = 0; mode < 10; ++mode)
+    {
+        const std::string fragment = std::string("vk\\hud_model_set_") + model_fragments[mode] + ".ps";
+        assert(deferred.create_game_pipeline("vk\\hud_skinned_2.vs", fragment,
+            handle<VkShaderModule>(115), handle<VkShaderModule>(138 + mode),
+            SurfaceMode::Opaque, true, error, true));
+        expected_world_alpha_ref = mode == 7 ? 0.f : .25f;
+        world_alpha_push = false;
+        assert(deferred.record_skinned(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+            6, expected_mvp, detail, pose, SurfaceMode::Opaque, true, 0,
+            "vk\\hud_skinned_2.vs", fragment.c_str(), expected_world_alpha_ref));
+        assert(world_alpha_push == (mode == 1 || mode == 5 || mode == 7 || mode == 8 || mode == 9));
+    }
+    const char* screen_particle_fragments[]{"set", "blended", "additive",
+        "multiply", "multiply_2x", "alpha_add"};
+    for (unsigned mode = 0; mode < 6; ++mode)
+    {
+        const std::string fragment = std::string("vk\\hud_particle_screen_") +
+            screen_particle_fragments[mode] + ".ps";
+        assert(deferred.create_game_pipeline("vk\\level_opaque.vs", fragment,
+            handle<VkShaderModule>(106), handle<VkShaderModule>(148 + mode),
+            SurfaceMode::Opaque, true, error));
+        world_alpha_push = false;
+        assert(deferred.record_hud(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+            6, expected_mvp, detail, 0, "vk\\level_opaque.vs", fragment.c_str(), .25f));
+        assert(world_alpha_push == (mode == 1 || mode == 5));
+    }
+    LevelPassGraph two_pass;
+    assert(build_level_pass_graph({SurfaceMode::Opaque, true, false, false,
+        true, true}, two_pass, error) && two_pass.count == 2);
+    assert(two_pass.passes[1].previous_color_pass == 0 &&
+        two_pass.passes[1].target == LevelPassTarget::GBuffer &&
+        two_pass.passes[1].textures == BaseRole);
+    assert(deferred.create_game_pipeline(two_pass.passes[0].vertex,
+        two_pass.passes[0].fragment, handle<VkShaderModule>(200),
+        handle<VkShaderModule>(201), SurfaceMode::Opaque, false, error));
+    const auto prior_draws = draw_count;
+    for (uint8_t step = 0; step < two_pass.count; ++step)
+        assert(deferred.record_geometry(geometry_frame, handle<VkBuffer>(20),
+            handle<VkBuffer>(21), 6, expected_mvp, detail, SurfaceMode::Opaque, 0,
+            two_pass.passes[step].vertex.c_str(), two_pass.passes[step].fragment.c_str(),
+            0.f, nullptr, 1.f, step == 0 ? expected_environment_camera : nullptr));
+    assert(draw_count == prior_draws + 2 && bound_pipeline == handle<VkPipeline>(118));
+    assert(deferred.create_game_pipeline("vk\\level_opaque.vs", "vk\\particle_world_deferred.ps",
+        handle<VkShaderModule>(106), handle<VkShaderModule>(202),
+        SurfaceMode::AlphaTest, false, error));
+    assert(!deferred.record_transparent(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+        6, expected_mvp, detail, 0, "vk\\level_opaque.vs", "vk\\particle_world_deferred.ps"));
+    expected_world_alpha_ref = 200.f / 255.f;
+    assert(deferred.record_geometry(geometry_frame, handle<VkBuffer>(20), handle<VkBuffer>(21),
+        6, expected_mvp, detail, SurfaceMode::AlphaTest, 0,
+        "vk\\level_opaque.vs", "vk\\particle_world_deferred.ps", 200.f / 255.f));
+    assert(draw_count == prior_draws + 3);
+    deferred.release_pose_descriptor(pose);
     deferred.release_gbuffer(detail);
     deferred.release_forward_sets();
 }

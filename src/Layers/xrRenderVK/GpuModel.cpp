@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GpuModel.h"
+#include "ModelTessellation.h"
 #include "Include/xrRender/Kinematics.h"
 #include "xrCore/Animation/Bone.hpp"
 
@@ -30,8 +31,11 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
         auto &mesh = meshes_.back();
         mesh.geometry = std::move(decoded);
         MaterialDefinition definition;
+        // An OGF can reference the same S_SET definition as level geometry.
+        // Resolve its world flags before choosing a model shader; otherwise a
+        // valid ADD/MUL token silently becomes ordinary alpha blending.
         if (!textures.surface_mode(mesh.geometry.shader, texture, mesh.geometry.mode, error,
-                &mesh.alpha_ref, nullptr, false, false, false, false, nullptr, nullptr, &definition))
+                &mesh.alpha_ref, &mesh.screen_blend, false, false, true, false, nullptr, nullptr, &definition, true))
         {
             error = "OGF shader='" + mesh.geometry.shader + "' texture='" + texture + "': " + error;
             return false;
@@ -42,25 +46,69 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
                 definition.class_name + "' requires level lightmap geometry";
             return false;
         }
-        if (definition.class_name == "MODELEbB" && mesh.geometry.mode != SurfaceMode::Transparent)
+        mesh.matrices = definition.matrices;
+        if (definition.class_name == "S_SET   " && definition.role == MaterialDefinition::Role::Water)
         {
-            error = "OGF shader='" + mesh.geometry.shader + "' class='MODELEbB' "
-                "opaque environment pass has no Vulkan model pipeline";
+            error = "OGF shader='" + mesh.geometry.shader +
+                "' class='S_SET   ' water pass requires level water geometry";
             return false;
         }
+        if (definition.class_name == "S_SET   " && definition.pass.fog)
+        {
+            error = "OGF shader='" + mesh.geometry.shader +
+                "' class='S_SET   ' property='Fog' needs an unlit skinned fog shader";
+            return false;
+        }
+        if (definition.class_name != "S_SET   ") mesh.screen_blend = -1;
         GameTextureFactory::DetailMetadata metadata;
         if (!textures.texture_detail_metadata(texture, metadata, error))
         {
             error = "OGF texture='" + texture + "': " + error;
             return false;
         }
+        if (definition.tessellation)
+        {
+            const HeightField* height = nullptr;
+            if (definition.tessellation & 2)
+            {
+                if (metadata.bump_mode < 2 || metadata.bump_texture.empty())
+                {
+                    error = "OGF HM tessellation requires a bump auxiliary texture: " + texture;
+                    return false;
+                }
+                if (!textures.height_field(metadata.bump_texture + "#", height, error)) return false;
+            }
+            const size_t triangles = mesh.geometry.indices.size() / 3;
+            if (!tessellate_model(mesh.geometry, definition.tessellation,
+                    height, metadata.bump_height, error))
+            {
+                error = "OGF PN/HM tessellation shader='" + mesh.geometry.shader +
+                    "' texture='" + texture + "': " + error;
+                return false;
+            }
+            Msg("[renderer-vulkan] OGF PN/HM tessellation shader='%s' mode=%u triangles=%zu/%zu",
+                mesh.geometry.shader.c_str(), definition.tessellation,
+                triangles, mesh.geometry.indices.size() / 3);
+        }
         const bool animated = mesh.geometry.type == 4 || mesh.geometry.type == 5;
+        // R2's opaque MODELEbB calls uber_deffer("model", "base") and never
+        // samples oT2_Name. Only its blended forward element reads the cube.
         mesh.environment = definition.class_name == "MODELEbB" &&
             mesh.geometry.mode == SurfaceMode::Transparent;
         // Tree surfaces are two-sided by blender contract. A user-controlled
         // shader name must never select a different raster/shader variant.
         mesh.tree_surface = definition.class_name == "D_TREE  ";
-        const bool surface_roles = metadata.normal || metadata.bump_mode >= 2 ||
+        // CBlender_Tree's high quality element samples s_detail. MODEL does
+        // not, even when the same base DDS carries detail metadata.
+        mesh.detail = mesh.tree_surface && metadata.diffuse && !metadata.texture.empty() &&
+            metadata.texture != "$null";
+        if (mesh.detail && mesh.environment)
+        {
+            error = "OGF shader='" + mesh.geometry.shader +
+                "': diffuse detail with environment cube has no Vulkan pipeline";
+            return false;
+        }
+        const bool surface_roles = mesh.detail || metadata.normal || metadata.bump_mode >= 2 ||
             !metadata.external_normal_texture.empty() || metadata.material != 1 ||
             metadata.material_weight != 0.f;
         mesh.surface = surface_roles;
@@ -68,8 +116,13 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
             ((metadata.bump_mode >= 2 ? BumpRole | BumpAuxRole | GlossRole : 0u) |
                 (metadata.normal || !metadata.external_normal_texture.empty() ? NormalRole : 0u)) : 0u;
         if (!build_render_pass_graph({RenderConsumer::Model, mesh.geometry.mode, false,
-                animated, mesh.environment, mesh.tree_surface, mesh.geometry.skin_weights, 1, roles},
-                mesh.pass_graph, error)) return false;
+                animated, mesh.environment, mesh.tree_surface, mesh.geometry.skin_weights, 1, roles,
+                mesh.detail, mesh.screen_blend, false, definition.object_lod},
+                mesh.pass_graph, error))
+        {
+            error = "OGF shader='" + mesh.geometry.shader + "' texture='" + texture + "': " + error;
+            return false;
+        }
         const auto& node = mesh.pass_graph.passes[0];
         const std::string& vertex = node.vertex;
         const std::string& fragment = node.fragment;
@@ -78,6 +131,21 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
             error = "OGF type=" + std::to_string(mesh.geometry.type) + " shader pair: " + error;
             return false;
         }
+        if (mesh.screen_blend >= 0)
+        {
+            RenderPassGraph hud_graph;
+            if (!build_render_pass_graph({RenderConsumer::Model, mesh.geometry.mode, true,
+                    animated, false, false, mesh.geometry.skin_weights, 1, 0, false,
+                    mesh.screen_blend}, hud_graph, error))
+                return false;
+            const auto& hud_node = hud_graph.passes[0];
+            if (!pass.request_game_pipeline(hud_node.vertex, hud_node.fragment,
+                    SurfaceMode::Opaque, true, animated, error))
+            {
+                error = "OGF HUD shader pair: " + error;
+                return false;
+            }
+        }
         mesh.detail_scale = metadata.scale;
         bool surface_ready = false;
         if (mesh.surface)
@@ -85,6 +153,7 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
             std::array<std::string, 20> names;
             names.fill(texture);
             if (mesh.environment) names[2] = definition.environment_texture;
+            if (mesh.detail) names[2] = metadata.texture;
             if (metadata.bump_mode >= 2)
             { names[7] = metadata.bump_texture; names[8] = metadata.bump_texture + "#"; }
             if (!metadata.external_normal_texture.empty()) names[15] = metadata.external_normal_texture;
@@ -104,13 +173,15 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
                 names[10] = names[9] + "#";
                 surface.detail_normal = metadata.diffuse ? 2.f : 1.f;
             }
-            surface_ready = textures.surface_material(names, surface, pass, mesh.material, error);
+            surface_ready = textures.surface_material(names, surface, pass, mesh.material, error,
+                mesh.environment,
+                definition.class_name == "S_SET   " && definition.pass.clamp);
         }
         if (!(mesh.surface ? surface_ready : mesh.environment ? textures.environment_material(texture, {},
                 definition.environment_texture, true, pass, mesh.material, error) :
                 textures.material(texture, pass, mesh.material, error,
                     (definition.class_name == "S_SET   " || definition.class_name == "PARTICLE") &&
-                    !(definition.screen_flags & 1u))) ||
+                    definition.pass.clamp)) ||
             !upload_buffer(device, queue, pool, memory, upload, mesh.geometry.indices.data(), mesh.geometry.indices.size() * sizeof(uint32_t),
                            VK_BUFFER_USAGE_INDEX_BUFFER_BIT, mesh.indices, pending_, error))
             return false;
@@ -229,6 +300,8 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
         error = "Vulkan model has no acquired frame";
         return false;
     }
+    const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y,
+        Device.vCameraPosition.z, 1.f};
     for (size_t index = 0; index < meshes_.size(); ++index)
     {
         auto& base = meshes_[index];
@@ -287,15 +360,22 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
             if (!pose_buffer.write(0, pose, pose_bytes, error)) return false;
             RenderPassGraph hud_graph;
             if (hud && !build_render_pass_graph({RenderConsumer::Model, mesh.geometry.mode, true,
-                    true, mesh.environment, mesh.tree_surface, mesh.geometry.skin_weights},
-                    hud_graph, error)) return false;
+                    true, mesh.environment, mesh.tree_surface, mesh.geometry.skin_weights,
+                    1, 0, false, mesh.screen_blend},
+                    hud_graph, error))
+            {
+                error = "OGF HUD shader='" + mesh.geometry.shader + "': " + error;
+                return false;
+            }
             const auto& node = hud ? hud_graph.passes[0] : mesh.pass_graph.passes[0];
             const std::string& vertex_name = node.vertex;
             const char* fragment_name = node.fragment.c_str();
             if (!pass.record_skinned(frame, mesh.skinned_vertices.handle(), mesh.indices.handle(),
                     window.index_count, mvp, mesh.material, descriptor,
                     hud ? SurfaceMode::Opaque : mesh.geometry.mode, hud, window.offset,
-                    vertex_name.c_str(), fragment_name, float(mesh.alpha_ref) / 255.f, normal_rows))
+                    vertex_name.c_str(), fragment_name, float(mesh.alpha_ref) / 255.f,
+                    normal_rows, mesh.detail_scale, mesh.environment ? camera : nullptr,
+                    &mesh.matrices))
             {
                 error = "Vulkan skeletal shader pair or render pass is unavailable: " +
                     vertex_name + " / " + fragment_name;
@@ -307,7 +387,12 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
         {
             RenderPassGraph hud_graph;
             if (!build_render_pass_graph({RenderConsumer::Model, mesh.geometry.mode, true,
-                    false, mesh.environment, mesh.tree_surface}, hud_graph, error)) return false;
+                    false, mesh.environment, mesh.tree_surface, 0, 1, 0, false,
+                    mesh.screen_blend}, hud_graph, error))
+            {
+                error = "OGF HUD shader='" + mesh.geometry.shader + "': " + error;
+                return false;
+            }
             BufferResource* vertex_buffer = &mesh.vertices[0];
             if (skinned)
             {
@@ -321,7 +406,7 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
                     window.index_count, mvp, mesh.material, window.offset,
                     hud_graph.passes[0].vertex.empty() ? nullptr : hud_graph.passes[0].vertex.c_str(),
                     hud_graph.passes[0].fragment.empty() ? nullptr : hud_graph.passes[0].fragment.c_str(),
-                    0.f, normal_rows))
+                    float(mesh.alpha_ref) / 255.f, normal_rows, 0, &mesh.matrices))
             {
                 if (error.empty()) error = "Vulkan HUD model geometry recording failed";
                 return false;
@@ -348,10 +433,12 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
         }
         if (!(transparent ? pass.record_transparent(frame, vertex_buffer->handle(), mesh.indices.handle(), window.index_count, mvp,
                                 mesh.material, window.offset, named ? vertex : nullptr, named ? fragment : nullptr,
-                                nullptr, 0.f, normal_rows) :
+                                nullptr, float(mesh.alpha_ref) / 255.f, normal_rows, mesh.detail_scale,
+                                0, &mesh.matrices) :
                             pass.record_geometry(frame, vertex_buffer->handle(), mesh.indices.handle(), window.index_count, mvp, mesh.material,
                                 mesh.geometry.mode, window.offset, named ? vertex : nullptr, named ? fragment : nullptr,
-                                float(mesh.alpha_ref) / 255.f, normal_rows, mesh.detail_scale)))
+                                float(mesh.alpha_ref) / 255.f, normal_rows, mesh.detail_scale,
+                                mesh.environment ? camera : nullptr, nullptr, 0, &mesh.matrices)))
         {
             error = "Vulkan model geometry recording failed";
             return false;

@@ -1,5 +1,8 @@
+#include "xrEngine/stdafx.h"
 #include "DeferredPass.h"
+#include "ShaderMaterialLibrary.h"
 #include "ModelGeometry.h"
+#include "xrEngine/device.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
 #endif
@@ -21,7 +24,8 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout,
     const char* label, bool shadow = false, bool additive = false,
     bool alpha_additive = false, bool multiply = false, bool multiply_2x = false,
     bool particle_set = false, bool water_depth_write = false, bool wallmark = false,
-    bool legacy_multiply = false)
+    bool legacy_multiply = false, bool replace_no_depth = false,
+    bool hud_set_no_depth_write = false)
 {
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -71,7 +75,8 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout,
     // against one another without occluding the HUD with world geometry.
     depth.depthTestEnable = (gbuffer || hud || transparent || shadow) &&
         (!additive && !alpha_additive || transparent || hud) ? VK_TRUE : VK_FALSE;
-    depth.depthWriteEnable = !legacy_multiply && ((gbuffer && !transparent) || hud || shadow || particle_set ||
+    depth.depthWriteEnable = !legacy_multiply && ((gbuffer && !transparent) ||
+        (hud && !hud_set_no_depth_write) || shadow || particle_set ||
         water_depth_write) ? VK_TRUE : VK_FALSE;
     // Decal polygons lie on top of the level surface. Strict LESS rejects
     // coplanar pixels and makes papers/wallmarks blink as the view moves.
@@ -108,7 +113,7 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout,
             attachment.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
             attachment.dstColorBlendFactor = multiply_2x ? VK_BLEND_FACTOR_SRC_COLOR : VK_BLEND_FACTOR_ZERO;
         }
-        if (particle_set) attachment.blendEnable = VK_FALSE;
+        if (particle_set || replace_no_depth) attachment.blendEnable = VK_FALSE;
     }
     if (legacy_multiply)
     {
@@ -385,10 +390,9 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         VK_STEP("vkCreateDescriptorPool(deferred)", vk_.create_descriptor_pool(device, &pool, nullptr, &pool_));
     }
     {
-        // Cutout fragment shaders read a per-material alpha threshold after
-        // the camera matrix. Vulkan guarantees at least 128 push-constant bytes.
+        // Material UV transforms occupy bytes 128..239 in the fragment stage.
         const VkPushConstantRange camera{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-            0, sizeof(float) * 32};
+            0, sizeof(float) * 60};
         const VkPushConstantRange light{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(DeferredLight)};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layout.pushConstantRangeCount = 1;
@@ -659,25 +663,49 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
     }
     VkPipeline pipeline{};
     const bool transparent = mode == SurfaceMode::Transparent;
-    const bool particle_additive = fragment_name.find("particle_") != std::string::npos &&
+    const bool particle_additive = (fragment_name.find("particle_") != std::string::npos ||
+        fragment_name.find("world_set_") != std::string::npos ||
+        fragment_name.find("model_set_") != std::string::npos) &&
         fragment_name.find("_additive.ps") != std::string::npos;
     const bool particle_alpha_add = fragment_name.find("particle_") != std::string::npos &&
         fragment_name.find("_alpha_add.ps") != std::string::npos;
-    const bool glow_alpha_add = fragment_name == "vk\\glow_alpha_add.ps";
-    const bool particle_multiply = fragment_name.find("particle_") != std::string::npos &&
+    const bool glow_alpha_add = fragment_name == "vk\\glow_alpha_add.ps" ||
+        fragment_name == "vk\\model_set_alpha_add.ps" ||
+        fragment_name == "vk\\hud_model_set_alpha_add.ps";
+    const bool particle_multiply = (fragment_name.find("particle_") != std::string::npos ||
+        fragment_name.find("world_set_") != std::string::npos ||
+        fragment_name.find("model_set_") != std::string::npos) &&
         fragment_name.find("_multiply.ps") != std::string::npos;
-    const bool particle_multiply_2x = fragment_name.find("particle_") != std::string::npos &&
+    const bool particle_multiply_2x = (fragment_name.find("particle_") != std::string::npos ||
+        fragment_name.find("world_set_") != std::string::npos ||
+        fragment_name.find("model_set_") != std::string::npos) &&
         fragment_name.find("_multiply_2x.ps") != std::string::npos;
-    const bool wallmark_multiply_2x = fragment_name == "vk\\wallmark_multiply_2x.ps";
+    const bool wallmark_multiply_2x = fragment_name == "vk\\wallmark_multiply_2x.ps" ||
+        fragment_name == "vk\\model_set_wallmark_multiply_2x.ps" ||
+        fragment_name == "vk\\hud_model_set_wallmark_multiply_2x.ps";
     const bool particle_set = fragment_name.find("particle_") != std::string::npos &&
         fragment_name.find("_set.ps") != std::string::npos;
+    const bool world_set_depth_write = fragment_name == "vk\\world_set_set.ps" ||
+        fragment_name == "vk\\level_priority_opaque.ps" ||
+        fragment_name == "vk\\model_set_set.ps" ||
+        fragment_name == "vk\\hud_model_set_set.ps";
+    const bool world_set_replace = fragment_name == "vk\\world_set_set_2r.ps" ||
+        fragment_name == "vk\\level_priority_opaque.ps" ||
+        fragment_name == "vk\\model_set_set_2r.ps" ||
+        fragment_name == "vk\\hud_model_set_set_2r.ps";
+    const bool hud_set_no_depth_write = hud &&
+        ((fragment_name.find("vk\\hud_model_set_") == 0 && !world_set_depth_write) ||
+         (fragment_name.find("vk\\hud_particle_screen_") == 0 &&
+          fragment_name != "vk\\hud_particle_screen_set.ps"));
     const bool legacy_multiply = fragment_name == "vk\\level_laemb_multiply.ps";
     if (!make_pipeline(device_, transparent || hud ? light_pass_ : geometry_pass_,
             skinned ? skinned_layout_ : geometry_layout_, vertex, fragment, true,
             !transparent && !hud, transparent, hud, skinned, vk_, pipeline, error,
             "game shader pair", false, particle_additive, particle_alpha_add || glow_alpha_add,
-            particle_multiply, particle_multiply_2x || wallmark_multiply_2x, particle_set,
-            false, wallmark_multiply_2x, legacy_multiply))
+            particle_multiply, particle_multiply_2x || wallmark_multiply_2x,
+            particle_set || world_set_depth_write,
+            false, wallmark_multiply_2x, legacy_multiply, world_set_replace,
+            hud_set_no_depth_write))
     {
         error += ": " + vertex_name + " / " + fragment_name;
         return false;
@@ -723,11 +751,34 @@ void DeferredPass::release_pose_descriptor(VkDescriptorSet& set)
     set = VK_NULL_HANDLE;
 }
 
+void DeferredPass::push_texture_matrices(const FrameRecordingContext& frame,
+    VkPipelineLayout layout, const TextureMatrixSet* matrices) const
+{
+    // Seven float4 rows: base UV, detail UV, environment UV/direction.
+    float rows[28]{};
+    rows[0] = rows[5] = rows[8] = rows[13] = rows[16] = rows[21] = rows[26] = 1.f;
+    if (matrices)
+        for (size_t slot = 0; slot < 3; ++slot)
+        {
+            if (!matrices->enabled[slot]) continue;
+            const auto result = matrices->values[slot].evaluate(Device.fTimeGlobal,
+                reinterpret_cast<const float*>(&Device.mView));
+            const size_t first = slot == 0 ? 0 : slot == 1 ? 2 : 4;
+            for (size_t row = 0; row < (slot == 2 ? 3u : 2u); ++row)
+                std::copy(result[row].begin(), result[row].end(), rows + (first + row) * 4);
+            if (slot == 2 && matrices->values[slot].mode == 2)
+                rows[27] = 1.f; // sphere reflection uses the world normal
+        }
+    vk_.cmd_push_constants(frame.command_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+        128, sizeof(rows), rows);
+}
+
 bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices,
     uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material_set,
     VkDescriptorSet pose_set, SurfaceMode mode, bool hud, uint32_t first_index,
     const char* vertex_name, const char* fragment_name, float alpha_ref,
-    const float* normal_rows) const
+    const float* normal_rows, float detail_scale, const float* environment_camera,
+    const TextureMatrixSet* matrices) const
 {
     const auto* pair = game_pipeline(vertex_name, fragment_name);
     if (!pair || !pair->skinned || pair->mode != mode || pair->hud != hud ||
@@ -748,11 +799,29 @@ bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer v
     if (normal_rows)
         vk_.cmd_push_constants(frame.command_buffer, skinned_layout_, VK_SHADER_STAGE_VERTEX_BIT,
             80, sizeof(float) * 12, normal_rows);
-    push_surface(frame, skinned_layout_, material_set);
-    const float unit_scale = 1.f;
-    vk_.cmd_push_constants(frame.command_buffer, skinned_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
-        68, sizeof(unit_scale), &unit_scale);
-    if (mode == SurfaceMode::AlphaTest)
+    const bool opaque_environment = mode == SurfaceMode::Opaque && fragment_name &&
+        std::strstr(fragment_name, "skinned_environment_opaque.ps");
+    push_surface(frame, skinned_layout_, material_set, opaque_environment ? 96 : 80);
+    if (opaque_environment)
+    {
+        const float origin[4]{};
+        vk_.cmd_push_constants(frame.command_buffer, skinned_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
+            64, sizeof(origin), environment_camera ? environment_camera : origin);
+    }
+    else
+        vk_.cmd_push_constants(frame.command_buffer, skinned_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
+            68, sizeof(detail_scale), &detail_scale);
+    if (mode == SurfaceMode::AlphaTest || (fragment_name &&
+            (std::strstr(fragment_name, "world_set_blended.ps") ||
+             std::strstr(fragment_name, "model_set_blended.ps") ||
+             std::strstr(fragment_name, "world_set_set_2r.ps") ||
+             std::strstr(fragment_name, "model_set_set_2r.ps") ||
+             std::strstr(fragment_name, "world_set_blend_2r.ps") ||
+             std::strstr(fragment_name, "model_set_blend_2r.ps") ||
+             std::strstr(fragment_name, "world_set_blend_4r.ps") ||
+             std::strstr(fragment_name, "model_set_blend_4r.ps") ||
+             std::strstr(fragment_name, "model_set_alpha_add.ps") ||
+             std::strstr(fragment_name, "glow_alpha_add.ps"))))
         vk_.cmd_push_constants(frame.command_buffer, skinned_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
             sizeof(mvp), sizeof(alpha_ref), &alpha_ref);
     if (mode == SurfaceMode::Transparent && !hud)
@@ -761,6 +830,7 @@ bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer v
         vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
             skinned_layout_, 2, 1, &forward_sets_[frame.image_index], 0, nullptr);
     }
+    push_texture_matrices(frame, skinned_layout_, matrices);
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, 0, 0);
     ++draw_calls_; triangles_ += index_count / 3;
     return true;
@@ -1035,7 +1105,8 @@ bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer 
     VkBuffer indices, uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material_set,
     SurfaceMode mode, uint32_t first_index, const char* vertex_name, const char* fragment_name,
     float alpha_ref, const float* normal_rows, float terrain_scale,
-    const float* environment_camera, const float* environment_factor) const
+    const float* environment_camera, const float* environment_factor, int32_t vertex_base,
+    const TextureMatrixSet* matrices) const
 {
     if (mode == SurfaceMode::Transparent) return false;
     VkPipeline pipeline = mode == SurfaceMode::AlphaTest ? alpha_test_ : geometry_;
@@ -1062,6 +1133,7 @@ bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer 
             80, sizeof(float) * 12, normal_rows);
     const bool environment_variant = fragment_name &&
         (std::strstr(fragment_name, "level_environment.ps") ||
+            std::strstr(fragment_name, "object_environment_opaque.ps") ||
             std::strstr(fragment_name, "level_laemb_base.ps"));
     push_surface(frame, geometry_layout_, material_set, environment_variant ? 96 : 80);
     if (mode == SurfaceMode::AlphaTest)
@@ -1071,6 +1143,7 @@ bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer 
         vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
             sizeof(mvp) + sizeof(alpha_ref), sizeof(terrain_scale), &terrain_scale);
     if (fragment_name && (std::strstr(fragment_name, "level_environment.ps") ||
+            std::strstr(fragment_name, "object_environment_opaque.ps") ||
             std::strstr(fragment_name, "level_laemb_base.ps")))
     {
         const float zero_camera[4]{};
@@ -1080,14 +1153,15 @@ bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer 
             vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
                 80, sizeof(float) * 4, environment_factor);
     }
-    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, 0, 0);
+    push_texture_matrices(frame, geometry_layout_, matrices);
+    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     ++draw_calls_; triangles_ += index_count / 3;
     return true;
 }
 
 bool DeferredPass::record_sun_shadow(const FrameRecordingContext& frame, VkBuffer vertices,
     VkBuffer indices, uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material,
-    bool alpha_test, uint32_t first_index, float alpha_ref) const
+    bool alpha_test, uint32_t first_index, float alpha_ref, int32_t vertex_base) const
 {
     const VkPipeline pipeline = alpha_test ? shadow_cutout_ : shadow_opaque_;
     if (!pipeline || !frame.command_buffer ||
@@ -1105,7 +1179,7 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext& frame, VkBuffe
     if (alpha_test)
         vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
             sizeof(mvp), sizeof(alpha_ref), &alpha_ref);
-    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, 0, 0);
+    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     ++draw_calls_; triangles_ += index_count / 3;
     return true;
 }
@@ -1113,7 +1187,8 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext& frame, VkBuffe
 bool DeferredPass::record_transparent(const FrameRecordingContext& frame, VkBuffer vertices,
     VkBuffer indices, uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material_set,
     uint32_t first_index, const char* vertex_name, const char* fragment_name,
-    const char** failure, float alpha_ref, const float* normal_rows, float detail_scale) const
+    const char** failure, float alpha_ref, const float* normal_rows, float detail_scale,
+    int32_t vertex_base, const TextureMatrixSet* matrices) const
 {
     const auto reject = [failure](const char* reason)
     {
@@ -1154,23 +1229,31 @@ bool DeferredPass::record_transparent(const FrameRecordingContext& frame, VkBuff
         vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_VERTEX_BIT,
             80, sizeof(float) * 12, normal_rows);
     push_surface(frame, geometry_layout_, material_set);
-    const float unit_detail_scale = 1.f;
     vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
-        68, sizeof(unit_detail_scale), &unit_detail_scale);
-    if (fragment_name && std::strstr(fragment_name, "particle_") &&
-        std::strstr(fragment_name, "_set.ps"))
+        68, sizeof(detail_scale), &detail_scale);
+    if (fragment_name && ((std::strstr(fragment_name, "particle_") &&
+            std::strstr(fragment_name, "_set.ps") &&
+            !std::strstr(fragment_name, "particle_screen_set.ps")) ||
+            std::strstr(fragment_name, "world_set_blended.ps") ||
+            std::strstr(fragment_name, "model_set_blended.ps") ||
+            std::strstr(fragment_name, "world_set_set_2r.ps") ||
+            std::strstr(fragment_name, "model_set_set_2r.ps") ||
+            std::strstr(fragment_name, "world_set_blend_2r.ps") ||
+            std::strstr(fragment_name, "model_set_blend_2r.ps") ||
+            std::strstr(fragment_name, "world_set_blend_4r.ps") ||
+            std::strstr(fragment_name, "model_set_blend_4r.ps") ||
+            std::strstr(fragment_name, "model_set_alpha_add.ps") ||
+            std::strstr(fragment_name, "level_fog.ps") ||
+            std::strstr(fragment_name, "glow_alpha_add.ps")))
         vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
             sizeof(mvp), sizeof(alpha_ref), &alpha_ref);
-    if (fragment_name && (std::strstr(fragment_name, "level_detail_blended.ps") ||
-            std::strstr(fragment_name, "level_detail_unlit_blended.ps")))
-        vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
-            sizeof(mvp) + sizeof(alpha_ref), sizeof(detail_scale), &detail_scale);
     if (vertex_name || fragment_name)
     {
         vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
             geometry_layout_, 1, 1, &forward_sets_[frame.image_index], 0, nullptr);
     }
-    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, 0, 0);
+    push_texture_matrices(frame, geometry_layout_, matrices);
+    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     ++draw_calls_; triangles_ += index_count / 3;
     return true;
 }
@@ -1178,7 +1261,7 @@ bool DeferredPass::record_transparent(const FrameRecordingContext& frame, VkBuff
 bool DeferredPass::record_hud(const FrameRecordingContext& frame, VkBuffer vertices,
     VkBuffer indices, uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material_set,
     uint32_t first_index, const char* vertex_name, const char* fragment_name, float alpha_ref,
-    const float* normal_rows) const
+    const float* normal_rows, int32_t vertex_base, const TextureMatrixSet* matrices) const
 {
     VkPipeline pipeline = hud_;
     if (vertex_name || fragment_name)
@@ -1202,11 +1285,22 @@ bool DeferredPass::record_hud(const FrameRecordingContext& frame, VkBuffer verti
     if (normal_rows)
         vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_VERTEX_BIT,
             80, sizeof(float) * 12, normal_rows);
-    if (fragment_name && std::strstr(fragment_name, "particle_") &&
-        std::strstr(fragment_name, "_set.ps"))
+    if (fragment_name && ((std::strstr(fragment_name, "particle_") &&
+            std::strstr(fragment_name, "_set.ps") &&
+            !std::strstr(fragment_name, "particle_screen_set.ps")) ||
+            std::strstr(fragment_name, "model_set_blended.ps") ||
+            std::strstr(fragment_name, "model_set_set_2r.ps") ||
+            std::strstr(fragment_name, "model_set_blend_2r.ps") ||
+            std::strstr(fragment_name, "model_set_blend_4r.ps") ||
+            std::strstr(fragment_name, "model_set_alpha_add.ps") ||
+            std::strstr(fragment_name, "world_set_blended.ps") ||
+            std::strstr(fragment_name, "glow_alpha_add.ps") ||
+            std::strstr(fragment_name, "hud_particle_screen_blended.ps") ||
+            std::strstr(fragment_name, "hud_particle_screen_alpha_add.ps")))
         vk_.cmd_push_constants(frame.command_buffer, geometry_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
             sizeof(mvp), sizeof(alpha_ref), &alpha_ref);
-    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, 0, 0);
+    push_texture_matrices(frame, geometry_layout_, matrices);
+    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     ++draw_calls_; triangles_ += index_count / 3;
     return true;
 }
@@ -1252,7 +1346,8 @@ bool DeferredPass::record_local_light(const FrameRecordingContext& frame,
 
 bool DeferredPass::record_water(const FrameRecordingContext& frame, VkBuffer vertices,
     VkBuffer indices, uint32_t index_count, const float (&mvp)[16],
-    VkDescriptorSet material, uint32_t first_index, float time, float opacity) const
+    VkDescriptorSet material, uint32_t first_index, float time, float opacity,
+    int32_t vertex_base) const
 {
     if (!water_pipeline_ || !lighting_compatible(frame) || !frame.command_buffer ||
         frame.image_index >= water_sets_.size() || !water_sets_[frame.image_index] ||
@@ -1271,7 +1366,7 @@ bool DeferredPass::record_water(const FrameRecordingContext& frame, VkBuffer ver
     const float params[]{time, 1.f / frame.extent.width, 1.f / frame.extent.height, opacity};
     vk_.cmd_push_constants(frame.command_buffer, water_layout_, VK_SHADER_STAGE_FRAGMENT_BIT,
         sizeof(mvp), sizeof(params), params);
-    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, 0, 0);
+    vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
     ++draw_calls_; triangles_ += index_count / 3;
     return true;
 }

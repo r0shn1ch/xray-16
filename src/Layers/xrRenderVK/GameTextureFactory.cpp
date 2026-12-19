@@ -428,20 +428,24 @@ void GameTextureFactory::release_terrain_material(VkDescriptorSet set, DeferredP
 
 bool GameTextureFactory::surface_material(const std::array<std::string, 20>& names,
     const SurfaceParameters& parameters, DeferredPass& pass,
-    VkDescriptorSet& result, std::string& error)
+    VkDescriptorSet& result, std::string& error, bool cube_environment, bool clamp)
 {
     result = VK_NULL_HANDLE;
     TerrainMaterial item;
     item.count = names.size();
+    item.clamp = clamp;
     std::string key = "surface";
     key.push_back('\0');
+    key.push_back(clamp ? '\1' : '\0');
     for (size_t i = 0; i < names.size(); ++i)
     {
         const std::string name = trim_texture_name(names[i].empty() ? names[0] : names[i]);
         if (!load(name, item.assets[i], error))
         { error = "surface slot " + std::to_string(i) + " ('" + name + "'): " + error; return false; }
-        if (item.assets[i]->cube && i != 2)
-        { error = "surface slot " + std::to_string(i) + " requires 2D DDS: " + name; return false; }
+        if (item.assets[i]->cube != (i == 2 && cube_environment))
+        { error = "surface slot " + std::to_string(i) +
+            (i == 2 && cube_environment ? " requires cube DDS: " : " requires 2D DDS: ") + name;
+          return false; }
         const auto it = std::find_if(assets_.begin(), assets_.end(),
             [asset = item.assets[i]](const auto& entry) { return &entry.second == asset; });
         R_ASSERT(it != assets_.end());
@@ -458,8 +462,9 @@ bool GameTextureFactory::surface_material(const std::array<std::string, 20>& nam
         std::array<VkImageView, 13> extra{};
         for (size_t i = 0; i < first.size(); ++i) first[i] = item.assets[i]->texture.view;
         for (size_t i = 0; i < extra.size(); ++i) extra[i] = item.assets[i + 7]->texture.view;
-        if (!pass.terrain_material(first, sampler_, item.set, error)) return false;
-        pass.update_surface_textures(item.set, extra, sampler_);
+        const VkSampler material_sampler = clamp ? ui_sampler_ : sampler_;
+        if (!pass.terrain_material(first, material_sampler, item.set, error)) return false;
+        pass.update_surface_textures(item.set, extra, material_sampler);
         pass.set_surface_parameters(item.set, parameters);
         item.pass = &pass;
         for (size_t i = 0; i < item.count; ++i)
@@ -502,6 +507,46 @@ float GameTextureFactory::terrain_detail_scale(const std::string& diffuse) const
     }
     FS.r_close(reader);
     return scale;
+}
+
+bool GameTextureFactory::height_field(const std::string& bump_aux,
+    const HeightField*& result, std::string& error)
+{
+    result = nullptr;
+    string_path path;
+    if (!FS.exist(path, "$level$", bump_aux.c_str(), ".dds") &&
+        !FS.exist(path, "$game_textures$", bump_aux.c_str(), ".dds"))
+    { error = "HM auxiliary DDS not found: " + bump_aux; return false; }
+    const auto cached = height_fields_.find(path);
+    if (cached != height_fields_.end())
+    { result = &cached->second; error.clear(); return true; }
+    IReader* reader = FS.r_open(path);
+    if (!reader) { error = "HM auxiliary DDS cannot be opened: " + bump_aux; return false; }
+    DdsTexture decoded;
+    const bool valid = decode_dds(reader->pointer(), reader->length(), false, decoded, error);
+    FS.r_close(reader);
+    if (!valid) { error = "HM auxiliary DDS '" + bump_aux + "': " + error; return false; }
+    if (decoded.cube || decoded.extent.width > 4096 || decoded.extent.height > 4096 ||
+        decoded.copies.empty() ||
+        (decoded.format != VK_FORMAT_R8G8B8A8_UNORM &&
+         decoded.format != VK_FORMAT_R8G8B8A8_SRGB &&
+         decoded.format != VK_FORMAT_B8G8R8A8_UNORM &&
+         decoded.format != VK_FORMAT_B8G8R8A8_SRGB))
+    { error = "HM auxiliary DDS requires a 2D RGBA height channel"; return false; }
+    const size_t pixels = size_t(decoded.extent.width) * decoded.extent.height;
+    const size_t offset = size_t(decoded.copies.front().bufferOffset);
+    if (pixels > (decoded.pixels.size() - std::min(decoded.pixels.size(), offset)) / 4)
+    { error = "HM auxiliary DDS base mip is truncated"; return false; }
+    HeightField field;
+    field.width = decoded.extent.width; field.height = decoded.extent.height;
+    field.values.resize(pixels);
+    const size_t blue = decoded.format == VK_FORMAT_B8G8R8A8_UNORM ||
+        decoded.format == VK_FORMAT_B8G8R8A8_SRGB ? 0 : 2;
+    for (size_t i = 0; i < pixels; ++i)
+        field.values[i] = decoded.pixels[offset + i * 4 + blue];
+    result = &height_fields_.emplace(path, std::move(field)).first->second;
+    error.clear();
+    return true;
 }
 
 bool GameTextureFactory::texture_detail_metadata(const std::string& diffuse,
@@ -568,8 +613,12 @@ bool GameTextureFactory::decode_detail_metadata(const uint8_t* params, size_t pa
         if (!std::isfinite(detail.scale) || detail.scale <= 0.f)
         { error = "THM_CHUNK_DETAIL_EXT has invalid scale"; return false; }
     }
-    if ((detail.diffuse || detail.normal) && detail.texture.empty())
-    { error = "detail flags require THM_CHUNK_DETAIL_EXT / texture name"; return false; }
+    // TextureDescrManager creates a detail association only when both the
+    // usage bits and a nonempty detail name are present. Stock THMs can keep
+    // the bits while leaving the name empty (or omitting this older chunk).
+    // Keep decoding the other material channels, but do not request a detail
+    // DDS that the original renderer would never bind.
+    if (detail.texture.empty()) detail.diffuse = detail.normal = false;
     const auto bounded_name = [&error](const uint8_t* bytes, size_t length,
         std::string& out, const char* chunk) -> bool
     {
@@ -611,12 +660,14 @@ bool GameTextureFactory::decode_detail_metadata(const uint8_t* params, size_t pa
 }
 
 bool GameTextureFactory::ui(const std::string& texture_name, ScenePass& pass,
-    VkDescriptorSet& result, std::string& error, VkExtent2D* extent)
+    VkDescriptorSet& result, std::string& error, VkExtent2D* extent, bool clamp)
 {
     result = VK_NULL_HANDLE;
     Asset* asset;
     if (!load(texture_name, asset, error)) return false;
-    if (!asset->ui_set && !pass.create_ui_texture_set(asset->texture.view, ui_sampler_, asset->ui_set, error))
+    VkDescriptorSet& set = clamp ? asset->ui_set : asset->wrap_ui_set;
+    if (!set && !pass.create_ui_texture_set(asset->texture.view,
+            clamp ? ui_sampler_ : sampler_, set, error))
     {
         const auto it = std::find_if(assets_.begin(), assets_.end(),
             [asset](const auto& entry) { return &entry.second == asset; });
@@ -626,15 +677,15 @@ bool GameTextureFactory::ui(const std::string& texture_name, ScenePass& pass,
     R_ASSERT2(!asset->ui_pass || asset->ui_pass == &pass,
         "Vulkan UI descriptor belongs to a different pass");
     asset->ui_pass = &pass;
-    ++asset->ui_refs;
-    result = asset->ui_set;
+    ++(clamp ? asset->ui_refs : asset->wrap_ui_refs);
+    result = set;
     if (extent) *extent = asset->extent;
     error.clear();
     return true;
 }
 
 bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height,
-    ScenePass& pass, VkDescriptorSet& result, std::string& error)
+    ScenePass& pass, VkDescriptorSet& result, std::string& error, bool clamp)
 {
     result = VK_NULL_HANDLE;
     if (!device_ || !rgba || !width || !height || width > 8192 || height > 8192)
@@ -652,7 +703,8 @@ bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t
     Asset asset;
     if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, pixels,
             asset.texture, pending_, states_, error)) return false;
-    if (!pass.create_ui_texture_set(asset.texture.view, ui_sampler_, asset.ui_set, error))
+    if (!pass.create_ui_texture_set(asset.texture.view, clamp ? ui_sampler_ : sampler_,
+            clamp ? asset.ui_set : asset.wrap_ui_set, error))
     {
         R_ASSERT2(wait_for_uploads(device_, pool_, dispatch_, pending_),
             "dynamic UI upload did not finish");
@@ -662,9 +714,9 @@ bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t
     }
     asset.extent = {width, height};
     asset.bytes = size_t(width) * height * 4;
-    asset.ui_refs = 1;
+    (clamp ? asset.ui_refs : asset.wrap_ui_refs) = 1;
     asset.ui_pass = &pass;
-    result = asset.ui_set;
+    result = clamp ? asset.ui_set : asset.wrap_ui_set;
     assets_.emplace("#dynamic-ui-" + std::to_string(++transient_id_), std::move(asset));
     error.clear();
     return true;
@@ -674,7 +726,7 @@ void GameTextureFactory::evict_if_unused(const std::string& name)
 {
     auto it = assets_.find(name);
     if (it == assets_.end() || it->second.material_refs || it->second.clamp_material_refs ||
-        it->second.lightmap_refs || it->second.ui_refs ||
+        it->second.lightmap_refs || it->second.ui_refs || it->second.wrap_ui_refs ||
         it->second.environment_refs)
         return;
     R_ASSERT2(wait_for_uploads(device_, pool_, dispatch_, pending_),
@@ -739,9 +791,10 @@ bool GameTextureFactory::retain_ui(VkDescriptorSet set, ScenePass &pass)
     if (!set)
         return false;
     for (auto &[name, asset] : assets_)
-        if (asset.ui_set == set && asset.ui_refs && asset.ui_pass == &pass)
+        if (((asset.ui_set == set && asset.ui_refs) ||
+                (asset.wrap_ui_set == set && asset.wrap_ui_refs)) && asset.ui_pass == &pass)
         {
-            ++asset.ui_refs;
+            ++(asset.ui_set == set ? asset.ui_refs : asset.wrap_ui_refs);
             return true;
         }
     return false;
@@ -753,14 +806,16 @@ void GameTextureFactory::release_ui(VkDescriptorSet set, ScenePass &pass)
         return;
     for (auto& [name, asset] : assets_)
     {
-        if (asset.ui_set != set) continue;
-        R_ASSERT2(asset.ui_refs && asset.ui_pass == &pass,
+        const bool clamp = asset.ui_set == set;
+        if (!clamp && asset.wrap_ui_set != set) continue;
+        size_t& refs = clamp ? asset.ui_refs : asset.wrap_ui_refs;
+        R_ASSERT2(refs && asset.ui_pass == &pass,
             "Vulkan UI descriptor is not leased by this pass");
-        if (--asset.ui_refs) return;
+        if (--refs) return;
         R_ASSERT2(retirement_idle(device_, wait_idle_),
             "Vulkan device did not become idle before UI texture release");
-        pass.release_ui_texture_set(asset.ui_set);
-        asset.ui_pass = nullptr;
+        pass.release_ui_texture_set(clamp ? asset.ui_set : asset.wrap_ui_set);
+        if (!asset.ui_set && !asset.wrap_ui_set) asset.ui_pass = nullptr;
         evict_if_unused(name);
         return;
     }
@@ -785,6 +840,8 @@ void GameTextureFactory::destroy()
                 asset.material_pass->release_gbuffer(asset.clamp_material_set);
             if (asset.ui_set && asset.ui_pass)
                 asset.ui_pass->release_ui_texture_set(asset.ui_set);
+            if (asset.wrap_ui_set && asset.ui_pass)
+                asset.ui_pass->release_ui_texture_set(asset.wrap_ui_set);
             states_.forget_image(asset.texture.image);
             destroy_texture(device_, dispatch_, asset.texture);
         }
@@ -794,6 +851,7 @@ void GameTextureFactory::destroy()
     assets_.clear();
     lightmapped_.clear();
     terrain_.clear();
+    height_fields_.clear();
     transient_id_ = 0;
     pending_.clear();
     states_ = {};
@@ -819,7 +877,8 @@ void GameTextureFactory::retire_unused()
     for (auto it = assets_.begin(); it != assets_.end();)
     {
         if (it->second.material_refs || it->second.clamp_material_refs ||
-            it->second.lightmap_refs || it->second.ui_refs || it->second.environment_refs)
+            it->second.lightmap_refs || it->second.ui_refs ||
+            it->second.wrap_ui_refs || it->second.environment_refs)
         { ++it; continue; }
         auto name = it->first;
         ++it;
@@ -898,6 +957,8 @@ bool GameTextureFactory::reload_assets(std::string& error,
             asset.material_pass->update_material(asset.clamp_material_set, item.texture.view, ui_sampler_);
         if (asset.ui_set && asset.ui_pass)
             asset.ui_pass->update_ui_texture_set(asset.ui_set, item.texture.view, ui_sampler_);
+        if (asset.wrap_ui_set && asset.ui_pass)
+            asset.ui_pass->update_ui_texture_set(asset.wrap_ui_set, item.texture.view, sampler_);
         states_.forget_image(asset.texture.image);
         destroy_texture(device_, dispatch_, asset.texture);
         asset.texture = item.texture;
@@ -911,12 +972,13 @@ bool GameTextureFactory::reload_assets(std::string& error,
     {
         std::array<VkImageView, 7> views{};
         for (size_t i = 0; i < views.size(); ++i) views[i] = item.assets[i]->texture.view;
-        item.pass->update_terrain_material(item.set, views, sampler_);
+        const VkSampler material_sampler = item.clamp ? ui_sampler_ : sampler_;
+        item.pass->update_terrain_material(item.set, views, material_sampler);
         if (item.count == 20)
         {
             std::array<VkImageView, 13> extra{};
             for (size_t i = 0; i < extra.size(); ++i) extra[i] = item.assets[i + 7]->texture.view;
-            item.pass->update_surface_textures(item.set, extra, sampler_);
+            item.pass->update_surface_textures(item.set, extra, material_sampler);
         }
         else
         {

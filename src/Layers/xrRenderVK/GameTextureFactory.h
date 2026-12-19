@@ -3,6 +3,7 @@
 #include "DeferredPass.h"
 #include "EngineTextureSource.h"
 #include "ShaderMaterialLibrary.h"
+#include "ModelTessellation.h"
 
 #include <unordered_map>
 #include <functional>
@@ -62,11 +63,14 @@ public:
         VkDescriptorSet& result, std::string& error);
     bool surface_material(const std::array<std::string, 20>& names,
         const SurfaceParameters& parameters, DeferredPass& pass,
-        VkDescriptorSet& result, std::string& error);
+        VkDescriptorSet& result, std::string& error, bool cube_environment = false,
+        bool clamp = false);
     void release_terrain_material(VkDescriptorSet set, DeferredPass& pass);
     float terrain_detail_scale(const std::string& diffuse) const;
     bool texture_detail_metadata(const std::string& diffuse, DetailMetadata& detail,
         std::string& error) const;
+    bool height_field(const std::string& bump_aux, const HeightField*& result,
+        std::string& error);
     static bool decode_detail_metadata(const uint8_t* params, size_t params_size,
         const uint8_t* extension, size_t extension_size,
         DetailMetadata& detail, std::string& error)
@@ -78,9 +82,9 @@ public:
         const uint8_t* extension, size_t extension_size,
         DetailMetadata& detail, std::string& error, const MetadataExtras& extras);
     bool ui(const std::string& texture_name, ScenePass& pass,
-        VkDescriptorSet& result, std::string& error, VkExtent2D* extent = nullptr);
+        VkDescriptorSet& result, std::string& error, VkExtent2D* extent = nullptr, bool clamp = true);
     bool ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height,
-        ScenePass& pass, VkDescriptorSet& result, std::string& error);
+        ScenePass& pass, VkDescriptorSet& result, std::string& error, bool clamp = true);
     // Weather textures are leased independently of material/UI descriptor sets.
     // Cubemaps retain their cube image view for sky sampling.
     bool environment(const std::string& name, VkImageView& view, std::string& error);
@@ -108,10 +112,11 @@ public:
         bool screen_pipeline = false, bool level_pipeline = false,
         bool water_pipeline = false, uint32_t* material_flags = nullptr,
         TerrainMaterialTextures* terrain = nullptr,
-        MaterialDefinition* definition = nullptr) const
+        MaterialDefinition* definition = nullptr, bool model_pipeline = false) const
     {
         if (materials_.size()) return materials_.resolve(shader, mode, error, alpha_ref, blend_mode,
-            particle_pipeline, screen_pipeline, level_pipeline, water_pipeline, material_flags, terrain, definition);
+            particle_pipeline, screen_pipeline, level_pipeline, water_pipeline, material_flags, terrain,
+            definition, model_pipeline);
         mode = SurfaceMode::Unresolved;
         error = "shaders.xr material library is not loaded for shader='" + shader +
             "' texture='" + texture + "'";
@@ -120,12 +125,14 @@ public:
     void destroy();
 
 private:
+    std::unordered_map<std::string, HeightField> height_fields_;
     struct Asset
     {
         UploadedTexture texture;
         VkDescriptorSet material_set{};
         VkDescriptorSet clamp_material_set{};
         VkDescriptorSet ui_set{};
+        VkDescriptorSet wrap_ui_set{};
         VkExtent2D extent{};
         bool cube{};
         uint64_t bytes{};
@@ -133,6 +140,7 @@ private:
         size_t clamp_material_refs{};
         size_t lightmap_refs{};
         size_t ui_refs{};
+        size_t wrap_ui_refs{};
         size_t environment_refs{};
         DeferredPass* material_pass{};
         ScenePass* ui_pass{};
@@ -152,6 +160,7 @@ private:
         std::array<Asset*, 20> assets{};
         std::array<std::string, 20> paths{};
         size_t count{7};
+        bool clamp{};
         DeferredPass* pass{};
         size_t refs{};
     };

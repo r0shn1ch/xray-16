@@ -5,6 +5,7 @@
 #include "EngineLevelModels.h"
 #include "GameTextureFactory.h"
 #include "LevelPassGraph.h"
+#include "ResourceIssueCounter.h"
 #include "xrCore/_matrix.h"
 #include <array>
 #include <memory>
@@ -35,7 +36,8 @@ public:
     bool record_visual(size_t index, const FrameRecordingContext& frame,
         const DeferredPass& pass, const float (&mvp)[16],
         GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest, float lod = 1.f,
-        bool cull_static = true) const;
+        bool cull_static = true, bool secondary_only = false,
+        int priority_filter = -1) const;
     bool record_hud_visual(size_t index, const FrameRecordingContext& frame,
         const DeferredPass& pass, const float (&mvp)[16], float lod = 1.f) const;
     size_t model_count() const { return meshes_.size(); }
@@ -43,8 +45,8 @@ public:
     {
         const auto mesh_bytes = [](const Mesh& mesh)
         {
-            uint64_t bytes = mesh.vertices.size() + mesh.indices.size();
-            if (mesh.fast) bytes += mesh.fast->vertices.size() + mesh.fast->indices.size();
+            uint64_t bytes = mesh.vertex_bytes + mesh.index_bytes;
+            if (mesh.fast) bytes += mesh.fast->vertex_bytes + mesh.fast->index_bytes;
             return bytes;
         };
         uint64_t bytes = 0;
@@ -53,6 +55,11 @@ public:
         return bytes;
     }
     size_t visual_count() const { return visuals_.size(); }
+    bool has_secondary_priority(size_t index) const
+    { return index < visual_phases_.size() && (visual_phases_[index] & 4u) != 0; }
+    bool has_transparent_priority(size_t index, uint8_t priority) const
+    { return index < visual_priorities_.size() && priority < 8 &&
+        (visual_priorities_[index] & (1u << priority)) != 0; }
     bool has_water() const { return has_water_; }
     uint64_t revision() const { return revision_; }
     IRenderVisual* get_visual(size_t index) const;
@@ -78,12 +85,19 @@ private:
     struct Mesh
     {
         BufferResource vertices, indices;
+        VkBuffer packed_vertices{}, packed_indices{};
+        uint32_t first_vertex{}, first_index{};
+        uint64_t vertex_bytes{}, index_bytes{};
+        VkBuffer vertex_buffer() const { return packed_vertices ? packed_vertices : vertices.handle(); }
+        VkBuffer index_buffer() const { return packed_indices ? packed_indices : indices.handle(); }
         uint32_t index_count{};
         std::vector<SlideWindow> windows;
         VkDescriptorSet material{};
         uint32_t material_id{};
         std::string shader;
         SurfaceMode mode{SurfaceMode::Opaque};
+        bool secondary_opaque{};
+        uint8_t priority{1};
         int alpha_ref{128};
         bool wallmark_multiply{};
         bool glow_alpha_add{};
@@ -97,6 +111,11 @@ private:
         bool environment_constant{};
         LevelPassGraph pass_graph;
         std::array<WaveForm, 4> constant_waveforms{};
+        TextureMatrixSet matrices;
+        uint8_t tessellation{};
+        std::string bump_texture;
+        uint32_t bump_mode{1};
+        float bump_height{.05f};
         float terrain_scale{1.f};
         bool water{};
         bool glass{};
@@ -108,12 +127,15 @@ private:
         uint32_t index_count{};
     };
     VkDevice device_{};
+    LevelGameProfile profile_{LevelGameProfile::Unknown};
     VkPhysicalDeviceMemoryProperties memory_{};
     VkCommandPool pool_{};
     BufferUploadDispatch upload_{};
     GameTextureFactory* textures_{};
     DeferredPass* pass_{};
     std::vector<PendingBufferUpload> pending_;
+    struct GeometryBatch { BufferResource vertices, indices; };
+    std::vector<GeometryBatch> geometry_batches_;
     std::vector<Mesh> meshes_;
     struct DetailPlacement
     {
@@ -131,7 +153,8 @@ private:
     struct TransparentDetailDraw { uint8_t model; uint32_t first, count; };
     mutable std::array<std::vector<TransparentDetailDraw>, FrameContext::FramesInFlight> transparent_detail_draws_;
     std::vector<LevelVisual> visuals_;
-    std::vector<uint8_t> visual_phases_; // opaque/cutout bit 1, transparent bit 2
+    std::vector<uint8_t> visual_phases_; // opaque bit 1, forward bit 2, secondary opaque bit 4
+    std::vector<uint8_t> visual_priorities_; // ordinary transparent priority bits 1..3
     std::vector<uint32_t> roots_;
     std::vector<LevelSector> sectors_;
     std::vector<LevelPortal> portals_;
@@ -139,6 +162,6 @@ private:
     std::unordered_map<const IRenderVisual*, uint32_t> visual_indices_;
     uint64_t revision_{};
     bool has_water_{};
-    mutable std::unordered_map<std::string, uint64_t> draw_failures_;
+    mutable ResourceIssueCounter draw_failures_;
 };
 }

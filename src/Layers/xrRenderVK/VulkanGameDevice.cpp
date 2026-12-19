@@ -6,6 +6,7 @@
 #include "SceneShaders.h"
 #include "ShaderModule.h"
 #include "PostProcessShaders.h"
+#include "TransparentDrawOrder.h"
 #include "xrEngine/x_ray.h"
 
 #include <algorithm>
@@ -492,21 +493,47 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& frame, vo
         !owner.forward_buffers_[frame.image_index].write(0, &owner.forward_lighting_,
             sizeof(owner.forward_lighting_), owner.model_error_))
     { owner.models_recorded_ = false; return; }
-    struct DrawRef
-    {
-        float distance{};
-        bool model{};
-        size_t index{};
-        bool particle{};
-        bool detail{};
-    };
-    std::vector<DrawRef> draws;
+    // R2 draws secondary priority ordinary geometry after combine and before
+    // the sorted forward list. This pass replaces color and writes depth.
+    if (owner.current_level_)
+        for (const auto& level : owner.level_draws_)
+        {
+            if (level.hud || !owner.current_level_->has_secondary_priority(level.index)) continue;
+            float mvp[16];
+            std::copy(level.mvp.begin(), level.mvp.end(), mvp);
+            if (!owner.current_level_->record_visual(level.index, frame, owner.deferred_,
+                    mvp, GeometryPhase::Transparent, level.lod, level.instance == nullptr, true))
+            {
+                owner.level_recorded_ = false;
+                owner.level_error_ = "Vulkan secondary-priority level visual " +
+                    std::to_string(level.index) + " failed";
+                return;
+            }
+        }
+    std::vector<TransparentDrawRef> draws;
     for (size_t i = 0; i < owner.level_draws_.size(); ++i)
-        if (!owner.level_draws_[i].hud) draws.push_back({owner.level_draws_[i].sort_distance, false, i});
+        if (!owner.level_draws_[i].hud && owner.current_level_)
+            for (uint8_t priority = 1; priority <= 3; ++priority)
+                if (owner.current_level_->has_transparent_priority(owner.level_draws_[i].index, priority))
+                    draws.push_back({owner.level_draws_[i].sort_distance, false, i,
+                        false, false, priority});
     for (size_t i = 0; i < owner.model_draws_.size(); ++i)
         if (!owner.model_draws_[i].hud) draws.push_back({owner.model_draws_[i].sort_distance, true, i});
     for (size_t i = 0; i < owner.particle_draws_.size(); ++i)
-        if (!owner.particle_draws_[i].hud) draws.push_back({owner.particle_draws_[i].sort_distance, false, i, true});
+    {
+        const auto& particle = owner.particle_draws_[i];
+        if (particle.hud) continue;
+        if (particle.visual->getType() == 8)
+            draws.push_back({particle.sort_distance, false, i, true, false,
+                static_cast<VulkanParticleEffect*>(particle.visual)->priority()});
+        else
+        {
+            const auto* group = static_cast<VulkanParticleGroup*>(particle.visual);
+            for (uint8_t priority = 1; priority <= 3; ++priority)
+                if (group->has_priority(priority))
+                    draws.push_back({particle.sort_distance, false, i, true, false, priority});
+        }
+    }
     if (owner.current_level_)
     {
         float mvp[16];
@@ -521,11 +548,8 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& frame, vo
         for (size_t i = 0; i < detail_distances.size(); ++i)
             draws.push_back({detail_distances[i], false, i, false, true});
     }
-    std::stable_sort(draws.begin(), draws.end(), [](const DrawRef& left, const DrawRef& right)
-    {
-        return left.distance > right.distance;
-    });
-    for (const DrawRef& draw : draws)
+    sort_transparent_draws(draws);
+    for (const TransparentDrawRef& draw : draws)
     {
         float mvp[16];
         if (draw.detail)
@@ -547,7 +571,8 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& frame, vo
                 static_cast<VulkanParticleEffect*>(particle.visual)->record(frame, owner.deferred_, mvp,
                     particle.right, particle.up, false, owner.model_error_) :
                 static_cast<VulkanParticleGroup*>(particle.visual)->record(frame, owner.deferred_, mvp,
-                    particle.right, particle.up, false, owner.model_error_);
+                    particle.right, particle.up, false, owner.model_error_,
+                    GeometryPhase::Transparent, draw.priority);
             if (!ok) { owner.models_recorded_ = false; return; }
         }
         else if (draw.model)
@@ -572,7 +597,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& frame, vo
             std::copy(level.mvp.begin(), level.mvp.end(), mvp);
             if (!owner.current_level_->record_visual(level.index, frame,
                     owner.deferred_, mvp, GeometryPhase::Transparent, level.lod,
-                    level.instance == nullptr))
+                    level.instance == nullptr, false, draw.priority))
             {
                 owner.level_recorded_ = false;
                 owner.level_error_ = "Vulkan transparent level visual " +
@@ -701,6 +726,20 @@ void VulkanGameDevice::record_models(const FrameRecordingContext& frame, void* u
             owner.models_recorded_ = false;
             return;
         }
+    }
+    // R2's PARTICLE SET is a cutout G-buffer draw. Particle groups can mix
+    // this mode with forward effects; each child filters itself by phase.
+    for (auto& particle : owner.particle_draws_)
+    {
+        if (particle.hud) continue;
+        float mvp[16];
+        std::copy(particle.mvp.begin(), particle.mvp.end(), mvp);
+        const bool ok = particle.visual->getType() == 8 ?
+            static_cast<VulkanParticleEffect*>(particle.visual)->record(frame, owner.deferred_, mvp,
+                particle.right, particle.up, false, owner.model_error_, GeometryPhase::OpaqueAndAlphaTest) :
+            static_cast<VulkanParticleGroup*>(particle.visual)->record(frame, owner.deferred_, mvp,
+                particle.right, particle.up, false, owner.model_error_, GeometryPhase::OpaqueAndAlphaTest);
+        if (!ok) { owner.models_recorded_ = false; return; }
     }
 }
 

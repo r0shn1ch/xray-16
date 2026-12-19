@@ -2,6 +2,7 @@
 
 import struct
 import sys
+import json
 from pathlib import Path
 
 
@@ -40,7 +41,7 @@ def reflect(path):
     slots = {name: (sets.get(identifier), bindings.get(identifier))
              for identifier, name in names.items() if identifier in bindings}
     scales = [offset for (identifier, member), offset in offsets.items()
-              if names.get(identifier) == "TerrainParams" and member == 2]
+              if names.get(identifier) == "MaterialParams" and member == 2]
     assert scales == [68], (path, scales)
     assert slots.get("diffuse") == (0, 0), (path, slots)
     assert slots.get("single_detail") == (0, 2), (path, slots)
@@ -58,6 +59,39 @@ def main(root):
         slots = reflect(shaders / f"{name}.ps.spv")
         assert (slots.get("lightmap") == (0, 1)) == has_lightmap, (name, slots)
         assert ((1, 0) in slots.values()) == forward, (name, slots)
+    for name in ("object_detail_opaque", "object_detail_cutout", "object_detail_blended",
+                 "skinned_detail_opaque", "skinned_detail_cutout", "skinned_detail_blended",
+                 "object_detail_double_sided_opaque", "object_detail_double_sided_cutout",
+                 "object_detail_double_sided_blended"):
+        slots = reflect(shaders / f"{name}.ps.spv")
+        assert "lightmap" not in slots, (name, slots)
+        assert ((2 if name.startswith("skinned_") else 1, 0) in slots.values()) == name.endswith("blended"), (name, slots)
+    slots = reflect(shaders / "level_vegetation_detail_blended.ps.spv")
+    assert (1, 0) in slots.values() and "lightmap" not in slots
+
+    # The shipped opaque vertex variants share Camera push constants with
+    # the fragment material. An unused float3 once moved normal_rows to 96,
+    # making the block 144 bytes against a 128-byte pipeline layout.
+    manifest = json.loads((shaders / "opaque-variants.json").read_text())
+    for variant in manifest["variants"]:
+        if variant["source"] not in ("opaque.vs", "skinned.vs"):
+            continue
+        path = root / variant["output"]
+        data = path.read_bytes()
+        words = struct.unpack(f"<{len(data) // 4}I", data)
+        names, offsets = {}, {}
+        cursor = 5
+        while cursor < len(words):
+            count, opcode = words[cursor] >> 16, words[cursor] & 0xFFFF
+            args = words[cursor + 1:cursor + count]
+            if opcode == 5:
+                names[args[0]] = text(args[1:])
+            elif opcode == 72 and args[2] == 35:
+                offsets[args[0], args[1]] = args[3]
+            cursor += count
+        camera = [offset for (identifier, member), offset in offsets.items()
+                  if names.get(identifier) == "Camera"]
+        assert camera == [0, 64, 80], (path, camera)
 
 
 if __name__ == "__main__":

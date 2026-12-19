@@ -103,13 +103,19 @@ bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMem
         release_gpu();
         return false;
     }
+    priority_ = definition.priority;
+    matrices_ = definition.matrices;
+    screen_set_ = definition.class_name == "S_SET   ";
     for (bool hud : {false, true})
     {
         RenderPassGraph graph;
-        if (!build_render_pass_graph({RenderConsumer::Particle, SurfaceMode::Transparent,
-                hud, false, false, false, 0, blend_mode_}, graph, error) ||
+        const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
+        if (!build_render_pass_graph({RenderConsumer::Particle,
+                deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
+                hud, false, false, false, 0, blend_mode_, 0, false, -1, screen_set_}, graph, error) ||
             !pass.request_game_pipeline(graph.passes[0].vertex, graph.passes[0].fragment,
-                hud ? SurfaceMode::Opaque : SurfaceMode::Transparent, hud, false, error))
+                hud ? SurfaceMode::Opaque : deferred_set ? SurfaceMode::AlphaTest :
+                    SurfaceMode::Transparent, hud, false, error))
         {
             error = "particle '" + def_->name + "' pass=" + (hud ? "HUD" : "world") + ": " + error;
             release_gpu();
@@ -118,7 +124,7 @@ bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMem
     }
     if (!textures.material(def_->texture, pass, material_, error,
             (definition.class_name == "S_SET   " || definition.class_name == "PARTICLE") &&
-            !(definition.screen_flags & 1u)))
+            definition.pass.clamp))
     {
         release_gpu();
         return false;
@@ -228,9 +234,12 @@ void VulkanParticleEffect::OnFrame(u32 dt)
 }
 
 bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const DeferredPass& pass,
-    const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud, std::string& error)
+    const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud, std::string& error,
+    GeometryPhase phase)
 {
     if (!material_ || !device_) return true;
+    const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
+    if (!particle_records_in_phase(hud, screen_set_, blend_mode_, phase)) return true;
     PAPI::Particle* particles = nullptr;
     u32 count = 0;
     PAPI::ParticleManager()->GetParticles(effect_, particles, count);
@@ -295,15 +304,21 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
     if (!buffers.vertices.write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error) ||
         !buffers.indices.write(0, indices.data(), indices.size() * sizeof(uint32_t), error)) return false;
     RenderPassGraph graph;
-    if (!build_render_pass_graph({RenderConsumer::Particle, SurfaceMode::Transparent,
-            hud, false, false, false, 0, blend_mode_}, graph, error)) return false;
+    if (!build_render_pass_graph({RenderConsumer::Particle,
+            deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
+            hud, false, false, false, 0, blend_mode_, 0, false, -1, screen_set_}, graph, error)) return false;
     const auto& node = graph.passes[0];
     const char* vertex = node.vertex.c_str();
     const char* fragment = node.fragment.c_str();
-    return hud ? pass.record_hud(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_, 0, vertex, fragment, float(alpha_ref_) / 255.f) :
+    return deferred_set ? pass.record_geometry(frame, buffers.vertices.handle(), buffers.indices.handle(),
+            count * 6, mvp, material_, SurfaceMode::AlphaTest, 0, vertex, fragment,
+            float(alpha_ref_) / 255.f, nullptr, 1.f, nullptr, nullptr, 0, &matrices_) :
+        hud ? pass.record_hud(frame, buffers.vertices.handle(), buffers.indices.handle(),
+            count * 6, mvp, material_, 0, vertex, fragment, float(alpha_ref_) / 255.f,
+            nullptr, 0, &matrices_) :
         pass.record_transparent(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_, 0, vertex, fragment, nullptr, float(alpha_ref_) / 255.f);
+            count * 6, mvp, material_, 0, vertex, fragment, nullptr, float(alpha_ref_) / 255.f,
+            nullptr, 1.f, 0, &matrices_);
 }
 
 VulkanParticleGroup::VulkanParticleGroup(std::shared_ptr<const ParticleCatalog> catalog,
@@ -448,13 +463,25 @@ void VulkanParticleGroup::SetHudMode(BOOL value)
 }
 
 bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const DeferredPass& pass,
-    const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud, std::string& error)
+    const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud, std::string& error,
+    GeometryPhase phase, int priority_filter)
 {
     for (auto& effect : effects_)
-        if (!effect->record(frame, pass, mvp, right, up, hud, error)) return false;
+        if ((priority_filter < 0 || effect->priority() == priority_filter) &&
+            !effect->record(frame, pass, mvp, right, up, hud, error, phase)) return false;
     for (auto& child : triggered_)
-        if (!child.effect->record(frame, pass, mvp, right, up, hud, error)) return false;
+        if ((priority_filter < 0 || child.effect->priority() == priority_filter) &&
+            !child.effect->record(frame, pass, mvp, right, up, hud, error, phase)) return false;
     return true;
+}
+
+bool VulkanParticleGroup::has_priority(uint8_t priority) const
+{
+    for (const auto& effect : effects_)
+        if (effect->priority() == priority) return true;
+    for (const auto& child : triggered_)
+        if (child.effect->priority() == priority) return true;
+    return false;
 }
 
 void VulkanParticleGroup::on_particle(size_t index, bool birth, PAPI::Particle& particle)

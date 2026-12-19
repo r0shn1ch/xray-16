@@ -84,13 +84,16 @@ private:
         BufferResource indices;
         VkDescriptorSet material{};
         int alpha_ref{128};
+        int screen_blend{-1};
         bool gpu_skinning{};
         uint16_t max_bone_index{};
         size_t fast_index = SIZE_MAX;
         bool fast_variant = false;
         bool environment{};
         bool surface{};
+        bool detail{};
         float detail_scale{1.f};
+        TextureMatrixSet matrices;
         bool tree_surface{};
         RenderPassGraph pass_graph;
     };
