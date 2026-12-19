@@ -15,6 +15,50 @@ struct ResourceVersion
     std::vector<uint32_t> readers;
 };
 
+// Shared SSA-style version tracking for imported and transient resources.
+// Backends validate physical ranges and access states before calling this.
+class ResourceVersionSequence
+{
+public:
+    explicit ResourceVersionSequence(bool imported = true) : imported_(imported) {}
+
+    bool read(uint32_t version, uint32_t pass)
+    {
+        if (!readable(version, pass)) return false;
+        versions_[version].readers.push_back(pass);
+        return true;
+    }
+
+    bool write(uint32_t version, uint32_t pass, bool preserve, uint32_t& output)
+    {
+        if (pass == INVALID_INDEX || version >= versions_.size() || version + 1 != versions_.size() ||
+            versions_.size() >= INVALID_INDEX || (preserve && !readable(version, pass)))
+            return false;
+        if (preserve) versions_[version].readers.push_back(pass);
+        output = static_cast<uint32_t>(versions_.size());
+        versions_.push_back({pass, {}});
+        return true;
+    }
+
+    const std::vector<ResourceVersion>& versions() const { return versions_; }
+    operator const std::vector<ResourceVersion>&() const { return versions_; }
+    size_t size() const { return versions_.size(); }
+    const ResourceVersion& operator[](size_t index) const { return versions_[index]; }
+    const ResourceVersion& front() const { return versions_.front(); }
+    auto begin() const { return versions_.begin(); }
+    auto end() const { return versions_.end(); }
+    bool imported() const { return imported_; }
+
+private:
+    bool readable(uint32_t version, uint32_t pass) const
+    {
+        return pass != INVALID_INDEX && version < versions_.size() &&
+            (imported_ || version != 0) && versions_[version].producer != pass;
+    }
+    std::vector<ResourceVersion> versions_{{}};
+    bool imported_;
+};
+
 struct ResourceLifetime
 {
     uint32_t first_use = INVALID_INDEX;
@@ -93,4 +137,47 @@ inline bool sort_passes(const std::vector<std::set<uint32_t>>& edges,
     order = std::move(sorted);
     return true;
 }
+
+// Backend-independent dependency compiler for versioned virtual resources.
+// Backends may add alias hazards to the same edge set before compiling.
+class ResourceDependencyGraph
+{
+public:
+    explicit ResourceDependencyGraph(size_t passes) : edges_(passes), indegree_(passes) {}
+
+    bool add_edge(uint32_t producer, uint32_t consumer)
+    {
+        if (producer == INVALID_INDEX) return consumer < edges_.size();
+        if (producer >= edges_.size() || consumer >= edges_.size()) return false;
+        if (producer != consumer && edges_[producer].insert(consumer).second)
+            ++indegree_[consumer];
+        return true;
+    }
+
+    bool add_versions(const std::vector<ResourceVersion>& versions)
+    {
+        // Validate before inserting, so malformed chains cannot partially
+        // mutate the dependency graph.
+        for (const auto& version : versions)
+        {
+            if (version.producer != INVALID_INDEX && version.producer >= edges_.size()) return false;
+            for (uint32_t reader : version.readers)
+                if (reader >= edges_.size()) return false;
+        }
+        for (size_t i = 1; i < versions.size(); ++i)
+            if (versions[i].producer == INVALID_INDEX) return false;
+        add_resource_dependencies(versions, [this](uint32_t producer, uint32_t consumer) {
+            add_edge(producer, consumer);
+        });
+        return true;
+    }
+
+    std::vector<std::set<uint32_t>>& edges() { return edges_; }
+    std::vector<uint32_t>& indegree() { return indegree_; }
+    bool compile(std::vector<uint32_t>& order) const { return sort_passes(edges_, indegree_, order); }
+
+private:
+    std::vector<std::set<uint32_t>> edges_;
+    std::vector<uint32_t> indegree_;
+};
 }

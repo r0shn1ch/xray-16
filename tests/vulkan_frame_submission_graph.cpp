@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/FrameContext.h"
 #include "src/Layers/xrRenderGraph/ResourceDependencies.h"
+#include "src/Layers/xrRenderGraph/NvrhiResourceState.h"
 
 #include <cassert>
 #include <cstdint>
@@ -16,10 +17,42 @@ template <typename T> T handle(uintptr_t value)
     if constexpr (std::is_pointer_v<T>) return reinterpret_cast<T>(value);
     else return static_cast<T>(value);
 }
+
+struct FakeNvrhiTransitions
+{
+    uint32_t calls{};
+    nvrhi::ResourceStates last{};
+    void setTextureState(nvrhi::ITexture*, nvrhi::TextureSubresourceSet, nvrhi::ResourceStates state)
+    { ++calls; last = state; }
+    void setBufferState(nvrhi::IBuffer*, nvrhi::ResourceStates state) { ++calls; last = state; }
+    void setAccelStructState(nvrhi::rt::IAccelStruct*, nvrhi::ResourceStates state) { ++calls; last = state; }
+};
 }
 
 int main()
 {
+    {
+        using namespace xray::render::framegraph;
+        FakeNvrhiTransitions commands;
+        auto* texture = handle<nvrhi::ITexture*>(1);
+        auto* buffer = handle<nvrhi::IBuffer*>(2);
+        auto* accel = handle<nvrhi::rt::IAccelStruct*>(3);
+        assert(transition_nvrhi_texture(commands, texture, nvrhi::AllSubresources,
+            ResourceState::DepthStencilReadShaderResource));
+        assert(commands.last == (nvrhi::ResourceStates::DepthRead | nvrhi::ResourceStates::ShaderResource));
+        assert(transition_nvrhi_buffer(commands, buffer, ResourceState::AccelStructBuildInput));
+        assert(commands.last == nvrhi::ResourceStates::AccelStructBuildInput);
+        assert(transition_nvrhi_acceleration_structure(commands, accel, ResourceState::AccelStructBuildBlas));
+        assert(commands.last == nvrhi::ResourceStates::AccelStructBuildBlas);
+        assert(!transition_nvrhi_texture(commands, texture, nvrhi::AllSubresources, ResourceState::IndexBuffer));
+        assert(!transition_nvrhi_buffer(commands, buffer, ResourceState::Present));
+        assert(!transition_nvrhi_acceleration_structure(commands, accel, ResourceState::ShaderResource));
+        assert(!transition_nvrhi_buffer(commands, nullptr, ResourceState::CopySource));
+        assert(commands.calls == 3);
+        nvrhi::ResourceStates unchanged = nvrhi::ResourceStates::Present;
+        assert(!to_nvrhi_resource_state(static_cast<ResourceState>(255), unchanged));
+        assert(unchanged == nvrhi::ResourceStates::Present);
+    }
     {
         FrameSubmissionGraph frame;
         const auto scene = frame.add_pass("scene", FrameSubmissionGraph::Queue::Graphics);
@@ -53,6 +86,35 @@ int main()
         assert(sort_passes(edges, {0, 1}, order) && order == (std::vector<uint32_t>{0, 1}));
         edges[1].insert(0);
         assert(!sort_passes(edges, {1, 1}, order) && order == (std::vector<uint32_t>{0, 1}));
+    }
+    {
+        using namespace xray::render::framegraph;
+        ResourceVersionSequence transient(false);
+        uint32_t version = 99;
+        assert(!transient.read(0, 0) && !transient.write(0, 0, true, version) && version == 99);
+        assert(transient.write(0, 0, false, version) && version == 1);
+        assert(!transient.read(1, 0));
+        assert(transient.read(1, 1));
+        assert(!transient.write(0, 2, false, version) && version == 1);
+        assert(transient.write(1, 2, true, version) && version == 2);
+        assert(transient.versions()[1].readers == (std::vector<uint32_t>{1, 2}));
+        ResourceVersionSequence imported(true);
+        assert(imported.read(0, 0));
+        assert(imported.write(0, 1, true, version) && version == 1);
+
+        ResourceDependencyGraph graph(5);
+        // Two readers of a written version must finish before its overwrite.
+        const std::vector<ResourceVersion> resource{{INVALID_INDEX, {}}, {0, {1, 2}}, {3, {4}}};
+        assert(graph.add_versions(resource));
+        const auto before = graph.edges();
+        assert(!graph.add_versions({{INVALID_INDEX, {1}}, {INVALID_INDEX, {}}}));
+        assert(graph.edges() == before);
+        assert(!graph.add_versions({{INVALID_INDEX, {5}}}));
+        assert(graph.edges() == before);
+        std::vector<uint32_t> order;
+        assert(graph.compile(order) && order == (std::vector<uint32_t>{0, 1, 2, 3, 4}));
+        assert(graph.add_edge(4, 0));
+        assert(!graph.compile(order));
     }
     FrameSubmissionGraph graph;
     const auto first = graph.add_pass("first", FrameSubmissionGraph::Queue::Compute);

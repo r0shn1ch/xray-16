@@ -153,7 +153,7 @@ bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDevi
     BufferUse initial_use, BufferResource& resource, std::string& error,
     FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission,
     VkSharingMode sharing_mode, std::vector<uint32_t> sharing_queue_families,
-    FrameSubmissionGraph::Pass initial_producer_pass)
+    FrameSubmissionGraph::Pass initial_producer_pass, nvrhi::IBuffer* native_buffer)
 {
     if (initial_submission && initial_producer_pass != FrameSubmissionGraph::InvalidPass)
     {
@@ -175,10 +175,14 @@ bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDevi
         error = "Frame image graph: invalid imported buffer range or state";
         return false;
     }
+    size_t repeated = m_buffers.size();
     for (const Buffer& existing : m_buffers)
     {
         if (existing.buffer != buffer)
             continue;
+        if (existing.nvrhi_buffer && native_buffer && existing.nvrhi_buffer != native_buffer)
+        { error = "Frame image graph: conflicting NVRHI handles for buffer"; return false; }
+        if (existing.nvrhi_buffer) native_buffer = existing.nvrhi_buffer;
         if (existing.sharing_mode != sharing_mode ||
             existing.sharing_queue_families != sharing_queue_families)
         {
@@ -195,15 +199,19 @@ bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDevi
             return false;
         }
         if (existing.offset == offset && existing.size == size)
-        {
-            resource = {uint32_t(&existing - m_buffers.data()), uint32_t(existing.versions.size() - 1), generation_};
-            error.clear();
-            return true;
-        }
+            repeated = size_t(&existing - m_buffers.data());
+    }
+    for (Buffer& existing : m_buffers)
+        if (existing.buffer == buffer) existing.nvrhi_buffer = native_buffer;
+    if (repeated != m_buffers.size())
+    {
+        resource = {uint32_t(repeated), uint32_t(m_buffers[repeated].versions.size() - 1), generation_};
+        error.clear(); return true;
     }
     resource = {uint32_t(m_buffers.size()), 0, generation_};
     m_buffers.push_back({buffer, offset, size, initial_use, initial_queue, initial_submission,
-        initial_producer_pass, sharing_mode, std::move(sharing_queue_families), {{}}});
+        initial_producer_pass, sharing_mode, std::move(sharing_queue_families), framegraph::ResourceVersionSequence{true}});
+    m_buffers.back().nvrhi_buffer = native_buffer;
     error.clear();
     return true;
 }
@@ -217,6 +225,7 @@ bool FrameImageGraph::declare_buffer(const BufferDescription& description,
         return false;
     }
     Buffer buffer;
+    buffer.versions = framegraph::ResourceVersionSequence{false};
     buffer.size = description.size;
     buffer.transient_description = description;
     buffer.initial_queue = default_queue_;
@@ -275,6 +284,7 @@ void FrameImageGraph::bind_buffers(PendingBuffers& allocations, const ResourceLi
         Buffer& buffer = m_buffers[pending.first];
         auto& physical = pending.second;
         buffer.buffer = physical.handle;
+        buffer.nvrhi_buffer = physical.nvrhi_buffer;
         buffer.sharing_mode = physical.sharing_mode;
         buffer.sharing_queue_families = std::move(physical.queue_families);
         buffer.allocation = std::move(physical.owner);
@@ -290,28 +300,37 @@ VkBuffer FrameImageGraph::buffer_handle(BufferResource resource) const
     return resource.version < buffer.versions.size() ? buffer.buffer : VK_NULL_HANDLE;
 }
 
+nvrhi::IBuffer* FrameImageGraph::nvrhi_buffer(BufferResource resource) const
+{
+    return buffer_handle(resource) ? m_buffers[resource.index].nvrhi_buffer : nullptr;
+}
+
 void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirement, uint32_t slots)
 {
     std::vector<std::shared_ptr<void>> owners;
+    std::vector<VkBuffer> retired_buffers;
+    std::vector<VkImage> retired_images;
     for (const auto& buffer : m_buffers)
-        if (buffer.allocation) owners.push_back(buffer.allocation);
+        if (buffer.allocation) { owners.push_back(buffer.allocation); retired_buffers.push_back(buffer.buffer); }
     for (const auto& image : m_images)
-        if (image.allocation) owners.push_back(image.allocation);
+        if (image.allocation) { owners.push_back(image.allocation); retired_images.push_back(image.image); }
     if (owners.empty())
         return;
     retirement.defer_for_slots(slots, [owners = std::move(owners)]() mutable { owners.clear(); });
 
     for (auto& buffer : m_buffers)
-        if (buffer.allocation)
+        if (std::find(retired_buffers.begin(), retired_buffers.end(), buffer.buffer) != retired_buffers.end())
         {
             buffer.buffer = VK_NULL_HANDLE;
+            buffer.nvrhi_buffer = nullptr;
             buffer.allocation.reset();
         }
     for (auto& image : m_images)
-        if (image.allocation)
+        if (std::find(retired_images.begin(), retired_images.end(), image.image) != retired_images.end())
         {
             image.image = VK_NULL_HANDLE;
             image.view = VK_NULL_HANDLE;
+            image.nvrhi_texture = nullptr;
             image.allocation.reset();
         }
 }
@@ -438,7 +457,8 @@ bool FrameImageGraph::read_buffer(Pass pass, BufferResource resource,
             error = "Frame image graph: overlapping buffer ranges may be accessed only once per pass";
             return false;
         }
-    m_buffers[resource.index].versions[resource.version].readers.push_back(pass);
+    if (!m_buffers[resource.index].versions.read(resource.version, pass))
+    { error = "Frame image graph: invalid buffer version read"; return false; }
     m_passes[pass].buffer_reads.push_back({resource, use});
     return true;
 }
@@ -470,8 +490,10 @@ bool FrameImageGraph::write_buffer(Pass pass, BufferResource resource,
         error = "Frame image graph: buffer write requires latest version";
         return false;
     }
-    next = {resource.index, uint32_t(buffer.versions.size()), generation_};
-    buffer.versions.push_back({pass, {}});
+    uint32_t version{};
+    if (!buffer.versions.write(resource.version, pass, false, version))
+    { error = "Frame image graph: invalid buffer version write"; return false; }
+    next = {resource.index, version, generation_};
     m_passes[pass].buffer_writes.push_back({next, use});
     return true;
 }
@@ -508,9 +530,10 @@ bool FrameImageGraph::read_write_buffer(Pass pass, BufferResource resource,
         error = "Frame image graph: buffer read/write requires latest version";
         return false;
     }
-    buffer.versions[resource.version].readers.push_back(pass);
-    next = {resource.index, uint32_t(buffer.versions.size()), generation_};
-    buffer.versions.push_back({pass, {}});
+    uint32_t version{};
+    if (!buffer.versions.write(resource.version, pass, true, version))
+    { error = "Frame image graph: invalid buffer version read/write"; return false; }
+    next = {resource.index, version, generation_};
     m_passes[pass].buffer_writes.push_back({next, use});
     return true;
 }
@@ -519,7 +542,7 @@ bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange&
     Resource& resource, std::string& error, FrameSubmissionGraph::Queue initial_queue,
     uint64_t initial_submission, VkSharingMode sharing_mode,
     std::vector<uint32_t> sharing_queue_families, ImageUse initial_use,
-    FrameSubmissionGraph::Pass initial_producer_pass)
+    FrameSubmissionGraph::Pass initial_producer_pass, nvrhi::ITexture* native_texture)
 {
     if (initial_submission && initial_producer_pass != FrameSubmissionGraph::InvalidPass)
     {
@@ -542,10 +565,14 @@ bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange&
         error = "Frame image graph: invalid imported image range";
         return false;
     }
+    size_t repeated = m_images.size();
     for (const Image& existing : m_images)
     {
         if (existing.image != image)
             continue;
+        if (existing.nvrhi_texture && native_texture && existing.nvrhi_texture != native_texture)
+        { error = "Frame image graph: conflicting NVRHI handles for image"; return false; }
+        if (existing.nvrhi_texture) native_texture = existing.nvrhi_texture;
         if (existing.sharing_mode != sharing_mode ||
             existing.sharing_queue_families != sharing_queue_families)
         {
@@ -560,9 +587,7 @@ bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange&
                 error = "Frame image graph: repeated image import has different producer metadata";
                 return false;
             }
-            resource = {uint32_t(&existing - m_images.data()), uint32_t(existing.versions.size() - 1), generation_};
-            error.clear();
-            return true;
+            repeated = size_t(&existing - m_images.data());
         }
         if (image_subresources_overlap(existing.range, range) &&
             (existing.initial_submission != initial_submission || existing.initial_queue != initial_queue ||
@@ -572,9 +597,17 @@ bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange&
             return false;
         }
     }
+    for (Image& existing : m_images)
+        if (existing.image == image) existing.nvrhi_texture = native_texture;
+    if (repeated != m_images.size())
+    {
+        resource = {uint32_t(repeated), uint32_t(m_images[repeated].versions.size() - 1), generation_};
+        error.clear(); return true;
+    }
     resource = {uint32_t(m_images.size()), 0, generation_};
     m_images.push_back({image, range, initial_queue, initial_use, initial_submission,
-        initial_producer_pass, sharing_mode, std::move(sharing_queue_families), {{}}});
+        initial_producer_pass, sharing_mode, std::move(sharing_queue_families), framegraph::ResourceVersionSequence{true}});
+    m_images.back().nvrhi_texture = native_texture;
     error.clear();
     return true;
 }
@@ -593,6 +626,7 @@ bool FrameImageGraph::declare_image(const VkImageCreateInfo& info, VkImageAspect
     }
 
     Image image;
+    image.versions = framegraph::ResourceVersionSequence{false};
     image.range = {aspects, 0, info.mipLevels, 0, info.arrayLayers};
     image.initial_queue = default_queue_;
     image.sharing_mode = info.sharingMode;
@@ -661,6 +695,7 @@ void FrameImageGraph::bind_images(PendingImages& allocations, const ResourceLife
         auto& image = m_images[pending.first];
         image.image = pending.second.handle;
         image.view = pending.second.view;
+        image.nvrhi_texture = pending.second.nvrhi_texture;
         image.allocation = std::move(pending.second.owner);
         image.initial_queue = m_passes[lifetimes.pass_order[lifetimes.images[pending.first].first_use]].queue;
     }
@@ -672,6 +707,11 @@ VkImage FrameImageGraph::image_handle(Resource resource) const
         return VK_NULL_HANDLE;
     const Image& image = m_images[resource.index];
     return resource.version < image.versions.size() ? image.image : VK_NULL_HANDLE;
+}
+
+nvrhi::ITexture* FrameImageGraph::nvrhi_texture(Resource resource) const
+{
+    return image_handle(resource) ? m_images[resource.index].nvrhi_texture : nullptr;
 }
 
 VkImageView FrameImageGraph::image_view(Resource resource) const
@@ -883,7 +923,8 @@ bool FrameImageGraph::read(Pass pass, Resource resource, ImageUse use, std::stri
             error = "Frame image graph: overlapping image subresources may be accessed only once per pass";
             return false;
         }
-    m_images[resource.index].versions[resource.version].readers.push_back(pass);
+    if (!m_images[resource.index].versions.read(resource.version, pass))
+    { error = "Frame image graph: invalid image version read"; return false; }
     m_passes[pass].reads.push_back({resource, use});
     return true;
 }
@@ -918,8 +959,10 @@ bool FrameImageGraph::write(Pass pass, Resource resource, ImageUse use,
         error = "Frame image graph: write requires the latest resource version";
         return false;
     }
-    next = {resource.index, uint32_t(image.versions.size()), generation_};
-    image.versions.push_back({pass, {}});
+    uint32_t version{};
+    if (!image.versions.write(resource.version, pass, false, version))
+    { error = "Frame image graph: invalid image version write"; return false; }
+    next = {resource.index, version, generation_};
     m_passes[pass].writes.push_back({next, use});
     return true;
 }
@@ -975,8 +1018,10 @@ bool FrameImageGraph::write_render_pass(Pass pass, Resource resource,
         error = "Frame image graph: write requires the latest resource version";
         return false;
     }
-    next = {resource.index, uint32_t(image.versions.size()), generation_};
-    image.versions.push_back({pass, {}});
+    uint32_t version{};
+    if (!image.versions.write(resource.version, pass, false, version))
+    { error = "Frame image graph: invalid render-pass version write"; return false; }
+    next = {resource.index, version, generation_};
     m_passes[pass].writes.push_back({next,
         initial_use == ImageUse::Undefined ? attachment_use : initial_use, final_use, attachment_use});
     error.clear();
@@ -1016,9 +1061,10 @@ bool FrameImageGraph::read_write(Pass pass, Resource resource, Resource& next, s
         error = "Frame image graph: read_write requires the latest resource version";
         return false;
     }
-    image.versions[resource.version].readers.push_back(pass);
-    next = {resource.index, uint32_t(image.versions.size()), generation_};
-    image.versions.push_back({pass, {}});
+    uint32_t version{};
+    if (!image.versions.write(resource.version, pass, true, version))
+    { error = "Frame image graph: invalid image version read/write"; return false; }
+    next = {resource.index, version, generation_};
     m_passes[pass].writes.push_back({next, use});
     return true;
 }
@@ -1026,18 +1072,15 @@ bool FrameImageGraph::read_write(Pass pass, Resource resource, Resource& next, s
 bool FrameImageGraph::build_pass_graph(std::vector<std::set<Pass>>& edges,
     std::vector<Pass>& order, std::string& error) const
 {
-    edges.assign(m_passes.size(), {});
-    std::vector<uint32_t> indegree(m_passes.size());
-    const auto edge = [&](Pass from, Pass to) {
-        if (from != ~0u && from != to && edges[from].insert(to).second)
-            ++indegree[to];
-    };
+    framegraph::ResourceDependencyGraph graph(m_passes.size());
     for (const Image& image : m_images)
-        framegraph::add_resource_dependencies(image.versions, edge);
-    add_image_alias_hazard_edges(edges, indegree);
+        if (!graph.add_versions(image.versions))
+        { error = "Frame image graph: invalid image version dependency"; return false; }
+    add_image_alias_hazard_edges(graph.edges(), graph.indegree());
     for (const Buffer& buffer : m_buffers)
-        framegraph::add_resource_dependencies(buffer.versions, edge);
-    add_buffer_alias_hazard_edges(edges, indegree);
+        if (!graph.add_versions(buffer.versions))
+        { error = "Frame image graph: invalid buffer version dependency"; return false; }
+    add_buffer_alias_hazard_edges(graph.edges(), graph.indegree());
     for (const Dependency& dependency : m_dependencies)
     {
         if (dependency.before >= m_passes.size() || dependency.after >= m_passes.size() ||
@@ -1046,14 +1089,16 @@ bool FrameImageGraph::build_pass_graph(std::vector<std::set<Pass>>& edges,
             error = "Frame image graph: explicit dependency became invalid";
             return false;
         }
-        edge(dependency.before, dependency.after);
+        if (!graph.add_edge(dependency.before, dependency.after))
+        { error = "Frame image graph: invalid explicit dependency"; return false; }
     }
 
-    if (!framegraph::sort_passes(edges, std::move(indegree), order))
+    if (!graph.compile(order))
     {
         error = "Frame image graph: cyclic pass dependencies";
         return false;
     }
+    edges = std::move(graph.edges());
     error.clear();
     return true;
 }

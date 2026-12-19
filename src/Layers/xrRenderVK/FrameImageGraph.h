@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+namespace nvrhi { class ITexture; class IBuffer; }
+
 namespace xray::render::vulkan
 {
 class FrameBufferPool;
@@ -99,6 +101,8 @@ public:
         ImageStateTracker transient_images;
     };
 
+    // Optional NVRHI handles are borrowed: the caller keeps them alive until
+    // every graph submission using the imported resource has completed.
     bool import_image(VkImage image, const VkImageSubresourceRange& range,
         Resource& resource, std::string& error,
         FrameSubmissionGraph::Queue initial_queue = FrameSubmissionGraph::Queue::Graphics,
@@ -106,20 +110,24 @@ public:
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE,
         std::vector<uint32_t> sharing_queue_families = {},
         ImageUse initial_use = ImageUse::Undefined,
-        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass);
+        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass,
+        nvrhi::ITexture* nvrhi_texture = nullptr);
     bool import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size,
         BufferUse initial_use, BufferResource& resource, std::string& error,
         FrameSubmissionGraph::Queue initial_queue = FrameSubmissionGraph::Queue::Graphics,
         uint64_t initial_submission = 0,
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE,
         std::vector<uint32_t> sharing_queue_families = {},
-        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass);
+        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass,
+        nvrhi::IBuffer* nvrhi_buffer = nullptr);
     struct TransientBuffer
     {
         VkBuffer handle{};
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
         std::vector<uint32_t> queue_families;
         std::shared_ptr<void> owner;
+        // Optional borrowed handle. Its lifetime must be covered by owner.
+        nvrhi::IBuffer* nvrhi_buffer{};
     };
     struct BufferDescription
     {
@@ -140,11 +148,14 @@ public:
     bool materialize_buffers(const AllocateBuffer& allocate, std::string& error);
     bool materialize_buffers(FrameBufferPool& pool, std::string& error);
     VkBuffer buffer_handle(BufferResource resource) const;
+    nvrhi::IBuffer* nvrhi_buffer(BufferResource resource) const;
     struct TransientImage
     {
         VkImage handle{};
         std::shared_ptr<void> owner;
         VkImageView view{};
+        // Optional borrowed handle. Its lifetime must be covered by owner.
+        nvrhi::ITexture* nvrhi_texture{};
     };
     using AllocateImage = std::function<bool(const VkImageCreateInfo&, const VkImageSubresourceRange&,
         TransientImage&, std::string&)>;
@@ -158,6 +169,7 @@ public:
     bool materialize_resources(const AllocateBuffer& allocate_buffer, const AllocateImage& allocate_image,
         std::string& error);
     VkImage image_handle(Resource resource) const;
+    nvrhi::ITexture* nvrhi_texture(Resource resource) const;
     // Call after recording the last use. The slots must cover every submitted use.
     void retire_allocations(framegraph::ResourceRetirement& retirement, uint32_t slots);
     Pass add_pass(const char* name, Record record);
@@ -246,10 +258,11 @@ private:
         FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass;
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
         std::vector<uint32_t> sharing_queue_families;
-        std::vector<Version> versions{{}};
+        framegraph::ResourceVersionSequence versions{};
         VkImageCreateInfo transient_info{};
         std::shared_ptr<void> allocation;
         VkImageView view = VK_NULL_HANDLE;
+        nvrhi::ITexture* nvrhi_texture{};
     };
     struct Access
     {
@@ -268,9 +281,10 @@ private:
         FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass;
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
         std::vector<uint32_t> sharing_queue_families;
-        std::vector<Version> versions{{}};
+        framegraph::ResourceVersionSequence versions{};
         BufferDescription transient_description{};
         std::shared_ptr<void> allocation;
+        nvrhi::IBuffer* nvrhi_buffer{};
     };
     struct BufferAccess
     {
