@@ -29,6 +29,27 @@ struct DrawEntry
     uint32_t material_slot;
     uint32_t geometry_batch;
     uint32_t lightmap_slot{UINT32_MAX};
+    float material_class{1.f / 3.f};
+    uint32_t pbr_slot{UINT32_MAX};
+    uint32_t metallic_slot{UINT32_MAX};
+    uint32_t roughness_slot{UINT32_MAX};
+    uint32_t ao_slot{UINT32_MAX};
+    uint32_t bump_slot{UINT32_MAX};
+    uint32_t bump_aux_slot{UINT32_MAX};
+    uint32_t normal_slot{UINT32_MAX};
+    float bump_height{};
+    uint32_t parallax_slot{UINT32_MAX};
+    float alpha_cutoff{-1.f};
+    uint32_t detail_slot{UINT32_MAX};
+    uint32_t detail_bump_slot{UINT32_MAX};
+    uint32_t detail_bump_aux_slot{UINT32_MAX};
+    float detail_scale{1.f};
+    uint32_t detail_mode{};
+    float emission{};
+    float base_u_x{1.f}, base_u_y{}, base_u_offset{};
+    float base_v_x{}, base_v_y{1.f}, base_v_offset{};
+    float detail_u_x{1.f}, detail_u_y{}, detail_u_offset{};
+    float detail_v_x{}, detail_v_y{1.f}, detail_v_offset{};
 };
 
 struct Viewport
@@ -50,6 +71,9 @@ struct SoftwareRasterParameters
     uint32_t draw_count;
     uint32_t write_ids;
     uint32_t geometry_batch;
+    uint32_t material_count{};
+    uint32_t padding[3]{};
+    float eye_and_steep[4]{};
 };
 
 struct MaterialResolveParameters
@@ -59,14 +83,15 @@ struct MaterialResolveParameters
     uint32_t draw_count;
     uint32_t material_count;
     uint32_t geometry_batch;
+    float eye_and_steep[4]{};
 };
 
-static_assert(sizeof(DrawEntry) == 24);
+static_assert(sizeof(DrawEntry) == 140);
 static_assert(sizeof(Viewport) == 16);
 static_assert(offsetof(Camera, viewport) == 64);
 static_assert(sizeof(Camera) == 80);
-static_assert(sizeof(SoftwareRasterParameters) == 96);
-static_assert(sizeof(MaterialResolveParameters) == 96);
+static_assert(sizeof(SoftwareRasterParameters) == 128);
+static_assert(sizeof(MaterialResolveParameters) == 112);
 
 static_assert(pack_id(0, 0) == 128);
 static_assert(pack_id(EntryCountLimit - 1, TrianglesPerEntry - 1) == UINT32_MAX);

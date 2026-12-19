@@ -3206,7 +3206,7 @@ void VulkanGameDevice::set_level_visibility(const VisibilityPasses* passes, cons
 
 void VulkanGameDevice::release_visibility_targets(VisibilityPasses::Targets& targets)
 {
-    for (auto* target : {&targets.depth, &targets.base_color, &targets.normals})
+    for (auto* target : {&targets.depth, &targets.base_color, &targets.normals, &targets.surface})
     {
         if (target->view)
             frame_dispatch_.destroy_image_view(window_.device(), target->view, nullptr);
@@ -3277,7 +3277,8 @@ bool VulkanGameDevice::ensure_visibility_targets(uint32_t slot, VkExtent2D exten
         return false;
     };
     if (!create(targets.depth, VK_FORMAT_R32_UINT) ||
-        !create(targets.base_color, VK_FORMAT_R16G16B16A16_SFLOAT) || !create(targets.normals, VK_FORMAT_R16G16B16A16_SFLOAT))
+        !create(targets.base_color, VK_FORMAT_R16G16B16A16_SFLOAT) || !create(targets.normals, VK_FORMAT_R16G16B16A16_SFLOAT) ||
+        !create(targets.surface, VK_FORMAT_R16G16B16A16_SFLOAT))
     {
         release_visibility_targets(targets);
         return false;
@@ -3353,6 +3354,8 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     std::memcpy(camera.view_projection, mvp, sizeof(mvp));
     camera.viewport.extent[0] = static_cast<float>(frame.extent.width);
     camera.viewport.extent[1] = static_cast<float>(frame.extent.height);
+    const float eye_and_steep[]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z,
+        steep_parallax ? 1.f : 0.f};
     if (!self.initialize_visibility_gbuffer(error))
     {
         Msg("! [renderer-vulkan] visibility G-buffer pipeline unavailable: %s", error.c_str());
@@ -3361,7 +3364,7 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
         return;
     }
     if (!self.ensure_visibility_targets(frame.frame_index, frame.extent, error) ||
-        !self.visibility_passes_->record(frame, level, self.visibility_targets_[frame.frame_index], camera,
+        !self.visibility_passes_->record(frame, level, self.visibility_targets_[frame.frame_index], camera, eye_and_steep,
             *self.visibility_materials_, mask, mask_view, self.window_.frame().image_pool(), self.retired_, error))
     {
         Msg("! [renderer-vulkan] using conventional G-buffer for this frame: %s", error.c_str());
@@ -3385,7 +3388,7 @@ bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
         release_visibility_gbuffer();
         return false;
     };
-    std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
     for (uint32_t i = 0; i < bindings.size(); ++i)
         bindings[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo layout{};
@@ -3396,7 +3399,7 @@ bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
         return fail("visibility G-buffer descriptor layout creation failed");
 
     constexpr uint32_t slots = FrameContext::FramesInFlight;
-    const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, slots * 3};
+    const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, slots * 4};
     VkDescriptorPoolCreateInfo pool{};
     pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pool.maxSets = slots;
@@ -3449,8 +3452,9 @@ void VulkanGameDevice::draw_level_visibility(const FrameRecordingContext& frame,
     const VkDescriptorImageInfo images[]{
         {targets.id_sampler, targets.depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
         {targets.id_sampler, targets.base_color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-        {targets.id_sampler, targets.normals.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-    std::array<VkWriteDescriptorSet, 3> writes{};
+        {targets.id_sampler, targets.normals.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        {targets.id_sampler, targets.surface.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+    std::array<VkWriteDescriptorSet, 4> writes{};
     for (uint32_t i = 0; i < writes.size(); ++i)
     {
         auto& write = writes[i];

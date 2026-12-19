@@ -8,6 +8,7 @@
 #include "src/Layers/xrRenderVK/VulkanGameShaders.h"
 #include "src/Layers/xrRenderVK/WeatherShaders.h"
 #include "src/Layers/xrRenderVK/VisibilityPasses.h"
+#include "src/Layers/xrRenderVK/VisibilityMaterialAnimation.h"
 #include "src/Layers/xrRenderVK/LevelModels.h"
 #include "src/Layers/xrRenderVK/SkyProbeReducePass.h"
 #include "src/Layers/xrRenderVK/SkyProbeBakePass.h"
@@ -56,7 +57,9 @@ static void require(bool condition, const std::string& message)
 
 static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& vk, const VisibilityPasses::Source& source, bool bindless)
+    const BufferResourceDispatch& vk, const VisibilityPasses::Source& source, bool bindless, bool steep = false,
+    float alpha_cutoff = -1.f, bool parallax_cutout = false, bool shift_cutout = true,
+    uint32_t detail_mode = UINT32_MAX, bool detail_scale_test = false, bool transformed_cutout = false)
 {
     std::string error;
     std::vector<uint8_t> shader;
@@ -73,8 +76,38 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         limits.maxStorageBufferRange, limits.maxUniformBufferRange, VK_NULL_HANDLE,
         code.data(), shader.size(), error), error);
 
-    const visibility::DrawEntry entries[]{{0, 3, 0, 0, 0}, {3, 3, 0, 0, 1, 0}, {6, 3, 0, 0, 1},
+    std::vector<visibility::DrawEntry> entries{{0, 3, 0, 1, 0, UINT32_MAX, 1.f / 3.f, 0, UINT32_MAX, 0,
+            UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, 0.3f, 0},
+        {3, 3, 0, 0, 1, 0, 0.625f, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, 0, UINT32_MAX, 0.05f},
+        {6, 3, 0, 0, 1},
         {9, 3, 0, 0, 1}};
+    entries[1].alpha_cutoff = alpha_cutoff;
+    entries[0].emission = 1.f; // PBR stores emission in surface alpha.
+    entries[1].emission = 1.f; // Legacy materials store it in surface blue.
+    if (detail_mode != UINT32_MAX)
+    {
+        entries[1].detail_slot = detail_scale_test ? 1 : 0;
+        entries[1].detail_scale = detail_scale_test ? 1.4f : 1.f;
+        entries[1].detail_mode = detail_mode;
+        if (detail_mode)
+            entries[1].detail_bump_slot = entries[1].detail_bump_aux_slot = 0;
+    }
+    if (parallax_cutout)
+    {
+        entries[1].material_slot = 1;
+        entries[1].bump_height = 0.3f;
+        entries[1].parallax_slot = shift_cutout ? 0 : UINT32_MAX;
+    }
+    if (transformed_cutout)
+    {
+        TextureMatrixSet animated{};
+        animated.enabled[0] = true;
+        animated.values[0].mode = 1;
+        animated.values[0].tcm = 4;
+        animated.values[0].waves[3].arg[0] = -.25f;
+        require(update_visibility_material_matrices(entries, {{1, 1, animated}}, 1.f, nullptr),
+            "animated material transform preparation");
+    }
     const VkDrawIndexedIndirectCommand commands[]{{3, 1, 0, 0, 0}, {3, 1, 3, 0, 0}, {3, 1, 6, 0, 0},
         {3, 1, 9, 0, 0}};
     const uint32_t indices[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
@@ -97,20 +130,35 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         std::copy_n(far_points[vertex], 3, vertices[9 + vertex].position);
         vertices[9 + vertex].normal[1] = 1.f;
     }
+    for (auto& vertex : vertices) {
+        vertex.tangent[0] = 127; vertex.bitangent[2] = 127;
+        vertex.uv[0] = vertex.uv[1] = .5f;
+    }
+    if (parallax_cutout)
+        for (uint32_t vertex = 3; vertex < 6; ++vertex) vertices[vertex].uv[0] = .54f;
     constexpr uint32_t visible_draws = 0b1011u;
     constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    BufferResource geometry[4], mask, readback;
+    BufferResource geometry[4], mask, readback, gradient;
     const auto upload = [&](BufferResource& buffer, const void* data, size_t bytes, VkBufferUsageFlags usage) {
         require(buffer.initialize(device, bytes, usage, host, memory, vk, error) && buffer.write(0, data, bytes, error), error);
     };
-    upload(geometry[0], entries, sizeof(entries), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    upload(geometry[0], entries.data(), entries.size() * sizeof(entries[0]), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     upload(geometry[1], indices, sizeof(indices), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     upload(geometry[2], vertices, sizeof(vertices), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     upload(geometry[3], commands, sizeof(commands), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     upload(mask, &visible_draws, sizeof(visible_draws), VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT);
+    uint16_t gradient_pixels[8 * 8 * 4]{};
+    for (uint32_t y = 0; y < 8; ++y)
+        for (uint32_t x = 0; x < 8; ++x)
+        {
+            constexpr uint16_t red[]{0, 0x3000, 0x3400, 0x3600, 0x3800, 0x3900, 0x3a00, 0x3b00};
+            gradient_pixels[(y * 8 + x) * 4] = red[x];
+            gradient_pixels[(y * 8 + x) * 4 + 3] = parallax_cutout ? (x < 4 ? 0x3400 : 0x3a00) : 0x3c00;
+        }
+    if (bindless) upload(gradient, gradient_pixels, sizeof(gradient_pixels), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     constexpr VkDeviceSize raster_bytes = 2 * 8 * 8 * sizeof(uint32_t);
     constexpr VkDeviceSize resolved_bytes = 8 * 8 * 4 * sizeof(uint16_t);
-    require(readback.initialize(device, raster_bytes + (bindless ? 2 * resolved_bytes : 0), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    require(readback.initialize(device, raster_bytes + (bindless ? 3 * resolved_bytes : 0), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         host, memory, vk, error), error);
 
     FrameImagePool images;
@@ -120,7 +168,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     {
         VkDevice device;
         VkBufferView mask{};
-        VkImageView images[5]{};
+        VkImageView images[7]{};
         VkSampler sampler{};
         ~Views()
         {
@@ -137,9 +185,9 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     require(vkCreateBufferView(device, &mask_info, nullptr, &views.mask) == VK_SUCCESS, "visibility mask view");
     FrameImageGraph graph;
     ImageStateTracker states;
-    VkImage targets[5]{};
-    FrameImageGraph::Resource resources[5];
-    const size_t target_count = bindless ? 5 : 2;
+    VkImage targets[7]{};
+    FrameImageGraph::Resource resources[7];
+    const size_t target_count = bindless ? 7 : 2;
     constexpr VkImageSubresourceRange color{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     for (size_t i = 0; i < target_count; ++i)
     {
@@ -161,6 +209,18 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         require(graph.import_image(targets[i], color, resources[i], error) &&
             states.register_image(targets[i], color, ImageUse::Undefined, error), error);
     }
+    BindlessTextureTable materials;
+    VisibilityPasses visibility_passes;
+    if (bindless)
+    {
+        VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        require(vkCreateSampler(device, &sampler_info, nullptr, &views.sampler) == VK_SUCCESS, "visibility test sampler");
+        require(materials.initialize(device, vkGetDeviceProcAddr, 2, error) &&
+            materials.write(0, views.images[5], views.sampler, error, VK_IMAGE_LAYOUT_GENERAL) &&
+            materials.write(1, views.images[6], views.sampler, error, VK_IMAGE_LAYOUT_GENERAL), error);
+        require(visibility_passes.initialize(device, vkGetDeviceProcAddr, limits, 1, 2, VK_NULL_HANDLE,
+            materials, source, error), error);
+    }
     const auto clear = graph.add_command_pass("clear visibility test", [&](VkCommandBuffer command) {
         VkClearColorValue value{};
         vkCmdClearColorImage(command, targets[0], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &value, 1, &color);
@@ -169,10 +229,14 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         if (bindless)
         {
             VkClearColorValue zero{};
-            VkClearColorValue material{{0.25f, 0.5f, 1.f, 1.f}};
+            VkClearColorValue material{{0.25f, 0.5f, 1.f, alpha_cutoff >= 0.f ? 0.5f : 1.f}};
             vkCmdClearColorImage(command, targets[2], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &color);
             vkCmdClearColorImage(command, targets[3], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &color);
-            vkCmdClearColorImage(command, targets[4], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &material, 1, &color);
+            vkCmdClearColorImage(command, targets[4], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &color);
+            vkCmdClearColorImage(command, targets[5], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &material, 1, &color);
+            VkBufferImageCopy gradient_copy{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {8, 8, 1}};
+            vkCmdCopyBufferToImage(command, gradient.handle(), targets[6], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                1, &gradient_copy);
         }
     });
     for (size_t i = 0; i < target_count; ++i)
@@ -190,55 +254,63 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
             for (size_t i = 0; i < 16; i += 5) params.camera.view_projection[i] = 1.f;
             params.camera.viewport.extent[0] = params.camera.viewport.extent[1] = 8.f;
             params.write_ids = phase;
+            params.eye_and_steep[0] = params.eye_and_steep[1] = 5.f;
+            params.eye_and_steep[3] = steep ? 1.f : 0.f;
             for (uint32_t batch = 0; batch < 2; ++batch)
             {
                 params.first_draw = batch;
                 params.draw_count = batch ? 3 : 1;
                 params.geometry_batch = batch;
-                if (!raster.record_mixed(cb, 2 * phase + batch, buffers, descriptors, &params, params.draw_count, 1,
-                        why, VK_NULL_HANDLE, views.mask))
+                params.material_count = 2;
+                const VisibilityPasses::Geometry geometry_input{buffers[0], buffers[1], buffers[2]};
+                const bool recorded = alpha_cutoff >= 0.f ?
+                    visibility_passes.rasterize(cb, 0, batch,
+                        phase == 0 ? VisibilityPasses::RasterPhase::Depth : VisibilityPasses::RasterPhase::Id,
+                        geometry_input, buffers[3], views.mask, materials, params, views.images[0], views.images[1], why) :
+                    raster.record_mixed(cb, 2 * phase + batch, buffers, descriptors, &params, params.draw_count, 1,
+                        why, VK_NULL_HANDLE, views.mask);
+                if (!recorded)
                     return false;
             }
             return true;
         });
         for (size_t i = 0; i < 2; ++i)
             require(graph.read_write(pass, resources[i], resources[i], error), error);
+        if (alpha_cutoff >= 0.f)
+            require(graph.read(pass, resources[5], ImageUse::StorageRead, error) &&
+                graph.read(pass, resources[6], ImageUse::StorageRead, error), error);
     }
-    BindlessTextureTable materials;
-    VisibilityPasses visibility_passes;
     if (bindless)
     {
-        VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        require(vkCreateSampler(device, &sampler_info, nullptr, &views.sampler) == VK_SUCCESS, "visibility test sampler");
-        require(materials.initialize(device, vkGetDeviceProcAddr, 1, error) &&
-            materials.write(0, views.images[4], views.sampler, error, VK_IMAGE_LAYOUT_GENERAL), error);
-        require(visibility_passes.initialize(device, vkGetDeviceProcAddr, limits, 1, 2, VK_NULL_HANDLE,
-            materials, source, error), error);
         const auto resolve = graph.add_checked_command_pass("resolve visibility test", [&](VkCommandBuffer cb, std::string& why) {
             const VisibilityPasses::Geometry input{buffers[0], buffers[1], buffers[2]};
             const VkDescriptorImageInfo ids{views.sampler, views.images[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             visibility::MaterialResolveParameters params{};
             for (size_t i = 0; i < 16; i += 5) params.camera.view_projection[i] = 1.f;
             params.camera.viewport.extent[0] = params.camera.viewport.extent[1] = 8.f;
-            params.material_count = 1;
+            params.material_count = 2;
+            params.eye_and_steep[0] = 5.f;
+            params.eye_and_steep[1] = 5.f;
+            params.eye_and_steep[3] = steep ? 1.f : 0.f;
             for (uint32_t batch = 0; batch < 2; ++batch)
             {
                 params.first_draw = batch;
                 params.draw_count = batch ? 3 : 1;
                 params.geometry_batch = batch;
-                if (!visibility_passes.resolve(cb, 0, batch, input, ids, materials, views.images[2], views.images[3],
+                if (!visibility_passes.resolve(cb, 0, batch, input, ids, materials, views.images[2], views.images[3], views.images[4],
                         {8, 8}, params, why))
                     return false;
             }
             return true;
         });
         require(graph.read(resolve, resources[0], ImageUse::ComputeSampled, error) &&
-            graph.read(resolve, resources[4], ImageUse::StorageRead, error), error);
-        for (size_t i = 2; i < 4; ++i)
+            graph.read(resolve, resources[5], ImageUse::StorageRead, error) &&
+            graph.read(resolve, resources[6], ImageUse::StorageRead, error), error);
+        for (size_t i = 2; i < 5; ++i)
             require(graph.read_write(resolve, resources[i], resources[i], error), error);
     }
     const auto copy = graph.add_command_pass("read visibility test", [&](VkCommandBuffer cb) {
-        for (size_t i = 0; i < (bindless ? 4u : 2u); ++i)
+        for (size_t i = 0; i < (bindless ? 5u : 2u); ++i)
         {
             const auto offset = i < 2 ? i * 8 * 8 * sizeof(uint32_t) : raster_bytes + (i - 2) * resolved_bytes;
             VkBufferImageCopy region{offset, 0, 0,
@@ -251,7 +323,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier,
             0, nullptr, 0, nullptr);
     });
-    for (size_t i = 0; i < (bindless ? 4u : 2u); ++i)
+    for (size_t i = 0; i < (bindless ? 5u : 2u); ++i)
         require(graph.read(copy, resources[i], ImageUse::TransferSource, error), error);
     VkCommandBuffer cb{};
     VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -271,24 +343,43 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     vkFreeCommandBuffers(device, pool, 1, &cb);
     uint32_t pixels[2][64]{};
     require(readback.read(0, pixels, sizeof(pixels), error), error);
-    require(pixels[0][36] == visibility::pack_id(1, 0), "nearest unmasked triangle must win across batches");
+    const bool rejected = alpha_cutoff > 0.5f || (parallax_cutout && (shift_cutout || transformed_cutout));
+    require(pixels[0][36] == visibility::pack_id(rejected ? 0 : 1, 0),
+        "alpha visibility: id=" + std::to_string(pixels[0][36]) + " cutoff=" + std::to_string(alpha_cutoff) +
+        " parallax=" + std::to_string(parallax_cutout) + " shift=" + std::to_string(shift_cutout) +
+        " steep=" + std::to_string(steep));
     float depth{};
     std::memcpy(&depth, &pixels[1][36], sizeof(depth));
-    require(std::abs(depth - 0.1875f) < 1e-6f, "visibility depth after near clipping");
+    require(std::abs(depth - (rejected ? 0.75f : 0.1875f)) < 1e-6f, "visibility depth after alpha test and near clipping");
     require(pixels[0][20] == visibility::pack_id(0, 0), "near clipping must expose the triangle behind it");
     require(pixels[0][0] == visibility::Background && pixels[1][0] == 0x3f800000u, "visibility background clear");
     require(pixels[0][23] == visibility::pack_id(3, 0) && pixels[1][23] == 0x3f800000u,
         "far-plane triangle must retain its ID at an interior pixel");
-    if (bindless)
+    if (bindless && alpha_cutoff < 0.f)
     {
-        uint16_t output[2][64][4]{};
+        uint16_t output[3][64][4]{};
         require(readback.read(raster_bytes, output, sizeof(output), error), error);
-        require(output[0][36][0] == 0x3400 && output[0][36][1] == 0x3800 && output[0][36][2] == 0x3c00,
+        const bool detail_color = detail_mode == 0 || detail_mode == 2;
+        require(output[0][36][0] == (detail_scale_test ? 0x3500 : detail_color ? 0x3000 : 0x3400) &&
+            output[0][36][1] == (detail_scale_test ? 0 : 0x3800) &&
+            output[0][36][2] == (detail_scale_test ? 0 : detail_color ? 0x4000 : 0x3c00),
             "visibility resolve material color");
-        require(output[0][36][3] == 0x3800 && output[1][36][0] == 0 && output[1][36][1] == 0x3c00 &&
+        const uint16_t normal_x = detail_mode == 1 || detail_mode == 2 ? 0x36fc : 0x3555;
+        const uint16_t normal_y = detail_mode == 1 || detail_mode == 2 ? 0x32fc : 0x3955;
+        require(output[0][36][3] == 0x3800 && output[1][36][0] >= normal_x - 1 && output[1][36][0] <= normal_x + 1 &&
+            output[1][36][1] >= normal_y - 1 && output[1][36][1] <= normal_y + 1 &&
             output[1][36][3] == 0x3a00, "visibility resolve baked sunlight and hemisphere");
-        require(output[0][20][3] == 0x3c00 && output[1][20][3] == 0x3c00,
-            "visibility resolve unlightmapped material");
+        require(output[0][20][3] == 0x3c00 && (output[1][20][3] == 0x3af6 || output[1][20][3] == 0x3af5),
+            "visibility resolve unlightmapped PBR hemisphere");
+        require(output[0][20][0] < 0x3800, "visibility parallax must shift sampled color: " +
+            std::to_string(output[0][20][0]) + (steep ? " steep" : " regular"));
+        const uint16_t gloss = detail_mode == 0 ? 0x3000 : detail_mode == 1 || detail_mode == 2 ? 0x2800 : 0x2c00;
+        require(output[2][36][0] == gloss && output[2][36][1] == 0x3900 &&
+            output[1][20][0] >= 0xb727 && output[1][20][0] <= 0xb729 &&
+            output[2][20][0] == 0x3400 &&
+            output[2][20][1] == 0x3400 && output[2][20][2] == 0x3c00 &&
+            output[2][20][3] == 0x3c00 && output[2][36][2] == 0x3c00,
+            "visibility resolve material class and PBR channel override");
         require(output[0][0][0] == 0 && output[1][0][3] == 0, "visibility resolve background");
     }
 }
@@ -375,7 +466,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     std::string error; SmokeTrailCompute smoke;
     require(smoke.initialize(device, vkGetDeviceProcAddr, limits, memory, vk, 1, VK_NULL_HANDLE, source, error), error);
     BufferResource readback;
-    require(readback.initialize(device, 96, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    require(readback.initialize(device, 160, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
     SmokeTrailEmitParams emit{}; emit.current_x = 1.f; emit.lifetime = 2.f; emit.count = 2; emit.max_points = 256;
     SmokeTrailSimParams sim{}; sim.dt = .1f; sim.max_points = 256; sim.heat = 1.f;
@@ -385,7 +476,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     VkCommandBuffer cb{}; require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS, "smoke command allocation");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     require(vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS && smoke.record(cb, 0, emit, sim, compact, true, error), error);
-    const VkBufferCopy state{0, 0, 16}, args{0, 16, 16}, points{0, 32, 64};
+    const VkBufferCopy state{0, 0, 16}, args{0, 16, 16}, points{0, 32, 128};
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), readback.handle(), 1, &state);
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::DrawArguments).handle(), readback.handle(), 1, &args);
     vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::ControlPoints).handle(), readback.handle(), 1, &points);
@@ -395,7 +486,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     require(vkEndCommandBuffer(cb) == VK_SUCCESS, "smoke command end");
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount = 1; submit.pCommandBuffers = &cb;
     require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS, "smoke submit");
-    uint32_t words[24]{}; require(readback.read(0, words, sizeof(words), error), error);
+    uint32_t words[40]{}; require(readback.read(0, words, sizeof(words), error), error);
     float first_x{}, second_x{}, distance{};
     std::memcpy(&first_x, &words[8], 4); std::memcpy(&second_x, &words[16], 4); std::memcpy(&distance, &words[3], 4);
     require(words[0] == 2 && words[1] == 2 && words[2] == 2 && words[4] == 6 && words[5] == 128 &&
@@ -418,6 +509,34 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     require(words[0] == 2 && words[1] == 2 && words[2] == 2 &&
         std::abs(first_x - 10.25f) < .001f && std::abs(second_x - 10.75f) < .001f,
         "restarted smoke ribbon retained control points from before the gap");
+    vkFreeCommandBuffers(device, pool, 1, &cb);
+    // Force the monotonically increasing head across uint32 wrap. The ring is
+    // full, but only the two points from the preceding restart are alive.
+    emit.restart = 0; emit.previous_x = 20.f; emit.current_x = 21.f;
+    require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
+        vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "smoke wrap command begin");
+    vkCmdFillBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), 0, 4, 0xfffffffeu);
+    vkCmdFillBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), 4, 4, 256);
+    VkMemoryBarrier seed_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    seed_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    seed_barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0, 1, &seed_barrier, 0, nullptr, 0, nullptr);
+    require(smoke.record(cb, 0, emit, sim, compact, false, error), error);
+    vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), readback.handle(), 1, &state);
+    vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::ControlPoints).handle(), readback.handle(), 1, &points);
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "smoke wrap command end");
+    submit.pCommandBuffers = &cb;
+    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS &&
+        readback.read(0, words, sizeof(words), error), "smoke wrap submit");
+    float third_x{}, fourth_x{};
+    std::memcpy(&first_x, &words[8], 4); std::memcpy(&second_x, &words[16], 4);
+    std::memcpy(&third_x, &words[24], 4); std::memcpy(&fourth_x, &words[32], 4);
+    require(words[0] == 0 && words[1] == 256 && words[2] == 4 &&
+        std::abs(first_x - 10.25f) < .001f && std::abs(second_x - 10.75f) < .001f &&
+        std::abs(third_x - 20.25f) < .001f && std::abs(fourth_x - 20.75f) < .001f,
+        "smoke ring lost ordered points after head counter wrapped");
     vkFreeCommandBuffers(device, pool, 1, &cb);
     smoke.destroy();
     FrameImagePool noise_images;
@@ -1237,6 +1356,22 @@ int main(int argc, char** argv)
         };
         exercise_smoke_shader(f.device, queue, f.pool, props.limits, memory, vk, source);
         exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, bindless);
+        if (bindless)
+        {
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, true);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, false, 0.75f);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, false, 0.5f);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, false, 0.5f, true, false);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, false, 0.5f, true, true);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, true, 0.5f, true, true);
+            for (uint32_t detail_mode = 0; detail_mode < 3; ++detail_mode)
+                exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source,
+                    true, false, -1.f, false, true, detail_mode);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source,
+                true, false, -1.f, false, true, 0, true);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source,
+                true, false, 0.5f, true, false, UINT32_MAX, false, true);
+        }
         std::cout << "Visibility material resolve " << (bindless ? "passed" : "skipped (no descriptor indexing)") << '\n';
         require(compute.initialize_from_source(f.device, vkGetDeviceProcAddr, props.limits, 3, VK_NULL_HANDLE, source, error), error);
         GpuParticleBuffers buffers;

@@ -11,6 +11,7 @@
 #include "ClusterLodBuilder.h"
 #include "ClusterVisibility.h"
 #include "Layers/xrRenderGraph/VisibilityId.h"
+#include "VisibilityMaterialAnimation.h"
 #include "DetailGeneratePass.h"
 #include "DetailCellCullPass.h"
 #include "DetailBendPass.h"
@@ -41,10 +42,10 @@ class GpuLevel
         uint32_t draw_count;
     };
     const std::vector<VisibilityDrawRange>& visibility_draw_ranges() const { return visibility_draw_ranges_; }
-    struct VisibilityTexture { std::string name; bool lightmap; };
+    struct VisibilityTexture { std::string name; bool lightmap; bool linear; };
     const std::vector<VisibilityTexture>& visibility_textures() const { return visibility_textures_; }
-    VkDescriptorBufferInfo visibility_draw_entries() const
-    { return {visibility_draw_entries_.handle(), 0, visibility_draw_entries_.size()}; }
+    bool visibility_draw_entries(uint32_t frame, VkDescriptorBufferInfo& entries,
+        bool& host_written, std::string& error) const;
     VkDescriptorBufferInfo visibility_camera_commands(uint32_t frame) const
     { return cluster_visibility_.camera_commands(frame); }
     bool visibility_geometry(uint32_t batch, VkDescriptorBufferInfo& vertices, VkDescriptorBufferInfo& indices) const;
@@ -202,6 +203,8 @@ class GpuLevel
         VkBuffer packed_vertices{}, packed_indices{};
         uint32_t geometry_batch{UINT32_MAX};
         bool visibility_rasterizable{};
+        bool visibility_material_supported{};
+        float visibility_material_class{1.f / 3.f};
         float detail_radius{}, detail_wind_extent{};
         uint32_t first_vertex{}, first_index{};
         uint64_t vertex_bytes{}, index_bytes{};
@@ -272,6 +275,9 @@ class GpuLevel
         TextureMatrixSet matrices;
         uint8_t tessellation{};
         std::string bump_texture;
+        std::string visibility_external_normal;
+        std::string visibility_detail_texture, visibility_detail_bump;
+        uint32_t visibility_detail_mode{};
         std::string pbr_texture, metallic_texture, roughness_texture, ao_texture;
         std::string parallax_texture;
         std::string ray_normal_texture;
@@ -308,6 +314,9 @@ class GpuLevel
     };
     std::vector<GeometryBatch> geometry_batches_;
     BufferResource visibility_draw_entries_;
+    std::vector<VisibilityMatrixRange> visibility_matrix_ranges_;
+    mutable std::vector<visibility::DrawEntry> visibility_dynamic_entries_;
+    mutable std::array<BufferResource, FrameContext::FramesInFlight> visibility_frame_entries_;
     std::vector<VisibilityDrawRange> visibility_draw_ranges_;
     std::vector<VisibilityTexture> visibility_textures_;
     // CPU-authored indirect arguments use one fenced buffer per frame slot.

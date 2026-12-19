@@ -52,11 +52,11 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
     constexpr auto sampled = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     constexpr auto image = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     const uint32_t batch_slots = slots * batch_count;
-    if (!load(raster_, "vk/visibility_software_raster.cs.spv", batch_slots * 2,
+    if (!load(raster_, "vk/visibility_software_raster_alpha.cs.spv", batch_slots * 2,
             sizeof(visibility::SoftwareRasterParameters), {{0, image}, {1, buffer}, {2, buffer},
-                {3, buffer}, {4, image}, {5, buffer}, {6, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER}}, VK_NULL_HANDLE) ||
+                {3, buffer}, {4, image}, {5, buffer}, {6, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER}}, materials.layout()) ||
         !load(resolve_, "vk/visibility_material_resolve.cs.spv", batch_slots, sizeof(visibility::MaterialResolveParameters),
-            {{0, sampled}, {1, buffer}, {2, buffer}, {3, buffer}, {5, image}, {6, image}}, materials.layout()))
+            {{0, sampled}, {1, buffer}, {2, buffer}, {3, buffer}, {5, image}, {6, image}, {7, image}}, materials.layout()))
     {
         raster_.destroy();
         resolve_.destroy();
@@ -71,13 +71,16 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
 }
 
 bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel& level, const Targets& targets,
-    const visibility::Camera& camera, const BindlessTextureTable& materials,
+    const visibility::Camera& camera, const float (&eye_and_steep)[4], const BindlessTextureTable& materials,
     const BufferResource& draw_mask, VkBufferView draw_mask_view,
     FrameImagePool& pool, framegraph::ResourceRetirement& retirement,
     std::string& error) const
 {
     const auto& batches = level.visibility_draw_ranges();
-    const auto entries = level.visibility_draw_entries();
+    VkDescriptorBufferInfo entries{};
+    bool entries_host_written = false;
+    if (!level.visibility_draw_entries(frame.frame_index, entries, entries_host_written, error))
+        return false;
     const auto commands = level.visibility_camera_commands(frame.frame_index);
     const auto finite = [](float value) { return std::isfinite(value); };
     if (frame.frame_index >= slots_ || frame.frame_index >= 32 || batches.size() != batch_count_ ||
@@ -85,6 +88,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         targets.extent.width != frame.extent.width || targets.extent.height != frame.extent.height ||
         !targets.id_sampler || materials.layout() != material_layout_ ||
         !std::all_of(camera.view_projection, camera.view_projection + 16, finite) ||
+        !std::all_of(eye_and_steep, eye_and_steep + 4, finite) ||
         !finite(camera.viewport.origin[0]) || !finite(camera.viewport.origin[1]) ||
         !finite(camera.viewport.extent[0]) || !finite(camera.viewport.extent[1]) ||
         camera.viewport.extent[0] <= 0.f || camera.viewport.extent[1] <= 0.f)
@@ -125,7 +129,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
     const auto import_buffer = [&](const VkDescriptorBufferInfo& buffer, BufferUse use, GraphBuffer& resource) {
         return graph.import_buffer(buffer.buffer, buffer.offset, buffer.range, use, resource, error);
     };
-    if (!import_buffer(entries, BufferUse::ComputeRead, draw_entries) ||
+    if (!import_buffer(entries, entries_host_written ? BufferUse::HostWrite : BufferUse::ComputeRead, draw_entries) ||
         !import_buffer(commands, BufferUse::IndirectAndComputeRead, draw_commands) ||
         !import_buffer({draw_mask.handle(), 0, draw_mask.size()}, BufferUse::HostWrite, mask))
         return false;
@@ -147,7 +151,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         return true;
     };
     constexpr VkImageSubresourceRange full_color{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    FrameImageGraph::Resource ids, depth, base, normals;
+    FrameImageGraph::Resource ids, depth, base, normals, surface;
     VkImageCreateInfo id_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     id_info.imageType = VK_IMAGE_TYPE_2D;
     id_info.format = VK_FORMAT_R32_UINT;
@@ -161,7 +165,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
     };
     if (!graph.declare_image(id_info, VK_IMAGE_ASPECT_COLOR_BIT, ids, error) ||
         !import(targets.depth, depth) || !import(targets.base_color, base) ||
-        !import(targets.normals, normals))
+        !import(targets.normals, normals) || !import(targets.surface, surface))
         return false;
 
     const auto clear_pass = graph.add_command_pass("visibility buffer clear", [&](VkCommandBuffer command) {
@@ -169,14 +173,15 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         VkClearColorValue far_depth{};
         far_depth.uint32[0] = 0x3f800000u;
         clear_(command, graph.image_handle(ids), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
-        for (const auto target : {targets.base_color, targets.normals})
+        for (const auto target : {targets.base_color, targets.normals, targets.surface})
             clear_(command, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
         clear_(command, targets.depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &far_depth, 1, &full_color);
     });
     const auto clear_resource = [&](FrameImageGraph::Resource& resource) {
         return graph.write(clear_pass, resource, ImageUse::TransferDestination, resource, error);
     };
-    if (!clear_resource(ids) || !clear_resource(depth) || !clear_resource(base) || !clear_resource(normals))
+    if (!clear_resource(ids) || !clear_resource(depth) || !clear_resource(base) || !clear_resource(normals) ||
+        !clear_resource(surface))
         return false;
 
     for (const auto phase : {RasterPhase::Depth, RasterPhase::Id})
@@ -187,9 +192,10 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
                 for (uint32_t batch = 0; batch < batches.size(); ++batch)
                 {
                     const auto& range = batches[batch];
-                    const visibility::SoftwareRasterParameters params{camera, range.first_draw,
-                        range.draw_count, 0, range.geometry_batch};
-                    if (!rasterize(command, frame.frame_index, batch, phase, geometry[batch], commands, draw_mask_view,
+                    visibility::SoftwareRasterParameters params{camera, range.first_draw,
+                        range.draw_count, 0, range.geometry_batch, static_cast<uint32_t>(level.visibility_textures().size())};
+                    std::copy_n(eye_and_steep, 4, params.eye_and_steep);
+                    if (!rasterize(command, frame.frame_index, batch, phase, geometry[batch], commands, draw_mask_view, materials,
                             params, graph.image_view(ids), targets.depth.view, reason))
                         return false;
                 }
@@ -209,19 +215,21 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
             for (uint32_t batch = 0; batch < batches.size(); ++batch)
             {
                 const auto& range = batches[batch];
-                const visibility::MaterialResolveParameters params{camera, range.first_draw, range.draw_count,
+                visibility::MaterialResolveParameters params{camera, range.first_draw, range.draw_count,
                     static_cast<uint32_t>(level.visibility_textures().size()), range.geometry_batch};
+                std::copy_n(eye_and_steep, 4, params.eye_and_steep);
                 if (!resolve(command, frame.frame_index, batch, geometry[batch], id_texture, materials,
-                        targets.base_color.view, targets.normals.view, targets.extent, params, reason))
+                        targets.base_color.view, targets.normals.view, targets.surface.view, targets.extent, params, reason))
                     return false;
             }
             return true;
         });
     if (!read_geometry(resolve_pass) || !graph.read(resolve_pass, ids, ImageUse::ComputeSampled, error) ||
-        !graph.read_write(resolve_pass, base, base, error) || !graph.read_write(resolve_pass, normals, normals, error))
+        !graph.read_write(resolve_pass, base, base, error) || !graph.read_write(resolve_pass, normals, normals, error) ||
+        !graph.read_write(resolve_pass, surface, surface, error))
         return false;
     const auto export_pass = graph.add_pass("visibility outputs ready", [] {});
-    for (const auto resource : {depth, base, normals})
+    for (const auto resource : {depth, base, normals, surface})
         if (!graph.read(export_pass, resource, ImageUse::SampledGraphicsCompute, error))
             return false;
     if (!graph.materialize_2d_image_views(pool, device_, create_view_, destroy_view_, error))
@@ -235,13 +243,14 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
 
 bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_t batch, RasterPhase phase,
     const Geometry& geometry,
-    const VkDescriptorBufferInfo& draw_commands, VkBufferView draw_mask,
+    const VkDescriptorBufferInfo& draw_commands, VkBufferView draw_mask, const BindlessTextureTable& materials,
     visibility::SoftwareRasterParameters parameters,
     VkImageView ids, VkImageView depth, std::string& error) const
 {
     const auto capacity = std::min<VkDeviceSize>({draw_commands.range / sizeof(VkDrawIndexedIndirectCommand),
         geometry.entries.range / sizeof(visibility::DrawEntry), visibility::EntryCountLimit});
-    if (slot >= slots_ || batch >= batch_count_ || parameters.first_draw > capacity ||
+    if (slot >= slots_ || batch >= batch_count_ || materials.layout() != material_layout_ || !materials.set() ||
+        parameters.material_count > materials.capacity() || parameters.first_draw > capacity ||
         parameters.draw_count > capacity - parameters.first_draw)
     {
         error = "invalid visibility draw range";
@@ -266,12 +275,12 @@ bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_
     parameters.write_ids = phase == RasterPhase::Id ? 1u : 0u;
     const uint32_t descriptor_index = (slot * batch_count_ + batch) * 2 + parameters.write_ids;
     return raster_.record_mixed(command, descriptor_index, buffers, images, &parameters, groups_x, groups_y, error,
-        VK_NULL_HANDLE, draw_mask);
+        materials.set(), draw_mask);
 }
 
 bool VisibilityPasses::resolve(VkCommandBuffer command, uint32_t slot, uint32_t batch, const Geometry& geometry,
     const VkDescriptorImageInfo& ids, const BindlessTextureTable& materials, VkImageView base_color,
-    VkImageView normals, VkExtent2D extent, visibility::MaterialResolveParameters parameters, std::string& error) const
+    VkImageView normals, VkImageView surface, VkExtent2D extent, visibility::MaterialResolveParameters parameters, std::string& error) const
 {
     if (!extent.width || !extent.height)
     {
@@ -292,6 +301,7 @@ bool VisibilityPasses::resolve(VkCommandBuffer command, uint32_t slot, uint32_t 
     }
     return resolve_.record_mixed(command, slot * batch_count_ + batch, {geometry.entries, geometry.indices, geometry.vertices},
         {ids, {VK_NULL_HANDLE, base_color, VK_IMAGE_LAYOUT_GENERAL},
-            {VK_NULL_HANDLE, normals, VK_IMAGE_LAYOUT_GENERAL}}, &parameters, groups_x, groups_y, error, materials.set());
+            {VK_NULL_HANDLE, normals, VK_IMAGE_LAYOUT_GENERAL}, {VK_NULL_HANDLE, surface, VK_IMAGE_LAYOUT_GENERAL}},
+        &parameters, groups_x, groups_y, error, materials.set());
 }
 }
