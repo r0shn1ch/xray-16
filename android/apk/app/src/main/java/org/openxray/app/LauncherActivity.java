@@ -397,6 +397,8 @@ public final class LauncherActivity extends Activity {
         resolutionAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         renderResolution.setAdapter(resolutionAdapter);
         content.addView(renderResolution, matchWrap());
+        content.addView(bodyText("В Vulkan разрешение влияет на 3D-сцену и модель оружия. "
+                + "Игровое меню, 2D HUD и сенсорные кнопки используют разрешение экрана."), matchWrap());
 
         addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[3]);
         gamepadEnabled = makeCheckBox("Включить поддержку геймпада", "Подключённый контроллер.");
