@@ -115,33 +115,37 @@ void CUITextureMaster::script_register(lua_State* luaState)
     module(luaState)
     [
         class_<TEX_INFO>("TEX_INFO")
-            .def("get_file_name", +[](TEX_INFO* self) -> pcstr
-            {
-                return self->file.c_str();
-            })
-            .def("get_rect", +[](TEX_INFO* self) -> Frect
-            {
-                return self->rect;
-            }),
+            .def("get_file_name", &TEX_INFO::get_file_name)
+            .def("get_rect", &TEX_INFO::get_rect),
 
         def("GetTextureName", +[](pcstr iconName)
         {
-            return GetTextureFileName(iconName);
+            return CUITextureMaster::GetTextureFileName(iconName);
         }),
 
-        def("GetTextureRect", +[](pcstr iconName)
+            def("GetTextureRect", +[](pcstr iconName)
         {
-            return GetTextureRect(iconName);
+            return CUITextureMaster::GetTextureRect(iconName);
         }),
 
-        def("GetTextureInfo", +[](pcstr name) -> TEX_INFO
+            def("GetTextureInfo", +[](pcstr name)
         {
-            return FindItem(name);
+            return CUITextureMaster::FindItem(name);
         }),
 
-        def("GetTextureInfo", +[](pcstr name, pcstr defaultName) -> TEX_INFO
+            def("GetTextureInfo", +[](pcstr name, pcstr defaultName)
         {
-            return FindItem(name, defaultName);
+            return CUITextureMaster::FindItem(name, defaultName);
+        }),
+
+            def("GetTextureInfo", +[](pcstr name, TEX_INFO& outValue)
+        {
+            return CUITextureMaster::FindItem(name, outValue);
+        }),
+
+            def("GetTextureInfo", +[](pcstr name, pcstr defaultName, TEX_INFO& outValue)
+        {
+            return CUITextureMaster::FindItem(name, defaultName, outValue);
         })
     ];
 }
@@ -754,6 +758,9 @@ void CUIButton::script_register(lua_State* luaState)
             .def("SetCheck", &CUITrackBar::SetCheck)
             .def("GetIValue", &CUITrackBar::GetIValue)
             .def("GetFValue", &CUITrackBar::GetFValue)
+            .def("SetIValue", &CUITrackBar::SetIValue)
+            .def("SetFValue", &CUITrackBar::SetFValue)
+            .def("SaveOptValue", &CUITrackBar::SaveOptValue)
             .def("SetOptIBounds", &CUITrackBar::SetOptIBounds)
             .def("SetOptFBounds", &CUITrackBar::SetOptFBounds)
             .def("SetCurrentValue", &CUITrackBar::SetCurrentOptValue)

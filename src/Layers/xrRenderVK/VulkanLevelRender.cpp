@@ -818,7 +818,16 @@ bool VulkanLevelRender::start_benchmark(uint32_t frames)
             << ", \"scene_extent\": [" << scene.width << ", " << scene.height
             << "], \"presentation_extent\": [" << presentation.width << ", " << presentation.height
             << "], \"quality_preset\": " << quality_preset << ", \"texture_lod\": " << psTextureLOD
-            << ", \"anisotropy\": " << texture_anisotropy << ", \"fxaa\": " << antialiasing
+            << ", \"anisotropy\": " << texture_anisotropy << ", \"antialiasing_mode\": " << antialiasing
+            << ", \"msaa_requested\": " << gbuffer_msaa_samples
+            << ", \"scene_samples\": " << static_cast<uint32_t>(window.frame().scene_samples())
+            << ", \"upscaler\": " << spatial_upscaler
+            << ", \"render_scale_percent\": " << render_scale_percent
+            << ", \"ao_strength\": " << ao_strength << ", \"ao_directions_override\": " << ao_directions_override
+            << ", \"sun_shafts_strength\": " << sun_shafts_strength
+            << ", \"sun_shaft_samples_override\": " << sun_shaft_samples_override
+            << ", \"volumetric_lights\": " << volumetric_lights_enabled
+            << ", \"motion_blur_strength\": " << motion_blur_strength << ", \"dof_strength\": " << dof_strength
             << ", \"detail_radius\": " << detail_radius << ", \"detail_spacing\": " << detail_spacing
             << ", \"point_shadows\": " << point_shadow_budget << ", \"spot_shadows\": " << spot_shadow_budget << '}';
     benchmark_context_ = context.str();
@@ -1728,6 +1737,7 @@ void VulkanLevelRender::End()
     const VulkanFrameSample sample{frame_ms, cpu_ms, game_device_->window().frame().take_gpu_frame_ms(),
                                    textures_ ? textures_->resident_bytes() : 0, geometry_bytes, frame_draw_calls_};
     metrics_.record(sample);
+    log_metrics_.record(sample);
     const bool was_recording = benchmark_.recording();
     const bool eligible = render_world && Device.dwPrecacheFrame == 0 && Device.b_is_Active &&
                           !Device.Paused() && (!Console || !Console->bVisible) &&
@@ -1739,14 +1749,16 @@ void VulkanLevelRender::End()
         Msg("[renderer-vulkan] benchmark.started frames=%u", benchmark_.requested_frames());
     if (metrics_.frame_count() && metrics_.frame_count() % 300 == 0)
     {
-        const auto sample = metrics_.summary();
-        Msg("[renderer-vulkan] frame.progress frames=%llu fps=%.1f frame-p95=%.2fms cpu-p95=%.2fms gpu-p95=%.2fms "
+        const auto sample = log_metrics_.summary();
+        Msg("[renderer-vulkan] frame.progress frames=%llu window=%llu fps=%.1f frame-p95=%.2fms cpu-p95=%.2fms gpu-p95=%.2fms "
             "gpu-missing=%llu textures=%llu geometry=%llu geometry-metric-ms=%.2f draws=%u",
+            static_cast<unsigned long long>(metrics_.frame_count()),
             static_cast<unsigned long long>(sample.frames), sample.fps, sample.frame_p95_ms, sample.cpu_p95_ms,
             sample.gpu_p95_ms.value_or(-1.), static_cast<unsigned long long>(sample.gpu_unavailable_frames),
             static_cast<unsigned long long>(sample.texture_bytes),
             static_cast<unsigned long long>(sample.geometry_bytes), geometry_metric_ms,
             frame_draw_calls_);
+        log_metrics_ = {};
     }
     if (status == FrameStatus::RecreateRequired)
         surface_state_.request_reset();
@@ -1876,6 +1888,9 @@ void VulkanLevelRender::level_Load(IReader *reader)
     if (device_owner && (device_owner->physical().graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) &&
         !level_.enable_gpu_details(device_owner->device_proc(), device_owner->physical().properties.limits, error))
         Msg("! [renderer-vulkan] GPU detail preparation unavailable: %s", error.c_str());
+    if (device_owner && (device_owner->physical().graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) &&
+        !game_device_->enable_level_detail_interaction(level_, error))
+        Msg("! [renderer-vulkan] GPU detail interaction unavailable: %s", error.c_str());
     if (ray_address)
     {
         const auto& window = game_device_->window();

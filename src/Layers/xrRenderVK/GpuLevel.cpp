@@ -3,6 +3,7 @@
 #include "ObjectVelocityPass.h"
 #include "TangentBasis.h"
 #include "DetailInstance.h"
+#include "xrEngine/GrassInteractionCollector.h"
 #include "DeferredShaderFactory.h"
 #include "LevelLightmap.h"
 #include "VulkanSettings.h"
@@ -1471,7 +1472,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             error = "level.details / " + prototype.shader + ": " + error;
             return false;
         }
-        mesh.pass_graph.passes[0].vertex = "vk\\level_detail_instanced.vs";
+        mesh.pass_graph.passes[0].vertex = "vk\\level_detail_interaction.vs";
         auto &node = mesh.pass_graph.passes[0];
         bool material_ready = false;
         if (surface_roles)
@@ -1882,6 +1883,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
 {
     visible_details_.clear();
     detail_generation_params_ = {};
+    detail_ground_cell_count_ = 0;
     if (details_.cells.empty() || !g_pGameLevel || !std::isfinite(camera.x) || !std::isfinite(camera.y) ||
         !std::isfinite(camera.z))
         return;
@@ -1997,7 +1999,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
             collider.box_query(CDB::OPT_FULL_TEST, g_pGameLevel->ObjectSpace.GetStaticModel(), box_center, box_half);
             const auto *tris = g_pGameLevel->ObjectSpace.GetStaticTris();
             const auto *verts = g_pGameLevel->ObjectSpace.GetStaticVerts();
-            if (gpu_generation)
+            if (gpu_generation || (detail_interaction_ && !detail_interaction_failed_))
             {
                 auto& ground = detail_ground_cache_[index];
                 for (const auto& hit : *collider.r_get())
@@ -2099,7 +2101,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
         if (found != detail_cache_.end())
             visible_details_.insert(visible_details_.end(), found->second.begin(), found->second.end());
     }
-    if (gpu_generation)
+    if (gpu_generation || (detail_interaction_ && !detail_interaction_failed_))
     {
         cells.erase(std::remove_if(cells.begin(), cells.end(), [&](size_t index) {
             const auto ground = detail_ground_cache_.find(index);
@@ -2110,6 +2112,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
             [](size_t index, const DetailGenerateSlot& slot) { return index == slot.data[0]; });
         if (!unchanged)
         {
+            ++detail_ground_generation_;
             detail_generation_cells_.clear();
             detail_generation_triangles_.clear();
             for (size_t index : cells)
@@ -2134,7 +2137,9 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
                 detail_generation_triangles_.insert(detail_generation_triangles_.end(), ground.begin(), ground.end());
             }
         }
-        detail_generation_params_ = {uint32_t(detail_generation_cells_.size()), grid_size, sample_spacing, density, 1};
+        detail_ground_cell_count_ = static_cast<uint32_t>(detail_generation_cells_.size());
+        if (gpu_generation)
+            detail_generation_params_ = {detail_ground_cell_count_, grid_size, sample_spacing, density, 1};
     }
     if (detail_cache_.size() > 4096)
     {
@@ -2161,7 +2166,7 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
     auto cull = std::make_unique<DetailCullPass>();
     const auto slots = detail_meshes_.size() * FrameContext::FramesInFlight;
     if (slots > 1024 || !cull->initialize(device_, get, limits, static_cast<uint32_t>(slots),
-            pass_->pipeline_cache(), read_engine_shader, error))
+            pass_->pipeline_cache(), error))
     {
         if (error.empty()) error = "too many GPU detail prototypes";
         return false;
@@ -2171,7 +2176,7 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
     if (generate->initialize(device_, get, limits, FrameContext::FramesInFlight,
             pass_->pipeline_cache(), read_engine_shader, error) &&
         cell_cull->initialize(device_, get, limits, FrameContext::FramesInFlight,
-            pass_->pipeline_cache(), read_engine_shader, error))
+            pass_->pipeline_cache(), error))
     {
         detail_generate_ = std::move(generate);
         detail_cell_cull_ = std::move(cell_cull);
@@ -2183,6 +2188,98 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
     }
     detail_cull_ = std::move(cull);
     return true;
+}
+
+bool GpuLevel::detail_ground_source(uint32_t frame_index, DetailGroundSource& source, std::string& error) const
+{
+    source = {};
+    if (frame_index>=detail_generation_frames_.size())
+    { error="invalid detail ground frame slot"; return false; }
+    source.cell_count=detail_ground_cell_count_;
+    source.width=details_.width; source.height=details_.height;
+    source.offset_x=details_.offset_x; source.offset_z=details_.offset_z;
+    source.revision=detail_ground_generation_;
+    if (!source.cell_count) return true;
+    auto& data=detail_generation_frames_[frame_index];
+    const bool same_inputs=data.ground_generation==detail_ground_generation_ &&
+        std::equal(data.uploaded_cell_ids.begin(),data.uploaded_cell_ids.end(),
+            detail_generation_cells_.begin(),detail_generation_cells_.end(),
+            [](uint32_t id,const DetailGenerateSlot& cell) { return id==cell.data[0]; });
+    if (!same_inputs)
+    {
+        const auto upload=[&](BufferResource& buffer,const auto& input) {
+            const VkDeviceSize bytes=input.size()*sizeof(input.front());
+            return (buffer.size()>=bytes || buffer.initialize(device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,memory_,upload_.buffer,error)) &&
+                buffer.write(0,input.data(),bytes,error);
+        };
+        data.uploaded_cell_ids.clear();
+        if (!upload(data.cells,detail_generation_cells_) || !upload(data.triangles,detail_generation_triangles_)) return false;
+        data.uploaded_cell_ids.reserve(detail_generation_cells_.size());
+        for (const auto& cell : detail_generation_cells_) data.uploaded_cell_ids.push_back(cell.data[0]);
+        data.ground_generation=detail_ground_generation_;
+        ++data.source_revision;
+    }
+    source.cells=&data.cells; source.triangles=&data.triangles;
+    return true;
+}
+
+bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDeviceProcAddr get,
+    const VkPhysicalDeviceLimits& limits, const FrameDispatch& vk, std::string& error)
+{
+    if (detail_interaction_) return true;
+    if (!detail_generate_ || detail_meshes_.empty()) return true;
+    const size_t slots=(detail_meshes_.size()+1)*FrameContext::FramesInFlight;
+    if (slots>1024) { error="too many detail interaction prototypes"; return false; }
+    auto pool=std::make_unique<FrameImagePool>();
+    if (!pool->initialize(device_,memory_,{vk.create_image,vk.destroy_image,vk.get_image_memory_requirements,
+            vk.allocate_memory,vk.free_memory,vk.bind_image_memory}))
+    { error="cannot initialize detail interaction image pool"; return false; }
+    auto field=std::make_unique<DetailInteractionField>();
+#if defined(XR_PLATFORM_ANDROID)
+    constexpr uint32_t field_size=512;
+    constexpr float field_texel=.125f;
+#else
+    constexpr uint32_t field_size=1024;
+    constexpr float field_texel=.0625f;
+#endif
+    if (!field->initialize(physical,device_,get,limits,memory_,upload_.buffer,vk,*pool,
+            FrameContext::FramesInFlight,pass_->pipeline_cache(),error,field_size,field_texel)) return false;
+    auto bend=std::make_unique<DetailBendPass>();
+    if (!bend->initialize(device_,get,limits,static_cast<uint32_t>(slots),pass_->pipeline_cache(),error)) return false;
+    detail_interaction_pool_=std::move(pool);
+    detail_interaction_=std::move(field);
+    detail_bend_=std::move(bend);
+    return true;
+}
+
+bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, std::string& error) const
+{
+    if (!detail_interaction_ || !detail_bend_ || detail_interaction_failed_ || frame.frame_index>=gpu_detail_batches_.size() ||
+        !gpu_detail_recorded_[frame.frame_index]) return true;
+    DetailGroundSource source;
+    if (!detail_ground_source(frame.frame_index,source,error)) return false;
+    DetailInteractionField::Ground ground{source.cells,source.triangles,source.cell_count,
+        source.width,source.height,source.offset_x,source.offset_z,source.revision};
+    auto contacts=xray::grass::snapshot();
+    // The collector orders objects nearest-first; the field shader has a
+    // bounded per-pixel loop and consumes only its first 64 contacts.
+    if (contacts.entities.size()>64) contacts.entities.resize(64);
+    const float camera[]{Device.vCameraPosition.x,Device.vCameraPosition.z};
+    DetailInteractionField::Output field;
+    if (!detail_interaction_->record(frame,ground,contacts.entities,camera,Device.fTimeDelta,1.f,.5f,field,error))
+        return false;
+    const auto& batches=gpu_detail_batches_[frame.frame_index];
+    const uint32_t first=static_cast<uint32_t>(frame.frame_index*(detail_meshes_.size()+1));
+    for (size_t model=0; model<batches.size(); ++model)
+    {
+        const auto& batch=batches[model];
+        if (batch.count && !detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(model),
+                batch.instances,&batch.arguments,batch.count,field,error)) return false;
+    }
+    const auto count=transparent_detail_draws_[frame.frame_index].size();
+    return !count || detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(detail_meshes_.size()),
+        transparent_detail_instances_[frame.frame_index],nullptr,static_cast<uint32_t>(count),field,error);
 }
 
 bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16],
@@ -2220,20 +2317,10 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
             return false;
         }
     }
-    const bool same_inputs = data.ground_generation == detail_ground_generation_ &&
-        std::equal(data.uploaded_cell_ids.begin(), data.uploaded_cell_ids.end(),
-            detail_generation_cells_.begin(), detail_generation_cells_.end(),
-            [](uint32_t id, const DetailGenerateSlot& cell) { return id == cell.data[0]; });
-    if (!same_inputs)
+    DetailGroundSource ground_source;
+    if (!detail_ground_source(frame.frame_index,ground_source,error)) return false;
+    if (data.model_revision!=data.source_revision || data.model_grid!=grid)
     {
-        // A slot can be reused after its fence. Its input data remains valid
-        // when the same ordered static cells and ground geometry are selected.
-        data.uploaded_cell_ids.clear();
-        if (!upload(data.cells, detail_generation_cells_) || !upload(data.triangles, detail_generation_triangles_))
-            return false;
-        data.uploaded_cell_ids.reserve(detail_generation_cells_.size());
-        for (const auto& cell : detail_generation_cells_)
-            data.uploaded_cell_ids.push_back(cell.data[0]);
         data.model_capacities.assign(batches.size(), 0);
         for (const auto& cell : detail_generation_cells_)
         {
@@ -2248,7 +2335,8 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
                 }
             }
         }
-        data.ground_generation = detail_ground_generation_;
+        data.model_revision=data.source_revision;
+        data.model_grid=grid;
     }
     float margin = 0.f;
     for (size_t i = 0; i < detail_meshes_.size(); ++i)
@@ -2260,7 +2348,7 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
         !ensure(data.dispatch, sizeof(VkDispatchIndirectCommand),
             storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, local) ||
         !detail_cell_cull_->record(frame.command_buffer, frame.frame_index, data.cells, data.visible_cells,
-            data.dispatch, data.placed, mvp, detail_generation_camera_.data(), margin, detail_generation_params_, error) ||
+            data.dispatch, mvp, detail_generation_camera_.data(), margin, detail_generation_params_, error) ||
         !detail_generate_->record(frame.command_buffer, frame.frame_index, data.cells, data.triangles,
             detail_generation_prototypes_, data.placed, detail_generation_params_, error,
             &data.visible_cells, &data.dispatch))
@@ -2280,7 +2368,7 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
                 data.placed, batch.instances, batch.arguments, mvp, candidates, detail_meshes_[model].index_count,
                 detail_wind_radius(detail_meshes_[model].detail_radius,
                     detail_meshes_[model].detail_wind_extent, wind_amplitude), error,
-                static_cast<uint32_t>(model), batch.count))
+                static_cast<uint32_t>(model), batch.count, &data.visible_cells, &data.dispatch, per_cell))
             return false;
     }
     return true;
@@ -2289,6 +2377,8 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
 bool GpuLevel::record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16],
     std::string& error, float wind_amplitude) const
 {
+    // Interaction displaces the tip by up to 1.25 times its weighted height.
+    if (detail_interaction_ && !detail_interaction_failed_) wind_amplitude += 1.25f;
     const auto slot = frame.frame_index;
     if (slot >= gpu_detail_batches_.size())
         return true;
@@ -2387,7 +2477,9 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
         const auto& mesh = detail_meshes_[p.model];
         if (mesh.mode == SurfaceMode::Transparent ||
             !visible_sphere(mvp, p.x, p.y, p.z, detail_wind_radius(mesh.detail_radius,
-                mesh.detail_wind_extent, pass.detail_wind_amplitude()) * std::abs(p.scale)))
+                mesh.detail_wind_extent, pass.detail_wind_amplitude() +
+                    (detail_interaction_ && !detail_interaction_failed_ ? 1.25f : 0.f)) *
+                std::abs(p.scale)))
             continue;
         auto instance = detail_instance(p.x, p.y, p.z, p.yaw, p.scale);
         const auto *bytes = reinterpret_cast<const uint8_t *>(&instance);
@@ -2439,6 +2531,7 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
 bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, const float (&mvp)[16],
                                            float wind_amplitude) const
 {
+    if (detail_interaction_ && !detail_interaction_failed_) wind_amplitude += 1.25f;
     if (frame.frame_index >= transparent_detail_instances_.size())
         return false;
     auto &draws = transparent_detail_draws_[frame.frame_index];
@@ -2479,7 +2572,8 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
     std::string error;
     const size_t bytes = instances.size() * sizeof(DetailInstance);
     if ((buffer.size() < bytes && !buffer.initialize(device_,
-            std::max<VkDeviceSize>(bytes, buffer.size() ? buffer.size() * 2 : 4096), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            std::max<VkDeviceSize>(bytes, buffer.size() ? buffer.size() * 2 : 4096),
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_, upload_.buffer, error)) ||
         !buffer.write(0, instances.data(), bytes, error))
     {
@@ -3382,6 +3476,10 @@ void GpuLevel::destroy()
     detail_cull_.reset();
     detail_generate_.reset();
     detail_cell_cull_.reset();
+    detail_bend_.reset();
+    detail_interaction_.reset();
+    detail_interaction_pool_.reset();
+    detail_interaction_failed_ = false;
     detail_generation_camera_ = {};
     detail_gpu_generation_failed_ = detail_cache_gpu_only_ = false;
     detail_generation_frames_ = {};
@@ -3391,6 +3489,7 @@ void GpuLevel::destroy()
     detail_generation_cells_.clear();
     detail_generation_triangles_.clear();
     detail_generation_params_ = {};
+    detail_ground_cell_count_ = 0;
     for (auto& batches : gpu_detail_batches_)
         batches.clear();
     gpu_detail_recorded_ = {};

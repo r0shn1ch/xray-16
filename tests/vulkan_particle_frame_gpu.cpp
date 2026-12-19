@@ -15,6 +15,9 @@
 #include "src/Layers/xrRenderVK/DetailGeneratePass.h"
 #include "src/Layers/xrRenderVK/DetailCellCullPass.h"
 #include "src/Layers/xrRenderVK/DetailInteractionPass.h"
+#include "src/Layers/xrRenderVK/DetailGroundHeightPass.h"
+#include "src/Layers/xrRenderVK/DetailInteractionField.h"
+#include "src/Layers/xrRenderVK/DetailBendPass.h"
 #include "src/Layers/xrRenderVK/GpuParticleBuffers.h"
 #include "src/Layers/xrRenderVK/GpuParticleCompute.h"
 #include "src/Layers/xrRenderVK/GpuParticleFrame.h"
@@ -509,7 +512,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
         sky_result.faces == std::array<float, 6>{.5f, 0.f, 1.f, 1.f, 1.f, 1.f}, "sky probe face visibility");
     vkFreeCommandBuffers(device, pool, 1, &cb);
     DetailCullPass grass;
-    require(grass.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, source, error), error);
+    require(grass.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, error), error);
     BufferResource placements, instances, detail_args;
     const std::array<DetailCullInput, 2> planted{{{2.5f, 0, .5f, 0, 2}, {3.5f, 0, .5f, 0, 1}}};
     require(placements.initialize(device, sizeof(planted), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -582,7 +585,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
         compact_limits.maxComputeWorkGroupCount[0] = 1;
         DetailCellCullPass cell_cull;
         DetailGeneratePass compact_generate;
-        require(cell_cull.initialize(device, vkGetDeviceProcAddr, compact_limits, 1, VK_NULL_HANDLE, source, error) &&
+        require(cell_cull.initialize(device, vkGetDeviceProcAddr, compact_limits, 1, VK_NULL_HANDLE, error) &&
             compact_generate.initialize(device, vkGetDeviceProcAddr, compact_limits, 1, VK_NULL_HANDLE, source, error), error);
         std::array<DetailGenerateSlot, 4> neighborhood{cells[0], cells[0], cells[0], cells[0]};
         neighborhood[1].bounds[0] = 100.f;
@@ -603,6 +606,15 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
             const uint32_t grid = two_dimensional ? 8 : 1;
             const uint32_t candidate_count = 4 * grid * grid;
             DetailGeneratePass::Parameters params{4, grid, 2.f / grid, 1.f, 1};
+            // Keep stale, drawable placements in the tail. The GPU cull must
+            // use the current visible count, not rely on clearing capacity.
+            std::vector<GeneratedDetail> stale(candidate_count);
+            for (auto& placement : stale)
+            {
+                placement.position_scale[2]=.5f; placement.position_scale[3]=1.f;
+                placement.model=0;
+            }
+            require(generated.write(0,stale.data(),stale.size()*sizeof(GeneratedDetail),error),error);
             float camera[4]{1.f, 0.f, 1.f, 10.f};
             float projection[16]; std::copy_n(identity, 16, projection);
             if (scenario == 1) { camera[0] = camera[2] = 20.f; camera[3] = 1.f; }
@@ -615,12 +627,12 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
             }
             require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
                 vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "detail cell cull begin");
-            require(cell_cull.record(cb, 0, cell_data, visible_cells, generation_dispatch, generated,
+            require(cell_cull.record(cb, 0, cell_data, visible_cells, generation_dispatch,
                 projection, camera, 0.f, params, error), error);
             require(compact_generate.record(cb, 0, cell_data, ground, prototype, generated,
                 params, error, &visible_cells, &generation_dispatch), error);
             require(grass.record(cb, 0, generated, instances, detail_args, identity,
-                candidate_count, 12, 1.f, error, 0, 2), error);
+                candidate_count, 12, 1.f, error, 0, 2, &visible_cells, &generation_dispatch, grid * grid), error);
             vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &probe_barrier, 0, nullptr, 0, nullptr);
             require(vkEndCommandBuffer(cb) == VK_SUCCESS, "detail cell cull end");
@@ -641,7 +653,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
                 require(selected[1 + i] < (two_dimensional ? 2u : 1u), "GPU detail cell ID");
             if (two_dimensional) require(selected[1] != selected[2], "duplicate GPU detail cell ID");
             for (size_t i = size_t(visible_count) * grid * grid; i < compacted.size(); ++i)
-                require(compacted[i].model == UINT32_MAX, "stale generated grass after visibility shrink");
+                require(compacted[i].model == 0, "unselected placement capacity should remain untouched");
             require(draw.instanceCount == (visible_count ? (two_dimensional ? 2u : 1u) : 0u),
                 "GPU selected grass draw count");
             vkFreeCommandBuffers(device, pool, 1, &cb);
@@ -650,7 +662,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     std::cout << "GPU smoke trail, cell selection, indirect detail generation and culling passed\n";
 }
 
-static void exercise_detail_interaction(VkDevice device, VkQueue queue, VkCommandPool pool,
+static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& buffers)
 {
@@ -687,7 +699,7 @@ static void exercise_detail_interaction(VkDevice device, VkQueue queue, VkComman
     require(vkCreateSampler(device,&sampler,nullptr,&views.sampler)==VK_SUCCESS,"interaction sampler");
     BufferResource entity_buffer, readback;
     constexpr auto host=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    require(entity_buffer.initialize(device,sizeof(DetailInteractionEntity),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+    require(entity_buffer.initialize(device,64*sizeof(DetailInteractionEntity),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
         host,memory,buffers,error) && readback.initialize(device,8*8*8,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         host,memory,buffers,error),error);
     DetailInteractionEntity entity{{3.5f,0.f,3.5f},2.f,{2.f,0.f,0.f},1.f};
@@ -701,16 +713,89 @@ static void exercise_detail_interaction(VkDevice device, VkQueue queue, VkComman
         return exponent ? sign*std::ldexp(1.f+float(value&1023)/1024.f,exponent-15) : sign*std::ldexp(float(value&1023),-24);
     };
     constexpr size_t center=(3*8+3)*4;
-    for (unsigned step=0; step<7; ++step)
+    {
+        DetailGroundHeightPass ground;
+        require(ground.initialize(device,vkGetDeviceProcAddr,limits,1,VK_NULL_HANDLE,error),error);
+        DetailGenerateSlot slots[2]{};
+        slots[0].bounds[2]=-1.f; slots[0].bounds[3]=4.f; slots[0].data[3]=5;
+        slots[1].bounds[0]=4.f; slots[1].bounds[2]=-1.f; slots[1].bounds[3]=4.f;
+        slots[1].data[0]=2; slots[1].data[2]=5; slots[1].data[3]=2;
+        const DetailGroundTriangle triangles[]{
+            {{0,0,0,0},{0,0,2,0},{2,0,0,0}}, {{2,0,0,0},{0,0,2,0},{2,0,2,0}},
+            {{0,1,0,0},{0,1,2,0},{2,1,0,0}}, {{2,1,0,0},{0,1,2,0},{2,1,2,0}},
+            {{0,2,0,0},{2,2,0,0},{0,2,2,0}}, // Back-facing: never terrain.
+            {{4,2,0,0},{4,2,2,0},{6,2,0,0}}, {{6,2,0,0},{4,2,2,0},{6,2,2,0}}};
+        BufferResource cell_buffer,triangle_buffer;
+        require(cell_buffer.initialize(device,sizeof(slots),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,host,memory,buffers,error) &&
+            triangle_buffer.initialize(device,sizeof(triangles),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,host,memory,buffers,error) &&
+            cell_buffer.write(0,slots,sizeof(slots),error) && triangle_buffer.write(0,triangles,sizeof(triangles),error),error);
+        DetailGroundHeightParameters invalid;
+        invalid.level_size[0]=0x80000000u; invalid.level_size[1]=1;
+        error.clear();
+        require(!ground.record(VK_NULL_HANDLE,0,cell_buffer,triangle_buffer,views.views[2],invalid,error) &&
+            error=="invalid GPU detail heightmap inputs",
+            "oversized signed ground dimension rejected");
+        for (unsigned test=0; test<4; ++test)
+        {
+            DetailGroundHeightParameters params;
+            params.size=8; params.level_size[0]=3; params.level_size[1]=1; params.cell_count=test==3 ? 0 : 2;
+            params.minimum_normal_y=.7f; params.select_lowest=test==1;
+            if (test==2) params.origin[0]=4.f;
+            VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+            allocate.commandPool=pool; allocate.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY; allocate.commandBufferCount=1;
+            VkCommandBuffer command{};
+            require(vkAllocateCommandBuffers(device,&allocate,&command)==VK_SUCCESS,"ground height command");
+            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            require(vkBeginCommandBuffer(command,&begin)==VK_SUCCESS,"ground height begin");
+            require(states.transition(command,targets[2],ImageUse::StorageWrite,{vkCmdPipelineBarrier},error),error);
+            require(ground.record(command,0,cell_buffer,triangle_buffer,views.views[2],params,error),error);
+            require(states.transition(command,targets[2],ImageUse::TransferSource,{vkCmdPipelineBarrier},error),error);
+            VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+            barrier.srcAccessMask=VK_ACCESS_HOST_READ_BIT|VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            barrier.buffer=readback.handle(); barrier.size=VK_WHOLE_SIZE;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_HOST_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                0,0,nullptr,1,&barrier,0,nullptr);
+            VkBufferImageCopy copy{0,0,0,{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},{0,0,0},{8,8,1}};
+            vkCmdCopyImageToBuffer(command,targets[2],VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,readback.handle(),1,&copy);
+            barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,0,nullptr,1,&barrier,0,nullptr);
+            require(vkEndCommandBuffer(command)==VK_SUCCESS,"ground height end");
+            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount=1; submit.pCommandBuffers=&command;
+            require(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE)==VK_SUCCESS && vkQueueWaitIdle(queue)==VK_SUCCESS,"ground height submit");
+            float heights[64]{}; require(readback.read(0,heights,sizeof(heights),error),error);
+            vkFreeCommandBuffers(device,pool,1,&command);
+            for (unsigned y=0; y<8; ++y)
+                for (unsigned x=0; x<8; ++x)
+                    if (test<3 && y<4 && x<4)
+                        require(heights[y*8+x]==(test==0 ? 1.f : test==1 ? 0.f : 2.f),"GPU terrain surface selection");
+                    else require(heights[y*8+x]<-1e9f,"GPU terrain hole/outside/empty clearing");
+        }
+        std::cout << "GPU detail heightmap surfaces, binary cell lookup, scrolling and holes passed\n";
+    }
+    for (unsigned step=0; step<9; ++step)
     {
         auto params=base; params.previous_valid=step>0;
         if (step>=1 && step<=4) params.entity_count=0;
         if (step>=2 && step<=4) params.delta=0;
         if (step==3) { params.origin[0]=1.f; params.shift[0]=1; }
         if (step==4) { params.origin[0]=1000.f; params.previous_valid=0; }
-        if (step>=5) { params.previous_valid=0; entity.position[1]=5.f; }
+        if (step>=5 && step<=6) { params.previous_valid=0; entity.position[1]=5.f; }
         if (step==6) { entity.position[1]=0.f; entity.position[0]=std::numeric_limits<float>::quiet_NaN(); }
-        require(entity_buffer.write(0,&entity,sizeof(entity),error),error);
+        if (step>=7)
+        {
+            params.previous_valid=0; params.entity_count=64;
+            std::array<DetailInteractionEntity,64> many{};
+            for (auto& other : many) other={{100.f,0.f,100.f},1.f,{0.f,0.f,0.f},1.f};
+            const DetailInteractionEntity contact{{3.5f,0.f,3.5f},2.f,{2.f,0.f,0.f},1.f};
+            if (step==7)
+            {
+                many[0]=contact; many[32]=contact; many[32].velocity[0]=-2.f;
+            }
+            else many[63]=contact;
+            require(entity_buffer.write(0,many.data(),sizeof(many),error),error);
+        }
+        else require(entity_buffer.write(0,&entity,sizeof(entity),error),error);
         VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         allocate.commandPool=pool; allocate.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY; allocate.commandBufferCount=1;
         VkCommandBuffer command{};
@@ -761,9 +846,222 @@ static void exercise_detail_interaction(VkDevice device, VkQueue queue, VkComman
                 for (size_t channel=0; channel<4; ++channel)
                     require(output[(row*8+7)*4+channel]==0,"interaction exposed strip must clear");
         }
-        if (step>=4)
+        if (step>=4 && step<=6)
             for (uint16_t value : output) require((value&0x7fffu)==0,"interaction teleport, height and invalid entity rejection");
+        if (step>=7)
+            require(std::abs(half(output[center])-base.contact_rate)<.001f && half(output[center+1])==0.f &&
+                std::abs(half(output[center+2])-12.f)<.001f,
+                "tile contact selection or deterministic tie ordering failed");
         previous=output;
+    }
+    {
+        // A contact straddling the boundary between two 8x8 workgroups must
+        // influence both tiles. The heightmap covers 16 m at 2 m/texel.
+        VkImage big[2]{}; VkImageView big_views[2]{};
+        ImageStateTracker big_states;
+        for (unsigned i=0; i<2; ++i)
+        {
+            VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            info.imageType=VK_IMAGE_TYPE_2D; info.format=VK_FORMAT_R16G16B16A16_SFLOAT;
+            info.extent={16,16,1}; info.mipLevels=info.arrayLayers=1; info.samples=VK_SAMPLE_COUNT_1_BIT;
+            info.usage=VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            require(images.acquire(info,big[i],error),error);
+            VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+            view.image=big[i]; view.viewType=VK_IMAGE_VIEW_TYPE_2D; view.format=info.format; view.subresourceRange=color;
+            require(vkCreateImageView(device,&view,nullptr,&big_views[i])==VK_SUCCESS &&
+                big_states.register_image(big[i],color,ImageUse::Undefined,error),error);
+        }
+        BufferResource big_readback;
+        require(big_readback.initialize(device,16*16*8,VK_BUFFER_USAGE_TRANSFER_DST_BIT,host,memory,buffers,error),error);
+        DetailInteractionEntity boundary{{8.f,0.f,3.5f},1.f,{0.f,0.f,0.f},1.f};
+        require(entity_buffer.write(0,&boundary,sizeof(boundary),error),error);
+        DetailInteractionParameters params{};
+        const float center16[]{8.f,8.f};
+        require(detail_interaction_parameters(params,center16,origin,false,.04f,1.f,.5f,1,origin,2.f,16,1.f),
+            "boundary interaction parameters");
+        VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        allocation.commandPool=pool; allocation.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY; allocation.commandBufferCount=1;
+        VkCommandBuffer command{};
+        require(vkAllocateCommandBuffers(device,&allocation,&command)==VK_SUCCESS,"boundary command allocation");
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        require(vkBeginCommandBuffer(command,&begin)==VK_SUCCESS &&
+            big_states.transition(command,big[0],ImageUse::StorageRead,{vkCmdPipelineBarrier},error) &&
+            big_states.transition(command,big[1],ImageUse::StorageWrite,{vkCmdPipelineBarrier},error) &&
+            interaction.record(command,0,entity_buffer,big_views[0],views.views[2],views.sampler,big_views[1],params,error) &&
+            big_states.transition(command,big[1],ImageUse::TransferSource,{vkCmdPipelineBarrier},error),error);
+        VkBufferImageCopy copy{0,0,0,{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},{0,0,0},{16,16,1}};
+        vkCmdCopyImageToBuffer(command,big[1],VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,big_readback.handle(),1,&copy);
+        VkMemoryBarrier host_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        host_barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; host_barrier.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,
+            0,1,&host_barrier,0,nullptr,0,nullptr);
+        require(vkEndCommandBuffer(command)==VK_SUCCESS,"boundary command end");
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount=1; submit.pCommandBuffers=&command;
+        require(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE)==VK_SUCCESS && vkQueueWaitIdle(queue)==VK_SUCCESS,
+            "boundary command submit");
+        std::array<uint16_t,16*16*4> result{};
+        require(big_readback.read(0,result.data(),sizeof(result),error),error);
+        const float expected=base.contact_rate*std::pow(.5f,.75f);
+        require(std::abs(half(result[(3*16+7)*4])+expected)<.001f &&
+            std::abs(half(result[(3*16+8)*4])-expected)<.001f &&
+            half(result[(3*16+6)*4])==0.f && half(result[(3*16+9)*4])==0.f,
+            "tile boundary contact was lost or leaked");
+        vkFreeCommandBuffers(device,pool,1,&command);
+        for (unsigned i=0; i<2; ++i)
+        {
+            vkDestroyImageView(device,big_views[i],nullptr);
+            require(images.release(big[i]),"release boundary image");
+        }
+    }
+    {
+        FrameDispatch image_dispatch{};
+        image_dispatch.get_format_properties = vkGetPhysicalDeviceFormatProperties;
+        image_dispatch.create_image_view = vkCreateImageView;
+        image_dispatch.destroy_image_view = vkDestroyImageView;
+        image_dispatch.cmd_pipeline_barrier = vkCmdPipelineBarrier;
+        DetailInteractionField field;
+        require(field.initialize(physical,device,vkGetDeviceProcAddr,limits,memory,buffers,image_dispatch,
+            images,2,VK_NULL_HANDLE,error,8,1.f,1.f),error);
+        DetailBendPass bend;
+        require(bend.initialize(device,vkGetDeviceProcAddr,limits,2,VK_NULL_HANDLE,error),error);
+        BufferResource bend_instances, indirect_instances, indirect_args;
+        require(bend_instances.initialize(device,2*sizeof(DetailInstance),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,host,memory,buffers,error) &&
+            indirect_instances.initialize(device,2*sizeof(DetailInstance),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,host,memory,buffers,error) &&
+            indirect_args.initialize(device,sizeof(VkDrawIndexedIndirectCommand),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,host,memory,buffers,error),error);
+        DetailGenerateSlot ground_slot{}; ground_slot.bounds[2]=-1.f; ground_slot.bounds[3]=2.f;
+        ground_slot.data[3]=2;
+        const DetailGroundTriangle ground_triangles[]{
+            {{0,0,0,0},{0,0,2,0},{2,0,0,0}}, {{2,0,0,0},{0,0,2,0},{2,0,2,0}}};
+        BufferResource cells, triangles;
+        require(cells.initialize(device,sizeof(ground_slot),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,host,memory,buffers,error) &&
+            triangles.initialize(device,sizeof(ground_triangles),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,host,memory,buffers,error) &&
+            cells.write(0,&ground_slot,sizeof(ground_slot),error) &&
+            triangles.write(0,ground_triangles,sizeof(ground_triangles),error),error);
+        DetailInteractionField::Ground ground{&cells,&triangles,1,4,4,0,0,1};
+        std::vector<DetailInteractionEntity> contacts{{{.5f,0.f,.5f},1.f,{1.f,0.f,0.f},1.f}};
+        float field_camera[]{4.f,4.f};
+        float last_bend=0.f;
+        uint32_t field_slot=0;
+        const auto record = [&](bool discard, bool empty_ground, bool contact) {
+            VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+            allocate.commandPool=pool; allocate.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY; allocate.commandBufferCount=1;
+            VkCommandBuffer command{};
+            require(vkAllocateCommandBuffers(device,&allocate,&command)==VK_SUCCESS,"field command allocation");
+            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            require(vkBeginCommandBuffer(command,&begin)==VK_SUCCESS,"field command begin");
+            FrameRecordingContext frame{}; frame.command_buffer=command;
+            frame.frame_index=field_slot; field_slot^=1u;
+            frame.command_queue_flags=VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT;
+            DetailInteractionField::Output output{};
+            const DetailInteractionField::Ground no_ground{};
+            const std::vector<DetailInteractionEntity> no_contacts;
+            require(field.record(frame,empty_ground ? no_ground : ground,contact ? contacts : no_contacts,
+                field_camera,.04f,1.f,.5f,output,error),error);
+            if (discard)
+            {
+                field.discard();
+                require(vkEndCommandBuffer(command)==VK_SUCCESS,"discarded field end");
+                vkFreeCommandBuffers(device,pool,1,&command);
+                return 0.f;
+            }
+            const DetailInstance blades[]{detail_instance(contacts[0].position[0],0.f,.5f,0.f,1.f),
+                detail_instance(7.5f,0.f,7.5f,0.f,1.f)};
+            DetailInstance indirect_blades[]{blades[0],blades[1]};
+            indirect_blades[1].interaction[0]=9.f;
+            const VkDrawIndexedIndirectCommand draw_args{3,1,0,0,0};
+            require(bend_instances.write(0,blades,sizeof(blades),error) &&
+                indirect_instances.write(0,indirect_blades,sizeof(indirect_blades),error) &&
+                indirect_args.write(0,&draw_args,sizeof(draw_args),error) &&
+                bend.record(command,0,bend_instances,nullptr,2,output,error) &&
+                bend.record(command,1,indirect_instances,&indirect_args,2,output,error),error);
+            VkMemoryBarrier bend_host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            bend_host.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT; bend_host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,
+                0,1,&bend_host,0,nullptr,0,nullptr);
+            VkImageMemoryBarrier image_barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            image_barrier.srcAccessMask=VK_ACCESS_SHADER_READ_BIT; image_barrier.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+            image_barrier.oldLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            image_barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            image_barrier.srcQueueFamilyIndex=image_barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            image_barrier.image=output.image; image_barrier.subresourceRange=color;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                0,0,nullptr,0,nullptr,1,&image_barrier);
+            VkBufferMemoryBarrier buffer_barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+            buffer_barrier.srcAccessMask=VK_ACCESS_HOST_READ_BIT|VK_ACCESS_TRANSFER_WRITE_BIT;
+            buffer_barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            buffer_barrier.srcQueueFamilyIndex=buffer_barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            buffer_barrier.buffer=readback.handle(); buffer_barrier.size=VK_WHOLE_SIZE;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_HOST_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,1,&buffer_barrier,0,nullptr);
+            VkBufferImageCopy copy{0,0,0,{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},{0,0,0},{8,8,1}};
+            vkCmdCopyImageToBuffer(command,output.image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,readback.handle(),1,&copy);
+            image_barrier.srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT; image_barrier.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+            image_barrier.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            image_barrier.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                0,0,nullptr,0,nullptr,1,&image_barrier);
+            buffer_barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; buffer_barrier.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,
+                0,0,nullptr,1,&buffer_barrier,0,nullptr);
+            require(vkEndCommandBuffer(command)==VK_SUCCESS,"field end");
+            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount=1; submit.pCommandBuffers=&command;
+            require(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE)==VK_SUCCESS,"field submit");
+            field.commit();
+            require(vkQueueWaitIdle(queue)==VK_SUCCESS,"field completion");
+            std::array<uint16_t,8*8*4> value{};
+            require(readback.read(0,value.data(),sizeof(value),error),error);
+            DetailInstance sampled[2]{};
+            require(bend_instances.read(0,sampled,sizeof(sampled),error),error);
+            require(std::abs(sampled[0].interaction[0]-half(value[0]))<.001f &&
+                sampled[1].interaction[0]==0.f && sampled[1].interaction[1]==0.f,
+                "detail instance field sampling");
+            if (!output.previous_valid)
+                require(sampled[0].previous_interaction[0]==sampled[0].interaction[0],
+                    "invalid history must not create a false detail velocity");
+            else
+                require(std::abs(sampled[0].previous_interaction[0]-last_bend)<.001f,
+                    "previous detail displacement did not follow submitted field history");
+            last_bend=sampled[0].interaction[0];
+            require(indirect_instances.read(0,indirect_blades,sizeof(indirect_blades),error) &&
+                indirect_blades[0].interaction[0]==sampled[0].interaction[0] &&
+                indirect_blades[1].interaction[0]==9.f,
+                "indirect detail count was ignored while sampling the field");
+            vkFreeCommandBuffers(device,pool,1,&command);
+            return half(value[0]);
+        };
+        record(true,false,true); // A discarded recording cannot advance image layouts/history.
+        const float initial=record(false,false,true);
+        require(initial > .1f,"terrain and contact field were not composed");
+        auto raised=std::array<DetailGroundTriangle,2>{ground_triangles[0],ground_triangles[1]};
+        for (auto& triangle : raised) triangle.a[1]=triangle.b[1]=triangle.c[1]=4.f;
+        require(triangles.write(0,raised.data(),sizeof(raised),error),error);
+        field.reset_history();
+        require(record(false,false,true)>.1f,"unchanged terrain revision did not reuse its heightmap");
+        ++ground.revision;
+        record(true,false,true); // A discarded rebuild cannot publish its terrain revision.
+        field.reset_history();
+        require(record(false,false,true)==0.f,"changed terrain revision or discarded rebuild was lost");
+        require(triangles.write(0,ground_triangles,sizeof(ground_triangles),error),error);
+        ++ground.revision;
+        field.reset_history();
+        require(record(false,false,true)>.1f,"terrain did not recover after a second revision");
+        require(triangles.write(0,raised.data(),sizeof(raised),error),error);
+        field_camera[0]=5.f; contacts[0].position[0]=1.5f;
+        field.reset_history();
+        require(record(false,false,true)==0.f,"moving the terrain window did not rebuild the heightmap");
+        require(triangles.write(0,ground_triangles,sizeof(ground_triangles),error),error);
+        ++ground.revision;
+        field_camera[0]=4.f; contacts[0].position[0]=.5f;
+        field.reset_history();
+        require(record(false,false,true)>.1f,"terrain did not recover after moving the window");
+        const float recovering=record(false,true,false);
+        require(recovering > 0.f,"spring history was not carried across submissions");
+        field.reset_history();
+        require(record(false,true,true)==0.f,"empty terrain or reset history produced contact");
+        std::cout << "GPU detail field terrain, history, empty ground and discarded recording passed\n";
     }
     std::cout << "GPU detail interaction contact, spring recovery, pause, scrolling and history reset passed\n";
 }
@@ -925,7 +1223,7 @@ int main(int argc, char** argv)
         BufferResourceDispatch vk{vkCreateBuffer, vkDestroyBuffer, vkGetBufferMemoryRequirements, vkAllocateMemory,
             vkFreeMemory, vkBindBufferMemory, vkMapMemory, vkUnmapMemory};
         exercise_deferred_startup(f.device, props.limits, shader_directory);
-        exercise_detail_interaction(f.device,queue,f.pool,props.limits,memory,vk);
+        exercise_detail_interaction(physical,f.device,queue,f.pool,props.limits,memory,vk);
         if (collision_shader) exercise_collision_shader(physical, f.device, queue, f.pool, props.limits, memory, vk, collision_shader);
         std::string error;
         GpuParticleCompute compute;
@@ -1154,6 +1452,69 @@ int main(int argc, char** argv)
         for (size_t i = 0; i < 112; ++i)
             require(draw_words[i * 4] == 6 && draw_words[i * 4 + 1] == (i == 6 || i == 20 || i == 90 ? 1u : 0u), "compacted draw arguments");
         require(index_values[0] == 0 && index_values[1] == 2 && index_values[2] == 1, "root and child particle indices");
+        {
+            // Exercise the prefix across a workgroup boundary and deliberately
+            // exceed capacity, including a count that would overflow uint32.
+            uint32_t counts[112 * 4]{};
+            counts[0 * 4 + 1] = 2; counts[63 * 4 + 1] = 3;
+            counts[64 * 4 + 1] = 2; counts[90 * 4 + 1] = UINT32_MAX;
+            BufferResource offsets;
+            require(offsets.initialize(f.device, 112 * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
+            uniforms.reset();
+            fg::GpuPapiConstants prefix = constants;
+            prefix.phase = 1; prefix.rootCapacity = 2; prefix.programCount = 2;
+            VkDescriptorBufferInfo prefix_params{}, visibility_params{};
+            std::vector<VkDescriptorBufferInfo> prefix_descriptors;
+            require(uniforms.append(&prefix, sizeof(prefix), prefix_params, error) &&
+                uniforms.append(planes, sizeof(planes), visibility_params, error) &&
+                buffers.descriptors(GpuParticleCompute::Pass::Compact, prefix_params, visibility_params,
+                    prefix_descriptors, error), error);
+            require(vkAllocateCommandBuffers(f.device, &ai, &cb) == VK_SUCCESS &&
+                vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "prefix command begin");
+            const std::vector<GpuParticleUpload::Update> count_update{
+                {&buffers.get(GpuParticleBuffers::DrawArguments), 0, counts, sizeof(counts)}};
+            require(upload.record(cb, count_update, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT |
+                VK_QUEUE_TRANSFER_BIT, error), error);
+            VkMemoryBarrier to_compute{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            to_compute.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            to_compute.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                0, 1, &to_compute, 0, nullptr, 0, nullptr);
+            require(compute.record(GpuParticleCompute::Pass::Compact, cb, 0, prefix_descriptors, 1, error), error);
+            VkMemoryBarrier to_copy{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            to_copy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT; to_copy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                0, 1, &to_copy, 0, nullptr, 0, nullptr);
+            copy.size = sizeof(counts);
+            vkCmdCopyBuffer(cb, buffers.get(GpuParticleBuffers::DrawArguments).handle(), draw.handle(), 1, &copy);
+            copy.size = 112 * 4;
+            vkCmdCopyBuffer(cb, buffers.get(GpuParticleBuffers::BucketOffsets).handle(), offsets.handle(), 1, &copy);
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+            require(vkEndCommandBuffer(cb) == VK_SUCCESS, "prefix command end");
+            submit.pCommandBuffers = &cb;
+            require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+                vkQueueWaitIdle(queue) == VK_SUCCESS, "prefix submit");
+            uint32_t prefix_offsets[112]{};
+            require(draw.read(0, draw_words, sizeof(draw_words), error) &&
+                offsets.read(0, prefix_offsets, sizeof(prefix_offsets), error), error);
+            for (uint32_t i = 0; i < 112; ++i)
+            {
+                const uint32_t expected_offset = i == 0 ? 0 : i <= 63 ? 2 : i == 64 ? 5 : i <= 90 ? 7 : 8;
+                const uint32_t expected_count = i == 0 ? 2 : i == 63 ? 3 : i == 64 ? 2 : i == 90 ? 1 : 0;
+                require(prefix_offsets[i] == expected_offset && draw_words[i * 4] == 6 &&
+                    draw_words[i * 4 + 1] == expected_count, "saturated particle bucket prefix");
+            }
+            // Later graphics checks consume the original compacted scene.
+            uniforms.reset();
+            require(vkAllocateCommandBuffers(f.device, &ai, &cb) == VK_SUCCESS &&
+                vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "restore compact command begin");
+            require(frame.record(cb, compute, buffers, uniforms, 0, constants, 0, 2, planes, false, error), error);
+            require(vkEndCommandBuffer(cb) == VK_SUCCESS, "restore compact command end");
+            submit.pCommandBuffers = &cb;
+            require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+                vkQueueWaitIdle(queue) == VK_SUCCESS, "restore compact submit");
+        }
         FrameBufferPool buffer_pool;
         require(buffer_pool.initialize(f.device, memory, vk), "particle frame buffer pool");
         {

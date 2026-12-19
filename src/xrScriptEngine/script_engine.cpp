@@ -364,6 +364,15 @@ bool CScriptEngine::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
         script_log(LuaMessageType::Error, "Cannot open file \"%s\"", caScriptName);
         return false;
     }
+#if defined(XR_PLATFORM_ANDROID)
+    if (caNameSpaceName && (!xr_strcmp(caNameSpaceName, "ui_mm_opt_main") ||
+        !xr_strcmp(caNameSpaceName, "ui_mm_opt_video_adv")))
+    {
+        const auto* source = FS.GetFileDesc(caScriptName);
+        Msg("[android] options script VFS path: %s source=%s", caScriptName,
+            !source ? "unregistered" : source->vfs == size_t(-1) ? "file" : "archive");
+    }
+#endif
     strconcat(sizeof(l_caLuaFileName), l_caLuaFileName, "@", caScriptName);
     if (!load_buffer(lua(), static_cast<LPCSTR>(l_tpFileReader->pointer()), l_tpFileReader->length(),
         l_caLuaFileName, caNameSpaceName))

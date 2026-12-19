@@ -313,6 +313,7 @@ bool VulkanGameDevice::record_gpu_particles(const FrameRecordingContext& frame, 
 void VulkanGameDevice::gpu_particles_submitted(uint32_t slot, uint32_t, void* user)
 {
     auto& owner = *static_cast<VulkanGameDevice*>(user);
+    if (owner.current_level_) owner.current_level_->commit_detail_interaction();
     if (slot < owner.sky_probe_recorded_.size())
     {
         if (owner.sky_probe_recorded_[slot])
@@ -2085,6 +2086,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             near_plane, far_plane, vertical_fov);
     }
     const auto discard_frame_history = [&] {
+        level.discard_detail_interaction();
         // Shadow faces can be marked cached while recording the frame.
         local_shadows_.invalidate_cache();
         hiz_.reset_history();
@@ -2135,7 +2137,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         return false;
     }
     if (!render_world)
+    {
+        level.discard_detail_interaction();
         hiz_.reset_history();
+    }
     else
         hiz_.commit_history(hiz_dynamic_mask_recorded_);
     if (indirect_recorded_image_ != UINT32_MAX)
@@ -2154,6 +2159,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         const auto &timing = window_.frame().cpu_timing();
         Msg("[renderer-vulkan] frame.cpu frame=%u fence=%.3f acquire=%.3f record=%.3f submit=%.3f present=%.3f",
             Device.dwFrame, timing.fence_ms, timing.acquire_ms, timing.record_ms, timing.submit_ms, timing.present_ms);
+        if (const auto& gpu = window_.frame().gpu_timing())
+            Msg("[renderer-vulkan] frame.gpu frame=%u prepass=%.3f lighting=%.3f forward=%.3f postprocess=%.3f display=%.3f",
+                Device.dwFrame, gpu->prepass_ms, gpu->lighting_ms, gpu->forward_ms,
+                gpu->postprocess_ms, gpu->display_ms);
     }
     if (status == FrameStatus::RecreateRequired)
     {
