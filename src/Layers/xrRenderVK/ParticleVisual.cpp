@@ -2,6 +2,7 @@
 #include "ParticleVisual.h"
 
 #include "xrParticles/psystem.h"
+#include "xrEngine/device.h"
 
 #include <algorithm>
 #include <cctype>
@@ -86,7 +87,19 @@ bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMem
     dispatch_ = dispatch;
     textures_ = &textures;
     pass_ = &pass;
+    if (def_->name.find("fire") != std::string::npos ||
+        def_->name.find("camp") != std::string::npos)
+        Msg("[renderer-vulkan] particle.fire definition='%s' flags=0x%x shader='%s' texture='%s' max=%u",
+            def_->name.c_str(), def_->flags, def_->shader.c_str(),
+            def_->texture.c_str(), def_->max_particles);
     if ((def_->flags & 1u) == 0) return true; // Non-sprite actions still simulate.
+    SurfaceMode surface{};
+    if (!textures.surface_mode(def_->shader, def_->texture, surface, error, &alpha_ref_, &blend_mode_, true))
+    {
+        error = "particle '" + def_->name + "': " + error;
+        release_gpu();
+        return false;
+    }
     if (!textures.material(def_->texture, pass, material_, error))
     {
         release_gpu();
@@ -177,6 +190,10 @@ void VulkanParticleEffect::OnFrame(u32 dt)
     PAPI::Particle* particles = nullptr;
     u32 count = 0;
     PAPI::ParticleManager()->GetParticles(effect_, particles, count);
+    if ((def_->name.find("fire") != std::string::npos ||
+            def_->name.find("camp") != std::string::npos) && Device.dwFrame % 300 == 0)
+        Msg("[renderer-vulkan] particle.fire draw='%s' count=%u material=%d blend=%d hud=%d",
+            def_->name.c_str(), count, material_ != VK_NULL_HANDLE, blend_mode_, hud_);
     if (deferred_ && count == 0) { deferred_ = false; playing_ = false; }
     if (!count || !particles) { bounds(visibility_, initial_position_); return; }
     visibility_.box.invalidate();
@@ -262,16 +279,20 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
     std::string shader = def_->shader;
     std::transform(shader.begin(), shader.end(), shader.begin(),
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    const char* mode = shader.find("alpha_add") != std::string::npos ? "alpha_add" :
-        shader.find("\\add") != std::string::npos || shader.find("\\xadd") != std::string::npos ?
+    const char* mode = blend_mode_ == 0 ? "set" :
+        blend_mode_ == 5 ? "alpha_add" : blend_mode_ == 4 ? "multiply_2x" :
+        blend_mode_ == 3 ? "multiply" : blend_mode_ == 2 ? "additive" :
+        blend_mode_ == -1 && shader.find("alpha_add") != std::string::npos ? "alpha_add" :
+        blend_mode_ == -1 && (shader.find("\\add") != std::string::npos ||
+            shader.find("\\xadd") != std::string::npos) ?
             "additive" : "blended";
     const std::string fragment = std::string("vk\\particle_") +
         (hud ? "hud_" : "world_") + mode + ".ps";
     constexpr const char* vertex = "vk\\level_opaque.vs";
     return hud ? pass.record_hud(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_, 0, vertex, fragment.c_str()) :
+            count * 6, mvp, material_, 0, vertex, fragment.c_str(), float(alpha_ref_) / 255.f) :
         pass.record_transparent(frame, buffers.vertices.handle(), buffers.indices.handle(),
-            count * 6, mvp, material_, 0, vertex, fragment.c_str());
+            count * 6, mvp, material_, 0, vertex, fragment.c_str(), nullptr, float(alpha_ref_) / 255.f);
 }
 
 VulkanParticleGroup::VulkanParticleGroup(std::shared_ptr<const ParticleCatalog> catalog,
@@ -360,14 +381,21 @@ void VulkanParticleGroup::OnFrame(u32 dt)
         const auto& item = def_->effects[i];
         if ((item.flags & enabled) && !deferred_)
         {
-            if (!effect.IsPlaying() && time_ <= item.begin && next >= item.begin)
+            // The legacy group chooses either the start or stop transition
+            // based on the state at the beginning of this frame. A short
+            // effect may cross both boundaries in one update; stopping it
+            // immediately prevents its first particles from ever appearing.
+            if (effect.IsPlaying())
+            {
+                if (time_ <= item.end && next >= item.end)
+                    effect.Stop(item.flags & deferred_stop);
+            }
+            else if (time_ <= item.begin && next >= item.begin)
             {
                 effect.Play();
                 if ((item.flags & (1u << 1)) && !item.on_play.empty())
                     pending_.push_back({item.on_play, initial_position_, {0.f, 0.f, 0.f}});
             }
-            if (effect.IsPlaying() && time_ <= item.end && next >= item.end)
-                effect.Stop(item.flags & deferred_stop);
         }
         effect.OnFrame(dt);
     }

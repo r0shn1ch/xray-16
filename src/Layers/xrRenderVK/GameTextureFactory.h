@@ -23,6 +23,8 @@ public:
 
     bool initialize(VkDevice device, VkQueue queue, VkCommandPool pool,
         const VkPhysicalDeviceMemoryProperties& memory, bool bc_supported,
+        const VkPhysicalDeviceFeatures& features, const VkPhysicalDeviceProperties& properties,
+        float requested_anisotropy,
         const TextureUploadDispatch& dispatch, PFN_vkCreateSampler create_sampler,
         PFN_vkDestroySampler destroy_sampler, PFN_vkDeviceWaitIdle wait_idle,
         std::string& error);
@@ -31,6 +33,11 @@ public:
     bool lightmapped_material(const std::string& diffuse, const std::string& lightmap,
         DeferredPass& pass, VkDescriptorSet& result, std::string& error);
     void release_lightmapped_material(VkDescriptorSet set, DeferredPass& pass);
+    bool terrain_material(const std::string& diffuse, const std::string& lightmap,
+        const TerrainMaterialTextures& terrain, DeferredPass& pass,
+        VkDescriptorSet& result, std::string& error);
+    void release_terrain_material(VkDescriptorSet set, DeferredPass& pass);
+    float terrain_detail_scale(const std::string& diffuse) const;
     bool ui(const std::string& texture_name, ScenePass& pass,
         VkDescriptorSet& result, std::string& error, VkExtent2D* extent = nullptr);
     bool ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height,
@@ -55,14 +62,23 @@ public:
     bool load_blender_library(IReader& file, std::string& error)
     { return materials_.load(file, error); }
     size_t blender_count() const { return materials_.size(); }
+    bool has_blender(const std::string& shader) const { return materials_.contains(shader); }
     bool surface_mode(const std::string& shader, const std::string& texture,
-        SurfaceMode& mode, std::string& error, int* alpha_ref = nullptr) const
+        SurfaceMode& mode, std::string& error, int* alpha_ref = nullptr,
+        int* blend_mode = nullptr, bool particle_pipeline = false,
+        bool screen_pipeline = false, bool level_pipeline = false,
+        bool water_pipeline = false, uint32_t* material_flags = nullptr,
+        TerrainMaterialTextures* terrain = nullptr) const
     {
-        if (materials_.size()) return materials_.resolve(shader, mode, error, alpha_ref);
+        if (materials_.size()) return materials_.resolve(shader, mode, error, alpha_ref, blend_mode,
+            particle_pipeline, screen_pipeline, level_pipeline, water_pipeline, material_flags, terrain);
+        if (terrain) *terrain = {};
         // Standalone mock-GPU tests have no game archive; gameplay loads the
         // shaders.xr library at OnDeviceCreate before any level or OGF.
         mode = classify_surface_material(shader, texture);
         if (alpha_ref) *alpha_ref = 128;
+        if (blend_mode) *blend_mode = -1;
+        if (material_flags) *material_flags = 0;
         error.clear();
         return true;
     }
@@ -92,6 +108,14 @@ private:
         std::string diffuse_path, lightmap_path;
         size_t refs{};
     };
+    struct TerrainMaterial
+    {
+        VkDescriptorSet set{};
+        std::array<Asset*, 7> assets{};
+        std::array<std::string, 7> paths{};
+        DeferredPass* pass{};
+        size_t refs{};
+    };
     bool load(const std::string& name, Asset*& asset, std::string& error);
     void evict_if_unused(const std::string& name);
     VkDevice device_{};
@@ -103,10 +127,12 @@ private:
     PFN_vkDestroySampler destroy_sampler_{};
     PFN_vkDeviceWaitIdle wait_idle_{};
     VkSampler sampler_{};
+    VkSampler ui_sampler_{};
     ImageStateTracker states_;
     std::vector<PendingTextureUpload> pending_;
     std::unordered_map<std::string, Asset> assets_;
     std::unordered_map<std::string, LightmappedMaterial> lightmapped_;
+    std::unordered_map<std::string, TerrainMaterial> terrain_;
     uint64_t transient_id_{};
     ShaderMaterialLibrary materials_;
 };

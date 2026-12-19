@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 
 namespace xray::render::vulkan
 {
@@ -20,6 +21,9 @@ struct VulkanKinematics::Data
     u16 root = BI_NONE;
     std::unique_ptr<CInifile> user_data;
     std::vector<ModelGeometry> meshes;
+    // OGF meshes can contain more than 65535 faces. The legacy CBoneData
+    // index is u16; Vulkan picking and enumeration need the full face index.
+    std::vector<std::vector<std::vector<uint32_t>>> child_faces;
     std::vector<MotionSlot> motions;
     // Legacy motion objects back the low-level IKinematicsAnimated queries.
     // Destroy handles before their private container (reverse field order).
@@ -247,25 +251,29 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::strin
         error = "Vulkan skeleton has no skinned child geometry";
         return false;
     }
-    for (auto* bone : data_->bones)
-        bone->child_faces.resize(meshes.size());
+    data_->child_faces.resize(data_->bones.size());
+    for (size_t bone = 0; bone < data_->bones.size(); ++bone)
+    {
+        data_->child_faces[bone].resize(meshes.size());
+        data_->bones[bone]->child_faces.resize(meshes.size());
+    }
     for (size_t child = 0; child < meshes.size(); ++child)
     {
         const auto& mesh = meshes[child];
         if (mesh.type != 4 && mesh.type != 5)
             continue;
-        if (mesh.indices.size() / 3 > UINT16_MAX)
-        {
-            error = "Vulkan skeletal child exceeds the bone face index range";
-            for (auto* bone : data_->bones)
-                bone->child_faces.clear();
-            return false;
-        }
         for (size_t face = 0; face < mesh.indices.size() / 3; ++face)
         {
             u64 mask = 0;
             for (size_t corner = 0; corner < 3; ++corner)
             {
+                if (mesh.indices[face * 3 + corner] >= mesh.vertices.size())
+                {
+                    error = "Vulkan skeletal child references an unknown vertex";
+                    data_->child_faces.clear();
+                    for (auto* bone : data_->bones) bone->child_faces.clear();
+                    return false;
+                }
                 const auto& vertex = mesh.vertices[mesh.indices[face * 3 + corner]];
                 for (size_t link = 0; link < 4; ++link)
                     if (vertex.weights[link] > 0.f)
@@ -273,6 +281,7 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::strin
                         if (vertex.bones[link] >= data_->bones.size())
                         {
                             error = "Vulkan skeletal child references an unknown bone";
+                            data_->child_faces.clear();
                             for (auto* bone : data_->bones)
                                 bone->child_faces.clear();
                             return false;
@@ -282,7 +291,11 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::strin
             }
             for (size_t bone = 0; bone < data_->bones.size(); ++bone)
                 if (mask & (u64(1) << bone))
-                    data_->bones[bone]->child_faces[child].push_back(static_cast<u16>(face));
+                {
+                    data_->child_faces[bone][child].push_back(static_cast<uint32_t>(face));
+                    if (face <= UINT16_MAX)
+                        data_->bones[bone]->child_faces[child].push_back(static_cast<u16>(face));
+                }
         }
     }
     data_->meshes = std::move(meshes);
@@ -341,7 +354,11 @@ void VulkanKinematics::Bone_Calculate(CBoneData* bone, Fmatrix* parent)
             else instance.mTransform.mul_43(*parent, bone->bind_transform);
             for (const auto& offset : offsets_)
                 if (offset.m_bone_id == bone->GetSelfID())
+                {
+                    const Fvector original = instance.mTransform.c;
                     instance.mTransform.mulB_43(offset.m_transform);
+                    instance.mTransform.c.add(original, offset.m_transform.c);
+                }
             if (instance.callback())
                 instance.callback()(&instance);
         }
@@ -351,10 +368,50 @@ void VulkanKinematics::Bone_Calculate(CBoneData* bone, Fmatrix* parent)
         Bone_Calculate(child, &instance.mTransform);
 }
 
-void VulkanKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool)
+void VulkanKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool ignore_callbacks)
 {
-    CalculateBones();
-    pos = LL_GetTransform(id);
+    R_ASSERT2(id < instances_.size(), "invalid Vulkan animation bone ID");
+    // IK asks for the unmodified animation goal while it is changing the
+    // current bone transforms. Returning LL_GetTransform feeds the previous
+    // foot correction back into the next step and can sink walking actors.
+    UpdateTracks();
+    std::function<Fmatrix(u16)> bone_pose = [&](u16 bone_id) -> Fmatrix
+    {
+        const auto* bone = data_->bones[bone_id];
+        const u16 parent_id = bone->GetParentID();
+        const Fmatrix parent = parent_id == BI_NONE ? Fidentity : bone_pose(parent_id);
+        CBoneInstance instance = instances_[bone_id];
+        if (!ignore_callbacks && instance.callback_overwrite())
+        {
+            if (instance.callback()) instance.callback()(&instance);
+        }
+        else
+        {
+            MotionKey key;
+            if (playback_.sample(bone_id, key))
+            {
+                Fquaternion rotation;
+                rotation.x = key.rotation[0]; rotation.y = key.rotation[1];
+                rotation.z = key.rotation[2]; rotation.w = key.rotation[3];
+                Fvector translation;
+                translation.set(key.translation[0], key.translation[1], key.translation[2]);
+                Fmatrix local;
+                local.mk_xform(rotation, translation);
+                instance.mTransform.mul_43(parent, local);
+            }
+            else instance.mTransform.mul_43(parent, bone->bind_transform);
+            for (const auto& offset : offsets_)
+                if (offset.m_bone_id == bone_id)
+                {
+                    const Fvector original = instance.mTransform.c;
+                    instance.mTransform.mulB_43(offset.m_transform);
+                    instance.mTransform.c.add(original, offset.m_transform.c);
+                }
+            if (!ignore_callbacks && instance.callback()) instance.callback()(&instance);
+        }
+        return instance.mTransform;
+    };
+    pos = bone_pose(id);
 }
 
 bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, float range, const Fvector& start, const Fvector& direction, u16 id)
@@ -380,7 +437,7 @@ bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, floa
         std::string error;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error))
             continue;
-        for (u16 face : data_->bones[id]->child_faces[child])
+        for (uint32_t face : data_->child_faces[id][child])
         {
             Fvector tri[3];
             for (size_t corner = 0; corner < 3; ++corner)
@@ -433,7 +490,7 @@ void VulkanKinematics::EnumBoneVertices(SEnumVerticesCallback& callback, u16 id)
         std::vector<LevelVertex> vertices;
         std::string error;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error)) continue;
-        for (u16 face : data_->bones[id]->child_faces[child])
+        for (uint32_t face : data_->child_faces[id][child])
             for (size_t corner = 0; corner < 3; ++corner)
             {
                 const auto& vertex = vertices[mesh.indices[size_t(face) * 3 + corner]];
@@ -516,7 +573,7 @@ int VulkanKinematics::LL_GetBoneGroups(xr_vector<xr_vector<u16>>& groups)
     groups.resize(data_->meshes.size());
     for (size_t child = 0; child < groups.size(); ++child)
         for (u16 id = 0; id < data_->bones.size(); ++id)
-            if (!data_->bones[id]->child_faces[child].empty())
+            if (!data_->child_faces[id][child].empty())
                 groups[child].push_back(id);
     return static_cast<int>(groups.size());
 }
@@ -737,7 +794,34 @@ CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixi
     // controller, which dereferences its controlling cycle during creation.
     auto free = std::find_if(blends_.begin(), blends_.end(), [](const auto& blend)
     { return blend->blend_state() == CBlend::eFREE_SLOT; });
-    if (free == blends_.end() && blends_.size() >= MAX_BLENDED_POOL) return nullptr;
+    if (free == blends_.end() && blends_.size() >= MAX_BLENDED_POOL)
+    {
+        // A new cycle must be able to replace an old one even if the pool
+        // filled before this frame's track update retired fading cycles.
+        // Notify the movement controller before recycling its CBlend slot.
+        free = std::find_if(blends_.begin(), blends_.end(), [](const auto& old)
+        {
+            return old->blend_state() == CBlend::eFalloff &&
+                old->blendAmount <= EPS;
+        });
+        if (free == blends_.end() && !fx)
+            free = std::find_if(blends_.begin(), blends_.end(), [&](const auto& old)
+            {
+                return old->blend_state() == CBlend::eFalloff &&
+                    old->channel == channel && old->bone_or_part == part;
+            });
+        if (free != blends_.end())
+        {
+            if (blend_destroy_) blend_destroy_->BlendDestroy(**free);
+            (*free)->set_free_state();
+        }
+        else
+        {
+            Msg("! [renderer-vulkan] animation blend pool exhausted part=%u channel=%u motion=%u",
+                part, channel, id.val);
+            return nullptr;
+        }
+    }
     auto blend = free == blends_.end() ? std::make_unique<CBlend>() : nullptr;
     CBlend* result = free == blends_.end() ? blend.get() : free->get();
     result->motionID = id;
@@ -805,7 +889,8 @@ CBlend* VulkanKinematics::LL_PlayCycle(u16 part, MotionID id, BOOL mixing, float
     {
         CBlend* result = nullptr;
         for (u16 index = 0; index < data_->motions[0].partitions.size(); ++index)
-            result = LL_PlayCycle(index, id, mixing, accrue, falloff, speed, noloop, callback, param, channel);
+            if (CBlend* cycle = LL_PlayCycle(index, id, mixing, accrue, falloff, speed,
+                    noloop, callback, param, channel)) result = cycle;
         return result;
     }
     return create_blend(part, id, false, mixing, accrue, falloff, speed, 1.f,

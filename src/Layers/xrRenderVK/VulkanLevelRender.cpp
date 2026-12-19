@@ -389,12 +389,18 @@ bool wallmark_geometry(const Fvector (&triangle)[3], const Fvector& point,
     if (clipped.empty()) return false;
     result = {};
     result.texture = texture;
+    // Runtime wallmarks do not come from an OGF and therefore have no OGF
+    // shader name. Resolve their actual blender from shaders.xr explicitly.
+    result.shader = "effects\\wallmark";
     result.mode = SurfaceMode::Transparent;
     for (const auto& vertex : clipped)
     {
         ModelVertex model;
-        Fvector offset;
-        offset.sub(Device.vCameraPosition, point).normalize_safe();
+        Fvector offset = normal;
+        Fvector to_camera;
+        to_camera.sub(Device.vCameraPosition, point);
+        if (offset.dotproduct(to_camera) < 0.f)
+            offset.invert();
         for (size_t axis = 0; axis < 3; ++axis)
         {
             const float component = axis == 0 ? offset.x : axis == 1 ? offset.y : offset.z;
@@ -765,6 +771,27 @@ void VulkanLevelRender::OnDeviceCreate(pcstr shader_archive)
             shader_archive ? shader_archive : "<null>", shader_error.empty() ? "missing archive" : shader_error.c_str());
         return;
     }
+    // The VFS may have opened this virtual path from a .db/.xdb archive.
+    // An explicit diagnostic switch exports the exact selected file (including
+    // loose mod overrides) without teaching the renderer any archive format.
+    if (std::strstr(Core.Params, "-vk_export_shaders_xr"))
+    {
+        string_path exported;
+        FS.update_path(exported, "$app_data_root$", "vulkan-shaders.xr");
+        IWriter* output = FS.w_open(exported);
+        if (output)
+        {
+            // load_blender_library uses open_chunk(), which changes the
+            // reader cursor. pointer() points at that cursor, not at byte 0.
+            shader_file->seek(0);
+            output->w(shader_file->pointer(), shader_file->length());
+            FS.w_close(output);
+            Msg("[renderer-vulkan] shaders.xr exported file='%s' bytes=%zu",
+                exported, shader_file->length());
+        }
+        else
+            Msg("! [renderer-vulkan] could not export shaders.xr to '%s'", exported);
+    }
     FS.r_close(shader_file);
     Msg("[renderer-vulkan] materials.ready shaders.xr blender-count=%zu", textures_->blender_count());
 
@@ -935,11 +962,28 @@ void VulkanLevelRender::Render()
     for (const VulkanGlow* glow : glows_)
     {
         if (!glow || !glow->active() || glow->radius() <= EPS_L) continue;
-        const VkDescriptorSet texture = game_device_->glow_texture(glow->texture());
-        if (!texture) continue;
         const auto& location = glow->position();
         Fvector center, right, up;
         center.set(location[0], location[1], location[2]);
+        const auto direction = Fvector().sub(center, Device.vCameraPosition);
+        const float distance = direction.magnitude();
+        if (std::isfinite(distance) && distance > glow->radius())
+        {
+            auto& cached = glow_visibility_[glow];
+            if (cached.first == 0 || Device.dwFrame - cached.first >= 8)
+            {
+                collide::rq_result hit;
+                Fvector ray;
+                ray.div(direction, distance);
+                cached.second = !g_pGameLevel->ObjectSpace.RayPick(Device.vCameraPosition,
+                    ray, distance - std::min(glow->radius() * 0.25f, 0.25f),
+                    collide::rqtStatic, hit, nullptr);
+                cached.first = Device.dwFrame;
+            }
+            if (!cached.second) continue;
+        }
+        const VkDescriptorSet texture = game_device_->glow_texture(glow->texture());
+        if (!texture) continue;
         right.mul(Device.vCameraRight, glow->radius());
         up.mul(Device.vCameraTop, glow->radius());
         const auto& tint = glow->color();
@@ -1018,7 +1062,8 @@ void VulkanLevelRender::End()
             float matrix[16];
             std::memcpy(matrix, &transform, sizeof(matrix));
             game_device_->queue_model(*mark.model, mark.skeleton, matrix, false,
-                distance_squared(mark.center, Device.vCameraPosition), mark.model.get());
+                distance_squared(mark.center, Device.vCameraPosition), mark.model.get(), 1.f,
+                mark.transform);
         }
 
     const DeferredEnvironment environment = current_environment();
@@ -1164,6 +1209,7 @@ void VulkanLevelRender::level_Unload()
         game_device_->release_level_glows();
     }
     wallmarks_.clear();
+    glow_visibility_.clear();
     models_Clear(true);
     model_bases_.clear();
     model_gpu_cache_.clear();
@@ -1415,7 +1461,9 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
             ModelGeometry geometry;
             geometry.type = 0;
             geometry.texture = texture;
-            geometry.mode = classify_surface_material(record.shader, texture);
+            geometry.shader = !record.shader.empty() ? record.shader :
+                !record.embedded_children.empty() ? record.embedded_children.front().shader : std::string{};
+            geometry.mode = classify_surface_material(geometry.shader, texture);
             geometry.indices = std::move(facets.meshes[face].indices);
             for (const LevelVertex& vertex : facets.meshes[face].vertices)
             {
@@ -1692,12 +1740,12 @@ void VulkanLevelRender::add_Visual(u32, IRenderable* root, IRenderVisual* visual
                     {center.x - camera_position.x, center.y - camera_position.y,
                         center.z - camera_position.z});
                 game_device_->queue_model(node.lod_gpu(facet), skeleton,
-                    transform, hud, sort_distance, model_owner, lod);
+                    transform, hud, sort_distance, model_owner, lod, &world);
                 return;
             }
             if (node.has_gpu())
                 game_device_->queue_model(node.gpu(), skeleton,
-                    transform, hud, sort_distance, model_owner, lod);
+                    transform, hud, sort_distance, model_owner, lod, &world);
             for (const auto& child : node.children()) submit(*child, skeleton);
             if (!node.linked().empty())
             {
@@ -1861,6 +1909,7 @@ void VulkanLevelRender::glow_destroy(IRender_Glow* glow)
 {
     // Like lights, glows are xr_resources and call back from their base
     // destructor. Avoid accessing the object during that callback.
+    glow_visibility_.erase(static_cast<VulkanGlow*>(glow));
     glows_.erase(std::remove_if(glows_.begin(), glows_.end(),
         [glow](const VulkanGlow* candidate) { return static_cast<const IRender_Glow*>(candidate) == glow; }),
         glows_.end());

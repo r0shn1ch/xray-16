@@ -29,7 +29,8 @@ class VulkanGameDevice
 public:
     bool initialize(SDL_Window* window, VkExtent2D extent, std::string& error);
     void begin_frame();
-    void queue_weather(VkDescriptorSet set, const WeatherLighting& lighting);
+    void queue_weather(VkDescriptorSet set, const WeatherLighting& lighting,
+        const float (&fog_color)[3], float fog_near, float fog_far);
     void queue_lights(const std::vector<VulkanLightSnapshot>& lights) { light_snapshots_ = lights; }
     VkDescriptorSet glow_texture(const std::string& name);
     void release_level_glows();
@@ -49,7 +50,8 @@ public:
     bool wait_idle() { return window_.frame().device_lost() || window_.frame().wait_idle(); }
 
     void queue_model(GpuModel& model, IKinematics* skeleton, const float (&mvp)[16], bool hud = false,
-        float sort_distance = 0.f, const void* instance = nullptr, float lod = 1.f);
+        float sort_distance = 0.f, const void* instance = nullptr, float lod = 1.f,
+        const Fmatrix* world = nullptr);
     void queue_level_visual(uint32_t index, const float (&mvp)[16],
         bool hud = false, float sort_distance = 0.f, const void* instance = nullptr, float lod = 1.f);
     void queue_particle(IRenderVisual* visual, const float (&mvp)[16],
@@ -133,6 +135,7 @@ private:
         const void* instance{};
         IKinematics* skeleton{};
         std::array<float, 16> mvp{};
+        std::array<float, 12> normal_rows{};
         float sort_distance{};
         float lod{1.f};
         bool hud{};
@@ -146,6 +149,10 @@ private:
         bool hud{};
     };
     VulkanWindowDevice window_;
+#if defined(XR_PLATFORM_ANDROID)
+    SDL_Window* scaled_android_window_{};
+    VkExtent2D requested_android_extent_{};
+#endif
     FrameDispatch frame_dispatch_{};
     TextureUploadDispatch texture_dispatch_{};
     BufferUploadDispatch buffer_upload_{};
@@ -179,6 +186,9 @@ private:
     std::vector<VulkanRainRender*> rain_draws_;
     std::vector<VulkanThunderboltRender*> thunderbolt_draws_;
     std::vector<LevelDraw> level_draws_;
+    // A visual can be submitted through several sector roots. Look up only
+    // submissions for the same visual instead of scanning every draw.
+    std::unordered_multimap<uint32_t, size_t> level_draw_lookup_;
     const GpuLevel* current_level_{};
     std::array<float, 16> scene_mvp_{};
     bool scene_visibility_{};

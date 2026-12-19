@@ -33,11 +33,11 @@ float visibility(vec3 world, vec3 delta)
     float layer = light.shadow_params.x + float(face);
     vec2 step_uv = 1.0 / vec2(textureSize(shadow_array, 0).xy);
     float lit = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x)
             lit += projected.z - light.shadow_params.y <=
-                texture(shadow_array, vec3(uv + vec2(x, y) * step_uv, layer)).r ? 1.0 : 0.0;
-    return lit / 9.0;
+                texture(shadow_array, vec3(uv + (vec2(x, y) - 0.5) * step_uv, layer)).r ? 1.0 : 0.0;
+    return lit * 0.25;
 }
 
 void main()
@@ -53,7 +53,8 @@ void main()
     if (distance >= range || distance <= 1e-5) { pixel_color = vec4(0.0); return; }
     vec3 normal = normalize(texture(normal_buffer, texcoord).rgb * 2.0 - 1.0);
     float diffuse = max(dot(normal, -delta / distance), 0.0);
-    float attenuation = pow(max(1.0 - distance / range, 0.0), 2.0);
+    float normalized_distance = distance / range;
+    float attenuation = max(1.0 - normalized_distance * normalized_distance, 0.0);
     if (light.color_type.w >= 0.5)
         attenuation *= smoothstep(light.direction_cone.w, min(1.0, light.direction_cone.w + 0.05),
             dot(normalize(delta), normalize(light.direction_cone.xyz)));

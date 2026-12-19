@@ -120,6 +120,31 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     if (!load_engine_level_models(level, models, error)) return false;
     Msg("[renderer-vulkan] level.geometry decoded models=%zu materials=%zu visuals=%zu",
         models.models.size(), models.materials.size(), models.visuals.size());
+    // The export build audits every material before the first GPU upload.
+    // One unsupported blender must not hide the rest of the level's material
+    // requirements in the next device log.
+    if (std::strstr(Core.Params, "-vk_export_shaders_xr"))
+    {
+        size_t unsupported = 0;
+        for (size_t id = 0; id < models.materials.size(); ++id)
+        {
+            const auto& material = models.materials[id];
+            if (material.shader.empty() && material.textures.empty()) continue; // Reserved table slot.
+            SurfaceMode mode{};
+            std::string issue;
+            const bool water = named_surface(material, SurfaceMode::Transparent, "water") ||
+                named_surface(material, SurfaceMode::Transparent, "glass");
+            if (!textures.surface_mode(material.shader, material.textures, mode, issue,
+                    nullptr, nullptr, false, false, true, water))
+            {
+                ++unsupported;
+                Msg("! [renderer-vulkan] level.material.audit id=%zu shader='%s' textures='%s': %s",
+                    id, material.shader.c_str(), material.textures.c_str(), issue.c_str());
+            }
+        }
+        Msg("[renderer-vulkan] level.material.audit total=%zu unsupported=%zu",
+            models.materials.size(), unsupported);
+    }
     DetailAssets details;
     Msg("[renderer-vulkan] level.details decoding");
     if (!load_engine_detail_assets(details, error)) return false;
@@ -181,34 +206,56 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         }
         const auto& material = models.materials[model.material];
         SurfaceMode mode;
-        if (!textures.surface_mode(material.shader, material.textures, mode, error, &mesh.alpha_ref))
+        int blend_mode = -1;
+        uint32_t material_flags = 0;
+        TerrainMaterialTextures terrain;
+        const bool water = named_surface(material, SurfaceMode::Transparent, "water") ||
+            named_surface(material, SurfaceMode::Transparent, "glass");
+        if (!textures.surface_mode(material.shader, material.textures, mode, error, &mesh.alpha_ref,
+                &blend_mode, false, false, true, water, &material_flags, &terrain))
         {
             error = "level material id=" + std::to_string(model.material) + " (" +
                 material.shader + "/" + material.textures + "): " + error;
             return false;
         }
         const std::string lightmap = mode == SurfaceMode::Transparent ? std::string{} : lightmap_texture(material.textures);
+        if (terrain.enabled && lightmap.empty())
+        {
+            error = "terrain material requires a lightmap: " + material.textures;
+            return false;
+        }
         if (!lightmap.empty() && !model.lightmap_uv)
         {
             error = "level lightmap material has no TEXCOORD1: " + material.textures;
             return false;
         }
+        mesh.wallmark_multiply = blend_mode == 6;
+        mesh.glow_alpha_add = blend_mode == 5;
+        mesh.fog = (material_flags & 16u) != 0;
         const char *family = mode == SurfaceMode::Transparent ? "object_blended" :
+            terrain.enabled ? "level_terrain" :
             !lightmap.empty() ? mode == SurfaceMode::AlphaTest ? "level_lightmap_cutout" : "level_lightmap" :
             mode == SurfaceMode::AlphaTest ? "level_cutout" : "level_opaque";
         const std::string shader = std::string("vk\\") + family;
         mesh.lightmapped = !lightmap.empty();
+        mesh.terrain = terrain.enabled;
         mesh.water = named_surface(material, mode, "water") || named_surface(material, mode, "glass");
         mesh.glass = named_surface(material, mode, "glass");
         prepared.has_water_ |= mesh.water;
-        if (!pass.request_game_pipeline(shader + ".vs", shader + ".ps", mode, false, false, error))
+        const std::string vertex = mesh.wallmark_multiply || mesh.glow_alpha_add || mesh.fog ?
+            "vk\\level_opaque.vs" : shader + ".vs";
+        const std::string fragment = mesh.wallmark_multiply ? "vk\\wallmark_multiply_2x.ps" :
+            mesh.glow_alpha_add ? "vk\\glow_alpha_add.ps" : mesh.fog ? "vk\\level_fog.ps" : shader + ".ps";
+        if (!pass.request_game_pipeline(vertex, fragment, mode, false, false, error))
         {
             error = "level / material id=" + std::to_string(model.material) + " shader pair: " + error;
             return false;
         }
         const size_t comma = material.textures.find(',');
         const std::string diffuse = material.textures.substr(0, comma);
-        if (!(lightmap.empty() ? textures.material(material.textures, pass, mesh.material, error) :
+        if (mesh.terrain) mesh.terrain_scale = textures.terrain_detail_scale(diffuse);
+        if (!(mesh.terrain ? textures.terrain_material(diffuse, lightmap, terrain, pass, mesh.material, error) :
+                lightmap.empty() ? textures.material(material.textures, pass, mesh.material, error) :
                 textures.lightmapped_material(diffuse, lightmap, pass, mesh.material, error)) ||
             !upload_geometry(model.vertices.data(), model.vertices.size() * sizeof(LevelVertex),
                 VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, mesh.vertices) ||
@@ -270,8 +317,22 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         }
         prepared.detail_meshes_.emplace_back();
         Mesh& mesh = prepared.detail_meshes_.back();
-        if (!pass.request_game_pipeline("vk\\level_cutout.vs", "vk\\level_cutout.ps",
-                SurfaceMode::AlphaTest, false, false, error) ||
+        if (!textures.surface_mode(prototype.shader, prototype.texture, mesh.mode,
+                error, &mesh.alpha_ref))
+        {
+            error = "level.details / " + prototype.shader + ": " + error;
+            return false;
+        }
+        // Detail geometry is static. Opaque 'details\\set' must not be
+        // subjected to a made-up 128/255 alpha cutout threshold. Until
+        // details have a sorted forward pass, preserve the prior cutout
+        // behavior for modded transparent definitions.
+        if (mesh.mode == SurfaceMode::Transparent)
+            mesh.mode = SurfaceMode::AlphaTest;
+        const bool cutout = mesh.mode == SurfaceMode::AlphaTest;
+        if (!pass.request_game_pipeline(cutout ? "vk\\level_cutout.vs" : "vk\\level_opaque.vs",
+                cutout ? "vk\\level_cutout.ps" : "vk\\level_opaque.ps",
+                mesh.mode, false, false, error) ||
             !textures.material(prototype.texture, pass, mesh.material, error) ||
             !upload_geometry(prototype.vertices.data(), prototype.vertices.size() * sizeof(LevelVertex),
                 VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, mesh.vertices) ||
@@ -282,7 +343,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             return false;
         }
         mesh.index_count = static_cast<uint32_t>(prototype.indices.size());
-        mesh.mode = SurfaceMode::AlphaTest;
     }
     // The old level may still have been submitted. Its owner must wait for
     // those frames before replacing the level. Uploads within prepared use
@@ -532,6 +592,39 @@ bool GpuLevel::record_details(const FrameRecordingContext& frame, const Deferred
     const float (&mvp)[16]) const
 {
     if (frame.frame_index >= detail_batches_.size()) return false;
+    // Geometry is in world space. If the same placements survive frustum
+    // culling, re-use the frame slot's upload even when the camera moves.
+    uint64_t signature = 14695981039346656037ull;
+    for (size_t i = 0; i < visible_details_.size(); ++i)
+    {
+        const DetailPlacement& p = visible_details_[i];
+        if (!visible_sphere(mvp, p.x, p.y, p.z, 6.f)) continue;
+        signature = (signature ^ (uint64_t(i) << 8 | p.model)) * 1099511628211ull;
+        // Include coordinates: the visible list can start at another cell
+        // while retaining the same number and model ordering.
+        uint32_t bits{};
+        std::memcpy(&bits, &p.x, sizeof(bits));
+        signature = (signature ^ bits) * 1099511628211ull;
+        std::memcpy(&bits, &p.z, sizeof(bits));
+        signature = (signature ^ bits) * 1099511628211ull;
+    }
+    auto& buffers = detail_batches_[frame.frame_index];
+    if (detail_signatures_[frame.frame_index] == signature && !buffers.empty())
+    {
+        for (size_t model = 0; model < buffers.size(); ++model)
+        {
+            const DetailBatch& buffer = buffers[model];
+            if (!buffer.index_count) continue;
+            const Mesh& mesh = detail_meshes_[model];
+            const bool cutout = mesh.mode == SurfaceMode::AlphaTest;
+            if (!pass.record_geometry(frame, buffer.vertices.handle(), buffer.indices.handle(),
+                    buffer.index_count, mvp, mesh.material, mesh.mode, 0,
+                    cutout ? "vk\\level_cutout.vs" : "vk\\level_opaque.vs",
+                    cutout ? "vk\\level_cutout.ps" : "vk\\level_opaque.ps",
+                    float(mesh.alpha_ref) / 255.f)) return false;
+        }
+        return true;
+    }
     struct Geometry { std::vector<LevelVertex> vertices; std::vector<uint32_t> indices; };
     std::vector<Geometry> grouped(details_.prototypes.size());
     for (const DetailPlacement& placement : visible_details_)
@@ -564,7 +657,6 @@ bool GpuLevel::record_details(const FrameRecordingContext& frame, const Deferred
         }
         for (uint32_t index : prototype.indices) batch.indices.push_back(first + index);
     }
-    auto& buffers = detail_batches_[frame.frame_index];
     if (buffers.size() != grouped.size()) buffers.resize(grouped.size());
     const auto write_buffer = [this](BufferResource& buffer, const void* data,
         size_t bytes, VkBufferUsageFlags usage, std::string& error)
@@ -578,6 +670,7 @@ bool GpuLevel::record_details(const FrameRecordingContext& frame, const Deferred
     for (size_t model = 0; model < grouped.size(); ++model)
     {
         const Geometry& batch = grouped[model];
+        buffers[model].index_count = 0;
         if (batch.indices.empty()) continue;
         DetailBatch& buffer = buffers[model];
         std::string error;
@@ -589,13 +682,17 @@ bool GpuLevel::record_details(const FrameRecordingContext& frame, const Deferred
             Msg("! [renderer-vulkan] detail batch upload: %s", error.c_str());
             return false;
         }
+        buffer.index_count = static_cast<uint32_t>(batch.indices.size());
         const Mesh& mesh = detail_meshes_[model];
+        const bool cutout = mesh.mode == SurfaceMode::AlphaTest;
         if (!pass.record_geometry(frame, buffer.vertices.handle(), buffer.indices.handle(),
                 static_cast<uint32_t>(batch.indices.size()), mvp, mesh.material,
-                SurfaceMode::AlphaTest, 0,
-                "vk\\level_cutout.vs", "vk\\level_cutout.ps",
+                mesh.mode, 0,
+                cutout ? "vk\\level_cutout.vs" : "vk\\level_opaque.vs",
+                cutout ? "vk\\level_cutout.ps" : "vk\\level_opaque.ps",
                 float(mesh.alpha_ref) / 255.f)) return false;
     }
+    detail_signatures_[frame.frame_index] = signature;
     return true;
 }
 
@@ -640,10 +737,11 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame,
         const Mesh& mesh = meshes_[mesh_index];
         const bool transparent = mesh.mode == SurfaceMode::Transparent;
         if ((phase == GeometryPhase::Transparent) != transparent) return true;
-        const char* vertex = mesh.lightmapped ? mesh.mode == SurfaceMode::AlphaTest ?
+        const char* vertex = mesh.wallmark_multiply || mesh.glow_alpha_add || mesh.fog ? "vk\\level_opaque.vs" : mesh.terrain ? "vk\\level_terrain.vs" : mesh.lightmapped ? mesh.mode == SurfaceMode::AlphaTest ?
             "vk\\level_lightmap_cutout.vs" : "vk\\level_lightmap.vs" : transparent ? "vk\\object_blended.vs" :
             mesh.mode == SurfaceMode::AlphaTest ? "vk\\level_cutout.vs" : "vk\\level_opaque.vs";
-        const char* fragment = mesh.lightmapped ? mesh.mode == SurfaceMode::AlphaTest ?
+        const char* fragment = mesh.wallmark_multiply ? "vk\\wallmark_multiply_2x.ps" :
+            mesh.glow_alpha_add ? "vk\\glow_alpha_add.ps" : mesh.fog ? "vk\\level_fog.ps" : mesh.terrain ? "vk\\level_terrain.ps" : mesh.lightmapped ? mesh.mode == SurfaceMode::AlphaTest ?
             "vk\\level_lightmap_cutout.ps" : "vk\\level_lightmap.ps" : transparent ? "vk\\object_blended.ps" :
             mesh.mode == SurfaceMode::AlphaTest ? "vk\\level_cutout.ps" : "vk\\level_opaque.ps";
         std::string shader_error;
@@ -668,7 +766,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame,
             pass.record_geometry(frame, mesh.vertices.handle(), mesh.indices.handle(),
                 mesh.index_count, mvp, mesh.material, mesh.mode, 0,
                 named ? vertex : nullptr, named ? fragment : nullptr,
-                float(mesh.alpha_ref) / 255.f);
+                float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale);
         if (!recorded) report_visual_record_failure(index, mesh_index, phase,
             mesh.water, mesh.index_count, lod, failure);
         return recorded;
@@ -683,12 +781,13 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame,
             phase == GeometryPhase::OpaqueAndAlphaTest && !transparent;
         const char* failure = nullptr;
         const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-        const char* vertex = mesh.lightmapped ? mesh.mode == SurfaceMode::AlphaTest ?
+        const char* vertex = mesh.wallmark_multiply || mesh.glow_alpha_add || mesh.fog ? "vk\\level_opaque.vs" : mesh.terrain ? "vk\\level_terrain.vs" : mesh.lightmapped ? mesh.mode == SurfaceMode::AlphaTest ?
             "vk\\level_lightmap_cutout.vs" : "vk\\level_lightmap.vs" : transparent ? "vk\\object_blended.vs" :
             mesh.mode == SurfaceMode::AlphaTest ? "vk\\level_cutout.vs" :
             (&mesh != &base) ? "vk\\progressive_opaque.vs" :
             (visual.type == 7 || visual.type == 11) ? "vk\\tree_opaque.vs" : "vk\\level_opaque.vs";
-        const char* fragment = mesh.lightmapped ? mesh.mode == SurfaceMode::AlphaTest ?
+        const char* fragment = mesh.wallmark_multiply ? "vk\\wallmark_multiply_2x.ps" :
+            mesh.glow_alpha_add ? "vk\\glow_alpha_add.ps" : mesh.fog ? "vk\\level_fog.ps" : mesh.terrain ? "vk\\level_terrain.ps" : mesh.lightmapped ? mesh.mode == SurfaceMode::AlphaTest ?
             "vk\\level_lightmap_cutout.ps" : "vk\\level_lightmap.ps" : transparent ? "vk\\object_blended.ps" :
             mesh.mode == SurfaceMode::AlphaTest ? "vk\\level_cutout.ps" : "vk\\level_opaque.ps";
         if (selected)
@@ -718,7 +817,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame,
                 pass.record_geometry(frame, mesh.vertices.handle(), mesh.indices.handle(),
                     window.index_count, mvp, mesh.material, mesh.mode, window.offset,
                     named ? vertex : nullptr, named ? fragment : nullptr,
-                    float(mesh.alpha_ref) / 255.f)))
+                    float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale)))
             {
                 report_visual_record_failure(index, visual.mesh, phase, mesh.water, window.index_count, lod, failure);
                 return false;
@@ -823,11 +922,13 @@ void GpuLevel::destroy()
     if (textures_ && pass_)
         for (const Mesh& mesh : meshes_)
         {
-            if (mesh.lightmapped) textures_->release_lightmapped_material(mesh.material, *pass_);
+            if (mesh.terrain) textures_->release_terrain_material(mesh.material, *pass_);
+            else if (mesh.lightmapped) textures_->release_lightmapped_material(mesh.material, *pass_);
             else textures_->release_material(mesh.material, *pass_);
             if (mesh.fast)
             {
-                if (mesh.fast->lightmapped) textures_->release_lightmapped_material(mesh.fast->material, *pass_);
+                if (mesh.fast->terrain) textures_->release_terrain_material(mesh.fast->material, *pass_);
+                else if (mesh.fast->lightmapped) textures_->release_lightmapped_material(mesh.fast->material, *pass_);
                 else textures_->release_material(mesh.fast->material, *pass_);
             }
         }
@@ -841,6 +942,7 @@ void GpuLevel::destroy()
     detail_cache_.clear();
     visible_details_.clear();
     for (auto& buffers : detail_batches_) buffers.clear();
+    detail_signatures_.fill(0);
     visuals_.clear();
     visual_phases_.clear();
     roots_.clear();

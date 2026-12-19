@@ -3,6 +3,18 @@
 #if defined(VK_LIGHTMAP)
 [[vk::binding(1, 0)]] Texture2D<float4> lightmap : register(t1);
 #endif
+#if defined(VK_TERRAIN)
+[[vk::push_constant]] cbuffer TerrainParams {
+    float4x4 terrain_camera;
+    float terrain_alpha_threshold;
+    float terrain_scale;
+};
+[[vk::binding(2, 0)]] Texture2D<float4> terrain_mask : register(t2);
+[[vk::binding(3, 0)]] Texture2D<float4> terrain_red : register(t3);
+[[vk::binding(4, 0)]] Texture2D<float4> terrain_green : register(t4);
+[[vk::binding(5, 0)]] Texture2D<float4> terrain_blue : register(t5);
+[[vk::binding(6, 0)]] Texture2D<float4> terrain_alpha : register(t6);
+#endif
 
 struct Fragment
 {
@@ -23,6 +35,9 @@ struct Fragment
 #endif
 
 #if defined(VK_TRANSPARENT)
+#if defined(VK_PARTICLE_SET)
+[[vk::push_constant]] cbuffer ParticleCutout { float4x4 mvp; float alpha_threshold; };
+#endif
 #if !defined(VK_UNLIT)
 struct LocalLight
 {
@@ -41,6 +56,8 @@ cbuffer ForwardLighting
     float4 sun_direction_ambient;
     float4 sun_color_count;
     float4 viewport;
+    float4 fog_color_start;
+    float4 fog_end_camera;
     LocalLight local_lights[16];
 };
 #endif
@@ -48,8 +65,20 @@ float4 main(Fragment fragment) : SV_Target0
 {
     float4 texel = diffuse.Sample(diffuse_sampler, fragment.uv);
 #if defined(VK_UNLIT)
-#if defined(VK_PARTICLE)
+#if defined(VK_WALLMARK_MULT)
+    // The legacy wallmark blender uses stub_default_ma: vertex alpha
+    // interpolates toward vertex color before destination-color blending.
+    texel.rgb = lerp(texel.rgb, fragment.baked.rgb, fragment.baked.a);
+    texel.a *= fragment.baked.a;
+    return texel;
+#elif defined(VK_GLOW)
     return texel * fragment.baked;
+#elif defined(VK_PARTICLE)
+    float4 color = texel * fragment.baked;
+#if defined(VK_PARTICLE_SET)
+    clip(color.a - alpha_threshold);
+#endif
+    return color;
 #else
     return texel;
 #endif
@@ -68,7 +97,8 @@ float4 main(Fragment fragment) : SV_Target0
         float range = max(local_lights[i].position_range.w, 0.01);
         if (distance >= range || distance < 1e-5) continue;
         float3 ray = delta / distance;
-        float attenuation = pow(max(1.0 - distance / range, 0.0), 2.0);
+        float normalized_distance = distance / range;
+        float attenuation = max(1.0 - normalized_distance * normalized_distance, 0.0);
         if (local_lights[i].color_type.w > 0.5)
             attenuation *= smoothstep(local_lights[i].direction_cone.w,
                 min(1.0, local_lights[i].direction_cone.w + 0.05),
@@ -76,7 +106,14 @@ float4 main(Fragment fragment) : SV_Target0
         illumination += local_lights[i].color_type.rgb * attenuation *
             max(dot(normal, -ray), 0.0);
     }
-    return float4(texel.rgb * illumination, texel.a);
+    float3 lit = texel.rgb * illumination;
+#if defined(VK_FOG)
+    float distance_to_camera = length(world - fog_end_camera.yzw);
+    float fog = saturate((distance_to_camera - fog_color_start.w) /
+        max(fog_end_camera.x - fog_color_start.w, 0.01));
+    lit = lerp(lit, fog_color_start.rgb, fog);
+#endif
+    return float4(lit, texel.a);
 #endif
 }
 #else
@@ -90,6 +127,16 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
 {
     GBuffer output;
     output.albedo = diffuse.Sample(diffuse_sampler, fragment.uv);
+#if defined(VK_TERRAIN)
+    float4 weights = terrain_mask.Sample(diffuse_sampler, fragment.uv);
+    weights /= max(dot(weights, float4(1.0, 1.0, 1.0, 1.0)), 1e-6);
+    float2 detail_uv = fragment.uv * terrain_scale;
+    float3 details = terrain_red.Sample(diffuse_sampler, detail_uv).rgb * weights.r +
+        terrain_green.Sample(diffuse_sampler, detail_uv).rgb * weights.g +
+        terrain_blue.Sample(diffuse_sampler, detail_uv).rgb * weights.b +
+        terrain_alpha.Sample(diffuse_sampler, detail_uv).rgb * weights.a;
+    output.albedo.rgb *= 2.0 * details;
+#endif
     // CoP's s_hemi texture stores hemisphere light in alpha and static sun
     // occlusion in green (deffer_base_flat.ps/get_hemi/get_sun). Keep diffuse
     // untouched for local lights. The opaque albedo alpha can carry sun
