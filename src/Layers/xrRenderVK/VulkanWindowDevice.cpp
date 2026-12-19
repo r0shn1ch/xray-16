@@ -1,5 +1,6 @@
 #include "xrCore/stdafx.h"
 #include "VulkanWindowDevice.h"
+#include "VulkanSettings.h"
 #include "xrCore/log.h"
 
 #include <SDL.h>
@@ -13,6 +14,16 @@
 
 namespace xray::render::vulkan
 {
+namespace
+{
+bool requested_hdr10()
+{
+    const char* override_value = SDL_getenv("XRAY_VK_HDR10");
+    if (override_value && std::strcmp(override_value, "1") == 0)
+        return true;
+    return hdr10_enabled != 0;
+}
+}
 #if defined(XRAY_HAS_NVRHI_VULKAN)
 void initialize_nvrhi_vulkan_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_instance_proc,
     VkDevice device);
@@ -421,7 +432,6 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         swapchain_context.scene_extent = scene_extent.width ? scene_extent : extent;
     }
     const char* linear_scene = SDL_getenv("XRAY_VK_HDR_LINEAR_SCENE");
-    const char* hdr10 = SDL_getenv("XRAY_VK_HDR10");
     if (!m_frame.initialize(m_physical.handle, m_device, m_surface, m_queue,
             m_physical.graphics_present_family, extent, frame_dispatch, error,
             allow_readback, use_depth, preserve_prepass_depth, postprocess,
@@ -433,12 +443,13 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
             separate_transfer,
             m_physical.transfer_queue_flags, m_physical.compute_queue_family,
             m_physical.transfer_queue_family, linear_scene && std::strcmp(linear_scene, "1") == 0,
-            hdr10 && std::strcmp(hdr10, "1") == 0))
+            requested_hdr10()))
         return fail();
     SDL_Log("[renderer-vulkan] swapchain.ready extent=%ux%u scene=%ux%u images=%zu format=%d scene_format=%d HDR10=%d timestamps=%u bits",
         m_frame.presentation_extent().width, m_frame.presentation_extent().height,
         m_frame.extent().width, m_frame.extent().height, m_frame.image_count(),
         static_cast<int>(m_frame.format()), static_cast<int>(m_frame.scene_format()), int(m_frame.hdr10_active()), timestamp_bits);
+    hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
     error.clear();
     return true;
 }
@@ -460,6 +471,7 @@ bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, VkSampleCountFlagBits
     if (!m_frame.request_scene_samples(scene_samples, error) ||
         !m_frame.recreate(m_physical.handle, m_surface, extent, error))
         return false;
+    hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
     error.clear();
     return true;
 }
@@ -516,6 +528,7 @@ bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, std::string& error)
 
     if (!m_frame.recreate(m_physical.handle, replacement, extent, error))
         return false;
+    hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
     error.clear();
     return true;
 }
@@ -530,6 +543,7 @@ bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, VkExtent2D scene_ex
 
 void VulkanWindowDevice::destroy()
 {
+    hdr10_output_available = 0;
     if (m_device && m_wait_idle)
         m_wait_idle(m_device);
     m_frame.destroy();
