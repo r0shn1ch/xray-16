@@ -390,6 +390,23 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
         std::abs(first_x - .25f) < .001f && std::abs(second_x - .75f) < .001f && std::abs(distance - .5f) < .001f,
         "smoke trail ordered emission, simulation and compaction");
     vkFreeCommandBuffers(device, pool, 1, &cb);
+    emit.previous_x = 10.f;
+    emit.current_x = 11.f;
+    emit.restart = 1;
+    require(vkAllocateCommandBuffers(device, &ai, &cb) == VK_SUCCESS &&
+        vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS && smoke.record(cb, 0, emit, sim, compact, false, error), error);
+    vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::State).handle(), readback.handle(), 1, &state);
+    vkCmdCopyBuffer(cb, smoke.get(SmokeTrailCompute::ControlPoints).handle(), readback.handle(), 1, &points);
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+    require(vkEndCommandBuffer(cb) == VK_SUCCESS, "restarted smoke command end");
+    require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
+        "restarted smoke submit");
+    require(readback.read(0, words, sizeof(words), error), error);
+    std::memcpy(&first_x, &words[8], 4); std::memcpy(&second_x, &words[16], 4);
+    require(words[0] == 2 && words[1] == 2 && words[2] == 2 &&
+        std::abs(first_x - 10.25f) < .001f && std::abs(second_x - 10.75f) < .001f,
+        "restarted smoke ribbon retained control points from before the gap");
+    vkFreeCommandBuffers(device, pool, 1, &cb);
     smoke.destroy();
     FrameImagePool noise_images;
     require(noise_images.initialize(device, memory, {vkCreateImage, vkDestroyImage,
@@ -650,7 +667,7 @@ int main(int argc, char** argv)
         std::cout << "Visibility material resolve " << (bindless ? "passed" : "skipped (no descriptor indexing)") << '\n';
         require(compute.initialize_from_source(f.device, vkGetDeviceProcAddr, props.limits, 3, VK_NULL_HANDLE, source, error), error);
         GpuParticleBuffers buffers;
-        GpuParticleBuffers::Capacity capacity{8, 4, 1, 2, 1, 1, 2, 514, 48};
+        GpuParticleBuffers::Capacity capacity{8, 5, 1, 2, 1, 1, 2, 514, 48};
         require(buffers.initialize(f.device, props.limits, memory, vk, capacity, error), error);
         GpuParticleUniforms uniforms;
         require(uniforms.initialize(f.device, props.limits, memory, vk, 8, error), error);
@@ -686,11 +703,21 @@ int main(int argc, char** argv)
         require(!upload_gpu_particle_frame(cb, buffers, upload, programs, batch, {0, 0}, &collision,
             true, true, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, inputs, error),
             "duplicate visible root accepted");
+        const uint32_t tail_child = capacity.roots * 2;
+        invalid_batch = batch;
+        invalid_batch.commands[0].emitter = tail_child;
+        require(!upload_gpu_particle_frame(cb, buffers, upload, programs, invalid_batch, visible_roots, &collision,
+            true, true, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, inputs, error),
+            "command accepted for a child slot beyond the root range");
+        require(!upload_gpu_particle_frame(cb, buffers, upload, programs, batch, {tail_child}, &collision,
+            true, true, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, inputs, error),
+            "child slot beyond the root range accepted as a visible root");
         require(upload_gpu_particle_frame(cb, buffers, upload, programs, batch, visible_roots, &collision,
             true, true, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, inputs, error,
             VK_NULL_HANDLE, 0, FrameSubmissionGraph::Queue::Compute,
             FrameSubmissionGraph::Queue::Copy, true), error);
-        fg::GpuPapiConstants constants{}; constants.particleCapacity = 8; constants.emitterCapacity = 4;
+        fg::GpuPapiConstants constants{}; constants.particleCapacity = 8; constants.emitterCapacity = capacity.emitters;
+        constants.rootCapacity = capacity.roots;
         constants.actionStateCapacity = 1; constants.commandCount = inputs.command_count;
         constants.programCount = inputs.program_count;
         const float planes[24]{};
@@ -720,8 +747,8 @@ int main(int argc, char** argv)
         for (const uint32_t scenario : {0u, 1u, 2u})
         {
             // Test a full parent, then a parent that can emit two particles
-            // with zero and one free child slots respectively.
-            fg::GpuPapiEmitter full_emitters[4]{};
+            // with zero free child slots and a single free slot beyond the root range.
+            fg::GpuPapiEmitter full_emitters[5]{};
             auto& root = full_emitters[0];
             root.active = root.generation = 1;
             root.completedSerial = 1;
@@ -731,7 +758,8 @@ int main(int argc, char** argv)
             root.childBirth = 0;
             root.childPlay = root.childDead = root.pad0 = GPU_PAPI_INVALID;
             full_emitters[1].active = 1;
-            full_emitters[3].active = scenario == 2 ? 0 : 1;
+            full_emitters[3].active = 1;
+            full_emitters[4].active = scenario == 2 ? 0 : 1;
             fg::GpuPapiProgram source_program = program;
             source_program.actionCount = 1;
             fg::GpuPapiAction source_action{};

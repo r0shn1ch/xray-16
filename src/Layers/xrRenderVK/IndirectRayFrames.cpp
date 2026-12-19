@@ -364,7 +364,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const std::vector<IndirectLocalLight>& local_lights, std::string& error,
     const std::vector<VkImageView>& projections, VkSampler projection_sampler,
     VkImageView motion_view, bool motion_history_valid, bool temporal_history_valid,
-    VkImage motion_image)
+    VkImage motion_image, bool motion_has_previous_depth)
 {
     path_trace_history_reused_ = false;
     if (!frame.command_buffer || frame.image_index >= rays_.size() || !inverse_view_projection ||
@@ -429,6 +429,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const uint32_t reservoir_input_index = reservoir_output_index_ ^ 1u;
     struct Constants { float sky[4], sun[4]; uint32_t count, groups_x, light_count, seed; } parameters{};
     std::memcpy(parameters.sky, sky_color, sizeof(float) * 3);
+    parameters.sky[3] = path_trace_enabled_ ? 1.f : 0.f;
     std::memcpy(parameters.sun, sun_color, sizeof(float) * 3);
     const uint32_t groups = static_cast<uint32_t>((uint64_t(count) + 63) / 64);
     parameters.count = count;
@@ -714,7 +715,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         const auto path_trace = graph.add_checked_pass("diffuse reference path trace", [&](std::string& pass_error) {
             return reference_path_trace_pass_.record(recording_frame.command_buffer, frame.frame_index, scene,
                 rays, surfaces_[frame.image_index], path_trace_history_[reservoir_input_index],
-                path_trace_history_[reservoir_output_index_], light_buffer, world_radiance_cache_, projection_set,
+                path_trace_history_[reservoir_output_index_], light_buffer, projection_set,
                 motion_view, projection_sampler, radiance_[frame.image_index], path_trace_parameters, pass_error);
         });
         FrameImageGraph::BufferResource written_path_trace_history;
@@ -729,7 +730,6 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
                 ImageUse::SampledGraphicsCompute, error)) ||
             (!local_lights.empty() && !graph.read_buffer(path_trace, light_resource,
                 BufferUse::ComputeRead, error)) ||
-            !graph.read_buffer(path_trace, world_cache_resource, BufferUse::ComputeRead, error) ||
             !graph.read_write_buffer(path_trace, evaluated_radiance, BufferUse::ComputeReadWrite,
                 path_traced_radiance, error))
             return false;
@@ -752,7 +752,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         return false;
 
     const uint32_t spatial_constants[]{extent_.width, extent_.height, seed,
-        temporal_history_valid && reservoir_history_valid_ ? 1u : 0u,
+        temporal_history_valid && reservoir_history_valid_ ? (motion_has_previous_depth ? 3u : 1u) : 0u,
         material_inputs_valid ? 1u : 0u};
     const std::vector<VkDescriptorBufferInfo> spatial_buffers{info(radiance_[frame.image_index]),
         info(primary_surfaces_[frame.image_index]), info(rays), info(reservoir_history_[reservoir_input_index]),

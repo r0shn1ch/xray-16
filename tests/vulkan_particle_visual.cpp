@@ -64,13 +64,21 @@ int main()
         assert(!controller.prepare(10, .05f, 1.f).active);
         controller.update(next, direction, .05f, 11);
         const auto b = controller.prepare(11, .05f, 1.05f);
-        assert(b.active && b.emit.count == 2 && b.emit.previous_x == 1.f && b.emit.current_x == 2.f);
+        assert(b.active && b.emit.count == 2 && b.emit.previous_x == 1.f && b.emit.current_x == 2.f && !b.emit.restart);
         controller.commit(b);
         controller.commit(controller.prepare(12, .05f, 1.1f));
         const float moved[]{20.f, 2.f, 3.f};
-        controller.update(moved, direction, .05f, 20);
+        controller.update(moved, direction, 0.f, 20);
         const auto resumed = controller.prepare(20, .05f, 2.f);
-        assert(resumed.emit.previous_x == 20.f && resumed.emit.current_x == 20.f);
+        assert(resumed.emit.previous_x == 20.f && resumed.emit.current_x == 20.f && !resumed.emit.count);
+        controller.commit(resumed);
+        controller.update(moved, direction, .05f, 21);
+        const auto emitted = controller.prepare(21, .05f, 2.05f);
+        assert(emitted.emit.count == 2 && emitted.emit.restart);
+        assert(controller.prepare(21, .05f, 2.05f).emit.restart);
+        controller.commit(emitted);
+        controller.update(moved, direction, .05f, 22);
+        assert(!controller.prepare(22, .05f, 2.1f).emit.restart);
     }
     // A mixed group visits both record callbacks; every child must choose
     // exactly one world phase, including R2 PARTICLE SET versus S_SET SET.
@@ -214,6 +222,8 @@ int main()
     GpuParticleEmitters emitter_manager(programs, emitter_commands, 1);
     GpuParticleEmitters::Handle emitter_handle{};
     assert(emitter_manager.create(translated_def, emitter_handle, program_error));
+    uint32_t visible_root{};
+    assert(!emitter_manager.visible_index(emitter_handle, visible_root));
     assert(emitter_manager.play(emitter_handle, program_error));
     assert(!emitter_manager.children(emitter_handle, GPU_PAPI_INVALID, GPU_PAPI_INVALID,
         GPU_PAPI_INVALID, 32, program_error));
@@ -232,6 +242,15 @@ int main()
     emitter_status[0].serial = 5;
     assert(emitter_commands.acknowledge(emitter_status, program_error) && emitter_manager.apply(emitter_status, program_error) &&
         emitter_manager.snapshot(emitter_handle, read_status));
+    assert(emitter_manager.visible_index(emitter_handle, visible_root) && visible_root == 0);
+    emitter_status[0].error = emitter_status[0].retired = 1;
+    assert(emitter_commands.acknowledge(emitter_status, program_error) &&
+        emitter_manager.apply(emitter_status, program_error));
+    assert(!emitter_manager.visible_index(emitter_handle, visible_root));
+    GpuParticleEmitters::Handle replacement{};
+    assert(emitter_manager.create(translated_def, replacement, program_error) && replacement != emitter_handle);
+    assert(!emitter_manager.visible_index(replacement, visible_root));
+    emitter_status[0].error = emitter_status[0].retired = 0;
     {
         GpuParticleCommands drain_commands(1);
         GpuParticleEmitters drain_emitters(programs, drain_commands, 1);
@@ -313,6 +332,12 @@ int main()
         assert(group_gpu_commands.snapshot(group_batch, program_error) && group_batch.commands.size() == 4);
         assert(group_batch.commands[0].type == 0 && group_batch.commands[1].type == 7 &&
             group_batch.commands[1].p1 == 0 && group_batch.commands[2].type == 0 && group_batch.commands[3].type == 7);
+        assert(!instance.effects()[0]->gpu_draw_compatible() && !instance.effects()[1]->gpu_draw_compatible());
+        std::vector<xray::render::fg::GpuPapiStatus> group_statuses(4);
+        group_statuses[0].generation = group_statuses[1].generation = 1;
+        group_statuses[0].serial = group_statuses[1].serial = 2;
+        assert(group_gpu_commands.acknowledge(group_statuses, program_error));
+        assert(group_gpu_emitters.apply(group_statuses, program_error));
         assert(instance.effects()[0]->gpu_draw_compatible() && instance.effects()[1]->gpu_draw_compatible());
         FrameRecordingContext empty_frame{}; DeferredPass empty_pass;
         const float identity[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};

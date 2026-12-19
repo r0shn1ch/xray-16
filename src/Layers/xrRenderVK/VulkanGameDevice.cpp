@@ -732,7 +732,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         auto runtime = std::make_unique<GpuParticleRuntime>();
         constexpr uint32_t root_slots = 512;
         constexpr uint32_t child_slots = 1024;
-        const GpuParticleBuffers::Capacity capacity{32768, 2 * std::max(root_slots, child_slots),
+        const GpuParticleBuffers::Capacity capacity{32768, root_slots + child_slots,
             8192, 512, 8192, 8192, root_slots, 514, 48};
         if (runtime->initialize(device, get, physical.properties.limits, physical.memory, buffer_upload_.buffer,
                 capacity, FrameContext::FramesInFlight, 8 * 1024 * 1024, pipeline_cache_.handle(),
@@ -2046,6 +2046,18 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         fsr3_upscaler_.set_frame(Device.dwFrame, Device.fTimeDelta * 1000.f, VIEWPORT_NEAR,
             far_plane, Device.fFOV * (3.14159265358979323846f / 180.f));
     }
+    const auto discard_frame_history = [&] {
+        hiz_.reset_history();
+        hiz_unsupported_dynamic_previous_ = false;
+        object_motion_.reset();
+        motion_.reset_history();
+        indirect_temporal_.reset_history();
+        indirect_frames_.reset_reservoir_history();
+        exposure_.reset_history();
+        temporal_.reset_history();
+        fsr3_upscaler_.reset_history();
+        temporal_sample_index_ = 0;
+    };
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,
                        record_hud, this, record_models, this, record_transparent, this,
                        scene_visibility_ ? record_level_visuals : nullptr, this, render_world, clear_target,
@@ -2059,9 +2071,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                        grade_display ? record_display_grade : nullptr, this,
                        validate_frame_recording, this))
     {
-        hiz_.reset_history();
-        fsr3_upscaler_.reset_history();
-        hiz_unsupported_dynamic_previous_ = false;
+        discard_frame_history();
         smoke_recorded_ = {};
         sky_probe_recorded_ = {};
         if (gpu_particles_)
@@ -2112,14 +2122,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (status == FrameStatus::RecreateRequired)
     {
         reset_required_ = true;
-        object_motion_.reset();
-        motion_.reset_history();
-        indirect_temporal_.reset_history();
-        indirect_frames_.reset_reservoir_history();
-        exposure_.reset_history();
-        temporal_.reset_history();
-        fsr3_upscaler_.reset_history();
-        temporal_sample_index_ = 0;
+        discard_frame_history();
     }
     else
     {
@@ -2428,7 +2431,8 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
                 shadow.inverse_view_projection, 100.f, Device.dwFrame, direction, shadow.hemi_color,
                 light.color, indirect_lights, error, projection_views, device.textures_.sampler(),
                 motion_view, motion_history_valid, reservoir_history_valid,
-                device.motion_.ready() ? device.motion_.image(frame.image_index) : VK_NULL_HANDLE))
+                device.motion_.ready() ? device.motion_.image(frame.image_index) : VK_NULL_HANDLE,
+                device.motion_.format() == VK_FORMAT_R16G16B16A16_SFLOAT))
         {
             Msg("! [renderer-vulkan] indirect ray recording failed: %s", error.c_str());
             return false;
