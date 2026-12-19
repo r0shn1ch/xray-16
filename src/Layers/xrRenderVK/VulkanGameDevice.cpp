@@ -775,10 +775,9 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         else { Msg("! [renderer-vulkan] GPU smoke trails unavailable: %s", error.c_str()); error.clear(); }
     }
     if (gpu_particles_ || smoke_compute_)
-    {
         frame_.set_compute_recorder(record_pre_geometry, this);
-        window_.frame().set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this);
-    }
+    // Sky-probe slices also advance and become readable through this observer.
+    window_.frame().set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this);
     error.clear();
     return true;
 failed:
@@ -2179,7 +2178,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             screenshot_ready_ = wait_idle();
     }
     if (status == FrameStatus::Presented)
+    {
+        local_shadows_.commit_cache();
         screenshot_requested_ = false;
+    }
     if (Device.dwPrecacheFrame == 1)
         save_pipeline_cache();
     model_draws_.clear();
@@ -2746,9 +2748,7 @@ void VulkanGameDevice::release_indirect_frames()
 
 void VulkanGameDevice::release_ray_frames()
 {
-    release_indirect_frames();
-    model_ray_scenes_.destroy();
-    ray_queries_ = nullptr;
+    release_screen_ray_frames();
     sky_probe_textures_ = nullptr;
     sky_probe_bake_.reset();
     sky_probe_results_.destroy();
@@ -2759,6 +2759,13 @@ void VulkanGameDevice::release_ray_frames()
     sky_probe_cpu_.clear();
     sky_probe_failed_ = false;
     sky_probe_recorded_ = {};
+}
+
+void VulkanGameDevice::release_screen_ray_frames()
+{
+    release_indirect_frames();
+    model_ray_scenes_.destroy();
+    ray_queries_ = nullptr;
     frame_.set_ray_recorder(nullptr, nullptr);
     // Callers wait for the GPU before release. Restore valid descriptors before
     // destroying the visibility views, including when a level is unloaded.
@@ -2875,12 +2882,11 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     const bool had_ray_frames = ray_frames_.count() != 0;
     const bool had_vsm_frames = vsm_frames_.count() != 0;
     RayQueryBatch* previous_ray_queries = ray_queries_;
-    const auto* previous_sky_probe_textures = sky_probe_textures_;
     RaySurfacePass* previous_indirect_surfaces = indirect_surfaces_;
     BindlessTextureTable* previous_indirect_alpha = indirect_alpha_textures_;
     targets_.release_lighting(deferred_);
     release_vsm_frames();
-    release_ray_frames();
+    release_screen_ray_frames();
     deferred_.release_water_sets();
     release_ui_scene_sets();
     for (auto &image : local_sets_)
@@ -2936,9 +2942,10 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     };
     if (preselect_msaa && !window_.frame().request_scene_samples(selected_msaa.samples, error))
         return false;
+    bool msaa_fallback = false;
     if (!recreate_with_surface_recovery())
     {
-        if (!preselect_msaa || selected_msaa.samples == VK_SAMPLE_COUNT_1_BIT ||
+        if (window_.frame().scene_samples() == VK_SAMPLE_COUNT_1_BIT ||
             window_.frame().device_lost() || window_.frame().surface_lost())
             return false;
         Msg("! [renderer-vulkan] %ux MSAA scene creation failed; retrying single-sample: %s",
@@ -2946,16 +2953,18 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         selected_msaa = {};
         if (!window_.frame().request_scene_samples(selected_msaa.samples, error) || !recreate_with_surface_recovery())
             return false;
+        gbuffer_msaa_configured_ = false;
+        msaa_fallback = true;
     }
 
     auto &frame = window_.frame();
     const auto &physical = window_.physical();
-    if (!initialize_gbuffer_targets(error, preselect_msaa && !replace_surface ? &selected_msaa : nullptr))
+    if (!initialize_gbuffer_targets(error, msaa_fallback || (preselect_msaa && !replace_surface) ? &selected_msaa : nullptr))
         return false;
     frame.set_frame_generation_ui(Fsr3Upscaler::frame_generation_ui_active_callback,
         Fsr3Upscaler::register_frame_generation_ui_callback, &fsr3_upscaler_);
     FrameImagePool* image_pool = frame.image_pool().initialized() ? &frame.image_pool() : nullptr;
-    if (gpu_particles_ || smoke_compute_) frame.set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this);
+    frame.set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this);
 #if defined(XR_PLATFORM_ANDROID)
     Msg("[renderer-vulkan] resolution reset scene=%ux%u presentation=%ux%u", frame.extent().width,
         frame.extent().height, frame.presentation_extent().width, frame.presentation_extent().height);
@@ -2971,7 +2980,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         error.clear();
     }
     else if (had_ray_frames)
-        set_ray_queries(previous_ray_queries, previous_sky_probe_textures);
+        ray_queries_ = previous_ray_queries;
     {
         std::vector<VkImage> sampled_depth;
         for (uint32_t i = 0; i < frame.image_count(); ++i)

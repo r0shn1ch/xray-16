@@ -23,6 +23,8 @@
 #include <cstdio>
 #include <cmath>
 #include <charconv>
+#include <filesystem>
+#include <fstream>
 #include <string_view>
 #include <unordered_set>
 
@@ -225,6 +227,28 @@ bool load_particle_document(std::vector<uint8_t>& library, std::string& error, p
         return false;
     string_path path;
     FS.update_path(path, copy_stem ? "$app_data_root$" : _game_data_, filename.c_str());
+    if (copy_stem)
+    {
+        // Copies are created outside the game VFS. Read the current file and
+        // length directly even when the VFS index still describes an old copy.
+        convert_path_separators(path);
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        const auto length = file.tellg();
+        if (length <= 0 || length > static_cast<std::streamoff>(editor_library_limit))
+        {
+            error = std::string("Could not open particle copy or its size is invalid: ") + path;
+            return false;
+        }
+        std::vector<uint8_t> bytes(static_cast<size_t>(length));
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+        {
+            error = std::string("Could not read particle copy: ") + path;
+            return false;
+        }
+        IReader source(bytes.data(), bytes.size());
+        return editable_particle_library_bytes(source, library, error);
+    }
     IReader* source = FS.r_open(path);
     if (!source)
     {
@@ -237,7 +261,7 @@ bool load_particle_document(std::vector<uint8_t>& library, std::string& error, p
 }
 
 bool export_particle_document(const std::vector<uint8_t>& library, std::string& message,
-    pcstr copy_stem = particle_export_name)
+    pcstr copy_stem = particle_export_name, bool replace_copy = false)
 {
     std::string filename;
     if (!particle_copy_filename(copy_stem, filename, message))
@@ -245,20 +269,32 @@ bool export_particle_document(const std::vector<uint8_t>& library, std::string& 
     string_path path;
     FS.update_path(path, "$app_data_root$", filename.c_str());
     convert_path_separators(path);
-    FILE* file = std::fopen(path, "wbx");
+    const std::string output = replace_copy ? std::string(path) + ".tmp" : path;
+    FILE* file = std::fopen(output.c_str(), "wbx");
     if (!file)
     {
         const int error = errno;
-        message = std::string(error == EEXIST ? "Copy already exists: " : "Could not create copy: ") + path;
+        message = std::string(error == EEXIST ? "Output already exists: " : "Could not create output: ") + output;
         return false;
     }
     const bool wrote = std::fwrite(library.data(), 1, library.size(), file) == library.size();
     const bool closed = std::fclose(file) == 0;
     if (!wrote || !closed)
     {
-        std::remove(path);
+        std::remove(output.c_str());
         message = std::string("incomplete particle export: ") + path;
         return false;
+    }
+    if (replace_copy)
+    {
+        std::error_code error;
+        std::filesystem::rename(output, path, error);
+        if (error)
+        {
+            std::remove(output.c_str());
+            message = "Could not save particle copy: " + error.message();
+            return false;
+        }
     }
     message = std::string("Exported particle library to ") + path;
     return true;
@@ -287,13 +323,19 @@ public:
             if (ImGui::Button("Export copy") && export_particle_document(library_, message_, copy_name_))
             {
                 saved_library_ = library_;
+                saved_copy_name_ = copy_name_;
                 dirty_ = false;
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
+            ImGui::BeginDisabled(!dirty_ || saved_copy_name_.empty());
+            if (ImGui::Button("Save opened copy"))
+                save_copy();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
             ImGui::BeginDisabled(!dirty_);
-            if (ImGui::Button("Discard draft changes") && load_draft(saved_library_))
-                message_ = "Draft restored";
+            if (ImGui::Button("Discard draft changes"))
+                discard_draft();
             ImGui::EndDisabled();
             if (!message_.empty())
                 ImGui::TextWrapped("%s", message_.c_str());
@@ -321,17 +363,7 @@ public:
                         ImGui::PushID(&group);
                         const auto label = group.name + " (group)";
                         if (ImGui::Selectable(label.c_str(), selected_group_ == i))
-                        {
-                            if (selected_group_ != i)
-                            {
-                                preview_.reset();
-                                group_item_ = SIZE_MAX;
-                                adding_group_item_ = false;
-                                group_duration_ = std::max(0.f, group.authored_time_limit);
-                            }
-                            selected_ = SIZE_MAX;
-                            selected_group_ = i;
-                        }
+                            select_group(i);
                         ImGui::PopID();
                     }
                     ImGui::EndListBox();
@@ -394,6 +426,19 @@ public:
                         }
                     }
                     ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    if (ImGui::Button("Remove effect from draft"))
+                    {
+                        const auto name = catalog_.effects[selected_].name;
+                        auto candidate = library_;
+                        if (remove_particle_effect(candidate, name, message_) &&
+                            load_draft(candidate))
+                        {
+                            removed_effect_ = name;
+                            dirty_ = true;
+                            message_ = "Effect removed from draft";
+                        }
+                    }
                     ImGui::TextWrapped("%s", gpu_compatibility_.c_str());
                     draw_preview();
                 }
@@ -410,6 +455,41 @@ public:
     }
 
 private:
+    void select_group(size_t index)
+    {
+        if (selected_group_ != index)
+        {
+            preview_.reset();
+            group_item_ = SIZE_MAX;
+            adding_group_item_ = false;
+            group_duration_ = std::max(0.f, catalog_.groups[index].authored_time_limit);
+        }
+        selected_ = SIZE_MAX;
+        selected_group_ = index;
+    }
+
+    void discard_draft()
+    {
+        const std::string group_name = selected_group_ < catalog_.groups.size() ? catalog_.groups[selected_group_].name : "";
+        const std::string effect_name = selected_ < catalog_.effects.size() ? catalog_.effects[selected_].name :
+            group_name.empty() ? removed_effect_ : "";
+        if (!load_draft(saved_library_))
+            return;
+        if (const auto* effect = effect_name.empty() ? nullptr : catalog_.effect(effect_name))
+        {
+            select_effect(static_cast<size_t>(effect - catalog_.effects.data()));
+            if (!filter_.PassFilter(effect->name.c_str()))
+                filter_.Clear();
+        }
+        else if (const auto* group = group_name.empty() ? nullptr : catalog_.group(group_name))
+        {
+            select_group(static_cast<size_t>(group - catalog_.groups.data()));
+            if (!filter_.PassFilter(group->name.c_str()))
+                filter_.Clear();
+        }
+        message_ = "Draft restored";
+    }
+
     void select_effect(size_t index)
     {
         if (selected_ != index) preview_.reset();
@@ -717,7 +797,27 @@ private:
     {
         std::vector<uint8_t> bytes;
         if (load_particle_document(bytes, message_, copy_stem) && load_draft(bytes))
+        {
             saved_library_ = std::move(bytes);
+            saved_copy_name_ = copy_stem ? copy_stem : "";
+        }
+    }
+
+    void save_copy()
+    {
+        std::vector<uint8_t> current;
+        if (!load_particle_document(current, message_, saved_copy_name_.c_str()))
+            return;
+        if (current != saved_library_)
+        {
+            message_ = "The saved copy changed on disk. Export the draft under a new name.";
+            return;
+        }
+        if (export_particle_document(library_, message_, saved_copy_name_.c_str(), true))
+        {
+            saved_library_ = library_;
+            dirty_ = false;
+        }
     }
 
     bool load_draft(const std::vector<uint8_t>& bytes)
@@ -729,6 +829,7 @@ private:
         catalog_ = std::move(catalog);
         selected_ = SIZE_MAX;
         selected_group_ = SIZE_MAX;
+        removed_effect_.clear();
         group_item_ = SIZE_MAX;
         adding_group_item_ = false;
         preview_.reset();
@@ -739,6 +840,8 @@ private:
     VulkanLevelRender& renderer_;
     std::vector<uint8_t> library_;
     std::vector<uint8_t> saved_library_;
+    std::string saved_copy_name_;
+    std::string removed_effect_;
     ParticleCatalog catalog_;
     std::string message_;
     std::string gpu_compatibility_;

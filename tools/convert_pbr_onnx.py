@@ -12,6 +12,7 @@ Pass several diffuse images to reuse the loaded models and write one PBR DDS per
 """
 
 import argparse
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import struct
@@ -61,7 +62,8 @@ def run_model(model, diffuse, normal, output_name, sessions=None):
     if all(output.name != output_name for output in outputs):
         raise ValueError(f"unknown model output {output_name!r}")
     packed, = session.run([output_name], {inputs[0].name: tensor})
-    if packed.dtype != np.float32 or packed.shape != (1, 3, *rgb.shape[:2]) or not np.isfinite(packed).all():
+    if (not isinstance(packed, np.ndarray) or packed.dtype != np.float32 or
+            packed.shape != (1, 3, *rgb.shape[:2]) or not np.isfinite(packed).all()):
         raise ValueError("model must output finite float32 [1,3,H,W] at the input resolution")
     return pack_pbr(packed)
 
@@ -141,7 +143,8 @@ def run_openxray_models(directory, diffuse, normal, sessions=None):
     def infer(name, outputs, **inputs):
         session = model_session(directory / (name + ".onnx"), sessions)
         data = session.run(outputs, {key: np.ascontiguousarray(value) for key, value in inputs.items()})
-        if any(tensor.dtype != np.float32 or not np.isfinite(tensor).all() for tensor in data):
+        if any(not isinstance(tensor, np.ndarray) or tensor.dtype != np.float32 or
+               not tensor.size or not np.isfinite(tensor).all() for tensor in data):
             raise ValueError(f"{name} returned invalid float32 data")
         return data
 
@@ -187,8 +190,10 @@ def write_dds(file, image, srgb=False):
     file.write(b"DDS " + struct.pack("<31I", *header) + struct.pack("<5I", 29 if srgb else 28, 3, 0, 1, 0))
     linear_rgb = None
     if srgb and mip_count > 1:
-        encoded = np.asarray(image, dtype=np.float32)[..., :3] / 255.0
+        rgba = np.asarray(image, dtype=np.float32) / 255.0
+        encoded, coverage = rgba[..., :3], rgba[..., 3]
         linear_rgb = np.where(encoded <= 0.04045, encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4)
+        linear_rgb *= coverage[..., None]
     for level in range(mip_count):
         if level:
             size = (max(1, image.width // 2), max(1, image.height // 2))
@@ -200,9 +205,12 @@ def write_dds(file, image, srgb=False):
                     np.asarray(Image.fromarray(channel).resize(size, Image.Resampling.BOX))
                     for channel in linear_rgb.transpose(2, 0, 1)
                 ], axis=-1)
-                encoded = np.where(linear_rgb <= 0.0031308, linear_rgb * 12.92,
-                                   1.055 * linear_rgb ** (1 / 2.4) - 0.055)
-                alpha = image.getchannel("A").resize(size, Image.Resampling.BOX)
+                coverage = np.asarray(Image.fromarray(coverage).resize(size, Image.Resampling.BOX))
+                color = np.divide(linear_rgb, coverage[..., None], out=np.zeros_like(linear_rgb),
+                                  where=coverage[..., None] > 0)
+                encoded = np.where(color <= 0.0031308, color * 12.92,
+                                   1.055 * color ** (1 / 2.4) - 0.055)
+                alpha = Image.fromarray(np.rint(np.clip(coverage, 0, 1) * 255).astype(np.uint8))
                 image = Image.fromarray(np.rint(np.clip(encoded, 0, 1) * 255).astype(np.uint8))
                 image.putalpha(alpha)
         file.write(image.tobytes())
@@ -211,28 +219,41 @@ def write_dds(file, image, srgb=False):
 def save_outputs(outputs, overwrite):
     staged = []
     published = []
-    try:
+    with ExitStack() as scratch:
         for destination, image, srgb in outputs:
-            with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as file:
-                staged.append((Path(file.name), destination))
+            directory = Path(scratch.enter_context(tempfile.TemporaryDirectory(dir=destination.parent)))
+            temporary = directory / "output.dds"
+            with temporary.open("wb") as file:
                 write_dds(file, image, srgb)
-        for temporary, destination in staged:
+            backup = directory / "original.dds"
             if overwrite:
-                os.replace(temporary, destination)
+                try:
+                    os.link(destination, backup, follow_symlinks=False)
+                except FileNotFoundError:
+                    backup = None
             else:
-                os.link(temporary, destination)
-                published.append((temporary, destination))
-    except OSError:
-        for temporary, destination in published:
-            try:
-                if os.path.samefile(temporary, destination):
-                    destination.unlink()
-            except FileNotFoundError:
-                pass
-        raise
-    finally:
-        for temporary, _ in staged:
-            temporary.unlink(missing_ok=True)
+                backup = None
+            staged.append((temporary, destination, backup))
+        try:
+            for temporary, destination, backup in staged:
+                identity = temporary.stat()
+                if overwrite:
+                    os.replace(temporary, destination)
+                else:
+                    os.link(temporary, destination)
+                published.append((identity, destination, backup))
+        except OSError:
+            for identity, destination, backup in reversed(published):
+                try:
+                    if not os.path.samestat(identity, destination.lstat()):
+                        continue
+                    if backup is None:
+                        destination.unlink()
+                    else:
+                        os.replace(backup, destination)
+                except FileNotFoundError:
+                    pass
+            raise
 
 
 def main():
