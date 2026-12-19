@@ -295,7 +295,7 @@ bool VulkanGameDevice::record_gpu_particles(const FrameRecordingContext& frame, 
             frame.previous_graphics_submission, frame.asynchronous_copy_available,
             frame.graphics_queue_family, frame.compute_queue_family, frame.copy_queue_family,
             frame.command_queue, frame.graphics_queue_flags,
-            frame.request_submission_command_buffer))
+            frame.request_submission_command_buffer, frame.resolve_nvrhi_command_list))
     {
         Msg("! [renderer-vulkan] GPU particle simulation disabled: %s", error.c_str());
         owner.disable_gpu_particles(); error.clear(); return true;
@@ -483,6 +483,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
                              texture_dispatch_.map_memory,
                              texture_dispatch_.unmap_memory};
     buffer_upload_.buffer.nvrhi_device = window_.nvrhi_device();
+    buffer_upload_.buffer.buffer_device_address_enabled = window_.buffer_device_address_enabled();
+    buffer_upload_.buffer.nvrhi_synchronization2_enabled = window_.nvrhi_synchronization2_enabled();
     buffer_upload_.buffer.graphics_queue_family = physical.graphics_present_family;
     buffer_upload_.buffer.compute_queue_family = physical.compute_queue_family;
     buffer_upload_.buffer.transfer_queue_family = physical.transfer_queue_family;

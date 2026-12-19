@@ -10,18 +10,20 @@ case "$android_abi" in
     *) echo "Slang runtime compilation supports Android arm64-v8a and x86_64" >&2; exit 2 ;;
 esac
 
-ndk_dir=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
-if [ -z "$ndk_dir" ] || [ ! -f "$ndk_dir/build/cmake/android.toolchain.cmake" ]; then
-    echo "ANDROID_NDK_HOME must point to an installed Android NDK" >&2
-    exit 2
-fi
-export ANDROID_NDK_HOME="$ndk_dir"
-
-cache_root=${XRAY_SLANG_BUILD_ROOT:-"${XDG_CACHE_HOME:-/tmp}/openxray-slang"}
+cache_root=${XRAY_SLANG_BUILD_ROOT:-"$repo_dir/build/slang-cache"}
 version=v2026.22
 source_dir=${XRAY_SLANG_SOURCE_DIR:-"$cache_root/source/slang-$version"}
 install_root=${XRAY_SLANG_INSTALL_ROOT:-"$cache_root/install/$version/$android_abi"}
 jobs=${XRAY_SLANG_BUILD_JOBS:-8}
+
+if [ -f "$install_root/lib/cmake/slang/slangConfig.cmake" ] &&
+    [ -f "$install_root/lib/libslang-compiler.so" ]; then
+    printf '%s\n' "$install_root"
+    exit 0
+fi
+
+sdk_environment=$(python3 "$script_dir/sdk-environment.py" --native-only)
+eval "$sdk_environment"
 
 if [ ! -f "$source_dir/CMakePresets.json" ]; then
     mkdir -p "$(dirname -- "$source_dir")"
@@ -29,7 +31,11 @@ if [ ! -f "$source_dir/CMakePresets.json" ]; then
         https://github.com/shader-slang/slang.git "$source_dir" >&2
 fi
 
-if [ ! -x "$source_dir/generators/bin/slang-lookup-generator" ]; then
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) generator_suffix=.exe ;;
+    *) generator_suffix= ;;
+esac
+if [ ! -x "$source_dir/generators/bin/slang-lookup-generator$generator_suffix" ]; then
     (
         cd "$source_dir"
         cmake --workflow --preset generators >&2
@@ -38,7 +44,7 @@ if [ ! -x "$source_dir/generators/bin/slang-lookup-generator" ]; then
 fi
 
 binary_dir="$source_dir/build-android-$android_abi"
-if [ ! -f "$install_root/lib/libslang-compiler.so" ]; then
+if [ ! -f "$binary_dir/Release/lib/libslang-compiler.so" ]; then
     (
         cd "$source_dir"
         cmake --preset "$slang_preset" \
