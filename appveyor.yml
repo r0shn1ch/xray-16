@@ -40,12 +40,12 @@ for:
     - cmd: misc/windows/xr_pack_build.cmd "%CONFIGURATION%" "%PLATFORM%"
 
   artifacts:
-    - path: res/OpenXRay.*.7z
-      name: OpenXRay.*.7z
-    - path: res/Symbols.*.7z
-      name: Symbols.*.7z
-    - path: res/Utils.*.7z
-      name: Utils.*.7z
+    - path: res/OpenXRay.*.zip
+      name: OpenXRay.*.zip
+    - path: res/Symbols.*.zip
+      name: Symbols.*.zip
+    - path: res/Utils.*.zip
+      name: Utils.*.zip
 
 test: off
 
@@ -57,6 +57,6 @@ deploy:
   auth_token:
     secure: kGVniXDR926BfVcA97y25BzALbijvgboBsozZzY9yc8RPz15Q4YG474h7vl14/J1
   artifact:
-    OpenXRay.*.7z, Symbols.*.7z, Utils.*.7z
+    OpenXRay.*.zip, Symbols.*.zip, Utils.*.zip
   draft: true
   force_update: true

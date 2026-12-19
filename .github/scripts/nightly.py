@@ -42,7 +42,14 @@ def collect(source, target):
                 raise ValueError(f"Broken macOS archive: {path}")
     for config in ("Debug", "Mixed", "Release", "Release Master Gold"):
         for arch in ("x64", "x86"):
-            add(f"OpenXRay.{config} {arch} *.7z/*.7z")
+            path = add(f"OpenXRay.{config} {arch} *.zip/*.zip")
+            with zipfile.ZipFile(path) as package:
+                files = {name.lower() for name in package.namelist()}
+                if ("fsgame.ltx" not in files or
+                        not any(name.startswith("bin/") and name.endswith(".exe") for name in files) or
+                        not any(name.startswith("patches/") and name.endswith(".db") for name in files) or
+                        package.testzip()):
+                    raise ValueError(f"Incomplete or corrupt Windows archive: {path}")
     (target / "SHA256SUMS").write_text("".join(sorted(checksums)), encoding="utf-8")
 
 

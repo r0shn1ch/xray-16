@@ -52,9 +52,9 @@ bin\utils\xrCompress gamedata -ltx openxray_plus.ltx -filename %PACKED_ARCHIVE_N
 mkdir patches
 move %PACKED_ARCHIVE_NAME% patches/%PACKED_ARCHIVE_NAME%
 
-rem Make archives
-7z a "OpenXRay.%EDITION_NAME%.7z" bin -xr!.* -xr!*.pdb -x!bin\utils -i!patches -i!fsgame.ltx -i!License.txt -i!README.md
-7z a "Symbols.%EDITION_NAME%.7z" bin\*.pdb -i!License.txt -i!README.md -xr!.*
-7z a "Utils.%EDITION_NAME%.7z" bin\utils\* -i!License.txt -i!README.md -xr!.*
+rem Use standard ZIP compression for Windows Explorer.
+7z a -tzip -mm=Deflate "OpenXRay.%EDITION_NAME%.zip" bin -xr!.* -xr!*.pdb -x!bin\utils -i!patches -i!fsgame.ltx -i!License.txt -i!README.md || exit /b 1
+7z a -tzip -mm=Deflate "Symbols.%EDITION_NAME%.zip" bin\*.pdb -i!License.txt -i!README.md -xr!.* || exit /b 1
+7z a -tzip -mm=Deflate "Utils.%EDITION_NAME%.zip" bin\utils\* -i!License.txt -i!README.md -xr!.* || exit /b 1
 
 cd ..
