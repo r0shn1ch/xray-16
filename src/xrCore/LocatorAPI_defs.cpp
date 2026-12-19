@@ -150,7 +150,9 @@ pcstr FS_Path::_update(string_path& dest, pcstr src) const
         }
     }
 #endif
-    if (FS.exist(fullPath, FSType::External) || FS.exist(fullPath, FSType::Virtual))
+    // A hit in the asset index already resolves this spelling and root.
+    // Probe the filesystem for loose files that have not been indexed yet.
+    if (FS.exist(fullPath, FSType::Virtual) || FS.exist(fullPath, FSType::External))
     {
         xr_strcpy(dest, fullPath);
         return dest;
@@ -159,7 +161,7 @@ pcstr FS_Path::_update(string_path& dest, pcstr src) const
     if (m_Overlay)
     {
         strconcat(fullPath, m_Overlay, temp);
-        if (FS.exist(fullPath, FSType::External) || FS.exist(fullPath, FSType::Virtual))
+        if (FS.exist(fullPath, FSType::Virtual) || FS.exist(fullPath, FSType::External))
         {
             xr_strcpy(dest, fullPath);
             return dest;
@@ -180,14 +182,14 @@ pcstr FS_Path::_update(string_path& dest, pcstr src) const
     // The Android engine-data tree is a fallback for renderer-owned files,
     // not a replacement for the selected game's gamedata.  Preserve PC and
     // mod overrides even when their on-disk spelling differs in case.
-    if (FS.exist(dest, FSType::External) || FS.exist(dest, FSType::Virtual))
+    if (FS.exist(dest, FSType::Virtual) || FS.exist(dest, FSType::External))
         return xr_fs_strlwr(dest);
 
     if (m_Overlay)
     {
         string_path overlayPath;
         strconcat(sizeof(overlayPath), overlayPath, m_Overlay, temp);
-        if (FS.exist(overlayPath, FSType::External) || FS.exist(overlayPath, FSType::Virtual))
+        if (FS.exist(overlayPath, FSType::Virtual) || FS.exist(overlayPath, FSType::External))
         {
             xr_strcpy(dest, overlayPath);
             return dest;

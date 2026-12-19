@@ -1,0 +1,166 @@
+# Building OpenXRay for Android
+
+The Android port is maintained in this fork and is not an upstream OpenXRay
+release target. It builds an APK containing the launcher and native engine.
+Game data is supplied separately.
+
+Use an ARM64 APK on modern Android devices. The build scripts assemble the launcher
+and the native engine, and can package ARMv7 and ARM64 together for devices that
+need either ABI. Game assets must come from a separate Call of Pripyat installation.
+
+## Supported configuration
+
+| Component | Value |
+|---|---|
+| Host | x86-64 Linux and Windows (Git Bash) |
+| Android version | API 26 (Android 8.0) or newer |
+| ABI | `arm64-v8a` and `armeabi-v7a` |
+| Native API level | 26 |
+| Compile and target SDK | 36 |
+| NDK used by the current scripts | r30 (`30.0.16248370`) |
+| CMake | 3.23 or newer |
+| Java | JDK 17 |
+| Gameplay renderer | OpenGL ES 3.1 or Vulkan; RT features are optional on Vulkan 1.1+ devices with the required extensions |
+
+The 64-bit Android Vulkan renderer uses Slang for runtime HLSL-to-SPIR-V
+fallbacks. `build-android-native.sh` builds the pinned Slang `v2026.22` release
+for `arm64-v8a` or `x86_64` when `XRAY_SLANG_ROOT` is not set. Set `XRAY_SLANG_SOURCE_DIR`
+to reuse a local checkout or `XRAY_SLANG_ROOT` to use an existing install.
+
+New launcher profiles select Vulkan by default. An existing saved renderer
+choice remains in effect, and OpenGL ES is still selectable in the launcher.
+
+An ARMv7-only APK requires device support for 32-bit applications. The OpenGL
+ES driver must expose at least four draw buffers and four color attachments.
+The ARMv7 engine remains subject to the 32-bit address-space limit. Its Vulkan
+renderer uses the direct backend.
+
+Call of Pripyat is the intended game profile. The SoC and CS entries in the
+launcher only pass `-soc` or `-cs`; they do not make those games supported by
+this port.
+
+## Build from a checkout
+
+Install the host development tools for your platform. The scripts use Git,
+Python 3.12 or later, CMake, Ninja, a host C/C++ toolchain, and the shell
+utilities supplied by Git Bash on Windows or by a Linux distribution.
+For builds under WSL, use a checkout on the Linux filesystem so dependency
+archives can create symbolic links.
+ARMv7 builds also need to run 32-bit LuaJIT build tools. Use an x86 MinGW
+compiler on Windows and a Linux host with i386 execution or QEMU user-mode
+emulation.
+
+```sh
+git clone --branch vulkan/renderer-foundation https://github.com/r0shn1ch/xray-16.git
+cd xray-16
+XRAY_ANDROID_ARM64_ONLY=ON ./android/build-apk-dual.sh
+```
+
+Omit `XRAY_ANDROID_ARM64_ONLY` for a dual-ABI package. For an ARMv7-only
+package, run `./android/build-apk-armv7.sh`. All three modes use the same
+launcher packaging and verification steps. Set
+`XRAY_ANDROID_GRADLE_VARIANT=release` for a release package. The APK and its
+update manifest are written under `build/`.
+
+The scripts initialize the Android source submodules and reuse an installed
+Android SDK, NDK, JDK and vcpkg when available.
+The SDK Manager installs packages that are missing, and the scripts fetch
+pinned tooling and build the native libraries when no existing prefix is
+specified. Gradle installs its pinned distribution, and SDL's Java classes
+are staged from the version matching the native SDL headers. Engine assets
+and embedded shaders come from the checkout.
+
+Use `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME`, `JAVA_HOME`, `VCPKG_ROOT` or
+`GRADLE_BIN` to select an existing installation. To use a prepared native prefix, set
+`ANDROID_DEPS_PREFIX_ARM64` or `ANDROID_DEPS_PREFIX_ARMV7` for the APK
+builder, or `ANDROID_DEPS_PREFIX` for a native build. A custom SDL source
+can be selected with `SDL2_ANDROID_HOME`. Its version must match across ABIs.
+The ARM64 FidelityFX shader compiler is reused or built for the host.
+
+To build just the engine for a specific ABI:
+
+```sh
+XRAY_ANDROID_ABI=arm64-v8a ./android/build-android-native.sh -DCMAKE_BUILD_TYPE=ReleaseMasterGold
+```
+
+## Install and run
+
+```sh
+adb devices
+adb shell getprop ro.product.cpu.abilist
+version=$(sed -n '1p' android/PORT_VERSION | tr -d '\r')
+adb install -r "build/openxray-arm64-launcher-v$version-debug.apk"
+adb shell am start -n org.openxray.stalker/org.openxray.app.LauncherActivity
+```
+
+The ARM64 APK needs `arm64-v8a` in the device ABI list. If `adb install -r` reports a
+signature mismatch, the installed APK was signed with another key. Uninstall
+it before installing the new build; the uninstall removes launcher preferences
+but does not remove game data stored outside the app:
+
+```sh
+adb uninstall org.openxray.stalker
+adb install "build/openxray-arm64-launcher-v$version-debug.apk"
+```
+
+On Android 11 and newer, grant **All files access**. On Android 8-10, grant the
+requested storage permissions. Select a normal shared-storage directory such
+as `/storage/emulated/0/STALKER`; document-provider and cloud URIs are not
+supported. The directory must contain `fsgame.ltx` and the original game
+resources. The launcher also verifies that `<STALKER>/_appdata_` is writable.
+
+The launcher does not rewrite archives, textures, shaders or `fsgame.ltx`.
+Runtime data uses the normal desktop paths:
+
+```text
+<STALKER>/_appdata_/user.ltx
+<STALKER>/_appdata_/savedgames/
+<STALKER>/_appdata_/screenshots/
+<STALKER>/_appdata_/logs/
+```
+
+## Renderer selection
+
+The launcher can request the separate Vulkan gameplay module. `Auto` selects it
+only when the Vulkan probe and required game shaders pass, then selects GLES
+otherwise. Explicit Vulkan requests fail if those requirements are missing.
+
+The launcher can run GLES and Vulkan smoke tests without game data. The Vulkan
+test draws depth-tested indexed, lit geometry and a textured UI overlay, reads back one pixel
+from each draw and presents three frames.
+A passing smoke test verifies a small render path only; it does not prove that
+a level can be loaded or rendered correctly.
+
+## Diagnostics
+
+Start with a clean logcat, reproduce the problem, then collect Android and game
+logs:
+
+```sh
+adb logcat -c
+adb shell am force-stop org.openxray.stalker
+adb shell am start -n org.openxray.stalker/org.openxray.app.LauncherActivity
+# Reproduce the problem.
+adb logcat -d -b all -v threadtime OpenXRay:I DEBUG:E '*:S' > openxray-logcat.txt
+adb logcat -d -b crash -v threadtime > openxray-crash.txt
+adb pull /sdcard/STALKER/_appdata_/logs openxray-game-logs
+```
+
+Replace `/sdcard/STALKER` with the directory selected in the launcher. Android
+session logs are named `android_<timestamp>_<pid>_<id>.log` and
+`activity_<timestamp>_<pid>_<id>.log`. Symbolicate a native crash with the
+unstripped `libmain.so` from the exact APK build.
+
+## Maintainer checks
+
+```sh
+python3 tests/test_android_version.py
+python3 android/apk/generate-options.py --check
+```
+
+`android/PORT_VERSION` contains `versionName` and `versionCode`. Developers who
+want automatic increments can enable the optional hook with
+`git config core.hooksPath .githooks`. API-based commits must run
+`python3 android/update-version.py --pending` explicitly.
+
+Launcher behavior is described in [apk/README.md](apk/README.md).
