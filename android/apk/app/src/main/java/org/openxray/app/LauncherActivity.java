@@ -3,7 +3,9 @@ package org.openxray.app;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
+import android.content.pm.PackageInstaller;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -68,6 +70,8 @@ public final class LauncherActivity extends Activity {
     public static final String EXTRA_TOUCH_CONTROLS = "org.openxray.extra.TOUCH_CONTROLS";
     public static final String EXTRA_RENDERER_MODE = "org.openxray.extra.RENDERER_MODE";
     public static final String EXTRA_GRAPHICS_PRESET = "org.openxray.extra.GRAPHICS_PRESET";
+    public static final String EXTRA_ENGINE_LOG = "org.openxray.extra.ENGINE_LOG";
+    public static final String EXTRA_ACTIVITY_LOG = "org.openxray.extra.ACTIVITY_LOG";
     public static final String EXTRA_RENDER_WIDTH = "org.openxray.extra.RENDER_WIDTH";
     public static final String EXTRA_RENDER_HEIGHT = "org.openxray.extra.RENDER_HEIGHT";
     public static final String EXTRA_SHOW_FPS = "org.openxray.extra.SHOW_FPS";
@@ -111,6 +115,7 @@ public final class LauncherActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService logExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
     private EditText gamePath;
     private EditText customArgs;
     private Spinner gameVariant;
@@ -123,12 +128,15 @@ public final class LauncherActivity extends Activity {
     private CheckBox immersiveMode;
     private CheckBox touchControlsEnabled;
     private CheckBox showFps;
+    private CheckBox[] advancedOptions;
     private TextView accessStatus;
     private TextView gameInspection;
     private TextView status;
+    private TextView updateStatus;
     private TextView logView;
     private Button launchButton;
     private Button stopButton;
+    private Button updateButton;
     private Button[] tabButtons;
     private View[] pages;
     private SharedPreferences preferences;
@@ -140,6 +148,7 @@ public final class LauncherActivity extends Activity {
     private int activePage = PAGE_GAME;
     private boolean logReadPending;
     private String cachedLog = "";
+    private AppUpdater.Update pendingUpdate;
     private final ArrayList<RenderResolution> renderResolutions = new ArrayList<>();
 
     private static final class RenderResolution {
@@ -193,6 +202,12 @@ public final class LauncherActivity extends Activity {
         refreshRunningState();
         handler.removeCallbacks(logPoller);
         handler.post(logPoller);
+        if (pendingUpdate != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && getPackageManager().canRequestPackageInstalls()) {
+            AppUpdater.Update update = pendingUpdate;
+            pendingUpdate = null;
+            handler.post(() -> installUpdate(update));
+        }
     }
 
     @Override
@@ -206,6 +221,7 @@ public final class LauncherActivity extends Activity {
     protected void onDestroy() {
         handler.removeCallbacks(logPoller);
         logExecutor.shutdownNow();
+        updateExecutor.shutdownNow();
         super.onDestroy();
     }
 
@@ -278,9 +294,8 @@ public final class LauncherActivity extends Activity {
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabButtons = new Button[3];
-        tabButtons[PAGE_GAME] = makeTab("Игра", PAGE_GAME);
-        tabButtons[PAGE_SETTINGS] = makeTab("Параметры", PAGE_SETTINGS);
-        tabButtons[PAGE_DIAGNOSTICS] = makeTab("Диагностика", PAGE_DIAGNOSTICS);
+        for (int page = 0; page < tabButtons.length; ++page)
+            tabButtons[page] = makeTab(OptionCatalog.TABS[page], page);
         for (Button button : tabButtons)
             tabs.addView(button, new LinearLayout.LayoutParams(0, dp(48), 1));
         root.addView(tabs, matchWrap());
@@ -378,7 +393,7 @@ public final class LauncherActivity extends Activity {
 
     private View buildSettingsPage() {
         LinearLayout content = pageContent();
-        addSectionTitle(content, "Рендерер");
+        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[0]);
         content.addView(bodyText("Для игры используется OpenGL ES. Vulkan доступен для проверки."),
                 matchWrap());
         rendererMode = new Spinner(this);
@@ -388,7 +403,7 @@ public final class LauncherActivity extends Activity {
         rendererMode.setAdapter(rendererAdapter);
         content.addView(rendererMode, matchWrap());
 
-        addSectionTitle(content, "Графика");
+        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[1]);
         content.addView(bodyText("Автоматический профиль: Low."),
                 matchWrap());
         graphicsPreset = new Spinner(this);
@@ -398,7 +413,7 @@ public final class LauncherActivity extends Activity {
         graphicsPreset.setAdapter(graphicsAdapter);
         content.addView(graphicsPreset, matchWrap());
 
-        addSectionTitle(content, "Разрешение 3D-рендера");
+        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[2]);
         content.addView(bodyText("Снижение разрешения ускоряет рендеринг, но уменьшает чёткость."), matchWrap());
         buildRenderResolutionList();
         renderResolution = new Spinner(this);
@@ -408,7 +423,7 @@ public final class LauncherActivity extends Activity {
         renderResolution.setAdapter(resolutionAdapter);
         content.addView(renderResolution, matchWrap());
 
-        addSectionTitle(content, "Управление и экран");
+        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[3]);
         gamepadEnabled = makeCheckBox("Включить поддержку геймпада", "Подключённый контроллер.");
         touchControlsEnabled = makeCheckBox("Показывать сенсорное управление",
                 "Экранный стик и кнопки движения, огня, взаимодействия и инвентаря. "
@@ -426,7 +441,21 @@ public final class LauncherActivity extends Activity {
         content.addView(immersiveMode, matchWrap());
         content.addView(showFps, matchWrap());
 
-        addSectionTitle(content, "Дополнительные аргументы");
+        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[4]);
+        advancedOptions = new CheckBox[OptionCatalog.ADVANCED_KEYS.length];
+        for (int index = 0; index < advancedOptions.length; ++index) {
+            advancedOptions[index] = makeCheckBox(OptionCatalog.ADVANCED_LABELS[index],
+                    OptionCatalog.ADVANCED_DESCRIPTIONS[index]);
+            content.addView(advancedOptions[index], matchWrap());
+        }
+
+        content.addView(actionButton(OptionCatalog.ADVANCED_RESET_LABEL, view -> {
+            for (CheckBox option : advancedOptions)
+                option.setChecked(false);
+            savePreferences();
+        }), matchWrap());
+
+        addSectionTitle(content, OptionCatalog.SETTINGS_SECTIONS[5]);
         content.addView(bodyText("Необязательные параметры движка."), matchWrap());
         customArgs = new EditText(this);
         customArgs.setHint("Например: -novtf");
@@ -441,7 +470,142 @@ public final class LauncherActivity extends Activity {
         }), new LinearLayout.LayoutParams(-1, dp(52)));
         content.addView(actionButton("Сбросить настройки лаунчера", view -> confirmResetPreferences()),
                 new LinearLayout.LayoutParams(-1, dp(52)));
+
+        addSectionTitle(content, "Обновления");
+        content.addView(bodyText("Проверка опубликованных версий OpenXRay для Android. "
+                + "Перед установкой APK проверяется по SHA-256."), matchWrap());
+        updateStatus = bodyText("Установлена версия " + BuildConfig.VERSION_NAME + ".");
+        content.addView(updateStatus, matchWrap());
+        updateButton = actionButton("Проверить обновления", view -> checkForUpdates());
+        content.addView(updateButton, new LinearLayout.LayoutParams(-1, dp(52)));
         return scrollPage(content);
+    }
+
+    private void checkForUpdates() {
+        if (updateButton != null)
+            updateButton.setEnabled(false);
+        setUpdateStatus("Проверяю опубликованные релизы…");
+        updateExecutor.execute(() -> {
+            AppUpdater.Update update = null;
+            String error = null;
+            try {
+                update = AppUpdater.checkForUpdate(BuildConfig.VERSION_CODE);
+            } catch (IOException exception) {
+                error = exception.getMessage();
+            }
+
+            final AppUpdater.Update availableUpdate = update;
+            final String checkError = error;
+            handler.post(() -> {
+                if (isFinishing())
+                    return;
+                if (updateButton != null)
+                    updateButton.setEnabled(true);
+                if (checkError != null) {
+                    setUpdateStatus("Не удалось проверить обновления: " + checkError);
+                    return;
+                }
+                if (availableUpdate == null) {
+                    setUpdateStatus("Обновлений нет. Установлена последняя опубликованная версия.");
+                    return;
+                }
+
+                String message = "Доступна версия " + availableUpdate.versionName + ".\n\n"
+                        + (availableUpdate.releaseNotes.isEmpty()
+                                ? "APK будет проверен по SHA-256 перед установкой."
+                                : availableUpdate.releaseNotes);
+                new AlertDialog.Builder(this)
+                        .setTitle("Доступно обновление")
+                        .setMessage(message)
+                        .setPositiveButton("Установить", (dialog, which) -> installUpdate(availableUpdate))
+                        .setNegativeButton("Позже", (dialog, which) ->
+                                setUpdateStatus("Доступна версия " + availableUpdate.versionName + "."))
+                        .show();
+            });
+        });
+    }
+
+    private void installUpdate(AppUpdater.Update update) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            pendingUpdate = update;
+            try {
+                Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(settingsIntent);
+                setUpdateStatus("Разрешите установку из OpenXRay. После возврата начнётся загрузка.");
+            } catch (ActivityNotFoundException error) {
+                pendingUpdate = null;
+                setUpdateStatus("Android не открыл разрешение на установку приложений.");
+            }
+            return;
+        }
+
+        pendingUpdate = null;
+        if (updateButton != null)
+            updateButton.setEnabled(false);
+        setUpdateStatus("Загружаю и проверяю APK версии " + update.versionName + "…");
+        updateExecutor.execute(() -> {
+            File apk = null;
+            String error = null;
+            try {
+                apk = AppUpdater.download(this, update);
+                installDownloadedApk(apk);
+            } catch (IOException | RuntimeException exception) {
+                error = exception.getMessage();
+            }
+
+            final String installError = error;
+            handler.post(() -> {
+                if (isFinishing())
+                    return;
+                if (updateButton != null)
+                    updateButton.setEnabled(true);
+                if (installError != null) {
+                    setUpdateStatus("Не удалось установить обновление: " + installError);
+                } else {
+                    setUpdateStatus("APK версии " + update.versionName
+                            + " проверен. Подтвердите установку в системном окне Android.");
+                }
+            });
+        });
+    }
+
+    private void installDownloadedApk(File apk) throws IOException {
+        PackageInstaller installer = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams parameters = new PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        parameters.setAppPackageName(getPackageName());
+        parameters.setSize(apk.length());
+
+        int sessionId = installer.createSession(parameters);
+        PackageInstaller.Session session = installer.openSession(sessionId);
+        try {
+            try (InputStream input = new FileInputStream(apk);
+                    OutputStream output = session.openWrite("openxray-update.apk", 0, apk.length())) {
+                byte[] buffer = new byte[32 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1)
+                    output.write(buffer, 0, count);
+                session.fsync(output);
+            }
+
+            Intent statusIntent = new Intent(this, UpdateInstallReceiver.class)
+                    .setAction(UpdateInstallReceiver.ACTION_INSTALL_STATUS);
+            PendingIntent statusPendingIntent = PendingIntent.getBroadcast(this, sessionId, statusIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+            session.commit(statusPendingIntent.getIntentSender());
+        } catch (IOException | RuntimeException error) {
+            session.abandon();
+            throw error;
+        } finally {
+            session.close();
+        }
+    }
+
+    private void setUpdateStatus(String message) {
+        if (updateStatus != null)
+            updateStatus.setText(message);
     }
 
     private View buildDiagnosticsPage() {
@@ -540,6 +704,9 @@ public final class LauncherActivity extends Activity {
                 preferences.getInt(PREF_GRAPHICS_PRESET, GRAPHICS_AUTO)));
         selectStoredResolution(preferences.getString(PREF_RENDER_RESOLUTION, "auto"));
         showFps.setChecked(preferences.getBoolean(PREF_SHOW_FPS, true));
+        for (int index = 0; index < advancedOptions.length; ++index)
+            advancedOptions[index].setChecked(preferences.getBoolean(
+                    "advanced_" + OptionCatalog.ADVANCED_KEYS[index], false));
         showPage(preferences.getInt(PREF_ACTIVE_PAGE, PAGE_GAME));
     }
 
@@ -563,6 +730,11 @@ public final class LauncherActivity extends Activity {
                 .putBoolean(PREF_SHOW_FPS, showFps.isChecked())
                 .putInt(PREF_ACTIVE_PAGE, activePage)
                 .apply();
+        SharedPreferences.Editor advancedEditor = preferences.edit();
+        for (int index = 0; index < advancedOptions.length; ++index)
+            advancedEditor.putBoolean("advanced_" + OptionCatalog.ADVANCED_KEYS[index],
+                    advancedOptions[index].isChecked());
+        advancedEditor.apply();
     }
 
     private int clampVariant(int value) {
@@ -593,8 +765,7 @@ public final class LauncherActivity extends Activity {
         renderResolutions.add(new RenderResolution("auto",
                 "Автоматически — " + autoWidth + "×" + autoHeight, autoWidth, autoHeight));
 
-        int[] candidateWidths = { 854, 960, 1280, 1600, 1920, 2240, 2560 };
-        for (int width : candidateWidths) {
+        for (int width : OptionCatalog.RESOLUTION_WIDTHS) {
             if (width >= nativeWidth)
                 continue;
             int height = aspectHeight(width, nativeWidth, nativeHeight);
@@ -805,24 +976,52 @@ public final class LauncherActivity extends Activity {
         String[] additionalArgs;
         try {
             additionalArgs = parseAdditionalArguments(customArgs.getText().toString());
+            List<String> selectedArgs = new ArrayList<>();
+            for (String argument : additionalArgs)
+                selectedArgs.add(argument);
+            for (int index = 0; index < advancedOptions.length; ++index)
+                if (advancedOptions[index].isChecked())
+                    selectedArgs.add(OptionCatalog.ADVANCED_ARGS[index]);
+            additionalArgs = selectedArgs.toArray(new String[0]);
         } catch (IllegalArgumentException error) {
             setStatus("Ошибка в дополнительных аргументах: " + error.getMessage());
             showPage(PAGE_SETTINGS);
             return;
         }
 
-        clearLogs();
         savePreferences();
         String selectedPath = gamePath.getText().toString().trim();
+        SessionLogs.Session logSession;
+        try {
+            logSession = SessionLogs.start(this, rendererSmoke ? null : selectedPath);
+        } catch (IOException | SecurityException error) {
+            setStatus("Не удалось создать журналы в папке игры: " + error.getMessage());
+            return;
+        }
         writeLauncherLog("[launcher] starting "
-                + (rendererSmoke ? "renderer smoke test" : "OpenXRay; game root=" + selectedPath));
+                + (rendererSmoke ? "renderer smoke test" : "OpenXRay; game root=" + selectedPath),
+                logSession.activity);
         engineLaunchTime = SystemClock.elapsedRealtime();
         engineFailureToastShown = false;
 
         Intent intent = createEngineIntent(rendererSmoke, vulkanRendererSmoke);
+        intent.putExtra(EXTRA_ENGINE_LOG, logSession.engine.getAbsolutePath());
+        intent.putExtra(EXTRA_ACTIVITY_LOG, logSession.activity.getAbsolutePath());
         intent.putExtra(EXTRA_ADDITIONAL_ARGS, additionalArgs);
-        setStatus(vulkanRendererSmoke ? "Запускаю Vulkan probe и GLES fallback…" :
-                (rendererSmoke ? "Запускаю GLES smoke test…" : "Запускаю OpenXRay…"));
+        String launchStatus;
+        if (vulkanRendererSmoke) {
+            launchStatus = "Запускаю Vulkan probe и GLES fallback…";
+        } else if (rendererSmoke) {
+            launchStatus = "Запускаю GLES smoke test…";
+        } else {
+            launchStatus = "Запускаю OpenXRay: "
+                    + OptionCatalog.value(OptionCatalog.RENDERER_LABELS,
+                            clampRendererMode(rendererMode.getSelectedItemPosition()), 0)
+                    + ", качество: "
+                    + OptionCatalog.value(OptionCatalog.GRAPHICS_LABELS,
+                            clampGraphicsPreset(graphicsPreset.getSelectedItemPosition()), 0);
+        }
+        setStatus(launchStatus);
         Toast.makeText(this, "OpenXRay: запуск движка…", Toast.LENGTH_SHORT).show();
         try {
             startActivity(intent);
@@ -1281,16 +1480,8 @@ public final class LauncherActivity extends Activity {
 
     private String collectLogs() {
         StringBuilder result = new StringBuilder();
-        appendLog(result, new File(Environment.getExternalStorageDirectory(), "openxray/android.log"));
-        appendLog(result, new File(Environment.getExternalStorageDirectory(), "openxray/activity.log"));
-        File external = getExternalFilesDir("openxray");
-        if (external != null) {
-            appendLog(result, new File(external, "android.log"));
-            appendLog(result, new File(external, "activity.log"));
-        }
-        File internal = new File(getFilesDir(), "openxray");
-        appendLog(result, new File(internal, "android.log"));
-        appendLog(result, new File(internal, "activity.log"));
+        File[] session = SessionLogs.latest(this);
+        for (File file : session) appendLog(result, file);
         return result.toString();
     }
 
@@ -1396,41 +1587,35 @@ public final class LauncherActivity extends Activity {
     }
 
     private void clearLogs() {
-        deleteLog(new File(Environment.getExternalStorageDirectory(), "openxray/android.log"));
-        deleteLog(new File(Environment.getExternalStorageDirectory(), "openxray/activity.log"));
-        File external = getExternalFilesDir("openxray");
-        if (external != null) {
-            deleteLog(new File(external, "android.log"));
-            deleteLog(new File(external, "activity.log"));
+        if (isEngineProcessRunning()) {
+            Toast.makeText(this, "Закройте игру перед очисткой текущего журнала", Toast.LENGTH_LONG).show();
+            return;
         }
-        File internal = new File(getFilesDir(), "openxray");
-        deleteLog(new File(internal, "android.log"));
-        deleteLog(new File(internal, "activity.log"));
+        for (File file : SessionLogs.latest(this)) deleteLog(file);
         refreshLog();
     }
 
     private void writeLauncherLog(String message) {
-        File externalRoot = getExternalFilesDir("openxray");
-        File[] candidates = new File[] {
-                new File(Environment.getExternalStorageDirectory(), "openxray/android.log"),
-                externalRoot == null ? null : new File(externalRoot, "android.log"),
-                new File(getFilesDir(), "openxray/android.log")
-        };
+        File[] session = SessionLogs.latest(this);
+        writeLauncherLog(message, session.length != 0 ? session[1] : null);
+    }
+
+    private void writeLauncherLog(String message, File sessionFile) {
+        if (sessionFile == null) {
+            String gameRoot = gamePath == null ? "" : gamePath.getText().toString().trim();
+            File directory = gameRoot.isEmpty() ? new File(getFilesDir(), "openxray/logs")
+                    : new File(gameRoot, "_appdata_/logs");
+            if (!directory.isDirectory() && !directory.mkdirs()) return;
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date());
+            sessionFile = new File(directory, "activity_" + stamp + "_launcher.log");
+        }
         String timestamp = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
                 .format(new Date());
-        for (File file : candidates) {
-            if (file == null)
-                continue;
-            File parent = file.getParentFile();
-            if (parent == null || (!parent.exists() && !parent.mkdirs()))
-                continue;
-            try (PrintWriter writer = new PrintWriter(new FileWriter(file, true))) {
-                writer.println(timestamp + " " + message);
-                return;
-            } catch (IOException | SecurityException ignored) {
-                // Try the app-specific fallback when shared storage is unavailable.
-            }
-        }
+        File parent = sessionFile.getParentFile();
+        if (parent == null || (!parent.exists() && !parent.mkdirs())) return;
+        try (PrintWriter writer = new PrintWriter(new FileWriter(sessionFile, true))) {
+            writer.println(timestamp + " " + message);
+        } catch (IOException | SecurityException ignored) { }
     }
 
     private void deleteLog(File file) {

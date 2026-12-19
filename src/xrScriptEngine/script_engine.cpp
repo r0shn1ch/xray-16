@@ -152,9 +152,11 @@ void CScriptEngine::print_stack(lua_State* L)
     if (L == nullptr)
         L = lua();
 
-    // Frames are logged as errors, and an error line prints the stack, so the frames must not print it again.
-    const bool isNested = logReenterability;
-    logReenterability = true;
+    if (lua_isstring(L, -1))
+    {
+        pcstr err = lua_tostring(L, -1);
+        script_log(LuaMessageType::Error, "%s", err);
+    }
 
     lua_Debug l_tDebugInfo;
     for (int i = 0; lua_getstack(L, i, &l_tDebugInfo); i++)
@@ -192,8 +194,6 @@ void CScriptEngine::print_stack(lua_State* L)
         }
         // -Giperion
     }
-
-    logReenterability = isNested;
 }
 
 void CScriptEngine::log_value(lua_State* L, pcstr name, int depth)
@@ -522,14 +522,19 @@ bool CScriptEngine::print_output(lua_State* L, pcstr caScriptFileName, int error
     CScriptEngine* scriptEngine = GetInstance(L);
     VERIFY(scriptEngine);
 
-    // Error handlers call this with the error message on top of the stack.
-    const pcstr S = lua_gettop(L) > 0 && lua_isstring(L, -1) ? lua_tostring(L, -1) : caErrorText;
+    if (caErrorText)
+    {
+        const auto [logHeader, luaLogHeader] = get_message_headers(LuaMessageType::Error);
+        Msg("%sSCRIPT ERROR: %s\n", logHeader, caErrorText);
+    }
 
     if (errorCode)
-        print_error(L, errorCode, S);
+        print_error(L, errorCode);
 
-    if (!S)
+    if (!lua_isstring(L, -1))
         return false;
+
+    const auto S = lua_tostring(L, -1);
 
     if (!xr_strcmp(S, "cannot resume dead coroutine"))
     {
@@ -558,40 +563,33 @@ bool CScriptEngine::print_output(lua_State* L, pcstr caScriptFileName, int error
     return true;
 }
 
-void CScriptEngine::print_error(lua_State* L, int iErrorCode, pcstr message)
+void CScriptEngine::print_error(lua_State* L, int iErrorCode)
 {
     CScriptEngine* scriptEngine = GetInstance(L);
     VERIFY(scriptEngine);
 
-    pcstr header = nullptr;
-
     switch (iErrorCode)
     {
     case LUA_ERRRUN:
-        header = "SCRIPT RUNTIME ERROR";
+        scriptEngine->script_log(LuaMessageType::Error, "SCRIPT RUNTIME ERROR");
         break;
     case LUA_ERRMEM:
-        header = "SCRIPT ERROR (memory allocation)";
+        scriptEngine->script_log(LuaMessageType::Error, "SCRIPT ERROR (memory allocation)");
         break;
     case LUA_ERRERR:
-        header = "SCRIPT ERROR (while running the error handler function)";
+        scriptEngine->script_log(LuaMessageType::Error, "SCRIPT ERROR (while running the error handler function)");
         break;
     case LUA_ERRFILE:
-        header = "SCRIPT ERROR (while running file)";
+        scriptEngine->script_log(LuaMessageType::Error, "SCRIPT ERROR (while running file)");
         break;
     case LUA_ERRSYNTAX:
-        header = "SCRIPT SYNTAX ERROR";
+        scriptEngine->script_log(LuaMessageType::Error, "SCRIPT SYNTAX ERROR");
         break;
     case LUA_YIELD:
         scriptEngine->script_log(LuaMessageType::Info, "Thread is yielded");
-        return;
+        break;
     default: NODEFAULT;
     }
-
-    if (message)
-        scriptEngine->script_log(LuaMessageType::Error, "%s: %s", header, message);
-    else
-        scriptEngine->script_log(LuaMessageType::Error, "%s", header);
 }
 
 void CScriptEngine::flush_log()
@@ -656,36 +654,25 @@ void CScriptEngine::unload()
 
 int CScriptEngine::lua_panic(lua_State* L)
 {
-    print_output(L, "", LUA_ERRRUN, "PANIC!");
+    print_output(L, "", LUA_ERRRUN, "PANIC");
     FATAL("Lua panic");
     return 0;
 }
 
 void CScriptEngine::lua_error(lua_State* L)
 {
-    CScriptEngine* script_engine = GetInstance(L);
-    VERIFY(script_engine);
-    script_engine->m_number_of_errors++;
-    if (script_engine->m_in_testing_mode)
-        return;
-
     print_output(L, "", LUA_ERRRUN);
     on_error(L);
 
-    const auto err = lua_gettop(L) > 0 && lua_isstring(L, -1) ? lua_tostring(L, -1) : "see log for details";
-
-    static bool ignoreAlways;
-    xrDebug::Fail(ignoreAlways, DEBUG_INFO, "LUA error", err);
+#if !XRAY_EXCEPTIONS
+    xrDebug::Fatal(DEBUG_INFO, "LUA error: %s", lua_tostring(L, -1));
+#else
+    throw lua_tostring(L, -1);
+#endif
 }
 
 int CScriptEngine::lua_pcall_failed(lua_State* L)
 {
-    CScriptEngine* script_engine = GetInstance(L);
-    VERIFY(script_engine);
-    script_engine->m_number_of_errors++;
-    if (script_engine->m_in_testing_mode)
-        return LUA_ERRRUN;
-
     print_output(L, "", LUA_ERRRUN);
     on_error(L);
 
@@ -693,7 +680,7 @@ int CScriptEngine::lua_pcall_failed(lua_State* L)
 
     if (xrDebug::WouldShowErrorMessage())
     {
-        const auto err = lua_gettop(L) > 0 && lua_isstring(L, -1) ? lua_tostring(L, -1) : "see call stack for details";
+        const auto err = lua_tostring(L, -1);
 
         static bool ignoreAlways;
         const auto result = xrDebug::Fail(ignoreAlways, DEBUG_INFO, "LUA error", err);
@@ -708,12 +695,10 @@ int CScriptEngine::lua_pcall_failed(lua_State* L)
 #if !XRAY_EXCEPTIONS
 void CScriptEngine::lua_cast_failed(lua_State* L, const luabind::type_id& info)
 {
-    string1024 buf;
+    string128 buf;
     xr_sprintf(buf, "cannot cast lua value to %s", info.name());
     print_output(L, "", LUA_ERRRUN, buf);
-
-    static bool ignoreAlways;
-    xrDebug::Fail(ignoreAlways, DEBUG_INFO, "LUA error", "cannot cast lua value", info.name());
+    xrDebug::Fatal(DEBUG_INFO, "LUA error: cannot cast lua value to %s", info.name());
 }
 #endif
 
@@ -1229,12 +1214,4 @@ void CScriptEngine::DestroyScriptThread(const CScriptThread* thread)
 bool CScriptEngine::is_editor()
 {
     return m_is_editor;
-}
-
-u32 CScriptEngine::SwitchTestingMode(const bool testing_enabled)
-{
-    m_in_testing_mode = testing_enabled;
-    const u32 num = m_number_of_errors;
-    m_number_of_errors = 0;
-    return num;
 }

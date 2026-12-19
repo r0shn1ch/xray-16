@@ -7,6 +7,11 @@
 //#define DEBUG_SCHEDULER
 //#define DEBUG_SCHEDULERMT
 
+#if defined(XR_PLATFORM_ANDROID)
+float psShedulerBudget = 10.f;
+#else
+float psShedulerBudget = 66.f;
+#endif
 float psShedulerCurrent = 10.f;
 float psShedulerTarget = 10.f;
 const float psShedulerReaction = 0.1f;
@@ -319,6 +324,7 @@ void CSheduler::ProcessStep()
 {
     ZoneScoped;
 
+
     // Normal priority
     const u32 dwTime = Device.dwTimeGlobal;
 
@@ -328,27 +334,33 @@ void CSheduler::ProcessStep()
 
     for (int i = 0; !Items.empty() && Top().dwTimeForExecute < dwTime; ++i)
     {
+        if (i > 0 && Device.dwPrecacheFrame == 0 && CPU::QPC() > cycles_limit)
+        {
+            psShedulerTarget += psShedulerReaction * 3;
+            break;
+        }
         // Update
-        Item item = Top();
-
-        if (!item.Object || !item.Object->shedule_Needed())
+        const bool needed = Top().Object && Top().Object->shedule_Needed();
+        if (!needed)
         {
 #ifdef DEBUG_SCHEDULER
-            Msg("SCHEDULER: process unregister [%s][%x][%s]", item.scheduled_name.c_str(), item.Object, "false");
+            Msg("SCHEDULER: process unregister [%s][%x][%s]", Top().scheduled_name.c_str(), Top().Object, "false");
 #endif
             // Erase element
             Pop();
             continue;
         }
 
+        std::pop_heap(Items.begin(), Items.end());
+        Item item = std::move(Items.back());
+        Items.pop_back();
+        if (!item.Object)
+            continue;
         auto& schedulerData = item.Object->GetSchedulerData();
 
 #ifdef DEBUG_SCHEDULER
         Msg("SCHEDULER: process step [%s][%x][false]", item.scheduled_name.c_str(), item.Object);
 #endif
-
-        // Insert into priority Queue
-        Pop();
 
         u32 Elapsed = dwTime - item.dwTimeOfLastExecute;
 
@@ -399,16 +411,6 @@ void CSheduler::ProcessStep()
         if (execTime > 15)
             Msg("* xrSheduler: too much time consumed by object [%s] (%dms)", itemName, execTime);
 #endif
-
-        if (i % 3 != 3 - 1)
-            continue;
-
-        if (Device.dwPrecacheFrame == 0 && CPU::QPC() > cycles_limit)
-        {
-            // we have maxed out the load - increase heap
-            psShedulerTarget += psShedulerReaction * 3;
-            break;
-        }
     }
 
     // Rebuilding the heap is cheaper than a push_heap per object when a
@@ -440,14 +442,12 @@ void CSheduler::ProcessStep()
 void CSheduler::Update()
 {
     ZoneScoped;
-#if defined(XR_PLATFORM_ANDROID)
-    const u64 updateStart = CPU::QPC();
-#endif
 
     // Initialize
     stats.Update.Begin();
     cycles_start = CPU::QPC();
-    cycles_limit = CPU::qpc_freq * u64(iCeil(psShedulerCurrent)) / 1000ul + cycles_start;
+    const double budgetMs = _min(double(psShedulerCurrent), double(psShedulerBudget));
+    cycles_limit = cycles_start + u64(double(CPU::qpc_freq) * budgetMs / 1000.0);
     internal_Registration();
     isSheduleInProgress = true;
 
@@ -487,7 +487,7 @@ void CSheduler::Update()
 #ifdef DEBUG_SCHEDULER
     Msg("SCHEDULER: PROCESS STEP FINISHED %d", Device.dwFrame);
 #endif
-    clamp(psShedulerTarget, 3.f, 66.f);
+    clamp(psShedulerTarget, 3.f, psShedulerBudget);
     psShedulerCurrent = 0.9f * psShedulerCurrent + 0.1f * psShedulerTarget;
     stats.Load = psShedulerCurrent;
 
@@ -495,24 +495,4 @@ void CSheduler::Update()
     isSheduleInProgress = false;
     internal_Registration();
     stats.Update.End();
-#if defined(XR_PLATFORM_ANDROID)
-    static u64 updateTotal = 0;
-    static u64 updateMaximum = 0;
-    static u32 updateSamples = 0;
-    static u32 lastReport = 0;
-    const u64 elapsed = CPU::QPC() - updateStart;
-    updateTotal += elapsed;
-    updateMaximum = std::max(updateMaximum, elapsed);
-    ++updateSamples;
-    if (Device.dwTimeContinual - lastReport >= 5000 && CPU::qpc_freq)
-    {
-        const double tickToMs = 1000.0 / CPU::qpc_freq;
-        Msg("[update-trace] scheduler=%.2fms max=%.2fms samples=%u scheduled=%zu realtime=%zu",
-            tickToMs * updateTotal / updateSamples, tickToMs * updateMaximum,
-            updateSamples, Items.size(), ItemsRT.size());
-        updateTotal = updateMaximum = 0;
-        updateSamples = 0;
-        lastReport = Device.dwTimeContinual;
-    }
-#endif
 }

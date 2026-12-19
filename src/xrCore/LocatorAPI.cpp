@@ -3,6 +3,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#if defined(XR_PLATFORM_ANDROID)
+#include "Text/LegacyFilename.h"
+#endif
 #pragma hdrstop // huh?
 
 #if defined(XR_PLATFORM_WINDOWS)
@@ -13,8 +16,10 @@
 #include <SDL.h>
 #if defined(XR_PLATFORM_ANDROID)
 #include <SDL_system.h>
-#endif
+#include <dirent.h>
+#else
 #include <glob.h>
+#endif
 #include <sys/stat.h>
 #endif
 
@@ -189,8 +194,11 @@ CLocatorAPI::~CLocatorAPI()
 
 const CLocatorAPI::file* CLocatorAPI::RegisterExternal(pcstr name)
 {
-    struct stat buffer;
-    if (stat(name, &buffer) == -1)
+    struct stat buffer{};
+    string_path nativeName;
+    xr_strcpy(nativeName, name);
+    convert_path_separators(nativeName);
+    if (stat(nativeName, &buffer) == -1)
         return nullptr;
     return Register(name, size_t(-1), 0, 0, buffer.st_size, buffer.st_size, u32(buffer.st_mtime));
 }
@@ -701,6 +709,28 @@ bool CLocatorAPI::Recurse(pcstr path)
     intptr_t handle = _findfirst(scanPath, &findData);
     if (handle == -1)
         return false;
+#elif defined(XR_PLATFORM_ANDROID)
+    xr_vector<xr_string> entries;
+    const size_t scanLength = xr_strlen(scanPath);
+    if (scanLength > 0 && scanPath[scanLength - 1] == '*')
+        scanPath[scanLength - 1] = '\0';
+
+    DIR* directory = opendir(scanPath[0] ? scanPath : ".");
+    if (!directory)
+        return false;
+
+    while (const dirent* entry = readdir(directory))
+    {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        xr_string fullPath(scanPath);
+        if (!fullPath.empty() && fullPath.back() != '/')
+            fullPath += '/';
+        fullPath += entry->d_name;
+        entries.emplace_back(std::move(fullPath));
+    }
+    closedir(directory);
+
+    intptr_t handle = static_cast<intptr_t>(entries.size()) - 1;
 #elif defined(XR_PLATFORM_POSIX)
     glob_t globbuf;
 
@@ -722,6 +752,25 @@ bool CLocatorAPI::Recurse(pcstr path)
     {
 #if defined(XR_PLATFORM_WINDOWS)
         // do nothing
+#elif defined(XR_PLATFORM_ANDROID)
+        xr_strcpy(findData.name, entries[handle - done].c_str());
+        struct stat fi{};
+        if (stat(findData.name, &fi) != 0)
+        {
+            --done;
+            continue;
+        }
+        findData.size = fi.st_size;
+        findData.time_access = fi.st_atim.tv_sec;
+        findData.time_create = fi.st_ctim.tv_sec;
+        findData.time_write = fi.st_mtim.tv_sec;
+        switch (fi.st_mode & S_IFMT)
+        {
+        case S_IFDIR: findData.attrib = _A_SUBDIR; break;
+        case S_IFREG: findData.attrib = 0;         break; // File
+        default:      findData.attrib = _A_HIDDEN; break; // Skip
+        }
+        restore_path_separators(findData.name);
 #elif defined(XR_PLATFORM_POSIX)
         xr_strcpy(findData.name, globbuf.gl_pathv[handle - done]);
         struct stat fi;
@@ -769,6 +818,8 @@ bool CLocatorAPI::Recurse(pcstr path)
             rec_files.push_back(findData);
 #ifdef XR_PLATFORM_WINDOWS
         done = _findnext(handle, &findData);
+#elif defined(XR_PLATFORM_ANDROID)
+        done--;
 #elif defined(XR_PLATFORM_POSIX)
         done--;
 #else
@@ -777,6 +828,8 @@ bool CLocatorAPI::Recurse(pcstr path)
     }
 #ifdef XR_PLATFORM_WINDOWS
     _findclose(handle);
+#elif defined(XR_PLATFORM_ANDROID)
+    // The directory stream is closed immediately after collecting its entries.
 #elif defined(XR_PLATFORM_POSIX)
     globfree(&globbuf);
 #else
@@ -1165,8 +1218,11 @@ FileStatus CLocatorAPI::exist(pcstr fn, FSType fsType /*= FSType::Virtual*/)
     }
     if ((fsType | FSType::External) == FSType::External)
     {
-        struct stat buffer;
-        return FileStatus(stat(fn, &buffer) == 0, true);
+        struct stat buffer{};
+        string_path nativeName;
+        xr_strcpy(nativeName, fn);
+        convert_path_separators(nativeName);
+        return FileStatus(stat(nativeName, &buffer) == 0, true);
     }
     return FileStatus(false, false);
 }
@@ -1238,7 +1294,12 @@ xr_vector<pstr>* CLocatorAPI::file_list_open(pcstr _path, u32 flags)
             const char* entry_begin = entry.name + base_len;
             if (flags & FS_RootOnly && strchr(entry_begin, _DELIMITER))
                 continue; // folder in folder
-            dest->push_back(xr_strdup(entry_begin));
+#if defined(XR_PLATFORM_ANDROID)
+            if (path_exist("$game_saves$") && 0 == xr_strcmp(N, get_path("$game_saves$")->m_Path))
+                dest->push_back(xr_strdup(xray::text::filename_from_utf8(entry_begin).c_str()));
+            else
+#endif
+                dest->push_back(xr_strdup(entry_begin));
             pstr fname = dest->back();
             if (flags & FS_ClampExt)
                 if (nullptr != strext(fname))
@@ -1327,6 +1388,10 @@ size_t CLocatorAPI::file_list(FS_FileSet& dest, pcstr path, u32 flags /*= FS_Lis
                 file.name = EFS.ChangeFileExt(entry_begin, "");
             else
                 file.name = entry_begin;
+#if defined(XR_PLATFORM_ANDROID)
+            if (path_exist("$game_saves$") && 0 == xr_strcmp(N, get_path("$game_saves$")->m_Path))
+                file.name = xray::text::filename_from_utf8(file.name.c_str()).c_str();
+#endif
             u32 fl = entry.vfs != VFS_STANDARD_FILE ? FS_File::flVFS : 0;
             file.size = entry.size_real;
             file.time_write = entry.modif;
@@ -1730,9 +1795,12 @@ void CLocatorAPI::w_close(IWriter*& S)
             _stat(fname, &st);
             Register(fname, VFS_STANDARD_FILE, 0, 0, st.st_size, st.st_size, (u32)st.st_mtime);
 #elif defined(XR_PLATFORM_POSIX)
-            struct stat st;
-            ::stat(fname, &st);
-            Register(fname, VFS_STANDARD_FILE, 0, 0, st.st_size, st.st_size, (u32)st.st_mtime);
+            struct stat st{};
+            string_path nativeName;
+            xr_strcpy(nativeName, fname);
+            convert_path_separators(nativeName);
+            if (::stat(nativeName, &st) == 0)
+                Register(fname, VFS_STANDARD_FILE, 0, 0, st.st_size, st.st_size, (u32)st.st_mtime);
 #else
 #   error Select or add implementation for your platform
 #endif
@@ -1933,6 +2001,10 @@ pcstr CLocatorAPI::update_path(string_path& dest, pcstr initial, pcstr src, bool
         return nullptr;
     }
 
+#if defined(XR_PLATFORM_ANDROID)
+    if (0 == xr_strcmp(initial, "$game_saves$"))
+        return path->_update(dest, xray::text::filename_to_utf8(src).c_str());
+#endif
     return path->_update(dest, src);
 }
 /*

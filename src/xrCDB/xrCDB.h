@@ -62,6 +62,7 @@ using serialize_callback = void(IWriter& writer);
 using deserialize_callback = bool(IReader& reader);
 using remapping_materials_callback = void(TRI* T, u32 Tcnt, xr_map<u16, shared_str>& gameMtls);
 
+
 // Model definition
 class XRCDB_API MODEL : Noncopyable
 {
@@ -118,6 +119,7 @@ public:
     bool serialize(pcstr fileName, serialize_callback callback = nullptr) const;
     bool deserialize(pcstr fileName, bool skipCrc32Check = false, deserialize_callback callback = nullptr);
     void deserialize_tree(IReader* rstream);
+
 
     size_t memory();
 

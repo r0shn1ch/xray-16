@@ -1,4 +1,6 @@
 #include "stdafx.h"
+
+extern float psShedulerBudget;
 #include "IGame_Level.h"
 
 #include "XR_IOConsole.h"
@@ -11,8 +13,6 @@
 
 #include "xr_object.h"
 #include "xr_object_list.h"
-
-#include "xrCDB/ISpatial.h"
 
 xr_vector<xr_token> VidQualityToken;
 
@@ -760,7 +760,6 @@ void CCC_Register()
     // Render device states
     CMD4(CCC_Integer, "r__supersample", &ps_r__Supersample, 1, 4);
     CMD4(CCC_Integer, "r__wallmarks_on_skeleton", &ps_r__WallmarksOnSkeleton, 0, 1);
-    CMD4(CCC_Float, "r__sector_update_distance", &ps_r__sector_update_distance, 0.f, 20.f);
 
     CMD1(CCC_Editor, "rs_editor");
 
@@ -772,6 +771,7 @@ void CCC_Register()
     CMD1(CCC_Fullscreen, "rs_fullscreen");
     CMD1(CCC_Refresh60hz, "rs_refresh_60hz");
     CMD3(CCC_Mask, "rs_stats", &psDeviceFlags, rsStatistic);
+    CMD4(CCC_Float, "rs_sheduler_budget", &psShedulerBudget, 3.f, 66.f);
     CMD3(CCC_Mask, "rs_fps", &psDeviceFlags, rsShowFPS);
     CMD3(CCC_Mask, "rs_fps_graph", &psDeviceFlags, rsShowFPSGraph);
     CMD4(CCC_Float, "rs_vis_distance", &psVisDistance, 0.4f, 1.5f);
