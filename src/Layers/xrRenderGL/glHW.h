@@ -3,10 +3,6 @@
 #include "Layers/xrRender/HWCaps.h"
 #include "xrCore/ModuleLookup.hpp"
 
-#ifdef XR_PLATFORM_WEB
-#include <emscripten/html5.h>
-#endif
-
 namespace xray::render::RENDER_NAMESPACE
 {
 class CHW
@@ -19,6 +15,7 @@ public:
 
     void CreateDevice(SDL_Window* sdlWnd);
     void DestroyDevice();
+    bool IsReady() const { return m_context != nullptr; }
 
     void Reset();
 
@@ -61,28 +58,13 @@ public:
 
     SDL_GLContext m_context{};
 
-#ifdef XR_PLATFORM_WEB
-    EMSCRIPTEN_WEBGL_CONTEXT_HANDLE m_webgl{};
-    bool BaseVertexDrawSupported{};
-#endif
-
     pcstr AdapterName;
     pcstr OpenGLVersionString;
     pcstr ShadingVersion;
     bool ComputeShadersSupported;
-#ifdef XR_PLATFORM_WEB
-    u32 TextureUploadUnit{};
-#endif
-};
 
-struct texture_upload_unit
-{
-#ifdef XR_PLATFORM_WEB
-    const GLenum target;
-    explicit texture_upload_unit(GLenum target);
-    ~texture_upload_unit();
-#else
-    explicit texture_upload_unit(GLenum) {}
+#if defined(XR_PLATFORM_ANDROID)
+    bool m_surfaceNeedsReset{};
 #endif
 };
 

@@ -219,12 +219,7 @@ void CRenderTarget::phase_combine()
     // Forward rendering
     {
         PIX_EVENT(Forward_rendering);
-#ifdef XR_PLATFORM_WEB
-        rt_Generic_0_r->copy_into(*rt_Forward);
-        u_setrt(RCache, rt_Forward, nullptr, nullptr, rt_MSAADepth);
-#else
         u_setrt(RCache, rt_Generic_0_r, nullptr, nullptr, rt_MSAADepth); // LDR RT
-#endif
         RCache.set_CullMode(CULL_CCW);
         RCache.set_Stencil(FALSE);
         RCache.set_ColorWriteEnable();
@@ -233,9 +228,6 @@ void CRenderTarget::phase_combine()
         RImplementation.render_forward();
         if (g_pGamePersistent)
             g_pGamePersistent->OnRenderPPUI_main(); // PP-UI
-#ifdef XR_PLATFORM_WEB
-        rt_Forward->copy_into(*rt_Generic_0_r);
-#endif
     }
 
     //	Igor: for volumetric lights
@@ -285,8 +277,13 @@ void CRenderTarget::phase_combine()
     if (_menu_pp)
         PP_Complex = FALSE;
 
-    // HOLGER - HACK
+    // Android presents the engine FBO explicitly, so it does not need the
+    // historical desktop copy-through-postprocess workaround. Keep every
+    // requested post-effect, but avoid an extra full-resolution target and
+    // fullscreen pass when u_need_PP() says no effect is active.
+#if !defined(XR_PLATFORM_ANDROID)
     PP_Complex = TRUE;
+#endif
 
     // Combine everything + perform AA
     if (RImplementation.o.msaa)

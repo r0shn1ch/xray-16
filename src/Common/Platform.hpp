@@ -5,7 +5,6 @@
 #   define _XRAY_PLATFORM_MARKER "Windows"
 #elif defined(__ANDROID__)
 #   define XR_PLATFORM_ANDROID
-#   define XR_PLATFORM_LINUX
 #   define XR_PLATFORM_POSIX
 #   define _XRAY_PLATFORM_MARKER "Android"
 #elif defined(__linux__)
@@ -81,6 +80,8 @@
 
 #if defined(XR_PLATFORM_WINDOWS)
 #include "Common/PlatformWindows.inl"
+#elif defined(XR_PLATFORM_ANDROID)
+#include "Common/PlatformAndroid.inl"
 #elif defined(XR_PLATFORM_LINUX) || defined(XR_PLATFORM_HAIKU)
 #include "Common/PlatformLinux.inl"
 #elif defined(XR_PLATFORM_BSD)

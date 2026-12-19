@@ -22,13 +22,8 @@ void ConvertVertexDeclaration(const VertexElement* dxdecl, SDeclaration* decl);
 void ConvertVertexDeclaration(const xr_vector<VertexElement>& declIn, xr_vector<InputElementDesc>& declOut);
 
 #ifdef USE_OGL
-void SetGLVertexPointer(SDeclaration* decl, u32 baseOffset = 0);
-#   ifdef XR_PLATFORM_WEB
-GLuint GetVertexArray(SDeclaration* decl, u32 baseVertex);
-bool IsStreamVertexBuffer(GLuint buffer);
-void ForgetVertexArrays(GLuint buffer);
-void ForgetVertexArrays(const SDeclaration* decl);
-#   endif
+bool UseVertexAttribBinding();
+void SetGLVertexPointer(SDeclaration* decl, size_t vertex_offset = 0);
 #endif
 
 namespace BufferUtils
@@ -177,9 +172,6 @@ public:
 
     void* Map(size_t offset, size_t size, bool flush = false);
     void Unmap();
-#ifdef XR_PLATFORM_WEB
-    void Unmap(size_t writtenSize);
-#endif
     bool IsValid() const;
 
     void AddRef()
@@ -208,11 +200,6 @@ private:
 
     VertexBufferHandle m_DeviceBuffer{};
     u32 m_RefCounter{};
-#ifdef XR_PLATFORM_WEB
-    xr_vector<u8> m_HostBuffer;
-    size_t m_MappedOffset{};
-    size_t m_MappedSize{};
-#endif
 };
 
 class IndexStreamBuffer
@@ -224,9 +211,6 @@ public:
 
     void* Map(size_t offset, size_t size, bool flush = false);
     void Unmap();
-#ifdef XR_PLATFORM_WEB
-    void Unmap(size_t writtenSize);
-#endif
     bool IsValid() const;
 
     void AddRef()
@@ -255,10 +239,5 @@ private:
 
     IndexBufferHandle m_DeviceBuffer{};
     u32 m_RefCounter{};
-#ifdef XR_PLATFORM_WEB
-    xr_vector<u8> m_HostBuffer;
-    size_t m_MappedOffset{};
-    size_t m_MappedSize{};
-#endif
 };
 } // namespace xray::render::RENDER_NAMESPACE

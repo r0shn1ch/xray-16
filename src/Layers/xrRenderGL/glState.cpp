@@ -39,13 +39,6 @@ glState* glState::Create()
     return xr_new<glState>();
 }
 
-#ifdef XR_PLATFORM_WEB
-namespace
-{
-GLuint boundSamplers[CTexture::mtMaxCombinedShaderTextures]{};
-}
-#endif
-
 //	TODO: OGL: Does the render cache provide enough state management?
 void glState::Apply()
 {
@@ -54,21 +47,16 @@ void glState::Apply()
     {
         if (m_samplerArray[stage])
         {
-#ifdef XR_PLATFORM_WEB
-            if (boundSamplers[stage] != m_samplerArray[stage])
-            {
-                boundSamplers[stage] = m_samplerArray[stage];
-                glBindSampler(stage, m_samplerArray[stage]);
-            }
-#else
             glBindSampler(stage, m_samplerArray[stage]);
-#endif
 
             if (!fsimilar(m_uiMipLODBias, ps_r__tf_Mipbias))
             {
                 CHK_GL(glSamplerParameterf(m_samplerArray[stage], GL_TEXTURE_MIN_LOD, 0.f));
                 CHK_GL(glSamplerParameterf(m_samplerArray[stage], GL_TEXTURE_MAX_LOD, FLT_MAX));
-#ifndef XR_PLATFORM_WEB
+#if !defined(XR_PLATFORM_ANDROID)
+                // GL_TEXTURE_LOD_BIAS is not a valid sampler-object parameter
+                // in OpenGL ES. Texture LOD is already controlled by the
+                // selected mip view on Android.
                 CHK_GL(glSamplerParameterf(m_samplerArray[stage], GL_TEXTURE_LOD_BIAS, ps_r__tf_Mipbias));
 #endif
             }
@@ -91,12 +79,6 @@ void glState::Apply()
         m_pDepthStencilState.StencilDepthFailOp
     );
 
-#ifdef XR_PLATFORM_WEB
-    RCache.set_DepthWrite(m_pDepthStencilState.DepthWriteMask ? TRUE : FALSE);
-    RCache.set_Blend(m_pBlendState.BlendEnable, m_pBlendState.SrcBlend, m_pBlendState.DestBlend,
-        m_pBlendState.SrcBlendAlpha, m_pBlendState.DestBlendAlpha, m_pBlendState.BlendOp,
-        m_pBlendState.BlendOpAlpha);
-#else
     CHK_GL(glDepthMask(m_pDepthStencilState.DepthWriteMask ? GL_TRUE : GL_FALSE));
 
     if (m_pBlendState.BlendEnable)
@@ -114,7 +96,6 @@ void glState::Apply()
         glStateUtils::ConvertBlendOp(m_pBlendState.BlendOp),
         glStateUtils::ConvertBlendOp(m_pBlendState.BlendOpAlpha)
     ));
-#endif
 
     RCache.set_ColorWriteEnable(m_pBlendState.ColorMask);
 }
@@ -259,9 +240,13 @@ void glState::UpdateSamplerState(u32 stage, u32 name, u32 value)
         break;
     case D3DSAMP_BORDERCOLOR: /* D3DCOLOR */
     {
-#ifndef XR_PLATFORM_WEB
+#if !defined(XR_PLATFORM_ANDROID)
         GLuint color[] = {color_get_R(value), color_get_G(value), color_get_B(value), color_get_A(value)};
         CHK_GL(glSamplerParameterIuiv(m_samplerArray[stage], GL_TEXTURE_BORDER_COLOR, color));
+#else
+        // GLES 3.0 does not expose sampler border colors; the address mode
+        // conversion already maps D3DTADDRESS_BORDER to edge clamping.
+        UNUSED(value);
 #endif
     }
         break;
@@ -278,12 +263,20 @@ void glState::UpdateSamplerState(u32 stage, u32 name, u32 value)
             value, currentFilter, true)));
         break;
     case D3DSAMP_MIPMAPLODBIAS: /* float Mipmap LOD bias */
-#ifndef XR_PLATFORM_WEB
+#if !defined(XR_PLATFORM_ANDROID)
         CHK_GL(glSamplerParameterf(m_samplerArray[stage], GL_TEXTURE_LOD_BIAS, value));
+#else
+        UNUSED(value);
 #endif
         break;
     case D3DSAMP_MAXMIPLEVEL: /* DWORD 0..(n-1) LOD index of largest map to use (0 == largest) */
+#if !defined(XR_PLATFORM_ANDROID)
+        // Base/max mip levels belong to texture objects, not GLES sampler
+        // objects. CTexture configures GL_TEXTURE_MAX_LEVEL during upload.
         CHK_GL(glSamplerParameteri(m_samplerArray[stage], GL_TEXTURE_MAX_LEVEL, value));
+#else
+        UNUSED(value);
+#endif
         break;
     case D3DSAMP_MAXANISOTROPY: /* DWORD maximum anisotropy */
         if (GLAD_GL_ARB_texture_filter_anisotropic || GLAD_GL_EXT_texture_filter_anisotropic)

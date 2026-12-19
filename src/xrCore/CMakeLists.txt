@@ -443,13 +443,13 @@ target_sources_grouped(
 
 target_include_directories(xrCore
     PUBLIC
-    "${XRAY_SOURCE_DIR}/Externals/tracy/public"
+    "${CMAKE_SOURCE_DIR}/Externals/tracy/public"
 
     PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${XRAY_SOURCE_DIR}/src"
-    "${XRAY_SOURCE_DIR}/Externals"
-    "${XRAY_SOURCE_DIR}/Externals/mimalloc/include"
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/Externals"
+    "${CMAKE_SOURCE_DIR}/Externals/mimalloc/include"
 )
 
 target_link_libraries(xrCore
