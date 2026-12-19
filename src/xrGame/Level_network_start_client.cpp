@@ -4,6 +4,11 @@
 #include "xrEngine/IGame_Persistent.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
+#include "alife_simulator.h"
+#include "alife_graph_registry.h"
+#include "alife_object_registry.h"
+#include <algorithm>
+#include <cmath>
 #endif
 
 #include "ai_space.h"
@@ -17,6 +22,69 @@
 #include "physics_game.h"
 
 extern pureFrame* g_pNetProcessor;
+
+#if defined(XR_PLATFORM_ANDROID)
+namespace
+{
+void prefetch_nearby_vulkan_models()
+{
+    const auto* simulator = ai().get_alife();
+    const auto* actor = simulator ? simulator->graph().actor() : nullptr;
+    if (!actor)
+        return;
+
+    const auto& graph = ai().game_graph();
+    const auto level_id = simulator->graph().level().level_id();
+    xr_map<shared_str, float> distances;
+    for (const auto& entry : simulator->objects().objects())
+    {
+        auto* entity = smart_cast<CSE_ALifeCreatureAbstract*>(entry.second);
+        if (!entity || entity->m_bOnline || !entity->g_Alive() ||
+            !graph.valid_vertex_id(entity->m_tGraphID) || graph.vertex(entity->m_tGraphID)->level_id() != level_id)
+            continue;
+        const auto* visual = entity->visual();
+        const pcstr name = visual ? visual->get_visual() : nullptr;
+        if (!name || !*name)
+            continue;
+        const float distance = actor->o_Position.distance_to_sqr(entity->o_Position);
+        if (!std::isfinite(distance))
+            continue;
+        const auto [it, inserted] = distances.emplace(name, distance);
+        if (!inserted)
+            it->second = std::min(it->second, distance);
+    }
+
+    xr_vector<std::pair<float, shared_str>> nearby;
+    nearby.reserve(distances.size());
+    for (const auto& entry : distances)
+        nearby.emplace_back(entry.second, entry.first);
+    std::sort(nearby.begin(), nearby.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+    CTimer timer;
+    timer.Start();
+    const auto initial_memory = Memory.mem_usage();
+    // Warm up on the loading thread and check the budget before starting each model.
+    constexpr size_t max_models = 3;
+    constexpr size_t max_additional_heap_bytes = 96 * 1024 * 1024;
+    constexpr u64 max_time_ms = 500;
+    size_t loaded = 0;
+    for (size_t i = 0; i < std::min(max_models, nearby.size()); ++i)
+    {
+        const auto memory = Memory.mem_usage();
+        if (timer.GetElapsed_ms() >= max_time_ms ||
+            (memory > initial_memory && memory - initial_memory > max_additional_heap_bytes))
+            break;
+        if (auto* model = GEnv.Render->model_Create(nearby[i].second.c_str()))
+        {
+            GEnv.Render->model_Delete(model);
+            ++loaded;
+        }
+    }
+    if (loaded)
+        GEnv.Render->ResourcesDeferredUpload();
+}
+}
+#endif
 
 bool CLevel::net_Start_client(const char* options) { return false; }
 
@@ -204,12 +272,9 @@ void CLevel::ClientSendProfileData()
     NP.w_begin(M_CREATE_PLAYER_STATE);
 #if defined(XR_PLATFORM_ANDROID)
     android_set_load_context("client-profile constructing aligned player state");
-    Msg("[load-trace] client-profile state construct begin size=%u align=%u",
-        static_cast<u32>(sizeof(game_PlayerState)), static_cast<u32>(alignof(game_PlayerState)));
 #endif
     game_PlayerState tmp_player_state(NULL);
 #if defined(XR_PLATFORM_ANDROID)
-    Msg("[load-trace] client-profile state constructed ptr=%p", static_cast<void*>(&tmp_player_state));
     android_set_load_context("client-profile exporting player state");
 #endif
     tmp_player_state.net_Export(NP, TRUE);
@@ -224,9 +289,6 @@ bool CLevel::net_start_client5()
     if (connected_to_server)
     {
         ZoneScoped;
-        CTimer textureTimer;
-        textureTimer.Start();
-        Msg("[load-trace] client5 begin connected=1 mem=%uK", Memory.mem_usage() / 1024);
 
         // HUD
 
@@ -243,23 +305,17 @@ bool CLevel::net_start_client5()
                 // CoP texture here blocks the SDL thread for minutes and can
                 // exhaust a 32-bit process before the first frame. Mobile
                 // devices instead load only textures actually encountered.
-                Msg("[load-trace] client5 deferred-upload skipped; Android lazy first-bind loading enabled");
                 android_set_load_context("deferred-textures skipped; lazy first-bind enabled");
             }
             else
 #endif
             {
-            Msg("[load-trace] client5 deferred-upload begin total=%llu ms",
-                static_cast<unsigned long long>(textureTimer.GetElapsed_ms()));
             GEnv.Render->ResourcesDeferredUpload();
-            Msg("[load-trace] client5 deferred-upload end elapsed=%llu ms mem=%uK",
-                static_cast<unsigned long long>(textureTimer.GetElapsed_ms()), Memory.mem_usage() / 1024);
             }
             LL_CheckTextures();
         }
         sended_request_connection_data = FALSE;
         deny_m_spawn = TRUE;
-        Msg("[load-trace] client5 end elapsed=%llu ms", static_cast<unsigned long long>(textureTimer.GetElapsed_ms()));
     }
     return true;
 }
@@ -269,21 +325,12 @@ bool CLevel::net_start_client6()
     if (connected_to_server)
     {
         ZoneScoped;
-        CTimer clientTimer;
-        clientTimer.Start();
-        Msg("[load-trace] client6 begin configured=%d mem=%uK", game_configured ? 1 : 0,
-            Memory.mem_usage() / 1024);
 
         // Sync
-        Msg("[load-trace] client6 synchronize-map begin");
         if (!synchronize_map_data())
         {
-            Msg("[load-trace] client6 synchronize-map pending elapsed=%llu ms",
-                static_cast<unsigned long long>(clientTimer.GetElapsed_ms()));
             return false;
         }
-        Msg("[load-trace] client6 synchronize-map end elapsed=%llu ms",
-            static_cast<unsigned long long>(clientTimer.GetElapsed_ms()));
 
         if (!game_configured)
         {
@@ -292,13 +339,8 @@ bool CLevel::net_start_client6()
         }
         if (!GEnv.isDedicatedServer)
         {
-            Msg("[load-trace] client6 hud-load begin");
             pHUD->Load();
-            Msg("[load-trace] client6 hud-load end elapsed=%llu ms",
-                static_cast<unsigned long long>(clientTimer.GetElapsed_ms()));
             pHUD->OnConnected();
-            Msg("[load-trace] client6 hud-connected elapsed=%llu ms",
-                static_cast<unsigned long long>(clientTimer.GetElapsed_ms()));
         }
 
 #ifdef DEBUG
@@ -307,10 +349,7 @@ bool CLevel::net_start_client6()
 
         if (game)
         {
-            Msg("[load-trace] client6 game-connected begin");
             game->OnConnected();
-            Msg("[load-trace] client6 game-connected end elapsed=%llu ms",
-                static_cast<unsigned long long>(clientTimer.GetElapsed_ms()));
             if (game->Type() != eGameIDSingle)
             {
                 m_file_transfer = xr_new<file_transfer::client_site>();
@@ -323,19 +362,20 @@ bool CLevel::net_start_client6()
         {
             // Vulkan loads textures as draws reference them. A 24-step
             // sweep still overlaps views and avoids 96 extra warm-up frames.
-            const u32 frames = xr_strcmp(GEnv.Render->getShaderPath(), "vk\\") == 0 ? 24 : 120;
-            Msg("[load-trace] client6 Android visible-set precache begin frames=%u mem=%uK", frames,
-                Memory.mem_usage() / 1024);
+            const bool vulkan = xr_strcmp(GEnv.Render->getShaderPath(), "vk\\") == 0;
+            const u32 frames = vulkan ? 24 : 120;
+            if (vulkan && game && game->Type() == eGameIDSingle)
+            {
+                android_set_load_context("client6 nearby model prefetch");
+                prefetch_nearby_vulkan_models();
+            }
             android_set_load_context("client6 visible-set precache scheduled");
             Device.PreCache(frames, true);
         }
         else
 #endif
         {
-            Msg("[load-trace] client6 precache begin frames=60 mem=%uK", Memory.mem_usage() / 1024);
             Device.PreCache(60, true);
-            Msg("[load-trace] client6 precache scheduled elapsed=%llu ms mem=%uK",
-                static_cast<unsigned long long>(clientTimer.GetElapsed_ms()), Memory.mem_usage() / 1024);
         }
         net_start_result_total = TRUE;
     }
@@ -345,6 +385,5 @@ bool CLevel::net_start_client6()
     }
 
     g_pGamePersistent->LoadEnd();
-    Msg("[load-trace] client6 end");
     return true;
 }
