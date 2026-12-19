@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ParticleCatalog.h"
+#include "ParticleGroupTiming.h"
 #include "BufferResource.h"
 #include "DeferredPass.h"
 #include "GameTextureFactory.h"
@@ -61,6 +62,8 @@ public:
     bool has_active_distortion() const;
     void set_events(std::function<void(bool, PAPI::Particle&, u32)> events);
     void particles(PAPI::Particle*& data, u32& count) const;
+    const ParticleEffectDef& definition() const { return *def_; }
+    Fvector particle_world_position(const PAPI::Particle& particle) const;
     int particle_handle() const { return effect_; }
     // Attach before Play; CPU simulation remains active until GPU rendering
     // and event handling are wired into the game frame.
@@ -84,6 +87,7 @@ public:
     void Play() override;
     void Stop(BOOL deferred = TRUE) override;
     BOOL IsPlaying() override { return playing_; }
+    bool simulation_active() const { return playing_; }
     u32 ParticlesCount() override;
     float GetTimeLimit() override { return def_->time_limit; }
     const shared_str Name() override { return def_->name.c_str(); }
@@ -159,6 +163,7 @@ public:
     void detach_gpu_emitters();
     void append_gpu_visible(std::vector<uint32_t>& roots) const;
     const auto& effects() const { return effects_; }
+    void visit_effects(const std::function<void(const VulkanParticleEffect&)>& visit) const;
     bool has_priority(uint8_t priority) const;
     bool has_distortion() const;
     size_t triggered_count() const { return triggered_.size(); }
@@ -208,6 +213,7 @@ private:
     std::shared_ptr<const ParticleCatalog> catalog_;
     const ParticleGroupDef* def_{};
     std::vector<std::unique_ptr<VulkanParticleEffect>> effects_;
+    std::vector<ParticleGroupEntryPhase> entry_phases_;
     struct Triggered
     {
         std::string name;

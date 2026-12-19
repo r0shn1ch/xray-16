@@ -99,11 +99,11 @@ template <typename T> T proc(VkDevice device, PFN_vkGetDeviceProcAddr get, const
     return reinterpret_cast<T>(get(device, name));
 }
 
-VkExtent2D upscaler_scene_extent(VkExtent2D display_extent, uint32_t upscaler)
+VkExtent2D scaled_scene_extent(VkExtent2D display_extent, uint32_t upscaler, uint32_t percent)
 {
-    if (upscaler == 0 || !display_extent.width || !display_extent.height)
+    if (!display_extent.width || !display_extent.height || percent == 100 || (!percent && upscaler == 0))
         return display_extent;
-    const float scale = upscaler == 1 ? .75f : (2.f / 3.f);
+    const double scale = percent ? double(std::clamp(percent, 50u, 100u)) / 100.0 : upscaler == 1 ? .75 : 2.0 / 3.0;
     const auto scaled = [scale](uint32_t value)
     {
         if (value < 2) return value;
@@ -250,14 +250,14 @@ bool VulkanGameDevice::record_gpu_particles(const FrameRecordingContext& frame, 
     if (needs_collision && !owner.gpu_collision_.update(collision_changed, error))
     {
         Msg("! [renderer-vulkan] GPU particle level collision unavailable: %s", error.c_str());
-        owner.gpu_particle_failed_ = true; error.clear(); return true;
+        owner.disable_gpu_particles(); error.clear(); return true;
     }
     if (collision_changed) owner.gpu_collision_uploaded_ = false;
     bool dynamic_changed = false;
     if (!owner.gpu_collision_.update_dynamic(needs_dynamic, dynamic_changed, error))
     {
         Msg("! [renderer-vulkan] GPU particle object collision unavailable: %s", error.c_str());
-        owner.gpu_particle_failed_ = true; error.clear(); return true;
+        owner.disable_gpu_particles(); error.clear(); return true;
     }
     if (dynamic_changed) owner.gpu_collision_uploaded_ = false;
     const GpuParticleCollisionInput empty_collision{};
@@ -272,7 +272,7 @@ bool VulkanGameDevice::record_gpu_particles(const FrameRecordingContext& frame, 
     if (resize_collision || resize_draw)
     {
         if (!owner.window_.frame().wait_idle())
-        { error = "GPU particle collision resize could not wait for the device"; owner.gpu_particle_failed_ = true; return false; }
+        { error = "GPU particle collision resize could not wait for the device"; owner.disable_gpu_particles(); return false; }
         for (uint32_t i = 0; i < owner.gpu_particle_pending_.size(); ++i)
             gpu_particles_completed(i, 0, &owner, error);
         if (owner.gpu_particle_failed_) { error.clear(); return true; }
@@ -283,7 +283,7 @@ bool VulkanGameDevice::record_gpu_particles(const FrameRecordingContext& frame, 
                 physical.memory, owner.buffer_upload_.buffer, static_cast<uint32_t>(visible.size()), error)))
         {
             Msg("! [renderer-vulkan] GPU particle collision resize: %s", error.c_str());
-            owner.gpu_particle_failed_ = true; error.clear(); return true;
+            owner.disable_gpu_particles(); error.clear(); return true;
         }
         if (resize_collision) owner.gpu_collision_uploaded_ = false;
     }
@@ -300,7 +300,7 @@ bool VulkanGameDevice::record_gpu_particles(const FrameRecordingContext& frame, 
             frame.request_submission_command_buffer))
     {
         Msg("! [renderer-vulkan] GPU particle simulation disabled: %s", error.c_str());
-        owner.gpu_particle_failed_ = true; error.clear(); return true;
+        owner.disable_gpu_particles(); error.clear(); return true;
     }
     if (owner.gpu_particle_graphics_ && !owner.gpu_particle_graphics_failed_ &&
         !owner.gpu_particle_graphics_->begin_frame(frame.frame_index, error))
@@ -338,10 +338,17 @@ void VulkanGameDevice::gpu_particles_submitted(uint32_t slot, uint32_t, void* us
         owner.gpu_particle_pending_[slot] = true;
         if (owner.gpu_collision_recorded_[slot]) owner.gpu_collision_uploaded_ = true;
     }
-    else { owner.gpu_particle_failed_ = true; Msg("! [renderer-vulkan] GPU particle submission: %s", error.c_str()); }
+    else { owner.disable_gpu_particles(); Msg("! [renderer-vulkan] GPU particle submission: %s", error.c_str()); }
     owner.gpu_particle_recorded_[slot] = false;
     owner.gpu_collision_recorded_[slot] = false;
 }
+void VulkanGameDevice::disable_gpu_particles()
+{
+    gpu_particle_failed_ = true;
+    if (gpu_particle_emitters_)
+        gpu_particle_emitters_->disable();
+}
+
 bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t, void* user, std::string& error)
 {
     auto& owner = *static_cast<VulkanGameDevice*>(user);
@@ -364,7 +371,7 @@ bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t, void* us
         !owner.gpu_particle_emitters_->apply(result.statuses, error))
     {
         Msg("! [renderer-vulkan] GPU particle readback disabled: %s", error.c_str());
-        owner.gpu_particle_failed_ = true; error.clear();
+        owner.disable_gpu_particles(); error.clear();
     }
     else if (result.errors)
         Msg("! [renderer-vulkan] GPU particle simulation flags=0x%x", result.errors);
@@ -382,7 +389,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         return false;
     scaled_android_window_ = window;
     requested_android_extent_ = extent;
-    scene_extent = upscaler_scene_extent(extent, spatial_upscaler);
+    scene_extent = scaled_scene_extent(extent, spatial_upscaler, render_scale_percent);
     if (!android_presentation_extent(window, extent, error))
         return false;
 #endif
@@ -1579,14 +1586,6 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     const bool fsr3_active = render_world && temporal_jitter_active_ &&
         spatial_upscaler == 3 && fsr3_upscaler_.ready();
     fsr3_upscaler_.set_active(fsr3_active);
-    if (fsr3_upscaler_.ready())
-    {
-        float far_plane = 500.f;
-        if (g_pGamePersistent)
-            far_plane = g_pGamePersistent->Environment().CurrentEnv.far_plane;
-        fsr3_upscaler_.set_frame(Device.dwFrame, Device.fTimeDelta * 1000.f, VIEWPORT_NEAR,
-            far_plane, Device.fFOV * (3.14159265358979323846f / 180.f));
-    }
     temporal_.set_active(render_world && temporal_jitter_active_ && !fsr3_active);
     frame_postprocess.color_map[3] = render_world && !temporal_jitter_active_ &&
         (antialiasing == 1 || antialiasing == 2 || spatial_upscaler == 2 || spatial_upscaler == 3) ? 1.f : 0.f;
@@ -1953,7 +1952,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         !gpu_particle_materials_.sync(gpu_particles_->programs(), *gpu_particle_catalog_, textures_, deferred_, error))
     {
         Msg("! [renderer-vulkan] GPU particle materials unavailable: %s", error.c_str());
-        gpu_particle_failed_ = true;
+        disable_gpu_particles();
         error.clear();
     }
     if (trail_enabled_ && !trail_failed_ && !trail_texture_ && pSettings)
@@ -2002,6 +2001,12 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         object_velocity_.lod_ready();
     hiz_dynamic_mask_recorded_ = hiz_dynamic_mask_enabled;
     frame_.set_hiz_dynamic_mask_enabled(hiz_dynamic_mask_enabled);
+    if (fsr3_upscaler_.ready())
+    {
+        const float far_plane = g_pGamePersistent ? g_pGamePersistent->Environment().CurrentEnv.far_plane : 500.f;
+        fsr3_upscaler_.set_frame(Device.dwFrame, Device.fTimeDelta * 1000.f, VIEWPORT_NEAR,
+            far_plane, Device.fFOV * (3.14159265358979323846f / 180.f));
+    }
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,
                        record_hud, this, record_models, this, record_transparent, this,
                        scene_visibility_ ? record_level_visuals : nullptr, this, render_world, clear_target,
@@ -2731,9 +2736,18 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error)
     }
 
     const VkSampleCountFlagBits requested_scene_samples = msaa ? msaa->samples : VK_SAMPLE_COUNT_1_BIT;
+    const VkExtent2D presentation_extent = frame.presentation_extent();
     if (frame.scene_samples() != requested_scene_samples &&
-        !window_.recreate_frame(frame.presentation_extent(), requested_scene_samples, error))
-        return false;
+        !window_.recreate_frame(presentation_extent, requested_scene_samples, error))
+    {
+        if (gbuffer_msaa_configured_ || !msaa)
+            return false;
+        Msg("! [renderer-vulkan] %ux MSAA scene creation failed; retrying single-sample: %s",
+            gbuffer_msaa_samples, error.c_str());
+        msaa = nullptr;
+        if (!window_.recreate_frame(presentation_extent, VK_SAMPLE_COUNT_1_BIT, error))
+            return false;
+    }
 
     const FrameImageSharing sharing = frame_image_sharing(physical.graphics_present_family,
         physical.compute_queue_family);
@@ -2834,7 +2848,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
 #if defined(XR_PLATFORM_ANDROID)
     if (!android_presentation_extent(scaled_android_window_, extent, error))
         return false;
-    const VkExtent2D scene_extent = upscaler_scene_extent(extent, spatial_upscaler);
+    const VkExtent2D scene_extent = scaled_scene_extent(extent, spatial_upscaler, render_scale_percent);
     if (!(replace_surface ? window_.recreate_surface(extent, scene_extent, error) :
             window_.recreate_frame(extent, scene_extent, error)))
         return false;

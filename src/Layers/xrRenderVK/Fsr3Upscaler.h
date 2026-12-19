@@ -36,7 +36,13 @@ public:
     void destroy();
     bool ready() const { return context_initialized_; }
     bool active() const { return active_; }
-    void set_active(bool active) { active_ = ready() && active; }
+    void set_active(bool active)
+    {
+        active = ready() && active;
+        if (active_ != active)
+            reset_history();
+        active_ = active;
+    }
     void reset_history() { history_valid_ = false; }
     void commit_frame() { if (active_) history_valid_ = true; }
     void set_frame(uint64_t frame_id, float delta_ms, float camera_near, float camera_far,
@@ -67,6 +73,10 @@ private:
     bool initialize_backend_interfaces(std::string& error);
     bool create_context(VkExtent2D render_extent, VkExtent2D display_extent,
         VkFormat back_buffer_format, bool frame_generation, bool hdr_input, std::string& error);
+    VkFormat upscale_output_format() const
+    {
+        return scene_format_ == VK_FORMAT_R16G16B16A16_SFLOAT ? scene_format_ : VK_FORMAT_R8G8B8A8_UNORM;
+    }
     bool create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& create_info,
         const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
         VkSwapchainKHR& swapchain, std::string& error);
@@ -115,6 +125,7 @@ private:
     bool frame_generation_requested_{};
     bool frame_generation_context_{};
     bool frame_generation_frame_enabled_{};
+    bool frame_generation_config_valid_{};
     VkSwapchainKHR frame_interpolation_swapchain_ = VK_NULL_HANDLE;
     bool active_{};
     bool history_valid_{};

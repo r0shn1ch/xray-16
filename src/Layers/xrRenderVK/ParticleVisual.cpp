@@ -81,6 +81,13 @@ void VulkanParticleEffect::particles(PAPI::Particle*& data, u32& count) const
     if (effect_ >= 0) PAPI::ParticleManager()->GetParticles(effect_, data, count);
 }
 
+Fvector VulkanParticleEffect::particle_world_position(const PAPI::Particle& particle) const
+{
+    Fvector center;
+    transform_.transform_tiny(center, particle.pos);
+    return center;
+}
+
 VulkanParticleEffect::VulkanParticleEffect(std::shared_ptr<const ParticleCatalog> catalog,
     const ParticleEffectDef& def) : catalog_(std::move(catalog)), def_(&def)
 {
@@ -485,7 +492,11 @@ void VulkanParticleEffect::OnFrame(u32 dt)
     PAPI::Particle* particles = nullptr;
     u32 count = 0;
     PAPI::ParticleManager()->GetParticles(effect_, particles, count);
-    if (deferred_ && count == 0) { deferred_ = false; playing_ = false; }
+    if (deferred_ && count == 0 && (!gpu_emitters_ || !gpu_emitters_->draining(gpu_emitter_)))
+    {
+        deferred_ = false;
+        playing_ = false;
+    }
     if (!count || !particles) { bounds(visibility_, initial_position_); return; }
     visibility_.box.invalidate();
     float radius = 0.f;
@@ -560,8 +571,7 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
     for (u32 i = 0; i < count; ++i)
     {
         const auto& p = particles[i];
-        Fvector center;
-        transform_.transform_tiny(center, p.pos);
+        Fvector center = particle_world_position(p);
         float sx = p.size.x * .5f, sy = p.size.y * .5f;
         Fvector sprite_right=right,sprite_up=up;
         const Fvector velocity{p.vel.x,p.vel.y,p.vel.z};
@@ -606,9 +616,8 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
                 sprite_right.crossproduct(sprite_up, Device.vCameraDirection).normalize_safe();
             }
         }
-        const u32 sprite_frame = p.frame / 255u % def_->frame_count;
-        const float u0 = (sprite_frame % def_->frame_columns) * def_->frame_size[0];
-        const float v0 = (sprite_frame / def_->frame_columns) * def_->frame_size[1];
+        const auto [u0, v0] = particle_sprite_uv_origin(p.frame, def_->frame_count,
+            def_->frame_columns, def_->frame_size);
         const float du = def_->frame_size[0], dv = def_->frame_size[1];
 
         for (u32 corner = 0; corner < 4; ++corner)
@@ -683,6 +692,7 @@ VulkanParticleGroup::VulkanParticleGroup(std::shared_ptr<const ParticleCatalog> 
     bounds(visibility_, initial_position_);
     for (const auto& item : def.effects)
         effects_.push_back(std::make_unique<VulkanParticleEffect>(catalog_, *catalog_->effect(item.effect)));
+    entry_phases_.resize(effects_.size(), ParticleGroupEntryPhase::Waiting);
     related_.resize(effects_.size());
     for (size_t i = 0; i < effects_.size(); ++i)
         effects_[i]->set_events([this, i](bool birth, PAPI::Particle& particle, u32 index)
@@ -693,6 +703,14 @@ VulkanParticleGroup::~VulkanParticleGroup()
 {
     detach_gpu_emitters();
     for (auto& effect : effects_) effect->set_events({});
+}
+
+void VulkanParticleGroup::visit_effects(const std::function<void(const VulkanParticleEffect&)>& visit) const
+{
+    for (const auto& effect : effects_)
+        visit(*effect);
+    for (const auto& child : triggered_)
+        visit(*child.effect);
 }
 
 bool VulkanParticleGroup::attach_gpu_emitters(GpuParticleEmitters& emitters, std::string& error)
@@ -781,6 +799,7 @@ void VulkanParticleGroup::Play()
     time_ = 0.f;
     deferred_ = false;
     playing_ = true;
+    std::fill(entry_phases_.begin(), entry_phases_.end(), ParticleGroupEntryPhase::Waiting);
     for (auto& effect : effects_) effect->Stop(FALSE);
     for (auto& item : triggered_) item.effect->Stop(FALSE);
     pending_.clear();
@@ -812,18 +831,15 @@ void VulkanParticleGroup::OnFrame(u32 dt)
         const auto& item = def_->effects[i];
         if ((item.flags & enabled) && !deferred_)
         {
-            // The legacy group chooses either the start or stop transition
-            // based on the state at the beginning of this frame. A short
-            // effect may cross both boundaries in one update; stopping it
-            // immediately prevents its first particles from ever appearing.
-            if (effect.IsPlaying())
+            auto& phase = entry_phases_[i];
+            const auto next_phase = advance_particle_group_entry(phase, next, item.begin, item.end);
+            if (phase != next_phase)
             {
-                if (time_ <= item.end && next >= item.end)
+                phase = next_phase;
+                if (phase == ParticleGroupEntryPhase::Emitting)
+                    effect.Play();
+                else if (effect.IsPlaying())
                     effect.Stop(item.flags & deferred_stop);
-            }
-            else if (time_ <= item.begin && next >= item.begin)
-            {
-                effect.Play();
             }
         }
         effect.OnFrame(dt);
@@ -864,13 +880,27 @@ void VulkanParticleGroup::OnFrame(u32 dt)
             if (transform_parent_) parent_.transform_dir(velocity);
             Fmatrix frame = transform_parent_ ? parent_ : Fidentity; frame.c.set(position);
             child.UpdateParent(frame, velocity, FALSE);
-            if (!child.IsPlaying() && (def_->effects[root].flags & (1u << 4))) child.Play();
+            if (!deferred_ && !child.IsPlaying() && (def_->effects[root].flags & (1u << 4))) child.Play();
         }
     }
     for (auto& child : triggered_) if (child.effect->IsPlaying()) child.effect->OnFrame(dt);
     time_ = next;
     if (!deferred_ && def_->time_limit > 0.f && time_ > def_->time_limit) Stop(TRUE);
-    if (deferred_ && ParticlesCount() == 0) { playing_ = false; deferred_ = false; }
+    if (deferred_)
+    {
+        // A newly started child can be active before its first fixed simulation
+        // step creates particles. Keep advancing the group until it drains.
+        bool active = false;
+        visit_effects([&](const VulkanParticleEffect& effect)
+        {
+            active = active || effect.simulation_active();
+        });
+        if (!active)
+        {
+            playing_ = false;
+            deferred_ = false;
+        }
+    }
     visibility_.box.invalidate();
     for (const auto& effect : effects_)
     {

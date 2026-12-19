@@ -40,11 +40,13 @@ int main()
     chunk(effect, 4, Bytes{0, 0, 0, 0});
     put_u32(data, 1); chunk(effect, 5, data); data.clear();
     name(data, "particle"); name(data, "fire"); chunk(effect, 7, data); data.clear();
+    chunk(effect, 0x7ff0, Bytes{0xde, 0xad, 0xbe, 0xef});
     chunk(effects, 0, effect);
     Bytes group_version; put_u16(group_version, 3);
     chunk(group, 1, group_version);
     name(data, "campfire_group"); chunk(group, 2, data); data.clear();
     put_u32(data, 0); chunk(group, 3, data); data.clear();
+    const Bytes group_header = group;
     put_u32(data, 1);
     name(data, "campfire"); name(data, ""); name(data, ""); name(data, "");
     real(data, 0.f); real(data, 2.f); put_u32(data, 5);
@@ -59,6 +61,114 @@ int main()
     assert(catalog.effect("campfire") && catalog.effect("campfire")->max_particles == 64);
     assert(catalog.effect("campfire")->collision_friction == 1.f);
     assert(catalog.group("campfire_group") && catalog.group("campfire_group")->effects.size() == 1);
+    Bytes group_duration = library;
+    assert(edit_particle_group_duration(group_duration, "campfire_group", 1.5f, error));
+    assert(parse_particle_catalog({group_duration.data(), group_duration.size()}, catalog, error));
+    assert(catalog.group("campfire_group")->time_limit == 1.5f);
+    const auto explicit_duration_size = group_duration.size();
+    assert(edit_particle_group_duration(group_duration, "campfire_group", 0.f, error));
+    assert(group_duration.size() == explicit_duration_size);
+    assert(parse_particle_catalog({group_duration.data(), group_duration.size()}, catalog, error));
+    assert(catalog.group("campfire_group")->authored_time_limit == 0.f &&
+        catalog.group("campfire_group")->time_limit == 2.f);
+    Bytes timing_items, timing_groups, timing_library;
+    put_u32(timing_items, 2);
+    name(timing_items, "unavailable");
+    for (int i = 0; i < 3; ++i) name(timing_items, "");
+    real(timing_items, 0.f); real(timing_items, 1.f); put_u32(timing_items, 4);
+    timing_items.insert(timing_items.end(), data.begin() + 4, data.end());
+    Bytes timing_group = group_header;
+    chunk(timing_group, 4, timing_items);
+    chunk(timing_groups, 0, timing_group);
+    chunk(timing_library, 1, version);
+    Bytes replacement_def, replacement_name, timing_effects = effects;
+    chunk(replacement_def, 1, version);
+    name(replacement_name, "campfire_replacement");
+    chunk(replacement_def, 2, replacement_name);
+    chunk(replacement_def, 3, Bytes{64, 0, 0, 0});
+    chunk(replacement_def, 4, Bytes{0, 0, 0, 0});
+    chunk(timing_effects, 1, replacement_def);
+    chunk(timing_library, 3, timing_effects);
+    chunk(timing_library, 4, timing_groups);
+    Bytes retimed = timing_library;
+    assert(!edit_particle_group_item(retimed, "campfire_group", 0, 3.f, 2.f, error) && retimed == timing_library);
+    const std::string replacement = "campfire_replacement";
+    assert(edit_particle_group_item(retimed, "campfire_group", 0, .5f, 4.f, error, &replacement));
+    assert(parse_particle_catalog({retimed.data(), retimed.size()}, catalog, error));
+    const auto* retimed_group = catalog.group("campfire_group");
+    assert(retimed_group && retimed_group->effects.size() == 1 && retimed_group->effects[0].begin == .5f &&
+        retimed_group->effects[0].end == 4.f && retimed_group->time_limit == 4.f &&
+        retimed_group->effects[0].effect == replacement && retimed_group->effects[0].flags == 5);
+    const std::string original = "campfire";
+    assert(edit_particle_group_item(retimed, "campfire_group", 0, 0.f, 2.f, error, &original) &&
+        retimed == timing_library);
+    ParticleGroupChildEdits children{replacement, original, replacement};
+    assert(edit_particle_group_item(retimed, "campfire_group", 0, 0.f, 2.f, error, nullptr, children));
+    assert(parse_particle_catalog({retimed.data(), retimed.size()}, catalog, error));
+    const auto& child_entry = catalog.group("campfire_group")->effects.front();
+    assert(child_entry.on_play == replacement && child_entry.on_birth == original &&
+        child_entry.on_dead == replacement && child_entry.flags == (5u | 2u | 32u | 64u));
+    children.fill(std::string{});
+    assert(edit_particle_group_item(retimed, "campfire_group", 0, 0.f, 2.f, error, nullptr, children) &&
+        retimed == timing_library);
+    assert(change_particle_group_items(retimed, "campfire_group", 0, ParticleGroupItemOperation::Duplicate, error));
+    assert(parse_particle_catalog({retimed.data(), retimed.size()}, catalog, error));
+    assert(catalog.group("campfire_group")->effects.size() == 2);
+    assert(change_particle_group_items(retimed, "campfire_group", 1, ParticleGroupItemOperation::Remove, error) &&
+        retimed == timing_library);
+    assert(change_particle_group_items(retimed, "campfire_group", 0, ParticleGroupItemOperation::Remove, error));
+    assert(parse_particle_catalog({retimed.data(), retimed.size()}, catalog, error));
+    assert(catalog.group("campfire_group")->effects.empty());
+    assert(add_particle_group_item(retimed, "campfire_group", original, .25f, 1.5f, error));
+    assert(parse_particle_catalog({retimed.data(), retimed.size()}, catalog, error));
+    const auto& appended = catalog.group("campfire_group")->effects;
+    assert(appended.size() == 1 && appended[0].effect == original && appended[0].begin == .25f &&
+        appended[0].end == 1.5f && appended[0].flags == 4);
+    Bytes no_items_groups, no_items_library;
+    chunk(no_items_groups, 0, group_header);
+    chunk(no_items_library, 1, version);
+    chunk(no_items_library, 3, effects);
+    chunk(no_items_library, 4, no_items_groups);
+    assert(add_particle_group_item(no_items_library, "campfire_group", original, 0.f, 1.f, error));
+    assert(parse_particle_catalog({no_items_library.data(), no_items_library.size()}, catalog, error));
+    assert(catalog.group("campfire_group")->effects.size() == 1);
+    Bytes edited = library;
+    IReader editor_input(library.data(), library.size());
+    assert(editable_particle_library_bytes(editor_input, edited, error) && edited == library);
+    CMemoryWriter compressed;
+    compressed.w_chunk(1, version.data(), version.size());
+    compressed.w_chunk(3 | CFS_CompressMark, effects.data(), effects.size());
+    compressed.w_chunk(4 | CFS_CompressMark, groups.data(), groups.size());
+    IReader compressed_input(compressed.pointer(), compressed.size());
+    assert(editable_particle_library_bytes(compressed_input, edited, error) && edited == library);
+    assert(edit_particle_effect_limit(edited, "campfire", 512, error));
+    assert(parse_particle_catalog({edited.data(), edited.size()}, catalog, error));
+    assert(catalog.effect("campfire")->max_particles == 512);
+    const Bytes before_invalid_edit = edited;
+    assert(!edit_particle_effect_limit(edited, "campfire", 65536, error) && edited == before_invalid_edit);
+    assert(!edit_particle_effect_limit(edited, "missing", 128, error) && edited == before_invalid_edit);
+    assert(edit_particle_effect_limit(edited, "campfire", 64, error) && edited == library);
+    assert(edit_particle_effect_limit(edited, "campfire", 512, error, 2.5f));
+    assert(edited.size() == library.size() + 12);
+    assert(parse_particle_catalog({edited.data(), edited.size()}, catalog, error));
+    assert(catalog.effect("campfire")->time_limit == 2.5f &&
+        catalog.effect("campfire")->max_particles == 512 && catalog.effect("campfire")->texture == "fire");
+    assert(catalog.group("campfire_group")->effects.size() == 1);
+    const Bytes timed = edited;
+    assert(!edit_particle_effect_limit(edited, "campfire", 512, error, -2.f) && edited == timed);
+    assert(edit_particle_effect_limit(edited, "campfire", 512, error, -1.f));
+    assert(parse_particle_catalog({edited.data(), edited.size()}, catalog, error));
+    assert(catalog.effect("campfire")->time_limit == -1.f);
+    assert(edit_particle_effect_limit(edited, "campfire", 512, error, 2.5f) && edited == timed);
+    const ParticleSpriteMaterial smoke{"particles\\blend", "fx\\campfire_smoke"};
+    assert(edit_particle_effect_limit(edited, "campfire", 128, error, 3.f, &smoke));
+    assert(parse_particle_catalog({edited.data(), edited.size()}, catalog, error));
+    const auto* smoke_effect = catalog.effect("campfire");
+    assert(smoke_effect && smoke_effect->shader == smoke.shader && smoke_effect->texture == smoke.texture &&
+        smoke_effect->max_particles == 128 && smoke_effect->time_limit == 3.f);
+    assert(catalog.group("campfire_group")->effects.size() == 1);
+    const ParticleSpriteMaterial fire{"particle", "fire"};
+    assert(edit_particle_effect_limit(edited, "campfire", 512, error, 2.5f, &fire) && edited == timed);
     const auto collision_library = [&](bool include, bool truncated) {
         Bytes def, values, table, lib;
         chunk(def, 1, version); name(values, "collision"); chunk(def, 2, values); values.clear();
