@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 using namespace xray::render::vulkan;
 namespace
@@ -39,7 +40,8 @@ VisualRecord record(unsigned links)
     {
         if (links > 1)
             for (unsigned i = 0; i < links; ++i) put16(vertices, i);
-        for (unsigned i = 0; i < 12; ++i) putfloat(vertices, i == 0 ? float(v) : 0);
+        for (unsigned i = 0; i < 12; ++i)
+            putfloat(vertices, i == 0 ? float(v) : i == 6 ? .6f : i == 10 ? -.8f : 0.f);
         if (links > 1)
             for (unsigned i = 0; i + 1 < links; ++i)
                 putfloat(vertices, links == 2 ? 0.25f : 1.0f / links);
@@ -128,6 +130,7 @@ int main()
         assert(child.skin_weights == links);
         assert(child.vertices.size() == 3 && child.indices.size() == 3);
         assert(child.vertices[2].position[0] == 2 && child.vertices[2].uv[1] == 0.75f);
+        assert(child.vertices[2].tangent[0] == .6f && child.vertices[2].bitangent[1] == -.8f);
         float total = 0;
         for (unsigned i = 0; i < links; ++i) total += child.vertices[0].weights[i];
         assert(std::abs(total - 1) < 0.0001f);
@@ -143,6 +146,42 @@ int main()
         assert(skinned.size() == 3);
         if (links == 2) assert(std::abs(skinned[0].position[0] - 0.25f) < 0.0001f);
         assert(!skin_model_mesh(child, &pose[0][0], 1, skinned, error));
+        // Optional exporter tangent data must not prevent a detector/NPC mesh
+        // from loading. Keep geometry, UVs and skin weights strictly validated.
+        const size_t base = links == 1 ? 0 : links * 2;
+        auto changed = [&](size_t field, float value) {
+            auto copy = record(links);
+            uint32_t bits; std::memcpy(&bits,&value,sizeof(bits));
+            auto& bytes=copy.embedded_children[0].source;
+            const size_t at=16+base+field;
+            for(unsigned i=0;i<4;++i) bytes[at+i]=uint8_t(bits>>(i*8));
+            return copy;
+        };
+        for(auto field : {24u,36u})
+            for(float value : {std::numeric_limits<float>::quiet_NaN(),
+                    std::numeric_limits<float>::infinity(),std::numeric_limits<float>::max()}) {
+                ModelGeometry sanitized;
+                assert(decode_model_geometry(changed(field,value),sanitized,error));
+                const auto& vertex=sanitized.children[0].vertices[0];
+                for(unsigned axis=0;axis<3;++axis)
+                    assert(vertex.tangent[axis]==0 && vertex.bitangent[axis]==0);
+                assert(vertex.uv[0]==.5f && vertex.uv[1]==.75f);
+                assert(skin_model_mesh(sanitized.children[0],&pose[0][0],4,skinned,error));
+            }
+        for(auto field : {0u,12u}) {
+            ModelGeometry rejected;
+            assert(!decode_model_geometry(changed(field,std::numeric_limits<float>::quiet_NaN()),rejected,error));
+            assert(error.find("vertex=0 format=")!=std::string::npos &&
+                error.find("non-finite position/normal")!=std::string::npos);
+        }
+        const size_t uv=48+(links==1?0:(links-1)*4);
+        ModelGeometry rejected;
+        assert(!decode_model_geometry(changed(uv,std::numeric_limits<float>::infinity()),rejected,error));
+        assert(error.find("non-finite texture coordinates")!=std::string::npos);
+        if(links>1) {
+            assert(!decode_model_geometry(changed(48,2.f),rejected,error));
+            assert(error.find("invalid skin weight influence=")!=std::string::npos);
+        }
         visual.embedded_children[0].source.pop_back();
         assert(!decode_model_geometry(visual, geometry, error));
     }
@@ -223,7 +262,7 @@ int main()
     patch.vertices[0].position[0] = 0; patch.vertices[1].position[0] = 1;
     patch.vertices[2].position[1] = 1;
     patch.vertices[0].normal[0] = .6f;
-    for (auto& v : patch.vertices) v.normal[2] = .8f;
+    for (auto& v : patch.vertices) { v.normal[2] = .8f; v.tangent[0]=1; v.bitangent[1]=1; }
     patch.vertices[1].uv[0] = 1; patch.vertices[2].uv[1] = 1;
     patch.vertices[0].bones[0] = 3; patch.vertices[1].bones[0] = 4;
     patch.vertices[2].bones[0] = 5;
@@ -231,6 +270,7 @@ int main()
     ModelGeometry pn = patch, combined = patch;
     assert(tessellate_model(pn, 1, nullptr, 1.f, error));
     assert(tessellate_model(combined, 3, &heights, 1.f, error));
+    assert(pn.vertices[3].tangent[0] == 1 && pn.vertices[3].bitangent[1] == 1);
     assert(pn.indices.size() == 24 && pn.vertices.size() == 12 &&
         select_slide_window(pn.windows, 0.f, pn.indices.size()).offset == 12 &&
         select_slide_window(pn.windows, 0.f, pn.indices.size()).index_count == 12);

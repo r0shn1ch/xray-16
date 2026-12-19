@@ -4,6 +4,8 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
+#include <chrono>
 #include <limits>
 
 namespace xray::render::vulkan
@@ -128,6 +130,7 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     XRAY_LOAD_DEVICE(cmd_clear_attachments, "vkCmdClearAttachments");
     XRAY_LOAD_DEVICE(cmd_copy_image_to_buffer, "vkCmdCopyImageToBuffer");
     XRAY_LOAD_DEVICE(cmd_copy_image, "vkCmdCopyImage");
+    XRAY_LOAD_DEVICE(cmd_blit_image, "vkCmdBlitImage");
     XRAY_LOAD_DEVICE(cmd_pipeline_barrier, "vkCmdPipelineBarrier");
     XRAY_LOAD_DEVICE(end_command_buffer, "vkEndCommandBuffer");
     XRAY_LOAD_DEVICE(create_semaphore, "vkCreateSemaphore");
@@ -313,6 +316,7 @@ bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device,
 bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceKHR surface,
     VkExtent2D requested_extent, std::string& error)
 {
+    m_physical_device = physical_device;
     VkSurfaceCapabilitiesKHR capabilities{};
     if (m_vk.get_surface_capabilities(physical_device, surface, &capabilities) != VK_SUCCESS)
     {
@@ -636,6 +640,13 @@ bool FrameContext::create_render_targets(std::string& error)
 
 bool FrameContext::create_postprocess_targets(std::string& error)
 {
+    VkFormatProperties format_properties{};
+    m_vk.get_format_properties(m_physical_device, m_format, &format_properties);
+    const auto required = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    m_post_mip_levels = m_vk.cmd_blit_image &&
+        (format_properties.optimalTilingFeatures & required) == required ?
+        1u + uint32_t(std::floor(std::log2(std::max(m_extent.width, m_extent.height)))) : 1u;
     VkAttachmentDescription color{};
     color.format = m_format;
     color.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -680,10 +691,12 @@ bool FrameContext::create_postprocess_targets(std::string& error)
         info.imageType = VK_IMAGE_TYPE_2D;
         info.format = m_format;
         info.extent = {m_extent.width, m_extent.height, 1};
-        info.mipLevels = info.arrayLayers = 1;
+        info.mipLevels = m_post_mip_levels;
+        info.arrayLayers = 1;
         info.samples = VK_SAMPLE_COUNT_1_BIT;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
-        info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+            (m_post_mip_levels > 1 ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VkImage image = VK_NULL_HANDLE;
         if (m_vk.create_image(m_device, &info, nullptr, &image) != VK_SUCCESS)
@@ -727,7 +740,8 @@ bool FrameContext::create_postprocess_targets(std::string& error)
         view.viewType = VK_IMAGE_VIEW_TYPE_2D;
         view.format = m_format;
         view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        view.subresourceRange.levelCount = view.subresourceRange.layerCount = 1;
+        view.subresourceRange.levelCount = m_post_mip_levels;
+        view.subresourceRange.layerCount = 1;
         VkImageView source = VK_NULL_HANDLE;
         if (m_vk.create_image_view(m_device, &view, nullptr, &source) != VK_SUCCESS)
         {
@@ -916,8 +930,15 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     FramePrepassRecorder prepass, void* prepass_data, bool clear_target,
     FrameRecorder compositor, void* compositor_data,
     FrameInterpassRecorder interpass, void* interpass_data,
-    FrameRecorder overlay, void* overlay_data)
+    FrameRecorder overlay, void* overlay_data,
+    FrameInterpassRecorder final_capture, void* final_capture_data,
+    FrameRecorder final_overlay, void* final_overlay_data)
 {
+    using Clock = std::chrono::steady_clock;
+    const auto milliseconds = [](Clock::time_point begin) {
+        return std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+    };
+    m_cpu_timing = {};
     status = FrameStatus::Presented;
     if (!m_device || !m_swapchain)
     {
@@ -929,10 +950,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         error = "Vulkan swapchain has no attached scene depth";
         return false;
     }
+    if ((final_capture || final_overlay) && (!m_overlay_pass || !final_capture || !final_overlay))
+    { error = "UI distortion requires capture and overlay recorders"; return false; }
     if ((interpass || overlay) && (!m_overlay_pass || !interpass || !overlay))
     { error = "water overlay pass requires capture and overlay recorders"; return false; }
 
     crash_stage("vulkan frame: wait fence");
+    const auto fence_begin = Clock::now();
     VkFence frame_fence = m_frame_fences[m_current_frame];
     const VkResult fence_wait = m_vk.wait_for_fences(m_device, 1, &frame_fence, VK_TRUE, UINT64_MAX);
     if (fence_wait != VK_SUCCESS)
@@ -941,6 +965,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         error = "could not wait for Vulkan frame fence";
         return false;
     }
+    m_cpu_timing.fence_ms = milliseconds(fence_begin);
     if (m_timestamp_pool && m_timestamp_submitted[m_current_frame])
     {
         uint64_t ticks[2]{};
@@ -956,9 +981,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     }
 
     crash_stage("vulkan frame: acquire image");
+    const auto acquire_begin = Clock::now();
     uint32_t image_index = 0;
     const VkResult acquire = m_vk.acquire_next_image(m_device, m_swapchain, UINT64_MAX,
         m_image_available[m_current_frame], VK_NULL_HANDLE, &image_index);
+    m_cpu_timing.acquire_ms = milliseconds(acquire_begin);
     if (acquire == VK_ERROR_OUT_OF_DATE_KHR)
     {
         status = FrameStatus::RecreateRequired;
@@ -982,6 +1009,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         return false;
     }
 
+    const auto image_fence_begin = Clock::now();
     VkFence image_fence = m_image_fences[image_index];
     if (image_fence && image_fence != frame_fence)
     {
@@ -994,6 +1022,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             return false;
         }
     }
+    m_cpu_timing.fence_ms += milliseconds(image_fence_begin);
+    const auto record_begin = Clock::now();
     crash_stage("vulkan frame: begin command buffer");
     VkCommandBuffer command = m_commands[image_index];
     const VkResult reset_command = m_vk.reset_command_buffer(command, 0);
@@ -1066,6 +1096,16 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         overlay(overlay_frame, overlay_data);
         m_vk.cmd_end_render_pass(command);
     }
+    if (final_capture)
+    {
+        final_capture(command, m_images[image_index], image_index, final_capture_data);
+        render_info.renderPass = m_overlay_pass;
+        m_vk.cmd_begin_render_pass(command, &render_info, VK_SUBPASS_CONTENTS_INLINE);
+        const FrameRecordingContext final_frame{command, m_overlay_pass,
+            m_framebuffers[image_index], m_extent, image_index, m_current_frame};
+        final_overlay(final_frame, final_overlay_data);
+        m_vk.cmd_end_render_pass(command);
+    }
     if (m_postprocess)
     {
         crash_stage("vulkan frame: record postprocess");
@@ -1091,12 +1131,54 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         region.extent = {m_extent.width, m_extent.height, 1};
         m_vk.cmd_copy_image(command, m_images[image_index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             m_post_images[image_index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        to_copy.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        to_copy.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        to_copy.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        to_copy.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        m_vk.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &to_copy);
+        uint32_t width = m_extent.width, height = m_extent.height;
+        for (uint32_t mip = 1; mip < m_post_mip_levels; ++mip)
+        {
+            VkImageMemoryBarrier barriers[2]{};
+            for (auto& barrier : barriers)
+            {
+                barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                barrier.image = m_post_images[image_index];
+                barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                barrier.subresourceRange.levelCount = barrier.subresourceRange.layerCount = 1;
+            }
+            barriers[0].subresourceRange.baseMipLevel = mip - 1;
+            barriers[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barriers[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            barriers[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barriers[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barriers[1].subresourceRange.baseMipLevel = mip;
+            barriers[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barriers[1].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            barriers[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            m_vk.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
+            const uint32_t next_width = std::max(1u, width / 2), next_height = std::max(1u, height / 2);
+            VkImageBlit blit{};
+            blit.srcSubresource.aspectMask = blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            blit.srcSubresource.mipLevel = mip - 1;
+            blit.dstSubresource.mipLevel = mip;
+            blit.srcSubresource.layerCount = blit.dstSubresource.layerCount = 1;
+            blit.srcOffsets[1] = {int32_t(width), int32_t(height), 1};
+            blit.dstOffsets[1] = {int32_t(next_width), int32_t(next_height), 1};
+            m_vk.cmd_blit_image(command, m_post_images[image_index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                m_post_images[image_index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+            width = next_width;
+            height = next_height;
+        }
+        for (uint32_t mip = 0; mip < m_post_mip_levels; ++mip)
+        {
+            to_copy.subresourceRange.baseMipLevel = mip;
+            to_copy.srcAccessMask = mip + 1 == m_post_mip_levels ? VK_ACCESS_TRANSFER_WRITE_BIT :
+                VK_ACCESS_TRANSFER_READ_BIT;
+            to_copy.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            to_copy.oldLayout = mip + 1 == m_post_mip_levels ?
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            to_copy.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            m_vk.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &to_copy);
+        }
         VkRenderPassBeginInfo composite{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         composite.renderPass = m_composite_pass;
         composite.framebuffer = m_composite_framebuffers[image_index];
@@ -1135,6 +1217,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         error = "vkEndCommandBuffer failed";
         return false;
     }
+    m_cpu_timing.record_ms = milliseconds(record_begin);
     const VkResult reset_fence = m_vk.reset_fences(m_device, 1, &frame_fence);
     if (reset_fence != VK_SUCCESS)
     {
@@ -1154,7 +1237,9 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = &m_render_finished[image_index];
     crash_stage("vulkan frame: queue submit");
+    const auto submit_begin = Clock::now();
     const VkResult submit_result = m_vk.queue_submit(m_queue, 1, &submit, frame_fence);
+    m_cpu_timing.submit_ms = milliseconds(submit_begin);
     if (submit_result != VK_SUCCESS)
     {
         m_device_lost = submit_result == VK_ERROR_DEVICE_LOST;
@@ -1172,7 +1257,9 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     present.pSwapchains = &m_swapchain;
     present.pImageIndices = &image_index;
     crash_stage("vulkan frame: queue present");
+    const auto present_begin = Clock::now();
     const VkResult result = m_vk.queue_present(m_queue, &present);
+    m_cpu_timing.present_ms = milliseconds(present_begin);
     crash_stage("vulkan frame: presented");
     m_current_frame = (m_current_frame + 1) % FramesInFlight;
     if (mark_surface_lost(result, m_surface_lost, status))

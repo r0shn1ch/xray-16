@@ -41,6 +41,7 @@ class GameShaderVariantsTest(unittest.TestCase):
             "vk/object_opaque.vs.spv", "vk/object_opaque.ps.spv",
             "vk/level_cutout.ps.spv", "vk/object_cutout.ps.spv",
             "vk/object_blended.ps.spv", "vk/skinned_blended.ps.spv",
+            "vk/object_priority_opaque.ps.spv", "vk/skinned_priority_opaque.ps.spv",
             "vk/hud_blended.ps.spv", "vk/object_double_sided.ps.spv",
             *{f"vk/skinned_{n}.vs.spv" for n in range(1, 5)},
             "vk/hud_skinned_1.vs.spv", "vk/hud_skinned_2.vs.spv",
@@ -71,7 +72,10 @@ class GameShaderVariantsTest(unittest.TestCase):
                             "alpha_add" in name or
                             "environment.ps" in name and name.startswith(("vk/object_", "vk/skinned_")) or
                             name in ("vk/wallmark_multiply_2x.ps.spv", "vk/level_fog.ps.spv",
-                                     "vk/level_priority_opaque.ps.spv")):
+                                     "vk/level_priority_opaque.ps.spv",
+                                     "vk/level_priority_lightmap.ps.spv",
+                                     "vk/object_priority_opaque.ps.spv",
+                                     "vk/skinned_priority_opaque.ps.spv")):
                         # The forward pass has one color attachment.
                         self.assertEqual(output_locations, {0})
                     else:
@@ -109,15 +113,40 @@ class GameShaderVariantsTest(unittest.TestCase):
             self.assertIn(64, offsets)
 
     def test_forward_transparent_layouts(self):
-        for name, expected_set in (("object_blended", 1), ("skinned_blended", 2)):
+        for name, expected_set in (("object_blended", 1), ("skinned_blended", 2),
+                ("object_priority_opaque", 1), ("skinned_priority_opaque", 2),
+                ("level_detail_blended", 1), ("level_environment_blended", 1)):
             code = list(instructions(SHADERS / f"vk/{name}.ps.spv"))
             sets = {args[2] for op, args in code if op == 71 and len(args) >= 3 and args[1] == 34}
             self.assertIn(expected_set, sets)
             offsets = {args[3] for op, args in code if op == 72 and len(args) >= 4 and args[2] == 35}
-            self.assertTrue({0, 64, 80, 96, 112} <= offsets)
+            self.assertTrue({0, 64, 80, 96, 112, 128, 144, 160, 176} <= offsets)
+            decorations = {(args[0], args[1]): args[2] for op, args in code
+                           if op == 71 and len(args) >= 3}
+            weather_bindings = {binding for (identifier, kind), binding in decorations.items()
+                                if kind == 33 and decorations.get((identifier, 34)) == expected_set + 1}
+            self.assertTrue({4, 5} <= weather_bindings)
         hud = list(instructions(SHADERS / "vk/hud_blended.ps.spv"))
         self.assertFalse(any(op == 71 and len(args) >= 3 and args[1] == 34 and args[2] != 0
                              for op, args in hud))
+
+    def test_model_hemi_cube_survives_vertex_to_fragment_contract(self):
+        for vertex_name, fragment_name in (("object_blended.vs.spv", "object_blended.ps.spv"),
+                                           ("skinned_4.vs.spv", "skinned_blended.ps.spv")):
+            vertex = list(instructions(SHADERS / "vk" / vertex_name))
+            fragment = list(instructions(SHADERS / "vk" / fragment_name))
+            for code in (vertex, fragment):
+                locations = {args[2] for op, args in code
+                             if op == 71 and len(args) >= 3 and args[1] == 30}
+                self.assertIn(5, locations)
+            offsets = {args[3] for op, args in vertex
+                       if op == 72 and len(args) >= 4 and args[2] == 35}
+            if vertex_name.startswith("skinned"):
+                self.assertEqual(offsets, {0})  # model/hemi data live in the pose SSBO
+                self.assertIn(68, {op for op, _ in vertex})  # OpArrayLength finds the trailer
+            else:
+                self.assertIn(128, offsets)
+                self.assertIn(240, offsets)  # quaternion cannot overlap fragment parameters
 
     def test_opaque_model_environment_uses_cube_and_surface_attachment(self):
         for name in ("object_environment_opaque", "skinned_environment_opaque"):

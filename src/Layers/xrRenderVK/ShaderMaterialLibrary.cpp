@@ -200,7 +200,7 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
         (cls == "MODEL   " && blend && !model_cutout))
         mode = SurfaceMode::Transparent;
     else if ((cls == "PARTICLE" && blending == 0) || cls == "LM_AREF " || cls == "V_AREF  " || cls == "D_TREE  " ||
-        (cls == "D_STILL " && blend) || model_cutout)
+        cls == "D_STILL " || model_cutout)
         mode = SurfaceMode::AlphaTest;
     else
         mode = SurfaceMode::Opaque;
@@ -591,8 +591,11 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
           material.priority <= 3 &&
           (material.mode == SurfaceMode::Transparent ||
            material.class_name == "V       " && material.mode == SurfaceMode::Opaque)) &&
-        !(particle_pipeline && material.class_name == "PARTICLE" &&
-          material.priority >= 2 && material.priority <= 3))
+        !(model_pipeline && material.class_name != "PARTICLE" &&
+          material.priority >= 2 && material.priority <= 3 &&
+          (material.mode == SurfaceMode::Opaque || material.mode == SurfaceMode::Transparent)) &&
+        !(particle_pipeline && material.priority >= 2 && material.priority <= 3 &&
+          (material.class_name == "PARTICLE" || material.class_name == "S_SET   ")))
     {
         error = "unsupported General / Priority=" + std::to_string(material.priority) +
             " in " + context + " for this render consumer";

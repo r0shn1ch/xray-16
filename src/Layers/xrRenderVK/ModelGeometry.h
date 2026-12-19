@@ -16,12 +16,17 @@ struct ModelVertex
     float uv[2]{};
     uint16_t bones[4]{};
     float weights[4]{1, 0, 0, 0};
+    // Authored OGF basis: UV derivatives cannot reproduce smoothed/mirrored
+    // tangent frames at character seams.
+    float tangent[3]{};
+    float bitangent[3]{};
 };
 
 struct ModelGeometry
 {
     uint8_t type{};
     uint8_t skin_weights{};
+    bool depth_only{};
     std::string shader, texture;
     SurfaceMode mode{SurfaceMode::Opaque};
     std::vector<ModelVertex> vertices;

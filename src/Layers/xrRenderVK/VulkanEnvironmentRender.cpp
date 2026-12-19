@@ -6,6 +6,7 @@
 #include "xrEngine/device.h"
 #include "FogParameters.h"
 
+#include <cmath>
 #include <cstring>
 
 // The Vulkan backend has no legacy particle renderer. The game-facing
@@ -156,7 +157,10 @@ void VulkanEnvironmentRender::lerp(CEnvDescriptorMixer& current,
     const auto* first = static_cast<const VulkanEnvDescriptorRender*>(a);
     const auto* second = static_cast<const VulkanEnvDescriptorRender*>(b);
     if (weather_set_ && (!first || !second || sky_a_ != first->sky() ||
-        sky_b_ != second->sky() || clouds_a_ != first->clouds() ||
+        sky_b_ != second->sky() ||
+        environment_a_ != first->sky_environment() ||
+        environment_b_ != second->sky_environment() ||
+        clouds_a_ != first->clouds() ||
         clouds_b_ != second->clouds()))
     {
         R_ASSERT2(device_.wait_idle(), "weather texture change requires idle GPU frames");
@@ -164,6 +168,8 @@ void VulkanEnvironmentRender::lerp(CEnvDescriptorMixer& current,
     }
     if (sky_a_ != (first ? first->sky() : VK_NULL_HANDLE) ||
         sky_b_ != (second ? second->sky() : VK_NULL_HANDLE) ||
+        environment_a_ != (first ? first->sky_environment() : VK_NULL_HANDLE) ||
+        environment_b_ != (second ? second->sky_environment() : VK_NULL_HANDLE) ||
         clouds_a_ != (first ? first->clouds() : VK_NULL_HANDLE) ||
         clouds_b_ != (second ? second->clouds() : VK_NULL_HANDLE))
         weather_error_reported_ = false;
@@ -181,7 +187,11 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
     if (!weather_set_)
     {
         std::string error;
+        // Some weather packs omit the separate environment cube. The sky
+        // cube has the same Vulkan image type and remains a valid fallback.
         if (!device_.deferred().weather_set(sky_a_, sky_b_, clouds_a_, clouds_b_,
+                environment_a_ ? environment_a_ : sky_a_,
+                environment_b_ ? environment_b_ : sky_b_,
                 device_.textures().sampler(), weather_set_, error))
         {
             // Some weather presets omit textures. Retain the ordinary deferred
@@ -193,6 +203,9 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
             weather_error_reported_ = true;
             return;
         }
+        Msg("[renderer-vulkan] lighting.environment cube-a=%d cube-b=%d sky-fallback-a=%d sky-fallback-b=%d",
+            environment_a_ != VK_NULL_HANDLE, environment_b_ != VK_NULL_HANDLE,
+            environment_a_ == VK_NULL_HANDLE, environment_b_ == VK_NULL_HANDLE);
     }
     Fmatrix inverse;
     // The full view-projection contains perspective; Fmatrix::invert only
@@ -231,10 +244,17 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
     lighting_.clouds_color[1] = current.clouds_color.y;
     lighting_.clouds_color[2] = current.clouds_color.z;
     lighting_.clouds_color[3] = current.clouds_color.w;
+    // The legacy cloud vertex shader scrolls two planar XZ projections over
+    // the hemisphere. Pack rotation and elapsed seconds into the unused
+    // weather grade component; the push constant is already 128 bytes.
+    const float cloud_time = std::fmod(std::max(0.f, Device.fTimeGlobal), 256.f);
+    const float cloud_rotation = std::fmod(current.clouds_rotation, PI_MUL_2) +
+        (current.clouds_rotation < 0.f ? PI_MUL_2 : 0.f);
+    lighting_.light.grade[3] = pack_fog_pair(cloud_time, cloud_rotation);
     if (Device.dwFrame % 300 == 0)
-        Msg("[renderer-vulkan] weather.frame frame=%u sky=(%.3f,%.3f,%.3f) cloud-alpha=%.3f ambient=%.3f sky-a=%d sky-b=%d",
+        Msg("[renderer-vulkan] weather.frame frame=%u sky=(%.3f,%.3f,%.3f) cloud-alpha=%.3f cloud-planar=1 cloud-angle=%.3f ambient=%.3f sky-a=%d sky-b=%d",
             Device.dwFrame, lighting_.sky_color[0], lighting_.sky_color[1],
-            lighting_.sky_color[2], current.clouds_color.w,
+            lighting_.sky_color[2], current.clouds_color.w, cloud_rotation,
             lighting_.light.direction_ambient[3], sky_a_ != VK_NULL_HANDLE,
             sky_b_ != VK_NULL_HANDLE);
     device_.queue_weather(weather_set_, lighting_, fog_color, current.fog_near, current.fog_far);

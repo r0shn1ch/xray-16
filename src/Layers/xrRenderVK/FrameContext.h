@@ -43,6 +43,7 @@ struct FrameDispatch
     PFN_vkCmdClearAttachments cmd_clear_attachments{};
     PFN_vkCmdCopyImageToBuffer cmd_copy_image_to_buffer{};
     PFN_vkCmdCopyImage cmd_copy_image{};
+    PFN_vkCmdBlitImage cmd_blit_image{};
     PFN_vkCmdPipelineBarrier cmd_pipeline_barrier{};
     PFN_vkEndCommandBuffer end_command_buffer{};
     PFN_vkCreateSemaphore create_semaphore{};
@@ -121,9 +122,16 @@ public:
         bool clear_target = false, FrameRecorder compositor = nullptr,
         void* compositor_data = nullptr,
         FrameInterpassRecorder interpass = nullptr, void* interpass_data = nullptr,
-        FrameRecorder overlay = nullptr, void* overlay_data = nullptr);
+        FrameRecorder overlay = nullptr, void* overlay_data = nullptr,
+        FrameInterpassRecorder final_capture = nullptr, void* final_capture_data = nullptr,
+        FrameRecorder final_overlay = nullptr, void* final_overlay_data = nullptr);
     void destroy();
 
+    struct CpuTiming
+    {
+        double fence_ms{}, acquire_ms{}, record_ms{}, submit_ms{}, present_ms{};
+    };
+    const CpuTiming& cpu_timing() const { return m_cpu_timing; }
     VkExtent2D extent() const { return m_extent; }
     VkFormat format() const { return m_format; }
     VkRenderPass render_pass() const { return m_render_pass; }
@@ -152,6 +160,7 @@ private:
     void destroy_swapchain_resources();
 
     VkDevice m_device = VK_NULL_HANDLE;
+    VkPhysicalDevice m_physical_device = VK_NULL_HANDLE;
     VkQueue m_queue = VK_NULL_HANDLE;
     uint32_t m_queue_family = UINT32_MAX;
     FrameDispatch m_vk{};
@@ -164,6 +173,7 @@ private:
     uint32_t m_timestamp_valid_bits{};
     std::array<bool, FramesInFlight> m_timestamp_submitted{};
     std::optional<double> m_last_gpu_ms;
+    CpuTiming m_cpu_timing{};
     VkExtent2D m_extent{};
     VkFormat m_format = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR m_color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -181,6 +191,7 @@ private:
     std::vector<VkFramebuffer> m_framebuffers;
     VkRenderPass m_composite_pass = VK_NULL_HANDLE;
     std::vector<VkImage> m_post_images;
+    uint32_t m_post_mip_levels{1};
     std::vector<VkDeviceMemory> m_post_memories;
     std::vector<VkImageView> m_post_views;
     std::vector<VkFramebuffer> m_composite_framebuffers;

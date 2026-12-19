@@ -49,7 +49,22 @@ if (XRAY_BUILD_VULKAN_TESTS)
 
     xray_add_vulkan_state_test(vulkan_device_resource_state_test tests/vulkan_device_resource_state.cpp)
     xray_add_vulkan_state_test(vulkan_frame_phase_test tests/vulkan_frame_phase.cpp)
+    xray_add_vulkan_state_test(vulkan_render_regressions_test tests/vulkan_render_regressions.cpp)
+    xray_add_vulkan_state_test(vulkan_texture_upload_test tests/vulkan_texture_upload.cpp)
+    target_sources(vulkan_texture_upload_test PRIVATE "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/TextureUpload.cpp"
+        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ImageStateTracker.cpp")
+    target_include_directories(vulkan_texture_upload_test PRIVATE "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+    xray_add_vulkan_state_test(vulkan_dds_test tests/vulkan_dds.cpp)
+    target_sources(vulkan_dds_test PRIVATE "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/DdsTexture.cpp")
+    target_include_directories(vulkan_dds_test PRIVATE "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
+        "${XRAY_SOURCE_DIR}/Externals/gli" "${XRAY_SOURCE_DIR}/Externals/gli/external")
+    xray_add_vulkan_state_test(vulkan_geometry_command_cache_test tests/vulkan_geometry_command_cache.cpp)
+    target_include_directories(vulkan_geometry_command_cache_test PRIVATE
+        "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
     xray_add_vulkan_state_test(vulkan_camera_state_test tests/vulkan_camera_state.cpp)
+    xray_add_vulkan_state_test(vulkan_game_lighting_test tests/vulkan_game_lighting.cpp)
+    target_sources(vulkan_game_lighting_test PRIVATE
+        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/VulkanGameLightingMath.cpp")
     xray_add_vulkan_state_test(vulkan_slide_windows_test tests/vulkan_slide_windows.cpp)
     xray_add_vulkan_state_test(vulkan_skeleton_bones_test tests/vulkan_skeleton_bones.cpp)
     xray_add_vulkan_state_test(vulkan_skeleton_motions_test tests/vulkan_skeleton_motions.cpp)
@@ -99,14 +114,14 @@ if (XRAY_BUILD_VULKAN_TESTS)
 
     add_executable(vulkan_deferred_pass_test
         "${XRAY_SOURCE_DIR}/tests/vulkan_deferred_pass.cpp"
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/DeferredPass.cpp"
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/GameShaderResources.cpp"
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ShaderModule.cpp"
     )
     target_include_directories(vulkan_deferred_pass_test PRIVATE
         "${XRAY_SOURCE_DIR}"
+        "${XRAY_SOURCE_DIR}/src"
         "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
     )
+    target_link_libraries(vulkan_deferred_pass_test PRIVATE
+        xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
     target_compile_definitions(vulkan_deferred_pass_test PRIVATE DEBUG)
     target_compile_options(vulkan_deferred_pass_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
@@ -117,8 +132,17 @@ if (XRAY_BUILD_VULKAN_TESTS)
     # channels from a headless Vulkan device (Mesa Lavapipe is sufficient).
     find_package(Vulkan QUIET)
     if (Vulkan_FOUND AND NOT ANDROID)
+        add_executable(vulkan_local_shadow_gpu_test
+            "${XRAY_SOURCE_DIR}/tests/vulkan_local_shadow_gpu.cpp"
+            "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/LocalShadowTargets.cpp"
+            "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BufferResource.cpp")
+        target_include_directories(vulkan_local_shadow_gpu_test PRIVATE "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+        target_link_libraries(vulkan_local_shadow_gpu_test PRIVATE Vulkan::Vulkan)
+        target_compile_options(vulkan_local_shadow_gpu_test PRIVATE -UNDEBUG)
+        add_test(NAME vulkan_local_shadow_gpu COMMAND vulkan_local_shadow_gpu_test)
         add_executable(vulkan_surface_channels_test
-            "${XRAY_SOURCE_DIR}/tests/vulkan_surface_channels.cpp")
+            "${XRAY_SOURCE_DIR}/tests/vulkan_surface_channels.cpp"
+            "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/VulkanGameLightingMath.cpp")
         target_include_directories(vulkan_surface_channels_test PRIVATE
             "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
         target_link_libraries(vulkan_surface_channels_test PRIVATE Vulkan::Vulkan)
@@ -233,8 +257,9 @@ if (XRAY_BUILD_VULKAN_TESTS)
 
     add_executable(vulkan_gbuffer_targets_test
         "${XRAY_SOURCE_DIR}/tests/vulkan_gbuffer_targets.cpp"
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/GBufferTargets.cpp"
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/DeferredPass.cpp")
+    )
+    target_link_libraries(vulkan_gbuffer_targets_test PRIVATE
+        xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
     target_include_directories(vulkan_gbuffer_targets_test PRIVATE
         "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
     target_compile_options(vulkan_gbuffer_targets_test PRIVATE
@@ -243,8 +268,9 @@ if (XRAY_BUILD_VULKAN_TESTS)
     add_test(NAME vulkan_gbuffer_targets COMMAND vulkan_gbuffer_targets_test)
 
     add_executable(vulkan_water_local_pipeline_test
-        "${XRAY_SOURCE_DIR}/tests/vulkan_water_local_pipeline.cpp"
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/DeferredPass.cpp")
+        "${XRAY_SOURCE_DIR}/tests/vulkan_water_local_pipeline.cpp")
+    target_link_libraries(vulkan_water_local_pipeline_test PRIVATE
+        xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
     target_include_directories(vulkan_water_local_pipeline_test PRIVATE
         "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
     target_compile_options(vulkan_water_local_pipeline_test PRIVATE

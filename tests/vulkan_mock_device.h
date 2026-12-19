@@ -17,6 +17,7 @@ template <class T> T handle(uintptr_t n)
 }
 uintptr_t next_handle = 100;
 uint32_t draws{}, total_indices{}, buffers_destroyed{}, images_destroyed{}, submits{}, descriptor_frees{};
+int32_t last_vertex_base{};
 std::unordered_map<VkBuffer, VkDeviceSize> buffers;
 std::unordered_map<VkDeviceMemory, std::vector<uint8_t>> allocations;
 std::vector<VkDescriptorSet> bound_textures;
@@ -24,6 +25,8 @@ std::unordered_map<VkImage, VkDeviceSize> images;
 std::unordered_map<VkDescriptorSet, unsigned> refs;
 std::unordered_map<VkSampler, VkSamplerAddressMode> sampler_address;
 std::unordered_map<VkDescriptorSet, VkSampler> sampled_by;
+std::unordered_map<VkDescriptorSet,std::unordered_map<uint32_t,VkSampler>> sampled_bindings;
+std::unordered_map<VkSampler,float> sampler_max_lod;
 
 VkResult VKAPI_PTR create_buffer(VkDevice, const VkBufferCreateInfo *info, const VkAllocationCallbacks *, VkBuffer *out)
 {
@@ -104,10 +107,11 @@ void VKAPI_PTR push(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint3
 {
     assert(size && data);
 }
-void VKAPI_PTR draw(VkCommandBuffer, uint32_t count, uint32_t instances, uint32_t, int32_t, uint32_t)
+void VKAPI_PTR draw(VkCommandBuffer, uint32_t count, uint32_t instances, uint32_t, int32_t vertex_base, uint32_t)
 {
     assert(instances == 1 && count % 3 == 0);
     ++draws;
+    last_vertex_base=vertex_base;
     total_indices += count;
 }
 VkResult VKAPI_PTR descriptor_layout(VkDevice, const VkDescriptorSetLayoutCreateInfo *, const VkAllocationCallbacks *, VkDescriptorSetLayout *out)
@@ -139,8 +143,10 @@ VkResult VKAPI_PTR free_descriptor(VkDevice, VkDescriptorPool, uint32_t, const V
 void VKAPI_PTR update(VkDevice, uint32_t count, const VkWriteDescriptorSet *writes, uint32_t, const VkCopyDescriptorSet *)
 {
     for (uint32_t i = 0; i < count; ++i)
-        if (writes[i].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && writes[i].pImageInfo)
+        if (writes[i].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && writes[i].pImageInfo) {
             sampled_by[writes[i].dstSet] = writes[i].pImageInfo->sampler;
+            sampled_bindings[writes[i].dstSet][writes[i].dstBinding] = writes[i].pImageInfo->sampler;
+        }
 }
 void VKAPI_PTR bind_descriptor(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout, uint32_t, uint32_t count, const VkDescriptorSet *set, uint32_t,
                                const uint32_t *)
@@ -238,11 +244,13 @@ VkResult VKAPI_PTR sampler(VkDevice, const VkSamplerCreateInfo *info, const VkAl
 {
     *out = handle<VkSampler>(next_handle++);
     sampler_address[*out] = info->addressModeU;
+    sampler_max_lod[*out] = info->maxLod;
     return VK_SUCCESS;
 }
 void VKAPI_PTR destroy_sampler(VkDevice, VkSampler value, const VkAllocationCallbacks *)
 {
     sampler_address.erase(value);
+    sampler_max_lod.erase(value);
 }
 void VKAPI_PTR draw_plain(VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t)
 {

@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "ParticleVisual.h"
+#include "ParticleSprite.h"
 #include "LevelPassGraph.h"
 
 #include "xrParticles/psystem.h"
@@ -105,9 +106,15 @@ bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMem
     }
     priority_ = definition.priority;
     matrices_ = definition.matrices;
-    screen_set_ = definition.class_name == "S_SET   ";
+    screen_set_ = particle_uses_screen_program(def_->shader, definition.class_name);
+    // This game's Lua special pass overrides its serialized S_SET additive
+    // state (gl/particles_xdistort.s). Keep its offset map out of color ADD.
+    distortion_ = def_->shader == "particles\\xdistort";
+    if (distortion_)
+        Msg("[renderer-vulkan] particle.distortion definition='%s' route=scene-refraction", def_->name.c_str());
     for (bool hud : {false, true})
     {
+        if (distortion_) break;
         RenderPassGraph graph;
         const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
         if (!build_render_pass_graph({RenderConsumer::Particle,
@@ -270,25 +277,55 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
         const auto& p = particles[i];
         Fvector center;
         transform_.transform_tiny(center, p.pos);
-        const float sx = p.size.x * .5f, sy = p.size.y * .5f;
+        float sx = p.size.x * .5f, sy = p.size.y * .5f;
+        Fvector sprite_right=right,sprite_up=up;
+        const Fvector velocity{p.vel.x,p.vel.y,p.vel.z};
+        const float speed=velocity.magnitude();
+        if(def_->flags & (1u<<18))
+        { sx+=speed*def_->velocity_scale[0];sy+=speed*def_->velocity_scale[1]; }
+        if(def_->flags & (1u<<15))
+        {
+            if(speed<EPS_S && (def_->flags & (1u<<20)))
+            {
+                Fmatrix basis;basis.setXYZ(def_->align_rotation[0],def_->align_rotation[1],def_->align_rotation[2]);
+                basis.mulA_43(transform_);sprite_right=basis.i;sprite_up=basis.k;
+            }
+            else if(speed>=EPS_S && (def_->flags & (1u<<21)))
+            {
+                Fmatrix basis;basis.identity();basis.k.div(velocity,speed);basis.j.set(0,1,0);
+                if(std::abs(basis.j.dotproduct(basis.k))>.99f) basis.j.set(0,0,1);
+                basis.i.crossproduct(basis.j,basis.k).normalize_safe();
+                basis.j.crossproduct(basis.k,basis.i).normalize_safe();
+                basis.mulA_43(transform_);sprite_right=basis.i;sprite_up=basis.j;
+            }
+            else
+            {
+                Fvector direction,camera_direction;
+                if(speed>=EPS_S) direction.div(velocity,speed);
+                else direction.setHP(-def_->align_rotation[1],-def_->align_rotation[0]);
+                transform_.transform_dir(direction);camera_direction.crossproduct(right,up);
+                const auto basis=particle_path_basis({direction.x,direction.y,direction.z},
+                    {camera_direction.x,camera_direction.y,camera_direction.z});
+                sprite_right.set(basis.right[0],basis.right[1],basis.right[2]);
+                sprite_up.set(basis.up[0],basis.up[1],basis.up[2]);
+            }
+        }
         const u32 sprite_frame = p.frame / 255u % def_->frame_count;
         const float u0 = (sprite_frame % def_->frame_columns) * def_->frame_size[0];
         const float v0 = (sprite_frame / def_->frame_columns) * def_->frame_size[1];
         const float du = def_->frame_size[0], dv = def_->frame_size[1];
-        const float sine = std::sin(p.rot.x), cosine = std::cos(p.rot.x);
+
         for (u32 corner = 0; corner < 4; ++corner)
         {
-            const float x = (corner == 0 || corner == 3) ? -sx : sx;
-            const float y = corner < 2 ? -sy : sy;
+            const auto sprite = particle_sprite_corner(corner, sx, sy, p.rot.x);
             auto& v = vertices[i * 4 + corner];
-            const float rotated_x = cosine * x - sine * y;
-            const float rotated_y = sine * x + cosine * y;
-            v.position[0] = center.x + right.x * rotated_x + up.x * rotated_y;
-            v.position[1] = center.y + right.y * rotated_x + up.y * rotated_y;
-            v.position[2] = center.z + right.z * rotated_x + up.z * rotated_y;
+            const float rotated_x = sprite.right, rotated_y = sprite.up;
+            v.position[0] = center.x + sprite_right.x * rotated_x + sprite_up.x * rotated_y;
+            v.position[1] = center.y + sprite_right.y * rotated_x + sprite_up.y * rotated_y;
+            v.position[2] = center.z + sprite_right.z * rotated_x + sprite_up.z * rotated_y;
             v.normal[0] = 0.f; v.normal[1] = 1.f; v.normal[2] = 0.f;
-            v.uv[0] = u0 + (corner == 0 || corner == 3 ? 0.f : du);
-            v.uv[1] = v0 + (corner < 2 ? 0.f : dv);
+            v.uv[0] = u0 + sprite.u * du;
+            v.uv[1] = v0 + sprite.v * dv;
             // FVF::LIT sends the simulation's ARGB tint to the particle
             // shader. Ignoring it turns a translucent muzzle sprite into a
             // large opaque patch and loses its animated fade-out.
@@ -303,6 +340,9 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
     }
     if (!buffers.vertices.write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error) ||
         !buffers.indices.write(0, indices.data(), indices.size() * sizeof(uint32_t), error)) return false;
+    if (distortion_)
+        return pass.record_distortion(frame, buffers.vertices.handle(), buffers.indices.handle(),
+            count * 6, mvp, material_);
     RenderPassGraph graph;
     if (!build_render_pass_graph({RenderConsumer::Particle,
             deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
@@ -473,6 +513,13 @@ bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const Defer
         if ((priority_filter < 0 || child.effect->priority() == priority_filter) &&
             !child.effect->record(frame, pass, mvp, right, up, hud, error, phase)) return false;
     return true;
+}
+
+bool VulkanParticleGroup::has_distortion() const
+{
+    for (const auto& effect : effects_) if (effect->distortion()) return true;
+    for (const auto& child : triggered_) if (child.effect->distortion()) return true;
+    return false;
 }
 
 bool VulkanParticleGroup::has_priority(uint8_t priority) const
