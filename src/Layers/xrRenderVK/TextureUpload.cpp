@@ -24,6 +24,7 @@ uint32_t memory_index(const VkPhysicalDeviceMemoryProperties& types, uint32_t al
     return VK_MAX_MEMORY_TYPES;
 }
 
+#if defined(XRAY_HAS_NVRHI_VULKAN)
 nvrhi::Format nvrhi_format(VkFormat format)
 {
     for (uint32_t i = 1; i < static_cast<uint32_t>(nvrhi::Format::COUNT); ++i)
@@ -45,6 +46,7 @@ VkImage native_image(nvrhi::ITexture* texture)
     return static_cast<VkImage>(object.integer);
 #endif
 }
+#endif
 
 VkBuffer native_buffer(nvrhi::IBuffer* buffer)
 {
@@ -266,6 +268,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     image_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+#if defined(XRAY_HAS_NVRHI_VULKAN)
     const nvrhi::Format format = nvrhi_format(source.format);
     if (vk.nvrhi_device && format != nvrhi::Format::UNKNOWN)
     {
@@ -300,6 +303,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
             result.nvrhi_texture = nullptr;
         }
     }
+#endif
     if (!result.image && vk.create_image(device, &image_info, nullptr, &result.image) != VK_SUCCESS)
         return fail("Vulkan texture image creation failed");
     VkMemoryRequirements requirements{};
@@ -641,20 +645,12 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &upload.command;
-#if defined(XR_PLATFORM_ANDROID)
-    android_set_vulkan_stage("persistent texture update queue submit");
-    android_set_load_context("vulkan texture: persistent update queue submit");
-#endif
     const VkResult submitted = vk.queue_submit(queue, 1, &submit, upload.fence);
     if (submitted != VK_SUCCESS)
     {
         error = "persistent Vulkan texture update submission failed: " + std::to_string(submitted);
         return false;
     }
-#if defined(XR_PLATFORM_ANDROID)
-    android_set_vulkan_stage(nullptr);
-    android_set_load_context(nullptr);
-#endif
     upload.submitted = true;
     if (vk.fence_after_copy)
     {
@@ -664,10 +660,6 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,
             error = "persistent Vulkan texture copy fence wait failed: " + std::to_string(waited);
             return false;
         }
-#if defined(XR_PLATFORM_ANDROID)
-        android_set_vulkan_stage(nullptr);
-        android_set_load_context(nullptr);
-#endif
         upload.submitted = false;
     }
     error.clear();

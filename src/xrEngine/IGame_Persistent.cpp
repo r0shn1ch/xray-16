@@ -429,11 +429,8 @@ void IGame_Persistent::LoadBegin()
     {
         loaded = false;
         phase_timer.Start();
-        load_total_timer.Start();
-        load_stage_timer.Start();
         load_stage_name = "initialization";
         load_stage = 0;
-        Msg("[load-trace] load-begin mem=%uK", Memory.mem_usage() / 1024);
     }
 }
 
@@ -442,12 +439,6 @@ void IGame_Persistent::LoadEnd()
     ll_dwReference--;
     if (0 == ll_dwReference)
     {
-        Msg("[load-trace] stage-end index=%d name='%s' elapsed=%llu ms total=%llu ms mem=%uK",
-            load_stage, load_stage_name.c_str(),
-            static_cast<unsigned long long>(load_stage_timer.GetElapsed_ms()),
-            static_cast<unsigned long long>(load_total_timer.GetElapsed_ms()), Memory.mem_usage() / 1024);
-        Msg("[load-trace] load-end stages=%d total=%llu ms mem=%uK", load_stage,
-            static_cast<unsigned long long>(load_total_timer.GetElapsed_ms()), Memory.mem_usage() / 1024);
         Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
         Msg("* phase cmem: %d K", Memory.mem_usage() / 1024);
         Console->Execute("stat_memory");
@@ -520,16 +511,6 @@ void IGame_Persistent::LoadStage(bool draw /*= true*/)
     else
         max_load_stage = 14;
 
-    if (load_stage > 0)
-    {
-        Msg("[load-trace] stage-end index=%d elapsed=%llu ms total=%llu ms mem=%uK",
-            load_stage - 1, static_cast<unsigned long long>(load_stage_timer.GetElapsed_ms()),
-            static_cast<unsigned long long>(load_total_timer.GetElapsed_ms()), Memory.mem_usage() / 1024);
-    }
-    load_stage_timer.Start();
-    Msg("[load-trace] stage-begin index=%d name='%s' total=%llu ms mem=%uK", load_stage,
-        load_stage_name.c_str(), static_cast<unsigned long long>(load_total_timer.GetElapsed_ms()),
-        Memory.mem_usage() / 1024);
 #if defined(XR_PLATFORM_ANDROID)
     string256 androidLoadContext;
     xr_sprintf(androidLoadContext, "load-stage %d/%d %s", load_stage, max_load_stage,
@@ -554,7 +535,12 @@ void IGame_Persistent::LoadStage(bool draw /*= true*/)
 void IGame_Persistent::UpdateLoadScreen() const
 {
     if (max_load_stage > 0)
-        m_pLoadingScreen->Update(std::min(load_stage, max_load_stage), max_load_stage);
+    {
+        const bool awaiting_input = load_screen_renderer.NeedsUserInput() && Device.dwPrecacheFrame == 0 &&
+            g_pGameLevel && g_pGameLevel->bReady;
+        const int completed = awaiting_input ? max_load_stage : std::min(load_stage, max_load_stage);
+        m_pLoadingScreen->Update(completed, max_load_stage);
+    }
 }
 
 void IGame_Persistent::LoadDraw() const
