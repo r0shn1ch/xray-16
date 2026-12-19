@@ -20,6 +20,9 @@ inline constexpr unsigned DefaultVulkanQuality = 2;
 inline constexpr int PresetAnisotropy[]{2, 4, 8, 16, 16};
 inline uint32_t quality_preset = DefaultVulkanQuality;
 inline int detail_radius = RenderQualities[DefaultVulkanQuality].detail_distance;
+inline float detail_spacing = .5f;
+inline int tessellation_enabled = 0;
+inline int legacy_level_lights = 0;
 inline int detail_update_cells = RenderQualities[DefaultVulkanQuality].detail_updates;
 inline int texture_anisotropy = PresetAnisotropy[DefaultVulkanQuality];
 inline float detail_prepare_ms = 2.f;
@@ -36,6 +39,8 @@ inline int sun_enabled = 1;
 inline int tonemap_enabled = 1;
 inline float tonemap_middlegray = 1.f;
 inline float tonemap_amount = .7f;
+// Independent of desktop MSAA: this selects the Vulkan fullscreen FXAA path.
+inline uint32_t antialiasing = 1;
 
 inline void set_vulkan_quality(unsigned preset)
 {
