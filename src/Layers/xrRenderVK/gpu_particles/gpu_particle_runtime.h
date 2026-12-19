@@ -58,6 +58,9 @@ bool GpuCheckedProduct(uint count,uint stride,out uint product) {
 }
 // Every access to a live allocation stamp uses atomics because other workgroups
 // can probe it while a reservation is rolled back, split, or released.
+// A high bit denotes a tentative claim: its advertised end is not yet owned,
+// so other allocators may skip the occupied cell only, not the entire range.
+#define GPU_PAPI_TENTATIVE_ALLOCATION 0x80000000u
 void GpuSetAllocationStamp(uint index,bool stateRange,uint value) {
     uint previous;
     if (stateRange) InterlockedExchange(g_StateAllocation[index],value,previous);
@@ -75,11 +78,18 @@ uint GpuAllocateRange(uint count,bool stateRange,bool reportFailure) {
         uint occupiedEnd = first + 1;
         for (; acquired < count; ++acquired) {
             uint old;
-            if (stateRange) InterlockedCompareExchange(g_StateAllocation[first + acquired],0,first + count,old);
-            else InterlockedCompareExchange(g_ParticleAllocation[first + acquired],0,first + count,old);
-            if (old != 0) { occupiedEnd = old; break; }
+            uint tentative = GPU_PAPI_TENTATIVE_ALLOCATION | (first + count);
+            if (stateRange) InterlockedCompareExchange(g_StateAllocation[first + acquired],0,tentative,old);
+            else InterlockedCompareExchange(g_ParticleAllocation[first + acquired],0,tentative,old);
+            if (old != 0) {
+                occupiedEnd = (old & GPU_PAPI_TENTATIVE_ALLOCATION) != 0 ? first + acquired + 1 : old;
+                break;
+            }
         }
-        if (acquired == count) return first;
+        if (acquired == count) {
+            for (uint j = 0; j < count; ++j) GpuSetAllocationStamp(first + j,stateRange,first + count);
+            return first;
+        }
         for (uint j = 0; j < acquired; ++j) GpuSetAllocationStamp(first + j,stateRange,0);
         first = max(first + acquired + 1,occupiedEnd);
     }
@@ -426,6 +436,45 @@ void GpuAdvanceEmitter(inout GpuPapiEmitter emitter,uint milliseconds,uint lane)
         for (uint actionIndex = 0; actionIndex < program.actionCount;) {
             uint actionDataIndex = program.actionFirst + actionIndex;
             uint type = g_Actions[actionDataIndex].type;
+            bool deterministicSink = (type == 19u || type == 20u) &&
+                g_Actions[actionDataIndex].domains[0].type != 8u;
+            if (type == 10u || deterministicSink) {
+                // Classify in parallel, then remove in the same descending
+                // order as PAPI. Removal moves the last survivor and can
+                // detach or spawn child emitters, so it remains serialized.
+                // Blob membership consumes the emitter RNG and stays serial.
+                float4 params = g_Actions[actionDataIndex].p0;
+                if (type == 10u) killOldTime = params.x;
+                GpuPapiDomain sinkDomain = (GpuPapiDomain)0;
+                if (deterministicSink)
+                    sinkDomain = GpuPapiTransformDomain(g_Actions[actionDataIndex].domains[0], emitter,
+                        g_Actions[actionDataIndex].flags, type == 20u);
+                uint remaining = emitter.count;
+                while (remaining > 0u) {
+                    uint batch = min(remaining,64u);
+                    if (lane < batch) {
+                        uint index = GpuParticleIndex(emitter,remaining - 1u - lane);
+                        GpuPapiParticle particle = g_Particles[index];
+                        bool remove;
+                        if (type == 10u)
+                            remove = (particle.age < params.x) == (params.y != 0.0);
+                        else {
+                            uint unusedRng = 0u;
+                            remove = GpuPapiWithin(sinkDomain, type == 19u ? particle.position : particle.velocity,
+                                unusedRng) == (params.x != 0.0);
+                        }
+                        g_GroupDead[lane] = remove ? 1u : 0u;
+                    }
+                    AllMemoryBarrierWithGroupSync();
+                    if (lane == 0)
+                        for (uint offset = 0u; offset < batch; ++offset)
+                            if (g_GroupDead[offset] != 0u) GpuRemoveParticle(emitter,remaining - 1u - offset);
+                    GpuSyncEmitter(emitter,lane);
+                    remaining -= batch;
+                }
+                ++actionIndex;
+                continue;
+            }
             if (GpuPapiLocalAction(type)) {
                 uint segmentCount = 1;
                 while (segmentCount < 16u && actionIndex + segmentCount < program.actionCount) {

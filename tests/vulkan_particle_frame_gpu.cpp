@@ -59,7 +59,8 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& vk, const VisibilityPasses::Source& source, bool bindless, bool steep = false,
     float alpha_cutoff = -1.f, bool parallax_cutout = false, bool shift_cutout = true,
-    uint32_t detail_mode = UINT32_MAX, bool detail_scale_test = false, bool transformed_cutout = false)
+    uint32_t detail_mode = UINT32_MAX, bool detail_scale_test = false, bool transformed_cutout = false,
+    bool clamp_cutout = false, bool cube_test = false)
 {
     std::string error;
     std::vector<uint8_t> shader;
@@ -84,6 +85,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     entries[1].alpha_cutoff = alpha_cutoff;
     entries[0].emission = 1.f; // PBR stores emission in surface alpha.
     entries[1].emission = 1.f; // Legacy materials store it in surface blue.
+    if (cube_test) entries[1].environment_cube = 0;
     if (detail_mode != UINT32_MAX)
     {
         entries[1].detail_slot = detail_scale_test ? 1 : 0;
@@ -108,6 +110,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         require(update_visibility_material_matrices(entries, {{1, 1, animated}}, 1.f, nullptr),
             "animated material transform preparation");
     }
+    if (clamp_cutout) entries[1].base_u_offset = -1.f;
     const VkDrawIndexedIndirectCommand commands[]{{3, 1, 0, 0, 0}, {3, 1, 3, 0, 0}, {3, 1, 6, 0, 0},
         {3, 1, 9, 0, 0}};
     const uint32_t indices[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
@@ -169,11 +172,15 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         VkDevice device;
         VkBufferView mask{};
         VkImageView images[7]{};
+        VkImageView cube{};
         VkSampler sampler{};
+        VkSampler clamp_sampler{};
         ~Views()
         {
             if (mask) vkDestroyBufferView(device, mask, nullptr);
             if (sampler) vkDestroySampler(device, sampler, nullptr);
+            if (clamp_sampler) vkDestroySampler(device, clamp_sampler, nullptr);
+            if (cube) vkDestroyImageView(device, cube, nullptr);
             for (auto image : images)
                 if (image) vkDestroyImageView(device, image, nullptr);
         }
@@ -211,13 +218,43 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     }
     BindlessTextureTable materials;
     VisibilityPasses visibility_passes;
+    VkImage cube{};
+    FrameImageGraph::Resource cube_resource;
+    const VkImageSubresourceRange cube_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6};
     if (bindless)
     {
+        VkImageCreateInfo cube_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        cube_info.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+        cube_info.imageType = VK_IMAGE_TYPE_2D;
+        cube_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+        cube_info.extent = {1, 1, 1};
+        cube_info.mipLevels = 1; cube_info.arrayLayers = 6;
+        cube_info.samples = VK_SAMPLE_COUNT_1_BIT;
+        cube_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        require(images.acquire(cube_info, cube, error), error);
+        require(graph.import_image(cube, cube_range, cube_resource, error) &&
+            states.register_image(cube, cube_range, ImageUse::Undefined, error), error);
+        VkImageViewCreateInfo cube_view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        cube_view.image = cube; cube_view.viewType = VK_IMAGE_VIEW_TYPE_CUBE;
+        cube_view.format = cube_info.format;
+        cube_view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6};
+        require(vkCreateImageView(device, &cube_view, nullptr, &views.cube) == VK_SUCCESS,
+            "visibility cubemap view");
         VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         require(vkCreateSampler(device, &sampler_info, nullptr, &views.sampler) == VK_SUCCESS, "visibility test sampler");
-        require(materials.initialize(device, vkGetDeviceProcAddr, 2, error) &&
+        if (clamp_cutout)
+        {
+            sampler_info.addressModeU = sampler_info.addressModeV = sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            require(vkCreateSampler(device, &sampler_info, nullptr, &views.clamp_sampler) == VK_SUCCESS,
+                "visibility clamp sampler");
+        }
+        require(materials.initialize(device, vkGetDeviceProcAddr, 2, error, 1) &&
             materials.write(0, views.images[5], views.sampler, error, VK_IMAGE_LAYOUT_GENERAL) &&
-            materials.write(1, views.images[6], views.sampler, error, VK_IMAGE_LAYOUT_GENERAL), error);
+            materials.write(1, views.images[6], clamp_cutout ? views.clamp_sampler : views.sampler, error, VK_IMAGE_LAYOUT_GENERAL) &&
+            materials.cube_capacity() == 1 &&
+            materials.write_cube(0, views.cube, views.sampler, error, VK_IMAGE_LAYOUT_GENERAL), error);
+        require(!materials.write_cube(1, views.cube, views.sampler, error, VK_IMAGE_LAYOUT_GENERAL),
+            "cubemap descriptor capacity must be enforced");
         require(visibility_passes.initialize(device, vkGetDeviceProcAddr, limits, 1, 2, VK_NULL_HANDLE,
             materials, source, error), error);
     }
@@ -229,7 +266,9 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         if (bindless)
         {
             VkClearColorValue zero{};
-            VkClearColorValue material{{0.25f, 0.5f, 1.f, alpha_cutoff >= 0.f ? 0.5f : 1.f}};
+            VkClearColorValue material{{0.25f, 0.5f, 1.f, alpha_cutoff >= 0.f || cube_test ? 0.5f : 1.f}};
+            VkClearColorValue environment{{1.f, 0.f, 0.f, 1.f}};
+            vkCmdClearColorImage(command, cube, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &environment, 1, &cube_range);
             vkCmdClearColorImage(command, targets[2], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &color);
             vkCmdClearColorImage(command, targets[3], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &color);
             vkCmdClearColorImage(command, targets[4], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &color);
@@ -241,6 +280,8 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     });
     for (size_t i = 0; i < target_count; ++i)
         require(graph.write(clear, resources[i], ImageUse::TransferDestination, resources[i], error), error);
+    if (bindless)
+        require(graph.write(clear, cube_resource, ImageUse::TransferDestination, cube_resource, error), error);
 
     std::vector<VkDescriptorBufferInfo> buffers;
     for (const auto& buffer : geometry)
@@ -304,6 +345,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
             return true;
         });
         require(graph.read(resolve, resources[0], ImageUse::ComputeSampled, error) &&
+            graph.read(resolve, cube_resource, ImageUse::StorageRead, error) &&
             graph.read(resolve, resources[5], ImageUse::StorageRead, error) &&
             graph.read(resolve, resources[6], ImageUse::StorageRead, error), error);
         for (size_t i = 2; i < 5; ++i)
@@ -343,7 +385,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     vkFreeCommandBuffers(device, pool, 1, &cb);
     uint32_t pixels[2][64]{};
     require(readback.read(0, pixels, sizeof(pixels), error), error);
-    const bool rejected = alpha_cutoff > 0.5f || (parallax_cutout && (shift_cutout || transformed_cutout));
+    const bool rejected = alpha_cutoff > 0.5f || (parallax_cutout && (shift_cutout || transformed_cutout || clamp_cutout));
     require(pixels[0][36] == visibility::pack_id(rejected ? 0 : 1, 0),
         "alpha visibility: id=" + std::to_string(pixels[0][36]) + " cutoff=" + std::to_string(alpha_cutoff) +
         " parallax=" + std::to_string(parallax_cutout) + " shift=" + std::to_string(shift_cutout) +
@@ -360,15 +402,15 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         uint16_t output[3][64][4]{};
         require(readback.read(raster_bytes, output, sizeof(output), error), error);
         const bool detail_color = detail_mode == 0 || detail_mode == 2;
-        require(output[0][36][0] == (detail_scale_test ? 0x3500 : detail_color ? 0x3000 : 0x3400) &&
-            output[0][36][1] == (detail_scale_test ? 0 : 0x3800) &&
-            output[0][36][2] == (detail_scale_test ? 0 : detail_color ? 0x4000 : 0x3c00),
+        require(output[0][36][0] == (cube_test ? 0x3900 : detail_scale_test ? 0x3500 : detail_color ? 0x3000 : 0x3400) &&
+            output[0][36][1] == (cube_test ? 0x3400 : detail_scale_test ? 0 : 0x3800) &&
+            output[0][36][2] == (cube_test ? 0x3800 : detail_scale_test ? 0 : detail_color ? 0x4000 : 0x3c00),
             "visibility resolve material color");
         const uint16_t normal_x = detail_mode == 1 || detail_mode == 2 ? 0x36fc : 0x3555;
         const uint16_t normal_y = detail_mode == 1 || detail_mode == 2 ? 0x32fc : 0x3955;
-        require(output[0][36][3] == 0x3800 && output[1][36][0] >= normal_x - 1 && output[1][36][0] <= normal_x + 1 &&
-            output[1][36][1] >= normal_y - 1 && output[1][36][1] <= normal_y + 1 &&
-            output[1][36][3] == 0x3a00, "visibility resolve baked sunlight and hemisphere");
+        require(output[0][36][3] == 0x3800 && (cube_test || (output[1][36][0] >= normal_x - 1 && output[1][36][0] <= normal_x + 1 &&
+            output[1][36][1] >= normal_y - 1 && output[1][36][1] <= normal_y + 1)) &&
+            output[1][36][3] == (cube_test ? 0x3600 : 0x3a00), "visibility resolve baked sunlight and hemisphere");
         require(output[0][20][3] == 0x3c00 && (output[1][20][3] == 0x3af6 || output[1][20][3] == 0x3af5),
             "visibility resolve unlightmapped PBR hemisphere");
         require(output[0][20][0] < 0x3800, "visibility parallax must shift sampled color: " +
@@ -1371,11 +1413,15 @@ int main(int argc, char** argv)
                 true, false, -1.f, false, true, 0, true);
             exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source,
                 true, false, 0.5f, true, false, UINT32_MAX, false, true);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source,
+                true, false, 0.5f, true, false, UINT32_MAX, false, false, true);
+            exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source,
+                true, false, -1.f, false, true, UINT32_MAX, false, false, false, true);
         }
         std::cout << "Visibility material resolve " << (bindless ? "passed" : "skipped (no descriptor indexing)") << '\n';
         require(compute.initialize_from_source(f.device, vkGetDeviceProcAddr, props.limits, 3, VK_NULL_HANDLE, source, error), error);
         GpuParticleBuffers buffers;
-        GpuParticleBuffers::Capacity capacity{8, 5, 1, 2, 1, 1, 2, 514, 48};
+        GpuParticleBuffers::Capacity capacity{8, 5, 2, 2, 1, 1, 2, 514, 48};
         require(buffers.initialize(f.device, props.limits, memory, vk, capacity, error), error);
         GpuParticleUniforms uniforms;
         require(uniforms.initialize(f.device, props.limits, memory, vk, 8, error), error);
@@ -1426,7 +1472,7 @@ int main(int argc, char** argv)
             FrameSubmissionGraph::Queue::Copy, true), error);
         fg::GpuPapiConstants constants{}; constants.particleCapacity = 8; constants.emitterCapacity = capacity.emitters;
         constants.rootCapacity = capacity.roots;
-        constants.actionStateCapacity = 1; constants.commandCount = inputs.command_count;
+        constants.actionStateCapacity = capacity.action_states; constants.commandCount = inputs.command_count;
         constants.programCount = inputs.program_count;
         const float planes[24]{};
         require(frame.record(cb, compute, buffers, uniforms, 0, constants, inputs.pending_roots,
@@ -1452,6 +1498,95 @@ int main(int argc, char** argv)
         require(result.statuses[0].generation == 1 && result.statuses[0].serial == 1 && result.errors == 0, "simulation status");
         require(commands.acknowledge(result.statuses, error) && commands.snapshot(batch, error) && batch.commands.empty(), error);
         for (size_t i = 0; i < 28; ++i) require(draw_words[i * 4] == 6 && draw_words[i * 4 + 1] == 0, "draw arguments");
+        {
+            // Exercise more than two workgroup-width batches, both predicate
+            // directions, and the swap-with-last order used by removal.
+            constexpr uint32_t count = 130;
+            GpuParticleBuffers age_buffers;
+            GpuParticleBuffers::Capacity age_capacity{count, 2, 1, 1, 1, 1, 1, 514, 48};
+            require(age_buffers.initialize(f.device, props.limits, memory, vk, age_capacity, error), error);
+            GpuParticleUpload age_upload;
+            require(age_upload.initialize(f.device, vkGetDeviceProcAddr, 65536, memory, vk, error), error);
+            GpuParticleReadback age_readback;
+            require(age_readback.initialize(f.device, vkGetDeviceProcAddr, 1, memory, vk, error), error);
+            BufferResource particle_copy;
+            require(particle_copy.initialize(f.device, count * sizeof(fg::GpuPapiParticle),
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
+            for (uint32_t scenario = 0; scenario < 10; ++scenario)
+            {
+                const bool sink = scenario >= 2;
+                const uint32_t predicate = scenario % 2;
+                const bool velocity_sink = sink && ((scenario - 2) % 4 >= 2);
+                const bool translated = scenario >= 6;
+                const float domain_offset = translated && !velocity_sink ? 10.f : 0.f;
+                std::vector<fg::GpuPapiParticle> particles(count);
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    particles[i].age = float(i % 3);
+                    particles[i].position.x = float(i);
+                    particles[i].velocity.x = float(count - 1 - i);
+                    particles[i].child = GPU_PAPI_INVALID;
+                }
+                auto expected = particles;
+                for (size_t i = expected.size(); i > 0; --i)
+                    if ((sink ? ((velocity_sink ? expected[i - 1].velocity.x : expected[i - 1].position.x) >= 30.f + domain_offset &&
+                            (velocity_sink ? expected[i - 1].velocity.x : expected[i - 1].position.x) <= 100.f + domain_offset) :
+                            (expected[i - 1].age < 1.f)) == (predicate != 0))
+                    {
+                        expected[i - 1] = expected.back();
+                        expected.pop_back();
+                    }
+                fg::GpuPapiEmitter root{};
+                root.active = root.generation = 1; root.completedSerial = 1;
+                root.flags = GPU_PAPI_PLAYING; root.capacity = root.count = count;
+                if (translated) { root.flags |= GPU_PAPI_PARENT_SET; root.actionOrigin.x = 10.f; }
+                root.childBirth = root.childPlay = root.childDead = root.pad0 = GPU_PAPI_INVALID;
+                fg::GpuPapiProgram age_program{}; age_program.maxParticles = count; age_program.actionCount = 1;
+                fg::GpuPapiAction action{};
+                action.type = sink ? (velocity_sink ? 20 : 19) : 10;
+                action.p0.x = sink ? float(predicate) : 1.f; action.p0.y = float(predicate);
+                action.domains[0].type = 4;
+                action.domains[0].p1.set(30.f, -1.f, -1.f, 0.f);
+                action.domains[0].p2.set(100.f, 1.f, 1.f, 0.f);
+                fg::GpuPapiCommand tick{}; tick.type = 6; tick.generation = 1; tick.serial = 2; tick.p0 = 33;
+                const uint32_t range[]{0, 1};
+                const std::vector<GpuParticleUpload::Update> updates{
+                    {&age_buffers.get(GpuParticleBuffers::Programs), 0, &age_program, sizeof(age_program)},
+                    {&age_buffers.get(GpuParticleBuffers::Actions), 0, &action, sizeof(action)},
+                    {&age_buffers.get(GpuParticleBuffers::Emitters), 0, &root, sizeof(root)},
+                    {&age_buffers.get(GpuParticleBuffers::Particles), 0, particles.data(), particles.size() * sizeof(particles[0])},
+                    {&age_buffers.get(GpuParticleBuffers::Commands), 0, &tick, sizeof(tick)},
+                    {&age_buffers.get(GpuParticleBuffers::RootCommands), 0, range, sizeof(range)}};
+                require(vkAllocateCommandBuffers(f.device, &ai, &cb) == VK_SUCCESS &&
+                    vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "particle age tick begin");
+                require(age_upload.record(cb, updates, VK_QUEUE_TRANSFER_BIT, error,
+                    FrameSubmissionGraph::Queue::Copy), error);
+                auto age_constants = constants;
+                age_constants.particleCapacity = count; age_constants.emitterCapacity = 2;
+                age_constants.rootCapacity = age_constants.actionStateCapacity = 1;
+                uniforms.reset();
+                require(frame.record(cb, compute, age_buffers, uniforms, 0, age_constants, 1, 0, planes, false, error), error);
+                require(age_readback.record(cb, age_buffers, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, error), error);
+                VkMemoryBarrier copy_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                copy_barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT; copy_barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    0, 1, &copy_barrier, 0, nullptr, 0, nullptr);
+                VkBufferCopy particle_region{0, 0, count * sizeof(fg::GpuPapiParticle)};
+                vkCmdCopyBuffer(cb, age_buffers.get(GpuParticleBuffers::Particles).handle(), particle_copy.handle(), 1, &particle_region);
+                vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                    0, 1, &barrier, 0, nullptr, 0, nullptr);
+                submit.pCommandBuffers = &cb;
+                require(vkEndCommandBuffer(cb) == VK_SUCCESS && vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+                    vkQueueWaitIdle(queue) == VK_SUCCESS, "particle age tick submit");
+                require(age_readback.read(result, error) && particle_copy.read(0, particles.data(),
+                    particles.size() * sizeof(particles[0]), error), error);
+                require(result.statuses[0].count == expected.size() && result.errors == 0, "particle removal count");
+                for (size_t i = 0; i < expected.size(); ++i)
+                    require(particles[i].position.x == expected[i].position.x, "particle removal order");
+                vkFreeCommandBuffers(f.device, f.pool, 1, &cb);
+            }
+        }
         for (const uint32_t scenario : {0u, 1u, 2u})
         {
             // Test a full parent, then a parent that can emit two particles
@@ -1511,6 +1646,10 @@ int main(int argc, char** argv)
             uint32_t allocation_stamps[8]{};
             if (exhausted)
                 std::fill(std::begin(allocation_stamps), std::end(allocation_stamps), 8u);
+            else
+                // A concurrent allocator owns only cell 0 so far. Its pending
+                // end must not hide the free range beginning at cell 1.
+                allocation_stamps[0] = 0x80000008u;
             fg::GpuPapiCommand create{};
             create.generation = exhausted ? 2 : 3;
             create.serial = 1;
@@ -1539,6 +1678,49 @@ int main(int argc, char** argv)
                 result.statuses[0].retired == uint32_t(exhausted) &&
                 result.statuses[0].error == uint32_t(exhausted) &&
                 result.errors == uint32_t(exhausted), "root reservation failure or recovery status");
+        }
+        for (bool exhausted : {true, false})
+        {
+            // State allocation fails after claiming the entire particle pool.
+            // The next generation must be able to reclaim that full range.
+            fg::GpuPapiProgram state_program = program;
+            state_program.maxParticles = 8;
+            state_program.stateCount = 1;
+            fg::GpuPapiEmitter empty_emitters[5]{};
+            uint32_t particle_stamps[8]{};
+            const uint32_t state_stamps[2]{exhausted ? 2u : 0x80000002u, exhausted ? 2u : 0u};
+            fg::GpuPapiCommand create{};
+            create.generation = exhausted ? 4 : 5;
+            create.serial = 1;
+            const uint32_t range[]{0, 1};
+            std::vector<GpuParticleUpload::Update> updates{
+                {&buffers.get(GpuParticleBuffers::Programs), 0, &state_program, sizeof(state_program)},
+                {&buffers.get(GpuParticleBuffers::StateAllocation), 0, state_stamps, sizeof(state_stamps)},
+                {&buffers.get(GpuParticleBuffers::Commands), 0, &create, sizeof(create)},
+                {&buffers.get(GpuParticleBuffers::RootCommands), 0, range, sizeof(range)}};
+            if (exhausted)
+            {
+                updates.push_back({&buffers.get(GpuParticleBuffers::ParticleAllocation), 0,
+                    particle_stamps, sizeof(particle_stamps)});
+                updates.push_back({&buffers.get(GpuParticleBuffers::Emitters), 0,
+                    empty_emitters, sizeof(empty_emitters)});
+            }
+            require(vkAllocateCommandBuffers(f.device, &ai, &cb) == VK_SUCCESS &&
+                vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "state allocation begin");
+            require(upload.record(cb, updates, VK_QUEUE_TRANSFER_BIT, error,
+                FrameSubmissionGraph::Queue::Copy), error);
+            uniforms.reset();
+            require(frame.record(cb, compute, buffers, uniforms, 0, constants, 1, 0, planes, false, error), error);
+            require(readback.record(cb, buffers, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, error), error);
+            submit.pCommandBuffers = &cb;
+            require(vkEndCommandBuffer(cb) == VK_SUCCESS &&
+                vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+                vkQueueWaitIdle(queue) == VK_SUCCESS && readback.read(result, error), "state allocation submit");
+            require(result.statuses[0].generation == create.generation && result.statuses[0].serial == 1 &&
+                result.statuses[0].retired == uint32_t(exhausted) &&
+                result.statuses[0].error == uint32_t(exhausted) && result.errors == (exhausted ? 4u : 0u),
+                "state reservation failure did not roll back particles or recover past a tentative claim");
+            vkFreeCommandBuffers(f.device, f.pool, 1, &cb);
         }
         std::cout << "GPU particle root rejection/recovery and child pool pressure passed\n";
         uniforms.reset();

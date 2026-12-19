@@ -668,6 +668,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.terrain = source.terrain;
             mesh.surface = source.surface;
             mesh.visibility_material_supported = source.visibility_material_supported;
+            mesh.visibility_clamp = source.visibility_clamp;
+            mesh.visibility_cubemap = source.visibility_cubemap;
             mesh.visibility_material_class = source.visibility_material_class;
             mesh.single_detail = source.single_detail;
             mesh.environment = source.environment;
@@ -793,6 +795,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         mesh.fog = definition.class_name == "S_SET   " && definition.pass.fog;
         mesh.laemb = definition.class_name == "LaEmB   ";
         mesh.environment = definition.class_name == "LmEbB   " || mesh.laemb;
+        if (mesh.environment && !mesh.laemb) mesh.visibility_cubemap = definition.environment_texture;
         mesh.environment_constant = definition.has_environment_constant;
         mesh.constant_waveforms = definition.constant_waveforms;
         mesh.matrices = definition.matrices;
@@ -866,6 +869,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
               !metadata.parallax_texture.empty()) ||
              definition.emissive);
         mesh.surface = surface_roles;
+        mesh.visibility_clamp = definition.class_name == "S_SET   " && definition.pass.clamp &&
+            (surface_roles || (!mesh.lightmapped && !mesh.single_detail && !mesh.terrain && !mesh.environment));
         mesh.visibility_material_supported = true;
         mesh.visibility_material_class = std::clamp((float(metadata.material) + metadata.material_weight) / 3.f, 0.f, 1.f);
         bool surface_ready = false;
@@ -1353,11 +1358,13 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             std::vector<visibility::DrawEntry> entries(static_cast<size_t>(cluster_draw_count));
             prepared.visibility_draw_ranges_.resize(prepared.geometry_batches_.size());
             std::unordered_map<std::string, uint32_t> texture_slots;
-            const auto texture_slot = [&](std::string name, bool lightmap, bool linear = false) {
-                const auto [slot, inserted] = texture_slots.try_emplace((lightmap ? "L:" : linear ? "P:" : "B:") + name,
+            std::unordered_map<std::string, uint32_t> cube_slots;
+            const auto texture_slot = [&](std::string name, bool lightmap, bool linear = false, bool clamp = false) {
+                const auto [slot, inserted] = texture_slots.try_emplace(
+                    (lightmap ? "L:" : linear ? "P:" : "B:") + std::string(clamp ? "C:" : "W:") + name,
                     static_cast<uint32_t>(prepared.visibility_textures_.size()));
                 if (inserted)
-                    prepared.visibility_textures_.push_back({std::move(name), lightmap, linear});
+                    prepared.visibility_textures_.push_back({std::move(name), lightmap, linear, clamp});
                 return slot->second;
             };
             const auto append_entries = [&](const Mesh& mesh, const ClusterLodData& hierarchy,
@@ -1365,7 +1372,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                                             uint32_t material_slot, uint32_t lightmap_slot,
                                             const std::array<uint32_t, 4>& pbr_slots,
                                             const std::array<uint32_t, 3>& normal_slots, uint32_t parallax_slot,
-                                            const std::array<uint32_t, 3>& detail_slots) -> bool {
+                                            const std::array<uint32_t, 3>& detail_slots, uint32_t cube_slot) -> bool {
                 if (!draw_count || draw_count > hierarchy.clusters.size() || first_draw > entries.size() ||
                     draw_count > entries.size() - first_draw || mesh.geometry_batch >= prepared.geometry_batches_.size())
                     return false;
@@ -1383,9 +1390,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                         mesh.mode == SurfaceMode::AlphaTest ? float(mesh.alpha_ref) / 255.f : -1.f,
                         detail_slots[0], detail_slots[1], detail_slots[2], mesh.terrain_scale, mesh.visibility_detail_mode,
                         mesh.emissive ? 1.f : 0.f};
+                    entries[first_draw + i].environment_cube = cube_slot;
                 }
                 auto& range = prepared.visibility_draw_ranges_[mesh.geometry_batch];
-                if (mesh.matrices.enabled[0] || (mesh.single_detail && mesh.matrices.enabled[1]))
+                if (mesh.matrices.enabled[0] || (mesh.single_detail && mesh.matrices.enabled[1]) ||
+                    (cube_slot != UINT32_MAX && mesh.matrices.enabled[2]))
                     prepared.visibility_matrix_ranges_.push_back({first_draw, draw_count, mesh.matrices});
                 if (!range.draw_count)
                     range = {mesh.geometry_batch, first_draw, draw_count};
@@ -1401,6 +1410,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             {
                 const auto& node = mesh.pass_graph.passes[0];
                 const bool cutout = mesh.mode == SurfaceMode::AlphaTest;
+                const bool cube_shader = mesh.environment && !mesh.laemb && !cutout && !mesh.single_detail &&
+                    mesh.lightmapped && !mesh.lightmap_texture_name.empty() && !mesh.visibility_cubemap.empty() &&
+                    (node.textures & ~(BumpRole | BumpAuxRole | GlossRole | NormalRole)) ==
+                        (BaseRole | LightmapRole | EnvironmentRole) &&
+                    node.vertex == "vk\\level_environment.vs" && node.fragment == "vk\\level_environment.ps";
                 const bool simple_shader = mesh.single_detail
                     ? (node.textures & ~(BumpRole | BumpAuxRole | GlossRole | NormalRole)) ==
                           (BaseRole | DetailRole | (mesh.lightmapped ? LightmapRole : 0)) &&
@@ -1418,11 +1432,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                         node.vertex == (cutout ? "vk\\level_cutout.vs" : "vk\\level_opaque.vs") &&
                         node.fragment == (cutout ? "vk\\level_cutout.ps" : "vk\\level_opaque.ps");
                 if ((mesh.mode != SurfaceMode::Opaque && !cutout) || !mesh.packed_cluster_indices || mesh.secondary_opaque ||
-                    !mesh.visibility_material_supported || mesh.terrain || mesh.environment ||
+                    !mesh.visibility_material_supported || mesh.terrain || (mesh.environment && !cube_shader) ||
                     mesh.environment_constant || mesh.laemb || mesh.lod_atlas || mesh.tree ||
                     mesh.tessellation || mesh.fog || mesh.depth_proxy ||
                     mesh.pass_graph.count != 1 ||
-                    !simple_shader ||
+                    !(simple_shader || cube_shader) ||
                     mesh.material_id >= models.materials.size())
                     continue;
                 const auto& list = models.materials[mesh.material_id].textures;
@@ -1431,13 +1445,13 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 if (begin == std::string::npos)
                     continue;
                 diffuse = diffuse.substr(begin, diffuse.find_last_not_of(" \t\r\n") - begin + 1);
-                const auto base_slot = texture_slot(std::move(diffuse), false);
+                const auto base_slot = texture_slot(std::move(diffuse), false, false, mesh.visibility_clamp);
                 const auto lightmap_slot = mesh.lightmapped ? texture_slot(mesh.lightmap_texture_name, true) : UINT32_MAX;
                 const auto optional_slot = [&](const std::string& name) {
-                    return name.empty() ? UINT32_MAX : texture_slot(name, false, true);
+                    return name.empty() ? UINT32_MAX : texture_slot(name, false, true, mesh.visibility_clamp);
                 };
                 const auto optional_normal_slot = [&](const std::string& name) {
-                    return name.empty() ? UINT32_MAX : texture_slot(name, false);
+                    return name.empty() ? UINT32_MAX : texture_slot(name, false, false, mesh.visibility_clamp);
                 };
                 const std::array<uint32_t, 4> pbr_slots{optional_slot(mesh.pbr_texture),
                     optional_slot(mesh.metallic_texture), optional_slot(mesh.roughness_texture), optional_slot(mesh.ao_texture)};
@@ -1448,15 +1462,23 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     optional_normal_slot(mesh.visibility_external_normal)};
                 const uint32_t parallax_slot = optional_slot(mesh.parallax_texture);
                 const std::array<uint32_t, 3> detail_slots{
-                    mesh.single_detail ? texture_slot(mesh.visibility_detail_texture, false) : UINT32_MAX,
+                    mesh.single_detail ? texture_slot(mesh.visibility_detail_texture, false, false, mesh.visibility_clamp) : UINT32_MAX,
                     optional_normal_slot(mesh.visibility_detail_bump),
                     mesh.visibility_detail_bump.empty() ? UINT32_MAX : optional_normal_slot(mesh.visibility_detail_bump + "#")};
+                uint32_t cube_slot = UINT32_MAX;
+                if (cube_shader)
+                {
+                    const auto [slot, inserted] = cube_slots.try_emplace(mesh.visibility_cubemap,
+                        static_cast<uint32_t>(prepared.visibility_cubemaps_.size()));
+                    if (inserted) prepared.visibility_cubemaps_.push_back(mesh.visibility_cubemap);
+                    cube_slot = slot->second;
+                }
                 if (mesh.windows.empty())
                     mesh.visibility_rasterizable = append_entries(mesh, mesh.cluster_lod, mesh.cluster_first_draw_command,
-                        mesh.cluster_first_index, mesh.cluster_cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots);
+                        mesh.cluster_first_index, mesh.cluster_cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
                 for (auto& window : mesh.cluster_lod_windows)
                     window.visibility_rasterizable = append_entries(mesh, window.data, window.first_draw_command,
-                        window.first_index, window.cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots);
+                        window.first_index, window.cull_cluster_count, base_slot, lightmap_slot, pbr_slots, normal_slots, parallax_slot, detail_slots, cube_slot);
             }
             auto& ranges = prepared.visibility_draw_ranges_;
             ranges.erase(std::remove_if(ranges.begin(), ranges.end(), [](const VisibilityDrawRange& range) {
@@ -1472,7 +1494,10 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 error.clear();
             }
             if (prepared.visibility_draw_ranges_.empty())
+            {
                 prepared.visibility_textures_.clear();
+                prepared.visibility_cubemaps_.clear();
+            }
             else if (!prepared.visibility_matrix_ranges_.empty())
             {
                 prepared.visibility_dynamic_entries_ = std::move(entries);
@@ -1486,6 +1511,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                         Msg("! [renderer-vulkan] animated visibility materials unavailable: %s", error.c_str());
                         prepared.visibility_draw_ranges_.clear();
                         prepared.visibility_textures_.clear();
+                        prepared.visibility_cubemaps_.clear();
                         prepared.visibility_dynamic_entries_.clear();
                         prepared.visibility_matrix_ranges_.clear();
                         for (auto& allocated : prepared.visibility_frame_entries_) allocated.destroy();
@@ -1695,6 +1721,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         visibility_frame_entries_[frame] = std::move(prepared.visibility_frame_entries_[frame]);
     visibility_draw_ranges_ = std::move(prepared.visibility_draw_ranges_);
     visibility_textures_ = std::move(prepared.visibility_textures_);
+    visibility_cubemaps_ = std::move(prepared.visibility_cubemaps_);
     for (size_t frame = 0; frame < cluster_draw_commands_.size(); ++frame)
         cluster_draw_commands_[frame] = std::move(prepared.cluster_draw_commands_[frame]);
     cluster_draw_command_count_ = prepared.cluster_draw_command_count_;
@@ -2038,10 +2065,11 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
             const float distance_squared = dx * dx + dz * dz;
             const size_t index = size_t(z) * details_.width + x;
             const auto& cell = details_.cells[index];
-            // CPU work streams a coarse rectangular neighborhood. Exact range
-            // and frustum selection for the generated path happens on GPU.
-            if ((gpu_generation || (distance_squared <= max_distance_squared &&
-                std::abs(cell.ground - camera.y) <= max_distance + cell.height)) &&
+            // Stream an apron around the GPU's range test. The GPU still
+            // makes the exact distance and frustum selection each frame.
+            const float vertical_distance = std::abs(cell.ground - camera.y);
+            if ((gpu_generation ? detail_streaming_cell(distance_squared, vertical_distance, cell.height, max_distance) :
+                (distance_squared <= max_distance_squared && vertical_distance <= max_distance + cell.height)) &&
                 std::any_of(cell.ids.begin(), cell.ids.end(), [](uint8_t id) { return id != 63; }))
             {
                 cells.push_back(index);
@@ -3588,6 +3616,7 @@ void GpuLevel::destroy()
     visibility_matrix_ranges_.clear();
     visibility_draw_ranges_.clear();
     visibility_textures_.clear();
+    visibility_cubemaps_.clear();
     for (BufferResource& commands : cluster_draw_commands_)
         commands.destroy();
     cluster_draw_command_count_ = 0;
