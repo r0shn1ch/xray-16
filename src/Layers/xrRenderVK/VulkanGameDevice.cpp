@@ -394,10 +394,9 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     if (!extent.width || !extent.height)
         return false;
     scaled_android_window_ = window;
-    requested_android_extent_ = extent;
-    scene_extent = scaled_scene_extent(extent, spatial_upscaler, render_scale_percent);
     if (!android_presentation_extent(window, extent, error))
         return false;
+    scene_extent = scaled_scene_extent(extent, spatial_upscaler, render_scale_percent);
 #endif
     readback_enabled_ = window_.initialize(window, extent, true, error, true, true, true, scene_extent,
 #if defined(XR_PLATFORM_ANDROID) && defined(XRAY_HAS_FSR3_ANDROID)
@@ -470,7 +469,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     LOAD_TEXTURE(reset_fences, "vkResetFences");
     LOAD_TEXTURE(wait_for_fences, "vkWaitForFences");
 #undef LOAD_TEXTURE
-    texture_dispatch_.nvrhi_device = window_.nvrhi_device().Get();
+    texture_dispatch_.nvrhi_device = window_.nvrhi_device();
     texture_dispatch_.fence_after_copy = physical.properties.vendorID == 0x5143; // Qualcomm
 
     buffer_upload_.buffer = {texture_dispatch_.create_buffer,
@@ -481,7 +480,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
                              texture_dispatch_.bind_buffer_memory,
                              texture_dispatch_.map_memory,
                              texture_dispatch_.unmap_memory};
-    buffer_upload_.buffer.nvrhi_device = window_.nvrhi_device().Get();
+    buffer_upload_.buffer.nvrhi_device = window_.nvrhi_device();
     buffer_upload_.buffer.graphics_queue_family = physical.graphics_present_family;
     buffer_upload_.buffer.compute_queue_family = physical.compute_queue_family;
     buffer_upload_.buffer.transfer_queue_family = physical.transfer_queue_family;
@@ -2843,6 +2842,12 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     smoke_draw_.reset();
     trail_draw_.reset();
     bool replace_surface = recreate_surface || window_.frame().surface_lost();
+    if (replace_surface)
+    {
+        gbuffer_msaa_configured_ = false;
+        if (!window_.frame().request_scene_samples(VK_SAMPLE_COUNT_1_BIT, error))
+            return false;
+    }
     // The existing frame supplies the attachment formats for a same-surface reset.
     // A replacement surface is negotiated after SDL has created it.
     const bool preselect_msaa = !replace_surface && !gbuffer_msaa_configured_;
@@ -2908,7 +2913,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
             return false;
         Msg("! [renderer-vulkan] surface lost during swapchain reset; creating a replacement");
         replace_surface = true;
-        return recreate();
+        gbuffer_msaa_configured_ = false;
+        return window_.frame().request_scene_samples(VK_SAMPLE_COUNT_1_BIT, error) && recreate();
     };
     if (preselect_msaa && !window_.frame().request_scene_samples(selected_msaa.samples, error))
         return false;
@@ -2926,7 +2932,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
 
     auto &frame = window_.frame();
     const auto &physical = window_.physical();
-    if (!initialize_gbuffer_targets(error, preselect_msaa ? &selected_msaa : nullptr))
+    if (!initialize_gbuffer_targets(error, preselect_msaa && !replace_surface ? &selected_msaa : nullptr))
         return false;
     frame.set_frame_generation_ui(Fsr3Upscaler::frame_generation_ui_active_callback,
         Fsr3Upscaler::register_frame_generation_ui_callback, &fsr3_upscaler_);
@@ -3569,7 +3575,6 @@ void VulkanGameDevice::destroy()
         if (!set_android_buffer_extent(scaled_android_window_, {}, ignored))
             Msg("! [renderer-vulkan] restore Android buffer geometry: %s", ignored.c_str());
         scaled_android_window_ = nullptr;
-        requested_android_extent_ = {};
     }
 #endif
     Msg("[renderer-vulkan] teardown window end");

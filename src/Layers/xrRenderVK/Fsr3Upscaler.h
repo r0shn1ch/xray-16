@@ -44,7 +44,17 @@ public:
         active_ = active;
     }
     void reset_history() { history_valid_ = false; }
-    void commit_frame() { if (active_) history_valid_ = true; }
+    void commit_frame()
+    {
+        if (!active_ || !upscale_recorded_)
+        {
+            reset_history();
+            return;
+        }
+        history_frame_id_ = frame_id_;
+        history_valid_ = true;
+        interpolation_history_valid_ = interpolation_prepared_;
+    }
     void set_frame(uint64_t frame_id, float delta_ms, float camera_near, float camera_far,
         float camera_fov_vertical);
     void set_jitter(float x, float y) { jitter_ = {x, y}; }
@@ -81,6 +91,7 @@ private:
         const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
         VkSwapchainKHR& swapchain, std::string& error);
     void destroy_context();
+    void configure_frame_generation(bool enabled);
 #endif
 
     VkInstance instance_{};
@@ -114,6 +125,7 @@ private:
     FfxFsr3Context context_{};
 #endif
     uint64_t frame_id_{};
+    uint64_t history_frame_id_{};
     float delta_ms_{16.67f};
     float camera_near_{0.1f};
     float camera_far_{500.f};
@@ -126,8 +138,11 @@ private:
     bool frame_generation_context_{};
     bool frame_generation_frame_enabled_{};
     bool frame_generation_config_valid_{};
+    bool interpolation_prepared_{};
+    bool interpolation_history_valid_{};
     VkSwapchainKHR frame_interpolation_swapchain_ = VK_NULL_HANDLE;
     bool active_{};
+    bool upscale_recorded_{};
     bool history_valid_{};
 };
 }
