@@ -14,7 +14,7 @@ public:
     virtual bool OnMouseAction(float x, float y, EUIMessages mouse_action);
     virtual void OnClick();
 
-    //прорисовка окна
+    //Drawing of the window
     virtual void DrawTexture();
     virtual void DrawText();
 
@@ -23,25 +23,25 @@ public:
     virtual bool OnKeyboardAction(int dik, EUIMessages keyboard_action);
     virtual void OnFocusLost();
 
-    //состояния в которых находится кнопка
+    //state of the button
     enum E_BUTTON_STATE : u8
     {
-        BUTTON_NORMAL, //кнопка никак не затрагивается
-        BUTTON_PUSHED, //в нажатом сотоянии
-        BUTTON_UP //при удерживаемой кнопки мыши
+        BUTTON_NORMAL, //The button is not affected.
+        BUTTON_PUSHED, //in a pressed chamber
+        BUTTON_UP //with the mouse button held
     };
 
-    //заново подготовить состояние
+    //Reinitialize state
     virtual void Reset();
 
-    // Установка состояния кнопки: утоплена, не утоплена
+    // Setting button condition: drowned, not drowned
     void SetButtonState(E_BUTTON_STATE eBtnState) { m_eButtonState = eBtnState; }
     E_BUTTON_STATE GetButtonState() const { return m_eButtonState; }
-    // Поведение кнопки как переключателя реализовано пока только в режиме NORMAL_PRESS
+    // The switch behaviour is only implemented so far in NORMAL_PRESS mode
     void SetButtonAsSwitch(bool bAsSwitch) { m_bIsSwitch = bAsSwitch; }
-    // Работа с акселератором
-    // Код акселератора берётся из файла SDL_scancode.h, из SDL2.
-    // Например: кнопка A - код 4 (SDL_SCANCODE_A)
+    // Working with the accelerator
+    // Accelerator code is taken from the SDL_scancode.h file from SDL2.
+    // For example: button A - code 4 (SDL_SCANCODE_A)
     void SetAccelerator(int iAccel, bool isKey, size_t idx);
     int GetAccelerator(size_t idx) const;
     bool IsAccelerator(int iAccel) const;

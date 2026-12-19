@@ -210,7 +210,7 @@ bool CControlManagerCustom::ta_is_active(const SAnimationTripleData& data)
 
 void CControlManagerCustom::ta_deactivate() { m_man->release(this, ControlCom::eControlTripleAnimation); }
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-// Работа с последовательностями
+// Working with sequences
 void CControlManagerCustom::seq_init()
 {
     m_man->capture(this, ControlCom::eControlSequencer);
@@ -495,7 +495,7 @@ void CControlManagerCustom::check_jump_over_physics()
     {
         const DetailPathManager::STravelPathPoint& travel_point = m_man->path_builder().detail().path()[i];
 
-        // получить список объектов вокруг врага
+        // Get a list of objects around the enemy.
         m_nearest.clear();
         Level().ObjectSpace.GetNearest(m_nearest, travel_point.position, m_object->Radius(), NULL);
 
@@ -509,7 +509,7 @@ void CControlManagerCustom::check_jump_over_physics()
 
             Fvector dir = Fvector().sub(travel_point.position, m_object->Position());
 
-            // проверка на  Field-Of-View
+            // Field-of-View check
             float my_h = m_object->Direction().getH();
             float h = dir.getH();
 
@@ -521,7 +521,7 @@ void CControlManagerCustom::check_jump_over_physics()
 
             dir = Fvector().sub(obj->Position(), m_object->Position());
 
-            // вычислить целевую позицию для прыжка
+            // compute target position for jump
             Fvector target;
             obj->Center(target);
             target.y += obj->Radius();

@@ -144,11 +144,11 @@ struct ECORE_API STextureParams
 
     BOOL HasAlpha()
     {
-        // исходная текстура содержит альфа канал
+        // The original texture contains the alpha channel
         return flags.is(flHasAlpha);
     }
 
-    BOOL HasAlphaChannel() // игровая текстура содержит альфа канал
+    BOOL HasAlphaChannel() // Game texture contains alpha channel
     {
         switch (fmt)
         {

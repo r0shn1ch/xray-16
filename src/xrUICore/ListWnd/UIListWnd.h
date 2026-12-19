@@ -35,7 +35,7 @@ public:
     virtual void DetachChild(CUIWindow* pChild);
     void SetScrollBarProfile(LPCSTR profile) { m_scrollbar_profile = profile; };
 
-    // Добавление элементов в листбокс
+    // Adding elements to the sheetbox
     template <class Element>
     bool AddItem(const char* str, const float shift = 0.0f, void* pData = NULL,
                  int value = 0, int insertBeforeIdx = -1);
@@ -45,11 +45,11 @@ public:
 
     void RemoveItem(int index);
     void RemoveAll();
-    //находит первый элемент с заданной pData, иначе -1
+    //Finds the first element with a given pData, otherwise -1
     int FindItem(void* pData);
     int FindItemWithValue(int iValue);
     CUIListItem* GetItem(int index);
-    // Получить индекс элемента по адресу. Либо -1 если нет такого
+    // Get an element index to the address. Or -1 if not.
     int GetItemPos(CUIListItem* pItem);
 
     void SetItemWidth(float iItemWidth);
@@ -65,7 +65,7 @@ public:
 
     int GetItemsCount() { return m_ItemList.size(); }
 
-    //подготовить все элементы заново
+    //prepare all elements again
     void Reset();
 
     void EnableScrollBar(bool enable);
@@ -84,14 +84,14 @@ public:
     void SetTextColor(u32 color) { m_dwFontColor = color; }
     u32 GetTextColor() { return m_dwFontColor; }
 
-    //делает активными (как кнопки) элементы списка
+    //Makes the list elements active (as buttons)
     void ActivateList(bool activity);
     bool IsListActive() { return m_bListActivity; }
 
     void SetVertFlip(bool vert_flip) { m_bVertFlip = vert_flip; }
     bool GetVertFlip() { return m_bVertFlip; }
 
-    // Принудительная установка фокуса
+    // Force focus set
     void SetFocusedItem(int iNewFocusedItem);
     int GetFocusedItem() { return m_iFocusedItem; }
     int GetSelectedItem() { return m_iSelectedItem; }
@@ -110,24 +110,24 @@ protected:
 
     CUIScrollBar* m_ScrollBar;
 
-    //обновления елементов списка, вызвается
-    //если произошли изменения
+    //Updates of the list &apos; s cells, called
+    //if changes have occurred
     void UpdateList();
 
-    //список элементов листа
+    //List items
     LIST_ITEM_LIST m_ItemList;
 
-    //размеры элемента списка
+    //size of list element
     float m_iItemHeight;
     float m_iItemWidth;
 
-    //количество рядов для элементов
+    //Number of rows for elements
     int m_iRowNum;
 
-    //индекс первого показанного элемента
+    //Index of the first element shown
     int m_iFirstShownIndex;
 
-    //элемент над которым курсор в данный момент или -1, если такого нет
+    //an element above which the italics is at the moment or -1 if not
     int m_iFocusedItem;
     int m_iFocusedItemGroupID;
     int m_iSelectedItem;
@@ -137,23 +137,23 @@ protected:
     bool m_bAlwaysShowScroll_enable;
     bool m_bAlwaysShowScroll;
     bool m_bActiveBackground;
-    // Если хотим принудительно выставлять фокус, то поднять этот флаг
+    // If we're gonna force a trick, raise that flag.
     bool m_bForceFocusedItem;
 
-    //подсветка активного элемента
+    //Lighting of the active element
     CUIFrameLineWnd* m_ActiveBackgroundFrame;
 
-    //текущий цвет текста
+    //current text color
     u32 m_dwFontColor;
     bool m_bListActivity;
 
-    //переворот списка по вертикали
+    //The vertical turn of the list
     bool m_bVertFlip;
 
-    // Признак того, что мышь подвинули
+    // Sign that the mouse has been moved
     bool m_bUpdateMouseMove;
 
-    // Текущий уникальный идентификатор
+    // Current unique identifier
     int m_iLastUniqueID;
 
 private:

@@ -21,7 +21,7 @@ CAviPlayerCustom::CAviPlayerCustom()
     m_fCurrentRate = 0.0f;
 
     m_dwFrameTotal = 0;
-    m_dwFrameCurrent = 0xfffffffd; // страхуемся от 0xffffffff + 1 == 0
+    m_dwFrameCurrent = 0xfffffffd; // 0xffffffff + 1 = 0
     m_dwFirstFrameOffset = 0;
 
     m_dwWidth = 0;
@@ -59,14 +59,14 @@ bool CAviPlayerCustom::Load(char* fname)
         alpha->Load(aname);
     }
 
-    // Открыть через mmioOpen( ) AVI файл
+    // Open via mmioOpen( ) AVI file
     HMMIO hmmioFile = mmioOpen(fname, NULL, MMIO_READ /*MMIO_EXCLUSIVE*/);
     if (hmmioFile == NULL)
     {
         return false;
     }
 
-    // Найти чанк FOURCC('movi')
+    // Find a FOURRCC ('movi') cup.
 
     MMCKINFO mmckinfoParent;
     ZeroMemory(&mmckinfoParent, sizeof(mmckinfoParent));
@@ -146,14 +146,14 @@ bool CAviPlayerCustom::Load(char* fname)
         return false;
     }
 
-    // получаем входной формат декомпрессора в BITMAPINFOHEADER
+    // receive decompressor input format to BITMAPINFOHEADER
     if (mmckinfoParent.cksize != (DWORD)mmioRead(hmmioFile, (HPSTR)&m_biInFormat, mmckinfoParent.cksize))
     {
         mmioClose(hmmioFile, 0);
         return false;
     }
 
-    // создаем выходной формат декомпрессора (xRGB)
+    // Create decompressor output format (xRGB)
     m_biOutFormat.biSize = sizeof(m_biOutFormat);
     m_biOutFormat.biBitCount = 32;
     m_biOutFormat.biCompression = BI_RGB;
@@ -162,7 +162,7 @@ bool CAviPlayerCustom::Load(char* fname)
     m_biOutFormat.biHeight = m_dwHeight;
     m_biOutFormat.biSizeImage = m_dwWidth * m_dwHeight * 4;
 
-    // Найти подходящий декомпрессор
+    // Find a suitable decompressor
     m_aviIC = ICLocate(ICTYPE_VIDEO, NULL, &m_biInFormat, &m_biOutFormat, // ICMODE_DECOMPRESS
         ICMODE_FASTDECOMPRESS);
     if (m_aviIC == 0)
@@ -170,7 +170,7 @@ bool CAviPlayerCustom::Load(char* fname)
         return false;
     }
 
-    // Проинитить декомпрессор
+    // Inform decompressor
     if (ICERR_OK != ICDecompressBegin(m_aviIC, &m_biInFormat, &m_biOutFormat))
     {
         return false;
@@ -210,7 +210,7 @@ bool CAviPlayerCustom::Load(char* fname)
 
     mmioSeek(hmmioFile, mmckinfoSubchunk.dwDataOffset, SEEK_SET);
 
-    // Выделить память под сжатые данные всего клипа
+    // Select memory under compressed data of the entire video
     m_pMovieData = (u8*)xr_malloc(mmckinfoSubchunk.cksize);
     if (m_pMovieData == NULL)
     {
@@ -234,7 +234,7 @@ bool CAviPlayerCustom::Load(char* fname)
         return false;
     }
 
-    // Найти чанк FOURCC('idx1')
+    // Find FOURRCC ('idx1')
     ZeroMemory(&mmckinfoSubchunk, sizeof(mmckinfoSubchunk));
     mmckinfoSubchunk.fccType = mmioFOURCC('i', 'd', 'x', '1');
 
@@ -247,7 +247,7 @@ bool CAviPlayerCustom::Load(char* fname)
         return false;
     }
 
-    // Выделить память под индекс
+    // Select memory to be indexed
     m_pMovieIndex = (AVIINDEXENTRY*)xr_malloc(mmckinfoSubchunk.cksize);
     if (m_pMovieIndex == NULL)
     {
@@ -267,7 +267,7 @@ bool CAviPlayerCustom::Load(char* fname)
         return false;
     }
 
-    // Закрыть AVI файл через mmioClose( )
+    // Close AVI file via mmioClose( )
     mmioClose(hmmioFile, 0);
 
     if (alpha)
@@ -282,7 +282,7 @@ bool CAviPlayerCustom::Load(char* fname)
 
 bool CAviPlayerCustom::DecompressFrame(u32 dwFrameNum)
 {
-    // получаем элемент индекса
+    // index element received
     AVIINDEXENTRY* pCurrFrameIndex = &m_pMovieIndex[dwFrameNum];
 
     m_biInFormat.biSizeImage = pCurrFrameIndex->dwChunkLength;
@@ -322,7 +322,7 @@ bool CAviPlayerCustom::DecompressFrame(u32 dwFrameNum)
 /*
 GetFrame
 
-возвращает true если кадр изменился, иначе false
+Returns the troupe if the frame has changed, otherwise false
 */
 bool CAviPlayerCustom::GetFrame(u8** pDest)
 {
@@ -335,7 +335,7 @@ bool CAviPlayerCustom::GetFrame(u8** pDest)
 
     //** debug dwCurrFrame = 112;
 
-    // Если заданный кадр равен предидущему
+    // If the selected frame is equal to the predecessor
     if (dwCurrFrame == m_dwFrameCurrent)
     {
         *pDest = m_pDecompressedBuf;
@@ -343,7 +343,7 @@ bool CAviPlayerCustom::GetFrame(u8** pDest)
         return false;
     }
     else
-        // Если заданный кадр это Предидущий кадр + 1
+        // If the selected frame is the front frame + 1
         if (dwCurrFrame == m_dwFrameCurrent + 1)
     {
         ++m_dwFrameCurrent; // dwCurrFrame == m_dwFrameCurrent + 1
@@ -355,12 +355,12 @@ bool CAviPlayerCustom::GetFrame(u8** pDest)
     }
     else
     {
-        // Это произвольный кадр
+        // It's an arbitrary shot.
 
         if (!(m_pMovieIndex[dwCurrFrame].dwFlags & AVIIF_KEYFRAME))
         {
-            // Это НЕ ключевой кадр -
-            // делаем PreRoll от ближайшего предидущего ключевого кадра до Заданного-1
+            // It's not a key shot--
+            // Make PreRoll from the nearest forward key frame to Target 1
             PreRoll(dwCurrFrame);
         }
 
@@ -368,13 +368,13 @@ bool CAviPlayerCustom::GetFrame(u8** pDest)
 
         *pDest = m_pDecompressedBuf;
 
-        // Декомпрессим заданный кадр
+        // Decompressed by a given frame
         DecompressFrame(m_dwFrameCurrent);
         return true;
     }
 }
 
-// минимум проверок на валидность переданного для преролла кадра - нужна скорость
+// Minimum verification of the value of the frame transmitted for the preroll - speed required
 void CAviPlayerCustom::PreRoll(u32 dwFrameNum)
 {
     int i;
@@ -382,8 +382,8 @@ void CAviPlayerCustom::PreRoll(u32 dwFrameNum)
     AVIINDEXENTRY* pCurrFrameIndex;
     u32 res;
 
-    // находим в массиве индексов первый предшествующий ему ключевой кадр
-    // или берем кадр, корректно расжатый до этого
+    // Find in the index array the first key frame that preceded it.
+    // Or we take a frame that's right-pressed before that.
     for (i = (int)dwFrameNum - 1; i > 0; i--)
     {
         if (m_pMovieIndex[i].dwFlags & AVIIF_KEYFRAME)
@@ -391,8 +391,8 @@ void CAviPlayerCustom::PreRoll(u32 dwFrameNum)
 
         if ((int)m_dwFrameCurrent == i)
         {
-            // нам раньше встретился расжатый перед этим кадр:
-            // декомпрессим все последующие НЕключевые кадры с флагами PREROLL & NOTKEYFRAME
+            // We've met before, and we've seen a crunch in front of this shot:
+            // Decompress all subsequent non-key images with PREROLL & NOTKEYFRAME flags
             for (i++; i < (int)dwFrameNum; i++)
             {
                 pCurrFrameIndex = &m_pMovieIndex[i];
@@ -407,7 +407,7 @@ void CAviPlayerCustom::PreRoll(u32 dwFrameNum)
                     m_pDecompressedBuf);
                 if (ICERR_OK != res && ICERR_DONTDRAW != res)
                 {
-                    // проверка на ICERR_DONTDRAW введена из-за indeo 5.11
+                    // ICER_DONTDRAW check introduced due to indeo 5.11
 
                     R_ASSERT(0);
                 }
@@ -418,12 +418,12 @@ void CAviPlayerCustom::PreRoll(u32 dwFrameNum)
         } // if( (int)m_dwFrameCurrent == i )...
     } // for( i=(int)dwFrameNum-1 ; i>0 ; i-- )...
 
-    // получаем элемент индекса
+    // index element received
     pCurrFrameIndex = &m_pMovieIndex[i];
     m_biInFormat.biSizeImage = pCurrFrameIndex->dwChunkLength;
     R_ASSERT(m_biInFormat.biSizeImage);
 
-    // декомпрессим ключевой кадр с флагом ICDECOMPRESS_PREROLL
+    // Decompress the key frame with the flag ICDECOMPRESS_PROROLL
     res = ICDecompress(m_aviIC, ICDECOMPRESS_PREROLL | ICDECOMPRESS_HURRYUP, &m_biInFormat,
         m_pMovieData + pCurrFrameIndex->dwChunkOffset + 8 /*m_pCompressedBuf*/, &m_biOutFormat, m_pDecompressedBuf);
     if (ICERR_OK != res && ICERR_DONTDRAW != res)
@@ -431,7 +431,7 @@ void CAviPlayerCustom::PreRoll(u32 dwFrameNum)
         R_ASSERT(0);
     }
 
-    // декомпрессим все последующие НЕключевые кадры с флагами PREROLL & NOTKEYFRAME
+    // Decompress all subsequent non-key images with PREROLL & NOTKEYFRAME flags
     for (i++; i < (int)dwFrameNum; i++)
     {
         pCurrFrameIndex = &m_pMovieIndex[i];
@@ -446,7 +446,7 @@ void CAviPlayerCustom::PreRoll(u32 dwFrameNum)
             m_pDecompressedBuf);
         if (ICERR_OK != res && ICERR_DONTDRAW != res)
         {
-            // проверка на ICERR_DONTDRAW введена из-за indeo 5.11
+            // ICER_DONTDRAW check introduced due to indeo 5.11
 
             R_ASSERT(0);
         }

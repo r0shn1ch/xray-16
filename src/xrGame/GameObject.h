@@ -259,7 +259,7 @@ public:
     virtual void Hit(SHit* pHDS) override {}
     virtual void SetHitInfo(IGameObject* who, IGameObject* weapon, s16 element, Fvector Pos, Fvector Dir) override {}
     virtual bool BonePassBullet(int boneID) override { return FALSE; }
-    //игровое имя объекта
+    //object's game name
     virtual LPCSTR Name() const override;
     // Active/non active
     virtual void OnH_B_Chield() override; // before
@@ -369,12 +369,12 @@ public:
     // UsableScriptObject functions
     virtual bool use(IGameObject* obj) override;
 
-    //строчка появляющаяся при наведении на объект (если NULL, то нет)
+    //Line emerging at target orientation (if NULL, no)
     virtual LPCSTR tip_text() override;
     virtual void set_tip_text(LPCSTR new_text) override;
     virtual void set_tip_text_default() override;
 
-    //можно ли использовать объект стандартным (не скриптовым) образом
+    //Can an object be used in a standard (not script) manner
     virtual bool nonscript_usable() override;
     virtual void set_nonscript_usable(bool usable) override;
     virtual CScriptBinderObject* GetScriptBinderObject() override { return scriptBinder.object(); }

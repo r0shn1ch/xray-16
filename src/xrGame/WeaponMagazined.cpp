@@ -86,7 +86,7 @@ void CWeaponMagazined::Load(LPCSTR section)
     if (WeaponSoundExist(section, "snd_reload_misfire"))
         m_sounds.LoadSound(section, "snd_reload_misfire", "sndReloadMisfire", true, m_eSoundReloadMisfire);
 
-    //звуки и партиклы глушителя, если такой есть
+    //Silencing sounds and parts, if any
     if (m_eSilencerStatus == ALife::eAddonAttachable || m_eSilencerStatus == ALife::eAddonPermanent)
     {
         if (pSettings->line_exist(section, "silencer_flame_particles"))
@@ -331,7 +331,7 @@ void CWeaponMagazined::ReloadMagazine()
 {
     m_BriefInfo_CalcFrame = 0;
 
-    //устранить осечку при перезарядке
+    //remove the cut when recharged
     if (IsMisfire())
         bMisfire = false;
 
@@ -359,14 +359,14 @@ void CWeaponMagazined::ReloadMagazine()
         if (!tmp_sect_name)
             return;
 
-        //попытаться найти в инвентаре патроны текущего типа
+        //Try to find current type rounds in the inventory.
         m_pCurrentAmmo = smart_cast<CWeaponAmmo*>(m_pInventory->GetAny(tmp_sect_name));
 
         if (!m_pCurrentAmmo && !m_bLockType)
         {
             for (u8 i = 0; i < u8(m_ammoTypes.size()); ++i)
             {
-                //проверить патроны всех подходящих типов
+                //Check ammunition of all suitable types
                 m_pCurrentAmmo = smart_cast<CWeaponAmmo*>(m_pInventory->GetAny(m_ammoTypes[i].c_str()));
                 if (m_pCurrentAmmo)
                 {
@@ -377,11 +377,11 @@ void CWeaponMagazined::ReloadMagazine()
         }
     }
 
-    //нет патронов для перезарядки
+    //No recharge rounds
     if (!m_pCurrentAmmo && !unlimited_ammo())
         return;
 
-    //разрядить магазин, если загружаем патронами другого типа
+    //Unload the store if we load another type of ammunition.
     if (!m_bLockType && !m_magazine.empty() &&
         (!m_pCurrentAmmo || xr_strcmp(m_pCurrentAmmo->cNameSect(), m_magazine.back().m_ammoSect.c_str())))
         UnloadMagazine();
@@ -405,7 +405,7 @@ void CWeaponMagazined::ReloadMagazine()
 
     VERIFY((u32)iAmmoElapsed == m_magazine.size());
 
-    //выкинуть коробку патронов, если она пустая
+    //Throw out a box of ammo if it's empty.
     if (m_pCurrentAmmo && !m_pCurrentAmmo->m_boxCurr && OnServer())
         m_pCurrentAmmo->SetDropManual(true);
 
@@ -457,8 +457,8 @@ void CWeaponMagazined::UpdateCL()
     inherited::UpdateCL();
     float dt = Device.fTimeDelta;
 
-    //когда происходит апдейт состояния оружия
-    //ничего другого не делать
+    //When a weapon's state of mind occurs
+    //Don't do anything else.
     if (GetNextState() == GetState())
     {
         switch (GetState())
@@ -636,10 +636,10 @@ void CWeaponMagazined::OnShot()
     PHGetLinearVell(vel);
     OnShellDrop(get_LastSP(), vel);
 
-    // Огонь из ствола
+    // Fire from the trunk
     StartFlameParticles();
 
-    //дым из ствола
+    //Smoke from the trunk
     ForceUpdateFireParticles();
     StartSmokeParticles(get_LastFP(), vel);
     m_smokeTrailEmissionTime = 0.12f;
@@ -806,7 +806,7 @@ bool CWeaponMagazined::Action(u16 cmd, u32 flags)
     if (inherited::Action(cmd, flags))
         return true;
 
-    //если оружие чем-то занято, то ничего не делать
+    //If the weapon is occupied with something, then don't do anything.
     if (IsPending())
         return false;
 
@@ -937,7 +937,7 @@ bool CWeaponMagazined::Attach(PIItem pIItem, bool b_send_event)
     {
         if (b_send_event && OnServer())
         {
-            //уничтожить подсоединенную вещь из инвентаря
+            //Destroy the item from the inventory.
             //.			pIItem->Drop					();
             pIItem->object().DestroyObject();
         };
@@ -1076,7 +1076,7 @@ void CWeaponMagazined::InitAddons()
         m_sSmokeParticlesCurrent = m_sSilencerSmokeParticles;
         m_sSndShotCurrent = "sndSilencerShot";
 
-        //подсветка от выстрела
+        //Gunlighting
         LoadLights(cNameSect().c_str(), "silencer_");
     }
     else
@@ -1085,7 +1085,7 @@ void CWeaponMagazined::InitAddons()
         m_sSmokeParticlesCurrent = m_sSmokeParticles;
         m_sSndShotCurrent = "sndShot";
 
-        //подсветка от выстрела
+        //Gunlighting
         LoadLights(cNameSect().c_str(), "");
     }
 
@@ -1216,7 +1216,7 @@ void CWeaponMagazined::OnZoomOut()
         pActor->Cameras().RemoveCamEffector(eCEZoom);
 }
 
-//переключение режимов стрельбы одиночными и очередями
+//Reshuffle firing modes with single and lines
 bool CWeaponMagazined::SwitchMode()
 {
     if (eIdle != GetState() || IsPending())
@@ -1510,7 +1510,7 @@ bool CWeaponMagazined::install_upgrade_impl(LPCSTR section, bool test)
 
     return result;
 }
-//текущая дисперсия (в радианах) оружия с учетом используемого патрона и недисперсионных пуль
+//Current dispersion (in radians) of the weapon, taking into account the bullet used and the non-dispersive bullets
 float CWeaponMagazined::GetFireDispersion(float cartridge_k, bool for_crosshair)
 {
     float fire_disp = GetBaseDispersion(cartridge_k);

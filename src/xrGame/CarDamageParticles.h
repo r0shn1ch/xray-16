@@ -18,7 +18,7 @@ public:
     void Play1(CCar* car);
     void Play2(CCar* car);
     /***** added by Ray Twitty (aka Shadows) START *****/
-    // функции для выключения партиклов дыма
+    // Smoke Particles Disable Functions
     void Stop1(CCar* car);
     void Stop2(CCar* car);
     /***** added by Ray Twitty (aka Shadows) END *****/

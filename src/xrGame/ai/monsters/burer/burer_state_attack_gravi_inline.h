@@ -51,7 +51,7 @@ void CStateBurerAttackGravi<Object>::execute()
         const u32 anim_idx = triple ? 1 : 0;
         this->object->anim().set_override_animation(eAnimGraviFire, anim_idx);
 
-        // проверить на грави удар
+        // Check for gravel impact
         const float dist = this->object->Position().distance_to(this->object->EnemyMan.get_enemy()->Position());
 
         float time_to_hold = (abs(dist - this->object->m_gravi.min_dist) / this->object->m_gravi.min_dist);
@@ -122,7 +122,7 @@ void CStateBurerAttackGravi<Object>::critical_finalize()
 template <typename Object>
 bool CStateBurerAttackGravi<Object>::check_start_conditions()
 {
-    // обработать объекты
+    // Process objects
     if (this->object->get_force_gravi_attack())
         return true;
     float dist = this->object->Position().distance_to(this->object->EnemyMan.get_enemy()->Position());

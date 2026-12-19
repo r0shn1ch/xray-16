@@ -9,7 +9,7 @@ class CTrade
 {
     xr_vector<IGameObject*> m_nearest;
 
-    bool TradeState; // режим торговли. true - включен
+    bool TradeState; // Tru - included
     u32 m_dwLastTradeTime;
 
     typedef enum tagTraderType {
@@ -33,7 +33,7 @@ class CTrade
         }
     };
 
-    //если нужно провести синхронизацию с сервером для торговцев
+    //if you need to synchronize with the trader server
     bool m_bNeedToUpdateArtefactTasks;
 
 public:

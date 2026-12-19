@@ -48,7 +48,7 @@ void CMonsterSoundMemory::HearSound(const SoundElem& s)
     if (s.type == MONSTER_WALKING && !s.who)
         return;
 
-    // поиск в массиве звука
+    // Search in sound array
     bool b_sound_replaced = false;
     for (auto& sound : Sounds)
     {
@@ -88,7 +88,7 @@ void CMonsterSoundMemory::GetSound(SoundElem& s, bool& bDangerous)
 {
     VERIFY(!Sounds.empty());
 
-    // возврат самого опасного
+    // Return of the most dangerous
     s = GetSound();
 
     if (s.type > WEAPON_EMPTY_CLICKING)
@@ -112,15 +112,15 @@ struct pred_remove_nonactual_sounds
     pred_remove_nonactual_sounds(TTime time) { new_time = time; }
     bool operator()(const SoundElem& x) const
     {
-        // удалить звуки от объектов, перешедших в оффлайн
+        // Remove sounds from offline objects
         if (x.who && x.who->getDestroy())
             return true;
 
-        // удалить 'старые' звуки
+        // Remove 'old' sounds
         if (x.time < new_time)
             return true;
 
-        // удалить звуки от неживых объектов
+        // Remove sounds from non-living objects
         if (x.who)
         {
             const CEntityAlive* pE = smart_cast<const CEntityAlive*>(x.who);
@@ -134,12 +134,12 @@ struct pred_remove_nonactual_sounds
 
 void CMonsterSoundMemory::UpdateHearing()
 {
-    // удаление устаревших звуков
+    // Removal of obsolete sounds
     Sounds.erase(
         std::remove_if(Sounds.begin(), Sounds.end(), pred_remove_nonactual_sounds(Device.dwTimeGlobal - time_memory)),
         Sounds.end());
 
-    // пересчитать value
+    // Recalculate value
     for (auto& sound : Sounds)
         sound.CalcValue(Device.dwTimeGlobal, monster->Position());
 
@@ -173,7 +173,7 @@ bool CMonsterSoundMemory::get_sound_from_object(const IGameObject* obj, SoundEle
 
 void CMonsterSoundMemory::remove_links(const IGameObject* O)
 {
-    // удаление устаревших звуков
+    // Removal of obsolete sounds
     const auto it = std::remove_if(Sounds.begin(), Sounds.end(), [O](const SoundElem& x)
     {
         if (x.who == O)

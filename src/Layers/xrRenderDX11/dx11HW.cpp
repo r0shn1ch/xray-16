@@ -65,7 +65,7 @@ void CHW::CreateD3D()
         return;
     }
 
-    // Минимально поддерживаемая версия Windows => Windows Vista SP2 или Windows 7.
+    // Minimum supported version of Windows => Windows Vista SP2 or Windows 7.
     const auto createDXGIFactory = static_cast<decltype(&CreateDXGIFactory1)>(hDXGI->GetProcAddress("CreateDXGIFactory1"));
     if (createDXGIFactory)
         createDXGIFactory(__uuidof(IDXGIFactory1), (void**)(&m_pFactory));

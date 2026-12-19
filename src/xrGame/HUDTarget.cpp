@@ -71,7 +71,7 @@ ICF static bool pick_trace_callback(collide::rq_result& result, LPVOID params)
     }
     else
     {
-        //получить треугольник и узнать его материал
+        //Get a triangle and get to know its material.
         CDB::TRI* T = Level().ObjectSpace.GetStaticTris() + result.element;
 
         SGameMtl* mtl = GMLib.GetMaterialByIdx(T->material);
@@ -262,7 +262,7 @@ void CHUDTarget::Render()
 #endif
     }
 
-    //отрендерить кружочек или крестик
+    //Select the circle or cross
     if (!m_bShowCrosshair)
     {
         GEnv.UIRender->StartPrimitive(6, IUIRender::ptTriList, UI().m_currentPointType);
@@ -297,7 +297,7 @@ void CHUDTarget::Render()
     }
     else
     {
-        //отрендерить прицел
+        //:: Responsive aim
         HUDCrosshair.cross_color = C;
         HUDCrosshair.OnRender();
     }

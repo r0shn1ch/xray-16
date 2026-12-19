@@ -43,7 +43,7 @@ void CPhraseDialog::Init(CPhraseDialogManager* speaker_first, CPhraseDialogManag
     m_bFirstIsSpeaking = true;
 }
 
-//обнуляем все связи
+//We're gonna get all the connections out.
 void CPhraseDialog::Reset() {}
 CPhraseDialogManager* CPhraseDialog::OurPartner(CPhraseDialogManager* dialog_manager) const
 {
@@ -62,7 +62,7 @@ CPhraseDialogManager* CPhraseDialog::OtherSpeaker() const
     return (!FirstIsSpeaking()) ? m_pSpeakerFirst : m_pSpeakerSecond;
 }
 
-//предикат для сортировки вектора фраз
+//for sorting the vector of phrases
 static bool PhraseGoodwillPred(const CPhrase* phrase1, const CPhrase* phrase2)
 {
     return phrase1->GoodwillLevel() > phrase2->GoodwillLevel();
@@ -89,12 +89,12 @@ bool CPhraseDialog::SayPhrase(DIALOG_SHARED_PTR& phrase_dialog, const shared_str
 
     CPhrase* last_phrase = phrase_vertex->data();
 
-    //вызвать скриптовую присоединенную функцию
-    //активируется после сказанной фразы
-    //первый параметр - тот кто говорит фразу, второй - тот кто слушает
+    //call script attached function
+    //Activate after the sentence
+    //The first parameter is the one who says the phrase, the second is the one that listens.
     last_phrase->GetScriptHelper()->Action(pSpeakerGO1, pSpeakerGO2, phrase_dialog->m_DialogId.c_str(), phrase_id.c_str());
 
-    //больше нет фраз, чтоб говорить
+    //There are no more phrases to say.
     phrase_dialog->m_PhraseVector.clear();
     if (phrase_vertex->edges().empty())
     {
@@ -102,7 +102,7 @@ bool CPhraseDialog::SayPhrase(DIALOG_SHARED_PTR& phrase_dialog, const shared_str
     }
     else
     {
-        //обновить список фраз, которые сейчас сможет говорить собеседник
+        //Update the list of phrases that the interviewer can now speak
         for (xr_vector<CPhraseGraph::CEdge>::const_iterator it = phrase_vertex->edges().begin();
              it != phrase_vertex->edges().end(); ++it)
         {
@@ -129,12 +129,12 @@ bool CPhraseDialog::SayPhrase(DIALOG_SHARED_PTR& phrase_dialog, const shared_str
         R_ASSERT2(!phrase_dialog->m_PhraseVector.empty(),
             make_string("No available phrase to say, dialog[%s]", phrase_dialog->m_DialogId.c_str()));
 
-        //упорядочить списко по убыванию благосклонности
+        //Streamline the list of loss of favors
         std::sort(phrase_dialog->m_PhraseVector.begin(), phrase_dialog->m_PhraseVector.end(), PhraseGoodwillPred);
     }
 
-    //сообщить CDialogManager, что сказана фраза
-    //и ожидается ответ
+    //Tell CDialogManager what the phrase says
+    //and pending response
     if (first_is_speaking)
         phrase_dialog->SecondSpeaker()->ReceivePhrase(phrase_dialog);
     else
@@ -210,13 +210,13 @@ void CPhraseDialog::load_shared(LPCSTR)
 
     SetPriority(pXML->ReadAttribInt(dialog_node, "priority", 0));
 
-    //заголовок
+    //title
     SetCaption(pXML->Read(dialog_node, "caption", 0, NULL));
 
-    //предикаты начала диалога
+    //the beginning of the dialogue
     data()->m_ScriptDialogHelper.Load(pXML, dialog_node);
 
-    //заполнить граф диалога фразами
+    //fill in the dialog box with phrases
     data()->m_PhraseGraph.clear();
 
     XML_NODE phrase_list_node = pXML->NavigateToNode(dialog_node, "phrase_list", 0);
@@ -241,7 +241,7 @@ void CPhraseDialog::load_shared(LPCSTR)
     THROW3(wrong_phrase_id == NULL, item_data.id.c_str(), wrong_phrase_id);
 #endif
 
-    //ищем стартовую фразу
+    //We're looking for a starting phrase.
     XML_NODE phrase_node = pXML->NavigateToNodeWithAttribute("phrase", "id", "0");
     THROW(phrase_node);
     AddPhrase(pXML, phrase_node, "0", "");
@@ -296,7 +296,7 @@ void CPhraseDialog::AddPhrase(
 
     ph->GetScriptHelper()->Load(pXml, phrase_node);
 
-    //фразы которые собеседник может говорить после этой
+    //The phrases that the interviewer can say after this
     int next_num = pXml->GetNodesNum(phrase_node, "next");
     for (int i = 0; i < next_num; ++i)
     {

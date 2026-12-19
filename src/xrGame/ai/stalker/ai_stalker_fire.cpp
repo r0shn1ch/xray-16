@@ -69,7 +69,7 @@ float CAI_Stalker::GetWeaponAccuracy() const
 {
     float base = PI / 180.f;
 
-    //влияние ранга на меткость
+    //Impact of rank on accuracy
     base *= m_fRankDisperison;
 
     if (!movement().path_completed())
@@ -226,7 +226,7 @@ void CAI_Stalker::g_WeaponBones(int& L, int& R1, int& R2)
 
 void CAI_Stalker::Hit(SHit* pHDS)
 {
-    //хит может меняться в зависимости от ранга (новички получают больше хита, чем ветераны)
+    //hits can vary according to rank (newbies get more hit than veterans)
     SHit HDS = *pHDS;
     HDS.add_wound = true;
 
@@ -244,7 +244,7 @@ void CAI_Stalker::Hit(SHit* pHDS)
     {
         const float BoneArmor = m_boneHitProtection->getBoneArmor(HDS.bone());
 
-        if (wounded()) // уже лежит => добивание
+        if (wounded()) // ♪ already lying ♪ ♪ Struggling ♪
         {
             hit_power = 1000.f;
         }

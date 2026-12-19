@@ -155,13 +155,13 @@ void CSpectator::UpdateCL()
                     }
                 }
             }
-            // не найден объект с таким индексом - сбросим на первый объект
+            // We don't find an object with an index like this-- drop it on the first object.
             look_idx = 0;
-            // никого нет за кем смотреть - переключимся на
+            // There's no one to watch, we'll switch to
             if (0 == idx)
                 cam_Set(eacFreeFly);
         }
-        // по умолчанию eacFreeFly
+        // default eacFreeFly
         cam_Update(0);
     }
 }

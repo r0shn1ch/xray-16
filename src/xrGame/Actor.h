@@ -198,14 +198,14 @@ public:
     virtual ALife::_TIME_ID TimePassedAfterDeath() const;
 
 public:
-    //свойства артефактов
+    //Artifact properties
     virtual void UpdateArtefactsOnBeltAndOutfit();
     void UpdateArtefactPanel();
     float HitArtefactsOnBelt(float hit_power, ALife::EHitType hit_type);
     float GetProtection_ArtefactsOnBelt(ALife::EHitType hit_type) const;
 
 protected:
-    //звук тяжелого дыхания
+    //Sound of heavy breathing
     ref_sound m_HeavyBreathSnd;
     ref_sound m_BloodSnd;
     ref_sound m_DangerSnd;
@@ -230,13 +230,13 @@ protected:
     BOOL b_DropActivated;
     float f_DropPower;
 
-    // random seed для Zoom mode
+    // Random seed for Zoom mode
     s32 m_ZoomRndSeed;
-    // random seed для Weapon Effector Shot
+    // Random sed for the Weapon Actor Shot
     s32 m_ShotRndSeed;
 
     bool m_bOutBorder;
-    //сохраняет счетчик объектов в feel_touch, для которых необходимо обновлять размер колижена с актером
+    //Saves an object counter in foel_touch for which the collage size with the actor needs to be updated
     u32 m_feel_touch_characters;
 
 private:
@@ -271,10 +271,10 @@ protected:
     // Rotation
     SRotation r_torso;
     float r_torso_tgt_roll;
-    //положение торса без воздействия эффекта отдачи оружия
+    //Torso position without the impact of the impact of weapons
     SRotation unaffected_r_torso;
 
-    //ориентация модели
+    //Model orientation
     float r_model_yaw_dest;
     float r_model_yaw; // orientation of model
     float r_model_yaw_delta; // effect on multiple "strafe"+"something"
@@ -290,7 +290,7 @@ public:
     MotionID m_current_torso;
     MotionID m_current_head;
 
-    // callback на анимации модели актера
+    // Callback on the animation of the actor's model
     void SetCallbacks();
     void ResetCallbacks();
     static void Spin0Callback(CBoneInstance*);
@@ -341,7 +341,7 @@ protected:
     float fCurAVelocity;
     CEffectorBobbing* pCamBobbing;
 
-    //менеджер эффекторов, есть у каждого актрера
+    //Actor manager, every actor.
     CActorCameraManager* m_pActorEffector;
     static float f_Ladder_cam_limit;
 
@@ -374,12 +374,12 @@ protected:
     shared_str m_sInventoryBoxUseAction;
 
     //	shared_str				m_quick_use_slots[4];
-    //режим подбирания предметов
+    //Pick-up mode
     bool m_bPickupMode;
-    //расстояние (в метрах) на котором актер чувствует гранату (любую)
+    //distance (metres) at which the actor senses a grenade (any)
     float m_fFeelGrenadeRadius;
-    float m_fFeelGrenadeTime; //время гранаты (сек) после которого актер чувствует гранату
-    //расстояние подсветки предметов
+    float m_fFeelGrenadeTime; //Time of grenade (sec) after which the actor feels the grenade
+    //Lighting distance of objects
     float m_fPickupInfoRadius;
 
     void PickupModeUpdate();
@@ -387,7 +387,7 @@ protected:
     void PickupModeUpdate_COD();
 
     //////////////////////////////////////////////////////////////////////////
-    // Motions (передвижения актрера)
+    // The movement of the actor.
     //////////////////////////////////////////////////////////////////////////
 public:
     void g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Jump, float dt);
@@ -487,20 +487,20 @@ public:
 
 protected:
     CFireDispertionController m_fdisp_controller;
-    //если актер целится в прицел
+    //If the actor is aiming at the target,
     void SetZoomAimingMode(bool val) { m_bZoomAimingMode = val; }
     bool m_bZoomAimingMode;
 
-    //настройки аккуратности стрельбы
-    //базовая дисперсия (когда игрок стоит на месте)
+    //Shooting precision settings
+    //Basic dispersion (when the player is in place)
     float m_fDispBase;
     float m_fDispAim;
-    //коэффициенты на сколько процентов увеличится базовая дисперсия
-    //учитывает скорость актера
+    //Rates of increase in basic dispersion by per cent
+    //takes into account the speed of the actor.
     float m_fDispVelFactor;
-    //если актер бежит
+    //If the actor runs
     float m_fDispAccelFactor;
-    //если актер сидит
+    //If the actor is sitting
     float m_fDispCrouchFactor;
     // crouch+no acceleration
     float m_fDispCrouchNoAccelFactor;
@@ -508,12 +508,12 @@ protected:
     Fvector m_vMissileOffset;
 
 public:
-    // Получение, и запись смещения для гранат
+    // Receiving and recording displacement for grenades
     Fvector GetMissileOffset() const;
     void SetMissileOffset(const Fvector& vNewOffset);
 
 protected:
-    //косточки используемые при стрельбе
+    //Bones used in shooting
     int m_r_hand;
     int m_l_finger1;
     int m_r_finger2;
@@ -564,15 +564,15 @@ protected:
     ////////////////////////////////////////////////////////////////////////////
     virtual bool can_validate_position_on_spawn() { return false; }
     ///////////////////////////////////////////////////////
-    // апдайт с данными физики
+    // apdite with physics data
     xr_deque<net_update_A> NET_A;
 
     //---------------------------------------------
     //	bool					m_bHasUpdate;
     /// spline coeff /////////////////////
-    float SCoeff[3][4]; //коэффициэнты для сплайна Бизье
-    float HCoeff[3][4]; //коэффициэнты для сплайна Эрмита
-    Fvector IPosS, IPosH, IPosL; //положение актера после интерполяции Бизье, Эрмита, линейной
+    float SCoeff[3][4]; //Bizier spline coffers
+    float HCoeff[3][4]; //Ermamit spline co-factors
+    Fvector IPosS, IPosH, IPosL; //Actor position after interpolation of Byzier, Ermit, linear
 
 #ifdef DEBUG
     using VIS_POSITION = xr_deque<Fvector>;

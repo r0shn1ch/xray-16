@@ -1181,7 +1181,7 @@ void CGameObject::DestroyObject()
 
 void CGameObject::shedule_Update(u32 dt)
 {
-    //уничтожить
+    //Destroy
     if (NeedToDestroyObject())
     {
 #ifndef MASTER_GOLD
@@ -1208,7 +1208,7 @@ void CGameObject::shedule_Update(u32 dt)
 }
 
 bool CGameObject::net_SaveRelevant() { return scriptBinder.net_SaveRelevant(); }
-//игровое имя объекта
+//object's game name
 LPCSTR CGameObject::Name() const { return (cName().c_str()); }
 u32 CGameObject::ef_creature_type() const
 {

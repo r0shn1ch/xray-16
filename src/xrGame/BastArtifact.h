@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // BastArtifact.h
-// BastArtefact - артефакт мочалка
+// BastArtefact is an artifact of a mower
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -43,13 +43,13 @@ protected:
 
     static void ObjectContactCallback(
         bool& do_colide, bool bo1, dContact& c, SGameMtl* /*material_1*/, SGameMtl* /*material_2*/);
-    //столкновение мочалки с сущностью
+    //The wiener's collision with the essence
     void BastCollision(CEntityAlive* pEntityAlive);
 
-    //параметры артефакта
+    //Artifact parameters
 
-    //пороговое значение импульса после получения
-    //которого артефакт активизируется
+    //Pulse threshold value after receipt
+    //where the artifact is activated
     float m_fImpulseThreshold;
 
     float m_fEnergy;
@@ -60,15 +60,15 @@ protected:
     float m_fRadius;
     float m_fStrikeImpulse;
 
-    //флаг, того что артефакт получил хит
-    //и теперь может совершить бросок
+    //The flag that the artifact got hit.
+    //And now he can make a shot.
     bool m_bStrike;
 
-    //список живых существ в зоне досягаемости артефакта
+    //List of living creatures in artifact range
     ALIVE_LIST m_AliveList;
-    //то, что мы ударили
+    //That we hit
     CEntityAlive* m_pHitedEntity;
-    //то что атакуем
+    //That we're attacking.
     CEntityAlive* m_AttakingEntity;
 
 public:

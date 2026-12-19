@@ -161,7 +161,7 @@ void CControlJump::start_jump(const Fvector& point)
             target_point.mad(m_object->Position(), m_object->Direction(), dist);
             if (m_man->path_builder().accessible(target_point))
             {
-                // нода в прямой видимости?
+                // A straight-up node?
                 m_man->path_builder().restrictions().add_border(m_object->Position(), target_point);
                 u32 node = ai().level_graph().check_position_in_direction(
                     m_object->ai_location().level_vertex_id(), m_object->Position(), target_point);
@@ -431,7 +431,7 @@ Fvector CControlJump::get_target(IGameObject* obj)
 void CControlJump::calculate_jump_time(Fvector const& target, bool const check_force_factor)
 {
     float ph_time = m_object->character_physics_support()->movement()->JumpMinVelTime(target);
-    // выполнить прыжок в соответствии с делителем времени
+    // Do jump according to time divider
     float cur_factor = (check_force_factor && m_data.force_factor > 0) ? m_data.force_factor : m_jump_factor;
 
     m_jump_time = ph_time / cur_factor;
@@ -471,7 +471,7 @@ void CControlJump::on_event(ControlCom::EEventType type, ControlCom::IEventData*
             //---------------------------------------------------------------------------------
             // start jump here
             //---------------------------------------------------------------------------------
-            // получить время физ.прыжка
+            // Have time for a physical jump.
             calculate_jump_time(m_target_position, true);
 
             m_object->character_physics_support()->movement()->Jump(m_target_position, m_jump_time);
@@ -509,7 +509,7 @@ void CControlJump::hit_test()
     if (!m_data.target_object)
         return;
 
-    // Проверить на нанесение хита во время прыжка
+    // Check for hit while jumping
     Fvector trace_from;
     m_object->Center(trace_from);
 
@@ -527,13 +527,13 @@ void CControlJump::hit_test()
     if (!m_object_hitted && m_data.target_object)
     {
         m_object_hitted = true;
-        // определить дистанцию до врага
+        // To determine the distance to the enemy
         Fvector d;
         d.sub(m_data.target_object->Position(), m_object->Position());
         if (d.magnitude() > m_hit_trace_range)
             m_object_hitted = false;
 
-        // проверка на  Field-Of-Hit
+        // Field-of-Hit check
         float my_h, my_p;
         float h, p;
 
@@ -631,7 +631,7 @@ bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
     Fvector source_position = m_object->Position();
     Fvector target_position = target;
 
-    // проверка на dist
+    // Dist check
     float dist = source_position.distance_to(target_position);
 
     // in aggressive mode we can jump from distance >= 1
@@ -639,11 +639,11 @@ bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
     if ((dist < test_min_distance) || (dist > m_max_distance))
         return false;
 
-    // получить вектор направления и его мир угол
+    // receive a direction vector and its world angle
     float dir_yaw = Fvector().sub(target_position, source_position).getH();
     dir_yaw = angle_normalize(-dir_yaw);
 
-    // проверка на angle
+    // Angle check
     float yaw_current, yaw_target;
     m_object->control().direction().get_heading(yaw_current, yaw_target);
 
@@ -654,7 +654,7 @@ bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
     if (_abs(target_position.y - source_position.y) > m_max_height)
         return false;
 
-    // проверка prepare
+    // Prepare check
     if (!is_flag(SControlJumpData::ePrepareSkip) && !is_flag(SControlJumpData::eGlideOnPrepareFailed))
     {
         if (!is_flag(SControlJumpData::ePrepareInMove))
@@ -681,7 +681,7 @@ bool CControlJump::can_jump(Fvector const& target, bool const aggressive_jump)
 
             if (m_man->path_builder().accessible(target_point))
             {
-                // нода в прямой видимости?
+                // A straight-up node?
                 m_man->path_builder().restrictions().add_border(m_object->Position(), target_point);
                 u32 node = ai().level_graph().check_position_in_direction(
                     m_object->ai_location().level_vertex_id(), m_object->Position(), target_point);

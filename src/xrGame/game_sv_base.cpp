@@ -999,7 +999,7 @@ void game_sv_GameState::OnRoundStart()
     }
 
     rpointsBlocked.clear();
-} // старт раунда
+} // Round start
 
 void game_sv_GameState::OnRoundEnd()
 {
@@ -1017,7 +1017,7 @@ void game_sv_GameState::OnRoundEnd()
     {
         m_bFastRestart = true;
     }
-} // конец раунда
+} // Round end
 
 void game_sv_GameState::SaveMapList()
 {

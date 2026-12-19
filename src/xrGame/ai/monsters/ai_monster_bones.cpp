@@ -33,7 +33,7 @@ void bonesBone::Turn(u32 dt)
         params.r_speed * _cos(PI_DIV_2m - PIm * _abs(params.target_yaw - params.cur_yaw) / params.dist_yaw);
 
     float dy;
-    dy = cur_speed * dt / 1000; // учитываем милисек и радианную меры
+    dy = cur_speed * dt / 1000; // We're looking at miles and radiant measures.
 
     if (_abs(params.target_yaw - params.cur_yaw) < dy)
         params.cur_yaw = params.target_yaw;
@@ -52,7 +52,7 @@ void bonesBone::Apply()
     if ((axis & AXIS_Z) == AXIS_Z)
         z = params.cur_yaw;
 
-    // создать матрицу вращения и умножить на mTransform боны
+    // Create a rotation matrix and multiply by mTransform bons
     Fmatrix M;
     M.setHPB(-y, -x, -z);
     bone->mTransform.mulB_43(M);
@@ -84,7 +84,7 @@ void bonesManipulation::AddBone(CBoneInstance* bone, u8 axis_used)
 void bonesManipulation::SetMotion(CBoneInstance* bone, u8 axis, float target_yaw, float r_speed, u32 t)
 {
     int index = -1;
-    // найти бону bone в m_Bones
+    // Find a bonus in m_Bones
     for (u32 i = 0; i < m_Bones.size(); ++i)
     {
         if ((m_Bones[i].bone == bone) && (m_Bones[i].axis == axis))
@@ -108,10 +108,10 @@ void bonesManipulation::SetMotion(CBoneInstance* bone, u8 axis, float target_yaw
 
 void bonesManipulation::Update(CBoneInstance* bone, u32 cur_time)
 {
-    // провести обработку всех костей
+    // To process all bones
     bool bones_were_turned = false;
 
-    // вычисление dt
+    // calculation dt
     u32 dt;
     if (cur_time == time_last_update)
     {
@@ -132,32 +132,32 @@ void bonesManipulation::Update(CBoneInstance* bone, u32 cur_time)
         }
     }
 
-    // если процесс возврата завершен
+    // if the return process is completed
     if (!bones_were_turned && in_return_state)
     {
         Reset();
         return;
     }
 
-    // если ничего не произошло - выход
+    // If nothing happened, the way out.
     if (!bActive && !bones_were_turned)
         return;
 
-    // если выполняется наращивание угла и ни одна кость не повернулась (достигли таргета...)
+    // If the angle is extended and no bone has turned (target reached...)
     if (!bones_were_turned && !in_return_state)
     {
         if ((0 == time_started) && (freeze_time > 0))
-        { // начинаем ждать
+        { // Let's start waiting.
             time_started = cur_time;
         }
 
         if ((0 != time_started) && (time_started + freeze_time < cur_time))
-        { // время вышло?
+        { // Is the time up?
             time_started = 0;
 
-            // делаем возврат
+            // Let's make a return.
             in_return_state = true;
-            // установить у всех костей в m_Bone таргеты в 0
+            // Set all bones in m_Bone to 0
             for (u32 i = 0; i < m_Bones.size(); ++i)
             {
                 m_Bones[i].params.target_yaw = 0.f;
@@ -167,7 +167,7 @@ void bonesManipulation::Update(CBoneInstance* bone, u32 cur_time)
         }
     }
 
-    // Установить параметры из m_Bones
+    // Set Options from m_Bones
     for (u32 i = 0; i < m_Bones.size(); ++i)
     {
         if (m_Bones[i].bone == bone)
@@ -177,7 +177,7 @@ void bonesManipulation::Update(CBoneInstance* bone, u32 cur_time)
 
 bonesAxis& bonesManipulation::GetBoneParams(CBoneInstance* bone, u8 axis_used)
 {
-    // найти бону bone в m_Bones
+    // Find a bonus in m_Bones
     for (u32 i = 0; i < m_Bones.size(); ++i)
     {
         if ((m_Bones[i].bone == bone) && (m_Bones[i].axis == axis_used))

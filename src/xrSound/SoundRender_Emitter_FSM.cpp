@@ -11,7 +11,7 @@ XRSOUND_API extern float psSoundCull;
 inline u32 calc_cursor(const float& fTimeStarted, float& fTime, const float& fTimeTotal, const float& fFreq, const SoundDataInfo& info) //--#SM+#--
 {
     if (fTime < fTimeStarted)
-        fTime = fTimeStarted; // Андрюха посоветовал, ассерт что ниже вылетел из за паузы как то хитро
+        fTime = fTimeStarted; // Andrukha advised the assert that he'd gone downstairs for a pause somehow.
     R_ASSERT((fTime - fTimeStarted) >= 0.0f);
     while ((fTime - fTimeStarted) > fTimeTotal / fFreq) // looped
     {
@@ -254,7 +254,7 @@ void CSoundRender_Emitter::update(float fTime, float dt)
 
             if (!bLooped)
             {
-                //--> Пересчитываем время, когда звук должен остановиться [recalculate stop time]
+                //--> Recalculate the time when the sound should stop.
                 fTimeToStop = fTime + fRemainingTime;
             }
 

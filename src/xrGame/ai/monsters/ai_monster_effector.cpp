@@ -65,10 +65,10 @@ bool CMonsterEffectorHit::ProcessCam(SCamEffectorInfo& info)
     if (fLifeTime < 0)
         return FALSE;
 
-    // процент оставшегося времени
+    // Percentage of remaining time
     float time_left_perc = fLifeTime / total;
 
-    // Инициализация
+    // Initialization
     Fmatrix Mdef;
     Mdef.identity();
     Mdef.j.set(info.n);
@@ -76,7 +76,7 @@ bool CMonsterEffectorHit::ProcessCam(SCamEffectorInfo& info)
     Mdef.i.crossproduct(info.n, info.d);
     Mdef.c.set(info.p);
 
-    float period_all = period_number * PI_MUL_2; // макс. значение цикла
+    float period_all = period_number * PI_MUL_2; // max. value of the cycle
     float cur_amp = max_amp * (PI / 180) * time_left_perc;
 
     Fvector dangle;
@@ -84,7 +84,7 @@ bool CMonsterEffectorHit::ProcessCam(SCamEffectorInfo& info)
     dangle.y = cur_amp / offset.y * _cos(period_all / offset.y * (1.0f - time_left_perc));
     dangle.z = cur_amp / offset.z * _sin(period_all / offset.z * (1.0f - time_left_perc));
 
-    // Установить углы смещения
+    // Set offset angles
     Fmatrix R;
     R.setHPB(dangle.x, dangle.y, dangle.z);
 

@@ -109,7 +109,7 @@ void InitConfig(T& config, pcstr name, bool fatal = true,
 }
 
 // XXX: make it more fancy
-// некрасиво слишком
+// It's too ugly.
 void set_shoc_mode()
 {
     CallOfPripyatMode = false;

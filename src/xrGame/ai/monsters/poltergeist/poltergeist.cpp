@@ -340,7 +340,7 @@ bool CPoltergeist::net_Spawn(CSE_Abstract* DC)
     VERIFY(character_physics_support());
     VERIFY(character_physics_support()->movement());
     character_physics_support()->movement()->DestroyCharacter();
-    // спаунится нивидимым
+    // and shall be drowned in a place that is invisible.
     setVisible(false);
     ability()->on_hide();
 

@@ -89,7 +89,7 @@ void CActorCondition::LoadCondition(LPCSTR entity_section)
     m_fAccelK = pSettings->r_float(section, "accel_k");
     m_fSprintK = pSettings->r_float(section, "sprint_k");
 
-    //порог силы и здоровья меньше которого актер начинает хромать
+    //The threshold of power and health is smaller than the actor starts to limp.
     m_fLimpingHealthBegin = pSettings->r_float(section, "limping_health_begin");
     m_fLimpingHealthEnd = pSettings->r_float(section, "limping_health_end");
     R_ASSERT(m_fLimpingHealthBegin <= m_fLimpingHealthEnd);
@@ -451,7 +451,7 @@ void CActorCondition::PowerHit(float power, bool apply_outfit)
     m_fPower -= apply_outfit ? HitPowerEffect(power) : power;
     clamp(m_fPower, 0.f, 1.f);
 }
-// weight - "удельный" вес от 0..1
+// Wight is the "specific" weight of 0.1
 void CActorCondition::ConditionJump(float weight)
 {
     float power = m_fJumpPower;

@@ -73,14 +73,14 @@
 //	Fvector target_position;
 //	target->Center				(target_position);
 //
-//	// получить вектор направления и его мир угол
+//	// receive a direction vector and its world angle
 //	Fvector		dir;
 //	float		dir_yaw, dir_pitch;
 //
 //	dir.sub		(target_position, source_position);
 //	dir.getHP	(dir_yaw, dir_pitch);
 //
-//	// проверка на angle и на dist
+//	// Angle and Dist check
 //	float yaw_current, yaw_target;
 //	m_object->control().direction().get_heading(yaw_current, yaw_target);
 //	if (angle_difference(yaw_current, -dir_yaw) < PI_DIV_6) {
@@ -106,8 +106,8 @@
 //	float			yaw, pitch;
 //	Fvector().sub	(m_target_object->Position(), m_object->Position()).getHP(yaw, pitch);
 //
-//	// получить вектор направления и его мир угол
-//	//// проверка на angle и на dist
+//	// receive a direction vector and its world angle
+//	//// Angle and Dist check
 //	//if (angle_difference(m_object->movement().m_body.current.yaw, -yaw) < PI_DIV_2) {
 //	//	return;
 //	//}

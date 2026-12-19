@@ -1,4 +1,4 @@
-// Actor_Weapon.cpp:	 для работы с оружием
+// Actor_Weapon.cpp: for weapons handling
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -22,7 +22,7 @@ static const float VEL_A_MAX = 10.f;
 
 #define GetWeaponParam(pWeapon, func_name, def_value) ((pWeapon) ? (pWeapon->func_name) : def_value)
 
-//возвращает текуший разброс стрельбы (в радианах)с учетом движения
+//Returns the current spread of firing (in radians) with traffic
 float CActor::GetWeaponAccuracy() const
 {
     CWeapon* W = smart_cast<CWeapon*>(inventory().ActiveItem());
@@ -319,9 +319,9 @@ void CActor::RemoveAmmoForWeapon(CInventoryItem* pIItem)
     CWeaponAmmo* pAmmo = smart_cast<CWeaponAmmo*>(inventory().GetAny(pWM->m_ammoTypes[0].c_str()));
     if (!pAmmo)
         return;
-    //--- мы нашли патроны к текущему оружию
+    //--- We found ammo on the current weapon.
     /*
-    //--- проверяем не подходят ли они к чему-то еще
+    //--- We're checking to see if they're coming up with anything else.
     bool CanRemove = true;
     TIItemContainer::const_iterator I = inventory().m_all.begin();//, B = I;
     TIItemContainer::const_iterator E = inventory().m_all.end();

@@ -1,5 +1,5 @@
 ////////////////////////////////////////////////////////////////////////////
-// script_game_object_inventory_owner.сpp :	функции для inventory owner
+// Script_game_obproject_inventory_owner.sp: Functions for Inventorywater
 //////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
@@ -370,7 +370,7 @@ void CScriptGameObject::MakeItemActive(CScriptGameObject* pItem)
     CGameObject::u_EventSend(P);
 }
 
-//передаче вещи из своего инвентаря в инвентарь партнера
+//Transfers from your inventory to your partner &apos; s inventory
 void CScriptGameObject::TransferItem(CScriptGameObject* pItem, CScriptGameObject* pForWho)
 {
     if (!pItem || !pForWho)
@@ -387,13 +387,13 @@ void CScriptGameObject::TransferItem(CScriptGameObject* pItem, CScriptGameObject
         return;
     }
 
-    // выбросить у себя
+    // Throw it away at your place.
     NET_Packet P;
     CGameObject::u_EventGen(P, GE_TRADE_SELL, object().ID());
     P.w_u16(pIItem->object().ID());
     CGameObject::u_EventSend(P);
 
-    // отдать партнеру
+    // Give it to the partner.
     CGameObject::u_EventGen(P, GE_TRADE_BUY, pForWho->object().ID());
     P.w_u16(pIItem->object().ID());
     CGameObject::u_EventSend(P);
@@ -778,7 +778,7 @@ void CScriptGameObject::SwitchToTrade()
     if (!pActor)
         return;
 
-    //только если находимся в режиме single
+    //only if in single mode
     CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
     if (!pGameSP)
         return;
@@ -795,7 +795,7 @@ void CScriptGameObject::SwitchToUpgrade()
     if (!pActor)
         return;
 
-    //только если находимся в режиме single
+    //only if in single mode
     CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
     if (!pGameSP)
         return;
@@ -1929,7 +1929,7 @@ void CScriptGameObject::SetActorMaxWeight(float max_weight)
     pActor->inventory().SetMaxWeight(max_weight);
 }
 
-// получить и задать максимальный вес при котором можно ходить
+// receive and set the maximum weight at which you can walk
 float CScriptGameObject::GetActorMaxWalkWeight() const
 {
     CActor* pActor = smart_cast<CActor*>(&object());
@@ -1955,7 +1955,7 @@ void CScriptGameObject::SetActorMaxWalkWeight(float max_walk_weight)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////
-// получить и задать доп. вес для костюма
+// receive and ask for the full weight for the costume.
 float CScriptGameObject::GetAdditionalMaxWeight() const
 {
     CCustomOutfit* outfit = smart_cast<CCustomOutfit*>(&object());
@@ -2027,7 +2027,7 @@ void CScriptGameObject::SetAdditionalMaxWalkWeight(float add_max_walk_weight)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////
-// получить суммарный вес инвентаря
+// receive total weight of equipment
 float CScriptGameObject::GetTotalWeight() const
 {
     CInventoryOwner* inventory_owner = smart_cast<CInventoryOwner*>(&object());
@@ -2040,7 +2040,7 @@ float CScriptGameObject::GetTotalWeight() const
     return inventory_owner->inventory().TotalWeight();
 }
 
-// получить вес предмета
+// Get the weight of the object
 float CScriptGameObject::Weight() const
 {
     CInventoryItem* inventory_item = smart_cast<CInventoryItem*>(&object());

@@ -37,10 +37,10 @@ void CControlAnimationBase::reinit()
 
     accel_init();
 
-    // обновить количество анимаций
+    // Update the number of animations
     UpdateAnimCount();
 
-    // инициализация информации о текущей анимации
+    // Initialization of information on current animation
     m_cur_anim.set_motion(eAnimStandIdle);
     m_cur_anim.index = 0;
     m_cur_anim.time_started = 0;
@@ -181,14 +181,14 @@ void CControlAnimationBase::select_animation(bool anim_end)
     else
         m_state_attack = false;
 
-    // перекрыть все определения и установть анимацию
+    // Seal all definitions and set up animation
     m_object->ForceFinalAnimation();
 
-    // получить элемент SAnimItem, соответствующий текущей анимации
+    // receive the SANIMItem element corresponding to the current animation
     SAnimItem* anim_it = m_anim_storage[cur_anim_info().get_motion()];
     VERIFY(anim_it);
 
-    // определить необходимый индекс
+    // determine the required index
     int index;
 
     if (m_override_animation == cur_anim_info().get_motion() && m_override_animation_index != (u32)-1)
@@ -207,7 +207,7 @@ void CControlAnimationBase::select_animation(bool anim_end)
         index = ::Random.randI(anim_it->count);
     }
 
-    // установить анимацию
+    // Animation
     string128 s1, s2;
     MotionID cur_anim = smart_cast<IKinematicsAnimated*>(
         m_object->Visual())->ID_Cycle_Safe(strconcat(sizeof(s2), s2, anim_it->target_name.c_str(), xr_itoa(index, s1, 10)));
@@ -219,7 +219,7 @@ void CControlAnimationBase::select_animation(bool anim_end)
     ctrl_data->global.actual = false;
     ctrl_data->set_speed(m_cur_anim.speed._get_target());
 
-    // Заполнить текущую анимацию
+    // Fill in the current animation
     string64 st, tmp;
     strconcat(sizeof(st), st, anim_it->target_name.c_str(), xr_itoa(index, tmp, 10));
     //	xr_sprintf		(st, "%s%d", *anim_it->second.target_name, index);
@@ -230,13 +230,13 @@ void CControlAnimationBase::select_animation(bool anim_end)
     m_cur_anim.speed._set_target(-1.f);
 }
 
-// проверить существует ли переход из анимации from в to
+// check whether there is a transition from animation from to
 bool CControlAnimationBase::CheckTransition(EMotionAnim from, EMotionAnim to)
 {
     if (!m_man->check_start_conditions(ControlCom::eControlSequencer))
         return false;
 
-    // поиск соответствующего перехода
+    // Search for appropriate transition
     bool b_activated = false;
     EMotionAnim cur_from = from;
     EPState state_from = GetState(cur_from);
@@ -246,7 +246,7 @@ bool CControlAnimationBase::CheckTransition(EMotionAnim from, EMotionAnim to)
     bool bVectEmpty = m_tTransitions.empty();
 
     while (!bVectEmpty)
-    { // вход в цикл, если вектор переходов не пустой
+    { // Cycling entry if the crossing vector is not empty
 
         bool from_is_good = ((I->from.state_used) ? (I->from.state == state_from) : (I->from.anim == cur_from));
         bool target_is_good = ((I->target.state_used) ? (I->target.state == state_to) : (I->target.anim == to));
@@ -255,7 +255,7 @@ bool CControlAnimationBase::CheckTransition(EMotionAnim from, EMotionAnim to)
         {
             // if (I->skip_if_aggressive && m_object->m_bAggressive) return;
 
-            // переход годится
+            // The transition is good.
             if (!b_activated)
             {
                 m_object->com_man().seq_init();
@@ -268,7 +268,7 @@ bool CControlAnimationBase::CheckTransition(EMotionAnim from, EMotionAnim to)
             {
                 cur_from = I->anim_transition;
                 state_from = GetState(cur_from);
-                I = m_tTransitions.begin(); // начать сначала
+                I = m_tTransitions.begin(); // Start over.
                 continue;
             }
             else
@@ -301,7 +301,7 @@ void CControlAnimationBase::CheckReplacedAnim()
 
 SAAParam& CControlAnimationBase::AA_GetParams(LPCSTR anim_name)
 {
-    // искать текущую анимацию в AA_VECTOR
+    // Search for current animation in AA_VECTOR
     MotionID motion = smart_cast<IKinematicsAnimated*>(m_object->Visual())->LL_MotionID(anim_name);
 
     for (auto it = m_attack_anims.begin(); it != m_attack_anims.end(); ++it)
@@ -316,7 +316,7 @@ SAAParam& CControlAnimationBase::AA_GetParams(LPCSTR anim_name)
 
 SAAParam& CControlAnimationBase::AA_GetParams(MotionID motion, float time_perc)
 {
-    // искать текущую анимацию в AA_VECTOR
+    // Search for current animation in AA_VECTOR
     for (auto it = m_attack_anims.begin(); it != m_attack_anims.end(); ++it)
     {
         if ((it->motion == motion) && (it->time == time_perc))
@@ -329,7 +329,7 @@ SAAParam& CControlAnimationBase::AA_GetParams(MotionID motion, float time_perc)
 
 EPState CControlAnimationBase::GetState(EMotionAnim a)
 {
-    // найти анимацию
+    // Find an animation.
     SAnimItem* item_it = m_anim_storage[a];
     VERIFY2(item_it, make_string("animation not found in m_anim_storage!"));
 
@@ -502,7 +502,7 @@ void CControlAnimationBase::UpdateAnimCount()
         if (!(*it))
             continue;
 
-        // проверить, были ли уже загружены данные
+        // Check if data have already been loaded
         if ((*it)->count != 0)
             return;
 
@@ -569,11 +569,11 @@ CMotionDef* CControlAnimationBase::get_motion_def(SAnimItem* it, u32 index) cons
 
 MotionID CControlAnimationBase::get_motion_id(EMotionAnim a, u32 index) const
 {
-    // получить элемент SAnimItem, соответствующий текущей анимации
+    // receive the SANIMItem element corresponding to the current animation
     SAnimItem* anim_it = m_anim_storage[a];
     VERIFY(anim_it);
 
-    // определить необходимый индекс
+    // determine the required index
     if (index == u32(-1))
     {
         if (-1 != anim_it->spec_id)
@@ -616,13 +616,13 @@ void CControlAnimationBase::check_hit(MotionID motion, float time_perc)
     m_object->sound().play(MonsterSound::eMonsterSoundAttackHit);
 
     bool should_hit = true;
-    // определить дистанцию до врага
+    // To determine the distance to the enemy
     Fvector d;
     d.sub(enemy->Position(), m_object->Position());
     if (d.magnitude() > params.dist)
         should_hit = false;
 
-    // проверка на  Field-Of-Hit
+    // Field-of-Hit check
     float my_h, my_p;
     float h, p;
 

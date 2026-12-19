@@ -6,8 +6,8 @@
 
 class ENGINE_API CMotionDef;
 
-//размер очереди считается бесконечность
-//заканчиваем стрельбу, только, если кончились патроны
+//the size of the turn is considered infinity
+//We're gonna stop shooting unless we run out of ammo.
 #define WEAPON_ININITE_QUEUE -1
 
 class CWeaponMagazined : public CWeapon
@@ -16,10 +16,10 @@ private:
     typedef CWeapon inherited;
 
 protected:
-    //звук текущего выстрела
+    //Current shot sound
     shared_str m_sSndShotCurrent;
 
-    //дополнительная информация о глушителе
+    //additional information on the silencer
     LPCSTR m_sSilencerFlameParticles;
     LPCSTR m_sSilencerSmokeParticles;
 
@@ -33,7 +33,7 @@ protected:
 
     bool m_sounds_enabled;
     // General
-    //кадр момента пересчета UpdateSounds
+    //Recosting time frame UpdateSounds
     u32 dwUpdateSounds_Frame;
 
 protected:
@@ -110,31 +110,31 @@ public:
     virtual float GetFireDispersion(float cartridge_k, bool for_crosshair = false);
 
 protected:
-    //максимальный размер очереди, которой можно стрельнуть
+    //maximum size of line to be shot at
     int m_iQueueSize;
-    //количество реально выстреляных патронов
+    //Number of actually fired rounds
     int m_iShotNum;
-    //после какого патрона, при непрерывной стрельбе, начинается отдача (сделано из-за Абакана)
+    //After which time the bullet, when the shooting is continuous, starts the return (made for Abakan)
     int m_iBaseDispersionedBulletsCount;
-    //скорость вылета патронов, на которые не влияет отдача (сделано из-за Абакана)
+    //Explosion rate of rounds not affected by impact (made because of Abakan)
     float m_fBaseDispersionedBulletsSpeed;
-    //скорость вылета остальных патронов
+    //Flight speed of the remaining rounds
     float m_fOldBulletSpeed;
     Fvector m_vStartPos, m_vStartDir;
-    //флаг того, что мы остановились после того как выстреляли
-    //ровно столько патронов, сколько было задано в m_iQueueSize
+    //The flag that we stopped after we fired.
+    //Exactly as many rounds as was given in m_iQuueSize
     bool m_bStopedAfterQueueFired;
-    //флаг того, что хотя бы один выстрел мы должны сделать
-    //(даже если очень быстро нажали на курок и вызвалось FireEnd)
+    //The flag that at least one shot we have to make.
+    //(even if they pulled the trigger very quickly and called FireEnd)
     bool m_bFireSingleShot;
-    //режимы стрельбы
+    //Shooting regimes
     bool m_bHasDifferentFireModes;
     xr_vector<s8> m_aFireModes;
     int m_iCurFireMode;
     int m_iPrefferedFireMode;
 
-    //переменная блокирует использование
-    //только разных типов патронов
+    //The variable blocks the use
+    //Different types of ammunition only
     bool m_bLockType;
 
 public:
@@ -159,7 +159,7 @@ protected:
     virtual bool install_upgrade_impl(LPCSTR section, bool test);
 
     virtual bool AllowFireWhileWorking() { return false; }
-    //виртуальные функции для проигрывания анимации HUD
+    //Virtual HUD Animation Functions
     virtual void PlayAnimShow();
     virtual void PlayAnimHide();
     virtual void PlayAnimReload();

@@ -35,14 +35,14 @@ protected:
     shared_str m_caption_const;
     CUIStatic* m_clock;
 
-    // Текущий активный диалог
+    // Ongoing active dialogue
     CUIWindow* m_pActiveDialog;
     shared_str m_sActiveSection;
 
     UIHint* m_hint_wnd;
 
 public:
-    // Поддиалоги PDA
+    // PDA subdialogues
     CUIMapWnd* pUIMapWnd;
     CUITaskWnd* pUITaskWnd;
     CUIFactionWarWnd* pUIFactionWarWnd;

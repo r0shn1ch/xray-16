@@ -111,7 +111,7 @@ void CPolterTele::update_schedule()
 }
 
 //////////////////////////////////////////////////////////////////////////
-// Выбор подходящих объектов для телекинеза
+// Select appropriate objects for telekinesis
 //////////////////////////////////////////////////////////////////////////
 namespace detail::poltergeist_telekinesis
 {
@@ -220,13 +220,13 @@ bool CPolterTele::tele_raise_objects()
     xr_vector<IGameObject*> tele_objects;
     tele_objects.reserve(20);
 
-    // получить список объектов вокруг врага
+    // Get a list of objects around the enemy.
     tele_find_objects(tele_objects, Actor()->Position());
 
-    // получить список объектов вокруг монстра
+    // Get a list of objects around the monster.
     tele_find_objects(tele_objects, m_object->Position());
 
-    // получить список объектов между монстром и врагом
+    // Get a list of objects between the monster and the enemy.
     float dist = Actor()->Position().distance_to(m_object->Position());
     Fvector dir;
     dir.sub(Actor()->Position(), m_object->Position());
@@ -236,22 +236,22 @@ bool CPolterTele::tele_raise_objects()
     pos.mad(m_object->Position(), dir, dist / 2.f);
     tele_find_objects(tele_objects, pos);
 
-    // сортировать и оставить только необходимое количество объектов
+    // To sort and leave only the required number of objects
     std::sort(tele_objects.begin(), tele_objects.end(),
         ::detail::poltergeist_telekinesis::best_object_predicate2(m_object->Position(), Actor()->Position())
     );
 
-    // оставить уникальные объекты
+    // Leave unique objects
     tele_objects.erase(std::unique(tele_objects.begin(), tele_objects.end()), tele_objects.end());
 
-    // оставить необходимое количество объектов
+    // leave the required number of sites
     // if (tele_objects.size() > m_pmt_tele_object_count) tele_objects.resize	(m_pmt_tele_object_count);
 
-    //// активировать
+    //// Activate
     // for (u32 i=0; i<tele_objects.size(); i++) {
     //	CPhysicsShellHolder *obj = smart_cast<CPhysicsShellHolder *>(tele_objects[i]);
 
-    //	// применить телекинез на объект
+    //	// Apply telekinesis to the site
     //	bool	rotate = false;
 
     //	CTelekinesis::activate		(obj, m_pmt_tele_raise_speed, m_pmt_tele_object_height, m_pmt_tele_time_object_keep,
@@ -262,7 +262,7 @@ bool CPolterTele::tele_raise_objects()
     {
         CPhysicsShellHolder* obj = smart_cast<CPhysicsShellHolder*>(tele_objects[0]);
 
-        // применить телекинез на объект
+        // Apply telekinesis to the site
         bool rotate = false;
 
         CTelekineticObject* tele_obj = m_object->CTelekinesis::activate(

@@ -29,16 +29,16 @@ public:
     int GetGoodwillLevel() const { return m_iGoodwillLevel; }
     void SetGoodwillLevel(int v) { m_iGoodwillLevel = v; }
 protected:
-    //уникальный индекс в списке фраз диалога
+    //a unique index in the list of phrases of the dialogue
     shared_str m_ID{ "" };
-    //текстовое представление фразы
+    //textual presentation of the phrase
     xr_string m_text;
     xr_string m_script_text_id;
     xr_string m_script_text_val;
-    //минимальный уровень благосклоггости, необходимый для того
-    //чтоб фразу можно было сказать
+    //The minimum level of glorification required for this purpose
+    //I want you to say it.
     int m_iGoodwillLevel{};
     bool m_b_finalizer{};
-    //для вызова скриптовых функций
+    //to call script functions
     CDialogScriptHelper m_ScriptHelper;
 };

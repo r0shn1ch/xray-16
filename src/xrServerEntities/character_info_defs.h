@@ -3,8 +3,8 @@
 #include "alife_space.h"
 #include "xrCore/xrstring.h"
 
-//личное отношение (благосклонность) одного персонажа к другому -
-//величина от -100< (крайне враждебное) до >100 (очень дрюжелюбное)
+//personal relationship (advantage) of one character to another -
+//value from -100< (very hostile) to >100 (very tremory)
 typedef int CHARACTER_GOODWILL;
 #define NO_GOODWILL -type_max<CHARACTER_GOODWILL>
 #define NEUTRAL_GOODWILL CHARACTER_GOODWILL(0)
@@ -12,14 +12,14 @@ typedef int CHARACTER_GOODWILL;
 typedef shared_str CHARACTER_CLASS;
 #define NO_CHARACTER_CLASS nullptr
 
-//репутация персонажа - величина от -100 (очень плохой, беспредельщик)
-//до 100 (очень хороший, благородный)
+//character's reputation is the value of -100 (very bad, limitless)
+//Up to 100 (very good, noble)
 typedef int CHARACTER_REPUTATION_VALUE;
 #define NO_REPUTATION -type_max<CHARACTER_REPUTATION_VALUE>
 #define NEUTAL_REPUTATION 0
 
-//ранг персонажа - величина от 0 (совсем неопытный)
-//до >100 (очень опытный)
+//character rank - value from 0 (very untested)
+//up to >100 (very experienced)
 typedef int CHARACTER_RANK_VALUE;
 #define NO_RANK -type_max<CHARACTER_RANK_VALUE>
 

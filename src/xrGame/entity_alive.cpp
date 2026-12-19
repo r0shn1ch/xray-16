@@ -24,25 +24,25 @@
 #define SMALL_ENTITY_RADIUS 0.6f
 #define BLOOD_MARKS_SECT "bloody_marks"
 
-//отметки крови на стенах
+//blood marks on the walls
 FactoryPtr<IWallMarkArray>* CEntityAlive::m_pBloodMarksVector = NULL;
 float CEntityAlive::m_fBloodMarkSizeMin = 0.f;
 float CEntityAlive::m_fBloodMarkSizeMax = 0.f;
 float CEntityAlive::m_fBloodMarkDistance = 0.f;
 float CEntityAlive::m_fNominalHit = 0.f;
 
-//капание крови
+//Draining of blood
 FactoryPtr<IWallMarkArray>* CEntityAlive::m_pBloodDropsVector = NULL;
 float CEntityAlive::m_fStartBloodWoundSize = 0.3f;
 float CEntityAlive::m_fStopBloodWoundSize = 0.1f;
 float CEntityAlive::m_fBloodDropSize = 0.03f;
 
-//минимальный размер ожега, после которого горят партиклы
-//минимальное время горения
+//minimum burn size followed by the burning of the pats
+//minimum burning time
 u32 CEntityAlive::m_dwMinBurnTime = 10000;
-//размер раны, чтоб запустить партиклы
+//The size of the wound to trigger the wigs.
 float CEntityAlive::m_fStartBurnWoundSize = 0.3f;
-//размер раны, чтоб остановить партиклы
+//The size of the wound to stop the wigs
 float CEntityAlive::m_fStopBurnWoundSize = 0.1f;
 
 STR_VECTOR* CEntityAlive::m_pFireParticlesVector = nullptr;
@@ -90,7 +90,7 @@ void CEntityAlive::Load(LPCSTR section)
     if (0 == m_pFireParticlesVector)
         LoadFireParticles("entity_fire_particles");
 
-    //биолог. вид к торому принадлежит монстр или персонаж
+    //The species belongs to a monster or character.
     monster_community->set(pSettings->r_string(section, "species"));
 }
 
@@ -101,7 +101,7 @@ void CEntityAlive::LoadBloodyWallmarks(LPCSTR section)
     m_pBloodMarksVector = xr_new<FactoryPtr<IWallMarkArray>>();
     m_pBloodDropsVector = xr_new<FactoryPtr<IWallMarkArray>>();
 
-    //кровавые отметки на стенах
+    //Bloody marks on the walls
     string256 tmp;
     LPCSTR wallmarks_name = pSettings->r_string(section, "wallmarks");
 
@@ -115,7 +115,7 @@ void CEntityAlive::LoadBloodyWallmarks(LPCSTR section)
     m_fBloodMarkDistance = pSettings->r_float(section, "dist");
     m_fNominalHit = pSettings->r_float(section, "nominal_hit");
 
-    //капли крови с открытых ран
+    //Blood drops from open wounds
     wallmarks_name = pSettings->r_string(section, "blood_drops");
     cnt = _GetItemCount(wallmarks_name);
 
@@ -207,14 +207,14 @@ void CEntityAlive::shedule_Update(u32 dt)
     // condition update with the game time pass
     conditions().UpdateConditionTime();
     conditions().UpdateCondition();
-    //Обновление партиклов огня
+    //Renovation of fire parts
     UpdateFireParticles();
-    //капли крови
+    //blood drops
     UpdateBloodDrops();
-    //обновить раны
+    //Renovation of wounds
     conditions().UpdateWounds();
 
-    //убить сущность
+    //To kill the entity
     if (Local() && !g_Alive() && !AlreadyDie())
     {
         if (conditions().GetWhoHitLastTime())
@@ -233,7 +233,7 @@ void CEntityAlive::shedule_Update(u32 dt)
 
 bool CEntityAlive::net_Spawn(CSE_Abstract* DC)
 {
-    //установить команду в соответствии с community
+    //Set command according to communication
     /*	if(monster_community->team() != 255)
             id_Team = monster_community->team();*/
 
@@ -243,7 +243,7 @@ bool CEntityAlive::net_Spawn(CSE_Abstract* DC)
     m_BloodWounds.clear();
     m_ParticleWounds.clear();
 
-    //добавить кровь и огонь на партиклы, если нужно
+    //Add blood and fire to the pats if necessary
     for (WOUND_VECTOR::const_iterator it = conditions().wounds().begin(); conditions().wounds().end() != it; ++it)
     {
         CWound* pWound = *it;
@@ -271,7 +271,7 @@ void CEntityAlive::Hit(SHit* pHDS)
     CDamageManager::HitScale(
         HDS.boneID, conditions().hit_bone_scale(), conditions().wound_bone_scale(), pHDS->aim_bullet);
 
-    //изменить состояние, перед тем как родительский класс обработает хит
+    //Change the state before the parent class handles the hit.
     CWound* pWound = conditions().ConditionHit(&HDS);
 
     if (pWound)
@@ -284,7 +284,7 @@ void CEntityAlive::Hit(SHit* pHDS)
 
     if (HDS.hit_type != ALife::eHitTypeTelepatic)
     {
-        //добавить кровь на стены
+        //Add blood to the walls
         BloodyWallmarks(HDS.damage(), HDS.dir, HDS.bone(), HDS.p_in_bone_space);
     }
 
@@ -329,7 +329,7 @@ void CEntityAlive::Die(IGameObject* who)
         character_physics_support()->in_Die();
 }
 
-//вывзывает при подсчете хита
+//Scratching the hit.
 float CEntityAlive::CalcCondition(float /**hit**/)
 {
     conditions().UpdateCondition();
@@ -357,13 +357,13 @@ void CEntityAlive::PHFreeze()
 }
 //////////////////////////////////////////////////////////////////////
 
-//добавление кровавых отметок на стенах, после получения хита
+//Adding blood marks on the walls after receiving the hit
 void CEntityAlive::BloodyWallmarks(float P, const Fvector& dir, s16 element, const Fvector& position_in_object_space)
 {
     if (BI_NONE == (u16)element)
         return;
 
-    //вычислить координаты попадания
+    //compute the impact coordinates
     IKinematics* V = smart_cast<IKinematics*>(Visual());
 
     Fvector start_pos = position_in_object_space;
@@ -394,7 +394,7 @@ void CEntityAlive::PlaceBloodWallmark(const Fvector& dir, const Fvector& start_p
     BOOL reach_wall =
         Level().ObjectSpace.RayPick(start_pos, dir, trace_dist, collide::rqtBoth, result, this) && !result.O;
 
-    //если кровь долетела до статического объекта
+    //If the blood has gone to a static object
     if (reach_wall)
     {
         CDB::TRI* pTri = Level().ObjectSpace.GetStaticTris() + result.element;
@@ -402,10 +402,10 @@ void CEntityAlive::PlaceBloodWallmark(const Fvector& dir, const Fvector& start_p
 
         if (pMaterial->Flags.is(SGameMtl::flBloodmark))
         {
-            //вычислить нормаль к пораженной поверхности
+            //compute the normal to the affected surface
             Fvector* pVerts = Level().ObjectSpace.GetStaticVerts();
 
-            //вычислить точку попадания
+            //compute the point of entry
             Fvector end_point;
             end_point.set(0, 0, 0);
             end_point.mad(start_pos, dir, result.range);
@@ -413,7 +413,7 @@ void CEntityAlive::PlaceBloodWallmark(const Fvector& dir, const Fvector& start_p
             // ref_shader wallmarkShader = wallmarks_vector[::Random.randI(wallmarks_vector.size())];
             VERIFY(!pwallmarks_vector->empty());
             {
-                //добавить отметку на материале
+                //Add a mark on the material
                 // GlobalEnv.Render->add_StaticWallmark(wallmarkShader, end_point, wallmark_size, pTri, pVerts);
                 GEnv.Render->add_StaticWallmark(pwallmarks_vector, end_point, wallmark_size, pTri, pVerts);
             }

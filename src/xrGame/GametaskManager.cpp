@@ -135,7 +135,7 @@ CGameTask* CGameTaskManager::GiveGameTaskToActor(CGameTask* t, u32 timeToComplet
         }
     }
 
-    //установить флажок необходимости прочтения тасков в PDA
+    //Set the need to read the cars in PDA
     if (CurrentGameUI())
         CurrentGameUI()->UpdatePda();
 

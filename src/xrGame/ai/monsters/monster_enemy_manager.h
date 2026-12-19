@@ -60,7 +60,7 @@ public:
     [[nodiscard]] bool see_enemy_recently(const CEntityAlive* enemy) const;
     [[nodiscard]] bool enemy_see_me_now() const;
 
-    // вернуть количество врагов
+    // return the number of enemies
     [[nodiscard]] size_t get_enemies_count() const;
 
     void add_enemy(const CEntityAlive*);
@@ -68,7 +68,7 @@ public:
 
     [[nodiscard]] bool is_enemy(const CEntityAlive* obj) const;
 
-    // обновить врага в соответствии с врагом у monster
+    // To renew the enemy according to the enemy of the monster
     void transfer_enemy(CBaseMonster* friend_monster);
 
     [[nodiscard]] u32 get_my_vertex_enemy_last_seen() const { return my_vertex_enemy_last_seen; }

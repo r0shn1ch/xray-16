@@ -27,7 +27,7 @@ void CStateMonsterFindEnemyRunAbstract::initialize()
     Fvector test_position;
     test_position.mad(target_point, dir, 10.f);
 
-    // провериь возможность пробежать дальше
+    // Check the ability to run further.
     if (ai().level_graph().valid_vertex_position(test_position))
     {
         u32 vertex_id = ai().level_graph().vertex_id(test_position);

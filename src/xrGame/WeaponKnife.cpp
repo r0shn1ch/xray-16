@@ -461,47 +461,47 @@ void CWeaponKnife::LoadFireParams(LPCSTR section)
     s_sHitPowerCritical_2 = READ_IF_EXISTS(pSettings, r_string_wb, section, "hit_power_critical_2", s_sHitPower_2);
 
     fvHitPower_2[egdMaster] =
-        (float)atof(_GetItem(s_sHitPower_2.c_str(), 0, buffer)); //первый параметр - это хит для уровня игры мастер
+        (float)atof(_GetItem(s_sHitPower_2.c_str(), 0, buffer)); //The first parameter is the game level hit master.
     fvHitPowerCritical_2[egdMaster] =
-        (float)atof(_GetItem(s_sHitPowerCritical_2.c_str(), 0, buffer)); //первый параметр - это хит для уровня игры мастер
+        (float)atof(_GetItem(s_sHitPowerCritical_2.c_str(), 0, buffer)); //The first parameter is the game level hit master.
 
     fvHitPower_2[egdNovice] = fvHitPower_2[egdStalker] = fvHitPower_2[egdVeteran] =
-        fvHitPower_2[egdMaster]; //изначально параметры для других уровней сложности такие же
+        fvHitPower_2[egdMaster]; //Initial parameters for other levels of complexity are the same
     fvHitPowerCritical_2[egdNovice] = fvHitPowerCritical_2[egdStalker] = fvHitPowerCritical_2[egdVeteran] =
-        fvHitPowerCritical_2[egdMaster]; //изначально параметры для других уровней сложности такие же
+        fvHitPowerCritical_2[egdMaster]; //Initial parameters for other levels of complexity are the same
 
-    int num_game_diff_param = _GetItemCount(s_sHitPower_2.c_str()); //узнаём количество параметров для хитов
-    if (num_game_diff_param > 1) //если задан второй параметр хита
+    int num_game_diff_param = _GetItemCount(s_sHitPower_2.c_str()); //Find out the number of parameters for hits.
+    if (num_game_diff_param > 1) //If the second parameter of the hit is given
     {
         fvHitPower_2[egdVeteran] =
-            (float)atof(_GetItem(s_sHitPower_2.c_str(), 1, buffer)); //то вычитываем его для уровня ветерана
+            (float)atof(_GetItem(s_sHitPower_2.c_str(), 1, buffer)); //then we subtract it for the veteran level.
     }
-    if (num_game_diff_param > 2) //если задан третий параметр хита
+    if (num_game_diff_param > 2) //If the third parameter of the hit is given
     {
         fvHitPower_2[egdStalker] =
-            (float)atof(_GetItem(s_sHitPower_2.c_str(), 2, buffer)); //то вычитываем его для уровня сталкера
+            (float)atof(_GetItem(s_sHitPower_2.c_str(), 2, buffer)); //then we'll subtract it for the stalker level.
     }
-    if (num_game_diff_param > 3) //если задан четвёртый параметр хита
+    if (num_game_diff_param > 3) //If the fourth parameter of the hit is given
     {
         fvHitPower_2[egdNovice] =
-            (float)atof(_GetItem(s_sHitPower_2.c_str(), 3, buffer)); //то вычитываем его для уровня новичка
+            (float)atof(_GetItem(s_sHitPower_2.c_str(), 3, buffer)); //Then we'll subtract it for the rookie level.
     }
 
-    num_game_diff_param = _GetItemCount(s_sHitPowerCritical_2.c_str()); //узнаём количество параметров
-    if (num_game_diff_param > 1) //если задан второй параметр хита
+    num_game_diff_param = _GetItemCount(s_sHitPowerCritical_2.c_str()); //Find out the number of parameters.
+    if (num_game_diff_param > 1) //If the second parameter of the hit is given
     {
         fvHitPowerCritical_2[egdVeteran] =
-            (float)atof(_GetItem(s_sHitPowerCritical_2.c_str(), 1, buffer)); //то вычитываем его для уровня ветерана
+            (float)atof(_GetItem(s_sHitPowerCritical_2.c_str(), 1, buffer)); //then we subtract it for the veteran level.
     }
-    if (num_game_diff_param > 2) //если задан третий параметр хита
+    if (num_game_diff_param > 2) //If the third parameter of the hit is given
     {
         fvHitPowerCritical_2[egdStalker] =
-            (float)atof(_GetItem(s_sHitPowerCritical_2.c_str(), 2, buffer)); //то вычитываем его для уровня сталкера
+            (float)atof(_GetItem(s_sHitPowerCritical_2.c_str(), 2, buffer)); //then we'll subtract it for the stalker level.
     }
-    if (num_game_diff_param > 3) //если задан четвёртый параметр хита
+    if (num_game_diff_param > 3) //If the fourth parameter of the hit is given
     {
         fvHitPowerCritical_2[egdNovice] =
-            (float)atof(_GetItem(s_sHitPowerCritical_2.c_str(), 3, buffer)); //то вычитываем его для уровня новичка
+            (float)atof(_GetItem(s_sHitPowerCritical_2.c_str(), 3, buffer)); //Then we'll subtract it for the rookie level.
     }
 
     fHitImpulse_2 = pSettings->r_float(section, "hit_impulse_2");

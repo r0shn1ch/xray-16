@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // PhraseScript.h
-// классы для связи диалогов со скриптами
+// Script dialogue classes
 ///////////////////////////////////////////////////////////////
 
 #include "InfoPortionDefs.h"
@@ -38,15 +38,15 @@ public:
         cpcstr dialog_id, cpcstr phrase_id) const;
 
 protected:
-    //манипуляции с информацией во время вызовов Precondition и Action
+    //Information manipulation during Precondition and Action calls
     virtual bool CheckInfo(const CInventoryOwner* pOwner) const;
     virtual void TransferInfo(const CInventoryOwner* pOwner) const;
 
-    //имя скриптовой функции, которая возвращает какой-то текст
+    //The name of the script function that returns a text
     shared_str m_sScriptTextFunc;
 
-    //скриптовые действия, которые активируется после того как
-    //говорится фраза
+    //script actions that are activated after
+    //words
     ACTION_NAME_VECTOR m_ScriptActions;
 
     using INFO_VECTOR = xr_vector<shared_str>;
@@ -54,11 +54,11 @@ protected:
     INFO_VECTOR m_GiveInfo;
     INFO_VECTOR m_DisableInfo;
 
-    //список скриптовых предикатов, выполнение, которых необходимо
-    //для того чтоб фраза стала доступной
+    //List of scripts required for implementation
+    //to make the phrase available
     PRECONDITION_VECTOR m_Preconditions;
 
-    //проверка наличия/отсутствия информации
+    //Verification of availability/no information
     INFO_VECTOR m_HasInfo;
     INFO_VECTOR m_DontHasInfo;
 

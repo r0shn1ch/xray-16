@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // BlackGraviArtifact.cpp
-// BlackGraviArtefact - гравитационный артефакт,
-// такой же как и обычный, но при получении хита
+// BlackGraviArtefact is a gravitational artifact,
+// Same as the usual one, but when you get a hit,
 ///////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -116,7 +116,7 @@ void CBlackGraviArtefact::Hit(SHit* pHDS)
     if (HDS.impulse > m_fImpulseThreshold)
     {
         m_bStrike = true;
-        //чтоб выстрел не повлиял на траекторию полета артефакта
+        //So the shot doesn't affect the trajectory of the artifact.
         HDS.impulse = 0;
     }
 

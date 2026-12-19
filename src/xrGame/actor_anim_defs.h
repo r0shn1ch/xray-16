@@ -35,7 +35,7 @@ struct STorsoWpn
     MotionID fire_idle;
     MotionID fire_end;
 
-    //анимации для атаки для всего тела (когда мы стоим на месте)
+    //Animation for attack for the whole body (when we're standing on the ground)
     MotionID all_attack_0;
     MotionID all_attack_1;
     MotionID all_attack_2;

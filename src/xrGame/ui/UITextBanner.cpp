@@ -1,5 +1,5 @@
 //=============================================================================
-//  Красивый текстовый баннер с множеством стилей
+//  Beautiful text banner with many styles
 //=============================================================================
 
 #include "StdAfx.h"
@@ -33,7 +33,7 @@ void CUITextBanner::Update()
 {
     StyleParams_it it = m_StyleParams.begin();
 
-    // Если анимация включена
+    // If animation is activated
     if (m_bAnimate)
     {
         for (; it != m_StyleParams.end(); ++it)
@@ -51,7 +51,7 @@ void CUITextBanner::Out(float x, float y, const char* fmt, ...)
 
     StyleParams_it it = m_StyleParams.begin();
 
-    // Применяем эффекты
+    // Applying Effects
     for (; it != m_StyleParams.end(); ++it)
     {
         // Fade effect
@@ -93,11 +93,11 @@ void CUITextBanner::EffectFade()
 {
     EffectParams& fade = m_StyleParams[tbsFade];
 
-    // Проверям включена ли анимация
+    // Checks include animation
     if (!fade.bOn)
         return;
 
-    // Если пришло время сменить направление фейда
+    // If it's time to change the direction of the fade,
     if (fade.fTimePassed > fade.fPeriod)
     {
         if (!fade.bCyclic)
@@ -129,11 +129,11 @@ void CUITextBanner::EffectFlicker()
 {
     EffectParams& flicker = m_StyleParams[tbsFlicker];
 
-    // Проверям включена ли анимация
+    // Checks include animation
     if (!flicker.bOn)
         return;
 
-    // Если пришло время, показать/спрятать надпись
+    // If the time has come, show/slip the inscription
     if (flicker.fTimePassed > flicker.fPeriod)
     {
         if (!flicker.bCyclic)

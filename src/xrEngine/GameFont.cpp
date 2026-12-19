@@ -56,7 +56,7 @@ void CGameFont::Initialize(pcstr cShader, pcstr cTextureName)
         xr_strcpy(cTexture, sizeof(cTexture), cTextureName);
 
     uFlags &= ~fsValid;
-    vTS.set(1.f, 1.f); // обязательно !!!
+    vTS.set(1.f, 1.f); // I'm sure!!!
 
     eCurrentAlignment = alLeft;
     vInterval.set(1.f, 1.f);

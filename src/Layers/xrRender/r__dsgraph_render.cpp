@@ -72,7 +72,7 @@ void R_dsgraph_structure::render_graph(u32 _priority)
 #ifdef USE_DX11
                     cmd_list.LOD.set_LOD(LOD);
 #endif
-                    // --#SM+#-- Обновляем шейдерные данные модели [update shader values for this model]
+                    // --#SM+#-- Update model chader data.
                     // RCache.hemi.c_update(item.pVisual);
 
                     item.pVisual->Render(cmd_list, LOD, o.phase == CRender::PHASE_SMAP);
@@ -117,7 +117,7 @@ void R_dsgraph_structure::render_graph(u32 _priority)
 #ifdef USE_DX11
                     cmd_list.LOD.set_LOD(LOD);
 #endif
-                    // --#SM+#-- Обновляем шейдерные данные модели [update shader values for this model]
+                    // --#SM+#-- Update model chader data.
                     // RCache.hemi.c_update(item.pVisual);
 
                     item.pVisual->Render(cmd_list, LOD, o.phase == CRender::PHASE_SMAP);
@@ -136,7 +136,7 @@ void R_dsgraph_structure::render_graph(u32 _priority)
 // Helper classes and functions
 
 /*
-Предназначен для установки режима отрисовки HUD и возврата оригинального после отрисовки.
+It is designed to install a HUD pattern and return the original after the drawing.
 */
 class hud_transform_helper
 {
@@ -220,7 +220,7 @@ void __fastcall render_item(u32 context_id, const T& item)
     RImplementation.apply_object(dsgraph.cmd_list, item.second.pObject);
     dsgraph.cmd_list.apply_lmaterial();
     hud_transform_helper::apply_custom_state(dsgraph.cmd_list);
-    //--#SM+#-- Обновляем шейдерные данные модели [update shader values for this model]
+    //--#SM+#-- Update model chader data.
     //RCache.hemi.c_update(V);
     V->Render(dsgraph.cmd_list, calcLOD(item.first, V->vis.sphere.R), dsgraph.o.phase == CRender::PHASE_SMAP);
 }

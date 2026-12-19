@@ -54,11 +54,11 @@ class ECORE_API CDetailManager
 {
 public:
     struct SlotItem
-    { // один кустик
+    { // One piece
         float scale;
         float scale_calculated;
         Fmatrix mRotY;
-        u32 vis_ID; // индекс в visibility списке он же тип [не качается, качается1, качается2]
+        u32 vis_ID; // The index on the display list is the same type [not swinging, swinging, rocking, swing2]
         float c_hemi;
         float c_sun;
 #if RENDER == R_R1
@@ -82,9 +82,9 @@ public:
 
     struct SlotPart
     { //
-        u32 id; // ID модельки
-        SlotItemVec items; // список кустиков
-        SlotItemVec r_items[3]; // список кустиков for render
+        u32 id; // ID Models
+        SlotItemVec items; // List of bushes
+        SlotItemVec r_items[3]; // List of bushes for render
     };
 
     enum SlotType : u32
@@ -94,14 +94,14 @@ public:
     };
 
     struct Slot
-    { // распакованый слот размером DETAIL_SLOT_SIZE
+    { // Unpacked DETAIL_SLOT_SIZE
         struct
         {
             u32 empty : 1;
             u32 type : 1;
             u32 frame : 30;
         };
-        int sx, sz; // координаты слота X x Y
+        int sx, sz; // X x Y coordinates
         vis_data vis; //
         SlotPart G[dm_obj_in_slot]; //
 
@@ -171,7 +171,7 @@ public:
     int cache_cx;
     int cache_cz;
 
-    PSS poolSI; // pool из которого выделяются SlotItem
+    PSS poolSI; // of which SlotItem is selected
 
     Fvector EYE;
 

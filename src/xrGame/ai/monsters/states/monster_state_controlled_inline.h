@@ -18,7 +18,7 @@ void CStateMonsterControlled<_Object>::execute()
     case eTaskFollow: this->select_state(eStateControlled_Follow); break;
     case eTaskAttack:
     {
-        // проверить валидность данных атаки
+        // Check the validity of the attack data
         const CEntity* enemy = this->object->get_data().m_object;
         if (!enemy || enemy->getDestroy() || !enemy->g_Alive())
         {

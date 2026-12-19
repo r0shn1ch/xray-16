@@ -320,7 +320,7 @@ void CUIItemInfo::InitItem(CUICellItem* pCellItem, CInventoryItem* pCompareItem,
     }
     if (UIItemImage)
     {
-        // Загружаем картинку
+        // Loading the image
         UIItemImage->SetShader(InventoryUtilities::GetEquipmentIconsShader());
 
         Irect item_grid_rect = pInvItem->GetInvGridRect();

@@ -174,8 +174,8 @@ void CPatrolPathManager::select_point(const Fvector& position, u32& dest_vertex_
         m_curr_point_index = vertex->vertex_id();
 
 #if 0
-		// если выбранная нода не соответствует текущей ноде - все ок
-		// иначе выбрать следующую вершину патрульного пути
+		// If the selected node does not match the current one - all okay
+		// Or choose the next top of the patrol route.
 		if (vertex->data().level_vertex_id() != m_game_object->ai_location().level_vertex_id()) {
 			dest_vertex_id		= vertex->data().level_vertex_id();
 			m_dest_position		= vertex->data().position();
@@ -201,13 +201,13 @@ void CPatrolPathManager::select_point(const Fvector& position, u32& dest_vertex_
     m_game_object->callback(GameObject::ePatrolPathInPoint)(
         m_game_object->lua_game_object(), u32(ScriptEntity::eActionTypeMovement), m_curr_point_index);
 
-    u32 count = 0; // количество разветвлений
-    float sum = 0.f; // сумма весов разветвления
+    u32 count = 0; // Number of branchings
+    float sum = 0.f; // sum of the weight of the branching
     vertex = m_path->vertex(m_curr_point_index);
     CPatrolPath::const_iterator I = vertex->edges().begin(), E = vertex->edges().end();
     u32 target = u32(-1);
 
-    // вычислить количество разветвлений
+    // compute the number of branchings
     for (; I != E; ++I)
     {
         if ((*I).vertex_id() == m_prev_point_index)
@@ -292,14 +292,14 @@ void CPatrolPathManager::select_point(const Fvector& position, u32& dest_vertex_
 
 u32 CPatrolPathManager::get_next_point(u32 prev_point_index)
 {
-    u32 count = 0; // количество разветвлений
-    float sum = 0.f; // сумма весов разветвления
+    u32 count = 0; // Number of branchings
+    float sum = 0.f; // sum of the weight of the branching
     const CPatrolPath::CVertex* vertex = m_path->vertex(prev_point_index);
 
     CPatrolPath::const_iterator I = vertex->edges().begin(), E = vertex->edges().end();
     u32 target = u32(-1);
 
-    // вычислить количество разветвлений
+    // compute the number of branchings
     for (; I != E; ++I)
     {
         if (!accessible(m_path->vertex((*I).vertex_id())))
@@ -309,7 +309,7 @@ u32 CPatrolPathManager::get_next_point(u32 prev_point_index)
         ++count;
     }
 
-    // проверить количество
+    // Check quantity
     if (count != 0)
     {
         float fChoosed = 0.f;

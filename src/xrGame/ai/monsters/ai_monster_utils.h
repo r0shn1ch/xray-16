@@ -6,14 +6,14 @@
 #include "xrCore/xr_trims.h"
 #include "xrEngine/device.h"
 
-// проверить, находится ли объект entity на ноде
-// возвращает позицию объекта, если он находится на ноде, или центр его ноды
+// Check if the object is entility on the nose
+// Returns the position of the object if it's on the nose, or the center of its nose.
 class CEntity;
 class IGameObject;
 
 extern Fvector get_valid_position(const CEntity* entity, const Fvector& actual_position);
 
-// возвращает true, если объект entity находится на ноде
+// Returns treu if object entity is on the nose
 extern bool object_position_valid(const CEntity* entity);
 
 IC Fvector random_position(const Fvector& center, float R)

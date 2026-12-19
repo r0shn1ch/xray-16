@@ -958,13 +958,13 @@ void game_cl_Deathmatch::PlayParticleEffect(LPCSTR EffName, Fvector& pos)
 {
     if (!EffName)
         return;
-    // вычислить позицию и направленность партикла
+    // compute the position and orientation of the particle
     Fmatrix M;
     M.translate(pos);
 
     //	CParticlesPlayer::MakeXFORM(pObj,0,Fvector().set(0.f,1.f,0.f),Fvector().set(0.f,0.f,0.f),pos);
 
-    // установить particles
+    // Set up parts
     CParticlesObject* ps = NULL;
 
     ps = CParticlesObject::Create(EffName, TRUE);

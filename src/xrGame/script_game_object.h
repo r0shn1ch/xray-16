@@ -315,18 +315,18 @@ public:
     bool inv_box_can_take(bool status);
     bool inv_box_can_take_status();
 
-    //передача порции информации InventoryOwner
+    //Transfer of InventoryOnner portion of information
     bool GiveInfoPortion(LPCSTR info_id);
     bool DisableInfoPortion(LPCSTR info_id);
 
     void ClearGameNews() const;
 
-    //предикаты наличия/отсутствия порции информации у персонажа
+    //Pre-suppliers of the character &apos; s availability/non-supposition of information
     bool HasInfo(LPCSTR info_id);
     bool DontHasInfo(LPCSTR info_id);
     xrTime GetInfoTime(LPCSTR info_id);
 
-    //работа с заданиями
+    //work with tasks
     ETaskState GetGameTaskState(pcstr task_id, TASK_OBJECTIVE_ID objective_id);
     void SetGameTaskState(ETaskState state, pcstr task_id, TASK_OBJECTIVE_ID objective_id);
     void GiveTaskToActor(CGameTask* t, u32 dt, bool bCheckExisting, u32 t_timer);

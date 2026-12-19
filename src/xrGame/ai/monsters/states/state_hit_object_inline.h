@@ -35,7 +35,7 @@ bool CStateMonsterHitObjectAbstract::check_start_conditions()
 {
     target = 0;
 
-    // получить физ. объекты в радиусе
+    // Get physical objects within a radius.
     m_nearest_objects.clear();
     Level().ObjectSpace.GetNearest(m_nearest_objects, object->Position(), object->Radius() - 0.5f, object());
 
@@ -48,11 +48,11 @@ bool CStateMonsterHitObjectAbstract::check_start_conditions()
         if (!obj || !obj->m_pPhysicsShell)
             continue;
 
-        // определить дистанцию до врага
+        // To determine the distance to the enemy
         Fvector d;
         d.sub(obj->Position(), object->Position());
 
-        // проверка на  Field-Of-Hit
+        // Field-of-Hit check
         float my_h, my_p;
         float h, p;
 

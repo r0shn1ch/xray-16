@@ -42,10 +42,10 @@ TEMPLATE_SPECIALIZATION
 void CStateAbstract::execute()
 {
     VERIFY(object->g_Alive());
-    // проверить внешние условия изменения состояния
+    // Check the external conditions of the state change
     check_force_state();
 
-    // если состояние не выбрано, перевыбрать
+    // If not selected, re-select
     if (current_substate == u32(-1))
     {
         reselect_state();
@@ -66,14 +66,14 @@ void CStateAbstract::execute()
 #endif
     }
 
-    // выполнить текущее состояние
+    // current status
     CSState* state = get_state(current_substate);
     state->execute();
 
-    // сохранить текущее состояние
+    // Save current status
     prev_substate = current_substate;
 
-    // проверить на завершение текущего состояния
+    // Check to complete current status
     if (state->check_completion())
     {
         state->finalize();
@@ -106,17 +106,17 @@ void CStateAbstract::select_state(u32 new_state_id)
         return;
     CSState* state;
 
-    // если предыдущее состояние активно, завершить его
+    // If the previous state is active, complete it
     if (current_substate != u32(-1))
     {
         state = get_state(current_substate);
         state->critical_finalize();
     }
 
-    // установить новое состояние
+    // Set a new state
     state = get_state(current_substate = new_state_id);
 
-    // инициализировать новое состояние
+    // Initialize the new state
     setup_substates();
 
     state->initialize();

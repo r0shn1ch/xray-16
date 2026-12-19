@@ -1,9 +1,9 @@
 #pragma once
 
-//типы сообщений PDA
+//PDA message types
 enum EPdaMsg : u32
 {
-    ePdaMsgDialog, //диалог
-    ePdaMsgInfo, //сообщение передает некоторую информацию
+    ePdaMsgDialog, //dialogue
+    ePdaMsgInfo, //the message transmits some information
     ePdaMsgMax
 };

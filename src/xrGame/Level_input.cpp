@@ -115,7 +115,7 @@ void CLevel::IR_OnMouseMoveTo(float x, float y)
     CurrentGameUI()->IR_UIOnMouseMoveTo(x, y);
 }
 
-// Обработка нажатия клавиш
+// Key-to-key processing
 extern bool g_block_pause;
 
 // Lain: added TEMP!!!

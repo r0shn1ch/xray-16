@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////////
-// relation_registry.h: реестр для хранения данных об отношении персонажа к
-//						другим персонажам
+// regulation_registry.h: character-to-person data repository
+//						to other characters
 //////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -32,22 +32,22 @@ struct RELATION_REGISTRY
     template <typename T>
     void SetRelationType(T from, T to, ALife::ERelationType new_relation);
 
-    //общее отношение  одного персонажа к другому, вычисленное по формуле
-    //с учетом всех факторов - величина от
-    //-100< (крайне враждебное) до >100 (очень дрюжелюбное)
+    //Total ratio of one character to another calculated by formula
+    //taking into account all factors - value of
+    //-100< (very hostile) up to >100 (very tedious)
 
     template <typename T>
     CHARACTER_GOODWILL GetAttitude(T from, T to) const;
 
-    //личное отношение (благосклонность) одного персонажа к другому -
-    //величина от -100< (крайне враждебное) до >100 (очень дрюжелюбное)
+    //personal relationship (advantage) of one character to another -
+    //value from -100< (very hostile) to >100 (very tremory)
     CHARACTER_GOODWILL GetGoodwill(u16 from, u16 to) const;
     void SetGoodwill(u16 from, u16 to, CHARACTER_GOODWILL goodwill);
     void ForceSetGoodwill(u16 from, u16 to, CHARACTER_GOODWILL goodwill);
     void ChangeGoodwill(u16 from, u16 to, CHARACTER_GOODWILL delta_goodwill);
 
-    //отношения группировки к персонажу (именно так, а не наоборот)
-    //т.е. персонаж сам помнит, как к нему какая группировка отностися
+    //The group's attitude towards the character (namely, not the other way around)
+    //i.e. the character himself remembers what kind of group he's into.
     CHARACTER_GOODWILL GetCommunityGoodwill(CHARACTER_COMMUNITY_INDEX from_community, u16 to_character) const;
     void SetCommunityGoodwill(CHARACTER_COMMUNITY_INDEX from_community, u16 to_character, CHARACTER_GOODWILL goodwill);
     void ChangeCommunityGoodwill(
@@ -63,18 +63,18 @@ private:
     CHARACTER_GOODWILL GetRankRelation(CHARACTER_RANK_VALUE, CHARACTER_RANK_VALUE) const;
     CHARACTER_GOODWILL GetReputationRelation(CHARACTER_REPUTATION_VALUE, CHARACTER_REPUTATION_VALUE) const;
 
-    //реакцией на действия персонажей и соответствующее изменение отношения
+    //the reaction to the actions of the characters and the related change in attitude
 public:
-    //список действий актера, за которые начисляются
-    //очки рейтинга, репутации или меняется отношения персонажа
-    //к группировке
+    //Actor &apos; s action list for which
+    //Score points, reputations, or character relationships change
+    //Group
     enum ERelationAction
     {
-        KILL = 0x00, //убийство персонажа
-        ATTACK = 0x01, //атака персонажа
-        FIGHT_HELP_HUMAN = 0x02, //помощь в драке персонажу с другим персонажем
-        FIGHT_HELP_MONSTER = 0x04, //помощь в драке персонажу c монстром
-        SOS_HELP = 0x08 //приход на помощь по сигналу SOS
+        KILL = 0x00, //Killing a character
+        ATTACK = 0x01, //A character attack.
+        FIGHT_HELP_HUMAN = 0x02, //Help to fight a character with another character
+        FIGHT_HELP_MONSTER = 0x04, //Helping to fight a character with a monster
+        SOS_HELP = 0x08 //Come to the rescue on the SOS signal
     };
     void Action(CEntityAlive* from, CEntityAlive* to, ERelationAction action);
 
@@ -87,8 +87,8 @@ public:
         u32 time;
         u32 time_old;
 
-        u32 attack_time; //время фиксирования события "атака"
-        ALife::ERelationType defender_to_attacker; //как относился атакованый к нападавшему во время начальной атаки
+        u32 attack_time; //The time to record the attack event.
+        ALife::ERelationType defender_to_attacker; //How was the attacker treated during the initial attack?
     };
 
     struct RELATION_MAP_SPOTS
@@ -103,7 +103,7 @@ public:
                 return spot_names[ALife::eRelationTypeLast];
         };
     };
-    //зарегистрировать драку (реакция на Hit в EntityAlive)
+    //Record a fight (Hit reaction to EntityAllive)
     static void FightRegister(u16 attacker, u16 defender, ALife::ERelationType defender_to_attacker, float hit_amount);
     static void UpdateFightRegister();
 

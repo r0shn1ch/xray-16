@@ -13,14 +13,14 @@ player_hud* g_player_hud = nullptr;
 extern ENGINE_API shared_str current_player_hud_sect;
 
 // --#SM+# Begin--
-constexpr float PITCH_OFFSET_R    = 0.0f;   // Насколько сильно ствол смещается вбок (влево) при вертикальных поворотах камеры
-constexpr float PITCH_OFFSET_N    = 0.0f;   // Насколько сильно ствол поднимается\опускается при вертикальных поворотах камеры
-constexpr float PITCH_OFFSET_D    = 0.02f;  // Насколько сильно ствол приближается\отдаляется при вертикальных поворотах камеры
-constexpr float PITCH_LOW_LIMIT   = -PI;    // Минимальное значение pitch при использовании совместно с PITCH_OFFSET_N
-constexpr float ORIGIN_OFFSET     = -0.05f; // Фактор влияния инерции на положение ствола (чем меньше, тем масштабней инерция)
-constexpr float ORIGIN_OFFSET_AIM = -0.03f; // (Для прицеливания)
-constexpr float TENDTO_SPEED      = 5.f;    // Скорость нормализации положения ствола
-constexpr float TENDTO_SPEED_AIM  = 8.f;    // (Для прицеливания)
+constexpr float PITCH_OFFSET_R    = 0.0f;   // How far the barrel moves side (left) when the chamber is rotated vertically
+constexpr float PITCH_OFFSET_N    = 0.0f;   // How much the barrel rises / goes down when the camera turns vertically
+constexpr float PITCH_OFFSET_D    = 0.02f;  // How close the barrel is to the vertical rotations of the chamber
+constexpr float PITCH_LOW_LIMIT   = -PI;    // Minimum pitch value when used in conjunction with PITCH_OFFSET_N
+constexpr float ORIGIN_OFFSET     = -0.05f; // Inertia factor on the trunk position (the smaller the larger inertia)
+constexpr float ORIGIN_OFFSET_AIM = -0.03f; // (Aiming)
+constexpr float TENDTO_SPEED      = 5.f;    // Speed at which the gun is normalized
+constexpr float TENDTO_SPEED_AIM  = 8.f;    // (Aiming)
 // --#SM+# End--
 
 float CalcMotionSpeed(const shared_str& anim_name, const float anim_speed)
@@ -352,7 +352,7 @@ Fmatrix hud_item_measures::load_monolithic(const shared_str& sect_name, IKinemat
 
 void hud_item_measures::load_inertion_params(const shared_str& sect_name)
 {
-    //Загрузка параметров инерции --#SM+# Begin--
+    //Inertia loading --#SM+#Begin--
     m_inertion_params.m_pitch_offset_r = READ_IF_EXISTS(pSettings, r_float, sect_name, "pitch_offset_right", PITCH_OFFSET_R);
     m_inertion_params.m_pitch_offset_n = READ_IF_EXISTS(pSettings, r_float, sect_name, "pitch_offset_up", PITCH_OFFSET_N);
     m_inertion_params.m_pitch_offset_d = READ_IF_EXISTS(pSettings, r_float, sect_name, "pitch_offset_forward", PITCH_OFFSET_D);
@@ -755,7 +755,7 @@ void player_hud::update_inertion(Fmatrix& trans) const
         // load params
         hud_item_measures::inertion_params inertion_data;
         if (pMainHud != NULL)
-        { // Загружаем параметры инерции из основного худа
+        { // Load the inertia parameters from the main hoof
             inertion_data.m_pitch_offset_r = pMainHud->m_measures.m_inertion_params.m_pitch_offset_r;
             inertion_data.m_pitch_offset_n = pMainHud->m_measures.m_inertion_params.m_pitch_offset_n;
             inertion_data.m_pitch_offset_d = pMainHud->m_measures.m_inertion_params.m_pitch_offset_d;
@@ -766,7 +766,7 @@ void player_hud::update_inertion(Fmatrix& trans) const
             inertion_data.m_tendto_speed_aim = pMainHud->m_measures.m_inertion_params.m_tendto_speed_aim;
         }
         else
-        { // Загружаем дефолтные параметры инерции
+        { // Load the default inertia parameters
             inertion_data.m_pitch_offset_r = PITCH_OFFSET_R;
             inertion_data.m_pitch_offset_n = PITCH_OFFSET_N;
             inertion_data.m_pitch_offset_d = PITCH_OFFSET_D;
@@ -796,19 +796,19 @@ void player_hud::update_inertion(Fmatrix& trans) const
         // tend to forward
         float _tendto_speed, _origin_offset;
         if (pMainHud != NULL && pMainHud->m_parent_hud_item->GetCurrentHudOffsetIdx() > 0)
-        { // Худ в режиме "Прицеливание"
+        { // Hood in "Purpose" mode.
             float factor = pMainHud->m_parent_hud_item->GetInertionFactor();
             _tendto_speed = inertion_data.m_tendto_speed_aim - (inertion_data.m_tendto_speed_aim - inertion_data.m_tendto_speed) * factor;
             _origin_offset =
                 inertion_data.m_origin_offset_aim - (inertion_data.m_origin_offset_aim - inertion_data.m_origin_offset) * factor;
         }
         else
-        { // Худ в режиме "От бедра"
+        { // Hood in hip mode.
             _tendto_speed = inertion_data.m_tendto_speed;
             _origin_offset = inertion_data.m_origin_offset;
         }
 
-        // Фактор силы инерции
+        // Inertia force factor
         if (pMainHud != NULL)
         {
             float power_factor = pMainHud->m_parent_hud_item->GetInertionPowerFactor();
@@ -825,13 +825,13 @@ void player_hud::update_inertion(Fmatrix& trans) const
         if (pMainHud != NULL)
             pitch *= pMainHud->m_parent_hud_item->GetInertionFactor();
 
-        // Отдаление\приближение
+        // ♪ The distance ♪ ♪ The approach ♪
         origin.mad(xform.k, -pitch * inertion_data.m_pitch_offset_d);
 
-        // Сдвиг в противоположную часть экрана
+        // Moved to the opposite part of the screen
         origin.mad(xform.i, -pitch * inertion_data.m_pitch_offset_r);
 
-        // Подьём\опускание
+        // Rise up!
         clamp(pitch, inertion_data.m_pitch_low_limit, PI);
         origin.mad(xform.j, -pitch * inertion_data.m_pitch_offset_n);
     }

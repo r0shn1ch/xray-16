@@ -28,7 +28,7 @@ void CGrenade::Load(LPCSTR section)
     m_sounds.LoadSound(section, "snd_checkout", "sndCheckout", false, m_eSoundCheckout);
 
     //////////////////////////////////////
-    //время убирания оружия с уровня
+    //Time to remove weapons from the level
     if (pSettings->line_exist(section, "grenade_remove_time"))
         m_dwGrenadeRemoveTime = pSettings->r_u32(section, "grenade_remove_time");
     else
@@ -173,7 +173,7 @@ void CGrenade::Throw()
     if (pGrenade)
     {
         pGrenade->set_destroy_time(m_dwDestroyTimeMax);
-        //установить ID того кто кинул гранату
+        //Set up the ID of the one who dropped the grenade.
         pGrenade->SetInitiator(H_Parent()->ID());
     }
     inherited::Throw();
@@ -216,7 +216,7 @@ void CGrenade::PutNextToSlot()
         return;
 
     VERIFY(!getDestroy());
-    //выкинуть гранату из инвентаря
+    //Throw the grenade out of the inventory
     NET_Packet P;
     if (m_pInventory)
     {
@@ -282,7 +282,7 @@ bool CGrenade::Action(u16 cmd, u32 flags)
 
     switch (cmd)
     {
-    //переключение типа гранаты
+    //Switching the type of grenade
     case kWPN_NEXT:
     {
         if (flags & CMD_START)

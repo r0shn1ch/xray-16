@@ -414,7 +414,7 @@ void CZoneList::scan(const Fvector detector_position, const IGameObject* parent)
             if (dist_to_zone < rad_zone)
             {
                 fRelPow *= 0.3f;
-                fRelPow *= (2.5f - 2.0f * power); // звук зависит от силы зоны
+                fRelPow *= (2.5f - 2.0f * power); // sound depends on the strength of the zone
             }
         }
         clamp(fRelPow, 0.0f, 1.0f);

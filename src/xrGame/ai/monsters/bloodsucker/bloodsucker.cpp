@@ -328,13 +328,13 @@ void CAI_Bloodsucker::BoneCallback(CBoneInstance* B)
 
 void CAI_Bloodsucker::vfAssignBones()
 {
-    // Установка callback на кости
+    // Callback on Bones
 
     bone_spine = &smart_cast<IKinematics*>(Visual())->LL_GetBoneInstance(
         smart_cast<IKinematics*>(Visual())->LL_BoneID("bip01_spine"));
     bone_head = &smart_cast<IKinematics*>(Visual())->LL_GetBoneInstance(
         smart_cast<IKinematics*>(Visual())->LL_BoneID("bip01_head"));
-    if (!PPhysicsShell()) //нельзя ставить колбеки, если создан физ шел - у него стоят свои колбеки!!!
+    if (!PPhysicsShell()) //You can't put a sausage on it if it's made to go, it's got its own sausages!!!!
     {
         bone_spine->set_callback(bctCustom, BoneCallback, this);
         bone_head->set_callback(bctCustom, BoneCallback, this);
@@ -352,15 +352,15 @@ void CAI_Bloodsucker::vfAssignBones()
 
 void CAI_Bloodsucker::LookDirection(Fvector to_dir, float bone_turn_speed)
 {
-    //// получаем вектор направления к источнику звука и его мировые углы
+    //// receive a direction vector to the sound source and its world angles
     // float		yaw,pitch;
     // to_dir.getHP(yaw,pitch);
 
-    //// установить параметры вращения по yaw
-    // float cur_yaw = -movement().m_body.current.yaw;						// текущий мировой угол монстра
-    // float bone_angle;											// угол для боны
+    //// Set the Yaw rotations
+    // float cur_yaw = -movement().m_body.current.yaw;						// float cur_yaw = -movement().m_body.current.yaw; / / / current world corner of the monster
+    // float bone_angle;											// float bone_angle; / / / Bon angle
 
-    // float dy = _abs(angle_normalize_signed(yaw - cur_yaw));		// дельта, на которую нужно поворачиваться
+    // float dy = _abs(angle_normalize_signed(yaw - cur_yaw));		// float dy = _abs(angle_normalyze_signed(yaw -cur_yaw)); / / delta to be turned on
 
     // if (angle_difference(cur_yaw,yaw) <= MAX_BONE_ANGLE) {		// bone turn only
     //	bone_angle = dy;
@@ -377,7 +377,7 @@ void CAI_Bloodsucker::LookDirection(Fvector to_dir, float bone_turn_speed)
     // Bones.SetMotion(bone_spine, AXIS_X, bone_angle, bone_turn_speed, 100);
     // Bones.SetMotion(bone_head,	AXIS_X, bone_angle, bone_turn_speed, 100);
 
-    //// установить параметры вращения по pitch
+    //// Set the rotations to pitch
     // clamp(pitch, -MAX_BONE_ANGLE, MAX_BONE_ANGLE);
     // pitch /= 2;
 
@@ -586,7 +586,7 @@ void CAI_Bloodsucker::post_fsm_update()
 
     // EMonsterState state = StateMan->get_state_type();
     //
-    // установить агрессивность
+    // To determine aggressiveness
     // bool aggressive =	(is_state(state, eStateAttack)) ||
     //					(is_state(state, eStatePanic))	||
     //					(is_state(state, eStateHitted));

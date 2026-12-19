@@ -181,7 +181,7 @@ void CTextConsole::Destroy()
     DestroyWindow(m_hConsoleWnd);
 }
 
-void CTextConsole::OnRender() {} // disable СConsole::OnRender()
+void CTextConsole::OnRender() {} // Disabled CONsole::OnRender()
 void CTextConsole::OnPaint()
 {
     RECT wRC;

@@ -32,10 +32,10 @@ public:
     void Update_GrenadeView(Fvector& pos_actor);
     void net_Relcase(IGameObject* obj);
 
-    //текущий предмет на который смотрит HUD
+    //current subject that HUD is looking at
     collide::rq_result& GetCurrentRayQuery();
 
-    //устанвка внешнего вида прицела в зависимости от текущей дисперсии
+    //Obtrusion of the appearance of the target according to current dispersion
     void SetCrosshairDisp(float dispf, float disps = 0.f);
 #ifdef DEBUG
     void SetFirstBulletCrosshairDisp(float fbdispf);

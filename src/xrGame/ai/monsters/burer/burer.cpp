@@ -368,12 +368,12 @@ void CBurer::UpdateGraviObject()
     // draw particle
     CParticlesObject* ps = CParticlesObject::Create(particle_gravi_wave, TRUE);
 
-    // вычислить позицию и направленность партикла
+    // compute the position and orientation of the particle
     Fmatrix pos;
     pos.identity();
     pos.k.set(dir);
     Fvector::generate_orthonormal_basis_normalized(pos.k, pos.j, pos.i);
-    // установить позицию
+    // Set Position
     pos.translate_over(m_gravi_object.cur_pos);
 
     ps->UpdateParent(pos, zero_vel);
@@ -396,7 +396,7 @@ void CBurer::UpdateGraviObject()
         obj->m_pPhysicsShell->applyImpulse(dir, m_gravi.impulse_to_objects * obj->m_pPhysicsShell->getMass());
     }
 
-    // играть звук
+    // Play sound
     Fvector snd_pos = m_gravi_object.cur_pos;
     snd_pos.y += 0.5f;
     if (sound_gravi_wave._feedback())
@@ -455,12 +455,12 @@ void CBurer::Hit(SHit* pHDS)
 {
     if (m_shield_active && pHDS->hit_type == ALife::eHitTypeFireWound && Device.dwFrame != last_hit_frame)
     {
-        // вычислить позицию и направленность партикла
+        // compute the position and orientation of the particle
         Fmatrix pos;
         // CParticlesPlayer::MakeXFORM(this,element,Fvector().set(0.f,0.f,1.f),p_in_object_space,pos);
         CParticlesPlayer::MakeXFORM(this, pHDS->bone(), pHDS->dir, pHDS->p_in_bone_space, pos);
 
-        // установить particles
+        // Set up parts
         CParticlesObject* ps = CParticlesObject::Create(particle_fire_shield, TRUE);
 
         ps->UpdateParent(pos, Fvector().set(0.f, 0.f, 0.f));

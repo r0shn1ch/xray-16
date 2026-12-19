@@ -33,27 +33,27 @@ public:
 
     virtual void MarkSelected(bool b) {}
 
-    // переопределяем критерий подсвечивания текста
+    // Re-defined the criterion for lighting the text
     virtual bool IsHighlightText();
     virtual void SetHighlightText(bool Highlight) { m_bHighlightText = Highlight; }
 
     pcstr GetDebugType() override { return "CUIListItem"; }
 
 protected:
-    //указатель на произвольные данные, которые могут
-    //присоедениены к элементу
+    //Index of arbitrary data that may
+    //Affiliates to the element
     void* m_pData;
 
-    //произвольное число, приписанное объекту
+    //Arbitrary number assigned to the object
     int m_iValue;
 
-    //индекс в списке
+    //index in list
     int m_iIndex;
 
-    // идентификатор группы
+    // Group identifier
     int m_iGroupID;
 
-    // подсвечивается кнопка или нет?
+    // Is the button glowing or not?
     bool m_bHighlightText;
 
 private:

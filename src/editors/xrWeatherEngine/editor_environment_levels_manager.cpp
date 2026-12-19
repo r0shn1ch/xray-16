@@ -59,8 +59,8 @@ void manager::load()
 {
     string_path file_name;
 
-    // Обратите внимание: данные файлы будут перезаписаны при закрытии.
-    // Также: комментарии будут удалены и все секции отсортированы.
+    // Note that the files will be rewritten at the close.
+    // Also: Comments will be deleted and all sections will be sorted.
     m_config_single = CInifile::Create(FS.update_path(file_name, "$game_config$", "game_maps_single.ltx"), false);
     m_config_mp     = CInifile::Create(FS.update_path(file_name, "$game_config$", "game_maps_mp.ltx"    ), false);
 

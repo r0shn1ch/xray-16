@@ -81,7 +81,7 @@ void CScanningAbilityAbstract::schedule_update()
     if (!scan_obj)
         return;
 
-    // проверка на активность
+    // Activity test
     if (state == eStateNotActive)
     {
         if (scan_obj->Position().distance_to(object->Position()) < scan_radius)
@@ -93,11 +93,11 @@ void CScanningAbilityAbstract::schedule_update()
 
     if (state == eStateScanning)
     {
-        // обновить scan_value
+        // Update scan_value
         float vel = get_velocity(scan_obj);
         if (vel > velocity_threshold)
         {
-            // трейсить не чаще, чем scan_trace_time_freq
+            // Travel not more often than scan_trade_time_freeq
             if (time_last_trace + u32(1000 / scan_trace_time_freq) < Device.dwTimeGlobal)
             {
                 time_last_trace = Device.dwTimeGlobal;
@@ -110,10 +110,10 @@ void CScanningAbilityAbstract::schedule_update()
             {
                 if (object->can_scan)
                 {
-                    // играть звук
+                    // Play sound
                     sound_scan.play_at_pos(0, scan_obj->Position());
 
-                    // постпроцесс
+                    // post-process
                     // TODO: make this postprocess with static check (only one for all scanners)
                     Actor()->Cameras().AddPPEffector(xr_new<CMonsterEffector>(
                         m_effector_info, m_effector_time, m_effector_time_attack, m_effector_time_release));

@@ -229,7 +229,7 @@ CSE_Abstract* CLevel::spawn_item(
             dynamic_object->m_tGraphID = ai().cross_table().vertex(level_vertex_id).game_vertex_id();
     }
 
-    //оружие спавним с полным магазинои
+    //Weapons from a full store
     CSE_ALifeItemWeapon* weapon = smart_cast<CSE_ALifeItemWeapon*>(abstract);
     if (weapon)
         weapon->a_elapsed = weapon->get_ammo_magsize();

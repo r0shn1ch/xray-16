@@ -287,9 +287,9 @@ void CWeapon::Load(LPCSTR section)
     iMagazineSize = pSettings->r_s32(section, "ammo_mag_size");
 
     ////////////////////////////////////////////////////
-    // дисперсия стрельбы
+    // Shooting dispersion
 
-    //подбрасывание камеры во время отдачи
+    //drop the camera during delivery
     u8 rm = READ_IF_EXISTS(pSettings, r_u8, section, "cam_return", 1);
     cam_recoil.ReturnMode = (rm == 1);
 
@@ -337,8 +337,8 @@ void CWeapon::Load(LPCSTR section)
 
     cam_recoil.DispersionFrac = _abs(READ_IF_EXISTS(pSettings, r_float, section, "cam_dispersion_frac", 0.7f));
 
-    //подбрасывание камеры во время отдачи в режиме zoom ==> ironsight or scope
-    // zoom_cam_recoil.Clone( cam_recoil ); ==== нельзя !!!!!!!!!!
+    //cell drop during goom mode => ironsight or spope
+    // You can't!!!! !!!
     zoom_cam_recoil.RelaxSpeed = cam_recoil.RelaxSpeed;
     zoom_cam_recoil.RelaxSpeed_AI = cam_recoil.RelaxSpeed_AI;
     zoom_cam_recoil.DispersionFrac = cam_recoil.DispersionFrac;
@@ -439,7 +439,7 @@ void CWeapon::Load(LPCSTR section)
 
     m_bIsSingleHanded = pSettings->read_if_exists<bool>(section, "single_handed", true);
 
-    // информация о возможных апгрейдах и их визуализации в инвентаре
+    // Information on possible upgrades and their visualization in inventory
     m_eScopeStatus = (ALife::EWeaponAddonStatus)pSettings->r_s32(section, "scope_status");
     m_eSilencerStatus = (ALife::EWeaponAddonStatus)pSettings->r_s32(section, "silencer_status");
     m_eGrenadeLauncherStatus = (ALife::EWeaponAddonStatus)pSettings->r_s32(section, "grenade_launcher_status");
@@ -605,7 +605,7 @@ void CWeapon::net_Destroy()
 {
     inherited::net_Destroy();
 
-    //удалить объекты партиклов
+    //Remove Pixels
     StopFlameParticles();
     StopFlameParticles2();
     StopLight();
@@ -810,7 +810,7 @@ void CWeapon::OnActiveItem()
     //-
 
     inherited::OnActiveItem();
-    //если мы занружаемся и оружие было в руках
+    //If we're loaded and the gun was in hand,
     //.	SetState					(eIdle);
     //.	SetNextState				(eIdle);
 }
@@ -861,10 +861,10 @@ void CWeapon::UpdateCL()
 {
     inherited::UpdateCL();
     UpdateHUDAddonsVisibility();
-    //подсветка от выстрела
+    //Gunlighting
     UpdateLight();
 
-    //нарисовать партиклы
+    //draw the pendants.
     UpdateFlameParticles();
     UpdateFlameParticles2();
 
@@ -946,11 +946,11 @@ void CWeapon::renderable_Render(u32 context_id, IRenderable* root)
 
     UpdateXForm();
 
-    //нарисовать подсветку
+    //draw the illumination
 
     RenderLight();
 
-    //если мы в режиме снайперки, то сам HUD рисовать не надо
+    //If we're in sniper mode, you don't have to draw HUD.
     if (IsZoomed() && !IsRotatingToZoom() && ZoomTexture())
         RenderHud(FALSE);
     else
@@ -992,7 +992,7 @@ bool CWeapon::Action(u16 cmd, u32 flags)
     {
     case kWPN_FIRE:
     {
-        //если оружие чем-то занято, то ничего не делать
+        //If the weapon is occupied with something, then don't do anything.
         {
             if (IsPending())
                 return false;
@@ -1167,7 +1167,7 @@ int CWeapon::GetSuitableAmmoTotal(bool use_item_to_spawn) const
         return ae_count;
     }
 
-    //чтоб не делать лишних пересчетов
+    //I don't want to make any extra calculations.
     if (m_pInventory->ModifyFrame() <= m_BriefInfo_CalcFrame)
     {
         return ae_count + m_iAmmoCurrentTotal;
@@ -1423,7 +1423,7 @@ void CWeapon::OnZoomIn()
     else
         m_zoom_params.m_fCurrentZoomFactor = CurrentZoomFactor();
 
-    // Отключаем инерцию (Заменено GetInertionFactor())
+    // Disable inertia (replaced GetInertionFactor())
     // EnableHudInertion(FALSE);
 
     if (m_zoom_params.m_bZoomDofEnabled && !IsScopeAttached())
@@ -1455,7 +1455,7 @@ void CWeapon::OnZoomOut()
     m_fRTZoomFactor = GetZoomFactor(); // store current
     m_zoom_params.m_fCurrentZoomFactor = g_fov;
 
-    // Включаем инерцию (также заменено  GetInertionFactor())
+    // Activate inertia (also replaced by GetInertionFactor())
     // EnableHudInertion	(TRUE);
 
     GamePersistent().RestoreEffectorDOF();

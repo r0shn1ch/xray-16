@@ -4,7 +4,7 @@
 
 namespace KinematicsABT
 {
-struct additional_bone_transform // Описывает постоянное смещение для указанной кости --#SM+#--
+struct additional_bone_transform // Describes the constant displacement for the specified bone --#SM+#--
 {
     bool m_bRotGlobal; // Use XYZ axis instead of HPB
     u16 m_bone_id; // Bone ID
@@ -12,7 +12,7 @@ struct additional_bone_transform // Описывает постоянное см
 
     additional_bone_transform() : m_bRotGlobal(false), m_bone_id(-1) { m_transform.identity(); }
 
-    // Установить поворот кости (статичные оси)
+    // Set bone rotation(s)
     void setRotGlobal(const float _x, const float _y, const float _z)
     {
         m_bRotGlobal = true;
@@ -24,7 +24,7 @@ struct additional_bone_transform // Описывает постоянное см
         setRotGlobal(vRotOfs.x, vRotOfs.y, vRotOfs.z);
     }
 
-    // Установить поворот кости (кость крутится вместе с осями)
+    // Set the bone turn (bone rotates with the axles)
     void setRotLocal(const float _x, const float _y, const float _z)
     {
         m_bRotGlobal = false;
@@ -38,7 +38,7 @@ struct additional_bone_transform // Описывает постоянное см
         setRotLocal(vRotOfs.x, vRotOfs.y, vRotOfs.z);
     }
 
-    // Установить смещение позиции кости
+    // Set the displacement of the bone position
     void setPosOffset(const float _x, const float _y, const float _z)
     {
         m_transform.translate_over(_x, _y, _z);

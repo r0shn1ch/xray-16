@@ -110,16 +110,16 @@ public:
 
     virtual void OnEvent(NET_Packet& tNetPacket, u16 type, u32 time, ClientID sender);
 
-    virtual void OnTeamScore(u32 /**team**/, bool); // команда выиграла
-    virtual void OnTeamsInDraw(){}; // ничья
+    virtual void OnTeamScore(u32 /**team**/, bool); // The team won.
+    virtual void OnTeamsInDraw(){}; // No one.
 
     // Events
-    virtual void OnRoundStart(); // старт раунда
-    virtual void OnRoundEnd(); // round_end_reason							// конец раунда
+    virtual void OnRoundStart(); // Round start
+    virtual void OnRoundEnd(); // round_end_reason							// ring_end_reason / / end of round
     virtual void OnDelayedRoundEnd(ERoundEnd_Result reason);
     virtual void OnDelayedTeamEliminated();
 
-    virtual void OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packet& P); //игрок получил Hit
+    virtual void OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packet& P); //The player got Hit.
     virtual void OnPlayerHitPlayer_Case(game_PlayerState* ps_hitter, game_PlayerState* ps_hitted, SHit* pHitS);
 
     virtual BOOL OnTouch(u16 eid_who, u16 eid_what, BOOL bForced = FALSE);

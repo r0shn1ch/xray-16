@@ -149,13 +149,13 @@ void check_kinematics(CKinematics* _k, LPCSTR s)
 }
 #endif
 
-// Добавить скриптовое смещение для кости --#SM+#--
+// Add script offset for bone --#SM+#-
 void CKinematics::LL_AddTransformToBone(KinematicsABT::additional_bone_transform& offset)
 {
     m_bones_offsets.push_back(offset);
 }
 
-// Обнулить скриптовое смещение для конкретной кости или всех сразу (bone_id = BI_NONE) --#SM+#--
+// Fold the script offset for a specific bone or all (bone_id = BI_NONE) --#SM+#--
 void CKinematics::LL_ClearAdditionalTransform(u16 bone_id)
 {
     if (bone_id == BI_NONE)
@@ -183,11 +183,11 @@ void CKinematics::BuildBoneMatrix(
     CalculateBonesAdditionalTransforms(bd, bi, parent, channel_mask); //--#SM+#--
 }
 
-// Добавляем константные смещения к нужным костям --#SM+#--
+// Add constant displacements to the right bones --#SM+#--
 void CKinematics::CalculateBonesAdditionalTransforms(
     const CBoneData* bd, CBoneInstance& bi, const Fmatrix* parent, u8 channel_mask /* = (1<<0)*/)
 {
-    // bi.mTransform.c - содержит смещение относительно первой кости модели\центра сцены (0, 0, 0)
+    // bi.mTransform.c - contains a shift in relation to the first bone of the model / stage centre (0, 0, 0)
     for (auto& it : m_bones_offsets)
     {
         if (it.m_bone_id == bd->GetSelfID())

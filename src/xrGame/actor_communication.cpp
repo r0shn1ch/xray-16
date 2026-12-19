@@ -148,7 +148,7 @@ bool CActor::OnReceiveInfo(shared_str info_id) const
 
     if (!CurrentGameUI())
         return false;
-    //только если находимся в режиме single
+    //only if in single mode
     CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
     if (!pGameSP)
         return false;
@@ -175,7 +175,7 @@ void CActor::OnDisableInfo(shared_str info_id) const
     if (!CurrentGameUI())
         return;
 
-    //только если находимся в режиме single
+    //only if in single mode
     CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
     if (!pGameSP)
         return;
@@ -186,7 +186,7 @@ void CActor::OnDisableInfo(shared_str info_id) const
 
 void CActor::ReceivePhrase(DIALOG_SHARED_PTR& phrase_dialog)
 {
-    //только если находимся в режиме single
+    //only if in single mode
     CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
     if (!pGameSP)
         return;
@@ -207,7 +207,7 @@ void CActor::UpdateAvailableDialogs(CPhraseDialogManager* partner)
         auto& infoPortionRegistry = *m_known_info_registry->registry().objects_ptr();
         for (const INFO_DATA& info_data : infoPortionRegistry)
         {
-            //подгрузить кусочек информации с которым мы работаем
+            //load a piece of information we're working with.
             CInfoPortion info_portion;
             info_portion.Load(info_data.info_id);
 
@@ -217,7 +217,7 @@ void CActor::UpdateAvailableDialogs(CPhraseDialogManager* partner)
         }
     }
 
-    //добавить актерский диалог собеседника
+    //Add an actor &apos; s dialogue to the interviewer
     CInventoryOwner* pInvOwnerPartner = smart_cast<CInventoryOwner*>(partner);
     VERIFY(pInvOwnerPartner);
 
@@ -237,7 +237,7 @@ void CActor::TryToTalk()
 
 void CActor::RunTalkDialog(CInventoryOwner* talk_partner, bool disable_break)
 {
-    //предложить поговорить с нами
+    //To offer to talk to us.
     if (talk_partner->OfferTalk(this))
     {
         StartTalk(talk_partner);

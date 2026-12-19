@@ -1,11 +1,11 @@
 //////////////////////////////////////////////////////////////////////////
-// GraviZone.h:		гравитационная аномалия
+// GraviZone.h: Gravity anomaly
 //////////////////////////////////////////////////////////////////////////
-//					состоит как бы из 2х зон
-//					одна затягивает объект, другая взрывает и
-//					все неживые объекты (предметы и трупы)
-//					поднимает в воздух и качает там какое-то
-//					время
+//					It consists of two zones.
+//					One pulls the object, the other blows up and
+//					all non-living objects (items and corpses)
+//					He's up in the air and he's rocking something.
+//					time
 //////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -25,7 +25,7 @@ public:
     virtual void net_Destroy();
     virtual void net_Relcase(IGameObject* O);
 
-    //воздействие зоной на объект
+    //Impact of the zone on the site
     virtual void Affect(SZoneObjectInfo* O);
     virtual void AffectPull(CPhysicsShellHolder* GO, const Fvector& throw_in_dir, float dist);
     virtual void AffectPullAlife(CEntityAlive* EA, const Fvector& throw_in_dir, float dist);
@@ -42,22 +42,22 @@ protected:
     virtual CTelekinesis& Telekinesis() = 0;
 
 protected:
-    //сила импульса втягивания в зону (для веса 100 кг)
+    //Pulse force to the zone (100 kg weight)
     float m_fThrowInImpulse;
-    //сила импульса втягивания в зону для живых существ
+    //Pulse force of re-entry into the living species zone
     float m_fThrowInImpulseAlive;
-    //коэфф. затягивания (чем меньше, тем плавнее затягивает)
+    //Coffe. lengthening (the less smoother it takes)
     float m_fThrowInAtten;
-    //радиус действия выброса (в процентах от всего)
+    //Emission range (percentage of total)
     float m_fBlowoutRadiusPercent;
 
-    //параметры телекинеза
+    //Telekinesis parameters
     float m_fTeleHeight;
     u32 m_dwTimeToTele;
     u32 m_dwTelePause;
     u32 m_dwTeleTime{};
 
-    //имя партиклов телекинеза
+    //The name of the telekinesis bits
     void PlayTeleParticles(CGameObject* pObject);
     void StopTeleParticles(CGameObject* pObject);
 

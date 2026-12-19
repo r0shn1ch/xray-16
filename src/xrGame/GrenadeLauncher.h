@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // GrenadeLauncher.h
-// GrenadeLauncher - апгрейд оружия поствольный гранатомет
+// GrenadeLauncher is a rocket-propelled rocket-propelled weapon
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -26,6 +26,6 @@ public:
 
     float GetGrenadeVel() { return m_fGrenadeVel; }
 protected:
-    //стартовая скорость вылета подствольной гранаты
+    //Launch speed of the rocket-propelled grenade
     float m_fGrenadeVel;
 };

@@ -8,7 +8,7 @@
 struct vis_data
 {
 private:
-    vis_object_data obj_data_self; //--#SM+#-- Свои собственные объектные данные [personal shaders data of this model]
+    vis_object_data obj_data_self; //--#SM+#--Your own object data [personal masters data of this model]
 
 public:
     Fsphere sphere; //
@@ -18,7 +18,7 @@ public:
     u32 hom_frame; // when to perform test - shedule
     u32 hom_tested; // when it was last time tested
 
-    vis_object_data* obj_data; //--#SM+#-- Объектные данные, используемые при рендере этой модели [shaders data which
+    vis_object_data* obj_data; //--#SM+#- Object data used in this model's brand [shaders datawich]
                                //will be used at render for this model]
 
     vis_data() //--#SM+#--

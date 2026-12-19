@@ -25,7 +25,7 @@ void character_shell_control::Load(LPCSTR section)
     skel_fatal_impulse_factor = pSettings->r_float(section, "ph_skel_fatal_impulse_factor");
     skeleton_skin_ddelay = pSettings->r_float(section, "ph_skeleton_skin_ddelay");
     skeleton_skin_remain_time = skeleton_skin_ddelay;
-    // gray_wolf>Читаем из ltx параметры для поддержки изменяющегося трения у персонажей во время смерти
+    // Gray_wolf>Reading parameters from ltx to support variable friction in characters at time of death
     // gray_wolf<
     skeleton_skin_friction_start = pSettings->r_float(section, "ph_skeleton_skin_friction_start");
     skeleton_skin_friction_end = pSettings->r_float(section, "ph_skeleton_skin_friction_end");
@@ -135,8 +135,8 @@ void character_shell_control::CalculateTimeDelta()
 
 void character_shell_control::UpdateFrictionAndJointResistanse(CPhysicsShell* sh)
 {
-    //Преобразование skel_ddelay из кадров в секунды и линейное нарастание сопротивления в джоинтах со временем от
-    //момента смерти
+    //Conversion of skel_deley from frame to second and linear build-up of resistance in joints over time
+    //time of death
 
     if (skel_remain_time != 0)
     {

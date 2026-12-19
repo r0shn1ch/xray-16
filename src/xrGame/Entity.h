@@ -22,7 +22,7 @@ private:
     CEntityConditionSimple* m_entity_condition;
 
 protected:
-    //время через которое мертвое тело убирется с уровня
+    //The time that the dead body will be killed from the level.
     ALife::_TIME_ID m_dwBodyRemoveTime;
 
 protected:

@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // encyclopedia_article.cpp
-// структура, хранящая и загружающая статьи в энциклопедию
+// structure that stores and loads articles in the encyclopaedia
 ///////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -59,13 +59,13 @@ void CEncyclopediaArticle::load_shared(LPCSTR)
     XML_NODE pNode = pXML->NavigateToNode(id_to_index::tag_name, item_data.pos_in_file);
     THROW3(pNode, "encyclopedia article id=", item_data.id.c_str());
 
-    //текст
+    //text
     data()->text = pXML->Read(pNode, "text", 0, "");
-    //имя
+    //Name
     data()->name = pXML->ReadAttrib(pNode, "name", "");
-    //группа
+    //Group
     data()->group = pXML->ReadAttrib(pNode, "group", "");
-    //секция ltx, откуда читать данные
+    //Section ltx from which to read data
     LPCSTR ltx = pXML->Read(pNode, "ltx", 0, NULL);
 
     if (ltx)
@@ -96,7 +96,7 @@ void CEncyclopediaArticle::load_shared(LPCSTR)
 
         const int minSize = 65;
 
-        // Сначала устанавливаем если надо минимально допустимые размеры иконки
+        // First set if the minimum size of the icon is required
         if (r.width() < minSize)
         {
             float dx = minSize - r.width();
@@ -114,7 +114,7 @@ void CEncyclopediaArticle::load_shared(LPCSTR)
         data()->image.SetWndRect(Frect().set(0, 0, r.width(), r.height()));
     };
 
-    // Тип статьи
+    // Type of article
     xr_string atricle_type = pXML->ReadAttrib(pNode, "article_type", "encyclopedia");
     if (0 == xr_stricmp(atricle_type.c_str(), "encyclopedia"))
     {

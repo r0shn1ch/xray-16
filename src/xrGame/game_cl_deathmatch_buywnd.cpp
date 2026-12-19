@@ -71,7 +71,7 @@ void game_cl_Deathmatch::OnBuyMenu_Ok()
         }
     }
 
-    //принудительно добавляем нож
+    //We're gonna have to put a knife in it.
     if (local_player && local_player->testFlag(GAME_PLAYER_FLAG_VERY_VERY_DEAD))
     {
         u8 KnifeSlot, KnifeIndex;
@@ -150,7 +150,7 @@ void game_cl_Deathmatch::SetBuyMenuItems(PRESET_ITEMS* pItems, BOOL OnlyPreset)
             xr_alloca(sizeof(aditional_ammo_t::value_type) * (max_addammo_count * 2)), (max_addammo_count * 2));
         TryToDefuseAllWeapons(add_ammo);
 
-        //проверяем слоты
+        //Check the slots.
         u16 ISlot = pCurActor->inventory().FirstSlot();
         u16 ESlot = pCurActor->inventory().LastSlot();
 
@@ -185,7 +185,7 @@ void game_cl_Deathmatch::SetBuyMenuItems(PRESET_ITEMS* pItems, BOOL OnlyPreset)
             }
         };
 
-        //проверяем пояс
+        //Check the belt.
         TIItemContainer::const_iterator IBelt = pCurActor->inventory().m_belt.begin();
         TIItemContainer::const_iterator EBelt = pCurActor->inventory().m_belt.end();
 
@@ -212,7 +212,7 @@ void game_cl_Deathmatch::SetBuyMenuItems(PRESET_ITEMS* pItems, BOOL OnlyPreset)
             }
         };
 
-        //проверяем ruck
+        //Check the rack.
         TIItemContainer::const_iterator IRuck = pCurActor->inventory().m_ruck.begin();
         TIItemContainer::const_iterator ERuck = pCurActor->inventory().m_ruck.end();
 
@@ -388,10 +388,10 @@ void game_cl_Deathmatch::LoadTeamDefaultPresetItems(
 
     string256 ItemName;
     string4096 DefItems;
-    // Читаем данные этого поля
+    // Read this field
     xr_strcpy(DefItems, pSettings->r_string(caSection, "default_items"));
     u32 count = _GetItemCount(DefItems);
-    // теперь для каждое имя оружия, разделенные запятыми, заносим в массив
+    // Now, for every weapon name divided by decimals, we put it in the array.
     for (u32 i = 0; i < count; ++i)
     {
         _GetItem(DefItems, i, ItemName);

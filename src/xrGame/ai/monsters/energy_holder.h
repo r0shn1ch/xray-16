@@ -2,26 +2,26 @@
 
 class CEnergyHolder
 {
-    // энергия
-    float m_value; // текущее значение энергии
-    float m_restore_vel; // скорость восстановления (ltx-param)
-    float m_decline_vel; // скорость уменьшения энергии в активном состоянии (ltx-param)
-    float m_critical_value; // критическое значение энергии, меньше которого активность будет отключена (ltx-param)
-    float m_activate_value; // значение энергии, больше которого активность может быть восстановлена (ltx-param)
-    u32 m_time_last_update; // время последнего обновления энергии
-    float m_aggressive_restore_vel; // скорость агрессивного восстановления (ltx-param)
+    // Energy
+    float m_value; // Current value of energy
+    float m_restore_vel; // Recovery rate (ltx-param)
+    float m_decline_vel; // Speed of energy reduction in active state (ltx-param)
+    float m_critical_value; // Critical value of energy less than the activity will be disabled (ltx-param)
+    float m_activate_value; // value of energy greater than the activity can be restored (ltx-param)
+    u32 m_time_last_update; // the last energy renewal
+    float m_aggressive_restore_vel; // Aggressive recovery rate (ltx-param)
 
-    // активность
+    // Activity
     bool m_active;
 
-    // автоматическая активация/деактивация
+    // Automatic activation/deactivation
     bool m_auto_activate;
     bool m_auto_deactivate;
 
-    // обновлене энергии разрешено
+    // updated energy permitted
     bool m_enable;
 
-    // состояние агрессивности
+    // Aggressive state
     bool m_aggressive;
 
 public:
@@ -36,7 +36,7 @@ public:
     virtual void on_activate(){};
     virtual void on_deactivate(){};
 
-    // активность поля
+    // Field activity
     void activate();
     void deactivate();
     IC bool is_active() { return m_active; }

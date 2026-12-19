@@ -100,8 +100,8 @@ void CAI_Flesh::Load(LPCSTR section)
     PostLoad(section);
 }
 
-// возвращает true, если после выполнения этой функции необходимо прервать обработку
-// т.е. если активирована последовательность
+// returns treu if after this function it is necessary to interrupt processing
+// i.e. if sequence activated
 void CAI_Flesh::CheckSpecParams(u32 spec_params)
 {
     if ((spec_params & ASP_DRAG_CORPSE) == ASP_DRAG_CORPSE)
@@ -122,11 +122,11 @@ void CAI_Flesh::CheckSpecParams(u32 spec_params)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-// Функция ConeSphereIntersection
-// Пересечение конуса (не ограниченного) со сферой
-// Необходима для определения пересечения копыта плоти с баунд-сферой крысы
-// Параметры: ConeVertex - вершина конуса, ConeAngle - угол конуса (между поверхностью и высотой)
-// ConeDir - направление конуса, SphereCenter - центр сферы, SphereRadius - радиус сферы
+// ConeSphereIntersection Function
+// Intersection of cone (unlimited) with sphere
+// Needed to determine the intersection of a flesh hoof with a bund-sphere rat
+// Parameters: ConeVertex - cone top, ConeAngle - cone angle (between surface and height)
+// ConeDir is the direction of the cone, SpereCenter is the center of the sphere, SpereRadius is the radius of the sphere
 bool CAI_Flesh::ConeSphereIntersection(
     Fvector ConeVertex, float ConeAngle, Fvector ConeDir, Fvector SphereCenter, float SphereRadius)
 {

@@ -43,9 +43,9 @@ private:
 
     /*
                         source_bone            =-1      ;-1- ref_bone
-                        imp_transition_factor  =1       ; коэффициент передачи импульса
-                        lv_transition_factor   =1       ; коэффициент передачи линейной скорости
-                        av_transition_factor   =1       ; коэффициент передачи угловой скорости
+                        imp_transition_factor =1 ; pulse transmission coefficient
+                        lv_transition_factor =1 ; linear speed ratio
+                        av_transition_factor =1 ; angular velocity ratio
     */
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     enum

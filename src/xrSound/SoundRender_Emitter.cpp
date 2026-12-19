@@ -27,7 +27,7 @@ void CSoundRender_Emitter::set_frequency(float scale)
         p_source.freq = scale;
 }
 
-// Перемотка звука на заданную секунду [rewind snd to target time] --#SM+#--
+// Rewinding sound to a given second --#SM+#--
 void CSoundRender_Emitter::set_time(float t)
 {
     VERIFY2(get_length_sec() >= t, "set_time: time is bigger than length of sound");

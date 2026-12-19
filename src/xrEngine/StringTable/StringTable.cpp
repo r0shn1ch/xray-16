@@ -232,7 +232,7 @@ void CStringTable::Load(LPCSTR xml_file_full)
 
     uiXml.Load(CONFIG_PATH, _s, xml_file_full);
 
-    //общий список всех записей таблицы в файле
+    //Common list of all table entries in the file
     const size_t string_num = uiXml.GetNodesNum(uiXml.GetRoot(), "string");
 
     for (size_t i = 0; i < string_num; ++i)

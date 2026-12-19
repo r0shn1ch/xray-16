@@ -122,29 +122,29 @@ protected:
     virtual void PlaceBloodWallmark(const Fvector& dir, const Fvector& start_pos, float trace_dist, float wallmark_size,
         IWallMarkArray* pwallmarks_vector);
 
-    //информация о кровавых отметках на стенах, общая для всех CEntityAlive
+    //Information on blood marks on walls shared by all CenterAlive
     static FactoryPtr<IWallMarkArray>* m_pBloodMarksVector;
     static float m_fBloodMarkSizeMax;
     static float m_fBloodMarkSizeMin;
     static float m_fBloodMarkDistance;
     static float m_fNominalHit;
 
-    //текстурки капель крови
+    //blood drops textures
     static FactoryPtr<IWallMarkArray>* m_pBloodDropsVector;
-    //список ран с которых капает кровь
+    //List of wounds that drip blood
 
     WOUND_VECTOR m_BloodWounds;
-    //размер раны, чтоб начала капать кровь
+    //The size of the wound to start dripping blood
     static float m_fStartBloodWoundSize;
-    //размер раны, чтоб остановить кровь
+    //The size of the wound to stop the blood.
     static float m_fStopBloodWoundSize;
     static float m_fBloodDropSize;
 
-    //обновление ран, и рисование отметок от капающей крови
+    //Renovation of wounds and drawing of blood drop marks
     virtual void StartBloodDrops(CWound* pWound);
     virtual void UpdateBloodDrops();
 
-    //отношения между существами и персонажами в зоне
+    //Relationship between creatures and characters in the zone
 public:
     virtual ALife::ERelationType tfGetRelationType(const CEntityAlive* tpEntityAlive) const;
     virtual bool is_relation_enemy(const CEntityAlive* tpEntityAlive) const;
@@ -177,10 +177,10 @@ public:
     virtual u32 ef_weapon_type() const;
     virtual u32 ef_detector_type() const;
 
-    virtual void OnHitHealthLoss(float NewHealth){}; //вызывается если entity теряет здоровье
-    virtual void OnCriticalHitHealthLoss(){}; //вызывается если entity умрет от хита
-    virtual void OnCriticalWoundHealthLoss(){}; //вызывается если entity умрет от потери крови
-    virtual void OnCriticalRadiationHealthLoss(){}; //вызывается если entity умрет от радиации
+    virtual void OnHitHealthLoss(float NewHealth){}; //is called if the entity loses its health.
+    virtual void OnCriticalHitHealthLoss(){}; //is called if the entity dies of a hit.
+    virtual void OnCriticalWoundHealthLoss(){}; //is called if the entity dies of blood loss.
+    virtual void OnCriticalRadiationHealthLoss(){}; //is caused if the entity dies of radiation.
 
     virtual CVisualMemoryManager* visual_memory() const { return (0); }
     virtual void net_Relcase(IGameObject* O);

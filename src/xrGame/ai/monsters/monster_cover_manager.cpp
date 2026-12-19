@@ -163,7 +163,7 @@ const CCoverPoint* CMonsterCoverManager::find_cover(
     return point;
 }
 
-// найти лучший ковер относительно "position"
+// Find the best carpet relative to "position"
 const CCoverPoint* CMonsterCoverManager::find_cover(
     const Fvector& src_pos, const Fvector& dest_pos, float min_pos_distance, float max_pos_distance, float deviation)
 {

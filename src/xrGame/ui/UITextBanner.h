@@ -1,5 +1,5 @@
 //=============================================================================
-//  Красивый текстовый баннер с множеством стилей анимации
+//  Beautiful text banner with multiple animation styles.
 //=============================================================================
 
 #ifndef UI_TEXT_BANNER_H_
@@ -10,7 +10,7 @@
 #include "UIStatic.h"
 
 //-----------------------------------------------------------------------------/
-//  Класс параметров эффекта
+//  Impact category
 //-----------------------------------------------------------------------------/
 
 struct EffectParams
@@ -35,7 +35,7 @@ private:
 };
 
 //-----------------------------------------------------------------------------/
-//  Класс анимироанного баннера
+//  Animiroan banner class
 //-----------------------------------------------------------------------------/
 
 class CUITextBanner
@@ -54,7 +54,7 @@ public:
     virtual void Update();
     void Out(float x, float y, const char* fmt, ...);
 
-    // Установить параметры визуализации баннера. Флаги см. перечисление TextBannerStyles
+    // Set the options for visualizing the banner. For flags see the list of TextBannerStyles.
     EffectParams* SetStyleParams(const TextBannerStyles styleName);
     void ResetAnimation(const TextBannerStyles styleName);
 
@@ -67,22 +67,22 @@ public:
     void SetTextColor(u32 cl);
     u32 GetTextColor();
 
-    // Вкл/выкл анимации
+    // Including/absorbing animation
     void PlayAnimation() { m_bAnimate = true; }
     void StopAnimation() { m_bAnimate = false; }
 protected:
-    // Переменные времени для каждого из стилей.
-    // В паре:	first	- контрольный период эффекта (задаваемый пользователем)
-    //			second	- прошедшее время с текущего апдейта
+    // Changing time for each of the styles.
+    // In pair: first is the control period of the effect (set by the user)
+    //			Second is the time since the current upgrade
     typedef xr_map<TextBannerStyles, EffectParams> StyleParams;
     typedef StyleParams::iterator StyleParams_it;
     StyleParams m_StyleParams;
 
-    // Процедуры изменения параметров надписи для эффектов
+    // Procedures for changing the characterization for effects
     void EffectFade();
     void EffectFlicker();
 
-    // Флаг, который определяет состояние анимации
+    // Flag which determines the state of animation
     bool m_bAnimate;
 
     // Font

@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////
-// SleepEffector.h:		эффектор, который запускается во время сна
-//						актера
+// SleepEffector.h: an effector that is activated during sleep
+//						actor
 //////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -26,7 +26,7 @@ public:
     CSleepEffectorPP(const SPPInfo& ppi, float life_time, float attack_time = 0.0f, float release_time = 0.0f);
     virtual bool Process(SPPInfo& pp);
 
-    //текущий статус сна
+    //current sleep status
     enum SLEEP_STATE
     {
         BEGIN_SLEEP,

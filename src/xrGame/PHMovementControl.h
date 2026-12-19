@@ -144,9 +144,9 @@ public:
     bool bExernalImpulse;
     BOOL bSleep;
     bool bNonInteractiveMode;
-    BOOL gcontact_Was; // Приземление
-    float gcontact_Power; // Насколько сильно ударились
-    float gcontact_HealthLost; // Скоко здоровья потеряли
+    BOOL gcontact_Was; // Landing
+    float gcontact_Power; // How hard they hit.
+    float gcontact_HealthLost; // Scotch lost his health.
 
 public:
     void AllocateCharacterObject(CharacterType type);

@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // MercuryBall.h
-// MercuryBall - переливающийся и колыхающийся шар
-// перекатывается с места на место
+// MercuryBall is a spilling and puncturing ball
+// Rolling from place to place
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -21,12 +21,12 @@ public:
 protected:
     virtual void UpdateCLChild();
 
-    //время последнего обновления поведения шара
+    //time of the last update of the ball behaviour
     ALife::_TIME_ID m_timeLastUpdate;
-    //время между апдейтами
+    //Time between ramps
     ALife::_TIME_ID m_timeToUpdate;
 
-    //диапазон импульсов катания шара
+    //The ball &apos; s rolling pulse range
     float m_fImpulseMin;
     float m_fImpulseMax;
 };
@@ -38,11 +38,11 @@ protected:
 #include "PhysicsShell.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-// Ртутный шар
-// Появляется после выброса, держится недолго, после чего испаряется.
-// Цены:  от 50 до 200 рублей, в зависимости от размера
-// Специфика: опасное аномальное образование, хранить только в защищенном контейнере,
-// например в капсуле R1.
+// Mercury ball
+// It shows up after it's out, it doesn't last long, then it's gone.
+// Prices: 50 to 200 roubles, depending on size
+// Specifics: Dangerous abnormal education, stored only in a secure container,
+// For example, in the capsule R1.
 class CMercuryBall : public CGameObject {
 typedef	CGameObject	inherited;
 public:

@@ -27,7 +27,7 @@ void CMonsterEnemyManager::update()
     }
     if (forced)
     {
-        // проверить валидность force-объекта
+        // Check the validity of the force object
         if (!enemy || enemy->getDestroy() || !enemy->g_Alive())
         {
             enemy = 0;
@@ -59,7 +59,7 @@ void CMonsterEnemyManager::update()
         return;
     }
 
-    // обновить информацию о враге в соответствии со звуковой информацией
+    // Update enemy information according to sound information
     if (monster->SoundMemory.IsRememberSound())
     {
         SoundElem sound_elem;
@@ -74,10 +74,10 @@ void CMonsterEnemyManager::update()
         }
     }
 
-    // проверить видимость
+    // Check visibility
     const bool enemy_see_me = is_faced(enemy, monster);
 
-    // обновить опасность врага
+    // To renew the danger of the enemy
     danger_type = eNone;
 
     switch (dwfChooseAction(0, monster->panic_threshold(), 0.f, 0.f, 0.f, monster->g_Team(), monster->g_Squad(),
@@ -90,7 +90,7 @@ void CMonsterEnemyManager::update()
     case 0: danger_type = eWeak; break;
     }
 
-    // обновить флаги
+    // Update flags
     flags.zero();
 
     if ((prev_enemy == enemy) && (time_last_seen != Device.dwTimeGlobal))
@@ -129,7 +129,7 @@ void CMonsterEnemyManager::update()
     else
         flags._or (FLAG_ENEMY_STATS_NOT_READY);
 
-    // сохранить текущего врага
+    // Save the Current Enemy
     prev_enemy = enemy;
     prev_enemy_position = position;
 
@@ -274,7 +274,7 @@ bool CMonsterEnemyManager::is_enemy(const CEntityAlive* obj) const
 
 void CMonsterEnemyManager::transfer_enemy(CBaseMonster* friend_monster)
 {
-    // если у friend_monster нет врага
+    // If friend_monster has no enemy
     if (!friend_monster->EnemyMan.get_enemy())
         return;
 

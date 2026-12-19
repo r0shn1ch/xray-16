@@ -11,7 +11,7 @@ constexpr auto COLOR_BLUE  = color_xrgb(0, 0, 255);
 
 class CBlend;
 
-// специальные параметры анимаций (animation spec params)
+// Special animation spec params
 #define ASP_MOVE_BKWD (1 << 0)
 #define ASP_DRAG_CORPSE (1 << 1)
 #define ASP_CHECK_CORPSE (1 << 2)
@@ -247,13 +247,13 @@ using anim_string = shared_str;
 
 constexpr auto DEFAULT_ANIM = eAnimStandIdle;
 
-// элемент анимации
+// Animation element
 struct SAnimItem
 {
     anim_string target_name; // "stand_idle_"
 
-    s8 spec_id; // (-1) - any,  (0 - 127) - идентификатор 3
-    u8 count; // количество анимаций : "idle_0", "idle_1", "idle_2"
+    s8 spec_id; // (-1) - any, (0 - 127) - identifier 3
+    u8 count; // Number of animations : "idle_0," "idle = 1, "idle _2"
     EPState pos_state;
 
     SVelocityParam velocity;
@@ -269,7 +269,7 @@ struct SAnimItem
 
 constexpr bool SKIP_IF_AGGRESSIVE = true;
 
-// описание перехода
+// transition description
 struct STransition
 {
     struct
@@ -284,7 +284,7 @@ struct STransition
     bool skip_if_aggressive;
 };
 
-// элемент движения
+// traffic element
 struct SMotionItem
 {
     EMotionAnim anim;
@@ -298,7 +298,7 @@ struct SMotionItem
     } turn;
 };
 
-// подмена анимаций (если *flag == true, то необходимо заменить анимацию)
+// Substitution of animations (if *flag = tru, it is necessary to replace animation)
 struct SReplacedAnim
 {
     EMotionAnim cur_anim;
@@ -306,22 +306,22 @@ struct SReplacedAnim
     bool* flag;
 };
 
-// Определение времени аттаки по анимации
+// Determination of the time of the animation attack
 struct SAttackAnimation
 {
-    EMotionAnim anim; // параметры конкретной анимации
+    EMotionAnim anim; // Options for a specific animation
     u32 anim_i3;
 
-    TTime time_from; // диапазон времени когда можно наносить hit (от)
-    TTime time_to; // диапазон времени когда можно наносить hit (до)
+    TTime time_from; // Time range when may be applied hit (from)
+    TTime time_to; // Time range when may be applied hit (before)
 
-    Fvector trace_from; // направление трассировки (относительно центра)
+    Fvector trace_from; // Path direction (in relation to centre)
     Fvector trace_to;
 
-    u32 flags; // специальные флаги
+    u32 flags; // Special flags
 
-    float damage; // урон при данной атаке
-    Fvector hit_dir; // угол направления приложения силы к объекту
+    float damage; // Damage in a given attack
+    Fvector hit_dir; // angle of application of force to the object
 
     //-----------------------------------------
     // temp

@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////////
-// specific_character.h:	игровая информация для о конкретном
-//							персонажей в игре
+// specific_character.h: game information for specific
+//							characters in the game
 //////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -13,19 +13,19 @@
 #include "character_community.h"
 
 //////////////////////////////////////////////////////////////////////////
-// SSpecificCharacterData: данные о конкретном персонаже
+// SSspecticCharacterData: character-specific data
 //////////////////////////////////////////////////////////////////////////
 struct SSpecificCharacterData : CSharedResource
 {
-    //игровое имя персонажа
+    //character's game name
     xr_string m_sGameName;
-    //текст с биографией персонажа (линк на string table)
+    //text with character's biography (string table)
     shared_str m_sBioText;
-    //строка содержащая предметы, которые нужно проспавнить
+    //Line containing items to be infused
     xr_string m_sSupplySpawn;
-    //имя секции конфигурации настроек NPC для персонажа
+    //NPC configuration section name for character
     xr_string m_sNpcConfigSect;
-    //имя секции конфигурации звука для NPC персонажа
+    //Sound configuration section name for NPC character
     xr_string m_sound_voice_prefix;
 
     float m_fPanic_threshold{};
@@ -37,31 +37,31 @@ struct SSpecificCharacterData : CSharedResource
 
     shared_str m_terrain_sect;
 
-    //имя модели
+    //Model name
     xr_string m_sVisual;
 
-    //начальный диалог
+    //Initial dialogue
     shared_str m_StartDialog;
-    //диалоги актера, которые будут доступны только при встрече с данным персонажем
+    //Actor dialogues that will only be available when meeting this character
     DIALOG_ID_VECTOR m_ActorDialogs;
 
     shared_str m_icon_name;
-    //команда
+    //Command
     CHARACTER_COMMUNITY m_Community;
 
-    //ранг
+    //rank
     CHARACTER_RANK_VALUE m_Rank{ NO_RANK };
-    //репутация
+    //reputation
     CHARACTER_REPUTATION_VALUE m_Reputation{ NO_REPUTATION };
 
-    //классы персонажа (военные-ветераны, ученые и т.д.)
-    //к которым он принадлежит
+    //character classes (war veterans, scientists, etc.)
+    //to which he belongs
     xr_vector<CHARACTER_CLASS> m_Classes;
 
-    //указание на то что персонаж не предназначен для случайного выбора
-    //и задается только через явное указание ID
+    //indicates that the character is not intended for random choice
+    //and is only asked with the explicit indication ID
     bool m_bNoRandom{};
-    //если персонаж является заданым по умолчанию для своей команды
+    //If the character is a default-set character for its command
     bool m_bDefaultForCommunity{};
 
     struct SMoneyDef
@@ -104,7 +104,7 @@ protected:
         return inherited_shared::get_sd();
     }
 
-    //загрузка из XML файла
+    //load from XML file
     virtual void load_shared(LPCSTR);
     static void InitXmlIdToIndex();
 

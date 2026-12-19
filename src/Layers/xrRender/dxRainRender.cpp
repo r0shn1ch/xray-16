@@ -92,7 +92,7 @@ void dxRainRender::Render(CEffect_Rain& owner)
         if (one.dwTime_Life < Device.dwTimeGlobal)
             owner.Born(one, source_radius, birth_axis);
 
-        // последняя дельта ??
+        // The last delta?
         //.		float xdt		= float(one.dwTime_Hit-Device.dwTimeGlobal)/1000.f;
         //.		float dt		= Device.fTimeDelta;//xdt<Device.fTimeDelta?xdt:Device.fTimeDelta;
         float dt = Device.fTimeDelta;

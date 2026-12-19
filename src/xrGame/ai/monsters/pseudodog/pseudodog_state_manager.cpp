@@ -65,7 +65,7 @@ void CStateManagerPseudodog::execute()
 
     select_state(state_id);
 
-    // выполнить текущее состояние
+    // current status
     get_state_current()->execute();
 
     prev_substate = current_substate;

@@ -170,7 +170,7 @@ void CLevelDebug::draw_object_info()
     // handle all of the objects
     for (OBJECT_INFO_MAP_IT it = m_objects_info.begin(); it != m_objects_info.end(); ++it)
     {
-        // если объект невалидный - удалить информацию
+        // If the object is unmanageable, delete the information
         if (!it->first || it->first->getDestroy())
         {
             for (CLASS_INFO_MAP_IT it_class = it->second.begin(); it_class != it->second.end(); ++it_class)
@@ -350,7 +350,7 @@ void CLevelDebug::on_destroy_object(IGameObject* obj)
     // handle all of the objects
     for (OBJECT_INFO_MAP_IT it = m_objects_info.begin(); it != m_objects_info.end(); ++it)
     {
-        // если объект невалидный - удалить информацию
+        // If the object is unmanageable, delete the information
         if (it->first == obj)
         {
             for (CLASS_INFO_MAP_IT it_class = it->second.begin(); it_class != it->second.end(); ++it_class)

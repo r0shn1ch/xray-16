@@ -11,14 +11,14 @@ public:
     virtual void InitDialog(CPhraseDialogManager* dialog_partner, DIALOG_SHARED_PTR& phrase_dialog);
     virtual void AddDialog(DIALOG_SHARED_PTR& phrase_dialog);
 
-    //получение фразы, виртуальная функция,
-    //должна быть переопределена для сталкеров и актера
+    //receive phrase, virtual function,
+    //must be redefined for stalkers and actors.
     virtual void ReceivePhrase(DIALOG_SHARED_PTR& phrase_dialog);
-    //ответить на сказанную фразу в диалоге
+    //to respond to the phrase in the dialogue
     virtual void SayPhrase(DIALOG_SHARED_PTR& phrase_dialog, const shared_str& phrase_id);
 
-    //виртуальная функция, заполняет массив, тем диалогами, которые
-    //персонаж может инициировать в данный момент
+    //virtual function, fills the array with those dialogs that
+    //The character can initiate at the moment.
     virtual void UpdateAvailableDialogs(CPhraseDialogManager* partner);
 
     using DIALOG_VECTOR = xr_vector<DIALOG_SHARED_PTR>;
@@ -29,12 +29,12 @@ public:
 protected:
     virtual bool AddAvailableDialog(shared_str dialog_id, CPhraseDialogManager* partner);
 
-    //буфферный список диалогов, которые были проверены
-    //во время UpdateAvailableDialogs
+    //Buffer list of dialogues that have been checked
+    //during UpdateAvailableDialogs
     DIALOG_ID_VECTOR m_CheckedDialogs;
 
-    //список активных диалогов
+    //List of active dialogues
     DIALOG_VECTOR m_ActiveDialogs;
-    //список доступных диалогов
+    //List of accessible dialogues
     DIALOG_VECTOR m_AvailableDialogs;
 };

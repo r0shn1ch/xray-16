@@ -6,10 +6,10 @@ class CBlender_BmmD : public IBlender
 {
     string64 oT2_Name; // name of secondary texture
     string64 oT2_xform; // xform for secondary texture
-    string64 oR_Name; //. задел на будущее
-    string64 oG_Name; //. задел на будущее
-    string64 oB_Name; //. задел на будущее
-    string64 oA_Name; //. задел на будущее
+    string64 oR_Name; //. I've hurt you for the future.
+    string64 oG_Name; //. I've hurt you for the future.
+    string64 oB_Name; //. I've hurt you for the future.
+    string64 oA_Name; //. I've hurt you for the future.
 
 private:
     void CompileFFP(CBlender_Compile& C) const;

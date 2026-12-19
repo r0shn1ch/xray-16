@@ -13,20 +13,20 @@ public:
 
     virtual void Load(LPCSTR section);
 
-    //уменьшенная версия хита, для вызова, когда костюм надет на персонажа
+    //Short version of the hit, to call when the costume is on the character.
     virtual void Hit(float P, ALife::EHitType hit_type);
 
-    //коэффициенты на которые домножается хит
-    //при соответствующем типе воздействия
-    //если на персонаже надет костюм
+    //The coefficients on which the hit is reported
+    //with the relevant type of exposure
+    //If the character is wearing a costume,
     [[nodiscard]] float GetHitTypeProtection(ALife::EHitType hit_type, s16 element) const;
     [[nodiscard]] float GetDefHitTypeProtection(ALife::EHitType hit_type) const;
     [[nodiscard]] float GetBoneArmor(s16 element) const;
 
     [[nodiscard]] auto  GetHitFracType() const { return m_boneProtection.m_hitFracType; }
 
-    //коэффициент на который домножается потеря силы
-    //если на персонаже надет костюм
+    //the factor on which the loss of power is based
+    //If the character is wearing a costume,
     [[nodiscard]] float GetPowerLoss() const;
 
     float HitThroughArmor(float hit_power, s16 element, float ap, bool& add_wound, ALife::EHitType hit_type);

@@ -142,7 +142,7 @@ public:
     }
     virtual void run()
     {
-        //добавить отметку на материале
+        //Add a mark on the material
         GEnv.Render->add_StaticWallmark(pWallmarkShader, pos, 0.09f, T, Level().ObjectSpace.GetStaticVerts());
     };
     virtual bool obsolete() const { return false; }

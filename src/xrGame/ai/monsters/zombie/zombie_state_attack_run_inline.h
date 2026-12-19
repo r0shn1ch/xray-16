@@ -31,19 +31,19 @@ void CStateZombieAttackRunAbstract::execute()
 
     this->object->path().set_try_min_time(false);
 
-    // установка параметров функциональных блоков
+    // setting of functional block parameters
     this->object->path().set_target_point(this->object->EnemyMan.get_enemy_position(), this->object->EnemyMan.get_enemy_vertex());
     this->object->path().set_rebuild_time(100 + u32(50.f * dist));
     this->object->path().set_distance_to_end(2.5f);
     this->object->path().set_use_covers(false);
 
     //////////////////////////////////////////////////////////////////////////
-    // обработать squad-данные
+    // processing squad data
     //////////////////////////////////////////////////////////////////////////
     CMonsterSquad* squad = monster_squad().get_squad(this->object);
     bool squad_active = squad && squad->SquadActive();
 
-    // Получить команду
+    // Get a team.
     SSquadCommand command;
     squad->GetCommand(this->object, command);
     if (!squad_active || (command.type != SC_ATTACK))
@@ -109,7 +109,7 @@ void CStateZombieAttackRunAbstract::choose_action()
     //
     // if ((action == ACT_RUN) && (m_time_action_change + CHANGE_ACTION_FROM_RUN > time())) return;
 
-    //// установка параметров функциональных блоков
+    //// setting of functional block parameters
     // if (object->HitMemory.is_hit() && (object->conditions().GetHealth() < 0.5f))
     //	action = ACT_RUN;
     // else

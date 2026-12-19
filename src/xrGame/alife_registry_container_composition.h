@@ -27,42 +27,42 @@
 template <typename _index_type, typename _data_type>
 class CALifeAbstractRegistry;
 
-    //для всех персонажей, те порции информации, которые они помнят
+    //For all characters, those portions of information they remember.
     typedef CALifeAbstractRegistry<u16, KNOWN_INFO_VECTOR> CInfoPortionRegistry;
 add_to_registry_type_list(CInfoPortionRegistry)
 #define info_portions define_constant(CInfoPortionRegistry)
 #undef registry_type_list
 #define registry_type_list save_registry_type_list(CInfoPortionRegistry)
 
-    //для всех персонажей, отношения с другими персонажами
+    //For all characters, relationships with other characters
     typedef CALifeAbstractRegistry<u16, RELATION_DATA> CRelationRegistry;
 add_to_registry_type_list(CRelationRegistry)
 #define character_relations define_constant(CRelationRegistry)
 #undef registry_type_list
 #define registry_type_list save_registry_type_list(CRelationRegistry)
 
-//для актеров, список персонажей с которыми были разговоры
+//For actors with a list of characters to talk to.
 typedef CALifeAbstractRegistry<u16, TALK_CONTACT_VECTOR> CKnownContactsRegistry;
 add_to_registry_type_list(CKnownContactsRegistry)
 #define known_contacts define_constant(CKnownContactsRegistry)
 #undef registry_type_list
 #define registry_type_list save_registry_type_list(CKnownContactsRegistry)
 
-//список статей энциклопедии, которые знает актер
+//List of encyclopedia articles that the actor knows
 typedef CALifeAbstractRegistry<u16, ARTICLE_VECTOR> CEncyclopediaRegistry;
 add_to_registry_type_list(CEncyclopediaRegistry)
 #define encyclopedia_articles define_constant(CEncyclopediaRegistry)
 #undef registry_type_list
 #define registry_type_list save_registry_type_list(CEncyclopediaRegistry)
 
-    //список новостей полученных актером, состоит из новостей симуляции и сюжетных (скриптованых) новостей
+    //The list of news received by the actor consists of the news of simulations and stories (scripted)
     typedef CALifeAbstractRegistry<u16, GAME_NEWS_VECTOR> CGameNewsRegistry;
 add_to_registry_type_list(CGameNewsRegistry)
 #define game_news define_constant(CGameNewsRegistry)
 #undef registry_type_list
 #define registry_type_list save_registry_type_list(CGameNewsRegistry)
 
-    //список описаний персонажей, которые уже задействованы в игре
+    //List of characters already involved in the game
     typedef CALifeAbstractRegistry<shared_str, int> CSpecificCharacterRegistry;
 add_to_registry_type_list(CSpecificCharacterRegistry)
 #define specific_characters define_constant(CSpecificCharacterRegistry)

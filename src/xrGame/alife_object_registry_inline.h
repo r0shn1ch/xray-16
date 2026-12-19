@@ -1,5 +1,5 @@
 ////////////////////////////////////////////////////////////////////////////
-//	Module 		: alife_object_registry_штдшту.h
+//	Mode : allife_object_registry_post.h
 //	Created 	: 15.01.2003
 //  Modified 	: 12.05.2004
 //	Author		: Dmitriy Iassenev

@@ -1,17 +1,17 @@
 #pragma once
 
-// Вектор имен скинов комманды
+// Vector of the names of the skins of the command
 using TEAM_SKINS_NAMES = xr_vector<xr_string>;
 
-// Вектор имен скинов комманды
+// Vector of the names of the skins of the command
 using DEF_ITEMS_LIST = xr_vector<u16>;
 
-//структура данных по команде
+//Command data structure
 struct TeamStruct
 {
-    shared_str caSection; // имя секции комманды
-    TEAM_SKINS_NAMES aSkins; // список скинов для команды
-    DEF_ITEMS_LIST aDefaultItems; // список предметов по умолчанию
+    shared_str caSection; // Command section name
+    TEAM_SKINS_NAMES aSkins; // A list of skins for the command
+    DEF_ITEMS_LIST aDefaultItems; // default list
 
     //---- Money -------------------
     s32 m_iM_Start;
@@ -41,5 +41,5 @@ struct TeamStruct
     float m_fInvinsibleKillModifier;
 };
 
-//массив данных по командам
+//Command data set
 using TEAM_DATA_LIST = xr_deque<TeamStruct>;

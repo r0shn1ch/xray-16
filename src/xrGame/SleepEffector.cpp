@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////
-// SleepEffector.cpp:	эффектор, который запускается во время сна
-//						актера
+// SleepEffector.cpp: an effector that starts during sleep
+//						actor
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -44,11 +44,11 @@ bool CSleepEffectorPP::Process(SPPInfo& pp)
     }
     else if (SLEEPING == m_eSleepState)
     {
-        //не изменять значение fLifeTime пока спим
+        //do not change fLifeTime while we sleep
         fLifeTime = m_attack * m_total;
         factor = 1.0f;
     }
-    else if (AWAKING == m_eSleepState) //просыпаемся
+    else if (AWAKING == m_eSleepState) //Wake up.
         factor = (1.0f - time_past_perc) / (1.0f - m_release);
 
     clamp(factor, 0.01f, 1.0f);

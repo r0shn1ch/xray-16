@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////////
-// character_reputation.cpp:	структура представления репутаций и
-//								отношений между ними
+// character_reputation.cpp: structure of presentation of reputations and
+//								relations between them
 //////////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"

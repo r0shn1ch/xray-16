@@ -133,8 +133,8 @@ bool CScriptEntity::CheckObjectVisibility(const CGameObject* tpObject)
     return (m_monster->memory().visual().visible_now(tpObject));
 }
 
-//определяет видимость определенного типа объектов,
-//заданного через section_name
+//Determines the appearance of a particular type of object,
+//selected via section_name
 bool CScriptEntity::CheckTypeVisibility(const char* section_name)
 {
     if (!m_monster)
@@ -309,7 +309,7 @@ void CScriptEntity::ProcessScripts()
             object().callback(GameObject::eActionTypeMovement)(
                 object().lua_game_object(), u32(eActionTypeMovement), -1);
 
-        // Установить выбранную анимацию
+        // Set the selected animation
         if (!l_tpEntityAction->m_tAnimationAction.m_bCompleted)
             bfScriptAnimation();
 

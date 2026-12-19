@@ -40,21 +40,21 @@ public:
     virtual bool check_completion();
 
 private:
-    // Поиск объектов для телекинеза
+    // Searching for objects for telekinesis
     void FindObjects();
 
     void HandleGrenades();
 
-    // выполнять состояние
+    // to fulfil the condition
     void ExecuteTeleContinue();
     void ExecuteTeleFire();
 
-    // Проверка, есть ли хоть один объект под контролем
+    // Checking if there is any facility under control
     bool IsActiveObjects();
 
-    // Проверить, может ли стартовать телекинез
+    // Check if telekinesis can start.
     bool CheckTeleStart();
-    // Выбор подходящих объектов для телекинеза
+    // Select appropriate objects for telekinesis
     void SelectObjects();
 
     // internal for FindObjects

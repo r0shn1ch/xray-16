@@ -242,7 +242,7 @@ XML_NODE XMLDocument::NavigateToNode(CONST_XML_NODE start_node, pcstr path, cons
         return start;
     };
 
-    // разбить путь на отдельные подпути
+    // To break the path into separate subways
     char* token = next_token(cursor);
 
     if (token != nullptr)
@@ -393,7 +393,7 @@ pcstr XMLDocument::ReadAttrib(CONST_XML_NODE node, pcstr attrib, pcstr default_s
     pcstr result = nullptr;
     if (node)
     {
-        // Кастаем ниже по иерархии
+        // Castace down by hierarchy
         const auto el = node->ToElement();
 
         if (el)
@@ -510,7 +510,7 @@ size_t XMLDocument::GetNodesNum(CONST_XML_NODE node, pcstr tag_name, bool includ
     return result;
 }
 
-//нахождение элемента по его атрибуту
+//the element by its attribute
 XML_NODE XMLDocument::SearchForAttribute(
     pcstr path, const size_t index, pcstr tag_name, pcstr attrib, pcstr attrib_value_pattern) const
 {

@@ -305,7 +305,7 @@ public:
     IC void rewind() { impl().seek(0); }
     size_t find_chunk(u32 ID, bool* bCompressed);
 
-    IC bool r_chunk(u32 ID, void* dest) // чтение XR Chunk'ов (4b-ID,4b-size,??b-data)
+    IC bool r_chunk(u32 ID, void* dest) // Read XR Chunk's (4b-ID,4b-size,? ? b-data)
     {
         const size_t dwSize = ((implementation_type*)this)->find_chunk(ID);
         if (dwSize != 0)
@@ -316,7 +316,7 @@ public:
         return false;
     }
 
-    IC bool r_chunk_safe(u32 ID, void* dest, size_t dest_size) // чтение XR Chunk'ов (4b-ID,4b-size,??b-data)
+    IC bool r_chunk_safe(u32 ID, void* dest, size_t dest_size) // Read XR Chunk's (4b-ID,4b-size,? ? b-data)
     {
         const size_t dwSize = ((implementation_type*)this)->find_chunk(ID);
         if (dwSize != 0)
@@ -408,7 +408,7 @@ public:
     void close();
 
 public:
-    // поиск XR Chunk'ов - возврат - размер или 0
+    // XR Chunk's search - return - size or 0
     IReader* open_chunk(u32 ID);
 
     // iterators

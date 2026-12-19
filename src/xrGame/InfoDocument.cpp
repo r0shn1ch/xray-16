@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // InfoDocument.cpp
-// InfoDocument - документ, содержащий сюжетную информацию
+// InfoDocument - a document containing the narrative information
 ///////////////////////////////////////////////////////////////
 #include "StdAfx.h"
 #include "InfoDocument.h"
@@ -33,20 +33,20 @@ void CInfoDocument::OnH_A_Chield()
 {
     inherited::OnH_A_Chield();
 
-    //передать информацию содержащуюся в документе
-    //объекту, который поднял документ
+    //to communicate the information contained in the document
+    //to the object that raised the document
     CInventoryOwner* pInvOwner = smart_cast<CInventoryOwner*>(H_Parent());
     if (!pInvOwner)
         return;
 
-    //создать и отправить пакет о получении новой информации
+    //Create and send a package of new information
     if (m_Info.size())
     {
         NET_Packet P;
         u_EventGen(P, GE_INFO_TRANSFER, H_Parent()->ID());
-        P.w_u16(ID()); //отправитель
-        P.w_stringZ(m_Info); //сообщение
-        P.w_u8(1); //добавление сообщения
+        P.w_u16(ID()); //sender
+        P.w_stringZ(m_Info); //communication
+        P.w_u8(1); //Appendix of the communication
         u_EventSend(P);
     }
 }

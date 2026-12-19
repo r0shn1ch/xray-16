@@ -191,7 +191,7 @@ void CStateGroupAttackAbstract::execute()
     }
     else
     {
-        // определить тип атаки
+        // Identify type of attack
         bool b_melee = false;
 
         if (this->prev_substate == eStateAttack_Melee)
@@ -206,7 +206,7 @@ void CStateGroupAttackAbstract::execute()
             b_melee = true;
         }
 
-        // установить целевое состояние
+        // set target status
         if (!can_attack_on_move && b_melee)
         {
             // check if enemy is behind me for a long time

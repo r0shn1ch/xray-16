@@ -370,7 +370,7 @@ bool CBaseMonster::net_Spawn(CSE_Abstract* DC)
 
 void CBaseMonster::net_Destroy()
 {
-    // функция должена быть вызвана перед inherited
+    // The function has to be called before inherited
     if (m_controlled)
         m_controlled->on_destroy();
     if (StateMan)

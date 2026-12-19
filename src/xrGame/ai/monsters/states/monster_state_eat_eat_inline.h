@@ -25,7 +25,7 @@ void CStateMonsterEatingAbstract::execute()
     this->object->set_action(ACT_EAT);
     this->object->set_state_sound(MonsterSound::eMonsterSoundEat);
 
-    // съесть часть
+    // Eat part
     if (time_last_eat + u32(1000 / this->object->db().m_fEatFreq) < Device.dwTimeGlobal)
     {
         this->object->ChangeSatiety(this->object->db().m_fEatSlice);

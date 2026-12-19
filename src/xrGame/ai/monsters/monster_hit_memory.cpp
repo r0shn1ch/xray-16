@@ -4,7 +4,7 @@
 
 void CMonsterHitMemory::update()
 {
-    // удалить устаревшие hits
+    // Delete obsolete hits
     remove_non_actual();
 }
 
@@ -46,7 +46,7 @@ Fvector CMonsterHitMemory::get_last_hit_dir() const
 {
     Fvector dir = monster->Direction();
 
-    // найти последний по времени хит
+    // Find the last hit in time.
     SMonsterHit last_hit{};
     last_hit.side = eSideFront;
 
@@ -56,7 +56,7 @@ Fvector CMonsterHitMemory::get_last_hit_dir() const
             last_hit = hit;
     }
 
-    // если есть хит, вычислить направление
+    // If there's a hit, compute direction
     if (last_hit.time != 0)
     {
         float h, p;

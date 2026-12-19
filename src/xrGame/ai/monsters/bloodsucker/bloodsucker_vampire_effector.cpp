@@ -75,10 +75,10 @@ bool CVampireCameraEffector::ProcessCam(SCamEffectorInfo& info)
     if (fLifeTime < 0)
         return FALSE;
 
-    // процент оставшегося времени
+    // Percentage of remaining time
     float time_left_perc = fLifeTime / m_time_total;
 
-    // Инициализация
+    // Initialization
     Fmatrix Mdef;
     Mdef.identity();
     Mdef.j.set(info.n);
@@ -125,7 +125,7 @@ bool CVampireCameraEffector::ProcessCam(SCamEffectorInfo& info)
 
     //////////////////////////////////////////////////////////////////////////
 
-    // Установить углы смещения
+    // Set offset angles
     Fmatrix R;
     R.setHPB(dangle_current.x, dangle_current.y, dangle_current.z);
 

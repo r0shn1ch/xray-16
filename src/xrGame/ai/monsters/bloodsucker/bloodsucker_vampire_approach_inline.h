@@ -20,7 +20,7 @@ void CStateBloodsuckerVampireApproachAbstract::initialize()
 TEMPLATE_SPECIALIZATION
 void CStateBloodsuckerVampireApproachAbstract::execute()
 {
-    // установка параметров функциональных блоков
+    // setting of functional block parameters
     object->set_action(ACT_RUN);
     object->anim().accel_activate(eAT_Aggressive);
     object->anim().accel_set_braking(false);

@@ -1001,7 +1001,7 @@ void CUIActorMenu::PropertiesBoxForSlots(PIItem item, bool& b_show)
     CHelmet* pHelmet = smart_cast<CHelmet*>(item);
     CInventory& inv = m_pActorInvOwner->inventory();
 
-    // Флаг-признак для невлючения пункта контекстного меню: Dreess Outfit, если костюм уже надет
+    // The flag for non-enhancement of the item in the context menu: Dress Outfit if the suit is already on.
     bool bAlreadyDressed = false;
     u16 cur_slot = item->BaseSlot();
 
@@ -1054,7 +1054,7 @@ void CUIActorMenu::PropertiesBoxForSlots(PIItem item, bool& b_show)
 
 void CUIActorMenu::PropertiesBoxForWeapon(CUICellItem* cell_item, PIItem item, bool& b_show)
 {
-    //отсоединение аддонов от вещи
+    //Disconnecting Addons from Things
     CWeapon* pWeapon = smart_cast<CWeapon*>(item);
     if (!pWeapon)
     {
@@ -1119,7 +1119,7 @@ void CUIActorMenu::PropertiesBoxForWeapon(CUICellItem* cell_item, PIItem item, b
 
 void CUIActorMenu::PropertiesBoxForAddon(PIItem item, bool& b_show)
 {
-    //присоединение аддонов к активному слоту (2 или 3)
+    //Addon accession to active slot (2 or 3)
 
     CScope* pScope = smart_cast<CScope*>(item);
     CSilencer* pSilencer = smart_cast<CSilencer*>(item);

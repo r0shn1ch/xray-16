@@ -2,7 +2,7 @@
 
 #include "xrEngine/Effector.h"
 
-// приседание после падения
+// Sit down after fall.
 class CEffectorFall : public CEffectorCam
 {
     float fPower;

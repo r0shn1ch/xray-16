@@ -28,7 +28,7 @@ void CDamageManager::reload(LPCSTR section, CInifile const* ini)
 
     bool section_exist = ini && ini->section_exist(section);
 
-    // прочитать дефолтные параметры
+    // Read default parameters
     if (section_exist)
     {
         string32 buffer;
@@ -40,10 +40,10 @@ void CDamageManager::reload(LPCSTR section, CInifile const* ini)
         }
     }
 
-    //инициализировать default параметрами
+    //Initialize default parameters
     init_bones(section, ini);
 
-    // записать поверху прописанные параметры
+    // Write down on the top of the prescribed settings
     if (section_exist)
     {
         load_section(section, ini);
@@ -109,7 +109,7 @@ void CDamageManager::HitScale(const int element, float& hit_scale, float& wound_
 {
     if (BI_NONE == u16(element))
     {
-        //считаем что параметры для BI_NONE заданы как 1.f
+        //Consider that the parameters for BI_NONE are given as 1.f.
         hit_scale = 1.f * m_default_hit_factor;
         wound_scale = 1.f * m_default_wound_factor;
         return;

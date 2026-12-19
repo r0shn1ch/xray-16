@@ -85,7 +85,7 @@ bool CEatableItem::Useful() const
     if (!inherited::Useful())
         return false;
 
-    //проверить не все ли еще съедено
+    //Check if it's still eaten.
     if (m_iRemainingUses == 0 && CanDelete())
         return false;
 

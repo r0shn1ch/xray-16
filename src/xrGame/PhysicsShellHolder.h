@@ -94,7 +94,7 @@ public:
     void init();
 
     virtual void OnChangeVisual();
-    //для наследования CParticlesPlayer
+    //for succession CParticlesPlayer
     virtual void UpdateCL();
     void correct_spawn_pos();
 

@@ -141,7 +141,7 @@ public:
     }
 
     ////////////////////////////////////
-    //работа с дочерними и родительскими окнами
+    //Working with subsidiaries and parents &apos; windows
     virtual void AttachChild(CUIWindow* pChild);
     virtual void DetachChild(CUIWindow* pChild);
     virtual void DetachAll();
@@ -169,7 +169,7 @@ public:
         return nullptr;
     }
 
-    //получить окно самого верхнего уровня
+    //obtain the highest level window
     [[nodiscard]]
     CUIWindow* GetTop()
     {
@@ -177,7 +177,7 @@ public:
             return this;
         return m_pParentWnd->GetTop();
     }
-    //получить окно самого верхнего уровня
+    //obtain the highest level window
     [[nodiscard]]
     const CUIWindow* GetTop() const
     {
@@ -207,15 +207,15 @@ public:
     virtual void OnFocusReceive();
     virtual void OnFocusLost();
 
-    //захватить/освободить мышь окном
-    //сообщение посылается дочерним окном родительскому
+    //Capture/free the mouse with a window
+    //The message is sent by the parent &apos; s subsidiary window
     void SetCapture(CUIWindow* pChildWindow, bool capture_status);
 
     [[nodiscard]]
     CUIWindow* GetMouseCapturer() const { return m_pMouseCapturer; }
 
-    //окошко, которому пересылаются сообщения,
-    //если NULL, то шлем на GetParent()
+    //The window to which the messages are sent,
+    //If NULL, the helmet on GateParent()
     void SetMessageTarget(CUIWindow* pWindow) { m_pMessageTarget = pWindow; }
 
     [[nodiscard]]
@@ -226,10 +226,10 @@ public:
     [[nodiscard]]
     CUIWindow* GetKeyboardCapturer() const { return m_pKeyboardCapturer; }
 
-    //обработка сообщений не предусмотреных стандартными обработчиками
-    //ф-ция должна переопределяться
-    // pWnd - указатель на окно, которое послало сообщение
-    // pData - указатель на дополнительные данные, которые могут понадобиться
+    //No standard processors for processing messages
+    //should be redefined
+    // pWnd is the sign to the window that sent the message
+    // pData is an index for additional data that may be needed
     virtual void SendMessage(CUIWindow* pWnd, s16 msg, void* pData = nullptr);
 
     virtual void Enable(bool status) { m_bIsEnabled = status; }
@@ -260,7 +260,7 @@ public:
         return valuable;
     }
 
-    //убрать/показать окно и его дочерние окна
+    //Remove/show the window and its subsidiaries windows
     virtual void Show(bool status)
     {
         SetVisible(status);
@@ -272,7 +272,7 @@ public:
 
     void ShowChildren(bool show);
 
-    //абсолютные координаты
+    //absolute coordinates
     [[nodiscard]]
     void GetAbsoluteRect(Frect& r) const;
 
@@ -293,14 +293,14 @@ public:
         return { abs.x1 + size.x, abs.y1 + size.y };
     }
 
-    // прорисовка окна
+    // Drawing of the window
     virtual void Draw();
     virtual void Draw(float x, float y);
 
-    // обновление окна перед прорисовкой
+    // Update window before drawing
     virtual void Update();
 
-    // для перевода окна и потомков в исходное состояние
+    // for the conversion of the window and the offspring to the initial state
     virtual void Reset();
     void ResetAll();
 
@@ -361,13 +361,13 @@ protected:
 
     bool m_bShowMe : 1;
 
-    //флаг автоматического удаления во время вызова деструктора
+    //The flag of automatic removal during the call of the destructor
     bool m_bAutoDelete : 1;
 
     // Is user input allowed
     bool m_bIsEnabled : 1;
 
-    // Если курсор над окном
+    // If you're going above the window
     bool m_bCursorOverWindow : 1;
     bool m_bCustomDraw : 1;
 
@@ -377,26 +377,26 @@ protected:
 
     shared_str m_windowName;
 
-    //список дочерних окон
+    //List of subsidiary windows
     WINDOW_LIST m_ChildWndList;
 
-    //указатель на родительское окно
+    //Parental window indicator
     CUIWindow* m_pParentWnd{};
 
-    //дочернее окно которое, захватило ввод мыши
+    //The daughter window that captured the mice input.
     CUIWindow* m_pMouseCapturer{};
 
-    //дочернее окно которое, захватило ввод клавиатуры
+    //The daughter window that captured the keyboard input.
     CUIWindow* m_pKeyboardCapturer{};
 
-    //кому шлем сообщения
+    //Who's got the message helmet?
     CUIWindow* m_pMessageTarget{};
 
-    // Последняя позиция мышки
+    // Last Mouse Position
     Fvector2 cursor_pos;
 
-    //время прошлого клика мышки
-    //для определения DoubleClick
+    //The time of the last mouse click.
+    //for the definition of DoubleClick
     u32 m_dwLastClickTime;
     u32 m_dwFocusReceiveTime{};
 

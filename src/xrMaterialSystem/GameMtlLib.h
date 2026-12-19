@@ -115,13 +115,13 @@ public:
     float fPHBouncing{ 0.1f };
 
     // shoot & bounce & visibility & flotation
-    float fFlotationFactor{ 1.0f };       // 0.f - 1.f (1.f-полностью проходимый)
-    float fShootFactor{ 0.0f };           // 0.f - 1.f (1.f-полностью простреливаемый)
-    float fShootFactorMP{ 0.0f };         // 0.f - 1.f (1.f-полностью простреливаемый)
+    float fFlotationFactor{ 1.0f };       // 0.f - 1.f. (1.f. fully passable)
+    float fShootFactor{ 0.0f };           // 0.f - 1.f. (1.f.-fully splintered)
+    float fShootFactorMP{ 0.0f };         // 0.f - 1.f. (1.f.-fully splintered)
     float fBounceDamageFactor{ 1.0f };    // 0.f - 100.f
-    float fInjuriousSpeed{ 0.0f };        // 0.f - ... (0.f-не отбирает здоровье (скорость уменьшения здоровья))
-    float fVisTransparencyFactor{ 0.0f }; // 0.f - 1.f (1.f-полностью прозрачный)
-    float fSndOcclusionFactor{ 0.0f };    // 0.f - 1.f (1.f-полностью слышен)
+    float fInjuriousSpeed{ 0.0f };        // 0.f - ... (0.f. does not select health (health loss rate))
+    float fVisTransparencyFactor{ 0.0f }; // 0.f - 1.f (1.f - fully transparent)
+    float fSndOcclusionFactor{ 0.0f };    // 0.f - 1.f (1.f-fully heard)
     float fDensityFactor{ 0.0f };
 
     struct MtlAcoustics

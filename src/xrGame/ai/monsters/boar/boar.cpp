@@ -128,7 +128,7 @@ bool CAI_Boar::net_Spawn(CSE_Abstract* DC)
     if (!inherited::net_Spawn(DC))
         return (FALSE);
 
-    if (!PPhysicsShell()) //нельзя ставить колбеки, если создан физ шел - у него стоят свои колбеки!!!
+    if (!PPhysicsShell()) //You can't put a sausage on it if it's made to go, it's got its own sausages!!!!
     {
         CBoneInstance& BI = smart_cast<IKinematics*>(Visual())->LL_GetBoneInstance(
             smart_cast<IKinematics*>(Visual())->LL_BoneID("bip01_head"));

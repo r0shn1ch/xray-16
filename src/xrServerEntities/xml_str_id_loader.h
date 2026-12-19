@@ -4,11 +4,11 @@
 
 #include "xrUICore/XML/xrUIXmlParser.h"
 
-// T_INIT -  класс где определена статическая InitXmlIdToIndex
-//          функция инициализации file_str и tag_name
+// T_INIT is the class where the static InitXmlIdToIndex is defined
+//          File_str and tag_name initialization function
 
-//структура хранит строковый id элемента
-//файл и позицию, где этот элемент находится
+//Structure stores string id element
+//file and position where this element is located
 struct ITEM_DATA
 {
     shared_str id;
@@ -32,10 +32,10 @@ private:
 protected:
     CXML_IdToIndex() = default;
 
-    //имена xml файлов (разделенных запятой) из которых
-    //производить загрузку элементов
+    //xml files (bundled by decimal place) of which
+    //load components
     static LPCSTR file_str;
-    //имена тегов
+    //Tag names
     static LPCSTR tag_name;
 
 public:
@@ -56,7 +56,7 @@ public:
     }
 
     static int GetMaxIndex() { return m_pItemDataVector->size() - 1; }
-    //удаление статичекого массива
+    //Removal of the static array
     static void DeleteIdToIndexData();
 };
 
@@ -145,7 +145,7 @@ void CSXML_IdToIndex::InitInternal(bool crashOnFail /*= true*/, bool ignoreMissi
             continue;
         }
 
-        //общий список
+        //Common list
         int items_num = uiXml->GetNodesNum(uiXml->GetRoot(), tag_name);
 
         for (int i = 0; i < items_num; ++i)
@@ -159,7 +159,7 @@ void CSXML_IdToIndex::InitInternal(bool crashOnFail /*= true*/, bool ignoreMissi
                 continue;
             }
 
-            //проверить ID на уникальность
+            //check ID for uniqueness
             T_VECTOR::iterator t_it = m_pItemDataVector->begin();
             for (; m_pItemDataVector->end() != t_it; ++t_it)
             {

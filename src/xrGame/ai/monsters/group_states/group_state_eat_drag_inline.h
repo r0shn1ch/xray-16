@@ -114,7 +114,7 @@ void CStateGroupDragAbstract::execute()
     if (m_failed)
         return;
 
-    // Установить параметры движения
+    // Set the traffic parameters
     this->object->set_action(ACT_DRAG);
     this->object->anim().SetSpecParams(ASP_MOVE_BKWD);
 
@@ -136,7 +136,7 @@ void CStateGroupDragAbstract::finalize()
 {
     inherited::finalize();
 
-    // бросить труп
+    // Throw a dead body.
     if (this->object->character_physics_support()->movement()->PHCapture())
         this->object->character_physics_support()->movement()->PHReleaseObject();
 }
@@ -146,7 +146,7 @@ void CStateGroupDragAbstract::critical_finalize()
 {
     inherited::critical_finalize();
 
-    // бросить труп
+    // Throw a dead body.
     if (this->object->character_physics_support()->movement()->PHCapture())
         this->object->character_physics_support()->movement()->PHReleaseObject();
 }

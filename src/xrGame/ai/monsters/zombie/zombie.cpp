@@ -102,12 +102,12 @@ void CZombie::BoneCallback(CBoneInstance* B)
 
 void CZombie::vfAssignBones()
 {
-    // Установка callback на кости
+    // Callback on Bones
     bone_spine = &smart_cast<IKinematics*>(Visual())->LL_GetBoneInstance(
         smart_cast<IKinematics*>(Visual())->LL_BoneID("bip01_spine"));
     bone_head = &smart_cast<IKinematics*>(Visual())->LL_GetBoneInstance(
         smart_cast<IKinematics*>(Visual())->LL_BoneID("bip01_head"));
-    // if(!PPhysicsShell())//нельзя ставить колбеки, если создан физ шел - у него стоят свои колбеки!!!
+    // if(!PPhysicsShell())// If(!PPhysicsShell() / You can't put sausages on, if you're making a physical walk - he's got his sausages!!!!
     //{
     // bone_spine->set_callback(BoneCallback,this);
     // bone_head->set_callback(BoneCallback,this);

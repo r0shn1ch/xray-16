@@ -43,8 +43,8 @@ void SJointIKData::Export(IWriter& F)
     for (SJointLimit& joint_limit : limits)
     {
         // Kostya Slipchenko say:
-        // направление вращения в ОДЕ отличается от направления вращение в X-Ray
-        // поэтому меняем знак у лимитов
+        // The direction of rotation in the DDE is different from the direction of rotation to X-Ray
+        // So we change the sign to the limits.
         // F.w_float (std::min(-joint_limit.limit.x,-joint_limit.limit.y)); // min (swap special for ODE)
         // F.w_float (std::max(-joint_limit.limit.x,-joint_limit.limit.y)); // max (swap special for ODE)
 

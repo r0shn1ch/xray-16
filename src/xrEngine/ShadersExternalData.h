@@ -1,13 +1,13 @@
 #pragma once
 
-// Хранилище внешних шейдерных параметров, которые читаются в Blender_Recorder_StandartBinding.cpp
+// A vault of external chader parameters that are read in Blender_Recorder_StandartBinding.cpp
 class ShadersExternalData //--#SM+#--
 {
 public:
-    Fmatrix m_script_params; // Матрица, значения которой доступны из Lua
-    Fvector4 hud_params;     // [zoom_rotate_factor, secondVP_zoom_factor, NULL, NULL] - Параметры худа оружия
-    Fvector4 m_blender_mode; // x\y = [0 - default, 1 - night vision, 2 - thermo vision, ... см. common.h] - Режимы рендеринга
-                             // x - основной вьюпорт, y - второй вьюпорт, z = ?, w = [0 - идёт рендер обычного объекта, 1 - идёт рендер детальных объектов (трава, мусор)]
+    Fmatrix m_script_params; // A matrix whose values are available from Lua
+    Fvector4 hud_params;     // [zoom_rotate_factor, secondVP_zoom_factor; NULL, NULL]
+    Fvector4 m_blender_mode; // x\y = [0 - default, 1 - night view, 2 - thermo view, ... see common.h] - Rendering modes
+                             // x is the main vuport, y is the second vueport, z = ?, w = [0 = conventional object under way, 1 = detailed object range under way (stitch, garbage)]
 
     ShadersExternalData()
     {

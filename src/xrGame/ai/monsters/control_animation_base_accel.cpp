@@ -51,7 +51,7 @@ bool CControlAnimationBase::accel_chain_get(
     auto B = m_accel.chain.begin();
     auto E = m_accel.chain.end();
 
-    // пройти по всем Chain-векторам
+    // Go through all the chain-vectors.
     for (auto I = B; I != E; ++I)
     {
         auto IT_B = I->begin();
@@ -61,7 +61,7 @@ bool CControlAnimationBase::accel_chain_get(
 
         bool found = false;
 
-        // Пройти по текущему вектору
+        // Go through the current vector
         for (auto IT = IT_B; IT != IT_E; ++IT)
         {
             SAnimItem* item_it = m_anim_storage[*IT];
@@ -105,7 +105,7 @@ bool CControlAnimationBase::accel_chain_test()
     string256 error_msg{};
 #endif
 
-    // пройти по всем Chain-векторам
+    // Go through all the chain-vectors.
     for (auto I = m_accel.chain.begin(); I != m_accel.chain.end(); ++I)
     {
 #ifdef DEBUG
@@ -114,7 +114,7 @@ bool CControlAnimationBase::accel_chain_test()
         const SAnimItem* anim_from = m_anim_storage[*(I->begin())];
         VERIFY(anim_from);
 
-        // Пройти по текущему вектору
+        // Go through the current vector
         for (auto IT = I->begin() + 1; IT != I->end(); ++IT)
         {
             const SAnimItem* anim_to = m_anim_storage[*IT];
@@ -148,8 +148,8 @@ bool CControlAnimationBase::accel_check_braking(float before_interval, float nom
     if (m_man->path_builder().is_path_end(braking_dist))
         return (braking_mode = true);
 
-    // проверить точки пути, где необходимо остановиться
-    float dist = 0.f; // дистанция до найденной точки
+    // Check the path points where to stop
+    float dist = 0.f; // distance to the location found
     for (u32 i = m_man->path_builder().detail().curr_travel_point_index() + 1;
          i < m_man->path_builder().detail().path().size(); i++)
     {

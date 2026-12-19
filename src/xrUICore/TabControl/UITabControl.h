@@ -27,7 +27,7 @@ public:
     virtual void OnStaticFocusReceive(CUIWindow* pWnd);
     virtual void OnStaticFocusLost(CUIWindow* pWnd);
 
-    // Добавление кнопки-закладки в список закладок контрола
+    // Adding a bookmark button to the counterwall bookmark list
     bool AddItem(cpcstr pItemName, cpcstr pTexName, Fvector2 pos, Fvector2 size);
     bool AddItem(CUITabButton* pButton);
     void RemoveItemById(const shared_str& id);
@@ -52,7 +52,7 @@ public:
 
     u32 GetTabsCount() const { return m_TabsArr.size(); }
 
-    // Режим клавилатурных акселераторов (вкл/выкл)
+    // Keyboard accelerator mode (incl./out)
     bool GetButtonsAcceleratorsMode() const { return m_bButtonsAcceleratorsEnable; }
     void SetButtonsAcceleratorsMode(bool bEnable) { m_bButtonsAcceleratorsEnable = bEnable; }
     bool GetAcceleratorsMode() const { return m_bAcceleratorsEnable; }
@@ -69,17 +69,17 @@ public:
     pcstr GetDebugType() override { return "CUITabControl"; }
 
 protected:
-    // Список кнопок - переключателей закладок
+    // List of bookmark buttons
     TABS_VECTOR m_TabsArr;
 
     shared_str m_sPushedId;
     shared_str m_sPrevPushedId;
 
-    // Цвет неактивных элементов
+    // Color of inactive elements
     u32 m_cGlobalTextColor{ 0xFFFFFFFF };
     u32 m_cGlobalButtonColor{ 0xFFFFFFFF };
 
-    // Цвет надписи на активном элементе
+    // Color of the inscription on the active element
     u32 m_cActiveTextColor{ 0xFFFFFFFF };
     u32 m_cActiveButtonColor{ 0xFFFFFFFF };
 

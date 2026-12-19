@@ -27,7 +27,7 @@ void CStateBurerAttackTele<Object>::initialize()
     m_initial_health = this->object->conditions().GetHealth();
     m_end_tick = xr_current_time() + this->object->m_tele_max_time;
 
-    // запретить взятие скриптом
+    // prohibit the taking of scripts
     this->object->set_script_capture(false);
 }
 
@@ -215,15 +215,15 @@ void CStateBurerAttackTele<Object>::FindObjects()
     u32 res_size = tele_objects.size();
     tele_objects.clear();
 
-    // получить список объектов вокруг врага
+    // Get a list of objects around the enemy.
     m_nearest.clear();
     m_nearest.reserve(res_size);
     FindFreeObjects(m_nearest, this->object->EnemyMan.get_enemy()->Position());
 
-    // получить список объектов вокруг монстра
+    // Get a list of objects around the monster.
     FindFreeObjects(m_nearest, this->object->Position());
 
-    // получить список объектов между монстром и врагом
+    // Get a list of objects between the monster and the enemy.
     const float dist = this->object->EnemyMan.get_enemy()->Position().distance_to(this->object->Position());
     Fvector dir;
     dir.sub(this->object->EnemyMan.get_enemy()->Position(), this->object->Position());
@@ -233,7 +233,7 @@ void CStateBurerAttackTele<Object>::FindObjects()
     pos.mad(this->object->Position(), dir, dist / 2.f);
     FindFreeObjects(m_nearest, pos);
 
-    // оставить уникальные объекты
+    // Leave unique objects
     std::sort(tele_objects.begin(), tele_objects.end());
     tele_objects.erase(std::unique(tele_objects.begin(), tele_objects.end()), tele_objects.end());
 }
@@ -282,7 +282,7 @@ void CStateBurerAttackTele<Object>::ExecuteTeleContinue()
     if (!this->object->EnemyMan.see_enemy_now())
         return;
 
-    // найти объект для атаки
+    // Find the target for the attack.
     bool object_found = false;
     CTelekineticObject tele_object;
 
@@ -334,30 +334,30 @@ bool CStateBurerAttackTele<Object>::IsActiveObjects()
 template <typename Object>
 bool CStateBurerAttackTele<Object>::CheckTeleStart()
 {
-    // проверка на текущую активность
+    // Current activity verification
     if (IsActiveObjects())
         return false;
 
-    // проверить дистанцию до врага
+    // Check the distance to the enemy.
     const float dist = this->object->Position().distance_to(this->object->EnemyMan.get_enemy()->Position());
     if (dist < this->object->m_tele_min_distance)
         return false;
     if (dist > this->object->m_tele_max_distance)
         return false;
 
-    // найти телекинетические объекты
+    // Find telekinetic objects
     FindObjects();
 
-    // если нет объектов
+    // if there are no objects
     if (tele_objects.empty())
         return false;
 
-    // всё ок можно начинать телекинез
+    // All right, you can start telekinesis.
     return true;
 }
 
 //////////////////////////////////////////////////////////////////////////
-// Выбор подходящих объектов для телекинеза
+// Select appropriate objects for telekinesis
 //////////////////////////////////////////////////////////////////////////
 namespace detail::burer_attack_tele
 {
@@ -421,12 +421,12 @@ void CStateBurerAttackTele<Object>::SelectObjects()
         )
     );
 
-    // выбрать объект
+    // Select Object
     for (u32 i = 0; i < max; ++i)
     {
         CPhysicsShellHolder* obj = tele_objects[i];
 
-        // применить телекинез на объект
+        // Apply telekinesis to the site
 
         float height = this->object->m_tele_object_height;
 

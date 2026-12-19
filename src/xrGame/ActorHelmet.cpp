@@ -259,7 +259,7 @@ float CHelmet::HitThroughArmor(float hit_power, s16 element, float ap, bool& add
             float BoneArmor = ba * GetCondition();
             if (/*!fis_zero(ba, EPS) && */ ap > BoneArmor)
             {
-                //пуля пробила бронь
+                //The bullet hit the armor.
                 if (!IsGameTypeSingle())
                 {
                     float hit_fraction = (ap - BoneArmor) / ap;
@@ -274,9 +274,9 @@ float CHelmet::HitThroughArmor(float hit_power, s16 element, float ap, bool& add
             }
             else
             {
-                //пуля НЕ пробила бронь
+                //The bullet didn't break the armor.
                 NewHitPower *= m_boneProtection->m_fHitFrac;
-                add_wound = false; //раны нет
+                add_wound = false; //No wound.
             }
         }
         else
@@ -296,7 +296,7 @@ float CHelmet::HitThroughArmor(float hit_power, s16 element, float ap, bool& add
                 NewHitPower = 0.f;
         }
 
-        //увеличить изношенность шлема
+        //Increase helmet wear
         Hit(hit_power, hit_type);
         break;
     }
@@ -308,7 +308,7 @@ float CHelmet::HitThroughArmor(float hit_power, s16 element, float ap, bool& add
 
             if (ap > EPS && ap > BoneArmor)
             {
-                //пуля пробила бронь
+                //The bullet hit the armor.
                 const float d_ap = ap - BoneArmor;
                 NewHitPower *= (d_ap / ap);
 
@@ -325,9 +325,9 @@ float CHelmet::HitThroughArmor(float hit_power, s16 element, float ap, bool& add
             }
             else
             {
-                //пуля НЕ пробила бронь
+                //The bullet didn't break the armor.
                 NewHitPower *= m_boneProtection->m_fHitFrac;
-                add_wound = false; //раны нет
+                add_wound = false; //No wound.
             }
         }
         else
@@ -346,7 +346,7 @@ float CHelmet::HitThroughArmor(float hit_power, s16 element, float ap, bool& add
                 NewHitPower = 0.0f;
         }
 
-        //увеличить изношенность шлема
+        //Increase helmet wear
         Hit(NewHitPower, hit_type);
         break;
     }
@@ -364,7 +364,7 @@ float CHelmet::HitThroughArmor(float hit_power, s16 element, float ap, bool& add
             NewHitPower -= GetHitTypeProtection(hit_type, element);
         }
 
-        //увеличить изношенность шлема
+        //Increase helmet wear
         Hit(hit_power, hit_type);
         break;
     }

@@ -57,7 +57,7 @@ public:
     bool m_deadbody_closed;
 
 #ifdef XRGAME_EXPORTS
-    //для работы с relation system
+    //to work with relation system
     u16 object_id() const;
     CHARACTER_COMMUNITY_INDEX Community() const;
     LPCSTR CommunityName() const;
@@ -70,7 +70,7 @@ public:
     shared_str m_sCharacterProfile;
     shared_str m_SpecificCharacter;
 
-    //буферный вектор проверенных персонажей
+    //The buffer vector of the characters checked
     xr_vector<shared_str> m_CheckedCharacters;
     xr_vector<shared_str> m_DefaultCharacters;
 
@@ -429,7 +429,7 @@ public:
     SPHNetState m_AliveState;
     //  PH_STATES                       m_DeadStates;
 
-    // статический массив - 6 float(вектора пределов квантизации) + m_u16NumItems*(7 u8) (позиция и поворот кости)
+    // static array = 6 flot(s of quantum limits) + m_u16Number*(7 u8) (position and bend of bone)
     u8 m_BoneDataSize;
     char m_DeadBodyData[1024];
     ///////////////////////////////////////////

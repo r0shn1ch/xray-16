@@ -3,7 +3,7 @@
 //	Created by Roman E. Marchenko, vortex@gsc-game.kiev.ua
 //	Copyright 2004. GSC Game World
 //	---------------------------------------------------------------------------
-//  Статик для отображения анимированной иконки
+//  Static to display an animated icon
 //=============================================================================
 
 #include "pch.hpp"
@@ -25,10 +25,10 @@ void CUIAnimatedStatic::Update()
 
     static u32 oneFrameDuration = 0;
 
-    // Пересчитаем пааметры анимации
+    // Let's count the animation parameters.
     if (m_bParamsChanged && 0 != m_uFrameCount)
     {
-        // Пересчитаем время одного кадра
+        // Let's count the time of one frame.
         oneFrameDuration = iCeil(m_uAnimationDuration / static_cast<float>(m_uFrameCount));
 
         SetFrame(0);
@@ -36,11 +36,11 @@ void CUIAnimatedStatic::Update()
         m_bParamsChanged = false;
     }
 
-    // Прибавляем время кадра
+    // Add frame time.
     m_uTimeElapsed += Device.dwTimeContinual - m_prevTime;
     m_prevTime = Device.dwTimeContinual;
 
-    // Если анимация закончилась
+    // If the animation is over
     if (m_uTimeElapsed > m_uAnimationDuration)
     {
         Rewind(0);
@@ -48,7 +48,7 @@ void CUIAnimatedStatic::Update()
             Stop();
     }
 
-    // Теперь вычисляем кадры в зависимости от времени
+    // Now we compute the footage according to time.
     u32 curFrame = m_uTimeElapsed / oneFrameDuration;
 
     if (curFrame != m_uCurFrame)

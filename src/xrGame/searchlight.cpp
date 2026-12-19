@@ -140,7 +140,7 @@ void CProjector::UpdateCL()
         if (lanim)
         {
             int frame;
-            // возвращает в формате BGR
+            // Returns in BGR format
             u32 clr = lanim->CalculateBGR(Device.fTimeGlobal, frame);
 
             Fcolor fclr;

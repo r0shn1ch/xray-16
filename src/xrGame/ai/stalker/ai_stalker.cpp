@@ -108,7 +108,7 @@ void CAI_Stalker::reinit()
     animation().reinit();
     //	movement().reinit				();
 
-    //загрузка спецевической звуковой схемы для сталкера согласно m_SpecificCharacter
+    //loading of special sound circuit for stalker according to m_SpecificCharacter
     sound().sound_prefix(SpecificCharacter().sound_voice_prefix());
 
     LoadSounds(cNameSect().c_str());
@@ -471,7 +471,7 @@ void CAI_Stalker::Die(IGameObject* who)
 
     inherited::Die(who);
 
-    //запретить использование слотов в инвенторе
+    //Prohibit the use of slots in the inventor
     inventory().SetSlotsUseful(false);
 
     if (inventory().GetActiveSlot() == NO_ACTIVE_SLOT)
@@ -557,7 +557,7 @@ bool CAI_Stalker::net_Spawn(CSE_Abstract* DC)
     if (!g_Alive())
         sound().set_sound_mask(u32(eStalkerSoundMaskDie));
 
-    //загрузить иммунитеты из модельки сталкера
+    //load immunities from the stalker model
     IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
     VERIFY(pKinematics);
     CInifile* ini = pKinematics->LL_UserData();
@@ -576,7 +576,7 @@ bool CAI_Stalker::net_Spawn(CSE_Abstract* DC)
         }
     }
 
-    //вычислить иммунета в зависимости от ранга
+    //Compute the Immunet according to rank
     static float novice_rank_immunity = pSettings->r_float("ranks_properties", "immunities_novice_k");
     static float expirienced_rank_immunity = pSettings->r_float("ranks_properties", "immunities_experienced_k");
 

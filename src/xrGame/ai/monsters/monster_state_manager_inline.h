@@ -40,14 +40,14 @@ void CMonsterStateManagerAbstract::update()
 TEMPLATE_SPECIALIZATION
 void CMonsterStateManagerAbstract::force_script_state(EMonsterState state)
 {
-    // установить текущее состояние
+    // Set the current status
     this->select_state(state);
 }
 
 TEMPLATE_SPECIALIZATION
 void CMonsterStateManagerAbstract::execute_script_state()
 {
-    // выполнить текущее состояние
+    // current status
     this->get_state_current()->execute();
 }
 

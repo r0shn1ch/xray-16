@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // ParticlesPlayer.h
-// интерфейс для проигрывания партиклов на объекте
+// The interface for playing the player on the object
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -16,17 +16,17 @@ class IKinematics;
 class CParticlesPlayer
 {
 public:
-    //структура с внутренней информацией о партикле
+    //structure with internal information on the patrick
     struct SParticlesInfo
     {
         CParticlesObject* ps;
         Fvector angles;
-        u16 sender_id; // id - объекта, который запустил партиклы
-        u32 life_time; //время жизни партикла (-1) - бесконечно
+        u16 sender_id; // id is the object that started the wigs.
+        u32 life_time; //The time of the particle (-1) is infinite.
     };
     using ParticlesInfoList = xr_vector<SParticlesInfo>;
 
-    //структура для косточки со списком запущенных партиклов
+    //A structure for the bone with a list of launched parts
     struct SBoneInfo
     {
         u16 index;
@@ -42,13 +42,13 @@ public:
     using BoneInfoVec = xr_vector<SBoneInfo>;
 
 private:
-    // список костей
+    // Bone list
     BoneInfoVec m_Bones;
     IGameObject* m_self_object;
     Fvector parent_vel;
 
 protected:
-    bool m_bActiveBones; //есть ли косточки на которых играются партиклы
+    bool m_bActiveBones; //Is there any bone on which the wigs are played?
 
 public:
     IC SBoneInfo* get_bone_info(u16 bone_index)

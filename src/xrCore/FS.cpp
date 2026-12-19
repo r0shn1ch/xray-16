@@ -505,7 +505,7 @@ CVirtualFileRW::CVirtualFileRW(pcstr cFileName)
 #elif defined(XR_PLATFORM_POSIX)
     pstr conv_path = xr_strdup(cFileName);
     convert_path_separators(conv_path);
-    hSrcFile = ::open(conv_path, O_RDWR | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH); //за такое использование указателя нужно убивать, но пока пусть будет
+    hSrcFile = ::open(conv_path, O_RDWR | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH); //You have to kill for this, but for the time being.
     xr_free(conv_path);
     R_ASSERT3(hSrcFile != -1, cFileName, xrDebug::ErrorToString(GetLastError()));
     struct stat file_info;
@@ -560,7 +560,7 @@ CVirtualFileReader::CVirtualFileReader(pcstr cFileName)
 #elif defined(XR_PLATFORM_POSIX)
     pstr conv_path = xr_strdup(cFileName);
     convert_path_separators(conv_path);
-    hSrcFile = ::open(conv_path, O_RDONLY | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH); //за такое использование указателя нужно убивать, но пока пусть будет
+    hSrcFile = ::open(conv_path, O_RDONLY | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH); //You have to kill for this, but for the time being.
     xr_free(conv_path);
     R_ASSERT3(hSrcFile != -1, cFileName, xrDebug::ErrorToString(GetLastError()));
     struct stat file_info;

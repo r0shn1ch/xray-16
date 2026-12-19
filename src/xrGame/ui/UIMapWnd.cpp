@@ -600,11 +600,11 @@ void CUIMapWnd::ActivatePropertiesBox(CUIWindow* w)
         funct(m_UIPropertiesBox, m_cur_location->ObjectID(), (LPCSTR)m_cur_location->GetLevelName().c_str(), m_cur_location->GetHint());
     }
 
-    // Только для меток игрока
+    // Only for the player's tags.
     if (m_cur_location->IsUserDefined())
     {
-        m_UIPropertiesBox->AddItem("st_pda_change_spot_hint", NULL, MAP_CHANGE_SPOT_HINT_ACT); // Изменяем название метки
-        m_UIPropertiesBox->AddItem("st_pda_delete_spot", NULL, MAP_REMOVE_SPOT_ACT); // Удаляем метку
+        m_UIPropertiesBox->AddItem("st_pda_change_spot_hint", NULL, MAP_CHANGE_SPOT_HINT_ACT); // Change the name of the tag
+        m_UIPropertiesBox->AddItem("st_pda_delete_spot", NULL, MAP_REMOVE_SPOT_ACT); // Remove the tag
     }
 
     if (m_UIPropertiesBox->GetItemsCount() > 0)

@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // AI_PhraseDialogManager.h
-// Класс, от которого наследуются NPC персонажи, ведущие диалог
-// с актером
+// Class from which NPC characters in dialogue will inherit
+// With an actor.
 //
 ///////////////////////////////////////////////////////////////
 
@@ -26,12 +26,12 @@ public:
     virtual void RestoreDefaultStartDialog();
 
 protected:
-    //диалог, если не NULL, то его персонаж запустит
-    //при встрече с актером
+    //Dialogue, if not NULL, his character will run.
+    //When you meet an actor.
     shared_str m_sStartDialog;
     shared_str m_sDefaultStartDialog;
 
     using DIALOG_SHARED_VECTOR = xr_vector<DIALOG_SHARED_PTR>;
-    //список диалогов, на которые нужно ответить
+    //List of dialogs to be answered
     DIALOG_SHARED_VECTOR m_PendingDialogs;
 };

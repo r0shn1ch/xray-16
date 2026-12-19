@@ -30,17 +30,17 @@ void CStateBurerAttackRunAroundAbstract::initialize()
     const float dist = this->object->Position().distance_to(this->object->EnemyMan.get_enemy()->Position());
 
     if (dist > 30.f)
-    { // бежать к врагу
+    { // Run to the enemy
         selected_point.mad(this->object->Position(), dir_to_enemy, DIST_QUANT);
     }
     else if ((dist < 20.f) && (dist > 4.f))
-    { // убегать от врага
+    { // Run from the enemy
         selected_point.mad(this->object->Position(), dir_from_enemy, DIST_QUANT);
         dest_direction.sub(this->object->EnemyMan.get_enemy()->Position(), selected_point);
         dest_direction.normalize();
     }
     else
-    { // выбрать случайную позицию
+    { // Select random position
         selected_point = random_position(this->object->Position(), DIST_QUANT);
         dest_direction.sub(this->object->EnemyMan.get_enemy()->Position(), selected_point);
         dest_direction.normalize();

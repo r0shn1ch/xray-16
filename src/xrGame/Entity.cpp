@@ -79,7 +79,7 @@ void CEntity::Die(IGameObject* who)
         Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group()).unregister_member(this);
 }
 
-//обновление состояния
+//Status update
 float CEntity::CalcCondition(float hit)
 {
     // If Local() - perform some logic
@@ -143,7 +143,7 @@ void CEntity::Load(LPCSTR section)
 #pragma todo("Jim to Dima: no specific figures or comments needed")
     m_fMorale = 66.f;
 
-    //время убирания тела с уровня
+    //Body removal time from level
     m_dwBodyRemoveTime = READ_IF_EXISTS(pSettings, r_u32, section, "body_remove_time", BODY_REMOVE_TIME);
     //////////////////////////////////////
 }

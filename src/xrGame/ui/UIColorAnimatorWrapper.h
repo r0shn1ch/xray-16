@@ -3,11 +3,11 @@
 //	Created by Roman E. Marchenko, vortex@gsc-game.kiev.ua
 //	Copyright 2004. GSC Game World
 //	---------------------------------------------------------------------------
-//  Оберточка над LightAnimLibrary, в которой реализуется более удобная
-//	работа с анимацией, и прикручен апдейт времени специфичный для UI: так
-//	как UI апдейтится не на кажом кадре, то кормить функции интерполяции
-//	Device.fTimeDelta нельзя - анимация тормознутая получается. Приходится
-//	постоянно считать время между апдейтами.
+//  The LightAnimLibriary, which is more convenient
+//	Animation work, and time clips are specific to UI:
+//	How UI improves not on frame, then feed interpolation functions
+//	Device.fTimeDelta is not allowed - animation slows down.
+//	Always count the time between the amphibians.
 //=============================================================================
 #pragma once
 
@@ -20,22 +20,22 @@ class CLAItem;
 class CUIColorAnimatorWrapper
 {
 public:
-    // Анимация сразу играется после создания объекта.
-    // Чтобы начать ее заново используйте Reset()
-    // Для проигрывания только 1 цикла вызовите Cyclic(false);
+    // Animation is played immediately after the object is created.
+    // To start again, use Reset()
+    // To play only one cycle, call Cyclic(false);
 
     CUIColorAnimatorWrapper();
     ~CUIColorAnimatorWrapper(){};
-    // colorToModify - указатель на цвет который меняем
-    // animationName - имя цветовой анимации
+    // ColorToModiphy is the index to color that we change
+    // Animation - Color Animation Name
     explicit CUIColorAnimatorWrapper(const shared_str& animationName);
     //						CUIColorAnimatorWrapper	(const shared_str &animationName, u32 *colorToModify);
     CUIColorAnimatorWrapper(u32* colorToModify);
 
-    // Установить новую цветовую анимацию
+    // Set New Color Animation
     void SetColorAnimation(const shared_str& animationName);
     void SetColorToModify(u32* colorToModify);
-    // Функция которую необходимо обязательно поместить в Update диалога, для обновления анимации
+    // The function that has to be placed in the Update dialog to update the animation
     void Update();
     void Cyclic(bool cyclic) { isCyclic = cyclic; }
     void Reset();
@@ -48,25 +48,25 @@ public:
     void GoToEnd();
 
 private:
-    // Собственно анимация
+    // Animation itself
     CLAItem* colorAnimation;
-    // Предыдущее запоменное значение глобального времени игры
+    // Previous global game time memorized value
     float prevGlobalTime;
-    // Время прошедшее с начала анимации
+    // Time elapsed since the beginning of the animation
     float animationTime;
-    // Циклическое бесконечное проигрывание
+    // Cyclic endless loss
     bool isCyclic;
-    // Цвет который мы можем изменять переданный нам извне
+    // The color that we can change from the outside.
     u32* color;
-    // Текущий цвет анимации
+    // Current Animation Color
     u32 currColor;
-    // Текущий кадр анимации
+    // Current animation frame
     int currFrame;
-    // Анимация закончилась?
+    // Is the animation over?
     bool isDone;
-    // Анимация прокручивается в реверсивном порядке? Не применимо для бесконечной анимации
+    // Animation is going reverse? Not applicable for endless animation.
     bool reverse;
-    // Коеффициент для пересчета времени при реверснутом проигрывании
+    // Time conversion cough for reverse playback
     float kRev;
 
 public:

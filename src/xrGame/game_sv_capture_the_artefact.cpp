@@ -1220,19 +1220,19 @@ void game_sv_CaptureTheArtefact::LoadSkinsForTeam(const shared_str& caSection, T
     string256 SkinSingleName;
     string4096 Skins;
 
-    // Поле strSectionName должно содержать имя секции
+    // The field stringion should contain a section name
     VERIFY(xr_strcmp(caSection, ""));
 
     pTeamSkins->clear();
 
-    // Имя поля
+    // Field Name
     if (!pSettings->line_exist(caSection, "skins"))
         return;
 
-    // Читаем данные этого поля
+    // Read this field
     xr_strcpy(Skins, pSettings->r_string(caSection, "skins"));
     u32 count = _GetItemCount(Skins);
-    // теперь для каждое имя оружия, разделенные запятыми, заносим в массив
+    // Now, for every weapon name divided by decimals, we put it in the array.
     for (u32 i = 0; i < count; ++i)
     {
         _GetItem(Skins, i, SkinSingleName);
@@ -1245,19 +1245,19 @@ void game_sv_CaptureTheArtefact::LoadDefItemsForTeam(const shared_str& caSection
     string256 ItemName;
     string4096 DefItems;
 
-    // Поле strSectionName должно содержать имя секции
+    // The field stringion should contain a section name
     VERIFY(xr_strcmp(caSection, ""));
 
     pDefItems->clear();
 
-    // Имя поля
+    // Field Name
     if (!pSettings->line_exist(caSection, "default_items"))
         return;
 
-    // Читаем данные этого поля
+    // Read this field
     xr_strcpy(DefItems, pSettings->r_string(caSection, "default_items"));
     u32 count = _GetItemCount(DefItems);
-    // теперь для каждое имя оружия, разделенные запятыми, заносим в массив
+    // Now, for every weapon name divided by decimals, we put it in the array.
     for (u32 i = 0; i < count; ++i)
     {
         _GetItem(DefItems, i, ItemName);

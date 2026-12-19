@@ -284,7 +284,7 @@ bool CController::net_Spawn(CSE_Abstract* DC)
 
 void CController::UpdateControlled()
 {
-    // если есть враг, проверить может ли быть враг взят под контроль
+    // If there's an enemy, see if the enemy can be controlled.
     if (EnemyMan.get_enemy())
     {
         CControlledEntityBase* entity =
@@ -293,7 +293,7 @@ void CController::UpdateControlled()
         {
             if (!entity->is_under_control() && (m_controlled_objects.size() < m_max_controlled_number))
             {
-                // взять под контроль
+                // Take control
                 entity->set_under_control(this);
                 entity->set_task_follow(this);
                 m_controlled_objects.push_back(const_cast<CEntityAlive*>(EnemyMan.get_enemy()));
@@ -520,7 +520,7 @@ void CController::draw_fire_particles()
     if (!EnemyMan.see_enemy_now())
         return;
 
-    // вычислить позицию и направленность партикла
+    // compute the position and orientation of the particle
     Fvector my_head_pos;
     my_head_pos.set(get_head_position(this));
 

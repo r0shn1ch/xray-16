@@ -98,7 +98,7 @@ bool CInventoryOwner::net_Spawn(CSE_Abstract* DC)
 
     m_trade_parameters = xr_new<CTradeParameters>(trade_section());
 
-    //получить указатель на объект, InventoryOwner
+    //receive an index to the object, InventoryOnner
     // m_inventory->setSlotsBlocked(false);
     CGameObject* pThis = smart_cast<CGameObject*>(this);
     if (!pThis)
@@ -115,7 +115,7 @@ bool CInventoryOwner::net_Spawn(CSE_Abstract* DC)
 
         R_ASSERT(pTrader->character_profile().size());
 
-        //синхронизируем параметры персонажа с серверным объектом
+        //Synchronize character parameters with server object
         CharacterInfo().Init(pTrader);
 
         //-------------------------------------
@@ -192,7 +192,7 @@ void CInventoryOwner::UpdateInventoryOwner(u32 deltaT)
     }
     if (IsTrading())
     {
-        //если мы умерли, то нет "trade"
+        //If we're dead, there's no "trade."
         if (!is_alive())
         {
             StopTrading();
@@ -201,14 +201,14 @@ void CInventoryOwner::UpdateInventoryOwner(u32 deltaT)
 
     if (IsTalking())
     {
-        //если наш собеседник перестал говорить с нами,
-        //то и нам нечего ждать.
+        //If our interviewer stopped talking to us,
+        //We have nothing to wait for either.
         if (!m_pTalkPartner->IsTalking())
         {
             StopTalk();
         }
 
-        //если мы умерли, то тоже не говорить
+        //If we're dead, we don't talk either.
         if (!is_alive())
         {
             StopTalk();
@@ -216,7 +216,7 @@ void CInventoryOwner::UpdateInventoryOwner(u32 deltaT)
     }
 }
 
-//достать PDA из специального слота инвентаря
+//Get PDA from a special slot
 CPda* CInventoryOwner::GetPDA() const { return (CPda*)(m_inventory->ItemFromSlot(PDA_SLOT)); }
 CTrade* CInventoryOwner::GetTrade()
 {
@@ -224,17 +224,17 @@ CTrade* CInventoryOwner::GetTrade()
     return m_pTrade;
 }
 
-//состояние диалога
+//State of dialogue
 
-//нам предлагают поговорить,
-//проверяем наше отношение
-//и если не враг начинаем разговор
+//We're being asked to talk,
+//We're checking our attitude.
+//And if the enemy doesn't start talking,
 bool CInventoryOwner::OfferTalk(CInventoryOwner* talk_partner)
 {
     if (!IsTalkEnabled())
         return false;
 
-    //проверить отношение к собеседнику
+    //Check the relationship to the interviewer
     CEntityAlive* pPartnerEntityAlive = smart_cast<CEntityAlive*>(talk_partner);
     R_ASSERT(pPartnerEntityAlive);
 
@@ -309,9 +309,9 @@ void CInventoryOwner::OnItemTake(CInventoryItem* inventory_item)
     }
 }
 
-//возвращает текуший разброс стрельбы с учетом движения (в радианах)
+//Returns the current range of shootings to traffic (in radians)
 float CInventoryOwner::GetWeaponAccuracy() const { return 0.f; }
-//максимальный переносимы вес
+//Maximum carrying weight
 float CInventoryOwner::MaxCarryWeight() const
 {
     float ret = inventory().GetMaxWeight();
@@ -348,7 +348,7 @@ void CInventoryOwner::spawn_supplies()
     }
 }
 
-//игровое имя
+//game name
 LPCSTR CInventoryOwner::Name() const
 {
     //	return CharacterInfo().Name();
@@ -359,10 +359,10 @@ LPCSTR CInventoryOwner::IconName() const { return CharacterInfo().IconName().c_s
 void CInventoryOwner::NewPdaContact(CInventoryOwner* pInvOwner) {}
 void CInventoryOwner::LostPdaContact(CInventoryOwner* pInvOwner) {}
 //////////////////////////////////////////////////////////////////////////
-//для работы с relation system
+//to work with relation system
 u16 CInventoryOwner::object_id() const { return smart_cast<const CGameObject*>(this)->ID(); }
 //////////////////////////////////////////////////////////////////////////
-//установка группировки на клиентском и серверном объкте
+//Set up a group on a client and server entity
 
 void CInventoryOwner::SetCommunity(CHARACTER_COMMUNITY_INDEX new_community)
 {

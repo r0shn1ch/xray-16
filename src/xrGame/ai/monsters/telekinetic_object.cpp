@@ -56,7 +56,7 @@ void CTelekineticObject::set_sound(const ref_sound& snd_hold, const ref_sound& s
 void CTelekineticObject::raise_update()
 {
     if (check_height() || check_raise_time_out())
-        prepare_keep(); // начать удержание предмета
+        prepare_keep(); // Start retention
     // else if (check_raise_time_out()) release();
     else
     {
@@ -141,16 +141,16 @@ bool CTelekineticObject::time_fire_elapsed()
 
 void CTelekineticObject::keep()
 {
-    // проверить время последнего обновления
+    // check the time of the last update
     // if (time_keep_updated + KEEP_IMPULSE_UPDATE > Device.dwTimeGlobal) return;
 
     if (!object || !object->m_pPhysicsShell || !object->m_pPhysicsShell->isActive())
         return;
 
-    // проверить высоту
+    // check altitude
     float cur_h = object->Position().y;
 
-    // установить dir в соответствие с текущей высотой
+    // adjust dir to current altitude
     Fvector dir;
     if (cur_h > target_height + 0.6f)
         dir.set(0.f, -1.0f, 0.f);
@@ -168,7 +168,7 @@ void CTelekineticObject::keep()
     if (OnServer())
         (object->m_pPhysicsShell->get_ElementByStoreOrder(0))->applyGravityAccel(dir);
 
-    // установить время последнего обновления
+    // Set the time for the last update
     time_keep_updated = Device.dwTimeGlobal;
 
     update_hold_sound();
@@ -182,11 +182,11 @@ void CTelekineticObject::release()
     Fvector dir_inv;
     dir_inv.set(0.f, -1.0f, 0.f);
 
-    // включить гравитацию
+    // include gravity
     object->m_pPhysicsShell->set_ApplyByGravity(TRUE);
     if (OnServer())
     {
-        // приложить небольшую силу для того, чтобы объект начал падать
+        // Use a small force to make the object begin to fall
         object->m_pPhysicsShell->applyImpulse(dir_inv, 0.5f * object->m_pPhysicsShell->getMass());
     }
     // state = TS_None;
@@ -201,7 +201,7 @@ void CTelekineticObject::fire_t(const Fvector& target, float time)
     if (!object || !object->m_pPhysicsShell || !object->m_pPhysicsShell->isActive())
         return;
 
-    // включить гравитацию
+    // include gravity
     object->m_pPhysicsShell->set_ApplyByGravity(TRUE);
 
     Fvector transference;
@@ -224,17 +224,17 @@ void CTelekineticObject::fire(const Fvector& target, float power)
     if (!object || !object->m_pPhysicsShell || !object->m_pPhysicsShell->isActive())
         return;
 
-    // вычислить направление
+    // compute direction
     Fvector dir;
     dir.sub(target, object->Position());
     dir.normalize();
 
-    // включить гравитацию
+    // include gravity
     object->m_pPhysicsShell->set_ApplyByGravity(TRUE);
 
     if (OnServer())
     {
-        // выполнить бросок
+        // I'm gonna do the shot.
         for (u32 i = 0; i < object->m_pPhysicsShell->get_ElementsNumber(); i++)
             object->m_pPhysicsShell->get_ElementByStoreOrder(u16(i))->applyImpulse(
                 dir, power * 20.f * object->m_pPhysicsShell->getMass() / object->m_pPhysicsShell->Elements().size());
@@ -267,7 +267,7 @@ void CTelekineticObject::rotate()
     if (!object || !object->m_pPhysicsShell || !object->m_pPhysicsShell->isActive())
         return;
 
-    // вычислить направление
+    // compute direction
     Fvector dir;
     dir.random_dir();
     dir.normalize();

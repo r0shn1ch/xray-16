@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // BlackGraviArtifact.h
-// BlackGraviArtefact - гравитационный артефакт,
-// такой же как и обычный, но при получении хита
+// BlackGraviArtefact is a gravitational artifact,
+// Same as the usual one, but when you get a hit,
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -38,20 +38,20 @@ protected:
     virtual void net_Relcase(IGameObject* O);
     virtual void UpdateCLChild();
 
-    //гравитационный удар по всем объектам в зоне досягаемости
+    //Gravity strike on all objects within range
     void GraviStrike();
 
     GAME_OBJECT_LIST m_GameObjectList;
 
-    //которого артефакт активизируется
+    //where the artifact is activated
     float m_fImpulseThreshold;
-    //радиус действия артефакта
+    //Artifact range
     float m_fRadius;
-    //импульс передаваемый окружающим предметам
+    //a pulse transmitted to surrounding objects
     float m_fStrikeImpulse;
 
-    //флаг, того что артефакт получил хит
-    //и теперь может совершить бросок
+    //The flag that the artifact got hit.
+    //And now he can make a shot.
     bool m_bStrike;
 
     shared_str m_sParticleName;

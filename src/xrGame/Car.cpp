@@ -73,7 +73,7 @@ CCar::CCar()
     m_exhaust_particles = "vehiclefx" DELIMITER "exhaust_1";
     m_car_sound = xr_new<SCarSound>(this);
 
-    //у машины слотов в инвентаре нет
+    //There are no slots in the inventory.
     inventory = xr_new<CInventory>();
     inventory->SetSlotsUseful(false);
     m_doors_torque_factor = 2.f;
@@ -1626,7 +1626,7 @@ void CCar::OnEvent(NET_Packet& P, u16 type)
     inherited::OnEvent(P, type);
     CExplosive::OnEvent(P, type);
 
-    //обработка сообщений, нужных для работы с багажником машины
+    //Processing of messages needed to handle the trunk of the car
     u16 id;
     switch (type)
     {
@@ -1960,7 +1960,7 @@ Fvector CCar::ExitVelocity()
 }
 
 /***** added by Ray Twitty (aka Shadows) START *****/
-// получить и задать текущее количество топлива
+// receive and select the current amount of fuel
 float CCar::GetfFuel()
 {
     return m_fuel;
@@ -1971,7 +1971,7 @@ void CCar::SetfFuel(float fuel)
     m_fuel = fuel;
 }
 
-// получить и задать размер топливного бака
+// receive and set the size of the fuel tank
 float CCar::GetfFuelTank()
 {
     return m_fuel_tank;
@@ -1982,7 +1982,7 @@ void CCar::SetfFuelTank(float fuel_tank)
     m_fuel_tank = fuel_tank;
 }
 
-// получить и задать величину потребление топлива
+// receive and set the fuel consumption
 float CCar::GetfFuelConsumption()
 {
     return m_fuel_consumption;
@@ -1993,7 +1993,7 @@ void CCar::SetfFuelConsumption(float fuel_consumption)
     m_fuel_consumption = fuel_consumption;
 }
 
-// прибавить или убавить количество топлива
+// Add or decrease fuel
 void CCar::ChangefFuel(float fuel)
 {
     if(m_fuel + fuel < 0)
@@ -2008,7 +2008,7 @@ void CCar::ChangefFuel(float fuel)
         m_fuel = m_fuel_tank;
 }
 
-// прибавить или убавить жизней :)
+// Add or reduce lives :)
 void CCar::ChangefHealth(float health)
 {
     float current_health = GetfHealth();
@@ -2024,7 +2024,7 @@ void CCar::ChangefHealth(float health)
         SetfHealth(1);
 }
 
-// активен ли сейчас двигатель
+// Whether the engine is active now
 bool CCar::isActiveEngine()
 {
     return b_engine_on;

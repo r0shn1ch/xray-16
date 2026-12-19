@@ -302,8 +302,8 @@ void CParticlesObject::SetAutoRemove(bool auto_remove)
     m_bAutoRemove = auto_remove;
 }
 
-//играются ли партиклы, отличается от PSI_Alive, тем что после
-//остановки Stop партиклы могут еще доигрывать анимацию IsPlaying = true
+//Whether the members are playing is different from PSI_Alive, because after
+//Stops Stop Pockets can still play the animation IsPlaying = tre
 bool CParticlesObject::IsPlaying()
 {
     if (GEnv.isDedicatedServer)

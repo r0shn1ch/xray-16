@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // AI_PhraseDialogManager.cpp
-// Класс, от которого наследуются NPC персонажи, ведущие диалог
-// с актером
+// Class from which NPC characters in dialogue will inherit
+// With an actor.
 //
 ///////////////////////////////////////////////////////////////
 
@@ -39,8 +39,8 @@ void CAI_PhraseDialogManager::AnswerPhrase(DIALOG_SHARED_PTR& phrase_dialog)
 
         xr_vector<int> phrases;
         CHARACTER_GOODWILL phrase_goodwill = NO_GOODWILL;
-        //если не найдем более подходяещей выводим фразу
-        //последнюю из списка (самую грубую)
+        //If we don't find a more appropriate phrase,
+        //Last of the list (most rough)
         int phrase_num = phrase_dialog->PhraseList().size() - 1;
         for (u32 i = 0; i < phrase_dialog->PhraseList().size(); ++i)
         {

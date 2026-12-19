@@ -49,7 +49,7 @@ void CUITabControl::SaveBackUpOptValue()
 }
 
 bool CUITabControl::IsChangedOptValue() const { return GetActiveId() != m_opt_backup_value; }
-// добавление кнопки-закладки в список закладок контрола
+// Adding a bookmark button to the counterwall bookmark list
 bool CUITabControl::AddItem(LPCSTR pItemName, LPCSTR pTexName, Fvector2 pos, Fvector2 size)
 {
     CUITabButton* pNewButton = xr_new<CUITabButton>();
@@ -93,8 +93,8 @@ void CUITabControl::RemoveItemByIndex(u32 index)
 {
     R_ASSERT(m_TabsArr.size() > index);
 
-    // Меняем значение заданного элемента, и последнего элемента.
-    // Так как у нас хранятся указатели операция будет проходить быстро.
+    // Change the value of the selected element and the last element.
+    // As we keep the signs, the operation will proceed quickly.
     std::swap(m_TabsArr[index], m_TabsArr.back());
 
     DetachChild(m_TabsArr.back());

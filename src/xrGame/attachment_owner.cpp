@@ -139,12 +139,12 @@ bool CAttachmentOwner::can_attach(const CInventoryItem* inventory_item) const
     if (!item || !item->enabled() || !item->can_be_attached())
         return (false);
 
-    //можно ли присоединять объекты такого типа
+    //Can objects of this type be attached?
     if (m_attach_item_sections.end() ==
         std::find(m_attach_item_sections.begin(), m_attach_item_sections.end(), inventory_item->object().cNameSect()))
         return false;
 
-    //если уже есть присоединненый объет такого типа
+    //if there's an attached one that eats of this type
     if (attached(inventory_item->object().cNameSect()))
         return false;
 

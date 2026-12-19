@@ -28,7 +28,7 @@ bool CUIActorInfoWnd::Init()
 
     CUIXmlInit::InitWindow(uiXml, "main_wnd", 0, this);
 
-    // Декоративное оформление
+    // Decorative design
     UICharIconFrame = xr_new<CUIFrameWindow>("Character icon frame");
     UICharIconFrame->SetAutoDelete(true);
     CUIXmlInit::InitFrameWindow(uiXml, "chicon_frame_window", 0, UICharIconFrame);
@@ -74,7 +74,7 @@ bool CUIActorInfoWnd::Init()
     UICharacterWindow->AttachChild(UICharacterInfo);
     UICharacterInfo->InitCharacterInfo(UICharacterWindow->GetWndPos(), UICharacterWindow->GetWndSize(), ACTOR_CHARACTER_XML);
 
-    // Элементы автоматического добавления
+    // Elements of automatic addition
     CUIXmlInit::InitAutoStaticGroup(uiXml, "right_auto_static", 0, UICharIconFrame);
     CUIXmlInit::InitAutoStaticGroup(uiXml, "left_auto_static", 0, UIInfoFrame);
 

@@ -861,7 +861,7 @@ void CUICellItemTradeMenuDraw::OnDraw(CUICellItem* cell)
             acc = 1;
         string64 buff;
 
-        xr_sprintf(buff, " %d", acc - SDL_SCANCODE_1 + 1); //записать в buf клавишу акселератор для cell
+        xr_sprintf(buff, " %d", acc - SDL_SCANCODE_1 + 1); //write in buff accelerator key for bell
         CGameFont* pFont = UI().Font().pFontLetterica16Russian;
         pFont->SetAligment(CGameFont::alCenter);
         pFont->SetColor(color_rgba(135, 123, 116, 255));

@@ -1,5 +1,5 @@
-// Level_Bullet_Manager.cpp:	для обеспечения полета пули по траектории
-//								все пули и осколки передаются сюда
+// Level_Bullet_Manager.cpp: to support a bullet flight along the trajectory
+//								All bullets and fragments are transferred here.
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -565,13 +565,13 @@ static void update_bullet(
     update_bullet_parabolic(bullet, data, gravity, air_resistance);
 }
 
-// callback функция
+// callback function
 //	result.O;		// 0-static else IGameObject*
 //	result.range;	// range from start to element
 //	result.element;	// if (O) "num tri" else "num bone"
 //	params;			// user defined abstract data
 //	Device.Statistic.TEST0.End();
-// return TRUE-продолжить трассировку / FALSE-закончить трассировку
+// Return TRUE- continue the track / FALSE-end the course
 bool CBulletManager::firetrace_callback(collide::rq_result& result, LPVOID params)
 {
     bullet_test_callback_data& data = *(bullet_test_callback_data*)params;
@@ -592,7 +592,7 @@ bool CBulletManager::firetrace_callback(collide::rq_result& result, LPVOID param
     if (fis_zero(data.collide_time))
         return (TRUE);
 
-    //статический объект
+    //static object
     if (!result.O)
     {
         CDB::TRI const& triangle = *(Level().ObjectSpace.GetStaticTris() + result.element);
@@ -600,7 +600,7 @@ bool CBulletManager::firetrace_callback(collide::rq_result& result, LPVOID param
         return (FALSE);
     }
 
-    //динамический объект
+    //dynamic object
     VERIFY(!(result.O->ID() == bullet.parent_id && bullet.fly_dist < parent_ignore_distance));
     IKinematics* const kinematics = smart_cast<IKinematics*>(result.O->Visual());
     if (!kinematics)
@@ -828,9 +828,9 @@ void CBulletManager::Render()
     else
         m_bullet_points.clear();
 
-    // 0-рикошет
-    // 1-застрявание пули в материале
-    // 2-пробивание материала
+    // 0-Ricochet
+    // 1-string bullet in material
+    // 2-test material
     if (g_bDrawBulletHit)
     {
         extern xr_vector<Fvector> g_hit[];

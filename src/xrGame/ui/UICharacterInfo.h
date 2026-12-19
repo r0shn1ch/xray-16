@@ -1,4 +1,4 @@
-// UICharacterInfo.h:  окошко, с информацией о персонаже
+// UICharacterInfo.h: Window, character information
 //
 //////////////////////////////////////////////////////////////////////
 #pragma once

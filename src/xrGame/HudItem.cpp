@@ -39,7 +39,7 @@ IFactoryObject* CHudItem::_construct()
 CHudItem::~CHudItem() {}
 void CHudItem::Load(cpcstr section)
 {
-    //загрузить hud, если он нужен
+    //load hud if you need it
     hud_sect = pSettings->read_if_exists<pcstr>(section, "hud", nullptr);
 
     if (m_animation_slot != u32(-1)) // if it has default hardcoded slot, then don't crash

@@ -5,39 +5,39 @@ class XRUICORE_API CUIAnimatedStatic final : public CUIStatic
 {
     typedef CUIStatic inherited;
 
-    // Количество кадров анимации
+    // Animation personnel
     u32 m_uFrameCount{};
-    // Текущий фрейм
+    // Current frame
     u32 m_uCurFrame{ 0xFFFFFFFF };
-    // Размеры текстуры с анимацией в кадрах
+    // Texture dimensions with animation in frame
     u32 m_uAnimRows{ 0xFFFFFFFF };
     u32 m_uAnimCols{ 0xFFFFFFFF };
-    // Размеры кадра на тектуре
+    // Dimensions of the frame on the tectual
     float m_uFrameWidth{};
     float m_uFrameHeight{};
-    // Время показа всей анимации в ms.
+    // It's time to show all the animations in ms.
     u32 m_uAnimationDuration{};
-    // Время прошедшее с начала анимации
+    // Time elapsed since the beginning of the animation
     u32 m_uTimeElapsed{};
-    // Флаг-признак циклического проигрывания
+    // Cyclic losing flag
     bool m_bCyclic{ true };
-    // флаг-признак необходимости пересчета статичных параметров анимации
+    // A recognition of the need to convert static animation parameters
     bool m_bParamsChanged{ true };
-    // Признак проигрывания анимации
+    // Animation loss sign
     bool m_bPlaying{};
 
     Fvector2 m_pos{};
 
     u32 m_prevTime{};
 
-    // Инициализация первого кадра
-    // Params:	frameNum	- номер кадра: [0..m_uFrameCount)
+    // Initialization of the first frame
+    // Params: frameNumber - frame number: [0.m_uFrameCont]
     void SetFrame(const u32 frameNum);
 
 public:
     CUIAnimatedStatic();
 
-    // Устанавливаем параметры
+    // Set Options
     void SetOffset(float x, float y) { m_pos.set(x, y); };
     void SetFramesCount(u32 frameCnt)
     {
@@ -60,7 +60,7 @@ public:
         m_uFrameWidth = frameW;
         m_bParamsChanged = true;
     }
-    // Управление
+    // Management
     void Play()
     {
         m_bPlaying = true;

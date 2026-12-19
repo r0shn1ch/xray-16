@@ -1,4 +1,4 @@
-// ActorCondition.h: класс состояния игрока
+// ActorCondition.h: player status class
 //
 
 #pragma once
@@ -74,7 +74,7 @@ public:
     void BoostTelepaticProtection(const float value);
     void BoostChemicalBurnProtection(const float value);
     const auto& GetCurBoosterInfluences() const { return m_booster_influences; }
-    // хромание при потере сил и здоровья
+    // limping in loss of strength and health
     virtual bool IsLimping() const;
     virtual bool IsCantWalk() const;
     virtual bool IsCantWalkWeight();
@@ -158,7 +158,7 @@ protected:
     mutable bool m_bCantWalk{ false };
     mutable bool m_bCantSprint{ false };
 
-    //порог силы и здоровья меньше которого актер начинает хромать
+    //The threshold of power and health is smaller than the actor starts to limp.
     float m_fLimpingPowerBegin;
     float m_fLimpingPowerEnd;
     float m_fCantWalkPowerBegin;

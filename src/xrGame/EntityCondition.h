@@ -143,12 +143,12 @@ public:
     void ChangeEntityMorale(const float value);
 
     virtual CWound* ConditionHit(SHit* pHDS);
-    //обновления состояния с течением времени
+    //update over time
     virtual void UpdateCondition();
     void UpdateWounds();
     void UpdateConditionTime();
     IC void SetConditionDeltaTime(float DeltaTime) { m_fDeltaTime = DeltaTime; };
-    //скорость потери крови из всех открытых ран
+    //The rate of blood loss from all open wounds
     float BleedingSpeed() const;
 
     IGameObject* GetWhoHitLastTime() { return m_pWho; }
@@ -172,26 +172,26 @@ protected:
 
     void UpdateEntityMorale();
 
-    //изменение силы хита в зависимости от надетого костюма
-    //(только для InventoryOwner)
+    //Change in the strength of the hit depending on the costume.
+    //(for InventoryOnner only)
     float HitOutfitEffect(float hit_power, ALife::EHitType hit_type, s16 element, float ap, bool& add_wound);
-    //изменение потери сил в зависимости от надетого костюма
+    //Change in force loss depending on the costume
     float HitPowerEffect(float power_loss);
 
-    //для подсчета состояния открытых ран,
-    //запоминается кость куда был нанесен хит
-    //и скорость потери крови из раны
+    //For the counting of open wounds,
+    //the bone is remembered where the hit was made.
+    //And the rate of blood loss from the wound.
     using WOUND_VECTOR = xr_vector<CWound*>;
     WOUND_VECTOR m_WoundVector;
-    //очистка массива ран
+    //Cleaning the wound array
 
-    //все величины от 0 до 1
-    float m_fPower; //сила
-    float m_fRadiation; //доза радиактивного облучения
-    float m_fPsyHealth; //здоровье
-    float m_fEntityMorale; //мораль
+    //all values 0 to 1
+    float m_fPower; //force
+    float m_fRadiation; //Reactive radiation dose
+    float m_fPsyHealth; //Health
+    float m_fEntityMorale; //Morality
 
-    //максимальные величины
+    //maximum values
     //	float m_fSatietyMax;
     float m_fPowerMax;
     float m_fRadiationMax;
@@ -199,7 +199,7 @@ protected:
 
     float m_fEntityMoraleMax;
 
-    //величины изменения параметров на каждом обновлении
+    //parameter change values for each update
     float m_fDeltaHealth;
     float m_fDeltaPower;
     float m_fDeltaRadiation;
@@ -224,9 +224,9 @@ protected:
     SConditionChangeV m_change_v;
 
     float m_fMinWoundSize;
-    bool m_bIsBleeding; //есть кровотечение
+    bool m_bIsBleeding; //There's bleeding.
 
-    //части хита, затрачиваемые на уменьшение здоровья и силы
+    //parts of the hit spent on health and force reduction
     float m_fHealthHitPart;
     float m_fPowerHitPart;
 
@@ -243,21 +243,21 @@ protected:
     float m_fBoostTelepaticProtection;
     float m_fBoostChemicalBurnProtection;
 
-    //потеря здоровья от последнего хита
+    //Loss of health from the last hit
     float m_fHealthLost;
 
     float m_fKillHitTreshold;
     float m_fLastChanceHealth;
     float m_fInvulnerableTime;
     float m_fInvulnerableTimeDelta;
-    //для отслеживания времени
+    //to track time
     u64 m_iLastTimeCalled;
     float m_fDeltaTime;
-    //кто нанес последний хит
+    //Who did the last hit?
     IGameObject* m_pWho;
     u16 m_iWhoID;
 
-    //для передачи параметров из DamageManager
+    //to transfer parameters from DamageManager
     float m_fHitBoneScale;
     float m_fWoundBoneScale;
 

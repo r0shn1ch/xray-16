@@ -60,7 +60,7 @@ void CTeleWhirlwind::draw_out_impact(Fvector& dir, float& val)
 
 void CTeleWhirlwind::clear_notrelevant()
 {
-    //убрать все объеты со старыми параметрами
+    //Remove all eatings with old parameters.
     const auto it = std::remove_if(objects.begin(), objects.end(), [](CTelekineticObject* tele_object)
     {
         return (!tele_object->get_object() || tele_object->get_object()->getDestroy());
@@ -113,7 +113,7 @@ void CTeleWhirlwindObject::release()
     dir_inv.sub(object->Position(), m_telekinesis->Center());
     float magnitude = dir_inv.magnitude();
 
-    // включить гравитацию
+    // include gravity
     // Fvector zer;zer.set(0,0,0);
     // object->m_pPhysicsShell->set_LinearVel(zer);
     object->m_pPhysicsShell->set_ApplyByGravity(TRUE);

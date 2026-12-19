@@ -26,8 +26,8 @@ struct SStepInfo
 {
     struct
     {
-        bool handled; // обработан
-        u8 cycle; // цикл в котором отработан
+        bool handled; // processed
+        u8 cycle; // the cycle in which the cycle has been completed
     } activity[MAX_LEGS_COUNT];
 
     SStepParam params;

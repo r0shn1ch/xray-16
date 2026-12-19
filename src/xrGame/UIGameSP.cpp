@@ -384,7 +384,7 @@ bool CChangeLevelWnd::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 
 bool g_block_pause = false;
 
-// Morrey: Не инициализировалась форма, поскольку виртуальная функция отличалась набором аргуметов
+// Morrey: Form was not initialized because the virtual function was different from a set of argumites
 void CChangeLevelWnd::Show(bool status)
 {
     inherited::Show(status);

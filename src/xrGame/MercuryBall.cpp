@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // MercuryBall.cpp
-// MercuryBall - переливающийся и колыхающийся шар
-// перекатывается с места на место
+// MercuryBall is a spilling and puncturing ball
+// Rolling from place to place
 ///////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"

@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // encyclopedia_article.h
-// структура, хранящая и загружающая статьи в энциклопедию
+// structure that stores and loads articles in the encyclopaedia
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -12,23 +12,23 @@
 #include "xrUICore/Static/UIStatic.h"
 
 //////////////////////////////////////////////////////////////////////////
-// SInfoPortionData: данные для InfoProtion
+// SInfoPortionData: Data for InfoProvision
 //////////////////////////////////////////////////////////////////////////
 struct SArticleData : CSharedResource
 {
     shared_str name;
     shared_str group;
 
-    //картинка
+    //image
     CUIStatic image{ "Image" };
 
-    //текст статьи
+    //text of article
     xr_string text;
 
-    //секция ltx, откуда читать данные
+    //Section ltx from which to read data
     //	shared_str ltx;
 
-    // Тип статьи
+    // Type of article
     ARTICLE_DATA::EArticleType articleType;
     shared_str ui_template_name;
 };

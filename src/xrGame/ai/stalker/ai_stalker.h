@@ -290,8 +290,8 @@ public:
     virtual bool feel_touch_contact(IGameObject* O);
     virtual bool feel_touch_on_contact(IGameObject* O);
 
-    //флаги, какие действия совершал актер по отношению к сталкеру
-    //(помог, атаковал и т.д.)
+    //Flags, what an actor did to a stalker.
+    //(helped, attacked, etc.)
     Flags32 m_actor_relation_flags;
 
     // ALife

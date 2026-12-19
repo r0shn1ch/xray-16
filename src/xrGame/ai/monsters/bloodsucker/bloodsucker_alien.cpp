@@ -115,7 +115,7 @@ CAlienEffector::CAlienEffector(ECamEffectorType type, CAI_Bloodsucker* obj) : in
 
 bool CAlienEffector::ProcessCam(SCamEffectorInfo& info)
 {
-    // Инициализация
+    // Initialization
     Fmatrix Mdef;
     Mdef.identity();
     Mdef.j.set(info.n);
@@ -167,7 +167,7 @@ bool CAlienEffector::ProcessCam(SCamEffectorInfo& info)
     info.fFov = m_current_fov;
     //////////////////////////////////////////////////////////////////////////
 
-    // Установить углы смещения
+    // Set offset angles
     Fmatrix R;
     R.setHPB(dangle_current.x, dangle_current.y, dangle_current.z);
 

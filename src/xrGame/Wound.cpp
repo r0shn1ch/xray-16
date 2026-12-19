@@ -1,4 +1,4 @@
-// Wound.cpp: класс описания раны
+// Wound.cpp: Wound.cpp injury class
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -55,7 +55,7 @@ float CWound::TotalSize()
 }
 
 float CWound::TypeSize(ALife::EHitType hit_type) { return m_Wounds[hit_type]; }
-//кол-во кровавых ран
+//Number of blood wounds
 float CWound::BloodSize() { return m_Wounds[ALife::eHitTypeWound] + m_Wounds[ALife::eHitTypeFireWound]; }
 void CWound::AddHit(float hit_power, ALife::EHitType hit_type)
 {
@@ -74,7 +74,7 @@ void CWound::Incarnation(float percent, float min_wound_size)
         return;
     }
 
-    //заживить все раны пропорционально их размеру
+    //heal all wounds proportional to their size
     for (u32 i = 0; i < ALife::eHitTypeMax; i++)
     {
         m_Wounds[i] -= percent /* *m_Wounds[i]*/;

@@ -95,7 +95,7 @@ void clean_game_globals()
     CEntityAlive::UnloadBloodyWallmarks();
     CEntityAlive::UnloadFireParticles();
 
-    // Очищение таблицы идентификаторов рангов и отношений сталкеров
+    // Cleaning of the table of rank identifiers and stalker relationships
     InventoryUtilities::ClearCharacterInfoStrings();
 
     xr_delete(g_sound_collection_storage);

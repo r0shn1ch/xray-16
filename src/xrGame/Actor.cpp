@@ -146,7 +146,7 @@ CActor::CActor() : CEntityAlive(), current_ik_cam_shift(0)
     fPrevCamPos = 0.0f;
     vPrevCamDir.set(0.f, 0.f, 1.f);
     fCurAVelocity = 0.0f;
-    // эффекторы
+    // Actors
     pCamBobbing = 0;
 
     r_torso.yaw = 0;
@@ -180,7 +180,7 @@ CActor::CActor() : CEntityAlive(), current_ik_cam_shift(0)
     Device.seqRender.Add(this, REG_PRIORITY_LOW);
 #endif
 
-    //разрешить использование пояса в inventory
+    //Allow the use of the belt in the inventory
     inventory().SetBeltUseful(true);
 
     m_pPersonWeLookingAt = NULL;
@@ -440,7 +440,7 @@ void CActor::Load(LPCSTR section)
     // sheduler
     shedule.t_min = shedule.t_max = 1;
 
-    // настройки дисперсии стрельбы
+    // Shooting dispersion settings
     m_fDispBase = pSettings->r_float(section, "disp_base");
     m_fDispBase = deg2rad(m_fDispBase);
 
@@ -517,12 +517,12 @@ void CActor::Hit(SHit* pHDS)
             bPlaySound = false;
             if (Device.dwFrame != last_hit_frame && HDS.bone() != BI_NONE)
             {
-                // вычислить позицию и направленность партикла
+                // compute the position and orientation of the particle
                 Fmatrix pos;
 
                 CParticlesPlayer::MakeXFORM(this, HDS.bone(), HDS.dir, HDS.p_in_bone_space, pos);
 
-                // установить particles
+                // Set up parts
                 CParticlesObject* ps = NULL;
 
                 if (eacFirstEye == cam_active && this == Level().CurrentEntity())
@@ -887,7 +887,7 @@ void CActor::Die(IGameObject* who)
                 inventory().Ruck(item_in_slot);
         };
 
-        ///!!! чистка пояса
+        ///!!! Belt cleaning
         TIItemContainer& l_blist = inventory().m_belt;
         while (!l_blist.empty())
             inventory().Ruck(l_blist.front());
@@ -1373,7 +1373,7 @@ void CActor::shedule_Update(u32 DT)
 
     inherited::shedule_Update(DT);
 
-    //эффектор включаемый при ходьбе
+    //Actuator activated when walking
     if (!pCamBobbing)
     {
         pCamBobbing = xr_new<CEffectorBobbing>();
@@ -1381,7 +1381,7 @@ void CActor::shedule_Update(u32 DT)
     }
     pCamBobbing->SetState(mstate_real, conditions().IsLimping(), IsZoomAimingMode());
 
-    //звук тяжелого дыхания при уталости и хромании
+    //The sound of heavy breathing during dampness and limping
     if (this == Level().CurrentControlEntity() && !GEnv.isDedicatedServer)
     {
         if (conditions().IsLimping() && g_Alive() && !psActorFlags.test(AF_GODMODE_RT))
@@ -1449,11 +1449,11 @@ void CActor::shedule_Update(u32 DT)
             m_DangerSnd.stop();
     }
 
-    //если в режиме HUD, то сама модель актера не рисуется
+    //if in HUD mode, the actor model itself does not draw
     if (!character_physics_support()->IsRemoved())
         setVisible(!HUDview());
 
-    //что актер видит перед собой
+    //What an actor sees in front of himself.
     collide::rq_result& RQ = HUD().GetCurrentRayQuery();
 
     if (!input_external_handler_installed() && RQ.O && RQ.O->getVisible() && RQ.range < 2.0f)
@@ -1526,7 +1526,7 @@ void CActor::shedule_Update(u32 DT)
 
     //	UpdateSleep									();
 
-    //для свойст артефактов, находящихся на поясе
+    //for artifacts in the belt
     UpdateArtefactsOnBeltAndOutfit();
     m_pPhysics_support->in_shedule_Update(DT);
     Check_for_AutoPickUp();
@@ -2040,12 +2040,12 @@ bool CActor::can_attach(const CInventoryItem* inventory_item) const
     if (!item || /*!item->enabled() ||*/ !item->can_be_attached())
         return (false);
 
-    //можно ли присоединять объекты такого типа
+    //Can objects of this type be attached?
     if (m_attach_item_sections.end() ==
         std::find(m_attach_item_sections.begin(), m_attach_item_sections.end(), inventory_item->object().cNameSect()))
         return false;
 
-    //если уже есть присоединённый объект такого типа
+    //if there is already an attached object of this type
     if (attached(inventory_item->object().cNameSect()))
         return false;
 

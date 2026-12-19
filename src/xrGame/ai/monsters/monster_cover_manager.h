@@ -14,11 +14,11 @@ public:
     ~CMonsterCoverManager();
 
     void load();
-    // найти лучший ковер относительно "position"
+    // Find the best carpet relative to "position"
     const CCoverPoint* find_cover(
         const Fvector& position, float min_pos_distance, float max_pos_distance, float deviation = 0.f);
 
-    // найти лучший ковер относительно "src_pos" и "dest_pos"
+    // Find the best carpet relative to "src_pos" and "dest_pos"
     const CCoverPoint* find_cover(const Fvector& src_pos, const Fvector& dest_pos, float min_pos_distance,
         float max_pos_distance, float deviation = 0.f);
 

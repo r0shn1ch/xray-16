@@ -124,7 +124,7 @@ bool CAI_Trader::net_Spawn(CSE_Abstract* DC)
     CSE_ALifeTrader* l_tpTrader = smart_cast<CSE_ALifeTrader*>(e);
     R_ASSERT(l_tpTrader);
 
-    //проспавнить PDA у InventoryOwner
+    //Sing PDA at InventoryOnner
     if (!CInventoryOwner::net_Spawn(DC))
         return (FALSE);
 
@@ -136,7 +136,7 @@ bool CAI_Trader::net_Spawn(CSE_Abstract* DC)
 
     set_money(l_tpTrader->m_dwMoney, false);
 
-    // Установка callback на кости
+    // Callback on Bones
     CBoneInstance* bone_head = &smart_cast<IKinematics*>(Visual())->LL_GetBoneInstance(
         smart_cast<IKinematics*>(Visual())->LL_BoneID("bip01_head"));
     bone_head->set_callback(bctCustom, BoneCallback, this);
@@ -326,9 +326,9 @@ void CAI_Trader::load(IReader& input_packet)
     CInventoryOwner::load(input_packet);
 }
 
-//проверяет список артефактов в заказах
+//Checks the list of artifacts in orders
 u32 CAI_Trader::ArtefactPrice(CArtefact* pArtefact) { return pArtefact->Cost(); }
-//продажа артефакта, с последуещим изменением списка заказов (true - если артефакт был в списке)
+//Artifact sale, followed by change of order list (tru - if the artifact was on the list)
 bool CAI_Trader::BuyArtefact(CArtefact* pArtefact)
 {
     VERIFY(pArtefact);

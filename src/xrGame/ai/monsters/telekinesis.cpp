@@ -25,7 +25,7 @@ CTelekineticObject* CTelekinesis::activate(
         return 0;
     }
 
-    // добавить объект
+    // add object
     objects.push_back(tele_object);
 
     if (!objects.empty())
@@ -38,7 +38,7 @@ void CTelekinesis::deactivate()
 {
     active = false;
 
-    // отпустить все объекты
+    // release all objects
     //
     for (auto it = objects.begin(); it != objects.end(); ++it)
     {
@@ -54,7 +54,7 @@ void CTelekinesis::clear_deactivate()
 {
     active = false;
 
-    // отпустить все объекты
+    // release all objects
     //
     for (u32 i = 0; i < objects.size(); i++)
     {
@@ -73,13 +73,13 @@ struct SFindPred
 };
 void CTelekinesis::deactivate(CPhysicsShellHolder* obj)
 {
-    // найти объект
+    // Find Object
 
     auto it = std::find_if(objects.begin(), objects.end(), SFindPred(obj));
     if (it == objects.end())
         return;
 
-    // отпустить объект
+    // release object
     (*it)->release();
 
     // remove from list, delete...
@@ -88,7 +88,7 @@ void CTelekinesis::deactivate(CPhysicsShellHolder* obj)
 
 void CTelekinesis::remove_object(CPhysicsShellHolder* obj)
 {
-    // найти объект
+    // Find Object
     auto it = std::find_if(objects.begin(), objects.end(), SFindPred(obj));
     if (it == objects.end())
         return;
@@ -101,10 +101,10 @@ void CTelekinesis::remove_object(TELE_OBJECTS_IT it)
     // release memory
     xr_delete(*it);
 
-    // удалить
+    // Delete
     objects.erase(it);
 
-    // проверить на полную деактивацию
+    // Check for total deactivation
     if (objects.empty())
     {
         clear();
@@ -123,16 +123,16 @@ void CTelekinesis::fire_all(const Fvector& target)
     deactivate();
 }
 
-// бросить объект 'obj' в позицию 'target' с учетом коэф силы
+// Throw the object 'obj' in the 'barget' position, taking into account the force coffer
 void CTelekinesis::fire(CPhysicsShellHolder* obj, const Fvector& target, float power)
 {
-    // найти объект
+    // Find Object
 
     auto it = std::find_if(objects.begin(), objects.end(), SFindPred(obj));
     if (it == objects.end())
         return;
 
-    // бросить объект
+    // Drop Object
     (*it)->fire(target, power);
 }
 
@@ -142,13 +142,13 @@ void CTelekinesis::fire_t(CPhysicsShellHolder* obj, const Fvector& target, float
     if (it == objects.end())
         return;
 
-    // бросить объект
+    // Drop Object
     (*it)->fire_t(target, time);
 }
 
 bool CTelekinesis::is_active_object(CPhysicsShellHolder* obj)
 {
-    // найти объект
+    // Find Object
     auto it = std::find_if(objects.begin(), objects.end(), SFindPred(obj));
     if (it == objects.end())
         return false;
@@ -161,7 +161,7 @@ void CTelekinesis::schedule_update()
     if (!active)
         return;
 
-    // обновить состояние объектов
+    // Update the status of facilities
     for (u32 i = 0; i < objects.size(); i++)
     {
         CTelekineticObject* cur_obj = objects[i];
@@ -190,7 +190,7 @@ void CTelekinesis::PhDataUpdate(float step)
 
 void CTelekinesis::clear_notrelevant()
 {
-    //убрать все объеты со старыми параметрами
+    //Remove all eatings with old parameters.
     const auto it = std::remove_if(objects.begin(), objects.end(), [](CTelekineticObject* tele_object)
     {
         return (!tele_object->get_object() || tele_object->get_object()->getDestroy() ||
@@ -231,5 +231,5 @@ u32 CTelekinesis::get_objects_count()
     return count;
 }
 
-// объект был удален - удалить все связи на объект
+// The object was removed - delete all links to the site
 void CTelekinesis::remove_links(IGameObject* O) { remove_object(smart_cast<CPhysicsShellHolder*>(O)); }

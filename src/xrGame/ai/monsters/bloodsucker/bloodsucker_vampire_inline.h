@@ -103,7 +103,7 @@ bool CStateBloodsuckerVampireAbstract::check_start_conditions()
     if (object->berserk_always)
         return false;
 
-    // является ли враг актером
+    // Is the enemy an actor?
     const CEntityAlive* enemy = object->EnemyMan.get_enemy();
     if (!smart_cast<CActor const*>(enemy))
         return false;
@@ -126,15 +126,15 @@ bool CStateBloodsuckerVampireAbstract::check_start_conditions()
 TEMPLATE_SPECIALIZATION
 bool CStateBloodsuckerVampireAbstract::check_completion()
 {
-    // если убежал
+    // If he's gone,
     if ((current_substate == eStateVampire_Hide) && get_state_current()->check_completion())
         return true;
 
-    // если враг изменился
+    // If the enemy has changed
     if (enemy != object->EnemyMan.get_enemy())
         return true;
 
-    // если актера уже контролит другой кровосос
+    // If the actor is already in control of another bloodsucker
     if ((current_substate != eStateVampire_Execute) && object->CControlledActor::is_controlling())
         return true;
 

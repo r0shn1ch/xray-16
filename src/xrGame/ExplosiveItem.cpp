@@ -1,7 +1,7 @@
 //////////////////////////////////////////////////////////////////////
-// ExplosiveItem.cpp:	класс для вещи которая взрывается под
-//						действием различных хитов (канистры,
-//						балоны с газом и т.д.)
+// ExplotiveItem.cpp: class for a thing that explodes under
+//						by various whales (chanists,
+//						balons with gas, etc.)
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -40,7 +40,7 @@ void CExplosiveItem::Hit(SHit* pHDS)
     if (!CDelayedActionFuse::isActive() &&
         CDelayedActionFuse::CheckCondition(GetCondition() && pHDS->who) /*&&CExplosive::Initiator()==u16(-1)*/)
     {
-        //запомнить того, кто взорвал вещь
+        //Remember who blew up the thing.
         SetInitiator(pHDS->who->ID());
     }
 }

@@ -14,7 +14,7 @@ void CPoltergeisMovementManager::move_along_path(
 
     dest_position = m_monster->m_current_position;
 
-    // Если нет движения по пути
+    // If there's no movement on the way
     if (!enabled() || path_completed() || detail().path().empty() ||
         detail().completed(m_monster->m_current_position, true) ||
         (detail().curr_travel_point_index() >= detail().path().size() - 1) || fis_zero(old_desirable_speed()))
@@ -30,19 +30,19 @@ void CPoltergeisMovementManager::move_along_path(
         return;
     }
 
-    // Вычислить пройденную дистанцию, определить целевую позицию на маршруте,
-    //			 изменить detail().curr_travel_point_index()
+    // Compute the distance travelled, determine the target position on the route,
+    //			 Amend detail().curr_travel_point_index()
 
-    float desirable_speed = old_desirable_speed(); // желаемая скорость объекта
-    float dist = desirable_speed * time_delta; // пройденное расстояние в соостветствие с желаемой скоростью
+    float desirable_speed = old_desirable_speed(); // The desired speed of the object
+    float dist = desirable_speed * time_delta; // distance travelled at desired speed
     float desirable_dist = dist;
 
-    // определить целевую точку
+    // identify target point
     Fvector target;
 
     u32 prev_cur_point_index = detail().curr_travel_point_index();
 
-    // обновить detail().curr_travel_point_index() в соответствие с текущей позицией
+    // Update detail().curr_travel_point_index() in line with current position
     while (detail().curr_travel_point_index() < detail().path().size() - 2)
     {
         float pos_dist_to_cur_point =
@@ -61,11 +61,11 @@ void CPoltergeisMovementManager::move_along_path(
     }
 
     target.set(detail().path()[detail().curr_travel_point_index() + 1].position);
-    // определить направление к целевой точке
+    // identify the direction to the target point
     Fvector dir_to_target;
     dir_to_target.sub(target, dest_position);
 
-    // дистанция до целевой точки
+    // distance to target point
     float dist_to_target = dir_to_target.magnitude();
 
     while (dist > dist_to_target)
@@ -97,18 +97,18 @@ void CPoltergeisMovementManager::move_along_path(
         return;
     }
 
-    // установить позицию
+    // Set Position
     Fvector motion;
     motion.mul(dir_to_target, dist / dist_to_target);
     dest_position.add(motion);
 
-    // установить скорость
+    // set speed
     float real_motion = motion.magnitude() + desirable_dist - dist;
     float real_speed = real_motion / time_delta;
 
     m_speed = 0.5f * desirable_speed + 0.5f * real_speed;
 
-    // Обновить позицию
+    // Update Position
     m_monster->m_current_position = dest_position;
     m_monster->Position() = CalculateRealPosition();
     dest_position = m_monster->Position();

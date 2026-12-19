@@ -64,7 +64,7 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 
     CStepManager::on_animation_start(MotionID(), nullptr);
 
-    // Real Wolf: Колбек на посадку в машину. 01.08.2014.
+    // Real Wolf: Colbeck to land in the car. 01.08.2014.
     this->callback(GameObject::eAttachVehicle)(car->lua_game_object());
 }
 
@@ -92,7 +92,7 @@ void CActor::detach_Vehicle()
     car->PPhysicsShell()->SplitterHolderActivate();
     m_holder->detach_Actor(); //
 
-    // Real Wolf: колбек на высадку из машины. 01.08.2014.
+    // Real Wolf: Cinderella landing from the car. 01.08.2014.
     this->callback(GameObject::eDetachVehicle)(car->lua_game_object());
 
     character_physics_support()->movement()->SetPosition(m_holder->ExitPosition());
@@ -145,7 +145,7 @@ bool CActor::use_Vehicle(CHolderCustom* object)
 
                 attach_Vehicle(vehicle);
             }
-            // Real Wolf: колбек на использование машины (но не посадку) без учета расстояния. 01.08.2014.
+            // Real Wolf: car cologne (but not landing) without distance. 01.08.2014.
             else if (auto car = smart_cast<CCar*>(vehicle))
                 this->callback(GameObject::eUseVehicle)(car->lua_game_object());
             return true;

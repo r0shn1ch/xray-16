@@ -97,7 +97,7 @@ void CBaseMonster::HitEntity(
         Fvector position_in_bone_space;
         position_in_bone_space.set(0.f, 0.f, 0.f);
 
-        // перевод из локальных координат в мировые вектора направления импульса
+        // Transfer from local coordinates to world pulse direction vector
         Fvector hit_dir;
         XFORM().transform_dir(hit_dir, dir);
         hit_dir.normalize();
@@ -230,17 +230,17 @@ bool CBaseMonster::feel_vision_isRelevant(IGameObject* O)
     if ((O->GetSpatialData().type & STYPE_VISIBLEFORAI) != STYPE_VISIBLEFORAI)
         return false;
 
-    // если спит, то ничего не видит
+    // If he's asleep, he can't see anything.
     if (m_bSleep)
         return false;
 
-    // если не враг - не видит
+    // If it's not the enemy, it can't see.
     CEntityAlive* entity = smart_cast<CEntityAlive*>(O);
     if (entity && entity->g_Alive())
     {
         if (!EnemyMan.is_enemy(entity))
         {
-            // если видит друга - проверить наличие у него врагов
+            // If he sees a friend, check that he has enemies.
             CBaseMonster* monster = smart_cast<CBaseMonster*>(entity);
             if (monster && !m_skip_transfer_enemy)
                 EnemyMan.transfer_enemy(monster);
@@ -266,7 +266,7 @@ void CBaseMonster::HitSignal(float amount, Fvector& vLocalDir, IGameObject* who,
     if (element < 0)
         return;
 
-    // Определить направление хита (перед || зад || лево || право)
+    // Set the direction of the hit (before the rear of the left right)
     float yaw, pitch;
     vLocalDir.getHP(yaw, pitch);
 
@@ -292,7 +292,7 @@ void CBaseMonster::HitSignal(float amount, Fvector& vLocalDir, IGameObject* who,
 
     callback(GameObject::eHit)(lua_game_object(), amount, vLocalDir, script_who, element);
 
-    // если нейтрал - добавить как врага
+    // If a neutral, add as an enemy
     CEntityAlive* obj = smart_cast<CEntityAlive*>(who);
     if (obj && (tfGetRelationType(obj) == ALife::eRelationTypeNeutral))
         EnemyMan.add_enemy(obj);

@@ -23,22 +23,22 @@
 #include "Include/xrRender/Kinematics.h"
 /*
 [impulse_transition_to_parts]
-random_min              =1       ; х массу объекта = величина случайно направленного импульса
-; с случайн				о выбранной точкой приложения в пределах нового обекта
-random_hit_imp         =0.1     ; х величена хит - импульса =............
+Random_min = 1 ; x mass of object = value of accidentally directed pulse
+; random about the selected point of the application within the new circle
+Random_hit_imp = 0.1; x great hit - pulse = .......
 
-;ref_bone                       ; кость из по которой определяется скорость для частей у который связь не задана по
-умолчанию рут
-imp_transition_factor  =0.1     ; фактор с которым прикладывается хит по исходному объекту ко всем частям
-lv_transition_factor   =1       ; коэффициент передачи линейной скорости
-av_transition_factor   =1       ; коэффициент передачи угловой скорости
+;ref_bone ; bone from which speed is determined for parts with no connection
+default roll
+Imp_transition_factor = 0.1 , with which a factor is added to all parts of the original object.
+lv_transition_factor =1 ; linear speed ratio
+av_transition_factor =1 ; angular velocity ratio
 
 
 [impulse_transition_from_source_bone]
 source_bone            =0       ; ref_bone
-imp_transition_factor  =1       ; коэффициент передачи импульса
-lv_transition_factor   =1       ; коэффициент передачи линейной скорости
-av_transition_factor   =1       ; коэффициент передачи угловой скорости
+imp_transition_factor =1 ; pulse transmission coefficient
+lv_transition_factor =1 ; linear speed ratio
+av_transition_factor =1 ; angular velocity ratio
 
 */
 CPHDestroyable::CPHDestroyable()

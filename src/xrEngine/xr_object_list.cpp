@@ -292,7 +292,7 @@ void CObjectList::Update(bool bForce)
                 SingleUpdate(*i);
             }
 
-            //--#SM+#-- PostUpdateCL для всех клиентских объектов [for crowed and non-crowed]
+            //--#SM+#-- PostUpdateCL for all client sites [for cross and non-crowd]
             for (auto& object : objects_active)
                 object->PostUpdateCL(false);
 

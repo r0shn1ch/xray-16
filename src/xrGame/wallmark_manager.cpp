@@ -19,10 +19,10 @@ void CWalmarkManager::AddWallmark(const Fvector& dir, const Fvector& start_pos, 
 
     if (pMaterial->Flags.is(SGameMtl::flBloodmark))
     {
-        //вычислить нормаль к пораженной поверхности
+        //compute the normal to the affected surface
         Fvector* pVerts = Level().ObjectSpace.GetStaticVerts();
 
-        //вычислить точку попадания
+        //compute the point of entry
         Fvector end_point;
         end_point.set(0, 0, 0);
         end_point.mad(start_pos, dir, range);
@@ -38,7 +38,7 @@ void CWalmarkManager::AddWallmark(const Fvector& dir, const Fvector& start_pos, 
 
         if (pWallmarkShader)
         {
-            //добавить отметку на материале
+            //Add a mark on the material
             GlobalEnv.Render->add_StaticWallmark(*pWallmarkShader, end_point, wallmark_size, pTri, pVerts);
         }
         */
@@ -63,7 +63,7 @@ void CWalmarkManager::PlaceWallmark(const Fvector& dir, const Fvector& start_pos
         &&
         !result.O;
 
-    //если кровь долетела до статического объекта
+    //If the blood has gone to a static object
     if(reach_wall)
     {
         AddWallmark(dir,start_pos,result.range,wallmark_size,wallmarks_vector,result.element);
@@ -185,7 +185,7 @@ void CWalmarkManager::StartWorkflow()
 
 void CWalmarkManager::Load(LPCSTR section)
 {
-    //кровавые отметки на стенах
+    //Bloody marks on the walls
     string256 tmp;
     pcstr wallmarks_name = pSettings->r_string(section, "wallmarks");
     const int cnt = _GetItemCount(wallmarks_name);

@@ -271,7 +271,7 @@ bool CTorch::net_Spawn(CSE_Abstract* DC)
     glow_render->set_color(clr);
     glow_render->set_radius(pUserData->r_float(TORCH_DEFINITION, "glow_radius"));
 
-    //включить/выключить фонарик
+    //Switch on/off the flashlight
     Switch(torch->m_active);
     VERIFY(!torch->m_active || (torch->ID_Parent != 0xffff));
 
@@ -422,7 +422,7 @@ void CTorch::UpdateCL()
         return;
 
     int frame;
-    // возвращает в формате BGR
+    // Returns in BGR format
     u32 clr = lanim->CalculateBGR(Device.fTimeGlobal, frame);
 
     Fcolor fclr;

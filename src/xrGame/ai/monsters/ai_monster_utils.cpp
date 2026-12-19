@@ -6,8 +6,8 @@
 #include "xrAICore/Navigation/level_graph.h"
 #include "Include/xrRender/Kinematics.h"
 #include "basemonster/base_monster.h"
-// проверить, находится ли объект entity на ноде
-// возвращает позицию объекта, если он находится на ноде, или центр его ноды
+// Check if the object is entility on the nose
+// Returns the position of the object if it's on the nose, or the center of its nose.
 Fvector get_valid_position(const CEntity* entity, const Fvector& actual_position)
 {
     if (ai().level_graph().valid_vertex_id(entity->ai_location().level_vertex_id()) &&
@@ -18,7 +18,7 @@ Fvector get_valid_position(const CEntity* entity, const Fvector& actual_position
         return (ai().level_graph().vertex_position(entity->ai_location().level_vertex()));
 }
 
-// возвращает true, если объект entity находится на ноде
+// Returns treu if object entity is on the nose
 bool object_position_valid(const CEntity* entity)
 {
     return (ai().level_graph().valid_vertex_id(entity->ai_location().level_vertex_id()) &&

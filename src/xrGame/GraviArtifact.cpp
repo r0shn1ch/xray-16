@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // GraviArtifact.cpp
-// GraviArtefact - гравитационный артефакт, прыгает на месте
-// и неустойчиво парит над землей
+// GraviArtefact is a gravitational artifact, jumps in place
+// And it is still floating over the earth,
 ///////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -62,7 +62,7 @@ void CGraviArtefact::UpdateCLChild()
             dir.set(0, -1.f, 0);
             collide::rq_result RQ;
 
-            //проверить высоту артифакта
+            //Check the height of the artifact
             if (Level().ObjectSpace.RayPick(Position(), dir, m_fJumpHeight, collide::rqtBoth, RQ, this))
             {
                 dir.y = 1.f;

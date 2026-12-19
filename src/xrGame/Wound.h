@@ -1,4 +1,4 @@
-// Wound.h: класс описания раны
+// Wound.h: Wound.h injury class
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -25,7 +25,7 @@ public:
 
     void AddHit(float hit_power, ALife::EHitType hit_type);
 
-    //заживление раны
+    //The healing of the wound
     void Incarnation(float percent, float min_wound_size);
     u16 GetBoneNum() { return m_iBoneNum; }
     void SetBoneNum(u16 bone_num) { m_iBoneNum = bone_num; }
@@ -35,19 +35,19 @@ public:
     void SetParticleName(shared_str particle_name) { m_sParticleName = particle_name; }
     void SetDestroy(bool destroy) { m_bToBeDestroy = destroy; }
     bool GetDestroy() { return m_bToBeDestroy; }
-    //время обновления (для капель крови)
+    //Time of renewal (for blood drops)
     float m_fDropTime;
 
 protected:
-    //косточка на которой появилась рана
+    //The bone on which the wound appeared
     u16 m_iBoneNum;
 
-    //косточка, если на ране отыгрывается партикл
+    //a bone if a piece is played on the wound.
     u16 m_iParticleBoneNum;
-    //имя этого партикла
+    //The name of this piece.
     shared_str m_sParticleName;
 
-    //список составляющих раны
+    //List of wounds
     HitImmunity::HitTypeSVec m_Wounds;
 
     bool m_bToBeDestroy;

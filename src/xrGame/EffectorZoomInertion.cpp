@@ -1,5 +1,5 @@
-// EffectorZoomInertion.cpp: инерция(покачивания) оружия в режиме
-//							 приближения
+// ActorZoomInertion.cpp: Weapons &apos; inertia(s) in mode
+//							 approach
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -79,8 +79,8 @@ void CEffectorZoomInertion::SetParams(float disp)
     if (m_fFloatSpeed < m_fSpeedMin)
         m_fFloatSpeed = m_fSpeedMin;
 
-    //для того, чтоб сразу прошел пересчет направления
-    //движения прицела
+    //so that the direction can be re-calculated immediately
+    //direction of the target
     if (!fis_zero(old_disp - m_fDispRadius, EPS))
         m_fEpsilon = 2 * m_fDispRadius;
 }
@@ -100,7 +100,7 @@ bool CEffectorZoomInertion::ProcessCam(SCamEffectorInfo& info)
 {
     bool camera_moved = false;
 
-    //определяем двигал ли прицелом актер
+    //We're going to determine if the actor's target was moving.
     if (!info.d.similar(m_vOldCameraDir, m_fCameraMoveEpsilon))
         camera_moved = true;
 

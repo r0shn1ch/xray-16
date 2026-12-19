@@ -199,7 +199,7 @@ void CStateGroupEatAbstract::setup_substates()
 
     if (this->current_substate == eStateEat_CorpseApproachRun)
     {
-        // Определить позицию ближайшей кости у трупа
+        // Determine the nearest bone position at the corpse
         Fvector nearest_bone_pos;
         const CEntityAlive* corpse = this->object->EatedCorpse;
         if (corpse->m_pPhysicsShell == nullptr || !corpse->m_pPhysicsShell->isActive())
@@ -275,7 +275,7 @@ void CStateGroupEatAbstract::setup_substates()
 
     if (this->current_substate == eStateEat_CorpseApproachWalk)
     {
-        // Определить позицию ближайшей кости у трупа
+        // Determine the nearest bone position at the corpse
         Fvector nearest_bone_pos;
         const CEntityAlive* corpse = this->object->EatedCorpse;
 

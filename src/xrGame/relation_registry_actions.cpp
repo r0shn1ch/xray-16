@@ -72,7 +72,7 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
     static CHARACTER_REPUTATION_VALUE enemy_kill_reputation =
         pSettings->r_s32(ACTIONS_POINTS_SECT, "enemy_kill_reputation");
 
-    //(с) мин. время через которое снова будет зарегестрировано сообщение об атаке на персонажа
+    //(c) Min time after which the report of the attack on the character will be recorded again
     static u32 min_attack_delta_time = u32(1000.f * pSettings->r_float(ACTIONS_POINTS_SECT, "min_attack_delta_time"));
 
     static CHARACTER_GOODWILL friend_fight_help_goodwill =
@@ -96,8 +96,8 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
     CAI_Stalker* stalker_from = smart_cast<CAI_Stalker*>(from);
     CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(to);
 
-    //вычисление изменения репутации и рейтинга пока ведется
-    //только для актера
+    //The calculation of the change in reputation and rating is still under way
+    //Only for an actor.
     if (!inv_owner_from || from->cast_base_monster())
         return;
 
@@ -114,7 +114,7 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
     {
         if (actor)
         {
-            //учитывать ATTACK и FIGHT_HELP, только если прошло время
+            //consider ATTACK and FIGHT_HELP only if time is past
             // min_attack_delta_time
             FIGHT_DATA* fight_data_from = FindFight(from->ID(), true);
             if (Device.dwTimeGlobal - fight_data_from->attack_time < min_attack_delta_time)
@@ -122,8 +122,8 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
 
             fight_data_from->attack_time = Device.dwTimeGlobal;
 
-            //если мы атаковали персонажа или монстра, который
-            //кого-то атаковал, то мы помогли тому, кто защищался
+            //If we attacked a character or a monster that
+            //Someone was attacked, we helped someone who was defending himself.
             FIGHT_DATA* fight_data = FindFight(to->ID(), true);
             if (fight_data)
             {
@@ -182,14 +182,14 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
             }
             };
 
-            //сталкер при нападении на членов своей же группировки отношения не меняют
-            //(считается, что такое нападение всегда случайно)
+            //Stalkers don't change relationships when they attack members of their own group.
+            //(that attack is always thought to be an accident)
             // change relation only for pairs actor->stalker, do not use pairs stalker->stalker
             bool stalker_attack_team_mate = stalker && stalker_from;
             if (delta_goodwill && !stalker_attack_team_mate)
             {
-                //изменить отношение ко всем членам атакованой группы (если такая есть)
-                //как к тому кого атаковали
+                //change attitude towards all members of the attacked group (if any)
+                //Like the one they attacked.
                 CGroupHierarchyHolder& group = Level()
                                                    .seniority_holder()
                                                    .team(stalker->g_Team())
@@ -221,8 +221,8 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
         {
             // FIGHT_DATA* fight_data_from = FindFight (from->ID(), true);
 
-            //мы помним то, какое отношение обороняющегося к атакующему
-            //было перед началом драки
+            //We remember the attitude of the defense to the attacker.
+            //It was before the fight started.
             ALife::ERelationType relation_before_attack = ALife::eRelationTypeDummy;
             // if(fight_data_from)
             //	relation_before_attack = fight_data_from->defender_to_attacker;
@@ -254,14 +254,14 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
             }
             };
 
-            //сталкер при нападении на членов своей же группировки отношения не меняют
-            //(считается, что такое нападение всегда случайно)
+            //Stalkers don't change relationships when they attack members of their own group.
+            //(that attack is always thought to be an accident)
             bool stalker_kills_team_mate = stalker_from && (stalker_from->Community() == stalker->Community());
 
             if (delta_goodwill && !stalker_kills_team_mate)
             {
-                //изменить отношение ко всем членам группы (если такая есть)
-                //убитого, кроме него самого
+                //change attitude towards all group members (if any)
+                //The victim, except himself.
                 CGroupHierarchyHolder& group = Level()
                                                    .seniority_holder()
                                                    .team(stalker->g_Team())
@@ -328,8 +328,8 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
 
             if (delta_goodwill)
             {
-                //изменить отношение ко всем членам атакованой группы (если такая есть)
-                //как к тому кого атаковали
+                //change attitude towards all members of the attacked group (if any)
+                //Like the one they attacked.
                 CGroupHierarchyHolder& group = Level()
                                                    .seniority_holder()
                                                    .team(stalker->g_Team())

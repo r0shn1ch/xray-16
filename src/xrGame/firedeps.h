@@ -2,7 +2,7 @@
 
 struct firedeps
 {
-    Fmatrix m_FireParticlesXForm; //направление для партиклов огня и дыма
+    Fmatrix m_FireParticlesXForm; //direction for fire and smoke parts
     Fvector vLastFP; // fire point
     Fvector vLastFP2; // fire point2
     Fvector vLastFD; // fire direction

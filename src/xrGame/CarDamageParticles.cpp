@@ -59,7 +59,7 @@ void CCarDamageParticles::Play2(CCar* car)
 }
 
 /***** added by Ray Twitty (aka Shadows) START *****/
-// функции для выключения партиклов дыма
+// Smoke Particles Disable Functions
 void CCarDamageParticles::Stop1(CCar* car)
 {
     if(m_car_damage_particles1.c_str())

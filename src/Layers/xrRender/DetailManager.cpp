@@ -419,7 +419,7 @@ void CDetailManager::Render(CBackend& cmd_list, const Fsphere* bounds)
         TaskScheduler->Wait(*m_calc_task);
 
     RImplementation.BasicStats.DetailRender.Begin();
-    g_pGamePersistent->m_pGShaderConstants->m_blender_mode.w = 1.0f; //--#SM+#-- Флаг начала рендера травы [begin of grass render]
+    g_pGamePersistent->m_pGShaderConstants->m_blender_mode.w = 1.0f; //--#SM+#--Flag of rendezvous [begin of grass render]
 
 #ifndef _EDITOR
     float factor = g_pGamePersistent->Environment().wind_strength_factor;
@@ -436,7 +436,7 @@ void CDetailManager::Render(CBackend& cmd_list, const Fsphere* bounds)
         soft_Render(bounds);
     cmd_list.set_CullMode(CULL_CCW);
 
-    g_pGamePersistent->m_pGShaderConstants->m_blender_mode.w = 0.0f; //--#SM+#-- Флаг конца рендера травы [end of grass render]
+    g_pGamePersistent->m_pGShaderConstants->m_blender_mode.w = 0.0f; //--#SM+#-- The flag of the end of the grass rendezvous [end of grass render]
     RImplementation.BasicStats.DetailRender.End();
 }
 

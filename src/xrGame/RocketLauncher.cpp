@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////
-// RocketLauncher.cpp:	интерфейс для семейства объектов
-//						стреляющих гранатами и ракетами
+// RocketLauncher.cpp: an interface for an object family
+//						rocket-propelled grenades and missiles
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"

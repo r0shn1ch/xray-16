@@ -174,9 +174,9 @@ void CCharacterPhysicsSupport::in_NetSpawn(CSE_Abstract* e)
             ka->PlayCycle("death_init");
     }
     else if (!m_EntityAlife.animation_movement_controlled())
-        ka->PlayCycle("death_init"); ///непонятно зачем это вообще надо запускать
-    ///этот хак нужен, потому что некоторым монстрам
-    ///анимация после спона, может быть вообще не назначена
+        ka->PlayCycle("death_init"); ///I don't know why you even have to run this.
+    ///That's what some monsters need.
+    ///Animation after sponge, maybe not at all.
     pK->CalculateBones_Invalidate();
     pK->CalculateBones(TRUE);
 
@@ -576,7 +576,7 @@ void CCharacterPhysicsSupport::in_UpdateCL()
     if (m_pPhysicsShell)
     {
         VERIFY(m_pPhysicsShell->isFullActive());
-        m_pPhysicsShell->SetRagDoll(); //Теперь шела относиться к классу объектов cbClassRagDoll
+        m_pPhysicsShell->SetRagDoll(); //Now it's going to be a cbClassRagDoll class.
 
         if (!is_imotion(m_interactive_motion)) //! m_flags.test(fl_use_death_motion)
             m_pPhysicsShell->InterpolateGlobalTransform(&mXFORM);

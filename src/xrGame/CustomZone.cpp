@@ -19,8 +19,8 @@
 #include "GamePersistent.h"
 
 //////////////////////////////////////////////////////////////////////////
-#define PREFETCHED_ARTEFACTS_NUM 1	//количество предварительно проспавненых артефактов
-#define WIND_RADIUS (4 * Radius()) //расстояние до актера, когда появляется ветер
+#define PREFETCHED_ARTEFACTS_NUM 1	// Number of artifacts to spawn in advance
+#define WIND_RADIUS (4 * Radius()) // Distance to the actor at which the wind starts
 #define FASTMODE_DISTANCE (50.f) // distance to camera from sphere, when zone switches to fast update sequence
 
 CCustomZone::CCustomZone(void)
@@ -87,7 +87,7 @@ void CCustomZone::Load(LPCSTR section)
     m_zone_flags.set(eIgnoreArtefact, pSettings->r_bool(section, "ignore_artefacts"));
     m_zone_flags.set(eVisibleByDetector, pSettings->read_if_exists<bool>(section, "visible_by_detector", true));
 
-    //загрузить времена для зоны
+    //load time for zone
     m_StateTime[eZoneStateIdle] = -1;
     m_StateTime[eZoneStateAwaking] = pSettings->r_s32(section, "awaking_time");
     m_StateTime[eZoneStateBlowout] = pSettings->r_s32(section, "blowout_time");
@@ -258,7 +258,7 @@ void CCustomZone::Load(LPCSTR section)
         m_fBlowoutWindPowerMax = pSettings->r_float(section, "blowout_wind_power");
     }
 
-    //загрузить параметры световой вспышки от взрыва
+    //load the light flash parameters from the explosion
     m_zone_flags.set(eBlowoutLight, pSettings->r_bool(section, "blowout_light"));
     if (m_zone_flags.test(eBlowoutLight))
     {
@@ -271,7 +271,7 @@ void CCustomZone::Load(LPCSTR section)
         m_fLightHeight = pSettings->r_float(section, "light_height");
     }
 
-    //загрузить параметры idle подсветки
+    //load idle lighting settings
     m_zone_flags.set(eIdleLight, pSettings->r_bool(section, "idle_light"));
     if (m_zone_flags.test(eIdleLight))
     {
@@ -285,7 +285,7 @@ void CCustomZone::Load(LPCSTR section)
         m_zone_flags.set(eIdleLightR1, pSettings->read_if_exists<bool>(section, "idle_light_r1", true));
     }
 
-    //загрузить параметры для разбрасывания артефактов
+    //load parameters to spread artifacts
     m_zone_flags.set(eSpawnBlowoutArtefacts, pSettings->read_if_exists<bool>(section, "spawn_blowout_artefacts", false));
     if (m_zone_flags.test(eSpawnBlowoutArtefacts))
     {
@@ -324,7 +324,7 @@ void CCustomZone::Load(LPCSTR section)
         }
 
         R_ASSERT3(!fis_zero(total_probability), "The probability of artefact spawn is zero!", cName().c_str());
-        //нормализировать вероятности
+        //Normalize probability
         for (auto& i : m_ArtefactSpawn)
         {
             i.probability = i.probability / total_probability;
@@ -368,7 +368,7 @@ bool CCustomZone::net_Spawn(CSE_Abstract* DC)
     m_StartTime = Device.dwTimeGlobal;
     m_zone_flags.set(eUseOnOffTime, (m_TimeToDisable != 0) && (m_TimeToEnable != 0));
 
-    //добавить источники света
+    //Add light sources
     const bool br1 = GEnv.Render->GenerationIsR1();
     const bool render_ver_allowed = !br1 || (br1 && m_zone_flags.test(eIdleLightR1));
 
@@ -547,8 +547,8 @@ void CCustomZone::shedule_Update(u32 dt)
         // update
         feel_touch_update(P, s.R);
 
-        //пройтись по всем объектам в зоне
-        //и проверить их состояние
+        //Walk all objects in the zone
+        //and check their condition.
         for (auto it = m_ObjectInfoMap.begin(); m_ObjectInfoMap.end() != it; ++it)
         {
             CGameObject* pObject = (*it).object;
@@ -572,8 +572,8 @@ void CCustomZone::shedule_Update(u32 dt)
                     StopObjectIdleParticles(pObject);
             }
 
-            //если есть хотя бы один не дисабленый объект, то
-            //зона считается активной
+            //If there's at least one non-disable object, then
+            //area considered active
             if (info.zone_ignore == false)
                 m_zone_flags.set(eZoneIsActive, TRUE);
         }
@@ -761,7 +761,7 @@ void CCustomZone::UpdateIdleLight()
     VERIFY(m_pIdleLAnim);
 
     int frame = 0;
-    u32 clr = m_pIdleLAnim->CalculateBGR(Device.fTimeGlobal, frame); // возвращает в формате BGR
+    u32 clr = m_pIdleLAnim->CalculateBGR(Device.fTimeGlobal, frame); // Returns in BGR format
     Fcolor fclr;
     fclr.set((float)color_get_B(clr) / 255.f, (float)color_get_G(clr) / 255.f, (float)color_get_R(clr) / 255.f, 1.f);
 
@@ -844,7 +844,7 @@ void CCustomZone::PlayEntranceParticles(CGameObject* pObject)
     else
         vel.set(0, 0, 0);
 
-    //выбрать случайную косточку на объекте
+    //Select a random bone at the site
     CParticlesPlayer* PP = smart_cast<CParticlesPlayer*>(pObject);
     if (PP)
     {
@@ -953,7 +953,7 @@ void CCustomZone::PlayObjectIdleParticles(CGameObject* pObject)
 
     shared_str particle_str = NULL;
 
-    //разные партиклы для объектов разного размера
+    //Different parts for objects of different sizes
     if (pObject->Radius() < SMALL_OBJECT_RADIUS)
     {
         if (!m_sIdleObjectParticlesSmall)
@@ -967,7 +967,7 @@ void CCustomZone::PlayObjectIdleParticles(CGameObject* pObject)
         particle_str = m_sIdleObjectParticlesBig;
     }
 
-    //запустить партиклы на объекте
+    //run the parts at the site
     //. new
     PP->StopParticles(particle_str, BI_NONE, true);
 
@@ -990,7 +990,7 @@ void CCustomZone::StopObjectIdleParticles(CGameObject* pObject)
         return;
 
     shared_str particle_str = NULL;
-    //разные партиклы для объектов разного размера
+    //Different parts for objects of different sizes
     if (pObject->Radius() < SMALL_OBJECT_RADIUS)
     {
         if (!m_sIdleObjectParticlesSmall)
@@ -1319,8 +1319,8 @@ void CCustomZone::PrefetchArtefacts() const
 
 void CCustomZone::SpawnArtefact() const
 {
-    //вычислить согласно распределению вероятностей
-    //какой артефакт из списка ставить
+    //compute according to probability distribution
+    //Which artifact to put on the list
     const float rnd = ::Random.randF(.0f, 1.f - EPS_L);
     float prob_threshold = 0.f;
 

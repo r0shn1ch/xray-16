@@ -129,7 +129,7 @@ public:
     virtual void load_shared(LPCSTR section) {}
     SHARED_TYPE* get_sd() { return _sd; }
     const SHARED_TYPE* get_sd() const { return _sd; }
-    // управление загрузкой данных при компонентном подходе (загрузка данных вручную)
+    // Data load management with component approach (manual load)
     bool start_load_shared(KEY_TYPE key)
     {
         _sd = pSharedObj->get_shared(key);

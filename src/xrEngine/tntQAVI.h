@@ -8,7 +8,7 @@
 #endif
 
 // replaced with standard AVIIF_KEYFRAME
-// rr #define AVIINDEX_ISKEYFRAME 0x10 // ключевой кадр
+// rr #define AVIINDEX_ISKEYFRAME 0x10 // rr #define AVIINDEX_ISKYFRAME 0x10 / / Key frame
 
 // reverse enginered AVI index v.1 format
 /*struct AviIndex {
@@ -57,7 +57,7 @@ typedef struct
         u16 right;
         u16 bottom;
     };
-    // RECT rcFrame; - лажа в MSDN
+    // RECT rcFrame; - screwed up in MSDN
 } AVIStreamHeaderCustom;
 
 class ENGINE_API CAviPlayerCustom
@@ -74,8 +74,8 @@ protected:
     BITMAPINFOHEADER m_biOutFormat;
     BITMAPINFOHEADER m_biInFormat;
 
-    float m_fRate; // стандартная скорость, fps
-    float m_fCurrentRate; // текущая скорость, fps
+    float m_fRate; // standard speed, fps
+    float m_fCurrentRate; // Current speed, fps
 
     u32 m_dwFrameTotal;
     u32 m_dwFrameCurrent;

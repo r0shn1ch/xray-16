@@ -81,15 +81,15 @@ public:
     bool Action(u16 cmd, u32 flags);
     void ActiveWeapon(u16 slot);
     void Update();
-    // Ищет на поясе аналогичный IItem
+    // Looking for a similar IItem on the belt.
     PIItem Same(const PIItem pIItem, bool bSearchRuck) const;
-    // Ищет на поясе IItem для указанного слота
+    // Searches the IItem belt for a specified slot
     PIItem SameSlot(const u16 slot, PIItem pIItem, bool bSearchRuck) const;
-    // Ищет на поясе или в рюкзаке IItem с указанным именем (cName())
+    // Searches on a belt or in an IItem backpack with a given name (cname())
     PIItem Get(LPCSTR name, bool bSearchRuck) const;
-    // Ищет на поясе или в рюкзаке IItem с указанным именем (id)
+    // Searches on a belt or in an IItem backpack with a given name (id)
     PIItem Get(const u16 id, bool bSearchRuck) const;
-    // Ищет на поясе или в рюкзаке IItem с указанным CLS_ID
+    // Searches on the belt or in the IItem backpack with the CLS_ID
     PIItem Get(CLASS_ID cls_id, bool bSearchRuck) const;
     PIItem GetAny(LPCSTR name) const; // search both (ruck and belt)
     PIItem item(CLASS_ID cls_id) const;
@@ -131,7 +131,7 @@ protected:
     TISlotArr m_slots;
 
 public:
-    //возвращает все кроме PDA в слоте и болта
+    //Returns everything except the PDA in the slot and the bolt.
     void AddAvailableItems(TIItemContainer& items_container, bool for_trade, bool bOverride = false) const;
 
     float GetMaxWeight() const { return m_fMaxWeight; }
@@ -151,8 +151,8 @@ protected:
     void UpdateDropTasks();
     void UpdateDropItem(PIItem pIItem);
 
-    // Активный слот и слот который станет активным после смены
-    //значения совпадают в обычном состоянии (нет смены слотов)
+    // Active slots and slots that will become active after shift
+    //The values are in the normal state (no change of slots)
     u16 m_iActiveSlot{ NO_ACTIVE_SLOT };
     u16 m_iNextActiveSlot{ NO_ACTIVE_SLOT };
     u16 m_iPrevActiveSlot{ NO_ACTIVE_SLOT };
@@ -160,20 +160,20 @@ protected:
 
     CInventoryOwner* m_pOwner;
 
-    //флаг, показывающий наличие пояса в инвенторе
+    //A flag showing the presence of a belt in the inventor
     bool m_bBeltUseful{ false };
-    //флаг, допускающий использование слотов
+    //Flag allowing use of slots
     bool m_bSlotsUseful{ true };
 
-    // максимальный вес инвентаря
+    // Maximum weight of equipment
     float m_fMaxWeight;
-    // текущий вес в инвентаре
+    // current weight in inventory
     float m_fTotalWeight{ -1.0f };
 
-    // Максимальное кол-во объектов на поясе
+    // Maximum number of objects on the belt
     u32 m_iMaxBelt;
 
-    //кадр на котором произошло последнее изменение в инвенторе
+    //The frame on which the last change in the inventor occurred
     u32 m_dwModifyFrame{};
 
     bool m_drop_last_frame{};

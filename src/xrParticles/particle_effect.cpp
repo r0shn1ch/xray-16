@@ -64,7 +64,7 @@ void ParticleEffect::Remove(int i)
     if (d_cb)
         d_cb(owner, param, m, i);
 
-    m = particles[--p_count]; // не менять правило удаления !!! (dependence ParticleGroup)
+    m = particles[--p_count]; // Don't change the rule of removal!!!!
     //Msg("pDel() : %u", p_count);
 }
 

@@ -1,4 +1,4 @@
-// WeaponDispersion.cpp: разбос при стрельбе
+// WeaponDispersion.cpp: Shooting separation
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -13,7 +13,7 @@
 #include "EffectorShot.h"
 #include "EffectorShotX.h"
 
-//возвращает 1, если оружие в отличном состоянии и >1 если повреждено
+//Returns 1 if the weapon is in excellent condition and >1 if damaged
 float CWeapon::GetConditionDispersionFactor() const
 {
     return (1.f + fireDispersionConditionFactor * (1.f - GetCondition()));
@@ -33,13 +33,13 @@ float CWeapon::GetBaseDispersion(float cartridge_k)
     return fireDispersionBase * cur_silencer_koef.fire_dispersion * cartridge_k * GetConditionDispersionFactor();
 }
 
-//текущая дисперсия (в радианах) оружия с учетом используемого патрона
+//Current dispersion (in radians) of the weapon, taking into account the ammunition used
 float CWeapon::GetFireDispersion(float cartridge_k, bool for_crosshair)
 {
-    //учет базовой дисперсии, состояние оружия и влияение патрона
+    //Basic dispersion accounting, weapons condition and ammo influence
     float fire_disp = GetBaseDispersion(cartridge_k);
 
-    //вычислить дисперсию, вносимую самим стрелком
+    //compute the dispersion applied by the arrow itself
     if (H_Parent())
     {
         const CInventoryOwner* pOwner = smart_cast<const CInventoryOwner*>(H_Parent());
@@ -51,7 +51,7 @@ float CWeapon::GetFireDispersion(float cartridge_k, bool for_crosshair)
 }
 
 //////////////////////////////////////////////////////////////////////////
-// Для эффекта отдачи оружия
+// For the impact of the impact of weapons
 void CWeapon::AddShotEffector() { inventory_owner().on_weapon_shot_start(this); }
 void CWeapon::RemoveShotEffector()
 {

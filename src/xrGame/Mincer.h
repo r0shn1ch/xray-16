@@ -1,9 +1,9 @@
 /////////////////////////////////////////////////////
-// Аномальная зона: "мясорубка"
-// При попадании живого объекта в зону происходит
-// электрический разряд
-// Зона восстанавливает заряд через определенное время
-// (через m_dwPeriod заряжается с 0 до m_fMaxPower)
+// Anomalous area: "meat cutter"
+// When a living object enters the zone,
+// Electrical discharge
+// The zone restores the charge at a certain time.
+// (through m_dwPeriod charged from 0 to m_fMaxPower)
 //
 /////////////////////////////////////////////////////
 #pragma once

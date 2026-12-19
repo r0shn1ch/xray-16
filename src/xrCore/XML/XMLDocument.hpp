@@ -37,7 +37,7 @@ public:
     bool IsErrored() const;
     pcstr GetErrorDesc() const;
 
-    //чтение элементов
+    //to read elements
     pcstr Read(pcstr path, const size_t index, pcstr default_str_val) const;
     pcstr Read(CONST_XML_NODE start_node, pcstr path, const size_t index, pcstr default_str_val) const;
     pcstr Read(CONST_XML_NODE node, pcstr default_str_val) const;
@@ -65,18 +65,18 @@ public:
     XML_NODE SearchForAttribute(pcstr path, const size_t index, pcstr tag_name, pcstr attrib, pcstr attrib_value_pattern) const;
     XML_NODE SearchForAttribute(CONST_XML_NODE start_node, pcstr tag_name, pcstr attrib, pcstr attrib_value_pattern) const;
 
-    //возвращает количество узлов с заданым именем
+    //returns the number of knots with the given name
     size_t GetNodesNum(pcstr path, const size_t index, pcstr tag_name) const;
     size_t GetNodesNum(CONST_XML_NODE node, pcstr tag_name, bool includingComments = true) const;
 
-    //проверка того, что аттрибуты у тегов уникальны
-    //(если не NULL, то уникальность нарушена и возврашается имя
-    //повторяющегося атрибута)
+    //Checking that attributes at tags are unique
+    //(if not NULL, the uniqueness is broken and the name is returned.
+    //(b) Recurring attribute)
     pcstr CheckUniqueAttrib(CONST_XML_NODE start_node, pcstr tag_name, pcstr attrib_name);
 
-    //переместиться по XML дереву
-    //путь задается в форме PARENT:CHILD:CHIDLS_CHILD
-    // node_index - номер, если узлов с одним именем несколько
+    //move on XML tree
+    //The path is set in the form PARENT:CHILD:CHIDLS_CHILD
+    // Node_index is the number if the knots with the same name are multiple
     XML_NODE NavigateToNode(pcstr path, const size_t node_index = 0) const;
     XML_NODE NavigateToNode(CONST_XML_NODE start_node, pcstr path, const size_t node_index = 0) const;
     XML_NODE NavigateToNodeWithAttribute(pcstr tag_name, pcstr attrib_name, pcstr attrib_value) const;
@@ -93,7 +93,7 @@ protected:
     XML_NODE m_pLocalRoot;
     bool m_bIgnoreMissingEndTagError;
 
-    //буфферный вектор для проверки уникальность аттрибутов
+    //Buffet vector to check the uniqueness of attributes
     xr_vector<shared_str> m_AttribValues;
 
 public:

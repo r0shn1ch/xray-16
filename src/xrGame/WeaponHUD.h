@@ -47,9 +47,9 @@ public:
 
 class CWeaponHUD
 {
-    //родительский объект HUD
+    //HUD parent object
     CHudItem* m_pParentWeapon;
-    //флаг, если hud спрятан не показывается
+    //flag if hud is not hidden
     bool m_bHidden;
     bool m_bVisible;
 
@@ -58,7 +58,7 @@ class CWeaponHUD
     // shared HUD data
     shared_weapon_hud m_shared_data;
 
-    //таймеры для проигрывания анимаций
+    //Animation timers
     u32 m_dwAnimTime;
     u32 m_dwAnimEndTime;
     bool m_bStopAtEndAnimIsRunning;
@@ -66,10 +66,10 @@ class CWeaponHUD
     //	CInventoryItem*		m_pCallbackItem;
     CHudItem* m_pCallbackItem;
 
-    //остановление таймера текущей анимации, и вызов callback
+    //Stopping the current animation timer and call call call call
     void StopCurrentAnim();
 
-    //поворот и смещение для режима приближения
+    //Turn and shift for approach mode
     float m_fZoomRotateX;
     float m_fZoomRotateY;
     Fvector m_fZoomOffset;
@@ -106,7 +106,7 @@ public:
     void Hide() { m_bHidden = true; }
     void Show() { m_bHidden = false; }
     void Visible(bool val) { m_bVisible = val; }
-    //обновление HUD должно вызываться на каждом кадре
+    //The HUD update shall be called to each frame
     void Update();
 
     void StopCurrentAnimWithoutCallback();

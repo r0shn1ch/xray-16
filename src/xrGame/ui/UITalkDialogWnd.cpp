@@ -91,7 +91,7 @@ void CUITalkDialogWnd::InitTalkDialogWnd()
     UIQuestionsList = UIHelper::CreateScrollView(*m_uiXml, "questions_list", UIDialogFrameBottom ? UIDialogFrameBottom : this);
     UIQuestionsList->SetWindowName("---UIQuestionsList");
 
-    //кнопка перехода в режим торговли
+    //Trade transition button
     AttachChild(&UIToTradeButton);
     CUIXmlInit::Init3tButton(*m_uiXml, "button", 0, &UIToTradeButton);
 
@@ -110,7 +110,7 @@ void CUITalkDialogWnd::InitTalkDialogWnd()
         m_btn_pos[2] = m_btn_pos[0];
     }
 
-    // шрифт для индикации имени персонажа в окне разговора
+    // Color for character name display in conversation window
     CUIXmlInit::InitFont(*m_uiXml, "font", 0, m_iNameTextColor, m_pNameTextFont);
 
     CGameFont* pFont = nullptr;
@@ -175,8 +175,8 @@ void CUITalkDialogWnd::OnUpgradeClicked(CUIWindow* w, void*)
 }
 
 void CUITalkDialogWnd::SetTradeMode() { OnTradeClicked(&UIToTradeButton, 0); }
-//пересылаем сообщение родительскому окну для обработки
-//и фильтруем если оно пришло от нашего дочернего окна
+//Send a message to the parent window for processing.
+//And filter if it comes from our daughter's window.
 void CUITalkDialogWnd::SendMessage(CUIWindow* pWnd, s16 msg, void* pData) { CUIWndCallback::OnEvent(pWnd, msg, pData); }
 void CUITalkDialogWnd::ClearAll()
 {

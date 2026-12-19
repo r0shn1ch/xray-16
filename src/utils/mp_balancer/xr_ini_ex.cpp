@@ -22,7 +22,7 @@ bool item_pred(const CInifileEx::Item& x, LPCSTR val)
 }
 
 //------------------------------------------------------------------------------
-//Тело функций Inifile
+//The body of the functions of the Inifile
 //------------------------------------------------------------------------------
 BOOL _parse(pstr dest, LPCSTR src)
 {

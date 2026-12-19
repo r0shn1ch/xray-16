@@ -80,12 +80,12 @@ void manager::load_internal()
 void manager::save()
 {
     m_weathers->save();
-    //m_suns->save(); // На текущий момент сохраняются/загружаются не все параметры.
+    //m_suns->save(); // m_suns->save(); / / Not all parameters are currently stored / loaded.
     m_ambients->save();
     m_effects->save();
     m_sound_channels->save();
     m_thunderbolts->save();
-    //m_levels->save(); // На текущий момент сохранение происходит во время выхода из редактора.
+    //m_levels->save(); // m_levels->save(); / / At present, conservation occurs at the time the editor leaves.
 }
 
 void manager::fill()

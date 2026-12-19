@@ -116,23 +116,23 @@ u32 CLAItem::InterpolateRGB(int frame)
 
     auto A = Keys.find(frame);
     auto B = Keys.end();
-    if (A != Keys.end()) // ключ - возвращаем цвет ключа
+    if (A != Keys.end()) // Key - return the key color
         return A->second;
-    else // не ключ
+    else // not a key
     {
-        B = Keys.upper_bound(frame); // ищем следующий ключ
-        if (B == Keys.end()) // если его нет вернем цвет последнего ключа
+        B = Keys.upper_bound(frame); // We're looking for the next key.
+        if (B == Keys.end()) // If he's not here, we'll return the color of the last key.
         {
             --B;
             return B->second;
         }
-        A = B; // иначе в A занесем предыдущий ключ
+        A = B; // Otherwise in A we'll bring the previous key.
         --A;
     }
 
     R_ASSERT(Keys.size() > 1);
 
-    // интерполируем цвет
+    // Interpolate Color
     Fcolor c0 = A->second;
     Fcolor c1 = B->second;
 

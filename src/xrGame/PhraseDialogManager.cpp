@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // PhraseDialogManager.cpp
-// Класс, от которого наследуются персонажи, ведущие диалог
-// между собой
+// The class from which the characters in the dialogue will inherit
+// Between you and me.
 ///////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -94,8 +94,8 @@ bool CPhraseDialogManager::AddAvailableDialog(shared_str dialog_id, CPhraseDialo
     DIALOG_SHARED_PTR phrase_dialog(xr_new<CPhraseDialog>());
     phrase_dialog->Load(dialog_id);
 
-    //вызвать скриптовую присоединенную функцию
-    //активируется после сказанной фразы
+    //call script attached function
+    //Activate after the sentence
     const CGameObject* pSpeakerGO1 = smart_cast<const CGameObject*>(this);
     VERIFY(pSpeakerGO1);
     const CGameObject* pSpeakerGO2 = smart_cast<const CGameObject*>(partner);

@@ -118,8 +118,8 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
     {
         u16 id_entity;
         P.r_u16(id_entity);
-        CSE_Abstract* e_parent = receiver; // кто забирает (для своих нужд)
-        CSE_Abstract* e_entity = game->get_entity_from_eid(id_entity); // кто отдает
+        CSE_Abstract* e_parent = receiver; // Whosoever takes (for his own good)
+        CSE_Abstract* e_entity = game->get_entity_from_eid(id_entity); // Who Gives
         if (!e_entity)
             break;
         if (0xffff != e_entity->ID_Parent)
@@ -153,7 +153,7 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
         u16 id_src;
         P.r_u16(id_src);
 
-        CSE_Abstract* e_dest = receiver; // кто умер
+        CSE_Abstract* e_dest = receiver; // Who's dead?
         // this is possible when hit event is sent before destroy event
         if (!e_dest)
             break;
@@ -195,7 +195,7 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
         }
 #endif // #ifndef MASTER_GOLD
 
-        CSE_Abstract* e_dest = receiver; // кто умер
+        CSE_Abstract* e_dest = receiver; // Who's dead?
         // this is possible when hit event is sent before destroy event
         if (!e_dest)
             break;
@@ -205,7 +205,7 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
             Msg("* [%2d] is [%s:%s]", id_dest, e_dest->s_name.c_str(), e_dest->name_replace());
 #endif // #ifndef MASTER_GOLD
 
-        CSE_Abstract* e_src = game->get_entity_from_eid(id_src); // кто убил
+        CSE_Abstract* e_src = game->get_entity_from_eid(id_src); // Who killed
         if (!e_src)
         {
             xrClientData* C = (xrClientData*)game->get_client(id_src);
@@ -226,7 +226,7 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 
         game->on_death(e_dest, e_src);
 
-        xrClientData* c_src = e_src->owner; // клиент, чей юнит убил
+        xrClientData* c_src = e_src->owner; // The client whose unit killed
 
         if (c_src->owner->ID == id_src)
         {

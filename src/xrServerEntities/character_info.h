@@ -1,5 +1,5 @@
 //////////////////////////////////////////////////////////////////////////
-// character_info.h			шаблон, для представления абстрактного песонажа
+// character_info.h template to present abstract song
 //
 //////////////////////////////////////////////////////////////////////////
 
@@ -22,15 +22,15 @@ class NET_Packet;
 class CSE_ALifeTraderAbstract;
 
 //////////////////////////////////////////////////////////////////////////
-// SCharacterProfile: данные профиля персонажа
+// SCharacterProfile: character profile data
 //////////////////////////////////////////////////////////////////////////
 struct SCharacterProfile : CSharedResource
 {
-    //если задано, то выбирается именно такой профиль,
-    //иначе ищется случайно,удовлетворяющее шаблону
+    //If specified, this is the profile selected,
+    //Otherwise, you're looking for an accident that's satisfied with the pattern.
     shared_str m_CharacterId;
 
-    //требуемые параметры персонажа
+    //The required character parameters
     CHARACTER_CLASS m_Class;
     CHARACTER_RANK_VALUE m_Rank;
     CHARACTER_REPUTATION_VALUE m_Reputation;
@@ -55,9 +55,9 @@ public:
     void load(IReader&);
     void save(NET_Packet&);
 
-    //инициализация профиля подразумевает
-    //загрузку соответствующего CSpecificCharacter, по
-    //указанному индексу
+    //Initialization of the profile implies
+    //loading of the corresponding CSPECICCharacter, by
+    //the specified index
     void Init(CSE_ALifeTraderAbstract* trader);
     void InitSpecificCharacter(shared_str new_id);
 
@@ -75,19 +75,19 @@ protected:
 
     static void InitXmlIdToIndex();
 
-    //загрузка из XML файла
+    //load from XML file
     virtual void load_shared(LPCSTR);
 
-    //индекс загруженного профиля
+    //Upload profile index
     shared_str m_ProfileId;
 
-    //индекс данных о конкретном персонаже, который
-    //используется в данном экземпляре класса
+    //The index of a particular character, which
+    //is used in this copy of the class
     shared_str m_SpecificCharacterId;
 
     shared_str m_StartDialog;
 
-    //загруженная информация о конкретном персонаже
+    //up-to-date character-specific information
     CSpecificCharacter m_SpecificCharacter;
 
 public:
@@ -100,7 +100,7 @@ public:
     const CHARACTER_REPUTATION& Reputation() const { return m_CurrentReputation; }
     float Sympathy() const { return m_Sympathy; }
     void SetSympathy(float sympathy) { m_Sympathy = sympathy; }
-    //доступут только у InventoryOwner
+    //only available at InventoryOnner
 protected:
     void SetRank(CHARACTER_RANK_VALUE rank);
     void SetReputation(CHARACTER_REPUTATION_VALUE reputation);
@@ -116,5 +116,5 @@ protected:
     CHARACTER_RANK m_CurrentRank;
     CHARACTER_REPUTATION m_CurrentReputation;
     CHARACTER_COMMUNITY m_CurrentCommunity;
-    float m_Sympathy{}; // % влияния на группировку
+    float m_Sympathy{}; // % influence on grouping
 };

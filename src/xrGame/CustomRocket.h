@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////
-// CustomRocket.h:	ракета, которой стреляет RocketLauncher
-//					(умеет лететь, светиться и отыгрывать партиклы)
+// CustomRocket.h: RocketLauncher rocket
+//					(flying, glowing, and playing out)
 //////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -48,7 +48,7 @@ public:
 
     virtual bool UsedAI_Locations() { return (false); }
     virtual bool Useful() const { return (m_eState == eInactive); }
-    //создание физической оболочки
+    //Physical sheathing
     virtual void activate_physic_shell();
     virtual void create_physic_shell();
 
@@ -76,37 +76,37 @@ public:
     bool m_bLaunched;
 
 protected:
-    //указатель на владельца RocketLauncher - который стреляет ракету
+    //Mark for RocketLauncher owner-- who shoots the rocket.
     CGameObject* m_pOwner;
 
     SRoketContact m_contact;
-    //параметры которые задаются RocketLauncher-ом перед пуском
+    //The settings that are set by RocketLauncher before launch
     Fmatrix m_LaunchXForm;
     Fvector m_vLaunchVelocity;
     Fvector m_vLaunchAngularVelocity;
 
     enum ERocketState
     {
-        eInactive, //ракета неактивна и находиться в инвентаре
-        eEngine, //включен двигатель
-        eFlying, //просто летим
-        eCollide //произошло столкновение с препятствием
+        eInactive, //The missile is inactive and is in inventory
+        eEngine, //Engine on
+        eFlying, //Let's just fly.
+        eCollide //There's been a collision with the barrier.
     };
 
-    //текущее состояние ракеты
+    //Current status of the missile
     ERocketState m_eState;
 
-    //двигатель присутствует
+    //Engine present
     bool m_bEnginePresent;
-    //время работы двигателя с момента старта
+    //Engine running time from start-up
     int m_dwEngineWorkTime;
-    //сила работы двигателя (размер импульса в секунду)
+    //Engine operating force (pulse dimension per second)
     float m_fEngineImpulse;
     float m_fEngineImpulseUp;
-    //текущее время работы двигателя
+    //Current engine running time
     int m_dwEngineTime;
 
-    //обработка столкновения
+    //Crash processing
     virtual void Contact(const Fvector& pos, const Fvector& normal);
     void PlayContact();
     static void ObjectContactCallback(
@@ -116,12 +116,12 @@ protected:
     //	Lights
     //////////////////////////////////////////////////////////////////////////
 protected:
-    //флаг, что подсветка может быть включена
+    //flag that the illumination can be turned on
     bool m_bLightsEnabled;
-    //флаг, что подсветка будет остановлена
-    //вместе с двигателем
+    //The flag that the lights will be stopped
+    //Together with the engine
     bool m_bStopLightsWithEngine;
-    //подсветка во время полета и работы двигателя
+    //Lighting during flight and engine operation
     ref_light m_pTrailLight;
     Fcolor m_TrailLightColor;
     float m_fTrailLightRange;
@@ -136,10 +136,10 @@ protected:
     //	Particles
     //////////////////////////////////////////////////////////////////////////
 protected:
-    //имя партиклов двигателя
+    //Name of engine members
     shared_str m_sEngineParticles;
     CParticlesObject* m_pEngineParticles;
-    //имя партиклов полета
+    //Flight members name
     shared_str m_sFlyParticles;
     CParticlesObject* m_pFlyParticles;
 

@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////////
-// relation_registry_inline.h:	реестр для хранения данных об отношении
-//								персонажа к другим персонажам
+// regulation_registry_inline.h: Relationship data repository
+//								character to other characters
 //////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -59,18 +59,18 @@ ALife::ERelationType RELATION_REGISTRY::GetRelationType(T from, T to) const
 template <typename T>
 CHARACTER_GOODWILL RELATION_REGISTRY::GetAttitude(T from, T to) const
 {
-    //личное отношение from к to
+    //personal relationship from to
     CHARACTER_GOODWILL presonal_goodwill = GetGoodwill(from->object_id(), to->object_id());
     VERIFY(presonal_goodwill != NO_GOODWILL);
-    //влияние репутации персонажей
+    //Impact of character reputation
     CHARACTER_GOODWILL reputation_goodwill = GetReputationRelation(from->Reputation(), to->Reputation());
-    //влияние рангов персонажей
+    //The influence of character ranks
     CHARACTER_GOODWILL rank_goodwill = GetRankRelation(from->Rank(), to->Rank());
 
     CHARACTER_GOODWILL community_goodwill = NEUTRAL_GOODWILL;
     if (from->Community() != NO_COMMUNITY_INDEX)
     {
-        //отношение группировки from персонально к to
+        //group's personal relationship to to
         community_goodwill = GetCommunityGoodwill(from->Community(), to->object_id());
         VERIFY(community_goodwill != NO_GOODWILL);
     }
@@ -78,7 +78,7 @@ CHARACTER_GOODWILL RELATION_REGISTRY::GetAttitude(T from, T to) const
     CHARACTER_GOODWILL community_to_community = NEUTRAL_GOODWILL;
     if (from->Community() != NO_COMMUNITY_INDEX && to->Community() != NO_COMMUNITY_INDEX)
     {
-        //отношение группировки from к группировки to
+        //relationship of the group from the group to the group to
         community_to_community = GetCommunityRelation(from->Community(), to->Community());
     }
 

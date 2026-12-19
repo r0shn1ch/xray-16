@@ -29,25 +29,25 @@ void CTelekinesis<_Object>::Activate()
 
     active = true;
 
-    // получить список объектов
+    // Get a list of objects
     m_nearest.clear();
     Level().ObjectSpace.GetNearest(m_nearest, control_object->Position(), 10.f);
     // xr_vector<IGameObject*> &m_nearest		= Level().ObjectSpace.q_nearest;
 
-    // все объекты внести в список
+    // All objects to list
     for (u32 i = 0; i < m_nearest.size(); i++)
     {
         CGameObject* obj = smart_cast<CGameObject*>(m_nearest[i]);
         if (!obj || !obj->m_pPhysicsShell)
             continue;
 
-        // отключить гравитацию
+        // Disable gravity
         obj->m_pPhysicsShell->set_ApplyByGravity(FALSE);
 
         CTelekineticObject tele_object;
 
         tele_object.init(obj, height);
-        // добавить объект
+        // add object
         objects.push_back(tele_object);
     }
 
@@ -90,7 +90,7 @@ void CTelekinesis<_Object>::UpdateSched()
     if (!active)
         return;
 
-    // обновить состояние объектов
+    // Update the status of facilities
     for (u32 i = 0; i < objects.size(); i++)
     {
         CTelekineticObject* cur_obj = &objects[i];
@@ -98,14 +98,14 @@ void CTelekinesis<_Object>::UpdateSched()
         {
         case TS_Raise:
             if (cur_obj->check_height())
-                cur_obj->prepare_keep(); // начать удержание предмета
+                cur_obj->prepare_keep(); // Start retention
             break;
         case TS_Keep:
             if (cur_obj->time_keep_elapsed())
             {
                 cur_obj->release();
 
-                // удалить объект из массива
+                // Remove object from array
                 if (objects.size() > 1)
                 {
                     if (i != (objects.size() - 1))

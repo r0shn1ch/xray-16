@@ -267,7 +267,7 @@ void CUIActorMenu::Update()
         m_hint_wnd->Update();
 }
 
-bool CUIActorMenu::StopAnyMove() // true = актёр не идёт при открытом меню
+bool CUIActorMenu::StopAnyMove() // true = actor does not go with open menu
 {
     switch (m_currMenuMode)
     {

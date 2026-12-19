@@ -220,7 +220,7 @@ void CWeaponMagazinedWGrenade::state_Fire(float dt)
 {
     VERIFY(fOneShotTime > 0.f);
 
-    //режим стрельбы подствольника
+    //Underbarrel firing mode
     if (m_bGrenadeMode)
     {
         /*
@@ -245,7 +245,7 @@ void CWeaponMagazinedWGrenade::state_Fire(float dt)
             FireEnd();
         */
     }
-    //режим стрельбы очередями
+    //Shooting mode
     else
         inherited::state_Fire(dt);
 }
@@ -394,7 +394,7 @@ void CWeaponMagazinedWGrenade::ReloadMagazine()
 {
     inherited::ReloadMagazine();
 
-    //перезарядка подствольного гранатомета
+    //Recharge of rocket-propelled grenades
     if (iAmmoElapsed && !getRocketCount() && m_bGrenadeMode)
     {
         shared_str fake_grenade_name = pSettings->r_string(m_ammoTypes[m_ammoType].c_str(), "fake_grenade_name");
@@ -485,7 +485,7 @@ bool CWeaponMagazinedWGrenade::Attach(PIItem pIItem, bool b_send_event)
 
         CRocketLauncher::m_fLaunchSpeed = pGrenadeLauncher->GetGrenadeVel();
 
-        //уничтожить подствольник из инвентаря
+        //Destroy the underbarrel from the inventory
         if (b_send_event)
         {
             if (OnServer())
@@ -556,7 +556,7 @@ float CWeaponMagazinedWGrenade::CurrentZoomFactor()
     return inherited::CurrentZoomFactor();
 }
 
-//виртуальные функции для проигрывания анимации HUD
+//Virtual HUD Animation Functions
 void CWeaponMagazinedWGrenade::PlayAnimShow()
 {
     VERIFY(GetState() == eShowing);

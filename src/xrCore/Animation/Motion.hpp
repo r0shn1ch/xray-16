@@ -40,7 +40,7 @@ struct st_BoneMotion
     }
     void SetName(pcstr nm) { name = nm; }
 };
-// vector по костям
+// Bone vector
 using BoneMotionVec = xr_vector<st_BoneMotion>;
 
 //--------------------------------------------------------------------------

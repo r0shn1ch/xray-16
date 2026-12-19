@@ -48,7 +48,7 @@ void CUIActorMenu::DeInitUpgradeMode()
 
     if (!CurrentGameUI())
         return;
-    //только если находимся в режиме single
+    //only if in single mode
     CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
     if (!pGameSP)
         return;

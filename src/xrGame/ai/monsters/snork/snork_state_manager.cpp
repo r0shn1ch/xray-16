@@ -85,7 +85,7 @@ void CStateManagerSnork::execute()
         object->start_threaten = true;
     }
 
-    // выполнить текущее состояние
+    // current status
     get_state_current()->execute();
 
     prev_substate = current_substate;

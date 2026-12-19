@@ -65,13 +65,13 @@ void CStateMonsterPanicAbstract::check_force_state()
 {
     if ((this->current_substate == eStatePanic_FaceUnprotectedArea))
     {
-        // если видит врага
+        // If he sees the enemy
         if (this->object->EnemyMan.get_enemy_time_last_seen() == Device.dwTimeGlobal)
         {
             this->select_state(eStatePanic_Run);
             return;
         }
-        // если получил hit
+        // if received hit
         if (this->object->HitMemory.get_last_hit_time() + 5000 > Device.dwTimeGlobal)
         {
             this->select_state(eStatePanic_Run);

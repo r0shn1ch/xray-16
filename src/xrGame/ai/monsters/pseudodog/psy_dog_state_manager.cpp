@@ -25,7 +25,7 @@ void CStateManagerPsyDog::execute()
     {
         select_state(eStateAttack_Psy);
 
-        // выполнить текущее состояние
+        // current status
         get_state_current()->execute();
 
         prev_substate = current_substate;

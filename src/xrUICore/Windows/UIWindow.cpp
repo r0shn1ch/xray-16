@@ -127,9 +127,9 @@ void CUIWindow::GetAbsoluteRect(Frect& r) const
     r.bottom = r.top + GetHeight();
 }
 
-//реакция на мышь
-//координаты курсора всегда, кроме начального вызова
-//задаются относительно текущего окна
+//Mouse response
+//Alternator co-ordinates always except for the initial call
+//specified relative to the current window
 
 #define DOUBLE_CLICK_TIME 250
 
@@ -157,13 +157,13 @@ bool CUIWindow::OnMouseAction(float x, float y, EUIMessages mouse_action)
         const Frect& wndRect = GetWndRect();
         if (!wndRect.in(cursor_pos))
             return false;
-        //получить координаты относительно окна
+        //receive the coordinates relative to the window
         cursor_pos.x -= wndRect.left;
         cursor_pos.y -= wndRect.top;
     }
 
-    //если есть дочернее окно,захватившее мышь, то
-    //сообщение направляем ему сразу
+    //If there's a daughter window that grabs a mouse,
+    //The message is sent to him immediately.
     if (m_pMouseCapturer)
     {
         m_pMouseCapturer->OnMouseAction(cursor_pos.x - m_pMouseCapturer->GetWndRect().left,
@@ -198,9 +198,9 @@ bool CUIWindow::OnMouseAction(float x, float y, EUIMessages mouse_action)
     default: break;
     }
 
-    //Проверка на попадание мыши в окно,
-    //происходит в обратном порядке, чем рисование окон
-    //(последние в списке имеют высший приоритет)
+    //Checking for a mouse in the window,
+    //is in reverse order than drawing windows
+    //(the last on the list has the highest priority)
     WINDOW_LIST::reverse_iterator it = m_ChildWndList.rbegin();
 
     for (; it != m_ChildWndList.rend(); ++it)
@@ -255,10 +255,10 @@ void CUIWindow::OnFocusLost()
         GetMessageTarget()->SendMessage(this, WINDOW_FOCUS_LOST, NULL);
 }
 
-//Сообщение, посылаемое дочерним окном,
-//о том, что окно хочет захватить мышь,
-//все сообщения от нее будут направляться только
-//ему в независимости от того где мышь
+//Message sent by the subsidiary window,
+//About the fact that the window wants to take over the mouse,
+//all messages from it will be sent only
+//He doesn't care where the mouse is.
 void CUIWindow::SetCapture(CUIWindow* pChildWindow, bool capture_status)
 {
     if (GetParent())
@@ -268,7 +268,7 @@ void CUIWindow::SetCapture(CUIWindow* pChildWindow, bool capture_status)
 
     if (capture_status)
     {
-        //оповестить дочернее окно о потере фокуса мыши
+        //Tell the daughter window about the loss of the mouse's focus.
         if (NULL != m_pMouseCapturer)
             m_pMouseCapturer->SendMessage(this, WINDOW_MOUSE_CAPTURE_LOST);
 
@@ -280,13 +280,13 @@ void CUIWindow::SetCapture(CUIWindow* pChildWindow, bool capture_status)
     }
 }
 
-//реакция на клавиатуру
+//keyboard response
 bool CUIWindow::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {
     bool result;
 
-    //если есть дочернее окно,захватившее клавиатуру, то
-    //сообщение направляем ему сразу
+    //If there's a daughter window that grabs the keyboard,
+    //The message is sent to him immediately.
     if (NULL != m_pKeyboardCapturer)
     {
         result = m_pKeyboardCapturer->OnKeyboardAction(dik, keyboard_action);
@@ -310,13 +310,13 @@ bool CUIWindow::OnKeyboardAction(int dik, EUIMessages keyboard_action)
     return false;
 }
 
-//реакция на геймпад
+//Gamepad response
 bool CUIWindow::OnControllerAction(int axis, const ControllerAxisState& state, EUIMessages controller_action)
 {
     bool result;
 
-    //если есть дочернее окно,захватившее клавиатуру, то
-    //сообщение направляем ему сразу
+    //If there's a daughter window that grabs the keyboard,
+    //The message is sent to him immediately.
     // XXX: introduce m_pControllerCapturer?
     if (NULL != m_pKeyboardCapturer)
     {
@@ -345,8 +345,8 @@ bool CUIWindow::OnTextInput(pcstr text)
 {
     bool result;
 
-    // если есть дочернее окно,захватившее клавиатуру,
-    // то сообщение направляем сразу ему
+    // If there's a daughter window that grabs the keyboard,
+    // Then the message is sent to him immediately.
     if (nullptr != m_pKeyboardCapturer)
     {
         result = m_pKeyboardCapturer->OnTextInput(text);
@@ -379,7 +379,7 @@ void CUIWindow::SetKeyboardCapture(CUIWindow* pChildWindow, bool capture_status)
     {
         if (m_pKeyboardCapturer != pChildWindow)
         {
-            //оповестить дочернее окно о потере фокуса клавиатуры
+            //Notify the daughter window of the loss of keyboard focus
             if (m_pKeyboardCapturer)
                 m_pKeyboardCapturer->SendMessage(this, WINDOW_KEYBOARD_CAPTURE_LOST);
 
@@ -390,10 +390,10 @@ void CUIWindow::SetKeyboardCapture(CUIWindow* pChildWindow, bool capture_status)
         m_pKeyboardCapturer = NULL;
 }
 
-//обработка сообщений
+//Communications processing
 void CUIWindow::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 {
-    //оповестить дочерние окна
+    //Notify Subpart Windows
     for (auto it = m_ChildWndList.begin(); m_ChildWndList.end() != it; ++it)
     {
         if ((*it)->IsEnabled())
@@ -428,7 +428,7 @@ CUIWindow* CUIWindow::GetChildMouseHandler()
     return this;
 }
 
-//для перевода окна и потомков в исходное состояние
+//for the conversion of the window and the offspring to the initial state
 void CUIWindow::Reset()
 {
     m_pMouseCapturer    = nullptr;

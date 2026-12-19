@@ -136,7 +136,7 @@ void CStateGroupAttackRunAbstract::execute()
         vertex = this->object->EnemyMan.get_enemy()->ai_location().level_vertex_id();
     }
 
-    // установка параметров функциональных блоков
+    // setting of functional block parameters
     this->object->set_action(ACT_RUN);
 
     this->object->anim().accel_activate(eAT_Aggressive);
@@ -168,7 +168,7 @@ void CStateGroupAttackRunAbstract::execute()
 // TEMPLATE_SPECIALIZATION
 // void CStateGroupAttackRunAbstract::execute()
 // {
-// 	// установка параметров функциональных блоков
+// 	// setting of functional block parameters
 // 	object->set_action						(ACT_RUN);
 // 	object->anim().accel_activate			(eAT_Aggressive);
 // 	object->anim().accel_set_braking		(false);
@@ -182,7 +182,7 @@ void CStateGroupAttackRunAbstract::execute()
 //
 // 	object->path().extrapolate_path			(true);
 //
-// 	// обработать squad инфо
+// 	// processing squad info
 // 	object->path().set_use_dest_orient		(false);
 //
 //
@@ -191,7 +191,7 @@ void CStateGroupAttackRunAbstract::execute()
 // 	{
 //  		CMonsterSquad *squad	= monster_squad().get_squad(object);
 //  		if (squad && squad->SquadActive()) {
-//  			// Получить команду
+//  			// Get a team.
 //  			SSquadCommand command;
 //  			squad->GetCommand(object, command);
 //

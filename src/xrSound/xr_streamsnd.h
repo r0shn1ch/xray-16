@@ -59,7 +59,7 @@ private:
     unsigned char* WaveDest;
 
     u32 writepos;
-    BOOL isPresentData; // признак окончания буфера
+    BOOL isPresentData; // End point of the buffer
     u32 dwDecPos;
     IReader* hf;
     int DataPos;

@@ -25,8 +25,8 @@ struct _MatrixItem
 
 struct _MatrixItemS
 {
-    // Хак для использования списков инициализации
-    // Не используем наследование
+    // Hak for the use of initialization lists
+    // Do not use inheritance
     // _MatrixItem begin
     float ssa;
     IRenderable* pObject;

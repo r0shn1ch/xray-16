@@ -291,7 +291,7 @@ void ui_actor_state_wnd::update_round_states(EStateType stt_type, float initial,
 
 void ui_actor_state_wnd::UpdateHitZone()
 {
-    CUIHudStatesWnd* wnd = CurrentGameUI()->UIMainIngameWnd->get_hud_states(); //некрасиво слишком
+    CUIHudStatesWnd* wnd = CurrentGameUI()->UIMainIngameWnd->get_hud_states(); //It's too ugly.
     VERIFY(wnd);
     if (!wnd)
     {

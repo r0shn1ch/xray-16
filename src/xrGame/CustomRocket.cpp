@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////
-// CustomRocket.cpp:	ракета, которой стреляет RocketLauncher
-//						(умеет лететь, светиться и отыгрывать партиклы)
+// CustomRocket.cpp: RocketLauncher rocket
+//						(flying, glowing, and playing out)
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -356,7 +356,7 @@ void CCustomRocket::PlayContact()
 
     m_eState = eCollide;
 
-    //дективировать физическую оболочку,чтоб ракета не летела дальше
+    //Declining the physical shell, the missile didn't fly any further.
     if (m_pPhysicsShell)
     {
         m_pPhysicsShell->set_LinearVel(zero_vel);
@@ -412,9 +412,9 @@ void CCustomRocket::UpdateCL()
     {
     case eInactive:
         break;
-    //состояния eEngine и eFlying отличаются, тем
-    //что вызывается UpdateEngine у eEngine, остальные
-    //функции общие
+    //eEngine and eFlying are different, themes
+    //that's called UpdateEngine at eEngine, the rest of them.
+    //General functions
     case eEngine:
         UpdateEngine();
         [[fallthrough]];
@@ -520,7 +520,7 @@ void CCustomRocket::StartLights()
     if (!m_bLightsEnabled)
         return;
 
-    //включить световую подсветку от двигателя
+    //Activate engine lighting
     m_pTrailLight->set_color(m_TrailLightColor.r, m_TrailLightColor.g, m_TrailLightColor.b);
 
     m_pTrailLight->set_range(m_fTrailLightRange);

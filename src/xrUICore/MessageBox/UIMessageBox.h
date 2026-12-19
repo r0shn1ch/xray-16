@@ -13,7 +13,7 @@ public:
     CUIMessageBox();
     virtual ~CUIMessageBox();
 
-    //разновидности MessageBox
+    //MessageBox varieties
     typedef enum {
         MESSAGEBOX_OK,
         MESSAGEBOX_INFO,

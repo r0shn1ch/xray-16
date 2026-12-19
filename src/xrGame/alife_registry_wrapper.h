@@ -1,6 +1,6 @@
 ////////////////////////////////////////////////////////////////////////////
-// alife_registry_wrapper.h - обертка для реестра, предусматривающая работу
-//							  без alife()
+// alife_registry_wrapper.h is a registry wrapper that includes work
+//							  without allife()
 ////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -22,10 +22,10 @@ public:
     const typename _registry_type::_data* objects_ptr(u16 id);
 
 private:
-    // id - владельца реестра
+    // id is the registry owner
     u16 holder_id;
 
-    //реестр на случай, если нет ALife (для отладки)
+    //Register in case there is no ALife (for debugging)
     //	typename _registry_type::_data	local_registry;
     typename _registry_type::OBJECT_REGISTRY local_registry;
 };

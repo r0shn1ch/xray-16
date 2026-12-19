@@ -13,16 +13,16 @@
 
 // typedef CALifeRegistryWrapper<CInfoPortionRegistry> KNOWN_INFO_REGISTRY;
 
-//реестр контактов общения с другими персонажами
+//Register of contacts with other characters
 // typedef CALifeRegistryWrapper<CKnownContactsRegistry> KNOWN_CONTACTS_REGISTRY;
 
-//реестр статей энциклопедии, о которых знает актер
+//Register of encyclopedia articles known to the actor
 // typedef CALifeRegistryWrapper<CEncyclopediaRegistry> ENCYCLOPEDIA_REGISTRY;
 
-//реестр заданий, полученных актером
+//Register of tasks received by the actor
 // typedef CALifeRegistryWrapper<CGameTaskRegistry> GAME_TASK_REGISTRY;
 
-//реестр новостей, полученных актером
+//Register of news received by the actor
 // typedef CALifeRegistryWrapper<CGameNewsRegistry> GAME_NEWS_REGISTRY;
 
 template <typename T>

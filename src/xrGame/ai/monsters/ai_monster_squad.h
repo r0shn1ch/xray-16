@@ -52,7 +52,7 @@ enum ESquadCommandType
 
 struct SSquadCommand
 {
-    ESquadCommandType type; // тип команды
+    ESquadCommandType type; // Command type
 
     const CEntity* entity;
     Fvector position;
@@ -72,10 +72,10 @@ private:
     CEntity* leader{};
     using MEMBER_GOAL_MAP = xr_map<CEntity*, SMemberGoal>;
 
-    // карта целей членов группы (обновляется со стороны объекта)
+    // Target map of group members (updated by site)
     MEMBER_GOAL_MAP m_goals;
 
-    // карта комманд членов группы (обновляется со стороны squad manager)
+    // map of team members &apos; command (updated by squad manager)
     MEMBER_COMMAND_MAP m_commands;
 
     using NODES_VECTOR = xr_vector<u32>;
@@ -124,14 +124,14 @@ public:
     u8 get_index(CEntity* m_object) const;
 
     ///////////////////////////////////////////////////////////////////////////////////////
-    //  Общие данные
+    //  General
     //////////////////////////////////////////////////////////////////////////////////////
 
     using ENTITY_VEC = xr_vector<CEntity*>;
     ENTITY_VEC m_temp_entities;
 
     ///////////////////////////////////////////////////////////////////////////////////////
-    //  Атака группой монстров
+    //  Attack by a group of monsters
     //////////////////////////////////////////////////////////////////////////////////////
 
     using ENEMY_MAP = xr_map<const CEntity*, ENTITY_VEC>;
@@ -158,7 +158,7 @@ public:
     ////////////////////////////////////////////////////////////////////////////////////////
 
     ///////////////////////////////////////////////////////////////////////////////////////
-    //  групповой idle
+    //  group idle
     //////////////////////////////////////////////////////////////////////////////////////
     ENTITY_VEC front, back, left, right;
 

@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////////
-// character_rank.h:	структура представления рангов и отношений между
-//						ними
+// character_rank.h: structure of the representation of ranks and relations between
+//						by them
 //////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -47,7 +47,7 @@ private:
     static void InitIdToIndex();
 
 public:
-    //отношение между рангами
+    //the relationship between ranks
     static CHARACTER_GOODWILL relation(int from, int to);
     CHARACTER_GOODWILL relation(int to);
 
@@ -60,7 +60,7 @@ private:
     friend GOODWILL_TABLE;
     static GOODWILL_TABLE m_relation_table;
 
-    //очки рейтинга которые прибавляются за убийство персонажа с определенным рангом
+    //Rating points that are added for the murder of a character of a certain rank.
     typedef CIni_Table<CHARACTER_RANK_VALUE, CHARACTER_RANK> RANK_KILL_TABLE;
     friend RANK_KILL_TABLE;
     static RANK_KILL_TABLE m_rank_kill_table;

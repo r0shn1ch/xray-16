@@ -172,10 +172,10 @@ GameGraph::_GRAPH_ID tGraphID) :
                 break;
             }
             case eMeetActionTypeInteract : {
-                R_ASSERT2				(l_tpALifeHumanAbstract,"Non-human objects сannot communicate with each other");
+                R_ASSERT2 (l_tpaLifeHumanAbstract, "Non-human objects cannot communicate with each other";
                 CSE_ALifeHumanAbstract	*l_tpALifeHumanAbstract2 =
 smart_cast<CSE_ALifeHumanAbstract*>(l_tpALifeSchedulable);
-                R_ASSERT2				(l_tpALifeHumanAbstract2,"Non-human objects сannot communicate with each
+                R_ASSERT2 (l_tpaLifeHumanAbstact2,"Non-human objects cannot communicate with each
 other");
 #ifdef DEBUG
                 if (psAI_Flags.test(aiALife)) {

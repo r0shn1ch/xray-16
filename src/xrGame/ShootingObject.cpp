@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////
-// ShootingObject.cpp:  интерфейс для семейства стреляющих объектов
-//						(оружие и осколочные гранаты)
+// ShootingObject.cpp: an interface for the shooting object family
+//						(weapons and shrapnel grenades)
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -38,7 +38,7 @@ void CShootingObject::Load(LPCSTR section)
     else
         m_bLightShotEnabled = true;
 
-    //время затрачиваемое на выстрел
+    //Shoot time
     fOneShotTime = pSettings->r_float(section, "rpm");
 
     //Alundaio: Two-shot burst rpm; used for Abakan/AN-94
@@ -80,57 +80,57 @@ void CShootingObject::LoadFireParams(LPCSTR section)
     shared_str s_sHitPower;
     shared_str s_sHitPowerCritical;
 
-    //базовая дисперсия оружия
+    //Basic weapons dispersion
     fireDispersionBase = deg2rad(pSettings->r_float(section, "fire_dispersion_base"));
 
-    //сила выстрела и его мощьность
-    s_sHitPower = pSettings->r_string_wb(section, "hit_power"); //читаем строку силы хита пули оружия
+    //Shooting force and strength
+    s_sHitPower = pSettings->r_string_wb(section, "hit_power"); //Read the string of force of a bullet bullet
     s_sHitPowerCritical = READ_IF_EXISTS(pSettings, r_string_wb, section, "hit_power_critical", s_sHitPower);
     fvHitPower[egdMaster] =
-        (float)atof(_GetItem(s_sHitPower.c_str(), 0, buffer)); //первый параметр - это хит для уровня игры мастер
+        (float)atof(_GetItem(s_sHitPower.c_str(), 0, buffer)); //The first parameter is the game level hit master.
     fvHitPowerCritical[egdMaster] =
-        (float)atof(_GetItem(s_sHitPowerCritical.c_str(), 0, buffer)); //первый параметр - это хит для уровня игры мастер
+        (float)atof(_GetItem(s_sHitPowerCritical.c_str(), 0, buffer)); //The first parameter is the game level hit master.
 
     fvHitPower[egdNovice] = fvHitPower[egdStalker] = fvHitPower[egdVeteran] =
-        fvHitPower[egdMaster]; //изначально параметры для других уровней сложности такие же
+        fvHitPower[egdMaster]; //Initial parameters for other levels of complexity are the same
     fvHitPowerCritical[egdNovice] = fvHitPowerCritical[egdStalker] = fvHitPowerCritical[egdVeteran] =
-        fvHitPowerCritical[egdMaster]; //изначально параметры для других уровней сложности такие же
+        fvHitPowerCritical[egdMaster]; //Initial parameters for other levels of complexity are the same
 
-    int num_game_diff_param = _GetItemCount(s_sHitPower.c_str()); //узнаём колличество параметров для хитов
-    if (num_game_diff_param > 1) //если задан второй параметр хита
+    int num_game_diff_param = _GetItemCount(s_sHitPower.c_str()); //We learn the number of parameters for hits.
+    if (num_game_diff_param > 1) //If the second parameter of the hit is given
     {
-        fvHitPower[egdVeteran] = (float)atof(_GetItem(s_sHitPower.c_str(), 1, buffer)); //то вычитываем его для уровня ветерана
+        fvHitPower[egdVeteran] = (float)atof(_GetItem(s_sHitPower.c_str(), 1, buffer)); //then we subtract it for the veteran level.
     }
-    if (num_game_diff_param > 2) //если задан третий параметр хита
+    if (num_game_diff_param > 2) //If the third parameter of the hit is given
     {
-        fvHitPower[egdStalker] = (float)atof(_GetItem(s_sHitPower.c_str(), 2, buffer)); //то вычитываем его для уровня сталкера
+        fvHitPower[egdStalker] = (float)atof(_GetItem(s_sHitPower.c_str(), 2, buffer)); //then we'll subtract it for the stalker level.
     }
-    if (num_game_diff_param > 3) //если задан четвёртый параметр хита
+    if (num_game_diff_param > 3) //If the fourth parameter of the hit is given
     {
-        fvHitPower[egdNovice] = (float)atof(_GetItem(s_sHitPower.c_str(), 3, buffer)); //то вычитываем его для уровня новичка
+        fvHitPower[egdNovice] = (float)atof(_GetItem(s_sHitPower.c_str(), 3, buffer)); //Then we'll subtract it for the rookie level.
     }
 
-    num_game_diff_param = _GetItemCount(s_sHitPowerCritical.c_str()); //узнаём колличество параметров
-    if (num_game_diff_param > 1) //если задан второй параметр хита
+    num_game_diff_param = _GetItemCount(s_sHitPowerCritical.c_str()); //We know the number of parameters.
+    if (num_game_diff_param > 1) //If the second parameter of the hit is given
     {
         fvHitPowerCritical[egdVeteran] =
-            (float)atof(_GetItem(s_sHitPowerCritical.c_str(), 1, buffer)); //то вычитываем его для уровня ветерана
+            (float)atof(_GetItem(s_sHitPowerCritical.c_str(), 1, buffer)); //then we subtract it for the veteran level.
     }
-    if (num_game_diff_param > 2) //если задан третий параметр хита
+    if (num_game_diff_param > 2) //If the third parameter of the hit is given
     {
         fvHitPowerCritical[egdStalker] =
-            (float)atof(_GetItem(s_sHitPowerCritical.c_str(), 2, buffer)); //то вычитываем его для уровня сталкера
+            (float)atof(_GetItem(s_sHitPowerCritical.c_str(), 2, buffer)); //then we'll subtract it for the stalker level.
     }
-    if (num_game_diff_param > 3) //если задан четвёртый параметр хита
+    if (num_game_diff_param > 3) //If the fourth parameter of the hit is given
     {
         fvHitPowerCritical[egdNovice] =
-            (float)atof(_GetItem(s_sHitPowerCritical.c_str(), 3, buffer)); //то вычитываем его для уровня новичка
+            (float)atof(_GetItem(s_sHitPowerCritical.c_str(), 3, buffer)); //Then we'll subtract it for the rookie level.
     }
 
     fHitImpulse = pSettings->r_float(section, "hit_impulse");
-    //максимальное расстояние полета пули
+    //maximum fly distance of bullet
     fireDistance = pSettings->r_float(section, "fire_distance");
-    //начальная скорость пули
+    //Initial velocity of bullet
     m_fStartBulletSpeed = pSettings->r_float(section, "bullet_speed");
     m_bUseAimBullet = pSettings->r_bool(section, "use_aim_bullet");
     if (m_bUseAimBullet)
@@ -281,7 +281,7 @@ void CShootingObject::LoadFlameParticles(LPCSTR section, LPCSTR prefix)
     if (pSettings->line_exist(section, full_name))
         m_sShotParticles = pSettings->r_string(section, full_name);
 
-    //текущие партиклы
+    //Current Plates
     m_sFlameParticlesCurrent = m_sFlameParticles;
     m_sSmokeParticlesCurrent = m_sSmokeParticles;
 }
@@ -315,7 +315,7 @@ void CShootingObject::OnShellDrop(const Fvector& play_pos, const Fvector& parent
     pShellParticles->Play(in_hud_mode);
 }
 
-//партиклы дыма
+//Smoke particles
 void CShootingObject::StartSmokeParticles(const Fvector& play_pos, const Fvector& parent_vel)
 {
     CParticlesObject* pSmokeParticles = NULL;
@@ -327,7 +327,7 @@ void CShootingObject::StartFlameParticles()
     if (0 == m_sFlameParticlesCurrent.size())
         return;
 
-    //если партиклы циклические
+    //if the members are cyclical
     if (m_pFlameParticles && m_pFlameParticles->IsLooped() && m_pFlameParticles->IsPlaying())
     {
         UpdateFlameParticles();
@@ -386,7 +386,7 @@ void CShootingObject::UpdateFlameParticles()
     }
 }
 
-//подсветка от выстрела
+//Gunlighting
 void CShootingObject::UpdateLight()
 {
     if (light_render && light_time > 0)
@@ -487,7 +487,7 @@ void CShootingObject::FireBullet(const Fvector& pos, const Fvector& shot_dir, fl
     m_fPredBulletTime = Device.fTimeGlobal;
 
     float l_fHitPower = 0.0f;
-    if (ParentIsActor()) //если из оружия стреляет актёр(игрок)
+    if (ParentIsActor()) //If an actor shoots from a weapon
     {
         if (GameID() == eGameIDSingle)
         {

@@ -115,16 +115,16 @@ Fvector CMovementManager::path_position(const float& velocity, const Fvector& po
 
     Fvector dest_position = position;
 
-    // Вычислить пройденную дистанцию, определить целевую позицию на маршруте,
-    //			 изменить detail().m_current_travel_point
+    // Compute the distance travelled, determine the target position on the route,
+    //			 change detail().m_surrent_travel_point
 
-    float desirable_speed = velocity; // желаемая скорость объекта
-    dist = desirable_speed * time_delta; // пройденное расстояние в соостветствие с желаемой скоростью
+    float desirable_speed = velocity; // The desired speed of the object
+    dist = desirable_speed * time_delta; // distance travelled at desired speed
 
-    // определить целевую точку
+    // identify target point
     Fvector target;
 
-    // обновить detail().m_current_travel_point в соответствие с текущей позицией
+    // Update detail().m_surrent_travel_point to current position
     while (current_travel_point < detail().path().size() - 2)
     {
         float pos_dist_to_cur_point = dest_position.distance_to(detail().path()[current_travel_point].position);
@@ -141,10 +141,10 @@ Fvector CMovementManager::path_position(const float& velocity, const Fvector& po
     }
 
     target.set(detail().path()[current_travel_point + 1].position);
-    // определить направление к целевой точке
+    // identify the direction to the target point
     dir_to_target.sub(target, dest_position);
 
-    // дистанция до целевой точки
+    // distance to target point
     dist_to_target = dir_to_target.magnitude();
 
     while (dist > dist_to_target)
@@ -205,7 +205,7 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
 
     float precision = 0.5f;
 
-    // Если нет движения по пути
+    // If there's no movement on the way
     if (!move_along_path())
     {
         m_speed = 0.f;
@@ -221,7 +221,7 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
             movement_control->GetPosition(dest_position);
         }
 
-        // проверка на хит
+        // Whit Check
         apply_collision_hit(movement_control);
         //		Msg				("[%6d][%s] no move,
         // curr_tp=%d",Device.dwFrame,*object().cName(),detail().m_current_travel_point);
@@ -236,7 +236,7 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
     if (time_delta < EPS)
         return;
 
-    float desirable_speed = old_desirable_speed(); // желаемая скорость объекта
+    float desirable_speed = old_desirable_speed(); // The desired speed of the object
     float desirable_dist = desirable_speed * time_delta;
     float dist;
 
@@ -277,13 +277,13 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
     }
     //	Msg					("[%6d][%s] curr_tp=%d",Device.dwFrame,*object().cName(),detail().m_current_travel_point);
 
-    // Физика устанавливает новую позицию
-    // получить физ. объекты в радиусе
+    // Physics Sets a New Position
+    // Get physical objects within a radius.
     m_nearest_objects.clear();
     Level().ObjectSpace.GetNearest(m_nearest_objects, dest_position,
         DISTANCE_PHISICS_ENABLE_CHARACTERS + (movement_control->IsCharacterEnabled() ? 0.5f : 0.f), &object());
 
-    // установить позицию
+    // Set Position
     VERIFY(dist >= 0.f);
     VERIFY(dist_to_target >= 0.f);
     //	VERIFY				(dist <= dist_to_target);
@@ -296,7 +296,7 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
         velocity.y = 0.8f;
     if (velocity.y < -0.9f)
         velocity.y = -0.8f;
-    velocity.normalize_safe(); //как не странно, mdir - не нормирован
+    velocity.normalize_safe(); //It's not weird. Mdir's not normal.
     velocity.mul(desirable_speed); //*1.25f
 
     if (!movement_control->PhysicsOnlyMode())
@@ -304,7 +304,7 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
 
     if (DBG_PH_MOVE_CONDITIONS(ph_dbg_draw_mask.test(phDbgNeverUseAiPhMove) ||
             !ph_dbg_draw_mask.test(phDbgAlwaysUseAiPhMove) &&) !(m_nearest_objects.empty()))
-    { //  физ. объект
+    { //  physical object
 
         if (DBG_PH_MOVE_CONDITIONS(!ph_dbg_draw_mask.test(phDbgNeverUseAiPhMove) &&) !movement_control->TryPosition(
                 dest_position))
@@ -312,7 +312,7 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
             movement_control->GetPosition(dest_position);
             movement_control->Calculate(detail().path(), desirable_speed, detail().m_current_travel_point, precision);
 
-            // проверка на хит
+            // Whit Check
             apply_collision_hit(movement_control);
         }
         else
@@ -334,24 +334,24 @@ void CMovementManager::move_along_path(CPHMovementControl* movement_control, Fve
         movement_control->b_exect_position = true;
     }
     /*
-    } else { // есть физ. объекты
+    } else { // Physics objects present
 
         movement_control->Calculate				(detail().path(), desirable_speed, detail().m_current_travel_point,
     precision);
         movement_control->GetPosition			(dest_position);
 
-        // проверка на хит
+        // Whit Check
         apply_collision_hit						(movement_control);
     }
         */
 
-    // установить скорость
+    // set speed
     float real_motion = motion.magnitude() + desirable_dist - dist;
     float real_speed = real_motion / time_delta;
 
     m_speed = 0.5f * desirable_speed + 0.5f * real_speed;
 
-    // Физика устанавливает позицию в соответствии с нулевой скоростью
+    // Physics sets position to zero speed
     if (detail().completed(dest_position, true))
     {
         if (!movement_control->PhysicsOnlyMode())

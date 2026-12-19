@@ -169,7 +169,7 @@ float CCustomOutfit::HitThroughArmor(float hit_power, s16 element, float ap, boo
             float BoneArmor = ba * GetCondition();
             if (/*!fis_zero(ba, EPS) &&*/ ap > BoneArmor)
             {
-                //пуля пробила бронь
+                //The bullet hit the armor.
                 if (!IsGameTypeSingle())
                 {
                     float hit_fraction = (ap - BoneArmor) / ap;
@@ -184,9 +184,9 @@ float CCustomOutfit::HitThroughArmor(float hit_power, s16 element, float ap, boo
             }
             else
             {
-                //пуля НЕ пробила бронь
+                //The bullet didn't break the armor.
                 NewHitPower *= m_boneProtection.m_fHitFrac;
-                add_wound = false; 	//раны нет
+                add_wound = false; 	//No wound.
             }
         }
         else
@@ -206,7 +206,7 @@ float CCustomOutfit::HitThroughArmor(float hit_power, s16 element, float ap, boo
                 NewHitPower = 0.f;
         }
 
-        //увеличить изношенность костюма
+        //Increase wear and tear costume
         Hit(hit_power, hit_type);
         break;
     }
@@ -218,7 +218,7 @@ float CCustomOutfit::HitThroughArmor(float hit_power, s16 element, float ap, boo
 
             if (ap > EPS && ap > BoneArmor)
             {
-                //пуля пробила бронь
+                //The bullet hit the armor.
                 const float d_ap = ap - BoneArmor;
                 NewHitPower *= (d_ap / ap);
 
@@ -235,9 +235,9 @@ float CCustomOutfit::HitThroughArmor(float hit_power, s16 element, float ap, boo
             }
             else
             {
-                //пуля НЕ пробила бронь
+                //The bullet didn't break the armor.
                 NewHitPower *= m_boneProtection.m_fHitFrac;
-                add_wound = false; //раны нет
+                add_wound = false; //No wound.
             }
         }
         else
@@ -256,7 +256,7 @@ float CCustomOutfit::HitThroughArmor(float hit_power, s16 element, float ap, boo
                 NewHitPower = 0.0f;
         }
 
-        //увеличить изношенность костюма
+        //Increase wear and tear costume
         Hit(NewHitPower, hit_type);
         break;
     }
@@ -274,7 +274,7 @@ float CCustomOutfit::HitThroughArmor(float hit_power, s16 element, float ap, boo
             NewHitPower -= GetHitTypeProtection(hit_type, element);
         }
 
-        //увеличить изношенность костюма
+        //Increase wear and tear costume
         Hit(hit_power, hit_type);
         break;
     }

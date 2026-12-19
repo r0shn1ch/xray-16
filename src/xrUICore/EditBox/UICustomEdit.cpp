@@ -96,7 +96,7 @@ void CUICustomEdit::SetPasswordMode(bool mode) { TextItemControl()->SetPasswordM
 
 void CUICustomEdit::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 {
-    //кто-то другой захватил клавиатуру
+    //Someone else took the keyboard.
     if (msg == WINDOW_KEYBOARD_CAPTURE_LOST && m_bInputFocus)
     {
         CaptureFocus(false);

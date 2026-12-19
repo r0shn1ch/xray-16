@@ -160,7 +160,7 @@ public:
     virtual void OnAppDeactivate();
     virtual void OnFrame();
 
-    // вызывается только когда изменяется тип игры
+    // is only called when the game type changes
     virtual void OnGameStart();
     virtual void OnGameEnd();
 

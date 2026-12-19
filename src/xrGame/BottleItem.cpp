@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // BottleItem.cpp
-// BottleItem - бутылка с напитком, которую можно разбить
+// BottleItem is a bottle of beverage that can be broken.
 ///////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -36,19 +36,19 @@ void CBottleItem::OnEvent(NET_Packet& P, u16 type)
 
 void CBottleItem::BreakToPieces()
 {
-    //играем звук
+    //We're playing sound.
     sndBreaking.play_at_pos(0, Position(), false);
 
-    //отыграть партиклы разбивания
+    //Play breakers.
     if (m_sBreakParticles.c_str())
     {
-        //показываем эффекты
+        //Showing the effects.
         CParticlesObject* pStaticPG;
         pStaticPG = CParticlesObject::Create(m_sBreakParticles.c_str(), TRUE);
         pStaticPG->play_at_pos(Position());
     }
 
-    //ликвидировать сам объект
+    //Destroy the object itself
     if (Local())
     {
         DestroyObject();

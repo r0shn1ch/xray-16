@@ -14,35 +14,35 @@ CMonsterSquad::CMonsterSquad()
 CMonsterSquad::~CMonsterSquad() {}
 void CMonsterSquad::RegisterMember(CEntity* pE)
 {
-    // Добавить цель
+    // Add Objective
     SMemberGoal G;
     m_goals.insert(std::make_pair(pE, G));
 
-    // Добавить команду
+    // Add Command
     SSquadCommand C;
     C.type = SC_NONE;
     m_commands.insert(std::make_pair(pE, C));
 
-    // установить лидера
+    // To establish a leader
     if (!leader)
         leader = pE;
 }
 
 void CMonsterSquad::RemoveMember(CEntity* pE)
 {
-    // удалить из целей
+    // Remove from objectives
     auto it_goal = m_goals.find(pE);
     if (it_goal == m_goals.end())
         return;
     m_goals.erase(it_goal);
 
-    // удалить из команд
+    // Remove from Commands
     MEMBER_COMMAND_MAP_IT it_command = m_commands.find(pE);
     if (it_command == m_commands.end())
         return;
     m_commands.erase(it_command);
 
-    // если удаляемый елемент является лидером - переназначить лидера
+    // If the removed clement is the leader - reassign the leader
     if (leader == pE)
     {
         if (m_goals.empty())
@@ -51,7 +51,7 @@ void CMonsterSquad::RemoveMember(CEntity* pE)
             leader = m_goals.begin()->first;
     }
 
-    // усли последний элемент, очистить залоченные каверы
+    // If the last element is cleared, the cover is cleared.
     if (m_goals.empty())
     {
         m_locked_covers.clear();
@@ -64,7 +64,7 @@ bool CMonsterSquad::SquadActive()
     if (!leader)
         return false;
 
-    // проверить количество живых объектов в группе
+    // Check the number of living objects in the group
     u32 alive_num = 0;
     for (auto it = m_goals.begin(); it != m_goals.end(); ++it)
         if (it->first->g_Alive())
@@ -81,7 +81,7 @@ u8 CMonsterSquad::squad_alife_count()
     if (!leader)
         return u8(0);
 
-    // проверить количество живых объектов в группе
+    // Check the number of living objects in the group
     u8 alive_num = 0;
     for (auto it = m_goals.begin(); it != m_goals.end(); ++it)
         if (it->first->g_Alive())
@@ -142,13 +142,13 @@ void CMonsterSquad::GetGoal(CEntity* pE, SMemberGoal& goal) { goal = GetGoal(pE)
 void CMonsterSquad::GetCommand(CEntity* pE, SSquadCommand& com) { com = GetCommand(pE); }
 void CMonsterSquad::UpdateSquadCommands()
 {
-    // Отменить все команды в группе
+    // Cancel all teams in the group
     for (MEMBER_COMMAND_MAP_IT it = m_commands.begin(); it != m_commands.end(); ++it)
     {
         it->second.type = SC_NONE;
     }
 
-    // Удалить все цели, объекты которых невалидны или ушли в оффлайн
+    // Remove all targets that are undecided or offline
     for (auto it_goal = m_goals.begin(); it_goal != m_goals.end(); ++it_goal)
     {
         SMemberGoal goal = it_goal->second;
@@ -164,7 +164,7 @@ void CMonsterSquad::UpdateSquadCommands()
 
 void CMonsterSquad::remove_links(IGameObject* O)
 {
-    // Удалить все цели, объекты которых невалидны или ушли в оффлайн
+    // Remove all targets that are undecided or offline
     for (auto it_goal = m_goals.begin(); it_goal != m_goals.end(); ++it_goal)
     {
         SMemberGoal goal = it_goal->second;
@@ -175,7 +175,7 @@ void CMonsterSquad::remove_links(IGameObject* O)
         }
     }
 
-    // Удалить все цели, объекты которых невалидны или ушли в оффлайн
+    // Remove all targets that are undecided or offline
     for (MEMBER_COMMAND_MAP_IT it = m_commands.begin(); it != m_commands.end(); ++it)
     {
         SSquadCommand com = it->second;

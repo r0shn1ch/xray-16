@@ -18,8 +18,8 @@ public:
 protected:
     virtual bool BlowoutState();
     virtual void UpdateSecondaryHit();
-    //для того чтобы blowout обновился один раз
-    //после того как зона перключилась в другое состояние
+    //so that blowout can be updated once
+    //after the zone was switched to another state
     bool m_bLastBlowoutUpdate;
 
 private:

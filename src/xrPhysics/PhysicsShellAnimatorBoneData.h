@@ -2,7 +2,7 @@
 
 #include "PHShell.h"
 
-class CPhysicsShellAnimatorBoneData //Содержит информацию об целевой матрице анимации
+class CPhysicsShellAnimatorBoneData //Provides information on the target animation matrix
 {
     friend class CPhysicsShellAnimator;
     dJointID m_anim_fixed_dJointID;

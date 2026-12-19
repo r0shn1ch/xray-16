@@ -38,9 +38,9 @@ void CSE_ALifeTraderAbstract::spawn_supplies()
 
     if (m_SpecificCharacter.size())
     {
-        //если в custom data объекта есть
-        //секция [dont_spawn_character_supplies]
-        //то не вызывать spawn из selected_char.SupplySpawn()
+        //If there's an object in the actual data
+        //Section [Don_spann_character_supports]
+        //then do not call spawn from selicted_char.SupplySpawn()
         bool specific_character_supply = true;
 
         if (xr_strlen(dynamic_object->m_ini_string))

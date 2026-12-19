@@ -154,7 +154,7 @@ void CStateManagerDog::execute()
         }
     }
 
-    // выполнить текущее состояние
+    // current status
     get_state_current()->execute();
 
     prev_substate = current_substate;

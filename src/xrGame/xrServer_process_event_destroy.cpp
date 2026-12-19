@@ -32,7 +32,7 @@ void xrServer::Process_event_destroy(NET_Packet& P, ClientID sender, u32 time, u
         Msg("sv destroy object %s [%d]", ent_name_safe(id_dest).c_str(), Device.dwFrame);
 #endif
 
-    CSE_Abstract* e_dest = game->get_entity_from_eid(id_dest); // кто должен быть уничтожен
+    CSE_Abstract* e_dest = game->get_entity_from_eid(id_dest); // who must be destroyed
     if (!e_dest)
     {
 #ifndef MASTER_GOLD
@@ -42,9 +42,9 @@ void xrServer::Process_event_destroy(NET_Packet& P, ClientID sender, u32 time, u
     };
 
     R_ASSERT(e_dest);
-    xrClientData* c_dest = e_dest->owner; // клиент, чей юнит
+    xrClientData* c_dest = e_dest->owner; // A client whose youth
     R_ASSERT(c_dest);
-    xrClientData* c_from = ID_to_client(sender); // клиент, кто прислал
+    xrClientData* c_from = ID_to_client(sender); // client who sent
     R_ASSERT(c_dest == c_from); // assure client ownership of event
     u16 parent_id = e_dest->ID_Parent;
 

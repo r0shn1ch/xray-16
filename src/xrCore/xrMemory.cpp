@@ -199,10 +199,10 @@ void xrMemory::mem_compact()
 #endif
 
     /*
-    Следующая команда, в целом, не нужна.
-    Современные аллокаторы достаточно грамотно и когда нужно возвращают память операционной системе.
-    Эта строчка нужна, скорее всего, в определённых ситуациях, вроде использования файлов отображаемых в память,
-    которые требуют большие свободные области памяти.
+    The next team isn't really needed.
+    Today's allocators are smart enough to return memory to the operating system.
+    This line is probably needed in certain situations, like the use of memory files,
+    Which requires a lot of free spaces of memory.
     */
     //HeapCompact(GetProcessHeap(), 0);
     if (g_pStringContainer)

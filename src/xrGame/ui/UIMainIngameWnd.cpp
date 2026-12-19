@@ -90,7 +90,7 @@ void CUIMainIngameWnd::Init()
     UIMotionIcon->SetAutoDelete(true);
     const bool attachedToMinimap = UIMotionIcon->Init();
 
-    //индикаторы
+    //Indicators
     UIZoneMap->Init(attachedToMinimap, uiXml);
 
     if (attachedToMinimap)
@@ -128,7 +128,7 @@ void CUIMainIngameWnd::Init()
     m_iPickUpItemIconY = UIPickUpItemIcon->GetWndRect().top;
     //---------------------------------------------------------
 
-    // Подсказки, которые возникают при наведении прицела на объект
+    // The clues that arise when aiming at an object
     UIStaticQuickHelp = UIHelper::CreateStatic(uiXml, "quick_info", this);
 
     uiXml.SetLocalRoot(uiXml.GetRoot());
@@ -167,7 +167,7 @@ void CUIMainIngameWnd::Init()
     if ((m_ind_boost_rad = UIHelper::CreateStatic(uiXml, "indicator_booster_rad", this, false)))
         m_ind_boost_rad->Show(false);
 
-    // Загружаем иконки
+    // Load the icons.
     /*	if ( IsGameTypeSingle() )
         {
             xml_init.InitStatic		(uiXml, "starvation_static", 0, &UIStarvationIcon);
@@ -198,11 +198,11 @@ void CUIMainIngameWnd::Init()
     const static shared_str warningStrings[7] = {"jammed", "radiation", "wounds", "starvation", "fatigue",
         "invincible", "artefact"};
 
-    // Загружаем пороговые значения для индикаторов
+    // Load the threshold values for the indicators
     EWarningIcons j = ewiWeaponJammed;
     while (j < ewiInvincible)
     {
-        // Читаем данные порогов для каждого индикатора
+        // Read the thresholds for each indicator
         shared_str cfgRecord =
             pSettings->r_string("main_ingame_indicators_thresholds", warningStrings[static_cast<int>(j) - 1].c_str());
         u32 count = _GetItemCount(cfgRecord.c_str());
@@ -453,7 +453,7 @@ void CUIMainIngameWnd::SetWarningIconColor(EWarningIcons icon, const u32 cl)
 {
     bool bMagicFlag = true;
 
-    // Задаем цвет требуемой иконки
+    // Set the color of the required icon
     switch (icon)
     {
     case ewiAll:
@@ -494,7 +494,7 @@ void CUIMainIngameWnd::SetWarningIconColor(EWarningIcons icon, const u32 cl)
 void CUIMainIngameWnd::TurnOffWarningIcon(EWarningIcons icon) { SetWarningIconColor(icon, 0x00ffffff); }
 void CUIMainIngameWnd::SetFlashIconState_(EFlashingIcons type, bool enable)
 {
-    // Включаем анимацию требуемой иконки
+    // Activate animation of the required icon.
     auto  icon = m_FlashingIcons.find(type);
     R_ASSERT2(icon != m_FlashingIcons.end(), "Flashing icon with this type not existed");
     icon->second->Show(enable);
@@ -508,14 +508,14 @@ void CUIMainIngameWnd::InitFlashingIcons(CUIXml* node)
     int staticsCount = node->GetNodesNum("", 0, flashingIconNodeName);
 
     CUIStatic* pIcon = NULL;
-    // Пробегаемся по всем нодам и инициализируем из них статики
+    // We're running through all the nodes and initializing them with the statics.
     for (int i = 0; i < staticsCount; ++i)
     {
         pIcon = xr_new<CUIStatic>(flashingIconNodeName);
         CUIXmlInit::InitStatic(*node, flashingIconNodeName, i, pIcon);
         shared_str iconType = node->ReadAttrib(flashingIconNodeName, i, "type", "none");
 
-        // Теперь запоминаем иконку и ее тип
+        // Now remember the icon and its type.
         EFlashingIcons type = efiPdaTask;
 
         if (iconType == "pda")

@@ -3,14 +3,14 @@ namespace XRay.SdkControls
     partial class TreeViewSearchPanel
     {
         /// <summary>
-        /// Обязательная переменная конструктора.
+        /// Mandatory variable designer.
         /// </summary>
         private System.ComponentModel.IContainer components = null;
 
         /// <summary>
-        /// Освободить все используемые ресурсы.
+        /// Free all resources used.
         /// </summary>
-        /// <param name="disposing">истинно, если управляемый ресурс должен быть удален; иначе ложно.</param>
+        /// <Param name="disposition"> is true if the managed resource has to be removed; otherwise false.</param>
         protected override void Dispose(bool disposing)
         {
             if (disposing && (components != null))
@@ -23,8 +23,8 @@ namespace XRay.SdkControls
         #region Код, автоматически созданный конструктором компонентов
 
         /// <summary>
-        /// Требуемый метод для поддержки конструктора — не изменяйте
-        /// содержимое этого метода с помощью редактора кода.
+        /// The method required to support the designer - Don't change
+        /// the contents of this method with the help of the code editor.
         /// </summary>
         private void InitializeComponent()
         {

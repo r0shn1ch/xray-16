@@ -242,7 +242,7 @@ void CKinematicsAnimated::LL_FadeCycle(u16 part, float falloff, u8 mask_channel 
         B.blendFalloff = falloff;
         // B.blendAccrue		= B.timeCurrent;
         if (B.stop_at_end)
-            B.stop_at_end_callback = false; // callback не должен приходить!
+            B.stop_at_end_callback = false; // Callback shouldn't come!
     }
 }
 void CKinematicsAnimated::LL_CloseCycle(u16 part, u8 mask_channel /*= (1<<0)*/)
@@ -938,13 +938,13 @@ void CKinematicsAnimated::LL_BoneMatrixBuild(CBoneInstance& bi, const Fmatrix* p
 #endif
 }
 
-// Добавить скриптовое смещение для кости --#SM+#--
+// Add script offset for bone --#SM+#-
 void CKinematicsAnimated::LL_AddTransformToBone(KinematicsABT::additional_bone_transform& offset)
 {
     inherited::LL_AddTransformToBone(offset);
 }
 
-// Обнулить скриптовое смещение для конкретной кости или всех сразу (bone_id = BI_NONE) --#SM+#--
+// Fold the script offset for a specific bone or all (bone_id = BI_NONE) --#SM+#--
 void CKinematicsAnimated::LL_ClearAdditionalTransform(u16 bone_id) { inherited::LL_ClearAdditionalTransform(bone_id); }
 
 void CKinematicsAnimated::BuildBoneMatrix(

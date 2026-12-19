@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////////
-// relation_registry.cpp:	реестр для хранения данных об отношении персонажа к
-//							другим персонажам
+// regulation_registry.cpp: character-to-person data repository
+//							to other characters
 //////////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -124,7 +124,7 @@ CHARACTER_GOODWILL RELATION_REGISTRY::GetGoodwill(u16 from, u16 to) const
             return relation.Goodwill();
         }
     }
-    //если отношение еще не задано, то возвращаем нейтральное
+    //If the relationship has not yet been set, we return neutral
     return NEUTRAL_GOODWILL;
 }
 
@@ -179,7 +179,7 @@ CHARACTER_GOODWILL RELATION_REGISTRY::GetCommunityGoodwill(
             return relation.Goodwill();
         }
     }
-    //если отношение еще не задано, то возвращаем нейтральное
+    //If the relationship has not yet been set, we return neutral
     return NEUTRAL_GOODWILL;
 }
 

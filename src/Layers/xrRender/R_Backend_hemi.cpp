@@ -33,7 +33,7 @@ void R_hemi::set_material(float x, float y, float z, float w)
         cmd_list.set_c(c_material, x, y, z, w);
 }
 
-// Обновляем значения в шейдерных константах //--#SM+#-- //SM_TODO Переместить
+// Update the values in the cinder constants //-#SM+#-- //SM_TODO Move
 void R_hemi::c_update(IRenderVisual* pVisual)
 {
     vis_object_data* _data = pVisual->getVisData().obj_data;

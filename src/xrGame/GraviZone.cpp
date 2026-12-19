@@ -114,7 +114,7 @@ void CBaseGraviZone::Affect(SZoneObjectInfo* O)
         return;
 
     //////////////////////////////////////////////////////////////////////////
-    //	затягиваем объет по направлению к центру зоны
+    //	Pull over towards the centre of the zone
 
     Fvector throw_in_dir;
     Fvector zone_center;
@@ -140,9 +140,9 @@ void CBaseGraviZone::Affect(SZoneObjectInfo* O)
     else
     {
         //////////////////////////////////////////////////////////////////////////
-        // выброс аномалии
+        // Release of anomaly
 
-        //если время выброса еще не пришло
+        //If the release time has not yet arrived
         if (m_dwBlowoutExplosionTime < (u32)m_iPreviousStateTime || m_dwBlowoutExplosionTime >= (u32)m_iStateTime)
         {
             AffectPull(GO, throw_in_dir, BlowoutRadiusPercent(GO) * Radius());
@@ -205,7 +205,7 @@ void CBaseGraviZone::PlayTeleParticles(CGameObject* pObject)
 
     shared_str particle_str = NULL;
 
-    //разные партиклы для объектов разного размера
+    //Different parts for objects of different sizes
     if (pObject->Radius() < SMALL_OBJECT_RADIUS)
     {
         if (!m_sTeleParticlesSmall)
@@ -229,7 +229,7 @@ void CBaseGraviZone::StopTeleParticles(CGameObject* pObject)
         return;
     shared_str particle_str = NULL;
 
-    //разные партиклы для объектов разного размера
+    //Different parts for objects of different sizes
     if (pObject->Radius() < SMALL_OBJECT_RADIUS)
     {
         if (!m_sTeleParticlesSmall)
@@ -243,7 +243,7 @@ void CBaseGraviZone::StopTeleParticles(CGameObject* pObject)
         particle_str = m_sTeleParticlesBig;
     }
 
-    //остановить партиклы
+    //Stop Plates
     PP->StopParticles(particle_str, BI_NONE, true);
 }
 

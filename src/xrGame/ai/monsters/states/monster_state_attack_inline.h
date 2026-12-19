@@ -84,7 +84,7 @@ void CStateMonsterAttackAbstract::execute()
         this->select_state(eStateAttack_Attack_On_Run);
     else
     {
-        // определить тип атаки
+        // Identify type of attack
         bool b_melee = false;
         if (this->prev_substate == eStateAttack_Melee)
         {
@@ -98,7 +98,7 @@ void CStateMonsterAttackAbstract::execute()
             b_melee = true;
         }
 
-        // установить целевое состояние
+        // set target status
         this->select_state(b_melee ? eStateAttack_Melee : eStateAttack_Run);
     }
 

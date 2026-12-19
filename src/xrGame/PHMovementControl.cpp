@@ -1332,7 +1332,7 @@ bool CPHMovementControl::BorderTraceCallback(collide::rq_result& result, LPVOID 
     }
     else
     {
-        //получить треугольник и узнать его материал
+        //Get a triangle and get to know its material.
         T = Level().ObjectSpace.GetStaticTris() + result.element;
         mtl_idx = T->material;
     }

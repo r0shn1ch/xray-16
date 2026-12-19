@@ -368,12 +368,12 @@ void CActor::g_SetAnimation(u32 mstate_rl)
         else
             moving_idx = STorsoWpn::eWalk;
     }
-    // анимации
+    // Animations
     MotionID M_legs;
     MotionID M_torso;
     MotionID M_head;
 
-    //если мы просто стоим на месте
+    //If we're just standing there.
     bool is_standing = false;
 
     // Legs
@@ -586,7 +586,7 @@ void CActor::g_SetAnimation(u32 mstate_rl)
             M_torso = ST->m_torso_idle;
     }
 
-    // есть анимация для всего - запустим / иначе запустим анимацию по частям
+    // There's an animation for everything-- we're gonna run it or we're going to start the animation in pieces.
     if (m_current_torso != M_torso)
     {
         if (m_bAnimTorsoPlayed)

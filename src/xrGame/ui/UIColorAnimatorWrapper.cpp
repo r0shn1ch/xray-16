@@ -3,11 +3,11 @@
 //	Created by Roman E. Marchenko, vortex@gsc-game.kiev.ua
 //	Copyright 2004. GSC Game World
 //	---------------------------------------------------------------------------
-//  Оберточка над LightAnimLibrary, в которой реализуется более удобная
-//	работа с анимацией, и прикручен апдейт времени специфичный для UI: так
-//	как UI апдейтится не на кажом кадре, то кормить функции интерполяции
-//	Device.fTimeDelta нельзя - анимация тормознутая получается. Приходится
-//	постоянно считать время между апдейтами.
+//  The LightAnimLibriary, which is more convenient
+//	Animation work, and time clips are specific to UI:
+//	How UI improves not on frame, then feed interpolation functions
+//	Device.fTimeDelta is not allowed - animation slows down.
+//	Always count the time between the amphibians.
 //=============================================================================
 
 #include "StdAfx.h"
@@ -71,17 +71,17 @@ void CUIColorAnimatorWrapper::Update()
                 // Msg("name: %s, color: %x, frame: %d", *colorAnimation->cName,currColor, currFrame);
                 currColor = color_rgba(
                     color_get_B(currColor), color_get_G(currColor), color_get_R(currColor), color_get_A(currColor));
-                // обновим время
+                // Let's update our time.
                 animationTime += Device.dwTimeContinual / 1000.0f - prevGlobalTime;
             }
             else
             {
-                // В любом случае (при любом ФПС) последним кадром должен быть последний кадр анимации
+                // In any case (in any FPS case), the last frame should be the last frame of the animation.
                 currColor = colorAnimation->CalculateBGR(
                     (colorAnimation->iFrameCount - 1) / colorAnimation->fFPS - kRev, currFrame);
                 currColor = color_rgba(
                     color_get_B(currColor), color_get_G(currColor), color_get_R(currColor), color_get_A(currColor));
-                // Индицируем конец анимации
+                // Identify the end of the animation
                 isDone = true;
             }
         }

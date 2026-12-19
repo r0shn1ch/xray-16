@@ -1,4 +1,4 @@
-// HUDCrosshair.h:  крестик прицела, отображающий текущую дисперсию
+// HUDCrosshair.h: A cross-eyed sight that shows the current dispersion
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -15,7 +15,7 @@ private:
     float min_radius_perc;
     float max_radius_perc;
 
-    //текущий радиус прицела
+    //current range of aim
     float radius;
     float target_radius;
 #ifdef DEBUG

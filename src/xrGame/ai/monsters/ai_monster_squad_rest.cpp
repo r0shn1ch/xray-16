@@ -8,7 +8,7 @@ void CMonsterSquad::ProcessIdle()
     m_temp_entities.clear();
     VERIFY(leader && !leader->getDestroy());
 
-    // Выделить элементы с общими врагами и состянием атаки
+    // Select elements with common enemies and a seat of attack
     for (auto it_goal = m_goals.begin(); it_goal != m_goals.end(); ++it_goal)
     {
         SMemberGoal goal = it_goal->second;
@@ -38,7 +38,7 @@ struct CPredicateSideSort
 
 void CMonsterSquad::Idle_AssignAction(ENTITY_VEC& members)
 {
-    // получить цель лидера
+    // Get the leader's goal
     SMemberGoal& goal = GetGoal(leader);
 
     if (goal.type == MG_WalkGraph)
@@ -213,7 +213,7 @@ void CMonsterSquad::Idle_AssignAction(ENTITY_VEC& members)
     }
     else if (goal.type == MG_Rest)
     {
-        // пересчитать положение в команде в соответствие с целью лидера
+        // Recalculate team position to the leader &apos; s goal
         for (auto it = members.begin(); it != members.end(); ++it)
         {
             if ((*it) == leader)

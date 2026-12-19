@@ -6,7 +6,7 @@
 
 class CEffectorZoomInertion : public CEffectorCam
 {
-    //коэффициент скорости "покачивания" прицела
+    //"swing" velocity coefficient of the target
     float m_fFloatSpeed;
     float m_fDispRadius;
 
@@ -20,13 +20,13 @@ class CEffectorZoomInertion : public CEffectorCam
 
     u32 m_dwTimePassed;
 
-    //параметры настройки эффектора
+    //Actor settings
     float m_fCameraMoveEpsilon;
     float m_fDispMin;
     float m_fSpeedMin;
     float m_fZoomAimingDispK;
     float m_fZoomAimingSpeedK;
-    //время через которое эффектор меняет направление движения
+    //time over which the effector changes direction
     u32 m_dwDeltaTime;
 
     CRandom m_Random;

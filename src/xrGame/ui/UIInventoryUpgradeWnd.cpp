@@ -101,7 +101,7 @@ void CUIInventoryUpgradeWnd::InitInventory(CUICellItem* cellItem, bool can_upgra
         m_item_info->InitItem(cellItem);
 
     m_inv_item = static_cast<PIItem>(cellItem ? cellItem->m_pData : nullptr);
-    // Загружаем картинку
+    // Loading the image
     if (m_item && m_inv_item)
     {
         bool is_shader = false;

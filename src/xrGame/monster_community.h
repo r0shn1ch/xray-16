@@ -1,5 +1,5 @@
 //////////////////////////////////////////////////////////////////////////
-// monster_community.h:	структура представления группировки для монстров
+// Monster_communication.h: Group representation structure for monsters
 //
 //////////////////////////////////////////////////////////////////////////
 
@@ -48,7 +48,7 @@ private:
     static void InitIdToIndex();
 
 public:
-    //отношение между группами монстров
+    //relationship between groups of monsters
     static int relation(MONSTER_COMMUNITY_INDEX from, MONSTER_COMMUNITY_INDEX to);
     int relation(MONSTER_COMMUNITY_INDEX to);
 

@@ -14,15 +14,15 @@
 #include "ai_space.h"
 #include "ai/monsters/control_direction_base.h"
 
-// каждый монстр может по-разному реализвать эту функ (e.g. кровосос с поворотом головы и т.п.)
+// Each monster can make different use of this pond (e.g. bloodsuck with a head turn, etc.)
 void CBaseMonster::LookPosition(Fvector to_point, float angular_speed)
 {
-    // по-умолчанию просто изменить movement().m_body.target.yaw
+    // Silence just change the move().m_body.barget.yaw
     Fvector d;
     d.set(to_point);
     d.sub(Position());
 
-    // установить текущий угол
+    // Set current angle
     dir().set_heading(angle_normalize(-d.getH()));
 }
 

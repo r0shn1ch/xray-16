@@ -106,8 +106,8 @@ void setup_location_types(GameGraph::TERRAIN_VECTOR& m_vertex_types, CInifile co
 
 //////////////////////////////////////////////////////////////////////////
 
-//возможное отклонение от значения репутации
-//заданого в профиле и для конкретного персонажа
+//Possible deviation from reputation
+//in profile and for a particular character
 #define REPUTATION_DELTA 10
 #define RANK_DELTA 10
 
@@ -310,16 +310,16 @@ shared_str CSE_ALifeTraderAbstract::specific_character()
     CCharacterInfo char_info;
     char_info.Load(character_profile());
 
-    //профиль задан индексом
+    //profile specified by index
     if (char_info.data()->m_CharacterId.size())
     {
         set_specific_character(char_info.data()->m_CharacterId);
         return m_SpecificCharacter;
     }
-    //профиль задан шаблоном
+    //profile specified by template
     //
-    //проверяем все информации о персонаже, запоминаем подходящие,
-    //а потом делаем случайный выбор
+    //Check all the character information, remember the right character,
+    //And then we make random choices.
     else
     {
         m_CheckedCharacters.clear();
@@ -345,7 +345,7 @@ shared_str CSE_ALifeTraderAbstract::specific_character()
             }
             if (!char_info.data()->m_Class.size() || class_found)
             {
-                //запомнить пподходящий персонаж с флажком m_bDefaultForCommunity
+                //memorize a suitable character with a flag m_bDefaultForCommunity
                 if (spec_char.data()->m_bDefaultForCommunity)
                     m_DefaultCharacters.push_back(id);
 
@@ -359,7 +359,7 @@ shared_str CSE_ALifeTraderAbstract::specific_character()
                         int* count = NULL;
                         if (ai().get_alife())
                             count = ai().alife().registry(specific_characters).object(id, true);
-                        //если индекс еще не был использован
+                        //if the index has not yet been used
                         if (NULL == count)
 #endif
                             m_CheckedCharacters.push_back(id);
@@ -389,7 +389,7 @@ void CSE_ALifeTraderAbstract::set_specific_character(shared_str new_spec_char)
     R_ASSERT(new_spec_char.size());
 
 #ifdef XRGAME_EXPORTS
-    //убрать предыдущий номер из реестра
+    //Remove the previous number from the register
     if (m_SpecificCharacter.size())
     {
         if (ai().get_alife())
@@ -401,7 +401,7 @@ void CSE_ALifeTraderAbstract::set_specific_character(shared_str new_spec_char)
 #ifdef XRGAME_EXPORTS
     if (ai().get_alife())
     {
-        //запомнить, то что мы использовали индекс
+        //Remember that we used the index.
         int a = 1;
         ai().alife().registry(specific_characters).add(m_SpecificCharacter, a, true);
     }
@@ -478,7 +478,7 @@ void CSE_ALifeTraderAbstract::set_specific_character(shared_str new_spec_char)
             m_dwMoney += ::Random.randI(max_m - min_m);
     }
 #else
-    //в редакторе специфический профиль оставляем не заполненым
+    //in the editor the specific profile is left blank
     m_SpecificCharacter = nullptr;
 #endif
 }
@@ -489,7 +489,7 @@ shared_str CSE_ALifeTraderAbstract::character_profile() { return m_sCharacterPro
 
 #ifdef XRGAME_EXPORTS
 
-//для работы с relation system
+//to work with relation system
 u16 CSE_ALifeTraderAbstract::object_id() const { return base()->ID; }
 CHARACTER_COMMUNITY_INDEX CSE_ALifeTraderAbstract::Community() const { return m_community_index; }
 LPCSTR CSE_ALifeTraderAbstract::CommunityName() const { return CHARACTER_COMMUNITY::IndexToId(m_community_index).c_str(); }

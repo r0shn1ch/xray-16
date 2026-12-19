@@ -50,8 +50,8 @@ enum EMoveCommand
     mcLookout = (mcLLookout | mcRLookout),
 };
 
-// enum для определения действия над вещью на которую наведен в текущее время прицел.
-// Используется для показа всплывающих динамических подсказок
+// enum to determine the effect of the object that is currently targeted.
+// Used to display pop-up dynamic clues
 enum EActorAction
 {
     eaaNoAction = 0,
@@ -66,7 +66,7 @@ extern EActorSleep easCanSleepResult;
 extern string32 g_quick_use_slots[4];
 
 /*
-//результат функции GoSleep у актера
+//GoSleep function results for the actor
 enum EActorSleep
 {
     easCanSleep			= 0,
@@ -76,7 +76,7 @@ enum EActorSleep
 */
 
 //---------------------------------------------
-// ввод с клавиатуры и мыши
+// Keyboard and mouse input
 struct net_input
 {
     u32 m_dwTimeStamp;
@@ -117,7 +117,7 @@ struct net_update
 };
 
 ///////////////////////////////////////////////////////
-// апдайт с данными физики
+// apdite with physics data
 struct net_update_A
 {
     u32 dwTimeStamp;
@@ -127,7 +127,7 @@ struct net_update_A
 };
 
 ///////////////////////////////////////////////////////
-// данные для интерполяции
+// Interpolation data
 struct InterpData
 {
     Fvector Pos;

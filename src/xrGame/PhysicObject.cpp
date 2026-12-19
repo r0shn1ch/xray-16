@@ -337,8 +337,8 @@ void CPhysicObject::UpdateCL()
 {
     inherited::UpdateCL();
 
-    //Если наш физический объект анимированный, то
-    //двигаем объект за анимацией
+    //If our physical object is animationd,
+    //moving the object behind the animation.
     if (m_pPhysicsShell->PPhysicsShellAnimator())
     {
         m_pPhysicsShell->AnimatorOnFrame();

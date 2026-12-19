@@ -27,10 +27,10 @@ public:
 protected:
     void InitTeamLogo();
 
-    // Установка нового режима отображения
+    // Installation of a new display mode
     //	void SetDisplayMode(bool bDual = false);
 
-    // -1 - еще не нажималась, 0 - primary (левая), 1 - secondary (правая)
+    // -1 - not yet pressed, 0 - primary (left), 1 - secondary (right)
     //	int GetPressingResult() { return 1; }
 
     //	void	SetCallbackFunc (ButtonClickCallback pFunc);

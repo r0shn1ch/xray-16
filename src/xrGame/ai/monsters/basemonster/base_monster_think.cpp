@@ -17,21 +17,21 @@ void CBaseMonster::Think()
     if (!g_Alive() || getDestroy())
         return;
 
-    // Инициализировать
+    // Initiate
     InitThink();
     anim().ScheduledInit();
 
-    // Обновить память
+    // Update Memory
     START_PROFILE("Base Monster/Think/Update Memory");
     UpdateMemory();
     STOP_PROFILE;
 
-    // Обновить сквад
+    // Update Squad
     START_PROFILE("Base Monster/Think/Update Squad");
     monster_squad().update(this);
     STOP_PROFILE;
 
-    // Запустить FSM
+    // Run FSM
     START_PROFILE("Base Monster/Think/FSM");
     update_fsm();
     STOP_PROFILE;
@@ -43,12 +43,12 @@ void CBaseMonster::update_fsm()
 {
     StateMan->update();
 
-    // завершить обработку установленных в FSM параметров
+    // complete processing of FSM settings
     post_fsm_update();
 
     TranslateActionToPathParams();
 
-    // информировать squad о своих целях
+    // inform squad of its objectives
     squad_notify();
 
 #ifdef DEBUG

@@ -35,7 +35,7 @@ struct SStateDataMoveToPoint
 //////////////////////////////////////////////////////////////////////////
 struct SStateDataMoveToPointEx : public SStateDataMoveToPoint
 {
-    u32 time_to_rebuild{ u32(-1) }; // u32(-1) - не перестраивать, 0-по-умолчанию, ...
+    u32 time_to_rebuild{ u32(-1) }; // u32(-1) - no reconstruction, no silence, ...
 };
 
 //////////////////////////////////////////////////////////////////////////

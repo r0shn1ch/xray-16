@@ -435,9 +435,9 @@ void CRender::render_forward()
     }
 }
 
-// Перед началом рендера мира --#SM+#--
+// Before the world's rendezvous --#SM+#--
 void CRender::BeforeWorldRender() {}
 
-// После рендера мира и пост-эффектов --#SM+#--
+// After the world's rendezvous and post-effects --#SM+#--
 void CRender::AfterWorldRender() {}
 } // namespace xray::render::RENDER_NAMESPACE

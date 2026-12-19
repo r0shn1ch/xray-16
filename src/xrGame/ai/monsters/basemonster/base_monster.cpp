@@ -73,7 +73,7 @@ CBaseMonster::CBaseMonster()
     EnemyMan.init_external(this);
     CorpseMan.init_external(this);
 
-    // Инициализация параметров анимации
+    // Initiating animation parameters
 
     StateMan = 0;
 
@@ -433,7 +433,7 @@ void CBaseMonster::Hit(SHit* pHDS)
     {
         float& hit_power = pHDS->power;
         float ap = pHDS->armor_piercing;
-        // пуля пробила шкуру
+        // The bullet smashed the skin.
         if (!fis_zero(m_fSkinArmor, EPS) && ap > m_fSkinArmor)
         {
             float d_hit_power = (ap - m_fSkinArmor) / ap;
@@ -443,11 +443,11 @@ void CBaseMonster::Hit(SHit* pHDS)
             hit_power *= d_hit_power;
             VERIFY(hit_power >= 0.0f);
         }
-        // пуля НЕ пробила шкуру
+        // The bullet didn't break the skin.
         else
         {
             hit_power *= m_fHitFracMonster;
-            pHDS->add_wound = false; //раны нет
+            pHDS->add_wound = false; //No wound.
         }
     }
     inherited::Hit(pHDS);
@@ -707,13 +707,13 @@ void CBaseMonster::on_kill_enemy(const CEntity* obj)
 {
     const CEntityAlive* entity = smart_cast<const CEntityAlive*>(obj);
 
-    // добавить в список трупов
+    // Add to the list of bodies
     CorpseMemory.add_corpse(entity);
 
-    // удалить всю информацию о хитах
+    // Delete All Hit Information
     HitMemory.remove_hit_info(entity);
 
-    // удалить всю информацию о звуках
+    // Delete all sound information
     SoundMemory.clear();
 }
 
@@ -787,7 +787,7 @@ CParticlesObject* CBaseMonster::PlayParticles(
 {
     CParticlesObject* ps = CParticlesObject::Create(name.c_str(), auto_remove);
 
-    // вычислить позицию и направленность партикла
+    // compute the position and orientation of the particle
     Fmatrix matrix;
 
     matrix.identity();

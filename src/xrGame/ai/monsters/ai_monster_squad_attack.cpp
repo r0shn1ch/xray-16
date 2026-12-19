@@ -10,7 +10,7 @@ void CMonsterSquad::ProcessAttack()
     m_enemy_map.clear();
     m_temp_entities.clear();
 
-    // Выделить элементы с общими врагами и состянием атаки
+    // Select elements with common enemies and a seat of attack
     for (auto it_goal = m_goals.begin(); it_goal != m_goals.end(); ++it_goal)
     {
         //		CEntity *member = it_goal->first;
@@ -33,7 +33,7 @@ void CMonsterSquad::ProcessAttack()
         }
     }
 
-    // Пройти по всем группам и назначить углы всем елементам в группе
+    // Go to all groups and set corners for all the groups
     for (auto it_enemy = m_enemy_map.begin(); it_enemy != m_enemy_map.end(); ++it_enemy)
     {
         ENTITY_VEC* monsters = &(*it_enemy).second;
@@ -74,7 +74,7 @@ void CMonsterSquad::set_rat_squad_index(const CEntity* m_enemy)
     m_enemy_maps.clear();
     m_entities.clear();
 
-    // Выделить элементы с общей целью
+    // Select elements with a common purpose
 
     for (auto it_goal = m_goals.begin(); it_goal != m_goals.end(); ++it_goal)
     {
@@ -120,7 +120,7 @@ void CMonsterSquad::set_squad_index(const CEntity* m_enemy)
     m_enemy_maps.clear();
     m_entities.clear();
 
-    // Выделить элементы с общей целью
+    // Select elements with a common purpose
 
     for (auto it_goal = m_goals.begin(); it_goal != m_goals.end(); ++it_goal)
     {
@@ -167,14 +167,14 @@ void CMonsterSquad::Attack_AssignTargetDir(ENTITY_VEC& members, const CEntity* e
 
     lines.clear();
 
-    // сортировать по убыванию расстояния от npc до врага
+    // Triangulate distance from npc to enemy by passing
     std::sort(members.begin(), members.end(), sort_predicate(enemy));
     if (members.empty())
         return;
 
     float delta_yaw = PI_MUL_2 / members.size();
 
-    // обработать ближний элемент
+    // Treatment of the adjacent element
     first.pE = members.back();
     first.p_from = first.pE->Position();
     first.yaw = 0;
@@ -182,7 +182,7 @@ void CMonsterSquad::Attack_AssignTargetDir(ENTITY_VEC& members, const CEntity* e
 
     lines.push_back(first);
 
-    // обработать дальний элемент
+    // Treatment of the long-range element
     if (!members.empty())
     {
         last.pE = members[0];
@@ -197,7 +197,7 @@ void CMonsterSquad::Attack_AssignTargetDir(ENTITY_VEC& members, const CEntity* e
     float next_right_yaw = delta_yaw;
     float next_left_yaw = delta_yaw;
 
-    // проходим с конца members в начало (начиная с наименьшего расстояния)
+    // Going from the end of the members to the beginning (beginning from the smallest distance)
     while (!members.empty())
     {
         CEntity* pCur;
@@ -209,7 +209,7 @@ void CMonsterSquad::Attack_AssignTargetDir(ENTITY_VEC& members, const CEntity* e
         cur_line.p_from = pCur->Position();
         cur_line.pE = pCur;
 
-        // определить cur_line.yaw
+        // define cur_line.yaw
 
         float h1, p1, h2, p2;
         Fvector dir;
@@ -249,7 +249,7 @@ void CMonsterSquad::Attack_AssignTargetDir(ENTITY_VEC& members, const CEntity* e
         lines.push_back(cur_line);
     }
 
-    // Пройти по всем линиям и заполнить таргеты у npc
+    // Go through all lines and fill out the npc plates
     float first_h, first_p;
     Fvector d;
     d.sub(target_pos, first.p_from);

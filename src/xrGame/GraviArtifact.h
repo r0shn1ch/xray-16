@@ -1,7 +1,7 @@
 ///////////////////////////////////////////////////////////////
 // GraviArtifact.h
-// GraviArtefact - гравитационный артефакт, прыгает на месте
-// и парит над землей
+// GraviArtefact is a gravitational artifact, jumps in place
+// And it is floating over the earth,
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -20,7 +20,7 @@ public:
 
 protected:
     virtual void UpdateCLChild();
-    //параметры артефакта
+    //Artifact parameters
     float m_fJumpHeight;
     float m_fEnergy;
 };

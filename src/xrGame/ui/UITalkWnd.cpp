@@ -54,14 +54,14 @@ void CUITalkWnd::InitTalkDialog()
     m_pOurDialogManager = smart_cast<CPhraseDialogManager*>(m_pOurInvOwner);
     m_pOthersDialogManager = smart_cast<CPhraseDialogManager*>(m_pOthersInvOwner);
 
-    //имена собеседников
+    //Name of interviewees
     UITalkDialogWnd->UICharacterInfoLeft.InitCharacter(m_pOurInvOwner->object_id());
     UITalkDialogWnd->UICharacterInfoRight.InitCharacter(m_pOthersInvOwner->object_id());
 
     UITalkDialogWnd->SetOurName(m_pOurInvOwner->Name());
     UITalkDialogWnd->SetOthersName(m_pOthersInvOwner->Name());
 
-    //очистить лог сообщений
+    //Clear message log
     UITalkDialogWnd->ClearAll();
 
     InitOthersStartDialog();
@@ -82,11 +82,11 @@ void CUITalkWnd::InitOthersStartDialog()
         m_pCurrentDialog = m_pOthersDialogManager->AvailableDialogs().front();
         m_pOthersDialogManager->InitDialog(m_pOurDialogManager, m_pCurrentDialog);
 
-        //сказать фразу
+        //say phrase
         AddAnswer(m_pCurrentDialog->GetPhraseText("0"), m_pOthersInvOwner->Name());
         m_pOthersDialogManager->SayPhrase(m_pCurrentDialog, "0");
 
-        //если диалог завершился, перейти в режим выбора темы
+        //If the dialogue is over, move to a theme selection mode.
         if (!m_pCurrentDialog || m_pCurrentDialog->IsFinished())
             ToTopicMode();
     }
@@ -97,8 +97,8 @@ void CUITalkWnd::UpdateQuestions()
 {
     UITalkDialogWnd->ClearQuestions();
 
-    //если нет активного диалога, то
-    //режима выбора темы
+    //If there is no active dialogue,
+    //the selection of the topic
     if (!m_pCurrentDialog)
     {
         m_pOurDialogManager->UpdateAvailableDialogs(m_pOthersDialogManager);
@@ -114,15 +114,15 @@ void CUITalkWnd::UpdateQuestions()
     {
         if (m_pCurrentDialog->IsWeSpeaking(m_pOurDialogManager))
         {
-            //если в списке допустимых фраз только одна фраза пустышка, то просто
-            //сказать (игрок сам не производит никаких действий)
+            //If there's only one empty phrase on the list of permissible phrases, it's just
+            //Say (plays no action on its own)
             if (!m_pCurrentDialog->PhraseList().empty() && m_pCurrentDialog->allIsDummy())
             {
                 CPhrase* phrase = m_pCurrentDialog->PhraseList()[Random.randI(m_pCurrentDialog->PhraseList().size())];
                 SayPhrase(phrase->GetID());
             };
 
-            //выбор доступных фраз из активного диалога
+            //Select accessible phrases from active dialogue
             if (m_pCurrentDialog && !m_pCurrentDialog->allIsDummy())
             {
                 int number = 0;
@@ -188,7 +188,7 @@ void UpdateCameraDirection(CGameObject* pTo)
 
 void CUITalkWnd::Update()
 {
-    //остановить разговор, если нужно
+    //Stop talking if you need to.
     if (g_actor && m_pActor && !m_pActor->IsTalking())
     {
         StopTalk();
@@ -262,7 +262,7 @@ void CUITalkWnd::AskQuestion()
         return; // quick dblclick:(
     shared_str phrase_id;
 
-    //игрок выбрал тему разговора
+    //The player chose the topic of the conversation.
     if (TopicMode())
     {
         if ((UITalkDialogWnd->m_ClickedQuestionID == "") ||
@@ -292,7 +292,7 @@ void CUITalkWnd::SayPhrase(const shared_str& phrase_id)
 {
     AddAnswer(m_pCurrentDialog->GetPhraseText(phrase_id), m_pOurInvOwner->Name());
     m_pOurDialogManager->SayPhrase(m_pCurrentDialog, phrase_id);
-    //если диалог завершился, перейти в режим выбора темы
+    //If the dialogue is over, move to a theme selection mode.
     if (m_pCurrentDialog->IsFinished())
         ToTopicMode();
 }
@@ -307,7 +307,7 @@ void CUITalkWnd::AddQuestion(const shared_str& text, const shared_str& value, in
 
 void CUITalkWnd::AddAnswer(const shared_str& text, LPCSTR SpeakerName)
 {
-    //для пустой фразы вообще ничего не выводим
+    //For an empty phrase, nothing comes out.
     if (text.size() == 0)
     {
         return;

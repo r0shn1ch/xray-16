@@ -833,10 +833,10 @@ void CUIGameCTA::LoadTeamDefaultPresetItems(const shared_str& caSection)
 
     string256 ItemName;
     string4096 DefItems;
-    // Читаем данные этого поля
+    // Read this field
     xr_strcpy(DefItems, pSettings->r_string(caSection, "default_items"));
     u32 count = _GetItemCount(DefItems);
-    // теперь для каждое имя оружия, разделенные запятыми, заносим в массив
+    // Now, for every weapon name divided by decimals, we put it in the array.
     for (u32 i = 0; i < count; ++i)
     {
         _GetItem(DefItems, i, ItemName);

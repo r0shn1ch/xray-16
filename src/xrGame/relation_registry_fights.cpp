@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////////
-// relation_registry_fights.cpp:	реестр для хранения данных об отношении персонажа к
-//									другим персонажам
+// regulation_registry_fights.cpp: character-to-person data repository
+//									to other characters
 //////////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"
@@ -65,7 +65,7 @@ RELATION_REGISTRY::FIGHT_DATA* RELATION_REGISTRY::FindFight(u16 object_id, bool 
 
 bool fight_time_pred(RELATION_REGISTRY::FIGHT_DATA& fight_data)
 {
-    //(c) время которое про драку помнит реестр (иначе считать неактуальным)
+    //(c) The time that the fight remembers the register (otherwise consider irrelevant)
     static u32 fight_remember_time = u32(1000.f * pSettings->r_float(ACTIONS_POINTS_SECT, "fight_remember_time"));
 
     u32 time_delta = Device.dwTimeGlobal - fight_data.time;

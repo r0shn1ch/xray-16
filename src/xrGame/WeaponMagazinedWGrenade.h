@@ -47,7 +47,7 @@ public:
 
     virtual void UpdateSounds();
 
-    //переключение в режим подствольника
+    //Switch to backbar mode
     virtual bool SwitchMode();
     bool CanSwitchToGL();
     void PerformSwitchGL();
@@ -58,7 +58,7 @@ public:
     virtual bool IsNecessaryItem(const shared_str& item_sect);
     virtual float Weight() const;
 
-    //виртуальные функции для проигрывания анимации HUD
+    //Virtual HUD Animation Functions
     virtual void PlayAnimShow();
     virtual void PlayAnimHide();
     virtual void PlayAnimReload();
@@ -74,8 +74,8 @@ private:
     int GetAmmoCount2(u8 ammo2_type) const;
 
 public:
-    //дополнительные параметры патронов
-    //для подствольника
+    //Additional parameters of the cartridges
+    //for the underbarrel
     //-	CWeaponAmmo*			m_pAmmo2;
     xr_vector<shared_str> m_ammoTypes2;
     u8 m_ammoType2;

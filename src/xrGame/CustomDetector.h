@@ -19,12 +19,12 @@ struct ITEM_TYPE
     float radius{ type_max<float> };
 };
 
-//описание зоны, обнаруженной детектором
+//Description of the area detected by the detector
 struct ITEM_INFO
 {
     ITEM_TYPE* curr_ref{};
     float snd_time{};
-    //текущая частота работы датчика
+    //Current sensor frequency
     float cur_period{};
     // particle for night-vision mode
     CParticlesObject* pParticle{};
@@ -176,7 +176,7 @@ public:
         if (item_type.detect_snds.sounds.empty())
             return;
 
-        //определить текущую частоту срабатывания сигнала
+        //determine the current signal response rate
         item_info.cur_period = item_type.freq.x + (item_type.freq.y - item_type.freq.x) * (relative_signal_power * relative_signal_power);
 
         if (item_info.snd_time > item_info.cur_period)

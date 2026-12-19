@@ -85,7 +85,7 @@ ICF static bool info_trace_callback(collide::rq_result& result, LPVOID params)
     }
     else
     {
-        //получить треугольник и узнать его материал
+        //Get a triangle and get to know its material.
         CDB::TRI* T = Level().ObjectSpace.GetStaticTris() + result.element;
         if (GMLib.GetMaterialByIdx(T->material)->Flags.is(SGameMtl::flPassable))
             return TRUE;
@@ -124,7 +124,7 @@ void CActor::PickupModeUpdate()
     if (!IsGameTypeSingle())
         return;
 
-    //подбирание объекта
+    //site selection
     if (m_pObjectWeLookingAt && m_pObjectWeLookingAt->cast_inventory_item() &&
         m_pObjectWeLookingAt->cast_inventory_item()->Useful() && m_pUsableObject &&
         m_pUsableObject->nonscript_usable() && !Level().m_feel_deny.is_object_denied(m_pObjectWeLookingAt))
@@ -233,7 +233,7 @@ void CActor::PickupModeUpdate_COD()
         if (pUsableObject && (!m_pUsableObject))
             pUsableObject->use(this);
 
-        //подбирание объекта
+        //site selection
         Game().SendPickUpEvent(ID(), pNearestItem->object().ID());
 
         if (!psActorFlags.test(AF_MULTI_ITEM_PICKUP))

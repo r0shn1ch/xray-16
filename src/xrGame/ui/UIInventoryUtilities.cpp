@@ -107,8 +107,8 @@ bool InventoryUtilities::FreeRoom_inBelt(TIItemContainer& item_list, PIItem _ite
     {
         PIItem pItem = *it;
         Ivector2 iWH = pItem->GetInvGridRect().rb;
-        //проверить можно ли разместить элемент,
-        //проверяем последовательно каждую клеточку
+        //check if the element can be placed
+        //Check each cell in sequence.
         found_place = false;
 
         for (i = 0; (i < height - iWH.y + 1) && !found_place; ++i)
@@ -135,7 +135,7 @@ bool InventoryUtilities::FreeRoom_inBelt(TIItemContainer& item_list, PIItem _ite
             }
         }
 
-        //разместить элемент на найденном месте
+        //Place the element at the location found
         if (found_place)
         {
             for (k = 0; k < iWH.y; ++k)
@@ -151,7 +151,7 @@ bool InventoryUtilities::FreeRoom_inBelt(TIItemContainer& item_list, PIItem _ite
     // remove
     item_list.erase(std::remove(item_list.begin(), item_list.end(), _item), item_list.end());
 
-    //для какого-то элемента места не нашлось
+    //There's no place for any element.
     if (!found_place)
         return false;
 
@@ -523,8 +523,8 @@ LPCSTR InventoryUtilities::GetGoodwillAsText(CHARACTER_GOODWILL goodwill)
 }
 
 //////////////////////////////////////////////////////////////////////////
-// специальная функция для передачи info_portions при нажатии кнопок UI
-// (для tutorial)
+// A special function to transfer info_portions when pressing UI buttons
+// (for tutorial)
 void InventoryUtilities::SendInfoToActor(LPCSTR info_id)
 {
     if (GameID() != eGameIDSingle)

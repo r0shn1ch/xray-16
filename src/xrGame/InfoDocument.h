@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // InfoDocument.h
-// InfoDocument - документ, содержащий сюжетную информацию
+// InfoDocument - a document containing the narrative information
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -26,6 +26,6 @@ public:
     virtual void OnH_B_Independent(bool just_before_destroy);
 
 protected:
-    //индекс информации, содержащейся в документе
+    //index of the information contained in the document
     shared_str m_Info;
 };

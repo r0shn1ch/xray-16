@@ -1,5 +1,5 @@
 //////////////////////////////////////////////////////////////////////
-// inventory_owner_info.h:	для работы с сюжетной информацией
+// Inventory_owner_info.h: to work with plot information
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -28,9 +28,9 @@ void CInventoryOwner::OnEvent(NET_Packet& P, u16 type)
         shared_str info_id;
         u8 add_info;
 
-        P.r_u16(id); //отправитель
-        P.r_stringZ(info_id); //номер полученной информации
-        P.r_u8(add_info); //добавление или убирание информации
+        P.r_u16(id); //sender
+        P.r_stringZ(info_id); //Number of information received
+        P.r_u8(add_info); //Adding or removing information
 
         if (add_info)
             OnReceiveInfo(info_id);
@@ -44,7 +44,7 @@ void CInventoryOwner::OnEvent(NET_Packet& P, u16 type)
 bool CInventoryOwner::OnReceiveInfo(shared_str info_id) const
 {
     VERIFY(info_id.size());
-    //добавить запись в реестр
+    //Add a entry to the register
     KNOWN_INFO_VECTOR& known_info = m_known_info_registry->registry().objects();
     auto it = std::find_if(known_info.begin(), known_info.end(), CFindByIDPred(info_id));
     if (known_info.end() == it)
@@ -57,7 +57,7 @@ bool CInventoryOwner::OnReceiveInfo(shared_str info_id) const
         Msg("[%s] Received Info [%s]", Name(), info_id.c_str());
 #endif
 
-    //Запустить скриптовый callback
+    //Run script callback
     const CGameObject* pThisGameObject = smart_cast<const CGameObject*>(this);
     VERIFY(pThisGameObject);
 
@@ -67,10 +67,10 @@ bool CInventoryOwner::OnReceiveInfo(shared_str info_id) const
     CInfoPortion info_portion;
     info_portion.Load(info_id);
 
-    //запустить скриптовые функции
+    //start script functions
     info_portion.RunScriptActions(pThisGameObject);
 
-    //выкинуть те info portions которые стали неактуальными
+    //Throw out those infoportions that have become irrelevant
     for (const shared_str& name : info_portion.DisableInfos())
         TransferInfo(name, false);
 
@@ -95,7 +95,7 @@ void CInventoryOwner::DumpInfo() const
 void CInventoryOwner::OnDisableInfo(shared_str info_id) const
 {
     VERIFY(info_id.size());
-//удалить запись из реестра
+//Delete the entry from the register
 
 #ifdef DEBUG
     if (psAI_Flags.test(aiInfoPortion))
@@ -116,12 +116,12 @@ void CInventoryOwner::TransferInfo(shared_str info_id, bool add_info) const
     const IGameObject* pThisObject = smart_cast<const IGameObject*>(this);
     VERIFY(pThisObject);
 
-    //отправляем от нашему PDA пакет информации с номером
+    //Sending a package of information from our PDA with a number.
     NET_Packet P;
     CGameObject::u_EventGen(P, GE_INFO_TRANSFER, pThisObject->ID());
-    P.w_u16(pThisObject->ID()); //отправитель
-    P.w_stringZ(info_id); //сообщение
-    P.w_u8(add_info ? 1 : 0); //добавить/удалить информацию
+    P.w_u16(pThisObject->ID()); //sender
+    P.w_stringZ(info_id); //communication
+    P.w_u8(add_info ? 1 : 0); //Add/delete information
     CGameObject::u_EventSend(P);
 
     CInfoPortion info_portion;

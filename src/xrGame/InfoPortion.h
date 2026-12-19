@@ -10,30 +10,30 @@
 
 struct SInfoPortionData : CSharedResource
 {
-    //массив с именами диалогов, которые могут быть инициированы
-    //из этого InfoPortion
+    //A set of names of dialogues that can be initiated
+    //from this InfoPortion
     DIALOG_ID_VECTOR m_DialogNames;
 
-    //список статей в энциклопедии, которые становятся известными
+    //List of articles in the encyclopedia that become known
     ARTICLE_ID_VECTOR m_Articles;
-    //список статей в энциклопедии, которые становятся неизвестными (на тот случай если
-    //нужно заменить одну статью другой)
+    //List of articles in the encyclopedia that become unknown (in the event of
+    //One article should be replaced with another)
     ARTICLE_ID_VECTOR m_ArticlesDisable;
 
-    //присоединенные задания
+    //Acceded tasks
     TASK_ID_VECTOR m_GameTasks;
 
-    //скриптовые действия, которые активируется после того как
-    //информацию получает персонаж
+    //script actions that are activated after
+    //The character gets the information.
     CDialogScriptHelper m_InfoScriptHelper;
 
-    //массив с индексами тех порций информации, которые
-    //исчезнут, после получения этой info_portion
+    //A range with indices of those portions of information that
+    //Disappeared after receiving this info_portion
     using INFO_ID_VECTOR = xr_vector<shared_str>;
     INFO_ID_VECTOR m_DisableInfo;
 };
 
-//квант  - порция информации
+//Quantum - a portion of information
 class CInfoPortion final : public CSharedClass<SInfoPortionData, shared_str, false>,
                      public CXML_IdToIndex<CInfoPortion>
 {
@@ -44,9 +44,9 @@ private:
     friend id_to_index;
 
 public:
-    //инициализация info данными
-    //если info с таким id раньше не использовался
-    //он будет загружен из файла
+    //Injection of Info Data
+    //if info with such id has not previously been used
+    //It will be loaded from the file.
     void Load(const shared_str& info_id)
     {
         m_InfoId = info_id;
@@ -64,7 +64,7 @@ public:
         info_data()->m_InfoScriptHelper.Action(pOwner, nullptr, nullptr);
     }
 
-    //текстовое представление информации
+    //textual presentation of information
     shared_str GetText() const;
 
 protected:

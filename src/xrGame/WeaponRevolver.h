@@ -18,7 +18,7 @@ public:
     void net_Destroy() override;
     void OnH_B_Chield() override;
 
-    //анимации
+    //Animations
     void PlayAnimShow() override;
     void PlayAnimIdle() override;
     void PlayAnimIdleMoving() override;

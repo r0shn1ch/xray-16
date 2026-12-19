@@ -1,6 +1,6 @@
 //////////////////////////////////////////////////////////////////////////
-// character_reputation.h:		структура представления репутаций и
-//								отношений между ними
+// character_reputation.h: structure of presentation of reputations and
+//								relations between them
 //////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -45,7 +45,7 @@ private:
     static void InitIdToIndex();
 
 public:
-    //отношение между репутациями
+    //the relationship between reputations
     static CHARACTER_GOODWILL relation(int from, int to);
     CHARACTER_GOODWILL relation(int to);
 

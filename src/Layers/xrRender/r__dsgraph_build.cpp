@@ -202,8 +202,8 @@ void R_dsgraph_structure::insert_static(dxRender_Visual* pVisual)
     // strict-sorting selection
     if (sh->flags.bStrictB2F)
     {
-        // TODO: Выяснить, почему в единственном месте параметр ssa не используется
-        // Визуально различий не замечено
+        // TODO: Find out why ssa is not used in the only location
+        // No visual differences observed
         mapSorted.insert_anyway(distSQ, _MatrixItemS({ /*0*/SSA, nullptr, pVisual, Fidentity, sh }));
         return;
     }
@@ -288,7 +288,7 @@ void R_dsgraph_structure::add_leafs_dynamic(IRenderable* root, dxRender_Visual* 
         FHierrarhyVisual* pV = (FHierrarhyVisual*)pVisual;
         for (auto& i : pV->children)
         {
-            //i->vis.obj_data = pV->getVisData().obj_data; // Наследники используют шейдерные данные от родительского визуала
+            //i->vis.obj_data = pV->getVisData().obj_data; // (i->vis.obj_data = pV->getVisData().obj_data; / / The heirs use chader data from the parent's visual
                                                          // [use shader data from parent model, rather than it childrens]
 
             add_leafs_dynamic(root, i, xform);
@@ -323,7 +323,7 @@ void R_dsgraph_structure::add_leafs_dynamic(IRenderable* root, dxRender_Visual* 
             }
             for (auto& i : pV->children)
             {
-                //i->vis.obj_data = pV->getVisData().obj_data; // Наследники используют шейдерные данные от родительского визуала
+                //i->vis.obj_data = pV->getVisData().obj_data; // (i->vis.obj_data = pV->getVisData().obj_data; / / The heirs use chader data from the parent's visual
                                                              // [use shader data from parent model, rather than it childrens]
                 add_leafs_dynamic(root, i, xform);
             }
@@ -354,7 +354,7 @@ void R_dsgraph_structure::add_leafs_static(dxRender_Visual* pVisual)
     {
     case MT_PARTICLE_GROUP:
     {
-        // Xottab_DUTY: for dynamic objects we need matrixб
+        // Xottab_DUTY: for dynamic features we need matrixb
         // which is nullptr, when we use add_leafs_Static
         Log("Dynamic particles added via static procedure. Please, contact Xottab_DUTY and tell him about the issue.");
         NODEFAULT;
@@ -379,7 +379,7 @@ void R_dsgraph_structure::add_leafs_static(dxRender_Visual* pVisual)
         FHierrarhyVisual* pV = (FHierrarhyVisual*)pVisual;
         for (auto& i : pV->children)
         {
-            //i->vis.obj_data = pV->getVisData().obj_data; // Наследники используют шейдерные данные от родительского визуала
+            //i->vis.obj_data = pV->getVisData().obj_data; // (i->vis.obj_data = pV->getVisData().obj_data; / / The heirs use chader data from the parent's visual
                                                          // [use shader data from parent model, rather than it childrens]
             add_leafs_static(i);
         }
@@ -393,7 +393,7 @@ void R_dsgraph_structure::add_leafs_static(dxRender_Visual* pVisual)
         pV->CalculateBones(TRUE);
         for (auto& i : pV->children)
         {
-            //i->vis.obj_data = pV->getVisData().obj_data; // Наследники используют шейдерные данные от родительского визуала
+            //i->vis.obj_data = pV->getVisData().obj_data; // (i->vis.obj_data = pV->getVisData().obj_data; / / The heirs use chader data from the parent's visual
                                                          // [use shader data from parent model, rather than it childrens]
             add_leafs_static(i);
         }
@@ -420,7 +420,7 @@ void R_dsgraph_structure::add_leafs_static(dxRender_Visual* pVisual)
             // Add all children, doesn't perform any tests
             for (auto& i : pV->children)
             {
-                //i->vis.obj_data = pV->getVisData().obj_data; // Наследники используют шейдерные данные от родительского визуала
+                //i->vis.obj_data = pV->getVisData().obj_data; // (i->vis.obj_data = pV->getVisData().obj_data; / / The heirs use chader data from the parent's visual
                                                              // [use shader data from parent model, rather than it childrens]
                 add_leafs_static(i);
             }

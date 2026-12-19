@@ -16,7 +16,7 @@ class CControlAnimationBase : public CControl_ComBase
     typedef CControl_ComBase inherited;
 
 protected:
-    // информация о текущей анимации
+    // Information on current animation
     SCurrentAnimationInfo m_cur_anim;
 
     // -------------------------------------------------------------------------------------
@@ -26,7 +26,7 @@ protected:
         xr_vector<SEQ_VECTOR> chain;
 
         bool active;
-        bool enable_braking; // не использовать при торможении
+        bool enable_braking; // not to be used for braking
 
         EAccelType type;
 
@@ -36,7 +36,7 @@ protected:
 
     xr_vector<SAnimItem*> m_anim_storage;
 
-    // анимации подмены
+    // Substitution animations
     xr_vector<SReplacedAnim> m_tReplacedAnims;
 
 public:
@@ -50,7 +50,7 @@ protected:
     u32 m_override_animation_index; // used if != -1
 
     // -------------------------------------------------------------------------
-    u32 spec_params; // дополнительные параметры
+    u32 spec_params; // Additional Options
     TTime fx_time_last_play;
     float m_prev_character_velocity;
 
@@ -58,9 +58,9 @@ protected:
     bool braking_mode;
     // ---------------------------------------------------------------------------------------
 
-    xr_map<EAction, SMotionItem> m_tMotions; // карта соответсвий EAction к SMotionItem
-    xr_vector<STransition> m_tTransitions; // вектор переходов из одной анимации в другую
-    xr_vector<SAAParam> m_attack_anims; // работа с анимациями атаки
+    xr_map<EAction, SMotionItem> m_tMotions; // map of the corresponding EAction to SMotionItem
+    xr_vector<STransition> m_tTransitions; // vector of transitions from one animation to another
+    xr_vector<SAAParam> m_attack_anims; // Animating an attack
 
 protected:
     void init_anim_storage();
@@ -79,7 +79,7 @@ public:
 
     void ScheduledInit();
 
-    // создание карты анимаций (выполнять на Monster::Load)
+    // Create an animation map (implemented on Monster::Lod)
     ICF bool AddAnim(const EMotionAnim ma, cpcstr tn, const int s_id, SVelocityParam* vel, const EPState p_s, const bool required = true)
     {
         return AddAnim(ma, tn, s_id, vel, p_s, {}, required);
@@ -89,7 +89,7 @@ public:
 
     // -------------------------------------
 
-    // добавить анимацию перехода (A - Animation, S - Position)
+    // Add an animation (A - Animation, S - Position)
     void AddTransition(EMotionAnim from, EMotionAnim to, EMotionAnim trans, bool chain, bool skip_aggressive = false);
     void AddTransition(EMotionAnim from, EPState to, EMotionAnim trans, bool chain, bool skip_aggressive = false);
     void AddTransition(EPState from, EMotionAnim to, EMotionAnim trans, bool chain, bool skip_aggressive = false);
@@ -111,7 +111,7 @@ public:
     void SetCurAnim(EMotionAnim a);
 
     EMotionAnim GetCurAnim() const { return cur_anim_info().get_motion(); }
-    // работа с анимациями атак
+    // Animating attacks
     void AA_reload(LPCSTR section);
     SAAParam& AA_GetParams(LPCSTR anim_name);
     SAAParam& AA_GetParams(MotionID motion, float time_perc);
@@ -124,11 +124,11 @@ public:
 protected:
     void UpdateAnimCount();
 
-    // работа с анимациями атак
+    // Animating attacks
     void AA_Clear();
     void AA_SwitchAnimation(EMotionAnim a, u32 i3);
 
-    // дополнительные функции
+    // Additional functions
     EPState GetState(EMotionAnim a);
     void CheckReplacedAnim();
 

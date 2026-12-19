@@ -675,11 +675,11 @@ void game_sv_mp::SetSkin(CSE_Abstract* E, u16 Team, u16 ID)
     //-------------------------------------------
     string256 SkinName;
     xr_strcpy(SkinName, pSettings->r_string("mp_skins_path", "skin_path"));
-    //загружены ли скины для этой комманды
+    //Are the skins loaded for this team?
 
     if (!TeamList.empty() && TeamList.size() > Team && !TeamList[Team].aSkins.empty())
     {
-        //загружено ли достаточно скинов для этой комманды
+        //Do you have enough skins loaded for this command?
         if (TeamList[Team].aSkins.size() > ID)
         {
             xr_strcat(SkinName, TeamList[Team].aSkins[ID].c_str());

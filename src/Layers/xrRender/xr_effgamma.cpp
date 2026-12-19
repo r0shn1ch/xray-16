@@ -66,7 +66,7 @@ void CGammaControl::Update() const
         IDXGIOutput* pOutput{};
 
         HRESULT hr = HW.m_pSwapChain->GetContainingOutput(&pOutput);
-        // Метод выполнится успешно только в полноэкранном режиме.
+        // The method will only be successfully implemented in full-screen mode.
         if (SUCCEEDED(hr))
         {
             hr = pOutput->GetGammaControlCapabilities(&GC);

@@ -98,10 +98,10 @@ void CMonsterEnemyMemory::update()
         }
     }
 
-    // удалить устаревших врагов
+    // Remove Obsolete Enemy
     remove_non_actual();
 
-    // обновить опасность
+    // Update the hazard
     // XXX: review with below example
     // for (auto& [entity, memory] : m_objects)
     for (auto& it : m_objects)
@@ -123,12 +123,12 @@ void CMonsterEnemyMemory::add_enemy(const CEntityAlive* enemy)
     // XXX: review
     if (const auto it = m_objects.find(enemy); it != m_objects.end())
     {
-        // обновить данные о враге
+        // Update enemy data
         it->second = enemy_info;
     }
     else
     {
-        // добавить врага в список объектов
+        // Add an enemy to the list of objects
         m_objects.insert(std::make_pair(enemy, enemy_info));
     }
 }
@@ -143,13 +143,13 @@ void CMonsterEnemyMemory::add_enemy(const CEntityAlive* enemy, const Fvector& po
 
     if (const auto it = m_objects.find(enemy); it != m_objects.end())
     {
-        // обновить данные о враге
+        // Update enemy data
         if (it->second.time < enemy_info.time)
             it->second = enemy_info;
     }
     else
     {
-        // добавить врага в список объектов
+        // Add an enemy to the list of objects
         m_objects.insert(std::make_pair(enemy, enemy_info));
     }
 }
@@ -158,12 +158,12 @@ void CMonsterEnemyMemory::remove_non_actual()
 {
     TTime cur_time = Device.dwTimeGlobal;
 
-    // удалить 'старых' врагов и тех, расстояние до которых > 30м и др.
+    // Remove 'old' enemies and those whose distance > 30m et al.
     for (ENEMIES_MAP_IT it = m_objects.begin(), nit; it != m_objects.end(); it = nit)
     {
         nit = it;
         ++nit;
-        // проверить условия удаления
+        // check the conditions of removal
         if (!it->first || !it->first->g_Alive() || it->first->getDestroy() ||
             (it->second.time + time_memory < cur_time) || (it->first->g_Team() == monster->g_Team()) ||
             !monster->memory().enemy().is_useful(it->first))

@@ -24,7 +24,7 @@ bool CTrade::CanTrade()
     {
         for (u32 i = 0, n = m_nearest.size(); i < n; ++i)
         {
-            // Может ли объект торговать
+            // Can an object trade
             pEntity = smart_cast<CEntity*>(m_nearest[i]);
             if (pEntity && !pEntity->g_Alive())
                 return false;
@@ -36,7 +36,7 @@ bool CTrade::CanTrade()
     if (!pPartner.base)
         return false;
 
-    // Объект рядом
+    // Subject is close.
     float dist = pPartner.base->Position().distance_to(pThis.base->Position());
     if (dist < 0.5f || dist > 4.5f)
     {
@@ -44,7 +44,7 @@ bool CTrade::CanTrade()
         return false;
     }
 
-    // Объект смотрит на меня
+    // Subject's looking at me.
     float yaw, pitch;
     float yaw2, pitch2;
 
@@ -65,8 +65,8 @@ bool CTrade::CanTrade()
 
 void CTrade::TransferItem(CInventoryItem* pItem, bool bBuying, bool bFree /*= false*/)
 {
-    // сумма сделки учитывая ценовой коэффициент
-    // актер цену не говорит никогда, все делают за него
+    // value of transaction, taking into account price factor
+    // The actor's price never says, everybody's doing it for him.
     u32 dwTransferMoney = GetItemPrice(pItem, bBuying, bFree);
 
     if (bBuying)
@@ -96,7 +96,7 @@ void CTrade::TransferItem(CInventoryItem* pItem, bool bBuying, bool bFree /*= fa
     else
         pThis.inv_owner->set_money(pThis.inv_owner->get_money() + dwTransferMoney, false);
 
-    // взять у партнера
+    // Take from the partner
     O2->u_EventGen(P, GE_TRADE_BUY, O2->ID());
     P.w_u16(pItem->object().ID());
     O2->u_EventSend(P);

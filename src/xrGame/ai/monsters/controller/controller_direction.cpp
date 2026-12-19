@@ -27,14 +27,14 @@ void CControllerDirection::bone_callback(CBoneInstance* B)
 
 void CControllerDirection::assign_bones()
 {
-    // Установка callback на кости
+    // Callback on Bones
     IKinematics* kinematics = smart_cast<IKinematics*>(m_controller->Visual());
 
     m_bone_spine = &kinematics->LL_GetBoneInstance(kinematics->LL_BoneID("bip01_spine"));
     m_bone_head = &kinematics->LL_GetBoneInstance(kinematics->LL_BoneID("bip01_head"));
 
     if (!m_controller->PPhysicsShell())
-    { //нельзя ставить колбеки, если создан физ шел - у него стоят свои колбеки!!!
+    { //You can't put a sausage on it if it's made to go, it's got its own sausages!!!!
         m_bone_spine->set_callback(bctCustom, bone_callback, this);
         m_bone_head->set_callback(bctCustom, bone_callback, this);
     }
@@ -58,7 +58,7 @@ void CControllerDirection::update_head_orientation()
 
     float yaw = x_spine.cur_yaw + x_head.cur_yaw;
 
-    // установить параметры вращения по yaw
+    // Set the Yaw rotations
     m_head_orient.current.yaw = m_man->direction().get_heading_current() + yaw;
 }
 
@@ -80,9 +80,9 @@ void CControllerDirection::head_look_point(const Fvector& look_point)
     float bone_angle_head;
     float bone_angle_torso;
 
-    // установить параметры вращения по heading
+    // Set the rotation parameters on heding
     float cur_yaw = m_man->direction().get_heading_current();
-    float dy = _abs(angle_normalize_signed(dir_yaw - cur_yaw)); // дельта, на которую нужно поворачиваться
+    float dy = _abs(angle_normalize_signed(dir_yaw - cur_yaw)); // delta to turn on.
 
     bone_angle_head = _pmt_head_bone_limit / (_pmt_head_bone_limit + _pmt_torso_bone_limit) * dy;
     bone_angle_torso = _pmt_torso_bone_limit / (_pmt_head_bone_limit + _pmt_torso_bone_limit) * dy;
@@ -112,7 +112,7 @@ void CControllerDirection::head_look_point(const Fvector& look_point)
     m_bones.SetMotion(m_bone_spine, AXIS_X, bone_angle_torso, bone_speed, 1000);
     m_bones.SetMotion(m_bone_head, AXIS_X, bone_angle_head, bone_speed, 1000);
 
-    //// установить параметры вращения по pitch (более упрощеная схема, без расчета скорости вращения)
+    //// Set the pitch rotations (more simplified diagram, without calculating the speed of rotation)
     // bone_angle_head		= _pmt_head_bone_limit	/ (_pmt_head_bone_limit + _pmt_torso_bone_limit) * dir_pitch;
     // bone_angle_torso	= _pmt_torso_bone_limit / (_pmt_head_bone_limit + _pmt_torso_bone_limit) * dir_pitch;
 

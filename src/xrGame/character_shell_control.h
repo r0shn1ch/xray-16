@@ -32,7 +32,7 @@ private:
     float m_shot_up_factor{};
     float m_after_death_velocity_factor{ 1.0f };
 
-    // gray_wolf>Переменные для поддержки изменяющегося трения у персонажей во время смерти
+    // gram_wolf>changed to support variable friction in characters during death
     float skeleton_skin_ddelay;
     float skeleton_skin_remain_time;
     float skeleton_skin_friction_start;
@@ -40,7 +40,7 @@ private:
     float skeleton_skin_ddelay_after_wound;
     float skeleton_skin_remain_time_after_wound;
 
-    float m_Pred_Time{}; //Для вычисления дельта времени между пересчётами сопротивления в джоинтах и коэффициента NPC
+    float m_Pred_Time{}; //To calculate the time delta between the recalculation of the resistance in the joints and the NPC coefficient
     float m_time_delta;
     float pelvis_factor_low_pose_detect;
     BOOL character_have_wounded_state;

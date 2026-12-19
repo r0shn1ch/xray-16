@@ -88,10 +88,10 @@ class ICollisionForm
     friend class CObjectSpace;
 
 protected:
-    IGameObject* owner; // владелец
+    IGameObject* owner; // owner
     u32 dwQueryID;
 
-    Fbox bv_box; // (Local) BBox объекта
+    Fbox bv_box; // (Local) BBox object
     Fsphere bv_sphere; // (Local) Sphere
 private:
     ECollisionFormType m_type;

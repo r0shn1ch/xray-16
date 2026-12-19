@@ -145,7 +145,7 @@ void CStateMonsterEatAbstract::setup_substates()
 
     if (this->current_substate == eStateEat_CorpseApproachRun)
     {
-        // Определить позицию ближайшей боны у трупа
+        // Identify the nearest bon at the corpse
         Fvector nearest_bone_pos;
         const CEntityAlive* corpse = this->object->CorpseMan.get_corpse();
         if (corpse->m_pPhysicsShell == nullptr || !corpse->m_pPhysicsShell->isActive())
@@ -228,7 +228,7 @@ void CStateMonsterEatAbstract::setup_substates()
 
     if (this->current_substate == eStateEat_CorpseApproachWalk)
     {
-        // Определить позицию ближайшей боны у трупа
+        // Identify the nearest bon at the corpse
         Fvector nearest_bone_pos;
         const CEntityAlive* corpse = this->object->CorpseMan.get_corpse();
         if (corpse->m_pPhysicsShell == nullptr || !corpse->m_pPhysicsShell->isActive())

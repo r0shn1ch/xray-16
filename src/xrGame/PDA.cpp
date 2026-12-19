@@ -132,7 +132,7 @@ void CPda::OnH_A_Chield()
 {
     VERIFY(IsOff());
 
-    //включить PDA только если оно находится у первого владельца
+    //Insert PDA only if it is in the first owner &apos; s possession
     if (H_Parent()->ID() == m_idOriginalOwner)
     {
         TurnOn();
@@ -150,7 +150,7 @@ void CPda::OnH_B_Independent(bool just_before_destroy)
 {
     inherited::OnH_B_Independent(just_before_destroy);
 
-    //выключить
+    //Disable
     TurnOff();
 }
 

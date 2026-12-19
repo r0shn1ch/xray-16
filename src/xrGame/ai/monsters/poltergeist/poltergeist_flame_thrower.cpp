@@ -199,7 +199,7 @@ void CPolterFlame::update_schedule()
 
     // remove all flames in state stop
 
-    // удалить все элементы, выполнение которых закончено
+    // Delete all completed elements
     m_flames.erase(std::remove_if(m_flames.begin(), m_flames.end(), remove_predicate()), m_flames.end());
 
     bool const detected = m_object->get_current_detection_level() >= m_object->get_detection_success_level();
@@ -228,7 +228,7 @@ void CPolterFlame::on_destroy()
     auto I = m_flames.begin();
     auto E = m_flames.end();
 
-    // Пройти по всем объектам и проверить на хит врага
+    // Go through all objects and check the enemy's hit.
     for (; I != E; ++I)
     {
         if ((*I)->sound._feedback())

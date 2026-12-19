@@ -13,19 +13,19 @@ struct SPhraseDialogData : CSharedResource
     SPhraseDialogData();
     virtual ~SPhraseDialogData();
 
-    //заголовок диалога, если NULL, то принимается за стартовую фразу
+    //The title of the dialogue, if NULL, is taken as the starting phrase
     shared_str m_sCaption;
 
-    //однонаправленый граф фраз
-    //описывает все возможные варианты развития диалога
+    //single-directed graph of phrases
+    //Describes all possible options for promoting dialogue
     CPhraseGraph m_PhraseGraph;
 
-    //список скриптовых предикатов, выполнение, которых необходимо
-    //для начала диалога
+    //List of scripts required for implementation
+    //to initiate the dialogue
     CDialogScriptHelper m_ScriptDialogHelper;
 
-    //произвольное число - приоритет диалога (0 по умолчанию), может быть отрицательным
-    //в окне выбора у актера диалоги будут сортироваться по этому значению от меньшего (снизу) к большему (сверху)
+    //Arbitrary number - default dialogue priority (0 default) may be negative
+    //in the selection window of the actor &apos; s dialogs will be sorted by this value from lower (down) to higher (up)
     int m_iPriority;
 };
 
@@ -56,29 +56,29 @@ public:
 
     virtual void Load(shared_str dialog_id);
 
-    //связь диалога между двумя DialogManager
+    //The connection of the dialogue between the two DialogManager
     virtual void Init(CPhraseDialogManager* speaker_first, CPhraseDialogManager* speaker_second);
 
     IC bool IsInited() const { return ((FirstSpeaker() != NULL) && (SecondSpeaker() != NULL)); }
-    //реинициализация диалога
+    //Re-initiativeization of dialogue
     virtual void Reset();
 
-    //список предикатов начала диалога
+    //List of pre-decrees for the start of the dialogue
     virtual bool Precondition(const CGameObject* pSpeaker1, const CGameObject* pSpeaker2);
 
-    //список доступных в данный момент фраз
+    //List of phrases currently available
     virtual const PHRASE_VECTOR& PhraseList() const { return m_PhraseVector; }
     bool allIsDummy();
-    //сказать фразу и перейти к следующей стадии диалога
-    //если вернули false, то считаем, что диалог закончился
-    //(сделано статическим, так как мы должны передавать имеенно DIALOG_SHARED_PTR&,
-    //а не обычный указатель)
+    //say phrase and move on to the next phase of the dialogue
+    //If you return the false, we think the dialogue is over.
+    //(made static, because we have to transmit by name DIALOG_SHARED_PTR&,
+    //rather than the usual index)
     static bool SayPhrase(DIALOG_SHARED_PTR& phrase_dialog, const shared_str& phrase_id);
 
     LPCSTR GetPhraseText(const shared_str& phrase_id, bool current_speaking = true);
     LPCSTR GetLastPhraseText() { return GetPhraseText(m_SaidPhraseID, false); }
     const shared_str& GetDialogID() const { return m_DialogId; }
-    //заголовок, диалога, если не задан, то 0-я фраза
+    //title, dialogue, if not specified, 0th sentence
     const shared_str& GetLastPhraseID() { return m_SaidPhraseID; }
     LPCSTR DialogCaption();
     int Priority();
@@ -86,10 +86,10 @@ public:
     bool IsFinished() const { return m_bFinished; }
     IC CPhraseDialogManager* FirstSpeaker() const { return m_pSpeakerFirst; }
     IC CPhraseDialogManager* SecondSpeaker() const { return m_pSpeakerSecond; }
-    //кто собирается говорить и кто слушать
+    //Who is going to talk and who is going to listen
     CPhraseDialogManager* CurrentSpeaker() const;
     CPhraseDialogManager* OtherSpeaker() const;
-    //кто последний сказал фразу
+    //Who's the last person to say the phrase
     CPhraseDialogManager* LastSpeaker() const { return m_bFirstIsSpeaking ? SecondSpeaker() : FirstSpeaker(); }
     IC bool FirstIsSpeaking() const { return m_bFirstIsSpeaking; }
     IC bool SecondIsSpeaking() const { return !m_bFirstIsSpeaking; }
@@ -101,18 +101,18 @@ public:
     CPhraseDialogManager* OurPartner(CPhraseDialogManager* dialog_manager) const;
 
 protected:
-    //идентификатор диалога
+    //dialog identifier
     shared_str m_DialogId;
 
-    // ID последней сказанной фразы в диалоге, "" если такой не было
+    // ID last words in the dialogue, "" if not.
     shared_str m_SaidPhraseID;
-    //диалог закончен
+    //Dialogue is over.
     bool m_bFinished;
 
-    //список указателей на фразы доступные в данный момент
+    //List of currently available phrases
     PHRASE_VECTOR m_PhraseVector;
 
-    //указатели на собеседников в диалоге
+    //Contact points in the dialogue
     CPhraseDialogManager* m_pSpeakerFirst;
     CPhraseDialogManager* m_pSpeakerSecond;
     bool m_bFirstIsSpeaking;
@@ -128,10 +128,10 @@ protected:
         return inherited_shared::get_sd();
     }
 
-    //загрузка диалога из XML файла
+    //Load a dialog from XML
     virtual void load_shared(LPCSTR);
 
-    //рекурсивное добавление фраз в граф
+    //recursive addition of phrases under
     void AddPhrase(CUIXml* pXml, XML_NODE phrase_node, const shared_str& phrase_id, const shared_str& prev_phrase_id);
 
 public:

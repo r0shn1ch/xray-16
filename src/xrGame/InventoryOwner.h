@@ -1,5 +1,5 @@
 /////////////////////////////////////////////////////
-// Для персонажей, имеющих инвентарь
+// For characters with equipment
 // InventoryOwner.h
 //////////////////////////////////////////////////////
 
@@ -51,24 +51,24 @@ public:
     virtual void save(NET_Packet& output_packet);
     virtual void load(IReader& input_packet);
 
-    //обновление
+    //Update
     virtual void UpdateInventoryOwner(u32 deltaT);
     virtual bool CanPutInSlot(PIItem item, u32 slot) { return true; };
     CPda* GetPDA() const;
 
-    // инвентарь
+    // equipment
     CInventory* m_inventory;
 
     ////////////////////////////////////
-    //торговля и общение с персонажем
+    //Trade and communication with the character
 
     virtual bool AllowItemToTrade(CInventoryItem const* item, const SInvItemPlace& place) const;
     virtual void OnFollowerCmd(int cmd){}; // redefine for CAI_Stalkker
     bool bDisableBreakDialog;
-    //инициализация объекта торговли
+    //Initialization of the object of trade
     CTrade* GetTrade();
 
-    //для включения разговора
+    //to turn on the conversation
     virtual bool OfferTalk(CInventoryOwner* talk_partner);
     virtual void StartTalk(CInventoryOwner* talk_partner, bool start_trade = true);
     virtual void StopTalk();
@@ -91,7 +91,7 @@ public:
     virtual void NewPdaContact(CInventoryOwner*);
     virtual void LostPdaContact(CInventoryOwner*);
 
-    //игровое имя
+    //game name
     virtual LPCSTR Name() const;
     LPCSTR IconName() const;
     u32 get_money() const { return m_money; }
@@ -100,7 +100,7 @@ public:
 
 protected:
     u32 m_money;
-    // торговля
+    // Trade
     CTrade* m_pTrade{};
     bool m_bTrading;
     bool m_bTalking;
@@ -114,15 +114,15 @@ protected:
 
     bool m_play_show_hide_reload_sounds;
     //////////////////////////////////////////////////////////////////////////
-    // сюжетная информация
+    // Content information
 public:
-    //персонаж получил новую порцию информации
+    //The character received a new piece of information.
     virtual bool OnReceiveInfo(shared_str info_id) const;
-    //убрать информацию
+    //Remove information
     virtual void OnDisableInfo(shared_str info_id) const;
-    //передать/удалить информацию через сервер
+    //transmit/delete information via server
     virtual void TransferInfo(shared_str info_id, bool add_info) const;
-    //есть ли информация у персонажа
+    //Does the character have information?
     virtual bool HasInfo(shared_str info_id) const;
 	virtual bool GetInfo(shared_str info_id, INFO_DATA&) const;
 
@@ -133,7 +133,7 @@ public:
     CInfoPortionWrapper* m_known_info_registry;
 
     //////////////////////////////////////////////////////////////////////////
-    // инвентарь
+    // equipment
 public:
     const CInventory& inventory() const
     {
@@ -146,9 +146,9 @@ public:
         return (*m_inventory);
     }
 
-    //возвращает текуший разброс стрельбы (в радианах) с учетом движения
+    //Returns the current range of shootings (in radians) to traffic
     virtual float GetWeaponAccuracy() const;
-    //максимальный переносимы вес
+    //Maximum carrying weight
     virtual float MaxCarryWeight() const;
 
     CCustomOutfit* GetOutfit() const;
@@ -157,7 +157,7 @@ public:
     bool CanPlayShHdRldSounds() const { return m_play_show_hide_reload_sounds; };
     void SetPlayShHdRldSounds(bool play) { m_play_show_hide_reload_sounds = play; };
     //////////////////////////////////////////////////////////////////////////
-    //игровые характеристики персонажа
+    //The character's game features
 public:
     CCharacterInfo& CharacterInfo() const
     {
@@ -166,7 +166,7 @@ public:
     }
     IC const CSpecificCharacter& SpecificCharacter() const { return CharacterInfo().m_SpecificCharacter; };
     bool InfinitiveMoney() { return CharacterInfo().m_SpecificCharacter.MoneyDef().inf_money; }
-    //установка группировки на клиентском и серверном объкте
+    //Set up a group on a client and server entity
     virtual void SetCommunity(CHARACTER_COMMUNITY_INDEX);
     virtual void SetRank(CHARACTER_RANK_VALUE);
     virtual void ChangeRank(CHARACTER_RANK_VALUE);
@@ -180,7 +180,7 @@ public:
 
     void SetMonsterCommunity() const;
 
-    //для работы с relation system
+    //to work with relation system
     u16 object_id() const;
     CHARACTER_COMMUNITY_INDEX Community() const { return CharacterInfo().Community().index(); };
     CHARACTER_RANK_VALUE Rank() const { return CharacterInfo().Rank().value(); };

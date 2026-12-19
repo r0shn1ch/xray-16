@@ -390,7 +390,7 @@ bool CControllerPsyHitCamEffector::ProcessCam(SCamEffectorInfo& info)
 
     //////////////////////////////////////////////////////////////////////////
 
-    // Установить углы смещения
+    // Set offset angles
     Fmatrix R;
     if (m_time_current > m_time_total)
         R.identity();

@@ -25,12 +25,12 @@ CTrade::CTrade(CInventoryOwner* p_io)
 
     m_bNeedToUpdateArtefactTasks = false;
 
-    // Заполнить pThis
+    // Fill in pThis
     CAI_Trader* pTrader;
     CActor* pActor;
     CAI_Stalker* pStalker;
 
-    // Определяем потомка этого экземпляра класса
+    // Identify the descendant of this class
     pTrader = smart_cast<CAI_Trader*>(p_io);
     if (pTrader)
         pThis.Set(TT_TRADER, pTrader, p_io);
@@ -50,10 +50,10 @@ CTrade::CTrade(CInventoryOwner* p_io)
 
 CTrade::~CTrade() {}
 void CTrade::RemovePartner() { pPartner.Set(TT_NONE, 0, 0); }
-//// предложение торговли
+//// supply of trade
 // void CTrade::Communicate()
 //{
-//	// Вывести приветствие
+//	// Greetings
 ////	Msg("--TRADE::----------------------------------------------");
 ////	Msg("--TRADE::          TRADE ACIVATED                      ");
 ////	Msg("--TRADE::----------------------------------------------");
@@ -92,9 +92,9 @@ bool CTrade::SetPartner(CEntity* p)
     return true;
 }
 
-//// Man предлагает торговать
-//// возвращает true, если данный trader готов торговать с man
-//// т.е. принятие торговли
+//// Man offers to sell.
+//// Returns true if the trader is willing to trade with man.
+//// i.e. acceptance of trade
 // bool CTrade::OfferTrade(SInventoryOwner man)
 //{
 //	StartTrade();

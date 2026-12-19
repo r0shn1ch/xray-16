@@ -340,8 +340,8 @@ public:
     virtual void Render() = 0;
     virtual void RenderMenu() = 0;
 
-    virtual void BeforeWorldRender() = 0; //--#SM+#-- Перед рендерингом мира
-    virtual void AfterWorldRender() = 0; //--#SM+#-- После рендеринга мира (до UI)
+    virtual void BeforeWorldRender() = 0; //--#SM+#-- Before World Rendering
+    virtual void AfterWorldRender() = 0; //--#SM+#-- After World Rendering (to UI)
 
     virtual void Screenshot(ScreenshotMode mode = SM_NORMAL, pcstr name = nullptr) = 0;
     virtual bool ScreenshotPending() const { return false; }

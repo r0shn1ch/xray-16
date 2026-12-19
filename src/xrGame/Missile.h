@@ -58,16 +58,16 @@ protected:
     virtual void OnActiveItem();
     virtual void OnHiddenItem();
 
-    //для сети
+    //for the network
     virtual void net_Relcase(IGameObject* O);
 
 protected:
-    //время нахождения в текущем состоянии
+    //Time spent in the current state
     u32 m_dwStateTime;
     bool m_throw;
     bool m_motion_marks_available{ true };
 
-    //время уничтожения
+    //Time of destruction
     u32 m_dwDestroyTime;
     u32 m_dwDestroyTimeMax;
 
@@ -76,7 +76,7 @@ protected:
 
     CMissile* m_fake_missile;
 
-    //параметры броска
+    //Throw parameters
 
     float m_fMinForce, m_fConstForce, m_fMaxForce, m_fForceGrowSpeed;
     // private:
@@ -84,7 +84,7 @@ protected:
     float m_fThrowForce;
 
 protected:
-    //относительная точка и направление вылета гранаты
+    //Relative point and direction of the grenade
     Fvector m_vThrowPoint;
     Fvector m_vThrowDir;
 

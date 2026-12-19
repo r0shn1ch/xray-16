@@ -39,11 +39,11 @@ struct SoundElem
 {
     const IGameObject* who{};
     TSoundDangerValue type{ NONE_DANGEROUS_SOUND };
-    Fvector position{}; // позиция звука, не объекта, издавшего звук
+    Fvector position{}; // Sound position, not sound-producing object
     float power{};
-    TTime time{}; // время обнаружения звука
+    TTime time{}; // Sound detection time
 
-    int value{}; // оценочное значение данного звука
+    int value{}; // value of the sound
 
     SoundElem() = default;
 
@@ -65,7 +65,7 @@ struct SoundElem
 
 class CMonsterSoundMemory
 {
-    TTime time_memory{}; // время хранения звуков
+    TTime time_memory{}; // Sound storage time
     xr_vector<SoundElem> Sounds;
 
     CBaseMonster* monster{};
@@ -95,7 +95,7 @@ public:
 
     [[nodiscard]]
     SoundElem& GetSound();
-    void GetSound(SoundElem& s, bool& bDangerous); // возвращает самый опасный звук
+    void GetSound(SoundElem& s, bool& bDangerous); // Returns the most dangerous sound
     bool get_sound_from_object(const IGameObject* obj, SoundElem& value) const;
 
     void UpdateHearing();

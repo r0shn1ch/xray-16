@@ -220,7 +220,7 @@ public:
     // Update
     virtual void PreUpdateCL() = 0;
     virtual void UpdateCL() = 0; // Called each frame, so no need for dt
-    virtual void PostUpdateCL(bool bUpdateCL_disabled) = 0; //--#SM+#-- Вызывается всегда, в отличии от UpdateCL [called always for object regardless of it being active\sleep]
+    virtual void PostUpdateCL(bool bUpdateCL_disabled) = 0; //--#SM+#-- always called, unlike UpdateCL.
     // Position stack
     virtual u32 ps_Size() const = 0;
     virtual GameObjectSavedPosition ps_Element(u32 id) const = 0;
@@ -288,7 +288,7 @@ public:
     virtual void Hit(SHit* hit) = 0;
     virtual void SetHitInfo(IGameObject* who, IGameObject* weapon, s16 element, Fvector pos, Fvector dir) = 0;
     virtual bool BonePassBullet(int boneId) = 0;
-    // игровое имя объекта
+    // object's game name
     virtual pcstr Name() const = 0;
     virtual bool IsVisibleForZones() = 0;
     virtual bool NeedToDestroyObject() const = 0;
@@ -356,11 +356,11 @@ public:
     virtual void on_matrix_change(const Fmatrix& prev) = 0;
     // UsableScriptObject functions
     virtual bool use(IGameObject* obj) = 0;
-    // строчка появляющаяся при наведении на объект (если NULL, то нет)
+    // Line emerging at target orientation (if NULL, no)
     virtual pcstr tip_text() = 0;
     virtual void set_tip_text(pcstr text) = 0;
     virtual void set_tip_text_default() = 0;
-    // можно ли использовать объект стандартным (не скриптовым) образом
+    // Can an object be used in a standard (not script) manner
     virtual bool nonscript_usable() = 0;
     virtual void set_nonscript_usable(bool usable) = 0;
     virtual CScriptBinderObject* GetScriptBinderObject() = 0;

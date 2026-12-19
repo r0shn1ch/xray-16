@@ -43,7 +43,7 @@ void CControlDirection::update_frame()
 
     m_data.pitch.target_speed = m_pitch.current_speed = diff;
 
-    // поправка угловой скорости в соответствии с текущей и таргетовой линейной скоростями
+    // Angular speed correction according to current and Target linear speeds
     // heading speed correction
     if (!fis_zero(m_man->movement().velocity_current()) && !fis_zero(m_man->movement().velocity_target()) &&
         m_data.linear_dependency)
@@ -119,7 +119,7 @@ void CControlDirection::pitch_correction()
 
         if (cur_point.position.distance_to_sqr(next_point.position) > 1)
         {
-            // получаем искомый вектор направления
+            // I'm getting the desired direction vector.
             Fvector target_dir;
             target_dir.sub(next_point.position, cur_point.position);
             m_data.pitch.target_angle = -target_dir.getP();
@@ -136,12 +136,12 @@ void CControlDirection::pitch_correction()
     Fvector position_on_plane;
     P.project(position_on_plane, m_object->Position());
 
-    // находим проекцию точки, лежащей на векторе текущего направления
+    // Find a projection of the point on the vector of the current direction
     Fvector dir_point, proj_point;
     dir_point.mad(position_on_plane, m_object->Direction(), 1.f);
     P.project(proj_point, dir_point);
 
-    // получаем искомый вектор направления
+    // I'm getting the desired direction vector.
     Fvector target_dir;
     target_dir.sub(proj_point, position_on_plane);
 

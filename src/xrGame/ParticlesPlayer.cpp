@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // ParticlesPlayer.cpp
-// интерфейс для проигрывания партиклов на объекте
+// The interface for playing the player on the object
 ///////////////////////////////////////////////////////////////
 #include "StdAfx.h"
 #include "ParticlesPlayer.h"
@@ -73,8 +73,8 @@ void CParticlesPlayer::LoadParticles(IKinematics* K)
 
     m_Bones.clear();
 
-    //считать список косточек и соответствующих
-    //офсетов  куда можно вешать партиклы
+    //consider the list of bones and corresponding
+    //Offsets where you can hang your wigs.
     CInifile* ini = K->LL_UserData();
     if (ini && ini->section_exist("particle_bones"))
     {
@@ -93,7 +93,7 @@ void CParticlesPlayer::LoadParticles(IKinematics* K)
         m_Bones.push_back(SBoneInfo(K->LL_GetBoneRoot(), Fvector().set(0, 0, 0)));
     }
 }
-//уничтожение партиклов на net_Destroy
+//Destroying parts on net_Destroy
 void CParticlesPlayer::net_DestroyParticles()
 {
     VERIFY(m_self_object);
@@ -169,7 +169,7 @@ void CParticlesPlayer::StartParticles(
 
         particles_info.life_time = auto_stop ? life_time : u32(-1);
         xform.getHPB(particles_info.angles);
-        //начать играть партиклы
+        //Start playing cards.
 
         Fmatrix m;
         m.set(xform);
@@ -222,7 +222,7 @@ void CParticlesPlayer::StopParticles(const shared_str& ps_name, u16 bone_id, boo
     UpdateParticles();
 }
 
-//остановка партиклов, по истечении их времени жизни
+//Stopping the members after their lifetime
 void CParticlesPlayer::AutoStopParticles(const shared_str& ps_name, u16 bone_id, u32 life_time)
 {
     if (BI_NONE == bone_id)
@@ -262,13 +262,13 @@ void CParticlesPlayer::UpdateParticles()
             SParticlesInfo& p_info = *p_it;
             if (!p_info.ps)
                 continue;
-            //обновить позицию партиклов
+            //Update the position of the members
             Fmatrix xform;
             xform.setHPB(p_info.angles.x, p_info.angles.y, p_info.angles.z);
             GetBonePos(object, b_info.index, b_info.offset, xform.c);
             p_info.ps->UpdateParent(xform, parent_vel);
 
-            //обновить время существования
+            //Update Time of Life
             if (p_info.life_time != u32(-1))
             {
                 if (p_info.life_time > Device.dwTimeDelta)

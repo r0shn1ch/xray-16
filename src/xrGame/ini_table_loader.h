@@ -1,18 +1,18 @@
 ///////////////////////////////////////////////////////////////
 // ini_table_loader.h
-// темплейтовый класс, который загружает из ini файла
-// квадратную таблицу для элементов
+// Template class for loading from an INI file
+// square table for elements
 ///////////////////////////////////////////////////////////////
 
 #pragma once
 
-// T_ITEM		-	тип элемента таблицы
+// T_ITEM - type of table element
 //
-// T_INI_LOADER	-	тип класса CIni_IdToIndex,
-//					откуда будет браться информация размерах таблицы
-// TABLE_INDEX		-	порядковый номер таблицы, нужен только в том случае
-//					если мы хотим сгененрировать несколько таблиц с одинаковыми
-//					T_ITEM и T_INI_LOADER
+// T_INI_LOADER - Class Class Cini_IdToIndex
+//					Where the table size information will come from
+// TABLE_INDEX - Table number, only needed in case
+//					If we want to combine several tables with the same
+//					T_ITEM and T_INI_LOADER
 
 #define TEMPLATE_SPECIALIZATION template <typename T_ITEM, typename T_INI_LOADER, u16 TABLE_INDEX>
 #define TEMPLATE_SPECIALIZATION_D template <typename T_ITEM, typename T_INI_LOADER, u16 TABLE_INDEX = 0>
@@ -39,10 +39,10 @@ public:
 private:
     ITEM_TABLE* m_pTable;
     LPCSTR table_sect;
-    //ширина таблицы, если -1 то таблица делается квадратной (ширина равна высоте)
+    //The width of the table, if -1 then the table is square (the width is equal to the height)
     int table_width;
 
-    //перобразование из LPCSTR в T_ITEM
+    //Pereducation from LPCSTR to T_ITEM
     T_ITEM convert(LPCSTR str)
     {
         if constexpr(std::is_same<T_ITEM, int>::value)
@@ -62,7 +62,7 @@ private:
 TEMPLATE_SPECIALIZATION
 typename CSIni_Table::ITEM_TABLE* CSIni_Table::m_pTable = NULL;
 
-//имя секции таблицы
+//Table section name
 TEMPLATE_SPECIALIZATION
 LPCSTR CSIni_Table::table_sect = NULL;
 TEMPLATE_SPECIALIZATION

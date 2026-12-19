@@ -1,7 +1,7 @@
 //////////////////////////////////////////////////////////////////////
-// ShootingObject.h: интерфейс для семейства стреляющих объектов
-//					 (оружие и осколочные гранаты)
-//					 обеспечивает набор хитов, звуков рикошетп
+// ShootingObject.h: an interface for the shooter object family
+//					 (weapons and shrapnel grenades)
+//					 Provides a set of hits, ricochet sounds.
 //////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -36,14 +36,14 @@ private:
     float m_air_resistance_factor;
 
 protected:
-    // ID персонажа который иницировал действие
+    // ID character who initiated action
     u16 m_iCurrentParentID{ 0xFFFF };
 
     //////////////////////////////////////////////////////////////////////////
     // Fire Params
     //////////////////////////////////////////////////////////////////////////
 protected:
-    virtual void LoadFireParams(LPCSTR section); //сила выстрела
+    virtual void LoadFireParams(LPCSTR section); //Shoot force
     virtual bool SendHitAllowed(IGameObject* pUser);
     virtual void FireBullet(const Fvector& pos, const Fvector& dir, float fire_disp, const CCartridge& cartridge,
         u16 parent_id, u16 weapon_id, bool send_hit, int iShotNum = 0);
@@ -67,15 +67,15 @@ protected:
     Fvector4 fvHitPowerCritical{};
     float fHitImpulse;
 
-    //скорость вылета пули из ствола
+    //The velocity of the bullet coming out of the trunk
     float m_fStartBulletSpeed;
-    //максимальное расстояние стрельбы
+    //maximum firing distance
     float fireDistance;
 
-    //рассеивание во время стрельбы
+    //Dispersion during shooting
     float fireDispersionBase;
 
-    //счетчик времени, затрачиваемого на выстрел
+    //Shoot time counter
     float fShotTimeCounter{};
 
     struct SilencerKoeffs // value *= koef;
@@ -114,7 +114,7 @@ protected:
     float light_lifetime;
     u32 light_frame;
     float light_time;
-    //включение подсветки во время выстрела
+    //Activation of illumination during firing
     bool m_bLightShotEnabled;
 
 protected:
@@ -130,16 +130,16 @@ protected:
     virtual void StopLight();
     virtual bool IsHudModeNow() = 0;
     //////////////////////////////////////////////////////////////////////////
-    // партикловая система
+    // Particular system
     //////////////////////////////////////////////////////////////////////////
 protected:
-    //функции родительского объекта
+    //the function of the parent object
     virtual const Fvector& get_CurrentFirePoint() = 0;
     virtual const Fmatrix& get_ParticlesXFORM() = 0;
     virtual void ForceUpdateFireParticles(){};
 
     ////////////////////////////////////////////////
-    //общие функции для работы с партиклами оружия
+    //General functions for handling weapon parts
     void StartParticles(CParticlesObject*& pParticles, LPCSTR particles_name, const Fvector& pos,
         const Fvector& vel = zero_vel, bool auto_remove_flag = false);
     void StopParticles(CParticlesObject*& pParticles);
@@ -149,23 +149,23 @@ protected:
     void LoadFlameParticles(LPCSTR section, LPCSTR prefix);
 
     ////////////////////////////////////////////////
-    //спецефические функции для партиклов
-    //партиклы огня
+    //Special function for the members
+    //Flames
     void StartFlameParticles();
     void StopFlameParticles();
     void UpdateFlameParticles();
 
-    //партиклы дыма
+    //Smoke particles
     void StartSmokeParticles(const Fvector& play_pos, const Fvector& parent_vel);
 
-    //партиклы полосы от пули
+    //stripes from the bullet
     void StartShotParticles();
 
-    //партиклы гильз
+    //casings
     void OnShellDrop(const Fvector& play_pos, const Fvector& parent_vel);
 
 protected:
-    //имя пратиклов для гильз
+    //The name of the particles for the casings
     shared_str m_sShellParticles;
 
 public:
@@ -175,18 +175,18 @@ public:
     bool m_bUseAimBullet{};
 
 protected:
-    //имя пратиклов для огня
+    //the name of the particles for fire
     shared_str m_sFlameParticlesCurrent;
-    //для выстрела 1м и 2м видом стрельбы
+    //1st and 2nd rounds of fire
     shared_str m_sFlameParticles;
-    //объект партиклов огня
+    //Flammable partition object
     CParticlesObject* m_pFlameParticles;
 
-    //имя пратиклов для дыма
+    //Smoke particles name
     shared_str m_sSmokeParticlesCurrent;
     shared_str m_sSmokeParticles;
 
-    //имя партиклов следа от пули
+    //The name of the prints from the bullet
     shared_str m_sShotParticles;
 
 public:

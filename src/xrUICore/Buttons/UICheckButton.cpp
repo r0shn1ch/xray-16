@@ -1,5 +1,5 @@
-// UICheckButton.cpp: класс кнопки, имеющей 2 состояния:
-// с галочкой и без
+// UICheckButton.cpp: button class with 2 states:
+// with box and without
 //////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"

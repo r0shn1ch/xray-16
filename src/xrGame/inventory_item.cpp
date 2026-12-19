@@ -263,9 +263,9 @@ void CInventoryItem::OnEvent(NET_Packet& P, u16 type)
     }
 }
 
-//процесс отсоединения вещи заключается в спауне новой вещи
-//в инвентаре и установке соответствующих флагов в родительском
-//объекте, поэтому функция должна быть переопределена
+//The process of disconnecting things is in the spa of a new thing.
+//equipment and the installation of appropriate flags in the parent &apos; s office
+//the function has to be redefined
 bool CInventoryItem::Detach(const char* item_section_name, bool b_spawn_item)
 {
     if (OnClient())
@@ -352,7 +352,7 @@ void CInventoryItem::net_Destroy()
         VERIFY(std::find(m_pInventory->m_all.begin(), m_pInventory->m_all.end(), this) == m_pInventory->m_all.end());
     }
 
-    //инвентарь которому мы принадлежали
+    //The equipment we owned.
     //.	m_pInventory = NULL;
 }
 
@@ -953,8 +953,8 @@ void CInventoryItem::CalculateInterpolationParams()
         for (u32 k=0; k<3; k++)
         {
             P0[k] = c*(c*(c*p->SCoeff[k][0]+p->SCoeff[k][1])+p->SCoeff[k][2])+p->SCoeff[k][3];
-            P1[k] = (c*c*p->SCoeff[k][0]*3+c*p->SCoeff[k][1]*2+p->SCoeff[k][2])/3; // сокрость из формулы в 3 раза
-превышает скорость при расчете коэффициентов !!!!
+            P1[k] = (c*c*p->SCoeff[k][0]*3+c*p->SCoeff[k][1]*2+p->SCoeff[k][2])/3; // 3 times secret from the formula
+exceeding the speed of calculating coefficients !!!!
         };
         P0.set(p->IStartPos);
         P1.add(p->IStartPos);

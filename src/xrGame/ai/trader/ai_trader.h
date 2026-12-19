@@ -86,7 +86,7 @@ public:
     void OnStartTrade();
     void OnStopTrade();
 
-    //игровое имя
+    //game name
     virtual LPCSTR Name() const { return CInventoryOwner::Name(); }
     virtual bool can_attach(const CInventoryItem* inventory_item) const;
     virtual bool use_bolts() const;
@@ -97,11 +97,11 @@ public:
     virtual ALife::ERelationType tfGetRelationType(const CEntityAlive* tpEntityAlive) const;
 
     //////////////////////////////////////////////////////////////////////////
-    //генерируемые задания
+    //Tasks generated
 public:
-    //проверяет список артефактов в заказах
+    //Checks the list of artifacts in orders
     virtual u32 ArtefactPrice(CArtefact* pArtefact);
-    //продажа артефакта, с последуещим изменением списка заказов  (true - если артефакт был в списке)
+    //Artifact sale, followed by change of order list (tru - if the artifact was on the list)
     virtual bool BuyArtefact(CArtefact* pArtefact);
 
 public:

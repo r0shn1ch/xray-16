@@ -25,7 +25,7 @@ class game_sv_mp : public game_sv_GameState
     using inherited = game_sv_GameState;
 
 protected:
-    //список трупов для удаления
+    //List of bodies for disposal
     using CORPSE_LIST = xr_deque<u16>;
 
     CORPSE_LIST m_CorpseList;
@@ -121,8 +121,8 @@ public:
 
     virtual void net_Export_State(NET_Packet& P, ClientID id_to);
 
-    virtual void OnRoundStart(); // старт раунда
-    virtual void OnRoundEnd(); // round_end_reason							// конец раунда
+    virtual void OnRoundStart(); // Round start
+    virtual void OnRoundEnd(); // round_end_reason							// ring_end_reason / / end of round
     virtual bool OnNextMap();
     virtual void OnPrevMap();
 

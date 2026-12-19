@@ -77,7 +77,7 @@ void CUIFixedScrollBar::UpdateScrollBar()
 {
     if (IsShown())
     {
-        //уcтановить размер и положение каретки
+        //Set the size and position of the carriage
         if (m_iMaxPos == m_iMinPos)
             m_iMaxPos++;
         float box_sz = float(m_ScrollWorkArea) * float(m_iPageSize ? m_iPageSize : 1) / float(m_iMaxPos - m_iMinPos);
@@ -291,7 +291,7 @@ void CUIFixedScrollBar::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
     {
         if (msg == SCROLLBOX_MOVE)
         {
-            //вычислить новое положение прокрутки
+            //compute the new rolling position
             ClampByViewRect();
             if (m_bIsHorizontal)
             {

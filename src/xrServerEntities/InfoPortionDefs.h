@@ -12,7 +12,7 @@ struct INFO_DATA : ISerializable
     void save(IWriter&) override;
 
     shared_str info_id;
-    //время получения нужно порции информации
+    //time to receive a portion of the information
     ALife::_TIME_ID receive_time;
 };
 

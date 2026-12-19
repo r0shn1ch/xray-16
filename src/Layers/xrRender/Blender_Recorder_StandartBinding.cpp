@@ -331,7 +331,7 @@ static class cl_screen_res : public R_constant_setup
     }
 } binder_screen_res;
 
-// SM_TODO: cmd_list.hemi заменить на более "логичное" место
+// SM_TODO: cmd_list.hemi replace by more "logistical" place
 static class cl_hud_params : public R_constant_setup //--#SM+#--
 {
     void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, g_pGamePersistent->m_pGShaderConstants->hud_params); }

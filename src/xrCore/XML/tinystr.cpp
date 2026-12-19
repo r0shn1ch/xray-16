@@ -23,7 +23,7 @@ distribution.
 */
 
 /*
- * THIS FILE WAS ALTERED BY Tyge Lшvset, 7. April 2005.
+ * THIS FILE WAS ALTERED BY Tyge Lshvset, 7. April 2005.
  */
 #include "stdafx.h"
 

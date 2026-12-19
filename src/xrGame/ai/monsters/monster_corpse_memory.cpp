@@ -20,7 +20,7 @@ void CMonsterCorpseMemory::update()
         }
     }
 
-    // удалить устаревших врагов
+    // Remove Obsolete Enemy
     remove_non_actual();
 }
 
@@ -35,12 +35,12 @@ void CMonsterCorpseMemory::add_corpse(const CEntityAlive* corpse)
     corpse_info.time = Device.dwTimeGlobal;
     if (const auto it = m_objects.find(corpse); it != m_objects.end())
     {
-        // обновить данные о враге
+        // Update enemy data
         it->second = corpse_info;
     }
     else
     {
-        // добавить врага в список объектов
+        // Add an enemy to the list of objects
         m_objects.insert(std::make_pair(corpse, corpse_info));
     }
 }
@@ -55,12 +55,12 @@ void CMonsterCorpseMemory::remove_non_actual()
 {
     TTime cur_time = Device.dwTimeGlobal;
 
-    // удалить 'старых' врагов и тех, расстояние до которых > 30м и др.
+    // Remove 'old' enemies and those whose distance > 30m et al.
     for (CORPSE_MAP_IT it = m_objects.begin(), nit; it != m_objects.end(); it = nit)
     {
         nit = it;
         ++nit;
-        // проверить условия удаления
+        // check the conditions of removal
         if (!it->first || it->first->g_Alive() || it->first->getDestroy() ||
             (it->second.time + time_memory < cur_time) || (it->first->m_fFood < 1))
         {

@@ -11,17 +11,17 @@
 #include "EntityCondition.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////
-// Входные воздействия
-// Зрение, слух, вероятность победы, выгодность противника
+// Induction effects
+// Vision, hearing, probability of victory, advantage of the enemy
 void CBaseMonster::UpdateMemory()
 {
-    // Обновить память
+    // Update Memory
     EnemyMemory.update();
     SoundMemory.UpdateHearing();
     CorpseMemory.update();
     HitMemory.update();
 
-    // обновить менеджеры врагов и трупов
+    // Renovate enemy and corpse managers
     EnemyMan.update();
     CorpseMan.update();
 

@@ -1,5 +1,5 @@
-// hit_immunity.cpp:	класс для тех объектов, которые поддерживают
-//						коэффициенты иммунитета для разных типов хитов
+// hit_immunity.cpp: class for those objects that support
+//						Immunity factors for different types of hits
 //////////////////////////////////////////////////////////////////////
 
 #include "StdAfx.h"

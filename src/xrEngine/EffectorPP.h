@@ -2,7 +2,7 @@
 #include "xrEngine/CameraDefs.h"
 struct SPPInfo;
 
-// постпроцесс
+// post-process
 class ENGINE_API CEffectorPP : public SBaseEffector
 {
     EEffectorPPType eType;

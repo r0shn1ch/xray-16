@@ -108,19 +108,19 @@ public:
 
     virtual void OnEvent(NET_Packet& P, u16 type);
 
-    virtual bool Useful() const; // !!! Переопределить. (см. в Inventory.cpp)
+    virtual bool Useful() const; // !!! Redefinition. (see Inventory.cpp)
     virtual bool IsUsingCondition() const { return m_flags.test(FUsingCondition); }
     virtual bool Attach(PIItem pIItem, bool b_send_event) { return false; }
     virtual bool Detach(PIItem pIItem) { return false; }
-    //при детаче спаунится новая вещь при заданно названии секции
+    //At the end of the day, a new thing will come to pass when the name of the section is given.
     virtual bool Detach(const char* item_section_name, bool b_spawn_item);
     virtual bool CanAttach(PIItem pIItem) { return false; }
     virtual bool CanDetach(LPCSTR item_section_name) { return false; }
     virtual EHandDependence HandDependence() const { return hd1Hand; };
     virtual bool IsSingleHanded() const { return true; };
-    virtual bool ActivateItem(); // !!! Переопределить. (см. в Inventory.cpp)
-    virtual void DeactivateItem(); // !!! Переопределить. (см. в Inventory.cpp)
-    virtual bool Action(u16 cmd, u32 flags) { return false; } // true если известная команда, иначе false
+    virtual bool ActivateItem(); // !!! Redefinition. (see Inventory.cpp)
+    virtual void DeactivateItem(); // !!! Redefinition. (see Inventory.cpp)
+    virtual bool Action(u16 cmd, u32 flags) { return false; } // true if known command, otherwise false
     virtual void DiscardState(){};
 
     virtual void OnH_B_Chield();

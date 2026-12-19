@@ -6,16 +6,16 @@ class CBoneInstance;
 #define AXIS_Y (1 << 1)
 #define AXIS_Z (1 << 2)
 
-// параметры движения характерные для конкретной оси в боне
+// Traffic parameters characteristic of a given boon axle
 struct bonesAxis
 {
     float cur_yaw;
     float target_yaw;
     float r_speed;
-    float dist_yaw; // необходимо лишь для определения текущей скорости по оси
+    float dist_yaw; // only required to determine the current speed on the axle
 };
 
-// бона с параметрами движения по осям
+// Bon with axle traffic parameters
 struct bonesBone
 {
     CBoneInstance* bone;
@@ -24,18 +24,18 @@ struct bonesBone
 
     bonesBone() { bone = 0; }
     void Set(CBoneInstance* b, u8 a, float ty, float cy, float r_s);
-    bool NeedTurn(); // необходим поворот по оси p_axis?
-    void Turn(u32 dt); // выполнить поворот по оси p_axis
-    void Apply(); // установить углы у боны
+    bool NeedTurn(); // Do you need a p_axis spin?
+    void Turn(u32 dt); // turn on the p_axis axis
+    void Apply(); // Set angles to the bon
 };
 
-// управление движениями костей
+// Bone motion management
 class bonesManipulation
 {
     xr_vector<bonesBone> m_Bones;
     u32 freeze_time;
 
-    bool in_return_state; // если идёт возврат к исходному положению
+    bool in_return_state; // if there is a return to the original position
     u32 time_started;
     u32 time_last_update;
     u32 time_last_delta;

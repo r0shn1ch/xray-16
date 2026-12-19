@@ -1,5 +1,5 @@
-// hit_immunity.h: класс для тех объектов, которые поддерживают
-//				   коэффициенты иммунитета для разных типов хитов
+// hit_immunity.h: class for those objects that support
+//				   Immunity factors for different types of hits
 //////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -11,9 +11,9 @@ class CInifile;
 
 class CHitImmunity
 {
-    //коэффициенты на которые домножается хит
-    //при соответствующем типе воздействия
-    //(для защитных костюмов и специфичных животных)
+    //The coefficients on which the hit is reported
+    //with the relevant type of exposure
+    //(for protective suits and specific animals)
 private:
     HitImmunity::HitTypeSVec m_HitImmunityKoefs;
 

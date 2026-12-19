@@ -85,11 +85,11 @@ IC void CGameLocationSelector::select_random_location(
     this->m_graph->begin(start_vertex_id, i, e);
     for (; i != e; ++i)
     {
-        // * не соответствует предыдещей вершине
+        // * Not corresponding to the previous top
         if ((*i).vertex_id() == m_previous_vertex_id)
             continue;
 
-        // * вершина на текущем уровне?
+        // * the top at the current level?
         if ((this->m_graph->vertex((*i).vertex_id())->level_id() != ai().level_graph().level_id()))
             continue;
 
@@ -99,7 +99,7 @@ IC void CGameLocationSelector::select_random_location(
 
         const u8* curr_types = this->m_graph->vertex((*i).vertex_id())->vertex_type();
 
-        // * подходит по маске
+        // * fits the mask.
         for (I = B; I != E; ++I)
             if (this->m_graph->mask((*I).tMask, curr_types))
                 ++branch_factor;
@@ -120,11 +120,11 @@ IC void CGameLocationSelector::select_random_location(
         this->m_graph->begin(start_vertex_id, i, e);
         for (; i != e; ++i)
         {
-            // * не соответствует предыдущей вершине
+            // * does not correspond to the previous top
             if ((*i).vertex_id() == m_previous_vertex_id)
                 continue;
 
-            // * вершина на текущем уровне?
+            // * the top at the current level?
             if ((this->m_graph->vertex((*i).vertex_id())->level_id() != ai().level_graph().level_id()))
                 continue;
 
@@ -134,7 +134,7 @@ IC void CGameLocationSelector::select_random_location(
 
             const u8* curr_types = this->m_graph->vertex((*i).vertex_id())->vertex_type();
 
-            // * подходит по маске
+            // * fits the mask.
             for (I = B; I != E; ++I)
                 if (this->m_graph->mask((*I).tMask, curr_types))
                 {

@@ -10,7 +10,7 @@
 #include "xrUICore/XML/xrUIXmlParser.h"
 #include "Actor.h"
 
-//загрузка содержания последовательности тагов в контейнер строк
+//loading of the contents of the tachograph sequence into the container of rows
 template <class T>
 void LoadSequence(CUIXml* uiXml, const XML_NODE phrase_node, cpcstr tag, T& str_vector)
 {
@@ -24,7 +24,7 @@ void LoadSequence(CUIXml* uiXml, const XML_NODE phrase_node, cpcstr tag, T& str_
     }
 }
 
-//загрузка из XML файла
+//load from XML file
 void CDialogScriptHelper::Load(CUIXml* uiXml, const XML_NODE phrase_node)
 {
     LoadSequence(uiXml, phrase_node, "precondition", m_Preconditions);

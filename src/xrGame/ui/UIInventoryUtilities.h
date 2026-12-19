@@ -5,18 +5,18 @@
 
 class CUIStatic;
 
-//размеры сетки в текстуре инвентаря
+//grid size in the texture of the equipment
 #define INV_GRID_WIDTH 50.0f
 #define INV_GRID_HEIGHT 50.0f
 
-//размеры сетки в текстуре иконок персонажей
+//The size of the grid in the character icon texture
 #define ICON_GRID_WIDTH 64.0f
 #define ICON_GRID_HEIGHT 64.0f
-//размер иконки персонажа для инвенторя и торговли
+//Size of character icon for inventor and trade
 #define CHAR_ICON_WIDTH 2
 #define CHAR_ICON_HEIGHT 2
 
-//размер иконки персонажа в полный рост
+//The size of the character's full-size icon
 #define CHAR_ICON_FULL_WIDTH 2
 #define CHAR_ICON_FULL_HEIGHT 5
 
@@ -24,29 +24,29 @@ class CUIStatic;
 
 namespace InventoryUtilities
 {
-//сравнивает элементы по пространству занимаемому ими в рюкзаке
-//для сортировки
+//compares the elements by the space they occupy in the backpack.
+//for sorting
 bool GreaterRoomInRuck(PIItem item1, PIItem item2);
-//для проверки свободного места
+//to check the free space
 bool FreeRoom_inBelt(TIItemContainer& item_list, PIItem item, int width, int height);
 
 // get shader for BuyWeaponWnd
 const ui_shader& GetBuyMenuShader();
-//получить shader на иконки инвенторя
+//receive a shader on the icons of the inventor
 const ui_shader& GetEquipmentIconsShader();
-// shader на иконки персонажей в мультиплеере
+// Shader on character icons in multiplayer
 const ui_shader& GetMPCharIconsShader();
 // get shader for outfit icons in upgrade menu
 const ui_shader& GetOutfitUpgradeIconsShader();
 // get shader for weapon icons in upgrade menu
 const ui_shader& GetWeaponUpgradeIconsShader();
-//удаляем все шейдеры
+//Remove all sheaders
 void DestroyShaders();
 void CreateShaders();
 
-// Получить значение времени в текстовом виде
+// Get the value of time in text form
 
-// Точность возвращаемого функцией GetGameDateTimeAsString значения: до часов, до минут, до секунд
+// Accuracy of the return function of GetGameDateTimeAsString values: up to hours, up to minutes, up to seconds
 enum ETimePrecision
 {
     etpTimeToHours = 0,
@@ -56,7 +56,7 @@ enum ETimePrecision
     etpTimeToSecondsAndDay
 };
 
-// Точность возвращаемого функцией GetGameDateTimeAsString значения: до года, до месяца, до дня
+// Accuracy of the return function of GetGameDateTimeAsString values: up to one year, up to one month, up to the day
 enum EDatePrecision
 {
     edpDateToDay,
@@ -72,11 +72,11 @@ shared_str GetTimeAndDateAsString(ALife::_TIME_ID time);
 shared_str Get_GameTimeAndDate_AsString();
 
 LPCSTR GetTimePeriodAsString(pstr _buff, u32 buff_sz, ALife::_TIME_ID _from, ALife::_TIME_ID _to);
-// Отобразить вес, который несет (*pInvOwner)
+// Show the weight that bears (pInvOnner)
 void UpdateWeight(CUIStatic& wnd, CInventoryOwner* pInvOwner, bool withPrefix = false);
 void UpdateWeightStr(CUIStatic& wnd, CUIStatic& wnd_max, CInventoryOwner* pInvOwner);
 
-// Функции получения строки-идентификатора ранга и отношения по их числовому идентификатору
+// The function and relationship of the rank-identifier line
 LPCSTR GetRankAsText(CHARACTER_RANK_VALUE rankID);
 LPCSTR GetReputationAsText(CHARACTER_REPUTATION_VALUE rankID);
 LPCSTR GetGoodwillAsText(CHARACTER_GOODWILL goodwill);

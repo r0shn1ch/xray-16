@@ -117,7 +117,7 @@ bool ChimeraAttackState<Object>::check_if_jump_possible(Fvector const& target)
 template <class Object>
 bool ChimeraAttackState<Object>::jump(Fvector const& target, bool attack_jump)
 {
-    // получить вектор направления и его мир угол
+    // receive a direction vector and its world angle
     float dir_yaw = (target - this->object->Position()).getH();
     dir_yaw = angle_normalize(-dir_yaw);
     float yaw_current, yaw_target;

@@ -1,6 +1,6 @@
 ///////////////////////////////////////////////////////////////
 // BottleItem.h
-// BottleItem - бутылка с напитком, которую можно разбить
+// BottleItem is a bottle of beverage that can be broken.
 ///////////////////////////////////////////////////////////////
 
 #pragma once
@@ -25,7 +25,7 @@ public:
     void BreakToPieces();
 
 protected:
-    //партиклы разбивания бутылки
+    //Bottle breakers
     shared_str m_sBreakParticles;
     ref_sound sndBreaking;
 };

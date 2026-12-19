@@ -8,10 +8,10 @@ void CControlPathBuilderBase::update_frame()
 {
     START_PROFILE("Base Monster/Path Builder Base/Frame Update");
 
-    // обновить состояние билдера
+    // Update the status of the biller
     update_path_builder_state();
 
-    // обновить / установить целевую позицию
+    // update / set target
     update_target_point();
 
     // set params
@@ -29,7 +29,7 @@ void CControlPathBuilderBase::update_target_point()
     if (m_path_type != MovementManager::ePathTypeLevelPath)
         return;
 
-    // проверить условия, когда путь строить не нужно
+    // Check the conditions when the road does not need to be built
     if (!target_point_need_update())
         return;
 
@@ -39,22 +39,22 @@ void CControlPathBuilderBase::update_target_point()
     if (global_failed())
         find_target_point_failed();
     else
-        // выбрать ноду и позицию в соответствии с желаемыми нодой и позицией
+        // Select a node and position according to the desired nose and position
         find_target_point_set();
 
     //-----------------------------------------------------------------------
     // postprocess target_point
     if (m_target_found.node() == saved_target.node())
     {
-        // level_path останется актуальным - сбросить актуальность
+        // Level_path will remain relevant - lose relevance
         m_reset_actuality = true;
     }
     //-----------------------------------------------------------------------
 
-    // сохранить текущее время
+    // Save current time
     m_last_time_target_set = Device.dwTimeGlobal;
 
-    // параметры установлены, включаем актуальность
+    // parameters are set, relevance is included
     m_target_actual = true;
 }
 
@@ -84,18 +84,18 @@ void CControlPathBuilderBase::update_path_builder_state()
 
     m_state = eStatePathValid;
 
-    // нет пути
+    // There's no way.
     if (m_man->path_builder().detail().path().empty())
     {
         m_state = eStateNoPath;
     }
-    // проверка на конец пути
+    // End-of-way check
     else if (m_path_end)
     {
         m_state = eStatePathEnd;
     }
 
-    // ждать пока не будет построен путь (путь должен быть гарантированно построен)
+    // Wait until the path is built (the path must be guaranteed)
     if ((m_last_time_target_set > m_time_path_updated_external) ||
         (!m_man->path_builder().detail().actual() &&
             (m_man->path_builder().detail().time_path_built() < m_last_time_target_set)))

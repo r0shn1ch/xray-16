@@ -58,7 +58,7 @@ void CStateManagerBurer::execute()
 
     select_state(state);
 
-    // выполнить текущее состояние
+    // current status
     get_state_current()->execute();
 
     prev_substate = current_substate;

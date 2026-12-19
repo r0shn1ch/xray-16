@@ -289,7 +289,7 @@ bool CBaseMonster::bfAssignWatch(CScriptEntityAction* tpEntityAction)
     if (!inherited::bfAssignWatch(tpEntityAction))
         return (false);
 
-    // Инициализировать action
+    // Initiate Action
     anim().m_tAction = ACT_STAND_IDLE;
 
     CScriptWatchAction& l_tWatchAction = tpEntityAction->m_tWatchAction;
@@ -459,31 +459,31 @@ void CBaseMonster::ProcessScripts()
 
     // movement().Update_Initialize			();
 
-    // Выполнить скриптовые actions
+    // Run script actions
     m_script_state_must_execute = false;
     inherited::ProcessScripts();
 
-    // обновить мир (память, враги, объекты)
+    // Update the world (memorandry, enemies, objects)
     UpdateMemory();
 
     anim().accel_deactivate();
 
-    // если из скрипта выбрано действие по универсальной схеме, выполнить его
+    // if a universal action is selected from the script, execute it
     if (m_script_state_must_execute)
         StateMan->execute_script_state();
 
     TranslateActionToPathParams();
 
-    // обновить путь
+    // Update Path
     // movement().Update_Execute			();
 
     // anim().Update							();
 
-    // установить текущую скорость
+    // Set current speed
     // movement().Update_Finalize			();
 
-    // Удалить все враги и объекты, которые были принудительно установлены
-    // во время выполнения скриптового действия
+    // Remove all enemies and objects that have been forcibly installed
+    // during the execution of the script
     if (m_script_state_must_execute)
     {
         EnemyMan.unforce_enemy();

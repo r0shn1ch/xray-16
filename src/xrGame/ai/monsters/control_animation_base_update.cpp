@@ -72,14 +72,14 @@ void CControlAnimationBase::update()
     if (m_state_attack)
         return;
 
-    // Установка Yaw
+    // Yaw Installation
     if (m_object->control().path_builder().is_moving_on_path() && m_object->path().enabled())
         m_object->dir().use_path_direction(((spec_params & ASP_MOVE_BKWD) == ASP_MOVE_BKWD));
 
     SelectAnimation();
     SelectVelocities();
 
-    // применить
+    // apply
     if (prev_motion != cur_anim_info().get_motion())
     {
         prev_motion = cur_anim_info().get_motion();
@@ -135,7 +135,7 @@ void CControlAnimationBase::set_override_animation(pcstr name)
 //////////////////////////////////////////////////////////////////////////
 // SelectAnimation
 // In:	path, target_yaw, m_tAction
-// Out:	установить анимацию в cur_anim_info().motion
+// Out: Animize cu_anim_info().
 void CControlAnimationBase::SelectAnimation()
 {
     // Lain: added
@@ -193,13 +193,13 @@ void CControlAnimationBase::SetTurnAnimation()
 
 //////////////////////////////////////////////////////////////////////////
 // SelectVelocities
-// In:	path, target_yaw, анимация
-// Out:	установить linear и angular velocities,
-//		по скорости движения выбрать финальную анимацию из Velocity_Chain
-//		установить скорость анимации в соответствие с физ скоростью
+// In: path, Target_yaw, animation
+// Out: Set up liner and angular links,
+//		on speed select the final animation from Velocity_Chain
+//		adjust the animation rate to the physical speed
 void CControlAnimationBase::SelectVelocities()
 {
-    // получить скорости движения по пути
+    // Have speed on the way
     bool b_moving = m_object->control().path_builder().is_moving_on_path();
     SMotionVel path_vel{};
     SMotionVel anim_vel{};
@@ -216,8 +216,8 @@ void CControlAnimationBase::SelectVelocities()
                                             .path()[m_object->movement().detail().curr_travel_point_index() + 1]
                                             .velocity;
 
-        // если сейчас стоит на месте и есть след точка (т.е. должен быть в движении),
-        // то реализовать поворот на месте, а дальше форсировать скорость со следующей точки
+        // If you're standing there now and there's a trace of a point (i.e. you should be in motion),
+        // Then make a turn on the spot, and then push the speed at the next point.
         if ((cur_point_velocity_index == MonsterMovement::eVelocityParameterStand) &&
             (next_point_velocity_index != u32(-1)))
         {
@@ -233,17 +233,17 @@ void CControlAnimationBase::SelectVelocities()
     SAnimItem* item_it = m_anim_storage[cur_anim_info().get_motion()];
     VERIFY(item_it);
 
-    // получить скорости движения по анимации
+    // obtain animation speeds
     anim_vel = { item_it->velocity.velocity.linear, item_it->velocity.velocity.angular_real };
 
-    //	// проверить на совпадение
+    //	// Check for coincidence
     //	R_ASSERT(fsimilar(path_vel.linear,	anim_vel.linear));
     //	R_ASSERT(fsimilar(path_vel.angular,	anim_vel.angular));
 
-    // установка линейной скорости
+    // Linear speed setting
     if (m_object->state_invisible)
     {
-        // если невидимый, то установить скорость из пути
+        // If invisible, set the speed from the path
         m_object->move().set_velocity(_abs(path_vel.linear));
     }
     else
@@ -252,7 +252,7 @@ void CControlAnimationBase::SelectVelocities()
             stop_now();
         else
         {
-            // - проверить на возможность торможения
+            // - Check for braking capability
             if (!accel_check_braking(-2.f, _abs(anim_vel.linear)))
             {
                 m_object->move().set_velocity(_abs(anim_vel.linear));
@@ -266,7 +266,7 @@ void CControlAnimationBase::SelectVelocities()
         }
     }
 
-    // финальная корректировка скорости анимации по физической скорости
+    // Final adjustment of the physical speed of animation
 
     if (!m_object->state_invisible && !fis_zero(anim_vel.linear))
     {
@@ -290,7 +290,7 @@ void CControlAnimationBase::SelectVelocities()
 
     set_animation_speed();
 
-    // установка угловой скорости
+    // Angular speed setting
     if (m_object->state_invisible)
         m_object->dir().set_heading_speed(path_vel.angular);
     else

@@ -65,7 +65,7 @@ void CBloodsuckerStateAttackAbstract::execute()
         select_state(eStateAttack_RunAttack);
     else
     {
-        // определить тип атаки
+        // Identify type of attack
         bool b_melee = false;
 
         if (prev_substate == eStateAttack_Melee)
@@ -85,7 +85,7 @@ void CBloodsuckerStateAttackAbstract::execute()
             select_state(eStateAttack_Hide);
         }
         else
-            // установить целевое состояние
+            // set target status
             if (b_melee)
         {
             // check if enemy is behind me for a long time

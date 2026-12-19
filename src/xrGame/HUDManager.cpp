@@ -142,7 +142,7 @@ void CHUDManager::RenderActiveItemUI()
 }
 
 extern ENGINE_API bool bShowPauseString;
-//отрисовка элементов интерфейса
+//Drawing the interface elements
 void CHUDManager::RenderUI()
 {
     ZoneScoped;

@@ -98,7 +98,7 @@ void type_motion_diagnostic(
 #endif
 }
 
-// 1.	Инерционное движение вперед от попадания в голову
+// 1. Inertial forward movement from head to head
 class type_motion0 : public type_motion
 {
     bool predicate(CEntityAlive& ea, const SHit& H, MotionID& m, float& angle) const
@@ -148,7 +148,7 @@ class type_motion0 : public type_motion
     }
 };
 
-// 2.	Изрешетить пулями
+// 2. Take out bullets
 class type_motion1 : public type_motion
 {
     bool predicate(CEntityAlive& ea, const SHit& H, MotionID& m, float& angle) const
@@ -156,13 +156,13 @@ class type_motion1 : public type_motion
         m = MotionID();
         //#ifdef DEBUG
         //		if( death_anim_debug )
-        //			Msg( " type_motion1: 2.	Изрешетить пулями  " );
+        //			Msg(" Type_action1: 2. To be resolved by bullets";
         //#endif
         return false;
     }
 };
 
-// 3.	Шотган
+// 3. Shotgan
 class type_motion2 : public type_motion
 {
     bool predicate(CEntityAlive& ea, const SHit& H, MotionID& m, float& angle) const
@@ -189,7 +189,7 @@ class type_motion2 : public type_motion
     }
 };
 
-// 4.	Хедшот (по вероятности), кроме 5 (4)
+// 4. Hedshot (probably), except 5 (4)
 class type_motion3 : public type_motion
 {
     bool predicate(CEntityAlive& ea, const SHit& H, MotionID& m, float& angle) const
@@ -229,7 +229,7 @@ bool is_snipper(u16 weaponID)
     return true;
 }
 
-// 5.	Снайперка в голову.
+// 5. Sniper in the head.
 class type_motion4 : public type_motion
 {
     bool predicate(CEntityAlive& ea, const SHit& H, MotionID& m, float& angle) const
@@ -254,7 +254,7 @@ class type_motion4 : public type_motion
     }
 };
 
-// 6.	Снайперка в тело.
+// 6. Sniper in the body.
 class type_motion5 : public type_motion
 {
     bool predicate(CEntityAlive& ea, const SHit& H, MotionID& m, float& angle) const
@@ -277,7 +277,7 @@ class type_motion5 : public type_motion
     }
 };
 
-// 7.	Гранта
+// 7. Grant
 class type_motion6 : public type_motion
 {
     bool predicate(CEntityAlive& ea, const SHit& H, MotionID& m, float& angle) const
@@ -323,14 +323,14 @@ void death_anims::setup(IKinematicsAnimated* k, LPCSTR section, CInifile const* 
     VERIFY(anims.empty());
     anims.resize(types_number);
     anims[0] = (xr_new<type_motion0>())
-                   ->setup(k, ini, section, "kill_enertion"); // 1.	Инерционное движение вперед от попадания в голову
-    anims[1] = (xr_new<type_motion1>())->setup(k, ini, section, "kill_burst"); // 2.	Изрешетить пулями
-    anims[2] = (xr_new<type_motion2>())->setup(k, ini, section, "kill_shortgun"); // 3.	Шотган
+                   ->setup(k, ini, section, "kill_enertion"); // 1. Inertial forward movement from head to head
+    anims[1] = (xr_new<type_motion1>())->setup(k, ini, section, "kill_burst"); // 2. Take out bullets
+    anims[2] = (xr_new<type_motion2>())->setup(k, ini, section, "kill_shortgun"); // 3. Shotgan
 
-    anims[6] = (xr_new<type_motion3>())->setup(k, ini, section, "kill_headshot"); // 4.	Хедшот (по вероятности), кроме 5 (4)
-    anims[4] = (xr_new<type_motion4>())->setup(k, ini, section, "kill_sniper_headshot"); // 5.	Снайперка в голову.
-    anims[5] = (xr_new<type_motion5>())->setup(k, ini, section, "kill_sniper_body"); // 6.	Снайперка в тело.
-    anims[3] = (xr_new<type_motion6>())->setup(k, ini, section, "kill_grenade"); // 7.	Гранта
+    anims[6] = (xr_new<type_motion3>())->setup(k, ini, section, "kill_headshot"); // 4. Hedshot (probably), except 5 (4)
+    anims[4] = (xr_new<type_motion4>())->setup(k, ini, section, "kill_sniper_headshot"); // 5. Sniper in the head.
+    anims[5] = (xr_new<type_motion5>())->setup(k, ini, section, "kill_sniper_body"); // 6. Sniper in the body.
+    anims[3] = (xr_new<type_motion6>())->setup(k, ini, section, "kill_grenade"); // 7. Grant
     if (ini->line_exist(section, "random_death_animations"))
         rnd_anims.setup(k, ini->r_string(section, "random_death_animations"));
 }

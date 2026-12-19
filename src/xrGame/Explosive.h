@@ -1,4 +1,4 @@
-// Explosive.h: интерфейс для взврывающихся объектов
+// Explosive.h: Interface for exploding objects
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -83,7 +83,7 @@ protected:
     //-Alundaio
 
     CWalmarkManager m_wallmark_manager;
-    // ID персонажа который иницировал действие
+    // ID character who initiated action
     u16 m_iCurrentParentID;
 
     // bool						m_bReadyToExplode;
@@ -91,34 +91,34 @@ protected:
     Fvector m_vExplodeSize;
     Fvector m_vExplodeDir;
 
-    //параметры взрыва
+    //Explosion parameters
     float m_fBlastHit;
     float m_fBlastHitImpulse;
     float m_fBlastRadius;
 
-    //параметры и количество осколков
+    //Parameters and number of fragments
     float m_fFragsRadius;
     float m_fFragHit;
     float m_fFragHitImpulse;
     int m_iFragsNum;
 
-    //типы наносимых хитов
+    //Type of hits applied
     ALife::EHitType m_eHitTypeBlast;
     ALife::EHitType m_eHitTypeFrag;
 
-    //фактор подпроса предмета вверх взрывной волной
+    //Explosion factor of an object &apos; s demand
     float m_fUpThrowFactor;
 
-    //список пораженных объектов
+    //List of affected objects
     BLASTED_OBJECTS_V m_blasted_objects;
 
-    //текущая продолжительность взрыва
+    //Current duration of explosion
     float m_fExplodeDuration;
-    //общее время взрыва
+    //Total time of explosion
     float m_fExplodeDurationMax;
-    //Время, через которое надо сделать взрывчатку невиимой, если она не становится невидимой во время взрыва
+    //Time to make the explosives invincible if it doesn't become invisible during the explosion.
     float m_fExplodeHideDurationMax;
-    //флаг состояния взрыва
+    //Explosion flag
     enum : u8
     {
         flExploding       = 1 << 0,
@@ -128,7 +128,7 @@ protected:
     };
     Flags8 m_explosion_flags;
     ///////////////////////////////////////////////
-    //Должен ли объект быть скрыт после взрыва: true - для всех кроме дымовой гранаты
+    //Should the object be hidden after the explosion: trie for everyone except a smoke grenade
     BOOL m_bHideInExplosion;
     bool m_bAlreadyHidden;
     virtual void HideExplosive();
@@ -136,20 +136,20 @@ protected:
     // bool						m_bExplodeEventSent;
 
     //////////////////////////////////////////////
-    //для разлета осколков
+    //for the fragmentation of fragments
     float m_fFragmentSpeed;
 
-    //звуки
+    //Sounds
     ref_sound sndExplode;
     ESoundTypes m_eSoundExplode;
 
-    //размер отметки на стенах
+    //Size of marks on walls
     float fWallmarkSize;
 
-    //эффекты и подсветка
+    //effects and lighting
     shared_str m_sExplodeParticles;
 
-    //подсветка взрыва
+    //Explosion lighting
     ref_light m_pLight;
     Fcolor m_LightColor;
     float m_fLightRange;
@@ -162,7 +162,7 @@ protected:
     CParticlesObject* m_pExpParticle;
     virtual void UpdateExplosionParticles();
 
-    // эффектор
+    // Actor
     struct
     {
         shared_str effect_sect_name;

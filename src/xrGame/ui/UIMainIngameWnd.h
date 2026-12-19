@@ -67,12 +67,12 @@ public:
     xr_vector<CUIStatic*> m_quick_slots_texts;
 
 protected:
-    // 5 статиков для отображения иконок:
-    // - сломанного оружия(only mp)
-    // - радиации
-    // - ранения
-    // - голода
-    // - усталости
+    // 5 icon displays:
+    // - Broken weapons (only mp)
+    // - Radiation
+    // - Wounded
+    // - Hunger
+    // - fatigue
     CUIStatic* UIWeaponJammedIcon{};
     //	CUIStatic			UIRadiaitionIcon;
     //	CUIStatic			UIWoundIcon;
@@ -87,7 +87,7 @@ protected:
     CUIWindow* m_pMPLogWnd{};
 
 public:
-    // Енумы соответсвующие предупреждающим иконкам
+    // Enums corresponding to warning icons
     enum EWarningIcons
     {
         ewiAll = 0,
@@ -103,16 +103,16 @@ public:
 
     void SetMPChatLog(CUIWindow* pChat, CUIWindow* pLog);
 
-    // Задаем цвет соответствующей иконке
+    // Set the color of the corresponding icon
     void SetWarningIconColor(EWarningIcons icon, const u32 cl);
     void TurnOffWarningIcon(EWarningIcons icon);
 
-    // Пороги изменения цвета индикаторов, загружаемые из system.ltx
+    // Indicators colour thresholds loaded from system.ltx
     typedef xr_map<EWarningIcons, xr_vector<float>> Thresholds;
     typedef Thresholds::iterator Thresholds_it;
     Thresholds m_Thresholds;
 
-    // Енум перечисления возможных мигающих иконок
+    // Enum for listing possible flashing icons
     enum EFlashingIcons
     {
         efiPdaTask = 0,
@@ -136,16 +136,16 @@ protected:
     void UpdateFlashingIcons();
     //	void				UpdateActiveItemInfo			();
 
-    //	void				SetAmmoIcon						(const shared_str& seсt_name);
+    //	void SetAmmoIcon;
 
-    // first - иконка, second - анимация
+    // first - icon, second - animation
     using FlashingIcons = xr_map<EFlashingIcons, CUIStatic*>;
     FlashingIcons m_FlashingIcons;
 
     //	CMissile*			m_pGrenade{};
     //	CInventoryItem*		m_pItem{};
 
-    // Отображение подсказок при наведении прицела на объект
+    // Shows the clues when aiming at the object
     void RenderQuickInfos(const CActor* actor) const;
 
     struct npc_visibility

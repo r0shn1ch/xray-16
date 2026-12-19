@@ -187,7 +187,7 @@ class CSE_ALifeItemWeapon : public CSE_ALifeItem
 public:
     typedef ALife::EWeaponAddonStatus EWeaponAddonStatus;
 
-    //текущее состояние аддонов
+    //Current state of Addons
     enum EWeaponAddonState
     {
         eWeaponAddonScope = 0x01,

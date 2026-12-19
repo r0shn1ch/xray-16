@@ -562,13 +562,13 @@ void ATTACK_ON_RUN_STATE::execute()
     this->object->set_state_sound(MonsterSound::eMonsterSoundAggressive);
     this->object->path().extrapolate_path(true);
 
-    // обработать squad инфо
+    // processing squad info
     this->object->path().set_use_dest_orient(false);
 
     // 	CMonsterSquad *squad	= monster_squad().get_squad(object);
     // 	if (squad && squad->SquadActive())
     // 	{
-    // 		// Получить команду
+    // 		// Get a team.
     // 		SSquadCommand command;
     // 		squad->GetCommand(object, command);
     // 		if (command.type == SC_ATTACK)

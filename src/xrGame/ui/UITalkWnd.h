@@ -45,7 +45,7 @@ public:
 
     void UpdateQuestions();
     void NeedUpdateQuestions();
-    //инициализации начального диалога собеседника
+    //Initialization of the interviewee &apos; s initial dialogue
     void InitOthersStartDialog();
     virtual bool OnKeyboardAction(int dik, EUIMessages keyboard_action);
     bool OnControllerAction(int axis, const ControllerAxisState& state, EUIMessages controller_action) override;
@@ -56,13 +56,13 @@ public:
     pcstr GetDebugType() override { return "CUITalkWnd"; }
 
 protected:
-    //диалог
+    //dialogue
     void InitTalkDialog();
     void AskQuestion();
 
     void SayPhrase(const shared_str& phrase_id);
 
-    // Функции добавления строк в листы вопросов и ответов
+    // Functions of adding rows to question and answer sheets
 public:
     void AddQuestion(const shared_str& text, const shared_str& id, int number, bool b_finalizer);
     void AddAnswer(const shared_str& text, LPCSTR SpeakerName);
@@ -79,7 +79,7 @@ protected:
 
     bool m_bNeedToUpdateQuestions;
 
-    //текущий диалог, если NULL, то переходим в режим выбора темы
+    //The current dialogue, if NULL, will move to topic selection mode
     DIALOG_SHARED_PTR m_pCurrentDialog;
     bool TopicMode();
     void ToTopicMode();

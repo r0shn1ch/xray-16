@@ -3,7 +3,7 @@
 //	Created by Roman E. Marchenko, vortex@gsc-game.kiev.ua
 //	Copyright 2004. GSC Game World
 //	---------------------------------------------------------------------------
-//  Реализация темплейтовых функций листбокса
+//  Implementation of leafbox temperamental functions
 //=============================================================================
 
 #pragma once
@@ -12,7 +12,7 @@ template <class Element>
 bool CUIListWnd::AddItem(const char* str, const float shift, void* pData,
                          int value, int insertBeforeIdx)
 {
-    //создать новый элемент и добавить его в список
+    //Create a new element and add it to the list
     Element* pItem = nullptr;
     pItem = xr_new<Element>();
 
@@ -41,7 +41,7 @@ bool CUIListWnd::AddItem(Element* pItem, int insertBeforeIdx)
                                            : GetItemsCount() * m_iItemHeight),
                         Fvector2().set(m_iItemWidth, m_iItemHeight));
 
-    //добавление в конец или начало списка
+    //Adding to the end or beginning of the list
     if (-1 == insertBeforeIdx)
     {
         m_ItemList.push_back(pItem);
@@ -49,7 +49,7 @@ bool CUIListWnd::AddItem(Element* pItem, int insertBeforeIdx)
     }
     else
     {
-        //изменить значения индексов уже добавленых элементов
+        //change the values of the indices already added
         if (!m_ItemList.empty())
             R_ASSERT(static_cast<u32>(insertBeforeIdx) <= m_ItemList.size());
 
@@ -65,7 +65,7 @@ bool CUIListWnd::AddItem(Element* pItem, int insertBeforeIdx)
 
     UpdateList();
 
-    //обновить полосу прокрутки
+    //Update the scroll lane
     m_ScrollBar->SetRange(0, s16(m_ItemList.size() - 1));
     m_ScrollBar->SetPageSize((m_iRowNum < (int)m_ItemList.size()) ? m_iRowNum : (int)m_ItemList.size());
     m_ScrollBar->SetScrollPos(s16(m_iFirstShownIndex));

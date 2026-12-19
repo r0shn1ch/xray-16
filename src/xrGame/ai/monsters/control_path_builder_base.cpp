@@ -107,10 +107,10 @@ void CControlPathBuilderBase::set_target_accessible(STarget& target, const Fvect
     }
 }
 
-// обновит	ь информацию о построенном пути (m_failed)
+// Updates information on the built path (m_failed)
 void CControlPathBuilderBase::on_path_built()
 {
-    // проверка на конец пути
+    // End-of-way check
     if (!m_man->path_builder().detail().path().empty() &&
         (m_man->path_builder().detail().curr_travel_point_index() < m_man->path_builder().detail().path().size() - 1))
         m_path_end = false;
@@ -118,7 +118,7 @@ void CControlPathBuilderBase::on_path_built()
 
 void CControlPathBuilderBase::on_path_updated()
 {
-    // если level_path_manager failed
+    // if level_path_manager failed
     if (m_man->path_builder().level_path().failed())
     {
         m_failed = true;
@@ -126,15 +126,15 @@ void CControlPathBuilderBase::on_path_updated()
         VERIFY(!m_man->path_builder().level_path().failed());
     }
 
-    // если level_path_manager failed
+    // if level_path_manager failed
     if (m_man->path_builder().detail().failed())
         m_failed = true;
 
-    // проверка на конец пути, если этот путь не конечный
+    // End-of-way check if this is not the end-of-line test
     if ((m_man->path_builder().detail().path().empty() || (m_man->path_builder().detail().curr_travel_point_index() >=
                                                               m_man->path_builder().detail().path().size() - 1)) &&
         m_man->path_builder().detail().actual() && m_man->path_builder().enabled() &&
-        // конечный путь?
+        // The endgame?
         m_target_set.node() != m_object->ai_location().level_vertex_id() && m_target_actual)
     {
         m_failed = true;

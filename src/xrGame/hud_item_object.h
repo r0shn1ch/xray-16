@@ -5,7 +5,7 @@
 
 class CHudItemObject : public CInventoryItemObject, public CHudItem
 {
-protected: //чтоб нельзя было вызвать на прямую
+protected: //I don't want to be called to a straight line.
     CHudItemObject();
     virtual ~CHudItemObject();
 
