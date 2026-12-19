@@ -1468,7 +1468,7 @@ bool FrameContext::attach_scene_depth(const std::vector<VkImageView>& views,
     return true;
 }
 
-bool FrameContext::attach_temporal_exposure(VkImage image, FrameRecorder recorder,
+bool FrameContext::attach_temporal_exposure(VkImage image, FrameCheckedRecorder recorder,
     FrameHistoryValid history_valid, void* data, std::string& error)
 {
     if (!m_postprocess || !image || !recorder || !history_valid || m_exposure_image)
@@ -1488,7 +1488,7 @@ bool FrameContext::attach_temporal_exposure(VkImage image, FrameRecorder recorde
 }
 
 bool FrameContext::attach_temporal_resolve(const std::array<VkImage, 2>& history_images,
-    const std::vector<VkImage>& motion_images, FrameRecorder recorder,
+    const std::vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
     FrameHistoryValid active, FrameOutputSlot output_slot, void* data,
     std::string& error, VkExtent2D history_extent)
 {
@@ -2790,7 +2790,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             const auto upscale_queue = record_async_compute ? FrameSubmissionGraph::Queue::Compute :
                 FrameSubmissionGraph::Queue::Graphics;
             const auto upscale = graph.add_checked_command_pass("FSR3 temporal upscale", upscale_queue,
-                [&](VkCommandBuffer recording_command, std::string& record_error) {
+                [&, upscale_queue](VkCommandBuffer recording_command, std::string& record_error) {
                 const FrameRecordingContext context = make_frame_recording_context(callback_context,
                     recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, upscale_queue);
                 return m_fsr3_recorder(context, m_fsr3_data, record_error);
@@ -2818,11 +2818,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 return false;
             const auto resolve_queue = record_async_compute ? FrameSubmissionGraph::Queue::Compute :
                 FrameSubmissionGraph::Queue::Graphics;
-            const auto resolve = graph.add_command_pass("temporal color resolve", resolve_queue,
-                [&](VkCommandBuffer recording_command) {
+            const auto resolve = graph.add_checked_command_pass("temporal color resolve", resolve_queue,
+                [&, resolve_queue](VkCommandBuffer recording_command, std::string& record_error) {
                 const FrameRecordingContext context = make_frame_recording_context(callback_context,
                     recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, resolve_queue);
-                m_temporal_recorder(context, m_temporal_data);
+                return m_temporal_recorder(context, m_temporal_data, record_error);
             });
             if (!graph.read(resolve, mips[0], ImageUse::ComputeSampled, error) ||
                 !graph.read(resolve, motion, ImageUse::ComputeSampled, error) ||
@@ -2872,11 +2872,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         {
             const auto adapt_queue = record_async_compute ? FrameSubmissionGraph::Queue::Compute :
                 FrameSubmissionGraph::Queue::Graphics;
-            const auto adapt = graph.add_command_pass("temporal exposure", adapt_queue,
-                [&](VkCommandBuffer recording_command) {
+            const auto adapt = graph.add_checked_command_pass("temporal exposure", adapt_queue,
+                [&, adapt_queue](VkCommandBuffer recording_command, std::string& record_error) {
                 const FrameRecordingContext context = make_frame_recording_context(callback_context,
                     recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, adapt_queue);
-                m_exposure_recorder(context, m_exposure_data);
+                return m_exposure_recorder(context, m_exposure_data, record_error);
             });
             if (!graph.read(adapt, mips[0], ImageUse::ComputeSampled, error))
                 return false;

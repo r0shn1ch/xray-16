@@ -6,7 +6,7 @@ uint GpuPrepareCommand(inout GpuPapiEmitter emitter,GpuPapiCommand command,uint 
     if (command.type == 0) {
         if (emitter.active != 0 || command.p0 >= g_Papi.programCount) { GpuAllocationError(8u); return 2; }
         GpuPapiProgram program = g_Programs[command.p0];
-        if (!GpuReserveResources(program.maxParticles,program.stateCount,0)) return 2;
+        if (!GpuReserveResources(program.maxParticles,program.stateCount,0,true)) return 2;
         GpuInitializeEmitter(emitter,command.p0,index,command.generation,index,g_Reservation.particleFirst,g_Reservation.stateFirst);
         g_Reservation.particleUsed = program.maxParticles;
         g_Reservation.stateUsed = program.stateCount;
@@ -62,6 +62,10 @@ void main(uint3 groupID : SV_GroupID,uint lane : SV_GroupIndex) {
     if (range.y == 0) return;
     uint index = g_Commands[range.x].emitter;
     uint rootID = index / 2;
+    if ((index & 1u) != 0u || rootID >= g_Papi.phase || index >= g_Papi.emitterCapacity) {
+        if (lane == 0) GpuAllocationError(8u);
+        return;
+    }
     GpuPapiEmitter emitter = (GpuPapiEmitter)0;
     if (lane == 0) emitter = g_Emitters[index];
     GpuSyncEmitter(emitter,lane);

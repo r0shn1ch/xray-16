@@ -353,7 +353,9 @@ bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t, void* us
     auto& owner = *static_cast<VulkanGameDevice*>(user);
     if (slot < owner.sky_probe_submitted_end_.size())
     {
-        const uint32_t end = std::exchange(owner.sky_probe_submitted_end_[slot], 0u);
+        owner.sky_probe_completed_end_ = std::max(owner.sky_probe_completed_end_,
+            std::exchange(owner.sky_probe_submitted_end_[slot], 0u));
+        const uint32_t end = owner.sky_probe_completed_end_;
         const size_t first = owner.sky_probe_cpu_.size();
         // Bake slices run on the same graphics queue in submission order.
         // A completed slice makes its prefix available, even if a callback
@@ -2048,6 +2050,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             far_plane, Device.fFOV * (3.14159265358979323846f / 180.f));
     }
     const auto discard_frame_history = [&] {
+        // Shadow faces can be marked cached while recording the frame.
+        local_shadows_.invalidate_cache();
         hiz_.reset_history();
         hiz_unsupported_dynamic_previous_ = false;
         object_motion_.reset();
@@ -2737,6 +2741,7 @@ void VulkanGameDevice::release_ray_frames()
     sky_probe_results_.destroy();
     sky_probe_layout_ = {};
     sky_probe_next_ = 0;
+    sky_probe_completed_end_ = 0;
     sky_probe_submitted_end_ = {};
     sky_probe_cpu_.clear();
     sky_probe_failed_ = false;
@@ -3296,13 +3301,18 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     std::memcpy(camera.view_projection, mvp, sizeof(mvp));
     camera.viewport.extent[0] = static_cast<float>(frame.extent.width);
     camera.viewport.extent[1] = static_cast<float>(frame.extent.height);
-    if (!self.initialize_visibility_gbuffer(error) || !self.ensure_visibility_targets(frame.frame_index, frame.extent, error) ||
+    if (!self.initialize_visibility_gbuffer(error))
+    {
+        Msg("! [renderer-vulkan] visibility G-buffer pipeline unavailable: %s", error.c_str());
+        self.frame_.set_visibility_recorder(nullptr, nullptr);
+        self.frame_.set_visibility_gbuffer_recorder(nullptr);
+        return;
+    }
+    if (!self.ensure_visibility_targets(frame.frame_index, frame.extent, error) ||
         !self.visibility_passes_->record(frame, level, self.visibility_targets_[frame.frame_index], camera,
             *self.visibility_materials_, mask, mask_view, self.window_.frame().image_pool(), self.retired_, error))
     {
-        Msg("! [renderer-vulkan] visibility buffer recording disabled: %s", error.c_str());
-        self.frame_.set_visibility_recorder(nullptr, nullptr);
-        self.frame_.set_visibility_gbuffer_recorder(nullptr);
+        Msg("! [renderer-vulkan] using conventional G-buffer for this frame: %s", error.c_str());
         return;
     }
     self.visibility_recorded_[frame.frame_index] = true;
