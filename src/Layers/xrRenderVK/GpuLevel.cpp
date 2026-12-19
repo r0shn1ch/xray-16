@@ -1431,8 +1431,12 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         prepared.detail_meshes_.emplace_back();
         Mesh &mesh = prepared.detail_meshes_.back();
         for (const auto& vertex : prototype.vertices)
+        {
             mesh.detail_radius = std::max(mesh.detail_radius, std::hypot(
                 vertex.position[0], vertex.position[1], vertex.position[2]));
+            mesh.detail_wind_extent = std::max(mesh.detail_wind_extent,
+                std::abs(vertex.position[1] * vertex.lightmap_uv[0]));
+        }
         MaterialDefinition detail_definition;
         if (!textures.surface_mode(prototype.shader, prototype.texture, mesh.mode, error, &mesh.alpha_ref, nullptr,
                                    false, false, true, false, nullptr, nullptr, &detail_definition))
@@ -1467,8 +1471,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             error = "level.details / " + prototype.shader + ": " + error;
             return false;
         }
-        if (mesh.mode != SurfaceMode::Transparent)
-            mesh.pass_graph.passes[0].vertex = "vk\\level_detail_instanced.vs";
+        mesh.pass_graph.passes[0].vertex = "vk\\level_detail_instanced.vs";
         auto &node = mesh.pass_graph.passes[0];
         bool material_ready = false;
         if (surface_roles)
@@ -2183,7 +2186,7 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
 }
 
 bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16],
-    std::string& error) const
+    std::string& error, float wind_amplitude) const
 {
     auto& data = detail_generation_frames_[frame.frame_index];
     auto& batches = gpu_detail_batches_[frame.frame_index];
@@ -2249,7 +2252,8 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
     }
     float margin = 0.f;
     for (size_t i = 0; i < detail_meshes_.size(); ++i)
-        margin = std::max(margin, detail_meshes_[i].detail_radius * details_.prototypes[i].max_scale);
+        margin = std::max(margin, detail_wind_radius(detail_meshes_[i].detail_radius,
+            detail_meshes_[i].detail_wind_extent, wind_amplitude) * details_.prototypes[i].max_scale);
     if (!ensure(data.placed, VkDeviceSize(candidates) * sizeof(GeneratedDetail), storage, local) ||
         !ensure(data.visible_cells, (VkDeviceSize(detail_generation_params_.slot_count) + 1) * sizeof(uint32_t),
             storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, local) ||
@@ -2274,14 +2278,16 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
                 storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, local) ||
             !detail_cull_->record(frame.command_buffer, static_cast<uint32_t>(frame.frame_index * batches.size() + model),
                 data.placed, batch.instances, batch.arguments, mvp, candidates, detail_meshes_[model].index_count,
-                detail_meshes_[model].detail_radius, error, static_cast<uint32_t>(model), batch.count))
+                detail_wind_radius(detail_meshes_[model].detail_radius,
+                    detail_meshes_[model].detail_wind_extent, wind_amplitude), error,
+                static_cast<uint32_t>(model), batch.count))
             return false;
     }
     return true;
 }
 
 bool GpuLevel::record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16],
-    std::string& error) const
+    std::string& error, float wind_amplitude) const
 {
     const auto slot = frame.frame_index;
     if (slot >= gpu_detail_batches_.size())
@@ -2296,7 +2302,7 @@ bool GpuLevel::record_detail_cull(const FrameRecordingContext& frame, const floa
 
     if (detail_generate_ && !detail_gpu_generation_failed_ && detail_generation_params_.slot_count)
     {
-        if (!record_generated_details(frame, mvp, error))
+        if (!record_generated_details(frame, mvp, error, wind_amplitude))
         {
             detail_gpu_generation_failed_ = true;
             return false;
@@ -2337,7 +2343,8 @@ bool GpuLevel::record_detail_cull(const FrameRecordingContext& frame, const floa
             !batch.placements.write(0, inputs.data(), inputs.size() * sizeof(DetailCullInput), error) ||
             !detail_cull_->record(frame.command_buffer, static_cast<uint32_t>(slot * grouped.size() + model),
                 batch.placements, batch.instances, batch.arguments, mvp, batch.count, detail_meshes_[model].index_count,
-                detail_meshes_[model].detail_radius, error))
+                detail_wind_radius(detail_meshes_[model].detail_radius,
+                    detail_meshes_[model].detail_wind_extent, wind_amplitude), error))
             return false;
     }
     gpu_detail_recorded_[slot] = true;
@@ -2379,7 +2386,8 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
             return false;
         const auto& mesh = detail_meshes_[p.model];
         if (mesh.mode == SurfaceMode::Transparent ||
-            !visible_sphere(mvp, p.x, p.y, p.z, mesh.detail_radius * std::abs(p.scale)))
+            !visible_sphere(mvp, p.x, p.y, p.z, detail_wind_radius(mesh.detail_radius,
+                mesh.detail_wind_extent, pass.detail_wind_amplitude()) * std::abs(p.scale)))
             continue;
         auto instance = detail_instance(p.x, p.y, p.z, p.yaw, p.scale);
         const auto *bytes = reinterpret_cast<const uint8_t *>(&instance);
@@ -2429,11 +2437,10 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
 }
 
 bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, const float (&mvp)[16],
-                                           std::vector<float> &sort_distances) const
+                                           float wind_amplitude) const
 {
-    if (frame.frame_index >= transparent_detail_batches_.size())
+    if (frame.frame_index >= transparent_detail_instances_.size())
         return false;
-    sort_distances.clear();
     auto &draws = transparent_detail_draws_[frame.frame_index];
     draws.clear();
     std::vector<const DetailPlacement *> visible;
@@ -2444,7 +2451,7 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
             return false;
         const auto& mesh = detail_meshes_[placement.model];
         if (mesh.mode == SurfaceMode::Transparent && visible_sphere(mvp, placement.x, placement.y, placement.z,
-                mesh.detail_radius * std::abs(placement.scale)))
+                detail_wind_radius(mesh.detail_radius, mesh.detail_wind_extent, wind_amplitude) * std::abs(placement.scale)))
             visible.push_back(&placement);
     }
     const auto distance = [](const DetailPlacement *placement) {
@@ -2456,59 +2463,25 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
     if (visible.empty())
         return true;
 
-    std::vector<LevelVertex> vertices;
-    std::vector<uint32_t> indices;
+    std::vector<DetailInstance> instances;
+    instances.reserve(visible.size());
+    // Keep one instance per global transparent-sort entry. The draw binds its
+    // byte offset, so interleaving details with other transparent surfaces does
+    // not require transformed vertex/index copies or drawIndirectFirstInstance.
     for (const DetailPlacement *placement : visible)
     {
-        const DetailPrototype &prototype = details_.prototypes[placement->model];
-        if (vertices.size() > UINT32_MAX - prototype.vertices.size() ||
-            indices.size() > UINT32_MAX - prototype.indices.size())
+        if (instances.size() >= UINT32_MAX)
             return false;
-        draws.push_back(
-            {placement->model, static_cast<uint32_t>(indices.size()), static_cast<uint32_t>(prototype.indices.size())});
-        sort_distances.push_back(distance(placement));
-        const uint32_t first = static_cast<uint32_t>(vertices.size());
-        Fmatrix rotation, scale, world;
-        Fvector position;
-        position.set(placement->x, placement->y, placement->z);
-        rotation.rotateY(placement->yaw);
-        rotation.translate_over(position);
-        scale.scale(placement->scale, placement->scale, placement->scale);
-        world.mul_43(rotation, scale);
-        for (const LevelVertex &original : prototype.vertices)
-        {
-            LevelVertex vertex = original;
-            Fvector local, transformed, normal;
-            local.set(original.position[0], original.position[1], original.position[2]);
-            world.transform_tiny(transformed, local);
-            local.set(original.normal[0], original.normal[1], original.normal[2]);
-            rotation.transform_dir(normal, local);
-            normal.normalize_safe();
-            std::copy_n(&transformed.x, 3, vertex.position);
-            std::copy_n(&normal.x, 3, vertex.normal);
-            vertices.push_back(vertex);
-        }
-        for (uint32_t index : prototype.indices)
-            indices.push_back(first + index);
+        draws.push_back({placement->model, static_cast<uint32_t>(instances.size()), distance(placement)});
+        instances.push_back(detail_instance(placement->x, placement->y, placement->z, placement->yaw, placement->scale));
     }
-    auto &batches = transparent_detail_batches_[frame.frame_index];
-    if (batches.empty())
-        batches.resize(1);
-    auto &batch = batches[0];
-    const auto write = [this](BufferResource &buffer, const void *data, size_t bytes, VkBufferUsageFlags usage,
-                              std::string &error) {
-        if (buffer.size() < bytes &&
-            !buffer.initialize(device_, std::max<VkDeviceSize>(bytes, buffer.size() ? buffer.size() * 2 : 4096), usage,
-                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_,
-                               upload_.buffer, error))
-            return false;
-        return buffer.write(0, data, bytes, error);
-    };
+    auto &buffer = transparent_detail_instances_[frame.frame_index];
     std::string error;
-    if (!write(batch.vertices, vertices.data(), vertices.size() * sizeof(LevelVertex),
-               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) ||
-        !write(batch.indices, indices.data(), indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-               error))
+    const size_t bytes = instances.size() * sizeof(DetailInstance);
+    if ((buffer.size() < bytes && !buffer.initialize(device_,
+            std::max<VkDeviceSize>(bytes, buffer.size() ? buffer.size() * 2 : 4096), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_, upload_.buffer, error)) ||
+        !buffer.write(0, instances.data(), bytes, error))
     {
         Msg("! [renderer-vulkan] transparent detail upload: %s", error.c_str());
         return false;
@@ -2516,23 +2489,55 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
     return true;
 }
 
+bool GpuLevel::append_transparent_details(uint32_t frame_index, std::vector<TransparentDrawRef>& draws) const
+{
+    if (frame_index >= transparent_detail_draws_.size()) return false;
+    const auto& prepared = transparent_detail_draws_[frame_index];
+    for (size_t i = 0; i < prepared.size(); ++i)
+        draws.push_back({prepared[i].distance, false, i, false, true});
+    return true;
+}
+
+bool GpuLevel::record_transparent_detail_velocity(size_t draw_index, const FrameRecordingContext& frame,
+    const ObjectVelocityPass& pass, const float (&current_mvp)[16], const float (&previous_mvp)[16],
+    const DetailWindParameters& current_wind, const DetailWindParameters& previous_wind) const
+{
+    if (frame.frame_index >= transparent_detail_draws_.size() ||
+        draw_index >= transparent_detail_draws_[frame.frame_index].size()) return false;
+    const auto& draw = transparent_detail_draws_[frame.frame_index][draw_index];
+    const auto& mesh = detail_meshes_[draw.model];
+    float rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
+    if (mesh.matrices.enabled[0])
+    {
+        const auto matrix = mesh.matrices.values[0].evaluate(Device.fTimeGlobal,
+            reinterpret_cast<const float*>(&Device.mView));
+        for (size_t row = 0; row < 2; ++row)
+            std::copy(matrix[row].begin(), matrix[row].end(), rows + row * 4);
+    }
+    return pass.draw_details(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count,
+        transparent_detail_instances_[frame.frame_index].handle(), 1, current_mvp, previous_mvp,
+        current_wind, previous_wind, mesh.material, .01f, rows, VK_NULL_HANDLE, true,
+        VkDeviceSize(draw.instance) * sizeof(DetailInstance));
+}
+
 bool GpuLevel::record_transparent_detail(size_t draw_index, const FrameRecordingContext &frame,
                                          const DeferredPass &pass, const float (&mvp)[16]) const
 {
-    if (frame.frame_index >= transparent_detail_batches_.size() ||
+    if (frame.frame_index >= transparent_detail_instances_.size() ||
         draw_index >= transparent_detail_draws_[frame.frame_index].size() ||
-        transparent_detail_batches_[frame.frame_index].empty())
+        !transparent_detail_instances_[frame.frame_index].handle())
         return false;
     const auto &draw = transparent_detail_draws_[frame.frame_index][draw_index];
-    const auto &batch = transparent_detail_batches_[frame.frame_index][0];
+    const auto &instances = transparent_detail_instances_[frame.frame_index];
     const Mesh &mesh = detail_meshes_[draw.model];
     const auto &node = mesh.pass_graph.passes[0];
     {
         const char *failure = nullptr;
-        if (!pass.record_transparent(frame, batch.vertices.handle(), batch.indices.handle(), draw.count, mvp,
-                                     mesh.material, draw.first, node.vertex.c_str(), node.fragment.c_str(), &failure,
+        if (!pass.record_transparent(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
+                                     mesh.material, 0, node.vertex.c_str(), node.fragment.c_str(), &failure,
                                      float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale, 0, &mesh.matrices,
-                                     node.shader_variant_hash))
+                                     node.shader_variant_hash, instances.handle(),
+                                     VkDeviceSize(draw.instance) * sizeof(DetailInstance)))
         {
             Msg("! [renderer-vulkan] transparent detail shader='%s' texture='%s': %s",
                 details_.prototypes[draw.model].shader.c_str(), details_.prototypes[draw.model].texture.c_str(),
@@ -3009,6 +3014,46 @@ bool GpuLevel::record_tree_velocity(const FrameRecordingContext& frame, const Ob
     return true;
 }
 
+bool GpuLevel::record_detail_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
+    const float (&current_mvp)[16], const float (&previous_mvp)[16],
+    const DetailWindParameters& current_wind, const DetailWindParameters& previous_wind) const
+{
+    if (!pass.ready() || frame.frame_index >= detail_batches_.size()) return false;
+    const auto slot = frame.frame_index;
+    for (size_t model = 0; model < detail_meshes_.size(); ++model)
+    {
+        const auto& mesh = detail_meshes_[model];
+        if (mesh.mode == SurfaceMode::Transparent) continue;
+        VkBuffer instances{}, arguments{};
+        uint32_t count = 0;
+        if (gpu_detail_recorded_[slot])
+        {
+            if (model >= gpu_detail_batches_[slot].size()) return false;
+            const auto& batch = gpu_detail_batches_[slot][model];
+            instances = batch.instances.handle(); arguments = batch.arguments.handle(); count = batch.count;
+        }
+        else if (model < detail_batches_[slot].size())
+        {
+            const auto& batch = detail_batches_[slot][model];
+            instances = batch.vertices.handle(); count = batch.instance_count;
+        }
+        if (!count) continue;
+        float rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
+        if (mesh.matrices.enabled[0])
+        {
+            const auto matrix = mesh.matrices.values[0].evaluate(Device.fTimeGlobal,
+                reinterpret_cast<const float*>(&Device.mView));
+            for (size_t row = 0; row < 2; ++row)
+                std::copy(matrix[row].begin(), matrix[row].end(), rows + row * 4);
+        }
+        if (!pass.draw_details(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count,
+                instances, count, current_mvp, previous_mvp, current_wind, previous_wind,
+                mesh.mode == SurfaceMode::AlphaTest ? mesh.material : VK_NULL_HANDLE,
+                float(mesh.alpha_ref) / 255.f, rows, arguments)) return false;
+    }
+    return true;
+}
+
 bool GpuLevel::supports_dynamic_occluder_mask(size_t index) const
 {
     const auto visit = [&](const auto& self, uint32_t visual_index) -> bool {
@@ -3355,8 +3400,8 @@ void GpuLevel::destroy()
     visible_details_.clear();
     for (auto &buffers : detail_batches_)
         buffers.clear();
-    for (auto &buffers : transparent_detail_batches_)
-        buffers.clear();
+    for (auto &buffer : transparent_detail_instances_)
+        buffer.destroy();
     for (auto &draws : transparent_detail_draws_)
         draws.clear();
     detail_signatures_.fill(0);
