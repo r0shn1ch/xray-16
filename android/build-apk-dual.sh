@@ -12,7 +12,14 @@ deps_prefix=${ANDROID_DEPS_PREFIX_ARMV7:-}
 deps_prefix64=${ANDROID_DEPS_PREFIX_ARM64:-}
 gradle_bin=${GRADLE_BIN:-}
 android_lto=${XRAY_ANDROID_ENABLE_LTO:-OFF}
-arm64_only=${XRAY_ANDROID_ARM64_ONLY:-OFF}
+armv7=ON
+arm64=ON
+case "${XRAY_ANDROID_ARMV7_ONLY:-OFF}:${XRAY_ANDROID_ARM64_ONLY:-OFF}" in
+    OFF:OFF) apk_arch=universal; abis="arm64-v8a armeabi-v7a"; abi_filters="abiFilters 'armeabi-v7a', 'arm64-v8a'" ;;
+    ON:OFF) arm64=OFF; apk_arch=armv7; abis=armeabi-v7a; abi_filters="abiFilters 'armeabi-v7a'" ;;
+    OFF:ON) armv7=OFF; apk_arch=arm64; abis=arm64-v8a; abi_filters="abiFilters 'arm64-v8a'" ;;
+    *) echo "Choose one APK ABI mode" >&2; exit 2 ;;
+esac
 gradle_variant=${XRAY_ANDROID_GRADLE_VARIANT:-debug}
 skip_vital_lint=${XRAY_ANDROID_SKIP_VITAL_LINT:-OFF}
 native_config=${XRAY_ANDROID_NATIVE_CONFIG:-ReleaseMasterGold}
@@ -31,19 +38,32 @@ case "$native_config" in
 esac
 build_dir=${XRAY_ANDROID_APK_BUILD_DIR:-"$repo_dir/build/android-apk-dual"}
 
-if [ -n "$deps_prefix64" ]; then
-    dependency_environment=$(python3 "$script_dir/native-dependencies.py" arm64-v8a --apk --prefix "$deps_prefix64")
-else
-    dependency_environment=$(python3 "$script_dir/native-dependencies.py" arm64-v8a --apk)
+native_dependencies()
+{
+    abi=$1
+    prefix=$2
+    shift 2
+    if [ -n "$prefix" ]; then
+        set -- "$@" --prefix "$prefix"
+    fi
+    python3 "$script_dir/native-dependencies.py" "$abi" "$@"
+}
+
+if [ "$arm64" = ON ]; then
+    dependency_environment=$(native_dependencies arm64-v8a "$deps_prefix64" --apk)
+    eval "$dependency_environment"
+    deps_prefix64=$ANDROID_DEPS_PREFIX
 fi
-eval "$dependency_environment"
-deps_prefix64=$ANDROID_DEPS_PREFIX
-sdl_dir=$SDL2_ANDROID_HOME
-if [ "$arm64_only" != ON ] && [ -z "$deps_prefix" ]; then
-    dependency_environment=$(python3 "$script_dir/native-dependencies.py" armeabi-v7a)
+if [ "$armv7" = ON ]; then
+    if [ "$arm64" = ON ]; then
+        dependency_environment=$(native_dependencies armeabi-v7a "$deps_prefix")
+    else
+        dependency_environment=$(native_dependencies armeabi-v7a "$deps_prefix" --apk)
+    fi
     eval "$dependency_environment"
     deps_prefix=$ANDROID_DEPS_PREFIX
 fi
+sdl_dir=$SDL2_ANDROID_HOME
 
 remove_path()
 {
@@ -72,11 +92,11 @@ if [ -z "$sdk_dir" ] || [ ! -x "$sdk_dir/platform-tools/adb$ndk_exe_suffix" ]; t
     echo "ANDROID_SDK_ROOT must point to an installed Android SDK" >&2
     exit 2
 fi
-if [ ! -f "$deps_prefix64/include/SDL2/SDL_version.h" ]; then
+if [ "$arm64" = ON ] && [ ! -f "$deps_prefix64/include/SDL2/SDL_version.h" ]; then
     echo "Missing ARM64 SDL headers in $deps_prefix64" >&2
     exit 2
 fi
-if [ "$arm64_only" != ON ] &&
+if [ "$armv7" = ON ] &&
     [ ! -f "$deps_prefix/include/SDL2/SDL_version.h" ]; then
     echo "Missing ARMv7 SDL headers in $deps_prefix" >&2
     exit 2
@@ -86,74 +106,64 @@ if [ -z "$sdl_dir" ] || [ ! -f "$sdl_dir/android-project/gradlew" ]; then
     exit 2
 fi
 
-slang_root64=${XRAY_SLANG_ROOT_ARM64:-${XRAY_SLANG_ROOT:-}}
-if [ -z "$slang_root64" ]; then
-    slang_root64=$(ANDROID_NDK_HOME="$ndk_dir" XRAY_ANDROID_ABI=arm64-v8a \
-        "$script_dir/build-slang.sh" arm64-v8a)
-fi
-if [ ! -f "$slang_root64/lib/libslang-compiler.so" ]; then
-    echo "Android ARM64 Slang compiler library is missing under $slang_root64" >&2
-    exit 2
+if [ "$arm64" = ON ]; then
+    slang_root64=${XRAY_SLANG_ROOT_ARM64:-${XRAY_SLANG_ROOT:-}}
+    if [ -z "$slang_root64" ]; then
+        slang_root64=$(ANDROID_NDK_HOME="$ndk_dir" XRAY_ANDROID_ABI=arm64-v8a \
+            "$script_dir/build-slang.sh" arm64-v8a)
+    fi
+    if [ ! -f "$slang_root64/lib/libslang-compiler.so" ]; then
+        echo "Android ARM64 Slang compiler library is missing under $slang_root64" >&2
+        exit 2
+    fi
 fi
 
 native_build_dir="$build_dir/native"
 native_build_dir64=${XRAY_ANDROID_ARM64_NATIVE_BUILD_DIR:-"$build_dir/native-arm64"}
 if [ "${XRAY_ANDROID_SKIP_NATIVE_BUILD:-OFF}" != ON ]; then
-if [ "$arm64_only" != ON ]; then
-ANDROID_NDK_HOME="$ndk_dir" \
-ANDROID_DEPS_PREFIX="$deps_prefix" \
-XRAY_ANDROID_BUILD_DIR="$native_build_dir" \
-XRAY_ANDROID_SHARED=ON \
-"$script_dir/build-armv7.sh" "-DXRAY_ENABLE_LTO=$android_lto" "$@" "-DCMAKE_BUILD_TYPE=$native_config"
-fi
-ANDROID_NDK_HOME="$ndk_dir" \
-ANDROID_DEPS_PREFIX="$deps_prefix64" \
-XRAY_ANDROID_BUILD_DIR="$native_build_dir64" \
-XRAY_ANDROID_SHARED=ON \
-XRAY_SLANG_ROOT="$slang_root64" \
-LUAJIT_HOST_EXECUTABLE_PREFIX= \
-"$script_dir/build-arm64.sh" "-DXRAY_ENABLE_LTO=$android_lto" "$@" "-DCMAKE_BUILD_TYPE=$native_config"
+    if [ "$armv7" = ON ]; then
+        ANDROID_DEPS_PREFIX="$deps_prefix" XRAY_ANDROID_BUILD_DIR="$native_build_dir" XRAY_ANDROID_SHARED=ON \
+            "$script_dir/build-armv7.sh" "-DXRAY_ENABLE_LTO=$android_lto" "$@" "-DCMAKE_BUILD_TYPE=$native_config"
+    fi
+    if [ "$arm64" = ON ]; then
+        ANDROID_DEPS_PREFIX="$deps_prefix64" XRAY_ANDROID_BUILD_DIR="$native_build_dir64" XRAY_ANDROID_SHARED=ON \
+            XRAY_SLANG_ROOT="$slang_root64" LUAJIT_HOST_EXECUTABLE_PREFIX= \
+            "$script_dir/build-arm64.sh" "-DXRAY_ENABLE_LTO=$android_lto" "$@" "-DCMAKE_BUILD_TYPE=$native_config"
+    fi
 fi
 
 native_lib="$repo_dir/bin/armv7-a/$native_config/libmain.so"
 native_lib64="$repo_dir/bin/aarch64/$native_config/libmain.so"
-if [ ! -f "$native_lib64" ] || { [ "$arm64_only" != ON ] && [ ! -f "$native_lib" ]; }; then
+if { [ "$arm64" = ON ] && [ ! -f "$native_lib64" ]; } ||
+   { [ "$armv7" = ON ] && [ ! -f "$native_lib" ]; }; then
     echo "native APK library was not produced" >&2
     exit 1
 fi
-abi_artifacts="$native_lib64:$native_build_dir64/src/Layers/xrRenderVK/xrRenderVK.a
-$native_lib64:$native_build_dir64/src/xrScriptEngine/xrScriptEngine.a"
-if [ "$arm64_only" != ON ]; then
-    abi_artifacts="$abi_artifacts
-$native_lib:$build_dir/native/src/Layers/xrRenderVK/xrRenderVK.a
-$native_lib:$build_dir/native/src/xrScriptEngine/xrScriptEngine.a"
-fi
-printf '%s\n' "$abi_artifacts" | while IFS= read -r abi_artifact; do
-    binary=${abi_artifact%%:*}
-    dependency_archive=${abi_artifact#*:}
-    if [ ! -f "$dependency_archive" ] || [ "$binary" -ot "$dependency_archive" ]; then
-        echo "native APK library is older than its dependency $dependency_archive: $binary" >&2
-        exit 1
+for abi in $abis; do
+    if [ "$abi" = arm64-v8a ]; then
+        binary=$native_lib64
+        native_dir=$native_build_dir64
+    else
+        binary=$native_lib
+        native_dir=$native_build_dir
     fi
+    for archive in src/Layers/xrRenderVK/xrRenderVK.a src/xrScriptEngine/xrScriptEngine.a; do
+        if [ ! -f "$native_dir/$archive" ] || [ "$binary" -ot "$native_dir/$archive" ]; then
+            echo "native APK library is older than its dependency $native_dir/$archive: $binary" >&2
+            exit 1
+        fi
+    done
 done
 
 mkdir -p "$build_dir"
 project_dir=$(mktemp -d "$build_dir/gradle-project.XXXXXXXX")
 trap 'remove_path "$project_dir"' EXIT
-if [ "$arm64_only" = ON ]; then
-    python3 "$script_dir/apk/stage_sdl_java.py" --prepare-project --project "$project_dir" \
-        --version-header "$deps_prefix64/include/SDL2/SDL_version.h" --sdl-source "$sdl_dir"
-else
-    python3 "$script_dir/apk/stage_sdl_java.py" --prepare-project --project "$project_dir" \
-        --version-header "$deps_prefix64/include/SDL2/SDL_version.h" \
-        --version-header "$deps_prefix/include/SDL2/SDL_version.h" --sdl-source "$sdl_dir"
-fi
-
-if [ "$arm64_only" = ON ]; then
-    abi_filters="abiFilters 'arm64-v8a'"
-else
-    abi_filters="abiFilters 'armeabi-v7a', 'arm64-v8a'"
-fi
+(
+    set -- --prepare-project --project "$project_dir" --sdl-source "$sdl_dir"
+    if [ "$arm64" = ON ]; then set -- "$@" --version-header "$deps_prefix64/include/SDL2/SDL_version.h"; fi
+    if [ "$armv7" = ON ]; then set -- "$@" --version-header "$deps_prefix/include/SDL2/SDL_version.h"; fi
+    python3 "$script_dir/apk/stage_sdl_java.py" "$@"
+)
 sed "s/abiFilters .armeabi-v7a./$abi_filters/" \
     "$repo_dir/android/apk/app/build.gradle" > "$project_dir/app/build.gradle"
 cp "$repo_dir/android/PORT_VERSION" "$project_dir/android-version.txt"
@@ -185,23 +195,25 @@ if [ -d "$asset_root/gamedata/gamedata" ]; then
 fi
 
 native_lib_dir="$project_dir/app/src/main/jniLibs/armeabi-v7a"
-if [ "$arm64_only" != ON ]; then
-mkdir -p "$native_lib_dir"
-cp "$native_lib" "$native_lib_dir/libmain.so"
-cp "$deps_prefix/lib/libopenal.so" "$native_lib_dir/libopenal.so"
-cp "$ndk_host/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so" \
-    "$native_lib_dir/libc++_shared.so"
+if [ "$armv7" = ON ]; then
+    mkdir -p "$native_lib_dir"
+    cp "$native_lib" "$native_lib_dir/libmain.so"
+    cp "$deps_prefix/lib/libopenal.so" "$native_lib_dir/libopenal.so"
+    cp "$ndk_host/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so" \
+        "$native_lib_dir/libc++_shared.so"
 fi
 native_lib_dir64="$project_dir/app/src/main/jniLibs/arm64-v8a"
-mkdir -p "$native_lib_dir64"
-cp "$native_lib64" "$native_lib_dir64/libmain.so"
-cp "$deps_prefix64/lib/libopenal.so" "$native_lib_dir64/libopenal.so"
-cp "$slang_root64/lib/libslang-compiler.so" "$native_lib_dir64/libslang-compiler.so"
-cp "$ndk_host/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
-    "$native_lib_dir64/libc++_shared.so"
+if [ "$arm64" = ON ]; then
+    mkdir -p "$native_lib_dir64"
+    cp "$native_lib64" "$native_lib_dir64/libmain.so"
+    cp "$deps_prefix64/lib/libopenal.so" "$native_lib_dir64/libopenal.so"
+    cp "$slang_root64/lib/libslang-compiler.so" "$native_lib_dir64/libslang-compiler.so"
+    cp "$ndk_host/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
+        "$native_lib_dir64/libc++_shared.so"
+fi
 # Optional official validation binary, supplied by the Android Vulkan SDK.
 # Keep it out of release builds and ensure the ELF matches the packaged ABI.
-if [ "$arm64_only" != ON ] && [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARMV7:-}" ]; then
+if [ "$armv7" = ON ] && [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARMV7:-}" ]; then
     validation_layer=$XRAY_ANDROID_VALIDATION_LAYER_ARMV7
     if [ ! -f "$validation_layer" ]; then
         echo "Android validation layer does not exist: $validation_layer" >&2
@@ -213,7 +225,7 @@ if [ "$arm64_only" != ON ] && [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARMV7:-}" ];
     fi
     cp "$validation_layer" "$native_lib_dir/libVkLayer_khronos_validation.so"
 fi
-if [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARM64:-}" ]; then
+if [ "$arm64" = ON ] && [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARM64:-}" ]; then
     layer64=$XRAY_ANDROID_VALIDATION_LAYER_ARM64
     if [ ! -f "$layer64" ] || ! "$ndk_readelf" -h "$layer64" | grep -Eq 'Machine:.*AArch64'; then
         echo "Android ARM64 validation layer must be an AArch64 ELF" >&2
@@ -226,26 +238,22 @@ if [ ! -x "$ndk_strip" ]; then
     echo "Android NDK llvm-strip is required for APK packaging" >&2
     exit 2
 fi
-if [ "$arm64_only" != ON ]; then
-"$ndk_strip" --strip-unneeded "$native_lib_dir/libmain.so" \
-    "$native_lib_dir/libopenal.so" "$native_lib_dir/libc++_shared.so"
+if [ "$armv7" = ON ]; then
+    "$ndk_strip" --strip-unneeded "$native_lib_dir/libmain.so" \
+        "$native_lib_dir/libopenal.so" "$native_lib_dir/libc++_shared.so"
 fi
-"$ndk_strip" --strip-unneeded \
-    "$native_lib_dir64/libmain.so" \
-    "$native_lib_dir64/libopenal.so" \
-    "$native_lib_dir64/libslang-compiler.so" \
-    "$native_lib_dir64/libc++_shared.so"
-for packaged_main in "$native_lib_dir64/libmain.so"; do
+if [ "$arm64" = ON ]; then
+    "$ndk_strip" --strip-unneeded \
+        "$native_lib_dir64/libmain.so" "$native_lib_dir64/libopenal.so" \
+        "$native_lib_dir64/libslang-compiler.so" "$native_lib_dir64/libc++_shared.so"
+fi
+for abi in $abis; do
+    packaged_main="$project_dir/app/src/main/jniLibs/$abi/libmain.so"
     if "$ndk_readelf" -S "$packaged_main" | grep -q '[.]debug_'; then
         echo "Native debug sections must not be packaged in the APK: $packaged_main" >&2
         exit 1
     fi
 done
-if [ "$arm64_only" != ON ] && "$ndk_readelf" -S \
-    "$native_lib_dir/libmain.so" | grep -q '[.]debug_'; then
-    echo "Native ARMv7 debug sections must not be packaged" >&2
-    exit 1
-fi
 
 chmod +x "$project_dir/gradlew"
 (
@@ -278,14 +286,16 @@ if ! unzip -p "$apk" assets/gamedata/openxray-bundle.sha256 | \
     echo "Gradle packaged stale engine gamedata fingerprint" >&2
     exit 1
 fi
-if [ "$arm64_only" != ON ]; then
+if [ "$armv7" = ON ]; then
     python3 "$repo_dir/tools/check_android_vulkan_route.py" \
         --repo "$repo_dir" --sdl-root "$sdl_dir" --native-lib "$native_lib" \
         --readelf "$ndk_readelf" --apk "$apk"
 fi
-python3 "$repo_dir/tools/check_android_vulkan_route.py" \
-    --repo "$repo_dir" --sdl-root "$sdl_dir" --native-lib "$native_lib64" --abi arm64-v8a \
-    --readelf "$ndk_readelf" --apk "$apk"
+if [ "$arm64" = ON ]; then
+    python3 "$repo_dir/tools/check_android_vulkan_route.py" \
+        --repo "$repo_dir" --sdl-root "$sdl_dir" --native-lib "$native_lib64" --abi arm64-v8a \
+        --readelf "$ndk_readelf" --apk "$apk"
+fi
 mkdir -p "$repo_dir/build"
 port_version=$(sed -n '1p' "$project_dir/android-version.txt" | tr -d '\r')
 port_version_code=$(sed -n '2p' "$project_dir/android-version.txt" | tr -d '\r')
@@ -293,11 +303,7 @@ if ! cmp -s "$script_dir/PORT_VERSION" "$project_dir/android-version.txt"; then
     echo "Android version changed during the build; rebuild from a stable commit" >&2
     exit 1
 fi
-if [ "$arm64_only" = ON ]; then
-    output_apk="$repo_dir/build/openxray-arm64-launcher-v$port_version-$gradle_variant.apk"
-else
-    output_apk="$repo_dir/build/openxray-universal-launcher-v$port_version-$gradle_variant.apk"
-fi
+output_apk="$repo_dir/build/openxray-$apk_arch-launcher-v$port_version-$gradle_variant.apk"
 
 # Align uncompressed native libraries to 16 KiB before signing.
 build_tools_dir=$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d -print | sort -V | tail -1)
@@ -314,40 +320,18 @@ if ! printf '%s\n' "$apk_badging" | grep -Fq "versionCode='$port_version_code' v
     echo "Gradle produced an APK with a stale launcher version (expected $port_version / $port_version_code)" >&2
     exit 1
 fi
-if [ "$arm64_only" != ON ] && ! unzip -p "$apk" lib/armeabi-v7a/libmain.so | cmp - "$native_lib_dir/libmain.so"; then
-    echo "Gradle produced an APK with a stale native engine" >&2
-    exit 1
-fi
-if [ "$arm64_only" != ON ] && [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARMV7:-}" ] &&
-    ! unzip -p "$apk" lib/armeabi-v7a/libVkLayer_khronos_validation.so |
-        cmp - "$native_lib_dir/libVkLayer_khronos_validation.so"; then
-    echo "Gradle did not package the requested Vulkan validation layer" >&2
-    exit 1
-fi
-for abi in arm64-v8a $(if [ "$arm64_only" != ON ]; then printf 'armeabi-v7a'; fi); do
-    libdir="$native_lib_dir"
-    if [ "$abi" = arm64-v8a ]; then libdir="$native_lib_dir64"; fi
-    for library in libmain.so libopenal.so libc++_shared.so; do
+for abi in $abis; do
+    libdir="$project_dir/app/src/main/jniLibs/$abi"
+    for staged_library in "$libdir/"*.so; do
+        library=${staged_library##*/}
         if ! unzip -p "$apk" "lib/$abi/$library" | cmp - "$libdir/$library"; then
             echo "Gradle packaged a stale $abi/$library" >&2
             exit 1
         fi
     done
 done
-if ! unzip -p "$apk" lib/arm64-v8a/libslang-compiler.so |
-    cmp - "$native_lib_dir64/libslang-compiler.so"; then
-    echo "Gradle packaged a stale arm64-v8a/libslang-compiler.so" >&2
-    exit 1
-fi
-if [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARM64:-}" ] &&
-    ! unzip -p "$apk" lib/arm64-v8a/libVkLayer_khronos_validation.so |
-        cmp - "$native_lib_dir64/libVkLayer_khronos_validation.so"; then
-    echo "Gradle did not package the ARM64 validation layer" >&2
-    exit 1
-fi
 packaged_abis=$(zipinfo -1 "$apk" | sed -n 's#^lib/\([^/]*\)/.*#\1#p' | sort -u)
-expected_abis=arm64-v8a
-if [ "$arm64_only" != ON ]; then expected_abis="$(printf 'arm64-v8a\narmeabi-v7a')"; fi
+expected_abis=$(printf '%s\n' $abis | sort -u)
 if [ "$packaged_abis" != "$expected_abis" ]; then
     echo "Gradle produced unexpected APK ABIs: $packaged_abis" >&2
     exit 1

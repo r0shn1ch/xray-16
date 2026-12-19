@@ -37,10 +37,11 @@ BUILD = Path(__file__).resolve().parents[1] / "build"
 
 
 def download_archive(url, archive, expected):
-    urllib.request.urlretrieve(url, archive)
-    with archive.open("rb") as stream:
-        checksum = hashlib.sha256()
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
+    print(f"Downloading {archive.name}", file=sys.stderr, flush=True)
+    checksum = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=60) as source, archive.open("wb") as target:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            target.write(block)
             checksum.update(block)
     if checksum.hexdigest() != expected:
         raise RuntimeError(f"Checksum mismatch: {url}")

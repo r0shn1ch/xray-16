@@ -268,6 +268,7 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     }
     const auto load_begin = std::chrono::steady_clock::now();
     IReader *reader = FS.r_open(path);
+    const auto after_open = std::chrono::steady_clock::now();
     if (!reader)
     {
         error = "game DDS cannot be opened: " + normalized;
@@ -284,16 +285,22 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     uint32_t maximum_dimension = 0;
     unsigned mip_skip = 0;
     resolve_texture_quality(normalized, quality_managed, maximum_dimension, mip_skip);
+    EngineTextureTimings timings;
     const bool uploaded =
         upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, reader->pointer(), reader->length(),
                               bc_supported_, texture, pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip,
-                              force_linear, &layers, &volume);
+                              force_linear, &layers, &volume, &timings);
     FS.r_close(reader);
     const auto elapsed =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - load_begin).count();
     if (elapsed > 20.)
-        Msg("[renderer-vulkan] texture.slow name='%s' ms=%.2f limit=%u extent=%ux%u success=%d", normalized.c_str(),
-            elapsed, maximum_dimension, extent.width, extent.height, uploaded);
+    {
+        const auto open_ms = std::chrono::duration<double, std::milli>(after_open - load_begin).count();
+        Msg("[renderer-vulkan] texture.slow name='%s' ms=%.2f limit=%u extent=%ux%u success=%d "
+            "open=%.2f decode=%.2f retire=%.2f prepare=%.2f submit=%.2f", normalized.c_str(), elapsed,
+            maximum_dimension, extent.width, extent.height, uploaded, open_ms, timings.decode_ms,
+            timings.upload.retire_ms, timings.upload.prepare_ms, timings.upload.submit_ms);
+    }
     if (!uploaded)
     {
         error = "texture '" + normalized + "': " + error;

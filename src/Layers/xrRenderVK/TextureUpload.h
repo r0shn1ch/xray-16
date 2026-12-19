@@ -83,11 +83,18 @@ struct PersistentTextureUpload
     bool submitted = false;
 };
 
+struct TextureUploadTimings
+{
+    double retire_ms{};
+    double prepare_ms{};
+    double submit_ms{};
+};
+
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
     const DdsTexture& source, UploadedTexture& result,
     std::vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states,
-    std::string& error);
+    std::string& error, TextureUploadTimings* timings = nullptr);
 // Replaces the base level of a persistent, GENERAL-layout UI image. The caller
 // must only update an image whose previous frame-slot fence has completed.
 bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,

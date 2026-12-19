@@ -7,6 +7,7 @@ extern void android_set_load_context(const char* context);
 extern void android_set_vulkan_stage(const char* stage);
 #endif
 
+#include <chrono>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -159,8 +160,10 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
     const DdsTexture& source, UploadedTexture& result,
     std::vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states,
-    std::string& error)
+    std::string& error, TextureUploadTimings* timings)
 {
+    using Clock = std::chrono::steady_clock;
+    const auto retire_begin = timings ? Clock::now() : Clock::time_point{};
     collect_completed_uploads(device, pool, vk, pending_uploads);
     result = {};
     if (source.format == VK_FORMAT_UNDEFINED || source.pixels.empty() || source.copies.empty() || !source.mip_levels ||
@@ -204,6 +207,9 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         release_upload(device, pool, vk, oldest);
         pending_uploads.erase(pending_uploads.begin());
     }
+    const auto prepare_begin = timings ? Clock::now() : Clock::time_point{};
+    if (timings)
+        timings->retire_ms = std::chrono::duration<double, std::milli>(prepare_begin - retire_begin).count();
 
     PendingTextureUpload upload;
     upload.staging_bytes = next_bytes;
@@ -421,7 +427,14 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     android_set_vulkan_stage("texture upload queue submit");
     android_set_load_context("vulkan texture: queue submit");
 #endif
-    if (vk.queue_submit(queue, 1, &submit, upload.fence) != VK_SUCCESS)
+    const auto submit_begin = timings ? Clock::now() : Clock::time_point{};
+    const auto submitted = vk.queue_submit(queue, 1, &submit, upload.fence);
+    if (timings)
+    {
+        timings->prepare_ms = std::chrono::duration<double, std::milli>(submit_begin - prepare_begin).count();
+        timings->submit_ms = std::chrono::duration<double, std::milli>(Clock::now() - submit_begin).count();
+    }
+    if (submitted != VK_SUCCESS)
         return fail("Vulkan texture upload submission failed");
 #if defined(XR_PLATFORM_ANDROID)
     android_set_vulkan_stage(nullptr);

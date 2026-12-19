@@ -31,12 +31,38 @@ void release_upload(VkDevice device, VkCommandPool pool, const BufferUploadDispa
     upload.staging.destroy();
     upload = {};
 }
+
+bool write_buffer(BufferResource& buffer, const void* data, size_t size, size_t padded_size, std::string& error)
+{
+    constexpr unsigned char padding[3]{};
+    return buffer.write(0, data, size, error) &&
+        (size == padded_size || buffer.write(size, padding, padded_size - size, error));
+}
+
+constexpr VkMemoryPropertyFlags coherent_local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+bool has_coherent_unified_memory(const VkPhysicalDeviceMemoryProperties& memory)
+{
+    uint32_t ordinary_heaps = 0;
+    bool has_coherent_local_type = false;
+    for (uint32_t index = 0; index < memory.memoryTypeCount; ++index)
+    {
+        const auto& type = memory.memoryTypes[index];
+        if (type.propertyFlags & (VK_MEMORY_PROPERTY_PROTECTED_BIT | VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT))
+            continue;
+        ordinary_heaps |= 1u << type.heapIndex;
+        has_coherent_local_type |= (type.propertyFlags & coherent_local) == coherent_local;
+    }
+    return has_coherent_local_type && (ordinary_heaps & (ordinary_heaps - 1)) == 0;
+}
 }
 
 bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferUploadDispatch& vk,
     const void* data, size_t size, VkBufferUsageFlags usage, BufferResource& result,
-    std::vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination)
+    std::vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination,
+    BufferUploadPath path)
 {
     if (!device || !queue || !pool || !data || !size || !usage || result.handle() || !complete(vk))
     {
@@ -49,9 +75,24 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         return false;
     }
 
-    collect_completed_buffer_uploads(device, pool, vk, pending_uploads);
     const size_t padded_size = (size + 3) & ~size_t(3);
     const VkDeviceSize buffer_size = static_cast<VkDeviceSize>(padded_size);
+    const VkBufferUsageFlags destination_usage = usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (path == BufferUploadPath::PreferUnifiedMemory && has_coherent_unified_memory(memory_properties))
+    {
+        // The consuming draw is submitted after these writes. Vulkan queue
+        // submission makes coherent host writes visible to that draw.
+        BufferResource direct;
+        if (direct.initialize(device, buffer_size, destination_usage, coherent_local,
+                memory_properties, vk.buffer, error, pooled_destination) &&
+            write_buffer(direct, data, size, padded_size, error))
+        {
+            result = std::move(direct);
+            return true;
+        }
+    }
+
+    collect_completed_buffer_uploads(device, pool, vk, pending_uploads);
     VkDeviceSize pending_bytes = 0;
     for (const auto& entry : pending_uploads)
         pending_bytes += entry.staging.size();
@@ -90,21 +131,12 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         cleanup();
         return false;
     }
-    if (!upload.staging.write(0, data, size, error))
+    if (!write_buffer(upload.staging, data, size, padded_size, error))
     {
         cleanup();
         return false;
     }
-    if (padded_size > size)
-    {
-        const unsigned char padding[3]{};
-        if (!upload.staging.write(size, padding, padded_size - size, error))
-        {
-            cleanup();
-            return false;
-        }
-    }
-    if (!destination.initialize(device, buffer_size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    if (!destination.initialize(device, buffer_size, destination_usage,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_properties, vk.buffer, error, pooled_destination))
     {
         cleanup();

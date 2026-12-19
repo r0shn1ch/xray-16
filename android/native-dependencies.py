@@ -52,16 +52,37 @@ def install(abi):
     return install_root / triplet
 
 
+def has_shader_optimizer(executable):
+    return executable and subprocess.run([executable, "-Os", "--version"],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
 def install_host_shaders():
-    if os.name == "nt" or shutil.which("glslangValidator"):
+    if os.name == "nt" or has_shader_optimizer(shutil.which("glslangValidator")):
         return None
     host = {"linux": "linux", "darwin": "osx"}[sys.platform]
     arch = "arm64" if os.uname().machine in {"aarch64", "arm64"} else "x64"
     triplet = f"{arch}-{host}"
     tool_root = BUILD / "android-dependencies" / sys.platform
-    run(vcpkg_executable(), "install", "--classic", f"--triplet={triplet}",
-        f"--x-install-root={tool_root}", "glslang[tools]")
-    return tool_root / triplet / "tools/glslang"
+    glslang = shutil.which("glslang")
+    if not has_shader_optimizer(glslang):
+        run(vcpkg_executable(), "install", "--classic", "--recurse", f"--triplet={triplet}",
+            f"--x-install-root={tool_root}", "glslang[tools,opt]")
+        tools = tool_root / triplet / "tools/glslang"
+        validator = tools / "glslangValidator"
+        if validator.is_file() and has_shader_optimizer(validator):
+            return tools
+        glslang = tools / "glslang"
+        if not glslang.is_file() or not has_shader_optimizer(glslang):
+            raise RuntimeError(f"No optimizing GLSL shader compiler was installed in {tools}")
+    # New glslang packages use the name glslang. FidelityFX_SC still invokes
+    # glslangValidator, so expose the same tool under that name for the build.
+    commands = tool_root / "host-tools"
+    commands.mkdir(parents=True, exist_ok=True)
+    wrapper = commands / "glslangValidator"
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(glslang))} "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    return commands
 
 
 def find_sdl_source(prefix):
