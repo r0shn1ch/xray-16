@@ -8,6 +8,7 @@ Requires numpy, Pillow and onnxruntime.
 
 Alternatively pass the OpenXRay ONNX model directory and an RGB normal map.
 This mode packs parallax into alpha and can export albedo and parallax separately.
+Pass several diffuse images to reuse the loaded models and write one PBR DDS per image.
 """
 
 import argparse
@@ -26,8 +27,17 @@ def read_rgb(path):
         return np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
 
 
-def run_model(model, diffuse, normal, output_name):
+def model_session(model, sessions):
+    if sessions is not None and model in sessions:
+        return sessions[model]
     session = ort.InferenceSession(str(model), providers=["CPUExecutionProvider"])
+    if sessions is not None:
+        sessions[model] = session
+    return session
+
+
+def run_model(model, diffuse, normal, output_name, sessions=None):
+    session = model_session(model, sessions)
     inputs = session.get_inputs()
     if len(inputs) != 1 or inputs[0].type != "tensor(float)" or len(inputs[0].shape) != 4:
         raise ValueError("model must have one rank-four float32 NCHW input")
@@ -115,7 +125,7 @@ def resize_mask(mask, height, width):
     return top * (1 - uy) + bottom * uy
 
 
-def run_openxray_models(directory, diffuse, normal):
+def run_openxray_models(directory, diffuse, normal, sessions=None):
     if normal is None:
         raise ValueError("the OpenXRay model set requires --normal with an RGB tangent-space normal map")
     rgb, normals = read_rgb(diffuse), read_rgb(normal)
@@ -129,18 +139,22 @@ def run_openxray_models(directory, diffuse, normal):
     std = np.asarray([0.229, 0.224, 0.225], dtype=np.float32)[None, :, None, None]
 
     def infer(name, outputs, **inputs):
-        session = ort.InferenceSession(str(directory / (name + ".onnx")), providers=["CPUExecutionProvider"])
+        session = model_session(directory / (name + ".onnx"), sessions)
         data = session.run(outputs, {key: np.ascontiguousarray(value) for key, value in inputs.items()})
         if any(tensor.dtype != np.float32 or not np.isfinite(tensor).all() for tensor in data):
             raise ValueError(f"{name} returned invalid float32 data")
         return data
 
     dirty, = infer("unet_albedo_uncond", ["albedo"], image=image)
+    if dirty.shape != (1, 3, height, width):
+        raise ValueError("unconditional albedo must match the diffuse resolution and RGB channels")
     logits, features = infer("segformer", ["logits", "features"],
                             input=np.concatenate(((dirty - mean) / std, normal_nchw), axis=1))
     if logits.ndim != 4 or logits.shape[:2] != (1, 10):
         raise ValueError("SegFormer must output ten material classes")
     albedo, = infer("unet_albedo", ["albedo"], image=image, seg_features=features)
+    if albedo.shape != (1, 3, height, width):
+        raise ValueError("albedo model must output three color channels at the input resolution")
     mask = np.exp(logits - logits.max(axis=1, keepdims=True))
     mask /= mask.sum(axis=1, keepdims=True)
     appearance = np.concatenate(((albedo - mean) / std, normal_nchw, resize_mask(mask, height, width)), axis=1)
@@ -153,8 +167,6 @@ def run_openxray_models(directory, diffuse, normal):
             raise ValueError(f"{name} model must output [1,1,{height},{width}]")
         channels.append(1 / (1 + np.exp(-np.clip(values, -80, 80))))
     packed = pack_pbr(np.concatenate(channels, axis=1))
-    if albedo.shape != (1, 3, height, width):
-        raise ValueError("albedo model must output three color channels at the input resolution")
     with Image.open(diffuse) as original:
         alpha = original.convert("RGBA").getchannel("A")
     albedo8 = pack_pbr(albedo)
@@ -173,51 +185,91 @@ def write_dds(file, image, srgb=False):
     header = [124, flags, height, width, width * 4, 0, mip_count, *([0] * 11),
               32, 4, dx10, 0, 0, 0, 0, 0, caps, 0, 0, 0, 0]
     file.write(b"DDS " + struct.pack("<31I", *header) + struct.pack("<5I", 29 if srgb else 28, 3, 0, 1, 0))
+    linear_rgb = None
+    if srgb and mip_count > 1:
+        encoded = np.asarray(image, dtype=np.float32)[..., :3] / 255.0
+        linear_rgb = np.where(encoded <= 0.04045, encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4)
     for level in range(mip_count):
         if level:
             size = (max(1, image.width // 2), max(1, image.height // 2))
-            # DDS alpha can contain parallax. Filter each data channel directly.
-            image = Image.merge("RGBA", tuple(channel.resize(size, Image.Resampling.BOX) for channel in image.split()))
+            if linear_rgb is None:
+                # Packed PBR channels, including parallax alpha, are already linear.
+                image = Image.merge("RGBA", tuple(channel.resize(size, Image.Resampling.BOX) for channel in image.split()))
+            else:
+                linear_rgb = np.stack([
+                    np.asarray(Image.fromarray(channel).resize(size, Image.Resampling.BOX))
+                    for channel in linear_rgb.transpose(2, 0, 1)
+                ], axis=-1)
+                encoded = np.where(linear_rgb <= 0.0031308, linear_rgb * 12.92,
+                                   1.055 * linear_rgb ** (1 / 2.4) - 0.055)
+                alpha = image.getchannel("A").resize(size, Image.Resampling.BOX)
+                image = Image.fromarray(np.rint(np.clip(encoded, 0, 1) * 255).astype(np.uint8))
+                image.putalpha(alpha)
         file.write(image.tobytes())
 
 
-def save_dds(destination, image, srgb, overwrite):
-    temporary = None
+def save_outputs(outputs, overwrite):
+    staged = []
+    published = []
     try:
-        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as file:
-            temporary = Path(file.name)
-            write_dds(file, image, srgb)
-        if overwrite:
-            os.replace(temporary, destination)
-        else:
-            os.link(temporary, destination)
+        for destination, image, srgb in outputs:
+            with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as file:
+                staged.append((Path(file.name), destination))
+                write_dds(file, image, srgb)
+        for temporary, destination in staged:
+            if overwrite:
+                os.replace(temporary, destination)
+            else:
+                os.link(temporary, destination)
+                published.append((temporary, destination))
+    except OSError:
+        for temporary, destination in published:
+            try:
+                if os.path.samefile(temporary, destination):
+                    destination.unlink()
+            except FileNotFoundError:
+                pass
+        raise
     finally:
-        if temporary is not None:
+        for temporary, _ in staged:
             temporary.unlink(missing_ok=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
-    parser.add_argument("diffuse", type=Path)
-    parser.add_argument("--normal", type=Path)
+    parser.add_argument("diffuse", type=Path, nargs="+")
+    parser.add_argument("--normal", type=Path, action="append", help="repeat in diffuse input order for batches")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--output-name")
     parser.add_argument("--albedo-output", type=Path)
     parser.add_argument("--parallax-output", type=Path, help="use <material>_parallax.dds for engine discovery")
+    parser.add_argument("--export-albedo", action="store_true", help="write <material>_albedo.dds next to each diffuse input")
+    parser.add_argument("--export-parallax", action="store_true", help="write <material>_parallax.dds next to each diffuse input")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
-    base = args.diffuse.stem
-    if len(base) > 2 and base.endswith("_d"):
-        base = base[:-2]
-    destination = args.output or args.diffuse.with_name(base + "_pbr.dds")
     model_set = args.model.is_dir()
+    if len(args.diffuse) > 1 and (args.output or args.albedo_output or args.parallax_output):
+        parser.error("explicit output paths require a single diffuse input")
+    if (model_set or args.normal) and len(args.normal or []) != len(args.diffuse):
+        parser.error("provide one --normal per diffuse input")
+    normals = args.normal or [None] * len(args.diffuse)
+    destinations = []
+    for diffuse in args.diffuse:
+        base = diffuse.stem
+        if len(base) > 2 and base.endswith("_d"):
+            base = base[:-2]
+        destinations.append((
+            args.output or diffuse.with_name(base + "_pbr.dds"),
+            args.albedo_output or (diffuse.with_name(base + "_albedo.dds") if args.export_albedo else None),
+            args.parallax_output or (diffuse.with_name(base + "_parallax.dds") if args.export_parallax else None),
+        ))
     if model_set and args.output_name is not None:
         parser.error("--output-name applies to single-model conversion")
-    if not model_set and (args.albedo_output or args.parallax_output):
+    if not model_set and (args.albedo_output or args.parallax_output or args.export_albedo or args.export_parallax):
         parser.error("separate albedo and parallax exports require a model directory")
-    paths = [path for path in (destination, args.albedo_output, args.parallax_output) if path is not None]
-    inputs = {path.resolve() for path in (args.model, args.diffuse, args.normal) if path is not None}
+    paths = [path for outputs in destinations for path in outputs if path is not None]
+    inputs = {path.resolve() for path in (args.model, *args.diffuse, *normals) if path is not None}
     for path in paths:
         if path.suffix.lower() != ".dds":
             parser.error("outputs must have a .dds extension")
@@ -227,15 +279,19 @@ def main():
         if path.exists() and not args.overwrite:
             parser.error(f"output exists: {path}")
 
-    if model_set:
-        packed, albedo, parallax = run_openxray_models(args.model, args.diffuse, args.normal)
-        if args.albedo_output:
-            save_dds(args.albedo_output, albedo, True, args.overwrite)
-        if args.parallax_output:
-            save_dds(args.parallax_output, parallax, False, args.overwrite)
-    else:
-        packed = run_model(args.model, args.diffuse, args.normal, args.output_name)
-    save_dds(destination, packed, False, args.overwrite)
+    sessions = {} if len(args.diffuse) > 1 else None
+    for diffuse, normal, (destination, albedo_path, parallax_path) in zip(args.diffuse, normals, destinations):
+        outputs = []
+        if model_set:
+            packed, albedo, parallax = run_openxray_models(args.model, diffuse, normal, sessions)
+            if albedo_path:
+                outputs.append((albedo_path, albedo, True))
+            if parallax_path:
+                outputs.append((parallax_path, parallax, False))
+        else:
+            packed = run_model(args.model, diffuse, normal, args.output_name, sessions)
+        outputs.append((destination, packed, False))
+        save_outputs(outputs, args.overwrite)
 
 
 if __name__ == "__main__":
