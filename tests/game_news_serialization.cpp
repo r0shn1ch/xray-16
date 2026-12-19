@@ -16,7 +16,7 @@ void append_bytes(std::array<u8, 64>& bytes, size_t& offset, const void* source,
     offset += size;
 }
 
-void test_legacy_rect_is_skipped_before_next_record()
+void test_rect_is_read_before_next_record()
 {
     std::array<u8, 64> bytes{};
     size_t size = 0;
@@ -26,7 +26,9 @@ void test_legacy_rect_is_skipped_before_next_record()
     append_bytes(bytes, size, &NextRecordType, sizeof(NextRecordType));
 
     IReader stream(bytes.data(), size);
-    assert(game_news_serialization::skip_legacy_texture_rect(stream));
+    Frect result{};
+    assert(game_news_serialization::read_texture_rect(stream, result));
+    assert(result.x1 == 0.f && result.y1 == 0.f && result.x2 == 1.f && result.y2 == 1.f);
     assert(stream.tell() == sizeof(TextureRectMarker) + sizeof(rect));
     assert(stream.r_u32() == NextRecordType);
 }
@@ -37,7 +39,8 @@ void test_current_format_does_not_consume_next_record()
     std::memcpy(bytes.data(), &NextRecordType, sizeof(NextRecordType));
 
     IReader stream(bytes.data(), bytes.size());
-    assert(!game_news_serialization::skip_legacy_texture_rect(stream));
+    Frect result{};
+    assert(!game_news_serialization::read_texture_rect(stream, result));
     assert(stream.tell() == 0);
     assert(stream.r_u32() == NextRecordType);
 }
@@ -48,14 +51,15 @@ void test_truncated_legacy_marker_is_left_untouched()
     std::memcpy(bytes.data(), TextureRectMarker, bytes.size());
 
     IReader stream(bytes.data(), bytes.size());
-    assert(!game_news_serialization::skip_legacy_texture_rect(stream));
+    Frect result{};
+    assert(!game_news_serialization::read_texture_rect(stream, result));
     assert(stream.tell() == 0);
 }
 } // namespace
 
 int main()
 {
-    test_legacy_rect_is_skipped_before_next_record();
+    test_rect_is_read_before_next_record();
     test_current_format_does_not_consume_next_record();
     test_truncated_legacy_marker_is_left_untouched();
     return 0;

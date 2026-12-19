@@ -4,8 +4,66 @@
 #include "LevelModels.h"
 #include "xrCore/_matrix.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+
 namespace xray::render::vulkan
 {
+class LevelSphereFrustum
+{
+public:
+    explicit LevelSphereFrustum(const float (&mvp)[16], const std::array<float, 4>* opening = nullptr)
+    {
+        std::copy_n(mvp, matrix_.size(), matrix_.begin());
+        if (opening)
+        {
+            const auto [min_x, min_y, max_x, max_y] = *opening;
+            const float width = max_x - min_x;
+            const float height = max_y - min_y;
+            // Remap the portal rectangle to the ordinary clip planes. This
+            // affects culling only; draws still use the full scene projection.
+            if (width > 0.f && height > 0.f)
+                for (size_t column = 0; column < matrix_.size(); column += 4)
+                {
+                    matrix_[column] = (2.f * mvp[column] - (min_x + max_x) * mvp[column + 3]) / width;
+                    matrix_[column + 1] = (2.f * mvp[column + 1] - (min_y + max_y) * mvp[column + 3]) / height;
+                }
+        }
+        const auto& clip = matrix_;
+        const auto length = [](float a, float b, float c) { return std::sqrt(a * a + b * b + c * c); };
+        lengths_ = {
+            length(clip[0] + clip[3], clip[4] + clip[7], clip[8] + clip[11]),
+            length(clip[3] - clip[0], clip[7] - clip[4], clip[11] - clip[8]),
+            length(clip[1] + clip[3], clip[5] + clip[7], clip[9] + clip[11]),
+            length(clip[3] - clip[1], clip[7] - clip[5], clip[11] - clip[9]),
+            length(clip[2], clip[6], clip[10]),
+            length(clip[3] - clip[2], clip[7] - clip[6], clip[11] - clip[10]),
+        };
+    }
+
+    bool visible(float x, float y, float z, float radius) const
+    {
+        if (!std::isfinite(radius) || radius <= 0.f || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+            return true;
+        const auto clip = [&](size_t column) {
+            return matrix_[column] * x + matrix_[column + 4] * y + matrix_[column + 8] * z + matrix_[column + 12];
+        };
+        const float cx = clip(0), cy = clip(1), cz = clip(2), cw = clip(3);
+        const auto outside = [&](float distance, size_t plane) {
+            return distance < -radius * lengths_[plane];
+        };
+        // Keep the test in clip space, including Vulkan's 0 <= z <= w.
+        return !outside(cx + cw, 0) && !outside(cw - cx, 1) &&
+               !outside(cy + cw, 2) && !outside(cw - cy, 3) &&
+               !outside(cz, 4) && !outside(cw - cz, 5);
+    }
+
+private:
+    std::array<float, 16> matrix_;
+    std::array<float, 6> lengths_;
+};
+
 // Match detect_sector: a portal nearer than static geometry selects the side
 // containing the camera. Actor/feet sectors can belong to the floor below.
 size_t camera_sector_from_portals(const std::vector<LevelPortal> &portals, const Fvector &position,
@@ -13,9 +71,11 @@ size_t camera_sector_from_portals(const std::vector<LevelPortal> &portals, const
 
 // Portal traversal is a conservative optimization: false means the caller
 // must submit every level root to avoid losing visible geometry.
+// Openings are min-x, min-y, max-x, max-y in NDC, in the same order as roots.
 bool select_visible_sector_roots(const std::vector<LevelSector> &sectors, const std::vector<LevelPortal> &portals,
                                  size_t visual_count, size_t camera_sector, const Fmatrix &view_projection,
-                                 const Fvector &camera_position, std::vector<uint32_t> &roots);
+                                 const Fvector &camera_position, std::vector<uint32_t> &roots,
+                                 std::vector<std::array<float, 4>>* openings = nullptr);
 
 // Sector traversal only accounts for sector-owned roots. Keep independent
 // level roots (for example outdoor visual hierarchies) in every valid view.

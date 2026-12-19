@@ -202,12 +202,22 @@ int main()
     assert(vertex.interface_complete && fragment.interface_complete);
     assert(!fragment.inputs.empty() && validate_shader_stage_link(vertex, fragment, error));
 
+    assert(reflect_spirv_resources(postprocess_shaders::CompositeVertex,
+        sizeof(postprocess_shaders::CompositeVertex), 0, "main", vertex, error));
+    assert(vertex.descriptors.size() == 1 && vertex.descriptors[0].set == 0 &&
+        vertex.descriptors[0].binding == 5 && vertex.push_constants);
     assert(reflect_spirv_resources(postprocess_shaders::Fragment,
         sizeof(postprocess_shaders::Fragment), 4, "main", fragment, error));
-    assert(fragment.descriptors.size() == 8);
+    assert(fragment.descriptors.size() == 7 && validate_shader_stage_link(vertex, fragment, error));
     assert(fragment.descriptors.back().set == 0 && fragment.descriptors.back().binding == 7 &&
         fragment.descriptors.back().kind == ShaderResourceKind::SampledImage);
     assert(fragment.push_constant_extent_known && fragment.push_constant_bytes <= 128);
+    assert(reflect_spirv_resources(postprocess_shaders::SpatialFxaaFragment,
+        sizeof(postprocess_shaders::SpatialFxaaFragment), 4, "main", fragment, error));
+    assert(fragment.descriptors.size() == 4 && validate_shader_stage_link(vertex, fragment, error));
+    assert(reflect_spirv_resources(postprocess_shaders::SpatialPresentFragment,
+        sizeof(postprocess_shaders::SpatialPresentFragment), 4, "main", fragment, error));
+    assert(fragment.descriptors.size() == 2 && !fragment.push_constants);
     assert(reflect_spirv_resources(postprocess_shaders::BrightFragment,
         sizeof(postprocess_shaders::BrightFragment), 4, "main", fragment, error));
     assert(fragment.descriptors.size() == 2 && fragment.push_constants);

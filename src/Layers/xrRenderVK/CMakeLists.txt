@@ -1,5 +1,20 @@
 add_library(xrRenderVK STATIC)
 
+option(XRAY_VK_CAPTURE_DIAGNOSTICS "Enable detailed Vulkan frame diagnostics by default" OFF)
+if (XRAY_VK_CAPTURE_DIAGNOSTICS)
+    set_property(SOURCE VulkanGameDevice.cpp DeferredPass.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_VK_CAPTURE_DIAGNOSTICS)
+endif()
+
+option(XRAY_VK_PASS_BEGIN_PROBE "Enable sampled Vulkan render-pass startup probes" OFF)
+if (XRAY_VK_PASS_BEGIN_PROBE)
+    set_property(SOURCE VulkanGameDevice.cpp FrameContext.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_VK_PASS_BEGIN_PROBE)
+endif()
+
+option(XRAY_VK_GBUFFER_MATERIAL_PROBE "Compare game G-buffer material shading on sampled frames" OFF)
+if (XRAY_VK_GBUFFER_MATERIAL_PROBE)
+    set_property(SOURCE VulkanGameDevice.cpp DeferredPass.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_VK_GBUFFER_MATERIAL_PROBE)
+endif()
+
 include("${XRAY_SOURCE_DIR}/cmake/GenerateRuntimeGameShaderVariants.cmake")
 set(XRAY_RUNTIME_GAME_SHADER_VARIANTS "${CMAKE_CURRENT_BINARY_DIR}/generated/RuntimeGameShaderVariants.h")
 xray_generate_runtime_game_shader_variants(
@@ -254,6 +269,7 @@ target_sources(xrRenderVK PRIVATE
     GBufferTargets.cpp
     GBufferTargets.h
     GBufferLightingBindings.cpp
+    AmbientOcclusionTaps.h
     SunShadowTargets.cpp
     SunShadowTargets.h
     LocalShadowTargets.cpp
@@ -273,6 +289,7 @@ target_sources(xrRenderVK PRIVATE
     ClusterBasis.h
     ClusterDeviation.cpp
     ClusterDeviation.h
+    SkinnedLod.cpp
     GpuModel.cpp
     GpuModel.h
     ImageStateTracker.cpp
@@ -426,7 +443,10 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
         ffx_frameinterpolation_android_arm64
         ffx_opticalflow_android_arm64
     )
-    target_compile_definitions(xrRenderVK PRIVATE XRAY_HAS_FSR3_ANDROID=1)
+    target_compile_definitions(xrRenderVK PRIVATE XRAY_HAS_FSR3=1)
+elseif (TARGET ffx_backend_vk_x64)
+    target_link_libraries(xrRenderVK PRIVATE ffx_backend_vk_x64 ffx_fsr3_x64)
+    target_compile_definitions(xrRenderVK PRIVATE XRAY_HAS_FSR3=1)
 endif()
 
 # Slang provides runtime HLSL compilation for 64-bit Android Vulkan builds.

@@ -32,13 +32,47 @@ if [ ! -f "$source_dir/CMakePresets.json" ]; then
 fi
 
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) generator_suffix=.exe ;;
+    MINGW*|MSYS*|CYGWIN*)
+        generator_suffix=.exe
+        # Slang reads the Git revision during CMake configuration.
+        slang_git_dir=$(cygpath -am "$source_dir")
+        git_config_index=${GIT_CONFIG_COUNT:-0}
+        export "GIT_CONFIG_KEY_${git_config_index}=safe.directory"
+        export "GIT_CONFIG_VALUE_${git_config_index}=$slang_git_dir"
+        export GIT_CONFIG_COUNT=$((git_config_index + 1))
+        ;;
     *) generator_suffix= ;;
 esac
-if [ ! -x "$source_dir/generators/bin/slang-lookup-generator$generator_suffix" ]; then
+# The pinned Slang release filters platform names in source paths.
+slang_source_patch="$repo_dir/cmake/SlangRelativeSources.patch"
+if ! git -C "$source_dir" apply --reverse --check "$slang_source_patch" 2>/dev/null; then
+    git -C "$source_dir" apply "$slang_source_patch" >&2
+fi
+
+generator="$source_dir/generators/bin/slang-lookup-generator$generator_suffix"
+if [ ! -x "$generator" ]; then
     (
         cd "$source_dir"
-        cmake --workflow --preset generators >&2
+        cmake --preset generators -DSLANG_ENABLE_DXIL=OFF \
+            -DSLANG_WEBGPU_DAWN_BINARY_URL= -DSLANG_SLANG_TINT_BINARY_URL= \
+            -DSLANG_INSTALL_USER_SKILLS=OFF \
+            "-DCMAKE_PROJECT_slang_INCLUDE=$repo_dir/cmake/SlangHost.cmake" >&2
+    )
+fi
+
+if [ "$generator_suffix" = .exe ] && [ -f "$source_dir/build/CMakeCache.txt" ]; then
+    host_compiler=$(sed -n 's/^CMAKE_CXX_COMPILER:[^=]*=//p' "$source_dir/build/CMakeCache.txt" | tr -d '\r')
+    if [ -n "$host_compiler" ]; then
+        # Git Bash can otherwise load its own MinGW DLLs into generators built by another GCC.
+        PATH="$(dirname -- "$(cygpath -u "$host_compiler")"):$PATH"
+        export PATH
+    fi
+fi
+
+if [ ! -x "$generator" ]; then
+    (
+        cd "$source_dir"
+        cmake --build --preset generators --parallel "$jobs" >&2
         cmake --install build --prefix generators --component generators --config Release >&2
     )
 fi
@@ -60,6 +94,7 @@ if [ ! -f "$binary_dir/Release/lib/libslang-compiler.so" ]; then
             -DSLANG_ENABLE_SLANG_RHI=OFF \
             -DSLANG_ENABLE_SLANGRT=OFF \
             -DSLANG_ENABLE_SLANG_PROXY=OFF \
+            -DSLANG_INSTALL_USER_SKILLS=OFF \
             -DSLANG_SLANG_LLVM_FLAVOR=DISABLE >&2
         cmake --build --preset "$slang_preset-release" --target slang --parallel "$jobs" >&2
     )

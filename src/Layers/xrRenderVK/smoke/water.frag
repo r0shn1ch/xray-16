@@ -47,10 +47,12 @@ void main()
     // frame around its center pulls unrelated upright objects into water.
     vec3 water_color = refracted;
     bool reflected = false;
+    vec4 projected_origin = scene.view_projection * vec4(surface, 1.0);
+    vec4 projected_ray = scene.view_projection * vec4(reflected_ray, 0.0);
     for (int step_index = 1; step_index <= 16; ++step_index)
     {
         float step_length = 0.7 * float(step_index) * float(step_index);
-        vec4 reflected_clip = scene.view_projection * vec4(surface + reflected_ray * step_length, 1.0);
+        vec4 reflected_clip = projected_origin + projected_ray * step_length;
         if (reflected_clip.w <= 0.0) break;
         vec3 projected = reflected_clip.xyz / reflected_clip.w;
         vec2 candidate = vec2(projected.x * 0.5 + 0.5, 0.5 - projected.y * 0.5);

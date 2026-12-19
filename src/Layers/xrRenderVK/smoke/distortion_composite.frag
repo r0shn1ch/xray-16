@@ -7,6 +7,9 @@ layout(set = 1, binding = 3, std140) uniform Scene {
     mat4 inverse_view_projection;
     vec4 camera_position;
 } scene;
+layout(push_constant) uniform CompositeSettings {
+    layout(offset = 64) float preserve_scene;
+} settings;
 layout(location = 0) out vec4 color;
 
 float view_depth(vec2 uv)
@@ -24,6 +27,9 @@ void main()
     vec2 field = texelFetch(distortion_field, pixel, 0).rg - vec2(127.0 / 255.0);
     if (all(lessThanEqual(abs(field), vec2(.5 / 255.0))))
     {
+        // A separate field attachment leaves the undistorted scene in place.
+        if (settings.preserve_scene > .5)
+            discard;
         color = texelFetch(scene_color, pixel, 0);
         return;
     }

@@ -11,8 +11,8 @@ final class OptionCatalog {
     static final String[] RENDERER_LABELS = { "Автоматически", "OpenGL ES", "Vulkan" };
     static final String[] RENDERER_ARGS = { "-renderer-auto", "-renderer-gles", "-renderer-vulkan" };
 
-    static final String[] GRAPHICS_LABELS = { "Автоматически для Android (Low)", "Minimum", "Low", "Default", "High", "Extreme" };
-    static final String[] GRAPHICS_PRESETS = { "Low", "Minimum", "Low", "Default", "High", "Extreme" };
+    static final String[] GRAPHICS_LABELS = { "Из настроек игры", "Minimum", "Low", "Default", "High", "Extreme" };
+    static final String[] GRAPHICS_PRESETS = { "", "Minimum", "Low", "Default", "High", "Extreme" };
 
     static final String[] TABS = { "Игра", "Параметры", "Диагностика" };
     static final String[] SETTINGS_SECTIONS = { "Рендерер", "Качество рендеринга", "Разрешение рендеринга", "Управление и экран", "Дополнительные аргументы" };

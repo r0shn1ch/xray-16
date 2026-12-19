@@ -68,7 +68,8 @@ VKAPI_ATTR VkBool32 VKAPI_CALL VulkanWindowDevice::validation_callback(
 bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
     bool allow_readback, std::string& error, bool use_depth, bool preserve_prepass_depth,
     bool postprocess, VkExtent2D scene_extent, FrameSwapchainCreate swapchain_create,
-    FrameSwapchainDestroyed swapchain_destroyed, void* swapchain_data)
+    FrameSwapchainDestroyed swapchain_destroyed, void* swapchain_data,
+    FrameSceneExtentResolver scene_extent_resolver, FrameVSyncPreference vsync_preference)
 {
     destroy();
     if (!window || !extent.width || !extent.height)
@@ -282,7 +283,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         "vkCreateDevice"), m_device_proc};
     EnabledDeviceInfo enabled_device_info;
     FrameGenerationQueues* frame_generation_queues = nullptr;
-#if defined(XRAY_HAS_FSR3_ANDROID)
+#if defined(XRAY_HAS_FSR3)
     frame_generation_queues = &m_frame_generation_queues;
 #endif
     if (rt_instance && (m_physical.ray_tracing.ray_query ||
@@ -331,6 +332,12 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         nvrhi_desc.transferQueue = m_transfer_queue;
         nvrhi_desc.transferQueueIndex = static_cast<int>(m_physical.transfer_queue_family);
     }
+#if defined(XR_PLATFORM_ANDROID)
+    // Keep the instance validation messenger. NVRHI uses debug utils for
+    // optional object names and labels, which can crash the Android guest driver.
+    extensions.erase(std::remove_if(extensions.begin(), extensions.end(), [](const char* name)
+        { return std::strcmp(name, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0; }), extensions.end());
+#endif
     nvrhi_desc.instanceExtensions = extensions.data();
     nvrhi_desc.numInstanceExtensions = extensions.size();
     nvrhi_desc.deviceExtensions = enabled_device_info.extensions.data();
@@ -342,7 +349,11 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
             m_device_proc(m_device, "vkCmdPipelineBarrier2KHR"));
     nvrhi_desc.descriptorBindingUniformBufferUpdateAfterBind =
         enabled_device_info.descriptor_binding_uniform_buffer_update_after_bind;
-    if (enabled_device_info.timeline_semaphore)
+    const bool direct_vulkan_requested = vulkan_detailed_diagnostics() && Core.Params &&
+        std::strstr(Core.Params, "-vk-direct-vulkan");
+    if (direct_vulkan_requested)
+        SDL_Log("[renderer-vulkan] nvrhi.device.bypass direct Vulkan requested for diagnostics");
+    else if (enabled_device_info.timeline_semaphore)
     {
         try
         {
@@ -386,6 +397,9 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
             m_physical.frame_generation_acquire_index);
     SDL_Log("[renderer-vulkan] gpu.bindless_textures advertised=%d enabled=%d",
         int(m_physical.bindless_textures), int(m_bindless_textures_enabled));
+    SDL_Log("[renderer-vulkan] gpu.indirect_draw multi=%d first-instance=%d count-khr=%d max-draws=%u",
+        int(m_physical.features.multiDrawIndirect), int(m_physical.features.drawIndirectFirstInstance),
+        int(m_physical.draw_indirect_count_extension), m_physical.properties.limits.maxDrawIndirectCount);
     m_destroy_device = reinterpret_cast<PFN_vkDestroyDevice>(m_device_proc(m_device, "vkDestroyDevice"));
     m_image_format_properties = load_instance_proc<PFN_vkGetPhysicalDeviceImageFormatProperties>(
         m_instance, m_instance_proc, "vkGetPhysicalDeviceImageFormatProperties");
@@ -452,12 +466,13 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
             separate_transfer,
             m_physical.transfer_queue_flags, m_physical.compute_queue_family,
             m_physical.transfer_queue_family, linear_scene && std::strcmp(linear_scene, "1") == 0,
-            requested_hdr10()))
+            requested_hdr10(), scene_extent_resolver, vsync_preference))
         return fail();
-    SDL_Log("[renderer-vulkan] swapchain.ready extent=%ux%u scene=%ux%u images=%zu format=%d scene_format=%d HDR10=%d timestamps=%u bits",
+    SDL_Log("[renderer-vulkan] swapchain.ready extent=%ux%u scene=%ux%u images=%zu format=%d scene_format=%d HDR10=%d timestamps=%u bits present-mode=%d",
         m_frame.presentation_extent().width, m_frame.presentation_extent().height,
         m_frame.extent().width, m_frame.extent().height, m_frame.image_count(),
-        static_cast<int>(m_frame.format()), static_cast<int>(m_frame.scene_format()), int(m_frame.hdr10_active()), timestamp_bits);
+        static_cast<int>(m_frame.format()), static_cast<int>(m_frame.scene_format()), int(m_frame.hdr10_active()),
+        timestamp_bits, static_cast<int>(m_frame.present_mode()));
     hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
     error.clear();
     return true;

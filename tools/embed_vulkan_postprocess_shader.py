@@ -3,6 +3,7 @@
 
 import argparse
 from pathlib import Path
+import re
 import struct
 import subprocess
 import tempfile
@@ -18,7 +19,10 @@ def generate(glslc):
              "namespace xray::render::vulkan::postprocess_shaders", "{"]
     with tempfile.TemporaryDirectory() as directory:
         for source, name in (("deferred.vert", "Vertex"),
+                             ("postprocess.vert", "CompositeVertex"),
                              ("postprocess.frag", "Fragment"),
+                             ("spatial_fxaa.frag", "SpatialFxaaFragment"),
+                             ("spatial_present.frag", "SpatialPresentFragment"),
                              ("bloom_bright.frag", "BrightFragment"),
                              ("bloom_upsample.frag", "UpsampleFragment"),
                              ("sun_shafts.frag", "SunShaftsFragment")):
@@ -68,9 +72,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--glslc", default="glslc")
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--only-sun-shafts", action="store_true")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--only-sun-shafts", action="store_true")
+    scope.add_argument("--only-composite", action="store_true")
     args = parser.parse_args()
     generated = generate_sun_shafts_only(args.glslc) if args.only_sun_shafts else generate(args.glslc)
+    if args.only_composite:
+        fragment = r"inline constexpr uint32_t Fragment\[\] = \{.*?\};"
+        generated_fragment = re.search(fragment, generated, re.DOTALL).group()
+        generated, count = re.subn(fragment, lambda _: generated_fragment, HEADER.read_text(), count=1, flags=re.DOTALL)
+        if count != 1:
+            parser.error('PostProcessShaders.h has no composite fragment module')
     if args.check:
         if HEADER.read_text() != generated:
             parser.error("PostProcessShaders.h is stale")

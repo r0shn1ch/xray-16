@@ -1,6 +1,8 @@
 #include "GBufferTargets.h"
 #include "FrameImageGraph.h"
 
+#include <chrono>
+
 namespace xray::render::vulkan
 {
 bool negotiate_gbuffer_msaa(VkPhysicalDevice physical, const VkPhysicalDeviceProperties& properties,
@@ -126,7 +128,7 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
     const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler,
     PFN_vkDestroySampler destroy_sampler, std::string& error,
     FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa,
-    const FrameImageSharing* sharing)
+    const FrameImageSharing* sharing, bool enable_pass_begin_probe)
 {
     destroy();
     if (!physical_device || !device || !extent.width || !extent.height || !image_count ||
@@ -179,6 +181,13 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
         destroy();
         return false;
     }
+    if (enable_pass_begin_probe && !multisampled && vk_.cmd_clear_attachments &&
+        !create_gbuffer_render_pass(device, color, color, color, depth_format, vk_, explicit_clear_pass_,
+            error, VK_ATTACHMENT_LOAD_OP_DONT_CARE))
+    {
+        destroy();
+        return false;
+    }
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -213,11 +222,12 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
                 VK_IMAGE_ASPECT_COLOR_BIT, target.normal, error) ||
             !create_attachment(color, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, target.surface, error) ||
-            !create_attachment(depth_format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+            !create_attachment(depth_format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                (multisampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0),
                 VK_IMAGE_ASPECT_DEPTH_BIT, target.depth, error) ||
-            !create_attachment(depth_format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+            (!multisampled && !create_attachment(depth_format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                 (enable_depth_readback ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0),
-                VK_IMAGE_ASPECT_DEPTH_BIT, target.sampled_depth, error))
+                VK_IMAGE_ASPECT_DEPTH_BIT, target.sampled_depth, error)))
         {
             destroy();
             return false;
@@ -243,7 +253,8 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
     return true;
 }
 
-bool GBufferTargets::begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame) const
+bool GBufferTargets::begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
+    bool sample_load) const
 {
     if (!pass_ || !frame.command_buffer || frame.image_index >= targets_.size() ||
         frame.extent.width != extent_.width || frame.extent.height != extent_.height) return false;
@@ -253,12 +264,44 @@ bool GBufferTargets::begin(const FrameRecordingContext& frame, FrameRecordingCon
     clear[2].color = {{0, 0, 0, 0}};
     clear[3].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    info.renderPass = pass_;
+    auto* probe = frame.pass_begin_probe;
+    const bool explicit_clear = explicit_clear_pass_ && probe &&
+        probe->mode == PassBeginProbeMode::ExplicitGBufferClear;
+    info.renderPass = explicit_clear ? explicit_clear_pass_ : pass_;
     info.framebuffer = targets_[frame.image_index].framebuffer;
     info.renderArea.extent = extent_;
-    info.clearValueCount = 4;
-    info.pClearValues = clear;
+    info.clearValueCount = explicit_clear ? 0u : 4u;
+    info.pClearValues = explicit_clear ? nullptr : clear;
+    using SampledPass = FrameRecordingContext::SampledPass;
+    if (sample_load)
+    {
+        frame.probe_pass_drain(SampledPass::GBufferDrain);
+        frame.mark_pass(SampledPass::GBufferLoad, 0);
+    }
+    using Clock = std::chrono::steady_clock;
+    const auto start = probe ? Clock::now() : Clock::time_point{};
     vk_.cmd_begin_render_pass(frame.command_buffer, &info, VK_SUBPASS_CONTENTS_INLINE);
+    if (probe)
+    {
+        probe->gbuffer_begin_cpu_ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        probe->gbuffer_explicit_clear = explicit_clear;
+    }
+    if (sample_load)
+        frame.mark_pass(SampledPass::GBufferLoad, 1);
+    if (explicit_clear)
+    {
+        constexpr SampledPass clears[]{SampledPass::GBufferClearAlbedo, SampledPass::GBufferClearNormal,
+            SampledPass::GBufferClearSurface, SampledPass::GBufferClearDepth};
+        const VkClearRect rect{{{0, 0}, extent_}, 0, 1};
+        for (uint32_t i = 0; i < 4; ++i)
+        {
+            const VkClearAttachment attachment{i == 3 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT,
+                i == 3 ? 0u : i, clear[i]};
+            frame.mark_pass(clears[i], 0);
+            vk_.cmd_clear_attachments(frame.command_buffer, 1, &attachment, 1, &rect);
+            frame.mark_pass(clears[i], 1);
+        }
+    }
     // Preserve queue families, submission graph and generated-command-buffer
     // callbacks from the frame. Geometry consumers use this copy while the
     // render pass is active; reconstructing only the first six fields silently
@@ -314,16 +357,32 @@ bool GBufferTargets::lighting_samples_attachment(uint32_t attachment_index) cons
             attachment_index == MultisampledDepthAttachment);
 }
 
-bool GBufferTargets::copy_depth(const FrameRecordingContext& frame) const
+bool GBufferTargets::depth_copy_needed(uint32_t image_index, bool geometry_depth_is_clear) const
+{
+    if (image_index >= targets_.size()) return true;
+    return samples_ == VK_SAMPLE_COUNT_1_BIT &&
+        (!geometry_depth_is_clear || !targets_[image_index].sampled_depth_clear);
+}
+
+void GBufferTargets::invalidate_sampled_depth()
+{
+    for (auto& target : targets_)
+        target.sampled_depth_clear = false;
+}
+
+bool GBufferTargets::copy_depth(const FrameRecordingContext& frame, bool geometry_depth_is_clear,
+    ImageUse source_use) const
 {
     if (!frame.command_buffer || frame.image_index >= targets_.size()) return false;
+    // With MSAA the single-sample resolve is already a sampled attachment.
+    if (samples_ != VK_SAMPLE_COUNT_1_BIT) return true;
     const Target& target = targets_[frame.image_index];
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
     ImageStateTracker states;
     std::string error;
-    // The G-buffer render pass just wrote depth and left it read-only. The
-    // sampled copy is fully overwritten each frame, including after pool reuse.
-    if (!states.register_image(target.depth.image, range, ImageUse::DepthStencilProduced, error) ||
+    // The geometry depth is read-only after the G-buffer pass. The snapshot
+    // is fully overwritten whenever its previous content cannot be reused.
+    if (!states.register_image(target.depth.image, range, source_use, error) ||
         !states.register_image(target.sampled_depth.image, range, ImageUse::Undefined, error))
         return false;
     FrameImageGraph graph;
@@ -348,11 +407,17 @@ bool GBufferTargets::copy_depth(const FrameRecordingContext& frame) const
     const auto finish = graph.add_pass("G-buffer depth ready", [] {});
     const ImageUse sampled_use = (frame.command_queue_flags & VK_QUEUE_COMPUTE_BIT)
         ? ImageUse::SampledGraphicsCompute : ImageUse::Sampled;
-    if (!graph.read(finish, depth, ImageUse::DepthStencilReadOnly, error) ||
+    const auto restored_depth_use = source_use == ImageUse::DepthStencilAttachment ?
+        ImageUse::DepthStencilAttachment : ImageUse::DepthStencilReadOnly;
+    if (!(restored_depth_use == ImageUse::DepthStencilAttachment ?
+            graph.write(finish, depth, restored_depth_use, depth, error) :
+            graph.read(finish, depth, restored_depth_use, error)) ||
         !graph.read(finish, sampled, sampled_use, error))
         return false;
-    return graph.execute(frame.command_buffer, states, {vk_.cmd_pipeline_barrier}, error,
-        frame.command_queue_flags);
+    if (!graph.execute(frame.command_buffer, states, {vk_.cmd_pipeline_barrier}, error, frame.command_queue_flags))
+        return false;
+    target.sampled_depth_clear = geometry_depth_is_clear;
+    return true;
 }
 
 bool GBufferTargets::copy_scene_depth(const FrameRecordingContext& frame) const
@@ -404,7 +469,7 @@ bool GBufferTargets::copy_scene_depth(const FrameRecordingContext& frame) const
 
 bool GBufferTargets::record_depth_copy(VkCommandBuffer command, uint32_t image_index) const
 {
-    if (!command || image_index >= targets_.size() || !vk_.cmd_copy_image)
+    if (!command || image_index >= targets_.size() || !vk_.cmd_copy_image || samples_ != VK_SAMPLE_COUNT_1_BIT)
         return false;
     const Target& target = targets_[image_index];
     VkImageCopy region{};
@@ -413,6 +478,7 @@ bool GBufferTargets::record_depth_copy(VkCommandBuffer command, uint32_t image_i
     region.extent = {extent_.width, extent_.height, 1};
     vk_.cmd_copy_image(command, target.depth.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         target.sampled_depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    target.sampled_depth_clear = false;
     return true;
 }
 
@@ -454,12 +520,16 @@ VkImage GBufferTargets::scene_depth_image(uint32_t index) const
 
 VkImageView GBufferTargets::sampled_depth_view(uint32_t index) const
 {
-    return index < targets_.size() ? targets_[index].sampled_depth.view : VK_NULL_HANDLE;
+    if (index >= targets_.size()) return VK_NULL_HANDLE;
+    const auto& target = targets_[index];
+    return samples_ == VK_SAMPLE_COUNT_1_BIT ? target.sampled_depth.view : target.depth.view;
 }
 
 VkImage GBufferTargets::sampled_depth_image(uint32_t index) const
 {
-    return index < targets_.size() ? targets_[index].sampled_depth.image : VK_NULL_HANDLE;
+    if (index >= targets_.size()) return VK_NULL_HANDLE;
+    const auto& target = targets_[index];
+    return samples_ == VK_SAMPLE_COUNT_1_BIT ? target.sampled_depth.image : target.depth.image;
 }
 
 VkImageView GBufferTargets::normal_view(uint32_t index) const
@@ -514,6 +584,7 @@ void GBufferTargets::destroy()
             }
         }
         if (sampler_) destroy_sampler_(device_, sampler_, nullptr);
+        if (explicit_clear_pass_) vk_.destroy_render_pass(device_, explicit_clear_pass_, nullptr);
         if (pass_) vk_.destroy_render_pass(device_, pass_, nullptr);
     }
     targets_.clear();
@@ -521,6 +592,7 @@ void GBufferTargets::destroy()
     device_ = VK_NULL_HANDLE;
     samples_ = VK_SAMPLE_COUNT_1_BIT;
     pass_ = VK_NULL_HANDLE;
+    explicit_clear_pass_ = VK_NULL_HANDLE;
     sampler_ = VK_NULL_HANDLE;
     destroy_sampler_ = nullptr;
     image_pool_ = nullptr;

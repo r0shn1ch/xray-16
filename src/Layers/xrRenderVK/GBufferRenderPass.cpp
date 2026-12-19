@@ -34,7 +34,7 @@ bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, Vk
         attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachment.finalLayout = i == 3 || i == 7 ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL :
+        attachment.finalLayout = i == 3 ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL :
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
     VkAttachmentReference2 colors[3]{}, resolves[3]{};
@@ -77,7 +77,7 @@ bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, Vk
 
 bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkFormat normal_format,
                                 VkFormat surface_format, VkFormat depth_format, const FrameDispatch &vk,
-                                VkRenderPass &result, std::string &error)
+                                VkRenderPass &result, std::string &error, VkAttachmentLoadOp load_op)
 {
     result = VK_NULL_HANDLE;
     if (!device || !vk.create_render_pass || albedo_format == VK_FORMAT_UNDEFINED ||
@@ -95,7 +95,7 @@ bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkForma
                                 : i == 2 ? surface_format
                                          : depth_format;
         attachments[i].samples = VK_SAMPLE_COUNT_1_BIT;
-        attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[i].loadOp = load_op;
         // Keep depth alongside albedo and normals so later deferred passes can
         // reconstruct positions and test depth without rerendering geometry.
         attachments[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;

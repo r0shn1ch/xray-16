@@ -39,6 +39,8 @@ VkResult fence_status = VK_SUCCESS;
 VkResult wait_result = VK_SUCCESS;
 bool fail_next_allocation{};
 bool test_suballocation{};
+uint32_t staging_memory_types = 1u;
+uint32_t last_allocated_memory_type{};
 std::vector<VkDeviceSize> bound_offsets;
 
 VkResult VKAPI_CALL create_buffer(VkDevice, const VkBufferCreateInfo* info,
@@ -67,14 +69,15 @@ void VKAPI_CALL get_buffer_requirements(VkDevice, VkBuffer buffer, VkMemoryRequi
 {
     requirements->size = 16;
     requirements->alignment = 4;
-    requirements->memoryTypeBits = buffer == latest_staging ? 1u : 2u;
+    requirements->memoryTypeBits = buffer == latest_staging ? staging_memory_types : 2u;
 }
 
 VkResult VKAPI_CALL allocate_memory(VkDevice, const VkMemoryAllocateInfo* info,
     const VkAllocationCallbacks*, VkDeviceMemory* memory)
 {
     assert(info->allocationSize == (test_suballocation ? 8u * 1024u * 1024u : 16u));
-    assert(info->memoryTypeIndex < 2);
+    assert(info->memoryTypeIndex < 3);
+    last_allocated_memory_type = info->memoryTypeIndex;
     if (std::exchange(fail_next_allocation, false))
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     *memory = fake_handle<VkDeviceMemory>(++next_memory);
@@ -358,4 +361,19 @@ int main()
         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, separate_heap, pending, error, false, BufferUploadPath::PreferUnifiedMemory));
     assert(!separate_heap.host_visible() && pending.size() == 1 && submissions == submissions_before_direct + 2);
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
+
+    auto preferred_dispatch = dispatch.buffer;
+    preferred_dispatch.preferred_host_memory_properties = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    auto cached_memory = memory;
+    cached_memory.memoryTypeCount = 3;
+    cached_memory.memoryTypes[2].propertyFlags = host_memory | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    BufferResource mapped;
+    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory,
+        cached_memory, preferred_dispatch, error) && last_allocated_memory_type == 0);
+    staging_memory_types = 5u;
+    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory,
+        cached_memory, preferred_dispatch, error) && last_allocated_memory_type == 2);
+    fail_next_allocation = true;
+    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory,
+        cached_memory, preferred_dispatch, error) && last_allocated_memory_type == 0);
 }

@@ -27,6 +27,7 @@ IRenderVisual *VulkanLevelRender::model_Duplicate(IRenderVisual *visual)
     auto copy = std::make_unique<VulkanModelVisual>(*source);
     IRenderVisual *result = copy.get();
     models_.emplace(result, std::move(copy));
+    geometry_models_dirty_ = true;
     return result;
 }
 
@@ -95,6 +96,7 @@ void VulkanLevelRender::model_Delete(IRenderVisual *&visual, bool discard)
     else if (device_ && wait_idle_)
         R_ASSERT2(retirement_idle(device_, wait_idle_), "model retirement requires idle frames");
     models_.erase(found);
+    geometry_models_dirty_ = true;
     visual = nullptr;
 }
 
@@ -110,6 +112,7 @@ void VulkanLevelRender::models_Clear(bool)
     else if (device_ && wait_idle_)
         R_ASSERT2(retirement_idle(device_, wait_idle_), "Vulkan model clear requires idle GPU frames");
     model_pool_.clear();
+    geometry_models_dirty_ = true;
     for (auto it = model_gpu_cache_.begin(); it != model_gpu_cache_.end();)
         if (it->second.expired())
             it = model_gpu_cache_.erase(it);
@@ -120,6 +123,8 @@ void VulkanLevelRender::models_Clear(bool)
 void VulkanLevelRender::destroy_all_models()
 {
     model_visual_index_.clear();
+    geometry_models_.clear();
+    geometry_models_dirty_ = true;
     if (models_.empty() && model_pool_.empty() && model_bases_.empty() && particle_effects_.empty() &&
         particle_groups_.empty())
     {
@@ -139,6 +144,43 @@ void VulkanLevelRender::destroy_all_models()
     model_pool_.clear();
     model_bases_.clear();
     model_gpu_cache_.clear();
+}
+
+uint64_t VulkanLevelRender::model_geometry_bytes()
+{
+    if (geometry_models_dirty_)
+    {
+        geometry_models_.clear();
+        xr_set<const GpuModel*> seen;
+        const auto append = [&](const GpuModel* model) {
+            if (model && seen.insert(model).second)
+                geometry_models_.push_back(model);
+        };
+        const auto visit = [&](const auto& self, const VulkanModelVisual& visual) -> void {
+            if (visual.has_gpu())
+                append(&visual.gpu());
+            for (const auto& lod : visual.lod_gpu_handles())
+                append(lod.get());
+            for (const auto& child : visual.children())
+                self(self, *child);
+            if (const auto* lod = visual.skeleton_lod())
+                self(self, *lod);
+        };
+        for (const auto& entry : models_)
+            visit(visit, *entry.second);
+        for (const auto& entry : model_bases_)
+            visit(visit, *entry.second);
+        for (const auto& entry : model_pool_)
+            visit(visit, *entry.second);
+        geometry_models_dirty_ = false;
+    }
+
+    // Poses and other instance buffers can grow without changing the model
+    // registry. Keep the per-frame byte count based on live allocations.
+    uint64_t bytes = 0;
+    for (const auto* model : geometry_models_)
+        bytes += model->geometry_bytes();
+    return bytes;
 }
 
 } // namespace xray::render::vulkan

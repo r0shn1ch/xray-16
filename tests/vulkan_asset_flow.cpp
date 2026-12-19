@@ -419,13 +419,43 @@ int main()
     assert(ui_clamp && ui_wrap && ui_clamp != ui_wrap);
     assert(sampler_address.at(sampled_by.at(ui_clamp)) == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
     assert(sampler_address.at(sampled_by.at(ui_wrap)) == VK_SAMPLER_ADDRESS_MODE_REPEAT);
-    assert(textures.reload_assets(error));
+    VkImageView white{};
+    assert(textures.projection_texture("", white, error) && white);
+    VkImageView white_after_reload{};
+    assert(textures.projection_texture("", white_after_reload, error) && white_after_reload == white);
+    const auto before_white_rebind = [&] {
+        textures.release_environment(white);
+        textures.release_environment(white_after_reload);
+        white_after_reload = VK_NULL_HANDLE;
+    };
+    const auto after_white_rebind = [&] {
+        assert(textures.projection_texture("", white_after_reload, error));
+    };
+    const auto next_resource = vk_mock::next_handle;
+    assert(textures.reload_assets(error, before_white_rebind, after_white_rebind, true));
+    assert(vk_mock::next_handle == next_resource);
+    assert(white_after_reload == white);
+    ShaderImageShape white_shape{};
+    assert(textures.image_shape(white, white_shape));
+    textures.release_environment(white);
     assert(sampler_address.at(sampled_by.at(ui_clamp)) == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
     assert(sampler_address.at(sampled_by.at(ui_wrap)) == VK_SAMPLER_ADDRESS_MODE_REPEAT);
     assert(textures.retain_ui(ui_wrap, ui_pass));
     textures.release_ui(ui_clamp, ui_pass);
+    assert(!textures.retain_ui(ui_clamp, ui_pass));
     textures.release_ui(ui_wrap, ui_pass);
     textures.release_ui(ui_wrap, ui_pass);
+    assert(!textures.retain_ui(ui_wrap, ui_pass));
+
+    const std::array<uint8_t, 4> ui_pixel{255, 255, 255, 255};
+    VkDescriptorSet dynamic_ui{};
+    assert(textures.ui_pixels(ui_pixel.data(), 1, 1, ui_pass, dynamic_ui, error));
+    assert(textures.retain_ui(dynamic_ui, ui_pass));
+    textures.release_ui(dynamic_ui, ui_pass);
+    textures.release_ui(dynamic_ui, ui_pass);
+    assert(!textures.retain_ui(dynamic_ui, ui_pass));
+    assert(!textures.update_ui_pixels(dynamic_ui, ui_pixel.data(), 1, 1, error));
+
     std::array<std::string, SurfaceMaterialTextureCount> surface_names;
     surface_names.fill("fixture");
     SurfaceParameters surface_parameters{};
@@ -675,6 +705,32 @@ int main()
             vsm_context.include_trees = false;
             assert(record_vsm_level_page(vsm_frame, mvp, {}, &vsm_context, error));
             assert(draws > before_tree_filter);
+            VsmPageProjection projection{};
+            projection.axis = 1;
+            projection.levels = 2;
+            projection.far_depth = 1.f;
+            projection.light_view[0] = projection.light_view[5] = projection.light_view[10] =
+                projection.light_view[15] = 1.f;
+            projection.level[1][0] = projection.level[1][1] = -1.f;
+            projection.level[1][2] = 2.f;
+            const VsmPageJob far_page{1, 1, 0, 0};
+            VsmPageMatrix page_matrix;
+            assert(build_vsm_page_matrix(projection, far_page, page_matrix, error));
+            const auto scene = gpu.vsm_caster_scene();
+            const auto prepared = prepare_vsm_far_casters(
+                *scene, projection, {{0, 0, 0, 0}, far_page}, 2, pass.tree_wind_amplitude());
+            assert(prepared.pages == 1 && prepared.casters == 1 && !prepared.slots[0] &&
+                prepared.slots[1] && *prepared.slots[1] == std::vector<uint32_t>{0});
+            const auto before_baseline_page = draws;
+            assert(record_vsm_level_page(vsm_frame, page_matrix.data(), far_page, &vsm_context, error));
+            const auto baseline_page_draws = draws - before_baseline_page;
+            const auto baseline_vertex_base = last_vertex_base;
+            assert(baseline_page_draws > 0);
+            const auto before_prepared_page = draws;
+            vsm_context.prepared = &prepared;
+            assert(record_vsm_level_page(vsm_frame, page_matrix.data(), far_page, &vsm_context, error));
+            assert(draws - before_prepared_page == baseline_page_draws && last_vertex_base == baseline_vertex_base);
+            vsm_context.prepared = nullptr;
             TextureMatrixSet shadow_matrix{};
             shadow_matrix.enabled[0] = true;
             shadow_matrix.values[0].mode = 2;
@@ -808,6 +864,7 @@ int main()
                 assert(indexed_draws[i].count == shaded_draws[i].count);
                 assert(indexed_draws[i].first_index == shaded_draws[i].first_index);
                 assert(indexed_draws[i].vertex_base == shaded_draws[i].vertex_base);
+                assert(indexed_draws[i].index_type == shaded_draws[i].index_type);
             }
             if (type == 2)
             {

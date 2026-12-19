@@ -49,7 +49,7 @@ def main():
     options = json.loads((ROOT / "launcher-options.json").read_text(encoding="utf-8"))
     rendered = generate(options)
     profiles = options["quality_overrides"]
-    if set(profiles) != {item["preset"] for item in options["graphics"]}:
+    if set(profiles) != {item["preset"] for item in options["graphics"] if item["preset"]}:
         parser.error("quality overrides must cover every graphics preset")
     for preset, commands in profiles.items():
         if not preset.isalpha() or any("\n" in key + value for key, value in commands.items()):

@@ -24,7 +24,8 @@ public:
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images,
         VkPipelineCache cache, std::string& error, FrameImagePool* image_pool = nullptr,
         const FrameImageSharing* sharing = nullptr);
-    bool record(const FrameRecordingContext& frame, bool reject_dynamic_occluders);
+    bool record(const FrameRecordingContext& frame, bool reject_dynamic_occluders, bool pair_reduction = false);
+    uint32_t recorded_dispatches() const { return recorded_dispatches_; }
     void commit_history(bool dynamic_mask_recorded = true);
     VkImage image(uint32_t image_index) const;
     VkImageView view(uint32_t image_index) const;
@@ -64,6 +65,8 @@ private:
     VkDescriptorPool pool_{};
     VkPipelineLayout layout_{};
     VkPipeline pipeline_{};
+    VkPipeline pair_pipeline_{};
+    uint32_t recorded_dispatches_{};
     VkPhysicalDeviceMemoryProperties memory_{};
     FrameDispatch images_{};
     FrameImagePool* image_pool_{};

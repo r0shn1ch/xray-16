@@ -68,6 +68,12 @@
 extern CUISequencer* g_tutorial;
 extern CUISequencer* g_tutorial2;
 
+u64 begin_level_stall_timing()
+{
+    static const bool enabled = strstr(Core.Params, "-profile-game-stalls") != nullptr;
+    return enabled && CPU::qpc_freq && Device.dwPrecacheFrame == 0 ? CPU::QPC() : 0;
+}
+
 namespace
 {
 class LevelFrameTiming
@@ -75,12 +81,7 @@ class LevelFrameTiming
 public:
     enum Phase { Receive, Events, MapAndTasks, World, Scripts, Physics, SoundAndGc, Count };
 
-    LevelFrameTiming()
-    {
-        static const bool enabled = strstr(Core.Params, "-profile-game-stalls") != nullptr;
-        if (enabled && CPU::qpc_freq && Device.dwPrecacheFrame == 0)
-            begin = previous = CPU::QPC();
-    }
+    LevelFrameTiming() : begin(begin_level_stall_timing()), previous(begin) {}
 
     void finish(Phase phase)
     {
@@ -166,8 +167,6 @@ CLevel::~CLevel()
 
     xr_delete(g_player_hud);
     xr_delete(pHUD);
-    delete_data(hud_zones_list);
-    hud_zones_list = nullptr;
     Msg("- Destroying level");
     Engine.Event.Handler_Detach(eEntitySpawn, this);
     Engine.Event.Handler_Detach(eEnvironment, this);
@@ -1159,28 +1158,3 @@ void CLevel::OnAlifeSimulatorLoaded()
 
 void CLevel::OnSessionTerminate(pcstr reason) { MainMenu()->OnSessionTerminate(reason); }
 u32 GameID() { return Game().Type(); }
-CZoneList* CLevel::create_hud_zones_list()
-{
-    hud_zones_list = xr_new<CZoneList>();
-    hud_zones_list->clear();
-    return hud_zones_list;
-}
-
-bool CZoneList::feel_touch_contact(IGameObject* O)
-{
-    TypesMapIt it = m_TypesMap.find(O->cNameSect());
-    bool res = (it != m_TypesMap.end());
-    CCustomZone* pZone = smart_cast<CCustomZone*>(O);
-    if (pZone && !pZone->IsEnabled())
-    {
-        res = false;
-    }
-    return res;
-}
-
-CZoneList::CZoneList() {}
-CZoneList::~CZoneList()
-{
-    clear();
-    destroy();
-}

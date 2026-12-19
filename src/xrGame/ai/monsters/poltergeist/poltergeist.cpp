@@ -43,11 +43,8 @@ void CPoltergeist::Load(LPCSTR section)
     anim().accel_load(section);
     anim().accel_chain_add(eAnimWalkFwd, eAnimRun);
 
-    invisible_vel =
-    {
-        .linear  = pSettings->r_float(section, "Velocity_Invisible_Linear"),
-        .angular = pSettings->r_float(section, "Velocity_Invisible_Angular")
-    };
+    invisible_vel.linear = pSettings->r_float(section, "Velocity_Invisible_Linear");
+    invisible_vel.angular = pSettings->r_float(section, "Velocity_Invisible_Angular");
     movement().detail().add_velocity(MonsterMovement::eVelocityParameterInvisible,
         CDetailPathManager::STravelParams(invisible_vel.linear, invisible_vel.angular));
 

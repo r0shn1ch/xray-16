@@ -94,7 +94,10 @@ class GameTextureFactory
     // Weather textures are leased independently of material/UI descriptor sets.
     // Cubemaps retain their cube image view for sky sampling.
     bool projection_texture(const std::string &name, VkImageView &view, std::string &error, bool force_linear = false);
+    uint64_t asset_generation() const { return asset_generation_; }
+    float sampler_mip_bias() const { return active_mip_bias_; }
     bool environment(const std::string &name, VkImageView &view, std::string &error);
+    bool neutral_environment(VkImageView& view, std::string& error);
     bool image_shape(VkImageView view, ShaderImageShape& shape) const;
     void release_environment(VkImageView view);
     VkSampler sampler() const
@@ -109,6 +112,7 @@ class GameTextureFactory
     void release_ui(VkDescriptorSet set, ScenePass &pass);
     bool retain_ui(VkDescriptorSet set, ScenePass &pass);
     bool finish_uploads();
+    size_t pending_upload_count() const { return pending_.size(); }
     void retire_completed_uploads();
     void set_retirement_safe(bool value)
     {
@@ -169,6 +173,7 @@ class GameTextureFactory
     struct Asset
     {
         UploadedTexture texture;
+        std::string cache_key;
         std::string source_path;
         std::string quality_name;
         VkDescriptorSet material_set{};
@@ -226,6 +231,7 @@ class GameTextureFactory
     float max_sampler_lod_bias_{};
     float active_anisotropy_{1.f};
     float active_mip_bias_{};
+    uint64_t asset_generation_{};
     int active_texture_lod_{};
     unsigned active_quality_preset_{};
     TextureUploadDispatch dispatch_{};
@@ -238,7 +244,9 @@ class GameTextureFactory
     ImageStateTracker states_;
     std::vector<PendingTextureUpload> pending_;
     std::unordered_map<std::string, Asset> assets_;
+    std::unordered_map<VkDescriptorSet, Asset *> ui_assets_;
     std::unordered_map<VkDescriptorSet, Asset *> dynamic_ui_assets_;
+    Asset *find_ui_asset(VkDescriptorSet set);
     std::unordered_map<std::string, LightmappedMaterial> lightmapped_;
     std::unordered_map<std::string, TerrainMaterial> terrain_;
     uint64_t transient_id_{};

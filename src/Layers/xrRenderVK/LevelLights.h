@@ -7,6 +7,7 @@
 #include "xrCommon/xr_vector.h"
 #include <cmath>
 #include <cstring>
+#include <optional>
 
 namespace xray::render::vulkan
 {
@@ -110,24 +111,25 @@ class VulkanHemiLightGrid
         return uint64_t(uint32_t(x)) << 32 | uint32_t(z);
     }
 
-  public:
-    void reset(std::vector<VulkanLightSnapshot> sources = {})
+    static std::array<int, 4> cell_bounds(const VulkanLightSnapshot& source)
     {
-        sources_ = std::move(sources);
+        constexpr std::array<int, 4> empty{0, -1, 0, -1};
+        if (!std::isfinite(source.range) || source.range <= 0 || source.range > 100000)
+            return empty;
+        for (float component : source.position)
+            if (!std::isfinite(component) || std::abs(component) > 1e7f)
+                return empty;
+        return {cell(source.position[0] - source.range), cell(source.position[0] + source.range),
+                cell(source.position[2] - source.range), cell(source.position[2] + source.range)};
+    }
+
+    void rebuild_cells()
+    {
         cells_.clear();
         broad_.clear();
         for (size_t i = 0; i < sources_.size(); ++i)
         {
-            const auto &s = sources_[i];
-            if (!std::isfinite(s.range) || s.range <= 0 || s.range > 100000)
-                continue;
-            bool valid = true;
-            for (float v : s.position)
-                valid &= std::isfinite(v) && std::abs(v) <= 1e7f;
-            if (!valid)
-                continue;
-            const int x0 = cell(s.position[0] - s.range), x1 = cell(s.position[0] + s.range);
-            const int z0 = cell(s.position[2] - s.range), z1 = cell(s.position[2] + s.range);
+            const auto [x0, x1, z0, z1] = cell_bounds(sources_[i]);
             if (int64_t(x1 - x0 + 1) * (z1 - z0 + 1) > 1024)
             {
                 broad_.push_back(i);
@@ -137,6 +139,42 @@ class VulkanHemiLightGrid
                 for (int z = z0; z <= z1; ++z)
                     cells_[key(x, z)].push_back(i);
         }
+    }
+
+  public:
+    void reset(std::vector<VulkanLightSnapshot> sources = {})
+    {
+        sources_ = std::move(sources);
+        rebuild_cells();
+    }
+
+    bool refresh(const std::vector<VulkanLightSnapshot>& sources, std::optional<uint64_t> excluded = {})
+    {
+        const size_t old_size = sources_.size();
+        size_t index = 0;
+        bool rebuild = false;
+        for (const auto& source : sources)
+        {
+            if (excluded && source.id == *excluded)
+                continue;
+            if (index < old_size)
+            {
+                auto& previous = sources_[index];
+                // Cells hold indices, so all other attributes can change in
+                // place while keeping the same bounds and candidate order.
+                if (!rebuild && (previous.position != source.position || previous.range != source.range))
+                    rebuild = cell_bounds(previous) != cell_bounds(source);
+                previous = source;
+            }
+            else
+                sources_.push_back(source);
+            ++index;
+        }
+        sources_.resize(index);
+        rebuild |= index != old_size;
+        if (rebuild)
+            rebuild_cells();
+        return rebuild;
     }
     size_t size() const
     {

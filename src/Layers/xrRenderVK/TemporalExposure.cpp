@@ -23,6 +23,8 @@ struct Parameters
 };
 static_assert(sizeof(Parameters) == 16);
 constexpr VkDeviceSize HistogramBytes = 2u * 64u * sizeof(uint32_t);
+// Matches the two strips merged by each group in temporal_exposure_histogram.comp.
+constexpr uint32_t HistogramTileExtent = 16;
 }
 
 bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
@@ -65,7 +67,7 @@ bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PF
     auto create_pool = procedure<PFN_vkCreateDescriptorPool>(device, get, "vkCreateDescriptorPool");
     destroy_pool_ = procedure<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool");
     auto allocate_sets = procedure<PFN_vkAllocateDescriptorSets>(device, get, "vkAllocateDescriptorSets");
-    auto update_sets = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
+    update_sets_ = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
     auto create_layout = procedure<PFN_vkCreatePipelineLayout>(device, get, "vkCreatePipelineLayout");
     destroy_layout_ = procedure<PFN_vkDestroyPipelineLayout>(device, get, "vkDestroyPipelineLayout");
     auto create_pipeline = procedure<PFN_vkCreateComputePipelines>(device, get, "vkCreateComputePipelines");
@@ -84,7 +86,7 @@ bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PF
     if (!create_sampler || !destroy_sampler_ || !create_buffer || !destroy_buffer_ ||
         !get_buffer_requirements || !bind_buffer_memory || !fill_buffer_ || !barrier_ ||
         !create_set_layout || !destroy_set_layout_ ||
-        !create_pool || !destroy_pool_ || !allocate_sets || !update_sets || !create_layout ||
+        !create_pool || !destroy_pool_ || !allocate_sets || !update_sets_ || !create_layout ||
         !destroy_layout_ || !create_pipeline || !destroy_pipeline_ || !bind_pipeline_ ||
         !bind_sets_ || !push_constants_ || !dispatch_)
         return fail("temporal exposure compute procedures unavailable");
@@ -247,8 +249,9 @@ bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PF
         writes[2].dstBinding = 2;
         writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         writes[2].pBufferInfo = &histogram_buffer;
-        update_sets(device_, 3, writes, 0, nullptr);
+        update_sets_(device_, 3, writes, 0, nullptr);
     }
+    bound_scene_views_ = scene_views;
     error.clear();
     return true;
 }
@@ -271,6 +274,21 @@ bool TemporalExposure::record(const FrameRecordingContext& frame)
         ? frame.extent : VkExtent2D{16, 16};
     const uint64_t pixel_count = uint64_t(extent.width) * extent.height;
     if (pixel_count > UINT32_MAX) return false;
+
+    VkImageView& bound_scene_view = bound_scene_views_[frame.image_index];
+    if (frame.postprocess_input && bound_scene_view != frame.postprocess_input)
+    {
+        // FrameContext has waited for the acquired image before recording.
+        const VkDescriptorImageInfo input{sampler_, frame.postprocess_input, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = sets_[frame.image_index];
+        write.dstBinding = 0;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &input;
+        update_sets_(device_, 1, &write, 0, nullptr);
+        bound_scene_view = frame.postprocess_input;
+    }
 
     VkBufferMemoryBarrier before_clear{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
     before_clear.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -295,7 +313,8 @@ bool TemporalExposure::record(const FrameRecordingContext& frame)
     bind_pipeline_(frame.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, histogram_pipeline_);
     bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1,
         &sets_[frame.image_index], 0, nullptr);
-    dispatch_(frame.command_buffer, (extent.width + 15u) / 16u, (extent.height + 7u) / 8u, 1);
+    dispatch_(frame.command_buffer, (extent.width + HistogramTileExtent - 1) / HistogramTileExtent,
+        (extent.height + HistogramTileExtent - 1) / HistogramTileExtent, 1);
 
     VkBufferMemoryBarrier histogram_to_adapt{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
     histogram_to_adapt.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -355,6 +374,7 @@ void TemporalExposure::destroy()
             images_.free_memory(device_, histogram_memory_, nullptr);
     }
     sets_.clear();
+    bound_scene_views_.clear();
     device_ = VK_NULL_HANDLE;
     image_ = VK_NULL_HANDLE;
     image_pool_ = nullptr;
@@ -370,6 +390,7 @@ void TemporalExposure::destroy()
     pipeline_ = VK_NULL_HANDLE;
     histogram_pipeline_ = VK_NULL_HANDLE;
     fill_buffer_ = nullptr;
+    update_sets_ = nullptr;
     barrier_ = nullptr;
     reset_history();
 }

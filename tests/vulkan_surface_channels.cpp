@@ -8,6 +8,7 @@
 #include "../src/Layers/xrRenderVK/GeometryDepth.h"
 #include "../src/Layers/xrRenderVK/SceneShaders.h"
 #include "../src/Layers/xrRenderVK/WeatherShaders.h"
+#include "../src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "../src/Layers/xrRenderVK/WaterShaders.h"
 #include "../src/Layers/xrRenderVK/RenderPolicy.h"
 #include "../src/Layers/xrRenderVK/DeferredShaders.h"
@@ -201,13 +202,14 @@ static void upload_solid_cube(GpuMemory &memory, VkQueue queue, VkCommandPool co
                               VkCommandBuffer command, const Image &image,
                               const std::array<float, 4> &rgba, VkImageLayout previous_layout)
 {
-    std::vector<uint8_t> pixels(6 * sizeof(float) * 4);
+    const size_t texels = size_t(image.width) * image.height;
+    std::vector<uint8_t> pixels(texels * sizeof(float) * 4);
+    for (size_t texel = 0; texel < texels; ++texel)
+        std::memcpy(pixels.data() + texel * sizeof(float) * 4, rgba.data(), sizeof(float) * 4);
     std::vector<VkBufferImageCopy> regions(6);
     for (uint32_t face = 0; face < 6; ++face)
     {
-        std::memcpy(pixels.data() + face * sizeof(float) * 4, rgba.data(), sizeof(float) * 4);
         VkBufferImageCopy &region = regions[face];
-        region.bufferOffset = face * sizeof(float) * 4;
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, face, 1};
         region.imageExtent = {image.width, image.height, 1};
     }
@@ -237,6 +239,39 @@ static void near(float actual, float expected, const char *label)
         throw std::runtime_error(std::string(label) + " expected " + std::to_string(expected) + ", got " +
                                  std::to_string(actual));
 }
+template <class Draw>
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void check_sun_depth_edge(VkDevice device, VkDescriptorSet set, const Image& image,
+    VkDeviceSize offset, const VkDescriptorImageInfo& depth, const VkDescriptorImageInfo& boundary_depth, Draw draw)
+{
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = set;
+    write.dstBinding = 2;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &boundary_depth;
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+    // Moving the background edge across the quad must not affect the
+    // unchanged foreground receiver or its shadow-map taps.
+    for (const auto foreground : {std::pair{0u, 64u}, std::pair{0u, 63u}, std::pair{62u, 63u}})
+    {
+        void* mapped = nullptr;
+        check(vkMapMemory(device, image.memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        for (unsigned x = 0; x < 128; ++x)
+        {
+            const float rgba[]{x >= foreground.first && x < foreground.second ? .5f : .515f,
+                .8f, .5f, .75f};
+            std::memcpy(static_cast<uint8_t*>(mapped) + offset + x * sizeof(rgba), rgba, sizeof(rgba));
+        }
+        vkUnmapMemory(device, image.memory);
+        near(draw(), 1.f, "sun receiver stays lit beside a depth discontinuity");
+    }
+    write.pImageInfo = &depth;
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+}
+
 int main(int argc, char **argv)
 {
     try
@@ -550,7 +585,7 @@ int main(int argc, char **argv)
         check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
         std::memcpy(mapped, triangle.data(), sizeof(triangle));
         vkUnmapMemory(device, vertex_memory);
-        buffer_info.size = 128;
+        buffer_info.size = 192;
         buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         VkBuffer pose_buffer{};
         check(vkCreateBuffer(device, &buffer_info, nullptr, &pose_buffer));
@@ -558,7 +593,7 @@ int main(int argc, char **argv)
         auto pose_memory =
             memory.allocate(required, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         check(vkBindBufferMemory(device, pose_buffer, pose_memory, 0));
-        std::array<float, 32> pose_data{};
+        std::array<float, 48> pose_data{};
         for (unsigned i = 0; i < 16; i += 5)
             pose_data[i] = 1;
         const float object_rows[]{1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0};
@@ -571,7 +606,7 @@ int main(int argc, char **argv)
             vkUnmapMemory(device, pose_memory);
         };
         write_pose();
-        const VkDescriptorBufferInfo pose_info{pose_buffer, 0, 128};
+        VkDescriptorBufferInfo pose_info{pose_buffer, 0, 128};
         VkWriteDescriptorSet pose_write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         pose_write.dstSet = pose_set;
         pose_write.descriptorCount = 1;
@@ -735,14 +770,15 @@ int main(int argc, char **argv)
         }
         vkUnmapMemory(device, weather_shadow.memory);
         VkBuffer weather_uniform{};
-        buffer_info.size = 288;
+        using xray::render::vulkan::SunShadowUniform;
+        float constants[sizeof(SunShadowUniform) / sizeof(float)]{};
+        buffer_info.size = sizeof(constants);
         buffer_info.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
         check(vkCreateBuffer(device, &buffer_info, nullptr, &weather_uniform));
         vkGetBufferMemoryRequirements(device, weather_uniform, &required);
         auto weather_memory =
             memory.allocate(required, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         check(vkBindBufferMemory(device, weather_uniform, weather_memory, 0));
-        float constants[72]{};
         for (unsigned i = 0; i < 16; ++i)
             constants[i] = constants[16 + i] = constants[44 + i] = i % 5 == 0 ? 1.f : 0.f;
         constants[36] = constants[37] = constants[38] = .04f;
@@ -750,9 +786,12 @@ int main(int argc, char **argv)
         constants[41] = .45f;
         constants[42] = .4f;
         constants[67] = 1.f; // Fog plane: keep the test geometry fully visible.
-        check(vkMapMemory(device, weather_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
-        std::memcpy(mapped, constants, sizeof(constants));
-        vkUnmapMemory(device, weather_memory);
+        const auto write_weather_constants = [&] {
+            check(vkMapMemory(device, weather_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+            std::memcpy(mapped, constants, sizeof(constants));
+            vkUnmapMemory(device, weather_memory);
+        };
+        write_weather_constants();
         auto weather_bindings = bindings;
         weather_bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         layout_info.pBindings = weather_bindings.data();
@@ -769,10 +808,15 @@ int main(int argc, char **argv)
         alloc.pSetLayouts = &descriptor_layout;
         VkDescriptorSet weather_environment_set{};
         check(vkAllocateDescriptorSets(device, &alloc, &weather_environment_set));
+        auto shadow_sampler_info = sampler_info;
+        shadow_sampler_info.addressModeU = shadow_sampler_info.addressModeV =
+            shadow_sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        VkSampler sun_shadow_sampler{};
+        check(vkCreateSampler(device, &shadow_sampler_info, nullptr, &sun_shadow_sampler));
         VkDescriptorImageInfo weather_images[]{{sampler, input[0].view, VK_IMAGE_LAYOUT_GENERAL},
                                                {sampler, weather_normal.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {sampler, input[19].view, VK_IMAGE_LAYOUT_GENERAL},
-                                               {sampler, weather_shadow.view, VK_IMAGE_LAYOUT_GENERAL},
+                                               {sun_shadow_sampler, weather_shadow.view, VK_IMAGE_LAYOUT_GENERAL},
                                                {},
                                                {sampler, input[2].view, VK_IMAGE_LAYOUT_GENERAL},
                                                {sampler, input[19].view, VK_IMAGE_LAYOUT_GENERAL},
@@ -827,8 +871,11 @@ int main(int argc, char **argv)
         pipeline_layout_info.pPushConstantRanges = &range;
         VkPipelineLayout local_pipeline_layout{};
         check(vkCreatePipelineLayout(device, &pipeline_layout_info, nullptr, &local_pipeline_layout));
+        const Image local_atlas = image(memory, format, VK_IMAGE_TILING_OPTIMAL,
+            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 6, 8);
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas, {.25f, 0, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED);
         VkImageViewCreateInfo array_view_info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        array_view_info.image = cube.image;
+        array_view_info.image = local_atlas.image;
         array_view_info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
         array_view_info.format = format;
         array_view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6};
@@ -846,7 +893,9 @@ int main(int argc, char **argv)
         const auto set_local_shadow_tiles = [&] {
             for (unsigned face = 0; face < LocalShadowFaces; ++face)
             {
-                local_uniform.shadow_tiles[face][2] = static_cast<int32_t>(cube.width);
+                local_uniform.shadow_tiles[face][0] = 0;
+                local_uniform.shadow_tiles[face][1] = 0;
+                local_uniform.shadow_tiles[face][2] = static_cast<int32_t>(local_atlas.width);
                 local_uniform.shadow_tiles[face][3] = static_cast<int32_t>(face);
             }
         };
@@ -876,8 +925,8 @@ int main(int argc, char **argv)
         }
         vkUpdateDescriptorSets(device, 3, local_writes, 0, nullptr);
         const auto instanced_vertex = module("level_detail_interaction.vs.spv");
-        const DetailInstance detail_instances[]{detail_instance(-.5f, 0, .5f, 0, .6f),
-                                                detail_instance(.5f, 0, .5f, 3.14159265359f, .6f)};
+        const DetailInstance detail_instances[]{detail_instance(-.5f, 0, .5f, 0, .6f, .4f),
+                                                detail_instance(.5f, 0, .5f, 3.14159265359f, .6f, .8f)};
         buffer_info.size = sizeof(detail_instances);
         buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
         VkBuffer instance_buffer{};
@@ -901,7 +950,8 @@ int main(int argc, char **argv)
             attributes[6],
             {9, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(DetailInstance, position_scale)},
             {10, 1, VK_FORMAT_R32G32_SFLOAT, offsetof(DetailInstance, rotation)},
-            {12, 1, VK_FORMAT_R32G32_SFLOAT, offsetof(DetailInstance, interaction)}};
+            {12, 1, VK_FORMAT_R32G32_SFLOAT, offsetof(DetailInstance, interaction)},
+            {13, 1, VK_FORMAT_R32_SFLOAT, offsetof(DetailInstance, hemisphere)}};
         bool inputs_initialized = false;
         const auto forward_fragment = module("object_priority_opaque.ps.spv");
         const auto forward_vertex = module("object_opaque.vs.spv");
@@ -977,6 +1027,8 @@ int main(int argc, char **argv)
         const auto water_vs = embedded(deferred_shaders::GBufferVertex, sizeof(deferred_shaders::GBufferVertex));
         bool cube_initialized = true;
         bool material_mips_initialized = true;
+        const VkSpecializationInfo* weather_specialization = nullptr;
+        const uint32_t object_pose_index = 1;
         auto execute = [&](VkShaderModule fragment, const Push &push, bool use_cube = false,
                            VkShaderModule custom_vertex = VK_NULL_HANDLE, bool sprite = false, bool skinned = false,
                            bool coplanar = false, bool multiply_decal = false, bool cutout_bias = false) {
@@ -989,6 +1041,8 @@ int main(int argc, char **argv)
             stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
             stages[1].module = fragment;
             stages[1].pName = "main";
+            if (fragment == weather_ps)
+                stages[1].pSpecializationInfo = weather_specialization;
             pipeline_info.stageCount = 2;
             pipeline_info.pStages = stages;
             const VkVertexInputAttributeDescription ui_attributes[]{
@@ -1012,7 +1066,7 @@ int main(int argc, char **argv)
                                    : weather ? weather_pipeline_layout
                                    : skinned ? skinned_pipeline_layout
                                              : pipeline_layout;
-            vertex_input.vertexAttributeDescriptionCount = instanced ? 10 : ui ? 4 : 7;
+            vertex_input.vertexAttributeDescriptionCount = instanced ? 11 : ui ? 4 : 7;
             vertex_input.vertexBindingDescriptionCount = instanced ? 2 : 1;
             vertex_input.pVertexBindingDescriptions = instanced ? instance_bindings : &vertex_binding;
             vertex_input.pVertexAttributeDescriptions = instanced ? instance_attributes
@@ -1140,6 +1194,9 @@ int main(int argc, char **argv)
             VkDeviceSize offset{};
             vkCmdBindVertexBuffers(cmd, 0, 1, &vertices, &offset);
             vkCmdPushConstants(cmd, pipeline_info.layout, range.stageFlags, 0, weather ? 128 : sizeof(push), &push);
+            if (skinned)
+                vkCmdPushConstants(cmd, pipeline_info.layout, range.stageFlags,
+                    xray::render::vulkan::skinned_object_pose_index_offset, sizeof(object_pose_index), &object_pose_index);
             if (instanced)
                 vkCmdBindVertexBuffers(cmd, 1, 1, &instance_buffer, &offset);
             vkCmdDraw(cmd, sprite ? 6 : 3, instanced ? 2 : 1, 0, 0);
@@ -1354,6 +1411,13 @@ int main(int argc, char **argv)
         near(rotated[1][0], .9f, "character normal world rotation X");
         near(rotated[1][1], .8f, "character normal world rotation Y");
         near(rotated[1][2], .5f, "character normal world rotation Z");
+        // A spare zero matrix must not change shader output when only the descriptor range grows.
+        pose_info.range = sizeof(pose_data);
+        vkUpdateDescriptorSets(device, 1, &pose_write, 0, nullptr);
+        const auto padded_pose = execute(character_fragment, character_push, false, character_vertex, false, true);
+        for (size_t attachment = 0; attachment < rotated.size(); ++attachment)
+            for (size_t channel = 0; channel < rotated[attachment].size(); ++channel)
+                near(padded_pose[attachment][channel], rotated[attachment][channel], "skinned pose ignores descriptor padding");
         vkDestroyShaderModule(device, character_vertex, nullptr);
         vkDestroyShaderModule(device, character_fragment, nullptr);
         fill(memory, input[15], saved_normal);
@@ -1885,7 +1949,10 @@ int main(int argc, char **argv)
         float *w = reinterpret_cast<float *>(&weather_push);
         w[2] = 1000.f;
         w[13] = -1.f;
-        w[20] = w[21] = w[22] = 1.f;
+        const auto set_shared_weather_textures = [&](uint32_t flags) {
+            std::memcpy(reinterpret_cast<char*>(&weather_push) + offsetof(WeatherLighting, shared_textures),
+                &flags, sizeof(flags));
+        };
         // packHalf2x16(0,100) and (1000,1000).
         const uint32_t near_bits = 0x56400000u, far_bits = 0x63d063d0u;
         std::memcpy(w + 7, &near_bits, 4);
@@ -1908,15 +1975,201 @@ int main(int argc, char **argv)
             for (unsigned channel = 0; channel < 3; ++channel)
                 near(last_ui_pixels[x][channel], expected_lighting[channel],
                      "weather diffuse reads cube mip zero across rapidly changing normals");
+        constexpr VkSpecializationMapEntry sunless_entry{0, 0, sizeof(VkBool32)};
+        constexpr VkBool32 sunless = VK_TRUE;
+        const VkSpecializationInfo sunless_weather{1, &sunless_entry, sizeof(sunless), &sunless};
+        const auto generic_without_sun = last_ui_pixels;
+        weather_specialization = &sunless_weather;
+        execute(weather_ps, weather_push, false, weather_vs);
+        weather_specialization = nullptr;
+        for (size_t pixel = 0; pixel < generic_without_sun.size(); ++pixel)
+            for (unsigned channel = 0; channel < 4; ++channel)
+                if (std::abs(last_ui_pixels[pixel][channel] - generic_without_sun[pixel][channel]) > 1e-5f)
+                    throw std::runtime_error("sunless weather specialization changed no-sun lighting");
+
+        const auto compare_shared_weather = [&](uint32_t flags) {
+            w[19] = .37f;
+            execute(weather_ps, weather_push, false, weather_vs);
+            const auto blended = last_ui_pixels;
+            set_shared_weather_textures(flags);
+            execute(weather_ps, weather_push, false, weather_vs);
+            for (size_t pixel = 0; pixel < blended.size(); ++pixel)
+                for (unsigned channel = 0; channel < 4; ++channel)
+                    near(last_ui_pixels[pixel][channel], blended[pixel][channel],
+                        "shared weather textures match a blend of identical images");
+            set_shared_weather_textures(0);
+            w[19] = 0.f;
+        };
+        compare_shared_weather(WeatherLighting::SharedEnvironment);
+        fill(memory, input[19], {1.f, 0.f, 0.f, 0.f});
+        w[1] = 80.f;
+        w[24] = w[25] = w[26] = w[28] = w[29] = w[30] = w[31] = 1.f;
+        compare_shared_weather(WeatherLighting::SharedSky | WeatherLighting::SharedClouds);
+        w[1] = w[24] = w[25] = w[26] = w[28] = w[29] = w[30] = w[31] = 0.f;
+        fill(memory, input[19], {.5f, 0.f, 0.f, 0.f});
         w[16] = w[17] = w[18] = 1.f;
         execute(weather_ps, weather_push, false, weather_vs);
         for (unsigned x = 0; x < 128; ++x)
         {
-            const float visibility = x == 0 ? .2f : x == 127 ? .8f : x % 2 ? .6f : .4f;
+            const float visibility = x == 0 ? .25f : x == 127 ? .75f : .5f;
             for (unsigned c = 0; c < 3; ++c)
                 near(last_ui_pixels[x][c], expected_lighting[c] + pixels[0][c] * .6f * visibility,
                      "shadow checker comparisons use continuous weighted PCF");
         }
+        // The depth limits of the primary map must fade just like its lateral limits.
+        fill(memory, weather_shadow, {0.f, 0.f, 0.f, 1.f});
+        constants[33] = 3.f;
+        constants[34] = .08f;
+        const std::pair<float, float> depth_edge_samples[]{
+            {-.001f, 1.f}, {.015f, .5f}, {.5f, 0.f}, {.985f, .5f}, {1.001f, 1.f}};
+        for (const auto& [depth, visibility] : depth_edge_samples)
+        {
+            constants[30] = depth - .5f;
+            write_weather_constants();
+            execute(weather_ps, weather_push, false, weather_vs);
+            near(last_ui_pixels[64][0], visibility, "sun visibility fades at the near and far depth limits");
+        }
+        constants[30] = constants[33] = constants[34] = 0.f;
+
+        // A short occluder must still darken the receiver after D16 quantization
+        // and the constant part of the caster's raster bias.
+        check(vkMapMemory(device, weather_shadow.memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        constexpr float depth_span = SunShadowFarPlane - SunShadowNearPlane;
+        constexpr float d16 = 65535.f;
+        for (unsigned x = 0; x < 128; ++x)
+        {
+            const float separation = x < 32 ? .8f : x < 88 ? .12f : 0.f;
+            const float depth = std::round((.5f - separation / depth_span) * d16 + 1.25f) / d16;
+            const float rgba[]{depth, 0.f, 0.f, 1.f};
+            std::memcpy(static_cast<uint8_t*>(mapped) + shadow_layout.offset + x * 16, rgba, 16);
+        }
+        vkUnmapMemory(device, weather_shadow.memory);
+        constants[32] = 0.0015f;
+        constants[33] = 3.f; // Visualize sun visibility independently of material lighting.
+        write_weather_constants();
+        execute(weather_ps, weather_push, false, weather_vs);
+        near(last_ui_pixels[60][0], 1.f, "the former bias removed a twelve-centimeter sun shadow");
+        constants[32] = SunShadowUniform{}.options[0];
+        write_weather_constants();
+        execute(weather_ps, weather_push, false, weather_vs);
+        near(last_ui_pixels[16][0], 0.f, "the primary sun map still shadows behind a tall occluder");
+        near(last_ui_pixels[60][0], 0.f, "the primary sun map preserves short contact shadows");
+        near(last_ui_pixels[112][0], 1.f, "the primary sun map leaves a quantized flat receiver lit");
+        constants[32] = constants[33] = 0.f;
+        constants[34] = -1.f;
+        write_weather_constants();
+        execute(weather_ps, weather_push, false, weather_vs);
+        for (unsigned x = 0; x < 128; ++x)
+            for (unsigned c = 0; c < 3; ++c)
+                near(last_ui_pixels[x][c], expected_lighting[c] + pixels[0][c] * .6f,
+                     "disabled sun map leaves direct lighting unshadowed");
+
+        // At a half-texel offset, an isolated occluder contributes to all
+        // four taps. The checker alone cannot distinguish their footprint.
+        check(vkMapMemory(device, weather_shadow.memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        for (unsigned x = 0; x < 128; ++x)
+        {
+            const float rgba[]{x == 64 ? .25f : .75f, 0.f, 0.f, 1.f};
+            std::memcpy(static_cast<uint8_t*>(mapped) + shadow_layout.offset + x * 16, rgba, 16);
+        }
+        vkUnmapMemory(device, weather_shadow.memory);
+        constants[34] = 0.f;
+        constants[28] = 1.f / 128.f;
+        write_weather_constants();
+        execute(weather_ps, weather_push, false, weather_vs);
+        for (unsigned x = 60; x <= 67; ++x)
+        {
+            const float visibility = x == 62 || x == 65 ? .875f : x == 63 || x == 64 ? .625f : 1.f;
+            for (unsigned c = 0; c < 3; ++c)
+                near(last_ui_pixels[x][c], expected_lighting[c] + pixels[0][c] * .6f * visibility,
+                     "four weighted shadow taps span the subtexel penumbra");
+        }
+        // A sloped receiver must compare each tap at its own depth.
+        // A nearer texel remains an occluder when the camera moves.
+        check(vkMapMemory(device, weather_shadow.memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        for (unsigned x = 0; x < 128; ++x)
+        {
+            const float depth = .25f + (float(x) + .5f) * (.5f / 128.f);
+            const float rgba[]{x == 64 ? .125f : depth, 0.f, 0.f, 1.f};
+            std::memcpy(static_cast<uint8_t*>(mapped) + shadow_layout.offset + x * sizeof(rgba), rgba, sizeof(rgba));
+        }
+        vkUnmapMemory(device, weather_shadow.memory);
+        constants[18] = .25f;
+        constants[28] = 0.f;
+        constants[32] = SunShadowUniform{}.options[0];
+        // The same surface can project to short steps in one screen axis and
+        // long steps in the other, especially at a grazing camera angle.
+        for (float vertical_scale : {1.f / 128.f, .5f})
+        {
+            constants[21] = vertical_scale;
+            for (unsigned camera : {0u, 16u})
+            {
+                constants[12] = float(camera) * (2.f / 128.f);
+                write_weather_constants();
+                execute(weather_ps, weather_push, false, weather_vs);
+                for (unsigned x = 2; x < 126 - camera; ++x)
+                {
+                    const unsigned texel = x + camera;
+                    const float visibility = texel == 64 ? .5f : texel == 63 || texel == 65 ? .75f : 1.f;
+                    for (unsigned c = 0; c < 3; ++c)
+                        near(last_ui_pixels[x][c], expected_lighting[c] + pixels[0][c] * .6f * visibility,
+                             "sloped sun receiver is lit while the nearby occluder remains stationary");
+                }
+            }
+        }
+        constants[21] = 1.f / 128.f;
+        constants[0] = .25f;
+        constants[12] = 0.f;
+        constants[16] = 4.f;
+        constants[18] = 1.f;
+        constants[33] = 3.f;
+        write_weather_constants();
+        check_sun_depth_edge(device, weather_set, weather_normal, normal_layout.offset,
+            weather_images[2], weather_images[1], [&] {
+            execute(weather_ps, weather_push, false, weather_vs);
+            return last_ui_pixels[62][0];
+        });
+        constants[0] = constants[16] = 1.f;
+        constants[33] = 0.f;
+        constants[12] = constants[18] = constants[32] = 0.f;
+        constants[21] = 1.f;
+        write_weather_constants();
+        // Isolate sun lighting with the flat-hemi diagnostic and hold the eye
+        // at a grazing angle. The sun is only slightly behind the surface,
+        // so the half vector alone would still produce a strong highlight.
+        const float previous_shadow_mode = constants[34];
+        constants[33] = 7.f;
+        constants[34] = -1.f;
+        constants[8] = .94f;
+        constants[10] = .34f;
+        write_weather_constants();
+        fill(memory, weather_normal, {.5f, .5f, 0.f, 1.f});
+        fill(memory, input[2], {.2f, 1.f, 0.f, 0.f});
+        w[12] = -.998749f;
+        w[13] = 0.f;
+        w[14] = -.05f;
+        w[16] = w[17] = w[18] = 0.f;
+        execute(weather_ps, weather_push, false, weather_vs);
+        const float unlit_rim = last_ui_pixels[64][0];
+        w[16] = w[17] = w[18] = 1.f;
+        execute(weather_ps, weather_push, false, weather_vs);
+        near(last_ui_pixels[64][0], unlit_rim, "sun behind a glossy surface does not produce a highlight");
+        w[12] = -.979796f;
+        w[14] = .2f;
+        fill(memory, input[2], {0.f, 1.f, 0.f, 0.f});
+        execute(weather_ps, weather_push, false, weather_vs);
+        const float sun_diffuse = last_ui_pixels[64][0];
+        fill(memory, input[2], {.2f, 1.f, 0.f, 0.f});
+        execute(weather_ps, weather_push, false, weather_vs);
+        if (!(last_ui_pixels[64][0] > sun_diffuse + .001f))
+            throw std::runtime_error("front-facing sun lost its grazing highlight");
+        constants[33] = constants[8] = 0.f;
+        constants[34] = previous_shadow_mode;
+        constants[10] = 1.f;
+        w[12] = 0.f;
+        w[13] = -1.f;
+        w[14] = 0.f;
+        write_weather_constants();
         // The same cube fixture has color only in mip zero. A smooth metal
         // should reflect it; a rough metal should select the dark coarse mip.
         w[16] = w[17] = w[18] = 0.f;
@@ -1924,14 +2177,58 @@ int main(int argc, char **argv)
         fill(memory, input[2], {.04f, 1.f, 1.f, 0.f});
         execute(weather_ps, weather_push, false, weather_vs);
         const float smooth_reflection = last_ui_pixels[64][0];
+        compare_shared_weather(WeatherLighting::SharedEnvironment);
         fill(memory, input[2], {1.f, 1.f, 1.f, 0.f});
         execute(weather_ps, weather_push, false, weather_vs);
         const float rough_reflection = last_ui_pixels[64][0];
+        compare_shared_weather(WeatherLighting::SharedEnvironment);
         if (!(smooth_reflection > rough_reflection + .01f))
             throw std::runtime_error("PBR roughness did not select environment mip");
         fill(memory, input[2], {.04f, 1.f, 0.f, 0.f});
         execute(weather_ps, weather_push, false, weather_vs);
         near(last_ui_pixels[64][0], 0.f, "PBR occlusion attenuates environment reflection");
+        VkWriteDescriptorSet ao_depth{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        ao_depth.dstSet = weather_set;
+        ao_depth.dstBinding = 8;
+        ao_depth.descriptorCount = 1;
+        ao_depth.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        ao_depth.pImageInfo = &weather_images[3];
+        vkUpdateDescriptorSets(device, 1, &ao_depth, 0, nullptr);
+        fill(memory, weather_shadow, {.5f, 0.f, 0.f, 1.f});
+        fill(memory, weather_normal, {1.f, .5f, .5f, 1.f});
+        constants[offsetof(SunShadowUniform, ao_settings) / sizeof(float)] = 4.f;
+        auto* ao_taps = constants + offsetof(SunShadowUniform, ao_tap_offsets) / sizeof(float);
+        for (unsigned tap = 0; tap < 4; ++tap)
+        {
+            ao_taps[tap * 4] = 4.f;
+            ao_taps[tap * 4 + 2] = 8.f;
+        }
+        // All taps are nearby and on the positive side of the shading normal.
+        // Subtract the matte control to isolate the environment reflection.
+        const auto measure_environment_reflection = [&](float strength) {
+            constants[35] = strength;
+            write_weather_constants();
+            fill(memory, input[2], {0.f, 1.f / 6.f, 0.f, 0.f});
+            execute(weather_ps, weather_push, false, weather_vs);
+            const float diffuse = last_ui_pixels[64][0];
+            fill(memory, input[2], {.5f, 1.f / 6.f, 0.f, 0.f});
+            execute(weather_ps, weather_push, false, weather_vs);
+            return last_ui_pixels[64][0] - diffuse;
+        };
+        for (const VkSpecializationInfo* variant : {static_cast<const VkSpecializationInfo*>(nullptr), &sunless_weather})
+        {
+            weather_specialization = variant;
+            const float clear = measure_environment_reflection(0.f);
+            if (clear < .1f)
+                throw std::runtime_error("legacy environment fixture needs visible reflection");
+            near(measure_environment_reflection(.75f), .25f * clear,
+                 "legacy environment reflection follows ambient occlusion");
+        }
+        weather_specialization = nullptr;
+        constants[35] = 0.f;
+        write_weather_constants();
+        ao_depth.pImageInfo = &weather_images[8];
+        vkUpdateDescriptorSets(device, 1, &ao_depth, 0, nullptr);
         // Execute the real local-light shader and additive blend. The lamp
         // must illuminate a receiver, follow its cone/cookie and respect depth.
         // The local-light fixture uses the same Vulkan bindings as the scene,
@@ -1992,6 +2289,28 @@ int main(int argc, char **argv)
         const float metal = execute(local_fragment, push, false, weather_vs)[0][0];
         if (!(dielectric > .1f && metal > dielectric))
             throw std::runtime_error("PBR metallic did not change local-light response");
+        const LocalLightUniform torch = local_uniform;
+        fill(memory, input[1], {.5f, .5f, 0.f, 1.f});
+        fill(memory, input[5], {.2f, 1.f, 0.f, 0.f});
+        // A grazing eye and a light below the surface can produce a half
+        // vector close to the normal without any incident light.
+        local_uniform.inverse_view_projection[8] = .94f;
+        local_uniform.inverse_view_projection[10] = .34f;
+        local_uniform.inverse_view_projection[12] = -.47f;
+        local_uniform.inverse_view_projection[14] = .33f;
+        local_uniform.position_range[0] = .998749f;
+        local_uniform.position_range[2] = .55f;
+        local_uniform.color_type[3] = 0.f;
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], .1f,
+             "legacy local light behind the surface produces no grazing highlight");
+        fill(memory, input[5], {.65f, 1.f, 0.f, 0.f});
+        local_uniform.position_range[0] = .979796f;
+        local_uniform.position_range[2] = .30f;
+        write_local();
+        if (execute(local_fragment, push, false, weather_vs)[0][0] < .2f)
+            throw std::runtime_error("front-facing legacy light lost its grazing highlight");
+        local_uniform = torch;
         fill(memory, input[1], {.5f, .5f, 0.f, 1.f});
         fill(memory, input[5], {0.f, 0.f, 0.f, 0.f});
         local_uniform.direction_cone[2] = -1;
@@ -2018,9 +2337,21 @@ int main(int argc, char **argv)
         set_local_shadow_tiles();
         local_uniform.shadow_params[2] = 1;
         write_local();
-        upload_solid_cube(memory, queue, commands, cmd, cube,
-            std::array<float, 4>{.25f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
         near(execute(local_fragment, push, false, weather_vs)[0][0], .1f, "local shadow blocks receiver");
+        // Move only the shadow near plane over a fixed receiver and use a fully occluding map.
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas,
+            std::array<float, 4>{0.f, 0.f, 0.f, 1.f}, VK_IMAGE_LAYOUT_GENERAL);
+        local_uniform.shadow_matrices[0][14] = -.501f;
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], lamp_value, "local shadow outside near plane");
+        local_uniform.shadow_matrices[0][14] = -.4375f;
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], .5f * (lamp_value + .1f),
+             "local shadow fades at near plane");
+        local_uniform.shadow_matrices[0][14] = 0.f;
+        write_local();
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas,
+            std::array<float, 4>{.25f, 0.f, 0.f, 1.f}, VK_IMAGE_LAYOUT_GENERAL);
         // A fixed eye sees the same receiver at the center and at the
         // clipped edge of the viewport. The old 5% scissor threshold
         // illuminated the shadowed receiver after turning the camera.
@@ -2037,9 +2368,145 @@ int main(int argc, char **argv)
             near(execute(local_fragment, push, false, weather_vs)[0][0], .1f,
                  "fixed camera position retains the lamp shadow on a turn");
         }
-        upload_solid_cube(memory, queue, commands, cmd, cube,
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas,
             std::array<float, 4>{.75f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
         near(execute(local_fragment, push, false, weather_vs)[0][0], lamp_value, "local shadow keeps visible receiver");
+        // At the tile centre, the inner four lit texels carry 9/16 of the
+        // full tent. A 2x2 footprint would give the unshadowed light value.
+        std::vector<uint8_t> tent_pixels(size_t(local_atlas.width) * local_atlas.height * sizeof(float) * 4);
+        for (uint32_t y = 0; y < local_atlas.height; ++y)
+            for (uint32_t x = 0; x < local_atlas.width; ++x)
+            {
+                const float pixel[]{x >= 3 && x <= 4 && y >= 3 && y <= 4 ? .75f : .25f, 0, 0, 1};
+                std::memcpy(tent_pixels.data() + (y * local_atlas.width + x) * sizeof(pixel), pixel, sizeof(pixel));
+            }
+        VkBufferImageCopy tent_region{};
+        tent_region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        tent_region.imageExtent = {local_atlas.width, local_atlas.height, 1};
+        upload_optimal_image(memory, queue, commands, cmd, local_atlas.image, 1, 6,
+            tent_pixels, {tent_region}, VK_IMAGE_LAYOUT_GENERAL);
+        local_uniform.shadow_tiles[0][0] = local_uniform.shadow_tiles[0][1] = 2;
+        local_uniform.shadow_tiles[0][2] = 4;
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], .1f + (lamp_value - .1f) * (9.f / 16.f),
+             "local shadow gather applies the full 4x4 tent");
+        local_uniform.shadow_tiles[0][0] = local_uniform.shadow_tiles[0][1] = 3;
+        local_uniform.shadow_tiles[0][2] = 2;
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], lamp_value,
+             "local shadow tent clamps taps to its lit atlas tile");
+        set_local_shadow_tiles();
+        // Constant scene depth is a flat receiver, even when its material
+        // bends the shading normal. All taps clear the actual receiver plane.
+        fill(memory, input[1], {.75f, .5f, .0669873f, 1.f});
+        local_uniform.shadow_params[2] = 0.f;
+        write_local();
+        const float flat_receiver = execute(local_fragment, push, false, weather_vs)[0][0];
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas,
+            std::array<float, 4>{.501f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
+        local_uniform.shadow_params[2] = 1.f;
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], flat_receiver,
+             "local shadow tap depths follow geometry through a bumped surface");
+        // A strong tangent-space normal still does not tilt the surface
+        // written to the shadow map. Compare with the same lamp and no shadow.
+        fill(memory, input[1], {.95f, .5f, .282055f, 1.f});
+        local_uniform.shadow_params[2] = 0.f;
+        write_local();
+        const float strongly_bumped_receiver = execute(local_fragment, push, false, weather_vs)[0][0];
+        if (strongly_bumped_receiver <= .2f)
+            throw std::runtime_error("strongly bumped receiver was not illuminated");
+        local_uniform.shadow_params[2] = 1.f;
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], strongly_bumped_receiver,
+             "local shadow filter does not use a strong shading normal as a geometric slope");
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas,
+            std::array<float, 4>{.48f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
+        near(execute(local_fragment, push, false, weather_vs)[0][0], .1f,
+             "an occluder still shadows a strongly bumped receiver");
+        fill(memory, input[1], {.5f, .5f, 0, 1});
+        const LocalLightUniform spot_before_point = local_uniform;
+        // The point receiver lies on the +X/+Z seam. A dark strip in the
+        // final column contributes once to the padded 4x4 footprint.
+        for (uint32_t y = 0; y < local_atlas.height; ++y)
+            for (uint32_t x = 0; x < local_atlas.width; ++x)
+            {
+                const float depth = x == local_atlas.width - 1 ? .25f : .75f;
+                std::memcpy(tent_pixels.data() + (y * local_atlas.width + x) * sizeof(float) * 4,
+                    &depth, sizeof(depth));
+            }
+        upload_optimal_image(memory, queue, commands, cmd, local_atlas.image, 1, 6,
+            tent_pixels, {tent_region}, VK_IMAGE_LAYOUT_GENERAL);
+        local_uniform.position_range[0] = -.5f;
+        local_uniform.color_type[3] = 0.f;
+        local_uniform.shadow_params[3] = 0.f;
+        std::fill_n(local_uniform.shadow_matrices[0], 16, 0.f);
+        auto& point_face = local_uniform.shadow_matrices[0];
+        point_face[12] = point_face[15] = 1.f;
+        point_face[14] = .5f;
+        const float point_light = .4f * (1.f - .5f / 100.f) * std::sqrt(.5f);
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], .1f + .125f * point_light,
+             "unexpanded point shadow repeats its edge depth at the face seam");
+        pad_point_shadow_projection(point_face, local_atlas.width);
+        write_local();
+        near(execute(local_fragment, push, false, weather_vs)[0][0], .1f + .875f * point_light,
+             "padded point shadow samples distinct guard depths at the face seam");
+
+        // Give the overlapping +X and +Z faces different visibility so a
+        // hard face switch would pop as the same receiver crosses the seam.
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas,
+            std::array<float, 4>{.75f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
+        for (size_t texel = 0; texel < size_t(local_atlas.width) * local_atlas.height; ++texel)
+        {
+            const float depth = .25f;
+            std::memcpy(tent_pixels.data() + texel * sizeof(float) * 4, &depth, sizeof(depth));
+        }
+        upload_optimal_image(memory, queue, commands, cmd, local_atlas.image, 1, 6,
+            tent_pixels, {tent_region}, VK_IMAGE_LAYOUT_GENERAL);
+        std::fill_n(point_face, 16, 0.f);
+        point_face[3] = point_face[5] = point_face[8] = 1.f;
+        point_face[2] = point_face[15] = .5f;
+        point_face[14] = .25f;
+        auto& z_face = local_uniform.shadow_matrices[4];
+        std::fill_n(z_face, 16, 0.f);
+        z_face[0] = z_face[5] = z_face[11] = 1.f;
+        z_face[10] = z_face[12] = .5f;
+        pad_point_shadow_projection(point_face, local_atlas.width);
+        pad_point_shadow_projection(z_face, local_atlas.width);
+        for (float offset : {-.001f, 0.f, .001f})
+        {
+            local_uniform.inverse_view_projection[12] = offset;
+            write_local();
+            near(execute(local_fragment, push, false, weather_vs)[0][0], .1f + .5f * point_light,
+                 "point shadow visibility is continuous across the cube face seam");
+        }
+        // Integrate an unobstructed view ray along the same seam. The +X
+        // map is blocked, the +Z map is clear, and the sky contributes only volume.
+        fill(memory, input[2], {1.f, 0.f, 0.f, 0.f});
+        fill(memory, input[19], {1.f, 0.f, 0.f, 0.f});
+        local_uniform.position_range[0] = 0.f;
+        auto& volume_projection = local_uniform.inverse_view_projection;
+        volume_projection[8] = 1.f;
+        volume_projection[14] = .5f;
+        local_uniform.debug_mode[1] = 5.f;
+        local_uniform.debug_mode[2] = local_uniform.debug_mode[3] = 1.f;
+        for (float offset : {-.001f, 0.f, .001f})
+        {
+            volume_projection[12] = .5f + offset;
+            local_uniform.shadow_params[2] = 0.f;
+            write_local();
+            const float unshadowed = execute(local_fragment, push, false, weather_vs)[0][0] - .1f;
+            if (unshadowed < .1f)
+                throw std::runtime_error("point shadow volume fixture needs visible scattering");
+            local_uniform.shadow_params[2] = 1.f;
+            write_local();
+            near(execute(local_fragment, push, false, weather_vs)[0][0], .1f + .5f * unshadowed,
+                 "volumetric point shadow is continuous across the cube face seam");
+        }
+        fill(memory, input[2], {.5f, 0.f, 0.f, 0.f});
+        fill(memory, input[19], {.5f, 0.f, 0.f, 0.f});
+        local_uniform = spot_before_point;
         // At 50 m, a one-metre caster/receiver gap is only 0.00004 in
         // perspective depth. A fixed 0.002 bias incorrectly removes the shadow.
         local_uniform.inverse_view_projection[10] = 100;
@@ -2053,11 +2520,11 @@ int main(int argc, char **argv)
         local_uniform.shadow_params[1] = LocalShadowReceiverOffset;
         write_local();
         const auto projected_depth = [&](float z) { return (projection[10] * z + projection[14]) / z; };
-        upload_solid_cube(memory, queue, commands, cmd, cube,
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas,
             std::array<float, 4>{projected_depth(49), 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
         near(execute(local_fragment, push, false, weather_vs)[0][0], .1f,
              "world-space bias preserves distant character shadows");
-        upload_solid_cube(memory, queue, commands, cmd, cube,
+        upload_solid_cube(memory, queue, commands, cmd, local_atlas,
             std::array<float, 4>{projected_depth(51), 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
         near(execute(local_fragment, push, false, weather_vs)[0][0], .4f,
              "world-space bias preserves visible distant receivers");
@@ -2124,6 +2591,14 @@ int main(int argc, char **argv)
         std::memcpy(right_normal, static_cast<char *>(mapped) + (128 * 96) * 16 + 16, 16);
         vkUnmapMemory(device, readback_memory);
         near(right_normal[2], 0, "second grass normal rotates independently");
+        const auto grass_opaque = module("level_opaque.ps.spv");
+        const auto grass_hemi = execute(grass_opaque, grass_push, false, instanced_vertex, true);
+        near(grass_hemi[1][3], .875f + .125f * .4f, "first grass instance keeps baked hemisphere");
+        check(vkMapMemory(device, readback_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(right_normal, static_cast<char *>(mapped) + (128 * 96) * 16 + 16, 16);
+        vkUnmapMemory(device, readback_memory);
+        near(right_normal[3], .875f + .125f * .8f, "second grass instance keeps baked hemisphere");
+        vkDestroyShaderModule(device, grass_opaque, nullptr);
         // Compare the shipped wind VS with CPU-deformed geometry at 128x96.
         // Exercise both wave groups, changing time and DO_NO_WAVING.
         scene_test = true;
@@ -2312,8 +2787,13 @@ int main(int argc, char **argv)
         vkGetImageSubresourceLayout(device, field.image, &scene_subresource, &field_layout);
         check(vkMapMemory(device, field.memory, 0, VK_WHOLE_SIZE, 0, &mapped));
         for (unsigned y = 0; y < 96; ++y)
-            std::memcpy(static_cast<uint8_t *>(mapped) + field_layout.offset + y * field_layout.rowPitch,
-                        scene_pixels.data() + y * 128, 128 * 16);
+        {
+            auto* row = static_cast<uint8_t *>(mapped) + field_layout.offset + y * field_layout.rowPitch;
+            std::memcpy(row, scene_pixels.data() + y * 128, 128 * 16);
+            const float neutral[]{127.f / 255, 127.f / 255, 0, 1};
+            for (unsigned x = 0; x < 32; ++x)
+                std::memcpy(row + x * sizeof(neutral), neutral, sizeof(neutral));
+        }
         vkUnmapMemory(device, field.memory);
         check(vkResetCommandPool(device, commands, 0));
         check(vkBeginCommandBuffer(cmd, &scene_begin));
@@ -2351,6 +2831,13 @@ int main(int argc, char **argv)
         near(composited[0], (64.f + (1.f - 127.f / 255) * .05f * 128) / 127, "field displaces complete scene once");
         near(composited[1], 48.f / 95, "neutral vertical component");
         near(composited[2], .85f, "composite preserves water in scene snapshot");
+        near(scene_pixels[48 * 128 + 16][2], .85f, "copied mask restores the scene at neutral pixels");
+        Push preserve_scene = scene_push;
+        preserve_scene.threshold = 1.f;
+        execute(composite_ps, preserve_scene, false, weather_vs);
+        near(scene_pixels[48 * 128 + 16][2], 0.f, "direct mask leaves the destination at neutral pixels");
+        near(scene_pixels[48 * 128 + 64][0], (64.f + (1.f - 127.f / 255) * .05f * 128) / 127,
+            "direct mask still displaces a nonneutral pixel");
         // A ray that exits the screen above a flat water surface must not
         // import a landmark from the vertically mirrored opaque frame.
         for (unsigned i = 0; i < 16; i += 5)
@@ -2549,9 +3036,55 @@ int main(int argc, char **argv)
             local_depth_write.dstSet = weather_set;
             update_texture(local_albedo_write, scene_image);
             update_texture(local_depth_write, wall_depth);
+
+            // Shift a depth boundary into and out of the quad of one lit
+            // foreground pixel. Its material normal is bumped, so a
+            // fallback to that normal alone would still cast a false shadow.
+            update_texture(local_albedo_write, input[0]);
+            local_uniform = spot_before_point;
+            local_uniform.inverse_view_projection[5] = .75f;
+            fill(memory, input[1], {.6294095f, .5f, .0170371f, 1.f});
+            upload_solid_cube(memory, queue, commands, cmd, local_atlas,
+                std::array<float, 4>{.501f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
+            constexpr unsigned receiver_pixel = 48 * Width + 62;
+            for (const auto foreground : {std::pair{0u, 64u}, std::pair{0u, 63u}, std::pair{62u, 63u}})
+            {
+                Frame depth_pixels{};
+                for (unsigned y = 0; y < Height; ++y)
+                    for (unsigned x = 0; x < Width; ++x)
+                        depth_pixels[y * Width + x][0] = x >= foreground.first && x < foreground.second ? .5f : .525f;
+                upload_pixels(wall_depth, depth_pixels,
+                    foreground.second == 64 ? VK_IMAGE_LAYOUT_PREINITIALIZED : VK_IMAGE_LAYOUT_GENERAL);
+                local_uniform.shadow_params[2] = 0.f;
+                write_local();
+                execute(local_fragment, push, false, weather_vs);
+                const float lit = scene_pixels[receiver_pixel][0];
+                if (lit <= .2f)
+                    throw std::runtime_error("depth-edge control lamp was not visible");
+                local_uniform.shadow_params[2] = 1.f;
+                write_local();
+                execute(local_fragment, push, false, weather_vs);
+                near(scene_pixels[receiver_pixel][0], lit,
+                     "local shadow stays lit beside a depth discontinuity");
+            }
+
+            // Change the aspect of the receiver's screen-space footprint
+            // while keeping the observed point and its shadow-map taps fixed.
+            const float ordinary_projection = scene_pixels[receiver_pixel][0];
+            constexpr float receiver_y = 1.f - 2.f * (48.f + .5f) / Height;
+            constexpr float foreshortened_y = .005f;
+            local_uniform.inverse_view_projection[13] +=
+                (local_uniform.inverse_view_projection[5] - foreshortened_y) * receiver_y;
+            local_uniform.inverse_view_projection[5] = foreshortened_y;
+            write_local();
+            execute(local_fragment, push, false, weather_vs);
+            near(scene_pixels[receiver_pixel][0], ordinary_projection,
+                 "local shadow receiver is stable with an elongated pixel footprint");
+
+            update_texture(local_albedo_write, scene_image);
             fill(memory, input[1], {.5f, .5f, 0, 1});
             fill(memory, input[5], {0, 0, 0, 0});
-            upload_solid_cube(memory, queue, commands, cmd, cube,
+            upload_solid_cube(memory, queue, commands, cmd, local_atlas,
                 std::array<float, 4>{.25f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
             local_uniform = {};
             set_local_shadow_tiles();
@@ -2602,7 +3135,7 @@ int main(int argc, char **argv)
                         depth_pixels[i][0] = Camera::A + Camera::B / t;
                     }
                 upload_pixels(scene_image, wall);
-                upload_pixels(wall_depth, depth_pixels, frame ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_PREINITIALIZED);
+                upload_pixels(wall_depth, depth_pixels);
                 const auto sample = camera.screen({0, .15f, 8.f});
                 const unsigned pixel = unsigned(sample[1]) * Width + unsigned(sample[0]);
                 const unsigned area = camera.clipped_light_area(Lamp, Range);
@@ -2681,7 +3214,11 @@ int main(int argc, char **argv)
         vkDestroyPipelineLayout(device, local_pipeline_layout, nullptr);
         vkDestroyDescriptorSetLayout(device, local_layout, nullptr);
         vkDestroyImageView(device, shadow_array_view, nullptr);
+        vkDestroyImageView(device, local_atlas.view, nullptr);
+        vkDestroyImage(device, local_atlas.image, nullptr);
+        vkFreeMemory(device, local_atlas.memory, nullptr);
         vkDestroySampler(device, environment_sampler, nullptr);
+        vkDestroySampler(device, sun_shadow_sampler, nullptr);
         std::cout << "surface channel readback: base/lightmap "
                      "sun+hemi/material/bump/aux/normal/detail/terrain/emission/environment2D/cube/particle OK\n";
         check(vkDeviceWaitIdle(device));

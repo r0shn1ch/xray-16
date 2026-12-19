@@ -21,6 +21,7 @@ uintptr_t next_handle = 100;
 std::map<VkImage, VkExtent3D> allocated_images;
 std::map<VkImage, VkFormat> allocated_formats;
 std::map<VkImageView, VkImage> viewed_images;
+std::map<VkRenderPass, std::vector<VkSubpassDependency>> render_pass_dependencies;
 unsigned allocated_memory{}, freed_memory{};
 unsigned created_frame_color_images{};
 bool fail_multisample_image{};
@@ -28,6 +29,7 @@ unsigned multisample_images_created{};
 VkResult swapchain_create_result = VK_SUCCESS;
 VkResult surface_capabilities_result = VK_SUCCESS;
 unsigned blit_count{};
+unsigned copy_count{};
 VkOffset3D temporal_source_extent{}, temporal_destination_extent{};
 int fail_image_after = -1;
 bool float_bloom_supported = true;
@@ -39,7 +41,10 @@ std::vector<VkExtent2D> framebuffer_extents;
 unsigned idle_calls{}, swapchain_creates{}, swapchain_destroys{}, submissions{}, presents{},
     fences_created{}, fences_destroyed{}, semaphores_created{}, semaphores_destroyed{},
     query_creates{}, query_destroys{}, timestamp_writes{}, fence_waits{};
+constexpr uint32_t frame_query_stride = 6 + 2 * FrameRecordingContext::SampledPassCount;
+std::array<bool, frame_query_stride * FrameContext::FramesInFlight> query_available{};
 VkResult next_acquire = VK_SUCCESS, next_present = VK_SUCCESS;
+uint32_t acquired_image{};
 VkResult next_idle = VK_SUCCESS, next_submit = VK_SUCCESS;
 VkSwapchainKHR active_swapchain = VK_NULL_HANDLE;
 unsigned hdr_metadata_updates = 0;
@@ -53,6 +58,7 @@ void VKAPI_PTR set_hdr_metadata(VkDevice, uint32_t count, const VkSwapchainKHR* 
 }
 unsigned frame_generation_ui_registrations{};
 bool frame_generation_ui_registered_after_overlay{};
+VkExtent2D advertised_extent{UINT32_MAX, UINT32_MAX};
 VkResult VKAPI_PTR capabilities(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabilitiesKHR* out)
 {
     if (surface_capabilities_result != VK_SUCCESS)
@@ -60,7 +66,7 @@ VkResult VKAPI_PTR capabilities(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabil
     *out = {};
     out->minImageCount = 2;
     out->maxImageCount = 2;
-    out->currentExtent = {UINT32_MAX, UINT32_MAX};
+    out->currentExtent = advertised_extent;
     out->minImageExtent = {1, 1};
     out->maxImageExtent = {4096, 4096};
     out->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
@@ -75,6 +81,16 @@ VkResult VKAPI_PTR formats(VkPhysicalDevice, VkSurfaceKHR, uint32_t* count, VkSu
     if (out) *out = advertised_format;
     return VK_SUCCESS;
 }
+std::vector<VkPresentModeKHR> advertised_present_modes{VK_PRESENT_MODE_FIFO_KHR};
+VkPresentModeKHR selected_present_mode{};
+bool prefer_vsync = true;
+VkResult VKAPI_PTR present_modes(VkPhysicalDevice, VkSurfaceKHR, uint32_t* count, VkPresentModeKHR* out)
+{
+    *count = static_cast<uint32_t>(advertised_present_modes.size());
+    if (out)
+        std::copy(advertised_present_modes.begin(), advertised_present_modes.end(), out);
+    return VK_SUCCESS;
+}
 VkResult VKAPI_PTR create_chain(VkDevice, const VkSwapchainCreateInfoKHR* info,
     const VkAllocationCallbacks*, VkSwapchainKHR* out)
 {
@@ -82,6 +98,7 @@ VkResult VKAPI_PTR create_chain(VkDevice, const VkSwapchainCreateInfoKHR* info,
     if (swapchain_create_result != VK_SUCCESS)
         return swapchain_create_result;
     active_swapchain = *out = handle<VkSwapchainKHR>(++next_handle);
+    selected_present_mode = info->presentMode;
     ++swapchain_creates;
     return VK_SUCCESS;
 }
@@ -103,9 +120,37 @@ VkResult VKAPI_PTR view(VkDevice, const VkImageViewCreateInfo* info, const VkAll
   *out=handle<VkImageView>(++next_handle); viewed_images[*out]=info->image; return VK_SUCCESS; }
 void VKAPI_PTR destroy_view(VkDevice, VkImageView view, const VkAllocationCallbacks*)
 { assert(viewed_images.erase(view)==1); }
-VkResult VKAPI_PTR pass(VkDevice, const VkRenderPassCreateInfo*, const VkAllocationCallbacks*, VkRenderPass* out)
-{ *out = handle<VkRenderPass>(++next_handle); return VK_SUCCESS; }
-void VKAPI_PTR destroy_pass(VkDevice, VkRenderPass, const VkAllocationCallbacks*) {}
+VkResult VKAPI_PTR pass(VkDevice, const VkRenderPassCreateInfo* info, const VkAllocationCallbacks*, VkRenderPass* out)
+{
+    *out = handle<VkRenderPass>(++next_handle);
+    auto& dependencies = render_pass_dependencies[*out];
+    if (info->dependencyCount)
+        dependencies.assign(info->pDependencies, info->pDependencies + info->dependencyCount);
+    return VK_SUCCESS;
+}
+void VKAPI_PTR destroy_pass(VkDevice, VkRenderPass render_pass, const VkAllocationCallbacks*)
+{ assert(render_pass_dependencies.erase(render_pass) == 1); }
+
+void check_scene_dependencies(const FrameContext& frame)
+{
+    const auto& scene = render_pass_dependencies.at(frame.render_pass());
+    const auto compatible_dependency = [](const VkSubpassDependency& a, const VkSubpassDependency& b) {
+        return a.srcSubpass == b.srcSubpass && a.dstSubpass == b.dstSubpass &&
+            a.srcStageMask == b.srcStageMask && a.dstStageMask == b.dstStageMask &&
+            a.srcAccessMask == b.srcAccessMask && a.dstAccessMask == b.dstAccessMask &&
+            a.dependencyFlags == b.dependencyFlags;
+    };
+    const auto& overlay = render_pass_dependencies.at(frame.overlay_render_pass());
+    assert(std::equal(scene.begin(), scene.end(), overlay.begin(), overlay.end(), compatible_dependency));
+    if (frame.scene_samples() == VK_SAMPLE_COUNT_1_BIT)
+    {
+        const auto& distortion = render_pass_dependencies.at(frame.distortion_render_pass());
+        assert(std::equal(scene.begin(), scene.end(), distortion.begin(), distortion.end(), compatible_dependency));
+    }
+    constexpr VkAccessFlags loaded = VK_ACCESS_TRANSFER_READ_BIT |
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    assert(scene.size() == 2 && (scene.front().srcAccessMask & loaded) == loaded);
+}
 VkResult VKAPI_PTR framebuffer(VkDevice, const VkFramebufferCreateInfo* info, const VkAllocationCallbacks*, VkFramebuffer* out)
 {
     framebuffer_extents.push_back({info->width, info->height});
@@ -135,7 +180,8 @@ VkResult VKAPI_PTR wait_fences(VkDevice, uint32_t count, const VkFence* fences, 
 VkResult VKAPI_PTR reset_fences(VkDevice, uint32_t count, const VkFence* fences)
 { assert(count == 1 && *fences); return VK_SUCCESS; }
 VkResult VKAPI_PTR acquire(VkDevice, VkSwapchainKHR chain, uint64_t, VkSemaphore semaphore, VkFence, uint32_t* index)
-{ assert(chain == active_swapchain && semaphore); *index = 0; const auto result=next_acquire; next_acquire=VK_SUCCESS; return result; }
+{ assert(chain == active_swapchain && semaphore); *index = acquired_image;
+  const auto result=next_acquire; next_acquire=VK_SUCCESS; return result; }
 VkResult VKAPI_PTR submit(VkQueue, uint32_t, const VkSubmitInfo* info, VkFence frame_fence)
 { assert(info->waitSemaphoreCount == 1 && info->signalSemaphoreCount == 1 && frame_fence);
   ++submissions; const auto result=next_submit; next_submit=VK_SUCCESS; return result; }
@@ -145,21 +191,67 @@ VkResult VKAPI_PTR present(VkQueue, const VkPresentInfoKHR* info)
 VkResult VKAPI_PTR idle(VkDevice) { ++idle_calls; return next_idle; }
 VkResult VKAPI_PTR create_queries(VkDevice, const VkQueryPoolCreateInfo* info,
     const VkAllocationCallbacks*, VkQueryPool* out)
-{ assert(info->queryType == VK_QUERY_TYPE_TIMESTAMP && info->queryCount == 12);
+{ assert(info->queryType == VK_QUERY_TYPE_TIMESTAMP && info->queryCount == query_available.size());
   *out = handle<VkQueryPool>(++next_handle); ++query_creates; return VK_SUCCESS; }
 void VKAPI_PTR destroy_queries(VkDevice, VkQueryPool, const VkAllocationCallbacks*) { ++query_destroys; }
-void VKAPI_PTR reset_queries(VkCommandBuffer, VkQueryPool, uint32_t, uint32_t count)
-{ assert(count == 6); }
-void VKAPI_PTR write_timestamp(VkCommandBuffer, VkPipelineStageFlagBits, VkQueryPool, uint32_t)
-{ ++timestamp_writes; }
-VkResult VKAPI_PTR query_results(VkDevice, VkQueryPool, uint32_t, uint32_t count,
+void VKAPI_PTR reset_queries(VkCommandBuffer, VkQueryPool, uint32_t first, uint32_t count)
+{
+    assert(first % frame_query_stride == 0 && (count == 6 || count == frame_query_stride));
+    std::fill_n(query_available.begin() + first, count, false);
+}
+void VKAPI_PTR write_timestamp(VkCommandBuffer, VkPipelineStageFlagBits, VkQueryPool, uint32_t index)
+{
+    query_available.at(index) = true;
+    ++timestamp_writes;
+}
+VkResult VKAPI_PTR query_results(VkDevice, VkQueryPool, uint32_t first, uint32_t count,
     size_t, void* output, VkDeviceSize, VkQueryResultFlags)
-{ assert(count == 6); auto* ticks = static_cast<uint64_t*>(output);
-  for (uint32_t i = 0; i < count; ++i) ticks[i] = 100 + 100000 * i; return VK_SUCCESS; }
+{
+    auto* ticks = static_cast<uint64_t*>(output);
+    if (count == 2)
+    {
+        const uint32_t offset = first % frame_query_stride;
+        assert(offset >= 6 && offset % 2 == 0);
+        if (!query_available.at(first) || !query_available.at(first + 1))
+            return VK_NOT_READY;
+        using SampledPass = FrameRecordingContext::SampledPass;
+        const auto pass = static_cast<SampledPass>((offset - 6) / 2);
+        if (pass == SampledPass::LightingCombine || pass == SampledPass::LightGridShade)
+        {
+            ticks[0] = pass == SampledPass::LightingCombine ? 110100 : 150100;
+            ticks[1] = ticks[0] + 30000;
+            return VK_SUCCESS;
+        }
+        if (pass == SampledPass::LightingLoad || pass == SampledPass::LightingStore)
+        {
+            ticks[0] = pass == SampledPass::LightingLoad ? 105100 : 190100;
+            ticks[1] = ticks[0] + 10000;
+            return VK_SUCCESS;
+        }
+        if (pass == SampledPass::LightingInputs)
+        {
+            ticks[0] = 100100;
+            ticks[1] = 105100;
+            return VK_SUCCESS;
+        }
+        ticks[0] = 20100;
+        ticks[1] = offset == 6 ? 75100 : 40100;
+        return VK_SUCCESS;
+    }
+    assert(count == 6 && first % frame_query_stride == 0);
+    for (uint32_t i = 0; i < count; ++i)
+        ticks[i] = 100 + 100000 * i;
+    return VK_SUCCESS;
+}
 VkResult VKAPI_PTR success_command(VkCommandBuffer, VkCommandBufferResetFlags) { return VK_SUCCESS; }
 VkResult VKAPI_PTR begin(VkCommandBuffer, const VkCommandBufferBeginInfo*) { return VK_SUCCESS; }
 VkResult VKAPI_PTR end(VkCommandBuffer) { return VK_SUCCESS; }
-void VKAPI_PTR begin_pass(VkCommandBuffer, const VkRenderPassBeginInfo*, VkSubpassContents) {}
+VkClearColorValue last_pass_clear{};
+void VKAPI_PTR begin_pass(VkCommandBuffer, const VkRenderPassBeginInfo* info, VkSubpassContents)
+{
+    if (info->clearValueCount)
+        last_pass_clear = info->pClearValues[0].color;
+}
 void VKAPI_PTR end_pass(VkCommandBuffer) {}
 void VKAPI_PTR unused() {}
 void VKAPI_PTR depth_formats(VkPhysicalDevice, VkFormat format, VkFormatProperties *out)
@@ -208,7 +300,7 @@ bool capture_stage(VkCommandBuffer, VkImage, uint32_t, void *stage, std::string&
 { pass_order.push_back(*static_cast<int *>(stage)); error.clear(); return true; }
 void VKAPI_PTR copy_image(VkCommandBuffer, VkImage source, VkImageLayout, VkImage target, VkImageLayout,
     uint32_t count, const VkImageCopy* copies)
-{ assert(count==1); last_copy_source=source; last_copy_target=target; last_copy_extent=copies[0].extent; }
+{ assert(count==1); ++copy_count; last_copy_source=source; last_copy_target=target; last_copy_extent=copies[0].extent; }
 void VKAPI_PTR blit_image(VkCommandBuffer, VkImage source, VkImageLayout, VkImage target, VkImageLayout,
     uint32_t count, const VkImageBlit* regions, VkFilter filter)
 { assert(count==1);
@@ -279,6 +371,7 @@ void scaled_readback(VkCommandBuffer, VkImage image, VkExtent2D extent, void*)
 { assert(image==handle<VkImage>(10) || image==handle<VkImage>(11));
   assert(extent.width==expected_presentation.width && extent.height==expected_presentation.height); pass_order.push_back(50); }
 VkRenderPass expected_ui_pass;
+VkRenderPass expected_ui_effect_pass;
 void native_ui(const FrameRecordingContext& context, void*)
 { assert(context.render_pass==expected_ui_pass); assert(context.extent.width==expected_presentation.width);
   assert(context.extent.height==expected_presentation.height); pass_order.push_back(20); }
@@ -289,17 +382,18 @@ bool rejected_ui_capture(VkCommandBuffer, VkImage, uint32_t, void*, std::string&
 bool rejected_recording(void*, std::string& error)
 { error = "intentional draw recording failure"; return false; }
 void native_ui_distortion(const FrameRecordingContext& context, void*)
-{ assert(context.render_pass==expected_ui_pass && context.extent.width==expected_presentation.width);
+{ assert(context.render_pass==expected_ui_effect_pass && context.extent.width==expected_presentation.width);
   pass_order.push_back(40); }
 bool display_capture(VkCommandBuffer, VkImage image, uint32_t, void*, std::string& error)
 { assert(image==handle<VkImage>(10) || image==handle<VkImage>(11)); pass_order.push_back(60); error.clear(); return true; }
 void display_grade(const FrameRecordingContext& context, void*)
-{ assert(context.render_pass==expected_ui_pass && context.extent.width==expected_presentation.width);
+{ assert(context.render_pass==expected_ui_effect_pass && context.extent.width==expected_presentation.width);
   pass_order.push_back(70); }
 FrameDispatch dispatch()
 {
     FrameDispatch d{};
     d.get_surface_capabilities=capabilities; d.get_surface_formats=formats;
+    d.get_surface_present_modes=present_modes;
     d.create_swapchain=create_chain; d.destroy_swapchain=destroy_chain;
     d.get_swapchain_images=images; d.acquire_next_image=acquire; d.queue_present=present;
     d.create_image_view=view; d.destroy_image_view=destroy_view;
@@ -358,7 +452,9 @@ int main()
     assert(frame.initialize(physical, device, surface, queue, 0, {640, 480}, dispatch(), error,
         false, false, false, false, 1.f, 64));
     assert(frame.image_count() == 2 && swapchain_creates == 1);
-    assert(frame.render_frame(clear, status, error) && status == FrameStatus::Presented);
+    const VkClearColorValue blue_clear{{0.f, 0.f, 1.f, .5f}};
+    assert(frame.render_frame(blue_clear, status, error) && status == FrameStatus::Presented);
+    assert(last_pass_clear.float32[2] == 1.f && last_pass_clear.float32[3] == .5f);
     assert(submissions == 1 && presents == 1);
     next_acquire = VK_ERROR_OUT_OF_DATE_KHR;
     assert(frame.render_frame(clear, status, error) && status == FrameStatus::RecreateRequired);
@@ -367,7 +463,10 @@ int main()
     assert(swapchain_destroys == 1 && swapchain_creates == 2);
     assert(frame.extent().width == 720 && frame.extent().height == 1280);
     next_acquire = VK_SUBOPTIMAL_KHR;
-    assert(frame.render_frame(clear, status, error) && status == FrameStatus::Presented);
+    assert(frame.render_frame(blue_clear, status, error, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, true) && status == FrameStatus::Presented);
+    assert(last_pass_clear.float32[0] == 0.f && last_pass_clear.float32[1] == 0.f &&
+        last_pass_clear.float32[2] == 0.f && last_pass_clear.float32[3] == 1.f);
     next_acquire = VK_SUCCESS;
     next_present = VK_SUBOPTIMAL_KHR;
     assert(frame.render_frame(clear, status, error) && status == FrameStatus::Presented);
@@ -393,6 +492,62 @@ int main()
     assert(frame.initialize(physical, device, surface, queue, 0, {640, 480}, dispatch(), error,
         false, false, false, false, 1.f, 64));
     assert(!frame.device_lost() && frame.render_frame(clear, status, error));
+    frame.sample_gpu_passes(300);
+    const auto mark_passes = [](const FrameRecordingContext& context, void*) {
+        using SampledPass = FrameRecordingContext::SampledPass;
+        context.mark_pass(SampledPass::SunShadow, 0);
+        context.mark_pass(SampledPass::SunShadow, 1);
+        context.mark_pass(SampledPass::DetailPreparation, 0);
+        context.mark_pass(SampledPass::DetailPreparation, 1);
+        context.mark_pass(SampledPass::GBuffer, 0); // a missing end marker must skip just this pass
+        context.mark_pass(SampledPass::ShadowMaps, 0, context.command_buffer);
+        context.mark_pass(SampledPass::ShadowMaps, 1, context.command_buffer);
+    };
+    const auto mark_lighting = [](const FrameRecordingContext& context, void*) {
+        using SampledPass = FrameRecordingContext::SampledPass;
+        context.mark_pass(SampledPass::LightingCombine, 0);
+        context.mark_pass(SampledPass::LightingCombine, 1);
+        context.mark_pass(SampledPass::LightGridShade, 0);
+        context.mark_pass(SampledPass::LightGridShade, 1);
+    };
+    constexpr auto lighting_combine = static_cast<size_t>(FrameRecordingContext::SampledPass::LightingCombine);
+    constexpr auto light_grid_shade = static_cast<size_t>(FrameRecordingContext::SampledPass::LightGridShade);
+    constexpr auto lighting_inputs = static_cast<size_t>(FrameRecordingContext::SampledPass::LightingInputs);
+    constexpr auto lighting_load = static_cast<size_t>(FrameRecordingContext::SampledPass::LightingLoad);
+    constexpr auto lighting_store = static_cast<size_t>(FrameRecordingContext::SampledPass::LightingStore);
+    constexpr auto shadow_maps = static_cast<size_t>(FrameRecordingContext::SampledPass::ShadowMaps);
+    constexpr auto rain_shadow = static_cast<size_t>(FrameRecordingContext::SampledPass::RainShadow);
+    const auto& passes = frame.gpu_pass_timings();
+    assert(frame.render_frame(clear, status, error, mark_lighting, nullptr, nullptr, nullptr, mark_passes));
+    assert(!frame.sampled_gpu_timing_frame());
+    assert(!passes[0] && !passes[1] && !passes[2]);
+    frame.sample_gpu_passes(301); // No draw samples without a scene callback.
+    assert(frame.render_frame(clear, status, error));
+    assert(!frame.sampled_gpu_timing_frame());
+    assert(!passes[0] && !passes[1] && !passes[2]);
+    assert(frame.render_frame(clear, status, error));
+    assert(frame.sampled_gpu_timing_frame() == 300);
+    assert(passes[0] && passes[0]->frame == 300 && passes[0]->elapsed_ms == .055 && passes[0]->stage_ms == .1);
+    assert(passes[1] && passes[1]->frame == 300 && passes[1]->elapsed_ms == .02 && passes[1]->stage_ms == .1);
+    assert(!passes[2]);
+    assert(passes[shadow_maps] && passes[shadow_maps]->frame == 300 && passes[shadow_maps]->stage_ms == .1);
+    assert(!passes[rain_shadow]);
+    for (const auto i : {lighting_combine, light_grid_shade})
+        assert(passes[i] && passes[i]->frame == 300 && passes[i]->elapsed_ms == .03 &&
+            passes[i]->stage_ms == .1 && std::string_view(passes[i]->stage) == "lighting");
+    for (const auto i : {lighting_load, lighting_store})
+        assert(passes[i] && passes[i]->frame == 300 && passes[i]->elapsed_ms == .01 &&
+            passes[i]->stage_ms == .1 && std::string_view(passes[i]->stage) == "lighting");
+    assert(passes[lighting_inputs] && passes[lighting_inputs]->frame == 300 &&
+        passes[lighting_inputs]->elapsed_ms == .005 && passes[lighting_inputs]->stage_ms == .1 &&
+        std::string_view(passes[lighting_inputs]->stage) == "lighting");
+    assert(frame.render_frame(clear, status, error));
+    assert(frame.sampled_gpu_timing_frame() == 301);
+    assert(!passes[0] && !passes[1] && !passes[2] && !passes[shadow_maps] && !passes[rain_shadow]);
+    assert(!passes[lighting_combine] && !passes[light_grid_shade]);
+    assert(passes[lighting_inputs] && passes[lighting_inputs]->frame == 301);
+    assert(passes[lighting_load] && passes[lighting_load]->frame == 301);
+    assert(passes[lighting_store] && passes[lighting_store]->frame == 301);
     struct Completion { uint32_t count{}, frame{}, image{}; } completion;
     struct Observer { uint32_t submitted{}, completed{}, slot{}, image{}; } observer;
     frame.set_frame_completed_callback([](uint32_t slot, uint32_t image, void* user, std::string&) {
@@ -428,6 +583,7 @@ int main()
     assert(frame.attach_scene_depth({handle<VkImageView>(801), handle<VkImageView>(802)},
         {handle<VkImage>(901), handle<VkImage>(902)}, error));
     assert(frame.enable_interpass(error));
+    check_scene_dependencies(frame);
     int opaque = 1, opaque_copy = 2, transparent = 3, world_copy = 4, distortion_and_hud = 5,
         ui_copy = 6, ui_distortion = 7;
     assert(frame.render_frame(clear, status, error, record_stage, &opaque, nullptr, nullptr,
@@ -463,6 +619,9 @@ int main()
     expected_upsample_pass=frame.bloom_upsample_render_pass();
     expected_presentation={640,360};
     pass_order.clear();
+    image_barriers.clear();
+    blit_count = 0;
+    frame.set_scene_average_fallback(false);
     const bool scaled_frame_rendered = frame.render_frame(clear,status,error,scaled_scene,nullptr,
         scaled_readback,nullptr,nullptr,nullptr,false,scaled_output);
     if (!scaled_frame_rendered) std::fprintf(stderr, "scaled postprocess frame failed: %s\n", error.c_str());
@@ -470,25 +629,34 @@ int main()
     assert((pass_order==std::vector<int>{1,15,10,50}));
     assert((upsample_levels==std::vector<uint32_t>{2,1,0}));
     assert(allocated_images.count(last_copy_source) && last_copy_extent.width==320 && last_copy_extent.height==180);
-    assert(blit_count > 0);
+    assert(std::none_of(image_barriers.begin(), image_barriers.end(), [&](const VkImageMemoryBarrier& barrier) {
+        return (barrier.image == last_copy_source || barrier.image == handle<VkImage>(10 + acquired_image)) &&
+            barrier.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    }));
+    assert(blit_count == frame.bloom_mip_levels() - 1);
     const VkImage post_image = last_copy_target;
     const VkImage bloom_image = viewed_images.at(frame.bloom_view(0));
     assert(bloom_image != post_image);
     assert(allocated_images.at(bloom_image).width == 160 && allocated_images.at(bloom_image).height == 90);
     assert(allocated_formats.at(bloom_image) == VK_FORMAT_R16G16B16A16_SFLOAT);
-    bool first_post_write = false;
+    bool first_post_write = false, post_tail_sampled = false;
     bool first_bloom_write = false, bloom_sampled = false;
     for (const auto& entry : image_barriers)
     {
         if (entry.image == post_image && entry.newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
             first_post_write |= entry.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED;
+        if (entry.image == post_image && entry.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+            entry.subresourceRange.baseMipLevel > 0)
+            post_tail_sampled |= entry.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED;
         if (entry.image == bloom_image && entry.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
             first_bloom_write |= entry.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED;
         if (entry.image == bloom_image && entry.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
             bloom_sampled = true;
     }
-    assert(first_post_write && first_bloom_write && bloom_sampled);
+    assert(first_post_write && post_tail_sampled && first_bloom_write && bloom_sampled);
     image_barriers.clear();
+    blit_count = 0;
+    frame.set_scene_average_fallback(true);
     const bool reused_frame_rendered = frame.render_frame(clear,status,error,scaled_scene,nullptr,
         scaled_readback,nullptr,nullptr,nullptr,false,scaled_output);
     if (!reused_frame_rendered) std::fprintf(stderr, "reused postprocess frame failed: %s\n", error.c_str());
@@ -504,6 +672,7 @@ int main()
             reused_bloom_image |= entry.oldLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
     assert(reused_post_image && reused_bloom_image);
+    assert(blit_count == frame.bloom_mip_levels() + frame.postprocess_mip_levels() - 2);
     image_barriers.clear();
     TemporalTestState temporal{25, true, 0};
     const std::array<VkImage, 2> histories{handle<VkImage>(11000), handle<VkImage>(11001)};
@@ -513,10 +682,13 @@ int main()
     assert(!frame.attach_temporal_resolve(histories, motion_images, temporal_record,
         temporal_active, temporal_output, &temporal, error));
     pass_order.clear();
+    copy_count = 0;
     const bool temporal_frame_rendered = frame.render_frame(clear,status,error,scaled_scene,nullptr,
         scaled_readback,nullptr,nullptr,nullptr,false,scaled_output);
     if (!temporal_frame_rendered) std::fprintf(stderr, "temporal postprocess frame failed: %s\n", error.c_str());
     assert(temporal_frame_rendered);
+    assert(frame.temporal_scene_view(0) != frame.postprocess_base_view(0));
+    assert(copy_count == 0);
     assert((pass_order==std::vector<int>{1,25,15,10,50}));
     bool history_written = false, history_copied = false, output_sampled = false;
     for (const auto& entry : image_barriers)
@@ -544,9 +716,11 @@ int main()
     assert(prior_history_sampled);
     temporal.active = false;
     pass_order.clear();
+    copy_count = 0;
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output));
     assert((pass_order==std::vector<int>{1,15,10,50}));
+    assert(copy_count == 1);
     assert(frame.recreate(physical,surface,{1280,720},error));
     sampled_depth.clear();
     for (size_t i = 0; i < frame.image_count(); ++i)
@@ -556,8 +730,9 @@ int main()
     expected_presentation={1280,720};
     expected_bloom_pass=frame.bloom_render_pass();
     expected_upsample_pass=frame.bloom_upsample_render_pass();
-    expected_ui_pass=frame.presentation_render_pass();
-    assert(expected_ui_pass);
+    expected_ui_pass=frame.composite_render_pass();
+    expected_ui_effect_pass=frame.presentation_render_pass();
+    assert(expected_ui_pass && expected_ui_effect_pass);
     pass_order.clear();
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output,nullptr,
@@ -567,6 +742,7 @@ int main()
         native_ui,nullptr, native_ui_capture,nullptr, native_ui_distortion,nullptr,
         display_capture,nullptr, display_grade,nullptr));
     assert((pass_order==std::vector<int>{1,15,10,20,30,40,60,70,50}));
+    assert(frame.cpu_timing().combined_presentation_ui);
     // Display correction also works without any UI distortion batches.
     pass_order.clear();
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
@@ -575,13 +751,14 @@ int main()
         nullptr,nullptr, nullptr,nullptr, native_ui,nullptr,
         nullptr,nullptr, nullptr,nullptr, display_capture,nullptr, display_grade,nullptr));
     assert((pass_order==std::vector<int>{1,15,10,20,60,70,50}));
-    // Neutral correction needs neither a full-resolution snapshot nor a draw.
+    // A regular UI draw shares the composite pass and retains readback order.
     pass_order.clear();
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output,nullptr,
         nullptr,nullptr, nullptr,nullptr, nullptr,nullptr, nullptr,nullptr,
         nullptr,nullptr, nullptr,nullptr, native_ui,nullptr));
     assert((pass_order==std::vector<int>{1,15,10,20,50}));
+    assert(frame.cpu_timing().combined_presentation_ui);
     // A capture without its distortion draw must fail before submitting a frame.
     const auto submitted_before=submissions;
     assert(!frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
@@ -635,7 +812,8 @@ int main()
         assert(frame.extent().width==320 && frame.extent().height==180);
         assert(allocated_images.size()==live_images && allocated_memory-freed_memory==live_memory);
         assert(created_frame_color_images == frame_color_images_created_before_resizes);
-        expected_ui_pass=frame.presentation_render_pass();
+        expected_ui_pass=frame.composite_render_pass();
+        expected_ui_effect_pass=frame.presentation_render_pass();
         expected_bloom_pass=frame.bloom_render_pass();
         expected_upsample_pass=frame.bloom_upsample_render_pass();
         assert(expected_ui_pass);
@@ -688,7 +866,7 @@ int main()
     assert(allocated_images.empty() && viewed_images.empty() && allocated_memory == freed_memory);
     const VkExtent2D extent_before_msaa{640, 360};
     assert(frame.initialize(physical, device, surface, queue, 0, extent_before_msaa, world_dispatch, error,
-        true, true, false, true, 0.f, 0, {320, 180}));
+        true, true, true, true, 0.f, 0, {320, 180}));
     assert(frame.request_scene_samples(VK_SAMPLE_COUNT_4_BIT, error));
     fail_multisample_image = true;
     assert(!frame.recreate(physical, surface, extent_before_msaa, error));
@@ -702,6 +880,10 @@ int main()
     assert(frame.request_scene_samples(VK_SAMPLE_COUNT_4_BIT, error));
     assert(frame.recreate(physical, surface, extent_before_msaa, error));
     assert(frame.scene_samples() == VK_SAMPLE_COUNT_4_BIT);
+    assert(frame.attach_scene_depth({handle<VkImageView>(801), handle<VkImageView>(802)},
+        {handle<VkImage>(901), handle<VkImage>(902)}, error));
+    assert(frame.enable_interpass(error));
+    check_scene_dependencies(frame);
     assert(frame.request_scene_samples(VK_SAMPLE_COUNT_1_BIT, error));
     assert(frame.recreate(physical, surface, extent_before_msaa, error));
     assert(frame.scene_samples() == VK_SAMPLE_COUNT_1_BIT);
@@ -759,6 +941,7 @@ int main()
     if (!frame_interpolation_rendered)
         std::fprintf(stderr, "frame-interpolation UI frame failed: %s\n", error.c_str());
     assert(frame_interpolation_rendered);
+    assert(!interpolation_frame.cpu_timing().combined_presentation_ui);
     assert(frame_generation_ui_registrations==1 && frame_generation_ui_registered_after_overlay);
     assert((pass_order==std::vector<int>{1,15,10,20,50}));
     interpolation_frame.destroy();
@@ -785,6 +968,95 @@ int main()
     assert(allocated_formats.at(viewed_images.at(frame.bloom_view(0))) == VK_FORMAT_B8G8R8A8_UNORM);
     frame.destroy();
     float_bloom_supported=true;
+
+    // A scaled SDR scene can filter into the float color target. The graph
+    // must register that image before rendering and sample it before reuse.
+    assert(frame.initialize(physical,device,surface,queue,0,{640,360},world_dispatch,error,
+        true,false,false,true,0.f,0,{320,180},{},false,
+        VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, VK_QUEUE_COMPUTE_BIT));
+    assert(frame.create_spatial_fxaa_targets(error));
+    const VkImage fxaa_image = viewed_images.at(frame.spatial_fxaa_view(0));
+    assert(allocated_formats.at(fxaa_image) == VK_FORMAT_R16G16B16A16_SFLOAT);
+    assert(allocated_images.at(fxaa_image).width == 320 && allocated_images.at(fxaa_image).height == 180);
+    frame.set_spatial_fxaa([](const FrameRecordingContext& context, void* user) {
+        assert(context.extent.width == 320 && context.extent.height == 180);
+        const auto& owner = *static_cast<FrameContext*>(user);
+        assert(context.postprocess_input == owner.temporal_scene_view(context.image_index));
+        assert(owner.spatial_fxaa_grades_scene());
+        pass_order.push_back(17);
+    }, &frame, true);
+    expected_bloom_pass=frame.bloom_render_pass();
+    expected_upsample_pass=frame.bloom_upsample_render_pass();
+    expected_presentation={640,360};
+    const VkImage exposure = handle<VkImage>(13000);
+    assert(frame.attach_temporal_exposure(exposure,
+        [](const FrameRecordingContext& context, void* user, std::string&) {
+            const auto& owner = *static_cast<FrameContext*>(user);
+            assert(context.postprocess_input == (owner.spatial_fxaa_active() ?
+                owner.temporal_scene_view(context.image_index) : owner.postprocess_base_view(context.image_index)));
+            pass_order.push_back(16);
+            return true;
+        }, [](void*) { return false; }, &frame, error));
+    frame.set_scene_average_fallback(false);
+    frame.set_postprocess_effects(false, false);
+    pass_order.clear();
+    image_barriers.clear();
+    blit_count = 0;
+    copy_count = 0;
+    assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
+        nullptr,nullptr,false,scaled_output));
+    assert((pass_order==std::vector<int>{1,17,10,50}));
+    assert(blit_count == 0);
+    assert(copy_count == 0);
+    const VkImage sampled_scene = viewed_images.at(frame.temporal_scene_view(0));
+    const VkImage unused_bloom = viewed_images.at(frame.bloom_view(0));
+    bool exposure_sampled = false, unused_bloom_sampled = false, scene_write_visible = false;
+    bool fxaa_written = false, fxaa_sampled = false;
+    for (const auto& entry : image_barriers)
+    {
+        if (entry.image == exposure)
+            exposure_sampled |= entry.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED &&
+                entry.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        if (entry.image == unused_bloom)
+            unused_bloom_sampled |= entry.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED &&
+                entry.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        if (entry.image == sampled_scene)
+            scene_write_visible |= entry.oldLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL &&
+                entry.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+                (entry.srcAccessMask & VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        if (entry.image == fxaa_image)
+        {
+            fxaa_written |= entry.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            fxaa_sampled |= entry.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        }
+    }
+    assert(fxaa_written && fxaa_sampled);
+    assert(exposure_sampled && unused_bloom_sampled);
+    assert(scene_write_visible);
+    frame.set_postprocess_effects(true, true);
+    pass_order.clear();
+    image_barriers.clear();
+    const bool effects_resumed = frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
+        nullptr,nullptr,false,scaled_output);
+    if (!effects_resumed) std::fprintf(stderr, "could not resume postprocess effects: %s\n", error.c_str());
+    assert(effects_resumed);
+    assert((pass_order==std::vector<int>{1,16,15,17,10,50}));
+    assert(copy_count == 0);
+    bool exposure_written = false;
+    for (const auto& entry : image_barriers)
+        if (entry.image == exposure)
+            exposure_written |= entry.oldLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+                entry.newLayout == VK_IMAGE_LAYOUT_GENERAL;
+    assert(exposure_written);
+    frame.set_spatial_fxaa(nullptr, nullptr);
+    pass_order.clear();
+    assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
+        nullptr,nullptr,false,scaled_output));
+    assert((pass_order==std::vector<int>{1,16,15,10,50}));
+    assert(copy_count == 1);
+    frame.destroy();
+    assert(allocated_images.empty() && viewed_images.empty() && allocated_memory==freed_memory);
+
     advertised_format = {VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT};
     world_dispatch.set_hdr_metadata = set_hdr_metadata;
     if (!frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
@@ -811,6 +1083,49 @@ int main()
     assert(frame.recreate(physical, surface, {640, 360}, error) && frame.hdr10_active());
     frame.update_hdr_metadata(203.f, 1000.f, .05f);
     assert(hdr_metadata_updates == 2);
+    frame.destroy();
+
+    // The requested extent can lag during an Android display change. Resolve
+    // the scene from the extent the swapchain accepted, including on reset.
+    advertised_format = {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+    advertised_extent = {640, 360};
+    const auto half_scene = +[](VkExtent2D presentation) {
+        return VkExtent2D{presentation.width / 2, presentation.height / 2};
+    };
+    advertised_present_modes = {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR};
+    assert(frame.initialize(physical, device, surface, queue, 0, {800, 600}, world_dispatch, error,
+        true, false, false, true, 0.f, 0, {400, 300}, {}, false, VK_QUEUE_GRAPHICS_BIT,
+        VK_QUEUE_COMPUTE_BIT, nullptr, nullptr, nullptr, nullptr, false, VK_QUEUE_TRANSFER_BIT,
+        VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, false, false, half_scene, [] { return prefer_vsync; }));
+    assert(selected_present_mode == VK_PRESENT_MODE_FIFO_KHR);
+    assert(frame.presentation_extent().width == 640 && frame.presentation_extent().height == 360);
+    assert(frame.extent().width == 320 && frame.extent().height == 180);
+    advertised_extent = {800, 600};
+    prefer_vsync = false;
+    assert(frame.recreate(physical, surface, {640, 360}, error));
+    assert(selected_present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR);
+    assert(frame.presentation_extent().width == 800 && frame.presentation_extent().height == 600);
+    assert(frame.extent().width == 400 && frame.extent().height == 300);
+    advertised_present_modes.pop_back();
+    assert(frame.recreate(physical, surface, {800, 600}, error));
+    assert(selected_present_mode == VK_PRESENT_MODE_MAILBOX_KHR);
+    advertised_present_modes.pop_back();
+    assert(frame.recreate(physical, surface, {800, 600}, error));
+    assert(selected_present_mode == VK_PRESENT_MODE_FIFO_KHR);
+    frame.destroy();
+
+    // Reuse slot zero's fence for image one, then reacquire image zero.
+    // Image zero is already complete. Image one can still be busy.
+    assert(frame.initialize(physical, device, surface, queue, 0, {640, 480}, dispatch(), error,
+        false, false, false, false, 0.f, 0));
+    const std::array<std::pair<uint32_t, unsigned>, 5> image_waits{{{0, 1}, {1, 1}, {1, 2}, {0, 1}, {0, 2}}};
+    for (const auto& [image, expected_waits] : image_waits)
+    {
+        acquired_image = image;
+        const auto before = fence_waits;
+        assert(frame.render_frame(clear, status, error) && status == FrameStatus::Presented);
+        assert(fence_waits - before == expected_waits);
+    }
     frame.destroy();
     assert(swapchain_creates == swapchain_destroys && fences_created == fences_destroyed &&
         semaphores_created == semaphores_destroyed && query_creates == query_destroys && timestamp_writes >= 4);

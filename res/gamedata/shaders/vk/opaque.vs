@@ -15,6 +15,9 @@
 
 struct Vertex
 {
+#if defined(VK_BINDLESS_LEVEL)
+    uint material_index : SV_InstanceID;
+#endif
 #if defined(VK_INSTANCED_DETAIL)
     [[vk::location(9)]] float4 instance_position_scale : TEXCOORD9;
     [[vk::location(10)]] float2 instance_rotation : TEXCOORD10;
@@ -42,6 +45,9 @@ struct Fragment
     [[vk::location(5)]] float hemi : TEXCOORD5;
     [[vk::location(6)]] float3 tangent : TEXCOORD6;
     [[vk::location(7)]] float3 bitangent : TEXCOORD7;
+#if defined(VK_BINDLESS_LEVEL)
+    [[vk::location(8)]] nointerpolation uint material_index : TEXCOORD8;
+#endif
 #if defined(LEVEL_GEOMETRY)
     [[vk::location(2)]] float2 lightmap_uv : TEXCOORD2;
     [[vk::location(3)]] float4 baked : COLOR0;
@@ -63,6 +69,9 @@ float3 finite_normal(float3 value, float3 fallback)
 Fragment main(Vertex vertex)
 {
     Fragment fragment;
+#if defined(VK_BINDLESS_LEVEL)
+    fragment.material_index = vertex.material_index;
+#endif
 #if defined(VK_INSTANCED_DETAIL)
     float c = vertex.instance_rotation.x, s = vertex.instance_rotation.y;
     float3 p = vertex.position * vertex.instance_position_scale.w;

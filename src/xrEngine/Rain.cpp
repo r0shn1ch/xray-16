@@ -192,7 +192,13 @@ void CEffect_Rain::Render()
 // startup _new_ particle system
 void CEffect_Rain::Hit(Fvector& pos)
 {
-    if (0 != ::Random.randI(2))
+    Hit(pos, 0.f);
+}
+
+void CEffect_Rain::Hit(Fvector& pos, float elapsed)
+{
+    const float remaining = particles_time - elapsed;
+    if (remaining <= 0.f || 0 != ::Random.randI(2))
         return;
     Particle* P = p_allocate();
     if (0 == P)
@@ -200,7 +206,7 @@ void CEffect_Rain::Hit(Fvector& pos)
 
     const Fsphere& bv_sphere = m_pRender->GetDropBounds();
 
-    P->time = particles_time;
+    P->time = remaining;
     P->mXForm.rotateY(::Random.randF(PI_MUL_2));
     P->mXForm.translate_over(pos);
     P->mXForm.transform_tiny(P->bounds.P, bv_sphere.P);

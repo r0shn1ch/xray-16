@@ -29,6 +29,11 @@ function vulkan_mode(render_id)
 	return render_id==7
 end
 
+function vulkan_render_scale_available(render_id)
+	return vulkan_mode(render_id) and
+		(not android_launcher_locks_render_scale or not android_launcher_locks_render_scale())
+end
+
 function vulkan_rtgi_available(render_id)
 	return render_id==7 and get_console():get_integer("r_vk_rtgi_available")==1
 end
@@ -152,7 +157,7 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 		_st = xml:InitStatic("video_adv:templ_item", nil)
 		xml:InitStatic("video_adv:cap_vk_render_scale", _st)
 		xml:InitComboBox("video_adv:combo_vk_render_scale", _st)
-		table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
+		table.insert(handler.m_preconditions, {func=vulkan_render_scale_available, control=_st})
 	end
 
 	if xml.HasNode and xml:HasNode("video_adv:combo_vk_framegen") then
@@ -160,6 +165,17 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 		xml:InitStatic("video_adv:cap_vk_framegen", _st)
 		xml:InitComboBox("video_adv:combo_vk_framegen", _st)
 		table.insert(handler.m_preconditions, {func=vulkan_frame_generation_available, control=_st})
+	end
+
+	for _, option in ipairs({"direct_composite", "lean_composite", "indirect_batch", "lua_scan", "bindless", "paired_hiz", "model_lod", "vsm_async"}) do
+		local check = "video_adv:check_vk_" .. option
+		if xml.HasNode and xml:HasNode(check) and
+			(option ~= "lua_scan" or get_console():get_string("lua_userdata_scan")) then
+			_st = xml:InitStatic("video_adv:templ_item", nil)
+			xml:InitStatic("video_adv:cap_vk_" .. option, _st)
+			xml:InitCheck(check, _st)
+			table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
+		end
 	end
 
 	if xml.HasNode and xml:HasNode("video_adv:track_vk_ao") then

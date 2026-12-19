@@ -204,11 +204,8 @@ void CAI_Bloodsucker::Load(LPCSTR section)
 #endif
 
     // load other misc stuff
-    invisible_vel =
-    {
-        .linear  = pSettings->r_float(section, "Velocity_Invisible_Linear"),
-        .angular = pSettings->r_float(section, "Velocity_Invisible_Angular")
-    };
+    invisible_vel.linear = pSettings->r_float(section, "Velocity_Invisible_Linear");
+    invisible_vel.angular = pSettings->r_float(section, "Velocity_Invisible_Angular");
     movement().detail().add_velocity(MonsterMovement::eVelocityParameterInvisible,
         CDetailPathManager::STravelParams(invisible_vel.linear, invisible_vel.angular));
 

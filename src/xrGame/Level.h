@@ -232,8 +232,6 @@ public:
     xr_deque<CSE_Abstract*> game_spawn_queue;
     xrServer* Server = nullptr;
     GlobalFeelTouch m_feel_deny;
-    CZoneList* hud_zones_list = nullptr;
-    CZoneList* create_hud_zones_list();
 
 private:
     // preload sounds registry
@@ -491,3 +489,4 @@ IC CPHCommander& CLevel::ph_commander_scripts()
 }
 
 extern bool g_bDebugEvents;
+u64 begin_level_stall_timing();

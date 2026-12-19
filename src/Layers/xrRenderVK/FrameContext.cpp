@@ -1,9 +1,11 @@
 #include "FrameContext.h"
+#include "Common/Platform.hpp"
 #include "FrameImageGraph.h"
 #include "FrameSubmissionGraph.h"
 #include "Layers/xrRenderGraph/NvrhiQueue.h"
 #if defined(XR_PLATFORM_ANDROID)
-#include "xrEngine/x_ray.h"
+extern void android_set_load_context(const char* context);
+extern void android_set_vulkan_stage(const char* stage);
 #endif
 
 #include <algorithm>
@@ -158,6 +160,7 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     dispatch.member = load_device_proc<decltype(dispatch.member)>(device, get_device_proc, name)
     XRAY_LOAD_INSTANCE(get_surface_capabilities, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
     XRAY_LOAD_INSTANCE(get_surface_formats, "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    XRAY_LOAD_INSTANCE(get_surface_present_modes, "vkGetPhysicalDeviceSurfacePresentModesKHR");
     XRAY_LOAD_INSTANCE(get_format_properties, "vkGetPhysicalDeviceFormatProperties");
     XRAY_LOAD_INSTANCE(get_memory_properties, "vkGetPhysicalDeviceMemoryProperties");
     XRAY_LOAD_DEVICE(create_swapchain, "vkCreateSwapchainKHR");
@@ -197,6 +200,10 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     XRAY_LOAD_DEVICE(create_fence, "vkCreateFence");
     XRAY_LOAD_DEVICE(destroy_fence, "vkDestroyFence");
     XRAY_LOAD_DEVICE(wait_for_fences, "vkWaitForFences");
+    // Android devices on Vulkan 1.1 enable the timeline semaphore extension.
+    XRAY_LOAD_DEVICE(wait_semaphores, "vkWaitSemaphoresKHR");
+    if (!dispatch.wait_semaphores)
+        XRAY_LOAD_DEVICE(wait_semaphores, "vkWaitSemaphores");
     XRAY_LOAD_DEVICE(reset_fences, "vkResetFences");
     XRAY_LOAD_DEVICE(queue_submit, "vkQueueSubmit");
     XRAY_LOAD_DEVICE(device_wait_idle, "vkDeviceWaitIdle");
@@ -307,7 +314,8 @@ bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device,
     const FrameSwapchainCreateContext* swapchain_context, FrameSwapchainCreate swapchain_create,
     FrameSwapchainDestroyed swapchain_destroyed, void* swapchain_data,
     bool async_copy_queue, VkQueueFlags copy_queue_flags,
-    uint32_t compute_queue_family, uint32_t copy_queue_family, bool linear_scene, bool hdr10)
+    uint32_t compute_queue_family, uint32_t copy_queue_family, bool linear_scene, bool hdr10,
+    FrameSceneExtentResolver scene_extent_resolver, FrameVSyncPreference vsync_preference)
 {
     destroy();
     if (!physical_device || !device || !surface || !queue || queue_family == UINT32_MAX)
@@ -339,6 +347,8 @@ bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device,
     m_native_vk = dispatch;
     m_swapchain_context = swapchain_context ? *swapchain_context : FrameSwapchainCreateContext{};
     m_swapchain_create = swapchain_create;
+    m_scene_extent_resolver = scene_extent_resolver;
+    m_vsync_preference = vsync_preference;
     m_swapchain_destroyed = swapchain_destroyed;
     m_swapchain_data = swapchain_data;
     m_frame_interpolation_swapchain = false;
@@ -364,7 +374,7 @@ bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device,
     {
         VkQueryPoolCreateInfo query_info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         query_info.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        query_info.queryCount = TimestampCount * FramesInFlight;
+        query_info.queryCount = TimestampStride * FramesInFlight;
         if (m_vk.create_query_pool(m_device, &query_info, nullptr, &m_timestamp_pool) == VK_SUCCESS)
         {
             m_timestamp_period_ns = timestamp_period_ns;
@@ -529,11 +539,13 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
     }
 
     m_extent = m_requested_scene_extent.width ? m_requested_scene_extent : m_presentation_extent;
+    if (m_requested_scene_extent.width && m_scene_extent_resolver)
+        m_extent = m_scene_extent_resolver(m_presentation_extent);
 #if defined(XR_PLATFORM_ANDROID)
     if (!m_scene_scale_reference.width && requested_extent.width && requested_extent.height)
         m_scene_scale_reference = requested_extent;
     const auto reference = m_scene_scale_reference;
-    if (m_requested_scene_extent.width && reference.width && reference.height &&
+    if (!m_scene_extent_resolver && m_requested_scene_extent.width && reference.width && reference.height &&
         (reference.width != m_presentation_extent.width ||
             reference.height != m_presentation_extent.height))
     {
@@ -594,6 +606,22 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
         VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : capabilities.currentTransform;
     info.compositeAlpha = composite_alpha;
     info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    if (m_vsync_preference && !m_vsync_preference() && m_vk.get_surface_present_modes)
+    {
+        std::vector<VkPresentModeKHR> modes;
+        if (enumerate<VkPresentModeKHR>([&](uint32_t* count, VkPresentModeKHR* values) {
+                return m_vk.get_surface_present_modes(physical_device, surface, count, values);
+            }, modes))
+        {
+            for (const auto mode : {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR})
+            {
+                if (std::find(modes.begin(), modes.end(), mode) == modes.end())
+                    continue;
+                info.presentMode = mode;
+                break;
+            }
+        }
+    }
     info.clipped = VK_TRUE;
     constexpr VkImageUsageFlags frame_interpolation_usage =
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -651,6 +679,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
         error = "could not enumerate Vulkan swapchain images";
         return false;
     }
+    m_present_mode = info.presentMode;
     return true;
 }
 
@@ -681,6 +710,12 @@ void FrameContext::update_hdr_metadata(float paper_white, float peak, float blac
 
 bool FrameContext::create_scene_colors(std::string& error)
 {
+    VkFormatProperties properties{};
+    m_vk.get_format_properties(m_physical_device, m_scene_format, &properties);
+    const VkFormatFeatureFlags sampled = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    m_scene_color_sampled = m_compute_queue_family == m_queue_family &&
+        (properties.optimalTilingFeatures & sampled) == sampled;
     for (size_t i = 0; i < m_images.size(); ++i)
     {
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -690,11 +725,19 @@ bool FrameContext::create_scene_colors(std::string& error)
         info.mipLevels = info.arrayLayers = 1;
         info.samples = VK_SAMPLE_COUNT_1_BIT;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
-        info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        constexpr VkImageUsageFlags attachment = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        info.usage = attachment | (m_scene_color_sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0);
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VkImage image = VK_NULL_HANDLE;
         if (!m_frame_image_pool.acquire(info, image, error))
-        { error = "independent scene color: " + error; return false; }
+        {
+            if (!m_scene_color_sampled)
+            { error = "independent scene color: " + error; return false; }
+            m_scene_color_sampled = false;
+            info.usage = attachment;
+            if (!m_frame_image_pool.acquire(info, image, error))
+            { error = "independent scene color: " + error; return false; }
+        }
         m_scene_images.push_back(image);
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = image;
@@ -780,6 +823,52 @@ bool FrameContext::request_scene_extent(VkExtent2D extent, std::string& error)
     return true;
 }
 
+std::array<VkSubpassDependency, 2> FrameContext::scene_pass_dependencies(bool has_depth_attachment) const
+{
+    std::array<VkSubpassDependency, 2> dependencies{};
+    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[0].dstSubpass = 0;
+    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    if (has_depth_attachment)
+    {
+        dependencies[0].srcStageMask |= m_preserve_prepass_depth ?
+            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT : VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dependencies[0].dstStageMask |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dependencies[0].srcAccessMask |= m_preserve_prepass_depth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0;
+        dependencies[0].dstAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    }
+    dependencies[1].srcSubpass = 0;
+    dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[1].dstStageMask = m_allow_readback ? VK_PIPELINE_STAGE_TRANSFER_BIT :
+        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+    dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependencies[1].dstAccessMask = m_allow_readback ? VK_ACCESS_TRANSFER_READ_BIT : 0;
+    if (m_scene_samples != VK_SAMPLE_COUNT_1_BIT)
+    {
+        dependencies[1].dstStageMask |= VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dependencies[1].dstAccessMask |= VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    }
+    // The overlay loads color after the refraction copy and loads depth from
+    // the scene pass. Both passes share framebuffers and graphics pipelines.
+    if (m_allow_readback && m_preserve_prepass_depth && has_depth_attachment)
+    {
+        constexpr VkPipelineStageFlags depth_tests =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dependencies[0].srcStageMask |= VK_PIPELINE_STAGE_TRANSFER_BIT | depth_tests;
+        dependencies[0].dstStageMask |= depth_tests;
+        dependencies[0].srcAccessMask |= VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    }
+    return dependencies;
+}
+
 bool FrameContext::create_render_targets(std::string& error)
 {
     m_scene_format = m_format;
@@ -846,37 +935,7 @@ bool FrameContext::create_render_targets(std::string& error)
     if (m_depth_format != VK_FORMAT_UNDEFINED)
         subpass.pDepthStencilAttachment = &depth;
 
-    std::array<VkSubpassDependency, 2> dependencies{};
-    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
-    dependencies[0].dstSubpass = 0;
-    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
-        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    if (m_depth_format != VK_FORMAT_UNDEFINED)
-    {
-        dependencies[0].srcStageMask |= m_preserve_prepass_depth ?
-            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT : VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-        dependencies[0].dstStageMask |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-        dependencies[0].srcAccessMask |= m_preserve_prepass_depth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0;
-        dependencies[0].dstAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    }
-    dependencies[1].srcSubpass = 0;
-    dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-    dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependencies[1].dstStageMask = m_allow_readback ? VK_PIPELINE_STAGE_TRANSFER_BIT :
-        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-    dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    dependencies[1].dstAccessMask = m_allow_readback ? VK_ACCESS_TRANSFER_READ_BIT : 0;
-    if (m_scene_samples != VK_SAMPLE_COUNT_1_BIT)
-    {
-        dependencies[1].dstStageMask |= VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-        dependencies[1].dstAccessMask |= VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
-            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    }
+    const auto dependencies = scene_pass_dependencies(m_depth_format != VK_FORMAT_UNDEFINED);
 
     VkRenderPassCreateInfo render_pass_info{};
     render_pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
@@ -891,6 +950,31 @@ bool FrameContext::create_render_targets(std::string& error)
     {
         error = "vkCreateRenderPass failed";
         return false;
+    }
+    if (m_preserve_prepass_depth && m_allow_readback &&
+        m_depth_format != VK_FORMAT_UNDEFINED && m_scene_samples == VK_SAMPLE_COUNT_1_BIT)
+    {
+        subpass.pDepthStencilAttachment = nullptr;
+        render_pass_info.attachmentCount = 1;
+        // The full-screen lighting draw initializes every color pixel.
+        attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        // The frame graph synchronizes sampled inputs. The depth attachment
+        // dependency belongs to the later forward overlay.
+        const auto color_dependencies = scene_pass_dependencies(false);
+        render_pass_info.pDependencies = color_dependencies.data();
+        if (m_vk.create_render_pass(m_device, &render_pass_info, nullptr, &m_lighting_color_pass) != VK_SUCCESS)
+        {
+            error = "cannot create Vulkan color-only lighting pass";
+            return false;
+        }
+#ifdef XRAY_VK_PASS_BEGIN_PROBE
+        attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        if (m_vk.create_render_pass(m_device, &render_pass_info, nullptr, &m_lighting_color_clear_pass) != VK_SUCCESS)
+        {
+            error = "cannot create Vulkan color-only lighting clear probe";
+            return false;
+        }
+#endif
     }
 
     m_image_views.reserve(m_images.size());
@@ -1006,6 +1090,18 @@ bool FrameContext::create_render_targets(std::string& error)
         }
         else if (!m_scene_views.empty())
             framebuffer_views[0] = m_scene_views[image_index];
+        if (m_lighting_color_pass)
+        {
+            const VkFramebufferCreateInfo lighting_info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, nullptr, 0,
+                m_lighting_color_pass, 1, framebuffer_views, m_extent.width, m_extent.height, 1};
+            VkFramebuffer framebuffer = VK_NULL_HANDLE;
+            if (m_vk.create_framebuffer(m_device, &lighting_info, nullptr, &framebuffer) != VK_SUCCESS)
+            {
+                error = "cannot create Vulkan color-only lighting framebuffer";
+                return false;
+            }
+            m_lighting_color_framebuffers.push_back(framebuffer);
+        }
         // The multisampled G-buffer owns this depth image. The game attaches
         // it after G-buffer target creation, before any frame can be recorded.
         if (borrowed_depth_pending)
@@ -1036,6 +1132,71 @@ VkImageView FrameContext::composite_view(uint32_t index) const
 {
     const auto& views = m_composite_views.empty() ? m_image_views : m_composite_views;
     return index < views.size() ? views[index] : VK_NULL_HANDLE;
+}
+
+bool FrameContext::create_spatial_fxaa_targets(std::string& error)
+{
+    // The bloom bright pass and this filter share a single-color render pass.
+    // A floating-point target also avoids quantizing a filtered SDR image.
+    if (!m_bloom_pass || m_post_mip_levels == 1 ||
+        (m_scene_format == VK_FORMAT_R16G16B16A16_SFLOAT && m_bloom_format != m_scene_format))
+        return false;
+    VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    image.imageType = VK_IMAGE_TYPE_2D;
+    image.format = m_bloom_format;
+    image.extent = {m_extent.width, m_extent.height, 1};
+    image.mipLevels = image.arrayLayers = 1;
+    image.samples = VK_SAMPLE_COUNT_1_BIT;
+    image.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.format = image.format;
+    view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VkFramebufferCreateInfo framebuffer{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    framebuffer.renderPass = m_bloom_pass;
+    framebuffer.attachmentCount = framebuffer.layers = 1;
+    framebuffer.width = m_extent.width;
+    framebuffer.height = m_extent.height;
+    for (size_t i = 0; i < m_images.size(); ++i)
+    {
+        auto& target = m_spatial_fxaa_targets.emplace_back();
+        if (!m_frame_image_pool.acquire(image, target.image, error) ||
+            !m_post_image_states.register_image(target.image, view.subresourceRange, ImageUse::Undefined, error))
+            break;
+        view.image = target.image;
+        if (m_vk.create_image_view(m_device, &view, nullptr, &target.view) != VK_SUCCESS)
+        {
+            error = "could not create the spatial FXAA view";
+            break;
+        }
+        framebuffer.pAttachments = &target.view;
+        if (m_vk.create_framebuffer(m_device, &framebuffer, nullptr, &target.framebuffer) != VK_SUCCESS)
+        {
+            error = "could not create the spatial FXAA framebuffer";
+            break;
+        }
+    }
+    if (error.empty() && m_spatial_fxaa_targets.size() == m_images.size())
+        return true;
+    destroy_spatial_fxaa_targets();
+    return false;
+}
+
+void FrameContext::destroy_spatial_fxaa_targets()
+{
+    for (const auto& target : m_spatial_fxaa_targets)
+    {
+        if (target.framebuffer) m_vk.destroy_framebuffer(m_device, target.framebuffer, nullptr);
+        if (target.view) m_vk.destroy_image_view(m_device, target.view, nullptr);
+        if (target.image)
+        {
+            m_post_image_states.forget_image(target.image);
+            m_frame_image_pool.release(target.image);
+        }
+    }
+    m_spatial_fxaa_targets.clear();
+    set_spatial_fxaa(nullptr, nullptr);
 }
 
 bool FrameContext::create_postprocess_targets(std::string& error, VkFormat composite_format)
@@ -1081,6 +1242,13 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     deps[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
     deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    if (!m_scene_images.empty())
+    {
+        // The composite and UI load passes share framebuffers and UI pipelines.
+        deps[0].srcStageMask |= VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].srcAccessMask |= VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[0].dstAccessMask |= VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+    }
     deps[1].srcSubpass = 0;
     deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
     deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -1107,8 +1275,11 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
         output.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
         VkRenderPassCreateInfo output_pass = pass;
         output_pass.pAttachments = &output;
-        output_pass.dependencyCount = 0;
-        output_pass.pDependencies = nullptr;
+        const VkSubpassDependency acquire_dependency{VK_SUBPASS_EXTERNAL, 0,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0};
+        output_pass.dependencyCount = 1;
+        output_pass.pDependencies = &acquire_dependency;
         if (m_vk.create_render_pass(m_device, &output_pass, nullptr, &m_display_output_pass) != VK_SUCCESS)
         {
             error = "could not create Vulkan display encoding render pass";
@@ -1119,9 +1290,6 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     {
         color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         color.initialLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        deps[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
-        deps[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
-        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
         if (m_vk.create_render_pass(m_device, &pass, nullptr, &m_presentation_pass) != VK_SUCCESS)
         {
             error = "could not create native-resolution UI load pass";
@@ -1130,40 +1298,12 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     }
     if (m_frame_interpolation_swapchain && m_presentation_pass)
     {
-        VkAttachmentDescription ui_color{};
-        ui_color.format = m_composite_format;
-        ui_color.samples = VK_SAMPLE_COUNT_1_BIT;
+        VkAttachmentDescription ui_color = color;
         ui_color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        ui_color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        ui_color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        ui_color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         ui_color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         ui_color.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        const VkAttachmentReference ui_reference{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-        VkSubpassDescription ui_subpass{};
-        ui_subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        ui_subpass.colorAttachmentCount = 1;
-        ui_subpass.pColorAttachments = &ui_reference;
-        VkSubpassDependency ui_dependencies[2]{};
-        ui_dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
-        ui_dependencies[0].dstSubpass = 0;
-        ui_dependencies[0].srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
-        ui_dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        ui_dependencies[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-        ui_dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        ui_dependencies[1].srcSubpass = 0;
-        ui_dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-        ui_dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        ui_dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
-        ui_dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        ui_dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-        VkRenderPassCreateInfo ui_pass{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-        ui_pass.attachmentCount = 1;
+        VkRenderPassCreateInfo ui_pass = pass;
         ui_pass.pAttachments = &ui_color;
-        ui_pass.subpassCount = 1;
-        ui_pass.pSubpasses = &ui_subpass;
-        ui_pass.dependencyCount = 2;
-        ui_pass.pDependencies = ui_dependencies;
         if (m_vk.create_render_pass(m_device, &ui_pass, nullptr, &m_ui_clear_pass) != VK_SUCCESS)
         {
             error = "could not create FSR UI composition clear render pass";
@@ -1197,17 +1337,14 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     {
         const VkImage scene_image = m_scene_images.empty() ? m_images[i] : m_scene_images[i];
         const VkImageSubresourceRange scene_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        // The scene and overlay render passes leave this target in transfer-src
-        // layout and synchronize their color writes with the subsequent copy.
-        if (!m_post_image_states.register_image(scene_image, scene_range, ImageUse::TransferSource, error))
+        if (!m_post_image_states.register_image(scene_image, scene_range, ImageUse::Undefined, error))
             return false;
         if (!m_multisampled_scene_images.empty() &&
             !m_post_image_states.register_image(m_multisampled_scene_images[i], scene_range,
-                ImageUse::ColorAttachment, error))
+                ImageUse::Undefined, error))
             return false;
         if (!m_scene_images.empty() &&
-            !m_post_image_states.register_image(m_images[i], scene_range,
-                independent_composite ? ImageUse::Undefined : ImageUse::Present, error))
+            !m_post_image_states.register_image(m_images[i], scene_range, ImageUse::Undefined, error))
             return false;
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         info.imageType = VK_IMAGE_TYPE_2D;
@@ -1669,50 +1806,55 @@ bool FrameContext::enable_interpass(std::string& error)
     if (resolve_attachment != UINT32_MAX)
         subpass.pResolveAttachments = &resolve;
     subpass.pDepthStencilAttachment = &depth;
-    const VkSubpassDependency dependencies[]{
-    {
-        VK_SUBPASS_EXTERNAL, 0,
-        VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-        VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-        0},
-    {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-        VK_ACCESS_TRANSFER_READ_BIT, 0}};
+    const auto dependencies = scene_pass_dependencies(true);
     VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     info.attachmentCount = m_scene_samples == VK_SAMPLE_COUNT_1_BIT ? 2u : 3u;
     info.pAttachments = attachments;
     info.subpassCount = 1;
     info.pSubpasses = &subpass;
-    info.dependencyCount = 2;
-    info.pDependencies = dependencies;
+    info.dependencyCount = static_cast<uint32_t>(dependencies.size());
+    info.pDependencies = dependencies.data();
     if (m_vk.create_render_pass(m_device, &info, nullptr, &m_overlay_pass) != VK_SUCCESS)
     { error = "cannot create Vulkan water overlay pass"; return false; }
+    if (m_scene_samples == VK_SAMPLE_COUNT_1_BIT)
+    {
+        // Keep the overlay pipeline compatible while clearing the separate
+        // mask attachment instead of loading its previous contents.
+        attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        VkRenderPass distortion{};
+        if (m_vk.create_render_pass(m_device, &info, nullptr, &distortion) == VK_SUCCESS)
+            m_distortion_pass = distortion;
+    }
     error.clear();
     return true;
 }
 
 void FrameContext::record_distortion_mask(VkCommandBuffer command, uint32_t image_index,
-    FrameRecorder recorder, void* data) const
+    FrameRecorder recorder, void* data, VkFramebuffer target) const
 {
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    begin.renderPass = m_overlay_pass;
-    begin.framebuffer = m_framebuffers[image_index];
+    begin.renderPass = target ? m_distortion_pass : m_overlay_pass;
+    begin.framebuffer = target ? target : m_framebuffers[image_index];
     begin.renderArea.extent = m_extent;
+    const VkClearValue mask_clear{{{127.f / 255.f, 127.f / 255.f, 0.f, 127.f / 255.f}}};
+    if (target)
+    {
+        begin.clearValueCount = 1;
+        begin.pClearValues = &mask_clear;
+    }
     m_vk.cmd_begin_render_pass(command, &begin, VK_SUBPASS_CONTENTS_INLINE);
-    VkClearAttachment clear{};
-    clear.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    clear.clearValue.color = {{127.f / 255.f, 127.f / 255.f, 0.f, 127.f / 255.f}};
-    VkClearRect rect{};
-    rect.rect.extent = m_extent;
-    rect.layerCount = 1;
-    m_vk.cmd_clear_attachments(command, 1, &clear, 1, &rect);
+    if (!target)
+    {
+        VkClearAttachment clear{};
+        clear.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        clear.clearValue = mask_clear;
+        VkClearRect rect{};
+        rect.rect.extent = m_extent;
+        rect.layerCount = 1;
+        m_vk.cmd_clear_attachments(command, 1, &clear, 1, &rect);
+    }
     recorder({command, m_overlay_pass, begin.framebuffer, m_extent, image_index, m_current_frame}, data);
     m_vk.cmd_end_render_pass(command);
 }
@@ -1846,6 +1988,8 @@ bool FrameContext::create_commands(std::string& error)
 
 bool FrameContext::create_sync(std::string& error)
 {
+    if (m_nvrhi_device && m_native_vk.wait_semaphores)
+        m_completion_timeline = m_nvrhi_device->getQueueSemaphore(nvrhi::CommandQueue::Graphics);
     VkSemaphoreCreateInfo semaphore_info{};
     semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     VkFenceCreateInfo fence_info{};
@@ -1854,7 +1998,8 @@ bool FrameContext::create_sync(std::string& error)
     for (uint32_t frame = 0; frame < FramesInFlight; ++frame)
     {
         if (m_vk.create_semaphore(m_device, &semaphore_info, nullptr, &m_image_available[frame]) != VK_SUCCESS ||
-            m_vk.create_fence(m_device, &fence_info, nullptr, &m_frame_fences[frame]) != VK_SUCCESS)
+            (!uses_completion_timeline() &&
+                m_vk.create_fence(m_device, &fence_info, nullptr, &m_frame_fences[frame]) != VK_SUCCESS))
         {
             error = "could not create Vulkan frame synchronization objects";
             return false;
@@ -1868,8 +2013,36 @@ bool FrameContext::create_sync(std::string& error)
             error = "could not create Vulkan presentation semaphores";
             return false;
         }
-    m_image_fences.resize(m_images.size(), VK_NULL_HANDLE);
+    m_image_completion_slots.assign(m_images.size(), FramesInFlight);
     return true;
+}
+
+VkResult FrameContext::wait_for_frame_slot(uint32_t slot) const
+{
+    if (!uses_completion_timeline())
+        return m_vk.wait_for_fences(m_device, 1, &m_frame_fences[slot], VK_TRUE, UINT64_MAX);
+    const uint64_t value = m_frame_completion_values[slot];
+    if (!value)
+        return VK_SUCCESS;
+    VkSemaphoreWaitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
+    wait.semaphoreCount = 1;
+    wait.pSemaphores = &m_completion_timeline;
+    wait.pValues = &value;
+    return m_native_vk.wait_semaphores(m_device, &wait, UINT64_MAX);
+}
+
+bool FrameContext::prefer_inline_spatial_compute() const
+{
+    const bool graphics_can_compute = m_queue_family == m_compute_queue_family &&
+        (m_graphics_queue_flags & VK_QUEUE_COMPUTE_BIT);
+    const bool fsr3_active = m_fsr3_recorder && m_fsr3_active(m_fsr3_data);
+    if (fsr3_active)
+        return graphics_can_compute;
+#if defined(__ANDROID__)
+    return graphics_can_compute && !(m_temporal_recorder && m_temporal_active(m_temporal_data));
+#else
+    return false;
+#endif
 }
 
 bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& status, std::string& error,
@@ -1888,13 +2061,20 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     FrameInterpassRecorder display_capture, void* display_capture_data,
     FrameRecorder display_grade, void* display_grade_data, bool async_compute_requested,
     FrameRecordValidation validate_recording, void* validation_data,
-    FrameSampledImageProvider sampled_images, void* sampled_images_data)
+    FrameSampledImageProvider sampled_images, void* sampled_images_data, bool lighting_overwrites_color_without_depth)
 {
     using Clock = std::chrono::steady_clock;
     const auto milliseconds = [](Clock::time_point begin) {
         return std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
     };
     m_cpu_timing = {};
+    m_sampled_gpu_timing_frame.reset();
+    m_last_gpu_pass_timings = {};
+    const auto gpu_pass_sample = m_sample_gpu_passes_frame;
+    m_sample_gpu_passes_frame.reset();
+    const auto pass_begin_probe = std::exchange(m_sample_pass_begin_probe, PassBeginProbeMode::Off);
+    std::array<bool, FrameRecordingContext::SampledPassCount> compute_pass_samples{};
+    const uint32_t first_query = TimestampStride * m_current_frame;
     status = FrameStatus::Presented;
     if (!m_device || !m_swapchain)
     {
@@ -1927,6 +2107,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     { error = "presentation UI requires its load pass and paired distortion capture/overlay"; return false; }
     const bool separate_frame_generation_ui = m_frame_interpolation_swapchain &&
         m_frame_generation_ui_active && m_frame_generation_ui_active(m_frame_generation_ui_data);
+    const bool combined_presentation_ui = presentation_overlay && m_postprocess && !m_frame_interpolation_swapchain;
+    m_cpu_timing.combined_presentation_ui = combined_presentation_ui;
     if (separate_frame_generation_ui &&
         (!m_ui_clear_pass || !m_frame_generation_ui_register ||
             m_frame_generation_ui_images.size() != m_images.size() ||
@@ -1936,17 +2118,25 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         return false;
     }
 
-    crash_stage("vulkan frame: wait fence");
+    crash_stage("vulkan frame: wait for slot");
     const auto fence_begin = Clock::now();
     VkFence frame_fence = m_frame_fences[m_current_frame];
-    const VkResult fence_wait = m_vk.wait_for_fences(m_device, 1, &frame_fence, VK_TRUE, UINT64_MAX);
-    if (fence_wait != VK_SUCCESS)
+    const VkResult slot_wait = wait_for_frame_slot(m_current_frame);
+    if (slot_wait != VK_SUCCESS)
     {
-        m_device_lost = fence_wait == VK_ERROR_DEVICE_LOST;
-        error = "could not wait for Vulkan frame fence";
+        m_device_lost = slot_wait == VK_ERROR_DEVICE_LOST;
+        error = "could not wait for Vulkan frame completion";
         return false;
     }
-    m_cpu_timing.fence_ms = milliseconds(fence_begin);
+    const auto frame_fence_end = Clock::now();
+    m_cpu_timing.fence_ms = std::chrono::duration<double, std::milli>(frame_fence_end - fence_begin).count();
+    const uint32_t completed_image = m_completion_images[m_current_frame];
+    // A slot is reused for later submissions. Forget its completed
+    // image before that image can accidentally wait for a different frame.
+    // Another slot may already own the image, so clear only our association.
+    if (completed_image < m_image_completion_slots.size() &&
+        m_image_completion_slots[completed_image] == m_current_frame)
+        m_image_completion_slots[completed_image] = FramesInFlight;
     if (m_nvrhi_device)
     {
         try { m_nvrhi_device->runGarbageCollection(); }
@@ -1958,13 +2148,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     }
     if (m_completion_pending[m_current_frame])
     {
-        if (m_frame_completed && !m_frame_completed(m_current_frame, m_completion_images[m_current_frame],
+        if (m_frame_completed && !m_frame_completed(m_current_frame, completed_image,
                 m_frame_completed_data, error))
         {
             if (error.empty()) error = "Vulkan frame completion callback failed";
             return false;
         }
-        if (m_observer_completed && !m_observer_completed(m_current_frame, m_completion_images[m_current_frame],
+        if (m_observer_completed && !m_observer_completed(m_current_frame, completed_image,
                 m_frame_observer_data, error))
         {
             if (error.empty()) error = "Vulkan frame observer completion failed";
@@ -1975,7 +2165,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     if (m_timestamp_pool && m_timestamp_submitted[m_current_frame])
     {
         uint64_t ticks[TimestampCount]{};
-        if (m_vk.get_query_pool_results(m_device, m_timestamp_pool, TimestampCount * m_current_frame, TimestampCount,
+        if (m_vk.get_query_pool_results(m_device, m_timestamp_pool, first_query, TimestampCount,
                 sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
         {
             const uint64_t mask = m_timestamp_valid_bits == 64 ? UINT64_MAX :
@@ -2000,12 +2190,57 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 m_last_gpu_timing = GpuTiming{interval(0), interval(1), interval(2), interval(3), interval(4)};
             else
                 m_last_gpu_timing.reset();
+            if (const auto frame = m_gpu_pass_sample_submitted[m_current_frame])
+            {
+                if (m_last_gpu_timing)
+                    m_sampled_gpu_timing_frame = frame;
+                for (uint32_t pass = 0; pass < m_last_gpu_pass_timings.size(); ++pass)
+                {
+                    uint64_t range[2]{};
+                    if (m_vk.get_query_pool_results(m_device, m_timestamp_pool,
+                            first_query + TimestampCount + 2 * pass, 2, sizeof(range), range,
+                            sizeof(range[0]), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+                        continue;
+                    const uint64_t begin = (range[0] - ticks[0]) & mask;
+                    const uint64_t duration = (range[1] - range[0]) & mask;
+                    const bool compute_queue = m_gpu_compute_pass_submitted[m_current_frame][pass];
+                    if (compute_queue)
+                    {
+                        // Both timestamps are in the same compute submission.
+                        // Keep this duration independent of graphics timestamps.
+                        m_last_gpu_pass_timings[pass] = PassTiming{*frame,
+                            static_cast<double>(duration) * m_timestamp_period_ns / 1000000.0,
+                            "postprocess", std::nullopt, true};
+                        continue;
+                    }
+                    if (begin <= elapsed && duration <= elapsed - begin)
+                    {
+                        using SampledPass = FrameRecordingContext::SampledPass;
+                        const auto sampled_pass = static_cast<SampledPass>(pass);
+                        const uint32_t stage = sampled_pass == SampledPass::HiZ ? 0u :
+                            sampled_pass >= SampledPass::PostprocessCopy ? 3u :
+                            sampled_pass >= SampledPass::WaterCapture ? 2u :
+                            sampled_pass >= SampledPass::IndividualLights ? 1u : 0u;
+                        static constexpr const char* stage_names[] = {"prepass", "lighting", "forward", "postprocess"};
+                        const uint64_t stage_begin = (ticks[stage] - ticks[0]) & mask;
+                        const uint64_t stage_end = (ticks[stage + 1] - ticks[0]) & mask;
+                        const bool within_stage = m_last_gpu_timing && begin >= stage_begin &&
+                            begin + duration <= stage_end;
+                        m_last_gpu_pass_timings[pass] = PassTiming{*frame,
+                            static_cast<double>(duration) * m_timestamp_period_ns / 1000000.0,
+                            stage_names[stage],
+                            within_stage ? std::optional<double>{interval(stage)} : std::nullopt};
+                    }
+                }
+            }
         }
         m_timestamp_submitted[m_current_frame] = false;
+        m_gpu_pass_sample_submitted[m_current_frame].reset();
     }
 
     crash_stage("vulkan frame: acquire image");
     const auto acquire_begin = Clock::now();
+    m_cpu_timing.maintenance_ms = std::chrono::duration<double, std::milli>(acquire_begin - frame_fence_end).count();
     uint32_t image_index = 0;
     const VkResult acquire = m_vk.acquire_next_image(m_device, m_swapchain, UINT64_MAX,
         m_image_available[m_current_frame], VK_NULL_HANDLE, &image_index);
@@ -2035,24 +2270,36 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     }
 
     const auto image_fence_begin = Clock::now();
-    VkFence image_fence = m_image_fences[image_index];
-    if (image_fence && image_fence != frame_fence)
+    const uint32_t image_slot = m_image_completion_slots[image_index];
+    const bool wait_for_image = image_slot != FramesInFlight && image_slot != m_current_frame;
+    if (wait_for_image)
     {
-        const VkResult image_fence_wait = m_vk.wait_for_fences(
-            m_device, 1, &image_fence, VK_TRUE, UINT64_MAX);
-        if (image_fence_wait != VK_SUCCESS)
+        const VkResult image_wait = wait_for_frame_slot(image_slot);
+        if (image_wait != VK_SUCCESS)
         {
-            m_device_lost = image_fence_wait == VK_ERROR_DEVICE_LOST;
+            m_device_lost = image_wait == VK_ERROR_DEVICE_LOST;
             error = "could not wait for the previous Vulkan image submission";
             return false;
         }
     }
-    m_cpu_timing.fence_ms += milliseconds(image_fence_begin);
+    m_cpu_timing.image_fence_ms = wait_for_image ? milliseconds(image_fence_begin) : 0.;
+    m_cpu_timing.fence_ms += m_cpu_timing.image_fence_ms;
     const auto record_begin = Clock::now();
+    auto record_phase_begin = record_begin;
+    const bool time_recording_phases = gpu_pass_sample || m_capture_cpu_recording;
+    const auto finish_record_phase = [&](double& phase_ms) {
+        if (time_recording_phases)
+        {
+            const auto phase_end = Clock::now();
+            phase_ms = std::chrono::duration<double, std::milli>(phase_end - record_phase_begin).count();
+            record_phase_begin = phase_end;
+        }
+    };
     crash_stage("vulkan frame: begin command buffer");
     VkCommandBuffer command = VK_NULL_HANDLE;
     VkCommandBuffer compute_command = VK_NULL_HANDLE;
     const bool record_async_compute = async_compute_requested && m_async_compute_enabled && prepass;
+    m_cpu_timing.asynchronous_compute = record_async_compute;
     const bool record_async_copy = prepass && m_async_copy_enabled;
     bool split_async_frame = record_async_compute;
     FrameSubmissionGraph async_submissions;
@@ -2274,9 +2521,10 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     }
     if (m_timestamp_pool)
     {
-        m_vk.cmd_reset_query_pool(command, m_timestamp_pool, TimestampCount * m_current_frame, TimestampCount);
+        m_vk.cmd_reset_query_pool(command, m_timestamp_pool, first_query,
+            gpu_pass_sample ? TimestampStride : TimestampCount);
         m_vk.cmd_write_timestamp(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-            m_timestamp_pool, TimestampCount * m_current_frame);
+            m_timestamp_pool, first_query);
     }
     FrameRecordingContext callback_context{};
     callback_context.command_buffer = command;
@@ -2296,6 +2544,16 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     callback_context.copy_queue_family = m_copy_queue_family;
     callback_context.command_queue = FrameSubmissionGraph::Queue::Graphics;
     callback_context.cmd_pipeline_barrier = m_vk.cmd_pipeline_barrier;
+    if (m_timestamp_pool && gpu_pass_sample && pass_begin_probe != PassBeginProbeMode::Off)
+    {
+        m_cpu_timing.pass_begin_probe.mode = pass_begin_probe;
+        callback_context.pass_begin_probe = &m_cpu_timing.pass_begin_probe;
+    }
+    if (m_timestamp_pool && gpu_pass_sample)
+        for (uint32_t pass = 0; pass < callback_context.pass_timestamps.size(); ++pass)
+            callback_context.pass_timestamps[pass] = {
+                m_timestamp_pool, m_vk.cmd_write_timestamp, first_query + TimestampCount + 2 * pass};
+    finish_record_phase(m_cpu_timing.recording.setup_ms);
     if (prepass)
     {
         crash_stage("vulkan frame: record prepass");
@@ -2336,6 +2594,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
     }
     split_async_frame = record_async_compute || generated_frame_graph_groups;
+    callback_context.semaphore_handoff = split_async_frame;
     if (split_async_frame)
     {
         std::vector<FrameSubmissionGraph::Pass> deferred_groups{graphics_continuation_pass};
@@ -2413,9 +2672,10 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     const auto timestamp_boundary = [&](uint32_t index) {
         if (m_timestamp_pool)
             m_vk.cmd_write_timestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                m_timestamp_pool, TimestampCount * m_current_frame + index);
+                m_timestamp_pool, first_query + index);
     };
     timestamp_boundary(1);
+    finish_record_phase(m_cpu_timing.recording.prepass_ms);
     const VkImage scene_image = m_scene_images.empty() ? m_images[image_index] : m_scene_images[image_index];
     const bool independent_composite = !m_composite_images.empty();
     const VkImage composite_image = independent_composite ? m_composite_images[image_index] : m_images[image_index];
@@ -2423,44 +2683,65 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         ? ImageUse::TransferSource : ImageUse::Present;
     ImageStateTracker submitted_states = m_post_image_states;
     VkClearValue clear_values[3]{};
-    clear_values[0].color = clear;
+    clear_values[0].color = clear_target ? VkClearColorValue{{0.f, 0.f, 0.f, 1.f}} : clear;
     const uint32_t depth_clear_index = m_scene_samples == VK_SAMPLE_COUNT_1_BIT ? 1u : 2u;
     clear_values[depth_clear_index].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo render_info{};
     render_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    render_info.renderPass = m_render_pass;
-    render_info.framebuffer = m_framebuffers[image_index];
+    const bool can_skip_lighting_depth = lighting_overwrites_color_without_depth &&
+        interpass && m_lighting_color_pass;
+    const bool lighting_depth_control = callback_context.pass_begin_probe && can_skip_lighting_depth &&
+        pass_begin_probe == PassBeginProbeMode::LightingDepth;
+    const bool color_only_lighting = can_skip_lighting_depth && !lighting_depth_control;
+    const bool color_clear_control = color_only_lighting && m_lighting_color_clear_pass &&
+        (callback_context.probe_mode(PassBeginProbeMode::LightingColorClear) ||
+            callback_context.probe_mode(PassBeginProbeMode::LightingNoCombine) ||
+            callback_context.probe_mode(PassBeginProbeMode::LightingClearOnly));
+    const VkRenderPass scene_render_pass = color_only_lighting ? m_lighting_color_pass : m_render_pass;
+    m_cpu_timing.lighting_depth_io_skipped = color_only_lighting;
+    render_info.renderPass = color_clear_control ? m_lighting_color_clear_pass : scene_render_pass;
+    render_info.framebuffer = color_only_lighting ? m_lighting_color_framebuffers[image_index] : m_framebuffers[image_index];
     render_info.renderArea.extent = m_extent;
-    render_info.clearValueCount = m_depth_format != VK_FORMAT_UNDEFINED ?
-        (m_scene_samples == VK_SAMPLE_COUNT_1_BIT ? 2u : 3u) : 1u;
+    render_info.clearValueCount = color_only_lighting ? unsigned(color_clear_control) :
+        m_depth_format == VK_FORMAT_UNDEFINED ? 1u : m_scene_samples == VK_SAMPLE_COUNT_1_BIT ? 2u : 3u;
     render_info.pClearValues = clear_values;
+    bool scene_requires_generated_ownership_transfer = false;
     const auto record_scene_pass = [&](VkCommandBuffer recording_command, std::string& pass_error) {
+        if (!scene_requires_generated_ownership_transfer)
+            callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingInputs, 1, recording_command);
+        callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingScene, 0, recording_command);
+        callback_context.probe_pass_drain(FrameRecordingContext::SampledPass::LightingDrain, recording_command);
+        callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingLoad, 0, recording_command);
+        auto* probe = callback_context.pass_begin_probe;
+        const auto start = probe ? Clock::now() : Clock::time_point{};
         m_vk.cmd_begin_render_pass(recording_command, &render_info, VK_SUBPASS_CONTENTS_INLINE);
-        if (clear_target)
+        if (probe)
         {
-            VkClearAttachment attachment{};
-            attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            attachment.colorAttachment = 0;
-            attachment.clearValue.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            VkClearRect rect{};
-            rect.rect.extent = m_extent;
-            rect.layerCount = 1;
-            m_vk.cmd_clear_attachments(recording_command, 1, &attachment, 1, &rect);
+            probe->lighting_begin_cpu_ms = milliseconds(start);
+            probe->lighting_color_clear = !color_only_lighting || color_clear_control;
+            probe->lighting_depth_control = lighting_depth_control;
         }
+        callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingLoad, 1, recording_command);
         if (recorder)
         {
             crash_stage("vulkan frame: record scene");
-            const FrameRecordingContext frame = make_frame_recording_context(callback_context,
-                recording_command, m_render_pass, m_framebuffers[image_index], m_extent, 0, {},
+            FrameRecordingContext frame = make_frame_recording_context(callback_context,
+                recording_command, scene_render_pass, render_info.framebuffer, m_extent, 0, {},
                 FrameSubmissionGraph::Queue::Graphics);
+            frame.lighting_without_depth = color_only_lighting;
             recorder(frame, user_data);
         }
+        callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingStore, 0, recording_command);
+        const auto end_start = probe ? Clock::now() : Clock::time_point{};
         m_vk.cmd_end_render_pass(recording_command);
+        if (probe)
+            probe->lighting_end_cpu_ms = milliseconds(end_start);
+        callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingStore, 1, recording_command);
+        callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingScene, 1, recording_command);
         pass_error.clear();
         return true;
     };
     bool scene_pass_recorded = false;
-    bool scene_requires_generated_ownership_transfer = false;
     FrameImageGraph scene_graph(FrameSubmissionGraph::Queue::Graphics);
     FrameImageGraph::Resource scene_color{};
     FrameImageGraph::Resource multisampled_scene_color{};
@@ -2468,7 +2749,6 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     const VkImageSubresourceRange scene_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     ImageStateTracker scene_states = submitted_states;
     std::string scene_graph_error;
-    const ImageUse initial_scene_use = m_postprocess ? ImageUse::TransferSource : ImageUse::Present;
     const bool has_scene_depth = m_depth_format != VK_FORMAT_UNDEFINED;
     const bool borrowed_scene_depth = m_preserve_prepass_depth && m_scene_depth_attached;
     const VkImage scene_depth_image = has_scene_depth ?
@@ -2476,9 +2756,9 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             (m_depth_images.empty() ? VK_NULL_HANDLE : m_depth_images[image_index])) : VK_NULL_HANDLE;
     const VkImageSubresourceRange scene_depth_range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
     const ImageUse initial_scene_depth_use = borrowed_scene_depth ?
-        ImageUse::DepthStencilReadOnly : ImageUse::DepthStencilAttachment;
-    scene_pass_recorded = m_postprocess || scene_states.register_image(scene_image, scene_range,
-        initial_scene_use, scene_graph_error);
+        ImageUse::DepthStencilReadOnly : ImageUse::Undefined;
+    scene_pass_recorded = scene_states.has_image(scene_image) || scene_states.register_image(scene_image, scene_range,
+        ImageUse::Undefined, scene_graph_error);
     if (scene_pass_recorded && has_scene_depth)
     {
         scene_pass_recorded = scene_depth_image != VK_NULL_HANDLE;
@@ -2488,15 +2768,24 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         // The G-buffer render pass above is the external producer and ends with
         // the borrowed depth image in read-only layout on every acquired frame.
         if (scene_pass_recorded && borrowed_scene_depth)
-            scene_pass_recorded = scene_states.set_render_pass_final_state(scene_depth_image,
-                scene_depth_range, ImageUse::DepthStencilReadOnly, scene_graph_error);
+        {
+            if (color_only_lighting)
+            {
+                // The first depth consumer is the forward overlay. Keep the
+                // G-buffer's depth write as the source of its layout barrier.
+                scene_states.forget_image(scene_depth_image);
+                scene_pass_recorded = scene_states.register_image(scene_depth_image, scene_depth_range,
+                    ImageUse::DepthStencilProduced, scene_graph_error);
+            }
+            else
+                scene_pass_recorded = scene_states.set_render_pass_final_state(scene_depth_image,
+                    scene_depth_range, ImageUse::DepthStencilReadOnly, scene_graph_error);
+        }
     }
     if (scene_pass_recorded)
     {
-        scene_pass_recorded = scene_graph.import_image(scene_image, scene_range, scene_color,
-                scene_graph_error, FrameSubmissionGraph::Queue::Graphics, 0,
-                VK_SHARING_MODE_EXCLUSIVE, {}, initial_scene_use);
-        if (scene_pass_recorded && has_scene_depth)
+        scene_pass_recorded = scene_graph.import_image(scene_image, scene_range, scene_color, scene_graph_error);
+        if (scene_pass_recorded && has_scene_depth && !color_only_lighting)
             scene_pass_recorded = scene_graph.import_image(scene_depth_image, scene_depth_range,
                 scene_depth, scene_graph_error, FrameSubmissionGraph::Queue::Graphics, 0,
                 borrowed_scene_depth ? m_frame_image_sharing.mode : VK_SHARING_MODE_EXCLUSIVE,
@@ -2504,9 +2793,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 initial_scene_depth_use);
         if (scene_pass_recorded && !m_multisampled_scene_images.empty())
             scene_pass_recorded = scene_graph.import_image(m_multisampled_scene_images[image_index],
-                scene_range, multisampled_scene_color, scene_graph_error,
-                FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {},
-                ImageUse::ColorAttachment);
+                scene_range, multisampled_scene_color, scene_graph_error);
     }
     const auto scene_pass = scene_pass_recorded ? scene_graph.add_checked_command_pass(
         "scene color and depth", FrameSubmissionGraph::Queue::Graphics,
@@ -2519,8 +2806,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     if (scene_pass_recorded && !m_multisampled_scene_images.empty())
         scene_pass_recorded = scene_graph.write_render_pass(scene_pass, multisampled_scene_color,
             ImageUse::ColorAttachment, ImageUse::ColorAttachment,
-            rendered_multisampled_scene, scene_graph_error, ImageUse::ColorAttachment);
-    if (scene_pass_recorded && has_scene_depth)
+            rendered_multisampled_scene, scene_graph_error, ImageUse::Undefined);
+    if (scene_pass_recorded && has_scene_depth && !color_only_lighting)
         scene_pass_recorded = scene_graph.write_render_pass(scene_pass, scene_depth,
             ImageUse::DepthStencilAttachment, ImageUse::DepthStencilAttachment,
             rendered_scene_depth, scene_graph_error, initial_scene_depth_use);
@@ -2528,31 +2815,37 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         scene_pass_recorded = scene_graph.write_render_pass(scene_pass, scene_color,
             ImageUse::ColorAttachment,
             m_allow_readback ? ImageUse::TransferSource : ImageUse::Present,
-            rendered_scene, scene_graph_error);
+            rendered_scene, scene_graph_error, ImageUse::Undefined);
     const FrameSampledImageSink import_scene_input = [&](const FrameSampledImage& input,
         std::string& input_error) {
         const bool has_producer = input.producer_pass != FrameSubmissionGraph::InvalidPass;
+        // The copy queue may be available without recording a copy group.
+        // In that case the graphics producer and consumer share this command
+        // buffer. Keep the producer's image use for the inline barrier.
+        const auto producer_submission = split_async_frame ? input.producer_pass : FrameSubmissionGraph::InvalidPass;
         FrameSubmissionGraph::Queue producer_queue = FrameSubmissionGraph::Queue::Graphics;
         const ImageUse producer_use = has_producer ? input.producer_use : input.use;
         if (has_producer)
         {
-            if (input.producer_use == ImageUse::Undefined ||
+            if (input.producer_use == ImageUse::Undefined)
+            {
+                input_error = "Vulkan scene graph: sampled input has no producer image use";
+                return false;
+            }
+            scene_states.forget_image(input.image);
+        }
+        if (producer_submission != FrameSubmissionGraph::InvalidPass)
+        {
+            producer_queue = async_submissions.queue(producer_submission);
+            const uint32_t producer_family = async_submissions.queue_family(producer_submission);
+            if (producer_family == FrameSubmissionGraph::InvalidQueueFamily ||
                 graphics_continuation_pass == FrameSubmissionGraph::InvalidPass)
             {
-                input_error = "Vulkan scene graph: sampled input has incomplete producer metadata";
+                input_error = "Vulkan scene graph: sampled input has incomplete submission metadata";
                 return false;
             }
-            producer_queue = async_submissions.queue(input.producer_pass);
-            if (async_submissions.queue_family(input.producer_pass) ==
-                FrameSubmissionGraph::InvalidQueueFamily)
-            {
-                input_error = "Vulkan scene graph: sampled input producer has no queue family";
-                return false;
-            }
-            const uint32_t producer_family = async_submissions.queue_family(input.producer_pass);
             if (input.sharing.mode == VK_SHARING_MODE_EXCLUSIVE && producer_family != m_queue_family)
                 scene_requires_generated_ownership_transfer = true;
-            scene_states.forget_image(input.image);
         }
         if (!scene_states.has_image(input.image) &&
             !scene_states.register_image(input.image, input.range, producer_use, input_error))
@@ -2560,14 +2853,14 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         FrameImageGraph::Resource resource{};
         const bool imported = scene_graph.import_image(input.image, input.range, resource, input_error,
                 producer_queue, 0, input.sharing.mode,
-                input.sharing.queue_families, producer_use, input.producer_pass) &&
+                input.sharing.queue_families, producer_use, producer_submission) &&
             scene_graph.read(scene_pass, resource, input.use, input_error);
         return imported;
     };
     if (scene_pass_recorded && sampled_images)
         scene_pass_recorded = sampled_images(image_index, import_scene_input,
             sampled_images_data, scene_graph_error);
-    if (scene_pass_recorded && graphics_continuation_pass != FrameSubmissionGraph::InvalidPass)
+    if (scene_pass_recorded && split_async_frame)
     {
         const auto queue_family_for_queue = [this](FrameSubmissionGraph::Queue queue) {
             switch (queue)
@@ -2642,9 +2935,12 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
     }
     if (scene_pass_recorded && !scene_requires_generated_ownership_transfer)
+    {
+        callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingInputs, 0, command);
         scene_pass_recorded = scene_graph.execute(command, scene_states,
             {m_vk.cmd_pipeline_barrier}, scene_graph_error, m_graphics_queue_flags,
             callback_context.semaphore_handoff, FrameSubmissionGraph::Queue::Graphics);
+    }
     if (!scene_pass_recorded)
     {
         error = "Vulkan scene graph recording failed";
@@ -2653,6 +2949,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         return false;
     }
     timestamp_boundary(2);
+    finish_record_phase(m_cpu_timing.recording.lighting_ms);
     if (interpass || refraction_capture || final_capture)
     {
         crash_stage("vulkan frame: record overlay");
@@ -2673,7 +2970,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     overlay_error, FrameSubmissionGraph::Queue::Graphics, 0,
                     borrowed_scene_depth ? m_frame_image_sharing.mode : VK_SHARING_MODE_EXCLUSIVE,
                     borrowed_scene_depth ? m_frame_image_sharing.queue_families : std::vector<uint32_t>{},
-                    ImageUse::DepthStencilAttachment);
+                    color_only_lighting ? ImageUse::DepthStencilProduced : ImageUse::DepthStencilAttachment);
         if (overlay_graph_ready && !m_multisampled_scene_images.empty())
             overlay_graph_ready = overlay_graph.import_image(
                 m_multisampled_scene_images[image_index], scene_range, overlay_multisampled_scene,
@@ -2681,12 +2978,16 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 VK_SHARING_MODE_EXCLUSIVE, {}, ImageUse::ColorAttachment);
 
         const auto add_capture_pass = [&](const char* name, FrameInterpassRecorder capture,
-            void* capture_data) {
+            void* capture_data, bool sample_water) {
             const auto pass = overlay_graph.add_checked_command_pass(name,
                 FrameSubmissionGraph::Queue::Graphics,
-                [&, capture, capture_data](VkCommandBuffer recording_command, std::string& pass_error) {
-                    return capture(recording_command, scene_image, image_index, capture_data,
-                        pass_error);
+                [&, capture, capture_data, sample_water](VkCommandBuffer recording_command, std::string& pass_error) {
+                    if (sample_water)
+                        callback_context.mark_pass(FrameRecordingContext::SampledPass::WaterCapture, 0, recording_command);
+                    const bool captured = capture(recording_command, scene_image, image_index, capture_data, pass_error);
+                    if (sample_water)
+                        callback_context.mark_pass(FrameRecordingContext::SampledPass::WaterCapture, 1, recording_command);
+                    return captured;
                 });
             return overlay_graph_ready && overlay_graph.read(pass, overlay_scene,
                 ImageUse::TransferSource, overlay_error);
@@ -2703,6 +3004,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                             return false;
                     VkRenderPassBeginInfo overlay_info = render_info;
                     overlay_info.renderPass = m_overlay_pass;
+                    overlay_info.framebuffer = m_framebuffers[image_index];
                     m_vk.cmd_begin_render_pass(recording_command, &overlay_info,
                         VK_SUBPASS_CONTENTS_INLINE);
                     const FrameRecordingContext overlay_frame = make_frame_recording_context(
@@ -2737,7 +3039,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         };
 
         if (overlay_graph_ready && interpass)
-            overlay_graph_ready = add_capture_pass("water scene capture", interpass, interpass_data) &&
+            overlay_graph_ready = add_capture_pass("water scene capture", interpass, interpass_data, true) &&
                 add_overlay_pass("water scene overlay", nullptr, nullptr, overlay, overlay_data);
         if (overlay_graph_ready && refraction_capture)
             overlay_graph_ready = add_overlay_pass("refraction capture and overlay",
@@ -2745,7 +3047,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 refraction_overlay_data);
         if (overlay_graph_ready && final_capture)
             overlay_graph_ready = add_capture_pass("final scene capture", final_capture,
-                    final_capture_data) &&
+                    final_capture_data, false) &&
                 add_overlay_pass("final scene overlay", nullptr, nullptr,
                     final_overlay, final_overlay_data);
         if (overlay_graph_ready)
@@ -2762,6 +3064,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         scene_states = std::move(overlay_states);
     }
     timestamp_boundary(3);
+    finish_record_phase(m_cpu_timing.recording.forward_ms);
     submitted_states = std::move(scene_states);
     if (m_postprocess)
     {
@@ -2773,6 +3076,16 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
         const VkImage post_image = m_post_images[image_index];
         const VkImage bloom_image = m_bloom_images[image_index];
+        const bool fsr3_active = m_fsr3_recorder && m_fsr3_active(m_fsr3_data);
+        const bool temporal_active = m_temporal_recorder && m_temporal_active(m_temporal_data);
+        const bool direct_composite = m_direct_composite && !m_spatial_fxaa_recorder && composite_image != scene_image;
+        const bool fsr_reads_scene = fsr3_active && prefer_inline_spatial_compute();
+        const bool direct_scene_color = (fsr_reads_scene || m_spatial_fxaa_recorder || direct_composite) &&
+            m_scene_color_sampled && !m_scene_average_fallback && !temporal_active &&
+            (!fsr3_active || fsr_reads_scene);
+        m_cpu_timing.composite_reads_scene = direct_scene_color && direct_composite;
+        const VkImageView postprocess_view = direct_scene_color ? m_scene_views[image_index] :
+            m_post_base_views[image_index];
         const ImageStateDispatch state_dispatch{m_vk.cmd_pipeline_barrier};
         const auto mip_range = [](uint32_t mip) {
             return VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, 0, 1};
@@ -2786,21 +3099,25 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 FrameSubmissionGraph::Queue::Graphics, 0,
                 m_frame_image_sharing.mode, m_frame_image_sharing.queue_families);
         };
+        const ImageUse scene_source = direct_scene_color ? ImageUse::ColorAttachmentWriteTransferSource :
+            ImageUse::TransferSource;
+        if (direct_scene_color &&
+            !submitted_states.set_render_pass_final_state(scene_image, scene_range, scene_source, error))
+            return false;
         if (!graph.import_image(scene_image, scene_range, scene_color, error,
                 FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {},
-                ImageUse::TransferSource))
+                scene_source))
             return false;
         FrameImageGraph::Resource presentation_color = scene_color;
         if (composite_image != scene_image &&
-            !graph.import_image(composite_image, scene_range, presentation_color, error,
-                FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {},
-                independent_composite ? ImageUse::Undefined : ImageUse::Present))
+            !graph.import_image(composite_image, scene_range, presentation_color, error))
             return false;
         std::vector<FrameImageGraph::Resource> mips;
         std::vector<FrameImageGraph::Resource> bloom_mips;
-        mips.reserve(m_post_mip_levels);
+        const uint32_t source_mips = direct_scene_color ? 0u : m_scene_average_fallback ? m_post_mip_levels : 1u;
+        mips.reserve(source_mips);
         bloom_mips.reserve(m_bloom_mip_levels);
-        for (uint32_t mip = 0; mip < m_post_mip_levels; ++mip)
+        for (uint32_t mip = 0; mip < source_mips; ++mip)
         {
             FrameImageGraph::Resource resource;
             if (!import_compute_shared_image(post_image, mip_range(mip), resource))
@@ -2833,22 +3150,46 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             if (!import_compute_shared_image(m_exposure_image, range, exposure))
                 return false;
         }
-        const auto copy = graph.add_command_pass("postprocess scene copy", [&](VkCommandBuffer recording_command) {
-            VkImageCopy region{};
-            region.srcSubresource.aspectMask = region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            region.srcSubresource.layerCount = region.dstSubresource.layerCount = 1;
-            region.extent = {m_extent.width, m_extent.height, 1};
-            m_vk.cmd_copy_image(recording_command, scene_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                post_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        });
-        if (!graph.read(copy, scene_color, ImageUse::TransferSource, error) ||
-            !graph.write(copy, mips[0], ImageUse::TransferDestination, mips[0], error))
-            return false;
+        using SampledPass = FrameRecordingContext::SampledPass;
+        const auto record_compute_post_pass = [&](const FrameRecordingContext& context,
+            FrameSubmissionGraph::Queue queue, SampledPass pass, FrameCheckedRecorder recorder,
+            void* data, std::string& record_error) {
+            // The scene dependency orders compute after the graphics query
+            // reset. Use graphics-family valid bits only.
+            const bool compute_queue = queue == FrameSubmissionGraph::Queue::Compute;
+            const bool sample = gpu_pass_sample && (!compute_queue || m_compute_queue_family == m_queue_family);
+            if (sample)
+            {
+                compute_pass_samples[static_cast<size_t>(pass)] = compute_queue;
+                context.mark_pass(pass, 0);
+            }
+            const bool recorded = recorder(context, data, record_error);
+            if (sample) context.mark_pass(pass, 1);
+            return recorded;
+        };
+        // Temporal resolve can read the completed offscreen scene directly.
+        // Its resolved copy still supplies bloom, exposure and scene mips.
+        if (!direct_scene_color && (fsr3_active || !temporal_active || !m_scene_color_sampled))
+        {
+            const auto copy = graph.add_command_pass("postprocess scene copy", [&](VkCommandBuffer recording_command) {
+                callback_context.mark_pass(SampledPass::PostprocessCopy, 0, recording_command);
+                VkImageCopy region{};
+                region.srcSubresource.aspectMask = region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                region.srcSubresource.layerCount = region.dstSubresource.layerCount = 1;
+                region.extent = {m_extent.width, m_extent.height, 1};
+                m_vk.cmd_copy_image(recording_command, scene_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    post_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+                callback_context.mark_pass(SampledPass::PostprocessCopy, 1, recording_command);
+            });
+            if (!graph.read(copy, scene_color, ImageUse::TransferSource, error) ||
+                !graph.write(copy, mips[0], ImageUse::TransferDestination, mips[0], error))
+                return false;
+        }
         FrameImageGraph::Resource temporal_output{};
         bool temporal_output_valid = false;
         FrameImageGraph::Resource fsr3_output{};
         bool fsr3_output_valid = false;
-        if (m_fsr3_recorder && m_fsr3_active(m_fsr3_data))
+        if (fsr3_active)
         {
             FrameImageGraph::Resource output_image, motion = postprocess_motion;
             const VkImageSubresourceRange output_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -2860,18 +3201,22 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 FrameSubmissionGraph::Queue::Graphics;
             const auto upscale = graph.add_checked_command_pass("FSR3 temporal upscale", upscale_queue,
                 [&, upscale_queue](VkCommandBuffer recording_command, std::string& record_error) {
-                const FrameRecordingContext context = make_frame_recording_context(callback_context,
+                FrameRecordingContext context = make_frame_recording_context(callback_context,
                     recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, upscale_queue);
-                return m_fsr3_recorder(context, m_fsr3_data, record_error);
+                if (direct_scene_color)
+                    context.fsr_scene_color = scene_image;
+                return record_compute_post_pass(context, upscale_queue, SampledPass::Fsr3Upscale,
+                    m_fsr3_recorder, m_fsr3_data, record_error);
             });
-            if (!graph.read(upscale, mips[0], ImageUse::ComputeSampled, error) ||
+            const auto fsr_input = direct_scene_color ? scene_color : mips.front();
+            if (!graph.read(upscale, fsr_input, ImageUse::ComputeSampled, error) ||
                 !graph.read(upscale, motion, ImageUse::ComputeSampled, error) ||
                 !graph.read(upscale, sampled_depth, ImageUse::ComputeSampled, error) ||
                 !graph.write(upscale, output_image, ImageUse::StorageWrite, fsr3_output, error))
                 return false;
             fsr3_output_valid = true;
         }
-        if (m_temporal_recorder && m_temporal_active(m_temporal_data))
+        if (temporal_active)
         {
             const uint32_t output_slot = m_temporal_output_slot(m_temporal_data);
             if (output_slot > 1)
@@ -2891,9 +3236,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 [&, resolve_queue](VkCommandBuffer recording_command, std::string& record_error) {
                 const FrameRecordingContext context = make_frame_recording_context(callback_context,
                     recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, resolve_queue);
-                return m_temporal_recorder(context, m_temporal_data, record_error);
+                return record_compute_post_pass(context, resolve_queue, SampledPass::TemporalUpscale,
+                    m_temporal_recorder, m_temporal_data, record_error);
             });
-            if (!graph.read(resolve, mips[0], ImageUse::ComputeSampled, error) ||
+            const auto input = m_scene_color_sampled ? scene_color : mips[0];
+            if (!graph.read(resolve, input, ImageUse::ComputeSampled, error) ||
                 !graph.read(resolve, motion, ImageUse::ComputeSampled, error) ||
                 !graph.read(resolve, sampled_depth, ImageUse::ComputeSampled, error) ||
                 !graph.read(resolve, previous, ImageUse::ComputeSampled, error) ||
@@ -2916,7 +3263,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             temporal_output_valid = m_temporal_extent.width != m_extent.width || m_temporal_extent.height != m_extent.height;
         }
         uint32_t width = m_extent.width, height = m_extent.height;
-        for (uint32_t mip = 1; mip < m_post_mip_levels; ++mip)
+        for (uint32_t mip = 1; mip < source_mips; ++mip)
         {
             const uint32_t next_width = std::max(1u, width / 2), next_height = std::max(1u, height / 2);
             const auto blit_pass = graph.add_command_pass("postprocess mip blit",
@@ -2937,17 +3284,23 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             width = next_width;
             height = next_height;
         }
-        if (m_exposure_recorder)
+        const auto postprocess_input = direct_scene_color ? scene_color : mips.front();
+        if (m_frame_exposure && m_exposure_recorder)
         {
-            const auto adapt_queue = record_async_compute ? FrameSubmissionGraph::Queue::Compute :
+            // Exposure depends on scene color and the compositor depends on
+            // exposure. Keep both in the graphics submission on the mobile spatial path.
+            const bool async_exposure = record_async_compute && !prefer_inline_spatial_compute();
+            const auto adapt_queue = async_exposure ? FrameSubmissionGraph::Queue::Compute :
                 FrameSubmissionGraph::Queue::Graphics;
             const auto adapt = graph.add_checked_command_pass("temporal exposure", adapt_queue,
                 [&, adapt_queue](VkCommandBuffer recording_command, std::string& record_error) {
-                const FrameRecordingContext context = make_frame_recording_context(callback_context,
+                FrameRecordingContext context = make_frame_recording_context(callback_context,
                     recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, adapt_queue);
-                return m_exposure_recorder(context, m_exposure_data, record_error);
+                context.postprocess_input = postprocess_view;
+                return record_compute_post_pass(context, adapt_queue, SampledPass::Exposure,
+                    m_exposure_recorder, m_exposure_data, record_error);
             });
-            if (!graph.read(adapt, mips[0], ImageUse::ComputeSampled, error))
+            if (!graph.read(adapt, postprocess_input, ImageUse::ComputeSampled, error))
                 return false;
             if (m_exposure_history_valid(m_exposure_data))
             {
@@ -2957,105 +3310,170 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             else if (!graph.write(adapt, exposure, ImageUse::StorageWrite, exposure, error))
                 return false;
         }
-        const auto bright_pass = graph.add_command_pass("bloom bright pass",
-            [&](VkCommandBuffer recording_command) {
-            VkClearValue clear{};
-            VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-            info.renderPass = m_bloom_pass;
-            info.framebuffer = m_bloom_framebuffers[image_index];
-            info.renderArea.extent = m_bloom_extent;
-            info.clearValueCount = 1;
-            info.pClearValues = &clear;
-            m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
-            const FrameRecordingContext context = make_frame_recording_context(callback_context,
-                recording_command, m_bloom_pass, m_bloom_framebuffers[image_index], m_bloom_extent,
-                0, {}, FrameSubmissionGraph::Queue::Graphics);
-            compositor(context, compositor_data);
-            m_vk.cmd_end_render_pass(recording_command);
-        });
-        if (!graph.read(bright_pass, mips[0], ImageUse::Sampled, error) ||
-            !graph.write(bright_pass, bloom_mips[0], ImageUse::ColorAttachment,
-                bloom_mips[0], error))
-            return false;
-        width = m_bloom_extent.width;
-        height = m_bloom_extent.height;
-        for (uint32_t mip = 1; mip < m_bloom_mip_levels; ++mip)
+        if (m_frame_bloom)
         {
-            const uint32_t next_width = std::max(1u, width / 2), next_height = std::max(1u, height / 2);
-            const auto blit_pass = graph.add_command_pass("bloom mip blit",
-                [&, mip, width, height, next_width, next_height](VkCommandBuffer recording_command) {
-                VkImageBlit blit{};
-                blit.srcSubresource.aspectMask = blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-                blit.srcSubresource.mipLevel = mip - 1;
-                blit.dstSubresource.mipLevel = mip;
-                blit.srcSubresource.layerCount = blit.dstSubresource.layerCount = 1;
-                blit.srcOffsets[1] = {int32_t(width), int32_t(height), 1};
-                blit.dstOffsets[1] = {int32_t(next_width), int32_t(next_height), 1};
-                m_vk.cmd_blit_image(recording_command, bloom_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    bloom_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-            });
-            if (!graph.read(blit_pass, bloom_mips[mip - 1], ImageUse::TransferSource, error) ||
-                !graph.write(blit_pass, bloom_mips[mip], ImageUse::TransferDestination,
-                    bloom_mips[mip], error))
-                return false;
-            width = next_width;
-            height = next_height;
-        }
-        for (uint32_t level = m_bloom_mip_levels; level > 1; --level)
-        {
-            const uint32_t target_mip = level - 2;
-            const VkExtent2D target_extent{
-                std::max(1u, m_bloom_extent.width >> target_mip),
-                std::max(1u, m_bloom_extent.height >> target_mip)};
-            const auto upsample_pass = graph.add_command_pass("bloom upsample",
-                [&, target_mip, target_extent](VkCommandBuffer recording_command) {
+            const auto bright_pass = graph.add_command_pass("bloom bright pass",
+                [&](VkCommandBuffer recording_command) {
+                callback_context.mark_pass(SampledPass::Bloom, 0, recording_command);
+                VkClearValue clear{};
                 VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-                info.renderPass = m_bloom_upsample_pass;
-                info.framebuffer = m_bloom_upsample_framebuffers[image_index][target_mip];
-                info.renderArea.extent = target_extent;
+                info.renderPass = m_bloom_pass;
+                info.framebuffer = m_bloom_framebuffers[image_index];
+                info.renderArea.extent = m_bloom_extent;
+                info.clearValueCount = 1;
+                info.pClearValues = &clear;
                 m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
-                const FrameRecordingContext context = make_frame_recording_context(callback_context,
-                    recording_command, m_bloom_upsample_pass, info.framebuffer, target_extent,
-                    target_mip, {}, FrameSubmissionGraph::Queue::Graphics);
+                FrameRecordingContext context = make_frame_recording_context(callback_context,
+                    recording_command, m_bloom_pass, m_bloom_framebuffers[image_index], m_bloom_extent,
+                    0, {}, FrameSubmissionGraph::Queue::Graphics);
+                context.postprocess_input = postprocess_view;
                 compositor(context, compositor_data);
                 m_vk.cmd_end_render_pass(recording_command);
+                if (m_bloom_mip_levels == 1)
+                    callback_context.mark_pass(SampledPass::Bloom, 1, recording_command);
             });
-            if (!graph.read(upsample_pass, bloom_mips[target_mip + 1], ImageUse::Sampled, error) ||
-                !graph.read_write(upsample_pass, bloom_mips[target_mip], bloom_mips[target_mip],
-                    error, ImageUse::ColorAttachment))
+            if (!graph.read(bright_pass, postprocess_input, ImageUse::Sampled, error) ||
+                !graph.write(bright_pass, bloom_mips[0], ImageUse::ColorAttachment,
+                    bloom_mips[0], error))
+                return false;
+            width = m_bloom_extent.width;
+            height = m_bloom_extent.height;
+            for (uint32_t mip = 1; mip < m_bloom_mip_levels; ++mip)
+            {
+                const uint32_t next_width = std::max(1u, width / 2), next_height = std::max(1u, height / 2);
+                const auto blit_pass = graph.add_command_pass("bloom mip blit",
+                    [&, mip, width, height, next_width, next_height](VkCommandBuffer recording_command) {
+                    VkImageBlit blit{};
+                    blit.srcSubresource.aspectMask = blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                    blit.srcSubresource.mipLevel = mip - 1;
+                    blit.dstSubresource.mipLevel = mip;
+                    blit.srcSubresource.layerCount = blit.dstSubresource.layerCount = 1;
+                    blit.srcOffsets[1] = {int32_t(width), int32_t(height), 1};
+                    blit.dstOffsets[1] = {int32_t(next_width), int32_t(next_height), 1};
+                    m_vk.cmd_blit_image(recording_command, bloom_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        bloom_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+                });
+                if (!graph.read(blit_pass, bloom_mips[mip - 1], ImageUse::TransferSource, error) ||
+                    !graph.write(blit_pass, bloom_mips[mip], ImageUse::TransferDestination,
+                        bloom_mips[mip], error))
+                    return false;
+                width = next_width;
+                height = next_height;
+            }
+            for (uint32_t level = m_bloom_mip_levels; level > 1; --level)
+            {
+                const uint32_t target_mip = level - 2;
+                const VkExtent2D target_extent{
+                    std::max(1u, m_bloom_extent.width >> target_mip),
+                    std::max(1u, m_bloom_extent.height >> target_mip)};
+                const auto upsample_pass = graph.add_command_pass("bloom upsample",
+                    [&, target_mip, target_extent](VkCommandBuffer recording_command) {
+                    VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+                    info.renderPass = m_bloom_upsample_pass;
+                    info.framebuffer = m_bloom_upsample_framebuffers[image_index][target_mip];
+                    info.renderArea.extent = target_extent;
+                    m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
+                    const FrameRecordingContext context = make_frame_recording_context(callback_context,
+                        recording_command, m_bloom_upsample_pass, info.framebuffer, target_extent,
+                        target_mip, {}, FrameSubmissionGraph::Queue::Graphics);
+                    compositor(context, compositor_data);
+                    m_vk.cmd_end_render_pass(recording_command);
+                    if (!target_mip)
+                        callback_context.mark_pass(SampledPass::Bloom, 1, recording_command);
+                });
+                if (!graph.read(upsample_pass, bloom_mips[target_mip + 1], ImageUse::Sampled, error) ||
+                    !graph.read_write(upsample_pass, bloom_mips[target_mip], bloom_mips[target_mip],
+                        error, ImageUse::ColorAttachment))
+                    return false;
+            }
+        }
+        FrameImageGraph::Resource fxaa_color{};
+        if (m_spatial_fxaa_recorder)
+        {
+            const auto& target = m_spatial_fxaa_targets[image_index];
+            if (!graph.import_image(target.image, scene_range, fxaa_color, error))
+                return false;
+            const auto fxaa = graph.add_command_pass("scene-resolution FXAA",
+                [&, framebuffer = target.framebuffer](VkCommandBuffer recording_command) {
+                callback_context.mark_pass(SampledPass::SpatialFxaa, 0, recording_command);
+                VkClearValue clear{};
+                VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+                info.renderPass = m_bloom_pass;
+                info.framebuffer = framebuffer;
+                info.renderArea.extent = m_extent;
+                info.clearValueCount = 1;
+                info.pClearValues = &clear;
+                m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
+                auto context = make_frame_recording_context(callback_context, recording_command,
+                    m_bloom_pass, framebuffer, m_extent, 0, {}, FrameSubmissionGraph::Queue::Graphics);
+                context.postprocess_input = postprocess_view;
+                m_spatial_fxaa_recorder(context, m_spatial_fxaa_data);
+                m_vk.cmd_end_render_pass(recording_command);
+                callback_context.mark_pass(SampledPass::SpatialFxaa, 1, recording_command);
+            });
+            if (!graph.read(fxaa, postprocess_input, ImageUse::Sampled, error) ||
+                (!m_post_depth_images.empty() && !graph.read(fxaa, sampled_depth, ImageUse::Sampled, error)) ||
+                !graph.write(fxaa, fxaa_color, ImageUse::ColorAttachment, fxaa_color, error))
+                return false;
+            for (const auto mip : bloom_mips)
+                if (!graph.read(fxaa, mip, ImageUse::Sampled, error))
+                    return false;
+            if (m_exposure_recorder && !graph.read(fxaa, exposure, ImageUse::VertexSampled, error))
                 return false;
         }
         const auto composite_pass = graph.add_command_pass("postprocess composite",
             [&](VkCommandBuffer recording_command) {
+            callback_context.mark_pass(SampledPass::Composite, 0, recording_command);
             VkRenderPassBeginInfo composite{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
             composite.renderPass = m_composite_pass;
             composite.framebuffer = m_composite_framebuffers[image_index];
             composite.renderArea.extent = m_presentation_extent;
             m_vk.cmd_begin_render_pass(recording_command, &composite, VK_SUBPASS_CONTENTS_INLINE);
-            const FrameRecordingContext context = make_frame_recording_context(callback_context,
+            FrameRecordingContext context = make_frame_recording_context(callback_context,
                 recording_command, m_composite_pass, m_composite_framebuffers[image_index],
                 m_presentation_extent, 0, {}, FrameSubmissionGraph::Queue::Graphics);
+            context.postprocess_input = m_cpu_timing.composite_reads_scene ? postprocess_view : m_post_views[image_index];
             compositor(context, compositor_data);
+            if (combined_presentation_ui)
+                presentation_overlay(context, presentation_overlay_data);
             m_vk.cmd_end_render_pass(recording_command);
+            callback_context.mark_pass(SampledPass::Composite, 1, recording_command);
         });
         for (const auto mip : mips)
             if (!graph.read(composite_pass, mip, ImageUse::Sampled, error))
                 return false;
-        for (const auto mip : bloom_mips)
-            if (!graph.read(composite_pass, mip, ImageUse::Sampled, error))
+        if (m_spatial_fxaa_recorder && !graph.read(composite_pass, fxaa_color, ImageUse::Sampled, error))
+            return false;
+        if (m_cpu_timing.composite_reads_scene && !graph.read(composite_pass, scene_color, ImageUse::Sampled, error))
+            return false;
+        if (!direct_scene_color && source_mips < m_post_mip_levels)
+        {
+            // The compositor's descriptor still covers the full mip range.
+            // Put the unused tail in the sampled layout without filling it.
+            FrameImageGraph::Resource unused_mips{};
+            const VkImageSubresourceRange tail{
+                VK_IMAGE_ASPECT_COLOR_BIT, source_mips, m_post_mip_levels - source_mips, 0, 1};
+            if (!import_compute_shared_image(post_image, tail, unused_mips) ||
+                !graph.read(composite_pass, unused_mips, ImageUse::Sampled, error))
                 return false;
+        }
+        if (!m_spatial_fxaa_grades_scene)
+            for (const auto mip : bloom_mips)
+                if (!graph.read(composite_pass, mip, ImageUse::Sampled, error))
+                    return false;
         FrameImageGraph::Resource composited_color{};
         if (!graph.write_render_pass(composite_pass, presentation_color,
                 ImageUse::ColorAttachment,
                 composite_final_use,
                 composited_color, error,
-                composite_image == scene_image ? ImageUse::TransferSource : ImageUse::ColorAttachment))
+                composite_image == scene_image ? ImageUse::TransferSource : ImageUse::Undefined))
             return false;
         if (temporal_output_valid && !graph.read(composite_pass, temporal_output, ImageUse::Sampled, error))
             return false;
         if (fsr3_output_valid && !graph.read(composite_pass, fsr3_output, ImageUse::Sampled, error))
             return false;
-        if (m_exposure_recorder && !graph.read(composite_pass, exposure, ImageUse::Sampled, error))
+        if (!m_spatial_fxaa_grades_scene && m_exposure_recorder &&
+            !graph.read(composite_pass, exposure, ImageUse::VertexSampled, error))
             return false;
         if (!m_post_depth_images.empty() &&
             !graph.read(composite_pass, sampled_depth, ImageUse::Sampled, error))
@@ -3109,7 +3527,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     graphics_continuation_pass, error))
             {
                 if (error.empty())
-                    error = "Vulkan postprocess graph has no initial graphics group";
+                    error = "Vulkan postprocess graph has no initial submission group";
                 return false;
             }
             for (const FrameImageGraph::QueueGroup& group : postprocess_groups)
@@ -3220,79 +3638,84 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
     }
     timestamp_boundary(4);
+    finish_record_phase(m_cpu_timing.recording.postprocess_ms);
     if (presentation_overlay)
     {
-        // The scene has already been scaled and postprocessed. When frame
-        // generation is active, render 2D UI into a transparent native-size
-        // layer so FidelityFX can composite it after interpolation.
-        const VkFramebuffer overlay_framebuffer = separate_frame_generation_ui
-            ? m_frame_generation_ui_framebuffers[image_index] : m_composite_framebuffers[image_index];
-        const VkImage overlay_image = separate_frame_generation_ui
-            ? m_frame_generation_ui_images[image_index] : composite_image;
-        const VkImageSubresourceRange overlay_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        ImageStateTracker overlay_states = submitted_states;
-        if (separate_frame_generation_ui &&
-            !overlay_states.register_image(overlay_image, overlay_range, ImageUse::Undefined, error))
-            return false;
-        FrameImageGraph overlay_graph(FrameSubmissionGraph::Queue::Graphics);
-        FrameImageGraph::Resource overlay_color{};
-        const ImageUse overlay_initial_use = separate_frame_generation_ui ? ImageUse::Undefined : composite_final_use;
-        if (!overlay_graph.import_image(overlay_image, overlay_range, overlay_color, error,
-                FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {},
-                overlay_initial_use))
-            return false;
-        FrameImageGraph::Resource overlay_input = overlay_color;
-        if (separate_frame_generation_ui)
+        if (!combined_presentation_ui)
         {
-            const auto clear_ui = overlay_graph.add_command_pass("frame-generation UI clear",
-                [&](VkCommandBuffer recording_command) {
-                VkClearValue transparent{};
-                transparent.color = {{0.f, 0.f, 0.f, 0.f}};
-                VkRenderPassBeginInfo clear_info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-                clear_info.renderPass = m_ui_clear_pass;
-                clear_info.framebuffer = overlay_framebuffer;
-                clear_info.renderArea.extent = m_presentation_extent;
-                clear_info.clearValueCount = 1;
-                clear_info.pClearValues = &transparent;
-                m_vk.cmd_begin_render_pass(recording_command, &clear_info, VK_SUBPASS_CONTENTS_INLINE);
-                m_vk.cmd_end_render_pass(recording_command);
-            });
-            if (!overlay_graph.write_render_pass(clear_ui, overlay_color,
-                    ImageUse::ColorAttachment, ImageUse::TransferSource,
-                    overlay_input, error))
+            // The scene has already been scaled and postprocessed. When frame
+            // generation is active, render 2D UI into a transparent native-size
+            // layer so FidelityFX can composite it after interpolation.
+            const VkFramebuffer overlay_framebuffer = separate_frame_generation_ui
+                ? m_frame_generation_ui_framebuffers[image_index] : m_composite_framebuffers[image_index];
+            const VkImage overlay_image = separate_frame_generation_ui
+                ? m_frame_generation_ui_images[image_index] : composite_image;
+            const VkImageSubresourceRange overlay_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            ImageStateTracker overlay_states = submitted_states;
+            if (separate_frame_generation_ui &&
+                !overlay_states.register_image(overlay_image, overlay_range, ImageUse::Undefined, error))
                 return false;
+            FrameImageGraph overlay_graph(FrameSubmissionGraph::Queue::Graphics);
+            FrameImageGraph::Resource overlay_color{};
+            const ImageUse overlay_initial_use = separate_frame_generation_ui ? ImageUse::Undefined : composite_final_use;
+            if (!overlay_graph.import_image(overlay_image, overlay_range, overlay_color, error,
+                    FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {},
+                    overlay_initial_use))
+                return false;
+            FrameImageGraph::Resource overlay_input = overlay_color;
+            if (separate_frame_generation_ui)
+            {
+                const auto clear_ui = overlay_graph.add_command_pass("frame-generation UI clear",
+                    [&](VkCommandBuffer recording_command) {
+                    VkClearValue transparent{};
+                    transparent.color = {{0.f, 0.f, 0.f, 0.f}};
+                    VkRenderPassBeginInfo clear_info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+                    clear_info.renderPass = m_ui_clear_pass;
+                    clear_info.framebuffer = overlay_framebuffer;
+                    clear_info.renderArea.extent = m_presentation_extent;
+                    clear_info.clearValueCount = 1;
+                    clear_info.pClearValues = &transparent;
+                    m_vk.cmd_begin_render_pass(recording_command, &clear_info, VK_SUBPASS_CONTENTS_INLINE);
+                    m_vk.cmd_end_render_pass(recording_command);
+                });
+                if (!overlay_graph.write_render_pass(clear_ui, overlay_color,
+                        ImageUse::ColorAttachment, ImageUse::TransferSource,
+                        overlay_input, error))
+                    return false;
+            }
+            const auto overlay_pass = overlay_graph.add_checked_command_pass("presentation UI overlay",
+                FrameSubmissionGraph::Queue::Graphics,
+                [&](VkCommandBuffer recording_command, std::string& pass_error) {
+                VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+                info.renderPass = m_presentation_pass;
+                info.framebuffer = overlay_framebuffer;
+                info.renderArea.extent = m_presentation_extent;
+                m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
+                const FrameRecordingContext output = make_frame_recording_context(callback_context,
+                    recording_command, m_presentation_pass, overlay_framebuffer, m_presentation_extent,
+                    0, {}, FrameSubmissionGraph::Queue::Graphics);
+                presentation_overlay(output, presentation_overlay_data);
+                m_vk.cmd_end_render_pass(recording_command);
+                pass_error.clear();
+                return true;
+            });
+            FrameImageGraph::Resource overlay_output{};
+            if (!overlay_graph.write_render_pass(overlay_pass, overlay_input,
+                    ImageUse::ColorAttachment,
+                    composite_final_use,
+                    overlay_output, error, ImageUse::TransferSource) ||
+                !overlay_graph.execute(command, overlay_states, {m_vk.cmd_pipeline_barrier}, error,
+                    m_graphics_queue_flags, record_async_compute,
+                    FrameSubmissionGraph::Queue::Graphics))
+            {
+                if (error.empty())
+                    error = "Vulkan presentation UI graph recording failed";
+                return false;
+            }
+            if (!separate_frame_generation_ui)
+                submitted_states = std::move(overlay_states);
         }
-        const auto overlay_pass = overlay_graph.add_checked_command_pass("presentation UI overlay",
-            FrameSubmissionGraph::Queue::Graphics,
-            [&](VkCommandBuffer recording_command, std::string& pass_error) {
-            VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-            info.renderPass = m_presentation_pass;
-            info.framebuffer = overlay_framebuffer;
-            info.renderArea.extent = m_presentation_extent;
-            m_vk.cmd_begin_render_pass(recording_command, &info, VK_SUBPASS_CONTENTS_INLINE);
-            const FrameRecordingContext output = make_frame_recording_context(callback_context,
-                recording_command, m_presentation_pass, overlay_framebuffer, m_presentation_extent,
-                0, {}, FrameSubmissionGraph::Queue::Graphics);
-            presentation_overlay(output, presentation_overlay_data);
-            m_vk.cmd_end_render_pass(recording_command);
-            pass_error.clear();
-            return true;
-        });
-        FrameImageGraph::Resource overlay_output{};
-        if (!overlay_graph.write_render_pass(overlay_pass, overlay_input,
-                ImageUse::ColorAttachment,
-                composite_final_use,
-                overlay_output, error, ImageUse::TransferSource) ||
-            !overlay_graph.execute(command, overlay_states, {m_vk.cmd_pipeline_barrier}, error,
-                m_graphics_queue_flags, record_async_compute,
-                FrameSubmissionGraph::Queue::Graphics))
-        {
-            if (error.empty())
-                error = "Vulkan presentation UI graph recording failed";
-            return false;
-        }
-        if (!separate_frame_generation_ui)
-            submitted_states = std::move(overlay_states);
+        // Both UI routes have finished composing the base image before an effect snapshots it.
         if (presentation_capture || display_capture ||
             (m_frame_interpolation_swapchain && m_frame_generation_ui_register))
         {
@@ -3442,7 +3865,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             m_vk.cmd_end_render_pass(cb);
         });
         if (!output_graph.read(output, linear, ImageUse::Sampled, error) ||
-            !output_graph.write_render_pass(output, swapchain, ImageUse::ColorAttachment, ImageUse::Present, encoded, error) ||
+            !output_graph.write_render_pass(output, swapchain, ImageUse::ColorAttachment, ImageUse::Present,
+                encoded, error, ImageUse::Undefined) ||
             !output_graph.execute(command, submitted_states, {m_vk.cmd_pipeline_barrier}, error,
                 m_graphics_queue_flags, record_async_compute, FrameSubmissionGraph::Queue::Graphics))
             return false;
@@ -3524,8 +3948,9 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     }
     if (m_timestamp_pool)
         m_vk.cmd_write_timestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-            m_timestamp_pool, TimestampCount * m_current_frame + TimestampCount - 1);
+            m_timestamp_pool, first_query + TimestampCount - 1);
     crash_stage("vulkan frame: end command buffer");
+    finish_record_phase(m_cpu_timing.recording.display_ms);
     if (m_nvrhi_device)
     {
         try
@@ -3549,8 +3974,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             return false;
         }
     }
-    m_cpu_timing.record_ms = milliseconds(record_begin);
-    const VkResult reset_fence = m_vk.reset_fences(m_device, 1, &frame_fence);
+    const auto record_end = Clock::now();
+    m_cpu_timing.record_ms = std::chrono::duration<double, std::milli>(record_end - record_begin).count();
+    if (time_recording_phases)
+        m_cpu_timing.recording.close_ms =
+            std::chrono::duration<double, std::milli>(record_end - record_phase_begin).count();
+    const VkResult reset_fence = uses_completion_timeline() ? VK_SUCCESS :
+        m_vk.reset_fences(m_device, 1, &frame_fence);
     if (reset_fence != VK_SUCCESS)
     {
         m_device_lost = reset_fence == VK_ERROR_DEVICE_LOST;
@@ -3612,11 +4042,14 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             return false;
         }
 
-        // NVRHI submits on this same graphics queue. An empty Vulkan submit
-        // ordered after it attaches the frame fence to the NVRHI workload.
-        VkSubmitInfo fence_submit{};
-        fence_submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        submit_result = m_vk.queue_submit(m_queue, 1, &fence_submit, frame_fence);
+        if (uses_completion_timeline())
+            m_frame_completion_values[m_current_frame] = m_last_graphics_submission;
+        else
+        {
+            // Attach the fence after NVRHI's work when there is no host timeline wait.
+            VkSubmitInfo fence_submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            submit_result = m_vk.queue_submit(m_queue, 1, &fence_submit, frame_fence);
+        }
     }
     else
     {
@@ -3645,11 +4078,16 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         m_post_image_states = std::move(submitted_states);
     if (m_postprocess)
         m_frame_image_pool.tick();
-    m_image_fences[image_index] = frame_fence;
+    m_image_completion_slots[image_index] = m_current_frame;
     m_completion_images[m_current_frame] = image_index;
     m_completion_pending[m_current_frame] = m_frame_completed != nullptr || m_observer_completed != nullptr;
     if (m_frame_submitted) m_frame_submitted(m_current_frame, image_index, m_frame_observer_data);
-    if (m_timestamp_pool) m_timestamp_submitted[m_current_frame] = true;
+    if (m_timestamp_pool)
+    {
+        m_timestamp_submitted[m_current_frame] = true;
+        m_gpu_pass_sample_submitted[m_current_frame] = gpu_pass_sample;
+        m_gpu_compute_pass_submitted[m_current_frame] = compute_pass_samples;
+    }
 
     VkPresentInfoKHR present{};
     present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -3722,6 +4160,8 @@ void FrameContext::destroy()
     m_native_vk = {};
     m_swapchain_context = {};
     m_swapchain_create = nullptr;
+    m_scene_extent_resolver = nullptr;
+    m_vsync_preference = nullptr;
     m_swapchain_destroyed = nullptr;
     m_swapchain_data = nullptr;
     m_frame_generation_ui_active = nullptr;
@@ -3735,7 +4175,13 @@ void FrameContext::destroy()
     m_timestamp_period_ns = 0.f;
     m_timestamp_valid_bits = 0;
     m_timestamp_submitted = {};
+    m_gpu_pass_sample_submitted = {};
+    m_gpu_compute_pass_submitted = {};
+    m_sample_gpu_passes_frame.reset();
+    m_sample_pass_begin_probe = PassBeginProbeMode::Off;
+    m_last_gpu_pass_timings = {};
     m_last_gpu_timing.reset();
+    m_sampled_gpu_timing_frame.reset();
     m_last_gpu_ms.reset();
     m_extent = {};
     m_presentation_extent = {};
@@ -3754,6 +4200,10 @@ void FrameContext::destroy()
     m_allow_readback = false;
     m_preserve_prepass_depth = false;
     m_postprocess = false;
+    m_scene_average_fallback = true;
+    m_frame_exposure = true;
+    m_frame_bloom = true;
+    m_scene_color_sampled = false;
     m_submission_failed = false;
     m_scene_depth_attached = false;
     m_scene_depth_images.clear();
@@ -3767,6 +4217,7 @@ void FrameContext::destroy()
     m_depth_memories.clear();
     m_depth_views.clear();
     m_framebuffers.clear();
+    m_lighting_color_framebuffers.clear();
     m_post_images.clear();
     m_post_depth_images.clear();
     m_post_motion_images.clear();
@@ -3801,6 +4252,8 @@ void FrameContext::destroy()
     m_render_finished.clear();
     m_image_available = {};
     m_frame_fences = {};
+    m_completion_timeline = VK_NULL_HANDLE;
+    m_frame_completion_values = {};
     m_completion_pending = {};
     m_completion_images = {};
     m_frame_completed = nullptr;
@@ -3808,7 +4261,7 @@ void FrameContext::destroy()
     m_frame_submitted = nullptr;
     m_observer_completed = nullptr;
     m_frame_observer_data = nullptr;
-    m_image_fences.clear();
+    m_image_completion_slots.clear();
     m_current_frame = 0;
     m_surface_lost = false;
 }
@@ -3832,6 +4285,8 @@ void FrameContext::destroy_swapchain_resources()
     m_completion_images = {};
     for (VkFramebuffer framebuffer : m_framebuffers)
         if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
+    for (VkFramebuffer framebuffer : m_lighting_color_framebuffers)
+        if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
     for (VkFramebuffer framebuffer : m_composite_framebuffers)
         if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
     for (VkFramebuffer framebuffer : m_display_output_framebuffers)
@@ -3845,6 +4300,7 @@ void FrameContext::destroy_swapchain_resources()
         if (image) m_frame_image_pool.release(image);
     for (VkFramebuffer framebuffer : m_frame_generation_ui_framebuffers)
         if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
+    destroy_spatial_fxaa_targets();
     for (VkFramebuffer framebuffer : m_bloom_framebuffers)
         if (framebuffer) m_vk.destroy_framebuffer(m_device, framebuffer, nullptr);
     for (const auto& image_framebuffers : m_bloom_upsample_framebuffers)
@@ -3882,7 +4338,10 @@ void FrameContext::destroy_swapchain_resources()
     if (m_composite_pass) m_vk.destroy_render_pass(m_device, m_composite_pass, nullptr);
     if (m_presentation_pass) m_vk.destroy_render_pass(m_device, m_presentation_pass, nullptr);
     if (m_ui_clear_pass) m_vk.destroy_render_pass(m_device, m_ui_clear_pass, nullptr);
+    if (m_distortion_pass) m_vk.destroy_render_pass(m_device, m_distortion_pass, nullptr);
     if (m_overlay_pass) m_vk.destroy_render_pass(m_device, m_overlay_pass, nullptr);
+    if (m_lighting_color_clear_pass) m_vk.destroy_render_pass(m_device, m_lighting_color_clear_pass, nullptr);
+    if (m_lighting_color_pass) m_vk.destroy_render_pass(m_device, m_lighting_color_pass, nullptr);
     for (VkImageView view : m_image_views)
         if (view) m_vk.destroy_image_view(m_device, view, nullptr);
     for (VkImageView view : m_depth_views)
@@ -3908,6 +4367,9 @@ void FrameContext::destroy_swapchain_resources()
     m_vk = m_native_vk;
     m_render_pass = VK_NULL_HANDLE;
     m_overlay_pass = VK_NULL_HANDLE;
+    m_lighting_color_pass = VK_NULL_HANDLE;
+    m_lighting_color_clear_pass = VK_NULL_HANDLE;
+    m_distortion_pass = VK_NULL_HANDLE;
     m_composite_pass = VK_NULL_HANDLE;
     m_ui_clear_pass = VK_NULL_HANDLE;
     m_bloom_pass = VK_NULL_HANDLE;
@@ -3918,6 +4380,7 @@ void FrameContext::destroy_swapchain_resources()
     m_frame_generation_ui_framebuffers.clear();
     m_extent = {};
     m_presentation_extent = {};
+    m_present_mode = VK_PRESENT_MODE_FIFO_KHR;
     m_bloom_extent = {};
     m_bloom_mip_levels = 1;
     m_bloom_format = VK_FORMAT_UNDEFINED;
@@ -3925,12 +4388,14 @@ void FrameContext::destroy_swapchain_resources()
     m_image_views.clear();
     m_scene_images.clear();
     m_scene_views.clear();
+    m_scene_color_sampled = false;
     m_multisampled_scene_images.clear();
     m_multisampled_scene_views.clear();
     m_depth_images.clear();
     m_depth_memories.clear();
     m_depth_views.clear();
     m_framebuffers.clear();
+    m_lighting_color_framebuffers.clear();
     m_post_images.clear();
     m_post_depth_images.clear();
     m_post_motion_images.clear();
@@ -3967,6 +4432,8 @@ void FrameContext::destroy_swapchain_resources()
     m_render_finished.clear();
     m_image_available = {};
     m_frame_fences = {};
-    m_image_fences.clear();
+    m_completion_timeline = VK_NULL_HANDLE;
+    m_frame_completion_values = {};
+    m_image_completion_slots.clear();
 }
 }

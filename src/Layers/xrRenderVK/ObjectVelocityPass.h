@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "GeometryCommandCache.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -25,7 +26,9 @@ public:
         VkDescriptorSetLayout material_layout = VK_NULL_HANDLE,
         VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1);
     bool begin(const FrameRecordingContext& frame) const;
-    void draw(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices, VkBuffer indices,
+    // A scope for consecutive draw() and draw_lod() calls on this pass.
+    GeometryCommandCache::Batch geometry_batch() const { return GeometryCommandCache::Batch(command_cache_); }
+    void draw(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices, IndexBufferBinding indices,
         uint32_t index_count, uint32_t first_index, int32_t vertex_offset, const float* current_mvp,
         const float* previous_mvp, VkDescriptorSet material = VK_NULL_HANDLE,
         float alpha_ref = 0.5f, const float* base_rows = nullptr,
@@ -37,13 +40,13 @@ public:
         const float* previous_mvp, VkDescriptorSet current_pose, VkDescriptorSet previous_pose,
         VkDescriptorSet material = VK_NULL_HANDLE, float alpha_ref = 0.5f,
         const float* base_rows = nullptr) const;
-    bool draw_details(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices, uint32_t index_count,
+    bool draw_details(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count,
         VkBuffer instances, uint32_t instance_count, const float* current_mvp, const float* previous_mvp,
         const DetailWindParameters& current_wind, const DetailWindParameters& previous_wind,
         VkDescriptorSet material = VK_NULL_HANDLE, float alpha_ref = .5f, const float* base_rows = nullptr,
         VkBuffer indirect_commands = VK_NULL_HANDLE, bool transparent = false,
         VkDeviceSize instance_offset = 0) const;
-    void draw_lod(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices,
+    void draw_lod(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices,
         uint32_t index_count, uint32_t first_index, const float* mvp,
         VkDescriptorSet material, float alpha_ref, float blend) const;
     void draw_particle_velocity(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices,
@@ -85,6 +88,8 @@ private:
     PFN_vkCmdPushConstants push_constants_{};
     PFN_vkCmdDrawIndexed draw_indexed_{};
     PFN_vkCmdDrawIndexedIndirect draw_indexed_indirect_{};
+    ScenePassDispatch geometry_dispatch_{};
+    mutable GeometryCommandCache command_cache_;
     uint32_t max_draw_indirect_count_{1};
 };
 }

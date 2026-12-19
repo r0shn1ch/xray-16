@@ -37,8 +37,8 @@
   ],
   "graphics": [
     {
-      "label": "Автоматически для Android (Low)",
-      "preset": "Low"
+      "label": "Из настроек игры",
+      "preset": ""
     },
     {
       "label": "Minimum",

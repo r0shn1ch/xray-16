@@ -65,6 +65,21 @@ int main()
     assert(packed.indices[index_base + 3] == 0);
     packed.reset();
     assert(packed.vertices.empty() && packed.indices.empty());
+    assert(packed.append(first, vertex_base, index_base, packing_error, true));
+    assert(packed.append(second, vertex_base, index_base, packing_error));
+    assert(vertex_base == 3 && index_base == 0);
+    assert(packed.append(second, vertex_base, index_base, packing_error, true));
+    assert(vertex_base == 7 && index_base == 3);
+    assert(packed.compact_indices[index_base + 2] == 3 && packed.indices[2] == 3);
+    LevelModel wide;
+    wide.vertices.resize(65537);
+    wide.indices = {0, 65535, 65536};
+    assert(!PackedLevelGeometry::fits_compact_indices(wide));
+    assert(!packed.append(wide, vertex_base, index_base, packing_error, true));
+    assert(packed.append(wide, vertex_base, index_base, packing_error));
+    assert(vertex_base == 11 && index_base == 6 && packed.indices[index_base + 2] == 65536);
+    packed.reset();
+    assert(packed.compact_indices.empty() && packed.indices.empty());
 
     Bytes shaders{1, 0, 0, 0};
     const char material[] = "def_shaders\\default/concrete";

@@ -20,6 +20,7 @@ layout(set = 0, binding = 4, std140) uniform ShadowConstants {
     vec4 fog_plane;
     vec4 fog_color;
     vec4 ao_settings;
+    vec4 ao_tap_offsets[16];
 } shadow;
 #ifdef GBUFFER_MSAA
 layout(set = 0, binding = 5) uniform sampler2DMS surface_buffer;
@@ -42,7 +43,9 @@ layout(location = 0) out vec4 pixel_color;
 #include "ambient_occlusion.glsl"
 #include "indirect_upsample.glsl"
 #include "pbr_material.glsl"
+#include "legacy_direct_specular.glsl"
 #include "rain_wetness.glsl"
+#include "sun_shadow.glsl"
 
 ivec2 gbuffer_pixel(vec2 uv, ivec2 size)
 {
@@ -84,49 +87,6 @@ vec4 gbuffer_surface(vec2 uv, int sample_index)
     return texture(surface_buffer, uv);
 #endif
 }
-float shadow_map_visibility(float depth, vec2 screen_uv)
-{
-    vec4 world = shadow.inverse_view_projection *
-        vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0, depth, 1.0);
-    if (abs(world.w) < 1e-6) return 1.0;
-    vec4 projected = shadow.sun_view_projection * (world / world.w);
-    if (projected.w <= 0.0) return 1.0;
-    vec3 coord = projected.xyz / projected.w;
-    vec2 uv = coord.xy * 0.5 + 0.5;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ||
-        coord.z <= 0.0 || coord.z >= 1.0) return 1.0;
-    // Interpolate comparisons across the four neighbouring shadow texels.
-    // Sampling at +/- half a texel with nearest filtering produced 1024px
-    // blocks on low sun angles as the camera moved.
-    ivec2 size = textureSize(sun_shadow, 0);
-    vec2 grid = uv * vec2(size) - 0.5;
-    ivec2 center = ivec2(floor(grid + 0.5));
-    vec2 fraction = grid - vec2(center);
-    float lit = 0.0, total = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-        {
-            vec2 weight = max(vec2(1.5) - abs(vec2(x, y) - fraction), vec2(0.0));
-            float w = weight.x * weight.y;
-            ivec2 pixel = clamp(center + ivec2(x, y), ivec2(0), size - 1);
-            float visibility = coord.z - shadow.options.x <= texelFetch(sun_shadow, pixel, 0).r ? 1.0 : 0.0;
-            lit += visibility * w;
-            total += w;
-        }
-    float visibility = lit / max(total, 1e-6);
-    // Fade the short mobile shadow range at its rim instead of exposing
-    // the square border of the orthographic map while walking.
-    float edge = min(min(uv.x, uv.y), min(1.0-uv.x, 1.0-uv.y));
-    float coverage = shadow.options.z > 0.0 ? smoothstep(0.0, shadow.options.z, edge) : 1.0;
-    return mix(1.0, visibility, coverage);
-}
-float sun_visibility(float depth, vec2 screen_uv)
-{
-    float visibility = shadow_map_visibility(depth, screen_uv);
-    if (shadow.ambient_color.a > 0.5)
-        visibility = min(visibility, texture(ray_visibility, screen_uv).r);
-    return visibility;
-}
 void shade_deferred_sample(int sample_index, out vec4 output_color)
 {
     bool diagnostic = shadow.options.y > 0.5;
@@ -136,6 +96,12 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
         diagnostic ? clamp(int(shadow.options.y) - 2, 0, 3) : 0;
     vec2 screen_uv = four_panes ? fract(texcoord * 2.0) : texcoord;
     float depth = gbuffer_depth(screen_uv, sample_index);
+    vec4 world_clip = shadow.inverse_view_projection *
+        vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0, depth, 1.0);
+    bool has_sun = max(max(light.color.r, light.color.g), light.color.b) > 0.0001;
+    SunShadowReceiver sun_receiver = SunShadowReceiver(vec3(0.0), vec2(0.0));
+    if (has_sun || diagnostic)
+        sun_receiver = sun_shadow_receiver(world_clip, screen_uv, depth, sample_index);
     if (diagnostic && depth >= 0.99999 && panel != 0)
     {
         output_color = vec4(0.04, 0.08, 0.18, 1.0);
@@ -148,10 +114,7 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
     float wetness = 0.0;
     if (shadow.rain_params.x > 1e-4)
     {
-        vec4 rain_world_clip = shadow.inverse_view_projection *
-            vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0, depth, 1.0);
-        vec3 rain_world = rain_world_clip.xyz / max(abs(rain_world_clip.w), 1e-6) *
-            sign(rain_world_clip.w);
+        vec3 rain_world = world_clip.xyz / max(abs(world_clip.w), 1e-6) * sign(world_clip.w);
         vec4 eye_clip = shadow.inverse_view_projection * vec4(0.0, 0.0, 1.0, 0.0);
         if (abs(eye_clip.w) < 1e-6)
             eye_clip = shadow.inverse_view_projection * vec4(0.0, 0.0, 0.0, 1.0);
@@ -160,14 +123,15 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
         normal = rain_perturb_normal(rain_world, normal, wetness);
     }
     vec3 wet_albedo = albedo.rgb * (1.0 - 0.16 * wetness);
-    float diffuse = max(dot(normal, normalize(-light.direction_ambient.xyz)), 0.0);
+    vec3 to_sun = normalize(-light.direction_ambient.xyz);
+    float diffuse = max(dot(normal, to_sun), 0.0);
     bool is_pbr = pbr_material(encoded_normal.a);
     bool static_lightmap = is_pbr ? pbr_static_lightmap(encoded_normal.a) : encoded_normal.a < 0.8;
     float hemisphere = is_pbr ? pbr_hemisphere(encoded_normal.a) : static_lightmap ? clamp(encoded_normal.a / 0.75, 0.0, 1.0) :
         clamp((encoded_normal.a - 0.875) * 8.0, 0.0, 1.0);
     if (diagnostic && panel == 1)
     {
-        output_color = vec4(vec3(sun_visibility(depth, screen_uv)), 1.0);
+        output_color = vec4(vec3(sun_visibility(sun_receiver, screen_uv)), 1.0);
         return;
     }
     if (diagnostic && panel == 2)
@@ -183,9 +147,9 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
     }
     float sun_scale = 0.0;
     vec3 sunlight = vec3(0.0);
-    if (max(max(light.color.r, light.color.g), light.color.b) > 0.0001)
+    if (has_sun)
     {
-        sun_scale = sun_visibility(depth, screen_uv);
+        sun_scale = sun_visibility(sun_receiver, screen_uv);
         sunlight = diffuse * sun_scale * light.color.rgb;
     }
     float ao = diagnostic ? 1.0 : ambient_occlusion(depth, screen_uv, normal);
@@ -194,21 +158,19 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
     if (is_pbr)
     {
         float wet_roughness = mix(surface.r, 0.08, wetness * 0.8);
-        vec4 world = shadow.inverse_view_projection * vec4(screen_uv.x * 2.0 - 1.0,
-            1.0 - screen_uv.y * 2.0, depth, 1.0);
         vec4 near_point = shadow.inverse_view_projection * vec4(screen_uv.x * 2.0 - 1.0,
             1.0 - screen_uv.y * 2.0, 0.0, 1.0);
-        vec3 view = normalize(near_point.xyz / near_point.w - world.xyz / world.w);
+        vec3 view = normalize(near_point.xyz / near_point.w - world_clip.xyz / world_clip.w);
         lit = wet_albedo * (1.0 - surface.g) * surface.b *
             (shadow.ambient_color.rgb + shadow.hemi_color.rgb * hemisphere) * ao;
         if (sun_scale > 0.0 && dot(light.direction_ambient.xyz, light.direction_ambient.xyz) > 1e-8)
-            lit += pbr_direct(wet_albedo, surface.g, wet_roughness, normal, view,
-                normalize(-light.direction_ambient.xyz)) * light.color.rgb * sun_scale;
+            lit += pbr_direct(wet_albedo, surface.g, wet_roughness, normal, view, to_sun) *
+                light.color.rgb * sun_scale;
     }
     if (shadow.hemi_color.a > 0.0)
         lit += albedo.rgb * (is_pbr ? (1.0 - surface.g) : 1.0) *
             sample_indirect_radiance(screen_uv, depth, normal) * shadow.hemi_color.a;
-    if (!is_pbr && surface.r > 0.0 && sun_scale > 0.0)
+    if (!is_pbr && surface.r > 0.0 && sun_scale > 0.0 && diffuse > 0.0)
     {
         vec4 world_clip = shadow.inverse_view_projection *
             vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0,
@@ -216,10 +178,7 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
         vec4 near_clip = shadow.inverse_view_projection *
             vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0, 0.0, 1.0);
         vec3 view_ray = normalize(near_clip.xyz / near_clip.w - world_clip.xyz / world_clip.w);
-        vec3 half_dir = normalize(view_ray - normalize(light.direction_ambient.xyz));
-        float wet_gloss = clamp(surface.r + wetness * 0.35, 0.0, 1.0);
-        float specular = pow(max(dot(normal, half_dir), 0.0), mix(4.0, 64.0, wet_gloss));
-        lit += specular * clamp(surface.r + wetness * 0.2, 0.0, 1.0) * mix(0.04, 0.25, surface.g) *
+        lit += legacy_direct_specular(normal, view_ray, to_sun, surface, diffuse, wetness) *
             light.color.rgb * sun_scale;
     }
     lit += albedo.rgb * (is_pbr ? surface.a : surface.b);

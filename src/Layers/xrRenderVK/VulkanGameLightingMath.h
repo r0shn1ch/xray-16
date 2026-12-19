@@ -39,6 +39,26 @@ struct VulkanLightSnapshot
     std::array<float, 4> attenuation{1.f, 0.f, 0.f, 0.f}; // constant, linear, quadratic, falloff
 };
 
+struct LightScreenBounds
+{
+    uint32_t left{}, top{}, right{}, bottom{};
+};
+
+class LightScreenProjection
+{
+public:
+    explicit LightScreenProjection(const float (&column_major_matrix)[16]);
+    LightScreenBounds bounds(const std::array<float, 3> &center, float radius, uint32_t width,
+        uint32_t height) const;
+
+private:
+    std::array<std::array<double, 4>, 4> rows_{};
+    std::array<double, 6> clip_normal_lengths_{};
+    std::array<double, 3> axis_length_squared_{};
+    std::array<double, 2> axis_dot_w_{};
+    bool valid_{true};
+};
+
 struct VulkanObjectLighting
 {
     float luminocity{};

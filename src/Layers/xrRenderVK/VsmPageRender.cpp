@@ -5,6 +5,16 @@
 
 namespace xray::render::vulkan
 {
+namespace
+{
+bool valid_projection(const VsmPageProjection& projection)
+{
+    return projection.axis && projection.axis <= 32768 && projection.levels && projection.levels <= 6 &&
+        std::isfinite(projection.near_depth) && std::isfinite(projection.far_depth) &&
+        projection.far_depth > projection.near_depth &&
+        std::all_of(projection.light_view, projection.light_view + 16, [](float v) { return std::isfinite(v); });
+}
+}
 bool read_vsm_static_jobs(const BufferResource& work, uint32_t axis, uint32_t levels,
     uint32_t budget, uint32_t atlas_slots, std::vector<VsmPageJob>& jobs, std::string& error)
 {
@@ -71,42 +81,47 @@ bool read_vsm_dynamic_jobs(const BufferResource& counters, const BufferResource&
     error.clear(); return true;
 }
 
+bool build_vsm_page_matrix(const VsmPageProjection& projection, const VsmPageJob& job,
+    VsmPageMatrix& matrix, std::string& error)
+{
+    if (!valid_projection(projection) || job.level >= projection.levels ||
+        job.x >= projection.axis || job.y >= projection.axis)
+    { error = "invalid VSM page render clipmap or job"; return false; }
+    const auto& level = projection.level[job.level];
+    if (!std::isfinite(level[0]) || !std::isfinite(level[1]) || !std::isfinite(level[2]) || level[2] <= 0.f)
+    { error = "invalid VSM page render clipmap"; return false; }
+    const float width = level[2] / float(projection.axis);
+    const float x = level[0] + float(job.x) * width;
+    const float y = level[1] + float(job.y) * width;
+    const float sx = 2.f / width, sy = 2.f / width, sz = 1.f / (projection.far_depth - projection.near_depth);
+    const float tx = -1.f - sx * x, ty = -1.f - sy * y, tz = -projection.near_depth * sz;
+    for (unsigned c = 0; c < 4; ++c)
+    {
+        const float* col = projection.light_view + c * 4;
+        matrix[c * 4] = sx * col[0] + tx * col[3];
+        matrix[c * 4 + 1] = sy * col[1] + ty * col[3];
+        matrix[c * 4 + 2] = sz * col[2] + tz * col[3];
+        matrix[c * 4 + 3] = col[3];
+    }
+    if (!std::all_of(matrix.begin(), matrix.end(), [](float v) { return std::isfinite(v); }))
+    { error = "VSM page projection is non-finite"; return false; }
+    error.clear();
+    return true;
+}
+
 bool record_vsm_pages(const VsmAtlas& atlas, const FrameRecordingContext& frame,
     const VsmPageProjection& projection, const std::vector<VsmPageJob>& jobs,
     VsmPageDraw draw, void* user, std::string& error, VsmPagePrepare prepare)
 {
-    if (!frame.command_buffer || !atlas.render_pass() || !draw || !projection.axis || projection.axis > 32768 ||
-        !projection.levels || projection.levels > 6 || !std::isfinite(projection.near_depth) ||
-        !std::isfinite(projection.far_depth) || projection.far_depth <= projection.near_depth ||
-        !std::all_of(projection.light_view, projection.light_view + 16, [](float v) { return std::isfinite(v); }))
+    if (!frame.command_buffer || !atlas.render_pass() || !draw || !valid_projection(projection))
     { error = "invalid VSM page render request"; return false; }
-    std::vector<std::array<float, 16>> matrices;
-    matrices.reserve(jobs.size());
-    for (const auto& job : jobs)
+    std::vector<VsmPageMatrix> matrices(jobs.size());
+    for (size_t i = 0; i < jobs.size(); ++i)
     {
-        if (job.slot >= atlas.page_count() || job.level >= projection.levels ||
-            job.x >= projection.axis || job.y >= projection.axis)
-        { error = "VSM page render job is outside the atlas or clipmap"; return false; }
-        const auto& level = projection.level[job.level];
-        if (!std::isfinite(level[0]) || !std::isfinite(level[1]) || !std::isfinite(level[2]) || level[2] <= 0.f)
-        { error = "invalid VSM page render clipmap"; return false; }
-        const float width = level[2] / float(projection.axis);
-        const float x = level[0] + float(job.x) * width;
-        const float y = level[1] + float(job.y) * width;
-        const float sx = 2.f / width, sy = 2.f / width, sz = 1.f / (projection.far_depth - projection.near_depth);
-        const float tx = -1.f - sx * x, ty = -1.f - sy * y, tz = -projection.near_depth * sz;
-        std::array<float, 16> matrix{};
-        for (unsigned c = 0; c < 4; ++c)
-        {
-            const float* col = projection.light_view + c * 4;
-            matrix[c * 4] = sx * col[0] + tx * col[3];
-            matrix[c * 4 + 1] = sy * col[1] + ty * col[3];
-            matrix[c * 4 + 2] = sz * col[2] + tz * col[3];
-            matrix[c * 4 + 3] = col[3];
-        }
-        if (!std::all_of(matrix.begin(), matrix.end(), [](float v) { return std::isfinite(v); }))
-        { error = "VSM page projection is non-finite"; return false; }
-        matrices.push_back(matrix);
+        if (jobs[i].slot >= atlas.page_count())
+        { error = "VSM page render job is outside the atlas"; return false; }
+        if (!build_vsm_page_matrix(projection, jobs[i], matrices[i], error))
+            return false;
     }
     for (size_t i = 0; i < jobs.size(); ++i)
     {

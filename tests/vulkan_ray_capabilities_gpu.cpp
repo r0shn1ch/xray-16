@@ -200,6 +200,7 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
     VkDeviceMemory allocation = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
+    VkSampler clamp = VK_NULL_HANDLE;
     std::string error;
     bool ok = false;
     do
@@ -237,11 +238,32 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
         sampler_info.magFilter = sampler_info.minFilter = VK_FILTER_NEAREST;
         sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         if (vkCreateSampler(device, &sampler_info, nullptr, &sampler) != VK_SUCCESS) break;
+        sampler_info.addressModeU = sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        if (vkCreateSampler(device, &sampler_info, nullptr, &clamp) != VK_SUCCESS) break;
         ok = table.write(0, view, sampler, error) && table.set() && table.layout() &&
-            table.capacity() == 1 && !table.write(1, view, sampler, error);
+            table.capacity() == 1 && !table.write(1, view, sampler, error) &&
+            !table.intern({sampler, view, VK_IMAGE_LAYOUT_GENERAL}, error) &&
+            table.initialize_separate(device, vkGetDeviceProcAddr, 2, 1, error) &&
+            table.set() && table.layout() && table.capacity() == 2 && table.sampler_capacity() == 1 &&
+            !table.write(0, view, sampler, error);
+        if (ok)
+        {
+            const VkDescriptorImageInfo general{sampler, view, VK_IMAGE_LAYOUT_GENERAL};
+            const VkDescriptorImageInfo read_only{sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const VkDescriptorImageInfo clamp_general{clamp, view, VK_IMAGE_LAYOUT_GENERAL};
+            ok = table.intern(general, error) == 0 && !table.intern(clamp_general, error) &&
+                 table.intern(read_only, error) == 1 &&
+                 table.intern(general, error) == 0 && table.intern(read_only, error) == 1 &&
+                 !table.intern({sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL}, error) &&
+                 table.initialize_separate(device, vkGetDeviceProcAddr, 1, 2, error) &&
+                 table.intern(general, error) == 0 && !table.intern(read_only, error) &&
+                 table.intern(clamp_general, error) == (1u << 16) && table.intern(general, error) == 0;
+        }
     } while (false);
     if (!ok) std::cerr << "bindless table: " << error << '\n';
+    else std::cout << "Bindless combined and separate table writes passed\n";
     table.destroy();
+    if (clamp) vkDestroySampler(device, clamp, nullptr);
     if (sampler) vkDestroySampler(device, sampler, nullptr);
     if (view) vkDestroyImageView(device, view, nullptr);
     if (image) vkDestroyImage(device, image, nullptr);
@@ -1528,16 +1550,38 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
                 (pairs[4] != 0 && pairs[4] != 2) ||
                 (capacity == 3 && (pairs[7] != 6 || pairs[6] == pairs[4] ||
                     (pairs[6] != 0 && pairs[6] != 2))))
-            { bin_ok = false; break; }
+            {
+                if (error.empty())
+                    error = "VSM caster pairs at capacity " + std::to_string(capacity) + ": count=" +
+                        std::to_string(pairs[0]) + ", overflow=" + std::to_string(pairs[1]) +
+                        ", first caster/slot=" + std::to_string(pairs[4]) + '/' + std::to_string(pairs[5]) +
+                        ", second caster/slot=" + std::to_string(pairs[6]) + '/' + std::to_string(pairs[7]) +
+                        ", work overflow=" + std::to_string(cache_work[1]) +
+                        ", published slot=" + std::to_string(page_table[7]);
+                bin_ok = false;
+                break;
+            }
             if (capacity == 1)
             {
-                if (read_vsm_static_jobs(vsm_cache_work, 2, 2, 8, 8, decoded_jobs, error) ||
-                    !decoded_jobs.empty()) { bin_ok = false; break; }
+                if (!read_vsm_static_jobs(vsm_cache_work, 2, 2, 8, 8, decoded_jobs, error) ||
+                    !decoded_jobs.empty())
+                {
+                    if (error.empty()) error = "VSM overflow decoded " + std::to_string(decoded_jobs.size()) +
+                        " jobs instead of leaving the cached pages in use";
+                    bin_ok = false;
+                    break;
+                }
                 error.clear();
             }
             else if (!read_vsm_static_jobs(vsm_cache_work, 2, 2, 8, 8, decoded_jobs, error) ||
                 decoded_jobs.size() != 1 || decoded_jobs[0].slot != 6)
-            { bin_ok = false; break; }
+            {
+                if (error.empty()) error = "VSM expected one job in slot 6, decoded " +
+                    std::to_string(decoded_jobs.size()) + " jobs; first slot=" +
+                    (decoded_jobs.empty() ? std::string("none") : std::to_string(decoded_jobs.front().slot));
+                bin_ok = false;
+                break;
+            }
         }
         if (!bin_ok) { if (error.empty()) error = "VSM caster binning or overflow mismatch"; break; }
         VsmInvalidationParameters invalidate_params{};

@@ -2,9 +2,12 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace xray::render::vulkan
 {
+inline constexpr uint32_t skinned_object_pose_index_offset = 240;
+
 inline float pack_model_hemi(float positive, float negative)
 {
     if (positive < 0) return -1.f;

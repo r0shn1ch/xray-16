@@ -3,7 +3,9 @@
 #error SKIN_WEIGHTS must be in the range 1..4
 #endif
 [[vk::push_constant]] cbuffer Camera {
-    float4x4 mvp;
+    float4x4 mvp : packoffset(c0);
+    // The draw supplies the matrix index, which is the number of bones.
+    uint object_pose_index : packoffset(c15.x);
 };
 [[vk::binding(0, 1)]] StructuredBuffer<float4x4> pose : register(t0, space1);
 
@@ -37,9 +39,7 @@ struct Fragment
 
 Fragment main(Vertex vertex)
 {
-    uint pose_count, pose_stride;
-    pose.GetDimensions(pose_count, pose_stride);
-    float4x4 object = pose[pose_count - 1];
+    float4x4 object = pose[object_pose_index];
     float4 position = 0;
     float3 normal = 0;
     float3 tangent = 0, bitangent = 0;

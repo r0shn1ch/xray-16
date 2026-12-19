@@ -3,6 +3,6 @@ source=vk/detail_interaction_instanced.vs
 stage=vs
 entry=main
 defines=LEVEL_GEOMETRY=1|VK_INSTANCED_DETAIL=1
-source-fingerprint=6d883a1db5ffc4dd
+source-fingerprint=19875db9328287fb
 dependency=vk/detail_interaction_wind.hlsli=efcbff71fbf10e58
-spirv-fingerprint=f956828e29b4a9e3
+spirv-fingerprint=950b5bf603f0953c

@@ -34,6 +34,7 @@ public:
     bool history_valid() const { return history_valid_; }
     const float* previous_view_projection() const { return previous_vp_.data(); }
     bool record(const FrameRecordingContext& frame, std::string* error = nullptr) const;
+    bool prepare_unused_image(const FrameRecordingContext& frame, std::string& error) const;
     VkImage image(uint32_t index) const;
     VkImageView view(uint32_t index) const;
     bool ready() const { return pipeline_ != VK_NULL_HANDLE; }

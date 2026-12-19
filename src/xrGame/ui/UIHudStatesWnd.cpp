@@ -205,10 +205,9 @@ void CUIHudStatesWnd::Load_section()
             break;
         }
 
-        return
-        {
-            .radius = radius,
-        };
+        ITEM_TYPE item{};
+        item.radius = radius;
+        return item;
     });
 }
 

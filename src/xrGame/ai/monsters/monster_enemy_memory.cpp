@@ -114,13 +114,11 @@ void CMonsterEnemyMemory::update()
 
 void CMonsterEnemyMemory::add_enemy(const CEntityAlive* enemy)
 {
-    SMonsterEnemy enemy_info
-    {
-        .position = enemy->Position(),
-        .vertex = enemy->ai_location().level_vertex_id(),
-        .time = Device.dwTimeGlobal,
-        .danger = 0.f,
-    };
+    SMonsterEnemy enemy_info{};
+    enemy_info.position = enemy->Position();
+    enemy_info.vertex = enemy->ai_location().level_vertex_id();
+    enemy_info.time = Device.dwTimeGlobal;
+    enemy_info.danger = 0.f;
 
     // XXX: review
     if (const auto it = m_objects.find(enemy); it != m_objects.end())
@@ -137,13 +135,11 @@ void CMonsterEnemyMemory::add_enemy(const CEntityAlive* enemy)
 
 void CMonsterEnemyMemory::add_enemy(const CEntityAlive* enemy, const Fvector& pos, u32 vertex, u32 time)
 {
-    SMonsterEnemy enemy_info
-    {
-        .position = pos,
-        .vertex = vertex,
-        .time = time,
-        .danger = 0.f,
-    };
+    SMonsterEnemy enemy_info{};
+    enemy_info.position = pos;
+    enemy_info.vertex = vertex;
+    enemy_info.time = time;
+    enemy_info.danger = 0.f;
 
     if (const auto it = m_objects.find(enemy); it != m_objects.end())
     {

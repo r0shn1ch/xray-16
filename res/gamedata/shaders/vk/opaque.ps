@@ -7,7 +7,7 @@
 #if defined(VK_LIGHTMAP)
 [[vk::binding(1, 0)]] Texture2D<float4> lightmap : register(t1);
 #endif
-#if (!defined(VK_ENV_CUBE) && !defined(VK_LAEMB_BASE)) || defined(VK_TRANSPARENT)
+#if !defined(VK_BINDLESS_LEVEL) && ((!defined(VK_ENV_CUBE) && !defined(VK_LAEMB_BASE)) || defined(VK_TRANSPARENT))
 #if defined(VK_GPU_PARTICLE)
 [[vk::binding(6, 1)]] cbuffer MaterialParams {
 #else
@@ -119,7 +119,19 @@ struct Fragment
     [[vk::location(5)]] float hemi : TEXCOORD5;
     [[vk::location(6)]] float3 tangent : TEXCOORD6;
     [[vk::location(7)]] float3 bitangent : TEXCOORD7;
+#if defined(VK_BINDLESS_LEVEL)
+    [[vk::location(8)]] nointerpolation uint material_index : TEXCOORD8;
+#endif
 };
+
+#if defined(VK_BINDLESS_LEVEL)
+#if !defined(LEVEL_GEOMETRY) || defined(VK_TRANSPARENT) || defined(VK_TERRAIN) || defined(VK_ENV_CUBE) || defined(VK_LAEMB_BASE)
+#error VK_BINDLESS_LEVEL requires an ordinary level G-buffer material
+#endif
+#include "level_bindless_material.h"
+#else
+#define SAMPLE_LEVEL_TEXTURE(role, texture, state, uv) texture.Sample(state, uv)
+#endif
 
 
 float2 matrix_uv(float2 uv, float4 row_u, float4 row_v)
@@ -130,7 +142,11 @@ float2 matrix_uv(float2 uv, float4 row_u, float4 row_v)
 
 uint surface_map_flags()
 {
+#if defined(VK_LEGACY_SURFACE_MAPS)
+    return 0u;
+#else
     return uint(max(surface_modes.z, 0.0) + 0.5);
+#endif
 }
 
 bool has_surface_map(uint flag)
@@ -632,7 +648,7 @@ float2 steep_parallax_uv(float2 uv, Fragment fragment)
         parallax_scale / max(float(layer_count), 1.0);
     float2 current_uv = uv;
     float current_layer_depth = 0.0;
-    float sampled_depth = 1.0 - material_parallax.Sample(diffuse_sampler, current_uv).r;
+    float sampled_depth = 1.0 - SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.w, material_parallax, diffuse_sampler, current_uv).r;
     [loop]
     for (int step = 0; step < 16; ++step)
     {
@@ -640,12 +656,12 @@ float2 steep_parallax_uv(float2 uv, Fragment fragment)
             break;
         current_uv -= step_uv;
         current_layer_depth += layer_depth;
-        sampled_depth = 1.0 - material_parallax.Sample(diffuse_sampler, current_uv).r;
+        sampled_depth = 1.0 - SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.w, material_parallax, diffuse_sampler, current_uv).r;
     }
     if (current_layer_depth <= 0.0)
         return uv;
     float2 previous_uv = current_uv + step_uv;
-    float previous_depth = 1.0 - material_parallax.Sample(diffuse_sampler, previous_uv).r -
+    float previous_depth = 1.0 - SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.w, material_parallax, diffuse_sampler, previous_uv).r -
         (current_layer_depth - layer_depth);
     float after_depth = sampled_depth - current_layer_depth;
     float weight = saturate(after_depth / max(after_depth - previous_depth, 1e-5));
@@ -730,6 +746,9 @@ struct GBuffer
 
 GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
 {
+#if defined(VK_BINDLESS_LEVEL)
+    bindless_material = bindless_materials[fragment.material_index];
+#endif
     GBuffer output;
     float2 base_uv = matrix_uv(fragment.uv, base_matrix_u, base_matrix_v);
     #if defined(VK_ENV_CUBE) && !defined(VK_TRANSPARENT) || defined(VK_LAEMB_BASE)
@@ -742,11 +761,11 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     {
         float2 original_base_uv = base_uv;
         base_uv = has_surface_map(64u) ? steep_parallax_uv(base_uv, fragment) :
-            parallax_uv(base_uv, material_parallax.Sample(diffuse_sampler, base_uv).r, fragment);
+            parallax_uv(base_uv, SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.w, material_parallax, diffuse_sampler, base_uv).r, fragment);
         detail_uv += base_uv - original_base_uv;
     }
 #endif
-    output.albedo = diffuse.Sample(diffuse_sampler, base_uv);
+    output.albedo = SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.x, diffuse, diffuse_sampler, base_uv);
 #if defined(VK_ALPHA_TEST)
     // Reject empty foliage/LOD texels before any normal/detail fetches.
     clip(output.albedo.a - terrain_alpha_threshold);
@@ -764,14 +783,14 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     float gloss = surface_modes.y > 0.5 ? 1.0 : 0.0;
     if (surface_modes.x >= 2.0)
     {
-        float4 bump = base_bump.Sample(diffuse_sampler, base_uv);
-        float4 auxiliary = base_bump_aux.Sample(diffuse_sampler, base_uv);
+        float4 bump = SAMPLE_LEVEL_TEXTURE(bump_aux_detail_bump_aux.x, base_bump, diffuse_sampler, base_uv);
+        float4 auxiliary = SAMPLE_LEVEL_TEXTURE(bump_aux_detail_bump_aux.y, base_bump_aux, diffuse_sampler, base_uv);
         mapped_normal = unpack_bump(bump, auxiliary);
         gloss = bump.x * bump.x;
         output.surface.a = auxiliary.z * surface_factors.y;
     }
     if (has_surface_map(1u))
-        mapped_normal = finite_normal(external_normal.Sample(diffuse_sampler, base_uv).xyz * 2.0 - 1.0,float3(0,0,1));
+        mapped_normal = finite_normal(SAMPLE_LEVEL_TEXTURE(normal_pbr_metallic_roughness.x, external_normal, diffuse_sampler, base_uv).xyz * 2.0 - 1.0,float3(0,0,1));
 #if defined(VK_ENV_CUBE)
     float3 reflected = reflect(normalize(fragment.world_position - environment_camera.xyz),
         normalize(fragment.normal));
@@ -784,13 +803,14 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
                dot(float4(normalize(fragment.normal), 1.0), environment_matrix_v)) :
         matrix_uv(fragment.uv, environment_matrix_u, environment_matrix_v);
     float3 env = environment_2d.Sample(diffuse_sampler, environment_uv).rgb;
-    output.albedo.rgb = saturate(lightmap.Sample(lightmap_sampler, fragment.lightmap_uv).rgb +
+    output.albedo.rgb = saturate(SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.y, lightmap, lightmap_sampler, fragment.lightmap_uv).rgb +
         env * environment_factor.rgb);
 #endif
 #if defined(VK_TERRAIN)
     float4 weights = terrain_mask.Sample(diffuse_sampler, base_uv);
     weights /= max(dot(weights, float4(1.0, 1.0, 1.0, 1.0)), 1e-6);
     uint terrain_map_flags = uint(max(surface_factors.w, 0.0) + 0.5);
+#if !defined(VK_TERRAIN_LEGACY)
     float terrain_height = 0.0;
     bool terrain_parallax_present = false;
     if (terrain_map_flags & (1u << 20))
@@ -817,42 +837,51 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
         detail_uv = has_surface_map(64u) ?
             terrain_steep_parallax_uv(detail_uv, fragment, weights, terrain_map_flags) :
             parallax_uv(detail_uv, terrain_height, fragment);
-    float3 details = terrain_red.Sample(diffuse_sampler, detail_uv).rgb * weights.r +
-        terrain_green.Sample(diffuse_sampler, detail_uv).rgb * weights.g +
-        terrain_blue.Sample(diffuse_sampler, detail_uv).rgb * weights.b +
-        terrain_alpha.Sample(diffuse_sampler, detail_uv).rgb * weights.a;
+#endif
+    // Take gradients before diverging on the terrain mask.
+    const float2 detail_dx = ddx(detail_uv);
+    const float2 detail_dy = ddy(detail_uv);
+    float3 details = 0.0;
+    [branch] if (weights.r > 0.0)
+        details = terrain_red.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy).rgb * weights.r;
+    [branch] if (weights.g > 0.0)
+        details += terrain_green.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy).rgb * weights.g;
+    [branch] if (weights.b > 0.0)
+        details += terrain_blue.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy).rgb * weights.b;
+    [branch] if (weights.a > 0.0)
+        details += terrain_alpha.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy).rgb * weights.a;
     output.albedo.rgb *= 2.0 * details;
     if ((terrain_map_flags & 15u) != 0u)
     {
         float3 terrain_normal = float3(0.0, 0.0, 0.0);
-        if (terrain_map_flags & 1u)
+        [branch] if ((terrain_map_flags & 1u) && weights.r > 0.0)
         {
-            float4 bump = terrain_bump_red.Sample(diffuse_sampler, detail_uv);
-            float4 aux = terrain_aux_red.Sample(diffuse_sampler, detail_uv);
+            float4 bump = terrain_bump_red.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy);
+            float4 aux = terrain_aux_red.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy);
             terrain_normal += weights.r * unpack_bump(bump, aux);
             gloss += weights.r * bump.x * bump.x;
             output.surface.a += weights.r * aux.z * surface_factors.y;
         }
-        if (terrain_map_flags & 2u)
+        [branch] if ((terrain_map_flags & 2u) && weights.g > 0.0)
         {
-            float4 bump = terrain_bump_green.Sample(diffuse_sampler, detail_uv);
-            float4 aux = terrain_aux_green.Sample(diffuse_sampler, detail_uv);
+            float4 bump = terrain_bump_green.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy);
+            float4 aux = terrain_aux_green.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy);
             terrain_normal += weights.g * unpack_bump(bump, aux);
             gloss += weights.g * bump.x * bump.x;
             output.surface.a += weights.g * aux.z * surface_factors.y;
         }
-        if (terrain_map_flags & 4u)
+        [branch] if ((terrain_map_flags & 4u) && weights.b > 0.0)
         {
-            float4 bump = terrain_bump_blue.Sample(diffuse_sampler, detail_uv);
-            float4 aux = terrain_aux_blue.Sample(diffuse_sampler, detail_uv);
+            float4 bump = terrain_bump_blue.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy);
+            float4 aux = terrain_aux_blue.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy);
             terrain_normal += weights.b * unpack_bump(bump, aux);
             gloss += weights.b * bump.x * bump.x;
             output.surface.a += weights.b * aux.z * surface_factors.y;
         }
-        if (terrain_map_flags & 8u)
+        [branch] if ((terrain_map_flags & 8u) && weights.a > 0.0)
         {
-            float4 bump = terrain_bump_alpha.Sample(diffuse_sampler, detail_uv);
-            float4 aux = terrain_aux_alpha.Sample(diffuse_sampler, detail_uv);
+            float4 bump = terrain_bump_alpha.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy);
+            float4 aux = terrain_aux_alpha.SampleGrad(diffuse_sampler, detail_uv, detail_dx, detail_dy);
             terrain_normal += weights.a * unpack_bump(bump, aux);
             gloss += weights.a * bump.x * bump.x;
             output.surface.a += weights.a * aux.z * surface_factors.y;
@@ -861,13 +890,13 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     }
 #endif
 #if defined(VK_DETAIL)
-    float4 detail_sample = single_detail.Sample(diffuse_sampler, detail_uv);
+    float4 detail_sample = SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.z, single_detail, diffuse_sampler, detail_uv);
     if (surface_modes.y < 0.5 || surface_modes.y > 1.5)
         output.albedo.rgb *= 2.0 * detail_sample.rgb;
     if (surface_modes.y > 0.5)
     {
-        float4 detail_map = detail_bump.Sample(diffuse_sampler, detail_uv);
-        float4 detail_aux = detail_bump_aux.Sample(diffuse_sampler, detail_uv);
+        float4 detail_map = SAMPLE_LEVEL_TEXTURE(bump_aux_detail_bump_aux.z, detail_bump, diffuse_sampler, detail_uv);
+        float4 detail_aux = SAMPLE_LEVEL_TEXTURE(bump_aux_detail_bump_aux.w, detail_bump_aux, diffuse_sampler, detail_uv);
         mapped_normal = normalize(mapped_normal + unpack_bump(detail_map, detail_aux) - float3(0.0, 0.0, 1.0));
         gloss *= detail_map.x * 2.0;
     }
@@ -877,9 +906,9 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     if (surface_modes.y > 0.5)
     {
         if (surface_modes.y > 1.5)
-            output.albedo.rgb *= 2.0 * surface_detail.Sample(diffuse_sampler, detail_uv).rgb;
-        float4 detail_map = detail_bump.Sample(diffuse_sampler, detail_uv);
-        float4 detail_aux = detail_bump_aux.Sample(diffuse_sampler, detail_uv);
+            output.albedo.rgb *= 2.0 * SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.z, surface_detail, diffuse_sampler, detail_uv).rgb;
+        float4 detail_map = SAMPLE_LEVEL_TEXTURE(bump_aux_detail_bump_aux.z, detail_bump, diffuse_sampler, detail_uv);
+        float4 detail_aux = SAMPLE_LEVEL_TEXTURE(bump_aux_detail_bump_aux.w, detail_bump_aux, diffuse_sampler, detail_uv);
         mapped_normal = normalize(mapped_normal + unpack_bump(detail_map, detail_aux) - float3(0.0, 0.0, 1.0));
         gloss *= detail_map.x * 2.0;
     }
@@ -900,10 +929,10 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
 #if defined(VK_TERRAIN)
     // Original deffer_impl_flat stores terrain hemi in D.w (base alpha).
     // Its s_lmap uses base UV, not the level lightmap-atlas coordinates.
-    float4 indirect = lightmap.Sample(lightmap_sampler, base_uv);
+    float4 indirect = SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.y, lightmap, lightmap_sampler, base_uv);
     float hemisphere = saturate(output.albedo.a);
 #else
-    float4 indirect = lightmap.Sample(lightmap_sampler, fragment.lightmap_uv);
+    float4 indirect = SAMPLE_LEVEL_TEXTURE(base_lightmap_detail_parallax.y, lightmap, lightmap_sampler, fragment.lightmap_uv);
     float hemisphere = indirect.a;
 #endif
     output.albedo.a = indirect.g;
@@ -913,6 +942,7 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     output.normal = float4(normalize(fragment.normal) * 0.5 + 0.5,
         0.875 + 0.125 * saturate(fragment.hemi));
 #endif
+#if !defined(VK_TERRAIN_LEGACY)
 #if defined(VK_TERRAIN)
     float3 pbr = float3(0.0, 0.0, 0.0);
     bool has_pbr = false;
@@ -952,13 +982,13 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
         // Packed maps use R/G/B for metallic/roughness/AO; dedicated grayscale
         // maps override only their own channel.
         if (has_surface_map(2u))
-            pbr = terrain_aux_alpha.Sample(diffuse_sampler, base_uv).rgb;
+            pbr = SAMPLE_LEVEL_TEXTURE(normal_pbr_metallic_roughness.y, terrain_aux_alpha, diffuse_sampler, base_uv).rgb;
         if (has_surface_map(4u))
-            pbr.r = terrain_aux_red.Sample(diffuse_sampler, base_uv).r;
+            pbr.r = SAMPLE_LEVEL_TEXTURE(normal_pbr_metallic_roughness.z, terrain_aux_red, diffuse_sampler, base_uv).r;
         if (has_surface_map(8u))
-            pbr.g = terrain_aux_green.Sample(diffuse_sampler, base_uv).r;
+            pbr.g = SAMPLE_LEVEL_TEXTURE(normal_pbr_metallic_roughness.w, terrain_aux_green, diffuse_sampler, base_uv).r;
         if (has_surface_map(16u))
-            pbr.b = terrain_aux_blue.Sample(diffuse_sampler, base_uv).r;
+            pbr.b = SAMPLE_LEVEL_TEXTURE(ao.x, terrain_aux_blue, diffuse_sampler, base_uv).r;
     }
 #endif
     if (has_pbr)
@@ -971,6 +1001,7 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
         output.normal.a = 0.82 + 0.05 * saturate(fragment.hemi);
 #endif
     }
+#endif
     return output;
 }
 #endif

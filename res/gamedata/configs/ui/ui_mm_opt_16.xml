@@ -102,6 +102,10 @@
         <cap_resolution x="12" y="63" width="108" height="24">
             <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">ui_mm_resolution</text>
         </cap_resolution>
+        <value_scene_resolution x="140" y="65" width="188" height="20">
+            <text r="170" g="170" b="170" font="letterica16" align="l" vert_align="c"/>
+        </value_scene_resolution>
+
         <list_resolution x="140" y="65" width="188" height="20" list_length="7" always_show_scroll="1">
             <options_item entry="vid_mode" group="mm_opt_video" depend="vid"/>
             <list_font r="170" g="170" b="170" font="letterica16"/>
@@ -400,6 +404,70 @@
 	        <texture>ui_inGame2_checkbox</texture>
             <options_item entry="r2_sun" group="mm_opt_video"/>
         </check_r2_sun>
+
+        <cap_vk_direct_composite x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_direct_composite</text>
+        </cap_vk_direct_composite>
+        <check_vk_direct_composite x="133" y="0" width="35" stretch="1" height="29">
+	        <texture>ui_inGame2_checkbox</texture>
+            <options_item entry="r_vk_direct_composite" group="mm_opt_video_adv"/>
+        </check_vk_direct_composite>
+
+        <cap_vk_lean_composite x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_lean_composite</text>
+        </cap_vk_lean_composite>
+        <check_vk_lean_composite x="133" y="0" width="35" stretch="1" height="29">
+	        <texture>ui_inGame2_checkbox</texture>
+            <options_item entry="r_vk_composite_lean" group="mm_opt_video_adv"/>
+        </check_vk_lean_composite>
+
+        <cap_vk_indirect_batch x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_indirect_batch</text>
+        </cap_vk_indirect_batch>
+        <check_vk_indirect_batch x="133" y="0" width="35" stretch="1" height="29">
+	        <texture>ui_inGame2_checkbox</texture>
+            <options_item entry="r_vk_level_indirect_batch" group="mm_opt_video_adv"/>
+        </check_vk_indirect_batch>
+
+        <cap_vk_lua_scan x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_lua_scan</text>
+        </cap_vk_lua_scan>
+        <check_vk_lua_scan x="133" y="0" width="35" stretch="1" height="29">
+	        <texture>ui_inGame2_checkbox</texture>
+            <options_item entry="lua_userdata_scan" group="mm_opt_video_adv" depend="restart"/>
+        </check_vk_lua_scan>
+
+        <cap_vk_bindless x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_bindless</text>
+        </cap_vk_bindless>
+        <check_vk_bindless x="133" y="0" width="35" stretch="1" height="29">
+	        <texture>ui_inGame2_checkbox</texture>
+            <options_item entry="r_vk_level_bindless_materials" group="mm_opt_video_adv"/>
+        </check_vk_bindless>
+
+        <cap_vk_paired_hiz x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_paired_hiz</text>
+        </cap_vk_paired_hiz>
+        <check_vk_paired_hiz x="133" y="0" width="35" stretch="1" height="29">
+	        <texture>ui_inGame2_checkbox</texture>
+            <options_item entry="r_vk_hiz_pair_reduction" group="mm_opt_video_adv"/>
+        </check_vk_paired_hiz>
+
+        <cap_vk_model_lod x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_model_lod</text>
+        </cap_vk_model_lod>
+        <check_vk_model_lod x="133" y="0" width="35" stretch="1" height="29">
+	        <texture>ui_inGame2_checkbox</texture>
+            <options_item entry="r_vk_skinned_lod" group="mm_opt_video_adv" depend="restart"/>
+        </check_vk_model_lod>
+
+        <cap_vk_vsm_async x="16" y="3" width="108" height="24">
+            <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">st_vk_vsm_async</text>
+        </cap_vk_vsm_async>
+        <check_vk_vsm_async x="133" y="0" width="35" stretch="1" height="29">
+	        <texture>ui_inGame2_checkbox</texture>
+            <options_item entry="r_vk_vsm_async_casters" group="mm_opt_video_adv"/>
+        </check_vk_vsm_async>
 
         <cap_r1_detail_textures x="16" y="3" width="108" height="24">
             <text r="170" g="170" b="170" font="letterica16" align="r" vert_align="c">ui_mm_r1_detail_textures</text>

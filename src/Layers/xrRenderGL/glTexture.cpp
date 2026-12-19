@@ -487,11 +487,6 @@ bool supports_compressed_texture_format(GLenum internalFormat)
     const bool probedSupport = extensionSupport || listedSupport ||
         probe_compressed_texture_format(internalFormat);
     probes.push_back({ internalFormat, probedSupport });
-    Msg("[texture-trace] compressed-format format=0x%x ext=%d listed=%d probe=%d supported=%d "
-        "flags(s3tc=%d,dxt1=%d,dxt3=%d,dxt5=%d) listed-count=%d",
-        internalFormat, extensionSupport ? 1 : 0, listedSupport ? 1 : 0,
-        (!extensionSupport && !listedSupport) ? 1 : 0, probedSupport ? 1 : 0,
-        fullS3tc ? 1 : 0, dxt1 ? 1 : 0, dxt3 ? 1 : 0, dxt5 ? 1 : 0, count);
     return probedSupport;
 }
 #endif
@@ -544,10 +539,6 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
     IReader* S = FS.r_open(fn);
     R_ASSERT2_CURE(S, fn, { return 0; });
     size_t img_size = S->length();
-#if defined(XR_PLATFORM_ANDROID)
-    CTimer androidTextureTimer;
-    androidTextureTimer.Start();
-#endif
 #ifdef DEBUG
     Msg("* Loaded: %s[%d]b", fn, img_size);
 #endif // DEBUG
@@ -635,41 +626,20 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
     }
 
 #if defined(XR_PLATFORM_ANDROID)
-    if (appliedLod || decodeDownscale)
-    {
-        Msg("[texture-trace] lod-policy name='%s' source=%dx%d levels=%u configured=%d applied=%d "
-            "decode-scale=%u software=%d result=%dx%d levels=%zu format=%u swizzle=%u,%u,%u,%u",
-            fRName, sourceExtent.x, sourceExtent.y, sourceMipCount, configuredLod, appliedLod,
-            decodeDownscale, softwareDecode ? 1 : 0,
-            texture.extent().x >> decodeDownscale, texture.extent().y >> decodeDownscale,
-            texture.levels(), static_cast<u32>(texture.format()),
-            static_cast<u32>(texture.swizzles().r), static_cast<u32>(texture.swizzles().g),
-            static_cast<u32>(texture.swizzles().b), static_cast<u32>(texture.swizzles().a));
-    }
-
     if (gli::is_compressed(texture.format()) && softwareDecode)
     {
-        Msg("[texture-trace] decode-begin name='%s' source=%zu bytes format=0x%x",
-            fRName, img_size, compressedInternal);
-        CTimer decodeTimer;
-        decodeTimer.Start();
         if (!decode_compressed_texture(texture, decodeDownscale))
         {
             Msg("! Android GLES: no decoder for compressed texture '%s'", fn);
             FS.r_close(S);
             return 0;
         }
-        Msg("[texture-trace] decode-end name='%s' elapsed=%llu ms",
-            fRName, static_cast<unsigned long long>(decodeTimer.GetElapsed_ms()));
-        // DeferredUpload reports bounded progress.  Logging every decoded DDS
-        // made a large CoP level produce thousands of lines and also caused
-        // the launcher diagnostics view to stutter badly.
     }
 #endif
 
     const u32 mip_cnt = static_cast<u32>(texture.levels());
 
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WEB)
     gli::gl GL(gli::gl::PROFILE_ES30);
 #else
     gli::gl GL(gli::gl::PROFILE_GL33);
@@ -684,12 +654,30 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
     // reported later as a bogus glTexStorage2D failure.
     clear_texture_gl_errors();
 #endif
+
+    const texture_upload_unit uploadUnit(target);
     glGenTextures(1, &pTexture);
     glBindTexture(target, pTexture);
 
     glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
     glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(texture.levels() - 1));
 
+#ifdef XR_PLATFORM_WEB
+    const bool swapRedBlue = !gli::is_compressed(texture.format()) && gli::block_size(texture.format()) == 4
+        && format.Swizzles[gli::SWIZZLE_RED] == GL_BLUE;
+    xr_vector<u8> reordered;
+    const auto texels = [&](size_t layer, size_t face, size_t level) -> const void*
+    {
+        const void* data = texture.data(layer, face, level);
+        if (!swapRedBlue)
+            return data;
+        const size_t size = texture.size(level);
+        reordered.assign(static_cast<const u8*>(data), static_cast<const u8*>(data) + size);
+        for (size_t i = 0; i + 3 < size; i += 4)
+            std::swap(reordered[i], reordered[i + 2]);
+        return reordered.data();
+    };
+#else
     if (gli::gl::EXTERNAL_RED != format.External) // skip for proper greyscale-alpha font textures
 #if defined(XR_PLATFORM_ANDROID)
     {
@@ -719,12 +707,10 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
         return 0;
     }
 #endif
+    const auto texels = [&](size_t layer, size_t face, size_t level) { return texture.data(layer, face, level); };
+#endif
 
     glm::tvec3<GLsizei> const tex_extent(texture.extent());
-    if (ret_width)
-        *ret_width = tex_extent.x;
-    if (ret_height)
-        *ret_height = tex_extent.y;
 
 #if !defined(XR_PLATFORM_ANDROID)
     GLenum err;
@@ -819,7 +805,7 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
                         glTexSubImage2D(sub_target, static_cast<GLint>(level),
                                     0, 0, tex_level_extent.x, tex_level_extent.y,
                                     format.External, format.Type,
-                                    texture.data(layer, face, level));
+                                    texels(layer, face, level));
 #if defined(XR_PLATFORM_ANDROID)
                         if (!check_texture_gl_error("2D texture upload", fn))
                         {
@@ -869,7 +855,7 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
                         glTexSubImage3D(target, static_cast<GLint>(level),
                                     0, 0, 0, tex_level_extent.x, tex_level_extent.y, tex_level_extent.z,
                                     format.External, format.Type,
-                                    texture.data(layer, face, level));
+                                    texels(layer, face, level));
 #if defined(XR_PLATFORM_ANDROID)
                         if (!check_texture_gl_error("3D texture upload", fn))
                         {
@@ -899,19 +885,14 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
     FS.r_close(S);
 
     ret_desc = target;
+    if (ret_width)
+        *ret_width = tex_extent.x;
+    if (ret_height)
+        *ret_height = tex_extent.y;
 #if defined(XR_PLATFORM_ANDROID)
     ret_msize = static_cast<u32>(std::min<size_t>(texture.size(), type_max<u32>));
 #else
     ret_msize = calc_texture_size(appliedLod, sourceMipCount, img_size);
-#endif
-#if defined(XR_PLATFORM_ANDROID)
-    const u64 textureElapsed = androidTextureTimer.GetElapsed_ms();
-    if (textureElapsed >= 500)
-        Msg("[texture-trace] slow-load name='%s' elapsed=%llu ms source=%zu bytes extent=%dx%d levels=%u "
-            "source-levels=%u lod=%d software=%d uploaded=%u",
-            fRName, static_cast<unsigned long long>(textureElapsed), img_size,
-            tex_extent.x, tex_extent.y, mip_cnt, sourceMipCount, appliedLod,
-            softwareDecode ? 1 : 0, ret_msize);
 #endif
     return pTexture;
 }

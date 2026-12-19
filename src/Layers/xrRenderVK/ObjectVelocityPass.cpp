@@ -61,6 +61,11 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         !begin_pass_ || !end_pass_ || !bind_pipeline_ || !bind_sets_ || !set_viewport_ || !set_scissor_ ||
         !bind_vertices_ || !bind_indices_ || !push_constants_ || !draw_indexed_ || !draw_indexed_indirect_)
         return fail("object velocity Vulkan procedures unavailable");
+    geometry_dispatch_.cmd_bind_pipeline = bind_pipeline_;
+    geometry_dispatch_.cmd_bind_descriptor_sets = bind_sets_;
+    geometry_dispatch_.cmd_bind_vertex_buffers = bind_vertices_;
+    geometry_dispatch_.cmd_bind_index_buffer = bind_indices_;
+    geometry_dispatch_.cmd_push_constants = push_constants_;
     extent_ = extent;
 
     VkAttachmentDescription attachments[2]{};
@@ -258,14 +263,14 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
             return fail("object velocity cutout pipeline creation failed");
 
         const VkVertexInputBindingDescription particle_bindings[]{
-            {0, sizeof(LevelVertex), VK_VERTEX_INPUT_RATE_VERTEX},
-            {1, sizeof(LevelVertex), VK_VERTEX_INPUT_RATE_VERTEX}};
+            {0, sizeof(ParticleSpriteVertex), VK_VERTEX_INPUT_RATE_VERTEX},
+            {1, sizeof(ParticleHistoryVertex), VK_VERTEX_INPUT_RATE_VERTEX}};
         const VkVertexInputAttributeDescription particle_attributes[]{
-            {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(LevelVertex, position)},
-            {1, 1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(LevelVertex, position)},
-            {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(LevelVertex, uv)},
-            {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(LevelVertex, baked)},
-            {5, 1, VK_FORMAT_R32_SFLOAT, offsetof(LevelVertex, normal)}};
+            {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(ParticleSpriteVertex, position)},
+            {1, 1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(ParticleHistoryVertex, position)},
+            {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ParticleSpriteVertex, uv)},
+            {4, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ParticleSpriteVertex, baked)},
+            {5, 1, VK_FORMAT_R32_SFLOAT, offsetof(ParticleHistoryVertex, history_valid)}};
         input.vertexBindingDescriptionCount = 2;
         input.pVertexBindingDescriptions = particle_bindings;
         input.vertexAttributeDescriptionCount = 5;
@@ -338,7 +343,7 @@ bool ObjectVelocityPass::begin(const FrameRecordingContext& frame) const
 }
 
 void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices,
-    VkBuffer indices,
+    IndexBufferBinding indices,
     uint32_t index_count, uint32_t first_index, int32_t vertex_offset, const float* current_mvp,
     const float* previous_mvp, VkDescriptorSet material, float alpha_ref,
     const float* base_rows, const TreeWindParameters* current_wind, const TreeWindParameters* previous_wind,
@@ -350,16 +355,13 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
         (material && !cutout_pipeline_) ||
         (indirect && (!indirect_draw_count || indirect_offset % sizeof(VkDrawIndexedIndirectCommand))) ||
         (!indirect && (indirect_offset || indirect_draw_count))) return;
-    bind_pipeline_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        material ? cutout_pipeline_ : pipeline_);
+    command_cache_.bind_buffers(geometry_dispatch_, frame, material ? cutout_pipeline_ : pipeline_,
+        layout_, vertices, indices, material, previous_vertices);
     float matrices[32];
     std::memcpy(matrices, current_mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, previous_mvp, sizeof(float) * 16);
-    const VkBuffer vertex_buffers[]{vertices, previous_vertices};
-    const VkDeviceSize offsets[]{0, 0};
-    bind_vertices_(frame.command_buffer, 0, 2, vertex_buffers, offsets);
-    bind_indices_(frame.command_buffer, indices, 0, VK_INDEX_TYPE_UINT32);
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(matrices), matrices);
     float wind[12]{};
     if (current_wind && previous_wind)
@@ -369,7 +371,8 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
         std::copy_n(current_wind->direction, 2, wind + 8);
         std::copy_n(previous_wind->direction, 2, wind + 10);
     }
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         176, sizeof(wind), wind);
     if (material)
     {
@@ -383,9 +386,8 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
             std::memcpy(params.base_u, base_rows, sizeof(float) * 4);
             std::memcpy(params.base_v, base_rows + 4, sizeof(float) * 4);
         }
-        bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            layout_, 0, 1, &material, 0, nullptr);
-        push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+        command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             128, sizeof(params), &params);
     }
     if (indirect)
@@ -403,7 +405,7 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
         draw_indexed_(frame.command_buffer, index_count, 1, first_index, vertex_offset, 0);
 }
 
-bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices,
+bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices,
     uint32_t index_count, VkBuffer instances, uint32_t instance_count, const float* current_mvp,
     const float* previous_mvp, const DetailWindParameters& current_wind, const DetailWindParameters& previous_wind,
     VkDescriptorSet material, float alpha_ref, const float* base_rows, VkBuffer indirect_commands,
@@ -417,7 +419,7 @@ bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuff
     const VkBuffer buffers[]{vertices, instances};
     const VkDeviceSize offsets[]{0, instance_offset};
     bind_vertices_(frame.command_buffer, 0, 2, buffers, offsets);
-    bind_indices_(frame.command_buffer, indices, 0, VK_INDEX_TYPE_UINT32);
+    bind_indices_(frame.command_buffer, indices.buffer, 0, indices.type);
     float data[56]{};
     std::copy_n(current_mvp, 16, data);
     std::copy_n(previous_mvp, 16, data + 16);
@@ -478,25 +480,23 @@ void ObjectVelocityPass::draw_skinned(const FrameRecordingContext& frame, VkBuff
     draw_indexed_(frame.command_buffer, index_count, 1, first_index, 0, 0);
 }
 
-void ObjectVelocityPass::draw_lod(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices,
+void ObjectVelocityPass::draw_lod(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices,
     uint32_t index_count, uint32_t first_index, const float* mvp, VkDescriptorSet material,
     float alpha_ref, float lod_blend) const
 {
     if (!ready() || !lod_pipeline_ || !frame.command_buffer || !vertices || !indices || !index_count ||
         !mvp || !material)
         return;
-    bind_pipeline_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, lod_pipeline_);
-    const VkDeviceSize offset = 0;
-    bind_vertices_(frame.command_buffer, 0, 1, &vertices, &offset);
-    bind_indices_(frame.command_buffer, indices, 0, VK_INDEX_TYPE_UINT32);
-    bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &material, 0, nullptr);
+    command_cache_.bind_buffers(geometry_dispatch_, frame, lod_pipeline_, layout_, vertices, indices, material);
     float matrices[32]{};
     std::memcpy(matrices, mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, mvp, sizeof(float) * 16);
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(matrices), matrices);
     const float parameters[]{alpha_ref, lod_blend};
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         128, sizeof(parameters), parameters);
     draw_indexed_(frame.command_buffer, index_count, 1, first_index, 0, 0);
 }

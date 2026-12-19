@@ -64,6 +64,27 @@ IC HRESULT CreateQuery(GLuint* pQuery, D3D_QUERY type)
     return *pQuery ? S_OK : E_FAIL;
 }
 
+#ifdef XR_PLATFORM_WEB
+constexpr GLenum OCCLUSION_QUERY_TARGET = GL_ANY_SAMPLES_PASSED_CONSERVATIVE;
+
+IC HRESULT GetData(GLuint query, void* pData, u32 DataSize)
+{
+    GLuint available = 0;
+    CHK_GL(glGetQueryObjectuiv(query, GL_QUERY_RESULT_AVAILABLE, &available));
+    if (!available)
+        return S_FALSE;
+
+    GLuint anySamplesPassed = 0;
+    CHK_GL(glGetQueryObjectuiv(query, GL_QUERY_RESULT, &anySamplesPassed));
+    if (DataSize == sizeof(GLint64))
+        *(GLint64*)pData = anySamplesPassed ? std::numeric_limits<GLint64>::max() : 0;
+    else
+        *(GLint*)pData = anySamplesPassed ? std::numeric_limits<GLint>::max() : 0;
+    return S_OK;
+}
+#else
+constexpr GLenum OCCLUSION_QUERY_TARGET = GL_SAMPLES_PASSED;
+
 IC HRESULT GetData(GLuint query, void* pData, u32 DataSize)
 {
     if (!query)
@@ -87,9 +108,13 @@ IC HRESULT GetData(GLuint query, void* pData, u32 DataSize)
         CHK_GL(glGetQueryObjectiv(query, GL_QUERY_RESULT, (GLint*)pData));
     return S_OK;
 }
+#endif
 
 IC HRESULT BeginQuery(GLuint query)
 {
+#ifdef XR_PLATFORM_WEB
+    CHK_GL(glBeginQuery(OCCLUSION_QUERY_TARGET, query));
+#else
     const GLenum target = GLAD_GL_ES_VERSION_3_0 ? GL_ANY_SAMPLES_PASSED : GL_SAMPLES_PASSED;
     GLint active = 0;
     glGetQueryiv(target, GL_CURRENT_QUERY, &active);
@@ -100,17 +125,22 @@ IC HRESULT BeginQuery(GLuint query)
     if (!glIsQuery(query))
         return E_FAIL;
 #endif
+#endif
     return S_OK;
 }
 
 IC HRESULT EndQuery(GLuint query)
 {
+#ifdef XR_PLATFORM_WEB
+    CHK_GL(glEndQuery(OCCLUSION_QUERY_TARGET));
+#else
     const GLenum target = GLAD_GL_ES_VERSION_3_0 ? GL_ANY_SAMPLES_PASSED : GL_SAMPLES_PASSED;
     GLint active = 0;
     glGetQueryiv(target, GL_CURRENT_QUERY, &active);
     if (active != static_cast<GLint>(query))
         return E_FAIL;
     CHK_GL(glEndQuery(target));
+#endif
     return S_OK;
 }
 

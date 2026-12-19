@@ -248,7 +248,7 @@ void CStepManager::update(bool b_hud_view)
 
                 // установить позицию
                 pos.c.set(get_foot_position(ELegType(i)));
-                if (is_water_contact_effect(ps_name) && xr_strcmp(GEnv.Render->getShaderPath(), "vk\\") == 0)
+                if (is_water_contact_emitter(ps_name) && xr_strcmp(GEnv.Render->getShaderPath(), "vk\\") == 0)
                     snap_water_step_to_surface(pos.c, m_object->material().last_material_idx());
 
                 ps->UpdateParent(pos, Fvector().set(0.f, 0.f, 0.f));

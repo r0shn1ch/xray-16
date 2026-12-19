@@ -55,7 +55,7 @@ class LightingContractTest(unittest.TestCase):
                 code = list(embedded_shader(header, shader))
                 offsets = named_struct_offsets(code, "ShadowConstants")
                 self.assertEqual(offsets, {0: 0, 1: 64, 2: 128, 3: 144, 4: 160,
-                                           5: 176, 6: 240, 7: 256, 8: 272, 9: 288})
+                                           5: 176, 6: 240, 7: 256, 8: 272, 9: 288, 10: 304})
                 decorated = {(args[0], args[1]): args[2] for op, args in code
                              if op == 71 and len(args) >= 3}
                 self.assertTrue(any(decorated.get((key, 33)) == 5 and value == 0

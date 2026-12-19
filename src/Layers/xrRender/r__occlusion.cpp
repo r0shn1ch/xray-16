@@ -114,6 +114,10 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
     CTimer T;
     T.Start();
     RImplementation.BasicStats.Wait.Begin();
+#ifdef XR_PLATFORM_WEB
+    if ((hr = GetData(used[ID].Q, &fragments, sizeof(fragments))) == S_FALSE)
+        fragments = (occq_result)-1;
+#else
     while ((hr = GetData(used[ID].Q, &fragments, sizeof(fragments))) == S_FALSE)
     {
 #if defined(USE_OGL)
@@ -132,6 +136,7 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
             break;
         }
     }
+#endif
     if (FAILED(hr))
         fragments = static_cast<occq_result>(-1);
     RImplementation.BasicStats.Wait.End();

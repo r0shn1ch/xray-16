@@ -12,16 +12,9 @@ struct DetailGenerateSlot
     uint32_t data[4]{};
     uint32_t palettes[4]{};
 };
+
 struct DetailGroundTriangle { float a[4]{}, b[4]{}, c[4]{}; };
-struct GeneratedDetail
-{
-    float position_scale[4]{};
-    float yaw{};
-    uint32_t model{UINT32_MAX};
-    uint32_t padding[2]{};
-};
-static_assert(sizeof(DetailGenerateSlot) == 48 && sizeof(DetailGroundTriangle) == 48 &&
-    sizeof(GeneratedDetail) == 32);
+static_assert(sizeof(DetailGenerateSlot) == 48 && sizeof(DetailGroundTriangle) == 48);
 
 class DetailGeneratePass
 {
@@ -31,7 +24,9 @@ public:
         uint32_t slot_count{}, grid_size{};
         float sample_spacing{}, density{};
         uint32_t compact_cells{};
+        float camera_x{}, camera_z{}, inverse_radius_squared{};
     };
+    static_assert(sizeof(Parameters) == 32);
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         uint32_t slots, VkPipelineCache cache, const DetailCullPass::Source& source, std::string& error)

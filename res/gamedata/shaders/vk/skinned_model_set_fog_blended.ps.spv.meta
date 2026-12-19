@@ -3,6 +3,7 @@ source=vk/opaque.ps
 stage=ps
 entry=main
 defines=OBJECT_GEOMETRY=1|VK_TRANSPARENT=1|VK_SKINNED=1|VK_UNLIT=1|VK_WORLD_SET=1|VK_WORLD_SET_AREF=1|VK_WORLD_SET_FOG=1
-source-fingerprint=4eceb4efc96ed8c2
+source-fingerprint=c28378354c62c9ab
 dependency=vk/LightingLimits.h=0e1ec7bd3e15c3d0
+dependency=vk/level_bindless_material.h=60aaa7372c5486f7
 spirv-fingerprint=dfe7afcc4154a2e9

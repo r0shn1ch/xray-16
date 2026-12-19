@@ -1,0 +1,7 @@
+XRAY_VULKAN_SHADER_METADATA_V1
+source=vk/opaque.vs
+stage=vs
+entry=main
+defines=LEVEL_GEOMETRY=1|VK_BINDLESS_LEVEL=1
+source-fingerprint=52b946fe5374c31a
+spirv-fingerprint=62300dfb4184e216

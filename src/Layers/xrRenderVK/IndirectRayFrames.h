@@ -87,6 +87,7 @@ public:
     const BufferResource& radiance(uint32_t index) const { return radiance_.at(index); }
     VkExtent2D extent() const { return extent_; }
     VkImageView output_view(uint32_t index) const { return index < output_views_.size() ? output_views_[index] : VK_NULL_HANDLE; }
+    VkImage output_image(uint32_t index) const { return index < owned_images_.size() ? owned_images_[index] : VK_NULL_HANDLE; }
     uint32_t projection_capacity() const { return projection_tables_.empty() ? 0 : projection_tables_[0]->capacity(); }
     bool reference_path_trace_enabled() const { return path_trace_enabled_; }
     bool reference_path_trace_history_reused() const { return path_trace_history_reused_; }

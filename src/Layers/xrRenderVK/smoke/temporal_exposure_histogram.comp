@@ -7,26 +7,19 @@ layout(set = 0, binding = 2, std430) buffer Histogram
     int residual_sums[64];
 } histogram;
 
-shared uint tile_counts[64];
-shared int tile_residual_sums[64];
+shared int tile_bins[64];
+// At most 256 pixels contribute to a tile bin, with a signed residual of
+// at most 40 each. Leave room for that sum on either side of the count.
+const int packed_count_shift = 15;
+const int packed_count_unit = 1 << packed_count_shift;
 
 uint luminance_bin(float value)
 {
     return uint(clamp(floor((value + 10.0) * (64.0 / 20.0)), 0.0, 63.0));
 }
 
-void main()
+void accumulate_pixel(ivec2 pixel, ivec2 extent)
 {
-    uint lane = gl_LocalInvocationIndex;
-    if (lane < 64u)
-    {
-        tile_counts[lane] = 0u;
-        tile_residual_sums[lane] = 0;
-    }
-    barrier();
-
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 extent = textureSize(scene, 0);
     if (all(lessThan(pixel, extent)))
     {
         vec3 color = texelFetch(scene, pixel, 0).rgb;
@@ -36,18 +29,34 @@ void main()
         uint bin = luminance_bin(value);
         float bin_center = -10.0 + (float(bin) + 0.5) * (20.0 / 64.0);
         int residual = int(round(clamp(value - bin_center, -0.15625, 0.15625) * 256.0));
-        atomicAdd(tile_counts[bin], 1u);
-        atomicAdd(tile_residual_sums[bin], residual);
+        atomicAdd(tile_bins[bin], packed_count_unit + residual);
     }
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    if (lane < 64u)
+        tile_bins[lane] = 0;
+    barrier();
+
+    // Keep the 128-lane group and merge two strips into one tile histogram.
+    // This halves the number of groups that merge bins into device memory.
+    ivec2 tile_origin = ivec2(gl_WorkGroupID.xy) * ivec2(16, 16);
+    ivec2 pixel = tile_origin + ivec2(gl_LocalInvocationID.xy);
+    ivec2 extent = textureSize(scene, 0);
+    accumulate_pixel(pixel, extent);
+    accumulate_pixel(pixel + ivec2(0, 8), extent);
     barrier();
 
     if (lane < 64u)
     {
-        uint count = tile_counts[lane];
-        int residual_sum = tile_residual_sums[lane];
-        if (count != 0u)
+        int packed = tile_bins[lane];
+        if (packed != 0)
         {
-            atomicAdd(histogram.counts[lane], count);
+            int count = (packed + packed_count_unit / 2) >> packed_count_shift;
+            int residual_sum = packed - count * packed_count_unit;
+            atomicAdd(histogram.counts[lane], uint(count));
             atomicAdd(histogram.residual_sums[lane], residual_sum);
         }
     }

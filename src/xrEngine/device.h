@@ -174,6 +174,7 @@ public:
     void ProcessFrame();
 
     void PreCache(u32 amount, bool wait_user_input);
+    const IRender_Light* GetPrecacheLight() const;
 
     bool BeforeFrame();
     void FrameMove();

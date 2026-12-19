@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
 #include "src/Layers/xrRenderVK/ModelTessellation.h"
+#include "src/Layers/xrRenderVK/SkinnedLod.h"
 #include "src/Layers/xrRenderVK/VulkanModelVisual.h"
 #include "src/Layers/xrRenderVK/VulkanVisual.h"
 
@@ -29,6 +30,56 @@ void chunk(std::vector<uint8_t>& dst, uint32_t id, const std::vector<uint8_t>& b
 {
     put32(dst, id); put32(dst, static_cast<uint32_t>(body.size()));
     dst.insert(dst.end(), body.begin(), body.end());
+}
+
+void check_generated_skinned_lod()
+{
+    constexpr uint32_t side = 32;
+    ModelGeometry grid;
+    grid.type = 5;
+    grid.skin_weights = 1;
+    grid.vertices.resize(side * side);
+    for (uint32_t y = 0; y < side; ++y)
+        for (uint32_t x = 0; x < side; ++x)
+        {
+            auto& v = grid.vertices[y * side + x];
+            v.position[0] = v.uv[0] = float(x) / (side - 1);
+            v.position[1] = v.uv[1] = float(y) / (side - 1);
+            v.normal[2] = 1.f;
+            v.bones[0] = x < side / 2 ? 0 : 1;
+            if (x + 1 < side && y + 1 < side)
+            {
+                const uint32_t a = y * side + x;
+                grid.indices.insert(grid.indices.end(), {a, a + 1, a + side, a + 1, a + side + 1, a + side});
+            }
+        }
+    const auto full_indices = grid.indices;
+    auto authored = grid;
+    authored.windows = {{0, 3, 3}};
+    assert(!append_skinned_lod_windows(authored)[0].index_count && authored.indices == full_indices);
+    const auto windows = append_skinned_lod_windows(grid);
+    assert(windows[0].index_count && windows[1].index_count);
+    assert(windows[0].offset == full_indices.size());
+    assert(windows[0].index_count < full_indices.size() && windows[1].index_count < windows[0].index_count);
+    assert(std::equal(full_indices.begin(), full_indices.end(), grid.indices.begin()));
+    assert(!select_skinned_lod_window(windows, 1.f).index_count);
+    assert(!select_skinned_lod_window(windows, std::numeric_limits<float>::quiet_NaN()).index_count);
+    assert(select_skinned_lod_window(windows, .15f).offset == windows[0].offset);
+    assert(select_skinned_lod_window(windows, 0.f).offset == windows[1].offset);
+    for (const auto& window : windows)
+    {
+        std::vector<bool> used(grid.vertices.size());
+        for (uint32_t index = window.offset; index < window.offset + window.index_count; ++index)
+        {
+            assert(grid.indices[index] < grid.vertices.size());
+            used[grid.indices[index]] = true;
+        }
+        for (uint32_t y = 0; y < side; ++y)
+        {
+            assert(used[y * side + side / 2 - 1]);
+            assert(used[y * side + side / 2]);
+        }
+    }
 }
 VisualRecord record(unsigned links)
 {
@@ -60,6 +111,7 @@ VisualRecord record(unsigned links)
 }
 int main()
 {
+    check_generated_skinned_lod();
     Core.Initialize("vulkan_model_geometry_test", nullptr, false);
     {
     VisualRecord static_record;

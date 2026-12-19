@@ -60,7 +60,12 @@ struct PhysicalDevice
     bool synchronization2_extension{};
     bool create_render_pass2_extension{};
     bool depth_stencil_resolve_extension{};
+    bool draw_indirect_count_extension{};
     bool frame_generation_queues{};
+    bool fsr_shader_float16{};
+    bool fsr_shader_float16_extension{};
+    bool fsr_subgroup_size_control{};
+    bool fsr_subgroup_size_control_extension{};
     bool hdr_metadata{};
 };
 

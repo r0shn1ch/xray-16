@@ -10,6 +10,7 @@
 namespace
 {
 std::vector<VkImageMemoryBarrier> barriers;
+std::pair<VkPipelineStageFlags, VkPipelineStageFlags> last_image_stages;
 std::vector<VkBufferMemoryBarrier> buffer_barriers;
 std::vector<std::pair<VkPipelineStageFlags, VkPipelineStageFlags>> buffer_stages;
 void VKAPI_CALL capture(VkCommandBuffer, VkPipelineStageFlags source, VkPipelineStageFlags target,
@@ -21,7 +22,11 @@ void VKAPI_CALL capture(VkCommandBuffer, VkPipelineStageFlags source, VkPipeline
         buffer_barriers.insert(buffer_barriers.end(), buffers, buffers + buffer_count);
         buffer_stages.emplace_back(source, target);
     }
-    if (count) barriers.insert(barriers.end(), images, images + count);
+    if (count)
+    {
+        barriers.insert(barriers.end(), images, images + count);
+        last_image_stages = {source, target};
+    }
 }
 }
 
@@ -213,6 +218,77 @@ int main()
         FrameImageGraph::ResourceLifetimes lifetimes;
         assert(!graph.compile_resource_lifetimes(lifetimes, error));
         assert(error.find("transient image usage does not support pass draw virtual attachment") != std::string::npos);
+    }
+    {
+        // A partial shadow clear preserves texels outside its render area.
+        FrameImageGraph graph;
+        ImageStateTracker depth_states;
+        const VkImageSubresourceRange depth{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        FrameImageGraph::Resource previous, rendered;
+        assert(graph.import_image(image, depth, previous, error, FrameSubmissionGraph::Queue::Graphics,
+            0, VK_SHARING_MODE_EXCLUSIVE, {}, ImageUse::DepthStencilReadOnly));
+        assert(depth_states.register_image(image, depth, ImageUse::DepthStencilReadOnly, error));
+        bool drew = false, sampled = false;
+        const auto draw = graph.add_pass("partial shadow clear and draw", [&] { drew = true; });
+        const auto sample = graph.add_pass("sample shadow depth", [&] { sampled = drew; });
+        assert(graph.write_render_pass(draw, previous, ImageUse::DepthStencilAttachment,
+            ImageUse::DepthStencilReadOnly, rendered, error, ImageUse::DepthStencilReadOnly));
+        assert(graph.read(sample, rendered, ImageUse::DepthStencilReadOnly, error));
+        const auto first = barriers.size();
+        assert(graph.execute(command, depth_states, {capture}, error, VK_QUEUE_GRAPHICS_BIT));
+        assert(sampled);
+        assert(barriers.size() == first + 1);
+        const auto& barrier = barriers[first];
+        assert(barrier.oldLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        assert(barrier.newLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        assert(barrier.srcAccessMask == VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        assert(barrier.dstAccessMask & VK_ACCESS_SHADER_READ_BIT);
+        assert(last_image_stages.first == (VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT));
+        assert(last_image_stages.second & VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        barriers.resize(first);
+    }
+    {
+        FrameImageGraph graph;
+        FrameImageGraph::Resource scene;
+        ImageStateTracker color_states;
+        const auto written = ImageUse::ColorAttachmentWriteTransferSource;
+        assert(color_states.register_image(image, range, ImageUse::Undefined, error));
+        assert(color_states.set_render_pass_final_state(image, range, written, error));
+        assert(graph.import_image(image, range, scene, error, FrameSubmissionGraph::Queue::Graphics,
+            0, VK_SHARING_MODE_EXCLUSIVE, {}, written));
+        const auto composite = graph.add_pass("sample the scene without copying", [] {});
+        assert(graph.read(composite, scene, ImageUse::Sampled, error));
+        const auto first = barriers.size();
+        assert(graph.execute(command, color_states, {capture}, error, VK_QUEUE_GRAPHICS_BIT));
+        assert(barriers.size() == first + 1);
+        const auto& barrier = barriers.back();
+        assert(barrier.oldLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        assert(barrier.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        assert(barrier.srcAccessMask & VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        assert(barrier.dstAccessMask & VK_ACCESS_SHADER_READ_BIT);
+        barriers.resize(first);
+    }
+    {
+        FrameImageGraph graph;
+        FrameImageGraph::Resource color, rendered;
+        assert(graph.import_image(image, range, color, error));
+        const auto first = barriers.size();
+        const auto draw = graph.add_pass("clear scene color", [&] { assert(barriers.size() == first); });
+        const auto copy = graph.add_pass("copy cleared color", [] {});
+        assert(graph.write_render_pass(draw, color, ImageUse::ColorAttachment,
+            ImageUse::TransferSource, rendered, error, ImageUse::Undefined));
+        assert(graph.read(copy, rendered, ImageUse::Sampled, error));
+        for (const ImageUse previous : {ImageUse::Undefined, ImageUse::Present})
+        {
+            ImageStateTracker color_states;
+            assert(color_states.register_image(image, range, previous, error));
+            assert(graph.execute(command, color_states, {capture}, error, VK_QUEUE_GRAPHICS_BIT));
+            assert(barriers.size() == first + 1);
+            assert(barriers.back().oldLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL &&
+                barriers.back().newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            barriers.resize(first);
+        }
     }
     ImageStateTracker states;
     assert(states.register_image(image, range, ImageUse::Undefined, error));
@@ -424,6 +500,25 @@ int main()
         vsm_depth_states, vsm_depth_execution, {capture}, error,
         VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT));
     assert(barriers.size() == barriers_before_vsm_depth);
+
+    FrameImageGraph forward_motion;
+    FrameImageGraph::Resource forward_depth;
+    assert(forward_motion.import_image(vsm_depth_image, depth_range, forward_depth, error,
+        FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {},
+        ImageUse::SampledGraphicsCompute));
+    const auto camera_motion = forward_motion.add_pass("camera motion", [] {});
+    const auto object_motion = forward_motion.add_pass("object motion", [] {});
+    const auto restore_depth = forward_motion.add_pass("restore sampled depth", [] {});
+    assert(forward_motion.read(camera_motion, forward_depth, ImageUse::SampledGraphicsCompute, error));
+    assert(forward_motion.read(object_motion, forward_depth, ImageUse::DepthStencilReadOnly, error));
+    assert(forward_motion.read(restore_depth, forward_depth, ImageUse::SampledGraphicsCompute, error));
+    assert(forward_motion.depends_on(object_motion, camera_motion, error));
+    assert(forward_motion.depends_on(restore_depth, object_motion, error));
+    assert(forward_motion.execute(command, vsm_depth_states, {capture}, error,
+        VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT));
+    assert(barriers.size() == barriers_before_vsm_depth + 2);
+    assert(barriers[barriers_before_vsm_depth].newLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+    assert(barriers.back().newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     FrameImageGraph failed_command_graph;
     failed_command_graph.add_checked_command_pass("failed recording callback",

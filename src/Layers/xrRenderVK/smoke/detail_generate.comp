@@ -7,7 +7,7 @@ struct Slot
     uvec4 palettes;      // one packed four-corner palette per model
 };
 struct Triangle { vec4 a; vec4 b; vec4 c; };
-struct Placement { vec4 position_scale; float yaw; uint model; uvec2 padding; };
+struct Placement { vec4 position_scale; float yaw; uint model; float hemisphere; uint padding; };
 layout(local_size_x = 64) in;
 layout(set = 0, binding = 0, std430) readonly buffer Slots { Slot slots[]; };
 layout(set = 0, binding = 1, std430) readonly buffer Ground { Triangle triangles[]; };
@@ -21,6 +21,9 @@ layout(push_constant) uniform Generate
     float sample_spacing;
     float density;
     uint compact_cells;
+    float camera_x;
+    float camera_z;
+    float inverse_radius_squared;
 } settings;
 
 uint detail_random(uint value)
@@ -67,9 +70,16 @@ void main()
         slot_index = visible_cells[1u + slot_index];
         if (slot_index >= settings.slot_count || slot_index >= slots.length()) return;
     }
-    output_placements[index] = Placement(vec4(0.0), 0.0, 0xffffffffu, uvec2(0u));
+    // Culling checks the model before reading the transform. Invalidate a
+    // reused slot without writing the rest of a rejected placement.
+    output_placements[index].model = 0xffffffffu;
 
     Slot slot = slots[slot_index];
+    // Match detail_distance_scale and the cell center used by detail_cell_cull.
+    vec2 delta = slot.bounds.xy + 1.0 - vec2(settings.camera_x, settings.camera_z);
+    float distance_scale = 1.0 - smoothstep(.5625, 1.0, dot(delta, delta) * settings.inverse_radius_squared);
+    if (distance_scale <= 0.0)
+        return;
     uint candidate = index % candidates_per_slot;
     uint seed = detail_random(slot.data.x ^ (candidate * 0x9e3779b9u));
     vec2 grid = vec2(candidate % settings.grid_size, candidate / settings.grid_size) + .5;
@@ -81,7 +91,7 @@ void main()
         if (id == 63u)
             continue;
         uint packed = slot.palettes[model];
-        vec4 palette = vec4(uvec4(packed, packed >> 8u, packed >> 16u, packed >> 24u) & 255u);
+        vec4 palette = vec4(uvec4(packed, packed >> 8u, packed >> 16u, packed >> 24u) & 15u);
         weights[model] = mix(mix(palette.x, palette.y, uv.x), mix(palette.z, palette.w, uv.x), uv.y);
     }
     float sum = dot(weights, vec4(1.0));
@@ -111,7 +121,8 @@ void main()
     if (ground < slot.bounds.z)
         return;
     vec2 range = scale_range[id];
-    float scale = mix(range.x, range.y, float(seed >> 24u) / 255.0);
+    float scale = mix(range.x, range.y, float(seed >> 24u) / 255.0) * distance_scale;
     float yaw = float(seed & 65535u) * (6.2831853 / 65536.0);
-    output_placements[index] = Placement(vec4(position.x, ground, position.y, scale), yaw, id, uvec2(0u));
+    float hemisphere = float(slot.palettes.x >> 28u) / 15.0;
+    output_placements[index] = Placement(vec4(position.x, ground, position.y, scale), yaw, id, hemisphere, 0u);
 }

@@ -54,7 +54,7 @@ public:
 const xr_token upscale_tokens[]{{"Bilinear", 0}, {"Cubic", 1}, {"Temporal", 2}, {"FSR 3.1", 3}, {nullptr, 0}};
 const xr_token render_scale_tokens[]{{"Auto", 0}, {"50%", 50}, {"67%", 67}, {"75%", 75},
     {"83%", 83}, {"100%", 100}, {nullptr, 0}};
-const xr_token frame_generation_tokens[]{{"off", 0}, {"on", 1}, {nullptr, 0}};
+const xr_token off_on_tokens[]{{"off", 0}, {"on", 1}, {nullptr, 0}};
 
 class VulkanPreset final : public CCC_Token
 {
@@ -66,18 +66,18 @@ class VulkanPreset final : public CCC_Token
     void Execute(pcstr args) override
     {
         const unsigned previous_preset = quality_preset;
-        const int previous_anisotropy = texture_anisotropy;
+        const int previous_anisotropy = effective_texture_anisotropy();
         CCC_Token::Execute(args);
         if (get_token_id(quality_tokens, args) >= 0)
         {
             set_vulkan_quality(quality_preset);
-            if (quality_preset != previous_preset || texture_anisotropy != previous_anisotropy)
+            if (quality_preset != previous_preset || effective_texture_anisotropy() != previous_anisotropy)
                 renderer_.request_sampler_settings_reset();
             const auto& quality = render_quality(quality_preset);
             Msg("[renderer-vulkan] quality preset=%s texture-limit=%u anisotropy=%d detail-distance=%d "
                 "detail-spacing=%.3f detail-updates=%d point-shadows=%d spot-shadows=%d sun-span=%.0f "
                 "ao-directions=%u sun-shaft-samples=%u",
-                get_token_name(quality_tokens, quality_preset), quality.texture_limit, texture_anisotropy,
+                get_token_name(quality_tokens, quality_preset), quality.texture_limit, effective_texture_anisotropy(),
                 detail_radius, detail_spacing, detail_update_cells, point_shadow_budget, spot_shadow_budget,
                 quality.sun_span, PresetAODirections[quality_preset], PresetSunShaftSamples[quality_preset]);
         }
@@ -95,9 +95,9 @@ class VulkanSamplerAnisotropy final : public CCC_Integer
     }
     void Execute(pcstr args) override
     {
-        const int previous = texture_anisotropy;
+        const int previous = effective_texture_anisotropy();
         CCC_Integer::Execute(args);
-        if (texture_anisotropy != previous)
+        if (effective_texture_anisotropy() != previous)
             renderer_.request_sampler_settings_reset();
     }
   private:
@@ -179,6 +179,38 @@ public:
     void Save(IWriter*) override {}
 };
 
+class VulkanSceneResolution final : public IConsole_Command
+{
+public:
+    explicit VulkanSceneResolution(VulkanLevelRender& renderer)
+        : IConsole_Command("r_vk_scene_resolution"), renderer_(renderer) {}
+
+    void Execute(pcstr) override { InvalidSyntax(); }
+    void GetStatus(TStatus& status) override
+    {
+        const auto extent = renderer_.scene_extent();
+        if (extent.width && extent.height)
+            xr_sprintf(status, "%ux%u", extent.width, extent.height);
+        else
+            status[0] = '\0';
+    }
+    void Save(IWriter*) override {}
+
+private:
+    VulkanLevelRender& renderer_;
+};
+
+class VulkanScreenshotCommand final : public IConsole_Command
+{
+public:
+    explicit VulkanScreenshotCommand(VulkanLevelRender& renderer)
+        : IConsole_Command("screenshot"), renderer_(renderer) { bEmptyArgsHandled = true; }
+    void Execute(pcstr) override { renderer_.Screenshot(); }
+
+private:
+    VulkanLevelRender& renderer_;
+};
+
 class VulkanBenchmarkCommand final : public IConsole_Command
 {
 public:
@@ -201,6 +233,29 @@ public:
             Msg("! [renderer-vulkan] benchmark not armed: capture already active or device unavailable");
     }
     void Info(TInfo& info) override { xr_strcpy(info, "<1..36000 game frames> | cancel"); }
+private:
+    VulkanLevelRender& renderer_;
+};
+
+class VulkanSunShadowCommand final : public CCC_Token
+{
+public:
+    explicit VulkanSunShadowCommand(VulkanLevelRender& renderer)
+        : CCC_Token("r_vk_sun_shadows", &sun_shadows_enabled, off_on_tokens), renderer_(renderer) {}
+
+    void Save(IWriter*) override {}
+
+    void Execute(pcstr args) override
+    {
+        const uint32_t previous = sun_shadows_enabled;
+        CCC_Token::Execute(args);
+        if (previous != sun_shadows_enabled)
+        {
+            renderer_.interrupt_benchmark("sun shadow setting changed");
+            Msg("[renderer-vulkan] sun shadow draws=%d", sun_shadow_draws_enabled(Core.Params));
+        }
+    }
+
 private:
     VulkanLevelRender& renderer_;
 };
@@ -905,21 +960,27 @@ public:
 
 void register_vulkan_options(VulkanLevelRender& renderer)
 {
+    static VulkanScreenshotCommand screenshot(renderer);
     static VulkanBenchmarkCommand benchmark(renderer);
+    static VulkanSunShadowCommand sun_shadows(renderer);
     static VulkanParticleLimitCommand particle_limit;
+    Console->AddCommand(&screenshot);
     Console->AddCommand(&benchmark);
+    Console->AddCommand(&sun_shadows);
     Console->AddCommand(&particle_limit);
     static VulkanPreset preset(renderer);
     static CCC_Token aa("r_vk_aa", &antialiasing, aa_tokens);
     static VulkanMsaaOption msaa;
     static CCC_Token upscaler("r_vk_upscaler", &spatial_upscaler, upscale_tokens);
     static CCC_Token render_scale("r_vk_render_scale", &render_scale_percent, render_scale_tokens);
+    static VulkanSceneResolution scene_resolution(renderer);
     static CCC_Token frame_generation_option("r_vk_frame_generation", &frame_generation,
-        frame_generation_tokens);
+        off_on_tokens);
     Console->AddCommand(&aa);
     Console->AddCommand(&msaa);
     Console->AddCommand(&upscaler);
     Console->AddCommand(&render_scale);
+    Console->AddCommand(&scene_resolution);
     Console->AddCommand(&frame_generation_option);
     static CCC_Float detail_time("r_vk_detail_prepare_ms", &detail_prepare_ms, 0.1f, 20.f);
     Console->AddCommand(&detail_time);
@@ -961,6 +1022,15 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static VulkanSwitch sun_switch("r2_sun", &sun_enabled);
     static VulkanSwitch volumetric_switch("r2_volumetric_lights", &volumetric_lights_enabled);
     static VulkanSwitch tone_switch("r2_tonemap", &tonemap_enabled);
+    static VulkanSwitch composite_direct("r_vk_direct_composite", &direct_composite);
+    static VulkanSwitch composite_lean("r_vk_composite_lean", &lean_composite);
+    static VulkanSwitch level_indirect("r_vk_level_indirect_batch", &level_indirect_batch);
+    static VulkanSwitch level_bindless("r_vk_level_bindless_materials", &level_bindless_materials);
+    static VulkanSwitch level_bindless_submission("r_vk_level_bindless_indirect", &level_bindless_indirect);
+    static VulkanSwitch hiz_pair("r_vk_hiz_pair_reduction", &hiz_pair_reduction);
+    static VulkanSwitch skinned_lod_switch("r_vk_skinned_lod", &skinned_lod);
+    static VulkanSwitch vsm_async("r_vk_vsm_async_casters", &vsm_async_casters);
+    static VulkanSwitch level_bindless_stable("r_vk_level_bindless_stable_records", &level_bindless_stable_records);
     static CCC_Float tone_gray("r2_tonemap_middlegray", &tonemap_middlegray, 0.f, 2.f);
     static CCC_Float tone_amount("r2_tonemap_amount", &tonemap_amount, 0.f, 1.f);
     static CCC_Float tone_adaptation("r_vk_tonemap_adaptation", &tonemap_adaptation_speed, 0.f, 20.f);
@@ -1012,6 +1082,17 @@ void register_vulkan_options(VulkanLevelRender& renderer)
         Console->AddCommand(option);
     Console->AddCommand(&preset);
     Console->AddCommand(&ao);
+    if (vulkan_detailed_diagnostics())
+    {
+        class LightingDepthIO final : public CCC_Integer
+        {
+        public:
+            LightingDepthIO() : CCC_Integer("r_vk_skip_lighting_depth_io", &skip_unused_lighting_depth_io, 0, 1) {}
+            void Save(IWriter*) override {}
+        };
+        static LightingDepthIO lighting_depth_io;
+        Console->AddCommand(&lighting_depth_io);
+    }
     Console->AddCommand(&ao_quality);
     Console->AddCommand(&dof);
     Console->AddCommand(&motion_blur);
@@ -1040,6 +1121,15 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&sun_switch);
     Console->AddCommand(&volumetric_switch);
     Console->AddCommand(&tone_switch);
+    Console->AddCommand(&composite_direct);
+    Console->AddCommand(&composite_lean);
+    Console->AddCommand(&level_indirect);
+    Console->AddCommand(&level_bindless);
+    Console->AddCommand(&level_bindless_submission);
+    Console->AddCommand(&level_bindless_stable);
+    Console->AddCommand(&hiz_pair);
+    Console->AddCommand(&skinned_lod_switch);
+    Console->AddCommand(&vsm_async);
     Console->AddCommand(&tone_gray);
     Console->AddCommand(&tone_amount);
     Console->AddCommand(&tone_adaptation);

@@ -1,4 +1,5 @@
 #include "tests/vulkan_ao_gpu_shader.h"
+#include "src/Layers/xrRenderVK/AmbientOcclusionTaps.h"
 #include <vulkan/vulkan.h>
 
 #include <array>
@@ -12,6 +13,12 @@ namespace
 {
 constexpr uint32_t Side = 64;
 constexpr VkDeviceSize ImageBytes = Side * Side * sizeof(float);
+constexpr size_t AOSampleUniformFloats = 48;
+struct AOSampleUniform
+{
+    std::array<float, AOSampleUniformFloats> constants{};
+    xray::render::vulkan::AmbientOcclusionTaps taps{};
+};
 
 void check(VkResult result)
 {
@@ -198,8 +205,7 @@ int main(int argc, char** argv)
         vk.output, vk.output_view, vk.output_memory);
     vk.make_buffer(ImageBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, vk.upload, vk.upload_memory);
     vk.make_buffer(ImageBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk.readback, vk.readback_memory);
-    constexpr size_t uniform_floats = 48;
-    vk.make_buffer(uniform_floats * sizeof(float), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, vk.constants, vk.constants_memory);
+    vk.make_buffer(sizeof(AOSampleUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, vk.constants, vk.constants_memory);
     VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler_info.magFilter = sampler_info.minFilter = VK_FILTER_NEAREST;
     sampler_info.addressModeU = sampler_info.addressModeV = sampler_info.addressModeW =
@@ -231,7 +237,7 @@ int main(int argc, char** argv)
     check(vkAllocateDescriptorSets(vk.device, &set_info, &set));
     const VkDescriptorImageInfo depth_info{vk.sampler, vk.depth_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     const VkDescriptorImageInfo output_info{VK_NULL_HANDLE, vk.output_view, VK_IMAGE_LAYOUT_GENERAL};
-    const VkDescriptorBufferInfo buffer_info{vk.constants, 0, uniform_floats * sizeof(float)};
+    const VkDescriptorBufferInfo buffer_info{vk.constants, 0, sizeof(AOSampleUniform)};
     VkWriteDescriptorSet writes[3]{};
     for (auto& write : writes)
     {
@@ -265,7 +271,8 @@ int main(int argc, char** argv)
     pipeline_info.layout = vk.pipeline_layout;
     check(vkCreateComputePipelines(vk.device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &vk.pipeline));
 
-    std::array<float, uniform_floats> uniform{};
+    AOSampleUniform parameters;
+    auto& uniform = parameters.constants;
     for (int i : {0, 5, 10, 15}) uniform[i] = 1.f;
     uniform[35] = 2.f;
     std::array<float, 11> result{};
@@ -304,8 +311,9 @@ int main(int argc, char** argv)
         check(vkMapMemory(vk.device, vk.upload_memory, 0, ImageBytes, 0, &mapped));
         std::memcpy(mapped, input.data(), ImageBytes);
         vkUnmapMemory(vk.device, vk.upload_memory);
-        check(vkMapMemory(vk.device, vk.constants_memory, 0, sizeof(uniform), 0, &mapped));
-        std::memcpy(mapped, uniform.data(), sizeof(uniform));
+        parameters.taps = xray::render::vulkan::ambient_occlusion_taps(uniform[45], uniform[46]);
+        check(vkMapMemory(vk.device, vk.constants_memory, 0, sizeof(parameters), 0, &mapped));
+        std::memcpy(mapped, &parameters, sizeof(parameters));
         vkUnmapMemory(vk.device, vk.constants_memory);
         check(vkResetCommandBuffer(vk.command, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};

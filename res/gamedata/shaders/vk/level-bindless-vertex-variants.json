@@ -1,0 +1,5 @@
+{
+  "variants": [
+    {"source":"opaque.vs","stage":"vs","output":"vk/level_bindless.vs.spv","define":["LEVEL_GEOMETRY=1","VK_BINDLESS_LEVEL=1"]}
+  ]
+}

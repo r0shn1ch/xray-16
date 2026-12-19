@@ -1,6 +1,7 @@
 #pragma once
 #include "VsmAtlas.h"
 #include <array>
+#include <optional>
 #include <vector>
 
 namespace xray::render::vulkan
@@ -16,6 +17,33 @@ struct VsmPageProjection
     float near_depth{}, far_depth{};
     uint32_t axis{}, levels{};
 };
+using VsmPageMatrix = std::array<float, 16>;
+
+struct VsmCasterScene
+{
+    struct Node
+    {
+        std::array<float, 4> sphere{};
+        float wind_extent{};
+        uint32_t first_child{}, child_count{};
+        bool bounded{}, static_caster{};
+    };
+    std::vector<Node> nodes;
+    std::vector<uint32_t> roots, children;
+};
+
+struct VsmPreparedCasters
+{
+    std::vector<std::optional<std::vector<uint32_t>>> slots;
+    uint32_t pages{};
+    size_t casters{};
+    double milliseconds{};
+};
+
+bool build_vsm_page_matrix(const VsmPageProjection& projection, const VsmPageJob& job,
+    VsmPageMatrix& matrix, std::string& error);
+VsmPreparedCasters prepare_vsm_far_casters(const VsmCasterScene& scene, const VsmPageProjection& projection,
+    const std::vector<VsmPageJob>& jobs, uint32_t slots, float wind_amplitude);
 using VsmPageDraw = bool (*)(const FrameRecordingContext& frame, const float* light_view_projection,
     const VsmPageJob& job, void* user, std::string& error);
 using VsmPagePrepare = bool (*)(const FrameRecordingContext& frame, const float* light_view_projection,
@@ -42,6 +70,7 @@ struct VsmLevelPageContext
     const DeferredPass* pass{};
     bool include_static{true}, include_trees{true};
     bool use_cluster_visibility{};
+    const VsmPreparedCasters* prepared{};
 };
 bool prepare_vsm_level_page(const FrameRecordingContext& frame, const float* light_view_projection,
     const VsmPageJob& job, void* user, std::string& error);

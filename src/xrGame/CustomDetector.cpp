@@ -199,19 +199,17 @@ void CCustomDetector::Load(LPCSTR section)
 
     m_zones.load(section, "zone", [this, nightvision_particle](const shared_str& /*item_sect*/)
     {
-        return ITEM_TYPE
-        {
-            .nightvision_particle = nightvision_particle,
-            .radius = m_fRadius,
-        };
+        ITEM_TYPE item{};
+        item.nightvision_particle = nightvision_particle;
+        item.radius = m_fRadius;
+        return item;
     });
     m_artefacts.load(section, "af", [this, nightvision_particle](const shared_str& /*item_sect*/)
     {
-        return ITEM_TYPE
-        {
-            .nightvision_particle = nightvision_particle,
-            .radius = m_fAfDetectRadius,
-        };
+        ITEM_TYPE item{};
+        item.nightvision_particle = nightvision_particle;
+        item.radius = m_fAfDetectRadius;
+        return item;
     });
 
     m_sounds.LoadSound(section, "snd_draw", "sndShow");

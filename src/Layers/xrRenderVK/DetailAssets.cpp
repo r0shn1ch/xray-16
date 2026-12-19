@@ -31,7 +31,9 @@ bool name(LevelBytes bytes, size_t& offset, std::string& value)
     ++offset;
     return !value.empty();
 }
-bool prototype(LevelBytes source, DetailPrototype& output)
+}
+
+bool decode_detail_prototype(LevelBytes source, DetailPrototype& output)
 {
     if (!source.data || source.size < 2) return false;
     size_t offset = 0;
@@ -87,7 +89,6 @@ bool prototype(LevelBytes source, DetailPrototype& output)
     output = std::move(item);
     return true;
 }
-}
 
 bool decode_detail_assets(LevelBytes header, const std::vector<LevelBytes>& objects,
     LevelBytes slots, DetailAssets& result, std::string& error)
@@ -106,7 +107,7 @@ bool decode_detail_assets(LevelBytes header, const std::vector<LevelBytes>& obje
         slots.size != uint64_t(loaded.width) * loaded.height * 16) goto invalid;
     loaded.prototypes.resize(objects.size());
     for (size_t i = 0; i < objects.size(); ++i)
-        if (!prototype(objects[i], loaded.prototypes[i])) goto invalid;
+        if (!decode_detail_prototype(objects[i], loaded.prototypes[i])) goto invalid;
     loaded.cells.reserve(size_t(loaded.width) * loaded.height);
     for (size_t i = 0; i < size_t(loaded.width) * loaded.height; ++i)
     {
@@ -115,6 +116,7 @@ bool decode_detail_assets(LevelBytes header, const std::vector<LevelBytes>& obje
         DetailCell cell;
         cell.ground = float(bits & 0xfffu) * .2f - 200.f;
         cell.height = float((bits >> 12) & 0xffu) * .1f;
+        cell.baked_hemisphere = static_cast<uint8_t>((bits >> 48) & 15u);
         for (unsigned n = 0; n < 4; ++n)
         {
             cell.ids[n] = static_cast<uint8_t>((bits >> (20 + n * 6)) & 63);

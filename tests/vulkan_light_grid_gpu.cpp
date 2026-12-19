@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/LightGrid.h"
 #include "src/Layers/xrRenderVK/PipelineCache.h"
+#include "src/Layers/xrRenderVK/SunShadowTargets.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -131,20 +132,22 @@ int main(int argc, char** argv)
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     VkSampler sampler{};
     check(vkCreateSampler(device, &sci, nullptr, &sampler));
-    VkDescriptorSetLayoutBinding bindings[4]{};
-    const uint32_t slots[]{0, 1, 2, 5};
-    for (uint32_t i = 0; i < 4; ++i)
+    VkDescriptorSetLayoutBinding bindings[6]{};
+    const uint32_t slots[]{0, 1, 2, 5, 10};
+    for (uint32_t i = 0; i < 5; ++i)
         bindings[i] = {slots[i], VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    bindings[5] = {4, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo sli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    sli.bindingCount = 4;
+    sli.bindingCount = 6;
     sli.pBindings = bindings;
     VkDescriptorSetLayout layout{};
     check(vkCreateDescriptorSetLayout(device, &sli, nullptr, &layout));
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4};
+    const VkDescriptorPoolSize sizes[]{
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dpi.maxSets = 1;
-    dpi.poolSizeCount = 1;
-    dpi.pPoolSizes = &ps;
+    dpi.poolSizeCount = 2;
+    dpi.pPoolSizes = sizes;
     VkDescriptorPool pool{};
     check(vkCreateDescriptorPool(device, &dpi, nullptr, &pool));
     VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -153,9 +156,10 @@ int main(int argc, char** argv)
     dai.pSetLayouts = &layout;
     VkDescriptorSet set{};
     check(vkAllocateDescriptorSets(device, &dai, &set));
-    for (unsigned i = 0; i < 4; ++i)
+    for (unsigned i = 0; i < 5; ++i)
     {
-        const VkDescriptorImageInfo info{sampler, images[i].view, VK_IMAGE_LAYOUT_GENERAL};
+        // The last sampled binding reuses the depth image as a rain map with a uniform depth of 0.5.
+        const VkDescriptorImageInfo info{sampler, images[i == 4 ? 2 : i].view, VK_IMAGE_LAYOUT_GENERAL};
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = set;
         w.dstBinding = slots[i];
@@ -212,6 +216,17 @@ int main(int argc, char** argv)
                               vkMapMemory,      vkUnmapMemory};
     ScenePassDispatch graphics{};
     std::string error;
+    BufferResource environment;
+    assert(environment.initialize(device, sizeof(SunShadowUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, bd, error));
+    const VkDescriptorBufferInfo environment_info{environment.handle(), 0, sizeof(SunShadowUniform)};
+    VkWriteDescriptorSet environment_write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    environment_write.dstSet = set;
+    environment_write.dstBinding = 4;
+    environment_write.descriptorCount = 1;
+    environment_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    environment_write.pBufferInfo = &environment_info;
+    vkUpdateDescriptorSets(device, 1, &environment_write, 0, nullptr);
     assert(load_scene_pass_dispatch(device, vkGetDeviceProcAddr, graphics, error));
     ShaderModuleDispatch shaders{vkCreateShaderModule, vkDestroyShaderModule};
     VkPhysicalDeviceProperties properties{};
@@ -249,8 +264,24 @@ int main(int argc, char** argv)
     lights[0].color_type[0] = 1;
     lights[1].color_type[1] = 1;
     lights[2].shadow_params[2] = 1;
-    for (unsigned frame = 0; frame < 4; ++frame)
+    for (unsigned frame = 0; frame < 6; ++frame)
     {
+        SunShadowUniform weather{};
+        if (frame == 1)
+        {
+            weather.fog_plane[0] = .1f;
+            weather.fog_plane[3] = .35f;
+        }
+        if (frame == 4)
+        {
+            for (unsigned i = 0; i < 16; i += 5)
+                weather.rain_view_projection[i] = 1.f;
+            weather.rain_view_projection[14] = -.25f;
+            weather.rain_params[0] = .8f;
+            weather.rain_params[1] = 10.f;
+            weather.rain_params[2] = 12.f;
+        }
+        assert(environment.write(0, &weather, sizeof(weather), error));
         check(vkResetCommandPool(device, commands, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         check(vkBeginCommandBuffer(command, &begin));
@@ -288,6 +319,22 @@ int main(int argc, char** argv)
                 light.color_type[0] = .01f;
             }
         }
+        if (frame == 5)
+        {
+            // Only the first half of the lights overlaps the left tile.
+            // Give the upper half another color to catch wrong bit indices.
+            for (unsigned i = 0; i < lights.size(); ++i)
+            {
+                if (i < 32)
+                    rectangles[i] = {{0, 0}, {16, 1}};
+                else
+                {
+                    rectangles[i] = {{16, 0}, {16, 1}};
+                    lights[i].color_type[0] = 0.f;
+                    lights[i].color_type[1] = .01f;
+                }
+            }
+        }
         FrameRecordingContext context{command, pass, framebuffer, {32, 1}, 0, 0};
         context.command_queue_flags = queue_flags;
         context.graphics_queue_flags = queue_flags;
@@ -296,8 +343,10 @@ int main(int argc, char** argv)
             std::cerr << "light grid prepare failed frame=" << frame << ": " << error << '\n';
             return 1;
         }
-        assert(grid.count(0) == (frame == 2 ? 0 : frame == 3 ? 64 : 2));
-        assert(grid.contains(0, 2) == (frame == 3));
+        const bool full_grid = frame >= 3;
+        const bool split_grid = frame == 5;
+        assert(grid.count(0) == (frame == 2 ? 0 : full_grid ? 64 : 2));
+        assert(grid.contains(0, 2) == full_grid);
         VkClearValue clear{};
         VkRenderPassBeginInfo rbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         rbi.renderPass = pass;
@@ -332,20 +381,33 @@ int main(int argc, char** argv)
         for (unsigned x : {0u, 7u, 15u, 16u, 23u, 31u})
         {
             const bool left = x < 16;
-            float dx = (float(x) + .5f) / 16.f - 1.f - (frame == 3 ? 0 : left ? -.5f : .5f);
+            const float world_x = (float(x) + .5f) / 16.f - 1.f;
+            const float dx = world_x - (full_grid ? 0 : left ? -.5f : .5f);
             const float d2 = dx * dx + 2.25f;
-            const float value = (frame == 3 ? .25f * .64f
-                                 : left     ? .25f * (frame == 1 ? .5f : 1.f)
-                                            : .4f) *
-                                (1.f - d2 / 25.f) * 1.5f / std::sqrt(d2);
+            const float fog = frame == 1 ? .35f + .1f * world_x : 1.f;
+            const unsigned light_channel = (full_grid && !split_grid) || left ? 0 : 1;
+            const float albedo = light_channel == 0 ? .25f : .4f;
+            const float intensity = full_grid ? (split_grid ? .32f : .64f) : left && frame == 1 ? .5f : 1.f;
+            const float value = albedo * intensity * (1.f - d2 / 25.f) * 1.5f / std::sqrt(d2) * fog;
             for (unsigned channel = 0; channel < 3; ++channel)
             {
-                const float expected = frame == 2 ? 0.f : channel == (frame == 3 ? 0u : left ? 0u : 1u) ? value : 0.f;
-                if (std::abs(pixels[x][channel] - expected) > .0001f)
-                    throw std::runtime_error("GPU light grid pixel mismatch frame=" + std::to_string(frame) +
-                                             " x=" + std::to_string(x) + " channel=" + std::to_string(channel) +
-                                             " actual=" + std::to_string(pixels[x][channel]) +
-                                             " expected=" + std::to_string(expected));
+                const float expected = frame != 2 && channel == light_channel ? value : 0.f;
+                const float actual = pixels[x][channel];
+                if (frame == 4 && channel == 0)
+                {
+                    if (!(actual > expected * .8f && actual < expected * .98f))
+                    {
+                        std::cerr << "Rain did not darken the surface under tiled point lights"
+                                  << " x=" << x << " dry=" << expected << " wet=" << actual << '\n';
+                        return 1;
+                    }
+                }
+                else if (std::abs(actual - expected) > .0001f)
+                {
+                    std::cerr << "GPU light grid pixel mismatch frame=" << frame << " x=" << x
+                              << " channel=" << channel << " actual=" << actual << " expected=" << expected << '\n';
+                    return 1;
+                }
             }
         }
     }
@@ -360,6 +422,7 @@ int main(int argc, char** argv)
     grid.destroy();
     pipeline_cache.destroy();
     readback.destroy();
+    environment.destroy();
     vkDestroyCommandPool(device, commands, nullptr);
     vkDestroyFramebuffer(device, framebuffer, nullptr);
     vkDestroyRenderPass(device, pass, nullptr);

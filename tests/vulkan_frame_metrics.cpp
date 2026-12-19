@@ -29,4 +29,11 @@ int main()
     unsupported.record({33., 5., std::nullopt, 0, 0, 0});
     assert(!unsupported.summary().gpu_p95_ms);
     assert(unsupported.summary().gpu_unavailable_frames == 1);
+
+    VulkanFrameMetrics stutters;
+    stutters.record({12., 5., std::nullopt, 0, 0, 0});
+    stutters.record({50., 5., std::nullopt, 0, 0, 0});
+    stutters.record({80., 5., std::nullopt, 0, 0, 0});
+    const auto slow = stutters.summary();
+    assert(slow.frames_over_50_ms == 1 && slow.frame_max_ms == 80.);
 }

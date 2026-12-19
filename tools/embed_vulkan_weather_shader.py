@@ -15,15 +15,15 @@ HEADER = ROOT / "src/Layers/xrRenderVK/WeatherShaders.h"
 
 def generate(compiler):
     with tempfile.TemporaryDirectory() as temp:
-        variants = (("weather.spv", "Fragment", ()),
-                    ("weather_msaa.spv", "FragmentMsaa", ("GBUFFER_MSAA=1",)))
+        variants = (("weather.spv", "Fragment", SOURCE, ()),
+                    ("weather_msaa.spv", "FragmentMsaa", SOURCE, ("GBUFFER_MSAA=1",)))
         binaries = []
         glslang = "glslang" in Path(compiler).name.lower()
         options = ["-V", "--target-env", "vulkan1.0"] if glslang else ["--target-env=vulkan1.0"]
-        for file_name, name, defines in variants:
+        for file_name, name, source, defines in variants:
             output = Path(temp) / file_name
             subprocess.run([compiler, *options, *(f"-D{define}" for define in defines),
-                            "-o", str(output), str(SOURCE)], check=True, capture_output=True)
+                            "-o", str(output), str(source)], check=True, capture_output=True)
             data = output.read_bytes()
             if len(data) < 20 or len(data) % 4 or data[:4] != b"\x03\x02\x23\x07":
                 raise ValueError(f"invalid weather SPIR-V: {name}")

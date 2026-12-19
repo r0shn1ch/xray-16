@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VisibilityPasses.h"
+#include "BindlessTextureTable.h"
 
 #include "DeferredFrame.h"
 #include "DeferredShaderFactory.h"
@@ -15,6 +16,7 @@
 #include "IndirectRayFrames.h"
 #include "ObjectMotionHistory.h"
 #include "ObjectVelocityPass.h"
+#include "ParticleVisual.h"
 #include "TemporalExposure.h"
 #include "TemporalResolve.h"
 #include "Fsr3Upscaler.h"
@@ -42,6 +44,7 @@
 #include "ResourceRetirement.h"
 #include <unordered_set>
 #include <memory>
+#include <future>
 #include <unordered_map>
 #include <vector>
 #include <functional>
@@ -124,12 +127,14 @@ class VulkanGameDevice
     }
     void collect_retired(uint32_t slot);
 
+    bool needs_model_shadow_casters() const;
     void queue_model(GpuModel &model, IKinematics *skeleton, const float (&mvp)[16], bool hud = false,
                      float sort_distance = 0.f, const void *instance = nullptr, float lod = 1.f,
                      const Fmatrix *world = nullptr, const float *hemi_faces = nullptr, bool shadow_only = false,
-                     const Fsphere *shadow_bounds = nullptr, float opacity = 1.f);
+                     const Fsphere *shadow_bounds = nullptr, float opacity = 1.f, bool casts_shadow = false);
     void queue_level_visual(uint32_t index, const float (&mvp)[16], bool hud = false, float sort_distance = 0.f,
-                            const void *instance = nullptr, float lod = 1.f, const Fmatrix* world = nullptr);
+                            const void *instance = nullptr, float lod = 1.f, const Fmatrix* world = nullptr,
+                            const std::array<float, 4>* portal_opening = nullptr);
     void queue_particle(IRenderVisual *visual, const float (&mvp)[16], const Fvector &right, const Fvector &up,
                         bool hud, float distance);
     void discard_scene_draws();
@@ -240,11 +245,13 @@ class VulkanGameDevice
     bool create_ui_scene_sets(std::string &error);
     void release_ui_scene_sets();
     static void record_hud(const FrameRecordingContext &frame, void *user);
-    static void record_shadow_models(const FrameRecordingContext &frame, const float (&vp)[16], void *user);
+    static void record_shadow_models(const FrameRecordingContext &frame, const float (&vp)[16],
+                                     const SunShadowReceivers* receivers, void *user);
     static bool record_vsm_shadow_models(const FrameRecordingContext &frame, const float *vp,
                                          const VsmPageJob &job, void *user, std::string &error);
     static void record_models(const FrameRecordingContext &frame, void *user);
     static void record_transparent(const FrameRecordingContext &frame, void *user);
+    static void record_rain(const FrameRecordingContext &frame, void *user);
     static void record_distortion(const FrameRecordingContext &frame, void *user);
     static void prepare_light_grid(const FrameRecordingContext &frame, void *user);
     static void record_local_lights(const FrameRecordingContext &frame, void *user);
@@ -252,6 +259,7 @@ class VulkanGameDevice
     static bool record_object_velocity(const FrameRecordingContext &frame, void *user, std::string& error);
     static void record_readback(VkCommandBuffer command, VkImage image, VkExtent2D extent, void *user);
     static void record_postprocess(const FrameRecordingContext &frame, void *user);
+    static void record_spatial_fxaa(const FrameRecordingContext& frame, void* user);
     static void record_display_grade(const FrameRecordingContext &frame, void *user);
     static void record_hdr_output(const FrameRecordingContext& frame, void* user);
     bool create_postprocess(std::string &error);
@@ -260,12 +268,14 @@ class VulkanGameDevice
     bool create_forward_targets(std::string &error);
     GBufferMsaaConfig negotiate_requested_msaa();
     bool initialize_gbuffer_targets(std::string& error, const GBufferMsaaConfig* preselected = nullptr);
+    bool initialize_sun_shadow_targets(std::string& error);
     void release_forward_targets();
     struct LevelDraw
     {
         uint32_t index{};
         std::array<float, 16> mvp{};
         std::array<float, 16> previous_mvp{};
+        std::optional<std::array<float, 4>> portal_opening;
         bool has_previous_mvp{};
         bool moved{};
         float sort_distance{};
@@ -300,6 +310,9 @@ class VulkanGameDevice
         float sort_distance{};
         bool hud{};
     };
+    bool gpu_particle_draw_available(const FrameRecordingContext& frame) const;
+    bool record_particle_draw(const FrameRecordingContext& frame, const ParticleDraw& draw, GeometryPhase phase,
+        bool hud, int priority = -1, ParticleForwardUpload* upload = nullptr);
     bool record_gpu_particle_effect(const FrameRecordingContext& frame, VulkanParticleEffect& effect,
         const ParticleDraw& draw, GeometryPhase phase, VulkanParticleEffect* root_effect = nullptr);
     bool record_gpu_particle_motion(const FrameRecordingContext& frame, VulkanParticleEffect& effect,
@@ -365,6 +378,15 @@ class VulkanGameDevice
     bool vsm_visible_valid_{};
     bool vsm_ray_visibility_{};
     std::vector<VsmPageJob> vsm_dynamic_jobs_;
+    std::shared_ptr<const VsmCasterScene> vsm_pending_caster_scene_;
+    std::future<VsmPreparedCasters> vsm_caster_job_;
+    float vsm_caster_wind_{};
+    bool vsm_caster_pending_{}, vsm_caster_waited_{};
+    struct VsmCasterMeasurements
+    {
+        uint64_t publications{}, held{}, prepared_pages{}, casters{}, draws{}, triangles{};
+        double worker_ms{}, record_ms{};
+    } vsm_caster_measurements_;
     static bool vsm_frame_completed(uint32_t frame, uint32_t image, void* user, std::string& error);
     static bool record_vsm_requests(const FrameRecordingContext& frame, void* user);
     static bool record_vsm_dynamic_page(const FrameRecordingContext& frame, const float* vp,
@@ -406,6 +428,7 @@ class VulkanGameDevice
     SunShadowTargets sun_shadows_;
     SunShadowTargets rain_shadows_;
     LocalShadowTargets local_shadows_;
+    LightGrid light_grid_;
     std::vector<std::vector<VkDescriptorSet>> local_sets_;
     std::vector<VkBuffer> local_descriptor_buffers_;
     std::vector<VulkanLightSnapshot> light_snapshots_;
@@ -413,8 +436,21 @@ class VulkanGameDevice
     {
         const VulkanLightSnapshot *light;
         float distance;
+        int shadow_rank{-1};
     };
     std::vector<LightCandidate> light_candidates_;
+    std::array<uint64_t, LocalShadowSlots> local_shadow_slot_lights_{};
+    struct DiagnosticShadowSlot
+    {
+        uint64_t id{};
+        uint32_t size{}, faces{};
+        bool visible{};
+        bool operator==(const DiagnosticShadowSlot& other) const
+        {
+            return id == other.id && size == other.size && faces == other.faces && visible == other.visible;
+        }
+    };
+    std::array<DiagnosticShadowSlot, LocalShadowSlots> diagnostic_shadow_slots_{};
     ResourceRetirement retired_{FrameContext::FramesInFlight};
     std::unordered_set<std::string> failed_light_projections_;
     std::unordered_map<std::string, VkImageView> light_projections_;
@@ -424,6 +460,27 @@ class VulkanGameDevice
     std::vector<LocalLightUniform> local_uniforms_;
     std::vector<VkRect2D> local_scissors_;
     std::vector<BufferResource> forward_buffers_;
+    std::array<BufferResource, FrameContext::FramesInFlight> level_indirect_buffers_;
+    bool level_indirect_allocation_failed_{};
+    struct LevelBindlessStorage
+    {
+        BindlessTextureTable textures;
+        BufferResource records;
+        std::vector<DeferredPass::LevelBindlessMaterial> uploaded_records;
+        DeferredPass::LevelBindlessSlots texture_slots;
+        VkDescriptorSet set{};
+        uint64_t material_revision{};
+        bool stable_records{};
+    };
+    std::array<LevelBindlessStorage, FrameContext::FramesInFlight> level_bindless_storage_;
+    std::vector<DeferredPass::LevelBindlessMaterial> level_bindless_cpu_records_;
+    std::vector<DeferredPass::LevelBindlessRecordUse> level_bindless_record_use_;
+    VkDescriptorSetLayout level_bindless_records_layout_{};
+    VkDescriptorPool level_bindless_records_pool_{};
+    uint32_t level_bindless_image_capacity_{}, level_bindless_sampler_capacity_{};
+    bool level_bindless_failed_{};
+    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, std::string& error);
+    void release_level_bindless();
     ForwardLightUniform forward_lighting_{};
     bool local_lights_recorded_{true};
     DeferredPass deferred_;
@@ -456,6 +513,9 @@ class VulkanGameDevice
     std::array<VkBufferView, FrameContext::FramesInFlight> visibility_mask_views_{};
     PFN_vkDestroyBufferView destroy_visibility_mask_view_{};
     std::vector<std::unique_ptr<ScreenCopyPass>> postprocess_passes_;
+    std::vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_passes_;
+    std::vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_composite_passes_;
+    std::vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_present_passes_;
     std::vector<std::array<std::unique_ptr<ScreenCopyPass>, 2>> temporal_upscale_passes_;
     std::vector<std::unique_ptr<ScreenCopyPass>> fsr3_upscale_passes_;
     bool temporal_upscale_{};
@@ -472,12 +532,12 @@ class VulkanGameDevice
     VkImageView color_map_views_[2]{};
     bool ui_recorded_{true};
     std::string ui_error_;
-    LightGrid light_grid_;
     PipelineCache pipeline_cache_;
     std::vector<ModelDraw> model_draws_;
     std::vector<ModelDraw> shadow_model_draws_;
     std::unordered_multimap<const GpuModel *, size_t> shadow_draw_lookup_;
     std::vector<ParticleDraw> particle_draws_;
+    std::array<ParticleForwardUpload, FrameContext::FramesInFlight> particle_forward_uploads_;
     std::vector<VulkanRainRender *> rain_draws_;
     std::vector<VulkanThunderboltRender *> thunderbolt_draws_;
     std::vector<LevelDraw> level_draws_;
@@ -487,6 +547,7 @@ class VulkanGameDevice
     const GpuLevel *current_level_{};
     std::array<float, 16> scene_mvp_{};
     bool scene_visibility_{};
+    bool object_motion_vectors_needed_{};
     bool hiz_dynamic_mask_recorded_{true};
     bool level_recorded_{true};
     std::string level_error_;
@@ -496,6 +557,7 @@ class VulkanGameDevice
     PFN_vkDestroySampler destroy_sampler_{};
     bool reset_required_{};
     VkDescriptorSet weather_set_{};
+    VkImageView forward_fallback_environment_{};
     WeatherLighting weather_lighting_{};
     BufferResource screenshot_buffer_;
     bool screenshot_requested_{}, screenshot_ready_{}, readback_enabled_{};

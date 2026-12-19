@@ -29,12 +29,10 @@ void CMonsterCorpseMemory::add_corpse(const CEntityAlive* corpse)
     R_ASSERT1_CURE(corpse, { return; });
     if (const_cast<CEntityAlive*>(corpse)->is_locked_corpse())
         return;
-    SMonsterCorpse corpse_info
-    {
-        .position = corpse->Position(),
-        .vertex = corpse->ai_location().level_vertex_id(),
-        .time = Device.dwTimeGlobal,
-    };
+    SMonsterCorpse corpse_info{};
+    corpse_info.position = corpse->Position();
+    corpse_info.vertex = corpse->ai_location().level_vertex_id();
+    corpse_info.time = Device.dwTimeGlobal;
     if (const auto it = m_objects.find(corpse); it != m_objects.end())
     {
         // обновить данные о враге

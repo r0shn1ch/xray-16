@@ -20,8 +20,8 @@ void main() {
     if (group>0xffffffffu/64u) return;
     uint index=group*64u+gl_LocalInvocationIndex;
     uint count=params.indirect!=0u ? min(args[1],params.capacity) : params.capacity;
-    if (index>=count || index>=data.length()/10u) return;
-    uint offset=index*10u;
+    if (index>=count || index>=data.length()/11u) return;
+    uint offset=index*11u;
     vec2 world=vec2(data[offset],data[offset+2u]);
     vec2 current=bend(current_field,world,params.origin);
     vec2 previous=params.previous_valid!=0u ? bend(previous_field,world,params.previous_origin) : current;

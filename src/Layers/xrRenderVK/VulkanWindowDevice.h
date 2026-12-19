@@ -27,7 +27,9 @@ public:
         std::string& error, bool use_depth = false, bool preserve_prepass_depth = false,
         bool postprocess = false, VkExtent2D scene_extent = {},
         FrameSwapchainCreate swapchain_create = nullptr,
-        FrameSwapchainDestroyed swapchain_destroyed = nullptr, void* swapchain_data = nullptr);
+        FrameSwapchainDestroyed swapchain_destroyed = nullptr, void* swapchain_data = nullptr,
+        FrameSceneExtentResolver scene_extent_resolver = nullptr,
+        FrameVSyncPreference vsync_preference = nullptr);
     bool recreate_frame(VkExtent2D extent, std::string& error);
     bool recreate_frame(VkExtent2D extent, VkSampleCountFlagBits scene_samples, std::string& error);
     bool recreate_frame(VkExtent2D extent, VkExtent2D scene_extent, std::string& error);

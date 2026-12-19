@@ -62,7 +62,8 @@ int main()
     for (uint16_t index : {uint16_t(0), uint16_t(1), uint16_t(2)})
     { slots.reserve(32); model.push_back(uint8_t(index)); model.push_back(0); }
     const uint64_t occupied = 100u | (10u << 12) | (0u << 20) |
-        (uint64_t(63) << 26) | (uint64_t(63) << 32) | (uint64_t(63) << 38);
+        (uint64_t(63) << 26) | (uint64_t(63) << 32) | (uint64_t(63) << 38) |
+        (uint64_t(11) << 44) | (uint64_t(6) << 48);
     u32(slots, uint32_t(occupied)); u32(slots, uint32_t(occupied >> 32));
     slots.insert(slots.end(), {0xff, 0xff, 0, 0, 0, 0, 0, 0});
     slots.insert(slots.end(), 16, 0xff);
@@ -72,6 +73,9 @@ int main()
     assert(decoded.width == 2 && decoded.prototypes[0].vertices[2].position[0] == 2.f);
     assert(decoded.cells[0].ids[0] == 0 && decoded.cells[0].ground == -180.f);
     assert(decoded.cells[0].palette[0][3] == 15);
+    assert(decoded.cells[0].baked_hemisphere == 6);
+    const auto scale = decoded.prototypes[0].placement_scale_range();
+    assert(scale[0] == .25f && std::abs(scale[1] - 1.35f) < 1e-6f);
     assert(decoded.prototypes[0].flags == 0 && decoded.prototypes[0].vertices[0].lightmap_uv[0] == 0.f &&
         decoded.prototypes[0].vertices[1].lightmap_uv[0] == .5f &&
         decoded.prototypes[0].vertices[2].lightmap_uv[0] == 1.f);

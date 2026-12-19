@@ -20,6 +20,7 @@ layout(set = 0, binding = 4, std140) uniform ShadowConstants {
     vec4 fog_plane;
     vec4 fog_color;
     vec4 ao_settings;
+    vec4 ao_tap_offsets[16];
 } shadow;
 #ifdef GBUFFER_MSAA
 layout(set = 0, binding = 5) uniform sampler2DMS surface_buffer;
@@ -31,29 +32,22 @@ layout(set = 0, binding = 7) uniform sampler2D indirect_radiance;
 layout(set = 0, binding = 8) uniform sampler2D resolved_depth_buffer;
 layout(set = 0, binding = 9) uniform sampler2D resolved_normal_buffer;
 layout(set = 0, binding = 10) uniform sampler2D rain_shadow;
-layout(set = 1, binding = 0) uniform samplerCube sky_a;
-layout(set = 1, binding = 1) uniform samplerCube sky_b;
-layout(set = 1, binding = 2) uniform sampler2D clouds_a;
-layout(set = 1, binding = 3) uniform sampler2D clouds_b;
+#extension GL_GOOGLE_include_directive : require
+#define WEATHER_SKY_SET 1
+#include "weather_sky.glsl"
 layout(set = 1, binding = 4) uniform samplerCube environment_a;
 layout(set = 1, binding = 5) uniform samplerCube environment_b;
-layout(push_constant) uniform Weather {
-    vec4 ray_base;
-    vec4 ray_dx;
-    vec4 ray_dy;
-    vec4 direction_ambient;
-    vec4 light_color;
-    vec4 grade;
-    vec4 sky_color;
-    vec4 clouds_color;
-} weather;
 layout(location = 0) in vec2 texcoord;
 layout(location = 0) out vec4 pixel_color;
-#extension GL_GOOGLE_include_directive : require
 #include "ambient_occlusion.glsl"
 #include "indirect_upsample.glsl"
 #include "pbr_material.glsl"
+#include "legacy_direct_specular.glsl"
 #include "rain_wetness.glsl"
+#include "sun_shadow.glsl"
+
+layout(constant_id = 0) const bool sunless_lighting = false;
+const uint shared_environment = 4u;
 
 ivec2 gbuffer_pixel(vec2 uv, ivec2 size)
 {
@@ -96,47 +90,6 @@ vec4 gbuffer_surface(vec2 uv, int sample_index)
 #endif
 }
 
-float shadow_map_visibility(float depth, vec2 screen_uv)
-{
-    vec4 world = shadow.inverse_view_projection *
-        vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0, depth, 1.0);
-    if (abs(world.w) < 1e-6) return 1.0;
-    vec4 projected = shadow.sun_view_projection * (world / world.w);
-    if (projected.w <= 0.0) return 1.0;
-    vec3 coord = projected.xyz / projected.w;
-    vec2 uv = coord.xy * 0.5 + 0.5;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ||
-        coord.z <= 0.0 || coord.z >= 1.0) return 1.0;
-    ivec2 size = textureSize(sun_shadow, 0);
-    vec2 grid = uv * vec2(size) - 0.5;
-    ivec2 center = ivec2(floor(grid + 0.5));
-    vec2 fraction = grid - vec2(center);
-    float lit = 0.0, total = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-        {
-            vec2 weight = max(vec2(1.5) - abs(vec2(x, y) - fraction), vec2(0.0));
-            float w = weight.x * weight.y;
-            ivec2 pixel = clamp(center + ivec2(x, y), ivec2(0), size - 1);
-            float visibility = coord.z - shadow.options.x <= texelFetch(sun_shadow, pixel, 0).r ? 1.0 : 0.0;
-            lit += visibility * w;
-            total += w;
-        }
-    float visibility = lit / max(total, 1e-6);
-    // Fade the short mobile shadow range at its rim instead of exposing
-    // the square border of the orthographic map while walking.
-    float edge = min(min(uv.x, uv.y), min(1.0-uv.x, 1.0-uv.y));
-    float coverage = shadow.options.z > 0.0 ? smoothstep(0.0, shadow.options.z, edge) : 1.0;
-    return mix(1.0, visibility, coverage);
-}
-float sun_visibility(float depth, vec2 screen_uv)
-{
-    float visibility = shadow_map_visibility(depth, screen_uv);
-    if (shadow.ambient_color.a > 0.5)
-        visibility = min(visibility, texture(ray_visibility, screen_uv).r);
-    return visibility;
-}
-
 // R2's hmodel samples the weather environment in the world-normal direction,
 // then squares the tinted sample for diffuse indirect light. Its material
 // table uses h^0.75, h^0.9 and h for diffuse slices 0, 1 and 2/3.
@@ -151,11 +104,20 @@ float material_diffuse(float hemi, float material)
         category < 2.0 ? mix(blinn, h, category - 1.0) : h;
 }
 
+vec3 sample_environment(vec3 direction, float roughness)
+{
+    float lod_a = roughness > 0.0 ? roughness * float(max(textureQueryLevels(environment_a) - 1, 0)) : 0.0;
+    vec3 first = textureLod(environment_a, direction, lod_a).rgb;
+    if ((weather.shared_textures & shared_environment) != 0u)
+        return first;
+    float lod_b = roughness > 0.0 ? roughness * float(max(textureQueryLevels(environment_b) - 1, 0)) : 0.0;
+    return mix(first, textureLod(environment_b, direction, lod_b).rgb,
+        clamp(weather.sun_color_blend.a, 0.0, 1.0));
+}
+
 vec3 environment_indirect(vec3 normal, float hemi, float material)
 {
-    float blend = clamp(weather.light_color.a, 0.0, 1.0);
-    vec3 environment = mix(textureLod(environment_a, normal, 0.0).rgb,
-        textureLod(environment_b, normal, 0.0).rgb, blend);
+    vec3 environment = sample_environment(normal, 0.0);
     // CoP's env_color is 2*hemi_color and the R2 combine pass doubles it.
     vec3 tinted = environment * shadow.hemi_color.rgb * 4.0;
     return tinted * tinted * material_diffuse(hemi, material);
@@ -186,7 +148,7 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
     // The four-pane view repeats one G-buffer; modes 2..5 fill the screen
     // with the corresponding panel at its native resolution. Mode 10 shows
     // rain wetness in grayscale and leaves sky pixels black.
-    bool diagnostic = shadow.options.y > 0.5;
+    bool diagnostic = !sunless_lighting && shadow.options.y > 0.5;
     bool comparison = diagnostic && shadow.options.y > 5.5;
     bool four_panes = diagnostic && (shadow.options.y < 1.5 ||
         (comparison && shadow.options.y < 6.5));
@@ -200,13 +162,18 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
         int(shadow.options.y) == 7 ? 4 : int(shadow.options.y) - 7) : 0;
     vec2 screen_uv = four_panes ? fract(texcoord * 2.0) : texcoord;
     float depth = gbuffer_depth(screen_uv, sample_index);
+    vec4 world_clip = shadow.inverse_view_projection *
+        vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0, depth, 1.0);
+    bool has_sun = !sunless_lighting &&
+        max(max(weather.sun_color_blend.r, weather.sun_color_blend.g), weather.sun_color_blend.b) > 0.0001;
+    SunShadowReceiver sun_receiver = SunShadowReceiver(vec3(0.0), vec2(0.0));
+    if (has_sun || diagnostic)
+        sun_receiver = sun_shadow_receiver(world_clip, screen_uv, depth, sample_index);
     if (depth < 0.99999)
     {
         vec4 albedo = gbuffer_albedo(screen_uv, sample_index);
         vec4 encoded_normal = gbuffer_normal(screen_uv, sample_index);
         vec4 surface = gbuffer_surface(screen_uv, sample_index);
-        vec4 world_clip = shadow.inverse_view_projection *
-            vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0, depth, 1.0);
         vec3 world_position = world_clip.xyz / world_clip.w;
         // Perspective eye: clip z is nonzero and clip w is zero at the eye.
         // Using the centre of the near plane shifts close-object reflections.
@@ -218,18 +185,18 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
         float wetness = rain_wetness(world_position, normal, camera_position);
         normal = rain_perturb_normal(world_position, normal, wetness);
         vec3 wet_albedo = albedo.rgb * (1.0 - 0.16 * wetness);
-        float diffuse = max(dot(normal, normalize(-weather.direction_ambient.xyz)), 0.0);
+        vec3 to_sun = normalize(-weather.sun_direction.xyz);
+        float diffuse = max(dot(normal, to_sun), 0.0);
         bool is_pbr = pbr_material(encoded_normal.a);
         bool static_lightmap = is_pbr ? pbr_static_lightmap(encoded_normal.a) : encoded_normal.a < 0.8;
         float hemisphere = is_pbr ? pbr_hemisphere(encoded_normal.a) : static_lightmap ? clamp(encoded_normal.a / 0.75, 0.0, 1.0) :
             clamp((encoded_normal.a - 0.875) * 8.0, 0.0, 1.0);
         float sun_scale = 0.0;
         vec3 sunlight = vec3(0.0);
-        // Most rainy frames have no sun. Avoid nine depth fetches per pixel
-        // when the result would be multiplied by black anyway.
+        // Most rainy frames have no sunlight to shadow.
         if (diagnostic && !comparison && panel == 1)
         {
-            float visibility = sun_visibility(depth, screen_uv);
+            float visibility = sun_visibility(sun_receiver, screen_uv);
             output_color = vec4(vec3(visibility), 1.0);
             return;
         }
@@ -246,11 +213,11 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
             output_color = vec4(albedo.rgb, 1.0);
             return;
         }
-        if (max(max(weather.light_color.r, weather.light_color.g), weather.light_color.b) > 0.0001)
+        if (has_sun)
         {
             sun_scale = (comparison_mode == 2 || comparison_mode == 3) ? 1.0 :
-                sun_visibility(depth, screen_uv);
-            sunlight = diffuse * sun_scale * weather.light_color.rgb;
+                sun_visibility(sun_receiver, screen_uv);
+            sunlight = diffuse * sun_scale * weather.sun_color_blend.rgb;
         }
         float tested_hemi = (comparison_mode == 1 || comparison_mode == 3) ? 1.0 : hemisphere;
         vec3 indirect = comparison_mode == 4 ?
@@ -268,17 +235,13 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
                 vec3 reflection = reflect(-view, normal);
                 reflection.y = reflection.y * 2.0 - 1.0;
                 float roughness = clamp(wet_roughness, 0.04, 1.0);
-                float lod_a = roughness * float(max(textureQueryLevels(environment_a) - 1, 0));
-                float lod_b = roughness * float(max(textureQueryLevels(environment_b) - 1, 0));
-                float blend = clamp(weather.light_color.a, 0.0, 1.0);
-                vec3 environment = mix(textureLod(environment_a, reflection, lod_a).rgb,
-                    textureLod(environment_b, reflection, lod_b).rgb, blend);
+                vec3 environment = sample_environment(reflection, roughness);
                 lit += environment * shadow.hemi_color.rgb * tested_hemi * surface.b * ao *
                     pbr_environment_brdf(wet_albedo, surface.g, roughness, max(dot(normal, view), 0.0));
             }
-            if (sun_scale > 0.0 && dot(weather.direction_ambient.xyz, weather.direction_ambient.xyz) > 1e-8)
+            if (sun_scale > 0.0 && dot(weather.sun_direction.xyz, weather.sun_direction.xyz) > 1e-8)
                 lit += pbr_direct(wet_albedo, surface.g, wet_roughness, normal, normalize(camera_position - world_position),
-                    normalize(-weather.direction_ambient.xyz)) * weather.light_color.rgb * sun_scale;
+                    to_sun) * weather.sun_color_blend.rgb * sun_scale;
         }
         if (shadow.hemi_color.a > 0.0)
             lit += wet_albedo * (is_pbr ? (1.0 - surface.g) : 1.0) *
@@ -289,29 +252,23 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
             vec3 reflection = reflect(incident, normal);
             float angle = 0.5 + 0.5 * dot(reflection, incident);
             reflection.y = reflection.y * 2.0 - 1.0;
-            float blend = clamp(weather.light_color.a, 0.0, 1.0);
-            vec3 environment = mix(textureLod(environment_a, reflection, 0.0).rgb,
-                textureLod(environment_b, reflection, 0.0).rgb, blend);
+            vec3 environment = sample_environment(reflection, 0.0);
             vec3 tinted = environment * shadow.hemi_color.rgb * 4.0;
+            // Legacy combine applies ambient occlusion to both environment terms.
             lit += tinted * tinted * material_specular(tested_hemi, angle, surface.g) *
-                clamp(surface.r + wetness * 0.35, 0.0, 1.0);
+                (clamp(surface.r + wetness * 0.35, 0.0, 1.0) * ao);
         }
-        if (!is_pbr && surface.r > 0.0 && sun_scale > 0.0)
+        if (!is_pbr && surface.r > 0.0 && sun_scale > 0.0 && diffuse > 0.0)
         {
             vec3 view_ray = normalize(camera_position - world_position);
-            vec3 half_dir = normalize(view_ray - normalize(weather.direction_ambient.xyz));
-            float wet_gloss = clamp(surface.r + wetness * 0.35, 0.0, 1.0);
-            float specular = pow(max(dot(normal, half_dir), 0.0),
-                mix(4.0, 64.0, wet_gloss));
-            lit += specular * clamp(surface.r + wetness * 0.2, 0.0, 1.0) * mix(0.04, 0.25, surface.g) *
-                weather.light_color.rgb * sun_scale;
+            lit += legacy_direct_specular(normal, view_ray, to_sun, surface, diffuse, wetness) *
+                weather.sun_color_blend.rgb * sun_scale;
         }
         lit += albedo.rgb * (is_pbr ? surface.a : surface.b);
         float fog_visibility = clamp(dot(vec4(world_position, 1.0), shadow.fog_plane), 0.0, 1.0);
         lit = mix(shadow.fog_color.rgb, lit, fog_visibility);
-        lit = (lit - 0.5) * weather.grade.z + 0.5;
-        lit = pow(max(lit * weather.grade.y, 0.0), vec3(1.0 / max(weather.grade.x, 0.01)));
-        output_color = vec4(lit, albedo.a);
+        // Display gamma and grading are applied after lighting.
+        output_color = vec4(max(lit, 0.0), albedo.a);
         return;
     }
 
@@ -320,33 +277,7 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
         output_color = vec4(0.04, 0.08, 0.18, 1.0);
         return;
     }
-    vec3 direction = normalize(weather.ray_base.xyz + screen_uv.x * weather.ray_dx.xyz +
-        screen_uv.y * weather.ray_dy.xyz);
-    float angle = weather.sky_color.a;
-    direction.xz = mat2(cos(angle), -sin(angle), sin(angle), cos(angle)) * direction.xz;
-    float blend = clamp(weather.light_color.a, 0.0, 1.0);
-    vec3 sky = mix(texture(sky_a, direction).rgb, texture(sky_b, direction).rgb, blend) *
-        weather.sky_color.rgb;
-    // CoP projects both cloud layers from the XZ plane of a flattened
-    // hemisphere. Longitude/latitude coordinates introduce a polar pinwheel
-    // and a vertical wrap seam, especially in fully overcast weather.
-    vec2 cloud_params = unpackHalf2x16(floatBitsToUint(weather.grade.w));
-    float rotation = cloud_params.y;
-    vec3 dome = normalize(vec3(direction.x, direction.y * 25.0, direction.z));
-    vec2 planar = mat2(cos(rotation), -sin(rotation),
-        sin(rotation), cos(rotation)) * dome.xz;
-    float clock = cloud_params.x * 0.1;
-    vec2 uv0 = planar * 0.7 + vec2(0.70710678, 0.70710678) * clock * 0.1;
-    vec2 uv1 = planar * 2.8 + vec2(0.92387953, 0.38268343) * clock * 0.05;
-    vec4 cloud_a = texture(clouds_a, uv0) + texture(clouds_a, uv1);
-    vec4 cloud_b = texture(clouds_b, uv0) + texture(clouds_b, uv1);
-    vec4 cloud = mix(cloud_a, cloud_b, blend);
-    float alpha = clamp(cloud.a * weather.clouds_color.a *
-        pow(max(dome.y, 0.0), 25.0), 0.0, 1.0);
-    vec3 lit = mix(sky, cloud.rgb * weather.clouds_color.rgb, alpha);
-    lit = (lit - 0.5) * weather.grade.z + 0.5;
-    lit = pow(max(lit * weather.grade.y, 0.0), vec3(1.0 / max(weather.grade.x, 0.01)));
-    output_color = vec4(lit, 1.0);
+    output_color = shade_weather_sky(screen_uv);
 }
 
 void main()

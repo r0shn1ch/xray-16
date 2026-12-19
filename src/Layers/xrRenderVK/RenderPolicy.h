@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 namespace xray::render::vulkan
 {
@@ -23,6 +24,15 @@ inline const RenderQuality &render_quality(unsigned preset)
 inline unsigned detail_grid_size(float spacing)
 {
     return static_cast<unsigned>(std::ceil(2.f / std::clamp(spacing, .25f, 1.f)));
+}
+
+// Match detail_generate.comp. Keep nearby placements at their authored size.
+inline float detail_distance_scale(float normalized_distance_squared)
+{
+    constexpr float fade_start_squared = .75f * .75f;
+    const float t = std::clamp((normalized_distance_squared - fade_start_squared) /
+        (1.f - fade_start_squared), 0.f, 1.f);
+    return 1.f - t * t * (3.f - 2.f * t);
 }
 
 // Keep a small streaming apron around the exact GPU distance test. This
@@ -70,6 +80,41 @@ struct LocalShadowBudget
         return static_cast<int>(used++);
     }
 };
+
+template <std::size_t SlotCount>
+std::array<int, SlotCount> retain_local_shadow_slots(std::array<uint64_t, SlotCount>& slot_lights,
+    const std::array<uint64_t, SlotCount>& ranked_lights)
+{
+    const auto previous = slot_lights;
+    slot_lights.fill(0);
+    std::array<int, SlotCount> slots;
+    slots.fill(-1);
+    // Reserve all surviving lights before using gaps for new arrivals.
+    for (std::size_t rank = 0; rank < SlotCount; ++rank)
+    {
+        const uint64_t id = ranked_lights[rank];
+        if (!id)
+            continue;
+        const auto existing = std::find(previous.begin(), previous.end(), id);
+        if (existing != previous.end())
+        {
+            slots[rank] = int(existing - previous.begin());
+            slot_lights[slots[rank]] = id;
+        }
+    }
+    for (std::size_t rank = 0; rank < SlotCount; ++rank)
+    {
+        if (!ranked_lights[rank] || slots[rank] >= 0)
+            continue;
+        const auto free_slot = std::find(slot_lights.begin(), slot_lights.end(), uint64_t{0});
+        if (free_slot != slot_lights.end())
+        {
+            slots[rank] = int(free_slot - slot_lights.begin());
+            *free_slot = ranked_lights[rank];
+        }
+    }
+    return slots;
+}
 
 inline float glow_facing(const std::array<float, 3> &position, const std::array<float, 3> &direction,
                          const std::array<float, 3> &eye, float radius)

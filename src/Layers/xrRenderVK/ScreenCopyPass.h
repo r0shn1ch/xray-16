@@ -56,8 +56,11 @@ public:
 
     bool initialize(VkDevice device, VkRenderPass render_pass, VkImageView source_view,
         VkSampler sampler, VkShaderModule vertex_shader, VkShaderModule fragment_shader,
-        const ScreenCopyDispatch& dispatch, std::string& error, bool additive = false);
-    void record(const FrameRecordingContext& frame) const;
+        const ScreenCopyDispatch& dispatch, std::string& error, bool additive = false,
+        bool specialize_reconstruction = false);
+    // Returns whether the optional specialization was used.
+    bool record(const FrameRecordingContext& frame, bool allow_lean = false) const;
+    bool set_source_view(VkImageView source);
     void set_constants(const PostProcessConstants& constants) { m_constants = constants; }
     // The HDR10 output shader interprets the first four push constants as
     // display calibration instead of postprocess grading values.
@@ -82,5 +85,8 @@ private:
     PostProcessConstants m_constants{};
     VkPipelineLayout m_pipeline_layout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_bilinear_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_lean_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_lean_bilinear_pipeline = VK_NULL_HANDLE;
 };
 }

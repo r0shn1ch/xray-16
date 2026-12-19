@@ -10,7 +10,7 @@
 
 namespace xray::render::vulkan
 {
-using ShadowRecorder = void (*)(const FrameRecordingContext &, const float (&)[16], void *);
+using ShadowRecorder = void (*)(const FrameRecordingContext &, const float (&)[16], const SunShadowReceivers*, void *);
 // Connects the offscreen G-buffer, level draws, fullscreen lighting, and an
 // optional UI recorder to a single FrameContext submission and present.
 class DeferredFrame
@@ -20,6 +20,11 @@ class DeferredFrame
     {
         distortion_ = recorder;
         distortion_data_ = user;
+    }
+    void set_rain_recorder(FrameRecorder recorder, void *user)
+    {
+        rain_ = recorder;
+        rain_data_ = user;
     }
     void set_shadow_recorder(ShadowRecorder recorder, void *user)
     {
@@ -33,6 +38,7 @@ class DeferredFrame
     }
     void set_hiz_pyramid(HiZPyramid* pyramid) { hiz_ = pyramid; }
     void set_motion_vectors(MotionVectors* vectors) { motion_ = vectors; }
+    void set_camera_motion_enabled(bool enabled) { camera_motion_enabled_ = enabled; }
     void set_hiz_dynamic_mask_enabled(bool enabled) { hiz_dynamic_mask_enabled_ = enabled; }
     using VisibilityRecorder = void (*)(const FrameRecordingContext&, const GpuLevel&, const float (&)[16], void*);
     void set_visibility_recorder(VisibilityRecorder recorder, void* user)
@@ -72,7 +78,6 @@ class DeferredFrame
     static bool validate_recording(void *user_data, std::string& error);
     FrameRecordValidation external_validation_{};
     void* external_validation_data_{};
-    FrameRecorder light_grid_{};
     ComputeRecorder compute_{};
     VisibilityRecorder visibility_{};
     FrameRecorder visibility_gbuffer_{};
@@ -84,6 +89,7 @@ class DeferredFrame
     void* ray_data_{};
     HiZPyramid* hiz_{};
     MotionVectors* motion_{};
+    bool camera_motion_enabled_{};
     bool hiz_dynamic_mask_enabled_{};
     FrameCheckedRecorder object_velocity_{};
     void* object_velocity_data_{};
@@ -91,6 +97,8 @@ class DeferredFrame
     ShadowRecorder shadow_models_{};
     void *shadow_models_data_{};
     static void geometry(const FrameRecordingContext &frame, void *user_data);
+    static void record_motion(DeferredFrame& context, const FrameRecordingContext& frame,
+        FrameRecordingContext& geometry_consumers, bool gbuffer_depth);
     static void lighting(const FrameRecordingContext &frame, void *user_data);
     static bool lighting_inputs(uint32_t image_index, const FrameSampledImageSink& sink,
         void* user_data, std::string& error);
@@ -107,7 +115,6 @@ class DeferredFrame
     SunShadowUniform shadow_uniform_{};
     FrameSubmissionGraph::Pass gbuffer_input_producer_pass_ = FrameSubmissionGraph::InvalidPass;
     FrameSubmissionGraph::Pass depth_input_producer_pass_ = FrameSubmissionGraph::InvalidPass;
-    FrameSubmissionGraph::Pass shadow_input_producer_pass_ = FrameSubmissionGraph::InvalidPass;
     LocalShadowTargets *local_shadows_{};
     const std::vector<LocalLightUniform> *local_lights_{};
     FrameRecorder local_lighting_{};
@@ -129,9 +136,12 @@ class DeferredFrame
     void *models_data_{};
     FrameRecorder transparent_{};
     FrameRecorder distortion_{};
+    FrameRecorder rain_{};
+    void *rain_data_{};
     void *distortion_data_{};
     void *transparent_data_{};
     FrameRecorder level_visuals_{};
+    FrameRecorder light_grid_{};
     void *level_data_{};
     bool render_world_{true};
     bool recorded_{};

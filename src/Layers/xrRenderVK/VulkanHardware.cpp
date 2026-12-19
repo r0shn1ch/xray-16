@@ -437,6 +437,31 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             if (!supports_game_formats(device, vk.get_format_properties, candidate.properties, requirements_error))
                 continue;
             vk.get_physical_features(device, &candidate.features);
+#if defined(XRAY_HAS_FSR3)
+            if (vk.get_physical_features2)
+            {
+                candidate.fsr_shader_float16_extension =
+                    supports_extension(extensions, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+                candidate.fsr_subgroup_size_control_extension =
+                    supports_extension(extensions, VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
+                VkPhysicalDeviceShaderFloat16Int8Features float16{
+                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+                VkPhysicalDeviceSubgroupSizeControlFeatures subgroup{
+                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES};
+                VkPhysicalDeviceFeatures2 fsr_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+                if (candidate.properties.apiVersion >= VK_API_VERSION_1_2 || candidate.fsr_shader_float16_extension)
+                    fsr_features.pNext = &float16;
+                if (candidate.properties.apiVersion >= VK_API_VERSION_1_3 || candidate.fsr_subgroup_size_control_extension)
+                {
+                    subgroup.pNext = fsr_features.pNext;
+                    fsr_features.pNext = &subgroup;
+                }
+                if (fsr_features.pNext)
+                    vk.get_physical_features2(device, &fsr_features);
+                candidate.fsr_shader_float16 = float16.shaderFloat16 != VK_FALSE;
+                candidate.fsr_subgroup_size_control = subgroup.subgroupSizeControl != VK_FALSE;
+            }
+#endif
             candidate.ray_tracing = probe_ray_tracing_availability(device, extensions,
                 candidate.properties.apiVersion,
                 vk.get_physical_features2);
@@ -452,6 +477,8 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
             candidate.depth_stencil_resolve_extension = supports_extension(extensions,
                 VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+            candidate.draw_indirect_count_extension = supports_extension(extensions,
+                VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
             if (!candidate.features.independentBlend)
                 continue;
             vk.get_memory_properties(device, &candidate.memory);
@@ -568,6 +595,14 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         queue_info.pQueuePriorities = priorities.data();
     }
     std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    const bool use_float16 = physical_device.fsr_shader_float16 &&
+        (effective_api_version >= VK_API_VERSION_1_2 || physical_device.fsr_shader_float16_extension);
+    const bool use_subgroup_size_control = physical_device.fsr_subgroup_size_control &&
+        (effective_api_version >= VK_API_VERSION_1_3 || physical_device.fsr_subgroup_size_control_extension);
+    if (use_float16 && effective_api_version < VK_API_VERSION_1_2)
+        extensions.push_back(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+    if (use_subgroup_size_control && effective_api_version < VK_API_VERSION_1_3)
+        extensions.push_back(VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
     const bool use_sync2 = physical_device.synchronization2 &&
         (effective_api_version >= VK_API_VERSION_1_3 || physical_device.synchronization2_extension);
     if (use_sync2 && effective_api_version < VK_API_VERSION_1_3)
@@ -611,7 +646,9 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     enabled_features.samplerAnisotropy = physical_device.features.samplerAnisotropy;
     enabled_features.independentBlend = VK_TRUE;
     enabled_features.multiDrawIndirect = physical_device.features.multiDrawIndirect;
+    enabled_features.drawIndirectFirstInstance = physical_device.features.drawIndirectFirstInstance;
     enabled_features.geometryShader = physical_device.features.geometryShader;
+    enabled_features.shaderInt16 = use_float16 && physical_device.features.shaderInt16;
     enabled_features.tessellationShader = physical_device.features.tessellationShader;
     enabled_features.shaderStorageImageExtendedFormats =
         physical_device.features.shaderStorageImageExtendedFormats;
@@ -680,7 +717,25 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         sync2.pNext = features2.pNext;
         features2.pNext = &sync2;
     }
-    if (enable_ray_tracing || enable_bindless_textures || physical_device.timeline_semaphore || use_sync2)
+    // FidelityFX chooses its shader variants from the physical feature list.
+    // Enable those features on the logical device before it creates the pipelines.
+    VkPhysicalDeviceShaderFloat16Int8Features float16{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+    if (use_float16)
+    {
+        float16.shaderFloat16 = VK_TRUE;
+        float16.pNext = features2.pNext;
+        features2.pNext = &float16;
+    }
+    VkPhysicalDeviceSubgroupSizeControlFeatures subgroup{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES};
+    if (use_subgroup_size_control)
+    {
+        subgroup.subgroupSizeControl = VK_TRUE;
+        subgroup.pNext = features2.pNext;
+        features2.pNext = &subgroup;
+    }
+    if (features2.pNext)
     {
         features2.features = enabled_features;
         device_info.pEnabledFeatures = nullptr;
