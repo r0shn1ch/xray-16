@@ -232,6 +232,8 @@ public:
     xr_deque<CSE_Abstract*> game_spawn_queue;
     xrServer* Server = nullptr;
     GlobalFeelTouch m_feel_deny;
+    CZoneList* hud_zones_list = nullptr;
+    CZoneList* create_hud_zones_list();
 
 private:
     // preload sounds registry
@@ -313,6 +315,7 @@ public:
     void IR_OnMouseRelease(int btn) override;
     void IR_OnMouseHold(int btn) override;
     void IR_OnMouseMove(int, int) override;
+    void IR_OnMouseMoveTo(float x, float y) override;
     void IR_OnMouseWheel(float x, float y) override;
 
     void IR_OnControllerPress(int key, const ControllerAxisState& state) override;
