@@ -8,6 +8,7 @@
 #include "VulkanDebugRender.h"
 #include "VulkanSettings.h"
 #include "EngineParticleSource.h"
+#include "GpuParticleTranslate.h"
 #include "ParticleCatalog.h"
 #include "ParticleVisual.h"
 #include "ParticleSprite.h"
@@ -309,17 +310,7 @@ public:
                             continue;
                         ImGui::PushID(static_cast<int>(i));
                         if (ImGui::Selectable(effect.name.c_str(), selected_ == i))
-                        {
-                            if (selected_ != i)
-                                preview_.reset();
-                            selected_group_ = SIZE_MAX;
-                            selected_ = i;
-                            limit_ = static_cast<int>(effect.max_particles);
-                            duration_enabled_ = effect.time_limit >= 0.f;
-                            duration_ = duration_enabled_ ? effect.time_limit : 1.f;
-                            xr_strcpy(shader_, effect.shader.c_str());
-                            xr_strcpy(texture_, effect.texture.c_str());
-                        }
+                            select_effect(i);
                         ImGui::PopID();
                     }
                     for (size_t i = 0; i < catalog_.groups.size(); ++i)
@@ -381,6 +372,7 @@ public:
                             }
                             preview_.reset();
                             dirty_ = true;
+                            update_gpu_compatibility(effect);
                         }
                     }
                     ImGui::EndDisabled();
@@ -393,11 +385,16 @@ public:
                             load_draft(candidate))
                         {
                             dirty_ = true;
+                            // Copies are appended to the effect table.
+                            select_effect(catalog_.effects.size() - 1);
+                            if (!filter_.PassFilter(catalog_.effects[selected_].name.c_str()))
+                                filter_.Clear();
                             effect_copy_name_[0] = '\0';
                             message_ = "Effect copied to draft";
                         }
                     }
                     ImGui::EndDisabled();
+                    ImGui::TextWrapped("%s", gpu_compatibility_.c_str());
                     draw_preview();
                 }
                 else if (selected_group_ < catalog_.groups.size())
@@ -413,6 +410,31 @@ public:
     }
 
 private:
+    void select_effect(size_t index)
+    {
+        if (selected_ != index) preview_.reset();
+        selected_group_ = SIZE_MAX;
+        selected_ = index;
+        const auto& effect = catalog_.effects[index];
+        limit_ = static_cast<int>(effect.max_particles);
+        duration_enabled_ = effect.time_limit >= 0.f;
+        duration_ = duration_enabled_ ? effect.time_limit : 1.f;
+        xr_strcpy(shader_, effect.shader.c_str());
+        xr_strcpy(texture_, effect.texture.c_str());
+        update_gpu_compatibility(effect);
+    }
+
+    void update_gpu_compatibility(const ParticleEffectDef& effect)
+    {
+        fg::GpuPapiProgram program{};
+        xr_vector<fg::GpuPapiAction> actions;
+        xr_string reason;
+        if (TranslateGpuParticleDefinition(effect, program, actions, reason))
+            gpu_compatibility_ = "Effect supports Vulkan GPU simulation";
+        else
+            gpu_compatibility_ = std::string("Effect uses CPU simulation: ") + reason.c_str();
+    }
+
     void choose_effect(pcstr label, std::string& selected, bool allow_empty = false)
     {
         if (!ImGui::BeginCombo(label, selected.empty() ? "None" : selected.c_str()))
@@ -719,6 +741,7 @@ private:
     std::vector<uint8_t> saved_library_;
     ParticleCatalog catalog_;
     std::string message_;
+    std::string gpu_compatibility_;
     char copy_name_[64]{"particles_edited"};
     char effect_copy_name_[256]{};
     char shader_[256]{}, texture_[256]{};

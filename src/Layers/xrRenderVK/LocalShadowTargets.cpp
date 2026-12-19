@@ -242,6 +242,7 @@ bool LocalShadowTargets::reserve_lights(uint32_t image, size_t count, std::strin
 void LocalShadowTargets::layout_tiles(const std::array<TileRequest, LocalShadowSlots>& requests)
 {
     framegraph::LocalAtlasAllocator atlas;
+    atlas.Reset(atlas_extent_.width, atlas_extent_.height);
     std::array<uint32_t, LocalShadowSlots> slots{};
     for (uint32_t i = 0; i < slots.size(); ++i)
         slots[i] = i;
@@ -259,7 +260,11 @@ void LocalShadowTargets::layout_tiles(const std::array<TileRequest, LocalShadowS
         if (!request.faces || !request.resolution)
             continue;
         std::array<uint32_t, LocalShadowFaces> nodes{};
-        if (!atlas.AllocateFaces(atlas.LevelOf(request.resolution), request.faces, nodes))
+        uint32_t level = atlas.LevelOf(request.resolution);
+        // Downgrade a light as a unit so point-light faces keep matching resolutions.
+        while (level < framegraph::kLocalAtlasLevels && !atlas.AllocateFaces(level, request.faces, nodes))
+            ++level;
+        if (level == framegraph::kLocalAtlasLevels)
         {
             fits = false;
             break;
@@ -268,8 +273,6 @@ void LocalShadowTargets::layout_tiles(const std::array<TileRequest, LocalShadowS
         {
             uint32_t x{}, y{}, size{};
             atlas.Rect(nodes[face], x, y, size);
-            if (x + size > atlas_extent_.width || y + size > atlas_extent_.height)
-                fits = false;
             packed[slot * LocalShadowFaces + face] = {{int32_t(x), int32_t(y)}, {size, size}};
         }
     }
