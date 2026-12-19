@@ -528,35 +528,30 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
          !import_device_buffer(local_hits_[frame.image_index], local_hits_resource)))
         return false;
 
+    const auto import_geometry_image = [&](VkImage image, VkImageSubresourceRange range,
+                                           FrameSubmissionGraph::Pass producer, FrameImageGraph::Resource& resource) {
+        const uint64_t prior_submission = producer == FrameSubmissionGraph::InvalidPass ?
+            frame.previous_graphics_submission : 0;
+        return image_states.register_image(image, range, ImageUse::SampledGraphicsCompute, error) &&
+            graph.import_image(image, range, resource, error, FrameSubmissionGraph::Queue::Graphics,
+                prior_submission, sharing_.mode, sharing_.queue_families, ImageUse::SampledGraphicsCompute, producer);
+    };
     FrameImageGraph::Resource depth_resource{}, normal_resource{}, motion_resource{};
     const bool have_primary_images = !depth_images_.empty() && !normal_images_.empty();
     if (have_primary_images)
     {
         const VkImageSubresourceRange depth_range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
         const VkImageSubresourceRange normal_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        if (!image_states.register_image(depth_images_[frame.image_index], depth_range,
-                ImageUse::SampledGraphicsCompute, error) ||
-            !image_states.register_image(normal_images_[frame.image_index], normal_range,
-                ImageUse::SampledGraphicsCompute, error) ||
-            !graph.import_image(depth_images_[frame.image_index], depth_range, depth_resource, error,
-                FrameSubmissionGraph::Queue::Graphics, frame.previous_graphics_submission,
-                sharing_.mode, sharing_.queue_families, ImageUse::SampledGraphicsCompute,
-                frame.graphics_prepass_pass) ||
-            !graph.import_image(normal_images_[frame.image_index], normal_range, normal_resource, error,
-                FrameSubmissionGraph::Queue::Graphics, frame.previous_graphics_submission,
-                sharing_.mode, sharing_.queue_families, ImageUse::SampledGraphicsCompute,
-                frame.graphics_prepass_pass))
+        if (!import_geometry_image(depth_images_[frame.image_index], depth_range,
+                frame.graphics_prepass_pass, depth_resource) ||
+            !import_geometry_image(normal_images_[frame.image_index], normal_range,
+                frame.graphics_prepass_pass, normal_resource))
             return false;
     }
     if (motion_image != VK_NULL_HANDLE)
     {
         const VkImageSubresourceRange motion_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        if (!image_states.register_image(motion_image, motion_range,
-                ImageUse::SampledGraphicsCompute, error) ||
-            !graph.import_image(motion_image, motion_range, motion_resource, error,
-                FrameSubmissionGraph::Queue::Graphics, frame.previous_graphics_submission,
-                sharing_.mode, sharing_.queue_families, ImageUse::SampledGraphicsCompute,
-                frame.geometry_motion_submission_pass))
+        if (!import_geometry_image(motion_image, motion_range, frame.geometry_motion_submission_pass, motion_resource))
             return false;
     }
     const bool material_inputs_valid = !albedo_views_.empty() && !surface_views_.empty() &&
@@ -565,18 +560,10 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     if (material_inputs_valid)
     {
         const VkImageSubresourceRange color_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        if (!image_states.register_image(albedo_images_[frame.image_index], color_range,
-                ImageUse::SampledGraphicsCompute, error) ||
-            !image_states.register_image(surface_images_[frame.image_index], color_range,
-                ImageUse::SampledGraphicsCompute, error) ||
-            !graph.import_image(albedo_images_[frame.image_index], color_range, albedo_resource, error,
-                FrameSubmissionGraph::Queue::Graphics, frame.previous_graphics_submission,
-                sharing_.mode, sharing_.queue_families, ImageUse::SampledGraphicsCompute,
-                frame.graphics_prepass_pass) ||
-            !graph.import_image(surface_images_[frame.image_index], color_range,
-                gbuffer_surface_resource, error, FrameSubmissionGraph::Queue::Graphics,
-                frame.previous_graphics_submission, sharing_.mode, sharing_.queue_families,
-                ImageUse::SampledGraphicsCompute, frame.graphics_prepass_pass))
+        if (!import_geometry_image(albedo_images_[frame.image_index], color_range,
+                frame.graphics_prepass_pass, albedo_resource) ||
+            !import_geometry_image(surface_images_[frame.image_index], color_range,
+                frame.graphics_prepass_pass, gbuffer_surface_resource))
             return false;
     }
 
@@ -702,7 +689,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     path_trace_parameters.dimensions[2] = alpha_texture_capacity_;
     path_trace_parameters.dimensions[3] = seed;
     path_trace_parameters.control[0] = 2;
-    path_trace_parameters.control[1] = path_trace_history_valid ? 1u : 0u;
+    path_trace_parameters.control[1] = path_trace_history_valid ? (motion_has_previous_depth ? 3u : 1u) : 0u;
     path_trace_parameters.control[2] = 64;
     path_trace_parameters.control[3] = static_cast<uint32_t>(local_lights.size());
     path_trace_parameters.limits[0] = max_distance;
@@ -751,8 +738,9 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
             next_world_cache, error))
         return false;
 
+    const bool reuse_reservoir = temporal_history_valid && reservoir_history_valid_ && motion_image != VK_NULL_HANDLE;
     const uint32_t spatial_constants[]{extent_.width, extent_.height, seed,
-        temporal_history_valid && reservoir_history_valid_ ? (motion_has_previous_depth ? 3u : 1u) : 0u,
+        reuse_reservoir ? (motion_has_previous_depth ? 3u : 1u) : 0u,
         material_inputs_valid ? 1u : 0u};
     const std::vector<VkDescriptorBufferInfo> spatial_buffers{info(radiance_[frame.image_index]),
         info(primary_surfaces_[frame.image_index]), info(rays), info(reservoir_history_[reservoir_input_index]),
@@ -781,7 +769,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         !graph.write_buffer(resample, resolved_radiance_resource, BufferUse::ComputeWrite,
             next_radiance, error))
         return false;
-    if (motion_image != VK_NULL_HANDLE &&
+    if (reuse_reservoir &&
         !graph.read(resample, motion_resource, ImageUse::ComputeSampled, error))
         return false;
     if (material_inputs_valid &&

@@ -122,7 +122,7 @@ uint32_t rain_shadow_target_size(const VkPhysicalDeviceLimits& limits)
 }
 
 #if defined(XR_PLATFORM_ANDROID)
-bool set_android_buffer_extent(SDL_Window *window, VkExtent2D extent, std::string &error)
+ANativeWindow* reset_android_buffer_extent(SDL_Window *window, std::string &error)
 {
     SDL_SysWMinfo info{};
     SDL_VERSION(&info.version);
@@ -130,27 +130,24 @@ bool set_android_buffer_extent(SDL_Window *window, VkExtent2D extent, std::strin
         !info.info.android.window)
     {
         error = "Android Vulkan window has no native surface";
-        return false;
+        return nullptr;
     }
-    if (ANativeWindow_setBuffersGeometry(info.info.android.window, static_cast<int32_t>(extent.width),
-                                         static_cast<int32_t>(extent.height), 0) != 0)
+    auto* native = info.info.android.window;
+    if (ANativeWindow_setBuffersGeometry(native, 0, 0, 0) != 0)
     {
         error = "could not set Android Vulkan buffer resolution";
-        return false;
+        return nullptr;
     }
-    return true;
+    return native;
 }
 
 bool android_presentation_extent(SDL_Window *window, VkExtent2D &extent, std::string &error)
 {
-    if (!set_android_buffer_extent(window, {}, error))
+    auto* native = reset_android_buffer_extent(window, error);
+    if (!native)
         return false;
-    SDL_SysWMinfo info{};
-    SDL_VERSION(&info.version);
-    if (!SDL_GetWindowWMInfo(window, &info) || !info.info.android.window)
-        return false;
-    const int width = ANativeWindow_getWidth(info.info.android.window);
-    const int height = ANativeWindow_getHeight(info.info.android.window);
+    const int width = ANativeWindow_getWidth(native);
+    const int height = ANativeWindow_getHeight(native);
     if (width <= 0 || height <= 0)
     {
         error = "Android Vulkan surface has an invalid native resolution";
@@ -1389,23 +1386,33 @@ void VulkanGameDevice::begin_frame()
     if (frame_buffer_pool_.initialized())
         frame_buffer_pool_.tick();
     object_motion_.begin_frame();
-    const bool fsr3_selected = spatial_upscaler == 3 && fsr3_upscaler_.ready();
+    const VkExtent2D extent = window_.frame().extent();
+    const bool fsr3_selected = spatial_upscaler == 3 && fsr3_upscaler_.matches_render_extent(extent);
+    if (temporal_jitter_uses_fsr_ != fsr3_selected)
+    {
+        temporal_sample_index_ = 0;
+        temporal_.reset_history();
+        fsr3_upscaler_.reset_history();
+        temporal_jitter_uses_fsr_ = fsr3_selected;
+    }
     temporal_jitter_active_ = fsr3_selected ||
-        ((antialiasing == 2 || spatial_upscaler == 2) && temporal_.ready());
+        ((antialiasing == 2 || spatial_upscaler == 2 || spatial_upscaler == 3) && temporal_.ready());
     temporal_jitter_ndc_ = {};
     if (fsr3_selected)
     {
         float jitter_x = 0.f, jitter_y = 0.f;
-        const VkExtent2D extent = window_.frame().extent();
         if (extent.width && extent.height &&
             fsr3_upscaler_.jitter_offset(temporal_sample_index_, jitter_x, jitter_y))
         {
             temporal_jitter_ndc_ = {2.f * jitter_x / float(extent.width),
                 -2.f * jitter_y / float(extent.height)};
-            fsr3_upscaler_.set_jitter(jitter_x, jitter_y);
         }
         else
+        {
             temporal_jitter_active_ = false;
+            jitter_x = jitter_y = 0.f;
+        }
+        fsr3_upscaler_.set_jitter(jitter_x, jitter_y);
     }
     else if (temporal_jitter_active_)
         temporal_jitter_ndc_ = temporal_jitter_ndc(temporal_sample_index_, window_.frame().extent());
@@ -1596,14 +1603,16 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     // Resolve the saved console value each frame. Menus and loading screens
     // bypass AA, and changing AA needs neither vid_restart nor a new pipeline.
     const bool fsr3_active = render_world && temporal_jitter_active_ &&
-        spatial_upscaler == 3 && fsr3_upscaler_.ready();
+        spatial_upscaler == 3 && fsr3_upscaler_.matches_render_extent(window_.frame().extent());
     fsr3_upscaler_.set_active(fsr3_active);
     temporal_.set_active(render_world && temporal_jitter_active_ && !fsr3_active);
     frame_postprocess.color_map[3] = render_world && !temporal_jitter_active_ &&
         (antialiasing == 1 || antialiasing == 2 || spatial_upscaler == 2 || spatial_upscaler == 3) ? 1.f : 0.f;
     const VkExtent2D scene_size = window_.frame().extent();
     const VkExtent2D output_size = window_.frame().presentation_extent();
-    if (render_world && spatial_upscaler == 1 && !(temporal_upscale_ && temporal_.active()) &&
+    const bool spatial_fallback = spatial_upscaler == 3 && !fsr3_active;
+    if (render_world && (spatial_upscaler == 1 || spatial_fallback) &&
+        !(temporal_upscale_ && temporal_.active()) &&
         (scene_size.width < output_size.width || scene_size.height < output_size.height))
         frame_postprocess.color_map[3] += 2.f;
     if (render_world && motion_.ready())
@@ -2043,9 +2052,21 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     frame_.set_hiz_dynamic_mask_enabled(hiz_dynamic_mask_enabled);
     if (fsr3_upscaler_.ready())
     {
-        const float far_plane = g_pGamePersistent ? g_pGamePersistent->Environment().CurrentEnv.far_plane : 500.f;
-        fsr3_upscaler_.set_frame(Device.dwFrame, Device.fTimeDelta * 1000.f, VIEWPORT_NEAR,
-            far_plane, Device.fFOV * (3.14159265358979323846f / 180.f));
+        float near_plane = VIEWPORT_NEAR;
+        float far_plane = g_pGamePersistent ? g_pGamePersistent->Environment().CurrentEnv.far_plane : 500.f;
+        float vertical_fov = deg2rad(Device.fFOV);
+        const auto& projection = Device.mProject;
+        if (projection._34 == 1.f && projection._44 == 0.f &&
+            std::isfinite(projection._33) && std::isfinite(projection._43) &&
+            projection._33 > 1.f && projection._43 < 0.f)
+        {
+            near_plane = -projection._43 / projection._33;
+            far_plane = -projection._43 / (projection._33 - 1.f);
+            if (std::isfinite(projection._22) && projection._22 > 0.f)
+                vertical_fov = 2.f * std::atan(1.f / projection._22);
+        }
+        fsr3_upscaler_.set_frame(Device.dwFrame, Device.fTimeDelta * 1000.f,
+            near_plane, far_plane, vertical_fov);
     }
     const auto discard_frame_history = [&] {
         // Shadow faces can be marked cached while recording the frame.
@@ -2423,13 +2444,11 @@ bool VulkanGameDevice::record_ray_visibility(const FrameRecordingContext& frame,
         for (const auto& projection : device.indirect_projections_) projection_views.push_back(projection.second);
         const VkImageView motion_view = device.motion_.ready() ? device.motion_.view(frame.image_index) :
             device.targets_.normal_view(frame.image_index);
-        const bool reservoir_history_valid = device.motion_.ready() && device.motion_.history_valid() &&
-            device.indirect_temporal_.ready() && device.indirect_temporal_.history_valid();
         const bool motion_history_valid = device.motion_.ready() && device.motion_.history_valid();
         if (!device.indirect_frames_.record(frame, *ray_scene, *device.indirect_surfaces_,
                 shadow.inverse_view_projection, 100.f, Device.dwFrame, direction, shadow.hemi_color,
                 light.color, indirect_lights, error, projection_views, device.textures_.sampler(),
-                motion_view, motion_history_valid, reservoir_history_valid,
+                motion_view, motion_history_valid, motion_history_valid,
                 device.motion_.ready() ? device.motion_.image(frame.image_index) : VK_NULL_HANDLE,
                 device.motion_.format() == VK_FORMAT_R16G16B16A16_SFLOAT))
         {
@@ -2781,7 +2800,7 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error, const GBuf
     if (frame.scene_samples() != requested_scene_samples &&
         !window_.recreate_frame(presentation_extent, requested_scene_samples, error))
     {
-        if (gbuffer_msaa_configured_ || !msaa || frame.device_lost() || frame.surface_lost())
+        if (!msaa || frame.device_lost() || frame.surface_lost())
             return false;
         Msg("! [renderer-vulkan] %ux MSAA scene creation failed; retrying single-sample: %s",
             gbuffer_msaa_samples, error.c_str());
@@ -2801,7 +2820,7 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error, const GBuf
     };
     if (!initialize(msaa))
     {
-        if (gbuffer_msaa_configured_ || !msaa)
+        if (!msaa || frame.device_lost() || frame.surface_lost())
             return false;
         Msg("! [renderer-vulkan] %ux G-buffer MSAA target creation failed; retrying single-sample: %s",
             gbuffer_msaa_samples, error.c_str());
@@ -2813,11 +2832,8 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error, const GBuf
         if (!initialize(nullptr))
             return false;
     }
-    if (!gbuffer_msaa_configured_)
-    {
-        gbuffer_msaa_config_ = msaa ? negotiated : GBufferMsaaConfig{};
-        gbuffer_msaa_configured_ = true;
-    }
+    gbuffer_msaa_config_ = msaa ? negotiated : GBufferMsaaConfig{};
+    gbuffer_msaa_configured_ = true;
     Msg("[renderer-vulkan] gbuffer.samples=%u", static_cast<uint32_t>(targets_.samples()));
     error.clear();
     return true;
@@ -2880,6 +2896,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     sun_shaft_passes_.clear();
     bloom_bright_passes_.clear();
     bloom_upsample_passes_.clear();
+    frame_generation_available = 0;
     if (!window_.frame().release_swapchain())
     {
         error = "could not release Vulkan framebuffers before scene depth";
@@ -3117,6 +3134,11 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     if (!create_postprocess(error))
         return false;
 
+#if defined(XR_PLATFORM_ANDROID) && defined(XRAY_HAS_FSR3_ANDROID)
+    const bool generation_requested = frame_generation != 0 && spatial_upscaler == 3;
+    frame_generation_available = window_.frame_generation_queues().enabled && !frame.hdr10_active() &&
+        (!generation_requested || fsr3_upscaler_.frame_generation_active()) ? 1 : 0;
+#endif
     reset_required_ = false;
     error.clear();
     return true;
@@ -3578,7 +3600,7 @@ void VulkanGameDevice::destroy()
     if (scaled_android_window_)
     {
         std::string ignored;
-        if (!set_android_buffer_extent(scaled_android_window_, {}, ignored))
+        if (!reset_android_buffer_extent(scaled_android_window_, ignored))
             Msg("! [renderer-vulkan] restore Android buffer geometry: %s", ignored.c_str());
         scaled_android_window_ = nullptr;
     }
