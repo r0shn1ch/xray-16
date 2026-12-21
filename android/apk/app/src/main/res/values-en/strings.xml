@@ -142,8 +142,6 @@
     <string name="lean_composite_help">"Simplifies the final step of assembling the frame. It can speed things up slightly or lower FPS, depending on the device. Switch it back if the game runs worse."</string>
     <string name="indirect_batch">"Indirect draw batching"</string>
     <string name="indirect_batch_help">"Groups level draw commands to give the CPU less work. This can gain a few percent of FPS in a busy, CPU-limited scene. Expect little change if the GPU is the bottleneck."</string>
-    <string name="lua_scan">"LuaJIT userdata scanning"</string>
-    <string name="lua_scan_help">"May shorten occasional pauses when LuaJIT frees script memory. Average FPS usually stays about the same."</string>
     <string name="frame_generation">"FSR 3.1 frame generation"</string>
     <string name="frame_generation_help">"Inserts interpolated frames between frames rendered by the game. Motion can look smoother without making the controls more responsive. If the game already stutters, frame generation can add lag and artifacts."</string>
     <string-array name="tabs">
