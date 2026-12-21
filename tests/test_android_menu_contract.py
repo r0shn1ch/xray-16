@@ -193,7 +193,10 @@ class AndroidMenuContractTest(unittest.TestCase):
         settings = (ENGINE / "VulkanSettings.h").read_text()
         policy = (ENGINE / "RenderPolicy.h").read_text()
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
-        self.assertIn("PresetDetailSpacing[]{1.f, .75f, .5f, .375f, .25f}", settings)
+        spacing = re.search(r'PresetDetailSpacing\[\]\s*\{([^}]+)\}', settings)
+        self.assertIsNotNone(spacing)
+        self.assertEqual([float(item.strip().rstrip('f')) for item in spacing.group(1).split(',')],
+                         [1.0, .75, .5, .375, .25])
         self.assertIn("detail_spacing = PresetDetailSpacing[quality_preset]", settings)
         for assignment in (
             "detail_radius = quality.detail_distance",
@@ -269,9 +272,11 @@ assert(saved.aniso==8 and saved.density==0.5 and saved.radius==40)
                                    ("density", "PresetDetailSpacing")):
             self.assertEqual(values(rf'local {lua_name} = \{{([^}}]+)\}}', script),
                              values(rf'{cpp_name}\[\]\{{([^}}]+)\}}', settings))
-        quality = re.search(r'RenderQualities\{\{(.*?)\}\};', policy, re.DOTALL)
+        quality = re.search(r'RenderQualities\s*\{\s*\{(.*?)\}\s*\}\s*;', policy, re.DOTALL)
         self.assertIsNotNone(quality)
-        radii = [float(row.split(',')[1]) for row in re.findall(r'\{([^{}]+)\}', '{' + quality.group(1) + '}')]
+        rows = [row.split(',') for row in re.findall(r'\{([^{}]+)\}', quality.group(1))]
+        self.assertEqual([len(row) for row in rows], [6] * 5)
+        radii = [float(row[1]) for row in rows]
         self.assertEqual(values(r'local radius = \{([^}]+)\}', script), radii)
         apply = script[script.index("function options_dialog:OnBtnAccept()"):
                        script.index("function options_dialog:OnBtnCancel()")]
