@@ -1959,11 +1959,7 @@ void VulkanLevelRender::level_Load(IReader *reader)
     PFN_vkGetBufferDeviceAddress ray_address = nullptr;
     if (game_device_ && game_device_->window().ray_tracing_enabled())
     {
-        const auto& window = game_device_->window();
-        const char* name = window.physical().properties.apiVersion >= VK_API_VERSION_1_2 ?
-            "vkGetBufferDeviceAddress" : "vkGetBufferDeviceAddressKHR";
-        ray_address = reinterpret_cast<PFN_vkGetBufferDeviceAddress>(
-            window.device_proc()(device_, name));
+        ray_address = game_device_->ray_device().dispatch.get_buffer_address;
         R_ASSERT2(ray_address, "RT-enabled Vulkan device lacks buffer device address procedure");
     }
     const VulkanWindowDevice* device_owner = game_device_ ? &game_device_->window() : nullptr;
@@ -1983,20 +1979,12 @@ void VulkanLevelRender::level_Load(IReader *reader)
     if (ray_address)
     {
         const auto& window = game_device_->window();
-        auto get_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
-            window.instance_proc()(window.instance(), "vkGetPhysicalDeviceProperties2"));
-        if (get_properties)
+        const auto& ray = game_device_->ray_device();
+        if (ray.valid)
         {
-            VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{
-                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-            VkPhysicalDeviceDescriptorIndexingProperties indexing{
-                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
-            VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-            properties.pNext = &acceleration;
-            acceleration.pNext = &indexing;
-            get_properties(window.physical().handle, &properties);
-            auto dispatch = load_acceleration_structure_dispatch(device_, window.device_proc(),
-                window.physical().properties.apiVersion >= VK_API_VERSION_1_2);
+            const auto& acceleration = ray.acceleration;
+            const auto& indexing = ray.indexing;
+            const auto& dispatch = ray.dispatch;
             if (!level_.build_ray_scene(queue_, dispatch, acceleration, error))
                 Msg("! [renderer-vulkan] level ray scene unavailable: %s", error.c_str());
             else if (level_.ray_scene_address())
@@ -2101,10 +2089,10 @@ void VulkanLevelRender::level_Load(IReader *reader)
                         else
                         {
                             game_device_->set_model_ray_preparer([this](GpuModel& model, IKinematics* skeleton,
-                                uint32_t slot, VkCommandBuffer command, const VkTransformMatrixKHR& transform,
+                                const ModelRayKey& key, VkCommandBuffer command, const VkTransformMatrixKHR& transform,
                                 RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices,
                                 bool& updated, std::string& reason) {
-                                return prepare_model_ray_batch(model, skeleton, slot, command, transform, batch, matrices, updated, reason);
+                                return prepare_model_ray_batch(model, skeleton, key, command, transform, batch, matrices, updated, reason);
                             });
                             Msg("[renderer-vulkan] ray diffuse material table ready textures=%zu", diffuse_names.size());
                         }
@@ -2314,30 +2302,23 @@ void VulkanLevelRender::release_ray_materials()
     ray_material_names_.clear();
 }
 
-bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, uint32_t slot,
+bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key,
     VkCommandBuffer command, const VkTransformMatrixKHR& transform, RayGeometryBatch& batch,
     std::vector<TextureMatrixSet>& matrices, bool& recorded_update, std::string& error)
 {
     recorded_update = false;
     if (!model.ray_geometry_enabled()) { error.clear(); return true; }
     if (!game_device_) { error = "model ray device unavailable"; return false; }
-    const auto& window = game_device_->window();
-    const auto get_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
-        window.instance_proc()(window.instance(), "vkGetPhysicalDeviceProperties2"));
-    if (!get_properties) { error = "model ray properties procedure unavailable"; return false; }
-    VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-    VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-    properties.pNext = &acceleration;
-    get_properties(window.physical().handle, &properties);
-    const auto dispatch = load_acceleration_structure_dispatch(device_, window.device_proc(),
-        window.physical().properties.apiVersion >= VK_API_VERSION_1_2);
+    const auto& ray = game_device_->ray_device();
+    if (!ray.valid) { error = "model ray properties unavailable"; return false; }
+    const auto& dispatch = ray.dispatch;
+    const auto& acceleration = ray.acceleration;
     VkDeviceAddress address = 0;
     const std::vector<RayModelGeometry>* geometry = nullptr;
     if (skeleton)
     {
-        if (!model.prepare_skinned_ray_blas(slot, command, *skeleton, dispatch, acceleration,
-                address, geometry, recorded_update, error)) return false;
+        if (!model.prepare_skinned_ray_blas(key.slot, command, *skeleton, dispatch, acceleration,
+                address, geometry, recorded_update, error, &key)) return false;
     }
     else
     {
@@ -2350,6 +2331,8 @@ bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* sk
     if (!acquire_model_ray_materials(*geometry, slots, error) ||
         !make_model_ray_batch(address, transform, *geometry, slots, batch, error))
         return false;
+    batch.external_owner = model.ray_owner(skeleton, key.slot);
+    if (!batch.external_owner) { error = "model BLAS owner unavailable"; return false; }
     matrices.clear();
     for (const auto& mesh : *geometry) matrices.push_back(mesh.texture_matrices);
     return true;
@@ -2679,10 +2662,7 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
             PFN_vkGetBufferDeviceAddress ray_address = nullptr;
             if (game_device_ && game_device_->window().ray_tracing_enabled())
             {
-                const auto& window = game_device_->window();
-                const char* name = window.physical().properties.apiVersion >= VK_API_VERSION_1_2 ?
-                    "vkGetBufferDeviceAddress" : "vkGetBufferDeviceAddressKHR";
-                ray_address = reinterpret_cast<PFN_vkGetBufferDeviceAddress>(window.device_proc()(device_, name));
+                ray_address = game_device_->ray_device().dispatch.get_buffer_address;
             }
             bool loaded;
             if (decoded_skinned_mesh)

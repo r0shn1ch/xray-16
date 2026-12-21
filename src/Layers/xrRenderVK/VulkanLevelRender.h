@@ -1,4 +1,5 @@
 #pragma once
+#include "ModelRayKey.h"
 
 #include "GpuLevel.h"
 #include "BindlessTextureTable.h"
@@ -168,7 +169,7 @@ private:
   void release_visibility_materials();
   bool acquire_model_ray_materials(const std::vector<RayModelGeometry>& geometry,
       std::vector<RayModelTextureSlots>& slots, std::string& error);
-  bool prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, uint32_t slot, VkCommandBuffer command,
+  bool prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key, VkCommandBuffer command,
       const VkTransformMatrixKHR& transform, RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices,
       bool& recorded_update, std::string& error);
   void flush_render_failures();

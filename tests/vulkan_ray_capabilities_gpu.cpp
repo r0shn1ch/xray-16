@@ -108,7 +108,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
         // Submit one real Create command through the simulation kernel after
         // initialization, then inspect the status and allocation buffers.
         BufferResource extra[9];
-        const VkDeviceSize extra_sizes[]{96 * 8, 16, 96, 560, 112, 8, 514 * 16, 48, 48};
+        const VkDeviceSize extra_sizes[]{112 * 8, 16, 96, 560, 112, 8, 514 * 16, 48, 48};
         std::vector<VkDescriptorBufferInfo> sim(14);
         sim[0] = descriptors[0]; sim[2] = descriptors[1]; sim[9] = descriptors[2];
         sim[10] = descriptors[3]; sim[11] = descriptors[4];
@@ -122,7 +122,8 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
             ok = extra[i].write(0, initial.data(), initial.size(), error);
             sim[bindings[i]] = {extra[i].handle(), 0, extra_sizes[i]};
         }
-        uint32_t sim_constants[]{8, 2, 8, 1, 1, 1, 0, 0};
+        // Simulate uses phase as the number of addressable root emitters.
+        uint32_t sim_constants[]{8, 2, 8, 1, 1, 1, 1, 0};
         GpuParticleUniforms uniforms;
         if (ok) ok = uniforms.initialize(device, limits, memory, vk, 2, error);
         VkDescriptorBufferInfo ignored{};
@@ -1716,6 +1717,8 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         FrameRayScenes frame_scenes;
         auto frame_batches = bump_batches;
         frame_batches[0].external_blas = level_scene.batch_blas_address(0);
+        frame_batches[0].external_owner = std::make_shared<int>(1);
+        std::weak_ptr<void> owner = frame_batches[0].external_owner;
         if (vkResetFences(device, 1, &fence) != VK_SUCCESS ||
             vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
             vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
@@ -1750,6 +1753,17 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             !frame_scenes.scene(1)->hit_batch_buffer().read(0, second_slot, sizeof(second_slot), error) ||
             std::abs(second_slot[2].row2[3] - .5f) > .001f)
         { error = "frame ray scene slots were not independent"; break; }
+        frame_batches[0].external_owner.reset();
+        frame_scenes.invalidate(0);
+        if (frame_scenes.scene(0) || !frame_scenes.scene(1) || owner.expired())
+        { error = "invalidated ray recording released submitted geometry"; break; }
+        frame_scenes.complete(0);
+        if (owner.expired() || !frame_scenes.scene(1))
+        { error = "first fence released another slot's geometry"; break; }
+        frame_scenes.complete(1);
+        if (!owner.expired() || frame_scenes.scene(1))
+        { error = "last fence left a stale BLAS reference"; break; }
+        std::cout << "Per-slot ray ownership and aborted recording passed\n";
         frame_scenes.destroy();
         RayGeometryBatch deform_batch;
         deform_batch.external_blas = blas.address();

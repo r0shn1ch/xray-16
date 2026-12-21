@@ -1,11 +1,64 @@
 #include "src/Layers/xrRenderVK/ObjectMotionHistory.h"
+#include "src/Layers/xrRenderVK/ModelRayKey.h"
 #include <cassert>
+#include <unordered_map>
 #include <limits>
 
 using xray::render::vulkan::ObjectMotionHistory;
 
 int main()
 {
+    {
+        using xray::render::vulkan::ModelRayKey;
+        int model{}, skeleton{}, geometry{}, other{};
+        ModelRayKey key{&model, &skeleton, &geometry, 1, 0, std::vector<float>(16, 0.f)};
+        std::unordered_map<ModelRayKey, unsigned, ModelRayKey::Hash> prepared;
+        prepared.emplace(key, 1);
+        auto copy = key;
+        assert(prepared.at(copy) == 1);
+        copy.pose[12] = .25f;
+        assert(!prepared.count(copy));
+        copy = key;
+        copy.slot = 1;
+        assert(!prepared.count(copy));
+        copy = key;
+        copy.geometry = &other;
+        assert(!prepared.count(copy));
+        copy = key;
+        copy.skeleton = &other;
+        assert(!prepared.count(copy));
+        copy = key;
+        copy.model = &other;
+        assert(!prepared.count(copy));
+
+        struct Batch { int transform{}; std::vector<int> geometries; };
+        xray::render::vulkan::ModelRayRecording recording;
+        std::vector<Batch> batches;
+        std::vector<int> matrices;
+        bool refit = false;
+        unsigned calls = 0;
+        const auto build = [&](Batch& batch, std::vector<int>& material, bool& updated) {
+            batch.geometries.push_back(++calls);
+            material = {3, 5};
+            updated = true;
+            return true;
+        };
+        for (int world : {10, 20, 30})
+        {
+            copy = key;
+            assert(recording.append(copy, world, batches, matrices, refit, build));
+            assert(batches.back().transform == world && batches.back().geometries[0] == 1);
+        }
+        assert(calls == 1 && refit && batches.size() == 3 && matrices == std::vector<int>({3,5,3,5,3,5}));
+        copy = key;
+        copy.pose[0] = 2.f;
+        assert(recording.append(copy, 40, batches, matrices, refit, build));
+        assert(calls == 2 && batches.back().geometries[0] == 2);
+        copy = key;
+        copy.slot = 1;
+        assert(recording.append(copy, 50, batches, matrices, refit, build));
+        assert(calls == 3 && batches.back().geometries[0] == 3);
+    }
     ObjectMotionHistory history;
     using Kind = ObjectMotionHistory::Kind;
     using Matrix = ObjectMotionHistory::Matrix;

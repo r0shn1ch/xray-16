@@ -17,6 +17,8 @@ struct RayGeometryBatch
     // Optional prebuilt BLAS. Its owner and the exact ordered geometry buffers
     // must outlive this scene and every submitted query that references it.
     VkDeviceAddress external_blas{};
+    // Dynamic models supply an owner. Level geometry is retained by GpuLevel.
+    std::shared_ptr<void> external_owner;
     std::vector<VkAccelerationStructureGeometryKHR> geometries;
     std::vector<uint32_t> primitive_counts;
     std::vector<uint32_t> material_ids;
@@ -151,6 +153,9 @@ public:
         const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error,
         bool force_update = false);
     const LevelRayScene* scene(uint32_t slot) const;
+    // Only the frame fence or a device idle wait permits releasing owners.
+    void complete(uint32_t slot);
+    void invalidate(uint32_t slot);
     // On aborted recording or failed submit, discard the slot after it is idle.
     void discard(uint32_t slot);
     void destroy(); // All slots must be idle.
@@ -159,6 +164,9 @@ private:
     {
         LevelRayScene scene;
         std::vector<VkTransformMatrixKHR> transforms;
+        std::vector<std::shared_ptr<void>> leases;
+        std::vector<std::weak_ptr<void>> owners;
+        bool live() const;
         uint64_t revision{};
         bool valid{};
     };
