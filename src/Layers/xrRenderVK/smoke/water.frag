@@ -75,14 +75,12 @@ void main()
     {
         float time = water.params.x;
 #ifdef WATER_ENVIRONMENT
-        vec3 first = texture(water_normal, texcoord * 0.45 + time * vec2(0.019, 0.011)).xyz;
-        vec3 second = texture(water_normal, vec2(-texcoord.y, texcoord.x) * 1.37 +
-            time * vec2(0.024, -0.035)).xyz;
-        vec2 fine = second.xy * 2.0 - 1.0;
-        vec2 swell_direction = normalize(vec2(0.87, 0.49));
-        float swell = cos(dot(texcoord, swell_direction) * 2.3 - time * 1.25);
-        vec2 slope = 0.38 * (first.xy * 2.0 - 1.0) + 0.16 * vec2(fine.y, -fine.x) +
-            0.055 * swell * swell_direction;
+        // Two crossing wave trains. Rotate the detail slope back into the
+        // surface basis and let the normal-map mip chain filter distant waves.
+        vec2 swell = texture(water_normal, texcoord * 0.72 + time * vec2(0.032, 0.014)).xy * 2.0 - 1.0;
+        vec2 fine = texture(water_normal, vec2(-texcoord.y, texcoord.x) * 1.83 +
+            time * vec2(-0.027, 0.044)).xy * 2.0 - 1.0;
+        vec2 slope = 0.25 * swell + 0.12 * vec2(fine.y, -fine.x);
         surface_normal = vec3(slope, 1.0);
         ripple = slope * 0.013;
 #else
@@ -135,15 +133,16 @@ void main()
     vec3 sky = textureLod(environment_a, direction, 0.0).rgb;
     if (scene.environment_blend > 0.0)
         sky = mix(sky, textureLod(environment_b, direction, 0.0).rgb, scene.environment_blend);
-    // R2 water.ps evaluates Fresnel after remapping the cube direction.
-    float f = clamp(dot(direction, view_ray), 0.0, 1.0);
-    float f2 = f * f;
-    float f4 = f2 * f2;
-    float power = f4 * f4 * f;
-    vec3 reflection = sky * sky * (0.30 + 0.50 * power);
+    // Evaluate air/water Fresnel in world space. The remapped cube
+    // coordinates are not unit vectors and can saturate even at steep angles.
+    float grazing = 1.0 - clamp(abs(dot(normal, view_ray)), 0.0, 1.0);
+    float g2 = grazing * grazing;
+    float fresnel = mix(0.0204, 1.0, g2 * g2 * grazing);
     vec4 base = texture(water_texture, texcoord);
-    vec3 surface_color = mix(reflection, base.rgb, base.a);
-    vec3 water_color = mix(refracted, surface_color, 0.75 + 0.25 * power);
+    // Retain the lake bed in shallow water and attenuate it with path length.
+    float transmission = exp(-thickness * max(base.a, 0.0));
+    vec3 scatter = mix(scene.fog_color, base.rgb, base.a);
+    vec3 water_color = mix(mix(scatter, refracted, transmission), sky * sky, fresnel);
 #else
     vec3 water_color = glass ? refracted : mix(refracted, vec3(0.04, 0.16, 0.20), 0.18 * shore);
 #endif
