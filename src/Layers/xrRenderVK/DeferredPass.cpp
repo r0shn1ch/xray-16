@@ -2208,7 +2208,8 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
                                           fragment_name.find("world_set_") != xr_string::npos ||
                                           fragment_name.find("model_set_") != xr_string::npos) &&
         fragment_name.find("_multiply_2x.ps") != xr_string::npos;
-    const bool wallmark_multiply_2x = fragment_name == "vk\\wallmark_multiply_2x.ps" ||
+    const bool wallmark_multiply_2x = fragment_name == "vk\\wallmark_blended.ps" ||
+        fragment_name == "vk\\wallmark_multiply_2x.ps" ||
         fragment_name == "vk\\model_set_wallmark_multiply_2x.ps" ||
         fragment_name == "vk\\hud_model_set_wallmark_multiply_2x.ps";
     const bool particle_set = fragment_name.find("particle_") != xr_string::npos && fragment_name.find("_set.ps") != xr_string::npos;

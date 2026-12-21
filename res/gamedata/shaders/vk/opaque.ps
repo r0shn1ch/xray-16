@@ -541,7 +541,9 @@ float4 main(Fragment fragment) : SV_Target0
     return texel;
 #elif defined(VK_WALLMARK_BLEND)
     clip(texel.a - terrain_alpha_threshold);
-    return texel;
+    // Modulate the already lit receiver. Half intensity is neutral for
+    // multiply-2x, so transparent edges leave the underlying wall intact.
+    return float4(lerp(float3(0.5, 0.5, 0.5), texel.rgb, texel.a), texel.a);
 #elif defined(VK_WALLMARK_MULT)
     // GL's level effects_wallmarkmult uses wmark/simple, which samples the
     // decal without vertex color. COLOR in level vertices is baked lighting,

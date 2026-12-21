@@ -1791,7 +1791,7 @@ int main(int argc, char** argv)
         vkDestroyShaderModule(device, generic_paper, nullptr);
         auto simple_paper = module("wallmark_blended.ps.spv");
         auto visible_paper = execute(simple_paper, push, false, VK_NULL_HANDLE, false, false, true);
-        near(visible_paper[0][0], pixels[0][0], "wallmark ignores zero baked RGB and alpha");
+        near(visible_paper[0][0], .5f + (pixels[0][0] - .5f) * pixels[0][3], "wallmark modulates receiver without baked RGB");
         vkDestroyShaderModule(device, simple_paper, nullptr);
         triangle = paper_vertices;
         check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
