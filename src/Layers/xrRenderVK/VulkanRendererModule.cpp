@@ -7,6 +7,9 @@
 #include "VulkanDrawUtils.h"
 #include "VulkanDebugRender.h"
 #include "VulkanSettings.h"
+#if defined(XR_PLATFORM_ANDROID)
+#include "xrEngine/AndroidRenderSize.h"
+#endif
 #include "EngineParticleSource.h"
 #include "GpuParticleTranslate.h"
 #include "ParticleCatalog.h"
@@ -106,6 +109,31 @@ class VulkanPreset final : public CCC_Token
                 quality.sun_span, PresetAODirections[quality_preset], PresetSunShaftSamples[quality_preset]);
         }
     }
+  private:
+    VulkanLevelRender& renderer_;
+};
+
+class VulkanRenderScale final : public CCC_Token
+{
+  public:
+    explicit VulkanRenderScale(VulkanLevelRender& renderer)
+        : CCC_Token("r_vk_render_scale", &render_scale_percent, render_scale_tokens), renderer_(renderer)
+    {
+    }
+
+    void Execute(pcstr args) override
+    {
+        const auto previous = render_scale_percent;
+        CCC_Token::Execute(args);
+        if (previous == render_scale_percent)
+            return;
+#if defined(XR_PLATFORM_ANDROID)
+        if (android_render_size_requested(Core.Params) && !android_render_size_is_auto(Core.Params))
+            return;
+#endif
+        renderer_.request_graphics_settings_reset();
+    }
+
   private:
     VulkanLevelRender& renderer_;
 };
@@ -1055,7 +1083,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&shafts);
     Console->AddCommand(&dof_switch);
     static CCC_Token upscaler("r_vk_upscaler", &spatial_upscaler, upscale_tokens);
-    static CCC_Token render_scale("r_vk_render_scale", &render_scale_percent, render_scale_tokens);
+    static VulkanRenderScale render_scale(renderer);
     static VulkanSceneResolution scene_resolution(renderer);
     static CCC_Token frame_generation_option("r_vk_frame_generation", &frame_generation,
         off_on_tokens);
