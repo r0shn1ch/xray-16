@@ -34,7 +34,7 @@ Android APK. Build it locally using [the Android build guide](android/README.md)
 | Item | Current state |
 |---|---|
 | Game profile | Call of Pripyat is the intended target; SoC/CS launcher entries only pass the existing command-line flags |
-| Android | API 26 or newer |
+| Android | API 24 or newer |
 | CPU ABI | `armeabi-v7a` only; the device OS must support 32-bit applications |
 | Gameplay renderer | OpenGL ES 3.1, with at least four draw buffers and four color attachments |
 | Vulkan | Separate gameplay module with device selection and required-shader checks |
@@ -115,7 +115,7 @@ The game console also accepts `r_vk_forward_plus 1` for Forward+ and
 Changing the mode rebuilds the render targets.
 
 `python tools/build-release.py android` packages a universal ARM64 and ARMv7 release APK in
-`build/`. Use `--android-abi arm64` or `--android-abi armv7` for one ABI. On Windows, Git Bash and matching MinGW host compilers are
+`build/`. Use `--android-abi arm64`, `armv7`, `x86` or `x86_64` for one ABI. On Windows, Git Bash and matching MinGW host compilers are
 required for the Android build. Use `python tools/build-release.py windows android
 --dependencies download` to build both releases and download missing
 dependencies. See the [Android build instructions](android/README.md) for SDK and

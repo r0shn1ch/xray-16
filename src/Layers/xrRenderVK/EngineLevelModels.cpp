@@ -32,7 +32,7 @@ bool load_engine_detail_assets(DetailAssets& result, std::string& error)
     IReader* slots = file->open_chunk(2);
     bool valid = header && models && slots && header->length() == 24;
     std::vector<LevelBytes> objects;
-    std::vector<IReader*> object_readers;
+    xr_vector<IReader*> object_readers;
     if (valid)
     {
         const uint8_t* h = static_cast<const uint8_t*>(header->pointer());
@@ -386,7 +386,7 @@ bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& res
 
 bool load_engine_motion_files(const std::string& pattern, std::vector<MotionFile>& files, std::string& error)
 {
-    std::vector<std::string> names;
+    xr_vector<std::string> names;
     if (pattern.find('*') != std::string::npos)
     {
         FS_FileSet found;
@@ -531,7 +531,8 @@ bool load_engine_level_models(IReader &level, LevelModelData &result, std::strin
             swi_bytes.resize(swi->length());
             swi->r(swi_bytes.data(), swi_bytes.size());
         }
-        CStreamReader* fast = FS.rs_open("$level$", "level.geomX");
+        // Use the original geometry for depth on address-constrained builds.
+        CStreamReader* fast = sizeof(void*) == 4 ? nullptr : FS.rs_open("$level$", "level.geomX");
         xr_vector<uint8_t> fast_vb_bytes, fast_ib_bytes;
         bool missing_fast_chunks = false;
         if (fast)

@@ -21,13 +21,23 @@ u64 low_bone_visibility_mask(size_t bone_count)
 }
 }
 
-struct VulkanKinematics::Data
+struct VulkanMotionSet
 {
     struct MotionContainer : motions_container
     {
         ~MotionContainer() { clean(false); }
     };
-    std::vector<std::unique_ptr<CBoneData>> owned;
+    std::vector<MotionSlot> motions;
+    // Legacy motion objects back the low-level IKinematicsAnimated queries.
+    // Release handles before cleaning unused entries in their private cache.
+    std::unique_ptr<MotionContainer> motion_container;
+    xr_vector<shared_motions> legacy_motions;
+};
+
+struct VulkanKinematics::Data
+{
+    std::shared_ptr<VulkanMotionSet> animation;
+    xr_vector<std::unique_ptr<CBoneData>> owned;
     vecBones bones;
     accel names;
     u16 root = BI_NONE;
@@ -36,11 +46,6 @@ struct VulkanKinematics::Data
     // OGF meshes can contain more than 65535 faces. The legacy CBoneData
     // index is u16; Vulkan picking and enumeration need the full face index.
     std::vector<std::vector<std::vector<uint32_t>>> child_faces;
-    std::vector<MotionSlot> motions;
-    // Legacy motion objects back the low-level IKinematicsAnimated queries.
-    // Release handles before cleaning unused entries in their private cache.
-    std::unique_ptr<MotionContainer> motion_container;
-    std::vector<shared_motions> legacy_motions;
 };
 
 #ifdef DEBUG
@@ -75,35 +80,46 @@ void VulkanKinematics::DebugRender(Fmatrix& world)
 }
 #endif
 
-void VulkanKinematics::set_motions(std::vector<MotionSlot> motions)
+std::shared_ptr<VulkanMotionSet> VulkanKinematics::motion_set() const
 {
-    data_->motions = std::move(motions);
-    playback_.reset();
-    data_->legacy_motions.clear();
-    data_->motion_container.reset();
+    return data_->animation;
+}
+
+void VulkanKinematics::initialize_partitions()
+{
     partitions_ = CPartition{};
-    if (data_->motions.empty()) return;
-    const auto& first = data_->motions.front();
+    if (data_->animation->motions.empty()) return;
+    const auto& first = data_->animation->motions.front();
     for (size_t part = 0; part < first.partitions.size(); ++part)
     {
         partitions_[static_cast<u16>(part)].Name = first.partition_names[part].c_str();
         for (uint16_t bone : first.partitions[part])
             partitions_[static_cast<u16>(part)].bones.push_back(bone);
     }
-    data_->motion_container = std::make_unique<Data::MotionContainer>();
-    for (size_t index = 0; index < data_->motions.size(); ++index)
+}
+
+void VulkanKinematics::set_motions(std::vector<MotionSlot> motions)
+{
+    data_->animation->motions = std::move(motions);
+    playback_.reset();
+    data_->animation->legacy_motions.clear();
+    data_->animation->motion_container.reset();
+    initialize_partitions();
+    if (data_->animation->motions.empty()) return;
+    data_->animation->motion_container = std::make_unique<VulkanMotionSet::MotionContainer>();
+    for (size_t index = 0; index < data_->animation->motions.size(); ++index)
     {
-        auto& slot = data_->motions[index];
+        auto& slot = data_->animation->motions[index];
         if (slot.raw.empty())
         {
-            data_->legacy_motions.emplace_back();
+            data_->animation->legacy_motions.emplace_back();
             continue;
         }
         IReader reader(const_cast<uint8_t*>(slot.raw.data()), slot.raw.size());
         shared_motions legacy;
-        const bool loaded = legacy.create(*data_->motion_container, slot.source.c_str(), &reader, &data_->bones);
+        const bool loaded = legacy.create(*data_->animation->motion_container, slot.source.c_str(), &reader, &data_->bones);
         R_ASSERT2(loaded, "validated Vulkan motion source failed legacy interface loading");
-        data_->legacy_motions.push_back(std::move(legacy));
+        data_->animation->legacy_motions.push_back(std::move(legacy));
         // motions_value::load copies track keys into its own storage. Keeping
         // the source OMF as well as both decoded representations multiplied
         // memory usage by every model referencing the same animation set.
@@ -113,7 +129,7 @@ void VulkanKinematics::set_motions(std::vector<MotionSlot> motions)
 
 const std::vector<MotionSlot>& VulkanKinematics::motions() const
 {
-    return data_->motions;
+    return data_->animation->motions;
 }
 
 bool VulkanKinematics::play_motion(const std::string& name, bool fx, bool mixing,
@@ -141,7 +157,7 @@ void VulkanKinematics::stop_motions(uint16_t part)
 
 VulkanKinematics::VulkanKinematics(std::shared_ptr<Data> data, IRenderVisual* owner)
     : data_(std::move(data)), owner_(owner), instances_(data_->bones.size()),
-      playback_(std::shared_ptr<const std::vector<MotionSlot>>(data_, &data_->motions), [&]
+      playback_(std::shared_ptr<const std::vector<MotionSlot>>(data_, &data_->animation->motions), [&]
       {
           std::vector<uint16_t> parents;
           parents.reserve(data_->bones.size());
@@ -151,6 +167,7 @@ VulkanKinematics::VulkanKinematics(std::shared_ptr<Data> data, IRenderVisual* ow
       extended_visibility_(data_->bones.size() > 64 ? data_->bones.size() - 64 : 0, 1)
 {
     for (auto& instance : instances_) instance.construct();
+    initialize_partitions();
 }
 
 VulkanKinematics::VulkanKinematics(const VulkanKinematics& source, IRenderVisual* owner)
@@ -174,7 +191,7 @@ VulkanKinematics::VulkanKinematics(const VulkanKinematics& source, IRenderVisual
 }
 
 std::unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& source,
-    IRenderVisual* owner, std::string& error)
+    IRenderVisual* owner, std::string& error, std::shared_ptr<VulkanMotionSet> animation)
 {
     if (!owner || source.bones.empty() || source.bones.size() > MaxVulkanSkeletonBones ||
         source.root >= source.bones.size())
@@ -183,6 +200,7 @@ std::unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& 
         return nullptr;
     }
     auto data = std::make_shared<Data>();
+    data->animation = animation ? std::move(animation) : std::make_shared<VulkanMotionSet>();
     data->root = source.root;
     if (!source.user_data.empty())
     {
@@ -767,32 +785,32 @@ namespace xray::render::vulkan
 {
 bool VulkanKinematics::valid_motion(MotionID id) const
 {
-    return id.valid() && id.slot < data_->motions.size() &&
-        id.idx < data_->motions[id.slot].definitions.size() &&
-        data_->motions[id.slot].definitions[id.idx].motion < data_->motions[id.slot].clips.size();
+    return id.valid() && id.slot < data_->animation->motions.size() &&
+        id.idx < data_->animation->motions[id.slot].definitions.size() &&
+        data_->animation->motions[id.slot].definitions[id.idx].motion < data_->animation->motions[id.slot].clips.size();
 }
 
 u16 VulkanKinematics::LL_MotionsSlotCount()
 {
-    return static_cast<u16>(data_->motions.size());
+    return static_cast<u16>(data_->animation->motions.size());
 }
 
 const shared_motions& VulkanKinematics::LL_MotionsSlot(u16 index)
 {
-    R_ASSERT2(index < data_->legacy_motions.size(), "invalid Vulkan motion slot");
-    return data_->legacy_motions[index];
+    R_ASSERT2(index < data_->animation->legacy_motions.size(), "invalid Vulkan motion slot");
+    return data_->animation->legacy_motions[index];
 }
 
 CMotionDef* VulkanKinematics::LL_GetMotionDef(MotionID id)
 {
-    if (!valid_motion(id) || id.slot >= data_->legacy_motions.size()) return nullptr;
-    return data_->legacy_motions[id.slot].motion_def(id.idx);
+    if (!valid_motion(id) || id.slot >= data_->animation->legacy_motions.size()) return nullptr;
+    return data_->animation->legacy_motions[id.slot].motion_def(id.idx);
 }
 
 CMotion* VulkanKinematics::LL_GetMotion(MotionID id, u16 bone)
 {
-    if (!valid_motion(id) || bone >= LL_BoneCount() || id.slot >= data_->legacy_motions.size()) return nullptr;
-    MotionVec* tracks = data_->legacy_motions[id.slot].bone_motions(LL_GetData(bone).name);
+    if (!valid_motion(id) || bone >= LL_BoneCount() || id.slot >= data_->animation->legacy_motions.size()) return nullptr;
+    MotionVec* tracks = data_->animation->legacy_motions[id.slot].bone_motions(LL_GetData(bone).name);
     const auto* def = LL_GetMotionDef(id);
     return tracks && def && def->motion < tracks->size() ? &(*tracks)[def->motion] : nullptr;
 }
@@ -805,18 +823,18 @@ CMotion* VulkanKinematics::LL_GetRootMotion(MotionID id)
 MotionID VulkanKinematics::LL_MotionID(LPCSTR name)
 {
     if (!name) return {};
-    for (size_t slot = data_->motions.size(); slot > 0; --slot)
-        for (size_t index = 0; index < data_->motions[slot - 1].definitions.size(); ++index)
-            if (xr_stricmp(data_->motions[slot - 1].definitions[index].name.c_str(), name) == 0)
+    for (size_t slot = data_->animation->motions.size(); slot > 0; --slot)
+        for (size_t index = 0; index < data_->animation->motions[slot - 1].definitions.size(); ++index)
+            if (xr_stricmp(data_->animation->motions[slot - 1].definitions[index].name.c_str(), name) == 0)
                 return MotionID(static_cast<u16>(slot - 1), static_cast<u16>(index));
     return {};
 }
 
 u16 VulkanKinematics::LL_PartID(LPCSTR name)
 {
-    if (name && !data_->motions.empty())
-        for (size_t index = 0; index < data_->motions[0].partition_names.size(); ++index)
-            if (xr_stricmp(data_->motions[0].partition_names[index].c_str(), name) == 0)
+    if (name && !data_->animation->motions.empty())
+        for (size_t index = 0; index < data_->animation->motions[0].partition_names.size(); ++index)
+            if (xr_stricmp(data_->animation->motions[0].partition_names[index].c_str(), name) == 0)
                 return static_cast<u16>(index);
     return BI_NONE;
 }
@@ -824,10 +842,10 @@ u16 VulkanKinematics::LL_PartID(LPCSTR name)
 MotionID VulkanKinematics::ID_Cycle_Safe(LPCSTR name)
 {
     if (!name) return {};
-    for (size_t slot = data_->motions.size(); slot > 0; --slot)
-        for (size_t index = 0; index < data_->motions[slot - 1].definitions.size(); ++index)
+    for (size_t slot = data_->animation->motions.size(); slot > 0; --slot)
+        for (size_t index = 0; index < data_->animation->motions[slot - 1].definitions.size(); ++index)
         {
-            const auto& def = data_->motions[slot - 1].definitions[index];
+            const auto& def = data_->animation->motions[slot - 1].definitions[index];
             if (!(def.flags & 1) && xr_stricmp(def.name.c_str(), name) == 0)
                 return MotionID(static_cast<u16>(slot - 1), static_cast<u16>(index));
         }
@@ -844,10 +862,10 @@ MotionID VulkanKinematics::ID_Cycle_Safe(shared_str name) { return ID_Cycle_Safe
 MotionID VulkanKinematics::ID_FX_Safe(LPCSTR name)
 {
     if (!name) return {};
-    for (size_t slot = data_->motions.size(); slot > 0; --slot)
-        for (size_t index = 0; index < data_->motions[slot - 1].definitions.size(); ++index)
+    for (size_t slot = data_->animation->motions.size(); slot > 0; --slot)
+        for (size_t index = 0; index < data_->animation->motions[slot - 1].definitions.size(); ++index)
         {
-            const auto& def = data_->motions[slot - 1].definitions[index];
+            const auto& def = data_->animation->motions[slot - 1].definitions[index];
             if ((def.flags & 1) && xr_stricmp(def.name.c_str(), name) == 0)
                 return MotionID(static_cast<u16>(slot - 1), static_cast<u16>(index));
         }
@@ -866,9 +884,9 @@ CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixi
 {
     if (!valid_motion(id) || channel >= 4 || !std::isfinite(power) || power < 0.f)
         return nullptr;
-    const auto& definition = data_->motions[id.slot].definitions[id.idx];
+    const auto& definition = data_->animation->motions[id.slot].definitions[id.idx];
     if (bool(definition.flags & 1) != fx) return nullptr;
-    if (!fx && part != BI_NONE && part >= data_->motions[0].partitions.size()) return nullptr;
+    if (!fx && part != BI_NONE && part >= data_->animation->motions[0].partitions.size()) return nullptr;
     if (fx && part == BI_NONE) part = root_;
     // The original renderer keeps a fixed pool and reuses eFREE_SLOT blends.
     // Growing this vector forever eventually returns null to the movement
@@ -934,7 +952,7 @@ CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixi
             if (old->blend_state() != CBlend::eFREE_SLOT && old->channel == channel &&
                 old->bone_or_part == part && old.get() != result &&
                 valid_motion(old->motionID) &&
-                !(data_->motions[old->motionID.slot].definitions[old->motionID.idx].flags & 1))
+                !(data_->animation->motions[old->motionID.slot].definitions[old->motionID.idx].flags & 1))
             {
                 if (!mixing || falloff <= 0.f)
                 {
@@ -969,7 +987,7 @@ CBlend* VulkanKinematics::LL_PlayCycle(u16 part, MotionID id, BOOL mixing, float
     if (part == BI_NONE)
     {
         CBlend* result = nullptr;
-        for (u16 index = 0; index < data_->motions[0].partitions.size(); ++index)
+        for (u16 index = 0; index < data_->animation->motions[0].partitions.size(); ++index)
             if (CBlend* cycle = LL_PlayCycle(index, id, mixing, accrue, falloff, speed,
                     noloop, callback, param, channel)) result = cycle;
         return result;
@@ -997,7 +1015,7 @@ CBlend* VulkanKinematics::PlayCycle(MotionID id, BOOL mixing,
     PlayCallback callback, LPVOID param, u8 channel)
 {
     if (!valid_motion(id)) return nullptr;
-    return LL_PlayCycle(data_->motions[id.slot].definitions[id.idx].bone_or_part,
+    return LL_PlayCycle(data_->animation->motions[id.slot].definitions[id.idx].bone_or_part,
         id, mixing, callback, param, channel);
 }
 CBlend* VulkanKinematics::PlayCycle(u16 part, MotionID id, BOOL mixing,
@@ -1024,7 +1042,7 @@ void VulkanKinematics::LL_CloseCycle(u16 part, u8 mask)
         if (blend->blend_state() != CBlend::eFREE_SLOT && blend->channel < 4 &&
             (mask & (1u << blend->channel)) &&
             (part == BI_NONE || part == blend->bone_or_part) &&
-            !(data_->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1))
+            !(data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1))
             blend->set_falloff_state();
     dirty_ = true;
 }
@@ -1045,7 +1063,7 @@ void VulkanKinematics::LL_UpdateTracks(float dt, bool force, bool leave_blends)
     for (auto& blend : blends_)
     {
         if (blend->blend_state() == CBlend::eFREE_SLOT) continue;
-        const bool fx = (data_->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1) != 0;
+        const bool fx = (data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1) != 0;
         if (!fx)
         {
             // Game scripts can pause, reverse or seek this CBlend. Use the
@@ -1118,14 +1136,14 @@ u32 VulkanKinematics::LL_PartBlendsCount(u32 part)
     u32 count = 0;
     for (const auto& blend : blends_)
         if (blend->blend_state() != CBlend::eFREE_SLOT && blend->bone_or_part == part &&
-            !(data_->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1)) ++count;
+            !(data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1)) ++count;
     return count;
 }
 CBlend* VulkanKinematics::LL_PartBlend(u32 part, u32 index)
 {
     for (const auto& blend : blends_)
         if (blend->blend_state() != CBlend::eFREE_SLOT && blend->bone_or_part == part &&
-            !(data_->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1))
+            !(data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1))
         {
             if (!index--) return blend.get();
         }
@@ -1155,7 +1173,7 @@ void VulkanKinematics::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 mask
         if (blend->blend_state() == CBlend::eFREE_SLOT || blend->channel != 0 ||
             !valid_motion(blend->motionID) || keys.chanel_blend_conts[0] >= MAX_BLENDED)
             continue;
-        const auto& slot = data_->motions[blend->motionID.slot];
+        const auto& slot = data_->animation->motions[blend->motionID.slot];
         const auto& definition = slot.definitions[blend->motionID.idx];
         if (definition.flags & 1)
         {
@@ -1211,7 +1229,7 @@ void VulkanKinematics::LL_BoneMatrixBuild(CBoneInstance& instance, const Fmatrix
 float VulkanKinematics::get_animation_length(MotionID id)
 {
     if (!valid_motion(id)) return 0.f;
-    const auto& slot = data_->motions[id.slot];
+    const auto& slot = data_->animation->motions[id.slot];
     return slot.clips[slot.definitions[id.idx].motion].frames / 30.f;
 }
 
@@ -1219,7 +1237,7 @@ float VulkanKinematics::get_animation_length(MotionID id)
 std::pair<LPCSTR, LPCSTR> VulkanKinematics::LL_MotionDefName_dbg(MotionID id)
 {
     if (!valid_motion(id)) return {nullptr, nullptr};
-    return {data_->motions[id.slot].definitions[id.idx].name.c_str(), data_->motions[id.slot].source.c_str()};
+    return {data_->animation->motions[id.slot].definitions[id.idx].name.c_str(), data_->animation->motions[id.slot].source.c_str()};
 }
 void VulkanKinematics::LL_DumpBlends_dbg()
 {

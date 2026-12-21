@@ -341,6 +341,24 @@ bool read_slot(LevelBytes bytes, const std::vector<std::string>& bones, MotionSl
 }
 } // namespace
 
+std::string motion_reference_key(LevelBytes ogf, const std::vector<std::string>& bones)
+{
+    LevelBytes refs{}, refs2{};
+    if (!find_chunk(ogf, 19, refs) || !find_chunk(ogf, 24, refs2) || !!refs.data == !!refs2.data)
+        return {};
+    // Track remapping depends on bone order. Embedded motions are model-specific.
+    std::string key(1, refs.data ? 19 : 24);
+    for (const auto& bone : bones)
+    {
+        key.append(bone);
+        key.push_back('\0');
+    }
+    key.push_back('\0');
+    const auto source = refs.data ? refs : refs2;
+    key.append(reinterpret_cast<const char*>(source.data), source.size);
+    return key;
+}
+
 bool parse_skeleton_motions(LevelBytes ogf, const std::vector<std::string>& bone_names, const std::string& model_name, const MotionResolver& resolve,
     std::vector<MotionSlot>& result, std::string& error)
 {

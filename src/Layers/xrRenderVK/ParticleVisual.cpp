@@ -35,7 +35,7 @@ bool create_particle_indices(BufferResource& buffer, size_t quads, VkDevice devi
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             memory, dispatch, error))
         return false;
-    std::vector<uint32_t> indices(quads * 6);
+    xr_vector<uint32_t> indices(quads * 6);
     constexpr uint32_t corners[]{0, 1, 2, 0, 2, 3};
     for (size_t quad = 0; quad < quads; ++quad)
         for (size_t corner = 0; corner < 6; ++corner)
@@ -459,7 +459,10 @@ void VulkanParticleEffect::UpdateParent(const Fmatrix& m, const Fvector& velocit
         if (!gpu_emitters_->set_parent(gpu_emitter_, m, velocity, transform != FALSE, error)) gpu_emitter_failed(error);
     }
     set_water_plane(m);
-    initial_position_.set(m.c);
+    if (transform)
+        initial_position_.set(0.f, 0.f, 0.f);
+    else
+        initial_position_.set(m.c);
     if (transform) transform_.set(m);
     else
     {
@@ -560,8 +563,9 @@ void VulkanParticleEffect::OnFrame(u32 dt)
     for (u32 i = 0; i < count; ++i)
     {
         Fvector position;
-        transform_.transform_tiny(position, particles[i].pos);
-        if (water_contact_)
+        // UpdateSpatial applies the parent transform to the visibility sphere.
+        position.set(particles[i].pos);
+        if (water_contact_ && !gpu_parent_local_)
             project_water_center(position);
         visibility_.box.modify(position);
         radius = std::max(radius, std::max(particles[i].size.x, particles[i].size.y));
@@ -574,7 +578,7 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
     const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud, std::string& error,
     GeometryPhase phase, bool prepare_only, ParticleForwardUpload* upload)
 {
-    const int draw_percent = mobile_vulkan_quality.particle_draw_percent;
+    const int draw_percent = hud ? 100 : mobile_vulkan_quality.particle_draw_percent;
     if (!material_ || !device_ || draw_percent == 0) return true;
     // Refraction samples a snapshot of the completed transparent world.
     // Skipped phases must preserve geometry prepared for the matching color pass.
@@ -1048,7 +1052,10 @@ void VulkanParticleGroup::OnDeviceDestroy()
 
 void VulkanParticleGroup::UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL transform)
 {
-    initial_position_.set(m.c);
+    if (transform)
+        initial_position_.set(0.f, 0.f, 0.f);
+    else
+        initial_position_.set(m.c);
     parent_.set(m);
     transform_parent_ = transform != FALSE;
     for (auto& effect : effects_) effect->UpdateParent(m, velocity, transform);
@@ -1170,10 +1177,17 @@ void VulkanParticleGroup::OnFrame(u32 dt)
         visibility_.box.modify(effect->getVisData().box.vMin);
         visibility_.box.modify(effect->getVisData().box.vMax);
     }
+    // Triggered children simulate in world space even for a local group.
+    Fmatrix inverse;
+    if (transform_parent_ && !triggered_.empty())
+        inverse.invert(parent_);
     for (const auto& child : triggered_)
     {
-        visibility_.box.modify(child.effect->getVisData().box.vMin);
-        visibility_.box.modify(child.effect->getVisData().box.vMax);
+        Fbox box = child.effect->getVisData().box;
+        if (transform_parent_)
+            box.xform(inverse);
+        visibility_.box.modify(box.vMin);
+        visibility_.box.modify(box.vMax);
     }
     if (effects_.empty() && triggered_.empty()) bounds(visibility_, initial_position_);
     else visibility_.box.getsphere(visibility_.sphere.P, visibility_.sphere.R);
@@ -1205,7 +1219,7 @@ bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const Defer
             !(gpu_record && gpu_record(*effect)) &&
             !effect->record(frame, pass, mvp, right, up, hud, error, phase, false, upload)) return false;
     struct DrawnChild { size_t root; std::string name; bool handled; };
-    std::vector<DrawnChild> drawn;
+    xr_vector<DrawnChild> drawn;
     for (auto& child : triggered_)
     {
         if (priority_filter >= 0 && child.effect->priority() != priority_filter) continue;
@@ -1267,7 +1281,7 @@ bool VulkanParticleGroup::record_particle_motion(const FrameRecordingContext& fr
                     gpu_record ? false : gpu_draw_active)) return false;
         }
     struct DrawnChild { size_t root; std::string name; bool handled; };
-    std::vector<DrawnChild> drawn;
+    xr_vector<DrawnChild> drawn;
     for (const auto& child : triggered_)
     {
         if (priority_filter >= 0 && child.effect->priority() != priority_filter) continue;

@@ -23,6 +23,8 @@ endfunction()
 
 function(xray_patch_armv7)
     if(DEFINED nvrhi)
+        # Keep the binding union naturally aligned on 32-bit x86 as on ARM.
+        replace_in("${nvrhi}/include/nvrhi/nvrhi.h" "struct BindingSetItem\n    {" "struct alignas(8) BindingSetItem\n    {")
         replace_in("${nvrhi}/include/nvrhi/common/misc.h" "uint32_t(hash >> 32)" "uint32_t(uint64_t(hash) >> 32)")
         set(vk "${nvrhi}/src/vulkan/vulkan")
         replace_in("${vk}-queue.cpp" "heap ? heap->memory : VK_NULL_HANDLE" "heap ? heap->memory : vk::DeviceMemory{}")

@@ -3,8 +3,10 @@ package org.openxray.app;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -61,10 +63,15 @@ final class LauncherGameConfig {
         File destination = new File(appData, name + ".ltx");
         File temporary = File.createTempFile(name, ".tmp", appData);
         try {
-            Files.write(temporary.toPath(), text.toString().getBytes(StandardCharsets.UTF_8));
-            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            try (FileOutputStream stream = new FileOutputStream(temporary)) {
+                stream.write(text.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            if (!temporary.renameTo(destination) &&
+                    !(File.separatorChar == '\\' && destination.isFile() &&
+                            destination.delete() && temporary.renameTo(destination)))
+                throw new IOException("Cannot replace " + destination.getName());
         } finally {
-            Files.deleteIfExists(temporary.toPath());
+            if (temporary.exists()) temporary.delete();
         }
         result.add("-ltx");
         result.add(name);
@@ -98,10 +105,13 @@ final class LauncherGameConfig {
         if (!config.isFile())
             return values;
         // The commands and their numeric values are ASCII even in a legacy ANSI config.
-        for (String line : Files.readAllLines(config.toPath(), StandardCharsets.ISO_8859_1)) {
-            String[] fields = line.split(";", 2)[0].trim().split("\\s+", 2);
-            if (fields.length == 2)
-                values.put(fields[0].toLowerCase(Locale.ROOT), fields[1].trim());
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new FileInputStream(config), StandardCharsets.ISO_8859_1))) {
+            for (String line; (line = reader.readLine()) != null; ) {
+                String[] fields = line.split(";", 2)[0].trim().split("\\s+", 2);
+                if (fields.length == 2)
+                    values.put(fields[0].toLowerCase(Locale.ROOT), fields[1].trim());
+            }
         }
         return values;
     }

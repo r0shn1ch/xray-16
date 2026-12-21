@@ -17,10 +17,10 @@ Individual features still depend on driver capabilities.
 | Component | Value |
 |---|---|
 | Host | x86-64 Linux and Windows (Git Bash) |
-| Android version | API 26 (Android 8.0) or newer |
-| ABI | `arm64-v8a` and `armeabi-v7a` |
-| Native API level | 26 |
-| Compile and target SDK | 36 |
+| Android version | API 24 (Android 7.0) or newer |
+| ABI | `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` |
+| Native API level | 24 |
+| Compile and target SDK | 37 |
 | NDK used by the current scripts | r30 (`30.0.16248370`) |
 | CMake | 3.23 or newer |
 | Java | JDK 17 |
@@ -28,7 +28,7 @@ Individual features still depend on driver capabilities.
 
 The Android Vulkan renderer uses Slang for runtime HLSL-to-SPIR-V
 fallbacks. `build-android-native.sh` builds the pinned Slang `v2026.22` release
-for `armeabi-v7a`, `arm64-v8a` or `x86_64` when `XRAY_SLANG_ROOT` is not set. Set `XRAY_SLANG_SOURCE_DIR`
+for `armeabi-v7a`, `arm64-v8a`, `x86` or `x86_64` when `XRAY_SLANG_ROOT` is not set. Set `XRAY_SLANG_SOURCE_DIR`
 to reuse a local checkout or `XRAY_SLANG_ROOT` to use an existing install.
 
 New launcher profiles select Vulkan by default. An existing saved renderer
@@ -51,7 +51,7 @@ For builds under WSL, use a checkout on the Linux filesystem so dependency
 archives can create symbolic links.
 On Ubuntu, install `zip`, `unzip` and `glslang-tools`. An optimizing
 `glslangValidator` on PATH avoids building glslang through vcpkg.
-ARMv7 builds also need to run 32-bit LuaJIT build tools. Use an x86 MinGW
+ARMv7 and x86 builds also need to run 32-bit LuaJIT build tools. Use an x86 MinGW
 compiler on Windows and a Linux host with i386 execution or QEMU user-mode
 emulation.
 
@@ -64,7 +64,11 @@ python3 tools/build-release.py android
 On Windows use `python tools/build-release.py android` from PowerShell.
 Install Git for Windows and the x86-64 MinGW GCC and G++ tools on PATH.
 The release command packages ARM64 and ARMv7 in one APK. Use
-`--android-abi arm64` or `--android-abi armv7` for a single architecture.
+`--android-abi arm64`, `armv7`, `x86` or `x86_64` for a single architecture.
+The default universal APK includes both ARM architectures. To build a 32-bit emulator APK, run
+`python tools/build-release.py android --android-abi x86 --config Debug`.
+The native configurations are `Debug`, `Mixed`, `Release` and `ReleaseMasterGold` (default).
+Debug and Mixed use the Gradle debug variant.
 It downloads missing dependencies by default. Use `--jobs 4` to limit
 parallel builds of vcpkg packages, Slang and the engine. A GitHub source
 ZIP lacks submodules. Use a Git clone for automatic setup.

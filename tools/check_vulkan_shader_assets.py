@@ -46,7 +46,7 @@ def check_assets(shader_root, manifest):
     return problems
 
 
-def check_apk(apk, manifest, abis=("armeabi-v7a", "arm64-v8a")):
+def check_apk(apk, manifest, abis=("armeabi-v7a", "arm64-v8a", "x86", "x86_64")):
     shader_root = manifest.parent.parent
     variants = _manifest(manifest, shader_root)
     problems = []
@@ -117,14 +117,14 @@ if __name__ == "__main__":
     parser.add_argument("--manifest", required=True, type=Path, action="append")
     parser.add_argument("--apk", type=Path,
                         help="also verify the final APK contains libmain.so and every shader")
-    parser.add_argument("--abi", choices=("armeabi-v7a", "arm64-v8a", "x86_64"),
+    parser.add_argument("--abi", choices=("armeabi-v7a", "arm64-v8a", "x86", "x86_64"),
                         action="append", help="accept a native APK for any of the specified ABIs")
     args = parser.parse_args()
     errors = []
     for manifest in args.manifest:
         errors.extend(check_assets(args.shader_root, manifest))
         if args.apk:
-            errors.extend(check_apk(args.apk, manifest, args.abi or ("armeabi-v7a", "arm64-v8a")))
+            errors.extend(check_apk(args.apk, manifest, args.abi or ("armeabi-v7a", "arm64-v8a", "x86", "x86_64")))
     for error in errors:
         print(error)
     raise SystemExit(1 if errors else 0)

@@ -11,8 +11,8 @@ eval "$sdk_environment"
 ndk_dir=$ANDROID_NDK_HOME
 android_abi=${XRAY_ANDROID_ABI:-armeabi-v7a}
 case "$android_abi" in
-    armeabi-v7a|arm64-v8a|x86_64) ;;
-    *) echo "XRAY_ANDROID_ABI must be armeabi-v7a, arm64-v8a or x86_64" >&2; exit 2 ;;
+    armeabi-v7a|arm64-v8a|x86|x86_64) ;;
+    *) echo "XRAY_ANDROID_ABI must be armeabi-v7a, arm64-v8a, x86 or x86_64" >&2; exit 2 ;;
 esac
 build_dir=${XRAY_ANDROID_BUILD_DIR:-"$repo_dir/build/android-${android_abi}"}
 case "$(uname -s)" in
@@ -123,7 +123,7 @@ elif [ -z "$luajit_host_compiler" ]; then
     esac
 fi
 luajit_host_prefix=${LUAJIT_HOST_EXECUTABLE_PREFIX:-}
-if [ -z "$luajit_host_prefix" ] && [ "$android_abi" = armeabi-v7a ] &&
+if [ -z "$luajit_host_prefix" ] && { [ "$android_abi" = armeabi-v7a ] || [ "$android_abi" = x86 ]; } &&
     [ "${luajit_host_compiler#*android}" != "$luajit_host_compiler" ]; then
     luajit_host_prefix=${XRAY_QEMU_I386_STATIC:-}
     if [ -z "$luajit_host_prefix" ]; then
@@ -147,7 +147,7 @@ set -- "$@" "-DLUAJIT_HOST_EXECUTABLE_PREFIX=$luajit_host_prefix"
 cmake -S "$repo_dir" -B "$build_dir" -G "${CMAKE_GENERATOR:-Ninja}" \
     -DCMAKE_TOOLCHAIN_FILE="$ndk_dir/build/cmake/android.toolchain.cmake" \
     "-DANDROID_ABI=$android_abi" \
-    -DANDROID_PLATFORM=android-26 \
+    -DANDROID_PLATFORM=android-24 \
     -DANDROID_STL=c++_shared \
     ${arm_mode_option:+"$arm_mode_option"} \
     -DBUILD_SHARED_LIBS=OFF \

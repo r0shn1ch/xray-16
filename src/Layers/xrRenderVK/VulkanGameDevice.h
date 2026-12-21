@@ -53,7 +53,7 @@
 #include <unordered_set>
 #include <memory>
 #include <future>
-#include <unordered_map>
+#include "xrCommon/xr_unordered_map.h"
 #include <vector>
 #include <functional>
 
@@ -495,9 +495,9 @@ class VulkanGameDevice
     ResourceRetirement retired_{FrameContext::FramesInFlight};
     VkImageView forward_projection_view_{};
     std::vector<std::string> forward_projection_names_;
-    std::unordered_map<VkImageView, uint32_t> forward_projection_layers_;
+    xr_unordered_map<VkImageView, uint32_t> forward_projection_layers_;
     std::unordered_set<std::string> failed_light_projections_;
-    std::unordered_map<std::string, VkImageView> light_projections_;
+    xr_unordered_map<std::string, VkImageView> light_projections_;
     std::vector<std::pair<std::string, VkImageView>> indirect_projections_;
     std::vector<VkImageView> local_projection_views_;
     std::vector<std::vector<VkImageView>> local_bound_projections_;
@@ -535,7 +535,7 @@ class VulkanGameDevice
     std::vector<VkDescriptorSet> ui_scene_sets_;
     std::vector<VkDescriptorSet> ui_depth_sets_;
     GameTextureFactory textures_;
-    std::unordered_map<std::string, VkDescriptorSet> glow_textures_;
+    xr_unordered_map<std::string, VkDescriptorSet> glow_textures_;
     VulkanUIRender ui_;
     DeferredFrame frame_;
     static void record_level_visibility(const FrameRecordingContext&, const GpuLevel&, const float (&)[16], void*);

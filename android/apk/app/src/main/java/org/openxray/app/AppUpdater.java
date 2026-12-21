@@ -50,6 +50,9 @@ final class AppUpdater {
 
     static Update checkForUpdate(Context context, int installedVersionCode) throws IOException {
         try {
+            String nativeDir = new File(context.getApplicationInfo().nativeLibraryDir).getName();
+            if ("x86".equals(nativeDir) || "x86_64".equals(nativeDir))
+                throw new IOException(context.getString(R.string.nightly_unavailable));
             String arch = android.os.Process.is64Bit() ? "arm64" : "armv7";
             JSONObject release = new JSONObject(new String(readUrl(context, NIGHTLY_API, MAX_RESPONSE_BYTES),
                     StandardCharsets.UTF_8));

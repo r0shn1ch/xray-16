@@ -6,14 +6,14 @@ repo_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 android_abi=${1:-${XRAY_ANDROID_ABI:-arm64-v8a}}
 case "$android_abi" in
     armeabi-v7a|arm64-v8a) slang_preset=android-arm64 ;;
-    x86_64) slang_preset=android-x86_64 ;;
-    *) echo "Slang runtime compilation supports Android armeabi-v7a, arm64-v8a and x86_64" >&2; exit 2 ;;
+    x86|x86_64) slang_preset=android-x86_64 ;;
+    *) echo "Slang runtime compilation supports Android armeabi-v7a, arm64-v8a, x86 and x86_64" >&2; exit 2 ;;
 esac
 
 cache_root=${XRAY_SLANG_BUILD_ROOT:-"$repo_dir/build/slang"}
 version=v2026.22
 source_dir=${XRAY_SLANG_SOURCE_DIR:-"$cache_root/source/slang-$version"}
-install_root=${XRAY_SLANG_INSTALL_ROOT:-"$cache_root/install/$version/$android_abi"}
+install_root=${XRAY_SLANG_INSTALL_ROOT:-"$cache_root/install/$version/android24/$android_abi"}
 jobs=${XRAY_SLANG_BUILD_JOBS:-8}
 
 if [ -f "$install_root/lib/cmake/slang/slangConfig.cmake" ] &&
@@ -86,11 +86,11 @@ if [ ! -x "$generator" ]; then
     )
 fi
 
-binary_dir="$source_dir/build-android-$android_abi"
+binary_dir="$source_dir/build-android-api24-$android_abi"
 if [ ! -f "$binary_dir/Release/lib/libslang-compiler.so" ]; then
     (
         cd "$source_dir"
-        cmake --preset "$slang_preset" -B "$binary_dir" "-DANDROID_ABI=$android_abi" \
+        cmake --preset "$slang_preset" -B "$binary_dir" "-DANDROID_ABI=$android_abi" -DANDROID_PLATFORM=android-24 "-DCMAKE_PROJECT_INCLUDE=$script_dir/SlangAndroid.cmake" \
             "-DSLANG_GENERATORS_PATH=$source_dir/generators/bin" \
             -DSLANG_ENABLE_SLANGC=OFF \
             -DSLANG_ENABLE_SLANGD=OFF \

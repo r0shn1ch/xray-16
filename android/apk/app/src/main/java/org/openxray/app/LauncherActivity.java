@@ -295,7 +295,8 @@ public final class LauncherActivity extends Activity {
 
         TextView version = new TextView(this);
         version.setText(getString(R.string.version) + BuildConfig.VERSION_NAME + " · "
-                + android.os.Build.SUPPORTED_ABIS[0]);
+                + (android.os.Process.is64Bit() ? android.os.Build.SUPPORTED_64_BIT_ABIS
+                        : android.os.Build.SUPPORTED_32_BIT_ABIS)[0]);
         version.setTextSize(13);
         version.setPadding(0, 0, 0, dp(10));
         root.addView(version, matchWrap());

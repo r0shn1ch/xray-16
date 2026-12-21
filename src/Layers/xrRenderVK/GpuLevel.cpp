@@ -645,7 +645,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         mesh.environment_constant = definition.has_environment_constant;
         mesh.constant_waveforms = definition.constant_waveforms;
         mesh.matrices = definition.matrices;
-        mesh.tessellation = tessellation_enabled ? definition.tessellation : 0;
+        mesh.tessellation = (sizeof(void*) > 4 && tessellation_enabled) ? definition.tessellation : 0;
         mesh.bump_texture = metadata.bump_texture;
         mesh.visibility_external_normal = metadata.external_normal_texture;
         mesh.bump_mode = metadata.bump_mode;

@@ -19,16 +19,17 @@
 #include "ScreenCopyPass.h"
 #include "ResourceIssueCounter.h"
 #include "xrEngine/Render.h"
+#include "xrCommon/xr_unordered_map.h"
 #include "xrEngine/pure.h"
 #include "xrCommon/xr_vector.h"
 
 #include <chrono>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
 namespace xray::render::vulkan
 {
+struct VulkanMotionSet;
 class VulkanGameDevice;
 class VulkanWindowDevice;
 class VulkanFontRender;
@@ -202,16 +203,17 @@ private:
   std::string last_render_error_;
   uint32_t repeated_render_errors_{};
   ResourceIssueCounter resource_failures_;
-  std::unordered_map<IRenderVisual *, std::unique_ptr<VulkanModelVisual>> models_;
-  std::unordered_map<IRenderVisual *, std::unique_ptr<VulkanParticleEffect>> particle_effects_;
-  std::unordered_map<IRenderVisual *, std::unique_ptr<VulkanParticleGroup>> particle_groups_;
+  xr_unordered_map<IRenderVisual *, std::unique_ptr<VulkanModelVisual>> models_;
+  xr_unordered_map<IRenderVisual *, std::unique_ptr<VulkanParticleEffect>> particle_effects_;
+  xr_unordered_map<IRenderVisual *, std::unique_ptr<VulkanParticleGroup>> particle_groups_;
   std::shared_ptr<const ParticleCatalog> particle_catalog_;
   GpuParticleEmitters* gpu_particle_emitters_{};
   std::unordered_multimap<std::string, std::unique_ptr<VulkanModelVisual>> model_pool_;
-  std::unordered_map<std::string, std::unique_ptr<VulkanModelVisual>> model_bases_;
+  xr_unordered_map<std::string, std::unique_ptr<VulkanModelVisual>> model_bases_;
+  xr_unordered_map<std::string, std::weak_ptr<VulkanMotionSet>> motion_sets_;
   std::vector<const GpuModel*> geometry_models_;
   bool geometry_models_dirty_ = true;
-  std::unordered_map<std::string, std::weak_ptr<GpuModel>> model_gpu_cache_;
+  xr_unordered_map<std::string, std::weak_ptr<GpuModel>> model_gpu_cache_;
   xr_vector<std::weak_ptr<GpuModel>> pending_model_uploads_;
   VulkanCameraState camera_state_;
   VulkanRenderContextState context_state_;
@@ -229,14 +231,14 @@ private:
   std::unique_ptr<VulkanGameDevice> owned_game_device_;
   VulkanGameDevice *external_game_device_{};
   std::vector<VulkanLight *> lights_;
-  std::unordered_map<IRenderVisual*, std::pair<const VulkanModelVisual*, const void*>> model_visual_index_;
+  xr_unordered_map<IRenderVisual*, std::pair<const VulkanModelVisual*, const void*>> model_visual_index_;
   CLight_DB Lights;
   VulkanHemiLightGrid object_scene_lights_;
   std::vector<VulkanGlow *> glows_;
   IRender_Sector::sector_id_t last_camera_sector_{IRender_Sector::INVALID_SECTOR_ID};
   // World glows use screen-space UI quads. Cache static-geometry visibility
   // briefly so they do not shine through walls without a ray test per frame.
-  std::unordered_map<const VulkanGlow*, std::pair<u32, bool>> glow_visibility_;
+  xr_unordered_map<const VulkanGlow*, std::pair<u32, bool>> glow_visibility_;
   std::vector<VulkanObjectSpecific *> object_specifics_;
   struct Wallmark
   {
@@ -268,7 +270,7 @@ private:
     PostProcessConstants postprocess_{};
     std::string color_map_a_, color_map_b_;
     struct ImGuiTexture { VkDescriptorSet descriptor{}; VkExtent2D extent{}; };
-    std::unordered_map<std::string, ImGuiTexture> imgui_textures_;
+    xr_unordered_map<std::string, ImGuiTexture> imgui_textures_;
     struct ScreenshotRequest { ScreenshotMode mode; std::string name; };
     std::unique_ptr<ScreenshotRequest> screenshot_;
     void save_screenshot();

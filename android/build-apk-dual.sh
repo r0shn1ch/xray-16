@@ -12,10 +12,12 @@ deps_prefix=${ANDROID_DEPS_PREFIX_ARMV7:-}
 deps_prefix64=${ANDROID_DEPS_PREFIX_ARM64:-}
 gradle_bin=${GRADLE_BIN:-}
 android_lto=${XRAY_ANDROID_ENABLE_LTO:-OFF}
-case "${XRAY_ANDROID_ARMV7_ONLY:-OFF}:${XRAY_ANDROID_ARM64_ONLY:-OFF}" in
-    OFF:OFF) apk_arch=universal; abis="arm64-v8a armeabi-v7a"; abi_filters="abiFilters 'armeabi-v7a', 'arm64-v8a'" ;;
-    ON:OFF) apk_arch=armv7; abis=armeabi-v7a; abi_filters="abiFilters 'armeabi-v7a'" ;;
-    OFF:ON) apk_arch=arm64; abis=arm64-v8a; abi_filters="abiFilters 'arm64-v8a'" ;;
+case "${XRAY_ANDROID_ABI_FILTER:-}:${XRAY_ANDROID_ARMV7_ONLY:-OFF}:${XRAY_ANDROID_ARM64_ONLY:-OFF}" in
+    x86:OFF:OFF|x86_64:OFF:OFF)
+        apk_arch=$XRAY_ANDROID_ABI_FILTER; abis=$apk_arch; abi_filters="abiFilters '$apk_arch'" ;;
+    :OFF:OFF) apk_arch=universal; abis="arm64-v8a armeabi-v7a"; abi_filters="abiFilters 'armeabi-v7a', 'arm64-v8a'" ;;
+    :ON:OFF) apk_arch=armv7; abis=armeabi-v7a; abi_filters="abiFilters 'armeabi-v7a'" ;;
+    :OFF:ON) apk_arch=arm64; abis=arm64-v8a; abi_filters="abiFilters 'arm64-v8a'" ;;
     *) echo "Choose one APK ABI mode" >&2; exit 2 ;;
 esac
 gradle_variant=${XRAY_ANDROID_GRADLE_VARIANT:-debug}
@@ -31,8 +33,8 @@ case "$skip_vital_lint" in
     *) echo "XRAY_ANDROID_SKIP_VITAL_LINT must be ON or OFF" >&2; exit 2 ;;
 esac
 case "$native_config" in
-    Debug|ReleaseMasterGold) ;;
-    *) echo "XRAY_ANDROID_NATIVE_CONFIG must be Debug or ReleaseMasterGold" >&2; exit 2 ;;
+    Debug|Mixed|Release|ReleaseMasterGold) ;;
+    *) echo "XRAY_ANDROID_NATIVE_CONFIG must be Debug, Mixed, Release or ReleaseMasterGold" >&2; exit 2 ;;
 esac
 build_dir=${XRAY_ANDROID_APK_BUILD_DIR:-"$repo_dir/build/android-apk-dual"}
 
@@ -86,6 +88,20 @@ trap 'remove_path "$project_dir"' EXIT
 select_abi()
 {
     case "$1" in
+        x86|x86_64)
+            native_dir="$build_dir/native-$1"
+            layer=
+            if [ "$1" = x86 ]; then
+                prefix=${ANDROID_DEPS_PREFIX_X86:-}
+                slang=${XRAY_SLANG_ROOT_X86:-}
+                cpu=i686
+            else
+                prefix=${ANDROID_DEPS_PREFIX_X86_64:-}
+                slang=${XRAY_SLANG_ROOT_X86_64:-}
+                cpu=x86_64
+            fi
+            triple="$cpu-linux-android"
+            ;;
         arm64-v8a)
             prefix=$deps_prefix64
             slang=${XRAY_SLANG_ROOT_ARM64:-${XRAY_SLANG_ROOT:-}}
@@ -103,6 +119,9 @@ select_abi()
             layer=${XRAY_ANDROID_VALIDATION_LAYER_ARMV7:-}
             ;;
     esac
+    if [ "$native_config" != ReleaseMasterGold ]; then
+        native_dir="$native_dir-$native_config"
+    fi
     binary="$repo_dir/bin/$cpu/$native_config/libmain.so"
     dest="$project_dir/app/src/main/jniLibs/$1"
 }
@@ -119,6 +138,8 @@ for abi in $abis; do
     eval "$dependency_environment"
     sdl_dir=${sdl_dir:-$SDL2_ANDROID_HOME}
     case "$abi" in
+        x86) ANDROID_DEPS_PREFIX_X86=$ANDROID_DEPS_PREFIX ;;
+        x86_64) ANDROID_DEPS_PREFIX_X86_64=$ANDROID_DEPS_PREFIX ;;
         arm64-v8a) deps_prefix64=$ANDROID_DEPS_PREFIX ;;
         armeabi-v7a) deps_prefix=$ANDROID_DEPS_PREFIX ;;
     esac
@@ -251,7 +272,11 @@ if ! cmp -s "$script_dir/PORT_VERSION" "$project_dir/android-version.txt"; then
     echo "Android version changed during the build; rebuild from a stable commit" >&2
     exit 1
 fi
-output_apk="$repo_dir/build/openxray-$apk_arch-launcher-v$port_version-$gradle_variant.apk"
+suffix=$gradle_variant
+if [ "$native_config" != ReleaseMasterGold ]; then
+    suffix=$native_config-$suffix
+fi
+output_apk="$repo_dir/build/openxray-$apk_arch-launcher-v$port_version-$suffix.apk"
 
 # Align uncompressed native libraries to 16 KiB before signing.
 build_tools_dir=$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d -print | sort -V | tail -1)

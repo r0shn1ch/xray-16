@@ -10,6 +10,7 @@ from native_link import file_sha256, linked_inputs
 ABIS = {
     "arm64-v8a": ("AArch64", "aarch64-linux-android"),
     "armeabi-v7a": ("ARM", "arm-linux-androideabi"),
+    "x86": ("Intel 80386", "i686-linux-android"),
     "x86_64": ("Advanced Micro Devices X86-64", "x86_64-linux-android"),
 }
 

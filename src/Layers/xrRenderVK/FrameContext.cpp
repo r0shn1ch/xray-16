@@ -601,7 +601,10 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
     }
 
     uint32_t image_count = capabilities.minImageCount;
-    if (image_count < std::numeric_limits<uint32_t>::max())
+    // Each swapchain slot also owns a set of scene targets. Android maps
+    // those allocations into the same address space as the 32-bit game.
+    constexpr bool limitedAddressSpace = sizeof(void*) == 4;
+    if (!limitedAddressSpace && image_count < std::numeric_limits<uint32_t>::max())
         ++image_count;
     if (capabilities.maxImageCount && image_count > capabilities.maxImageCount)
         image_count = capabilities.maxImageCount;
@@ -624,7 +627,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
         VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : capabilities.currentTransform;
     info.compositeAlpha = composite_alpha;
     info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
-    if (m_vsync_preference && !m_vsync_preference() && m_vk.get_surface_present_modes)
+    if (!limitedAddressSpace && m_vsync_preference && !m_vsync_preference() && m_vk.get_surface_present_modes)
     {
         std::vector<VkPresentModeKHR> modes;
         if (enumerate<VkPresentModeKHR>([&](uint32_t* count, VkPresentModeKHR* values) {

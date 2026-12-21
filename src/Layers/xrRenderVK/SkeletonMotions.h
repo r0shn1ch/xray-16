@@ -58,6 +58,8 @@ struct MotionSlot
 using MotionFile = std::pair<std::string, std::vector<uint8_t>>;
 using MotionResolver = std::function<bool(const std::string&, std::vector<MotionFile>&, std::string&)>;
 
+std::string motion_reference_key(LevelBytes ogf, const std::vector<std::string>& bones);
+
 // Reads embedded OGF motions or referenced OMF slots. The resolver receives
 // a filename or wildcard including .omf and supplies matching engine IReader bytes.
 // Result remains unchanged if any slot is missing or malformed.

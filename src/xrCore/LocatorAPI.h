@@ -279,4 +279,13 @@ public:
 };
 
 extern XRCORE_API xr_unique_ptr<CLocatorAPI> xr_FS;
+#if defined(__ANDROID__) && defined(__i386__)
+#include <asm/ptrace-abi.h>
+#undef FS
+#undef GS
+#undef CS
+#undef DS
+#undef SS
+#undef ES
+#endif
 #define FS (*xr_FS)

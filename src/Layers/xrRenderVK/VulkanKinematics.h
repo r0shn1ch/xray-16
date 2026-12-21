@@ -14,11 +14,13 @@
 
 namespace xray::render::vulkan
 {
+struct VulkanMotionSet;
 class VulkanKinematics final : public IKinematics, public IKinematicsAnimated
 {
 public:
     static std::unique_ptr<VulkanKinematics> create(const SkeletonBones& source,
-        IRenderVisual* owner, std::string& error);
+        IRenderVisual* owner, std::string& error, std::shared_ptr<VulkanMotionSet> animation = {});
+    std::shared_ptr<VulkanMotionSet> motion_set() const;
     VulkanKinematics(const VulkanKinematics& source, IRenderVisual* owner);
     bool attach_geometry(const ModelGeometry& geometry, std::string& error);
     bool export_collision_triangles(std::vector<std::vector<GpuParticleCollisionTriangle>>& result, std::string& error);
@@ -119,6 +121,7 @@ public:
 #endif
 
 private:
+    void initialize_partitions();
     struct Data;
     CBlend* create_blend(u16 part, MotionID id, bool fx, bool mixing,
         float accrue, float falloff, float speed, float power, bool noloop,

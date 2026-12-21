@@ -1944,6 +1944,7 @@ void VulkanLevelRender::level_Load(IReader *reader)
     pending_model_uploads_.clear();
     models_Clear(true);
     model_bases_.clear();
+    motion_sets_.clear();
     geometry_models_dirty_ = true;
     model_gpu_cache_.clear();
     release_visibility_materials();
@@ -2152,6 +2153,7 @@ void VulkanLevelRender::level_Unload()
     pending_model_uploads_.clear();
     models_Clear(true);
     model_bases_.clear();
+    motion_sets_.clear();
     geometry_models_dirty_ = true;
     model_gpu_cache_.clear();
     release_visibility_materials();
@@ -2579,29 +2581,12 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::load_model_base(pcstr name
                                                                       const std::string &cache_name, std::string &error,
                                                                       bool skeletal_child)
 {
-#if defined(XR_PLATFORM_ANDROID)
-    const u64 load_start = Device.dwPrecacheFrame == 0 ? CPU::QPC() : 0;
-#endif
     VisualRecord record;
     const bool parsed =
         data ? load_engine_model_reader(*data, name, record, error) : load_engine_model_visual(name, record, error);
     if (!parsed)
         return nullptr;
-#if defined(XR_PLATFORM_ANDROID)
-    const u64 parsed_at = load_start ? CPU::QPC() : 0;
-#endif
     auto result = create_model_tree(record, "", cache_name, error, skeletal_child);
-#if defined(XR_PLATFORM_ANDROID)
-    if (load_start && CPU::qpc_freq)
-    {
-        const double tick_to_ms = 1000.0 / CPU::qpc_freq;
-        const double elapsed = tick_to_ms * (CPU::QPC() - load_start);
-        if (elapsed >= 20.0)
-            Msg("[renderer-vulkan] model.load-slow frame=%u name='%s' type=%u total=%.2fms parse=%.2fms",
-                Device.dwFrame, name && *name ? name : "<reader>.ogf", unsigned(record.type),
-                elapsed, tick_to_ms * (parsed_at - load_start));
-    }
-#endif
     if (!result)
         error = std::string(name && *name ? name : "<reader>.ogf") + " / type=" + std::to_string(record.type) +
                 " shader_id=" + std::to_string(record.shader_id) + " create: " + error;
@@ -2789,20 +2774,30 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
         SkeletonBones bones;
         if (!parse_skeleton_bones({record.source.data(), record.source.size()}, bones, error))
             return nullptr;
-        auto instance = VulkanKinematics::create(bones, model.get(), error);
-        if (!instance)
-            return nullptr;
+        std::vector<std::string> bone_names;
+        std::string motion_key;
+        std::shared_ptr<VulkanMotionSet> shared;
         if (record.type == 3)
         {
-            std::vector<std::string> bone_names;
             bone_names.reserve(bones.bones.size());
-            for (const auto &bone : bones.bones)
+            for (const auto& bone : bones.bones)
                 bone_names.push_back(bone.name);
+            motion_key = motion_reference_key({record.source.data(), record.source.size()}, bone_names);
+            if (!motion_key.empty())
+                shared = motion_sets_[motion_key].lock();
+        }
+        auto instance = VulkanKinematics::create(bones, model.get(), error, shared);
+        if (!instance)
+            return nullptr;
+        if (record.type == 3 && !shared)
+        {
             std::vector<MotionSlot> motions;
             if (!parse_skeleton_motions({record.source.data(), record.source.size()}, bone_names, cache_name,
                                         load_engine_motion_files, motions, error))
                 return nullptr;
             instance->set_motions(std::move(motions));
+            if (!motion_key.empty())
+                motion_sets_[motion_key] = instance->motion_set();
         }
         // The regular model pool assigns runtime material indices after OGF
         // loading. Physics uses these indices for bone contacts; leaving the
@@ -2886,11 +2881,16 @@ void VulkanLevelRender::add_Visual(u32, IRenderable *root, IRenderVisual *visual
 void VulkanLevelRender::queue_visual(IRenderable *root, IRenderVisual *visual, Fmatrix &world, bool shadow_only)
 {
     R_ASSERT2(game_device_, "Vulkan level visuals require a bound gameplay device");
-    if (shadow_only && (particle_effects_.count(visual) || particle_groups_.count(visual)))
-        return;
-    if (particle_effects_.count(visual) || particle_groups_.count(visual))
+    const auto effect = particle_effects_.find(visual);
+    const auto group = particle_groups_.find(visual);
+    if (effect != particle_effects_.end() || group != particle_groups_.end())
     {
-        const bool hud = !shadow_only && root && root->renderable_HUD();
+        if (shadow_only)
+            return;
+        // First-person muzzle effects carry their own HUD flag on a world renderable.
+        const bool particleHud = effect != particle_effects_.end() ?
+            effect->second->GetHudMode() : group->second->GetHudMode();
+        const bool hud = particleHud || (root && root->renderable_HUD());
         const Fmatrix view_projection = hud ? hud_view_projection() : current_view_projection();
         Fvector camera_position;
         if (camera_state_.has_camera_position())

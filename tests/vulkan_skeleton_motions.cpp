@@ -147,6 +147,13 @@ int main()
     Bytes refs, ogf;
     name(refs, "actor");
     chunk(ogf, 19, refs);
+    const LevelBytes referenced{ogf.data(), ogf.size()};
+    const auto key = motion_reference_key(referenced, {"root", "hand"});
+    assert(!key.empty());
+    assert(key == motion_reference_key(referenced, {"root", "hand"}));
+    assert(key != motion_reference_key(referenced, {"hand", "root"}));
+    assert(key != motion_reference_key(referenced, {"ro", "othand"}));
+    assert(motion_reference_key({bytes.data(), bytes.size()}, {"root", "hand"}).empty());
     assert(parse_skeleton_motions({ ogf.data(), ogf.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
     assert(slots[0].source == "actor.omf");
     refs.clear();
@@ -154,6 +161,7 @@ int main()
     u32(refs, 1);
     name(refs, "actors\\*.omf");
     chunk(ogf, 24, refs);
+    assert(key != motion_reference_key({ogf.data(), ogf.size()}, {"root", "hand"}));
     assert(parse_skeleton_motions({ ogf.data(), ogf.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
 
     const auto previous = slots;

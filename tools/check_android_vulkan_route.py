@@ -47,7 +47,7 @@ if __name__ == '__main__':
     parser.add_argument('--native-lib', type=Path)
     parser.add_argument('--readelf', type=Path)
     parser.add_argument('--apk', type=Path)
-    parser.add_argument('--abi', choices=['armeabi-v7a', 'arm64-v8a'], default='armeabi-v7a')
+    parser.add_argument('--abi', choices=['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'], default='armeabi-v7a')
     args = parser.parse_args()
     if args.native_lib and not args.readelf:
         parser.error('--native-lib requires --readelf')

@@ -37,6 +37,12 @@ void resolve_texture_quality(const std::string &name, bool quality_managed, uint
     if (!quality_managed)
         return;
     maximum_dimension = render_quality(quality_preset).texture_limit;
+    if constexpr (sizeof(void*) == 4)
+    {
+        // Leave address space for level geometry and driver mappings.
+        const auto limit = RenderQualities.front().texture_limit / 2;
+        maximum_dimension = maximum_dimension ? std::min(maximum_dimension, limit) : limit;
+    }
     bool reduce_first = false;
     if (pSettings && pSettings->section_exist("reduce_lod_texture_list"))
         for (const auto &entry : pSettings->r_section("reduce_lod_texture_list").Data)

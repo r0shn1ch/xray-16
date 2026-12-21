@@ -865,11 +865,9 @@ void CInput::TouchUpdate()
 
     // A complete tap can happen while Vulkan is recording a slow frame.
     // Keep its down edge for one input frame even if Java already sent up.
-    const u32 requested = AndroidTouchControlMask() | AndroidTouchPressMask();
+    const auto touch = ConsumeAndroidTouchState();
+    const u32 requested = touch.held | touch.pressed;
     const u32 changed = requested ^ touchControlState;
-    if (changed & ((u32(1) << 4) | (u32(1) << 7)))
-        Msg("[android-input] menu controls requested=%02x changed=%02x receiver=%p",
-            requested, changed, cbStack.back());
     if (requested || changed)
         SetCurrentInputType(KeyboardMouse);
 
@@ -916,7 +914,12 @@ void CInput::TouchUpdate()
         if (key == SDL_SCANCODE_UNKNOWN)
             key = bindings[index].fallback;
 
-        if (changed & bit)
+        // A release and another tap can both arrive before the next frame.
+        // Re-arm use even if the previous frame still reported the key down.
+        const bool repeatUse = bindings[index].action == kUSE && (touch.pressed & touchControlState & bit);
+        if (repeatUse)
+            release(key);
+        if ((changed & bit) || repeatUse)
         {
             if (requested & bit)
             {

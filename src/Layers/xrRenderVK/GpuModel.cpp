@@ -144,7 +144,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             error = "OGF texture='" + texture + "': " + error;
             return false;
         }
-        if (tessellation_enabled && definition.tessellation)
+        if ((sizeof(void*) > 4 && tessellation_enabled) && definition.tessellation)
         {
             const HeightField *height = nullptr;
             if (definition.tessellation & 2)
@@ -157,15 +157,12 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
                 if (!textures.height_field(metadata.bump_texture + "#", height, error))
                     return false;
             }
-            const size_t triangles = mesh.geometry.indices.size() / 3;
             if (!tessellate_model(mesh.geometry, definition.tessellation, height, metadata.bump_height, error))
             {
                 error =
                     "OGF PN/HM tessellation shader='" + mesh.geometry.shader + "' texture='" + texture + "': " + error;
                 return false;
             }
-            Msg("[renderer-vulkan] OGF PN/HM tessellation shader='%s' mode=%u triangles=%zu/%zu",
-                mesh.geometry.shader.c_str(), definition.tessellation, triangles, mesh.geometry.indices.size() / 3);
         }
         prepare_tangent_basis(mesh.geometry.vertices, mesh.geometry.indices);
         const bool animated = mesh.geometry.type == 4 || mesh.geometry.type == 5;
@@ -347,7 +344,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
 #endif
         mesh.full_index_count = static_cast<uint32_t>(mesh.geometry.indices.size());
         if (animated && !mesh.secondary_opaque && !mesh.wallmark &&
-            mesh.geometry.mode == SurfaceMode::Opaque && !(tessellation_enabled && definition.tessellation))
+            mesh.geometry.mode == SurfaceMode::Opaque && !((sizeof(void*) > 4 && tessellation_enabled) && definition.tessellation))
         {
             mesh.generated_lod = append_skinned_lod_windows(mesh.geometry);
         }

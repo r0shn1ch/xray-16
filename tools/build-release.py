@@ -44,7 +44,7 @@ def source_options(platform, source_roots, installed):
     return options
 
 
-def windows_release(jobs, enable_tests, installed, dependency_root, options):
+def windows_release(jobs, enable_tests, installed, dependency_root, options, config):
     vswhere = (Path(os.environ["ProgramFiles(x86)"])
                / "Microsoft Visual Studio/Installer/vswhere.exe")
     if not vswhere.is_file():
@@ -109,7 +109,9 @@ def windows_release(jobs, enable_tests, installed, dependency_root, options):
                     f"-DXRAY_BUILD_VULKAN_TESTS={'ON' if enable_tests else 'OFF'}",
                     "-DCMAKE_UNITY_BUILD=ON", *options],
                    cwd=ROOT, env=environment, check=True)
-    build_code("windows", jobs, environment)
+    build_code("windows", jobs, environment, config=config)
+    if config != "ReleaseMasterGold":
+        output = ROOT / "bin" / "AMD64" / config
     shutil.copytree(ROOT / "res/gamedata", output / "gamedata", dirs_exist_ok=True)
     print(output / "xr_3da.exe", flush=True)
 
@@ -118,7 +120,7 @@ def android_arches(arch):
     return ("arm64", "armv7") if arch == "universal" else (arch,)
 
 
-def android_release(jobs, installed, options, arch):
+def android_release(jobs, installed, options, arch, config="ReleaseMasterGold"):
     if sys.version_info < (3, 12):
         raise RuntimeError("The Android build requires Python 3.12 or newer")
     if not (ROOT / ".git").exists() and not (ROOT / "Externals/LuaJIT/src/lj_arch.h").exists():
@@ -132,7 +134,9 @@ def android_release(jobs, installed, options, arch):
         shell = git_bash
     environment = dict(os.environ, XRAY_ANDROID_ARM64_ONLY="ON" if arch == "arm64" else "OFF",
                        XRAY_ANDROID_ARMV7_ONLY="ON" if arch == "armv7" else "OFF",
-                       XRAY_ANDROID_GRADLE_VARIANT="release",
+                       XRAY_ANDROID_NATIVE_CONFIG=config,
+                       XRAY_ANDROID_ABI_FILTER=arch if arch in ("x86", "x86_64") else "",
+                       XRAY_ANDROID_GRADLE_VARIANT="debug" if config in ("Debug", "Mixed") else "release",
                        XRAY_DEPENDENCIES_INSTALLED_ONLY="ON" if installed else "OFF")
     if installed:
         environment["XRAY_ANDROID_GRADLE_OFFLINE"] = "ON"
@@ -162,12 +166,14 @@ def android_release(jobs, installed, options, arch):
     subprocess.run([shell, "android/build-apk-dual.sh", *options], cwd=ROOT, env=environment, check=True)
 
 
-def build_code(target, jobs, environment=None, arch=None):
+def build_code(target, jobs, environment=None, arch=None, config="ReleaseMasterGold"):
     work = BUILD / {"windows": "windows-cmake", "linux": "linux",
-                    "android": "android-apk-dual/native" if arch == "armv7" else "android-apk-dual/native-arm64"}[target]
+                    "android": "android-apk-dual/native" if arch == "armv7" else f"android-apk-dual/native-{arch}"}[target]
+    if target != "windows" and config != "ReleaseMasterGold":
+        work = work.with_name(f"{work.name}-{config}")
     if not (work / "CMakeCache.txt").is_file():
         raise RuntimeError(f"Run a full {target} build first to configure {work}")
-    command = ["cmake", "--build", work, "--config", "ReleaseMasterGold",
+    command = ["cmake", "--build", work, "--config", config,
                "--target", "xr_3da", "--parallel", str(jobs)]
     if target == "windows":
         # Share the compiler budget across projects, including non-unity Vulkan sources.
@@ -179,7 +185,9 @@ def build_code(target, jobs, environment=None, arch=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("targets", nargs="+", choices=("windows", "linux", "android"))
-    parser.add_argument("--android-abi", choices=("universal", "arm64", "armv7"), default="universal",
+    parser.add_argument("--config", choices=("Debug", "Mixed", "Release", "ReleaseMasterGold"),
+                        default="ReleaseMasterGold", help="native engine build configuration")
+    parser.add_argument("--android-abi", choices=("universal", "arm64", "armv7", "x86", "x86_64"), default="universal",
                         help="package both ARM architectures by default")
     parser.add_argument("--code-only", action="store_true",
                         help="incrementally build xr_3da in an existing build tree without packaging")
@@ -205,7 +213,7 @@ def main():
             parser.error("--code-only uses the existing CMake configuration")
         for target in targets:
             for arch in android_arches(args.android_abi) if target == "android" else (None,):
-                build_code(target, args.jobs, arch=arch)
+                build_code(target, args.jobs, arch=arch, config=args.config)
         return
     options = {target: source_options(target, args.renderer_sources, installed) for target in targets}
     if installed:
@@ -219,15 +227,15 @@ def main():
                        cwd=ROOT, check=True)
     for target in targets:
         if target == "windows":
-            windows_release(args.jobs, args.windows_tests, installed, args.windows_deps_root, options[target])
+            windows_release(args.jobs, args.windows_tests, installed, args.windows_deps_root, options[target], args.config)
         elif target == "linux":
-            subprocess.run(["cmake", "-S", ROOT, "-B", BUILD / "linux", "-G", "Ninja",
-                            "-DCMAKE_BUILD_TYPE=ReleaseMasterGold", "-DCMAKE_UNITY_BUILD=ON",
-                            "-DXRAY_ENABLE_LTO=ON",
+            subprocess.run(["cmake", "-S", ROOT, "-B", BUILD / ("linux" if args.config == "ReleaseMasterGold" else f"linux-{args.config}"), "-G", "Ninja",
+                            f"-DCMAKE_BUILD_TYPE={args.config}", "-DCMAKE_UNITY_BUILD=ON",
+                            "-DXRAY_ENABLE_LTO=" + ("ON" if args.config in ("Release", "ReleaseMasterGold") else "OFF"),
                             *options[target]], cwd=ROOT, check=True)
-            build_code(target, args.jobs)
+            build_code(target, args.jobs, config=args.config)
         else:
-            android_release(args.jobs, installed, options[target], args.android_abi)
+            android_release(args.jobs, installed, options[target], args.android_abi, args.config)
 
 
 if __name__ == "__main__":

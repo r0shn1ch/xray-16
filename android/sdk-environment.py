@@ -17,7 +17,7 @@ import zipfile
 
 
 NDK = "30.0.16248370"
-BUILD_TOOLS = "36.0.0"
+BUILD_TOOLS = "37.0.0"
 TOOLS_BUILD = "15859902"
 TOOLS_SHA256 = {
     "linux": "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583",
@@ -164,7 +164,7 @@ def android_environment(native_only):
     if not native_only:
         required.update({
             "platform-tools": root / "platform-tools" / ("adb.exe" if windows else "adb"),
-            "platforms;android-36": root / "platforms/android-36/android.jar",
+            "platforms;android-37.0": root / "platforms/android-37.0/android.jar",
             f"build-tools;{BUILD_TOOLS}": root / "build-tools" / BUILD_TOOLS / apk_tool,
         })
     missing = [package for package, path in required.items() if not path.is_file()]

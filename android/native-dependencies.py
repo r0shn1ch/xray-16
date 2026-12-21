@@ -15,7 +15,7 @@ import tempfile
 ANDROID = Path(__file__).resolve().parent
 BUILD = ANDROID.parent / "build"
 VCPKG_REVISION = "8f363bdc11359ede4bc51e5eb32a2617538049c8"
-ARCHITECTURES = {"armeabi-v7a": "arm", "arm64-v8a": "arm64", "x86_64": "x64"}
+ARCHITECTURES = {"armeabi-v7a": "arm", "arm64-v8a": "arm64", "x86": "x86", "x86_64": "x64"}
 PACKAGES = (
     "sdl2[core,vulkan]", "openal-soft[core]", "libjpeg-turbo", "libogg", "libvorbis", "libtheora", "lzo",
 )
