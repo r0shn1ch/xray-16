@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/FrameContext.h"
+#include "src/Layers/xrRenderVK/ViewHistory.h"
 
 #include <algorithm>
 #include <cassert>
@@ -444,6 +445,64 @@ FrameDispatch dispatch()
 
 int main()
 {
+    {
+        ViewHistory history;
+        ViewHistoryKey key{&history, 1, {640, 360}, {1280, 720}, VK_FORMAT_R8G8B8A8_UNORM,
+            VK_FORMAT_D32_SFLOAT, VK_FORMAT_R16G16_SFLOAT};
+        key.projection[0] = 1.f;
+        assert(history.begin(key, false));
+        history.publish(HistorySource::Camera, 4);
+        assert(!history.begin(key, false) && history.written(HistorySource::Camera) == 4);
+        assert(!history.written(HistorySource::Taa));
+        assert(history.retain_scene(key, true, false));
+        assert(!history.retain_scene(key, true, true));
+        assert(!history.retain_scene(key, false, false));
+        auto restored = key;
+        ++restored.surface;
+        assert(!history.retain_scene(restored, true, false));
+        auto change = [&](auto modify)
+        {
+            const auto prior = history.generation();
+            history.publish(HistorySource::Taa, 6);
+            modify(key);
+            assert(history.begin(key, false) && history.generation() == prior + 1);
+            assert(!history.written(HistorySource::Camera) && !history.written(HistorySource::Taa));
+        };
+        change([](auto& k) { ++k.scene.width; });
+        change([](auto& k) { ++k.output.height; });
+        change([](auto& k) { ++k.surface; });
+        change([](auto& k) { k.view = nullptr; });
+        change([](auto& k) { k.color = VK_FORMAT_R16G16B16A16_SFLOAT; });
+        change([](auto& k) { k.depth = VK_FORMAT_D16_UNORM; });
+        change([](auto& k) { k.motion = VK_FORMAT_R16G16B16A16_SFLOAT; });
+        change([](auto& k) { k.projection[0] = 2.f; });
+        assert(history.begin(key, true));
+        assert(!history.hiz_matches(0));
+        history.publish(HistorySource::Camera, 7);
+        history.publish(HistorySource::HiZ, 7);
+        assert(!history.hiz_matches(7));
+        history.publish(HistorySource::MotionMask, 6);
+        assert(!history.hiz_matches(7));
+        history.publish(HistorySource::MotionMask, 7);
+        assert(history.hiz_matches(7) && !history.hiz_matches(8));
+        history.publish(HistorySource::Camera, 8);
+        assert(!history.hiz_matches(7) && !history.hiz_matches(8));
+        history.invalidate();
+        assert(!history.hiz_matches(7));
+        assert(!history.begin_indirect(2, 100, 8, true));
+        history.publish(HistorySource::Taa, 8);
+        history.publish(HistorySource::Reservoir, 8);
+        history.publish(HistorySource::Indirect, 8);
+        assert(history.begin_indirect(2, 100, 8, true));
+        assert(!history.begin_indirect(3, 100, 8, true));
+        assert(!history.written(HistorySource::Reservoir) && history.written(HistorySource::Taa) == 8);
+        history.publish(HistorySource::Reservoir, 9);
+        assert(history.begin_indirect(3, 100, 9, false));
+        assert(!history.begin_indirect(3, 100, 10, false));
+        history.publish(HistorySource::Reservoir, 10);
+        assert(!history.begin_indirect(3, 101, 10, false));
+        assert(history.written(HistorySource::Taa) == 8);
+    }
     bool surface_lost = false;
     FrameStatus status = FrameStatus::Presented;
     assert(!mark_surface_lost(VK_SUCCESS, surface_lost, status));
@@ -470,8 +529,10 @@ int main()
     assert(frame.render_frame(blue_clear, status, error) && status == FrameStatus::Presented);
     assert(last_pass_clear.float32[2] == 1.f && last_pass_clear.float32[3] == .5f);
     assert(submissions == 1 && presents == 1);
+    assert(frame.submission_serial() == 1);
     next_acquire = VK_ERROR_OUT_OF_DATE_KHR;
     assert(frame.render_frame(clear, status, error) && status == FrameStatus::RecreateRequired);
+    assert(frame.submission_serial() == 1);
     assert(submissions == 1); // No submission or unsignaled fence after failed acquire.
     assert(frame.recreate(physical, surface, {720, 1280}, error));
     assert(swapchain_destroys == 1 && swapchain_creates == 2);
@@ -786,6 +847,7 @@ int main()
     assert(frame.cpu_timing().combined_presentation_ui);
     // A capture without its distortion draw must fail before submitting a frame.
     const auto submitted_before=submissions;
+    const auto history_before = frame.submission_serial();
     assert(!frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output,nullptr,
         nullptr,nullptr, nullptr,nullptr, nullptr,nullptr, nullptr,nullptr,
@@ -810,6 +872,7 @@ int main()
         nullptr,nullptr,false,scaled_output));
     assert(error.find("recreate the swapchain") != std::string::npos);
     assert(fence_waits==waits_after_capture_failure && submissions==submitted_before);
+    assert(frame.submission_serial() == history_before);
     // Gameplay releases framebuffers before borrowed G-buffer depth and then
     // rebuilds the surface. Exercise that order repeatedly with a fixed scene
     // size and changing presentation size, including the final UI/grade pass.

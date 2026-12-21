@@ -4161,6 +4161,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         return false;
     }
     submission_guard.submitted = true;
+    ++m_submission_serial;
     if (m_postprocess)
         m_post_image_states = std::move(submitted_states);
     if (m_postprocess)

@@ -557,6 +557,9 @@ public:
     VkFormat depth_format() const { return m_depth_format; }
     VkSampleCountFlagBits scene_samples() const { return m_scene_samples; }
     VkCommandPool command_pool() const { return m_command_pool; }
+    // Counts successful final submissions on both native and NVRHI paths.
+    // This is a CPU identity, not a timeline semaphore value.
+    uint64_t submission_serial() const { return m_submission_serial; }
     size_t image_count() const { return m_images.size(); }
     FrameImagePool& image_pool() { return m_frame_image_pool; }
     const FrameImageSharing& image_sharing() const { return m_frame_image_sharing; }
@@ -592,6 +595,7 @@ private:
     bool m_async_copy_available = false;
     bool m_async_compute_enabled = false;
     bool m_async_copy_enabled = false;
+    uint64_t m_submission_serial{};
     uint64_t m_last_graphics_submission{};
     VkQueueFlags m_graphics_queue_flags = VK_QUEUE_GRAPHICS_BIT;
     VkQueueFlags m_compute_queue_flags = VK_QUEUE_COMPUTE_BIT;

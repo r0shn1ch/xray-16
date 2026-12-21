@@ -11,6 +11,7 @@
 #include "HiZPyramid.h"
 #include "HiZExclusions.h"
 #include "MotionVectors.h"
+#include "ViewHistory.h"
 #include "RayFrameResources.h"
 #include "VsmFrameResources.h"
 #include "VsmClipmap.h"
@@ -423,6 +424,7 @@ class VulkanGameDevice
         const SunShadowUniform& shadow, const DeferredLight& light, void* user);
     HiZPyramid hiz_;
     HiZExclusions hiz_exclusions_;
+    ViewHistory history_;
     MotionVectors motion_;
     ObjectMotionHistory object_motion_;
     ObjectVelocityPass object_velocity_;
@@ -430,6 +432,7 @@ class VulkanGameDevice
     TemporalResolve temporal_;
     Fsr3Upscaler fsr3_upscaler_;
     std::array<float, 2> temporal_jitter_ndc_{};
+    void reset_temporal_sampling();
     uint32_t temporal_sample_index_{};
     bool temporal_jitter_active_{};
     bool temporal_jitter_uses_fsr_{};
