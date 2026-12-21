@@ -1,4 +1,5 @@
 #pragma once
+#include "ParticleFormat.h"
 
 #include "Shader.h"
 
@@ -142,20 +143,5 @@ public:
 #endif
 };
 };
-#define PED_VERSION 0x0001
-#define PED_CHUNK_VERSION 0x0001
-#define PED_CHUNK_NAME 0x0002
-#define PED_CHUNK_EFFECTDATA 0x0003
-#define PED_CHUNK_ACTIONLIST 0x0004
-#define PED_CHUNK_FLAGS 0x0005
-#define PED_CHUNK_FRAME 0x0006
-#define PED_CHUNK_SPRITE 0x0007
-#define PED_CHUNK_TIMELIMIT 0x0008
-#define PED_CHUNK_TIMELIMIT2 0x0009
-#define PED_CHUNK_SOURCETEXT_ 0x0020 // obsolete
-#define PED_CHUNK_COLLISION 0x0021
-#define PED_CHUNK_VEL_SCALE 0x0022
-#define PED_CHUNK_EDATA 0x0024
-#define PED_CHUNK_ALIGN_TO_PATH 0x0025
 //---------------------------------------------------------------------------
 } // namespace xray::render::RENDER_NAMESPACE

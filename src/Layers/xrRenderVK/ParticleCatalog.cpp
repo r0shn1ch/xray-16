@@ -1,3 +1,7 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "xrCore/FS.h"
+#include "Layers/xrRender/ParticleFormat.h"
 #include "ParticleCatalog.h"
 #include "xrCommon/xr_to_string.h"
 #include "xrCommon/xr_vector.h"
@@ -101,7 +105,7 @@ bool chunks(LevelBytes bytes, xr_vector<std::pair<uint32_t, LevelBytes>>& result
     {
         uint32_t id, size;
         const uint8_t* p;
-        if (!r.integer(id) || !r.integer(size) || (id & 0x80000000u) || !r.take(size, p))
+        if (!r.integer(id) || !r.integer(size) || (id & CFS_CompressMark) || !r.take(size, p))
             return false;
         result.emplace_back(id, LevelBytes{ p, size });
     }
@@ -135,9 +139,10 @@ bool effect(LevelBytes bytes, ParticleEffectDef& def, xr_string& reason)
     xr_vector<std::pair<uint32_t, LevelBytes>> parts;
     if (!chunks(bytes, parts) || !unique_chunks(parts))
         return reject("chunk table");
-    Cursor version{ find(parts, 1) }, name{ find(parts, 2) }, maximum{ find(parts, 3) }, flags{ find(parts, 5) };
+    Cursor version{ find(parts, PED_CHUNK_VERSION) }, name{ find(parts, PED_CHUNK_NAME) }, maximum{ find(parts, PED_CHUNK_EFFECTDATA) },
+        flags{ find(parts, PED_CHUNK_FLAGS) };
     uint16_t number;
-    if (!version.word(number) || number != 1 || !version.done())
+    if (!version.word(number) || number != PED_VERSION || !version.done())
         return reject("version");
     if (!name.name(def.name) || def.name.empty() || !name.done())
         return reject("name");
@@ -149,19 +154,19 @@ bool effect(LevelBytes bytes, ParticleEffectDef& def, xr_string& reason)
     // flags at zero when older particle libraries omit it.
     if (flags.bytes.data && (!flags.integer(def.flags) || !flags.done()))
         return reject("flags chunk");
-    auto actions = find(parts, 4);
+    auto actions = find(parts, PED_CHUNK_ACTIONLIST);
     if (!actions.data || actions.size < 4 || actions.size > 8 * 1024 * 1024 || get32(actions.data) > 4096 || get32(actions.data) > (actions.size - 4) / 4)
         return reject("action list");
     def.actions.assign(actions.data, actions.data + actions.size);
     if (def.flags & 1u)
     {
-        Cursor sprite{ find(parts, 7) };
+        Cursor sprite{ find(parts, PED_CHUNK_SPRITE) };
         if (!sprite.name(def.shader) || !sprite.name(def.texture) || def.texture.empty())
             return reject("sprite chunk");
     }
     if (def.flags & (1u << 10))
     {
-        Cursor frame{ find(parts, 6) };
+        Cursor frame{ find(parts, PED_CHUNK_FRAME) };
         float unused[2];
         int32_t columns, count;
         uint32_t bits;
@@ -178,19 +183,19 @@ bool effect(LevelBytes bytes, ParticleEffectDef& def, xr_string& reason)
     }
     if (def.flags & effect_time_limited)
     {
-        Cursor limit{ find(parts, 8) };
+        Cursor limit{ find(parts, PED_CHUNK_TIMELIMIT) };
         if (!limit.real(def.time_limit) || def.time_limit < 0.f)
             return reject("time limit chunk");
     }
     if (def.flags & (1u << 16))
     {
-        Cursor collision{ find(parts, 0x21) };
+        Cursor collision{ find(parts, PED_CHUNK_COLLISION) };
         if (!collision.real(def.collision_friction) || !collision.real(def.collision_resilience) || !collision.real(def.collision_cutoff))
             return reject("collision chunk");
     }
     if (def.flags & (1u << 18))
     {
-        const auto scale_bytes = find(parts, 0x22);
+        const auto scale_bytes = find(parts, PED_CHUNK_VEL_SCALE);
         if (!scale_bytes.data)
         {
             // CPEDef starts with a zero velocity scale. Release builds tolerate
@@ -217,7 +222,7 @@ bool effect(LevelBytes bytes, ParticleEffectDef& def, xr_string& reason)
     }
     if (def.flags & (1u << 15))
     {
-        const auto bytes = find(parts, 0x25);
+        const auto bytes = find(parts, PED_CHUNK_ALIGN_TO_PATH);
         if (bytes.data)
         {
             Cursor align{ bytes };
@@ -245,9 +250,9 @@ bool group(LevelBytes bytes, ParticleGroupDef& def, xr_string& reason)
         reason = "chunk table";
         return false;
     }
-    Cursor version{ find(parts, 1) }, name{ find(parts, 2) }, flags{ find(parts, 3) };
+    Cursor version{ find(parts, PGD_CHUNK_VERSION) }, name{ find(parts, PGD_CHUNK_NAME) }, flags{ find(parts, PGD_CHUNK_FLAGS) };
     uint16_t number;
-    if (!version.word(number) || number != 3)
+    if (!version.word(number) || number != PGD_VERSION)
     {
         reason = "version";
         return false;
@@ -264,7 +269,7 @@ bool group(LevelBytes bytes, ParticleGroupDef& def, xr_string& reason)
         reason = "flags";
         return false;
     }
-    const auto limit = find(parts, 5);
+    const auto limit = find(parts, PGD_CHUNK_TIME_LIMIT);
     if (limit.data)
     {
         Cursor r{ limit };
@@ -275,7 +280,7 @@ bool group(LevelBytes bytes, ParticleGroupDef& def, xr_string& reason)
         }
         def.time_limit = def.authored_time_limit;
     }
-    const auto effects = find(parts, 4);
+    const auto effects = find(parts, PGD_CHUNK_EFFECTS);
     if (effects.data)
     {
         Cursor r{ effects };
@@ -329,13 +334,13 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, xr_string
     }
     xr_vector<std::pair<uint32_t, LevelBytes>> root;
     Cursor version;
-    if (!chunks(bytes, root) || !unique_chunks(root) || !(version.bytes = find(root, 1)).data)
+    if (!chunks(bytes, root) || !unique_chunks(root) || !(version.bytes = find(root, PS_CHUNK_VERSION)).data)
     {
         error = "invalid particle library chunk table";
         return false;
     }
     uint16_t number;
-    if (!version.word(number) || number != 1 || !version.done())
+    if (!version.word(number) || number != PS_VERSION || !version.done())
     {
         error = "unsupported particle library version";
         return false;
@@ -343,7 +348,7 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, xr_string
     ParticleCatalog parsed;
     size_t skipped_effects = 0, skipped_groups = 0, defaulted_velocity_scales = 0;
     xr_string first_skipped;
-    for (uint32_t kind : { 3u, 4u })
+    for (uint32_t kind : { PS_CHUNK_SECONDGEN, PS_CHUNK_THIRDGEN })
     {
         const auto container = find(root, kind);
         if (!container.data)
@@ -361,7 +366,7 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, xr_string
                 error = "invalid particle definition index kind=" + xr_to_string(kind) + " entry=" + xr_to_string(i);
                 return false;
             }
-            if (kind == 3)
+            if (kind == PS_CHUNK_SECONDGEN)
             {
                 ParticleEffectDef def;
                 xr_string reason;
@@ -451,7 +456,7 @@ bool duplicate_particle_effect(xr_vector<uint8_t>& library, const xr_string& sou
     }
     xr_vector<std::pair<uint32_t, LevelBytes>> root, entries, fields;
     chunks(input, root);
-    const auto table = find(root, 3);
+    const auto table = find(root, PS_CHUNK_SECONDGEN);
     chunks(table, entries);
     LevelBytes record{}, old_name{};
     for (const auto& entry : entries)
@@ -459,7 +464,7 @@ bool duplicate_particle_effect(xr_vector<uint8_t>& library, const xr_string& sou
         fields.clear();
         if (!chunks(entry.second, fields))
             continue;
-        const auto field = find(fields, 2);
+        const auto field = find(fields, PED_CHUNK_NAME);
         Cursor cursor{ field };
         xr_string candidate;
         if (!cursor.name(candidate))
@@ -513,7 +518,7 @@ bool remove_particle_effect(xr_vector<uint8_t>& library, const xr_string& name, 
         error = "The particle library has ambiguous tables";
         return false;
     }
-    const auto group_table = find(root, 4);
+    const auto group_table = find(root, PS_CHUNK_THIRDGEN);
     if (group_table.data && (!chunks(group_table, groups) || groups.size() != catalog.groups.size()))
     {
         error = "Cannot check references in every particle group";
@@ -526,7 +531,7 @@ bool remove_particle_effect(xr_vector<uint8_t>& library, const xr_string& name, 
                 error = "Effect is referenced by group: " + group.name;
                 return false;
             }
-    const auto table = find(root, 3);
+    const auto table = find(root, PS_CHUNK_SECONDGEN);
     if (name.empty() || !catalog.effect(name) || !chunks(table, effects))
     {
         error = "Effect was not found in the library";
@@ -538,7 +543,7 @@ bool remove_particle_effect(xr_vector<uint8_t>& library, const xr_string& name, 
         fields.clear();
         if (!chunks(effects[index].second, fields))
             continue;
-        Cursor cursor{ find(fields, 2) };
+        Cursor cursor{ find(fields, PED_CHUNK_NAME) };
         xr_string candidate;
         if (!cursor.name(candidate) || candidate != name)
             continue;
@@ -566,8 +571,8 @@ bool remove_particle_effect(xr_vector<uint8_t>& library, const xr_string& name, 
     return true;
 }
 
-bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& name, uint32_t max_particles, xr_string& error,
-    std::optional<float> time_limit, const ParticleSpriteMaterial* material)
+bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& name, uint32_t max_particles, xr_string& error, std::optional<float> time_limit,
+    const ParticleSpriteMaterial* material)
 {
     if (!max_particles || max_particles > 65535 || name.empty())
     {
@@ -590,7 +595,7 @@ bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& na
         return false;
     }
     xr_vector<std::pair<uint32_t, LevelBytes>> root, entries, parts;
-    if (!chunks(input, root) || !chunks(find(root, 3), entries))
+    if (!chunks(input, root) || !chunks(find(root, PS_CHUNK_SECONDGEN), entries))
     {
         error = "invalid particle effect table";
         return false;
@@ -602,19 +607,19 @@ bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& na
         parts.clear();
         if (!chunks(entry.second, parts))
             continue;
-        Cursor field{ find(parts, 2) };
+        Cursor field{ find(parts, PED_CHUNK_NAME) };
         xr_string candidate;
         if (!field.name(candidate) || candidate != name)
             continue;
-        if (target.data || !unique_chunks(parts) || (target = find(parts, 3)).size != sizeof(uint32_t))
+        if (target.data || !unique_chunks(parts) || (target = find(parts, PED_CHUNK_EFFECTDATA)).size != sizeof(uint32_t))
         {
             error = "ambiguous or invalid particle effect record: " + name;
             return false;
         }
         record = entry.second;
-        flags = find(parts, 5);
-        duration = find(parts, 8);
-        sprite = find(parts, 7);
+        flags = find(parts, PED_CHUNK_FLAGS);
+        duration = find(parts, PED_CHUNK_TIMELIMIT);
+        sprite = find(parts, PED_CHUNK_SPRITE);
     }
     if (!target.data)
     {
@@ -683,7 +688,7 @@ bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& na
         updated.insert(updated.begin() + start, names.begin(), names.end());
         write(updated.data() + start - 4, static_cast<uint32_t>(sprite.size - old_names_size + names.size()));
     }
-    const auto table = find(root, 3);
+    const auto table = find(root, PS_CHUNK_SECONDGEN);
     const auto remaining_table_bytes = table.size - record.size;
     if (updated.size() > UINT32_MAX - remaining_table_bytes)
     {
@@ -737,7 +742,7 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const xr_str
     }
     xr_vector<std::pair<uint32_t, LevelBytes>> root, groups, parts;
     chunks(input, root);
-    const auto table = find(root, 4);
+    const auto table = find(root, PS_CHUNK_THIRDGEN);
     chunks(table, groups);
     LevelBytes record{}, effects{}, duration{};
     for (const auto& entry : groups)
@@ -745,7 +750,7 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const xr_str
         parts.clear();
         if (!chunks(entry.second, parts))
             continue;
-        Cursor group_name{ find(parts, 2) };
+        Cursor group_name{ find(parts, PGD_CHUNK_NAME) };
         xr_string candidate;
         if (!group_name.name(candidate) || candidate != name)
             continue;
@@ -755,8 +760,8 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const xr_str
             return false;
         }
         record = entry.second;
-        effects = find(parts, 4);
-        duration = find(parts, 5);
+        effects = find(parts, PGD_CHUNK_EFFECTS);
+        duration = find(parts, PGD_CHUNK_TIME_LIMIT);
     }
     constexpr size_t max_catalog_bytes = 64 * 1024 * 1024;
     if (group_duration && record.data)
@@ -774,7 +779,7 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const xr_str
                 error = "Particle catalog exceeds the size limit.";
                 return false;
             }
-            put32(field, 5);
+            put32(field, PGD_CHUNK_TIME_LIMIT);
             put32(field + 4, 4);
             put_real(field + 8, *group_duration);
             const size_t table_offset = table.data - input.data;
@@ -819,7 +824,7 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const xr_str
         put32(timing + 8, 1u << 2); // Enabled
         if (!effects.data)
         {
-            put32(bytes.data(), 4);
+            put32(bytes.data(), PGD_CHUNK_EFFECTS);
             put32(bytes.data() + 4, static_cast<uint32_t>(bytes.size() - 8));
             put32(bytes.data() + 8, 1);
         }
@@ -950,8 +955,7 @@ bool change_particle_group_items(xr_vector<uint8_t>& library, const xr_string& n
     return update_particle_group_item(library, name, item_index, 0.f, 0.f, error, nullptr, operation);
 }
 
-bool add_particle_group_item(xr_vector<uint8_t>& library, const xr_string& group_name, const xr_string& effect_name, float begin, float end,
-    xr_string& error)
+bool add_particle_group_item(xr_vector<uint8_t>& library, const xr_string& group_name, const xr_string& effect_name, float begin, float end, xr_string& error)
 {
     return update_particle_group_item(library, group_name, 0, begin, end, error, &effect_name, {}, true);
 }

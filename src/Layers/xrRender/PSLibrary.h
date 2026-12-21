@@ -1,4 +1,5 @@
 #pragma once
+#include "ParticleFormat.h"
 
 #include "Include/xrRender/particles_systems_library_interface.hpp"
 
@@ -68,10 +69,5 @@ public:
 
 #define PS_LIB_SIGN "PS_LIB"
 
-#define PS_VERSION 0x0001
 //----------------------------------------------------
-#define PS_CHUNK_VERSION 0x0001
-#define PS_CHUNK_FIRSTGEN 0x0002
-#define PS_CHUNK_SECONDGEN 0x0003
-#define PS_CHUNK_THIRDGEN 0x0004
 } // namespace xray::render::RENDER_NAMESPACE
