@@ -15,6 +15,7 @@
 #include "src/Layers/xrRenderVK/ShadowStability.h"
 #include "src/Layers/xrRenderVK/TangentBasis.h"
 #include "src/Layers/xrRenderVK/TextureQuality.h"
+#include "src/Layers/xrRender/TextureLod.h"
 #include "src/Layers/xrRenderVK/VulkanSettings.h"
 #include "src/Include/xrRender/WaterContactEffect.h"
 #include "xrCommon/xr_vector.h"
@@ -623,8 +624,12 @@ int main()
     assert(g_quality_preset == 3 && render_quality(g_quality_preset).texture_limit == 0);
     apply_vulkan_launch_settings("-vk-detail-distance 999 -vk-anisotropy 999");
     assert(g_detail_radius == 80 && g_texture_anisotropy == 16);
-    assert(world_texture_mip_skip(1, false) == 0 && world_texture_mip_skip(2, false) == 1);
-    assert(world_texture_mip_skip(3, false) == 1 && world_texture_mip_skip(4, false) == 2);
-    assert(world_texture_mip_skip(1, true) == 1 && world_texture_mip_skip(3, true) == 2);
+    using xray::render::GetTextureMipSkip;
+    const std::pair<xr_string, int> entries[] = { { "stone", 0 }, { "grass", 0 } };
+    assert(GetTextureMipSkip(1, "terrain_grass", entries) == 1);
+    assert(GetTextureMipSkip(1, "terrain_road", entries) == 0);
+    assert(GetTextureMipSkip(1, false) == 0 && GetTextureMipSkip(2, false) == 1);
+    assert(GetTextureMipSkip(3, false) == 1 && GetTextureMipSkip(4, false) == 2);
+    assert(GetTextureMipSkip(1, true) == 1 && GetTextureMipSkip(3, true) == 2);
     assert(!world_texture_uses_quality("ui\\ui_hud") && !world_texture_uses_quality("lmap#4_2"));
 }

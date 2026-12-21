@@ -8,6 +8,7 @@
 
 #include "ScenePass.h"
 #include "TextureQuality.h"
+#include "../xrRender/TextureLod.h"
 #include "VulkanSettings.h"
 #include "VulkanHardware.h"
 #include <charconv>
@@ -44,15 +45,9 @@ void resolve_texture_quality(const xr_string& name, bool quality_managed, uint32
         const auto limit = RENDER_QUALITIES.front().texture_limit / 2;
         maximum_dimension = maximum_dimension ? std::min(maximum_dimension, limit) : limit;
     }
-    bool reduce_first = false;
-    if (pSettings && pSettings->section_exist("reduce_lod_texture_list"))
-        for (const auto& entry : pSettings->r_section("reduce_lod_texture_list").Data)
-            if (name.find(entry.first.c_str()) != xr_string::npos)
-            {
-                reduce_first = true;
-                break;
-            }
-    mip_skip = world_texture_mip_skip(psTextureLOD, reduce_first);
+    mip_skip = pSettings && pSettings->section_exist("reduce_lod_texture_list") ?
+        GetTextureMipSkip(psTextureLOD, name.c_str(), pSettings->r_section("reduce_lod_texture_list").Data) :
+        GetTextureMipSkip(psTextureLOD);
 }
 } // namespace
 

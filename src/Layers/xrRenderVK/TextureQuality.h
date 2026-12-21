@@ -17,10 +17,4 @@ inline bool world_texture_uses_quality(xr_string name)
             return false;
     return true;
 }
-
-// Match the desktop GL renderer's texture_lod levels.
-inline unsigned world_texture_mip_skip(int lod, bool reduce_first)
-{
-    return (lod >= (reduce_first ? 1 : 2)) + (lod >= (reduce_first ? 3 : 4));
-}
 } // namespace xray::render::vulkan
