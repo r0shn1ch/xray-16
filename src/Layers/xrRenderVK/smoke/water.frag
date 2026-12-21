@@ -93,14 +93,15 @@ void main()
     float behind = texture(opaque_depth, screen).r;
     vec4 surface_clip = scene.inverse_view_projection *
         vec4(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0, gl_FragCoord.z, 1.0);
-#ifdef WATER_ENVIRONMENT
     // The soft-water falloff uses the thickness in view-space units.
     // Raw depth differences compress at distance and expose the lake bed.
     float bottom_w = surface_clip.w + scene.inverse_view_projection[2].w * (behind - gl_FragCoord.z);
     float thickness = max(1.0 / max(bottom_w, 1e-5) - 1.0 / max(surface_clip.w, 1e-5), 0.0);
-    float shore = water.soft_water > 0.0 ? 1.0 - exp(-3.2 * thickness) : 1.0;
-#else
-    float shore = glass || water.soft_water > 0.0 ? clamp((behind - gl_FragCoord.z) * 48.0, 0.0, 1.0) : 1.0;
+    float transmission = exp(-4.0 * thickness);
+    float shore = water.soft_water > 0.0 ? 1.0 - transmission : 1.0;
+#ifndef WATER_ENVIRONMENT
+    if (glass)
+        shore = clamp((behind - gl_FragCoord.z) * 48.0, 0.0, 1.0);
 #endif
     vec3 surface = surface_clip.xyz / max(abs(surface_clip.w), 1e-5) * sign(surface_clip.w);
     if (!glass && scene.wave_count.x != 0u)
@@ -137,14 +138,15 @@ void main()
     // coordinates are not unit vectors and can saturate even at steep angles.
     float grazing = 1.0 - clamp(abs(dot(normal, view_ray)), 0.0, 1.0);
     float g2 = grazing * grazing;
-    float fresnel = mix(0.0204, 1.0, g2 * g2 * grazing);
+    float g4 = g2 * g2;
+    float reflection = 0.15 + 0.25 * g4 * g4 * grazing;
     vec4 base = texture(water_texture, texcoord);
     // Retain the lake bed in shallow water and attenuate it with path length.
-    float transmission = exp(-thickness * max(base.a, 0.0));
-    vec3 scatter = mix(scene.fog_color, base.rgb, base.a);
-    vec3 water_color = mix(mix(scatter, refracted, transmission), sky * sky, fresnel);
+    vec3 reflected = 2.0 * sky * sky * reflection;
+    vec3 scatter = mix(reflected, base.rgb * scene.fog_color, base.a);
+    vec3 water_color = mix(scatter, mix(refracted, reflected, reflection), transmission);
 #else
-    vec3 water_color = glass ? refracted : mix(refracted, vec3(0.04, 0.16, 0.20), 0.18 * shore);
+    vec3 water_color = glass ? refracted : mix(vec3(0.04, 0.16, 0.20), refracted, transmission);
 #endif
     float fog_visibility = clamp(dot(vec4(surface, 1.0), scene.fog_plane), 0.0, 1.0);
     water_color = mix(scene.fog_color, water_color, fog_visibility);
@@ -152,7 +154,7 @@ void main()
     float alpha = shore * fog_visibility * fog_visibility;
 #else
     float alpha = glass ? clamp(-water.params.w, 0.08, 0.65) :
-        clamp(water.params.w * (0.25 + 0.75 * shore), 0.06, 0.88);
+        mix(1.0, clamp(water.params.w, 0.0, 1.0), transmission) * shore;
 #endif
     pixel_color = vec4(water_color, alpha);
 }
