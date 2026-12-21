@@ -9,7 +9,8 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& dispatch, VkDescriptorSetLayout material_layout, VkPipelineCache cache,
     uint32_t frames, uint32_t draws, GpuParticleCompute::Source source, std::string& error,
-    VkSampleCountFlagBits gbuffer_samples, VkRenderPass velocity_render_pass)
+    VkSampleCountFlagBits gbuffer_samples, VkRenderPass velocity_render_pass,
+    VkDescriptorSetLayout gbuffer_layout)
 {
     destroy();
     const uint32_t sample_count = static_cast<uint32_t>(gbuffer_samples);
@@ -19,6 +20,7 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     { error = "invalid GPU particle graphics configuration"; return false; }
     if (!bindings_.initialize(device, get, limits, frames * draws, error)) return false;
     device_ = device; get_ = get; limits_ = limits; material_layout_ = material_layout;
+    gbuffer_layout_ = gbuffer_layout ? gbuffer_layout : material_layout;
     cache_ = cache; draws_per_frame_ = draws; gbuffer_samples_ = gbuffer_samples; source_ = std::move(source);
     for (uint32_t i = 0; i < frames; ++i)
     {
@@ -89,7 +91,8 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
             { if (error.empty()) error = "invalid GPU particle graphics shader: " + names[i]; return false; }
         }
         auto pipeline = std::make_unique<GpuParticleDrawPass>();
-        if (!pipeline->initialize(device_, get_, limits_, frame.render_pass, material_layout_, bindings_.layout(),
+        if (!pipeline->initialize(device_, get_, limits_, frame.render_pass,
+                gbuffer ? gbuffer_layout_ : material_layout_, bindings_.layout(),
                 modules[0].handle(), modules[1].handle(), cache_, blend, hud, gbuffer, error, scene_layout,
                 gbuffer_samples_)) return false;
         found = pipelines_.emplace(key, std::move(pipeline)).first;
@@ -136,7 +139,7 @@ void GpuParticleGraphics::destroy()
 {
     velocity_transparent_.destroy(); velocity_opaque_.destroy();
     clear_pipelines(); slots_.clear(); bindings_.destroy(); source_ = {}; device_ = VK_NULL_HANDLE;
-    get_ = nullptr; material_layout_ = VK_NULL_HANDLE; cache_ = VK_NULL_HANDLE; draws_per_frame_ = 0;
+    get_ = nullptr; material_layout_ = gbuffer_layout_ = VK_NULL_HANDLE; cache_ = VK_NULL_HANDLE; draws_per_frame_ = 0;
     gbuffer_samples_ = VK_SAMPLE_COUNT_1_BIT;
 }
 }

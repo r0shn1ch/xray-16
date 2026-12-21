@@ -17,7 +17,8 @@ public:
         VkDescriptorSetLayout material_layout, VkPipelineCache cache, uint32_t frames,
         uint32_t draws_per_frame, GpuParticleCompute::Source source, std::string& error,
         VkSampleCountFlagBits gbuffer_samples = VK_SAMPLE_COUNT_1_BIT,
-        VkRenderPass velocity_render_pass = VK_NULL_HANDLE);
+        VkRenderPass velocity_render_pass = VK_NULL_HANDLE,
+        VkDescriptorSetLayout gbuffer_layout = VK_NULL_HANDLE);
     bool begin_frame(uint32_t frame, std::string& error);
     bool record(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers,
         VkDescriptorSet material, const std::string& fragment, uint32_t blend, bool hud, bool gbuffer,
@@ -35,7 +36,7 @@ private:
     VkDevice device_{};
     PFN_vkGetDeviceProcAddr get_{};
     VkPhysicalDeviceLimits limits_{};
-    VkDescriptorSetLayout material_layout_{};
+    VkDescriptorSetLayout material_layout_{}, gbuffer_layout_{};
     VkPipelineCache cache_{};
     uint32_t draws_per_frame_{};
     VkSampleCountFlagBits gbuffer_samples_{VK_SAMPLE_COUNT_1_BIT};

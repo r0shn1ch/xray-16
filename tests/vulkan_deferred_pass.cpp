@@ -560,7 +560,21 @@ VkResult VKAPI_PTR create_descriptor_layout(VkDevice, const VkDescriptorSetLayou
     assert(info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
            info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
            info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-    if (info->bindingCount >= 2)
+    if (info->bindingCount == std::size(DeferredPass::ParticleGbufferBindings))
+    {
+        for (uint32_t i = 0; i < info->bindingCount; ++i)
+        {
+            assert(info->pBindings[i].binding == DeferredPass::ParticleGbufferBindings[i]);
+            assert(info->pBindings[i].stageFlags == VK_SHADER_STAGE_FRAGMENT_BIT);
+        }
+        static bool fail_once = true;
+        if (fail_once)
+        {
+            fail_once = false;
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        }
+    }
+    else if (info->bindingCount >= 2)
         assert(info->pBindings[1].binding == 1);
     if (info->bindingCount == 5)
         assert(info->pBindings[3].binding == 3 &&
@@ -593,7 +607,9 @@ void VKAPI_PTR destroy_pool(VkDevice, VkDescriptorPool, const VkAllocationCallba
 VkResult VKAPI_PTR allocate_sets(VkDevice, const VkDescriptorSetAllocateInfo *info, VkDescriptorSet *output)
 {
     assert(info->descriptorPool == handle<VkDescriptorPool>(33));
-    if (*info->pSetLayouts == handle<VkDescriptorSetLayout>(39))
+    if (*info->pSetLayouts == handle<VkDescriptorSetLayout>(42))
+        *output = handle<VkDescriptorSet>(48);
+    else if (*info->pSetLayouts == handle<VkDescriptorSetLayout>(39))
         *output = handle<VkDescriptorSet>(35);
     else
         *output = updated_material = handle<VkDescriptorSet>(34);
@@ -607,6 +623,16 @@ VkResult VKAPI_PTR free_sets(VkDevice, VkDescriptorPool, uint32_t, const VkDescr
 void VKAPI_PTR update_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet *writes, uint32_t,
                            const VkCopyDescriptorSet *)
 {
+    if (count == std::size(DeferredPass::ParticleGbufferBindings))
+    {
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            assert(writes[i].dstBinding == DeferredPass::ParticleGbufferBindings[i]);
+            assert(writes[i].pImageInfo->imageView && writes[i].pImageInfo->sampler);
+        }
+        ++descriptor_updates;
+        return;
+    }
     assert(count == 1 || count == 2 || count == 4 || count == 6 || count == 7 ||
         count == SurfaceMaterialExtraTextureCount || count == SurfaceMaterialTextureCount);
     if (writes[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
@@ -938,6 +964,12 @@ int main()
     assert(deferred.material(albedo, sampler, material, error));
     assert(material == updated_material && descriptor_updates == 1 && updated_albedo == albedo &&
            updated_sampler == sampler);
+    assert(!deferred.prepare_particle_gbuffer());
+    assert(!deferred.particle_gbuffer_set(material));
+    assert(deferred.prepare_particle_gbuffer());
+    assert(deferred.particle_gbuffer_set(material) == handle<VkDescriptorSet>(48));
+    assert(deferred.particle_gbuffer_set(material) == handle<VkDescriptorSet>(48));
+    assert(descriptor_updates == 2);
     expected_surface.bump_mode = 3.f;
     expected_surface.detail_normal = 2.f;
     expected_surface.material = 2.f;
@@ -1026,7 +1058,7 @@ int main()
     deferred.release_gbuffer(material);
     deferred.release_pose_descriptor(pose);
     deferred.release_forward_sets();
-    assert(material == VK_NULL_HANDLE && pose == VK_NULL_HANDLE && descriptor_frees == 5);
+    assert(material == VK_NULL_HANDLE && pose == VK_NULL_HANDLE && descriptor_frees == 6);
     deferred.begin_game_pipeline_reload();
     assert(deferred.create_game_pipeline("vk\\level_opaque.vs", "vk\\level_opaque.ps", handle<VkShaderModule>(56),
                                          handle<VkShaderModule>(57), SurfaceMode::Opaque, false, error));

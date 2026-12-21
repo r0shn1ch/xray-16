@@ -172,9 +172,12 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
         camera.water_origin = {plane.c.x, plane.c.y, plane.c.z, 1.f};
         camera.water_normal = {plane.k.x, plane.k.y, plane.k.z, 0.f};
     }
+    const auto draw_material = gbuffer ? deferred_.particle_gbuffer_set(material->set) : material->set;
+    if (!draw_material)
+        return false;
     // The particle pipeline changes bindings behind DeferredPass's cache.
     deferred_.invalidate_geometry_cache();
-    if (!gpu_particle_graphics_->record(frame, gpu_particles_->buffers(), material->set, fragment,
+    if (!gpu_particle_graphics_->record(frame, gpu_particles_->buffers(), draw_material, fragment,
             material->distortion ? 1u : static_cast<uint32_t>(material->blend), draw.hud && !material->distortion, gbuffer,
             camera, constants.data(), draw.mvp.data(), error, scene_layout, scene))
     {
