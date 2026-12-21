@@ -145,7 +145,7 @@ public:
         return m_water_surface;
     }
 
-    bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], xr_string& error,
+    bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (*sun_mvp)[16], xr_string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE, VkImageView previous_hiz = VK_NULL_HANDLE,
         VkSampler hiz_sampler = VK_NULL_HANDLE, const FrameImageSharing* previous_hiz_sharing = nullptr, uint32_t previous_hiz_levels = 0,
         bool hiz_valid = false) const;

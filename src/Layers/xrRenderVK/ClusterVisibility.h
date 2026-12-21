@@ -58,7 +58,7 @@ public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferResourceDispatch& buffers, const xr_vector<ClusterCullRecord>& clusters, const xr_vector<ClusterCullSpan>& spans, uint32_t command_count,
         VkDeviceSize max_storage_buffer_range, xr_string& error, uint32_t count_limit = 0, nvrhi::IDevice* rhi = nullptr);
-    bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], xr_string& error,
+    bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (*sun_mvp)[16], xr_string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE, VkImageView previous_hiz = VK_NULL_HANDLE,
         VkSampler hiz_sampler = VK_NULL_HANDLE, const FrameImageSharing* previous_hiz_sharing = nullptr, uint32_t previous_hiz_levels = 0,
         bool hiz_valid = false) const;

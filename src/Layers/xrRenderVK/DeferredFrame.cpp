@@ -183,7 +183,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
             context.m_motion &&
             context.m_motion->current_view_valid() &&
             context.m_motion->history_valid();
-        if (!context.m_level->record_cluster_visibility(frame, camera_mvp, context.m_shadow_uniform.sun_view_projection, error,
+        if (!context.m_level->record_cluster_visibility(frame, camera_mvp, receiver_projection ? &context.m_shadow_uniform.sun_view_projection : nullptr, error,
                 hiz_history_valid ? context.m_motion->previous_view_projection() : nullptr, hiz_history_valid ? context.m_hiz->previous_image() : VK_NULL_HANDLE,
                 hiz_history_valid ? context.m_hiz->previous_view() : VK_NULL_HANDLE, hiz_history_valid ? context.m_hiz->sampler() : VK_NULL_HANDLE,
                 hiz_history_valid ? &context.m_hiz->sharing() : nullptr, hiz_history_valid ? context.m_hiz->levels() : 0, hiz_history_valid))

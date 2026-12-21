@@ -1137,7 +1137,9 @@ Fsphere VulkanGameDevice::ModelDraw::shadow_bounds() const
 
 void VulkanGameDevice::prepare_hud_shadow_projection()
 {
-    if (m_light_snapshots.empty())
+    const bool point_shadows = effective_local_shadow_budget(g_point_shadow_budget) > 0;
+    const bool spot_shadows = effective_local_shadow_budget(g_spot_shadow_budget) > 0;
+    if (m_light_snapshots.empty() || (!point_shadows && !spot_shadows))
         return;
     Fsphere combined{};
     size_t count = 0;
@@ -1175,6 +1177,8 @@ void VulkanGameDevice::prepare_hud_shadow_projection()
     const auto& camera = m_model_draws[m_hud_draws.receivers.front().model];
     for (const auto& light : m_light_snapshots)
     {
+        if (light.type == VulkanLightType::Point ? !point_shadows : !spot_shadows)
+            continue;
         HudShadowProjection candidate;
         if (candidate.fit(light, { combined.P.x, combined.P.y, combined.P.z }, combined.R, m_hud_history.source == light.id ? &m_hud_history.up : nullptr) &&
             (!m_hud_projection || candidate.preferred_to(*m_hud_projection, m_hud_history.source)) &&

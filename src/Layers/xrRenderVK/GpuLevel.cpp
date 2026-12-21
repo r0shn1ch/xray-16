@@ -1802,7 +1802,7 @@ bool GpuLevel::record(const FrameRecordingContext& frame, const DeferredPass& pa
     return true;
 }
 
-bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], xr_string& error,
+bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (*sun_mvp)[16], xr_string& error,
     const float* previous_mvp, VkImage previous_hiz_image, VkImageView previous_hiz, VkSampler hiz_sampler, const FrameImageSharing* previous_hiz_sharing,
     uint32_t previous_hiz_levels, bool hiz_valid) const
 {

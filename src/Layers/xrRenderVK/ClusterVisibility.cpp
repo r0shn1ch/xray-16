@@ -386,7 +386,7 @@ VkDeviceSize ClusterVisibility::compact_offset(uint32_t slot, uint32_t first) co
                                                                                           m_compact_base[slot] + m_spans[found->second].compact_offset;
 }
 
-bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], xr_string& error,
+bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (*sun_mvp)[16], xr_string& error,
     const float* previous_mvp, VkImage previous_hiz_image, VkImageView previous_hiz, VkSampler hiz_sampler, const FrameImageSharing* previous_hiz_sharing,
     uint32_t previous_hiz_levels, bool hiz_valid) const
 {
@@ -505,7 +505,7 @@ bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (
         {
             if (!record_view(command, m_kernel->sets.binding(frame.frame_index), camera_mvp, 0, record_error, use_hiz ? frame.extent : VkExtent2D{},
                     compact_base, frame.frame_index) ||
-                !record_view(command, m_kernel->sets.binding(frame.frame_index), sun_mvp, 1, record_error))
+                (sun_mvp && !record_view(command, m_kernel->sets.binding(frame.frame_index), *sun_mvp, 1, record_error)))
                 return false;
             record_error.clear();
             return true;

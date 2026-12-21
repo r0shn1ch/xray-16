@@ -292,7 +292,7 @@ int main(int argc, char** argv)
     uint32_t serial{};
     require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "unexpected initial sample");
     dispatches = 0;
-    require(visibility.record(frame, identity, sun_mvp, error), error);
+    require(visibility.record(frame, identity, &sun_mvp, error), error);
     require((rhi ? kernels.stats().kernels : dispatches) == 2, "expected one camera dispatch for both packets and one sun dispatch");
     require(!rhi || kernels.stats().computeStates == 2, "compact packets rebound the same visibility state");
     visibility.sample_camera_commands(frame, 123);
@@ -392,7 +392,9 @@ int main(int argc, char** argv)
     std::memcpy(wide, identity, sizeof(wide));
     wide[0] = .125f;
     require(restart(), "full packet reset failed");
-    require(visibility.record(frame, wide, sun_mvp, error), error);
+    dispatches = 0;
+    require(visibility.record(frame, wide, nullptr, error), error);
+    require((rhi ? kernels.stats().kernels : dispatches) == 1, "camera-only visibility dispatched unused sun culling");
     command_read.offset = 0;
     command_read.size = readback_bytes;
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &command_read, 0, nullptr);
@@ -481,7 +483,7 @@ int main(int argc, char** argv)
         hiz_barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         hiz_barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &hiz_barrier);
-        require(visibility.record(frame, identity, sun_mvp, error, scenario == DepthCase::Turn ? rotated : identity, hiz_image,
+        require(visibility.record(frame, identity, &sun_mvp, error, scenario == DepthCase::Turn ? rotated : identity, hiz_image,
                     truncated ? truncated_hiz.view : hiz_sampling.view, hiz_sampling.sampler, &hiz_sharing, truncated ? 1u : hiz_levels,
                     scenario != DepthCase::Reveal),
             error);
@@ -504,7 +506,7 @@ int main(int argc, char** argv)
     {
         require(restart(), "policy reset failed");
         const auto& view = iteration == 1 ? outside : wide;
-        require(visibility.record(frame, view, sun_mvp, error), error);
+        require(visibility.record(frame, view, &sun_mvp, error), error);
         const auto offset = visibility.compact_offset(frame.frame_index, 0);
         require(offset == (iteration == 1 ? VK_WHOLE_SIZE : first_packet) && visibility.compact_offset(1, 0) != VK_WHOLE_SIZE,
             "packet choice leaked across frames");
@@ -539,7 +541,7 @@ int main(int argc, char** argv)
         require(alternate.compact_offset(0, 0) == first_packet, "packet fallback lost compact storage");
         require(restart(), "alternate packet reset failed");
         dispatches = 0;
-        require(alternate.record(frame, identity, sun_mvp, error), error);
+        require(alternate.record(frame, identity, &sun_mvp, error), error);
         require((rhi ? kernels.stats().kernels : dispatches) == (layout == Layout::Limited ? 3u : 2u), "unexpected dispatch count for packet layout");
         command_read.buffer = alternate.command_buffer(frame.frame_index);
         command_read.size = layout == Layout::Mixed ? second_packet : readback_bytes;
