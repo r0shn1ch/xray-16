@@ -102,6 +102,16 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         return false;
     }
 
+    for (const auto& span : spans)
+    {
+        if (!span.cluster_count || span.cluster_first > clusters.size() ||
+            span.cluster_count > clusters.size() - span.cluster_first || span.command_first > command_count ||
+            span.cluster_count > command_count - span.command_first)
+        {
+            error = "Draw visibility culling span is outside packed metadata";
+            return false;
+        }
+    }
     device_ = device;
     command_count_ = command_count;
     cluster_count_ = static_cast<uint32_t>(clusters.size());
@@ -367,28 +377,34 @@ bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set
     }
     bind_pipeline_(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
     bind_sets_(command, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &set, 0, nullptr);
-    for (const ClusterCullSpan& span : spans_)
+    const auto compact_enabled = [&](const ClusterCullSpan& span) {
+        return compact_base && span.compact_active[slot] && span.compact_offset != VK_WHOLE_SIZE;
+    };
+    for (size_t i = 0; i < spans_.size();)
     {
-        if (!span.cluster_count || span.cluster_first > cluster_count_ ||
-            span.cluster_count > cluster_count_ - span.cluster_first || span.command_first > command_count_ ||
-            span.cluster_count > command_count_ - span.command_first)
+        const auto& span = spans_[i++];
+        const bool compact = compact_enabled(span);
+        // Ordinary commands have no shared counter. Adjacent input and output
+        // ranges can share a dispatch even across mesh and material boundaries.
+        uint32_t count = span.cluster_count;
+        while (!compact && i < spans_.size())
         {
-            error = "Draw visibility culling span is outside packed metadata";
-            return false;
+            const auto& next = spans_[i];
+            if (compact_enabled(next) || next.cluster_first != span.cluster_first + count ||
+                next.command_first != span.command_first + count)
+                break;
+            count += next.cluster_count;
+            ++i;
         }
-        const bool compact = compact_base && span.compact_active[slot] && span.compact_offset != VK_WHOLE_SIZE;
         auto packet = compact ? compact_base + span.compact_offset : 0;
-        for (uint32_t chunk = 0; chunk < span.cluster_count;)
+        for (uint32_t chunk = 0; chunk < count;)
         {
-            const uint32_t chunk_count = std::min(span.cluster_count - chunk,
-                compact ? count_limit_ : MaxBatch);
+            const uint32_t chunk_count = std::min(count - chunk, compact ? count_limit_ : MaxBatch);
             PushConstants push{};
             std::copy_n(mvp, 16, push.mvp);
             push.ranges[2] = span.cluster_first + chunk;
             push.ranges[3] = chunk_count;
             push.draw[0] = output_view * command_count_ + span.command_first + chunk;
-            push.draw[1] = span.first_index;
-            push.draw[2] = static_cast<uint32_t>(span.vertex_offset);
             if (compact)
             {
                 push.draw[3] = uint32_t(packet / sizeof(uint32_t));
