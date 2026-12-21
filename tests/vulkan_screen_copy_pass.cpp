@@ -32,8 +32,8 @@ int expected_hdr_mode = -1;
 VkResult pipeline_result = VK_SUCCESS;
 bool expected_additive = false;
 
-VkResult VKAPI_CALL create_descriptor_set_layout(VkDevice, const VkDescriptorSetLayoutCreateInfo* info,
-    const VkAllocationCallbacks*, VkDescriptorSetLayout* layout)
+VkResult VKAPI_CALL create_descriptor_set_layout(VkDevice, const VkDescriptorSetLayoutCreateInfo* info, const VkAllocationCallbacks*,
+    VkDescriptorSetLayout* layout)
 {
     assert(info->bindingCount == 8);
     assert(info->pBindings[0].binding == 0);
@@ -55,14 +55,12 @@ VkResult VKAPI_CALL create_descriptor_set_layout(VkDevice, const VkDescriptorSet
     return VK_SUCCESS;
 }
 
-void VKAPI_CALL destroy_descriptor_set_layout(VkDevice, VkDescriptorSetLayout,
-    const VkAllocationCallbacks*)
+void VKAPI_CALL destroy_descriptor_set_layout(VkDevice, VkDescriptorSetLayout, const VkAllocationCallbacks*)
 {
     ++destroyed_layouts;
 }
 
-VkResult VKAPI_CALL create_descriptor_pool(VkDevice, const VkDescriptorPoolCreateInfo* info,
-    const VkAllocationCallbacks*, VkDescriptorPool* pool)
+VkResult VKAPI_CALL create_descriptor_pool(VkDevice, const VkDescriptorPoolCreateInfo* info, const VkAllocationCallbacks*, VkDescriptorPool* pool)
 {
     assert(info->maxSets == 1);
     assert(info->poolSizeCount == 3);
@@ -78,23 +76,21 @@ void VKAPI_CALL destroy_descriptor_pool(VkDevice, VkDescriptorPool, const VkAllo
     ++destroyed_pools;
 }
 
-VkResult VKAPI_CALL allocate_descriptor_sets(VkDevice, const VkDescriptorSetAllocateInfo* info,
-    VkDescriptorSet* set)
+VkResult VKAPI_CALL allocate_descriptor_sets(VkDevice, const VkDescriptorSetAllocateInfo* info, VkDescriptorSet* set)
 {
     assert(info->descriptorSetCount == 1);
     *set = fake_handle<VkDescriptorSet>(3);
     return VK_SUCCESS;
 }
 
-void VKAPI_CALL update_descriptor_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet* writes,
-    uint32_t, const VkCopyDescriptorSet*)
+void VKAPI_CALL update_descriptor_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet* writes, uint32_t, const VkCopyDescriptorSet*)
 {
     assert(count == 8 || count == 2 || count == 1);
     if (count == 1)
     {
         const auto binding = writes[0].dstBinding;
         assert(binding == 0 || (binding >= 4 && binding <= 7));
-        const int views[]{22, 0, 0, 0, 17, 18, 20, 23};
+        const int views[]{ 22, 0, 0, 0, 17, 18, 20, 23 };
         assert(writes[0].pImageInfo->imageView == fake_handle<VkImageView>(views[binding]));
         if (binding == 5 || binding == 6)
         {
@@ -151,8 +147,7 @@ void VKAPI_CALL update_descriptor_sets(VkDevice, uint32_t count, const VkWriteDe
     ++descriptor_updates;
 }
 
-VkResult VKAPI_CALL create_pipeline_layout(VkDevice, const VkPipelineLayoutCreateInfo* info,
-    const VkAllocationCallbacks*, VkPipelineLayout* layout)
+VkResult VKAPI_CALL create_pipeline_layout(VkDevice, const VkPipelineLayoutCreateInfo* info, const VkAllocationCallbacks*, VkPipelineLayout* layout)
 {
     assert(info->setLayoutCount == 1);
     assert(info->pSetLayouts[0] == fake_handle<VkDescriptorSetLayout>(1));
@@ -168,8 +163,8 @@ void VKAPI_CALL destroy_pipeline_layout(VkDevice, VkPipelineLayout, const VkAllo
     ++destroyed_pipeline_layouts;
 }
 
-VkResult VKAPI_CALL create_graphics_pipelines(VkDevice, VkPipelineCache, uint32_t count,
-    const VkGraphicsPipelineCreateInfo* info, const VkAllocationCallbacks*, VkPipeline* pipeline)
+VkResult VKAPI_CALL create_graphics_pipelines(VkDevice, VkPipelineCache, uint32_t count, const VkGraphicsPipelineCreateInfo* info, const VkAllocationCallbacks*,
+    VkPipeline* pipeline)
 {
     assert(count == 1);
     assert(info->stageCount == 2);
@@ -212,8 +207,8 @@ void VKAPI_CALL cmd_bind_pipeline(VkCommandBuffer, VkPipelineBindPoint, VkPipeli
     assert(pipeline == fake_handle<VkPipeline>(10));
 }
 
-void VKAPI_CALL cmd_bind_descriptor_sets(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout layout,
-    uint32_t first_set, uint32_t count, const VkDescriptorSet* sets, uint32_t, const uint32_t*)
+void VKAPI_CALL cmd_bind_descriptor_sets(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout layout, uint32_t first_set, uint32_t count,
+    const VkDescriptorSet* sets, uint32_t, const uint32_t*)
 {
     assert(layout == fake_handle<VkPipelineLayout>(6));
     assert(first_set == 0 && count == 1);
@@ -234,16 +229,14 @@ void VKAPI_CALL cmd_set_scissor(VkCommandBuffer, uint32_t first, uint32_t count,
     assert(scissor->extent.width == 640 && scissor->extent.height == 480);
 }
 
-void VKAPI_CALL cmd_draw(VkCommandBuffer, uint32_t vertex_count, uint32_t instance_count,
-    uint32_t first_vertex, uint32_t first_instance)
+void VKAPI_CALL cmd_draw(VkCommandBuffer, uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex, uint32_t first_instance)
 {
     assert(vertex_count == 3 && instance_count == 1);
     assert(first_vertex == 0 && first_instance == 0);
     ++draw_calls;
 }
 
-void VKAPI_CALL cmd_push_constants(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags stage,
-    uint32_t offset, uint32_t size, const void* data)
+void VKAPI_CALL cmd_push_constants(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags stage, uint32_t offset, uint32_t size, const void* data)
 {
     assert(stage == (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) && offset == 0);
     assert(size == sizeof(xray::render::vulkan::PostProcessConstants));
@@ -278,7 +271,7 @@ xray::render::vulkan::ScreenCopyDispatch make_dispatch()
     api.cmd_push_constants = cmd_push_constants;
     return api;
 }
-}
+} // namespace
 
 int main()
 {
@@ -286,9 +279,8 @@ int main()
     const auto dispatch = make_dispatch();
     std::string error;
     xray::render::vulkan::ScreenCopyPass pass;
-    assert(pass.initialize(device, fake_handle<VkRenderPass>(9), fake_handle<VkImageView>(4),
-        fake_handle<VkSampler>(5), fake_handle<VkShaderModule>(7), fake_handle<VkShaderModule>(8),
-        dispatch, error));
+    assert(pass.initialize(device, fake_handle<VkRenderPass>(9), fake_handle<VkImageView>(4), fake_handle<VkSampler>(5), fake_handle<VkShaderModule>(7),
+        fake_handle<VkShaderModule>(8), dispatch, error));
     assert(error.empty());
     assert(descriptor_updates == 1);
     pass.set_color_maps(fake_handle<VkImageView>(15), fake_handle<VkImageView>(16));
@@ -311,8 +303,10 @@ int main()
     params.effect[0] = 2.f;
     pass.set_constants(params);
 
-    const xray::render::vulkan::FrameRecordingContext frame{fake_handle<VkCommandBuffer>(12),
-        fake_handle<VkRenderPass>(9), fake_handle<VkFramebuffer>(13), {640, 480}, 0, 0};
+    const xray::render::vulkan::FrameRecordingContext frame{
+        fake_handle<VkCommandBuffer>(12), fake_handle<VkRenderPass>(9), fake_handle<VkFramebuffer>(13), { 640, 480 },
+           0, 0
+    };
     pass.record(frame);
     assert(draw_calls == 1);
     assert(pushed_constants == 1);
@@ -324,8 +318,14 @@ int main()
     pass.set_constants(params);
     pass.record(frame);
     assert(pushed_constants == 3 && created_pipelines == 1 && descriptor_updates == 8);
-    pass.record({fake_handle<VkCommandBuffer>(12), VK_NULL_HANDLE, VK_NULL_HANDLE, {0, 480}, 0, 0});
-    pass.record({fake_handle<VkCommandBuffer>(12), fake_handle<VkRenderPass>(14), VK_NULL_HANDLE, {640, 480}, 0, 0});
+    pass.record({
+        fake_handle<VkCommandBuffer>(12), VK_NULL_HANDLE, VK_NULL_HANDLE, { 0, 480 },
+           0, 0
+    });
+    pass.record({
+        fake_handle<VkCommandBuffer>(12), fake_handle<VkRenderPass>(14), VK_NULL_HANDLE, { 640, 480 },
+           0, 0
+    });
     assert(draw_calls == 3);
     for (expected_hdr_mode = 0; expected_hdr_mode <= 2; ++expected_hdr_mode)
     {
@@ -340,18 +340,16 @@ int main()
     assert(destroyed_layouts == 1);
 
     pipeline_result = VK_ERROR_INITIALIZATION_FAILED;
-    assert(!pass.initialize(device, fake_handle<VkRenderPass>(9), fake_handle<VkImageView>(4),
-        fake_handle<VkSampler>(5), fake_handle<VkShaderModule>(7), fake_handle<VkShaderModule>(8),
-        dispatch, error));
+    assert(!pass.initialize(device, fake_handle<VkRenderPass>(9), fake_handle<VkImageView>(4), fake_handle<VkSampler>(5), fake_handle<VkShaderModule>(7),
+        fake_handle<VkShaderModule>(8), dispatch, error));
     assert(!error.empty());
     assert(destroyed_pipeline_layouts == 2);
     assert(destroyed_pools == 2);
     assert(destroyed_layouts == 2);
     pipeline_result = VK_SUCCESS;
     expected_additive = true;
-    assert(pass.initialize(device, fake_handle<VkRenderPass>(9), fake_handle<VkImageView>(4),
-        fake_handle<VkSampler>(5), fake_handle<VkShaderModule>(7), fake_handle<VkShaderModule>(8),
-        dispatch, error, true));
+    assert(pass.initialize(device, fake_handle<VkRenderPass>(9), fake_handle<VkImageView>(4), fake_handle<VkSampler>(5), fake_handle<VkShaderModule>(7),
+        fake_handle<VkShaderModule>(8), dispatch, error, true));
     pass.destroy();
     assert(created_pipelines == destroyed_pipelines);
 }

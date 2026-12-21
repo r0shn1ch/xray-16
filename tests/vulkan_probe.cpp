@@ -10,23 +10,22 @@ int load_result{};
 int loads{};
 int unloads{};
 int destroyed_instances{};
-VkResult instance_result{VK_SUCCESS};
-VkResult enumeration_result{VK_SUCCESS};
-uint32_t physical_devices{1};
+VkResult instance_result{ VK_SUCCESS };
+VkResult enumeration_result{ VK_SUCCESS };
+uint32_t physical_devices{ 1 };
 bool loader_ready{};
 bool no_loader_proc{};
 bool no_create_proc{};
 bool no_enumerate_proc{};
-bool graphics_queue{true};
-bool compute_queue{true};
-bool swapchain_extension{true};
-bool supported_format{true};
-int sdl_load_result{-1};
+bool graphics_queue{ true };
+bool compute_queue{ true };
+bool swapchain_extension{ true };
+bool supported_format{ true };
+int sdl_load_result{ -1 };
 int sdl_loads{};
 int sdl_unloads{};
 
-VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo*,
-    const VkAllocationCallbacks*, VkInstance* output)
+VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo*, const VkAllocationCallbacks*, VkInstance* output)
 {
     if (instance_result == VK_SUCCESS)
         *output = reinterpret_cast<VkInstance>(std::uintptr_t(1));
@@ -41,7 +40,8 @@ void VKAPI_CALL destroy_instance(VkInstance, const VkAllocationCallbacks*)
 VkResult VKAPI_CALL enumerate_devices(VkInstance, uint32_t* count, VkPhysicalDevice* devices)
 {
     *count = physical_devices;
-    if (devices && physical_devices) devices[0] = reinterpret_cast<VkPhysicalDevice>(std::uintptr_t(2));
+    if (devices && physical_devices)
+        devices[0] = reinterpret_cast<VkPhysicalDevice>(std::uintptr_t(2));
     return enumeration_result;
 }
 
@@ -52,20 +52,17 @@ void VKAPI_CALL queue_families(VkPhysicalDevice, uint32_t* count, VkQueueFamilyP
     {
         queues[0] = {};
         queues[0].queueCount = 1;
-        queues[0].queueFlags = (graphics_queue ? VK_QUEUE_GRAPHICS_BIT : 0) |
-            (compute_queue ? VK_QUEUE_COMPUTE_BIT : 0);
+        queues[0].queueFlags = (graphics_queue ? VK_QUEUE_GRAPHICS_BIT : 0) | (compute_queue ? VK_QUEUE_COMPUTE_BIT : 0);
     }
 }
 
-VkResult VKAPI_CALL device_extensions(VkPhysicalDevice, const char*, uint32_t* count,
-    VkExtensionProperties* extensions)
+VkResult VKAPI_CALL device_extensions(VkPhysicalDevice, const char*, uint32_t* count, VkExtensionProperties* extensions)
 {
     *count = 1;
     if (extensions)
     {
         extensions[0] = {};
-        std::strcpy(extensions[0].extensionName,
-            swapchain_extension ? VK_KHR_SWAPCHAIN_EXTENSION_NAME : "VK_EXT_other");
+        std::strcpy(extensions[0].extensionName, swapchain_extension ? VK_KHR_SWAPCHAIN_EXTENSION_NAME : "VK_EXT_other");
     }
     return VK_SUCCESS;
 }
@@ -79,15 +76,14 @@ void VKAPI_CALL physical_properties(VkPhysicalDevice, VkPhysicalDeviceProperties
     properties->limits.maxPerStageDescriptorSamplers = 20;
     properties->limits.maxPerStageDescriptorSampledImages = 20;
 }
+
 void VKAPI_CALL format_properties(VkPhysicalDevice, VkFormat format, VkFormatProperties* properties)
 {
     *properties = {};
     if (format == VK_FORMAT_R8G8B8A8_UNORM)
-        properties->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-            (supported_format ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0);
+        properties->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | (supported_format ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0);
     if (format == VK_FORMAT_D32_SFLOAT)
-        properties->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-            VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        properties->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
 }
 
 PFN_vkVoidFunction VKAPI_CALL get_instance_proc(VkInstance, const char* name)
@@ -127,7 +123,7 @@ PFN_vkGetInstanceProcAddr get_instance_proc_addr()
 {
     return loader_ready && !no_loader_proc ? get_instance_proc : nullptr;
 }
-}
+} // namespace
 
 extern "C" int SDL_Vulkan_LoadLibrary(const char*)
 {
@@ -153,8 +149,7 @@ extern "C" const char* SDL_GetError()
 int main()
 {
     using xray::render::vulkan::probe_vulkan_loader;
-    const xray::render::vulkan::VulkanLoaderDispatch dispatch{
-        load_library, unload_library, get_instance_proc_addr};
+    const xray::render::vulkan::VulkanLoaderDispatch dispatch{ load_library, unload_library, get_instance_proc_addr };
     std::string error;
 
     load_result = -1;

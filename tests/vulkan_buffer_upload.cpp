@@ -43,8 +43,7 @@ uint32_t staging_memory_types = 1u;
 uint32_t last_allocated_memory_type{};
 xr_vector<VkDeviceSize> bound_offsets;
 
-VkResult VKAPI_CALL create_buffer(VkDevice, const VkBufferCreateInfo* info,
-    const VkAllocationCallbacks*, VkBuffer* buffer)
+VkResult VKAPI_CALL create_buffer(VkDevice, const VkBufferCreateInfo* info, const VkAllocationCallbacks*, VkBuffer* buffer)
 {
     assert(info->size == 8);
     const uintptr_t value = ++next_buffer;
@@ -72,8 +71,7 @@ void VKAPI_CALL get_buffer_requirements(VkDevice, VkBuffer buffer, VkMemoryRequi
     requirements->memoryTypeBits = buffer == latest_staging ? staging_memory_types : 2u;
 }
 
-VkResult VKAPI_CALL allocate_memory(VkDevice, const VkMemoryAllocateInfo* info,
-    const VkAllocationCallbacks*, VkDeviceMemory* memory)
+VkResult VKAPI_CALL allocate_memory(VkDevice, const VkMemoryAllocateInfo* info, const VkAllocationCallbacks*, VkDeviceMemory* memory)
 {
     assert(info->allocationSize == (test_suballocation ? 8u * 1024u * 1024u : 16u));
     assert(info->memoryTypeIndex < 3);
@@ -98,8 +96,7 @@ VkResult VKAPI_CALL bind_buffer_memory(VkDevice, VkBuffer, VkDeviceMemory, VkDev
     return VK_SUCCESS;
 }
 
-VkResult VKAPI_CALL map_memory(VkDevice, VkDeviceMemory, VkDeviceSize offset,
-    VkDeviceSize size, VkMemoryMapFlags, void** data)
+VkResult VKAPI_CALL map_memory(VkDevice, VkDeviceMemory, VkDeviceSize offset, VkDeviceSize size, VkMemoryMapFlags, void** data)
 {
     assert(offset == 0 && size == VK_WHOLE_SIZE);
     *data = staging_bytes.data();
@@ -111,8 +108,7 @@ void VKAPI_CALL unmap_memory(VkDevice, VkDeviceMemory)
     ++unmapped_memories;
 }
 
-VkResult VKAPI_CALL allocate_command_buffers(VkDevice, const VkCommandBufferAllocateInfo* info,
-    VkCommandBuffer* command)
+VkResult VKAPI_CALL allocate_command_buffers(VkDevice, const VkCommandBufferAllocateInfo* info, VkCommandBuffer* command)
 {
     assert(info->commandBufferCount == 1 && info->level == VK_COMMAND_BUFFER_LEVEL_PRIMARY);
     *command = fake_handle<VkCommandBuffer>(++next_command);
@@ -136,18 +132,16 @@ VkResult VKAPI_CALL end_command_buffer(VkCommandBuffer)
     return VK_SUCCESS;
 }
 
-void VKAPI_CALL copy_buffer(VkCommandBuffer, VkBuffer source, VkBuffer destination,
-    uint32_t count, const VkBufferCopy* region)
+void VKAPI_CALL copy_buffer(VkCommandBuffer, VkBuffer source, VkBuffer destination, uint32_t count, const VkBufferCopy* region)
 {
     assert(source == latest_staging && destination == latest_destination);
     assert(count == 1 && region->srcOffset == 0 && region->dstOffset == 0 && region->size == 8);
     ++copies;
 }
 
-void VKAPI_CALL pipeline_barrier(VkCommandBuffer, VkPipelineStageFlags source_stage,
-    VkPipelineStageFlags destination_stage, VkDependencyFlags, uint32_t memory_count,
-    const VkMemoryBarrier*, uint32_t buffer_count, const VkBufferMemoryBarrier* buffer_barriers,
-    uint32_t image_count, const VkImageMemoryBarrier*)
+void VKAPI_CALL pipeline_barrier(VkCommandBuffer, VkPipelineStageFlags source_stage, VkPipelineStageFlags destination_stage, VkDependencyFlags,
+    uint32_t memory_count, const VkMemoryBarrier*, uint32_t buffer_count, const VkBufferMemoryBarrier* buffer_barriers, uint32_t image_count,
+    const VkImageMemoryBarrier*)
 {
     assert(source_stage == VK_PIPELINE_STAGE_TRANSFER_BIT);
     assert(destination_stage == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
@@ -168,8 +162,7 @@ VkResult VKAPI_CALL queue_submit(VkQueue, uint32_t count, const VkSubmitInfo* in
     return submit_result;
 }
 
-VkResult VKAPI_CALL create_fence(VkDevice, const VkFenceCreateInfo*,
-    const VkAllocationCallbacks*, VkFence* fence)
+VkResult VKAPI_CALL create_fence(VkDevice, const VkFenceCreateInfo*, const VkAllocationCallbacks*, VkFence* fence)
 {
     *fence = fake_handle<VkFence>(++next_fence);
     return VK_SUCCESS;
@@ -185,8 +178,7 @@ VkResult VKAPI_CALL get_fence_status(VkDevice, VkFence)
     return fence_status;
 }
 
-VkResult VKAPI_CALL wait_for_fences(VkDevice, uint32_t count, const VkFence*, VkBool32 wait_all,
-    uint64_t timeout)
+VkResult VKAPI_CALL wait_for_fences(VkDevice, uint32_t count, const VkFence*, VkBool32 wait_all, uint64_t timeout)
 {
     assert(count == 1 && wait_all == VK_TRUE && timeout == UINT64_MAX);
     return wait_result;
@@ -194,24 +186,21 @@ VkResult VKAPI_CALL wait_for_fences(VkDevice, uint32_t count, const VkFence*, Vk
 
 xray::render::vulkan::BufferUploadDispatch make_dispatch()
 {
-    xray::render::vulkan::BufferResourceDispatch buffers{
-        create_buffer, destroy_buffer, get_buffer_requirements, allocate_memory, free_memory,
-        bind_buffer_memory, map_memory, unmap_memory};
-    return {buffers, allocate_command_buffers, free_command_buffers, begin_command_buffer,
-        end_command_buffer, copy_buffer, pipeline_barrier, queue_submit, create_fence, destroy_fence,
-        get_fence_status, wait_for_fences};
+    xray::render::vulkan::BufferResourceDispatch buffers{ create_buffer, destroy_buffer, get_buffer_requirements, allocate_memory, free_memory,
+        bind_buffer_memory, map_memory, unmap_memory };
+    return { buffers, allocate_command_buffers, free_command_buffers, begin_command_buffer, end_command_buffer, copy_buffer, pipeline_barrier, queue_submit,
+        create_fence, destroy_fence, get_fence_status, wait_for_fences };
 }
 
 VkPhysicalDeviceMemoryProperties memory_properties()
 {
     VkPhysicalDeviceMemoryProperties properties{};
     properties.memoryTypeCount = 2;
-    properties.memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    properties.memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     properties.memoryTypes[1].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     return properties;
 }
-}
+} // namespace
 
 int main()
 {
@@ -221,13 +210,12 @@ int main()
     const auto pool = fake_handle<VkCommandPool>(3);
     const auto dispatch = make_dispatch();
     const auto memory = memory_properties();
-    const unsigned char source[] = {1, 2, 3, 4, 5, 6, 7, 8};
+    const unsigned char source[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
     xr_vector<PendingBufferUpload> pending;
     BufferResource result;
     std::string error;
 
-    assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, result, pending, error));
+    assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, result, pending, error));
     assert(error.empty() && result.handle() == latest_destination && result.size() == sizeof(source));
     assert(!result.host_visible() && pending.size() == 1 && pending[0].staging.host_visible());
     assert(!std::memcmp(staging_bytes.data(), source, sizeof(source)));
@@ -245,16 +233,14 @@ int main()
     assert(destroyed_buffers == 2 && freed_memories == 2);
 
     BufferResource waited_result;
-    assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, waited_result, pending, error));
+    assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, waited_result, pending, error));
     fence_status = VK_SUCCESS;
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
     assert(pending.empty() && waited_result.handle());
     waited_result.destroy();
 
     BufferResource padded_result;
-    assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source) - 1,
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, padded_result, pending, error));
+    assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source) - 1, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, padded_result, pending, error));
     assert(padded_result.size() == sizeof(source) && staging_bytes[7] == 0);
     fence_status = VK_SUCCESS;
     collect_completed_buffer_uploads(device, pool, dispatch, pending);
@@ -264,8 +250,7 @@ int main()
     xr_vector<BufferResource> bounded_results(MaxPendingBufferUploads + 1);
     const auto retired_before_bound = destroyed_fences;
     for (auto& buffer : bounded_results)
-        assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source),
-            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, buffer, pending, error));
+        assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, buffer, pending, error));
     assert(pending.size() == MaxPendingBufferUploads && destroyed_fences == retired_before_bound + 1);
     fence_status = VK_SUCCESS;
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
@@ -274,15 +259,13 @@ int main()
 
     fence_status = VK_NOT_READY;
     for (size_t i = 0; i + 1 < bounded_results.size(); ++i)
-        assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source),
-            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, bounded_results[i], pending, error));
+        assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, bounded_results[i], pending,
+            error));
     assert(pending.size() == MaxPendingBufferUploads);
     wait_result = VK_ERROR_DEVICE_LOST;
     BufferResource failed_wait_result;
-    assert(!upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, failed_wait_result, pending, error));
-    assert(!failed_wait_result.handle() && pending.size() == MaxPendingBufferUploads &&
-        error.find("fence wait failed") != std::string::npos);
+    assert(!upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, failed_wait_result, pending, error));
+    assert(!failed_wait_result.handle() && pending.size() == MaxPendingBufferUploads && error.find("fence wait failed") != std::string::npos);
     wait_result = VK_SUCCESS;
     fence_status = VK_SUCCESS;
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
@@ -290,8 +273,7 @@ int main()
         buffer.destroy();
 
     BufferResource lost_result;
-    assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, lost_result, pending, error));
+    assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, lost_result, pending, error));
     const auto retired_before_loss = destroyed_fences;
     wait_result = VK_ERROR_DEVICE_LOST;
     assert(!wait_for_buffer_uploads(device, pool, dispatch, pending));
@@ -301,15 +283,14 @@ int main()
 
     BufferResource failed_result;
     submit_result = VK_ERROR_DEVICE_LOST;
-    assert(!upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, failed_result, pending, error));
+    assert(!upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, failed_result, pending, error));
     assert(!failed_result.handle() && pending.empty() && !error.empty());
 
     FrameBufferPool frame_buffers;
     assert(frame_buffers.initialize(device, memory, dispatch.buffer));
     BufferResource *idle{}, *active{}, *recovered{};
-    assert(frame_buffers.acquire(8, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, idle, error));
+    assert(frame_buffers
+            .acquire(8, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, idle, error));
     assert(frame_buffers.release(idle));
     constexpr auto host_memory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     assert(frame_buffers.acquire(8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory, false, active, error));
@@ -323,12 +304,10 @@ int main()
     constexpr auto usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     std::array<BufferResource, 3> suballocations;
     for (auto& buffer : suballocations)
-        assert(buffer.initialize(device, 8, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory,
-            dispatch.buffer, error, true));
+        assert(buffer.initialize(device, 8, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, dispatch.buffer, error, true));
     suballocations[1].destroy();
-    assert(suballocations[1].initialize(device, 8, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory,
-        dispatch.buffer, error, true));
-    assert((bound_offsets == xr_vector<VkDeviceSize>{0, 16, 32, 16}));
+    assert(suballocations[1].initialize(device, 8, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, dispatch.buffer, error, true));
+    assert((bound_offsets == xr_vector<VkDeviceSize>{ 0, 16, 32, 16 }));
 
     test_suballocation = false;
     auto unified_memory = memory;
@@ -337,28 +316,27 @@ int main()
     unified_memory.memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
     unified_memory.memoryHeaps[1].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
     unified_memory.memoryTypes[1].propertyFlags |= host_memory;
-    unified_memory.memoryTypes[2] = {VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_PROTECTED_BIT, 1};
+    unified_memory.memoryTypes[2] = { VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_PROTECTED_BIT, 1 };
     submit_result = VK_SUCCESS;
     const auto submissions_before_direct = submissions;
     BufferResource direct;
     staging_bytes.fill(0xff);
-    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source) - 1,
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, direct, pending, error, false, BufferUploadPath::PreferUnifiedMemory));
-    assert(direct.host_visible() && last_allocated_memory_type == 1 && pending.empty() &&
-        submissions == submissions_before_direct);
+    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source) - 1, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, direct, pending, error,
+        false, BufferUploadPath::PreferUnifiedMemory));
+    assert(direct.host_visible() && last_allocated_memory_type == 1 && pending.empty() && submissions == submissions_before_direct);
     assert(std::memcmp(staging_bytes.data(), source, sizeof(source) - 1) == 0 && staging_bytes[7] == 0);
 
     BufferResource fallback;
     fail_next_allocation = true;
-    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, fallback, pending, error, false, BufferUploadPath::PreferUnifiedMemory));
+    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, fallback, pending, error,
+        false, BufferUploadPath::PreferUnifiedMemory));
     assert(!fallback.host_visible() && pending.size() == 1 && submissions == submissions_before_direct + 1);
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
 
     unified_memory.memoryTypes[2].propertyFlags = host_memory;
     BufferResource separate_heap;
-    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, separate_heap, pending, error, false, BufferUploadPath::PreferUnifiedMemory));
+    assert(upload_buffer(device, queue, pool, unified_memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, separate_heap, pending,
+        error, false, BufferUploadPath::PreferUnifiedMemory));
     assert(!separate_heap.host_visible() && pending.size() == 1 && submissions == submissions_before_direct + 2);
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
 
@@ -368,12 +346,12 @@ int main()
     cached_memory.memoryTypeCount = 3;
     cached_memory.memoryTypes[2].propertyFlags = host_memory | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
     BufferResource mapped;
-    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory,
-        cached_memory, preferred_dispatch, error) && last_allocated_memory_type == 0);
+    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory, cached_memory, preferred_dispatch, error) &&
+        last_allocated_memory_type == 0);
     staging_memory_types = 5u;
-    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory,
-        cached_memory, preferred_dispatch, error) && last_allocated_memory_type == 2);
+    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory, cached_memory, preferred_dispatch, error) &&
+        last_allocated_memory_type == 2);
     fail_next_allocation = true;
-    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory,
-        cached_memory, preferred_dispatch, error) && last_allocated_memory_type == 0);
+    assert(mapped.initialize(device, 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_memory, cached_memory, preferred_dispatch, error) &&
+        last_allocated_memory_type == 0);
 }

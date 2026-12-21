@@ -3,11 +3,11 @@
 #include <cmath>
 #include <glm/glm.hpp>
 
-using std::abs;
 using glm::clamp;
 using glm::dot;
 using glm::max;
 using glm::vec3;
+using std::abs;
 
 // Compile and exercise the same bright-pass function included by postprocess.frag.
 #include "src/Layers/xrRenderVK/smoke/bloom.glsl"

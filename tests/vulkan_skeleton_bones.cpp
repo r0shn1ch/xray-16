@@ -11,14 +11,17 @@ namespace
 {
 void writeU32(xr_vector<uint8_t>& out, uint32_t value)
 {
-    for (unsigned i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(value >> (i * 8)));
+    for (unsigned i = 0; i < 4; ++i)
+        out.push_back(static_cast<uint8_t>(value >> (i * 8)));
 }
 
 void bone(xr_vector<uint8_t>& out, const char* name, const char* parent)
 {
-    for (const char* p = name; *p; ++p) out.push_back(*p);
+    for (const char* p = name; *p; ++p)
+        out.push_back(*p);
     out.push_back(0);
-    for (const char* p = parent; *p; ++p) out.push_back(*p);
+    for (const char* p = parent; *p; ++p)
+        out.push_back(*p);
     out.push_back(0);
     out.insert(out.end(), 60, 0);
 }
@@ -29,7 +32,8 @@ xr_vector<uint8_t> skeleton(const char* parent = "ROOT", bool with_ik = false)
     writeU32(names, 2);
     bone(names, "Root", "");
     bone(names, "Child", parent);
-    writeU32(result, 13); writeU32(result, static_cast<uint32_t>(names.size()));
+    writeU32(result, 13);
+    writeU32(result, static_cast<uint32_t>(names.size()));
     result.insert(result.end(), names.begin(), names.end());
     if (with_ik)
     {
@@ -40,7 +44,8 @@ xr_vector<uint8_t> skeleton(const char* parent = "ROOT", bool with_ik = false)
             ik.push_back(0); // material name
             ik.insert(ik.end(), 0x70 + 0x4c + 0x28, 0);
         }
-        writeU32(result, 16); writeU32(result, static_cast<uint32_t>(ik.size()));
+        writeU32(result, 16);
+        writeU32(result, static_cast<uint32_t>(ik.size()));
         result.insert(result.end(), ik.begin(), ik.end());
     }
     return result;
@@ -48,9 +53,9 @@ xr_vector<uint8_t> skeleton(const char* parent = "ROOT", bool with_ik = false)
 
 bool parse(const xr_vector<uint8_t>& bytes, SkeletonBones& out, std::string& error)
 {
-    return parse_skeleton_bones({bytes.data(), bytes.size()}, out, error);
+    return parse_skeleton_bones({ bytes.data(), bytes.size() }, out, error);
 }
-}
+} // namespace
 
 int main()
 {

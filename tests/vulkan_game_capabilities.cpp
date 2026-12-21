@@ -26,9 +26,7 @@ bool bindless_features = true;
 
 void VKAPI_PTR ray_features(VkPhysicalDevice, VkPhysicalDeviceFeatures2* features)
 {
-    if (features->pNext &&
-        static_cast<VkBaseOutStructure*>(features->pNext)->sType ==
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES)
+    if (features->pNext && static_cast<VkBaseOutStructure*>(features->pNext)->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES)
     {
         auto* indexing = static_cast<VkPhysicalDeviceDescriptorIndexingFeatures*>(features->pNext);
         indexing->shaderSampledImageArrayNonUniformIndexing = bindless_features;
@@ -60,8 +58,8 @@ VkExtensionProperties extension(const char* name)
 
 bool reject_profiling{}, enabled_profiling{};
 unsigned profiling_attempts{};
-VkResult VKAPI_PTR create_device(VkPhysicalDevice, const VkDeviceCreateInfo* info,
-    const VkAllocationCallbacks*, VkDevice* output)
+
+VkResult VKAPI_PTR create_device(VkPhysicalDevice, const VkDeviceCreateInfo* info, const VkAllocationCallbacks*, VkDevice* output)
 {
     enabled_profiling = false;
     enabled_extensions.clear();
@@ -82,10 +80,10 @@ VkResult VKAPI_PTR create_device(VkPhysicalDevice, const VkDeviceCreateInfo* inf
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR)
             {
                 ++profiling_attempts;
-                enabled_profiling = reinterpret_cast<const VkPhysicalDevicePerformanceQueryFeaturesKHR*>(next)
-                    ->performanceCounterQueryPools;
+                enabled_profiling = reinterpret_cast<const VkPhysicalDevicePerformanceQueryFeaturesKHR*>(next)->performanceCounterQueryPools;
                 assert(enabled_profiling && enabled_extensions.back() == VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
-                if (reject_profiling) return VK_ERROR_FEATURE_NOT_PRESENT;
+                if (reject_profiling)
+                    return VK_ERROR_FEATURE_NOT_PRESENT;
             }
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
             {
@@ -94,40 +92,43 @@ VkResult VKAPI_PTR create_device(VkPhysicalDevice, const VkDeviceCreateInfo* inf
                 enabled_timeline = core->timelineSemaphore;
                 enabled_rt_address = core->bufferDeviceAddress;
                 enabled_bindless = core->shaderSampledImageArrayNonUniformIndexing &&
-                    core->runtimeDescriptorArray && core->descriptorBindingPartiallyBound &&
+                    core->runtimeDescriptorArray &&
+                    core->descriptorBindingPartiallyBound &&
                     core->descriptorBindingSampledImageUpdateAfterBind;
             }
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES)
-                enabled_rt_address = reinterpret_cast<const VkPhysicalDeviceBufferDeviceAddressFeatures*>(next)
-                    ->bufferDeviceAddress;
+                enabled_rt_address = reinterpret_cast<const VkPhysicalDeviceBufferDeviceAddressFeatures*>(next)->bufferDeviceAddress;
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR)
-                enabled_rt_acceleration = reinterpret_cast<const VkPhysicalDeviceAccelerationStructureFeaturesKHR*>(next)
-                    ->accelerationStructure;
+                enabled_rt_acceleration = reinterpret_cast<const VkPhysicalDeviceAccelerationStructureFeaturesKHR*>(next)->accelerationStructure;
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR)
                 enabled_rt_query = reinterpret_cast<const VkPhysicalDeviceRayQueryFeaturesKHR*>(next)->rayQuery;
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR)
-                enabled_rt_pipeline = reinterpret_cast<const VkPhysicalDeviceRayTracingPipelineFeaturesKHR*>(next)
-                    ->rayTracingPipeline;
+                enabled_rt_pipeline = reinterpret_cast<const VkPhysicalDeviceRayTracingPipelineFeaturesKHR*>(next)->rayTracingPipeline;
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES)
             {
                 const auto* indexing = reinterpret_cast<const VkPhysicalDeviceDescriptorIndexingFeatures*>(next);
                 enabled_bindless = indexing->shaderSampledImageArrayNonUniformIndexing &&
-                    indexing->runtimeDescriptorArray && indexing->descriptorBindingPartiallyBound &&
+                    indexing->runtimeDescriptorArray &&
+                    indexing->descriptorBindingPartiallyBound &&
                     indexing->descriptorBindingSampledImageUpdateAfterBind;
             }
             next = next->pNext;
         }
     }
-    else enabled_features = *info->pEnabledFeatures;
+    else
+        enabled_features = *info->pEnabledFeatures;
     *output = reinterpret_cast<VkDevice>(uintptr_t(11));
     return VK_SUCCESS;
 }
+
 void VKAPI_PTR get_queue(VkDevice, uint32_t, uint32_t, VkQueue* output)
-{ *output = reinterpret_cast<VkQueue>(uintptr_t(12)); }
+{
+    *output = reinterpret_cast<VkQueue>(uintptr_t(12));
+}
+
 PFN_vkVoidFunction VKAPI_PTR device_proc(VkDevice, const char* name)
 {
-    if (std::strcmp(name, "vkCmdDrawIndexedIndirectCount") == 0 ||
-        std::strcmp(name, "vkCmdDrawIndexedIndirectCountKHR") == 0)
+    if (std::strcmp(name, "vkCmdDrawIndexedIndirectCount") == 0 || std::strcmp(name, "vkCmdDrawIndexedIndirectCountKHR") == 0)
     {
         count_entry = name;
         return expose_count ? reinterpret_cast<PFN_vkVoidFunction>(get_queue) : nullptr;
@@ -138,12 +139,12 @@ PFN_vkVoidFunction VKAPI_PTR device_proc(VkDevice, const char* name)
 }
 
 VkFormatFeatureFlags mask_features{};
-VkResult VKAPI_PTR mask_image(VkPhysicalDevice, VkFormat format, VkImageType type, VkImageTiling tiling,
-    VkImageUsageFlags usage, VkImageCreateFlags flags, VkImageFormatProperties* properties)
+
+VkResult VKAPI_PTR mask_image(VkPhysicalDevice, VkFormat format, VkImageType type, VkImageTiling tiling, VkImageUsageFlags usage, VkImageCreateFlags flags,
+    VkImageFormatProperties* properties)
 {
-    assert(format == VK_FORMAT_R8_UNORM && type == VK_IMAGE_TYPE_2D && tiling == VK_IMAGE_TILING_OPTIMAL &&
-        usage == FsrMaskUsage && flags == 0);
-    properties->maxExtent = {1280, 720, 1};
+    assert(format == VK_FORMAT_R8_UNORM && type == VK_IMAGE_TYPE_2D && tiling == VK_IMAGE_TILING_OPTIMAL && usage == FsrMaskUsage && flags == 0);
+    properties->maxExtent = { 1280, 720, 1 };
     properties->maxResourceSize = 1280 * 720;
     properties->sampleCounts = VK_SAMPLE_COUNT_1_BIT;
     return VK_SUCCESS;
@@ -155,13 +156,11 @@ void VKAPI_PTR formats(VkPhysicalDevice, VkFormat format, VkFormatProperties* ou
     if (format == VK_FORMAT_R8_UNORM)
         output->optimalTilingFeatures = mask_features;
     if (format == VK_FORMAT_R8G8B8A8_UNORM)
-        output->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-            (color_attachment ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0);
+        output->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | (color_attachment ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0);
     if (format == VK_FORMAT_D32_SFLOAT || format == VK_FORMAT_D16_UNORM)
-        output->optimalTilingFeatures = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
-            (sampled_depth ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT : 0);
+        output->optimalTilingFeatures = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | (sampled_depth ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT : 0);
 }
-}
+} // namespace
 
 static void VKAPI_PTR query_heaps(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties2* properties)
 {
@@ -181,13 +180,12 @@ int main()
 {
     {
         const auto device = reinterpret_cast<VkPhysicalDevice>(uintptr_t(1));
-        mask_features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
-            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-        assert(!supports_fsr_masks(device, {1280, 720}, formats, mask_image));
+        mask_features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        assert(!supports_fsr_masks(device, { 1280, 720 }, formats, mask_image));
         mask_features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
-        assert(supports_fsr_masks(device, {1280, 720}, formats, mask_image));
-        assert(!supports_fsr_masks(device, {1281, 720}, formats, mask_image));
-        assert(!supports_fsr_masks(device, {1280, 720}, formats, nullptr));
+        assert(supports_fsr_masks(device, { 1280, 720 }, formats, mask_image));
+        assert(!supports_fsr_masks(device, { 1281, 720 }, formats, mask_image));
+        assert(!supports_fsr_masks(device, { 1280, 720 }, formats, nullptr));
     }
     {
         VkPhysicalDeviceLimits l{};
@@ -248,15 +246,13 @@ int main()
     std::string error;
     assert(supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.empty());
     properties.limits.maxPerStageDescriptorSampledImages = 15;
-    assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) &&
-        error.find("16 fragment sampled images") != std::string::npos);
+    assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.find("16 fragment sampled images") != std::string::npos);
     properties.limits.maxPerStageDescriptorSampledImages = 20;
     properties.limits.maxPerStageDescriptorSamplers = 15;
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error));
     properties.limits.maxPerStageDescriptorSamplers = 20;
     properties.limits.maxColorAttachments = 2;
-    assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) &&
-        error.find("three color attachments") != std::string::npos);
+    assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.find("three color attachments") != std::string::npos);
     properties.limits.maxColorAttachments = 3;
     sampled_depth = false;
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && !error.empty());
@@ -276,7 +272,8 @@ int main()
         PhysicalDevice gpu{};
         gpu.handle = fake_gpu;
         gpu.memory.memoryHeapCount = 4;
-        for (unsigned i = 0; i < 4; ++i) gpu.memory.memoryHeaps[i].size = 1024;
+        for (unsigned i = 0; i < 4; ++i)
+            gpu.memory.memoryHeaps[i].size = 1024;
         assert(!gpu.memory_budget()[0].known());
         gpu.query_budget = query_heaps;
         const auto heaps = gpu.memory_budget();
@@ -285,47 +282,38 @@ int main()
         gpu.memory.memoryHeapCount = 3;
         assert(!gpu.memory_budget()[0].known());
     }
-    xr_vector<VkExtensionProperties> rt_extensions{
-        extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME),
-        extension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME),
-        extension(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME),
-        extension(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME),
-        extension(VK_KHR_SPIRV_1_4_EXTENSION_NAME),
-        extension(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME),
-        extension(VK_KHR_RAY_QUERY_EXTENSION_NAME),
-        extension(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME)};
+    xr_vector<VkExtensionProperties> rt_extensions{ extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME),
+        extension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME), extension(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME),
+        extension(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME), extension(VK_KHR_SPIRV_1_4_EXTENSION_NAME), extension(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME),
+        extension(VK_KHR_RAY_QUERY_EXTENSION_NAME), extension(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) };
     auto rt = probe_ray_tracing_availability(fake_gpu, rt_extensions, VK_API_VERSION_1_1, ray_features);
     assert(rt.acceleration_structure && rt.ray_query && rt.ray_tracing_pipeline);
-    assert(probe_bindless_texture_availability(fake_gpu, rt_extensions,
-        VK_API_VERSION_1_1, ray_features));
+    assert(probe_bindless_texture_availability(fake_gpu, rt_extensions, VK_API_VERSION_1_1, ray_features));
     bindless_features = false;
-    assert(!probe_bindless_texture_availability(fake_gpu, rt_extensions,
-        VK_API_VERSION_1_1, ray_features));
+    assert(!probe_bindless_texture_availability(fake_gpu, rt_extensions, VK_API_VERSION_1_1, ray_features));
     bindless_features = true;
-    assert(!probe_bindless_texture_availability(fake_gpu,
-        xr_vector<VkExtensionProperties>{}, VK_API_VERSION_1_1, ray_features));
-    assert(probe_bindless_texture_availability(fake_gpu,
-        xr_vector<VkExtensionProperties>{}, VK_API_VERSION_1_2, ray_features));
+    assert(!probe_bindless_texture_availability(fake_gpu, xr_vector<VkExtensionProperties>{}, VK_API_VERSION_1_1, ray_features));
+    assert(probe_bindless_texture_availability(fake_gpu, xr_vector<VkExtensionProperties>{}, VK_API_VERSION_1_2, ray_features));
     rt = probe_ray_tracing_availability(fake_gpu, rt_extensions, VK_API_VERSION_1_0, ray_features);
     assert(!rt.acceleration_structure && !rt.ray_query && !rt.ray_tracing_pipeline);
     const auto without = [&](const char* name)
     {
         auto copy = rt_extensions;
-        copy.erase(std::remove_if(copy.begin(), copy.end(), [name](const VkExtensionProperties& value)
-            { return std::strcmp(value.extensionName, name) == 0; }), copy.end());
+        copy.erase(std::remove_if(copy.begin(), copy.end(),
+                       [name](const VkExtensionProperties& value)
+                       {
+                           return std::strcmp(value.extensionName, name) == 0;
+                       }),
+            copy.end());
         return copy;
     };
-    rt = probe_ray_tracing_availability(fake_gpu,
-        without(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME), VK_API_VERSION_1_1, ray_features);
+    rt = probe_ray_tracing_availability(fake_gpu, without(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME), VK_API_VERSION_1_1, ray_features);
     assert(rt.acceleration_structure && rt.ray_query && !rt.ray_tracing_pipeline);
-    rt = probe_ray_tracing_availability(fake_gpu,
-        without(VK_KHR_SPIRV_1_4_EXTENSION_NAME), VK_API_VERSION_1_1, ray_features);
+    rt = probe_ray_tracing_availability(fake_gpu, without(VK_KHR_SPIRV_1_4_EXTENSION_NAME), VK_API_VERSION_1_1, ray_features);
     assert(rt.acceleration_structure && !rt.ray_query && !rt.ray_tracing_pipeline);
-    rt = probe_ray_tracing_availability(fake_gpu,
-        without(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME), VK_API_VERSION_1_1, ray_features);
+    rt = probe_ray_tracing_availability(fake_gpu, without(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME), VK_API_VERSION_1_1, ray_features);
     assert(!rt.acceleration_structure && !rt.ray_query && !rt.ray_tracing_pipeline);
-    rt = probe_ray_tracing_availability(fake_gpu,
-        without(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME), VK_API_VERSION_1_2, ray_features);
+    rt = probe_ray_tracing_availability(fake_gpu, without(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME), VK_API_VERSION_1_2, ray_features);
     assert(rt.acceleration_structure && rt.ray_query && rt.ray_tracing_pipeline);
     rt_address = false;
     rt = probe_ray_tracing_availability(fake_gpu, rt_extensions, VK_API_VERSION_1_1, ray_features);
@@ -393,47 +381,42 @@ int main()
     selected.features.shaderStorageImageExtendedFormats = VK_TRUE;
     VkDevice device{};
     VkQueue queue{};
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error));
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error));
     assert(device && queue && enabled_features.independentBlend && enabled_features.textureCompressionBC);
-    assert(enabled_features.geometryShader && enabled_features.tessellationShader &&
-        enabled_features.shaderStorageImageExtendedFormats);
+    assert(enabled_features.geometryShader && enabled_features.tessellationShader && enabled_features.shaderStorageImageExtendedFormats);
     EnabledDeviceInfo store;
     selected.properties.apiVersion = VK_API_VERSION_1_1;
-    selected.gbuffer_counters = {{7, 9}, 36};
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        false, VK_API_VERSION_1_1, false, &store));
+    selected.gbuffer_counters = {
+        { 7, 9 },
+        36
+    };
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, false, VK_API_VERSION_1_1, false, &store));
     assert(store.performance_queries && enabled_profiling && profiling_attempts == 1);
     reject_profiling = true;
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        false, VK_API_VERSION_1_1, false, &store));
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, false, VK_API_VERSION_1_1, false, &store));
     assert(!store.performance_queries && !enabled_profiling && profiling_attempts == 2);
     assert(enabled_features.independentBlend && enabled_features.textureCompressionBC);
-    assert(std::find(enabled_extensions.begin(), enabled_extensions.end(),
-        VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME) == enabled_extensions.end());
+    assert(std::find(enabled_extensions.begin(), enabled_extensions.end(), VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME) == enabled_extensions.end());
     selected.gbuffer_counters = {};
     reject_profiling = false;
     selected.features.textureCompressionBC = VK_FALSE;
     selected.features.independentBlend = VK_FALSE;
-    for (const char* name : {VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME})
+    for (const char* name : { VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME })
     {
         selected.store_none_extension = name;
-        assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-            false, VK_API_VERSION_1_1, false, &store));
+        assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, false, VK_API_VERSION_1_1, false, &store));
         assert(store.store_none && !enabled_features.textureCompressionBC && !enabled_features.independentBlend);
         assert(std::find(enabled_extensions.begin(), enabled_extensions.end(), name) != enabled_extensions.end());
     }
     selected.store_none_extension = nullptr;
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        false, VK_API_VERSION_1_1, false, &store) && !store.store_none);
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, false, VK_API_VERSION_1_1, false, &store) && !store.store_none);
     selected.properties.apiVersion = VK_API_VERSION_1_3;
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        false, VK_API_VERSION_1_3, false, &store) && store.store_none);
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, false, VK_API_VERSION_1_3, false, &store) && store.store_none);
     selected.features.geometryShader = VK_FALSE;
     selected.features.tessellationShader = VK_FALSE;
     selected.features.shaderStorageImageExtendedFormats = VK_FALSE;
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error));
-    assert(!enabled_features.geometryShader && !enabled_features.tessellationShader &&
-        !enabled_features.shaderStorageImageExtendedFormats);
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error));
+    assert(!enabled_features.geometryShader && !enabled_features.tessellationShader && !enabled_features.shaderStorageImageExtendedFormats);
     selected.properties.apiVersion = VK_API_VERSION_1_2;
     {
         auto indirect = selected;
@@ -442,26 +425,22 @@ int main()
         indirect.properties.limits.maxDrawIndirectCount = 64;
         indirect.timeline_semaphore = true;
         indirect.bindless_textures = true;
-        indirect.ray_tracing = {true, true, true};
+        indirect.ray_tracing = { true, true, true };
         EnabledDeviceInfo enabled;
-        assert(create_logical_device(indirect, {create_device, device_proc}, device, queue, error,
-            true, VK_API_VERSION_1_2, true, &enabled));
-        assert(enabled_count && enabled_timeline && enabled_rt_address && enabled_rt_query &&
-            enabled_rt_acceleration && enabled_rt_pipeline && enabled_bindless);
+        assert(create_logical_device(indirect, { create_device, device_proc }, device, queue, error, true, VK_API_VERSION_1_2, true, &enabled));
+        assert(enabled_count && enabled_timeline && enabled_rt_address && enabled_rt_query && enabled_rt_acceleration && enabled_rt_pipeline && enabled_bindless);
         assert(!enabled.draw_indexed_indirect_count && count_entry == "vkCmdDrawIndexedIndirectCount");
         expose_count = true;
-        const auto available = [&](uint32_t api) {
-            assert(create_logical_device(indirect, {create_device, device_proc}, device, queue, error,
-                false, api, false, &enabled));
+        const auto available = [&](uint32_t api)
+        {
+            assert(create_logical_device(indirect, { create_device, device_proc }, device, queue, error, false, api, false, &enabled));
             return enabled.draw_indexed_indirect_count != nullptr;
         };
         assert(available(VK_API_VERSION_1_2) && enabled_count);
         assert(!available(VK_API_VERSION_1_1) && count_entry.empty());
         indirect.draw_indirect_count_extension = true;
-        assert(available(VK_API_VERSION_1_1) && !enabled_count &&
-            count_entry == "vkCmdDrawIndexedIndirectCountKHR");
-        assert(std::find(enabled_extensions.begin(), enabled_extensions.end(),
-            VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME) != enabled_extensions.end());
+        assert(available(VK_API_VERSION_1_1) && !enabled_count && count_entry == "vkCmdDrawIndexedIndirectCountKHR");
+        assert(std::find(enabled_extensions.begin(), enabled_extensions.end(), VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME) != enabled_extensions.end());
         indirect.properties.limits.maxDrawIndirectCount = 1;
         assert(!available(VK_API_VERSION_1_2) && count_entry.empty());
         indirect.properties.limits.maxDrawIndirectCount = 64;
@@ -469,34 +448,26 @@ int main()
         assert(!available(VK_API_VERSION_1_2) && !enabled_count);
         expose_count = false;
     }
-    selected.ray_tracing = {true, true, true};
+    selected.ray_tracing = { true, true, true };
     selected.bindless_textures = true;
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        true, VK_API_VERSION_1_2, true));
-    assert(enabled_rt_address && enabled_rt_acceleration && enabled_rt_query &&
-        enabled_rt_pipeline && enabled_bindless);
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, true, VK_API_VERSION_1_2, true));
+    assert(enabled_rt_address && enabled_rt_acceleration && enabled_rt_query && enabled_rt_pipeline && enabled_bindless);
     assert(enabled_extensions.size() == 5);
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        false, VK_API_VERSION_1_2, true));
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, false, VK_API_VERSION_1_2, true));
     assert(!enabled_rt_address && enabled_bindless && enabled_extensions.size() == 1);
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        false, VK_API_VERSION_1_1, true));
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, false, VK_API_VERSION_1_1, true));
     assert(enabled_bindless && enabled_extensions.size() == 2);
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        true, VK_API_VERSION_1_2));
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, true, VK_API_VERSION_1_2));
     assert(enabled_rt_address && enabled_rt_acceleration && enabled_rt_query && enabled_rt_pipeline);
     assert(enabled_extensions.size() == 5);
     selected.ray_tracing.ray_tracing_pipeline = false;
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        true, VK_API_VERSION_1_2));
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, true, VK_API_VERSION_1_2));
     assert(enabled_rt_address && enabled_rt_acceleration && enabled_rt_query && !enabled_rt_pipeline);
     assert(enabled_extensions.size() == 4);
-    assert(!create_logical_device(selected, {create_device, device_proc}, device, queue, error, true));
+    assert(!create_logical_device(selected, { create_device, device_proc }, device, queue, error, true));
     selected.ray_tracing.vulkan11_dependencies = true;
-    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        true, VK_API_VERSION_1_1));
+    assert(create_logical_device(selected, { create_device, device_proc }, device, queue, error, true, VK_API_VERSION_1_1));
     assert(enabled_extensions.size() == 8);
     selected.ray_tracing.ray_query = false;
-    assert(!create_logical_device(selected, {create_device, device_proc}, device, queue, error,
-        true, VK_API_VERSION_1_2));
+    assert(!create_logical_device(selected, { create_device, device_proc }, device, queue, error, true, VK_API_VERSION_1_2));
 }

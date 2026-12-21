@@ -13,7 +13,7 @@
 #include "xrEngine/xr_ioc_cmd.h"
 
 #ifdef NDEBUG
-#undef NDEBUG // Keep ABI-compatible Release headers, then enable test assertions.
+#    undef NDEBUG // Keep ABI-compatible Release headers, then enable test assertions.
 #endif
 #include <cassert>
 #include <array>
@@ -91,8 +91,7 @@ static void check_module()
         light.set_volumetric_distance(2.f);
         const auto snapshot = light.snapshot();
         assert(snapshot.indirect && snapshot.volumetric);
-        assert(snapshot.volumetric_quality == .75f && snapshot.volumetric_intensity == 1.5f &&
-            snapshot.volumetric_distance == 2.f);
+        assert(snapshot.volumetric_quality == .75f && snapshot.volumetric_intensity == 1.5f && snapshot.volumetric_distance == 2.f);
         light.set_volumetric_intensity(-1.f);
         assert(light.snapshot().volumetric_intensity == 0.f);
         assert(snapshot.volumetric_intensity == 1.5f); // A queued snapshot owns its values.
@@ -104,11 +103,12 @@ static void check_module()
         assert(!issues.record(source) && !issues.record(source));
         assert(issues.record("file=other.ogf reason=unsupported vertex format"));
         unsigned reports = 0;
-        issues.report_repeats([&](const std::string& context, uint64_t count)
-        {
-            assert(context == source && count == 3);
-            ++reports;
-        });
+        issues.report_repeats(
+            [&](const std::string& context, uint64_t count)
+            {
+                assert(context == source && count == 3);
+                ++reports;
+            });
         assert(reports == 1);
         issues.clear(); // Asset reload starts a new diagnostic generation.
         assert(issues.record(source));
@@ -117,8 +117,8 @@ static void check_module()
         xray::render::vulkan::VulkanEnvironmentRender::Library groups;
         assert(groups.particles_group_begin() == groups.particles_group_end());
         xray::render::vulkan::ParticleCatalog catalog;
-        catalog.groups.push_back({"mod\\arbitrary_one", 0, 1.f, {}});
-        catalog.groups.push_back({"mod\\arbitrary_two", 0, 2.f, {}});
+        catalog.groups.push_back({ "mod\\arbitrary_one", 0, 1.f, {} });
+        catalog.groups.push_back({ "mod\\arbitrary_two", 0, 2.f, {} });
         groups.assign(std::move(catalog));
         auto cursor = groups.particles_group_begin();
         assert(cursor && cursor != groups.particles_group_end());
@@ -138,7 +138,7 @@ static void check_module()
         groups.particles_group_ids(ids);
         assert(ids.size() == 2 && ids[0] == "mod\\arbitrary_one" && ids[1] == "mod\\arbitrary_two");
         xray::render::vulkan::ParticleCatalog replacement;
-        replacement.groups.push_back({"mod\\replacement", 0, 3.f, {}});
+        replacement.groups.push_back({ "mod\\replacement", 0, 3.f, {} });
         groups.assign(std::move(replacement));
         ids.clear();
         groups.particles_group_ids(ids);
@@ -166,7 +166,7 @@ static void check_module()
         if (i == 0)
         {
             CMemoryWriter omitted;
-            for (auto name : {"r2_dof_kernel", "r2_dof_sky"})
+            for (auto name : { "r2_dof_kernel", "r2_dof_sky" })
             {
                 auto* command = console.GetCommand(name);
                 assert(command);
@@ -175,12 +175,12 @@ static void check_module()
             assert(omitted.size() == 0);
             // Exercise the same Save/GetStatus and Execute path as user.ltx,
             // including a token containing whitespace.
-            const char* selected[]{"r2_dof_kernel 0", "r2_dof_sky -3.25", "r_vk_aa TAA", "r_vk_msaa 4x", "r_vk_render_scale 67%",
-                "r_vk_upscaler FSR 3.1", "r_vk_ao_strength 0.35", "r_vk_dof_strength 0.45",
-                "r_vk_sun_shafts_strength 0.55", "r2_volumetric_lights off"};
-            const char* names[]{"r2_dof_kernel", "r2_dof_sky", "r_vk_aa", "r3_msaa", "r_vk_render_scale", "r_vk_upscaler",
-                "r_vk_ao_strength", "r_vk_dof_strength", "r_vk_sun_shafts_strength", "r2_volumetric_lights"};
-            for (const auto* value : selected) console.Execute(value);
+            const char* selected[]{ "r2_dof_kernel 0", "r2_dof_sky -3.25", "r_vk_aa TAA", "r_vk_msaa 4x", "r_vk_render_scale 67%", "r_vk_upscaler FSR 3.1",
+                "r_vk_ao_strength 0.35", "r_vk_dof_strength 0.45", "r_vk_sun_shafts_strength 0.55", "r2_volumetric_lights off" };
+            const char* names[]{ "r2_dof_kernel", "r2_dof_sky", "r_vk_aa", "r3_msaa", "r_vk_render_scale", "r_vk_upscaler", "r_vk_ao_strength",
+                "r_vk_dof_strength", "r_vk_sun_shafts_strength", "r2_volumetric_lights" };
+            for (const auto* value : selected)
+                console.Execute(value);
             CMemoryWriter config;
             for (const auto* name : names)
             {
@@ -188,10 +188,10 @@ static void check_module()
                 assert(command);
                 command->Save(&config);
             }
-            const char* changed[]{"r2_dof_kernel 5", "r2_dof_sky 30", "r_vk_aa off", "r_vk_msaa 1x", "r_vk_render_scale 100%",
-                "r_vk_upscaler Bilinear", "r_vk_ao_strength 0", "r_vk_dof_strength 0",
-                "r_vk_sun_shafts_strength 0", "r2_volumetric_lights on"};
-            for (const auto* value : changed) console.Execute(value);
+            const char* changed[]{ "r2_dof_kernel 5", "r2_dof_sky 30", "r_vk_aa off", "r_vk_msaa 1x", "r_vk_render_scale 100%", "r_vk_upscaler Bilinear",
+                "r_vk_ao_strength 0", "r_vk_dof_strength 0", "r_vk_sun_shafts_strength 0", "r2_volumetric_lights on" };
+            for (const auto* value : changed)
+                console.Execute(value);
             IReader lines(config.pointer(), config.size());
             string1024 line;
             while (!lines.eof())
@@ -252,7 +252,7 @@ static void check_module()
         console.Execute("r_vk_rtgi_available 1");
         assert(console.GetInteger("r_vk_rtgi_available", min_available, max_available) == 0);
         assert(dynamic_cast<xray::render::vulkan::VulkanLevelRender*>(GEnv.Render));
-        assert(dynamic_cast<xray::render::vulkan::VulkanRenderFactory *>(GEnv.RenderFactory));
+        assert(dynamic_cast<xray::render::vulkan::VulkanRenderFactory*>(GEnv.RenderFactory));
         auto* environment = GEnv.RenderFactory->CreateEnvironmentRender();
         auto& groups = environment->particles_systems_library();
         assert(groups.particles_group_begin() == groups.particles_group_end());
@@ -270,13 +270,13 @@ static void check_module()
         imgui->OnDeviceDestroy();
         GEnv.RenderFactory->DestroyImGuiRender(imgui);
         ImGui::DestroyContext(context);
-        assert(dynamic_cast<xray::render::vulkan::VulkanDrawUtils *>(GEnv.DU));
-        assert(dynamic_cast<xray::render::vulkan::VulkanUIRender *>(GEnv.UIRender));
+        assert(dynamic_cast<xray::render::vulkan::VulkanDrawUtils*>(GEnv.DU));
+        assert(dynamic_cast<xray::render::vulkan::VulkanUIRender*>(GEnv.UIRender));
         u32 flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE;
         GEnv.Render->ObtainRequiredWindowFlags(flags);
         assert((flags & SDL_WINDOW_VULKAN) && !(flags & SDL_WINDOW_OPENGL));
 #ifdef DEBUG
-        assert(dynamic_cast<xray::render::vulkan::VulkanDebugRender *>(GEnv.DRender));
+        assert(dynamic_cast<xray::render::vulkan::VulkanDebugRender*>(GEnv.DRender));
 #endif
         module->ClearEnv();
         assert(!GEnv.Render && !GEnv.RenderFactory && !GEnv.DU && !GEnv.UIRender && !GEnv.DRender);

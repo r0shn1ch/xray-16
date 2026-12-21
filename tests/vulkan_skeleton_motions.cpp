@@ -57,7 +57,7 @@ Bytes omf(bool remap = false, bool reverse_tracks = false)
     writeU16(params, remap ? 2 : 1);
     name(params, "idle");
     writeU32(params, 0);
-    writeU16(params, UINT16_MAX); // BI_NONE uses the default partition
+    writeU16(params, UINT16_MAX);    // BI_NONE uses the default partition
     writeU16(params, remap ? 1 : 0); // playback track may differ from lookup index
     for (int i = 0; i < 4; ++i)
         writeF32(params, 1.f);
@@ -72,7 +72,8 @@ Bytes omf(bool remap = false, bool reverse_tracks = false)
         writeU32(params, 0);
         writeU16(params, UINT16_MAX);
         writeU16(params, 0);
-        for (int i = 0; i < 4; ++i) writeF32(params, 1.f);
+        for (int i = 0; i < 4; ++i)
+            writeF32(params, 1.f);
         writeU32(params, 0);
     }
     writeU32(motions, 0);
@@ -136,25 +137,23 @@ int main()
     // Names follow lookup order, while each definition's motion field can
     // select a different numbered track for playback.
     bytes = omf(true);
-    assert(parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" },
-        "actor.ogf", resolve, slots, error));
+    assert(parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
     assert(slots[0].definitions[0].motion == 1 && slots[0].clips[1].name == "move");
     bytes = omf(true, true);
-    assert(parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" },
-        "actor.ogf", resolve, slots, error));
+    assert(parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
     assert(slots[0].clips[0].name == "idle" && slots[0].clips[1].name == "move");
     bytes = omf();
 
     Bytes refs, ogf;
     name(refs, "actor");
     chunk(ogf, 19, refs);
-    const LevelBytes referenced{ogf.data(), ogf.size()};
-    const auto key = motion_reference_key(referenced, {"root", "hand"});
+    const LevelBytes referenced{ ogf.data(), ogf.size() };
+    const auto key = motion_reference_key(referenced, { "root", "hand" });
     assert(!key.empty());
-    assert(key == motion_reference_key(referenced, {"root", "hand"}));
-    assert(key != motion_reference_key(referenced, {"hand", "root"}));
-    assert(key != motion_reference_key(referenced, {"ro", "othand"}));
-    assert(motion_reference_key({bytes.data(), bytes.size()}, {"root", "hand"}).empty());
+    assert(key == motion_reference_key(referenced, { "root", "hand" }));
+    assert(key != motion_reference_key(referenced, { "hand", "root" }));
+    assert(key != motion_reference_key(referenced, { "ro", "othand" }));
+    assert(motion_reference_key({ bytes.data(), bytes.size() }, { "root", "hand" }).empty());
     assert(parse_skeleton_motions({ ogf.data(), ogf.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
     assert(slots[0].source == "actor.omf");
     refs.clear();
@@ -162,7 +161,7 @@ int main()
     writeU32(refs, 1);
     name(refs, "actors\\*.omf");
     chunk(ogf, 24, refs);
-    assert(key != motion_reference_key({ogf.data(), ogf.size()}, {"root", "hand"}));
+    assert(key != motion_reference_key({ ogf.data(), ogf.size() }, { "root", "hand" }));
     assert(parse_skeleton_motions({ ogf.data(), ogf.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
 
     const auto previous = slots;

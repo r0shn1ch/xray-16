@@ -10,13 +10,15 @@ int main()
 {
     auto slots = std::make_shared<xr_vector<MotionSlot>>();
     auto& slot = slots->emplace_back();
-    slot.partition_names = {"all"};
-    slot.partitions = {{0, 1}};
+    slot.partition_names = { "all" };
+    slot.partitions = {
+        { 0, 1 }
+    };
     MotionDefinition def;
     def.name = "idle";
     def.bone_or_part = 0;
     def.motion = 0;
-    def.parameters = {1.f, 1.f, 10.f, 10.f};
+    def.parameters = { 1.f, 1.f, 10.f, 10.f };
     slot.definitions.push_back(def);
     auto& clip = slot.clips.emplace_back();
     clip.name = "idle";
@@ -25,9 +27,9 @@ int main()
     for (auto& bone : clip.bones)
     {
         bone.flags = 3;
-        bone.rotations.push_back({0, 0, 0, 32767});
-        bone.translation_size = {0.01f, 0.f, 0.f};
-        bone.translations8 = {{{0, 0, 0}}, {{100, 0, 0}}};
+        bone.rotations.push_back({ 0, 0, 0, 32767 });
+        bone.translation_size = { 0.01f, 0.f, 0.f };
+        bone.translations8 = { { { 0, 0, 0 } }, { { 100, 0, 0 } } };
     }
     MotionPlayback first(slots), second(slots);
     MotionPlayback::Handle id;
@@ -46,22 +48,31 @@ int main()
     def.name = "hit";
     def.flags = 1;
     def.bone_or_part = 1;
-    def.parameters = {1.f, 1.f, 10.f, 10.f};
+    def.parameters = { 1.f, 1.f, 10.f, 10.f };
     slot.definitions.push_back(def);
     assert(second.find("hit", true, id));
     int finished = 0;
-    assert(second.play(id, true, true, 1.f, [&] { ++finished; }));
+    assert(second.play(id, true, true, 1.f,
+        [&]
+        {
+            ++finished;
+        }));
     second.advance(1.f);
     assert(finished == 1);
     second.advance(1.f);
     assert(finished == 1);
     assert(!sample_motion_key(clip, 3, 0.f, a));
-    slot.partitions = {{0}, {1}};
+    slot.partitions = { { 0 }, { 1 } };
     MotionPlayback overridden(slots);
-    MotionPlayback::Handle cycle{0, 0};
+    MotionPlayback::Handle cycle{ 0, 0 };
     MotionPlayback one_shot(slots);
     int cycle_completed = 0;
-    assert(one_shot.play(cycle, false, false, 1.f, [&] { ++cycle_completed; },
+    assert(one_shot.play(
+        cycle, false, false, 1.f,
+        [&]
+        {
+            ++cycle_completed;
+        },
         -1.f, -1.f, -1.f, true));
     one_shot.advance(0.1f);
     for (int step = 0; step < 20; ++step)
@@ -101,7 +112,7 @@ int main()
     MotionPlayback hits(slots);
     auto hitClip = slot.clips[0];
     hitClip.bones[0].translation_init[0] = 50.f;
-    hitClip.bones[0].rotations = {{{0, 0, 23170, 23170}}, {{0, 0, 32767, 0}}};
+    hitClip.bones[0].rotations = { { { 0, 0, 23170, 23170 } }, { { 0, 0, 32767, 0 } } };
     slot.clips.push_back(hitClip);
     auto directional = slot.definitions[0];
     directional.motion = 1;
@@ -109,8 +120,7 @@ int main()
     int baseTrack, left, right, down;
     auto attach = [&](uint8_t channel, int* cursor)
     {
-        assert(hits.play({0, static_cast<uint16_t>(channel ? 2 : 0)}, false, false,
-            1.f, {}, -1.f, -1.f, -1.f, true, channel, 0, cursor));
+        assert(hits.play({ 0, static_cast<uint16_t>(channel ? 2 : 0) }, false, false, 1.f, {}, -1.f, -1.f, -1.f, true, channel, 0, cursor));
     };
     attach(0, &baseTrack);
     attach(2, &left);

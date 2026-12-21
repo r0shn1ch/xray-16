@@ -1,42 +1,68 @@
 #include "vulkan_mock_device.h"
 #include "xrCommon/xr_vector.h"
 #include <iostream>
-namespace {
-unsigned waits{},waited_fences{};
+
+namespace
+{
+unsigned waits{}, waited_fences{};
 bool reject_cached_staging{};
 VkResult fence_status = VK_NOT_READY;
-VkResult VKAPI_PTR poll_copy(VkDevice, VkFence) { return fence_status; }
+
+VkResult VKAPI_PTR poll_copy(VkDevice, VkFence)
+{
+    return fence_status;
+}
+
 VkResult VKAPI_PTR fail_wait(VkDevice, uint32_t, const VkFence*, VkBool32, uint64_t)
 {
     return VK_ERROR_OUT_OF_HOST_MEMORY;
 }
-VkResult VKAPI_PTR pending_fence(VkDevice,VkFence) { return VK_NOT_READY; }
-VkResult VKAPI_PTR wait_batch(VkDevice,uint32_t count,const VkFence* fences,VkBool32 all,uint64_t) {
-    assert(count && fences && all);++waits;waited_fences+=count;return VK_SUCCESS;
+
+VkResult VKAPI_PTR pending_fence(VkDevice, VkFence)
+{
+    return VK_NOT_READY;
 }
+
+VkResult VKAPI_PTR wait_batch(VkDevice, uint32_t count, const VkFence* fences, VkBool32 all, uint64_t)
+{
+    assert(count && fences && all);
+    ++waits;
+    waited_fences += count;
+    return VK_SUCCESS;
+}
+
 void VKAPI_PTR staging_requirements(VkDevice device, VkBuffer buffer, VkMemoryRequirements* requirements)
 {
     vk_mock::requirements(device, buffer, requirements);
     requirements->memoryTypeBits |= 2;
 }
-VkResult VKAPI_PTR allocate_staging(VkDevice device, const VkMemoryAllocateInfo* info,
-    const VkAllocationCallbacks* callbacks, VkDeviceMemory* memory)
+
+VkResult VKAPI_PTR allocate_staging(VkDevice device, const VkMemoryAllocateInfo* info, const VkAllocationCallbacks* callbacks, VkDeviceMemory* memory)
 {
     if (reject_cached_staging && info->memoryTypeIndex == 1)
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     return vk_mock::allocate(device, info, callbacks, memory);
 }
-}
-int main() {
-    const auto device=vk_mock::handle<VkDevice>(1);
-    const auto queue=vk_mock::handle<VkQueue>(2);
-    const auto pool=vk_mock::handle<VkCommandPool>(3);
-    VkPhysicalDeviceMemoryProperties memory{};memory.memoryTypeCount=1;
-    memory.memoryTypes[0].propertyFlags=VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT|VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    DdsTexture data;data.format=VK_FORMAT_R8G8B8A8_UNORM;data.extent={2,2,1};data.mip_levels=1;
-    data.pixels.resize(16,255);VkBufferImageCopy copy{};
-    copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={2,2,1};data.copies.push_back(copy);
-    for (auto terminal : {VK_SUCCESS, VK_ERROR_DEVICE_LOST})
+} // namespace
+
+int main()
+{
+    const auto device = vk_mock::handle<VkDevice>(1);
+    const auto queue = vk_mock::handle<VkQueue>(2);
+    const auto pool = vk_mock::handle<VkCommandPool>(3);
+    VkPhysicalDeviceMemoryProperties memory{};
+    memory.memoryTypeCount = 1;
+    memory.memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    DdsTexture data;
+    data.format = VK_FORMAT_R8G8B8A8_UNORM;
+    data.extent = { 2, 2, 1 };
+    data.mip_levels = 1;
+    data.pixels.resize(16, 255);
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    copy.imageExtent = { 2, 2, 1 };
+    data.copies.push_back(copy);
+    for (auto terminal : { VK_SUCCESS, VK_ERROR_DEVICE_LOST })
     {
         auto vk = vk_mock::texture_dispatch();
         vk.fence_after_copy = true;
@@ -63,17 +89,27 @@ int main() {
     data.source_width = 8;
     data.source_height = 8;
     data.first_mip = 2;
-    for(bool deferred:{false,true}) {
-        waits=waited_fences=0;auto vk=vk_mock::texture_dispatch();
-        vk.fence_after_copy=true;vk.defer_fence_wait=deferred;vk.get_fence_status=pending_fence;vk.wait_for_fences=wait_batch;
-        xr_vector<PendingTextureUpload> pending;ImageStateTracker states;std::string error;
-        std::array<UploadedTexture,4> textures;
-        for(auto& texture:textures)
-            assert(upload_texture(device,queue,pool,memory,vk,data,texture,pending,states,error));
+    for (bool deferred : { false, true })
+    {
+        waits = waited_fences = 0;
+        auto vk = vk_mock::texture_dispatch();
+        vk.fence_after_copy = true;
+        vk.defer_fence_wait = deferred;
+        vk.get_fence_status = pending_fence;
+        vk.wait_for_fences = wait_batch;
+        xr_vector<PendingTextureUpload> pending;
+        ImageStateTracker states;
+        std::string error;
+        std::array<UploadedTexture, 4> textures;
+        for (auto& texture : textures)
+            assert(upload_texture(device, queue, pool, memory, vk, data, texture, pending, states, error));
         for (const auto& texture : textures)
-            assert(texture.heap == memory.memoryTypes[0].heapIndex && texture.mips.width == 8 && texture.mips.height == 8 &&
-                texture.mips.resident.first == 2 && texture.mips.resident.end == 3);
-        assert(waits==(deferred?0u:4u) && pending.size()==(deferred?4u:0u));
+            assert(texture.heap == memory.memoryTypes[0].heapIndex &&
+                texture.mips.width == 8 &&
+                texture.mips.height == 8 &&
+                texture.mips.resident.first == 2 &&
+                texture.mips.resident.end == 3);
+        assert(waits == (deferred ? 0u : 4u) && pending.size() == (deferred ? 4u : 0u));
         if (deferred)
         {
             for (size_t i = 0; i < pending.size(); ++i)
@@ -90,23 +126,22 @@ int main() {
             pending[0].request(TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
             pending[1].request(TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, true);
             assert(!pending[0].prefetch && !pending[1].prefetch && pending[2].prefetch);
-            assert(pending[0].first_read == (VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
-            assert(pending[0].consumers == (uint32_t(TextureConsumer::Material) |
-                uint32_t(TextureConsumer::Bindless) | uint32_t(TextureConsumer::Compute)));
+            assert(pending[0].first_read == (VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
+            assert(pending[0].consumers == (uint32_t(TextureConsumer::Material) | uint32_t(TextureConsumer::Bindless) | uint32_t(TextureConsumer::Compute)));
             assert(pending[1].consumers == uint32_t(TextureConsumer::UI));
         }
         assert(!texture_ready_for_publication({}, pending));
         assert(texture_ready_for_publication(textures[0], pending) == !deferred);
-        assert(wait_for_uploads(device,pool,vk,pending));
+        assert(wait_for_uploads(device, pool, vk, pending));
         assert(texture_ready_for_publication(textures[0], pending));
         assert(texture_ready_for_publication(textures[1], pending, textures[0].generation));
         assert(!texture_ready_for_publication(textures[1], pending, textures[1].generation));
         assert(!texture_ready_for_publication(textures[0], pending, textures[1].generation));
-        assert(waits==(deferred?1u:4u) && waited_fences==4 && pending.empty());
-        for(auto& texture:textures) destroy_texture(device,vk,texture);
+        assert(waits == (deferred ? 1u : 4u) && waited_fences == 4 && pending.empty());
+        for (auto& texture : textures)
+            destroy_texture(device, vk, texture);
     }
-    for (bool workaround : {false, true})
+    for (bool workaround : { false, true })
     {
         waits = waited_fences = 0;
         auto vk = vk_mock::texture_dispatch();
@@ -139,7 +174,7 @@ int main() {
         for (auto& texture : textures)
             destroy_texture(device, vk, texture);
     }
-    for (bool workaround : {false, true})
+    for (bool workaround : { false, true })
     {
         auto vk = vk_mock::texture_dispatch();
         vk.fence_after_copy = workaround;
@@ -156,7 +191,7 @@ int main() {
         collect_completed_uploads(device, pool, vk, pending);
         const auto old_view = live.view;
         auto finer = data;
-        finer.extent = {4,4,1};
+        finer.extent = { 4, 4, 1 };
         finer.first_mip = 1;
         finer.mip_levels = 2;
         finer.pixels.resize(80);
@@ -179,13 +214,12 @@ int main() {
         destroy_texture(device, vk, replacement);
         destroy_texture(device, vk, live);
     }
-    for (bool reject_cached : {false, true})
+    for (bool reject_cached : { false, true })
     {
         reject_cached_staging = reject_cached;
         auto staging_memory = memory;
         staging_memory.memoryTypeCount = 2;
-        staging_memory.memoryTypes[1].propertyFlags =
-            memory.memoryTypes[0].propertyFlags | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+        staging_memory.memoryTypes[1].propertyFlags = memory.memoryTypes[0].propertyFlags | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
         TextureStagingCache cache;
         auto vk = vk_mock::texture_dispatch();
         vk.fence_after_copy = true;
@@ -219,5 +253,5 @@ int main() {
         destroy_texture_staging_cache(device, vk, cache);
     }
     assert(vk_mock::allocations.empty() && vk_mock::buffers.empty() && vk_mock::images.empty());
-    std::cout<<"Adreno workaround retained: four uploads wait once before sampling, rather than after each copy\n";
+    std::cout << "Adreno workaround retained: four uploads wait once before sampling, rather than after each copy\n";
 }

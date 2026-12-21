@@ -25,10 +25,12 @@ namespace
 {
 void check(VkResult result)
 {
-    if (result != VK_SUCCESS) throw std::runtime_error("Vulkan motion result " + std::to_string(result));
+    if (result != VK_SUCCESS)
+        throw std::runtime_error("Vulkan motion result " + std::to_string(result));
 }
 
 bool fail_next_bind{};
+
 VkResult VKAPI_CALL bind_frame_image(VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize offset)
 {
     if (fail_next_bind)
@@ -67,8 +69,8 @@ struct Fixture
     VkBuffer pose_buffers[2]{};
     VkDeviceMemory pose_memories[2]{};
     VkBuffer upload{}, readback{}, vertices{}, previous_vertices{}, indices{}, cutout_upload{}, indirect_commands{};
-    VkDeviceMemory upload_memory{}, readback_memory{}, vertex_memory{}, previous_vertex_memory{}, index_memory{},
-        cutout_upload_memory{}, indirect_commands_memory{};
+    VkDeviceMemory upload_memory{}, readback_memory{}, vertex_memory{}, previous_vertex_memory{}, index_memory{}, cutout_upload_memory{},
+        indirect_commands_memory{};
     VkPhysicalDeviceMemoryProperties memory{};
 
     ~Fixture()
@@ -76,53 +78,85 @@ struct Fixture
         if (device)
         {
             vkDeviceWaitIdle(device);
-            if (surface_pool) vkDestroyDescriptorPool(device, surface_pool, nullptr);
-            if (surface_layout) vkDestroyDescriptorSetLayout(device, surface_layout, nullptr);
-            if (surface_uniform) vkDestroyBuffer(device, surface_uniform, nullptr);
-            if (surface_memory) vkFreeMemory(device, surface_memory, nullptr);
-            if (pose_pool) vkDestroyDescriptorPool(device, pose_pool, nullptr);
-            if (pose_layout) vkDestroyDescriptorSetLayout(device, pose_layout, nullptr);
+            if (surface_pool)
+                vkDestroyDescriptorPool(device, surface_pool, nullptr);
+            if (surface_layout)
+                vkDestroyDescriptorSetLayout(device, surface_layout, nullptr);
+            if (surface_uniform)
+                vkDestroyBuffer(device, surface_uniform, nullptr);
+            if (surface_memory)
+                vkFreeMemory(device, surface_memory, nullptr);
+            if (pose_pool)
+                vkDestroyDescriptorPool(device, pose_pool, nullptr);
+            if (pose_layout)
+                vkDestroyDescriptorSetLayout(device, pose_layout, nullptr);
             for (uint32_t i = 0; i < 2; ++i)
             {
-                if (pose_buffers[i]) vkDestroyBuffer(device, pose_buffers[i], nullptr);
-                if (pose_memories[i]) vkFreeMemory(device, pose_memories[i], nullptr);
+                if (pose_buffers[i])
+                    vkDestroyBuffer(device, pose_buffers[i], nullptr);
+                if (pose_memories[i])
+                    vkFreeMemory(device, pose_memories[i], nullptr);
             }
-            if (cutout_pool) vkDestroyDescriptorPool(device, cutout_pool, nullptr);
-            if (cutout_layout) vkDestroyDescriptorSetLayout(device, cutout_layout, nullptr);
-            if (cutout_sampler) vkDestroySampler(device, cutout_sampler, nullptr);
-            if (cutout_view) vkDestroyImageView(device, cutout_view, nullptr);
-            if (cutout_texture) vkDestroyImage(device, cutout_texture, nullptr);
-            if (cutout_memory) vkFreeMemory(device, cutout_memory, nullptr);
-            if (cutout_upload) vkDestroyBuffer(device, cutout_upload, nullptr);
-            if (cutout_upload_memory) vkFreeMemory(device, cutout_upload_memory, nullptr);
-            if (depth_view) vkDestroyImageView(device, depth_view, nullptr);
-            if (depth) vkDestroyImage(device, depth, nullptr);
-            if (depth_memory) vkFreeMemory(device, depth_memory, nullptr);
-            if (upload) vkDestroyBuffer(device, upload, nullptr);
-            if (readback) vkDestroyBuffer(device, readback, nullptr);
-            if (vertices) vkDestroyBuffer(device, vertices, nullptr);
-            if (previous_vertices) vkDestroyBuffer(device, previous_vertices, nullptr);
-            if (indices) vkDestroyBuffer(device, indices, nullptr);
-            if (indirect_commands) vkDestroyBuffer(device, indirect_commands, nullptr);
-            if (upload_memory) vkFreeMemory(device, upload_memory, nullptr);
-            if (readback_memory) vkFreeMemory(device, readback_memory, nullptr);
-            if (vertex_memory) vkFreeMemory(device, vertex_memory, nullptr);
-            if (previous_vertex_memory) vkFreeMemory(device, previous_vertex_memory, nullptr);
-            if (index_memory) vkFreeMemory(device, index_memory, nullptr);
-            if (indirect_commands_memory) vkFreeMemory(device, indirect_commands_memory, nullptr);
-            if (pool) vkDestroyCommandPool(device, pool, nullptr);
+            if (cutout_pool)
+                vkDestroyDescriptorPool(device, cutout_pool, nullptr);
+            if (cutout_layout)
+                vkDestroyDescriptorSetLayout(device, cutout_layout, nullptr);
+            if (cutout_sampler)
+                vkDestroySampler(device, cutout_sampler, nullptr);
+            if (cutout_view)
+                vkDestroyImageView(device, cutout_view, nullptr);
+            if (cutout_texture)
+                vkDestroyImage(device, cutout_texture, nullptr);
+            if (cutout_memory)
+                vkFreeMemory(device, cutout_memory, nullptr);
+            if (cutout_upload)
+                vkDestroyBuffer(device, cutout_upload, nullptr);
+            if (cutout_upload_memory)
+                vkFreeMemory(device, cutout_upload_memory, nullptr);
+            if (depth_view)
+                vkDestroyImageView(device, depth_view, nullptr);
+            if (depth)
+                vkDestroyImage(device, depth, nullptr);
+            if (depth_memory)
+                vkFreeMemory(device, depth_memory, nullptr);
+            if (upload)
+                vkDestroyBuffer(device, upload, nullptr);
+            if (readback)
+                vkDestroyBuffer(device, readback, nullptr);
+            if (vertices)
+                vkDestroyBuffer(device, vertices, nullptr);
+            if (previous_vertices)
+                vkDestroyBuffer(device, previous_vertices, nullptr);
+            if (indices)
+                vkDestroyBuffer(device, indices, nullptr);
+            if (indirect_commands)
+                vkDestroyBuffer(device, indirect_commands, nullptr);
+            if (upload_memory)
+                vkFreeMemory(device, upload_memory, nullptr);
+            if (readback_memory)
+                vkFreeMemory(device, readback_memory, nullptr);
+            if (vertex_memory)
+                vkFreeMemory(device, vertex_memory, nullptr);
+            if (previous_vertex_memory)
+                vkFreeMemory(device, previous_vertex_memory, nullptr);
+            if (index_memory)
+                vkFreeMemory(device, index_memory, nullptr);
+            if (indirect_commands_memory)
+                vkFreeMemory(device, indirect_commands_memory, nullptr);
+            if (pool)
+                vkDestroyCommandPool(device, pool, nullptr);
             vkDestroyDevice(device, nullptr);
         }
-        if (instance) vkDestroyInstance(instance, nullptr);
+        if (instance)
+            vkDestroyInstance(instance, nullptr);
     }
 
     VkDeviceMemory allocate(VkMemoryRequirements requirements, VkMemoryPropertyFlags flags)
     {
         for (uint32_t i = 0; i < memory.memoryTypeCount; ++i)
-            if ((requirements.memoryTypeBits & (1u << i)) &&
-                (memory.memoryTypes[i].propertyFlags & flags) == flags)
+            if ((requirements.memoryTypeBits & (1u << i)) && (memory.memoryTypes[i].propertyFlags & flags) == flags)
             {
-                VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+                VkMemoryAllocateInfo info{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
                 info.allocationSize = requirements.size;
                 info.memoryTypeIndex = i;
                 VkDeviceMemory result{};
@@ -135,20 +169,23 @@ struct Fixture
     VkDescriptorSet make_surface_set()
     {
         const VkDescriptorSetLayoutBinding bindings[]{
-            {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-            {3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
-        VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+            { 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+            { 3,         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr }
+        };
+        VkDescriptorSetLayoutCreateInfo layout{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
         layout.bindingCount = 2;
         layout.pBindings = bindings;
         check(vkCreateDescriptorSetLayout(device, &layout, nullptr, &surface_layout));
-        const VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1},
-            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}};
-        VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        const VkDescriptorPoolSize sizes[]{
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 },
+            {         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 }
+        };
+        VkDescriptorPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
         pool_info.maxSets = 1;
         pool_info.poolSizeCount = 2;
         pool_info.pPoolSizes = sizes;
         check(vkCreateDescriptorPool(device, &pool_info, nullptr, &surface_pool));
-        VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
         alloc.descriptorPool = surface_pool;
         alloc.descriptorSetCount = 1;
         alloc.pSetLayouts = &surface_layout;
@@ -162,59 +199,57 @@ struct Fixture
         check(vkMapMemory(device, surface_memory, 0, sizeof(scene), 0, &data));
         std::memcpy(data, &scene, sizeof(scene));
         vkUnmapMemory(device, surface_memory);
-        const VkDescriptorImageInfo sampled{cutout_sampler, depth_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        const VkDescriptorBufferInfo uniform{surface_uniform, 0, sizeof(scene)};
+        const VkDescriptorImageInfo sampled{ cutout_sampler, depth_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        const VkDescriptorBufferInfo uniform{ surface_uniform, 0, sizeof(scene) };
         const VkWriteDescriptorSet writes[]{
-            {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1,
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sampled, nullptr, nullptr},
-            {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 3, 0, 1,
-                VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &uniform, nullptr}};
+            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sampled,  nullptr, nullptr },
+            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 3, 0, 1,         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,  nullptr, &uniform, nullptr }
+        };
         vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
         return set;
     }
 
     void buffer(VkDeviceSize bytes, VkBufferUsageFlags usage, VkBuffer& result, VkDeviceMemory& allocation)
     {
-        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        VkBufferCreateInfo info{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
         info.size = bytes;
         info.usage = usage;
         check(vkCreateBuffer(device, &info, nullptr, &result));
         VkMemoryRequirements requirements{};
         vkGetBufferMemoryRequirements(device, result, &requirements);
-        allocation = allocate(requirements,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        allocation = allocate(requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         check(vkBindBufferMemory(device, result, allocation, 0));
     }
 };
 
-void image_barrier(VkCommandBuffer command, VkImage image, VkImageAspectFlags aspect,
-    VkImageLayout before_layout, VkImageLayout after_layout, VkAccessFlags before_access,
-    VkAccessFlags after_access, VkPipelineStageFlags before_stage, VkPipelineStageFlags after_stage)
+void image_barrier(VkCommandBuffer command, VkImage image, VkImageAspectFlags aspect, VkImageLayout before_layout, VkImageLayout after_layout,
+    VkAccessFlags before_access, VkAccessFlags after_access, VkPipelineStageFlags before_stage, VkPipelineStageFlags after_stage)
 {
-    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    VkImageMemoryBarrier barrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
     barrier.srcAccessMask = before_access;
     barrier.dstAccessMask = after_access;
     barrier.oldLayout = before_layout;
     barrier.newLayout = after_layout;
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
-    barrier.subresourceRange = {aspect, 0, 1, 0, 1};
+    barrier.subresourceRange = { aspect, 0, 1, 0, 1 };
     vkCmdPipelineBarrier(command, before_stage, after_stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
-}
+} // namespace
 
 int run_test(int argc, char** argv)
 {
     Fixture vk;
     VulkanKernelQueue kernelQueue;
-    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    VkApplicationInfo app{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
     app.apiVersion = kernelQueue.enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
-    VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    VkInstanceCreateInfo instance_info{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
     instance_info.pApplicationInfo = &app;
     check(vkCreateInstance(&instance_info, nullptr, &vk.instance));
     uint32_t count{};
     check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
-    if (!count) return 77;
+    if (!count)
+        return 77;
     xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : -1;
@@ -229,117 +264,131 @@ int run_test(int argc, char** argv)
     const bool detail_offset = mode == "detail_transparent_offset";
     const bool detail_layers = mode == "detail_transparent_layers";
     const uint8_t detail_alpha = mode == "detail_transparent_empty" ? 0 :
-        mode == "detail_transparent_faint" ? 1 : mode == "detail_transparent_partial" ? 64 : 255;
+        mode == "detail_transparent_faint"                          ? 1 :
+        mode == "detail_transparent_partial"                        ? 64 :
+                                                                      255;
     const bool detail_still = mode == "detail_still";
     const bool detail_contact = mode == "detail_contact";
-    const DetailWindParameters detail_current{{.1f, 0.f, .1f, 0.f}, .12f};
+    const DetailWindParameters detail_current{
+        { .1f, 0.f, .1f, 0.f },
+        .12f
+    };
     const DetailWindParameters detail_previous = (mode == "detail_reset" || detail_contact) ? detail_current :
-        DetailWindParameters{{.5f, 0.f, .5f, 0.f}, .25f};
+                                                                                              DetailWindParameters{
+                                                                                                  { .5f, 0.f, .5f, 0.f },
+                                                                                                  .25f
+    };
     const bool offset_velocity = argc > 2 && std::string(argv[2]) == "offset";
     const bool cutout_velocity = argc > 2 &&
-        (std::string(argv[2]) == "cutout" || std::string(argv[2]) == "cutout_solid" ||
-         mode == "detail_cutout" || mode == "detail_cutout_solid" || detail_transparent);
+        (std::string(argv[2]) == "cutout" || std::string(argv[2]) == "cutout_solid" || mode == "detail_cutout" || mode == "detail_cutout_solid" || detail_transparent);
     const bool indirect_velocity = mode == "indirect" || mode == "detail_indirect";
     const bool skinned_cutout = argc > 2 && std::string(argv[2]) == "skinned_cutout";
-    const bool solid_cutout = argc > 2 &&
-        (std::string(argv[2]) == "cutout_solid" || skinned_cutout || mode == "detail_cutout_solid" || detail_transparent);
+    const bool solid_cutout = argc > 2 && (std::string(argv[2]) == "cutout_solid" || skinned_cutout || mode == "detail_cutout_solid" || detail_transparent);
     const bool blended_skinning = argc > 2 && std::string(argv[2]) == "skinned_blend";
-    const bool skinned_velocity = argc > 2 &&
-        (std::string(argv[2]) == "skinned" || blended_skinning || skinned_cutout);
+    const bool skinned_velocity = argc > 2 && (std::string(argv[2]) == "skinned" || blended_skinning || skinned_cutout);
     const bool object_velocity = argc > 2 &&
-        (std::string(argv[2]) == "object" || deform_velocity || wind_velocity || offset_velocity ||
-         cutout_velocity || indirect_velocity || skinned_velocity || detail_velocity || particle_velocity);
-    const bool prefer_reprojected_depth = argc > 2 &&
-        (std::string(argv[2]) == "reprojected" || object_velocity);
+        (std::string(argv[2]) == "object" ||
+            deform_velocity ||
+            wind_velocity ||
+            offset_velocity ||
+            cutout_velocity ||
+            indirect_velocity ||
+            skinned_velocity ||
+            detail_velocity ||
+            particle_velocity);
+    const bool prefer_reprojected_depth = argc > 2 && (std::string(argv[2]) == "reprojected" || object_velocity);
     const bool rgba = fallback || prefer_reprojected_depth;
     uint32_t family = UINT32_MAX;
     VkQueueFlags selected_family_flags{};
     for (size_t index = 0; index < devices.size(); ++index)
     {
-        if (selected >= 0 && size_t(selected) != index) continue;
+        if (selected >= 0 && size_t(selected) != index)
+            continue;
         VkFormatProperties velocity_support{}, depth_support{};
         VkPhysicalDeviceFeatures features{};
         vkGetPhysicalDeviceFeatures(devices[index], &features);
-        if (!fallback && !features.shaderStorageImageExtendedFormats) continue;
-        vkGetPhysicalDeviceFormatProperties(devices[index], rgba
-            ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R16G16_SFLOAT, &velocity_support);
+        if (!fallback && !features.shaderStorageImageExtendedFormats)
+            continue;
+        vkGetPhysicalDeviceFormatProperties(devices[index], rgba ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R16G16_SFLOAT, &velocity_support);
         vkGetPhysicalDeviceFormatProperties(devices[index], VK_FORMAT_D32_SFLOAT, &depth_support);
-        if ((velocity_support.optimalTilingFeatures &
-                (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) !=
+        if ((velocity_support.optimalTilingFeatures & (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) !=
                 (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) ||
-            !(depth_support.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) continue;
+            !(depth_support.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
+            continue;
         if (object_velocity &&
             (!(velocity_support.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) ||
-             !(depth_support.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))) continue;
+                !(depth_support.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)))
+            continue;
         uint32_t families{};
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, nullptr);
         xr_vector<VkQueueFamilyProperties> queues(families);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, queues.data());
         for (uint32_t i = 0; i < families; ++i)
-            if ((queues[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) ==
-                (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))
+            if ((queues[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))
             {
                 vk.physical = devices[index];
                 family = i;
                 selected_family_flags = queues[i].queueFlags;
                 break;
             }
-        if (vk.physical) break;
+        if (vk.physical)
+            break;
     }
-    if (!vk.physical) return 77;
+    if (!vk.physical)
+        return 77;
     VkPhysicalDeviceFeatures physical_features{};
     VkPhysicalDeviceProperties physical_properties{};
     vkGetPhysicalDeviceFeatures(vk.physical, &physical_features);
     vkGetPhysicalDeviceProperties(vk.physical, &physical_properties);
     float priority = 1.f;
-    VkDeviceQueueCreateInfo queue_info{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    VkDeviceQueueCreateInfo queue_info{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
     queue_info.queueFamilyIndex = family;
     queue_info.queueCount = 1;
     queue_info.pQueuePriorities = &priority;
-    VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    VkDeviceCreateInfo device_info{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
     VkPhysicalDeviceFeatures enabled_features{};
     enabled_features.shaderStorageImageExtendedFormats = fallback ? VK_FALSE : VK_TRUE;
     enabled_features.multiDrawIndirect = physical_features.multiDrawIndirect;
     device_info.pEnabledFeatures = &enabled_features;
-    if (!kernelQueue.configure(vk.physical, device_info)) return 77;
+    if (!kernelQueue.configure(vk.physical, device_info))
+        return 77;
     check(vkCreateDevice(vk.physical, &device_info, nullptr, &vk.device));
     vkGetDeviceQueue(vk.device, family, 0, &vk.queue);
     vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
-    VkCommandPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    VkCommandPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
     pool_info.queueFamilyIndex = family;
     pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     check(vkCreateCommandPool(vk.device, &pool_info, nullptr, &vk.pool));
-    VkCommandBufferAllocateInfo command_info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    VkCommandBufferAllocateInfo command_info{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
     command_info.commandPool = vk.pool;
     command_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     command_info.commandBufferCount = 1;
     check(vkAllocateCommandBuffers(vk.device, &command_info, &vk.command));
 
-    VkImageCreateInfo depth_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    VkImageCreateInfo depth_info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     depth_info.imageType = VK_IMAGE_TYPE_2D;
     depth_info.format = VK_FORMAT_D32_SFLOAT;
-    depth_info.extent = {2, 2, 1};
+    depth_info.extent = { 2, 2, 1 };
     depth_info.mipLevels = depth_info.arrayLayers = 1;
     depth_info.samples = VK_SAMPLE_COUNT_1_BIT;
     depth_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    depth_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-        (object_velocity ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : 0);
+    depth_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (object_velocity ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : 0);
     check(vkCreateImage(vk.device, &depth_info, nullptr, &vk.depth));
     VkMemoryRequirements requirements{};
     vkGetImageMemoryRequirements(vk.device, vk.depth, &requirements);
     vk.depth_memory = vk.allocate(requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     check(vkBindImageMemory(vk.device, vk.depth, vk.depth_memory, 0));
-    VkImageViewCreateInfo view_info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    VkImageViewCreateInfo view_info{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
     view_info.image = vk.depth;
     view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
     view_info.format = VK_FORMAT_D32_SFLOAT;
-    view_info.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+    view_info.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
     check(vkCreateImageView(vk.device, &view_info, nullptr, &vk.depth_view));
     vk.buffer(4 * sizeof(float), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, vk.upload, vk.upload_memory);
     vk.buffer(16 * sizeof(uint16_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk.readback, vk.readback_memory);
-    const std::array<float, 4> depth{.5f, .5f, 1.f, .5f};
+    const std::array<float, 4> depth{ .5f, .5f, 1.f, .5f };
     void* mapped{};
     check(vkMapMemory(vk.device, vk.upload_memory, 0, sizeof(depth), 0, &mapped));
     std::memcpy(mapped, depth.data(), sizeof(depth));
@@ -358,46 +407,47 @@ int run_test(int argc, char** argv)
     dispatch.destroy_image_view = vkDestroyImageView;
     dispatch.cmd_pipeline_barrier = vkCmdPipelineBarrier;
     FrameImagePool image_pool;
-    if (!image_pool.initialize(vk.device, vk.memory,
-            {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
-             vkAllocateMemory, vkFreeMemory, bind_frame_image},
-            static_cast<nvrhi::vulkan::IDevice*>(dispatch.compute_device)))
+    if (!image_pool
+            .initialize(vk.device, vk.memory, { vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements, vkAllocateMemory, vkFreeMemory, bind_frame_image },
+                static_cast<nvrhi::vulkan::IDevice*>(dispatch.compute_device)))
         throw std::runtime_error("motion image pool initialization failed");
     MotionVectors motion;
     std::string error;
-    if (!motion.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, {2, 2}, {vk.depth_view}, {vk.depth},
-            vk.memory, dispatch, VK_NULL_HANDLE, !fallback, error, &image_pool,
-            prefer_reprojected_depth))
+    if (!motion.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, { 2, 2 }, { vk.depth_view }, { vk.depth }, vk.memory, dispatch, VK_NULL_HANDLE,
+            !fallback, error, &image_pool, prefer_reprojected_depth))
         throw std::runtime_error(error);
     auto* original_texture = image_pool.nvrhi_texture(motion.image(0));
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (kernelQueue.enabled)
     {
-        const auto verify = [&](VkImage image, VkImageUsageFlags usage) {
+        const auto verify = [&](VkImage image, VkImageUsageFlags usage)
+        {
             auto* texture = image_pool.nvrhi_texture(image);
-            if (!texture || texture->getNativeObject(nvrhi::ObjectTypes::VK_Image).pointer != image ||
+            if (!texture ||
+                texture->getNativeObject(nvrhi::ObjectTypes::VK_Image).pointer != image ||
                 !texture->getNativeObject(nvrhi::ObjectTypes::VK_DeviceMemory).pointer ||
                 !image_pool.allocation_bytes(image))
                 throw std::runtime_error("frame texture ownership mismatch");
-            const auto* info = static_cast<const VkImageCreateInfo*>(
-                texture->getNativeObject(nvrhi::ObjectTypes::VK_ImageCreateInfo).pointer);
+            const auto* info = static_cast<const VkImageCreateInfo*>(texture->getNativeObject(nvrhi::ObjectTypes::VK_ImageCreateInfo).pointer);
             if (!info || info->usage != usage)
                 throw std::runtime_error("frame texture usage mismatch");
             return info;
         };
-        verify(motion.image(0), VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-            VK_IMAGE_USAGE_TRANSFER_SRC_BIT | (motion.color_attachment_ready() ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0));
+        verify(motion.image(0),
+            VK_IMAGE_USAGE_STORAGE_BIT |
+                VK_IMAGE_USAGE_SAMPLED_BIT |
+                VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                (motion.color_attachment_ready() ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0));
         if (argc <= 2)
         {
-            VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
             info.imageType = VK_IMAGE_TYPE_2D;
             info.format = VK_FORMAT_R8G8B8A8_UNORM;
-            info.extent = {8, 8, 1};
+            info.extent = { 8, 8, 1 };
             info.mipLevels = 1;
             info.arrayLayers = 2;
             info.samples = VK_SAMPLE_COUNT_1_BIT;
-            info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-                VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+            info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
             uint32_t count{};
             vkGetPhysicalDeviceQueueFamilyProperties(vk.physical, &count, nullptr);
             auto sharing = frame_image_sharing(0, count > 1 ? 1 : 0);
@@ -405,21 +455,23 @@ int run_test(int argc, char** argv)
             VkImage image{};
             const auto used = image_pool.usage().frame;
             fail_next_bind = true;
-            if (image_pool.acquire(info, image, error) || image || fail_next_bind ||
-                image_pool.usage().frame != used || error.find("bind memory") == std::string::npos)
+            if (image_pool.acquire(info, image, error) || image || fail_next_bind || image_pool.usage().frame != used || error.find("bind memory") == std::string::npos)
                 throw std::runtime_error("failed frame texture binding leaked a pool entry");
-            if (!image_pool.acquire(info, image, error)) throw std::runtime_error(error);
+            if (!image_pool.acquire(info, image, error))
+                throw std::runtime_error(error);
             const auto* created = verify(image, info.usage);
-            if (count > 1) sharing.queue_families[0] = 1;
-            if (created->arrayLayers != 2 || created->sharingMode != info.sharingMode ||
-                (count > 1 && (created->queueFamilyIndexCount != 2 || created->pQueueFamilyIndices[0] != 0 ||
-                    created->pQueueFamilyIndices[1] != 1)))
+            if (count > 1)
+                sharing.queue_families[0] = 1;
+            if (created->arrayLayers != 2 ||
+                created->sharingMode != info.sharingMode ||
+                (count > 1 && (created->queueFamilyIndexCount != 2 || created->pQueueFamilyIndices[0] != 0 || created->pQueueFamilyIndices[1] != 1)))
                 throw std::runtime_error("transient array sharing mismatch");
             nvrhi::TextureHandle retained = image_pool.nvrhi_texture(image);
             const auto bytes = image_pool.allocation_bytes(image);
             if (!image_pool.release(image) || image_pool.nvrhi_texture(image) || image_pool.usage().idle_images != bytes)
                 throw std::runtime_error("transient array release mismatch");
-            for (int i = 0; i < 8; ++i) image_pool.tick();
+            for (int i = 0; i < 8; ++i)
+                image_pool.tick();
             VkMemoryRequirements requirements{};
             vkGetImageMemoryRequirements(vk.device, image, &requirements);
             if (image_pool.usage().idle_images || requirements.size != bytes)
@@ -436,25 +488,25 @@ int run_test(int argc, char** argv)
         binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         binding.descriptorCount = 1;
         binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        VkDescriptorSetLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        VkDescriptorSetLayoutCreateInfo layout_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
         layout_info.bindingCount = 1;
         layout_info.pBindings = &binding;
         check(vkCreateDescriptorSetLayout(vk.device, &layout_info, nullptr, &vk.cutout_layout));
-        VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
-        VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        VkDescriptorPoolSize pool_size{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 };
+        VkDescriptorPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
         pool_info.maxSets = 1;
         pool_info.poolSizeCount = 1;
         pool_info.pPoolSizes = &pool_size;
         check(vkCreateDescriptorPool(vk.device, &pool_info, nullptr, &vk.cutout_pool));
-        VkDescriptorSetAllocateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        VkDescriptorSetAllocateInfo set_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
         set_info.descriptorPool = vk.cutout_pool;
         set_info.descriptorSetCount = 1;
         set_info.pSetLayouts = &vk.cutout_layout;
         check(vkAllocateDescriptorSets(vk.device, &set_info, &vk.cutout_set));
-        VkImageCreateInfo texture_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        VkImageCreateInfo texture_info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
         texture_info.imageType = VK_IMAGE_TYPE_2D;
         texture_info.format = VK_FORMAT_R8G8B8A8_UNORM;
-        texture_info.extent = {2, 1, 1};
+        texture_info.extent = { 2, 1, 1 };
         texture_info.mipLevels = texture_info.arrayLayers = 1;
         texture_info.samples = VK_SAMPLE_COUNT_1_BIT;
         texture_info.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -467,44 +519,37 @@ int run_test(int argc, char** argv)
         view_info.format = VK_FORMAT_R8G8B8A8_UNORM;
         view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         check(vkCreateImageView(vk.device, &view_info, nullptr, &vk.cutout_view));
-        VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        VkSamplerCreateInfo sampler_info{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
         sampler_info.magFilter = sampler_info.minFilter = VK_FILTER_NEAREST;
         sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-        sampler_info.addressModeU = sampler_info.addressModeV =
-            sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        sampler_info.addressModeU = sampler_info.addressModeV = sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         sampler_info.maxLod = 1.f;
         check(vkCreateSampler(vk.device, &sampler_info, nullptr, &vk.cutout_sampler));
-        VkDescriptorImageInfo descriptor{vk.cutout_sampler, vk.cutout_view,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        VkDescriptorImageInfo descriptor{ vk.cutout_sampler, vk.cutout_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
         write.dstSet = vk.cutout_set;
         write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         write.pImageInfo = &descriptor;
         vkUpdateDescriptorSets(vk.device, 1, &write, 0, nullptr);
         vk.buffer(8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, vk.cutout_upload, vk.cutout_upload_memory);
-        const uint8_t texel[]{255, 255, 255, 0, 255, 255, 255, detail_transparent ? detail_alpha : uint8_t(255)};
+        const uint8_t texel[]{ 255, 255, 255, 0, 255, 255, 255, detail_transparent ? detail_alpha : uint8_t(255) };
         void* texel_data{};
         check(vkMapMemory(vk.device, vk.cutout_upload_memory, 0, sizeof(texel), 0, &texel_data));
         std::memcpy(texel_data, texel, sizeof(texel));
         vkUnmapMemory(vk.device, vk.cutout_upload_memory);
-        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         check(vkBeginCommandBuffer(vk.command, &begin));
-        image_barrier(vk.command, vk.cutout_texture, VK_IMAGE_ASPECT_COLOR_BIT,
-            VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            0, VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        image_barrier(vk.command, vk.cutout_texture, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+            VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         VkBufferImageCopy copy{};
-        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        copy.imageExtent = {2, 1, 1};
-        vkCmdCopyBufferToImage(vk.command, vk.cutout_upload, vk.cutout_texture,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-        image_barrier(vk.command, vk.cutout_texture, VK_IMAGE_ASPECT_COLOR_BIT,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        copy.imageExtent = { 2, 1, 1 };
+        vkCmdCopyBufferToImage(vk.command, vk.cutout_upload, vk.cutout_texture, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        image_barrier(vk.command, vk.cutout_texture, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
         check(vkEndCommandBuffer(vk.command));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &vk.command;
         check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
@@ -518,18 +563,18 @@ int run_test(int argc, char** argv)
         binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         binding.descriptorCount = 1;
         binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-        VkDescriptorSetLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        VkDescriptorSetLayoutCreateInfo layout_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
         layout_info.bindingCount = 1;
         layout_info.pBindings = &binding;
         check(vkCreateDescriptorSetLayout(vk.device, &layout_info, nullptr, &vk.pose_layout));
-        VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2};
-        VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        VkDescriptorPoolSize pool_size{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 };
+        VkDescriptorPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
         pool_info.maxSets = 2;
         pool_info.poolSizeCount = 1;
         pool_info.pPoolSizes = &pool_size;
         check(vkCreateDescriptorPool(vk.device, &pool_info, nullptr, &vk.pose_pool));
-        const VkDescriptorSetLayout layouts[]{vk.pose_layout, vk.pose_layout};
-        VkDescriptorSetAllocateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        const VkDescriptorSetLayout layouts[]{ vk.pose_layout, vk.pose_layout };
+        VkDescriptorSetAllocateInfo set_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
         set_info.descriptorPool = vk.pose_pool;
         set_info.descriptorSetCount = 2;
         set_info.pSetLayouts = layouts;
@@ -538,17 +583,16 @@ int run_test(int argc, char** argv)
         {
             std::array<float, 48> matrices{};
             for (uint32_t bone = 0; bone < 3; ++bone)
-                matrices[bone * 16] = matrices[bone * 16 + 5] =
-                    matrices[bone * 16 + 10] = matrices[bone * 16 + 15] = 1.f;
-            if (i == 1) matrices[blended_skinning ? 28 : 12] = blended_skinning ? 1.f : .5f;
-            vk.buffer(sizeof(matrices), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                vk.pose_buffers[i], vk.pose_memories[i]);
+                matrices[bone * 16] = matrices[bone * 16 + 5] = matrices[bone * 16 + 10] = matrices[bone * 16 + 15] = 1.f;
+            if (i == 1)
+                matrices[blended_skinning ? 28 : 12] = blended_skinning ? 1.f : .5f;
+            vk.buffer(sizeof(matrices), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, vk.pose_buffers[i], vk.pose_memories[i]);
             void* mapped_pose{};
             check(vkMapMemory(vk.device, vk.pose_memories[i], 0, sizeof(matrices), 0, &mapped_pose));
             std::memcpy(mapped_pose, matrices.data(), sizeof(matrices));
             vkUnmapMemory(vk.device, vk.pose_memories[i]);
-            VkDescriptorBufferInfo buffer_info{vk.pose_buffers[i], 0, sizeof(matrices)};
-            VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            VkDescriptorBufferInfo buffer_info{ vk.pose_buffers[i], 0, sizeof(matrices) };
+            VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
             write.dstSet = vk.pose_sets[i];
             write.descriptorCount = 1;
             write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -560,26 +604,32 @@ int run_test(int argc, char** argv)
     if (object_velocity)
     {
         if (!motion.color_attachment_ready() ||
-            !object_pass.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, VK_FORMAT_D32_SFLOAT,
-                {motion.view(0)}, {vk.depth_view}, VK_NULL_HANDLE, error,
-                vk.cutout_layout, vk.pose_layout,
-                enabled_features.multiDrawIndirect ? physical_properties.limits.maxDrawIndirectCount : 1u,
-                nullptr, false, dispatch.compute_device ?
-                    rhi_commands::makeDeferredPipelines(*dispatch.compute_device) : nullptr, physical_properties.vendorID))
+            !object_pass.initialize(vk.device, vkGetDeviceProcAddr, { 2, 2 }, VK_FORMAT_D32_SFLOAT, { motion.view(0) }, { vk.depth_view }, VK_NULL_HANDLE,
+                error, vk.cutout_layout, vk.pose_layout, enabled_features.multiDrawIndirect ? physical_properties.limits.maxDrawIndirectCount : 1u, nullptr,
+                false, dispatch.compute_device ? rhi_commands::makeDeferredPipelines(*dispatch.compute_device) : nullptr, physical_properties.vendorID))
             throw std::runtime_error("object velocity initialization failed: " + error);
         std::array<LevelVertex, 6> triangle{};
         const uint32_t base = offset_velocity ? 3 : 0;
-        triangle[base].position[0] = -1.f; triangle[base].position[1] = -1.f;
-        triangle[base + 1].position[0] = 3.f; triangle[base + 1].position[1] = -1.f;
-        triangle[base + 2].position[0] = -1.f; triangle[base + 2].position[1] = 3.f;
-        for (uint32_t i = base; i < base + 3; ++i) triangle[i].position[2] = .5f;
+        triangle[base].position[0] = -1.f;
+        triangle[base].position[1] = -1.f;
+        triangle[base + 1].position[0] = 3.f;
+        triangle[base + 1].position[1] = -1.f;
+        triangle[base + 2].position[0] = -1.f;
+        triangle[base + 2].position[1] = 3.f;
+        for (uint32_t i = base; i < base + 3; ++i)
+            triangle[i].position[2] = .5f;
         if (detail_occluded)
-            for (auto& vertex : triangle) vertex.position[2] = .75f;
+            for (auto& vertex : triangle)
+                vertex.position[2] = .75f;
         if (wind_velocity)
             for (uint32_t i = base; i < base + 3; ++i)
-            { triangle[i].lightmap_uv[0] = 1.f; triangle[i].lightmap_uv[1] = triangle[i].position[1] - 1.f; }
+            {
+                triangle[i].lightmap_uv[0] = 1.f;
+                triangle[i].lightmap_uv[1] = triangle[i].position[1] - 1.f;
+            }
         if (detail_velocity)
-            for (auto& vertex : triangle) vertex.lightmap_uv[0] = detail_still ? 0.f : 1.f;
+            for (auto& vertex : triangle)
+                vertex.lightmap_uv[0] = detail_still ? 0.f : 1.f;
         std::array<ModelVertex, 6> skin_triangle{};
         if (skinned_velocity)
             for (uint32_t i = base; i < base + 3; ++i)
@@ -591,7 +641,7 @@ int run_test(int argc, char** argv)
                     skin_triangle[i].weights[0] = skin_triangle[i].weights[1] = .5f;
                 }
             }
-        const uint32_t triangle_indices[]{0, 1, 2};
+        const uint32_t triangle_indices[]{ 0, 1, 2 };
         // A preceding billboard occupies the first four vertices on both streams.
         // Its degenerate positions and invalid history must not affect the next draw.
         std::array<ParticleSpriteVertex, 8> sprites{};
@@ -612,39 +662,40 @@ int run_test(int argc, char** argv)
         vk.buffer(sizeof(triangle_indices), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, vk.indices, vk.index_memory);
         void* mapped{};
         check(vkMapMemory(vk.device, vk.vertex_memory, 0, vertex_bytes, 0, &mapped));
-        if (particle_velocity) std::memcpy(mapped, sprites.data(), sizeof(sprites));
-        else if (skinned_velocity) std::memcpy(mapped, skin_triangle.data(), sizeof(skin_triangle));
-        else std::memcpy(mapped, triangle.data(), sizeof(triangle));
+        if (particle_velocity)
+            std::memcpy(mapped, sprites.data(), sizeof(sprites));
+        else if (skinned_velocity)
+            std::memcpy(mapped, skin_triangle.data(), sizeof(skin_triangle));
+        else
+            std::memcpy(mapped, triangle.data(), sizeof(triangle));
         vkUnmapMemory(vk.device, vk.vertex_memory);
         if (particle_velocity)
         {
-            vk.buffer(sizeof(history), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                vk.previous_vertices, vk.previous_vertex_memory);
+            vk.buffer(sizeof(history), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vk.previous_vertices, vk.previous_vertex_memory);
             check(vkMapMemory(vk.device, vk.previous_vertex_memory, 0, sizeof(history), 0, &mapped));
             std::memcpy(mapped, history.data(), sizeof(history));
             vkUnmapMemory(vk.device, vk.previous_vertex_memory);
         }
         if (deform_velocity)
         {
-            for (uint32_t i = base; i < base + 3; ++i) triangle[i].position[0] += .5f;
-            vk.buffer(sizeof(triangle), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                vk.previous_vertices, vk.previous_vertex_memory);
+            for (uint32_t i = base; i < base + 3; ++i)
+                triangle[i].position[0] += .5f;
+            vk.buffer(sizeof(triangle), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vk.previous_vertices, vk.previous_vertex_memory);
             check(vkMapMemory(vk.device, vk.previous_vertex_memory, 0, sizeof(triangle), 0, &mapped));
             std::memcpy(mapped, triangle.data(), sizeof(triangle));
             vkUnmapMemory(vk.device, vk.previous_vertex_memory);
         }
         if (detail_velocity)
         {
-            DetailInstance instances[]{detail_instance(detail_offset ? 100.f : 0.f, 0.f, 0.f, 0.f, 1.f),
-                detail_instance(0.f, 0.f, detail_layers ? -.25f : 0.f, 0.f, 1.f)};
+            DetailInstance instances[]{ detail_instance(detail_offset ? 100.f : 0.f, 0.f, 0.f, 0.f, 1.f),
+                detail_instance(0.f, 0.f, detail_layers ? -.25f : 0.f, 0.f, 1.f) };
             if (detail_contact)
             {
-                instances[0].interaction[0]=.2f;
-                instances[0].previous_interaction[0]=-.1f;
+                instances[0].interaction[0] = .2f;
+                instances[0].previous_interaction[0] = -.1f;
             }
             const auto bytes = sizeof(DetailInstance) * (detail_offset || detail_layers ? 2 : 1);
-            vk.buffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                vk.previous_vertices, vk.previous_vertex_memory);
+            vk.buffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vk.previous_vertices, vk.previous_vertex_memory);
             check(vkMapMemory(vk.device, vk.previous_vertex_memory, 0, bytes, 0, &mapped));
             std::memcpy(mapped, instances, bytes);
             vkUnmapMemory(vk.device, vk.previous_vertex_memory);
@@ -654,11 +705,10 @@ int run_test(int argc, char** argv)
         vkUnmapMemory(vk.device, vk.index_memory);
         if (indirect_velocity)
         {
-            const std::array<VkDrawIndexedIndirectCommand, 2> commands{{
-                {3, 1, 0, 0, 0},
-                {0, 0, 0, 0, 0}}};
-            vk.buffer(sizeof(commands), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                vk.indirect_commands, vk.indirect_commands_memory);
+            const std::array<VkDrawIndexedIndirectCommand, 2> commands{
+                { { 3, 1, 0, 0, 0 }, { 0, 0, 0, 0, 0 } }
+            };
+            vk.buffer(sizeof(commands), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, vk.indirect_commands, vk.indirect_commands_memory);
             check(vkMapMemory(vk.device, vk.indirect_commands_memory, 0, sizeof(commands), 0, &mapped));
             std::memcpy(mapped, commands.data(), sizeof(commands));
             vkUnmapMemory(vk.device, vk.indirect_commands_memory);
@@ -675,27 +725,27 @@ int run_test(int argc, char** argv)
     teleported_inverse[12] = -2.25f;
     for (uint32_t iteration = 0; iteration < 4; ++iteration)
     {
-        if (iteration == 2) motion.reset_history();
-        if (iteration == 1) motion.set_view(identity.data(), identity.data());
-        else if (iteration == 3) motion.set_view(teleported.data(), teleported_inverse.data());
-        else motion.set_view(shifted.data(), shifted_inverse.data());
+        if (iteration == 2)
+            motion.reset_history();
+        if (iteration == 1)
+            motion.set_view(identity.data(), identity.data());
+        else if (iteration == 3)
+            motion.set_view(teleported.data(), teleported_inverse.data());
+        else
+            motion.set_view(shifted.data(), shifted_inverse.data());
         if (iteration == 3 && motion.history_valid())
             throw std::runtime_error("camera cut did not clear motion history");
         check(vkResetCommandBuffer(vk.command, 0));
-        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         check(kernelQueue.begin(vk.command, begin));
-        image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+            VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         VkBufferImageCopy region{};
-        region.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-        region.imageExtent = {2, 2, 1};
-        vkCmdCopyBufferToImage(vk.command, vk.upload, vk.depth,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        region.imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
+        region.imageExtent = { 2, 2, 1 };
+        vkCmdCopyBufferToImage(vk.command, vk.upload, vk.depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         FrameRecordingContext frame{};
         frame.command_buffer = vk.command;
         frame.command_queue_flags = selected_family_flags;
@@ -705,40 +755,41 @@ int run_test(int argc, char** argv)
             throw std::runtime_error("motion record failed: " + record_error);
         if (object_velocity && iteration == 1)
         {
-            image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT,
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-                VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
-            frame.extent = {2, 2};
+            image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+            frame.extent = { 2, 2 };
             auto current = identity, previous = identity;
-            if (!deform_velocity && !skinned_velocity && !wind_velocity && !detail_velocity) previous[12] = .5f;
-            if (mode == "detail_camera") previous[12] = .5f;
-            if (!object_pass.begin(frame)) throw std::runtime_error("object velocity begin failed");
-            const float shifted_uv[8]{1.f, 0.f, 0.f, 1.f, 0.f, 1.f, 0.f, 0.f};
+            if (!deform_velocity && !skinned_velocity && !wind_velocity && !detail_velocity)
+                previous[12] = .5f;
+            if (mode == "detail_camera")
+                previous[12] = .5f;
+            if (!object_pass.begin(frame))
+                throw std::runtime_error("object velocity begin failed");
+            const float shifted_uv[8]{ 1.f, 0.f, 0.f, 1.f, 0.f, 1.f, 0.f, 0.f };
             TreeWindParameters current_wind{}, previous_wind{};
             previous_wind.direction[0] = .5f;
             if (particle_velocity)
             {
-                if (!object_pass.draw_particle_velocity(frame, vk.vertices, vk.previous_vertices, vk.indices, 3,
-                        current.data(), current.data(), vk.cutout_set, .01f, nullptr, true, 4))
+                if (!object_pass.draw_particle_velocity(frame, vk.vertices, vk.previous_vertices, vk.indices, 3, current.data(), current.data(), vk.cutout_set,
+                        .01f, nullptr, true, 4))
                     throw std::runtime_error("shared particle draw rejected");
             }
             else if (detail_velocity)
             {
                 const auto batch = object_pass.geometry_batch();
-                const auto draw_detail = [&](VkDeviceSize offset) {
-                    return object_pass.draw_details(frame, vk.vertices, vk.indices, 3, vk.previous_vertices, 1,
-                        current.data(), previous.data(), detail_current, detail_previous, vk.cutout_set,
-                        detail_transparent ? .01f : .5f,
-                        solid_cutout ? shifted_uv : nullptr,
-                        indirect_velocity ? vk.indirect_commands : VK_NULL_HANDLE, detail_transparent,
-                        offset);
+                const auto draw_detail = [&](VkDeviceSize offset)
+                {
+                    return object_pass.draw_details(frame, vk.vertices, vk.indices, 3, vk.previous_vertices, 1, current.data(), previous.data(), detail_current,
+                        detail_previous, vk.cutout_set, detail_transparent ? .01f : .5f, solid_cutout ? shifted_uv : nullptr,
+                        indirect_velocity ? vk.indirect_commands : VK_NULL_HANDLE, detail_transparent, offset);
                 };
                 if (detail_layers)
                 {
-                    xr_vector<TransparentDrawRef> draws{{1.f, false, 1, false, true}, {4.f, false, 0, false, true}};
+                    xr_vector<TransparentDrawRef> draws{
+                        { 1.f, false, 1, false, true },
+                        { 4.f, false, 0, false, true }
+                    };
                     sort_transparent_draws(draws);
                     for (const auto& draw : draws)
                         if (!draw_detail(draw.index * sizeof(DetailInstance)))
@@ -753,29 +804,23 @@ int run_test(int argc, char** argv)
                 // The second pose must overwrite equal-depth velocity. Cover both
                 // columns first, then replace one column or the full image.
                 const bool full = blended_skinning;
-                object_pass.draw_skinned(frame, vk.vertices, vk.indices, 3, 0,
-                    current.data(), previous.data(), vk.pose_sets[0], vk.pose_sets[0],
-                    skinned_cutout ? vk.cutout_set : VK_NULL_HANDLE, .5f,
-                    skinned_cutout ? shifted_uv : nullptr);
+                object_pass.draw_skinned(frame, vk.vertices, vk.indices, 3, 0, current.data(), previous.data(), vk.pose_sets[0], vk.pose_sets[0],
+                    skinned_cutout ? vk.cutout_set : VK_NULL_HANDLE, .5f, skinned_cutout ? shifted_uv : nullptr);
                 if (!full)
                 {
-                    const VkRect2D column{{1, 0}, {1, 2}};
+                    const VkRect2D column{
+                        { 1, 0 },
+                        { 1, 2 }
+                    };
                     vkCmdSetScissor(vk.command, 0, 1, &column);
                 }
-                object_pass.draw_skinned(frame, vk.vertices, vk.indices, 3, 0,
-                    current.data(), previous.data(), vk.pose_sets[0], vk.pose_sets[1],
-                    skinned_cutout ? vk.cutout_set : VK_NULL_HANDLE, .5f,
-                    skinned_cutout ? shifted_uv : nullptr);
+                object_pass.draw_skinned(frame, vk.vertices, vk.indices, 3, 0, current.data(), previous.data(), vk.pose_sets[0], vk.pose_sets[1],
+                    skinned_cutout ? vk.cutout_set : VK_NULL_HANDLE, .5f, skinned_cutout ? shifted_uv : nullptr);
             }
             else
-                object_pass.draw(frame, vk.vertices,
-                    deform_velocity ? vk.previous_vertices : vk.vertices, vk.indices, 3, 0,
-                    offset_velocity ? 3 : 0,
-                    current.data(), previous.data(), vk.cutout_set, .5f,
-                    solid_cutout ? shifted_uv : nullptr,
-                    wind_velocity ? &current_wind : nullptr, wind_velocity ? &previous_wind : nullptr,
-                    indirect_velocity ? vk.indirect_commands : VK_NULL_HANDLE, 0,
-                    indirect_velocity ? 2 : 0);
+                object_pass.draw(frame, vk.vertices, deform_velocity ? vk.previous_vertices : vk.vertices, vk.indices, 3, 0, offset_velocity ? 3 : 0,
+                    current.data(), previous.data(), vk.cutout_set, .5f, solid_cutout ? shifted_uv : nullptr, wind_velocity ? &current_wind : nullptr,
+                    wind_velocity ? &previous_wind : nullptr, indirect_velocity ? vk.indirect_commands : VK_NULL_HANDLE, 0, indirect_velocity ? 2 : 0);
             object_pass.end(frame);
             if (kernelQueue.enabled)
             {
@@ -784,40 +829,36 @@ int run_test(int argc, char** argv)
                     throw std::runtime_error("object velocity draw bypassed NVRHI");
             }
         }
-        image_barrier(vk.command, motion.image(0), VK_IMAGE_ASPECT_COLOR_BIT,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            VK_ACCESS_SHADER_WRITE_BIT | (object_velocity ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : 0),
-            VK_ACCESS_TRANSFER_READ_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | (object_velocity ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : 0),
-            VK_PIPELINE_STAGE_TRANSFER_BIT);
+        image_barrier(vk.command, motion.image(0), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            VK_ACCESS_SHADER_WRITE_BIT | (object_velocity ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : 0), VK_ACCESS_TRANSFER_READ_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | (object_velocity ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : 0), VK_PIPELINE_STAGE_TRANSFER_BIT);
         VkBufferImageCopy output{};
-        output.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        output.imageExtent = {2, 2, 1};
-        vkCmdCopyImageToBuffer(vk.command, motion.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            vk.readback, 1, &output);
+        output.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        output.imageExtent = { 2, 2, 1 };
+        vkCmdCopyImageToBuffer(vk.command, motion.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.readback, 1, &output);
         check(kernelQueue.submit(vk.command, vk.queue));
         check(vkQueueWaitIdle(vk.queue));
-        check(vkMapMemory(vk.device, vk.readback_memory, 0,
-            (rgba ? 16 : 8) * sizeof(uint16_t), 0, &mapped));
+        check(vkMapMemory(vk.device, vk.readback_memory, 0, (rgba ? 16 : 8) * sizeof(uint16_t), 0, &mapped));
         const auto* values = static_cast<const uint16_t*>(mapped);
         const uint32_t stride = rgba ? 4 : 2;
         for (uint32_t pixel = 0; pixel < 4; ++pixel)
         {
             const bool detail_covered = detail_transparent ? detail_alpha >= 3 && (!detail_occluded || pixel == 2) : pixel != 2;
-            const bool object_pixel = object_velocity && (!cutout_velocity || solid_cutout) &&
-                (!detail_transparent || detail_covered);
+            const bool object_pixel = object_velocity && (!cutout_velocity || solid_cutout) && (!detail_transparent || detail_covered);
             if (detail_velocity && iteration == 1 && detail_covered && (!cutout_velocity || solid_cutout))
             {
-                const float root[3]{0.f, 0.f, detail_layers ? -.25f : 0.f};
+                const float root[3]{ 0.f, 0.f, detail_layers ? -.25f : 0.f };
                 const float z = detail_occluded ? .75f : detail_layers ? .25f : .5f;
-                const float positions[3][3]{{-1.f, -1.f, z}, {3.f, -1.f, z}, {-1.f, 3.f, z}};
+                const float positions[3][3]{
+                    { -1.f, -1.f, z },
+                    {  3.f, -1.f, z },
+                    { -1.f,  3.f, z }
+                };
                 std::array<float, 3> current_x{}, previous_x{};
                 for (unsigned i = 0; i < 3; ++i)
                 {
-                    current_x[i] = positions[i][0] + detail_wind_displacement(positions[i], root,
-                        detail_still ? 0.f : 1.f, detail_current)[0];
-                    previous_x[i] = positions[i][0] + detail_wind_displacement(positions[i], root,
-                        detail_still ? 0.f : 1.f, detail_previous)[0];
+                    current_x[i] = positions[i][0] + detail_wind_displacement(positions[i], root, detail_still ? 0.f : 1.f, detail_current)[0];
+                    previous_x[i] = positions[i][0] + detail_wind_displacement(positions[i], root, detail_still ? 0.f : 1.f, detail_previous)[0];
                     if (detail_contact)
                     {
                         current_x[i] += .2f * std::max(positions[i][1], 0.f);
@@ -826,15 +867,13 @@ int run_test(int argc, char** argv)
                 }
                 const float x = pixel % 2 ? .5f : -.5f, y = pixel / 2 ? -.5f : .5f;
                 const float b = (y + 1.f) / 4.f;
-                const float a = (x - current_x[0] - b * (current_x[2] - current_x[0])) /
-                    (current_x[1] - current_x[0]);
-                const float expected = ((1.f - a - b) * previous_x[0] + a * previous_x[1] + b * previous_x[2] - x) * .5f +
-                    (mode == "detail_camera" ? .25f : 0.f);
-                const auto half = [](uint16_t value) {
+                const float a = (x - current_x[0] - b * (current_x[2] - current_x[0])) / (current_x[1] - current_x[0]);
+                const float expected = ((1.f - a - b) * previous_x[0] + a * previous_x[1] + b * previous_x[2] - x) * .5f + (mode == "detail_camera" ? .25f : 0.f);
+                const auto half = [](uint16_t value)
+                {
                     const float sign = value & 0x8000u ? -1.f : 1.f;
                     const int exponent = (value >> 10) & 31;
-                    return exponent ? sign * std::ldexp(1.f + float(value & 1023) / 1024.f, exponent - 15) :
-                        sign * std::ldexp(float(value & 1023), -24);
+                    return exponent ? sign * std::ldexp(1.f + float(value & 1023) / 1024.f, exponent - 15) : sign * std::ldexp(float(value & 1023), -24);
                 };
                 if (std::abs(half(values[pixel * stride]) - expected) > .002f ||
                     half(values[pixel * stride + 1]) != 0.f ||
@@ -847,34 +886,36 @@ int run_test(int argc, char** argv)
             {
                 // Transparent particles also cover the background pixel at depth 1.
                 const bool newborn = mode == "particle_new";
-                if (values[pixel * stride] != (newborn ? 0 : 0x3400) || values[pixel * stride + 1] ||
-                    values[pixel * stride + 2] != (newborn ? 0xbc00 : 0x3800) || values[pixel * stride + 3] != 0x4100)
+                if (values[pixel * stride] != (newborn ? 0 : 0x3400) ||
+                    values[pixel * stride + 1] ||
+                    values[pixel * stride + 2] != (newborn ? 0xbc00 : 0x3800) ||
+                    values[pixel * stride + 3] != 0x4100)
                     throw std::runtime_error("wrong particle velocity, history depth or transparency marker");
                 continue;
             }
             const bool stationary = skinned_velocity && !blended_skinning && pixel == 0;
-            const uint16_t expected_x = iteration == 1 && pixel != 2 && !stationary ?
-                (object_pixel ? 0x3400 : 0x3000) : 0;
+            const uint16_t expected_x = iteration == 1 && pixel != 2 && !stationary ? (object_pixel ? 0x3400 : 0x3000) : 0;
             const uint16_t actual_x = values[pixel * stride];
-            const bool x_matches = object_pixel &&
-                iteration == 1 && pixel != 2 ?
-                std::abs(int(actual_x) - int(expected_x)) <= 2 : actual_x == expected_x;
+            const bool x_matches = object_pixel && iteration == 1 && pixel != 2 ? std::abs(int(actual_x) - int(expected_x)) <= 2 : actual_x == expected_x;
             if (!x_matches || values[pixel * stride + 1] != 0)
-                throw std::runtime_error("motion GPU mismatch at iteration " + std::to_string(iteration) +
-                    " pixel " + std::to_string(pixel) + ": got " + std::to_string(values[pixel * stride]));
+                throw std::runtime_error("motion GPU mismatch at iteration " +
+                    std::to_string(iteration) +
+                    " pixel " +
+                    std::to_string(pixel) +
+                    ": got " +
+                    std::to_string(values[pixel * stride]));
             if (rgba)
             {
-                const uint16_t expected_depth = pixel == 2 ? 0x3c00 :
-                    (iteration == 1 ? 0x3800 : 0xbc00);
+                const uint16_t expected_depth = pixel == 2 ? 0x3c00 : (iteration == 1 ? 0x3800 : 0xbc00);
                 if (values[pixel * stride + 2] != expected_depth)
-                    throw std::runtime_error("motion previous-depth mismatch at iteration " +
-                        std::to_string(iteration) + " pixel " + std::to_string(pixel));
+                    throw std::runtime_error("motion previous-depth mismatch at iteration " + std::to_string(iteration) + " pixel " + std::to_string(pixel));
                 if (detail_transparent && values[pixel * stride + 3] != 0)
                     throw std::runtime_error("masked or occluded detail changed the background motion marker");
             }
         }
         vkUnmapMemory(vk.device, vk.readback_memory);
-        if (iteration != 3) motion.commit_view();
+        if (iteration != 3)
+            motion.commit_view();
     }
     check(vkDeviceWaitIdle(vk.device));
     object_pass.destroy();
@@ -885,8 +926,8 @@ int run_test(int argc, char** argv)
             throw std::runtime_error("FSR mask compatibility test requires independent blend disabled");
         auto pipelines = dispatch.compute_device ? rhi_commands::makeDeferredPipelines(*dispatch.compute_device) : nullptr;
         FsrMaskPass mask;
-        if (!mask.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, image_pool, {}, VK_FORMAT_D32_SFLOAT,
-                {vk.depth_view}, vk.cutout_layout, {}, error, {}, {}, {}, pipelines))
+        if (!mask.initialize(vk.device, vkGetDeviceProcAddr, { 2, 2 }, image_pool, {}, VK_FORMAT_D32_SFLOAT, { vk.depth_view }, vk.cutout_layout, {}, error, {},
+                {}, {}, pipelines))
             throw std::runtime_error(error);
         std::array<ParticleSpriteVertex, 6> sprites{};
         for (size_t i = 0; i < sprites.size(); ++i)
@@ -904,13 +945,13 @@ int run_test(int argc, char** argv)
         const auto water = vk.make_surface_set();
         // Two overlapping sprites, empty texel, empty frame, glass, simple
         // water, environment water with and without shoreline fading, empty frame.
-        constexpr int expected[]{128, 0, 0, 102, 204, 184, 255, 0};
+        constexpr int expected[]{ 128, 0, 0, 102, 204, 184, 255, 0 };
         for (unsigned test = 0; test < std::size(expected); ++test)
         {
             if (test == 3)
             {
-                if (!mask.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, image_pool, {}, VK_FORMAT_D32_SFLOAT,
-                        {vk.depth_view}, vk.cutout_layout, {}, error, {}, {}, vk.surface_layout, pipelines))
+                if (!mask.initialize(vk.device, vkGetDeviceProcAddr, { 2, 2 }, image_pool, {}, VK_FORMAT_D32_SFLOAT, { vk.depth_view }, vk.cutout_layout, {},
+                        error, {}, {}, vk.surface_layout, pipelines))
                     throw std::runtime_error(error);
                 std::array<LevelVertex, 3> surface{};
                 for (size_t i = 0; i < surface.size(); ++i)
@@ -942,34 +983,27 @@ int run_test(int argc, char** argv)
             }
             sources.seal();
             check(vkResetCommandBuffer(vk.command, 0));
-            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
             check(kernelQueue.begin(vk.command, begin));
             if (!test)
-                image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-                    VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
+                image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
             if (test == 3)
-                image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT,
-                    VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                    VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
-                        VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-            image_barrier(vk.command, mask.image(0), VK_IMAGE_ASPECT_COLOR_BIT,
-                VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+                image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                    VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            image_barrier(vk.command, mask.image(0), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
             if (!mask.record(vk.command, 0, sources))
                 throw std::runtime_error("FSR mask recording failed");
-            image_barrier(vk.command, mask.image(0), VK_IMAGE_ASPECT_COLOR_BIT,
-                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            image_barrier(vk.command, mask.image(0), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             VkBufferImageCopy copy{};
-            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            copy.imageExtent = {2, 2, 1};
-            vkCmdCopyImageToBuffer(vk.command, mask.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                vk.readback, 1, &copy);
+            copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+            copy.imageExtent = { 2, 2, 1 };
+            vkCmdCopyImageToBuffer(vk.command, mask.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.readback, 1, &copy);
             if (kernelQueue.enabled)
             {
                 const auto stats = kernelQueue.stats();
@@ -983,50 +1017,59 @@ int run_test(int argc, char** argv)
             const auto* pixels = static_cast<const uint8_t*>(mapped);
             for (unsigned i = 0; i < 4; ++i)
                 if (pixels[i] != (i == 2 ? expected[test] : 0))
-                    throw std::runtime_error("FSR mask coverage mismatch at pixel " + std::to_string(i) +
-                        " frame " + std::to_string(test) + " got " + std::to_string(pixels[i]));
+                    throw std::runtime_error("FSR mask coverage mismatch at pixel " +
+                        std::to_string(i) +
+                        " frame " +
+                        std::to_string(test) +
+                        " got " +
+                        std::to_string(pixels[i]));
             vkUnmapMemory(vk.device, vk.readback_memory);
         }
     }
     const VkImage reused_image = motion.image(0);
     motion.set_view(identity.data(), identity.data());
     motion.commit_view();
-    if (!motion.history_valid()) throw std::runtime_error("valid camera history was not published");
+    if (!motion.history_valid())
+        throw std::runtime_error("valid camera history was not published");
     auto turn = identity, inverse_turn = identity;
     turn[0] = turn[10] = inverse_turn[0] = inverse_turn[10] = std::cos(.05f);
     turn[2] = inverse_turn[8] = std::sin(.05f);
     turn[8] = inverse_turn[2] = -turn[2];
     motion.set_view(turn.data(), inverse_turn.data());
-    if (!motion.history_valid()) throw std::runtime_error("ordinary turn discarded camera history");
+    if (!motion.history_valid())
+        throw std::runtime_error("ordinary turn discarded camera history");
     auto forward = identity, forward_inverse = identity;
     forward[14] = -.2f;
     forward_inverse[14] = .2f;
     motion.set_view(forward.data(), forward_inverse.data());
-    if (motion.history_valid()) throw std::runtime_error("depth-only camera cut retained motion history");
+    if (motion.history_valid())
+        throw std::runtime_error("depth-only camera cut retained motion history");
     motion.set_view(identity.data(), identity.data());
     motion.commit_view();
     motion.set_view(nullptr, identity.data());
     motion.commit_view();
-    if (motion.history_valid()) throw std::runtime_error("invalid camera history was published");
+    if (motion.history_valid())
+        throw std::runtime_error("invalid camera history was published");
     std::array<float, 16> singular{};
     motion.set_view(identity.data(), singular.data());
     motion.commit_view();
-    if (motion.history_valid()) throw std::runtime_error("singular inverse camera history was published");
+    if (motion.history_valid())
+        throw std::runtime_error("singular inverse camera history was published");
     motion.set_view(identity.data(), shifted_inverse.data());
     motion.commit_view();
-    if (motion.history_valid()) throw std::runtime_error("mismatched inverse camera history was published");
+    if (motion.history_valid())
+        throw std::runtime_error("mismatched inverse camera history was published");
     motion.destroy();
-    if (!motion.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, {2, 2}, {vk.depth_view}, {vk.depth},
-            vk.memory, dispatch, VK_NULL_HANDLE, !fallback, error, &image_pool,
-            prefer_reprojected_depth) ||
-        motion.image(0) != reused_image || image_pool.nvrhi_texture(motion.image(0)) != original_texture)
+    if (!motion.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, { 2, 2 }, { vk.depth_view }, { vk.depth }, vk.memory, dispatch, VK_NULL_HANDLE,
+            !fallback, error, &image_pool, prefer_reprojected_depth) ||
+        motion.image(0) != reused_image ||
+        image_pool.nvrhi_texture(motion.image(0)) != original_texture)
         throw std::runtime_error("motion image was not reused after GPU-idle rebuild: " + error);
     motion.destroy();
     image_pool.reset();
     if (indirect_velocity)
-        std::printf("%s: indirect object-velocity draw passed (multi-draw limit=%u)\n",
-            physical_properties.deviceName, enabled_features.multiDrawIndirect
-                ? physical_properties.limits.maxDrawIndirectCount : 1u);
+        std::printf("%s: indirect object-velocity draw passed (multi-draw limit=%u)\n", physical_properties.deviceName,
+            enabled_features.multiDrawIndirect ? physical_properties.limits.maxDrawIndirectCount : 1u);
     return 0;
 }
 
