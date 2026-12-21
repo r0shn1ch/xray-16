@@ -236,6 +236,7 @@ target_sources_grouped(
     xr_shortcut.h
     xrCore.cpp
     xrCore.h
+    xrCoreAPI.h
 )
 
 target_sources_grouped(

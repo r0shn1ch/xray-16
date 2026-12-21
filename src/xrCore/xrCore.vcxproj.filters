@@ -350,6 +350,9 @@
     <ClInclude Include="xrCore.h">
       <Filter>Kernel</Filter>
     </ClInclude>
+    <ClInclude Include="xrCoreAPI.h">
+      <Filter>Kernel</Filter>
+    </ClInclude>
     <ClInclude Include="ModuleLookup.hpp">
       <Filter>Kernel</Filter>
     </ClInclude>
