@@ -250,6 +250,8 @@ int main()
         assert(pose->LL_VisibleBoneCount() == 2);
         pose->LL_SetBoneVisible(1, FALSE, FALSE);
         assert(pose->LL_VisibleBoneCount() == 1 && !pose->LL_GetBoneVisible(1));
+        const auto& hidden = pose->LL_GetBoneInstance(1).mRenderTransform;
+        assert(hidden.i.square_magnitude() == 0.f && hidden.j.square_magnitude() == 0.f && hidden.k.square_magnitude() == 0.f);
         assert(!pose->PickBone(identity, hit, 5.f, start, direction, 1));
 
         auto duplicate = xr_make_unique<VulkanModelVisual>(*visual);

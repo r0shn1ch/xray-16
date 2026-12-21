@@ -764,6 +764,13 @@ void VulkanKinematics::set_visible(u16 id, BOOL visible, BOOL recursive)
     }
     else
         m_extended_visibility[id - 64] = visible ? 1 : 0;
+    // A hidden bone skips Bone_Calculate, but skinning still reads its matrix.
+    if (!visible)
+    {
+        auto& instance = m_instances[id];
+        instance.mTransform.scale(0.f, 0.f, 0.f);
+        instance.mRenderTransform.mul_43(instance.mTransform, m_data->bones[id]->m2b_transform);
+    }
     if (recursive)
         for (auto* child : m_data->bones[id]->children)
             set_visible(child->GetSelfID(), visible, TRUE);
@@ -778,13 +785,10 @@ void VulkanKinematics::LL_SetBoneVisible(u16 id, BOOL visible, BOOL recursive)
 
 void VulkanKinematics::LL_SetBonesVisible(u64 mask)
 {
-    m_visible = mask & low_bone_visibility_mask(std::min<size_t>(m_instances.size(), 64));
-    // The legacy bulk API carries only 64 bits. Preserve upper-bone visibility
-    // for partial masks, while all-ones and zero retain their usual reset uses.
-    if (mask == ~u64(0))
-        std::fill(m_extended_visibility.begin(), m_extended_visibility.end(), u8(1));
-    else if (!mask)
-        std::fill(m_extended_visibility.begin(), m_extended_visibility.end(), u8(0));
+    // Partial legacy masks leave bones beyond bit 63 unchanged.
+    const size_t count = mask == 0 || mask == ~u64(0) ? m_instances.size() : std::min<size_t>(m_instances.size(), 64);
+    for (size_t id = 0; id < count; ++id)
+        set_visible(static_cast<u16>(id), id < 64 ? (mask & (u64(1) << id)) != 0 : mask != 0, FALSE);
     m_dirty = true;
 }
 
