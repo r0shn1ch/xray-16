@@ -28,55 +28,38 @@ void SStaticSound::Load(IReader& F)
 
 void SStaticSound::Update(u32 game_time, u32 global_time)
 {
-    if (0 == m_ActiveTime.x && 0 == m_ActiveTime.y ||
-        ((int(game_time) >= m_ActiveTime.x) && (int(game_time) < m_ActiveTime.y)))
-    {
-        if (0 == m_Source._feedback())
-        {
-            Fvector occ[3];
-            const float occluder_volume = g_pGameLevel->Sound->get_occlusion(m_Position, .2f, occ);
-            const float vol = m_Volume * occluder_volume;
+    if (!m_Source._handle())
+        return;
 
-            if ((0 == m_PauseTime.x) && (0 == m_PauseTime.y))
-            {
-                m_Source.play_at_pos(0, m_Position, sm_Looped);
-                m_Source.set_volume(vol);
-                m_Source.set_frequency(m_Freq);
-                m_StopTime = 0xFFFFFFFF;
-            }
-            else
-            {
-                if (global_time >= m_NextTime)
-                {
-                    bool bFullPlay = (0 == m_PlayTime.x) && (0 == m_PlayTime.y);
-                    m_Source.play_at_pos(0, m_Position, bFullPlay ? 0 : sm_Looped);
-                    m_Source.set_volume(vol);
-                    m_Source.set_frequency(m_Freq);
-                    if (bFullPlay)
-                    {
-                        m_StopTime = 0xFFFFFFFF;
-                        m_NextTime = global_time + iFloor(m_Source.get_length_sec() * 1000.0f) +
-                            Random.randI(m_PauseTime.x, m_PauseTime.y);
-                    }
-                    else
-                    {
-                        m_StopTime = bFullPlay ? 0 : global_time + Random.randI(m_PlayTime.x, m_PlayTime.y);
-                        m_NextTime = m_StopTime + Random.randI(m_PauseTime.x, m_PauseTime.y);
-                    }
-                }
-            }
-        }
-        else
-        {
-            if (Device.dwTimeGlobal >= m_StopTime)
-                m_Source.stop_deferred();
-        }
-    }
-    else
+    const bool active = (m_ActiveTime.x == 0 && m_ActiveTime.y == 0) ||
+        (int(game_time) >= m_ActiveTime.x && int(game_time) < m_ActiveTime.y);
+    if (m_Source._feedback())
     {
-        if (0 != m_Source._feedback())
+        if (!active || global_time >= m_StopTime)
             m_Source.stop_deferred();
+        return;
     }
+
+    // Occlusion affects the initial volume only. Do not trace rays during the pause between plays.
+    const bool continuous = m_PauseTime.x == 0 && m_PauseTime.y == 0;
+    if (!active || (!continuous && global_time < m_NextTime))
+        return;
+
+    Fvector occ[3]{};
+    const float volume = m_Volume * g_pGameLevel->Sound->get_occlusion(m_Position, .2f, occ);
+    const bool fullPlay = !continuous && m_PlayTime.x == 0 && m_PlayTime.y == 0;
+    m_Source.play_at_pos(nullptr, m_Position, fullPlay ? 0 : sm_Looped);
+    m_Source.set_volume(volume);
+    m_Source.set_frequency(m_Freq);
+
+    m_StopTime = 0xFFFFFFFF;
+    if (continuous)
+        return;
+
+    const u32 duration = fullPlay ? iFloor(m_Source.get_length_sec() * 1000.f) : Random.randI(m_PlayTime.x, m_PlayTime.y);
+    if (!fullPlay)
+        m_StopTime = global_time + duration;
+    m_NextTime = global_time + duration + Random.randI(m_PauseTime.x, m_PauseTime.y);
 }
 //-----------------------------------------------------------------------------
 // music tracks
@@ -226,7 +209,7 @@ void CLevelSoundManager::Update()
 {
     ZoneScoped;
 
-    if (Device.Paused())
+    if (Device.Paused() || !Engine.Sound.IsSoundEnabled())
         return;
     if (Device.dwPrecacheFrame != 0)
         return;
