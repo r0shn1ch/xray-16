@@ -599,6 +599,7 @@ class VulkanGameDevice
     std::vector<VulkanThunderboltRender *> thunderbolt_draws_;
     std::vector<LevelDraw> level_draws_;
     GpuLevel::ForwardDraws forward_level_draws_;
+    GpuModel::OpaqueDraws forward_model_draws_;
     // A visual can be submitted through several sector roots. Look up only
     // submissions for the same visual instead of scanning every draw.
     std::unordered_multimap<uint32_t, size_t> level_draw_lookup_;

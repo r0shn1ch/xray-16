@@ -1325,24 +1325,51 @@ void VulkanGameDevice::record_models(const FrameRecordingContext &frame, void *u
     PassCpuSample timing{"opaque-models", &owner.deferred_, owner.deferred_.draw_calls()};
     auto command_batch = owner.deferred_.geometry_batch();
     const uint64_t prior_lod_savings = owner.deferred_.skinned_lod_saved_triangles();
+    auto* draws = owner.targets_.depth_only() ? &owner.forward_model_draws_ : nullptr;
+    const bool replay = owner.deferred_.direct_color_pass(frame);
+    size_t model = 0;
+    if (draws)
+    {
+        draws->begin = draws->end = 0;
+        if (!replay)
+        {
+            draws->parts.clear();
+            draws->ends.clear();
+        }
+    }
     for (auto &draw : owner.model_draws_)
     {
         if (draw.hud)
             continue;
+        if (draws && replay)
+        {
+            if (model >= draws->ends.size())
+            {
+                owner.model_error_ = "Missing Forward+ model depth selection";
+                owner.models_recorded_ = false;
+                return;
+            }
+            draws->begin = draws->end;
+            draws->end = draws->ends[model++];
+            if (draws->begin == draws->end)
+                continue;
+        }
         owner.deferred_.set_model_hemi_negative(draw.hemi_negative.data());
         float mvp[16];
         std::copy(draw.mvp.begin(), draw.mvp.end(), mvp);
         if (draw.skeleton
                 ? !draw.model->record_animated(frame, owner.deferred_, mvp, *draw.skeleton, owner.model_error_,
                                                GeometryPhase::OpaqueAndAlphaTest, draw.lod, draw.normal_rows.data(),
-                                               -1, 1.f)
+                                               -1, 1.f, draws)
                 : !draw.model->record(frame, owner.deferred_, mvp, nullptr, 0, owner.model_error_,
                                       GeometryPhase::OpaqueAndAlphaTest, draw.lod, nullptr, draw.normal_rows.data(),
-                                      -1, 1.f))
+                                      -1, 1.f, draws))
         {
             owner.models_recorded_ = false;
             return;
         }
+        if (draws && !replay)
+            draws->ends.push_back(draws->parts.size());
     }
     const uint64_t lod_savings = owner.deferred_.skinned_lod_saved_triangles() - prior_lod_savings;
     if (lod_savings && vulkan_diagnostic_sample(Device.dwFrame))

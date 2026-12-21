@@ -69,16 +69,27 @@ class GpuModel
     {
         return load_geometry(std::move(geometry), device, queue, pool, memory, upload, textures, pass, error, ray_address);
     }
+    struct OpaquePart
+    {
+        size_t mesh;
+        SlideWindow window;
+    };
+    struct OpaqueDraws
+    {
+        std::vector<OpaquePart> parts;
+        std::vector<size_t> ends;
+        size_t begin{}, end{};
+    };
     // Call from the acquired frame's geometry recorder. Pose matrices have
     // the same layout as Fmatrix and include inverse bind transforms.
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16], const float *pose,
                 size_t bones, std::string &error, GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest,
                 float lod = 1.f, const IKinematics *instance = nullptr, const float *normal_rows = nullptr,
-                int priority_filter = -1, float opacity = 1.f);
+                int priority_filter = -1, float opacity = 1.f, OpaqueDraws* draws = nullptr);
     bool record_animated(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                          IKinematics &skeleton, std::string &error,
                          GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest, float lod = 1.f,
-                         const float *normal_rows = nullptr, int priority_filter = -1, float opacity = 1.f);
+                         const float *normal_rows = nullptr, int priority_filter = -1, float opacity = 1.f, OpaqueDraws* draws = nullptr);
     bool record_shadow(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                        IKinematics *skeleton, std::string &error, float lod = 1.f, bool hud_depth = false);
     bool record_object_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,

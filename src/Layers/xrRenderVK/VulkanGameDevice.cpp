@@ -4318,6 +4318,7 @@ void VulkanGameDevice::release_forward_scratch()
     forward_projection_names_.clear();
     forward_projection_layers_.clear();
     forward_level_draws_ = {};
+    forward_model_draws_ = {};
     std::vector<ForwardLightBlock>{}.swap(forward_extra_);
 }
 

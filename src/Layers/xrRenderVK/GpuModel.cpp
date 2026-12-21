@@ -508,7 +508,7 @@ bool GpuModel::retire_completed_uploads()
 
 bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                       const float *pose, size_t bones, std::string &error, GeometryPhase phase, float lod,
-                      const IKinematics *instance, const float *normal_rows, int priority_filter, float opacity)
+                      const IKinematics *instance, const float *normal_rows, int priority_filter, float opacity, OpaqueDraws* draws)
 {
     if (!device_ || frame.frame_index >= FrameContext::FramesInFlight)
     {
@@ -519,12 +519,14 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
     // Forward color replays the same opaque draws in the same frame slot.
     // The prepass has already prepared the instance vertices and pose descriptors.
     const bool replay = phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame);
-    for (size_t index = 0; index < meshes_.size(); ++index)
+    // The depth and shading callbacks traverse the same immutable model list.
+    // Reuse the selected meshes and their exact LOD windows within this frame.
+    const bool reuse = replay && draws;
+    const size_t count = reuse ? draws->end : meshes_.size();
+    for (size_t index = reuse ? draws->begin : 0; index < count; ++index)
     {
-        auto &base = meshes_[index];
-        // Distance LOD selects regular SWI; geomX is reserved for depth.
-        auto &mesh = base;
-        if (phase != GeometryPhase::Hud &&
+        auto &mesh = meshes_[reuse ? draws->parts[index].mesh : index];
+        if (!reuse && phase != GeometryPhase::Hud &&
             !(phase == GeometryPhase::SecondaryOpaque ? mesh.secondary_opaque
               : phase == GeometryPhase::Transparent
                   ? mesh.geometry.mode == SurfaceMode::Transparent &&
@@ -558,9 +560,11 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                         return false;
             }
         }
-        const SlideWindow window = mesh.raster_window(lod, phase != GeometryPhase::Hud);
+        const SlideWindow window = reuse ? draws->parts[index].window : mesh.raster_window(lod, phase != GeometryPhase::Hud);
         if (!window.index_count)
             continue;
+        if (draws && !replay)
+            draws->parts.push_back({index, window});
         if (textures_ && !replay)
         {
             const bool fixed = skinned || phase == GeometryPhase::Hud || mesh.geometry.mode == SurfaceMode::AlphaTest;
@@ -867,12 +871,12 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
 
 bool GpuModel::record_animated(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                                IKinematics &skeleton, std::string &error, GeometryPhase phase, float lod,
-                               const float *normal_rows, int priority_filter, float opacity)
+                               const float *normal_rows, int priority_filter, float opacity, OpaqueDraws* draws)
 {
     static_assert(sizeof(Fmatrix) == 16 * sizeof(float));
     if (phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame))
         return record(frame, pass, mvp, nullptr, skeleton.LL_BoneCount(), error, phase, lod, &skeleton,
-            normal_rows, priority_filter, opacity);
+            normal_rows, priority_filter, opacity, draws);
     skeleton.CalculateBones();
     const size_t count = skeleton.LL_BoneCount();
     if (!count || count > MaxVulkanSkeletonBones)
@@ -885,7 +889,7 @@ bool GpuModel::record_animated(const FrameRecordingContext &frame, const Deferre
         std::memcpy(pose.data() + bone * 16, &skeleton.LL_GetBoneInstance(static_cast<u16>(bone)).mRenderTransform,
                     16 * sizeof(float));
     return record(frame, pass, mvp, pose.data(), count, error, phase, lod, &skeleton, normal_rows, priority_filter,
-                  opacity);
+                  opacity, draws);
 }
 
 void GpuModel::collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const
