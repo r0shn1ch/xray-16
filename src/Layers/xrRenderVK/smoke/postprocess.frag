@@ -8,6 +8,7 @@ layout(set = 0, binding = 3) uniform texture2D color_map_b;
 layout(set = 0, binding = 4) uniform texture2D bloom_image;
 layout(set = 0, binding = 6) uniform sampler2D depth_image;
 layout(set = 0, binding = 7) uniform texture2D motion_image;
+layout(set = 0, binding = 8) uniform texture2D noise_image;
 
 layout(push_constant) uniform Settings {
     vec4 grade;
@@ -272,10 +273,25 @@ void main()
     if (legacy_effects && settings.noise.x > 0.0)
     {
         float tick = floor(settings.noise.w * max(settings.noise.z, 0.01));
-        vec2 cell = floor(texcoord * vec2(textureSize(sampler2D(frame_image, frame_sampler), 0)) /
-                          max(settings.noise.y, 1.0));
-        float n = random_noise(uvec2(cell), uint(mod(tick, 65536.0)));
-        image *= mix(1.0, n * 2.0, settings.noise.x);
+        vec2 extent = vec2(textureSize(sampler2D(frame_image, frame_sampler), 0));
+        uint phase = uint(mod(tick, 65536.0));
+        vec3 grain;
+        if (settings.noise.y < 0.0)
+        {
+            // Match R2's integral tile count and frame-dependent texture offset.
+            vec2 size = vec2(textureSize(sampler2D(noise_image, frame_sampler), 0));
+            vec2 tile = floor(size * -settings.noise.y) + 1.0;
+            uint shift = phase * 2654435769u;
+            vec2 offset = floor(unpackUnorm2x16(shift) * tile) + 0.5;
+            vec2 uv = texcoord * (floor(extent / tile) + 1.0) + offset / tile;
+            grain = texture(sampler2D(noise_image, frame_sampler), fract(uv)).rgb;
+        }
+        else
+        {
+            vec2 cell = floor(texcoord * extent / max(settings.noise.y, 1.0));
+            grain = vec3(random_noise(uvec2(cell), phase));
+        }
+        image *= mix(vec3(1.0), grain * 2.0, settings.noise.x);
     }
     image = finish_color_grade(image, settings.tint.rgb, settings.add.rgb, settings.grade);
     // A negative DOF strength selects the scene-resolution shaft channel.

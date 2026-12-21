@@ -56,13 +56,16 @@ public:
     void set_constants(const PostProcessConstants& constants)
     {
         m_constants = constants;
+        // A negative scale selects the game texture without expanding the push constant range.
+        if (m_noise_view && constants.noise[0] > 0.f)
+            m_constants.noise[1] = -constants.noise[1];
     }
 
     // The HDR10 output shader interprets the first four push constants as
     // display calibration instead of postprocess grading values.
     // pattern: 0 disabled, 1 full screen, 2 compact while controls are open.
     void set_hdr_calibration(float paper_white, float peak, float black, int pattern);
-    void set_color_maps(VkImageView first, VkImageView second);
+    void set_color_maps(VkImageView first, VkImageView second, VkImageView noise);
     void set_bloom_view(VkImageView bloom);
     void set_exposure_view(VkImageView exposure, VkSampler sampler);
     void set_depth_view(VkImageView depth, VkSampler sampler);
@@ -78,6 +81,7 @@ private:
     nvrhi::IBindingSet* m_owner{};
     VkDescriptorSet m_descriptor_set = VK_NULL_HANDLE;
     VkImageView m_source_view = VK_NULL_HANDLE;
+    VkImageView m_noise_view = VK_NULL_HANDLE;
     PostProcessConstants m_constants{};
     VkPipelineLayout m_pipeline_layout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE;

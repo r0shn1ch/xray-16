@@ -626,7 +626,7 @@ void VulkanLevelRender::SetPostProcessParams(const SPPInfo& ppi)
     m_postprocess.effect[2] = ppi.duality.v;
     m_postprocess.effect[3] = m_gray;
     m_postprocess.noise[0] = std::clamp(ppi.noise.intensity, 0.f, 1.f);
-    m_postprocess.noise[1] = std::max(ppi.noise.grain, 1.f);
+    m_postprocess.noise[1] = ppi.noise.grain > 0.f ? ppi.noise.grain : 1.f;
     m_postprocess.noise[2] = std::max(ppi.noise.fps, .01f);
     m_postprocess.tint[0] = ppi.color_base.r * 2.f;
     m_postprocess.tint[1] = ppi.color_base.g * 2.f;

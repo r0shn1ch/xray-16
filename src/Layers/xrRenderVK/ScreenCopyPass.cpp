@@ -93,7 +93,8 @@ struct ScreenCopyPage
         { 4,          VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1,                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
         { 5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
         { 6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
-        { 7,          VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1,                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr }
+        { 7,          VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1,                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+        { 8,          VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1,                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr }
     };
 
     void write(const ScenePassDispatch& api, FrameBinding slot, uint32_t first, std::initializer_list<VkDescriptorImageInfo> images)
@@ -171,7 +172,7 @@ bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkIma
     m_page->write(m_vk, binding, 0,
         {
             source, { sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED },
-             source, source, source, combined, combined, source
+             source, source, source, combined, combined, source, source
     });
 
     VkPipelineLayoutCreateInfo pipeline_layout_info{};
@@ -311,10 +312,16 @@ bool ScreenCopyPass::set_source_view(VkImageView source)
     return true;
 }
 
-void ScreenCopyPass::set_color_maps(VkImageView first, VkImageView second)
+void ScreenCopyPass::set_color_maps(VkImageView first, VkImageView second, VkImageView noise)
 {
     if (!m_descriptor_set)
         return;
+    if (noise != m_noise_view)
+    {
+        m_page->write(m_vk, { m_descriptor_set, m_owner }, 8,
+            { { VK_NULL_HANDLE, noise ? noise : m_source_view, noise ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } });
+        m_noise_view = noise;
+    }
     VkDescriptorImageInfo images[2]{};
     images[0].imageView = first ? first : m_source_view;
     images[1].imageView = second ? second : m_source_view;
@@ -434,5 +441,6 @@ void ScreenCopyPass::destroy()
     m_pipeline_layout = VK_NULL_HANDLE;
     m_descriptor_set = VK_NULL_HANDLE;
     m_source_view = VK_NULL_HANDLE;
+    m_noise_view = VK_NULL_HANDLE;
 }
 } // namespace xray::render::vulkan

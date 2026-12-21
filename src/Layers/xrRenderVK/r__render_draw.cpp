@@ -368,7 +368,7 @@ void VulkanGameDevice::record_postprocess(const FrameRecordingContext& frame, vo
         {
             auto& pass = *owner.m_postprocess_passes[frame.image_index];
             if (pass.set_source_view(frame.postprocess_input))
-                pass.set_color_maps(owner.m_color_map_views[0], owner.m_color_map_views[1]);
+                pass.set_color_maps(owner.m_color_map_views[0], owner.m_color_map_views[1], owner.m_color_map_views[2]);
             lean = pass.record(frame, true);
         }
         if (lean && vulkan_diagnostic_sample(Device.dwFrame))

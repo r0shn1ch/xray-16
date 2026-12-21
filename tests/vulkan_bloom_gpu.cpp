@@ -364,7 +364,7 @@ try
     hdr.page.reset();
     if (!composite.set_source_view(full_bloom_view) || !composite.set_source_view(scene_view))
         throw std::runtime_error("screen source was not rebound");
-    composite.set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    composite.set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
     composite.set_motion_view(scene_view);
     composite.set_bloom_view(full_bloom_view);
     dof.set_depth_view(depth_view, vk.sampler);

@@ -1497,7 +1497,7 @@ bool VulkanGameDevice::create_postprocess(xr_string& error)
             m_postprocess_passes.clear();
             return false;
         }
-        pass->set_color_maps(m_color_map_views[0], m_color_map_views[1]);
+        pass->set_color_maps(m_color_map_views[0], m_color_map_views[1], m_color_map_views[2]);
         pass->set_bloom_view(frame.bloom_view(i));
         pass->set_depth_view(m_targets.sampled_depth_view(i), m_targets.sampler());
         if (m_motion.ready())
@@ -1511,7 +1511,7 @@ bool VulkanGameDevice::create_postprocess(xr_string& error)
             if (!fsr3_pass->initialize(device, frame.composite_render_pass(), m_fsr3_upscaler.output_view(static_cast<uint32_t>(i)), m_textures.clamp_sampler(),
                     composite_vertex.handle(), fragment.handle(), dispatch, error))
                 return false;
-            fsr3_pass->set_color_maps(m_color_map_views[0], m_color_map_views[1]);
+            fsr3_pass->set_color_maps(m_color_map_views[0], m_color_map_views[1], m_color_map_views[2]);
             fsr3_pass->set_bloom_view(frame.bloom_view(i));
             fsr3_pass->set_depth_view(m_targets.sampled_depth_view(static_cast<uint32_t>(i)), m_targets.sampler());
             if (m_motion.ready())
@@ -1529,7 +1529,7 @@ bool VulkanGameDevice::create_postprocess(xr_string& error)
                 if (!highres->initialize(device, frame.composite_render_pass(), m_temporal.view(slot), m_textures.clamp_sampler(), composite_vertex.handle(),
                         fragment.handle(), dispatch, error))
                     return false;
-                highres->set_color_maps(m_color_map_views[0], m_color_map_views[1]);
+                highres->set_color_maps(m_color_map_views[0], m_color_map_views[1], m_color_map_views[2]);
                 highres->set_bloom_view(frame.bloom_view(i));
                 highres->set_depth_view(m_targets.sampled_depth_view(i), m_targets.sampler());
                 if (m_motion.ready())
@@ -1613,7 +1613,7 @@ bool VulkanGameDevice::create_postprocess(xr_string& error)
                 filter->set_bloom_view(frame.bloom_view(i));
                 filter->set_exposure_view(m_exposure.ready() ? m_exposure.view() : frame.bloom_view(i),
                     m_exposure.ready() ? m_exposure.sampler() : m_textures.clamp_sampler());
-                composite->set_color_maps(m_color_map_views[0], m_color_map_views[1]);
+                composite->set_color_maps(m_color_map_views[0], m_color_map_views[1], m_color_map_views[2]);
                 composite->set_bloom_view(frame.bloom_view(i));
                 composite->set_depth_view(m_targets.sampled_depth_view(i), m_targets.sampler());
                 if (m_motion.ready())
@@ -1671,7 +1671,7 @@ void VulkanGameDevice::set_postprocess(const PostProcessConstants& params, xr_st
 
 bool VulkanGameDevice::refresh_color_maps(xr_string& error)
 {
-    if (m_color_map_names[0] == m_active_map_names[0] && m_color_map_names[1] == m_active_map_names[1])
+    if (std::equal(std::begin(m_color_map_names), std::end(m_color_map_names), m_active_map_names))
         return true;
     // Descriptor writes and texture eviction must wait for previous submissions.
     if (!wait_idle())
@@ -1680,8 +1680,15 @@ bool VulkanGameDevice::refresh_color_maps(xr_string& error)
         return false;
     }
 
-    VkImageView replacements[2]{};
-    for (size_t i = 0; i < 2; ++i)
+    decltype(m_color_map_views) replacements{};
+    for (size_t i = 0; i < std::size(replacements); ++i)
+    {
+        if (i == 2)
+        {
+            string_path path;
+            if (!FS.exist(path, "$game_textures$", m_color_map_names[i].c_str(), ".dds"))
+                continue;
+        }
         if (!m_color_map_names[i].empty() && !m_textures.environment(m_color_map_names[i], replacements[i], error))
         {
             for (auto view : replacements)
@@ -1689,6 +1696,7 @@ bool VulkanGameDevice::refresh_color_maps(xr_string& error)
                     m_textures.release_environment(view);
             return false;
         }
+    }
     if (!m_textures.finish_uploads())
     {
         for (auto view : replacements)
@@ -1698,39 +1706,39 @@ bool VulkanGameDevice::refresh_color_maps(xr_string& error)
         return false;
     }
     for (auto& pass : m_postprocess_passes)
-        pass->set_color_maps(replacements[0], replacements[1]);
+        pass->set_color_maps(replacements[0], replacements[1], replacements[2]);
     for (auto& pass : m_spatial_fxaa_composite_passes)
-        pass->set_color_maps(replacements[0], replacements[1]);
+        pass->set_color_maps(replacements[0], replacements[1], replacements[2]);
     for (auto& pair : m_temporal_upscale_passes)
         for (auto& pass : pair)
-            pass->set_color_maps(replacements[0], replacements[1]);
+            pass->set_color_maps(replacements[0], replacements[1], replacements[2]);
     for (auto& pass : m_fsr3_upscale_passes)
-        pass->set_color_maps(replacements[0], replacements[1]);
+        pass->set_color_maps(replacements[0], replacements[1], replacements[2]);
     for (auto view : m_color_map_views)
         if (view)
             m_textures.release_environment(view);
-    std::copy_n(replacements, 2, m_color_map_views);
-    std::copy_n(m_color_map_names, 2, m_active_map_names);
+    std::copy_n(replacements, std::size(replacements), m_color_map_views);
+    std::copy_n(m_color_map_names, std::size(m_color_map_names), m_active_map_names);
     return true;
 }
 
 void VulkanGameDevice::detach_color_maps_for_asset_reload()
 {
     for (auto& pass : m_postprocess_passes)
-        pass->set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        pass->set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
     for (auto& pass : m_spatial_fxaa_composite_passes)
-        pass->set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        pass->set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
     for (auto& pair : m_temporal_upscale_passes)
         for (auto& pass : pair)
-            pass->set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE);
+            pass->set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
     for (auto& pass : m_fsr3_upscale_passes)
-        pass->set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        pass->set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
     for (auto view : m_color_map_views)
         if (view)
             m_textures.release_environment(view);
-    m_color_map_views[0] = m_color_map_views[1] = VK_NULL_HANDLE;
-    m_active_map_names[0].clear();
-    m_active_map_names[1].clear();
+    std::fill_n(m_color_map_views, std::size(m_color_map_views), VK_NULL_HANDLE);
+    for (auto& name : m_active_map_names)
+        name.clear();
 }
 
 bool VulkanGameDevice::refresh_color_maps_after_asset_reload(xr_string& error)
@@ -4809,9 +4817,9 @@ void VulkanGameDevice::destroy()
     for (auto view : m_color_map_views)
         if (view)
             m_textures.release_environment(view);
-    m_color_map_views[0] = m_color_map_views[1] = VK_NULL_HANDLE;
-    m_active_map_names[0].clear();
-    m_active_map_names[1].clear();
+    std::fill_n(m_color_map_views, std::size(m_color_map_views), VK_NULL_HANDLE);
+    for (auto& name : m_active_map_names)
+        name.clear();
     m_targets.release_lighting(m_deferred);
     release_vsm_frames();
     release_ray_frames();

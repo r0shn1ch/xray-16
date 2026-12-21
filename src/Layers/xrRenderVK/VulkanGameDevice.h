@@ -646,9 +646,10 @@ private:
     xr_vector<xr_unique_ptr<ScreenCopyPass>> m_display_grade_passes;
     xr_vector<xr_unique_ptr<ScreenCopyPass>> m_display_output_passes;
     PostProcessConstants m_postprocess_params{};
-    xr_string m_color_map_names[2];
-    xr_string m_active_map_names[2];
-    VkImageView m_color_map_views[2]{};
+    // Two grading LUTs and the noise texture from the game's postprocess shader.
+    xr_string m_color_map_names[3]{ "", "", "fx\\fx_noise2" };
+    xr_string m_active_map_names[3];
+    VkImageView m_color_map_views[3]{};
     bool m_ui_recorded{ true };
     xr_string m_ui_error;
     PipelineCache m_pipeline_cache;

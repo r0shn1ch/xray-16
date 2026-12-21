@@ -36,7 +36,7 @@ bool expected_additive = false;
 VkResult VKAPI_CALL create_descriptor_set_layout(VkDevice, const VkDescriptorSetLayoutCreateInfo* info, const VkAllocationCallbacks*,
     VkDescriptorSetLayout* layout)
 {
-    assert(info->bindingCount == 8);
+    assert(info->bindingCount == 9);
     assert(info->pBindings[0].binding == 0);
     assert(info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
     assert(info->pBindings[1].binding == 1);
@@ -86,10 +86,18 @@ VkResult VKAPI_CALL allocate_descriptor_sets(VkDevice, const VkDescriptorSetAllo
 
 void VKAPI_CALL update_descriptor_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet* writes, uint32_t, const VkCopyDescriptorSet*)
 {
-    assert(count == 8 || count == 2 || count == 1);
+    assert(count == 9 || count == 2 || count == 1);
     if (count == 1)
     {
         const auto binding = writes[0].dstBinding;
+        if (binding == 8)
+        {
+            assert(writes[0].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+            assert(writes[0].pImageInfo->imageLayout == VK_IMAGE_LAYOUT_GENERAL);
+            assert(writes[0].pImageInfo->imageView == fake_handle<VkImageView>(24));
+            ++descriptor_updates;
+            return;
+        }
         assert(binding == 0 || (binding >= 4 && binding <= 7));
         const int views[]{ 22, 0, 0, 0, 17, 18, 20, 23 };
         assert(writes[0].pImageInfo->imageView == fake_handle<VkImageView>(views[binding]));
@@ -118,7 +126,7 @@ void VKAPI_CALL update_descriptor_sets(VkDevice, uint32_t count, const VkWriteDe
         else
         {
             assert(writes[0].pImageInfo->imageLayout == VK_IMAGE_LAYOUT_GENERAL);
-            assert(writes[1].pImageInfo->imageView == fake_handle<VkImageView>(4));
+            assert(writes[1].pImageInfo->imageView == fake_handle<VkImageView>(color_map_updates == 1 ? 4 : 22));
             assert(writes[1].pImageInfo->imageLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         ++color_map_updates;
@@ -141,6 +149,8 @@ void VKAPI_CALL update_descriptor_sets(VkDevice, uint32_t count, const VkWriteDe
     assert(writes[6].dstBinding == 6);
     assert(writes[6].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     assert(writes[6].pImageInfo->imageView == fake_handle<VkImageView>(4));
+    assert(writes[8].dstBinding == 8 && writes[8].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+    assert(writes[8].pImageInfo->imageView == fake_handle<VkImageView>(4));
     assert(writes[7].dstBinding == 7);
     assert(writes[7].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
     assert(writes[7].pImageInfo->imageView == fake_handle<VkImageView>(4));
@@ -243,6 +253,8 @@ void VKAPI_CALL cmd_push_constants(VkCommandBuffer, VkPipelineLayout, VkShaderSt
     assert(size == sizeof(xray::render::vulkan::PostProcessConstants));
     assert(static_cast<const xray::render::vulkan::PostProcessConstants*>(data)->effect[0] == 2.f);
     assert(static_cast<const xray::render::vulkan::PostProcessConstants*>(data)->color_map[3] == expected_aa);
+    if (pushed_constants == 0)
+        assert(static_cast<const xray::render::vulkan::PostProcessConstants*>(data)->noise[1] == -1.f);
     if (expected_hdr_mode >= 0)
     {
         const auto& grade = static_cast<const xray::render::vulkan::PostProcessConstants*>(data)->grade;
@@ -284,24 +296,28 @@ int main()
         fake_handle<VkShaderModule>(8), dispatch, error));
     assert(error.empty());
     assert(descriptor_updates == 1);
-    pass.set_color_maps(fake_handle<VkImageView>(15), fake_handle<VkImageView>(16));
+    pass.set_color_maps(fake_handle<VkImageView>(15), fake_handle<VkImageView>(16), VK_NULL_HANDLE);
     assert(descriptor_updates == 2);
-    pass.set_color_maps(fake_handle<VkImageView>(15), VK_NULL_HANDLE);
-    assert(descriptor_updates == 3);
-    pass.set_bloom_view(fake_handle<VkImageView>(17));
+    pass.set_color_maps(fake_handle<VkImageView>(15), VK_NULL_HANDLE, fake_handle<VkImageView>(24));
     assert(descriptor_updates == 4);
-    pass.set_exposure_view(fake_handle<VkImageView>(18), fake_handle<VkSampler>(19));
+    pass.set_bloom_view(fake_handle<VkImageView>(17));
     assert(descriptor_updates == 5);
-    pass.set_depth_view(fake_handle<VkImageView>(20), fake_handle<VkSampler>(21));
+    pass.set_exposure_view(fake_handle<VkImageView>(18), fake_handle<VkSampler>(19));
     assert(descriptor_updates == 6);
+    pass.set_depth_view(fake_handle<VkImageView>(20), fake_handle<VkSampler>(21));
+    assert(descriptor_updates == 7);
     assert(!pass.set_source_view(VK_NULL_HANDLE));
     assert(!pass.set_source_view(fake_handle<VkImageView>(4)));
     assert(pass.set_source_view(fake_handle<VkImageView>(22)));
+    pass.set_color_maps(fake_handle<VkImageView>(15), VK_NULL_HANDLE, fake_handle<VkImageView>(24));
+    assert(color_map_updates == 3 && descriptor_updates == 9);
     pass.set_motion_view(VK_NULL_HANDLE);
     pass.set_motion_view(fake_handle<VkImageView>(23));
-    assert(descriptor_updates == 8);
+    assert(descriptor_updates == 10);
     xray::render::vulkan::PostProcessConstants params;
     params.effect[0] = 2.f;
+    params.noise[0] = .5f;
+    params.noise[1] = 1.f;
     pass.set_constants(params);
 
     const xray::render::vulkan::FrameRecordingContext frame{
@@ -318,7 +334,7 @@ int main()
     expected_aa = params.color_map[3] = 0.f;
     pass.set_constants(params);
     pass.record(frame);
-    assert(pushed_constants == 3 && created_pipelines == 1 && descriptor_updates == 8);
+    assert(pushed_constants == 3 && created_pipelines == 1 && descriptor_updates == 10);
     pass.record({
         fake_handle<VkCommandBuffer>(12), VK_NULL_HANDLE, VK_NULL_HANDLE, { 0, 480 },
            0, 0
@@ -333,7 +349,7 @@ int main()
         pass.set_hdr_calibration(203.f, 1000.f, .05f, expected_hdr_mode);
         pass.record(frame);
     }
-    assert(draw_calls == 6 && pushed_constants == 6 && created_pipelines == 1 && descriptor_updates == 8);
+    assert(draw_calls == 6 && pushed_constants == 6 && created_pipelines == 1 && descriptor_updates == 10);
     pass.destroy();
     assert(destroyed_pipelines == 1);
     assert(destroyed_pipeline_layouts == 1);
