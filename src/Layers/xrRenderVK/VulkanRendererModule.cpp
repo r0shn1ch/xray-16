@@ -1176,12 +1176,10 @@ class VulkanRendererModule final : public RendererModule
             if (std::strstr(Core.Params, "-vk_validation"))
                 SDL_setenv("XRAY_VK_VALIDATION", "1", 1);
             probe_attempted = true;
-            Msg("[renderer-vulkan] probe.begin validation=%s", SDL_getenv("XRAY_VK_VALIDATION") ? "requested" : "off");
             loader_available = probe_vulkan_loader(probe_error);
             if (loader_available)
             {
                 modes.emplace_back("renderer_vulkan", 7);
-                Msg("[renderer-vulkan] probe.ready mode=renderer_vulkan");
             }
             else
             {
@@ -1197,7 +1195,6 @@ class VulkanRendererModule final : public RendererModule
             ObtainSupportedModes();
         if (!loader_available)
             return false;
-        Msg("[renderer-vulkan] requirements.begin shader-root=$game_shaders$");
         // The Vulkan game path owns its model/material resources and does not
         // instantiate the GLES CResourceManager. Check the VFS assets before
         // selecting a Vulkan SDL window; an incomplete install may use GLES
@@ -1230,7 +1227,6 @@ class VulkanRendererModule final : public RendererModule
                 return false;
             }
         }
-        Msg("[renderer-vulkan] requirements.ready shader-count=%zu", sizeof(required) / sizeof(*required));
         return true;
     }
 
@@ -1254,7 +1250,6 @@ class VulkanRendererModule final : public RendererModule
     {
         if (GEnv.Render != &renderer)
             return;
-        Msg("[renderer-vulkan] module.clear begin");
         particle_editor.reset();
         renderer.Destroy();
         GEnv.DRender = nullptr;

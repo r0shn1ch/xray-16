@@ -510,7 +510,6 @@ bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, VkExtent2D scene_exte
 
 bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, std::string& error)
 {
-    SDL_Log("[renderer-vulkan] surface.recreate begin extent=%ux%u", extent.width, extent.height);
     if (!m_window || !m_instance || !m_device ||
         !m_physical.handle || !extent.width || !extent.height)
     {

@@ -772,7 +772,6 @@ void VulkanLevelRender::Create(SDL_Window *window, u32 &width, u32 &height, floa
     }
 
     Destroy();
-    Msg("[renderer-vulkan] device.create begin requested=%ux%u flags=0x%x", width, height, window_flags);
     auto device = external_game_device_ ? nullptr : std::make_unique<VulkanGameDevice>();
     auto *resources = external_game_device_ ? external_game_device_ : device.get();
     std::string error;
@@ -984,8 +983,6 @@ void VulkanLevelRender::Reset(SDL_Window *window, u32 &width, u32 &height, float
 
     int drawable_width = 0, drawable_height = 0;
     SDL_Vulkan_GetDrawableSize(window, &drawable_width, &drawable_height);
-    Msg("[renderer-vulkan] swapchain.reset begin drawable=%dx%d replace-surface=%d", drawable_width, drawable_height,
-        surface_state_.replace_surface() ? 1 : 0);
     if (drawable_width <= 0 || drawable_height <= 0)
     {
         surface_state_.request_reset();
@@ -1215,7 +1212,6 @@ void VulkanLevelRender::OnAppLifecycleChanged(bool active)
 {
     if (!game_device_ || !surface_state_.change_activity(active))
         return;
-    Msg("[renderer-vulkan] android.lifecycle active=%d", active ? 1 : 0);
     if (!active)
     {
         if (!game_device_->wait_idle())
@@ -1328,10 +1324,8 @@ void VulkanLevelRender::OnDeviceCreate(pcstr shader_archive)
 
 void VulkanLevelRender::OnDeviceDestroy(bool)
 {
-    Msg("[renderer-vulkan] teardown level renderer begin models=%zu", models_.size());
     if (device_ && wait_idle_)
         R_ASSERT2(retirement_idle(device_, wait_idle_), "Vulkan UI teardown requires idle GPU frames");
-    Msg("[renderer-vulkan] teardown level renderer idle");
     if (auto *utils = dynamic_cast<VulkanDrawUtils *>(GEnv.DU))
         utils->OnDeviceDestroy();
 #ifdef DEBUG
@@ -1344,7 +1338,6 @@ void VulkanLevelRender::OnDeviceDestroy(bool)
     imgui_textures_.clear();
     screenshot_.reset();
     destroy_all_models();
-    Msg("[renderer-vulkan] teardown dynamic models cleared");
     if (!game_device_)
     {
         level_Unload();
@@ -1352,13 +1345,10 @@ void VulkanLevelRender::OnDeviceDestroy(bool)
     }
 
     // level_Unload waits for submitted work before dropping level buffers.
-    Msg("[renderer-vulkan] teardown level unload begin");
     level_Unload();
-    Msg("[renderer-vulkan] teardown level unload end");
     game_device_->ui().DestroyUIGeom();
     R_ASSERT2(device_resource_state_.device_resources_destroyed(),
               "Vulkan renderer device resources were not active during destruction");
-    Msg("[renderer-vulkan] teardown level renderer end");
 }
 
 std::unique_ptr<VulkanUIShader> VulkanLevelRender::create_ui_shader()
@@ -1947,11 +1937,6 @@ void VulkanLevelRender::level_Load(IReader *reader)
     last_camera_sector_ = IRender_Sector::INVALID_SECTOR_ID;
     flush_render_failures();
     flush_resource_failures();
-    Msg("[renderer-vulkan] level.load begin reader=%d device=%d queue=%d pool=%d textures=%d pass=%d idle=%d "
-        "resources=%d frame=%d",
-        reader != nullptr, device_ != VK_NULL_HANDLE, queue_ != VK_NULL_HANDLE, pool_ != VK_NULL_HANDLE,
-        textures_ != nullptr, pass_ != nullptr, wait_idle_ != nullptr, device_resource_state_.can_load_level(),
-        frame_phase_.active());
     R_ASSERT2(!frame_phase_.active(), "Vulkan level replacement requires an idle frame");
     R_ASSERT2(reader && device_ && queue_ && pool_ && textures_ && pass_ && wait_idle_ &&
                   device_resource_state_.can_load_level(),
@@ -1972,7 +1957,6 @@ void VulkanLevelRender::level_Load(IReader *reader)
     model_gpu_cache_.clear();
     release_visibility_materials();
     release_ray_materials();
-    Msg("[renderer-vulkan] level.load file=$level$/level reading geometry");
     std::string error;
     PFN_vkGetBufferDeviceAddress ray_address = nullptr;
     if (game_device_ && game_device_->window().ray_tracing_enabled())
@@ -2156,8 +2140,6 @@ void VulkanLevelRender::level_Unload()
     object_scene_lights_.reset();
     flush_render_failures();
     flush_resource_failures();
-    if (device_ && (level_.visual_count() || !models_.empty()))
-        Msg("[renderer-vulkan] level.unload begin visuals=%zu models=%zu", level_.visual_count(), models_.size());
     R_ASSERT2(!frame_phase_.active(), "Vulkan level unload requires an idle frame");
     if (device_ && wait_idle_)
         R_ASSERT2(retirement_idle(device_, wait_idle_), "Vulkan queue did not become idle before level unload");

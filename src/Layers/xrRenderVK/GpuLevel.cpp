@@ -112,17 +112,6 @@ unsigned long long descriptor_number(VkDescriptorSet set)
     std::memcpy(&bits, &set, sizeof(set));
     return static_cast<unsigned long long>(bits);
 }
-size_t current_rss_kib()
-{
-    FILE *statm = std::fopen("/proc/self/statm", "r");
-    if (!statm)
-        return 0;
-    unsigned long total = 0, resident = 0;
-    const bool parsed = std::fscanf(statm, "%lu %lu", &total, &resident) == 2;
-    std::fclose(statm);
-    const long page_size = sysconf(_SC_PAGESIZE);
-    return parsed && page_size > 0 ? size_t(resident) * size_t(page_size) / 1024 : 0;
-}
 #endif
 float lod_billboard_alpha(const LevelVisual& visual, VkExtent2D extent, float fov,
     const Fvector& camera_position)
@@ -1677,10 +1666,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     Msg("[renderer-vulkan] level.geometry preparation material-ms=%.1f pipeline-ms=%.1f",
         std::chrono::duration<double, std::milli>(material_time - pipeline_time).count(),
         std::chrono::duration<double, std::milli>(pipeline_time).count());
-#if defined(XR_PLATFORM_ANDROID)
-    Msg("[renderer-vulkan] level.geometry resident-current=%zuK resident-peak=%zuK", current_rss_kib(),
-        Memory.mem_usage() / 1024);
-#endif
     prepared.details_ = std::move(details);
     prepared.detail_meshes_.reserve(prepared.details_.prototypes.size());
     for (const DetailPrototype &prototype : prepared.details_.prototypes)

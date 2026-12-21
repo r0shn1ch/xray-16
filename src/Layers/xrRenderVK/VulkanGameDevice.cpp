@@ -725,7 +725,6 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         configure_engine_shader_resources(device, shaders, shader_resources_,
             physical.features.geometryShader, physical.features.tessellationShader);
         DeferredShaderFactory deferred_factory;
-        Msg("[renderer-vulkan] device.deferred begin");
         const VkRenderPass auxiliary_shadow_pass = sun_shadows_.format() == rain_shadows_.format() ?
             VK_NULL_HANDLE : rain_shadows_.render_pass();
         if (!deferred_factory.create(device, shaders, scene_dispatch, targets_.render_pass(), frame.render_pass(),
@@ -767,7 +766,6 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             Msg("! [renderer-vulkan] light grid unavailable; using individual lights: %s", error.c_str());
             error.clear();
         }
-        Msg("[renderer-vulkan] device.deferred ready");
         targets_.bind_sun_shadow(deferred_, sun_shadows_);
         targets_.bind_rain_shadow(deferred_, rain_shadows_);
         if (Core.Params && strstr(Core.Params, "-vk-vsm") &&
@@ -4277,7 +4275,6 @@ void VulkanGameDevice::destroy()
     detail_wind_animation_ = {};
     current_detail_wind_ = previous_detail_wind_ = {};
     frame_generation_available = 0;
-    Msg("[renderer-vulkan] teardown game device begin");
     if (window_.device())
         R_ASSERT2(wait_idle(), "Vulkan shutdown requires completed frames");
     set_level_visibility(nullptr, nullptr);
@@ -4296,7 +4293,6 @@ void VulkanGameDevice::destroy()
     gpu_particle_recorded_ = {}; gpu_particle_pending_ = {}; gpu_particle_failed_ = false;
     gpu_particle_diagnostics_.reset();
     gpu_collision_recorded_ = {}; gpu_collision_uploaded_ = false; gpu_collision_.clear();
-    Msg("[renderer-vulkan] teardown game device idle");
     save_pipeline_cache();
     ui_.DestroyUIGeom();
     R_ASSERT2(wait_idle(), "Vulkan UI shutdown requires completed descriptor leases");
@@ -4333,9 +4329,7 @@ void VulkanGameDevice::destroy()
     release_ui_scene_sets();
     release_forward_targets();
     release_level_glows();
-    Msg("[renderer-vulkan] teardown textures begin");
     textures_.destroy();
-    Msg("[renderer-vulkan] teardown textures end");
     fsr3_upscaler_.release_swapchain_views();
     if (window_.device())
         window_.frame().release_swapchain();
@@ -4368,7 +4362,6 @@ void VulkanGameDevice::destroy()
     deferred_.destroy();
     pipeline_cache_.destroy();
     shader_resources_.destroy();
-    Msg("[renderer-vulkan] teardown window begin");
     window_.destroy();
 #if defined(XR_PLATFORM_ANDROID)
     if (scaled_android_window_)
@@ -4379,7 +4372,6 @@ void VulkanGameDevice::destroy()
         scaled_android_window_ = nullptr;
     }
 #endif
-    Msg("[renderer-vulkan] teardown window end");
     frame_dispatch_ = {};
     texture_dispatch_ = {};
     buffer_upload_ = {};
