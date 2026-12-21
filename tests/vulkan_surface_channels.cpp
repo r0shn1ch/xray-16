@@ -2432,7 +2432,15 @@ int main(int argc, char** argv)
         execute(weather_ps, weather_push, false, weather_vs);
         for (unsigned x = 0; x < 128; ++x)
         {
-            const float visibility = x == 0 ? .25f : x == 127 ? .75f : .5f;
+            // At a texel centre the radial kernel sums to 7, 10, 7 by
+            // column. Edge taps repeat the first or last shadow texel.
+            float visibility = 0.f;
+            for (int dx = -1; dx <= 1; ++dx)
+            {
+                const int tap = std::clamp(int(x) + dx, 0, 127);
+                if (tap % 2)
+                    visibility += (dx == 0 ? 10.f : 7.f) / 24.f;
+            }
             for (unsigned c = 0; c < 3; ++c)
                 near(last_ui_pixels[x][c], expected_lighting[c] + pixels[0][c] * .6f * visibility, "shadow checker comparisons use continuous weighted PCF");
         }
@@ -2545,7 +2553,7 @@ int main(int argc, char** argv)
                 for (unsigned x = 2; x < 126 - camera; ++x)
                 {
                     const unsigned texel = x + camera;
-                    const float visibility = texel == 64 ? .5f : texel == 63 || texel == 65 ? .75f : 1.f;
+                    const float visibility = texel == 64 ? 14.f / 24.f : texel == 63 || texel == 65 ? 17.f / 24.f : 1.f;
                     for (unsigned c = 0; c < 3; ++c)
                         near(last_ui_pixels[x][c], expected_lighting[c] + pixels[0][c] * .6f * visibility,
                             "sloped sun receiver is lit while the nearby occluder remains stationary");

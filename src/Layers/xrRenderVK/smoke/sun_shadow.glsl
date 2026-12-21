@@ -97,8 +97,6 @@ float shadow_filter(vec2 uv, float receiver_depth, vec2 slope)
     vec2 position = uv * size - 0.5;
     vec2 base = floor(position);
     vec2 f = position - base;
-    vec4 wx = vec4(1.0 - f.x, 2.0 - f.x, 1.0 + f.x, f.x);
-    vec4 wy = vec4(1.0 - f.y, 2.0 - f.y, 1.0 + f.y, f.y);
     vec2 lower = base * texel;
     vec2 upper = (base + 2.0) * texel;
     // Use the depth of the receiving plane at each sampled texel centre.
@@ -121,24 +119,21 @@ float shadow_filter(vec2 uv, float receiver_depth, vec2 slope)
     vec4 d = step(zx.zwwz + zy.wwzz, textureGather(sun_shadow, upper));
     // A circular kernel suppresses the block pattern on diagonal edges.
     // Reuse the same four gathers and evaluate weights before edge clamping.
+    vec4 x2 = (offsets - f.x) * (offsets - f.x);
+    vec4 y2 = (offsets - f.y) * (offsets - f.y);
+    vec4 wa = max(4.0 - x2.xyyx - y2.yyxx, 0.0);
+    vec4 wb = max(4.0 - x2.zwwz - y2.yyxx, 0.0);
+    vec4 wc = max(4.0 - x2.xyyx - y2.wwzz, 0.0);
+    vec4 wd = max(4.0 - x2.zwwz - y2.wwzz, 0.0);
     if (shadow.ao_settings.z > 0.5)
     {
-        vec4 x2 = (offsets - f.x) * (offsets - f.x);
-        vec4 y2 = (offsets - f.y) * (offsets - f.y);
-        vec4 wa = max(4.0 - x2.xyyx - y2.yyxx, 0.0);
-        vec4 wb = max(4.0 - x2.zwwz - y2.yyxx, 0.0);
-        vec4 wc = max(4.0 - x2.xyyx - y2.wwzz, 0.0);
-        vec4 wd = max(4.0 - x2.zwwz - y2.wwzz, 0.0);
         wa *= wa;
         wb *= wb;
         wc *= wc;
         wd *= wd;
-        return (dot(a, wa) + dot(b, wb) + dot(c, wc) + dot(d, wd)) /
-            dot(wa + wb + wc + wd, vec4(1.0, 1.0, 1.0, 1.0));
     }
-    // Each axis sums to four for every subtexel position.
-    return (dot(a, wx.xyyx * wy.yyxx) + dot(b, wx.zwwz * wy.yyxx) +
-        dot(c, wx.xyyx * wy.wwzz) + dot(d, wx.zwwz * wy.wwzz)) * (1.0 / 16.0);
+    return (dot(a, wa) + dot(b, wb) + dot(c, wc) + dot(d, wd)) /
+        dot(wa + wb + wc + wd, vec4(1.0, 1.0, 1.0, 1.0));
 }
 
 float shadow_map_visibility(SunShadowReceiver receiver)

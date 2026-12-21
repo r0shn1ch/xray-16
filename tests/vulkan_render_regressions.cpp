@@ -601,6 +601,9 @@ int main()
     assert(std::abs(b[12] - a[12] - 2.f / 1024.f) < 1e-6f);
     {
         SunShadowGrid grid;
+        const auto sun = grid.raster_direction({ 0.f, -1.f, 0.f }, 2048);
+        assert(grid.raster_direction({ .0001f, -1.f, 0.f }, 2048) == sun);
+        assert(grid.raster_direction({ .001f, -1.f, 0.f }, 2048) != sun);
         const float camera[]{ 512.f, 0.f, 0.f };
         auto projection = a;
         grid.stabilize(projection.data(), 1024, 65535, camera);

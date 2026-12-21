@@ -2560,6 +2560,8 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
         if (direction.square_magnitude() < 0.0001f)
             direction.set(0.f, -1.f, 0.f);
         direction.normalize_safe();
+        const auto raster = m_sun_grid.raster_direction({ direction.x, direction.y, direction.z }, m_sun_shadows.size());
+        direction.set(raster[0], raster[1], raster[2]);
         Fvector up;
         up.set(0.f, 0.f, 1.f);
         if (direction.y < 1.f - EPS)
@@ -3900,7 +3902,10 @@ bool VulkanGameDevice::initialize_sun_shadow_targets(xr_string& error)
 #if defined(XR_PLATFORM_ANDROID)
     constexpr uint32_t preset_size = 1536;
 #else
-    const uint32_t preset_size = g_quality_preset >= DEFAULT_VULKAN_QUALITY ? 2048u : size;
+    // Scale the desktop map with the coverage of the selected preset.
+    // Keep the default footprint near four centimetres per shadow texel.
+    const uint32_t preset_size = g_quality_preset > DEFAULT_VULKAN_QUALITY ? 4096u :
+        g_quality_preset == DEFAULT_VULKAN_QUALITY ? 3072u : size;
 #endif
     const uint32_t preferred_size = g_sun_map_size ? g_sun_map_size : preset_size;
     const auto& limits = physical.properties.limits;

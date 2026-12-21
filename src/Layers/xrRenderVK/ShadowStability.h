@@ -56,6 +56,18 @@ inline void stabilize_shadow_projection(float* matrix, uint32_t size, uint32_t d
 class SunShadowGrid
 {
 public:
+    // Keep the raster basis fixed until the solar arc moves a shadow by
+    // half a texel at half the map span. Lighting still tracks the live sun.
+    std::array<float, 3> raster_direction(std::array<float, 3> direction, uint32_t size)
+    {
+        const float dx = direction[0] - m_direction[0];
+        const float dy = direction[1] - m_direction[1];
+        const float dz = direction[2] - m_direction[2];
+        if (!size || (dx * dx + dy * dy + dz * dz) * float(size) * float(size) >= 1.f)
+            m_direction = direction;
+        return m_direction;
+    }
+
     void stabilize(float* matrix, uint32_t size, uint32_t depthLevels, const float (&camera)[3])
     {
         if (!size)
@@ -80,6 +92,7 @@ public:
 
 private:
     uint32_t m_size{};
+    std::array<float, 3> m_direction{};
     float m_basis[2][3]{};
     double m_phase[2]{};
 };
