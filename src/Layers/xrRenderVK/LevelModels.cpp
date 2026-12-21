@@ -585,13 +585,20 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, c
             return false;
         model.indices.push_back(indices[ib][n]);
     }
+    // Static geometry stores sky visibility in the packed normal, including
+    // vertex-lit meshes without a lightmap. COLOR.a is the baked sun term.
+    const auto& hemi = vertices[vb].packed_hemi;
+    for (size_t i = 0; i < model.vertices.size(); ++i)
+    {
+        auto& vertex = model.vertices[i];
+        if (!hemi.empty())
+            vertex.baked[3] = float(hemi[vbase + i]) / 255.f;
+        else if (type != MT_TREE_ST && type != MT_TREE_PM)
+            vertex.baked[3] = std::clamp(.5f + .5f * vertex.normal[1], 0.f, 1.f);
+    }
     if (type == MT_TREE_ST || type == MT_TREE_PM)
     {
         model.tree = true;
-        const auto& hemi = vertices[vb].packed_hemi;
-        if (!hemi.empty())
-            for (size_t i = 0; i < model.vertices.size(); ++i)
-                model.vertices[i].baked[3] = float(hemi[vbase + i]) / 255.f;
         const auto& tree_uv = vertices[vb].tree_uv;
         if (!tree_uv.empty())
             for (size_t i = 0; i < model.vertices.size(); ++i)

@@ -3069,16 +3069,17 @@ int main(int argc, char** argv)
             check(vkMapMemory(device, vertex_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
             std::memcpy(mapped, grass_quad.data(), sizeof(grass_quad));
             vkUnmapMemory(device, vertex_memory);
-            const auto check_tree = [&](const Push& constants, VkShaderModule shader)
+            const auto check_hemi = [&](const Push& constants, VkShaderModule shader)
             {
                 execute(grass_opaque, constants, false, shader, true);
                 check(vkMapMemory(device, readback_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
                 float normal[4];
                 std::memcpy(normal, static_cast<char*>(mapped) + (128 * 96 + 128 * 48 + 64) * sizeof(normal), sizeof(normal));
                 vkUnmapMemory(device, readback_memory);
-                near(normal[3], .875f + .125f * hemi, "tree wind preserves baked hemisphere");
+                near(normal[3], .875f + .125f * hemi, "level geometry preserves baked hemisphere");
             };
-            check_tree(ordinary, tree_vertex);
+            check_hemi(ordinary, vs);
+            check_hemi(ordinary, tree_vertex);
             xr_vector<bool> reference;
             for (const auto& pixel : scene_pixels)
                 reference.push_back(pixel[0] > .1f);
@@ -3089,7 +3090,7 @@ int main(int argc, char** argv)
             table.padding[1] = phase;
             table.modes[0] = ordinary.matrices[2];
             table.modes[1] = ordinary.matrices[6];
-            check_tree(table, table_tree_vertex);
+            check_hemi(table, table_tree_vertex);
             for (size_t i = 0; i < reference.size(); ++i)
             {
                 if ((scene_pixels[i][0] > .1f) != reference[i])

@@ -143,7 +143,7 @@ int main()
                     writeF32(profile_vb, float(v));
                     writeF32(profile_vb, 0);
                     writeF32(profile_vb, 0);
-                    writeU32(profile_vb, 0x008080ff);
+                    writeU32(profile_vb, 0x008080ffu | ((v * 127u) << 24));
                     writeU32(profile_vb, 0x7f000000);
                     writeU32(profile_vb, 0x3f000000);
                     writeU16(profile_vb, 1024);
@@ -154,6 +154,9 @@ int main()
             assert(result.models.size() == 1 && result.materials[0].textures == "concrete");
             if (use_packed)
             {
+                // Identical normals can face the sky indoors and outdoors.
+                for (unsigned v = 0; v < 3; ++v)
+                    assert(std::abs(result.models[0].vertices[v].baked[3] - float(v * 127) / 255.f) < 1e-6f);
                 assert(result.models[0].vertices[0].uv[0] > 1.f);
                 assert(result.models[0].vertices[0].uv[1] < -0.999f);
             }

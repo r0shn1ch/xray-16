@@ -113,11 +113,10 @@ Fragment main(Vertex vertex)
     fragment.normal = finite_normal(rotate_object(vertex.normal), float3(0.0, 1.0, 0.0));
     fragment.tangent=rotate_object(vertex.tangent);fragment.bitangent=rotate_object(vertex.bitangent);
 #endif
-    fragment.hemi = saturate(0.5 + 0.5 * fragment.normal.y);
-#if defined(LEVEL_GEOMETRY) && (defined(VK_TREE_STATIC) || defined(VK_TREE_WAVE) || defined(VK_TREE))
+#if defined(LEVEL_GEOMETRY)
     fragment.hemi = vertex.baked.a;
-#endif
-#if !defined(LEVEL_GEOMETRY)
+#else
+    fragment.hemi = saturate(0.5 + 0.5 * fragment.normal.y);
     if (base_matrix_u.z >= 0.0)
     {
         float3 world_normal = normalize(fragment.normal);
