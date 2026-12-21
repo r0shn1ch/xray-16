@@ -33,7 +33,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     auto &context = *static_cast<DeferredFrame *>(user_data);
     context.gbuffer_input_producer_pass_ = frame.graphics_prepass_pass;
     context.depth_input_producer_pass_ = frame.graphics_prepass_pass;
-    context.pass_->notify_frame_ready(frame.frame_index);
+    context.pass_->notify_frame_ready(frame.frame_index, frame.image_index);
     FrameRecordingContext compute_frame = frame;
     if (frame.compute_command_buffer)
     {

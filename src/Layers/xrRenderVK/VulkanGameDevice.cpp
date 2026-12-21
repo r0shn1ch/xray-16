@@ -13,6 +13,7 @@
 #include "EmbeddedShaderFingerprint.h"
 #include "ShaderModule.h"
 #include "PostProcessShaders.h"
+#include "WaterShaders.h"
 #include "TransparentDrawOrder.h"
 #include "VulkanGameLightingMath.h"
 #include "VulkanSettings.h"
@@ -832,11 +833,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             physical.features.textureCompressionBC ? 1 : 0,
             physical.features.textureCompressionETC2 ? 1 : 0,
             physical.features.textureCompressionASTC_LDR ? 1 : 0);
-        for (uint32_t i = 0; i < frame.image_count(); ++i)
-            if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
-                                     targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
-                                     water_targets_.uniform(i), error))
-                goto failed;
+        if (!create_water_sets(error))
+            goto failed;
         ui_pass_.rebind_render_pass(frame.render_pass(), frame.overlay_render_pass(), frame.presentation_render_pass(),
             frame.composite_render_pass());
         if (!create_ui_scene_sets(error) || !create_postprocess(error))
@@ -1195,6 +1193,18 @@ bool VulkanGameDevice::create_forward_targets(std::string &error)
             release_forward_targets();
             return false;
         }
+    return true;
+}
+
+bool VulkanGameDevice::create_water_sets(std::string& error)
+{
+    const auto& frame = window_.frame();
+    for (uint32_t i = 0; i < frame.image_count(); ++i)
+        if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
+                targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
+                water_targets_.uniform(i), error))
+            return false;
+    error.clear();
     return true;
 }
 
@@ -2376,6 +2386,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             Device.dwFrame, sun_uniform.ambient_color[0], sun_uniform.ambient_color[1], sun_uniform.ambient_color[2],
             sun_uniform.hemi_color[0], sun_uniform.hemi_color[1], sun_uniform.hemi_color[2], light.color[0],
             light.color[1], light.color[2], weather_set_ ? "weather" : "plain", sun_uniform.options[1]);
+    waves_.update(water_waves_enabled && render_world && current_level_ && !current_level_->water_surface().empty(),
+        Device.vCameraPosition.x, Device.vCameraPosition.z, Device.fTimeDelta, Device.Paused(),
+        current_level_ ? &current_level_->water_surface() : nullptr);
+    waves_.pack(water_targets_.wave_upload_, Device.vCameraPosition.y);
+    if (render_world && vulkan_diagnostic_sample(Device.dwFrame))
+        Msg("[renderer-vulkan] water.waves enabled=%u active=%u layers=%u", water_waves_enabled,
+            unsigned(waves_.enabled()), unsigned(water_targets_.wave_upload_.count));
     WaterSceneUniform water_uniform{};
     bool vsm_ready = false;
     {
@@ -2383,7 +2400,6 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         std::memcpy(&camera, render_mvp, sizeof(camera));
         inverse.invert_44(camera);
         std::memcpy(sun_uniform.inverse_view_projection, &inverse, sizeof(inverse));
-        std::memcpy(water_uniform.view_projection, &camera, sizeof(camera));
         std::memcpy(water_uniform.inverse_view_projection, &inverse, sizeof(inverse));
         std::memcpy(forward_lighting_.inverse_view_projection, &inverse, sizeof(inverse));
         std::copy_n(sun_uniform.fog_plane, 4, water_uniform.fog_plane);
@@ -4055,11 +4071,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         Msg("! [renderer-vulkan] VSM resources unavailable after resize: %s", error.c_str());
         error.clear();
     }
-    for (uint32_t i = 0; i < frame.image_count(); ++i)
-        if (!deferred_.water_set(i, water_targets_.refraction(i), water_targets_.distortion_field(i),
-                                 targets_.sampled_depth_view(i), textures_.sampler(), targets_.sampler(),
-                                 water_targets_.uniform(i), error))
-            return false;
+    if (!create_water_sets(error))
+        return false;
     if (!create_forward_targets(error))
         return false;
     if (!create_postprocess(error))

@@ -131,7 +131,11 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
         if (item.dwTime_Life <= now)
         {
             if (item.dwTime_Life && item.dwTime_Hit == item.dwTime_Life)
+            {
+                if (item.hit_water && device_.waves().enabled())
+                    device_.waves().contact(item.Phit.x, item.Phit.y, item.Phit.z, density * 0.08f);
                 owner.Hit(item.Phit, float(now - item.dwTime_Hit) * .001f);
+            }
             owner.Born(item, radius, birth_axis);
         }
         const float step = item.fSpeed * rain_delta;

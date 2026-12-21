@@ -280,6 +280,7 @@ target_sources(xrRenderVK PRIVATE
     LocalLightShaders.h
     WaterTargets.cpp
     WaterTargets.h
+    WaterSurfaceMask.h
     WaterShaders.h
     ShadowShaders.h
     GpuLevel.cpp

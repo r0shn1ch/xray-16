@@ -41,6 +41,7 @@ private:
     {
         Fvector P;
         Fvector Phit;
+        bool hit_water{};
         Fvector D;
         float fSpeed;
         u32 dwTime_Life;
@@ -92,7 +93,7 @@ private:
     void Born(Item& dest, float radius, const Fvector& axis);
     void Hit(Fvector& pos);
     void Hit(Fvector& pos, float elapsed);
-    bool RayPick(const Fvector& s, const Fvector& d, float& range, collide::rq_target tgt);
+    bool RayPick(const Fvector& s, const Fvector& d, float& range, collide::rq_target tgt, bool* water = nullptr);
     void RenewItem(Item& dest, float height, bool bHit);
 
 public:

@@ -829,15 +829,15 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         {3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
     VkDescriptorSetLayoutCreateInfo descriptor{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     std::array<VkDescriptorSetLayoutBinding, SurfaceMaterialTextureCount> material_bindings{};
-    // Water needs four additional scene samplers and six weather samplers.
+    // Water needs three additional scene samplers and six weather samplers.
     // Keep common material bindings shared. Only shaders using extra maps
     // need a sparse layout derived from their actual SPIR-V bindings.
     base_material_counts_.fill(0);
     for (uint32_t i = 0; i < material_bindings.size(); ++i)
     {
-        const bool shared = vk_.sampler_limit >= 31 ? i < 20 || i == 36 :
+        const bool shared = vk_.sampler_limit >= 30 ? i < 20 || i == 36 :
             i < 4 || i == 15 || i == 36;
-        if (!shared && (vk_.compact_materials || vk_.sampler_limit < SurfaceMaterialTextureCount + 10))
+        if (!shared && (vk_.compact_materials || vk_.sampler_limit < SurfaceMaterialTextureCount + 9))
             continue;
         base_material_counts_[i] = 1;
         material_bindings[descriptor.bindingCount++] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -864,7 +864,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
     VK_STEP("vkCreateDescriptorSetLayout(local light)",
             vk_.create_descriptor_set_layout(device, &descriptor, nullptr, &local_set_layout_));
     descriptor.pBindings = water_bindings;
-    descriptor.bindingCount = 4;
+    descriptor.bindingCount = std::size(water_bindings);
     VK_STEP("vkCreateDescriptorSetLayout(water)",
             vk_.create_descriptor_set_layout(device, &descriptor, nullptr, &water_set_layout_));
     descriptor.pBindings = forward_bindings;
@@ -887,7 +887,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         VK_STEP("vkCreateDescriptorPool(deferred)", vk_.create_descriptor_pool(device, &pool, nullptr, &pool_));
     }
     {
-        // Shadow and reflection pushes always fit the 128-byte core limit.
+        // Shadow pushes always fit the 128-byte core limit.
         const VkPushConstantRange camera{game_stage_flags_, 0, vk_.buffered_draws ? 128u : 256u};
         const VkPushConstantRange light{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(DeferredLight)};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -923,7 +923,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
                 vk_.create_pipeline_layout(device, &layout, nullptr, &local_light_layout_));
         const VkDescriptorSetLayout water_sets[]{material_layout_, water_set_layout_, weather_set_layout_};
         const VkPushConstantRange water_ranges[]{{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(float) * 16},
-                                                 {VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(float) * 16, sizeof(float) * 4}};
+                                                 {VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(float) * 16, sizeof(float) * 5}};
         layout.setLayoutCount = std::size(water_sets);
         layout.pSetLayouts = water_sets;
         layout.pushConstantRangeCount = 2;
@@ -2485,7 +2485,8 @@ void DeferredPass::update_light_projection(VkDescriptorSet set, VkImageView proj
 }
 
 bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkImageView distortion_field, VkImageView depth,
-                             VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform, std::string &error)
+                             VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform,
+                             std::string &error)
 {
     if (!pool_ || !refraction || !distortion_field || !depth || !sampler || !depth_sampler || !scene_uniform ||
         image_index >= 16)
@@ -2495,22 +2496,23 @@ bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkIma
     }
     if (water_sets_.size() <= image_index)
         water_sets_.resize(image_index + 1);
-    if (water_sets_[image_index])
-        release_gbuffer(water_sets_[image_index]);
-    VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    allocation.descriptorPool = pool_;
-    allocation.descriptorSetCount = 1;
-    allocation.pSetLayouts = &water_set_layout_;
     VkDescriptorSet &set = water_sets_[image_index];
-    if (vk_.allocate_descriptor_sets(device_, &allocation, &set) != VK_SUCCESS)
+    if (!set)
     {
-        error = "water descriptor pool exhausted";
-        return false;
+        VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        allocation.descriptorPool = pool_;
+        allocation.descriptorSetCount = 1;
+        allocation.pSetLayouts = &water_set_layout_;
+        if (vk_.allocate_descriptor_sets(device_, &allocation, &set) != VK_SUCCESS)
+        {
+            error = "water descriptor pool exhausted";
+            return false;
+        }
     }
     const VkImageView views[]{refraction, distortion_field, depth};
-    VkDescriptorImageInfo images[3]{};
-    VkWriteDescriptorSet writes[4]{};
-    for (uint32_t i = 0; i < 3; ++i)
+    VkDescriptorImageInfo images[std::size(views)]{};
+    VkWriteDescriptorSet writes[std::size(views) + 1]{};
+    for (uint32_t i = 0; i < std::size(views); ++i)
     {
         images[i] = {i == 2 ? depth_sampler : sampler, views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2520,14 +2522,15 @@ bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkIma
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[i].pImageInfo = &images[i];
     }
-    const VkDescriptorBufferInfo buffer{scene_uniform, 0, sizeof(WaterSceneUniform)};
-    writes[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[3].dstSet = set;
-    writes[3].dstBinding = 3;
-    writes[3].descriptorCount = 1;
-    writes[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    writes[3].pBufferInfo = &buffer;
-    vk_.update_descriptor_sets(device_, 4, writes, 0, nullptr);
+    const VkDescriptorBufferInfo buffer{scene_uniform, 0, WaterUniformRange};
+    auto& uniform = writes[std::size(views)];
+    uniform.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    uniform.dstSet = set;
+    uniform.dstBinding = 3;
+    uniform.descriptorCount = 1;
+    uniform.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    uniform.pBufferInfo = &buffer;
+    vk_.update_descriptor_sets(device_, std::size(writes), writes, 0, nullptr);
     error.clear();
     return true;
 }
@@ -2537,6 +2540,62 @@ void DeferredPass::release_water_sets()
     for (auto &set : water_sets_)
         release_gbuffer(set);
     water_sets_.clear();
+}
+
+void DeferredPass::configure_draw_uniforms(const VkPhysicalDeviceMemoryProperties& memory,
+    const BufferResourceDispatch& buffers)
+{
+    if (!vk_.buffered_draws)
+        return;
+    draw_memory_ = memory;
+    draw_buffers_ = buffers;
+    draw_binding_.layout = forward_layout_;
+    draw_binding_.bind = [this](const FrameRecordingContext& frame, VkPipelineLayout layout,
+        uint32_t set, const void* data) {
+        if (frame.image_index >= draw_images_.size())
+            return false;
+        auto& image = draw_images_[frame.image_index];
+        const size_t page_index = image.used / DrawsPerPage;
+        if (page_index == image.pages.size())
+        {
+            std::string error;
+            if (!add_draw_page(image, error))
+            {
+                Msg("! [renderer-vulkan] draw uniform allocation failed: %s", error.c_str());
+                return false;
+            }
+        }
+        auto& page = image.pages[page_index];
+        const uint32_t offset = uint32_t(image.used++ % DrawsPerPage) * DrawStride;
+        std::memcpy(static_cast<uint8_t*>(page.buffer.mapped_data()) + offset, data, DrawStride);
+        vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            layout, set, 1, &page.set, 1, &offset);
+        return true;
+    };
+}
+
+bool DeferredPass::add_draw_page(DrawImage& image, std::string& error)
+{
+    DrawPage page;
+    if (!page.buffer.initialize(device_, DrawStride * DrawsPerPage, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            draw_memory_, draw_buffers_, error) || !allocate_set(forward_layout_, page.set, error))
+        return false;
+    const VkDescriptorBufferInfo infos[]{{image.lights, 0, sizeof(ForwardLightUniform)},
+        {page.buffer.handle(), 0, DrawStride}};
+    VkWriteDescriptorSet writes[2]{};
+    for (uint32_t i = 0; i < 2; ++i)
+    {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = page.set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[i].descriptorCount = 1;
+        writes[i].pBufferInfo = &infos[i];
+    }
+    vk_.update_descriptor_sets(device_, 2, writes, 0, nullptr);
+    image.pages.push_back(std::move(page));
+    return true;
 }
 
 bool DeferredPass::forward_set(uint32_t image, VkBuffer buffer, std::string &error)
@@ -3239,7 +3298,10 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     if (reflect_environment)
         vk_.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, water_layout_, 2, 1,
             &forward_weather_, 0, nullptr);
-    const float params[]{time, 1.f / frame.extent.width, 1.f / frame.extent.height, opacity};
+    const bool has_normal_map = (static_cast<uint32_t>(material_surface(material).external_normal) &
+        SurfaceMapExternalNormal) != 0;
+    const float params[]{time, 1.f / frame.extent.width, 1.f / frame.extent.height, opacity,
+        has_normal_map ? 1.f : 0.f};
     command_cache_.push(vk_, frame.command_buffer, water_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(mvp),
                         sizeof(params), params);
     using SampledPass = FrameRecordingContext::SampledPass;

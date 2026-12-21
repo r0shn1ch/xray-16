@@ -16,10 +16,10 @@ def generate(glslc):
     lines = ["#pragma once", "", "#include <cstdint>", "",
              "namespace xray::render::vulkan::water_shaders", "{"]
     with tempfile.TemporaryDirectory() as directory:
-        variants = (("Fragment", []), ("EnvironmentFragment", ["-DWATER_ENVIRONMENT"]))
-        for name, defines in variants:
+        variants = (("Fragment", SOURCE, []), ("EnvironmentFragment", SOURCE, ["-DWATER_ENVIRONMENT"]))
+        for name, source, defines in variants:
             output = Path(directory) / f"{name}.spv"
-            subprocess.run([glslc, "--target-env=vulkan1.0", "-O", *defines, "-o", str(output), str(SOURCE)],
+            subprocess.run([glslc, "--target-env=vulkan1.0", "-O", *defines, "-o", str(output), str(source)],
                            check=True)
             data = output.read_bytes()
             if len(data) < 20 or len(data) % 4 or data[:4] != b"\x03\x02\x23\x07":

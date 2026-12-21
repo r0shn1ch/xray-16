@@ -248,6 +248,7 @@ struct FrameRecordingContext
     FsrMaskSources* fsr_mask_sources{};
     void note_fsr_source(FsrMaskSource source) const
     {
+        if (fsr_mask_sources)
             fsr_mask_sources->include(source);
     }
 

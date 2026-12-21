@@ -1,4 +1,7 @@
 #include "src/Layers/xrRenderVK/WaterTargets.h"
+#include "src/Include/xrRender/WaterContactEffect.h"
+#include "src/Layers/xrRenderVK/WaterWaves.h"
+#include "src/Layers/xrRenderVK/ReceiverBounds.h"
 #include "vulkan_mock_device.h"
 
 #include <cassert>
@@ -8,7 +11,14 @@
 using namespace xray::render::vulkan;
 namespace
 {
-uint32_t copies{}, barriers{};
+uint32_t copies{}, barriers{}, fail_allocation{};
+VkResult VKAPI_PTR allocate_water(VkDevice device, const VkMemoryAllocateInfo* info,
+    const VkAllocationCallbacks* callbacks, VkDeviceMemory* memory)
+{
+    if (fail_allocation && !--fail_allocation)
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    return vk_mock::allocate(device, info, callbacks, memory);
+}
 std::unordered_map<VkImage, VkImageLayout> image_layouts;
 std::unordered_set<VkImage> color_attachments;
 uint32_t mask_framebuffers{};
@@ -94,12 +104,155 @@ void VKAPI_PTR barrier(VkCommandBuffer, VkPipelineStageFlags from, VkPipelineSta
 }
 int main()
 {
+    {
+        using Kind = WaterStepHit;
+        struct Hit { float range; Kind kind; };
+        const auto step = [](std::initializer_list<Hit> hits) {
+            return water_step_surface(hits, 1.f, 0.15f, [](Hit h) { return h.kind; });
+        };
+        assert(step({{1.1f, Kind::Liquid}, {1.05f, Kind::Solid}}) < 0);
+        assert(step({{1.05f, Kind::Solid}, {1.1f, Kind::Liquid}}) < 0);
+        assert(step({{1.1f, Kind::Solid}}) < 0);
+        assert(step({{1.2f, Kind::Liquid}}) < 0);
+        assert(step({{0.6f, Kind::Liquid}, {0.8f, Kind::Solid}}) < 0);
+        assert(step({{1.05f, Kind::Solid}, {0.6f, Kind::Liquid}, {0.8f, Kind::Ignore}}) == 0.6f);
+        assert(step({{0.2f, Kind::Liquid}, {0.9f, Kind::Liquid}}) == 0.9f);
+    }
+    {
+        WaterSurfaceMask slope;
+        const float a[]{-1, -1, -1}, b[]{1, 1, -1}, c[]{0, 0, 1};
+        slope.add(a, b, c);
+        slope.add(a, a, b);
+        std::vector<uint8_t> wet;
+        slope.rasterize(wet, 8, .125f, -.5f, -.5f, .0625f);
+        for (int j = 0; j < 8; ++j)
+            for (int i = 0; i < 8; ++i)
+                assert(bool(wet[j * 8 + i]) == (i == 4));
+    }
+    {
+        WaterSurfaceMask surface;
+        const auto quad = [&](float left, float right, float height) {
+            const float a[]{left, height, -4}, b[]{right, height, -4};
+            const float c[]{right, height, 4}, d[]{left, height, 4};
+            surface.add(a, b, c);
+            surface.add(a, d, c); // Opposite winding at the shared diagonal.
+        };
+        quad(-4, -.25f, 2);
+        quad(.25f, 4, 2);
+        quad(-4, 4, 5);
+        WaterWaves waves;
+        waves.update(true, 0, 0, 0, false, &surface);
+        waves.contact(0, 2, 0, 1);
+        waves.update(true, 0, 0, 0, false, &surface);
+        assert(!waves.field(2)); // The dry bank is covered only at elevation 5.
+        for (float height : {2.f, 5.f}) waves.contact(-.5f, height, 0, 1);
+        waves.update(true, 0, 0, 0, false, &surface);
+        for (int i = 0; i < 24; ++i)
+            waves.update(true, i < 10 ? 0.f : 1.f, -.25f, WaterWaveField::step, false, &surface);
+        assert(waves.field(2) && waves.field(5));
+        assert(waves.field(2)->sample(-.5f, 0)->height != 0);
+        assert(waves.field(5)->sample(.5f, 0)->height != 0);
+        for (float x = -.25f; x < 4; x += WaterWaveField::spacing)
+        {
+            const auto* cell = waves.field(2)->sample(x, 0);
+            assert(cell && cell->height == 0 && cell->velocity == 0);
+        }
+        WaterWaveUpload upload{};
+        waves.pack(upload, 2);
+        assert(upload.count == 2 && upload.layers[0].elevation == 2);
+        const auto& layer = upload.layers[0];
+        for (int j = 0; j < WaterWaveUpload::width; ++j)
+            for (int i = 0; i < WaterWaveUpload::width; ++i)
+                if (layer.origin_x + i / layer.inverse_spacing > 0)
+                {
+                    const auto pair = layer.slopes[(j * WaterWaveUpload::width + i) / 2];
+                    assert(((pair >> (16 * (i % 2))) & 0xffffu) == 0);
+                }
+    }
+    {
+        WaterWaves waves;
+        waves.update(true, 0, 0, 0, false);
+        waves.contact(0, 2, 0, 0.6f);
+        waves.contact(2, 5, 0, 0.3f);
+        waves.contact(12, 8, 0, 1);
+        waves.update(true, 0, 0, 0, false);
+        assert(waves.field(2)->sample(0, 0)->velocity == -0.6f);
+        assert(!waves.field(5)->sample(0, 0)->velocity);
+        assert(waves.field(5)->sample(2, 0)->velocity == -0.3f);
+        assert(!waves.field(8));
+        waves.contact(1, 2, 0, 1);
+        waves.update(true, 0, 0, 1, true);
+        waves.update(true, 0, 0, WaterWaveField::step, false);
+        assert(!waves.field(2)->sample(1, 0)->velocity);
+        assert(waves.field(2)->sample(0, 0)->height < 0.f);
+        WaterWaveUpload upload;
+        waves.pack(upload, 3);
+        assert(upload.count == 2 && upload.layers[0].elevation == 2 && upload.layers[1].elevation == 5);
+        waves.update(true, 0, 0, WaterWaveField::step, false);
+        waves.pack(upload, 3);
+        const auto& layer = upload.layers[0];
+        const auto slope = layer.slopes[(30 * 60 + 28) / 2];
+        assert(slope != 0);
+        waves.update(true, WaterWaveField::spacing, 0, 0, false);
+        waves.pack(upload, 3);
+        assert((layer.slopes[(30 * 60 + 28) / 2] & 65535u) == (slope >> 16));
+        waves.update(false, 0, 0, 0, false);
+        waves.pack(upload, 3);
+        assert(upload.count == 0);
+        assert(!waves.enabled() && !waves.field(2));
+    }
+    {
+        WaterWaveField field;
+        assert(field.center(1, 0, 0, 0) && field.impulse(0, 0, 1));
+        field.advance(10, true);
+        assert(field.sample(0, 0)->velocity == 1);
+        auto fast = field;
+        for (int i = 0; i < 15; ++i) field.advance(1. / 15, false);
+        for (int i = 0; i < 144; ++i) fast.advance(1. / 144, false);
+        assert(std::abs(field.sample(1.75f, 0)->height) > 0.0001f);
+        assert(std::abs(field.sample(3, 0)->height) < 0.00001f);
+        for (size_t i = 0; i < field.cells().size(); ++i)
+        {
+            assert(field.cells()[i].height == fast.cells()[i].height);
+            assert(field.cells()[i].velocity == fast.cells()[i].velocity);
+        }
+        assert(field.center(1, 0, 1, -2));
+        assert(field.sample(1.75f, 0)->height == fast.sample(1.75f, 0)->height);
+        fast.advance(10, false);
+        for (const auto& c : fast.cells()) assert(!c.height && !c.velocity);
+        assert(fast.impulse(-7.875f, 0, 1));
+        fast.advance(WaterWaveField::step, false);
+        assert(fast.sample(-7.875f, 0)->velocity < 0.6f);
+        for (int i = 0; i < 320; ++i) field.advance(WaterWaveField::step, false);
+        for (const auto& c : field.cells())
+            assert(std::abs(c.height) < 0.0001f && std::abs(c.velocity) < 0.001f);
+    }
+    {
+        WaterWaveField field;
+        assert(!field.sample(0, 0));
+        assert(field.center(1, 3, 0, 0));
+        assert(field.impulse(-0.01f, 0.2f, 0.5f));
+        assert(field.sample(0, 0.2f)->velocity == 0);
+        assert(field.center(1, 3, 0.1f, 0.1f) && field.origin_x() == -8);
+        for (float move : { 1.f, -2.f, 0.f })
+        {
+            assert(field.center(1, 3, move, -move));
+            assert(field.sample(-0.01f, 0.2f)->velocity == 0.5f);
+            assert(!field.impulse(move + 8, -move, 1));
+            assert(field.sample(move - 8, -move)->velocity == 0);
+        }
+        assert(field.center(2, 3, 0, 0) && !field.sample(-0.01f, 0.2f)->velocity);
+        assert(field.impulse(0, 0, 1));
+        assert(field.center(2, 4, 0, 0) && !field.sample(0, 0)->velocity);
+        assert(field.impulse(0, 0, 1));
+        assert(field.center(2, 4, 16, 0) && !field.sample(16, 0)->velocity);
+    }
     FrameDispatch dispatch{};
     dispatch.create_image = image;
     dispatch.get_format_properties = formats;
     dispatch.destroy_image = vk_mock::destroy_image;
     dispatch.get_image_memory_requirements = vk_mock::image_requirements;
-    dispatch.allocate_memory = vk_mock::allocate;
+    dispatch.allocate_memory = allocate_water;
     dispatch.free_memory = vk_mock::free_memory;
     dispatch.bind_image_memory = vk_mock::bind_image;
     dispatch.create_image_view = vk_mock::image_view;

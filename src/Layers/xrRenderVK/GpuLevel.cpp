@@ -732,8 +732,18 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.terrain_scale = metadata.scale;
         if (mesh.single_detail)
             mesh.terrain_scale = metadata.scale;
+        std::string water_normal;
+        if (mesh.water && !mesh.glass)
+        {
+            water_normal = metadata.external_normal_texture;
+            string_path path;
+            // The stock water blender shares this normal map across its surface materials.
+            constexpr pcstr stock_water_normal = "water\\water_normal";
+            if (water_normal.empty() && FS.exist(path, "$game_textures$", stock_water_normal, ".dds"))
+                water_normal = stock_water_normal;
+        }
         const bool surface_roles = !model.lod_pairs && definition.role != MaterialDefinition::Role::Lod &&
-            (metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
+            (!water_normal.empty() || metadata.bump_mode >= 2 || metadata.normal || !metadata.external_normal_texture.empty() ||
              metadata.material != 1 || metadata.material_weight != 0.f || mesh.terrain ||
              (!mesh.pbr_texture.empty() || !mesh.metallic_texture.empty() ||
               !mesh.roughness_texture.empty() || !mesh.ao_texture.empty() ||
@@ -817,6 +827,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             if (!metadata.external_normal_texture.empty())
                 names[15] = metadata.external_normal_texture;
             surface_map_flags = metadata.external_normal_texture.empty() ? 0u : SurfaceMapExternalNormal;
+            if (!water_normal.empty())
+            {
+                names[15] = water_normal;
+                surface_map_flags |= SurfaceMapExternalNormal;
+            }
             if (!mesh.terrain)
             {
                 if (!metadata.parallax_texture.empty())
@@ -1247,6 +1262,16 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         {
             describe_upload_failure(model, uploaded_models, "regular");
             return false;
+        }
+        if (mesh.water && !mesh.glass)
+        {
+            for (size_t i = 0; i + 2 < model.indices.size(); i += 3)
+            {
+                const auto* triangle = model.indices.data() + i;
+                if (std::max({triangle[0], triangle[1], triangle[2]}) < model.vertices.size())
+                    prepared.water_surface_.add(model.vertices[triangle[0]].position,
+                        model.vertices[triangle[1]].position, model.vertices[triangle[2]].position);
+            }
         }
         if (mesh.tree_wave)
             for (const auto& vertex : model.vertices)
@@ -1943,6 +1968,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     ray_diffuse_texture_names_ = std::move(prepared.ray_diffuse_texture_names_);
     ray_diffuse_texture_linear_ = std::move(prepared.ray_diffuse_texture_linear_);
     meshes_ = std::move(prepared.meshes_);
+    water_surface_ = std::move(prepared.water_surface_);
     has_water_ = prepared.has_water_;
     details_ = std::move(prepared.details_);
     detail_meshes_ = std::move(prepared.detail_meshes_);
@@ -4118,6 +4144,7 @@ void GpuLevel::destroy()
     ray_texture_names_.clear();
     ray_diffuse_texture_names_.clear();
     ray_diffuse_texture_linear_.clear();
+    water_surface_ = {};
     has_water_ = false;
     detail_cull_.reset();
     detail_generate_.reset();

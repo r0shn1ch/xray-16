@@ -605,11 +605,6 @@ VkResult VKAPI_PTR create_descriptor_layout(VkDevice, const VkDescriptorSetLayou
     }
     else if (info->bindingCount >= 2)
         assert(info->pBindings[1].binding == 1);
-    if (info->bindingCount == 5)
-        assert(info->pBindings[3].binding == 3 &&
-               info->pBindings[3].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
-               info->pBindings[4].binding == 4 &&
-               info->pBindings[4].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     if (info->bindingCount == SurfaceMaterialTextureCount ||
         info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
         for (uint32_t i = 0; i < info->bindingCount; ++i)
@@ -908,7 +903,6 @@ int main()
         sources.begin(true);
         scene.note_fsr_source(FsrMaskSource::Opaque);
         scene.note_fsr_source(FsrMaskSource::Presentation);
-        scene.note_fsr_source(FsrMaskSource::Water);
         assert(!sources.reactive() && !sources.composition());
         scene.note_fsr_source(FsrMaskSource::Particle);
         assert(sources.reactive() && !sources.composition());

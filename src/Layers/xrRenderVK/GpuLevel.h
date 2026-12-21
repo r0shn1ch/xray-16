@@ -1,4 +1,5 @@
 #pragma once
+#include "WaterSurfaceMask.h"
 
 #include "BufferUpload.h"
 #include "LevelRayScene.h"
@@ -80,6 +81,7 @@ class GpuLevel
     VkDeviceAddress ray_scene_address() const { return ray_scene_.address(); }
     const LevelRayScene& ray_scene() const { return ray_scene_; }
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
+    const WaterSurfaceMask& water_surface() const { return water_surface_; }
     bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
         const float (&sun_mvp)[16], uint32_t shadow_height, std::string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE,
@@ -444,6 +446,7 @@ class GpuLevel
     std::vector<std::unique_ptr<VulkanVisual>> visual_objects_;
     std::unordered_map<const IRenderVisual *, uint32_t> visual_indices_;
     uint64_t revision_{};
+    WaterSurfaceMask water_surface_;
     bool has_water_{};
     mutable ResourceIssueCounter draw_failures_;
 };

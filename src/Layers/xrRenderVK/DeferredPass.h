@@ -424,7 +424,7 @@ class DeferredPass
                          VkImageView projection = VK_NULL_HANDLE);
     void update_light_projection(VkDescriptorSet set, VkImageView projection, VkSampler sampler);
     bool water_set(uint32_t image_index, VkImageView refraction, VkImageView distortion_field, VkImageView depth,
-                   VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform, std::string &error);
+                             VkSampler sampler, VkSampler depth_sampler, VkBuffer scene_uniform, std::string &error);
     void release_water_sets();
     bool weather_set(VkImageView sky_a, VkImageView sky_b, VkImageView clouds_a, VkImageView clouds_b,
                      VkImageView environment_a, VkImageView environment_b, VkSampler sampler, VkDescriptorSet &set,

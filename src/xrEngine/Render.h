@@ -403,6 +403,8 @@ public:
 
     virtual RenderContext GetCurrentContext() const = 0;
     virtual void MakeContextCurrent(RenderContext context) = 0;
+    virtual bool WantsWaterContacts() const { return false; }
+    virtual void WaterContact(const Fvector&, float) {}
     // Optional renderer effect sourced by the active weapon.
     virtual void UpdateSmokeTrail(const Fvector&, const Fvector&, float, bool) {}
     virtual bool UpdateProjectileTrail(u64, const Fvector&, const Fvector&, float, u32, float, u32) { return false; }

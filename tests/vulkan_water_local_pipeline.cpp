@@ -12,7 +12,12 @@ void VKAPI_PTR update_sets(VkDevice device, uint32_t write_count, const VkWriteD
 {
     for (uint32_t i = 0; i < write_count; ++i)
         if (writes[i].dstBinding == 3 && writes[i].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-            assert(writes[i].pBufferInfo->range == sizeof(WaterSceneUniform));
+        {
+            assert(write_count == 4);
+            // std140 scene, count, then two grid headers and 450 uvec4s per layer.
+            static_assert(WaterUniformRange == 112 + 16 + 2 * (16 + 450 * 16));
+            assert(writes[i].pBufferInfo->range == WaterUniformRange);
+        }
     vk_mock::update(device, write_count, writes, copy_count, copies);
 }
 }

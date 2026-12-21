@@ -119,6 +119,8 @@ public:
     void create() override;
     void destroy() override;
     void DumpStatistics(IGameFont& font, IPerformanceAlert* alert) override;
+    bool WantsWaterContacts() const override;
+    void WaterContact(const Fvector&, float) override;
     pcstr getShaderPath() override { return "vk\\"; }
     xrImTextureData GetImGuiTextureId(pcstr texture_name) override;
     void model_Logging(bool enabled) override { model_logging_ = enabled; }
