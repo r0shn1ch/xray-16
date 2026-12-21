@@ -245,7 +245,6 @@ final class TouchControlsView extends View {
             releaseAllControls();
         }
 
-        invalidate();
         return true;
     }
 
@@ -261,6 +260,8 @@ final class TouchControlsView extends View {
 
     private void capturePointer(int pointerId, float x, float y) {
         int id = hit(x, y);
+        if (id != NO_POINTER)
+            invalidate();
         if (id == MORE) {
             expanded = !expanded;
             return;
@@ -299,7 +300,10 @@ final class TouchControlsView extends View {
             float x = event.getX(index);
             float y = event.getY(index);
             if (pointerId == pointers[STICK]) {
-                updateJoystick(x, y);
+                if (joystickX != x || joystickY != y) {
+                    updateJoystick(x, y);
+                    invalidate();
+                }
             } else if (pointerId == mousePointer) {
                 XRayActivity.moveTouchMouse(x - mouseX, y - mouseY);
                 mouseX = x;
@@ -316,6 +320,8 @@ final class TouchControlsView extends View {
     }
 
     private void releasePointer(int pointerId, float x, float y) {
+        if (pointerId != mousePointer)
+            invalidate();
         if (pointerId == pointers[STICK]) {
             pointers[STICK] = NO_POINTER;
             setControl(CONTROL_FORWARD, false);
