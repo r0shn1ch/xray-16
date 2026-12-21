@@ -1,4 +1,5 @@
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_string.h"
 #include "VsmStaticCache.h"
 #include "CommandBarriers.h"
 #include "VsmCacheShaders.h"
@@ -14,7 +15,7 @@ constexpr uint32_t PreparePhases = 5;
 }
 
 bool VsmStaticCache::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkDeviceSize max_storage_range, VkPipelineCache cache,
-    std::string& error, nvrhi::IDevice* rhi)
+    xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device || !get)
@@ -40,7 +41,7 @@ bool VsmStaticCache::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
     return true;
 }
 
-bool VsmStaticCache::reset(VkCommandBuffer command, const BufferResource& slots, std::string& error) const
+bool VsmStaticCache::reset(VkCommandBuffer command, const BufferResource& slots, xr_string& error) const
 {
     if (!command || !fill_ || !barrier_ || !slots.handle() || !slots.size() || slots.size() % 16)
     {
@@ -57,20 +58,20 @@ bool VsmStaticCache::reset(VkCommandBuffer command, const BufferResource& slots,
 }
 
 bool VsmStaticCache::prepare(VkCommandBuffer command, uint32_t slot, VsmStaticCacheParameters params, const BufferResource& needed, const BufferResource& table,
-    const BufferResource& slots, const BufferResource& work, std::string& error) const
+    const BufferResource& slots, const BufferResource& work, xr_string& error) const
 {
     return record(false, command, slot, params, needed, table, slots, work, error);
 }
 
 bool VsmStaticCache::publish(VkCommandBuffer command, uint32_t slot, VsmStaticCacheParameters params, const BufferResource& needed, const BufferResource& table,
-    const BufferResource& slots, const BufferResource& work, std::string& error) const
+    const BufferResource& slots, const BufferResource& work, xr_string& error) const
 {
     return record(true, command, slot, params, needed, table, slots, work, error);
 }
 
 bool VsmStaticCache::render_and_publish(const VsmAtlas& atlas, const FrameRecordingContext& frame, const VsmPageProjection& projection,
     VsmStaticCacheParameters params, const BufferResource& needed, const BufferResource& table, const BufferResource& slots, const BufferResource& work,
-    VsmPageDraw draw, void* user, std::string& error, VsmPagePrepare prepare) const
+    VsmPageDraw draw, void* user, xr_string& error, VsmPagePrepare prepare) const
 {
     if (projection.axis != params.axis || projection.levels != params.levels || atlas.page_count() > UINT32_MAX)
     {
@@ -85,7 +86,7 @@ bool VsmStaticCache::render_and_publish(const VsmAtlas& atlas, const FrameRecord
 }
 
 bool VsmStaticCache::record(bool publication, VkCommandBuffer command, uint32_t frame_slot, VsmStaticCacheParameters params, const BufferResource& needed,
-    const BufferResource& table, const BufferResource& slots, const BufferResource& work, std::string& error) const
+    const BufferResource& table, const BufferResource& slots, const BufferResource& work, xr_string& error) const
 {
     if (!command ||
         !fill_ ||

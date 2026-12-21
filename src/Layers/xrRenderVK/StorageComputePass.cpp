@@ -1,4 +1,5 @@
 #include "StorageComputePass.h"
+#include "xrCommon/xr_to_string.h"
 #include "CommandBarriers.h"
 #include "xrCommon/xr_vector.h"
 
@@ -16,7 +17,7 @@ T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, pcstr name)
 }
 
 bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, uint32_t bindings, uint32_t push_size,
-    VkDeviceSize max_storage_range, VkPipelineCache cache, const uint32_t* code, size_t code_size, std::string& error, nvrhi::IDevice* rhi)
+    VkDeviceSize max_storage_range, VkPipelineCache cache, const uint32_t* code, size_t code_size, xr_string& error, nvrhi::IDevice* rhi)
 {
     if (!bindings || bindings > 8)
     {
@@ -31,7 +32,7 @@ bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
 }
 
 bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, const xr_vector<Binding>& bindings, uint32_t push_size,
-    VkDeviceSize max_storage_range, VkDeviceSize max_uniform_range, VkPipelineCache cache, const uint32_t* code, size_t code_size, std::string& error,
+    VkDeviceSize max_storage_range, VkDeviceSize max_uniform_range, VkPipelineCache cache, const uint32_t* code, size_t code_size, xr_string& error,
     VkDescriptorSetLayout external_layout, nvrhi::IDevice* rhi)
 {
     destroy();
@@ -111,13 +112,13 @@ bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
 }
 
 bool StorageComputePass::record(VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers, const void* constants,
-    uint32_t groups_x, uint32_t groups_y, std::string& error, TableBinding external_set, OutputBarrier output) const
+    uint32_t groups_x, uint32_t groups_y, xr_string& error, TableBinding external_set, OutputBarrier output) const
 {
     return record_mixed(command, slot, buffers, {}, constants, groups_x, groups_y, error, external_set, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, output);
 }
 
 bool StorageComputePass::record_mixed(VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers,
-    const xr_vector<VkDescriptorImageInfo>& images, const void* constants, uint32_t groups_x, uint32_t groups_y, std::string& error, TableBinding external_set,
+    const xr_vector<VkDescriptorImageInfo>& images, const void* constants, uint32_t groups_x, uint32_t groups_y, xr_string& error, TableBinding external_set,
     VkBufferView uniform_texels, VkBuffer indirect_arguments, VkDeviceSize indirect_offset, OutputBarrier output) const
 {
     return record_dispatch(command, slot, buffers.data(), buffers.size(), images.data(), images.size(), constants, groups_x, groups_y, error, external_set,
@@ -125,7 +126,7 @@ bool StorageComputePass::record_mixed(VkCommandBuffer command, uint32_t slot, co
 }
 
 bool StorageComputePass::record_dispatch(VkCommandBuffer command, uint32_t slot, const VkDescriptorBufferInfo* buffers, size_t buffer_count,
-    const VkDescriptorImageInfo* images, size_t image_count, const void* constants, uint32_t groups_x, uint32_t groups_y, std::string& error,
+    const VkDescriptorImageInfo* images, size_t image_count, const void* constants, uint32_t groups_x, uint32_t groups_y, xr_string& error,
     TableBinding external_set, VkBufferView uniform_texels, VkBuffer indirect_arguments, VkDeviceSize indirect_offset, OutputBarrier output,
     bool update_descriptors) const
 {
@@ -158,11 +159,11 @@ bool StorageComputePass::record_dispatch(VkCommandBuffer command, uint32_t slot,
                 if (!buffers[buffer_index].buffer || !buffers[buffer_index].range || buffers[buffer_index].range > limit)
                 {
                     error = "invalid storage compute buffer range at binding " +
-                        std::to_string(bindings_[i].number) +
+                        xr_to_string(bindings_[i].number) +
                         " (" +
-                        std::to_string(buffers[buffer_index].range) +
+                        xr_to_string(buffers[buffer_index].range) +
                         " bytes; limit " +
-                        std::to_string(limit) +
+                        xr_to_string(limit) +
                         ")";
                     return false;
                 }
@@ -197,7 +198,7 @@ bool StorageComputePass::record_dispatch(VkCommandBuffer command, uint32_t slot,
 }
 
 bool StorageComputePass::record_indirect(VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers, const void* constants,
-    const BufferResource& arguments, VkDeviceSize offset, std::string& error, OutputBarrier output) const
+    const BufferResource& arguments, VkDeviceSize offset, xr_string& error, OutputBarrier output) const
 {
     if (!arguments.handle() || offset > arguments.size() || sizeof(VkDispatchIndirectCommand) > arguments.size() - offset)
     {

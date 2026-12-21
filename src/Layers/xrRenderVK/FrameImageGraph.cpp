@@ -1,4 +1,5 @@
 #include "FrameImageGraph.h"
+#include "xrCommon/xr_to_string.h"
 #include "CommandBarriers.h"
 #include "FrameBufferPool.h"
 #include "xrCommon/xr_vector.h"
@@ -53,7 +54,7 @@ VkBufferUsageFlags required_buffer_usage(BufferUse use)
 }
 
 template <typename Allocate>
-bool try_allocate_transient(Allocate&& allocate, std::string& error)
+bool try_allocate_transient(Allocate&& allocate, xr_string& error)
 {
     error.clear();
     try
@@ -62,7 +63,7 @@ bool try_allocate_transient(Allocate&& allocate, std::string& error)
     }
     catch (const std::exception& exception)
     {
-        error = std::string("Frame image graph: transient allocation threw: ") + exception.what();
+        error = xr_string("Frame image graph: transient allocation threw: ") + exception.what();
         return false;
     }
 }
@@ -146,7 +147,7 @@ bool supported_on_queue(BufferUse use, VkQueueFlags flags)
 } // namespace
 
 bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size, BufferUse initial_use, BufferResource& resource,
-    std::string& error, FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission, VkSharingMode sharing_mode,
+    xr_string& error, FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission, VkSharingMode sharing_mode,
     xr_vector<uint32_t> sharing_queue_families, FrameSubmissionGraph::Pass initial_producer_pass, nvrhi::IBuffer* native_buffer)
 {
     if (initial_submission && initial_producer_pass != FrameSubmissionGraph::InvalidPass)
@@ -222,7 +223,7 @@ bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDevi
     return true;
 }
 
-bool FrameImageGraph::declare_buffer(const BufferDescription& description, BufferResource& resource, std::string& error)
+bool FrameImageGraph::declare_buffer(const BufferDescription& description, BufferResource& resource, xr_string& error)
 {
     if (!description.size || !description.usage)
     {
@@ -240,7 +241,7 @@ bool FrameImageGraph::declare_buffer(const BufferDescription& description, Buffe
     return true;
 }
 
-bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, std::string& error)
+bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, xr_string& error)
 {
     ResourceLifetimes lifetimes;
     PendingBuffers allocations;
@@ -250,7 +251,7 @@ bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, std::s
     return true;
 }
 
-bool FrameImageGraph::allocate_buffers(const AllocateBuffer& allocate, const ResourceLifetimes& lifetimes, PendingBuffers& allocations, std::string& error) const
+bool FrameImageGraph::allocate_buffers(const AllocateBuffer& allocate, const ResourceLifetimes& lifetimes, PendingBuffers& allocations, xr_string& error) const
 {
     xr_set<VkBuffer> handles;
     for (const auto& buffer : m_buffers)
@@ -385,7 +386,7 @@ void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirem
         }
 }
 
-bool FrameImageGraph::valid_buffer(Pass pass, BufferResource resource, std::string& error) const
+bool FrameImageGraph::valid_buffer(Pass pass, BufferResource resource, xr_string& error) const
 {
     if (pass >= m_passes.size() ||
         resource.generation != generation_ ||
@@ -479,7 +480,7 @@ void FrameImageGraph::add_buffer_alias_hazard_edges(xr_vector<xr_set<Pass>>& edg
     }
 }
 
-bool FrameImageGraph::read_buffer(Pass pass, BufferResource resource, BufferUse use, std::string& error)
+bool FrameImageGraph::read_buffer(Pass pass, BufferResource resource, BufferUse use, xr_string& error)
 {
     if (!valid_buffer(pass, resource, error))
         return false;
@@ -526,7 +527,7 @@ bool FrameImageGraph::read_buffer(Pass pass, BufferResource resource, BufferUse 
     return true;
 }
 
-bool FrameImageGraph::write_buffer(Pass pass, BufferResource resource, BufferUse use, BufferResource& next, std::string& error)
+bool FrameImageGraph::write_buffer(Pass pass, BufferResource resource, BufferUse use, BufferResource& next, xr_string& error)
 {
     if (!valid_buffer(pass, resource, error))
         return false;
@@ -564,7 +565,7 @@ bool FrameImageGraph::write_buffer(Pass pass, BufferResource resource, BufferUse
     return true;
 }
 
-bool FrameImageGraph::read_write_buffer(Pass pass, BufferResource resource, BufferUse use, BufferResource& next, std::string& error)
+bool FrameImageGraph::read_write_buffer(Pass pass, BufferResource resource, BufferUse use, BufferResource& next, xr_string& error)
 {
     if (!valid_buffer(pass, resource, error))
         return false;
@@ -607,7 +608,7 @@ bool FrameImageGraph::read_write_buffer(Pass pass, BufferResource resource, Buff
     return true;
 }
 
-bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange& range, Resource& resource, std::string& error,
+bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange& range, Resource& resource, xr_string& error,
     FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission, VkSharingMode sharing_mode, xr_vector<uint32_t> sharing_queue_families,
     ImageUse initial_use, FrameSubmissionGraph::Pass initial_producer_pass, nvrhi::ITexture* native_texture)
 {
@@ -695,7 +696,7 @@ bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange&
     return true;
 }
 
-bool FrameImageGraph::declare_image(const VkImageCreateInfo& info, VkImageAspectFlags aspects, Resource& resource, std::string& error)
+bool FrameImageGraph::declare_image(const VkImageCreateInfo& info, VkImageAspectFlags aspects, Resource& resource, xr_string& error)
 {
     if (info.sType != VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO ||
         info.pNext ||
@@ -733,7 +734,7 @@ bool FrameImageGraph::declare_image(const VkImageCreateInfo& info, VkImageAspect
     return true;
 }
 
-bool FrameImageGraph::materialize_images(const AllocateImage& allocate, std::string& error)
+bool FrameImageGraph::materialize_images(const AllocateImage& allocate, xr_string& error)
 {
     ResourceLifetimes lifetimes;
     PendingImages allocations;
@@ -743,7 +744,7 @@ bool FrameImageGraph::materialize_images(const AllocateImage& allocate, std::str
     return true;
 }
 
-bool FrameImageGraph::allocate_images(const AllocateImage& allocate, const ResourceLifetimes& lifetimes, PendingImages& allocations, std::string& error) const
+bool FrameImageGraph::allocate_images(const AllocateImage& allocate, const ResourceLifetimes& lifetimes, PendingImages& allocations, xr_string& error) const
 {
     xr_set<VkImage> handles;
     for (const auto& image : m_images)
@@ -836,7 +837,7 @@ VkImageView FrameImageGraph::image_view(Resource resource) const
     return image_handle(resource) ? m_images[resource.index].view : VK_NULL_HANDLE;
 }
 
-bool FrameImageGraph::materialize_resources(const AllocateBuffer& allocate_buffer, const AllocateImage& allocate_image, std::string& error)
+bool FrameImageGraph::materialize_resources(const AllocateBuffer& allocate_buffer, const AllocateImage& allocate_image, xr_string& error)
 {
     ResourceLifetimes lifetimes;
     PendingBuffers buffers;
@@ -898,7 +899,7 @@ FrameImageGraph::Pass FrameImageGraph::add_checked_command_pass(pcstr name, Fram
     return result;
 }
 
-bool FrameImageGraph::depends_on(Pass after, Pass before, std::string& error)
+bool FrameImageGraph::depends_on(Pass after, Pass before, xr_string& error)
 {
     if (after >= m_passes.size() || before >= m_passes.size() || after == before)
     {
@@ -916,7 +917,7 @@ bool FrameImageGraph::depends_on(Pass after, Pass before, std::string& error)
     return true;
 }
 
-bool FrameImageGraph::valid(Pass pass, Resource resource, std::string& error) const
+bool FrameImageGraph::valid(Pass pass, Resource resource, xr_string& error) const
 {
     if (pass >= m_passes.size() ||
         resource.generation != generation_ ||
@@ -1009,7 +1010,7 @@ void FrameImageGraph::add_image_alias_hazard_edges(xr_vector<xr_set<Pass>>& edge
     }
 }
 
-bool FrameImageGraph::read(Pass pass, Resource resource, ImageUse use, std::string& error)
+bool FrameImageGraph::read(Pass pass, Resource resource, ImageUse use, xr_string& error)
 {
     if (!valid(pass, resource, error))
         return false;
@@ -1056,7 +1057,7 @@ bool FrameImageGraph::read(Pass pass, Resource resource, ImageUse use, std::stri
     return true;
 }
 
-bool FrameImageGraph::write(Pass pass, Resource resource, ImageUse use, Resource& next, std::string& error)
+bool FrameImageGraph::write(Pass pass, Resource resource, ImageUse use, Resource& next, xr_string& error)
 {
     if (!valid(pass, resource, error))
         return false;
@@ -1098,7 +1099,7 @@ bool FrameImageGraph::write(Pass pass, Resource resource, ImageUse use, Resource
     return true;
 }
 
-bool FrameImageGraph::write_render_pass(Pass pass, Resource resource, ImageUse attachment_use, ImageUse final_use, Resource& next, std::string& error,
+bool FrameImageGraph::write_render_pass(Pass pass, Resource resource, ImageUse attachment_use, ImageUse final_use, Resource& next, xr_string& error,
     std::optional<ImageUse> initial_use)
 {
     if (attachment_use != ImageUse::ColorAttachment && attachment_use != ImageUse::DepthStencilAttachment)
@@ -1163,7 +1164,7 @@ bool FrameImageGraph::write_render_pass(Pass pass, Resource resource, ImageUse a
     return true;
 }
 
-bool FrameImageGraph::read_write(Pass pass, Resource resource, Resource& next, std::string& error, ImageUse use)
+bool FrameImageGraph::read_write(Pass pass, Resource resource, Resource& next, xr_string& error, ImageUse use)
 {
     if (!valid(pass, resource, error))
         return false;
@@ -1206,7 +1207,7 @@ bool FrameImageGraph::read_write(Pass pass, Resource resource, Resource& next, s
     return true;
 }
 
-bool FrameImageGraph::build_pass_graph(xr_vector<xr_set<Pass>>& edges, xr_vector<Pass>& order, std::string& error) const
+bool FrameImageGraph::build_pass_graph(xr_vector<xr_set<Pass>>& edges, xr_vector<Pass>& order, xr_string& error) const
 {
     framegraph::ResourceDependencyGraph graph(m_passes.size());
     for (const Image& image : m_images)
@@ -1277,7 +1278,7 @@ bool FrameImageGraph::build_pass_graph(xr_vector<xr_set<Pass>>& edges, xr_vector
     return true;
 }
 
-bool FrameImageGraph::validate_transient_usage(std::string& error) const
+bool FrameImageGraph::validate_transient_usage(xr_string& error) const
 {
     const auto validate_image = [&](const Access& access, const PassInfo& pass)
     {
@@ -1368,7 +1369,7 @@ bool FrameImageGraph::retain(BufferResource resource, Retention reason)
     return true;
 }
 
-bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, std::string& error, const ImageBytes& image_bytes) const
+bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, xr_string& error, const ImageBytes& image_bytes) const
 {
     ResourceLifetimes compiled;
     xr_vector<xr_set<Pass>> edges;
@@ -1562,7 +1563,7 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     return true;
 }
 
-bool FrameImageGraph::build_queue_groups(xr_vector<QueueGroup>& groups, std::string& error) const
+bool FrameImageGraph::build_queue_groups(xr_vector<QueueGroup>& groups, xr_string& error) const
 {
     xr_vector<xr_set<Pass>> edges;
     xr_vector<Pass> pass_order;
@@ -1589,7 +1590,7 @@ bool FrameImageGraph::build_queue_groups(xr_vector<QueueGroup>& groups, std::str
                 queue_name = "copy";
             QueueGroup group;
             group.queue = queue;
-            group.name = std::string("frame graph ") + queue_name + " group " + std::to_string(groups_for_queue[queue_index]++);
+            group.name = xr_string("frame graph ") + queue_name + " group " + xr_to_string(groups_for_queue[queue_index]++);
             candidate.push_back(std::move(group));
         }
         candidate.back().passes.push_back(pass);
@@ -1600,7 +1601,7 @@ bool FrameImageGraph::build_queue_groups(xr_vector<QueueGroup>& groups, std::str
 }
 
 bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissions, const QueueFamilyForQueue& queue_family_for_queue,
-    xr_vector<QueueGroup>& groups, xr_vector<FrameSubmissionGraph::Pass>& submission_for_pass, std::string& error) const
+    xr_vector<QueueGroup>& groups, xr_vector<FrameSubmissionGraph::Pass>& submission_for_pass, xr_string& error) const
 {
     if (!queue_family_for_queue)
     {
@@ -1666,7 +1667,7 @@ bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissio
 }
 
 bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& submissions, xr_vector<QueueGroup>& groups,
-    const xr_vector<FrameSubmissionGraph::Pass>& submission_for_pass, const QueueFamilyForQueue& queue_family_for_queue, std::string& error) const
+    const xr_vector<FrameSubmissionGraph::Pass>& submission_for_pass, const QueueFamilyForQueue& queue_family_for_queue, xr_string& error) const
 {
     if (!queue_family_for_queue || submission_for_pass.size() != m_passes.size())
     {
@@ -1718,7 +1719,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             if (shared_families.find(family) == shared_families.end())
             {
                 error =
-                    "Frame image graph: " + std::string(kind) + " " + std::to_string(resource_index) + " uses a queue family outside its concurrent-sharing list";
+                    "Frame image graph: " + xr_string(kind) + " " + xr_to_string(resource_index) + " uses a queue family outside its concurrent-sharing list";
                 return false;
             }
         return true;
@@ -1764,7 +1765,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                                                                                        "copy";
             QueueGroup group;
             group.queue = source_queue;
-            group.name = std::string("frame graph initial ownership release ") + queue_name;
+            group.name = xr_string("frame graph initial ownership release ") + queue_name;
             group.queue_family = source_family;
             group.external_submission = source_submission;
             group.submission = submissions.add_pass(group.name.c_str(), source_queue, source_family);
@@ -1943,7 +1944,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                         }
                         if (initial_family == FrameSubmissionGraph::InvalidQueueFamily || initial_family == VK_QUEUE_FAMILY_IGNORED)
                         {
-                            error = "Frame image graph: initial queue family is unavailable for image " + std::to_string(active_resources.front());
+                            error = "Frame image graph: initial queue family is unavailable for image " + xr_to_string(active_resources.front());
                             return false;
                         }
                         families.insert(initial_family);
@@ -1961,7 +1962,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                         if (initial.initial_use == ImageUse::Undefined)
                         {
                             error = "Frame image graph: exclusive image " +
-                                std::to_string(active_resources.front()) +
+                                xr_to_string(active_resources.front()) +
                                 " needs its initial use to generate a queue-family release";
                             return false;
                         }
@@ -1992,7 +1993,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                         family_for_pass(accesses.front().pass) != queue_family_for_queue(initial.initial_queue))
                     {
                         error = "Frame image graph: exclusive image " +
-                            std::to_string(active_resources.front()) +
+                            xr_to_string(active_resources.front()) +
                             " needs a caller release before its first generated queue-family use";
                         return false;
                     }
@@ -2105,7 +2106,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                 }
                 if (initial_family == FrameSubmissionGraph::InvalidQueueFamily || initial_family == VK_QUEUE_FAMILY_IGNORED)
                 {
-                    error = "Frame image graph: initial queue family is unavailable for buffer " + std::to_string(active_resources.front());
+                    error = "Frame image graph: initial queue family is unavailable for buffer " + xr_to_string(active_resources.front());
                     return false;
                 }
                 families.insert(initial_family);
@@ -2123,7 +2124,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                 if (host_initial_use || initial.initial_use == BufferUse::Undefined)
                 {
                     error = "Frame image graph: exclusive buffer " +
-                        std::to_string(active_resources.front()) +
+                        xr_to_string(active_resources.front()) +
                         " has no queue-owned initial use for an ownership release";
                     return false;
                 }
@@ -2153,7 +2154,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             if (!has_initial_producer && !host_initial_use && family_for_pass(accesses.front().pass) != queue_family_for_queue(initial.initial_queue))
             {
                 error = "Frame image graph: exclusive buffer " +
-                    std::to_string(active_resources.front()) +
+                    xr_to_string(active_resources.front()) +
                     " needs a caller release before its first generated queue-family use";
                 return false;
             }
@@ -2189,7 +2190,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
     return true;
 }
 
-bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& submissions, const SubmissionForPass& submission_for_pass, std::string& error,
+bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& submissions, const SubmissionForPass& submission_for_pass, xr_string& error,
     ProducerHandoffMode handoff_mode) const
 {
     if (!submission_for_pass)
@@ -2332,7 +2333,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
 }
 
 bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& submissions, const SubmissionForQueue& submission_for_queue,
-    const QueueFamilyForQueue& queue_family_for_queue, std::string& error) const
+    const QueueFamilyForQueue& queue_family_for_queue, xr_string& error) const
 {
     if (!submission_for_queue || !queue_family_for_queue)
     {
@@ -2347,7 +2348,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
 }
 
 bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& submissions, const SubmissionForPass& submission_for_pass,
-    const QueueFamilyForQueue& queue_family_for_queue, std::string& error) const
+    const QueueFamilyForQueue& queue_family_for_queue, xr_string& error) const
 {
     if (!submission_for_pass || !queue_family_for_queue)
     {
@@ -2380,7 +2381,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
             const uint32_t family = queue_family_for_queue(queue);
             if (family == VK_QUEUE_FAMILY_IGNORED)
             {
-                error = "Frame image graph: queue family is unavailable for " + std::string(resource_kind) + " " + std::to_string(resource_index);
+                error = "Frame image graph: queue family is unavailable for " + xr_string(resource_kind) + " " + xr_to_string(resource_index);
                 return false;
             }
             families.insert(family);
@@ -2391,7 +2392,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
             const uint32_t family = queue_family_for_pass(pass);
             if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::InvalidQueueFamily)
             {
-                error = "Frame image graph: queue family is unavailable for " + std::string(resource_kind) + " " + std::to_string(resource_index);
+                error = "Frame image graph: queue family is unavailable for " + xr_string(resource_kind) + " " + xr_to_string(resource_index);
                 return false;
             }
             families.insert(family);
@@ -2410,9 +2411,9 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
         if (families.size() > 1 && sharing_mode != VK_SHARING_MODE_CONCURRENT)
         {
             error = "Frame image graph: " +
-                std::string(resource_kind) +
+                xr_string(resource_kind) +
                 " " +
-                std::to_string(resource_index) +
+                xr_to_string(resource_index) +
                 " crosses queue families but was created with exclusive sharing";
             return false;
         }
@@ -2423,9 +2424,9 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
                 if (shared_families.find(family) == shared_families.end())
                 {
                     error = "Frame image graph: " +
-                        std::string(resource_kind) +
+                        xr_string(resource_kind) +
                         " " +
-                        std::to_string(resource_index) +
+                        xr_to_string(resource_index) +
                         " uses a queue family outside its concurrent-sharing list";
                     return false;
                 }
@@ -2560,7 +2561,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     return connect_submission_dependencies(submissions, submission_for_pass, error);
 }
 
-bool FrameImageGraph::begin_execution(ExecutionState& state, std::string& error) const
+bool FrameImageGraph::begin_execution(ExecutionState& state, xr_string& error) const
 {
     state = {};
     if (!validate_transient_usage(error))
@@ -2631,7 +2632,7 @@ bool FrameImageGraph::begin_execution(ExecutionState& state, std::string& error)
     return true;
 }
 
-bool FrameImageGraph::execute(VkCommandBuffer command, ImageStateTracker& states, const ImageStateDispatch& vk, std::string& error, VkQueueFlags queue_flags,
+bool FrameImageGraph::execute(VkCommandBuffer command, ImageStateTracker& states, const ImageStateDispatch& vk, xr_string& error, VkQueueFlags queue_flags,
     bool semaphore_handoff, FrameSubmissionGraph::Queue recording_queue) const
 {
     for (const PassInfo& pass : m_passes)
@@ -2659,7 +2660,7 @@ bool FrameImageGraph::execute(VkCommandBuffer command, ImageStateTracker& states
 }
 
 bool FrameImageGraph::execute_group(const QueueGroup& group, VkCommandBuffer command, ImageStateTracker& states, ExecutionState& state,
-    const ImageStateDispatch& vk, std::string& error, VkQueueFlags queue_flags, bool semaphore_handoff) const
+    const ImageStateDispatch& vk, xr_string& error, VkQueueFlags queue_flags, bool semaphore_handoff) const
 {
     const bool external_release_only = group.passes.empty() &&
         !group.ownership_releases.empty() &&
@@ -2694,7 +2695,7 @@ bool FrameImageGraph::execute_group(const QueueGroup& group, VkCommandBuffer com
 }
 
 bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracker& states, ExecutionState& state, const ImageStateDispatch& vk,
-    std::string& error, VkQueueFlags queue_flags, bool semaphore_handoff, FrameSubmissionGraph::Queue recording_queue, const QueueGroup* selected_group,
+    xr_string& error, VkQueueFlags queue_flags, bool semaphore_handoff, FrameSubmissionGraph::Queue recording_queue, const QueueGroup* selected_group,
     const xr_vector<Pass>& order) const
 {
     if (state.graph != this)

@@ -1,4 +1,5 @@
 #include "ObjectVelocityPass.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
@@ -26,7 +27,7 @@ T velocity_procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, pcstr name)
 }
 
 bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, VkFormat depth_format,
-    const xr_vector<VkImageView>& velocity_views, const xr_vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
+    const xr_vector<VkImageView>& velocity_views, const xr_vector<VkImageView>& depth_views, VkPipelineCache cache, xr_string& error,
     VkDescriptorSetLayout material_layout, VkDescriptorSetLayout pose_layout, uint32_t max_draw_indirect_count, const DrawUniformBinding* draw_uniforms,
     bool store_none, xr_shared_ptr<rhi_commands::DeferredPipelines> pipelines, [[maybe_unused]] uint32_t vendor_id, bool resolved_depth)
 {
@@ -202,20 +203,20 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         !fragment.initialize(device_, shader_dispatch, object_velocity_shaders::Fragment, sizeof(object_velocity_shaders::Fragment), error) ||
         !detail_vertex.initialize(device_, shader_dispatch, object_velocity_shaders::DetailVertex, sizeof(object_velocity_shaders::DetailVertex), error))
     {
-        const std::string reason = "object velocity shader: " + error;
+        const xr_string reason = "object velocity shader: " + error;
         return fail(reason.c_str());
     }
     if (material_layout &&
         !cutout_fragment.initialize(device_, shader_dispatch, object_velocity_shaders::CutoutFragment, sizeof(object_velocity_shaders::CutoutFragment), error))
     {
-        const std::string reason = "object velocity cutout shader: " + error;
+        const xr_string reason = "object velocity cutout shader: " + error;
         return fail(reason.c_str());
     }
     if (material_layout &&
         !transparent_fragment
             .initialize(device_, shader_dispatch, object_velocity_shaders::TransparentFragment, sizeof(object_velocity_shaders::TransparentFragment), error))
     {
-        const std::string reason = "object velocity transparent shader: " + error;
+        const xr_string reason = "object velocity transparent shader: " + error;
         return fail(reason.c_str());
     }
     if (material_layout &&
@@ -224,20 +225,20 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
             !particle_velocity_fragment.initialize(device_, shader_dispatch, object_velocity_shaders::ParticleVelocityFragment,
                 sizeof(object_velocity_shaders::ParticleVelocityFragment), error)))
     {
-        const std::string reason = "object velocity particle shader: " + error;
+        const xr_string reason = "object velocity particle shader: " + error;
         return fail(reason.c_str());
     }
     if (material_layout &&
         (!lod_vertex.initialize(device_, shader_dispatch, object_velocity_shaders::LodVertex, sizeof(object_velocity_shaders::LodVertex), error) ||
             !lod_fragment.initialize(device_, shader_dispatch, object_velocity_shaders::LodFragment, sizeof(object_velocity_shaders::LodFragment), error)))
     {
-        const std::string reason = "object velocity LOD shader: " + error;
+        const xr_string reason = "object velocity LOD shader: " + error;
         return fail(reason.c_str());
     }
     if (pose_layout &&
         !skinned_vertex.initialize(device_, shader_dispatch, object_velocity_shaders::SkinnedVertex, sizeof(object_velocity_shaders::SkinnedVertex), error))
     {
-        const std::string reason = "object velocity skinning shader: " + error;
+        const xr_string reason = "object velocity skinning shader: " + error;
         return fail(reason.c_str());
     }
     VkPipelineShaderStageCreateInfo stages[]{

@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "GpuLevel.h"
 #include "VisibilityTerrain.h"
 #include "MaterialTextureRequests.h"
@@ -73,7 +74,7 @@ bool matches_surface_fragment(std::string_view actual, pcstr original)
 }
 } // namespace
 
-bool GpuLevel::visibility_draw_entries(uint32_t frame, VkDescriptorBufferInfo& result, bool& host_written, std::string& error) const
+bool GpuLevel::visibility_draw_entries(uint32_t frame, VkDescriptorBufferInfo& result, bool& host_written, xr_string& error) const
 {
     result = {};
     host_written = false;
@@ -151,9 +152,9 @@ FrameRecordingContext::ShadowLodView shadow_lod_view(const FrameRecordingContext
     });
 }
 
-std::string lightmap_texture(const std::string& textures, const MaterialDefinition& definition)
+xr_string lightmap_texture(const xr_string& textures, const MaterialDefinition& definition)
 {
-    const std::string& cls = definition.class_name;
+    const xr_string& cls = definition.class_name;
     if (cls != "LM      " && cls != "LM_AREF " && cls != "BmmD    " && cls != "BmmDold " && cls != "LmBmmD  " && cls != "LmEbB   " && cls != "LaEmB   ")
         return {};
     return select_level_lightmap(textures, cls == "LaEmB   ");
@@ -197,28 +198,28 @@ void GpuLevel::mark_visibility_draws(uint32_t index, VisibilitySelection& select
 }
 
 bool GpuLevel::build_ray_scene(VkQueue queue, const AccelerationStructureDispatch& dispatch,
-    const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error)
+    const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, xr_string& error)
 {
     return ray_scene_.build(device_, queue, pool_, memory_, upload_, pending_, ray_batches_, dispatch, properties, error);
 }
 
 void GpuLevel::report_visual_record_failure(size_t visual, int32_t mesh, GeometryPhase phase, bool water, uint32_t indices, float lod, pcstr reason) const
 {
-    const std::string cause = reason ? reason : "unknown";
+    const xr_string cause = reason ? reason : "unknown";
     const Mesh* resource = mesh >= 0 && size_t(mesh) < meshes_.size() ? &meshes_[mesh] : nullptr;
-    const std::string material_id = resource ? std::to_string(resource->material_id) : "unknown";
-    const std::string key = "profile=" +
-        std::string(level_profile_name(profile_)) +
+    const xr_string material_id = resource ? xr_to_string(resource->material_id) : "unknown";
+    const xr_string key = "profile=" +
+        xr_string(level_profile_name(profile_)) +
         " visual=" +
-        std::to_string(visual) +
+        xr_to_string(visual) +
         " material=" +
         material_id +
         " shader='" +
         (resource ? resource->shader : "unknown") +
         "' mesh=" +
-        std::to_string(mesh) +
+        xr_to_string(mesh) +
         " phase=" +
-        std::to_string(static_cast<int>(phase)) +
+        xr_to_string(static_cast<int>(phase)) +
         " reason=" +
         cause;
     if (!draw_failures_.record(key))
@@ -230,7 +231,7 @@ void GpuLevel::report_visual_record_failure(size_t visual, int32_t mesh, Geometr
 }
 
 bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error, PFN_vkGetBufferDeviceAddress get_buffer_address,
+    const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error, PFN_vkGetBufferDeviceAddress get_buffer_address,
     PFN_vkGetDeviceProcAddr get_device_proc, VkDeviceSize max_storage_buffer_range)
 {
     if (!device || !queue || !pool)
@@ -255,7 +256,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             if (material.shader.empty() && material.textures.empty())
                 continue; // Reserved table slot.
             SurfaceMode mode{};
-            std::string issue;
+            xr_string issue;
             if (!textures.surface_mode(material.shader, material.textures, mode, issue, nullptr, nullptr, false, false, true))
             {
                 ++unsupported;
@@ -273,7 +274,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     // Portal data is an optimization input. If an old or incomplete level
     // omits it, the renderer uses the complete root list rather than hiding
     // geometry based on partial visibility information.
-    std::string visibility_error;
+    xr_string visibility_error;
     if (!load_engine_level_visibility(level, models, visibility_error))
         Msg("! Vulkan: level visibility data unavailable (%s); rendering all level roots", visibility_error.c_str());
     GpuLevel prepared;
@@ -325,8 +326,8 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     };
     PackedLevelGeometry packing;
     xr_vector<Mesh*> awaiting_batch;
-    xr_unordered_map<std::string, uint32_t> ray_texture_slots;
-    xr_unordered_map<std::string, uint32_t> ray_diffuse_texture_slots;
+    xr_unordered_map<xr_string, uint32_t> ray_texture_slots;
+    xr_unordered_map<xr_string, uint32_t> ray_diffuse_texture_slots;
     xr_unordered_map<uint32_t, const Mesh*> material_cache;
     const auto flush_geometry = [&]() -> bool
     {
@@ -388,7 +389,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                 input.opaque = mesh->mode == SurfaceMode::Opaque;
                 VkAccelerationStructureGeometryKHR geometry{};
                 uint32_t count = 0;
-                std::string issue;
+                xr_string issue;
                 if (!make_ray_triangle_geometry(input, geometry, count, issue))
                 {
                     Msg("! [renderer-vulkan] level ray geometry material=%u skipped: %s", mesh->material_id, issue.c_str());
@@ -400,16 +401,16 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                 ray_batch.alpha_cutoffs.push_back(input.opaque ? 0.f : float(mesh->alpha_ref) / 255.f);
                 uint32_t texture_slot = UINT32_MAX;
                 uint32_t diffuse_texture_slot = UINT32_MAX;
-                std::string diffuse_name;
+                xr_string diffuse_name;
                 if (mesh->material_id < models.materials.size())
                 {
-                    const std::string& list = models.materials[mesh->material_id].textures;
+                    const xr_string& list = models.materials[mesh->material_id].textures;
                     const size_t comma = list.find(',');
-                    std::string diffuse = list.substr(0, comma);
+                    xr_string diffuse = list.substr(0, comma);
                     while (!diffuse.empty() && std::isspace(static_cast<unsigned char>(diffuse.back())))
                         diffuse.pop_back();
                     const size_t first = diffuse.find_first_not_of(" \t");
-                    if (first != std::string::npos)
+                    if (first != xr_string::npos)
                         diffuse.erase(0, first);
                     if (!diffuse.empty())
                     {
@@ -446,7 +447,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                     pbr_slot = slot->second;
                 }
                 ray_batch.pbr_texture_slots.push_back(pbr_slot);
-                auto acquire_linear_slot = [&](const std::string& name) -> uint32_t
+                auto acquire_linear_slot = [&](const xr_string& name) -> uint32_t
                 {
                     if (name.empty())
                         return UINT32_MAX;
@@ -478,7 +479,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                 uint32_t normal_aux_slot = UINT32_MAX;
                 if (!mesh->ray_normal_texture.empty() && mesh->bump_mode >= 2)
                 {
-                    const std::string aux_name = mesh->ray_normal_texture + "#";
+                    const xr_string aux_name = mesh->ray_normal_texture + "#";
                     const auto [slot, inserted] = ray_diffuse_texture_slots
                                                       .emplace("L:" + aux_name, static_cast<uint32_t>(prepared.ray_diffuse_texture_names_.size()));
                     if (inserted)
@@ -493,7 +494,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                 terrain_slots.fill(UINT32_MAX);
                 if (mesh->terrain && !diffuse_name.empty())
                 {
-                    auto acquire_color_slot = [&](const std::string& name) -> uint32_t
+                    auto acquire_color_slot = [&](const xr_string& name) -> uint32_t
                     {
                         if (name.empty())
                             return UINT32_MAX;
@@ -565,10 +566,10 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
 
     struct MaterialPlan
     {
-        std::string diffuse, lightmap, detail, environment;
+        xr_string diffuse, lightmap, detail, environment;
         TerrainMaterialTextures terrain;
         SurfaceParameters surface{};
-        std::array<std::string, SurfaceMaterialTextureCount> names;
+        std::array<xr_string, SurfaceMaterialTextureCount> names;
         uint32_t terrain_flags{}, surface_flags{};
         bool clamp{}, atlas{};
     };
@@ -594,23 +595,23 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         if (!textures.surface_mode(material.shader, material.textures, mode, error, &mesh.alpha_ref, &blend_mode, false, false, true, false, &material_flags,
                 &terrain, &definition))
         {
-            error = "level material id=" + std::to_string(model.material) + " (" + material.shader + "/" + material.textures + "): " + error;
+            error = "level material id=" + xr_to_string(model.material) + " (" + material.shader + "/" + material.textures + "): " + error;
             return false;
         }
         if (definition.class_name == "MODELEbB")
         {
-            error = "level material id=" + std::to_string(model.material) + " shader='" + material.shader + "' class='MODELEbB' requires OGF model geometry";
+            error = "level material id=" + xr_to_string(model.material) + " shader='" + material.shader + "' class='MODELEbB' requires OGF model geometry";
             return false;
         }
         if (definition.class_name == "LaEmB   " && mode != SurfaceMode::Opaque)
         {
-            error = "level material id=" + std::to_string(model.material) + " shader='" + material.shader + "' class='LaEmB' requires opaque two-pass rendering";
+            error = "level material id=" + xr_to_string(model.material) + " shader='" + material.shader + "' class='LaEmB' requires opaque two-pass rendering";
             return false;
         }
-        std::string lightmap = lightmap_texture(material.textures, definition);
+        xr_string lightmap = lightmap_texture(material.textures, definition);
         const size_t comma = material.textures.find(',');
-        const std::string diffuse = material.textures.substr(0, comma);
-        std::string detail_texture = definition.detail_texture;
+        const xr_string diffuse = material.textures.substr(0, comma);
+        xr_string detail_texture = definition.detail_texture;
         GameTextureFactory::DetailMetadata metadata;
         const bool implicit_detail = definition.class_name == "LM      " ||
             definition.class_name == "LM_AREF " ||
@@ -618,7 +619,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             definition.class_name == "V_AREF  ";
         if (!textures.texture_detail_metadata(diffuse, metadata, error))
         {
-            error = "level material id=" + std::to_string(model.material) + " shader='" + material.shader + "': " + error;
+            error = "level material id=" + xr_to_string(model.material) + " shader='" + material.shader + "': " + error;
             return false;
         }
         if (implicit_detail && (metadata.diffuse || metadata.normal))
@@ -633,12 +634,12 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             lightmap.empty())
         {
             error =
-                "level material id=" + std::to_string(model.material) + " shader='" + material.shader + "' requires lightmap texture slot 1: " + material.textures;
+                "level material id=" + xr_to_string(model.material) + " shader='" + material.shader + "' requires lightmap texture slot 1: " + material.textures;
             return false;
         }
         if (!detail_texture.empty() && mode == SurfaceMode::AlphaTest && lightmap.empty() && definition.class_name != "V_AREF  ")
         {
-            error = "level material id=" + std::to_string(model.material) + " shader='" + material.shader + "': cutout detail requires lightmap texture slot 1";
+            error = "level material id=" + xr_to_string(model.material) + " shader='" + material.shader + "': cutout detail requires lightmap texture slot 1";
             return false;
         }
         if (!lightmap.empty() && !model.lightmap_uv && !terrain.enabled)
@@ -679,7 +680,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         // The four-channel impl pass ignores the serialized Detail map/Name;
         // slot 2 belongs to its mask, slots 3–6 to R2-R/G/B/A.
         mesh.single_detail = !detail_texture.empty() && !mesh.terrain;
-        mesh.visibility_detail_texture = mesh.single_detail ? detail_texture : std::string{};
+        mesh.visibility_detail_texture = mesh.single_detail ? detail_texture : xr_string{};
         mesh.water = mode == SurfaceMode::Transparent && definition.role == MaterialDefinition::Role::Water;
         mesh.glass = false;
         prepared.has_water_ |= mesh.water;
@@ -693,7 +694,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                                               definition.object_lod || model.tree },
                      mesh.pass_graph, error))
         {
-            error = "level / material id=" + std::to_string(model.material) + " shader='" + material.shader + "': " + error;
+            error = "level / material id=" + xr_to_string(model.material) + " shader='" + material.shader + "': " + error;
             return false;
         }
         if (mesh.wallmark_blend)
@@ -705,7 +706,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.terrain_scale = metadata.scale;
         if (mesh.single_detail)
             mesh.terrain_scale = metadata.scale;
-        std::string water_normal;
+        xr_string water_normal;
         if (mesh.water && !mesh.glass)
         {
             water_normal = metadata.external_normal_texture;
@@ -863,7 +864,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             if (metadata.normal && (mesh.single_detail || mesh.environment))
             {
                 GameTextureFactory::DetailMetadata detail_metadata;
-                const std::string normal_detail = mesh.environment ? metadata.texture : detail_texture;
+                const xr_string normal_detail = mesh.environment ? metadata.texture : detail_texture;
                 if (!textures.texture_detail_metadata(normal_detail, detail_metadata, error))
                     return false;
                 if (mesh.environment)
@@ -1093,7 +1094,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                                          textures.lightmapped_material(diffuse, lightmap, pass, mesh.material, error));
         if (!material_ready)
         {
-            error = "level material id=" + std::to_string(model.material) + " shader='" + material.shader + "' textures='" + material.textures + "': " + error;
+            error = "level material id=" + xr_to_string(model.material) + " shader='" + material.shader + "' textures='" + material.textures + "': " + error;
             return false;
         }
         if (mode == SurfaceMode::AlphaTest || mesh.lod_atlas || plan.atlas)
@@ -1131,7 +1132,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             if (!pipeline_ready)
             {
                 error =
-                    "level / material id=" + std::to_string(model.material) + " shader='" + material.shader + "' pass=" + std::to_string(index) + " shader pair: " + error;
+                    "level / material id=" + xr_to_string(model.material) + " shader='" + material.shader + "' pass=" + xr_to_string(index) + " shader pair: " + error;
                 return false;
             }
         }
@@ -1151,7 +1152,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             return false;
         if (!append_geometry(model, mesh))
         {
-            error = "level material id=" + std::to_string(model.material) + " geometry batch upload: " + error;
+            error = "level material id=" + xr_to_string(model.material) + " geometry batch upload: " + error;
             return false;
         }
         awaiting_batch.push_back(&mesh);
@@ -1167,14 +1168,14 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     size_t released_cpu_bytes = 0;
     const auto describe_upload_failure = [&](const LevelModel& model, size_t mesh_id, pcstr geometry)
     {
-        std::string context = "profile=" +
-            std::string(level_profile_name(models.profile)) +
+        xr_string context = "profile=" +
+            xr_string(level_profile_name(models.profile)) +
             " file=$level$/level.geom mesh=" +
-            std::to_string(mesh_id) +
+            xr_to_string(mesh_id) +
             " geometry=" +
             geometry +
             " material_id=" +
-            std::to_string(model.material);
+            xr_to_string(model.material);
         if (model.material < models.materials.size())
             context += " shader='" + models.materials[model.material].shader + "' textures='" + models.materials[model.material].textures + "'";
         error = context + " / GPU preparation: " + error;
@@ -1314,15 +1315,15 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         {
             xr_vector<visibility::DrawEntry> entries(static_cast<size_t>(cluster_draw_count));
             prepared.visibility_draw_ranges_.resize(prepared.geometry_batches_.size());
-            xr_unordered_map<std::string, uint32_t> texture_slots;
-            xr_unordered_map<std::string, uint32_t> cube_slots;
+            xr_unordered_map<xr_string, uint32_t> texture_slots;
+            xr_unordered_map<xr_string, uint32_t> cube_slots;
             xr_unordered_map<uint32_t, uint32_t> terrain_rows;
-            const auto texture_slot = [&](std::string name, bool lightmap, bool linear = false, bool clamp = false)
+            const auto texture_slot = [&](xr_string name, bool lightmap, bool linear = false, bool clamp = false)
             {
                 const auto [slot, inserted] = texture_slots.try_emplace((lightmap      ? "L:" :
                                                                                 linear ? "P:" :
                                                                                          "B:") +
-                        std::string(clamp ? "C:" : "W:") +
+                        xr_string(clamp ? "C:" : "W:") +
                         name,
                     static_cast<uint32_t>(prepared.visibility_textures_.size()));
                 if (inserted)
@@ -1441,16 +1442,16 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                 const auto& list = models.materials[mesh.material_id].textures;
                 auto diffuse = list.substr(0, list.find(','));
                 const auto begin = diffuse.find_first_not_of(" \t\r\n");
-                if (begin == std::string::npos)
+                if (begin == xr_string::npos)
                     continue;
                 diffuse = diffuse.substr(begin, diffuse.find_last_not_of(" \t\r\n") - begin + 1);
                 const auto base_slot = texture_slot(std::move(diffuse), false, false, mesh.visibility_clamp);
                 const auto lightmap_slot = mesh.lightmapped ? texture_slot(mesh.lightmap_texture_name, true) : UINT32_MAX;
-                const auto optional_slot = [&](const std::string& name)
+                const auto optional_slot = [&](const xr_string& name)
                 {
                     return name.empty() ? UINT32_MAX : texture_slot(name, false, true, mesh.visibility_clamp);
                 };
-                const auto optional_normal_slot = [&](const std::string& name)
+                const auto optional_normal_slot = [&](const xr_string& name)
                 {
                     return name.empty() ? UINT32_MAX : texture_slot(name, false, false, mesh.visibility_clamp);
                 };
@@ -1531,7 +1532,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         // Each traversal visits a mesh visual at most once. Keep disjoint
         // ranges: the sun draws may still be pending when we record rain.
         const VkDeviceSize bytes = 2 * VkDeviceSize(shadow_meshes) * sizeof(VkDrawIndexedIndirectCommand);
-        std::string issue;
+        xr_string issue;
         bool ready = true;
         for (auto& commands : prepared.shadow_commands_)
             if (!commands.initialize(device, bytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
@@ -1626,7 +1627,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         bool material_ready = false;
         if (surface_roles)
         {
-            std::array<std::string, SurfaceMaterialTextureCount> names;
+            std::array<xr_string, SurfaceMaterialTextureCount> names;
             names.fill(prototype.texture);
             if (mesh.single_detail)
                 for (size_t slot = 2; slot <= 6; ++slot)
@@ -1837,7 +1838,7 @@ bool GpuLevel::record(const FrameRecordingContext& frame, const DeferredPass& pa
     return true;
 }
 
-bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], std::string& error,
+bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], xr_string& error,
     const float* previous_mvp, VkImage previous_hiz_image, VkImageView previous_hiz, VkSampler hiz_sampler, const FrameImageSharing* previous_hiz_sharing,
     uint32_t previous_hiz_levels, bool hiz_valid) const
 {
@@ -1862,7 +1863,7 @@ bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame, con
     return recorded;
 }
 
-bool GpuLevel::record_cluster_shadow_visibility(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], std::string& error) const
+bool GpuLevel::record_cluster_shadow_visibility(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], xr_string& error) const
 {
     if (!cluster_visibility_.ready())
     {
@@ -2063,7 +2064,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext& frame, const Defer
             else
             {
                 const VkDeviceSize bytes = group.commands.size() * sizeof(VkDrawIndexedIndirectCommand);
-                std::string error;
+                xr_string error;
                 if (bytes > end - offset || !indirect.write(offset, group.commands.data(), static_cast<size_t>(bytes), error))
                 {
                     Msg("! [renderer-vulkan] shadow indirect upload failed: %s", error.c_str());
@@ -2216,7 +2217,7 @@ void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const Sun
 }
 
 bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float wind, const SunShadowReceivers* receivers,
-    const xr_vector<LocalLightUniform>* lights, std::string& error) const
+    const xr_vector<LocalLightUniform>* lights, xr_string& error) const
 {
     auto& batch = detail_shadow_batches_[frame.frame_index];
     batch.count = 0;
@@ -2448,7 +2449,7 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
         // Decide before populating the caches so a large view can use CPU
         // placements and a later smaller view can resume GPU generation.
         uint32_t candidates{};
-        std::string capacity_error;
+        xr_string capacity_error;
         gpu_generation = detail_generate_
                              ->candidate_count({ static_cast<uint32_t>(cells.size()), grid_size, sample_spacing, density }, candidates, capacity_error);
     }
@@ -2675,7 +2676,7 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
     }
 }
 
-bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, std::string& error)
+bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, xr_string& error)
 {
     if (detail_meshes_.empty())
         return true;
@@ -2704,7 +2705,7 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
     return true;
 }
 
-bool GpuLevel::detail_ground_source(uint32_t frame_index, DetailGroundSource& source, std::string& error) const
+bool GpuLevel::detail_ground_source(uint32_t frame_index, DetailGroundSource& source, xr_string& error) const
 {
     source = {};
     if (frame_index >= detail_generation_frames_.size())
@@ -2752,7 +2753,7 @@ bool GpuLevel::detail_ground_source(uint32_t frame_index, DetailGroundSource& so
 }
 
 bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, const FrameDispatch& vk,
-    std::string& error)
+    xr_string& error)
 {
     if (detail_interaction_)
         return true;
@@ -2791,7 +2792,7 @@ bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDev
     return true;
 }
 
-bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, std::string& error) const
+bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, xr_string& error) const
 {
     if (!detail_interaction_ ||
         !detail_bend_ ||
@@ -2839,7 +2840,7 @@ bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, std
     return recorded;
 }
 
-bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error, float wind_amplitude) const
+bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16], xr_string& error, float wind_amplitude) const
 {
     auto& data = detail_generation_frames_[frame.frame_index];
     auto& batches = gpu_detail_batches_[frame.frame_index];
@@ -2968,7 +2969,7 @@ void GpuLevel::discard_detail_generation() const
         }
 }
 
-bool GpuLevel::record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error, float wind_amplitude) const
+bool GpuLevel::record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], xr_string& error, float wind_amplitude) const
 {
     // Interaction displaces the tip by up to 1.25 times its weighted height.
     if (detail_interaction_ && !detail_interaction_failed_)
@@ -3096,7 +3097,7 @@ bool GpuLevel::record_details(const FrameRecordingContext& frame, const Deferred
             buffer.instance_count = uint32_t(instances.size());
             if (!instances.empty())
             {
-                std::string error;
+                xr_string error;
                 const size_t bytes = instances.size() * sizeof(DetailInstance);
                 if ((buffer.vertices.size() < bytes &&
                         !buffer.vertices.initialize(device_, std::max<VkDeviceSize>(bytes, buffer.vertices.size() * 2 + 4096), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
@@ -3165,7 +3166,7 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext& frame, c
         instances.push_back(detail_instance(placement->x, placement->y, placement->z, placement->yaw, placement->scale, placement->hemisphere()));
     }
     auto& buffer = transparent_detail_instances_[frame.frame_index];
-    std::string error;
+    xr_string error;
     const size_t bytes = instances.size() * sizeof(DetailInstance);
     if ((buffer.size() < bytes &&
             !buffer.initialize(device_, std::max<VkDeviceSize>(bytes, buffer.size() ? buffer.size() * 2 : 4096),
@@ -3810,7 +3811,7 @@ void GpuLevel::destroy()
 {
     vsm_caster_scene_.reset();
     draw_failures_.report_repeats(
-        [](const std::string& key, uint64_t count)
+        [](const xr_string& key, uint64_t count)
         {
             Msg("! [renderer-vulkan] file=$level$/level.geom repeated draw failure %s occurrences=%llu", key.c_str(), static_cast<unsigned long long>(count));
         });

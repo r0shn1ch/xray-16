@@ -1,4 +1,5 @@
 #include "Common/Common.hpp"
+#include "xrCommon/xr_string.h"
 #include "xrCore/xrCore.h"
 #include "xrCore/FMesh.hpp"
 #include "xrCore/Animation/Motion.hpp"
@@ -108,7 +109,7 @@ struct Cursor
         return f32(value[0]) && f32(value[1]) && f32(value[2]);
     }
 
-    bool string_z(std::string& value)
+    bool string_z(xr_string& value)
     {
         const size_t start = at;
         while (at < bytes.size && bytes.data[at])
@@ -120,7 +121,7 @@ struct Cursor
         return true;
     }
 
-    bool string_line(std::string& value)
+    bool string_line(xr_string& value)
     {
         const size_t start = at;
         while (at < bytes.size && bytes.data[at] != '\r' && bytes.data[at] != '\n')
@@ -159,7 +160,7 @@ bool find_chunk(LevelBytes bytes, uint32_t wanted, LevelBytes& found)
     return true;
 }
 
-void lowercase(std::string& value)
+void lowercase(xr_string& value)
 {
     std::transform(value.begin(), value.end(), value.begin(),
         [](unsigned char c)
@@ -168,7 +169,7 @@ void lowercase(std::string& value)
         });
 }
 
-bool read_params(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSlot& slot, xr_vector<uint16_t>& remap)
+bool read_params(LevelBytes bytes, const xr_vector<xr_string>& bones, MotionSlot& slot, xr_vector<uint16_t>& remap)
 {
     Cursor r{ bytes };
     uint16_t version, part_count;
@@ -177,7 +178,7 @@ bool read_params(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSl
     remap.assign(bones.size(), UINT16_MAX);
     for (uint16_t p = 0; p < part_count; ++p)
     {
-        std::string name;
+        xr_string name;
         uint16_t count;
         if (!r.string_z(name) || !r.u16(count) || count > bones.size())
             return false;
@@ -186,7 +187,7 @@ bool read_params(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSl
         auto& part = slot.partitions.emplace_back();
         for (uint16_t i = 0; i < count; ++i)
         {
-            std::string bone;
+            xr_string bone;
             uint32_t index;
             if (!r.string_z(bone) || !r.u32(index) || index >= bones.size() || remap[index] != UINT16_MAX)
                 return false;
@@ -326,7 +327,7 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
     return true;
 }
 
-bool read_slot(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSlot& slot, std::string& error)
+bool read_slot(LevelBytes bytes, const xr_vector<xr_string>& bones, MotionSlot& slot, xr_string& error)
 {
     LevelBytes params, motions;
     if (!find_chunk(bytes, OGF_S_SMPARAMS, params) || !find_chunk(bytes, OGF_S_MOTIONS, motions) || !params.data || !motions.data)
@@ -344,13 +345,13 @@ bool read_slot(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSlot
 }
 } // namespace
 
-std::string motion_reference_key(LevelBytes ogf, const xr_vector<std::string>& bones)
+xr_string motion_reference_key(LevelBytes ogf, const xr_vector<xr_string>& bones)
 {
     LevelBytes refs{}, refs2{};
     if (!find_chunk(ogf, OGF_S_MOTION_REFS, refs) || !find_chunk(ogf, OGF_S_MOTION_REFS2, refs2) || !!refs.data == !!refs2.data)
         return {};
     // Track remapping depends on bone order. Embedded motions are model-specific.
-    std::string key(1, refs.data ? 19 : 24);
+    xr_string key(1, refs.data ? 19 : 24);
     for (const auto& bone : bones)
     {
         key.append(bone);
@@ -362,8 +363,8 @@ std::string motion_reference_key(LevelBytes ogf, const xr_vector<std::string>& b
     return key;
 }
 
-bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_names, const std::string& model_name, const MotionResolver& resolve,
-    xr_vector<MotionSlot>& result, std::string& error)
+bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<xr_string>& bone_names, const xr_string& model_name, const MotionResolver& resolve,
+    xr_vector<MotionSlot>& result, xr_string& error)
 {
     if (!ogf.data || bone_names.empty())
     {
@@ -384,11 +385,11 @@ bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_n
     xr_vector<MotionSlot> parsed;
     if (refs.data || refs2.data)
     {
-        xr_vector<std::string> names;
+        xr_vector<xr_string> names;
         Cursor r{ refs.data ? refs : refs2 };
         if (refs.data)
         {
-            std::string list;
+            xr_string list;
             if (!r.string_z(list) || !r.done())
             {
                 error = "legacy motion reference list is truncated";
@@ -398,11 +399,11 @@ bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_n
             while (start < list.size())
             {
                 size_t end = list.find(',', start);
-                if (end == std::string::npos)
+                if (end == xr_string::npos)
                     end = list.size();
                 const auto first = list.find_first_not_of(" \t", start);
                 const auto last = list.find_last_not_of(" \t", end - 1);
-                if (first == std::string::npos || first >= end)
+                if (first == xr_string::npos || first >= end)
                 {
                     error = "empty motion reference";
                     return false;
@@ -421,7 +422,7 @@ bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_n
             }
             for (uint32_t i = 0; i < count; ++i)
             {
-                std::string name;
+                xr_string name;
                 if (!r.string_z(name) || name.empty())
                 {
                     error = "motion reference is truncated";

@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "DeferredFrame.h"
 #include "OpaqueSecondary.h"
 #include "xrCore/Threading/ParallelFor.hpp"
@@ -113,7 +114,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
     }
     if (context.render_world_ && context.compute_)
     {
-        std::string error;
+        xr_string error;
         compute_frame.mark_checkpoint(SampledPass::PreGeometryParticles, 0);
         if (!context.compute_(compute_frame, context.compute_data_, error))
         {
@@ -138,7 +139,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
     {
         float camera_mvp[16];
         std::memcpy(camera_mvp, context.mvp_, sizeof(camera_mvp));
-        std::string error;
+        xr_string error;
         // This slot's fence has completed. Upload transparent detail instances
         // before either motion or color can submit commands consuming them.
         if (!context.level_->prepare_transparent_details(frame, camera_mvp, context.pass_->detail_wind_amplitude()))
@@ -171,7 +172,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
     {
         float camera_mvp[16];
         std::memcpy(camera_mvp, context.mvp_, sizeof(camera_mvp));
-        std::string error;
+        xr_string error;
         // The sun-shadow draw below consumes the generated indirect commands
         // in this graphics prepass. Record culling on the same queue so its
         // compute-to-indirect barrier orders the producer before that draw;
@@ -237,7 +238,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
     const ImageUse rain_initial = rain_region.preserve_contents ? ImageUse::DepthStencilReadOnly : ImageUse::Undefined;
     for (auto* map : { context.shadows_, context.rain_shadows_ })
     {
-        std::string error;
+        xr_string error;
         if (map && !map->update_uniform(frame.image_index, context.shadow_uniform_, error))
         {
             Msg("! [renderer-vulkan] shadow uniform update failed: %s", error.c_str());
@@ -267,7 +268,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
         if (draw)
             commands.mark_pass(sample, 0);
         FrameRecordingContext shadow_frame;
-        std::string error;
+        xr_string error;
         if (!map.begin(commands, region, shadow_frame, error))
         {
             Msg("! [renderer-vulkan] shadow map begin failed: %s", error.c_str());
@@ -326,7 +327,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
             local_shadow_graph && context.local_shadows_->layers_initialized(frame.image_index) ? ImageUse::DepthStencilReadOnly : ImageUse::Undefined;
         const ImageUse local_cache_initial =
             local_shadow_graph && context.local_shadows_->cache_layers_initialized() ? ImageUse::DepthStencilReadOnly : ImageUse::Undefined;
-        std::string error;
+        xr_string error;
         bool graph_ready = true;
         if (update_sun_map)
             graph_ready = graph.import_image(context.shadows_->image(frame.image_index), shadow_range, sun_shadow, error, FrameSubmissionGraph::Queue::Graphics,
@@ -345,7 +346,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
         if (graph_ready && (update_sun_map || update_rain_map))
         {
             const auto shadow_pass = graph.add_checked_command_pass("scene shadow maps", FrameSubmissionGraph::Queue::Graphics,
-                [&frame, &record_shadow_maps](VkCommandBuffer command, std::string& error)
+                [&frame, &record_shadow_maps](VkCommandBuffer command, xr_string& error)
                 {
                     FrameRecordingContext shadow_commands = frame;
                     shadow_commands.command_buffer = command;
@@ -379,7 +380,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
         if (graph_ready && (initialize_local_current || initialize_local_cache))
         {
             const auto initialize_pass = graph.add_checked_command_pass("initialize local shadow arrays", FrameSubmissionGraph::Queue::Graphics,
-                [&frame, &context](VkCommandBuffer command, std::string& pass_error)
+                [&frame, &context](VkCommandBuffer command, xr_string& pass_error)
                 {
                     FrameRecordingContext commands = frame;
                     commands.command_buffer = command;
@@ -401,7 +402,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
         size_t local_raster_faces = 0, local_raster_faces_recorded = 0;
         const auto record_local_static_face = [&context, &graph_commands, &local_raster_faces, &local_raster_faces_recorded](VkCommandBuffer command,
                                                   uint32_t slot, uint32_t face, const std::array<float, 16>& matrix,
-                                                  const FrameRecordingContext::ShadowLodView& lod_view, std::string& pass_error)
+                                                  const FrameRecordingContext::ShadowLodView& lod_view, xr_string& pass_error)
         {
             FrameRecordingContext commands = graph_commands(command);
             if (!local_raster_faces_recorded)
@@ -499,7 +500,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
                         continue;
                     const auto lod_view = local_shadow_lod_view(light, face);
                     const auto static_pass = graph.add_checked_command_pass("render cached local shadow face", FrameSubmissionGraph::Queue::Graphics,
-                        [&record_local_static_face, matrix, lod_view, slot, face](VkCommandBuffer command, std::string& pass_error)
+                        [&record_local_static_face, matrix, lod_view, slot, face](VkCommandBuffer command, xr_string& pass_error)
                         {
                             return record_local_static_face(command, slot, face, matrix, lod_view, pass_error);
                         });
@@ -540,7 +541,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
             const bool first = remaining == local_raster_faces;
             remaining -= count;
             const auto static_pass = graph.add_checked_command_pass("render dirty local shadow tiles", FrameSubmissionGraph::Queue::Graphics,
-                [&context, &graph_commands, &shadow_lights, faces, clustered, first, last = !remaining](VkCommandBuffer command, std::string& pass_error)
+                [&context, &graph_commands, &shadow_lights, faces, clustered, first, last = !remaining](VkCommandBuffer command, xr_string& pass_error)
                 {
                     const auto commands = graph_commands(command);
                     if (first)
@@ -605,7 +606,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
         if (graph_ready && has_dynamic_faces)
         {
             const auto dynamic_pass = graph.add_checked_command_pass("render dynamic local shadow atlas", FrameSubmissionGraph::Queue::Graphics,
-                [&context, &graph_commands, &shadow_lights, &dynamic_shadow_faces, &receiver_rects](VkCommandBuffer command, std::string& pass_error)
+                [&context, &graph_commands, &shadow_lights, &dynamic_shadow_faces, &receiver_rects](VkCommandBuffer command, xr_string& pass_error)
                 {
                     const auto commands = graph_commands(command);
                     commands.mark_pass(SampledPass::LocalShadowOverlay, 0);
@@ -686,7 +687,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
     std::array<FrameImageGraph::Resource, 8> geometry_attachments{};
     const uint32_t attachment_count = context.targets_->graph_attachment_count();
     const FrameImageSharing& geometry_sharing = context.targets_->image_sharing();
-    std::string geometry_error;
+    xr_string geometry_error;
     bool geometry_graph_ready = attachment_count > 0 && attachment_count <= geometry_attachments.size();
     if (!geometry_graph_ready)
         geometry_error = "G-buffer attachment count is invalid";
@@ -738,7 +739,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
             int(context.ray_ != nullptr), int(context.vsm_ != nullptr), context.shadow_uniform_.options[3], context.light_.color[0],
             context.shadow_uniform_.hemi_color[3]);
     const auto geometry_pass = geometry_graph.add_checked_command_pass("G-buffer geometry", FrameSubmissionGraph::Queue::Graphics,
-        [&context, &frame, &transform, plan, targets = context.targets_](VkCommandBuffer command, std::string& pass_error)
+        [&context, &frame, &transform, plan, targets = context.targets_](VkCommandBuffer command, xr_string& pass_error)
         {
             FrameRecordingContext recording_frame = frame;
             recording_frame.command_buffer = command;
@@ -928,7 +929,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
             const ImageUse sampled_depth_initial_use =
                 (geometry_consumers.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) ? ImageUse::SampledGraphicsCompute : ImageUse::Sampled;
             FrameImageGraph::Resource sampled_depth;
-            std::string error;
+            xr_string error;
             if (!graph.import_image(context.targets_->sampled_depth_image(frame.image_index), depth_range, sampled_depth, error,
                     FrameSubmissionGraph::Queue::Graphics, 0, sharing.mode, sharing.queue_families, sampled_depth_initial_use, context.depth_input_producer_pass_))
             {
@@ -936,7 +937,7 @@ void DeferredFrame::geometry(const FrameRecordingContext& frame, void* user_data
                 context.recorded_ = false;
             }
             const auto vsm_pass = graph.add_checked_command_pass("virtual shadow maps", FrameSubmissionGraph::Queue::Graphics,
-                [&context, &geometry_consumers](VkCommandBuffer command, std::string& pass_error)
+                [&context, &geometry_consumers](VkCommandBuffer command, xr_string& pass_error)
                 {
                     FrameRecordingContext recorded_frame = geometry_consumers;
                     recorded_frame.command_buffer = command;
@@ -1015,7 +1016,7 @@ void DeferredFrame::record_motion(DeferredFrame& context, const FrameRecordingCo
     if (context.recorded_ && context.camera_motion_enabled_)
     {
         FrameImageGraph graph(FrameSubmissionGraph::Queue::Graphics);
-        std::string error;
+        xr_string error;
         const VkImageSubresourceRange depth_range{ VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
         const FrameImageSharing& sharing = context.targets_->image_sharing();
         const VkImage depth = context.targets_->depth_image(frame.image_index);
@@ -1035,7 +1036,7 @@ void DeferredFrame::record_motion(DeferredFrame& context, const FrameRecordingCo
         {
             FrameImageGraph::Resource geometry_depth;
             const auto depth_copy_pass = graph.add_checked_command_pass("G-buffer depth copy", FrameSubmissionGraph::Queue::Graphics,
-                [&context, &frame](VkCommandBuffer command, std::string& pass_error)
+                [&context, &frame](VkCommandBuffer command, xr_string& pass_error)
                 {
                     if (context.render_world_)
                         frame.mark_pass(SampledPass::DepthCopy, 0, command);
@@ -1066,7 +1067,7 @@ void DeferredFrame::record_motion(DeferredFrame& context, const FrameRecordingCo
                 (!copy_depth || states.register_image(depth, depth_range, ImageUse::DepthStencilProduced, error));
         };
         const auto motion_pass = graph.add_checked_command_pass("camera motion vectors", FrameSubmissionGraph::Queue::Graphics,
-            [&context, &frame](VkCommandBuffer command, std::string& pass_error)
+            [&context, &frame](VkCommandBuffer command, xr_string& pass_error)
             {
                 FrameRecordingContext recorded_frame = frame;
                 recorded_frame.command_buffer = command;
@@ -1095,7 +1096,7 @@ void DeferredFrame::record_motion(DeferredFrame& context, const FrameRecordingCo
         if (context.render_world_ && context.object_velocity_)
         {
             object_velocity_pass = graph.add_checked_command_pass("object velocity overlay", FrameSubmissionGraph::Queue::Graphics,
-                [&context, &frame](VkCommandBuffer command, std::string& pass_error)
+                [&context, &frame](VkCommandBuffer command, xr_string& pass_error)
                 {
                     FrameRecordingContext recorded_frame = frame;
                     recorded_frame.command_buffer = command;
@@ -1197,7 +1198,7 @@ void DeferredFrame::record_motion(DeferredFrame& context, const FrameRecordingCo
         }
         if (context.recorded_ && context.motion_ && context.motion_->ready())
         {
-            std::string error;
+            xr_string error;
             if (!context.motion_->prepare_unused_image(frame, error))
             {
                 Msg("! [renderer-vulkan] motion-vector image layout failed: %s", error.c_str());
@@ -1254,7 +1255,7 @@ void DeferredFrame::lighting(const FrameRecordingContext& frame, void* user_data
         overlay(frame, user_data);
 }
 
-bool DeferredFrame::lighting_inputs(uint32_t image_index, const FrameSampledImageSink& sink, void* user_data, std::string& error)
+bool DeferredFrame::lighting_inputs(uint32_t image_index, const FrameSampledImageSink& sink, void* user_data, xr_string& error)
 {
     const auto& context = *static_cast<DeferredFrame*>(user_data);
     if (!context.targets_)
@@ -1321,7 +1322,7 @@ bool DeferredFrame::lighting_inputs(uint32_t image_index, const FrameSampledImag
     return true;
 }
 
-bool DeferredFrame::capture(VkCommandBuffer command, VkImage image, uint32_t index, void* user_data, std::string& error)
+bool DeferredFrame::capture(VkCommandBuffer command, VkImage image, uint32_t index, void* user_data, xr_string& error)
 {
     auto& context = *static_cast<DeferredFrame*>(user_data);
     if (!context.water_->write_uniform(index, context.water_uniform_, error))
@@ -1367,7 +1368,7 @@ void DeferredFrame::overlay(const FrameRecordingContext& frame, void* user_data)
     frame.mark_pass(sampled_pass, 1);
 }
 
-bool DeferredFrame::capture_distortion(VkCommandBuffer command, VkImage image, uint32_t index, void* user_data, std::string& error)
+bool DeferredFrame::capture_distortion(VkCommandBuffer command, VkImage image, uint32_t index, void* user_data, xr_string& error)
 {
     auto& context = *static_cast<DeferredFrame*>(user_data);
     const float mode = context.shadow_uniform_.options[1];
@@ -1396,7 +1397,7 @@ bool DeferredFrame::capture_distortion(VkCommandBuffer command, VkImage image, u
     return true;
 }
 
-bool DeferredFrame::validate_recording(void* user_data, std::string& error)
+bool DeferredFrame::validate_recording(void* user_data, xr_string& error)
 {
     auto& context = *static_cast<DeferredFrame*>(user_data);
     if (!context.recorded_)
@@ -1439,7 +1440,7 @@ void DeferredFrame::foreground(const FrameRecordingContext& frame, void* user_da
 }
 
 bool DeferredFrame::render(FrameContext& frame, GBufferTargets& targets, const GpuLevel& level, DeferredPass& pass, const float (&mvp)[16],
-    const DeferredLight& light, FrameStatus& status, std::string& error, FrameRecorder ui, void* ui_data, FrameRecorder hud, void* hud_data,
+    const DeferredLight& light, FrameStatus& status, xr_string& error, FrameRecorder ui, void* ui_data, FrameRecorder hud, void* hud_data,
     FrameRecorder models, void* models_data, FrameRecorder transparent, void* transparent_data, FrameRecorder level_visuals, void* level_data,
     bool render_world, bool clear_target, VkDescriptorSet weather_set, const WeatherLighting* weather, FrameReadbackRecorder readback, void* readback_data,
     FrameRecorder compositor, void* compositor_data, SunShadowTargets* shadows, const SunShadowUniform* shadow_uniform, LocalShadowTargets* local_shadows,

@@ -33,7 +33,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 #ifdef near
 #    undef near
@@ -1839,9 +1839,9 @@ int main(int argc, char** argv)
         put_float(52, 2);
         put_float(56, .1f);
         xr_vector<xray::render::vulkan::VulkanLightSnapshot> baked_sources;
-        std::string baked_error;
+        xr_string baked_error;
         if (!xray::render::vulkan::decode_level_lights({ baked_light.data(), baked_light.size() }, true, baked_sources, baked_error))
-            throw std::runtime_error(baked_error);
+            throw std::runtime_error(baked_error.c_str());
         const float no_environment[]{ 0, 0, 0 };
         const auto object_light = xray::render::vulkan::evaluate_object_lighting({ 0, 0, 0 }, no_environment, no_environment, no_environment,
             xray::render::vulkan::VulkanTraceAll, baked_sources);

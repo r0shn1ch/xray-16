@@ -10,7 +10,7 @@
 
 #include <memory>
 #include <array>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <utility>
 
 namespace xray::render::vulkan
@@ -20,7 +20,7 @@ namespace xray::render::vulkan
 class VulkanModelVisual final : public IRenderVisual
 {
 public:
-    VulkanModelVisual(const VisualRecord& record, std::string cache_name, xr_shared_ptr<GpuModel> gpu, GpuLevel* level = nullptr)
+    VulkanModelVisual(const VisualRecord& record, xr_string cache_name, xr_shared_ptr<GpuModel> gpu, GpuLevel* level = nullptr)
         : gpu_(std::move(gpu)), cache_name_(std::move(cache_name)), type_(record.type), linked_(record.linked_children), level_(level),
           level_revision_(level ? level->revision() : 0)
     {
@@ -210,12 +210,12 @@ public:
         return *gpu_;
     }
 
-    const std::string& cache_name() const
+    const xr_string& cache_name() const
     {
         return cache_name_;
     }
 
-    void set_cache_name(std::string name)
+    void set_cache_name(xr_string name)
     {
         cache_name_ = std::move(name);
     }
@@ -235,7 +235,7 @@ private:
     std::array<std::array<float, 3>, 8> lod_normals_{};
     xr_unique_ptr<VulkanKinematics> skeleton_;
     xr_unique_ptr<VulkanModelVisual> skeleton_lod_;
-    std::string cache_name_;
+    xr_string cache_name_;
     u32 type_{};
     xr_vector<xr_unique_ptr<VulkanModelVisual>> children_;
     xr_vector<u32> linked_;

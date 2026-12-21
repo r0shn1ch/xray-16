@@ -1,12 +1,13 @@
 #pragma once
 #include "BufferUpload.h"
+#include "xrCommon/xr_to_string.h"
 #include "UploadCommands.h"
 
 namespace xray::render::vulkan
 {
 // Each build has to retire before its scratch allocation can be reused.
 template <class Record>
-bool submit_ray_build(VkDevice device, VkQueue queue, VkCommandPool pool, const BufferUploadDispatch& upload, Record&& record, std::string& error)
+bool submit_ray_build(VkDevice device, VkQueue queue, VkCommandPool pool, const BufferUploadDispatch& upload, Record&& record, xr_string& error)
 {
     UploadCommands commands;
     VkCommandBuffer command{};
@@ -55,7 +56,7 @@ bool submit_ray_build(VkDevice device, VkQueue queue, VkCommandPool pool, const 
     const auto submitted = commands.submit(queue, upload, command, build.fence, build.serial);
     if (submitted != VK_SUCCESS)
     {
-        error = "ray build submission failed: " + std::to_string(submitted);
+        error = "ray build submission failed: " + xr_to_string(submitted);
         return false;
     }
     const auto result = wait_upload(device, upload, build);
@@ -63,7 +64,7 @@ bool submit_ray_build(VkDevice device, VkQueue queue, VkCommandPool pool, const 
     {
         if (result != VK_ERROR_DEVICE_LOST)
             wait_upload(device, upload, build);
-        error = "ray build did not complete: " + std::to_string(result);
+        error = "ray build did not complete: " + xr_to_string(result);
         return false;
     }
     error.clear();

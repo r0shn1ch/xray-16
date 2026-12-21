@@ -1,5 +1,6 @@
 #pragma once
 #include "HudDrawList.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
 #include "xrCommon/xr_smart_pointers.h"
@@ -26,10 +27,10 @@ struct RayModelGeometry
 {
     VkAccelerationStructureGeometryKHR geometry{};
     uint32_t primitive_count{};
-    std::string diffuse_texture;
-    std::string pbr_texture, metallic_texture, roughness_texture, ao_texture;
-    std::string normal_texture;
-    std::string normal_aux_texture;
+    xr_string diffuse_texture;
+    xr_string pbr_texture, metallic_texture, roughness_texture, ao_texture;
+    xr_string normal_texture;
+    xr_string normal_aux_texture;
     TextureMatrixSet texture_matrices;
     float alpha_cutoff{};
     bool emissive{};
@@ -45,7 +46,7 @@ struct RayModelTextureSlots
 
 // The caller supplies leased slots from the same tables used by ray queries.
 bool make_model_ray_batch(VkDeviceAddress blas, const VkTransformMatrixKHR& transform, const xr_vector<RayModelGeometry>& geometries,
-    const xr_vector<RayModelTextureSlots>& slots, RayGeometryBatch& result, std::string& error);
+    const xr_vector<RayModelTextureSlots>& slots, RayGeometryBatch& result, xr_string& error);
 
 // A standalone OGF model. Vertex buffers are per-flight-slot because an
 // animated pose may change while an earlier frame still reads its vertices.
@@ -62,14 +63,14 @@ public:
     GpuModel() = default;
 
     bool load(pcstr name, IReader* source, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error,
+        const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error,
         PFN_vkGetBufferDeviceAddress ray_address = nullptr);
-    bool load_record(const VisualRecord& record, const std::string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
+    bool load_record(const VisualRecord& record, const xr_string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass,
-        std::string& error, PFN_vkGetBufferDeviceAddress ray_address = nullptr);
+        xr_string& error, PFN_vkGetBufferDeviceAddress ray_address = nullptr);
 
     bool load_decoded(ModelGeometry&& geometry, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error,
+        const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error,
         PFN_vkGetBufferDeviceAddress ray_address = nullptr)
     {
         return load_geometry(std::move(geometry), device, queue, pool, memory, upload, textures, pass, error, ray_address);
@@ -90,20 +91,20 @@ public:
 
     // Call from the acquired frame's geometry recorder. Pose matrices have
     // the same layout as Fmatrix and include inverse bind transforms.
-    bool record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const float* pose, size_t bones, std::string& error,
+    bool record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const float* pose, size_t bones, xr_string& error,
         GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest, float lod = 1.f, const IKinematics* instance = nullptr, const float* normal_rows = nullptr,
         int priority_filter = -1, float opacity = 1.f, OpaqueDraws* draws = nullptr);
-    bool record_animated(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], IKinematics& skeleton, std::string& error,
+    bool record_animated(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], IKinematics& skeleton, xr_string& error,
         GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest, float lod = 1.f, const float* normal_rows = nullptr, int priority_filter = -1,
         float opacity = 1.f, OpaqueDraws* draws = nullptr);
-    bool record_shadow(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], IKinematics* skeleton, std::string& error,
+    bool record_shadow(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], IKinematics* skeleton, xr_string& error,
         float lod = 1.f, bool hud_depth = false);
     bool record_object_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float* current_mvp, const float* previous_mvp,
-        const IKinematics* instance, float lod, std::string& error, bool previous_pose_valid = true) const;
+        const IKinematics* instance, float lod, xr_string& error, bool previous_pose_valid = true) const;
     void collect_hud_receivers(size_t index, float lod, xr_vector<HudDrawList::Receiver>& output) const;
     bool has_secondary_priority() const;
     // The caller retains this model until builds and queries using these addresses retire.
-    bool collect_static_ray_geometry(xr_vector<RayModelGeometry>& output, std::string& error);
+    bool collect_static_ray_geometry(xr_vector<RayModelGeometry>& output, xr_string& error);
 
     bool ray_geometry_enabled() const
     {
@@ -111,11 +112,11 @@ public:
     }
 
     bool prepare_static_ray_blas(const AccelerationStructureDispatch& dispatch, const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
-        std::string& error);
+        xr_string& error);
     bool capture_ray_key(IKinematics* skeleton, uint32_t slot, ModelRayKey& key) const;
     bool prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, IKinematics& skeleton, const AccelerationStructureDispatch& dispatch,
         const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, VkDeviceAddress& address, const xr_vector<RayModelGeometry>*& geometry,
-        bool& recorded_update, std::string& error, const ModelRayKey* captured = nullptr);
+        bool& recorded_update, xr_string& error, const ModelRayKey* captured = nullptr);
 
     xr_shared_ptr<void> ray_owner(const IKinematics* skeleton, uint32_t slot) const
     {
@@ -168,7 +169,7 @@ public:
 
 private:
     bool load_geometry(ModelGeometry&& decoded, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error, PFN_vkGetBufferDeviceAddress ray_address);
+        const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error, PFN_vkGetBufferDeviceAddress ray_address);
 
     struct Mesh
     {
@@ -223,14 +224,14 @@ private:
         uint8_t priority{ 1 };
         bool secondary_opaque{};
         bool tree_surface{};
-        std::string ray_diffuse_texture;
-        std::string ray_pbr_texture, ray_metallic_texture, ray_roughness_texture, ray_ao_texture;
-        std::string ray_normal_texture, ray_normal_aux_texture;
+        xr_string ray_diffuse_texture;
+        xr_string ray_pbr_texture, ray_metallic_texture, ray_roughness_texture, ray_ao_texture;
+        xr_string ray_normal_texture, ray_normal_aux_texture;
         RenderPassGraph pass_graph;
     };
 
-    bool add_meshes(ModelGeometry&& geometry, const std::string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error);
+    bool add_meshes(ModelGeometry&& geometry, const xr_string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
+        const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error);
 
     VkDevice device_{};
     VkQueue queue_{};

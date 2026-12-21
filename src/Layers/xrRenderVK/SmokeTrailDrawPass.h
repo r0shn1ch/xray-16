@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameBindings.h"
+#include "xrCommon/xr_string.h"
 #include "SmokeTrailCompute.h"
 #include "FrameContext.h"
 #include "ScenePassDispatch.h"
@@ -34,11 +35,11 @@ class SmokeTrailDrawPass
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferResourceDispatch& dispatch, VkRenderPass render_pass, const ScenePassDispatch& scene_api, uint32_t frames,
-        const GpuParticleCompute::Source& source, std::string& error, bool trail_mode = false, VkSampleCountFlagBits scene_samples = VK_SAMPLE_COUNT_1_BIT);
+        const GpuParticleCompute::Source& source, xr_string& error, bool trail_mode = false, VkSampleCountFlagBits scene_samples = VK_SAMPLE_COUNT_1_BIT);
     bool record(const FrameRecordingContext& frame, const SmokeTrailCompute& smoke, VkImageView noise, VkSampler sampler, const SmokeTrailDrawParams& params,
-        const float* mvp, std::string& error);
+        const float* mvp, xr_string& error);
     bool record_trail(const FrameRecordingContext& frame, const xr_vector<TrailState::Group>& groups, const SmokeTrailDrawParams& params, const float* mvp,
-        VkImageView texture, VkSampler sampler, std::string& error);
+        VkImageView texture, VkSampler sampler, xr_string& error);
     void destroy();
 
     ~SmokeTrailDrawPass()

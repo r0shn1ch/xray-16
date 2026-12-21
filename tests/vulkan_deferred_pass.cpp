@@ -2,6 +2,7 @@
 #    define NOMINMAX
 #endif
 #include "src/Layers/xrRenderVK/WeatherTextures.h"
+#include "xrCommon/xr_to_string.h"
 #include "src/Layers/xrRenderVK/LocalShadowTargets.h"
 #include "src/Layers/xrRenderVK/MaterialTextureRequests.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
@@ -946,7 +947,7 @@ int main()
         sources.reset();
         assert(!sources.find("one", false, false) && dds.job_key(sources.generation()) != key);
         MaterialTextureRequests requests;
-        std::array<std::string, SurfaceMaterialTextureCount> names{};
+        std::array<xr_string, SurfaceMaterialTextureCount> names{};
         names[0] = " base ";
         names[7] = "bump";
         names[8] = "bump#";
@@ -994,7 +995,7 @@ int main()
     assert(std::isfinite(safe_light.direction_ambient[3]));
 
     VkRenderPass result{};
-    std::string error;
+    xr_string error;
     FrameDispatch dispatch{};
     assert(!create_gbuffer_render_pass(VK_NULL_HANDLE, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
         VK_FORMAT_D24_UNORM_S8_UINT, dispatch, result, error));
@@ -1207,11 +1208,11 @@ int main()
         SurfaceMode::Opaque, false, error, true));
     assert(deferred.has_game_pipeline("vk\\object_blended.vs", "vk\\object_blended.ps"));
     assert(deferred.require_game_pipeline("vk\\level_opaque.vs", "vk\\level_opaque.ps", SurfaceMode::Opaque, false, false, error));
-    assert(!deferred.require_game_pipeline("missing.vs", "missing.ps", SurfaceMode::Opaque, false, false, error) && error.find("unknown") != std::string::npos);
+    assert(!deferred.require_game_pipeline("missing.vs", "missing.ps", SurfaceMode::Opaque, false, false, error) && error.find("unknown") != xr_string::npos);
     assert(!deferred.require_game_pipeline("vk\\level_opaque.vs", "vk\\level_opaque.ps", SurfaceMode::AlphaTest, false, false, error) &&
-        error.find("parameters") != std::string::npos);
+        error.find("parameters") != xr_string::npos);
     assert(!deferred.create_game_pipeline("wrong.ps", "wrong.vs", handle<VkShaderModule>(60), handle<VkShaderModule>(61), SurfaceMode::Opaque, false, error) &&
-        error.find("stages") != std::string::npos);
+        error.find("stages") != xr_string::npos);
     VkDescriptorSet material{};
     const auto albedo = handle<VkImageView>(50);
     const auto sampler = handle<VkSampler>(51);
@@ -1471,7 +1472,7 @@ int main()
         SurfaceMode::Opaque, false, error));
     for (unsigned weights = 1; weights <= 3; ++weights)
     {
-        const auto vertex = "vk\\skinned_" + std::to_string(weights) + ".vs";
+        const auto vertex = "vk\\skinned_" + xr_to_string(weights) + ".vs";
         assert(deferred.create_game_pipeline(vertex, "vk\\object_opaque.ps", handle<VkShaderModule>(64 + 2 * (weights - 1)),
             handle<VkShaderModule>(65 + 2 * (weights - 1)), SurfaceMode::Opaque, false, error, true));
         assert(deferred.has_game_pipeline(vertex, "vk\\object_opaque.ps"));
@@ -1486,7 +1487,7 @@ int main()
     destroys = &module_destroys;
     GameShaderResources resources;
     deferred.set_game_pipeline_request(
-        [&](const std::string& vs, const std::string& ps, SurfaceMode mode, bool hud, bool skinned, std::string& reason)
+        [&](const xr_string& vs, const xr_string& ps, SurfaceMode mode, bool hud, bool skinned, xr_string& reason)
         {
             return resources.pipeline(deferred, vs, ps, mode, hud, skinned, reason);
         });
@@ -1500,7 +1501,7 @@ int main()
             ++*destroys;
         } };
     resources.configure(handle<VkDevice>(2), modules,
-        [&](const std::string& name, xr_vector<uint8_t>& bytes, std::string& reason)
+        [&](const xr_string& name, xr_vector<uint8_t>& bytes, xr_string& reason)
         {
             ++source_reads;
             if (name != "legacy\\deffer_base.vs.spv" && name != "legacy\\deffer_base.ps.spv" && name != "legacy\\light_grid.cs.spv")
@@ -1509,8 +1510,8 @@ int main()
                 return false;
             }
             const uint32_t code[]{ 0x07230203, 0x00010000, 0, 2, 0, 0x0005000f,
-                name.find(".vs.") != std::string::npos     ? 0u :
-                    name.find(".cs.") != std::string::npos ? 5u :
+                name.find(".vs.") != xr_string::npos     ? 0u :
+                    name.find(".cs.") != xr_string::npos ? 5u :
                                                              4u,
                 1, 0x6e69616d, 0 };
             bytes.assign(reinterpret_cast<const uint8_t*>(code), reinterpret_cast<const uint8_t*>(code) + sizeof(code));
@@ -1528,13 +1529,13 @@ int main()
     assert(pipeline_count == 18 && module_creates == 2 && source_reads > reads_after_pipeline_request);
     assert(deferred.require_game_pipeline("legacy\\deffer_base.vs", "legacy\\deffer_base.ps", SurfaceMode::Opaque, false, false, error));
     assert(!deferred.request_game_pipeline("unknown", "legacy/deffer_base", SurfaceMode::Opaque, false, false, error) &&
-        error.find("unknown.vs") != std::string::npos);
+        error.find("unknown.vs") != xr_string::npos);
     assert(!resources.pipeline(deferred, "legacy/deffer_base.ps", "legacy/deffer_base", SurfaceMode::Opaque, false, false, error) &&
-        error.find("stage mismatch") != std::string::npos);
+        error.find("stage mismatch") != xr_string::npos);
     assert(!resources.pipeline(deferred, "legacy/deffer_base", "legacy/deffer_base", SurfaceMode::AlphaTest, false, false, error) &&
-        error.find("incompatible") != std::string::npos);
+        error.find("incompatible") != xr_string::npos);
     assert(!resources.shader("legacy/deffer_base", GameShaderStage::Vertex, "main", 1, svs, error));
-    assert(!svs && error.find("no usable matching precompiled SPIR-V") != std::string::npos);
+    assert(!svs && error.find("no usable matching precompiled SPIR-V") != xr_string::npos);
     assert(!resources.shader("../escape", GameShaderStage::Vertex, "main", 0, svs, error));
     GameShaderResource* compute = nullptr;
     GameShaderStage target_stage{};
@@ -1546,14 +1547,14 @@ int main()
     assert(resources.shader("legacy/light_grid", GameShaderStage::Compute, "main", 0, compute, error));
     assert(compute && compute->stage == GameShaderStage::Compute && source_reads > reads_before_compute);
     assert(!resources.shader("legacy/light_grid.cs", GameShaderStage::Pixel, "main", 0, compute, error));
-    assert(!compute && error.find("stage mismatch") != std::string::npos);
+    assert(!compute && error.find("stage mismatch") != xr_string::npos);
     for (const auto item : {
              std::pair{     GameShaderStage::Hull, "legacy\\stage.hs" },
              std::pair{   GameShaderStage::Domain, "legacy\\stage.ds" },
              std::pair{ GameShaderStage::Geometry, "legacy\\stage.gs" }
     })
     {
-        std::string canonical;
+        xr_string canonical;
         assert(GameShaderResources::canonical_name("legacy/stage", item.first, canonical, error));
         assert(canonical == item.second);
     }
@@ -1645,7 +1646,7 @@ int main()
         "blend_4r" };
     for (unsigned mode = 0; mode < 10; ++mode)
     {
-        const std::string fragment = std::string("vk\\model_set_") + model_fragments[mode] + ".ps";
+        const xr_string fragment = xr_string("vk\\model_set_") + model_fragments[mode] + ".ps";
         assert(deferred.create_game_pipeline("vk\\object_blended.vs", fragment, handle<VkShaderModule>(106), handle<VkShaderModule>(117 + mode),
             SurfaceMode::Transparent, false, error));
         assert(deferred.record_transparent(hud_frame, handle<VkBuffer>(20), handle<VkBuffer>(21), 6, expected_mvp, detail, 0, "vk\\object_blended.vs",
@@ -1659,7 +1660,7 @@ int main()
     assert(world_alpha_push);
     for (unsigned mode = 0; mode < 10; ++mode)
     {
-        const std::string fragment = std::string("vk\\hud_model_set_") + model_fragments[mode] + ".ps";
+        const xr_string fragment = xr_string("vk\\hud_model_set_") + model_fragments[mode] + ".ps";
         assert(deferred.create_game_pipeline("vk\\object_blended.vs", fragment, handle<VkShaderModule>(106), handle<VkShaderModule>(128 + mode),
             SurfaceMode::Opaque, true, error));
         expected_world_alpha_ref = mode == 7 ? 0.f : .25f;
@@ -1670,7 +1671,7 @@ int main()
     }
     for (unsigned mode = 0; mode < 10; ++mode)
     {
-        const std::string fragment = std::string("vk\\hud_model_set_") + model_fragments[mode] + ".ps";
+        const xr_string fragment = xr_string("vk\\hud_model_set_") + model_fragments[mode] + ".ps";
         assert(deferred.create_game_pipeline("vk\\hud_skinned_2.vs", fragment, handle<VkShaderModule>(115), handle<VkShaderModule>(138 + mode),
             SurfaceMode::Opaque, true, error, true));
         expected_world_alpha_ref = mode == 7 ? 0.f : .25f;
@@ -1682,7 +1683,7 @@ int main()
     const char* screen_particle_fragments[]{ "set", "blended", "additive", "multiply", "multiply_2x", "alpha_add" };
     for (unsigned mode = 0; mode < 6; ++mode)
     {
-        const std::string fragment = std::string("vk\\hud_particle_screen_") + screen_particle_fragments[mode] + ".ps";
+        const xr_string fragment = xr_string("vk\\hud_particle_screen_") + screen_particle_fragments[mode] + ".ps";
         assert(deferred.create_game_pipeline("vk\\particle_sprite.vs", fragment, handle<VkShaderModule>(106), handle<VkShaderModule>(148 + mode),
             SurfaceMode::Opaque, true, error));
         world_alpha_push = false;

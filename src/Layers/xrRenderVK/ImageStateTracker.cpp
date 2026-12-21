@@ -1,4 +1,5 @@
 #include "ImageStateTracker.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "xrCommon/xr_vector.h"
 
@@ -132,7 +133,7 @@ size_t state_index(size_t aspect_index, uint32_t mip_level, uint32_t array_layer
 }
 } // namespace
 
-bool ImageStateTracker::register_image(VkImage image, const VkImageSubresourceRange& range, ImageUse initial_use, std::string& error)
+bool ImageStateTracker::register_image(VkImage image, const VkImageSubresourceRange& range, ImageUse initial_use, xr_string& error)
 {
     if (image == VK_NULL_HANDLE || !valid_range(range) || !valid_use(initial_use))
     {
@@ -183,32 +184,32 @@ bool ImageStateTracker::register_image(VkImage image, const VkImageSubresourceRa
     return true;
 }
 
-bool ImageStateTracker::transition(VkCommandBuffer command, VkImage image, ImageUse next_use, const ImageStateDispatch& vk, std::string& error,
+bool ImageStateTracker::transition(VkCommandBuffer command, VkImage image, ImageUse next_use, const ImageStateDispatch& vk, xr_string& error,
     VkQueueFlags queue_flags, bool semaphore_handoff)
 {
     return transition_range(command, image, nullptr, next_use, vk, error, queue_flags, semaphore_handoff);
 }
 
 bool ImageStateTracker::transition(VkCommandBuffer command, VkImage image, const VkImageSubresourceRange& range, ImageUse next_use,
-    const ImageStateDispatch& vk, std::string& error, VkQueueFlags queue_flags, bool semaphore_handoff)
+    const ImageStateDispatch& vk, xr_string& error, VkQueueFlags queue_flags, bool semaphore_handoff)
 {
     return transition_range(command, image, &range, next_use, vk, error, queue_flags, semaphore_handoff);
 }
 
 bool ImageStateTracker::release_ownership(VkCommandBuffer command, VkImage image, const VkImageSubresourceRange& range, ImageUse source_use,
-    ImageUse destination_use, uint32_t source_family, uint32_t destination_family, const ImageStateDispatch& vk, std::string& error, VkQueueFlags queue_flags)
+    ImageUse destination_use, uint32_t source_family, uint32_t destination_family, const ImageStateDispatch& vk, xr_string& error, VkQueueFlags queue_flags)
 {
     return transition_ownership(command, image, range, source_use, destination_use, source_family, destination_family, vk, error, queue_flags, false);
 }
 
 bool ImageStateTracker::acquire_ownership(VkCommandBuffer command, VkImage image, const VkImageSubresourceRange& range, ImageUse source_use,
-    ImageUse destination_use, uint32_t source_family, uint32_t destination_family, const ImageStateDispatch& vk, std::string& error, VkQueueFlags queue_flags)
+    ImageUse destination_use, uint32_t source_family, uint32_t destination_family, const ImageStateDispatch& vk, xr_string& error, VkQueueFlags queue_flags)
 {
     return transition_ownership(command, image, range, source_use, destination_use, source_family, destination_family, vk, error, queue_flags, true);
 }
 
 bool ImageStateTracker::transition_ownership(VkCommandBuffer command, VkImage image, const VkImageSubresourceRange& range, ImageUse source_use,
-    ImageUse destination_use, uint32_t source_family, uint32_t destination_family, const ImageStateDispatch& vk, std::string& error, VkQueueFlags queue_flags,
+    ImageUse destination_use, uint32_t source_family, uint32_t destination_family, const ImageStateDispatch& vk, xr_string& error, VkQueueFlags queue_flags,
     bool acquire)
 {
     if (command == VK_NULL_HANDLE ||
@@ -311,7 +312,7 @@ bool ImageStateTracker::transition_ownership(VkCommandBuffer command, VkImage im
     return true;
 }
 
-bool ImageStateTracker::can_transition(VkImage image, const VkImageSubresourceRange& range, ImageUse next_use, std::string& error) const
+bool ImageStateTracker::can_transition(VkImage image, const VkImageSubresourceRange& range, ImageUse next_use, xr_string& error) const
 {
     if (!valid_use(next_use) || next_use == ImageUse::Undefined || next_use == ImageUse::DepthStencilProduced)
     {
@@ -337,7 +338,7 @@ bool ImageStateTracker::can_transition(VkImage image, const VkImageSubresourceRa
     return true;
 }
 
-bool ImageStateTracker::set_render_pass_final_state(VkImage image, const VkImageSubresourceRange& range, ImageUse final_use, std::string& error)
+bool ImageStateTracker::set_render_pass_final_state(VkImage image, const VkImageSubresourceRange& range, ImageUse final_use, xr_string& error)
 {
     if (!valid_use(final_use) || final_use == ImageUse::Undefined)
     {
@@ -389,7 +390,7 @@ bool ImageStateTracker::has_image(VkImage image) const
 }
 
 bool ImageStateTracker::transition_range(VkCommandBuffer command, VkImage image, const VkImageSubresourceRange* requested_range, ImageUse next_use,
-    const ImageStateDispatch& vk, std::string& error, VkQueueFlags queue_flags, bool semaphore_handoff)
+    const ImageStateDispatch& vk, xr_string& error, VkQueueFlags queue_flags, bool semaphore_handoff)
 {
     if (command == VK_NULL_HANDLE || !vk.cmd_pipeline_barrier)
     {

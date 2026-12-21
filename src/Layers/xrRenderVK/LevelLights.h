@@ -1,5 +1,6 @@
 #pragma once
 #include "Common/Common.hpp"
+#include "xrCommon/xr_string.h"
 #include "xrCore/xrCore.h"
 #include "LevelModels.h"
 #include "VulkanGameLightingMath.h"
@@ -14,7 +15,7 @@ namespace xray::render::vulkan
 // Flight in level chunk 6: controller:u32 + Flight:104. R_Light in
 // build.lights chunk 1:104, with different field offsets. Decode fixed-width
 // fields rather than depending on host struct packing.
-inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLightSnapshot>& result, std::string& error)
+inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLightSnapshot>& result, xr_string& error)
 {
     const size_t stride = hemi ? 104 : 108;
     if ((!bytes.data && bytes.size) || bytes.size % stride || bytes.size / stride > 250000)

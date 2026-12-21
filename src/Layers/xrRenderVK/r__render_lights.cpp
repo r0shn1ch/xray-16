@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "xrEngine/IGame_Level.h"
 #include "VulkanGameDevice.h"
 #include "VulkanSettings.h"
@@ -229,7 +230,7 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
                 local.spot_right[axis] = light_snapshot.right[axis];
             local.spot_right[3] = std::tan(cone * .5f);
             const auto& texture = light_snapshot.texture;
-            local_projection_views_.push_back(light_projection(cookie ? texture : std::string{}));
+            local_projection_views_.push_back(light_projection(cookie ? texture : xr_string{}));
             if (cookie && targets_.depth_only() && !failed_light_projections_.count(texture))
             {
                 const auto layer = uint32_t(forward_projection_names_.size() + 1);
@@ -281,7 +282,7 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
         if (names.size() != previous_layers)
         {
             VkImageView next{};
-            std::string error;
+            xr_string error;
             if (names.size() <= window_.physical().properties.limits.maxImageArrayLayers && textures_.forward_projection(names, next, error))
             {
                 if (auto old = forward_projection_view_)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xrEngine/Render.h"
+#include "xrCommon/xr_string.h"
 #include "Include/xrRender/UIShader.h"
 #include "GameTextureFactory.h"
 #include "VulkanVideoTexture.h"
@@ -58,7 +59,7 @@ public:
         return world_depth_;
     }
 
-    const std::string& texture_name() const
+    const xr_string& texture_name() const
     {
         return texture_;
     }
@@ -74,7 +75,7 @@ private:
     void use_transparent_fallback();
     GameTextureFactory* textures_{};
     ScenePass* pass_{};
-    std::string shader_, texture_;
+    xr_string shader_, texture_;
     std::optional<u64> static_asset_generation_;
     VkDescriptorSet descriptor_{};
     VkExtent2D extent_{};

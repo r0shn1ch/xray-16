@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
 #include "SmokeTrailNoise.h"
@@ -15,7 +16,7 @@ namespace xray::render::vulkan
 {
 bool SmokeTrailNoise::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, uint32_t size, uint32_t frames, VkPipelineCache cache,
-    const GpuParticleCompute::Source& source, std::string& error, uint32_t graphics_queue_family, uint32_t compute_queue_family, FrameImagePool* image_pool)
+    const GpuParticleCompute::Source& source, xr_string& error, uint32_t graphics_queue_family, uint32_t compute_queue_family, FrameImagePool* image_pool)
 {
     destroy();
     if (!size || size > 256)
@@ -194,7 +195,7 @@ bool SmokeTrailNoise::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, c
     return true;
 }
 
-bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time, float tile_scale, bool first, std::string& error, VkQueueFlags queue_flags,
+bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time, float tile_scale, bool first, xr_string& error, VkQueueFlags queue_flags,
     bool semaphore_handoff, FrameSubmissionGraph* submission_graph, FrameSubmissionGraph::Pass compute_submission_pass,
     FrameSubmissionGraph::Pass graphics_continuation_pass, uint64_t previous_graphics_submission, FrameSubmissionGraph::Queue recording_queue,
     VkQueueFlags graphics_queue_flags, RequestSubmissionCommandBuffer request_submission_command_buffer, FrameBufferPool* buffer_pool,
@@ -244,7 +245,7 @@ bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time,
                 image_sharing_mode_, image_sharing_queue_families_))
             return false;
         const auto generate = graph.add_checked_command_pass("generate smoke noise volume", recording_queue,
-            [&](VkCommandBuffer recording_command, std::string& pass_error)
+            [&](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 const VkDescriptorBufferInfo storage{ graph.buffer_handle(generated_buffer), 0, buffer_.size() };
                 return compute_.record(recording_command, slot, { constants, storage }, nullptr, groups_x, groups_x * groups_x, pass_error);

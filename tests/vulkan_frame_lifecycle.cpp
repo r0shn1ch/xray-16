@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/FrameContext.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/ViewHistory.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_map.h"
@@ -511,7 +512,7 @@ struct TemporalTestState
     uint32_t output;
 };
 
-bool temporal_record(const FrameRecordingContext&, void* data, std::string& error)
+bool temporal_record(const FrameRecordingContext&, void* data, xr_string& error)
 {
     pass_order.push_back(static_cast<TemporalTestState*>(data)->stage);
     error.clear();
@@ -533,7 +534,7 @@ void record_stage(const FrameRecordingContext&, void* stage)
     pass_order.push_back(*static_cast<int*>(stage));
 }
 
-bool capture_stage(VkCommandBuffer, VkImage, uint32_t, void* stage, std::string& error)
+bool capture_stage(VkCommandBuffer, VkImage, uint32_t, void* stage, xr_string& error)
 {
     pass_order.push_back(*static_cast<int*>(stage));
     error.clear();
@@ -572,7 +573,7 @@ void VKAPI_PTR barrier(VkCommandBuffer, VkPipelineStageFlags, VkPipelineStageFla
 }
 
 bool frame_interpolation_swapchain(VkSwapchainCreateInfoKHR& info, const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
-    VkSwapchainKHR& swapchain, bool& frame_interpolation, void*, std::string& error)
+    VkSwapchainKHR& swapchain, bool& frame_interpolation, void*, xr_string& error)
 {
     if (!dispatch.create_swapchain || dispatch.create_swapchain(context.device, &info, nullptr, &swapchain) != VK_SUCCESS)
     {
@@ -589,7 +590,7 @@ bool frame_generation_ui_active(void*)
     return true;
 }
 
-bool register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, void*, std::string& error)
+bool register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, void*, xr_string& error)
 {
     ++frame_generation_ui_registrations;
     frame_generation_ui_registered_after_overlay = false;
@@ -657,7 +658,7 @@ void native_ui(const FrameRecordingContext& context, void*)
     pass_order.push_back(20);
 }
 
-bool native_ui_capture(VkCommandBuffer, VkImage image, uint32_t, void*, std::string& error)
+bool native_ui_capture(VkCommandBuffer, VkImage image, uint32_t, void*, xr_string& error)
 {
     assert(image == handle<VkImage>(10) || image == handle<VkImage>(11));
     pass_order.push_back(30);
@@ -665,13 +666,13 @@ bool native_ui_capture(VkCommandBuffer, VkImage image, uint32_t, void*, std::str
     return true;
 }
 
-bool rejected_ui_capture(VkCommandBuffer, VkImage, uint32_t, void*, std::string& error)
+bool rejected_ui_capture(VkCommandBuffer, VkImage, uint32_t, void*, xr_string& error)
 {
     error = "intentional UI capture failure";
     return false;
 }
 
-bool rejected_recording(void*, std::string& error)
+bool rejected_recording(void*, xr_string& error)
 {
     error = "intentional draw recording failure";
     return false;
@@ -683,7 +684,7 @@ void native_ui_distortion(const FrameRecordingContext& context, void*)
     pass_order.push_back(40);
 }
 
-bool display_capture(VkCommandBuffer, VkImage image, uint32_t, void*, std::string& error)
+bool display_capture(VkCommandBuffer, VkImage image, uint32_t, void*, xr_string& error)
 {
     assert(image == handle<VkImage>(10) || image == handle<VkImage>(11));
     pass_order.push_back(60);
@@ -862,7 +863,7 @@ int main()
     assert(surface_lost && status == FrameStatus::RecreateRequired);
 
     FrameContext frame;
-    std::string error;
+    xr_string error;
     const VkClearColorValue clear{};
     const auto physical = handle<VkPhysicalDevice>(1);
     const auto device = handle<VkDevice>(2);
@@ -987,7 +988,7 @@ int main()
     } observer;
 
     frame.set_frame_completed_callback(
-        [](uint32_t slot, uint32_t image, void* user, std::string&)
+        [](uint32_t slot, uint32_t image, void* user, xr_string&)
         {
             auto& result = *static_cast<Completion*>(user);
             ++result.count;
@@ -1004,7 +1005,7 @@ int main()
             result.slot = slot;
             result.image = image;
         },
-        [](uint32_t, uint32_t, void* user, std::string&)
+        [](uint32_t, uint32_t, void* user, xr_string&)
         {
             ++static_cast<Observer*>(user)->completed;
             return true;
@@ -1129,7 +1130,7 @@ int main()
             bool active{ true }, particles{ true }, surfaces{ true };
         } state;
 
-        const auto upscale = [](const FrameRecordingContext& context, void* data, std::string&)
+        const auto upscale = [](const FrameRecordingContext& context, void* data, xr_string&)
         {
             auto& current = *static_cast<MaskTest*>(data);
             assert(context.extent.width == 320 && context.extent.height == 180);
@@ -1147,7 +1148,7 @@ int main()
             &state, error));
         FrameContext::FsrMask reactive{
             { handle<VkImage>(9100), handle<VkImage>(9101) },
-            [](const FrameRecordingContext& context, void*, std::string&)
+            [](const FrameRecordingContext& context, void*, xr_string&)
             {
                 assert(context.extent.width == 320 && context.extent.height == 180);
                 pass_order.push_back(101);
@@ -1160,7 +1161,7 @@ int main()
         };
         FrameContext::FsrMask surface_mask{
             { handle<VkImage>(9200), handle<VkImage>(9201) },
-            [](const FrameRecordingContext&, void*, std::string&)
+            [](const FrameRecordingContext&, void*, xr_string&)
             {
                 pass_order.push_back(102);
                 return true;
@@ -1373,11 +1374,11 @@ int main()
     assert(!frame.render_frame(clear, status, error, scaled_scene, nullptr, scaled_readback, nullptr, nullptr, nullptr, false, scaled_output, nullptr, nullptr,
         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, native_ui, nullptr, rejected_ui_capture, nullptr,
         native_ui_distortion, nullptr));
-    assert(error.find("intentional UI capture failure") != std::string::npos);
+    assert(error.find("intentional UI capture failure") != xr_string::npos);
     assert(submissions == submitted_before);
     const auto waits_after_capture_failure = fence_waits;
     assert(!frame.render_frame(clear, status, error, scaled_scene, nullptr, scaled_readback, nullptr, nullptr, nullptr, false, scaled_output));
-    assert(error.find("recreate the swapchain") != std::string::npos);
+    assert(error.find("recreate the swapchain") != xr_string::npos);
     assert(fence_waits == waits_after_capture_failure && submissions == submitted_before);
     assert(frame.submission_serial() == history_before);
     // Gameplay releases framebuffers before borrowed G-buffer depth and then
@@ -1422,7 +1423,7 @@ int main()
             assert(!frame.render_frame(clear, status, error, scaled_scene, nullptr, scaled_readback, nullptr, nullptr, nullptr, false, scaled_output, nullptr,
                 nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, native_ui, nullptr,
                 native_ui_capture, nullptr, native_ui_distortion, nullptr, display_capture, nullptr, display_grade, nullptr, false, rejected_recording, nullptr));
-            assert(error.find("intentional draw recording failure") != std::string::npos);
+            assert(error.find("intentional draw recording failure") != xr_string::npos);
             assert(submissions == submitted_before_validation);
         }
     }
@@ -1441,7 +1442,7 @@ int main()
     const auto waits_after_failure = fence_waits;
     const auto submits_after_failure = submissions;
     assert(!frame.render_frame(clear, status, error, scaled_scene, nullptr, scaled_readback, nullptr, nullptr, nullptr, false, scaled_output));
-    assert(error.find("recreate the swapchain") != std::string::npos);
+    assert(error.find("recreate the swapchain") != xr_string::npos);
     assert(fence_waits == waits_after_failure && submissions == submits_after_failure);
     frame.set_frame_observer(nullptr, nullptr, nullptr);
     assert(frame.recreate(physical, surface, { 640, 360 }, error));
@@ -1535,7 +1536,7 @@ int main()
     // colors, postprocess image, views, memory, and render passes as well.
     fail_image_after = 3;
     assert(!frame.initialize(physical, device, surface, queue, 0, { 640, 360 }, world_dispatch, error, true, false, false, true, 0.f, 0, { 320, 180 }));
-    assert(error.find("bloom image") != std::string::npos);
+    assert(error.find("bloom image") != xr_string::npos);
     assert(allocated_images.empty() && viewed_images.empty() && allocated_memory == freed_memory);
     fail_image_after = -1;
     assert(!frame.initialize(physical, device, surface, queue, 0, { 640, 360 }, world_dispatch, error, true, false, false, false, 0.f, 0, { 320, 180 }));
@@ -1569,7 +1570,7 @@ int main()
     const VkImage exposure = handle<VkImage>(13000);
     assert(frame.attach_temporal_exposure(
         exposure,
-        [](const FrameRecordingContext& context, void* user, std::string&)
+        [](const FrameRecordingContext& context, void* user, xr_string&)
         {
             const auto& owner = *static_cast<FrameContext*>(user);
             assert(context.postprocess_input ==
@@ -1695,7 +1696,7 @@ int main()
     assert(hdr_metadata_updates == 1);
     advertised_format = { VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
     assert(!frame.recreate(physical, surface, { 640, 360 }, error));
-    assert(error.find("color space changed") != std::string::npos && frame.hdr10_active() && frame.hdr10_surface_available());
+    assert(error.find("color space changed") != xr_string::npos && frame.hdr10_active() && frame.hdr10_surface_available());
     frame.update_hdr_metadata(203.f, 1000.f, .05f);
     assert(hdr_metadata_updates == 1);
     advertised_format = { VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT };

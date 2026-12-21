@@ -1,4 +1,5 @@
 #include "DetailAssets.h"
+#include "xrCommon/xr_string.h"
 #include "DetailWind.h"
 #include "xrCommon/xr_vector.h"
 
@@ -24,7 +25,7 @@ float scalar(const uint8_t* data)
     return result;
 }
 
-bool name(LevelBytes bytes, size_t& offset, std::string& value)
+bool name(LevelBytes bytes, size_t& offset, xr_string& value)
 {
     const size_t begin = offset;
     while (offset < bytes.size && bytes.data[offset])
@@ -108,7 +109,7 @@ bool decode_detail_prototype(LevelBytes source, DetailPrototype& output)
     return true;
 }
 
-bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects, LevelBytes slots, DetailAssets& result, std::string& error)
+bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects, LevelBytes slots, DetailAssets& result, xr_string& error)
 {
     DetailAssets loaded;
     if (!header.data || header.size != 24 || !slots.data || word(header.data) != 3 || word(header.data + 4) != objects.size() || objects.size() > 64)

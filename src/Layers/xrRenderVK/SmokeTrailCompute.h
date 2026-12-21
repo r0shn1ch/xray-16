@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameBufferPool.h"
+#include "xrCommon/xr_string.h"
 #include "FrameSubmissionGraph.h"
 #include "GpuParticleCompute.h"
 #include "GpuParticleUniforms.h"
@@ -46,7 +47,7 @@ class SmokeTrailCompute
 {
 public:
     static constexpr uint32_t MaxPoints = 256;
-    using RequestSubmissionCommandBuffer = std::function<bool(FrameSubmissionGraph::Pass, FrameSubmissionGraph::Queue, VkCommandBuffer&, std::string&)>;
+    using RequestSubmissionCommandBuffer = std::function<bool(FrameSubmissionGraph::Pass, FrameSubmissionGraph::Queue, VkCommandBuffer&, xr_string&)>;
 
     enum Resource
     {
@@ -58,10 +59,10 @@ public:
     };
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferResourceDispatch& dispatch, uint32_t frames, VkPipelineCache cache, const GpuParticleCompute::Source& source, std::string& error,
+        const BufferResourceDispatch& dispatch, uint32_t frames, VkPipelineCache cache, const GpuParticleCompute::Source& source, xr_string& error,
         FrameBufferPool* buffer_pool = nullptr);
     bool record(VkCommandBuffer command, uint32_t slot, const SmokeTrailEmitParams& emit, const SmokeTrailSimParams& simulation,
-        const SmokeTrailCompactParams& compact, bool clear_buffers, std::string& error, VkQueueFlags queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT,
+        const SmokeTrailCompactParams& compact, bool clear_buffers, xr_string& error, VkQueueFlags queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT,
         bool semaphore_handoff = false, FrameSubmissionGraph* submission_graph = nullptr,
         FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::InvalidPass,
         FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::InvalidPass, uint64_t previous_graphics_submission = 0,

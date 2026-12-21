@@ -1,5 +1,6 @@
 #pragma once
 #include "GpuParticleStaticCollision.h"
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -8,8 +9,8 @@ namespace xray::render::vulkan
 class GpuParticleLevelCollision
 {
 public:
-    bool update(bool& changed, std::string& error);
-    bool update_dynamic(bool enabled, bool& changed, std::string& error);
+    bool update(bool& changed, xr_string& error);
+    bool update_dynamic(bool enabled, bool& changed, xr_string& error);
     const GpuParticleCollisionInput& data() const { return data_; }
     void clear();
 private:

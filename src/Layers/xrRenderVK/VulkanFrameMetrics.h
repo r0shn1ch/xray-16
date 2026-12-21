@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <fstream>
 #include <optional>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -100,9 +100,9 @@ public:
         return result;
     }
 
-    bool write_json(const std::string& path) const
+    bool write_json(const xr_string& path) const
     {
-        std::ofstream out(path, std::ios::trunc);
+        std::ofstream out(path.c_str(), std::ios::trunc);
         return write_json(out);
     }
 

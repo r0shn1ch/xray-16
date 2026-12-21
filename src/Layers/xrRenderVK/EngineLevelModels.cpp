@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "EngineLevelModels.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_set.h"
@@ -15,7 +16,7 @@
 
 namespace xray::render::vulkan
 {
-bool load_engine_detail_assets(DetailAssets& result, std::string& error)
+bool load_engine_detail_assets(DetailAssets& result, xr_string& error)
 {
     if (!FS.exist("$level$", "level.details"))
     {
@@ -99,7 +100,7 @@ bool ordered_motion_chunks(IReader& motions, u32 clip_count)
     return table.eof();
 }
 
-bool normalize_chunks(IReader& reader, bool table, xr_vector<u8>& output, std::string& error, unsigned depth)
+bool normalize_chunks(IReader& reader, bool table, xr_vector<u8>& output, xr_string& error, unsigned depth)
 {
     if (depth > 64 || reader.length() > 64 * 1024 * 1024)
     {
@@ -120,7 +121,7 @@ bool normalize_chunks(IReader& reader, bool table, xr_vector<u8>& output, std::s
         const size_t end = reader.tell() + size;
         if (size > reader.elapsed() || !seen.insert(id).second || ((encoded & CFS_CompressMark) && size < 4))
         {
-            error = "invalid OGF chunk id=" + std::to_string(id);
+            error = "invalid OGF chunk id=" + xr_to_string(id);
             return false;
         }
         if (!size)
@@ -140,7 +141,7 @@ bool normalize_chunks(IReader& reader, bool table, xr_vector<u8>& output, std::s
             const u32 decoded_size = u32(body_data[0]) | (u32(body_data[1]) << 8) | (u32(body_data[2]) << 16) | (u32(body_data[3]) << 24);
             if (!decoded_size || decoded_size > 64 * 1024 * 1024)
             {
-                error = "invalid compressed OGF size id=" + std::to_string(id);
+                error = "invalid compressed OGF size id=" + xr_to_string(id);
                 return false;
             }
             u8* decoded = nullptr;
@@ -151,7 +152,7 @@ bool normalize_chunks(IReader& reader, bool table, xr_vector<u8>& output, std::s
             if (!valid || !decoded || length != decoded_size)
             {
                 xr_free(decoded);
-                error = "cannot decompress OGF chunk id=" + std::to_string(id);
+                error = "cannot decompress OGF chunk id=" + xr_to_string(id);
                 return false;
             }
             unpacked.reset(decoded);
@@ -168,7 +169,7 @@ bool normalize_chunks(IReader& reader, bool table, xr_vector<u8>& output, std::s
             IReader body(body_data, body_size);
             if (!normalize_chunks(body, !table && id == OGF_CHILDREN, output, error, depth + 1))
             {
-                error = "chunk id=" + std::to_string(id) + " / " + error;
+                error = "chunk id=" + xr_to_string(id) + " / " + error;
                 return false;
             }
             if (output.size() - payload > UINT32_MAX)
@@ -189,7 +190,7 @@ LevelGameProfile game_profile()
 }
 } // namespace
 
-bool normalize_engine_visual_chunks(IReader& reader, bool table, xr_vector<u8>& result, std::string& error)
+bool normalize_engine_visual_chunks(IReader& reader, bool table, xr_vector<u8>& result, xr_string& error)
 {
     const size_t position = reader.tell();
     xr_vector<u8> normalized;
@@ -205,16 +206,16 @@ bool normalize_engine_visual_chunks(IReader& reader, bool table, xr_vector<u8>& 
     return loaded;
 }
 
-bool load_engine_model_reader(IReader& reader, pcstr name, VisualRecord& result, std::string& error)
+bool load_engine_model_reader(IReader& reader, pcstr name, VisualRecord& result, xr_string& error)
 {
     xr_vector<u8> bytes;
     if (normalize_engine_visual_chunks(reader, false, bytes, error) && parse_owned_ogf_visual(std::move(bytes), result, error))
         return true;
-    error = std::string(name && *name ? name : "<reader>.ogf") + " / OGF decode: " + error;
+    error = xr_string(name && *name ? name : "<reader>.ogf") + " / OGF decode: " + error;
     return false;
 }
 
-bool load_engine_visual_catalog(IReader& level, xr_vector<VisualRecord>& result, std::string& error)
+bool load_engine_visual_catalog(IReader& level, xr_vector<VisualRecord>& result, xr_string& error)
 {
     IReader* visuals = level.open_chunk(fsL_VISUALS);
     if (!visuals)
@@ -228,7 +229,7 @@ bool load_engine_visual_catalog(IReader& level, xr_vector<VisualRecord>& result,
     return loaded;
 }
 
-bool load_engine_model_visual(pcstr name, VisualRecord& result, std::string& error)
+bool load_engine_model_visual(pcstr name, VisualRecord& result, xr_string& error)
 {
     if (!name || !*name)
     {
@@ -243,13 +244,13 @@ bool load_engine_model_visual(pcstr name, VisualRecord& result, std::string& err
     string_path path;
     if (!FS.exist(filename) && !FS.exist(path, "$level$", filename) && !FS.exist(path, "$game_meshes$", filename))
     {
-        error = std::string("model not found: ") + filename;
+        error = xr_string("model not found: ") + filename;
         return false;
     }
     IReader* reader = FS.r_open(FS.exist(filename) ? filename : path);
     if (!reader)
     {
-        error = std::string("model cannot be opened: ") + path;
+        error = xr_string("model cannot be opened: ") + path;
         return false;
     }
     const bool loaded = load_engine_model_reader(*reader, filename, result, error);
@@ -257,7 +258,7 @@ bool load_engine_model_visual(pcstr name, VisualRecord& result, std::string& err
     return loaded;
 }
 
-bool load_engine_model_geometry(pcstr name, IReader* source, ModelGeometry& result, std::string& error)
+bool load_engine_model_geometry(pcstr name, IReader* source, ModelGeometry& result, xr_string& error)
 {
     VisualRecord visual;
     if (source)
@@ -269,18 +270,18 @@ bool load_engine_model_geometry(pcstr name, IReader* source, ModelGeometry& resu
         return false;
     if (decode_engine_model_geometry(visual, result, error))
         return true;
-    error = std::string(name && *name ? name : "<reader>.ogf") + " / " + error;
+    error = xr_string(name && *name ? name : "<reader>.ogf") + " / " + error;
     return false;
 }
 
 namespace
 {
-bool decode_container_geometry(const VisualRecord& visual, pcstr geometry_name, ModelGeometry& result, std::string& error)
+bool decode_container_geometry(const VisualRecord& visual, pcstr geometry_name, ModelGeometry& result, xr_string& error)
 {
     CStreamReader* geometry = FS.rs_open("$level$", geometry_name);
     if (!geometry)
     {
-        error = std::string("container-backed OGF needs ") + geometry_name;
+        error = xr_string("container-backed OGF needs ") + geometry_name;
         return false;
     }
     CStreamReader* vb = geometry->open_chunk(fsL_VB);
@@ -303,7 +304,7 @@ bool decode_container_geometry(const VisualRecord& visual, pcstr geometry_name, 
             { swi_bytes.data(), swi_bytes.size() }, std::strcmp(geometry_name, "level.geomX") == 0);
     }
     else
-        error = std::string(geometry_name) + " has no vertex or index buffers";
+        error = xr_string(geometry_name) + " has no vertex or index buffers";
     if (vb)
         vb->close();
     if (ib)
@@ -345,7 +346,7 @@ void append_chunk(xr_vector<u8>& bytes, u32 id, const u8* data, size_t size)
 }
 } // namespace
 
-bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& result, std::string& error)
+bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& result, xr_string& error)
 {
     ModelGeometry decoded;
     if (!decode_model_geometry(visual, decoded, error))
@@ -400,10 +401,10 @@ bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& res
     return true;
 }
 
-bool load_engine_motion_files(const std::string& pattern, xr_vector<MotionFile>& files, std::string& error)
+bool load_engine_motion_files(const xr_string& pattern, xr_vector<MotionFile>& files, xr_string& error)
 {
-    xr_vector<std::string> names;
-    if (pattern.find('*') != std::string::npos)
+    xr_vector<xr_string> names;
+    if (pattern.find('*') != xr_string::npos)
     {
         FS_FileSet found;
         FS.file_list(found, "$game_meshes$", FS_ListFiles, pattern.c_str());
@@ -497,7 +498,7 @@ bool load_engine_motion_files(const std::string& pattern, xr_vector<MotionFile>&
     return true;
 }
 
-bool load_engine_level_models(IReader& level, LevelModelData& result, std::string& error)
+bool load_engine_level_models(IReader& level, LevelModelData& result, xr_string& error)
 {
     error.clear();
     const auto profile = game_profile();
@@ -511,7 +512,7 @@ bool load_engine_level_models(IReader& level, LevelModelData& result, std::strin
     IReader* visuals = level.open_chunk(fsL_VISUALS);
     if (!shaders || !visuals)
     {
-        error = std::string(level_profile_name(profile)) + " $level$/level / shader/visual table: missing chunk";
+        error = xr_string(level_profile_name(profile)) + " $level$/level / shader/visual table: missing chunk";
         if (shaders)
             shaders->close();
         if (visuals)
@@ -523,7 +524,7 @@ bool load_engine_level_models(IReader& level, LevelModelData& result, std::strin
     {
         shaders->close();
         visuals->close();
-        error = std::string(level_profile_name(profile)) + " $level$/level.geom / VFS open: missing resource";
+        error = xr_string(level_profile_name(profile)) + " $level$/level.geom / VFS open: missing resource";
         return false;
     }
     CStreamReader* vb = geometry->open_chunk(fsL_VB);
@@ -571,7 +572,7 @@ bool load_engine_level_models(IReader& level, LevelModelData& result, std::strin
         if (error.empty() && normalize_engine_visual_chunks(*visuals, true, visual_bytes, error))
         {
             bool skipped_fast_geometry = false;
-            std::string fast_fallback_reason;
+            xr_string fast_fallback_reason;
             load_level_models({ static_cast<const u8*>(shaders->pointer()), shaders->length() }, { vb_bytes.data(), vb_bytes.size() },
                 { ib_bytes.data(), ib_bytes.size() }, { visual_bytes.data(), visual_bytes.size() }, result, error,
                 fast_vb_bytes.empty() ? LevelBytes{} : LevelBytes{ fast_vb_bytes.data(), fast_vb_bytes.size() },
@@ -600,11 +601,11 @@ bool load_engine_level_models(IReader& level, LevelModelData& result, std::strin
     visuals->close();
     Msg("[renderer-vulkan] level.decode streams closed");
     if (!error.empty())
-        error = std::string(level_profile_name(profile)) + " $level$/level[.geom/.geomX] / resource decode: " + error;
+        error = xr_string(level_profile_name(profile)) + " $level$/level[.geom/.geomX] / resource decode: " + error;
     return error.empty();
 }
 
-bool load_engine_level_visibility(IReader& level, LevelModelData& result, std::string& error)
+bool load_engine_level_visibility(IReader& level, LevelModelData& result, xr_string& error)
 {
     IReader* portals_chunk = level.open_chunk(fsL_PORTALS);
     IReader* sectors_chunk = level.open_chunk(fsL_SECTORS);

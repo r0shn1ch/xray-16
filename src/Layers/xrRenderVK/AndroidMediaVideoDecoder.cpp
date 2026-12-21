@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
 
@@ -26,7 +27,7 @@ namespace
 constexpr size_t MaxVideoFileSize = 256ull * 1024 * 1024;
 constexpr size_t MaxDecodedFrameBytes = 32ull * 1024 * 1024;
 
-bool ReadVideoFile(pcstr path, xr_vector<uint8_t>& contents, std::string& error)
+bool ReadVideoFile(pcstr path, xr_vector<uint8_t>& contents, xr_string& error)
 {
     IReader* reader = FS.r_open(path);
     if (!reader)
@@ -70,7 +71,7 @@ struct ActivityAccess
     jobject activity{};
     jclass activity_class{};
 
-    bool open(std::string& error)
+    bool open(xr_string& error)
     {
         env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
         activity = static_cast<jobject>(SDL_AndroidGetActivity());
@@ -112,14 +113,14 @@ struct ActivityAccess
     }
 };
 
-jmethodID method(ActivityAccess& access, pcstr name, pcstr signature, std::string& error)
+jmethodID method(ActivityAccess& access, pcstr name, pcstr signature, xr_string& error)
 {
     jmethodID result = access.env->GetMethodID(access.activity_class, name, signature);
     if (!result || access.env->ExceptionCheck())
     {
         if (access.env->ExceptionCheck())
             access.env->ExceptionClear();
-        error = std::string("Android video activity method is unavailable: ") + name;
+        error = xr_string("Android video activity method is unavailable: ") + name;
         return nullptr;
     }
     return result;
@@ -137,7 +138,7 @@ void clear_exception(ActivityAccess& access, pcstr operation)
 
 struct AndroidMediaVideoDecoder::Impl
 {
-    std::string source_path;
+    xr_string source_path;
     jint decoder_id{ -1 };
     uint32_t width{};
     uint32_t height{};
@@ -153,7 +154,7 @@ struct AndroidMediaVideoDecoder::Impl
         if (decoder_id >= 0)
         {
             ActivityAccess access;
-            std::string error;
+            xr_string error;
             if (access.open(error))
             {
                 if (jmethodID release = method(access, "releaseAndroidVideoDecoder", "(I)V", error))
@@ -173,7 +174,7 @@ struct AndroidMediaVideoDecoder::Impl
         is_playing = false;
     }
 
-    bool makeSourceFile(const xr_vector<uint8_t>& contents, std::string& error)
+    bool makeSourceFile(const xr_vector<uint8_t>& contents, xr_string& error)
     {
         char* preference_path = SDL_GetPrefPath("OpenXRay", "video");
         if (!preference_path)
@@ -182,7 +183,7 @@ struct AndroidMediaVideoDecoder::Impl
             return false;
         }
 
-        std::string temporary_path(preference_path);
+        xr_string temporary_path(preference_path);
         SDL_free(preference_path);
         temporary_path += "video-XXXXXX";
         xr_vector<char> path_buffer(temporary_path.begin(), temporary_path.end());
@@ -206,7 +207,7 @@ struct AndroidMediaVideoDecoder::Impl
         return true;
     }
 
-    bool load(pcstr path, std::string& error)
+    bool load(pcstr path, xr_string& error)
     {
         shutdown();
         xr_vector<uint8_t> contents;
@@ -280,7 +281,7 @@ struct AndroidMediaVideoDecoder::Impl
         if (decoder_id < 0)
             return;
         ActivityAccess access;
-        std::string error;
+        xr_string error;
         if (!access.open(error))
         {
             is_playing = false;
@@ -308,7 +309,7 @@ struct AndroidMediaVideoDecoder::Impl
         if (decoder_id < 0)
             return;
         ActivityAccess access;
-        std::string error;
+        xr_string error;
         if (!access.open(error))
             return;
         if (jmethodID stop_method = method(access, "stopAndroidVideoDecoder", "(I)V", error))
@@ -323,7 +324,7 @@ struct AndroidMediaVideoDecoder::Impl
         if (decoder_id < 0 || !is_playing)
             return false;
         ActivityAccess access;
-        std::string error;
+        xr_string error;
         if (!access.open(error))
             return is_playing;
         jmethodID playing_method = method(access, "isAndroidVideoDecoderPlaying", "(I)Z", error);
@@ -344,7 +345,7 @@ struct AndroidMediaVideoDecoder::Impl
         if (decoder_id < 0 || !is_playing)
             return false;
         ActivityAccess access;
-        std::string error;
+        xr_string error;
         if (!access.open(error))
             return false;
         jmethodID update_method = method(access, "updateAndroidVideoDecoder", "(II)[B", error);
@@ -385,7 +386,7 @@ AndroidMediaVideoDecoder::AndroidMediaVideoDecoder() : impl_(xr_make_unique<Impl
 
 AndroidMediaVideoDecoder::~AndroidMediaVideoDecoder() = default;
 
-bool AndroidMediaVideoDecoder::load(pcstr path, uint32_t& width, uint32_t& height, std::string& error)
+bool AndroidMediaVideoDecoder::load(pcstr path, uint32_t& width, uint32_t& height, xr_string& error)
 {
     if (!path || !impl_->load(path, error))
         return false;

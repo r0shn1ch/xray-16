@@ -1,4 +1,5 @@
 #include "BufferUpload.h"
+#include "xrCommon/xr_to_string.h"
 #include "CommandBarriers.h"
 #include "UploadCommands.h"
 #include "NvrhiCommands.h"
@@ -48,7 +49,7 @@ void release_upload(VkDevice device, VkCommandPool pool, const BufferUploadDispa
     upload = {};
 }
 
-bool write_buffer(BufferResource& buffer, const void* data, size_t size, size_t padded_size, std::string& error)
+bool write_buffer(BufferResource& buffer, const void* data, size_t size, size_t padded_size, xr_string& error)
 {
     constexpr unsigned char padding[3]{};
     return buffer.write(0, data, size, error) && (size == padded_size || buffer.write(size, padding, padded_size - size, error));
@@ -74,7 +75,7 @@ bool has_coherent_unified_memory(const VkPhysicalDeviceMemoryProperties& memory)
 
 bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_properties,
     const BufferUploadDispatch& vk, const void* data, size_t size, VkBufferUsageFlags usage, BufferResource& result,
-    xr_vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination, BufferUploadPath path)
+    xr_vector<PendingBufferUpload>& pending_uploads, xr_string& error, bool pooled_destination, BufferUploadPath path)
 {
     if (!device || !queue || !pool || !data || !size || !usage || result.handle() || !complete(vk))
     {
@@ -116,7 +117,7 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool, const VkP
         const VkResult waited = wait_upload(device, vk, oldest);
         if (waited != VK_SUCCESS)
         {
-            error = "Vulkan buffer upload fence wait failed: " + std::to_string(waited);
+            error = "Vulkan buffer upload fence wait failed: " + xr_to_string(waited);
             return false;
         }
         pending_bytes -= oldest.staging.size();

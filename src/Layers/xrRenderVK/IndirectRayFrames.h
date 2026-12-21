@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common/Common.hpp"
+#include "xrCommon/xr_string.h"
 #include "RayGeneratePass.h"
 #include "RaySurface.h"
 #include "IndirectSunPass.h"
@@ -57,18 +58,18 @@ public:
     IndirectRayFrames& operator=(const IndirectRayFrames&) = delete;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal,
         VkSampler sampler, const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-        const BindlessTextureTable& alpha_textures, VkPipelineCache cache, std::string& error, const xr_vector<VkImage>& depth_images = {},
+        const BindlessTextureTable& alpha_textures, VkPipelineCache cache, xr_string& error, const xr_vector<VkImage>& depth_images = {},
         const xr_vector<VkImage>& normal_images = {}, const xr_vector<VkImageView>& albedo_views = {}, const xr_vector<VkImageView>& surface_views = {},
         const xr_vector<VkImage>& albedo_images = {}, const xr_vector<VkImage>& surface_images = {}, const FrameImageSharing* sharing = nullptr,
         bool reconstruct_normals = false);
     // Images must be RGBA16F with storage and sampled usage and outlive this object.
     bool attach_output(VkDevice device, PFN_vkGetDeviceProcAddr get, const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
-        VkPipelineCache cache, std::string& error);
+        VkPipelineCache cache, xr_string& error);
     bool prepare_output(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, const FrameDispatch& dispatch, FrameImagePool& pool,
-        VkPipelineCache cache, std::string& error);
+        VkPipelineCache cache, xr_string& error);
     bool record(const FrameRecordingContext& frame, const LevelRayScene& scene, RaySurfacePass& surface_pass, const float* inverse_view_projection,
         float max_distance, uint32_t seed, const float* sun_direction_distance, const float* sky_color, const float* sun_color,
-        const xr_vector<IndirectLocalLight>& local_lights, std::string& error, const xr_vector<VkImageView>& projections = {},
+        const xr_vector<IndirectLocalLight>& local_lights, xr_string& error, const xr_vector<VkImageView>& projections = {},
         VkSampler projection_sampler = VK_NULL_HANDLE, VkImageView motion_view = VK_NULL_HANDLE, bool motion_history_valid = false,
         bool temporal_history_valid = false, VkImage motion_image = VK_NULL_HANDLE, bool motion_has_previous_depth = false,
         const std::function<bool(const FrameRecordingContext&)>& temporal_resolve = {});

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AccelerationStructure.h"
+#include "xrCommon/xr_string.h"
 #include "BufferUpload.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
@@ -108,10 +109,10 @@ public:
 
     bool build(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload,
         xr_vector<PendingBufferUpload>& pending, const xr_vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& dispatch,
-        const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error, bool allow_transform_updates = false);
+        const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, xr_string& error, bool allow_transform_updates = false);
     // Caller must wait for all previous users of this scene before this call,
     // then submit the recorded command before any subsequent scene use.
-    bool record_transform_update(VkCommandBuffer command, const xr_vector<VkTransformMatrixKHR>& transforms, std::string& error);
+    bool record_transform_update(VkCommandBuffer command, const xr_vector<VkTransformMatrixKHR>& transforms, xr_string& error);
     void destroy();
 
     VkAccelerationStructureKHR handle() const
@@ -166,7 +167,7 @@ public:
         return texture_transforms_.at(slot);
     }
 
-    bool write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms, std::string& error) const;
+    bool write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms, xr_string& error) const;
 
 private:
     xr_vector<xr_unique_ptr<AccelerationStructure>> ray_blas_;
@@ -196,7 +197,7 @@ public:
     bool prepare(uint32_t slot, uint64_t topology_revision, VkCommandBuffer command, VkDevice device, VkQueue queue, VkCommandPool pool,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, xr_vector<PendingBufferUpload>& pending,
         const xr_vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& dispatch,
-        const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error, bool force_update = false);
+        const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, xr_string& error, bool force_update = false);
     const LevelRayScene* scene(uint32_t slot) const;
     // Only the frame fence or a device idle wait permits releasing owners.
     void complete(uint32_t slot);

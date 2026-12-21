@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/BufferResource.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <array>
@@ -110,7 +111,7 @@ int main()
     const auto device = fake_handle<VkDevice>(3);
     const auto dispatch = make_dispatch();
     const auto memory = host_memory();
-    std::string error;
+    xr_string error;
     BufferResource buffer;
     assert(buffer.initialize(device, 16, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, memory, dispatch, error));
     assert(error.empty() && buffer.handle() && buffer.size() == 16 && buffer.host_visible());

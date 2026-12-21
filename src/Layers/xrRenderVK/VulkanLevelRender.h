@@ -1,5 +1,6 @@
 #pragma once
 #include "ModelRayKey.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_smart_pointers.h"
 
 #include "GpuLevel.h"
@@ -219,21 +220,21 @@ private:
     void refresh_engine_shader_defines();
     void release_ray_materials();
     void release_ray_diffuse_materials();
-    bool prepare_visibility_materials(const VulkanWindowDevice& window, std::string& error);
+    bool prepare_visibility_materials(const VulkanWindowDevice& window, xr_string& error);
     void release_visibility_views();
-    bool refresh_visibility_views(std::string& error);
-    bool rebind_visibility_samplers(std::string& error);
+    bool refresh_visibility_views(xr_string& error);
+    bool rebind_visibility_samplers(xr_string& error);
     void release_visibility_materials();
-    bool acquire_model_ray_materials(const xr_vector<RayModelGeometry>& geometry, xr_vector<RayModelTextureSlots>& slots, std::string& error);
+    bool acquire_model_ray_materials(const xr_vector<RayModelGeometry>& geometry, xr_vector<RayModelTextureSlots>& slots, xr_string& error);
     bool prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key, VkCommandBuffer command, const VkTransformMatrixKHR& transform,
-        RayGeometryBatch& batch, xr_vector<TextureMatrixSet>& matrices, bool& recorded_update, std::string& error);
+        RayGeometryBatch& batch, xr_vector<TextureMatrixSet>& matrices, bool& recorded_update, xr_string& error);
     void flush_render_failures();
     void flush_resource_failures();
     void retire_model_uploads();
-    xr_unique_ptr<VulkanModelVisual> create_model_tree(const VisualRecord& record, const std::string& inherited_texture, const std::string& cache_name,
-        std::string& error, bool skeletal_child = false, unsigned skeleton_lod_depth = 0, ModelGeometry* decoded_skinned_mesh = nullptr);
-    xr_unique_ptr<VulkanModelVisual> load_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error, bool skeletal_child = false);
-    VulkanModelVisual* get_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error, bool skeletal_child = false);
+    xr_unique_ptr<VulkanModelVisual> create_model_tree(const VisualRecord& record, const xr_string& inherited_texture, const xr_string& cache_name,
+        xr_string& error, bool skeletal_child = false, unsigned skeleton_lod_depth = 0, ModelGeometry* decoded_skinned_mesh = nullptr);
+    xr_unique_ptr<VulkanModelVisual> load_model_base(pcstr name, IReader* data, const xr_string& cache_name, xr_string& error, bool skeletal_child = false);
+    VulkanModelVisual* get_model_base(pcstr name, IReader* data, const xr_string& cache_name, xr_string& error, bool skeletal_child = false);
     void destroy_all_models();
     u64 model_geometry_bytes();
     void create_wallmark(ModelGeometry&& geometry, const Fvector& center, IKinematics* skeleton = nullptr, const Fmatrix* transform = nullptr);
@@ -250,9 +251,9 @@ private:
     RaySurfacePass ray_surfaces_;
     xr_vector<VkImageView> ray_material_views_;
     xr_vector<VkImageView> ray_diffuse_material_views_;
-    xr_vector<std::string> ray_material_names_, ray_diffuse_material_names_;
+    xr_vector<xr_string> ray_material_names_, ray_diffuse_material_names_;
     xr_vector<u8> ray_diffuse_material_linear_;
-    std::string last_render_error_;
+    xr_string last_render_error_;
     u32 repeated_render_errors_{};
     ResourceIssueCounter resource_failures_;
     xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanModelVisual>> models_;
@@ -260,12 +261,12 @@ private:
     xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanParticleGroup>> particle_groups_;
     xr_shared_ptr<const ParticleCatalog> particle_catalog_;
     GpuParticleEmitters* gpu_particle_emitters_{};
-    xr_unordered_multimap<std::string, xr_unique_ptr<VulkanModelVisual>> model_pool_;
-    xr_unordered_map<std::string, xr_unique_ptr<VulkanModelVisual>> model_bases_;
-    xr_unordered_map<std::string, std::weak_ptr<VulkanMotionSet>> motion_sets_;
+    xr_unordered_multimap<xr_string, xr_unique_ptr<VulkanModelVisual>> model_pool_;
+    xr_unordered_map<xr_string, xr_unique_ptr<VulkanModelVisual>> model_bases_;
+    xr_unordered_map<xr_string, std::weak_ptr<VulkanMotionSet>> motion_sets_;
     xr_vector<const GpuModel*> geometry_models_;
     bool geometry_models_dirty_ = true;
-    xr_unordered_map<std::string, std::weak_ptr<GpuModel>> model_gpu_cache_;
+    xr_unordered_map<xr_string, std::weak_ptr<GpuModel>> model_gpu_cache_;
     xr_vector<std::weak_ptr<GpuModel>> pending_model_uploads_;
     VulkanCameraState camera_state_;
     VulkanRenderContextState context_state_;
@@ -301,7 +302,7 @@ private:
         Fvector center{};
         u16 bone{ UINT16_MAX };
         float remaining_ttl{}, lifetime{}, radius{};
-        std::string texture;
+        xr_string texture;
     };
 
     xr_vector<Wallmark> wallmarks_;
@@ -311,7 +312,7 @@ private:
     VulkanFrameMetrics metrics_;
     VulkanFrameBenchmark benchmark_;
     VulkanFrameBenchmark::ScenePreparation scene_preparation_;
-    std::string benchmark_context_;
+    xr_string benchmark_context_;
     void save_benchmark();
     std::chrono::steady_clock::time_point last_metric_frame_{};
     VulkanFramePhaseState frame_phase_;
@@ -322,7 +323,7 @@ private:
     u32 frame_draw_calls_{}, frame_triangles_{};
     float gamma_{ 1.f }, brightness_{ 1.f }, contrast_{ 1.f }, gray_{};
     PostProcessConstants postprocess_{};
-    std::string color_map_a_, color_map_b_;
+    xr_string color_map_a_, color_map_b_;
 
     struct ImGuiTexture
     {
@@ -330,12 +331,12 @@ private:
         VkExtent2D extent{};
     };
 
-    xr_unordered_map<std::string, ImGuiTexture> imgui_textures_;
+    xr_unordered_map<xr_string, ImGuiTexture> imgui_textures_;
 
     struct ScreenshotRequest
     {
         ScreenshotMode mode;
-        std::string name;
+        xr_string name;
     };
 
     xr_unique_ptr<ScreenshotRequest> screenshot_;

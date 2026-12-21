@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameImagePool.h"
+#include "xrCommon/xr_string.h"
 #include "VsmDemandPass.h"
 #include "VsmPageAllocator.h"
 #include "VsmStaticCache.h"
@@ -30,7 +31,7 @@ public:
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth,
         VkSampler depth_sampler, VkFormat shadow_format, uint32_t axis, uint32_t levels, uint32_t page_size, uint32_t dynamic_columns, uint32_t dynamic_rows,
         const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-        const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache pipeline_cache, std::string& error);
+        const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache pipeline_cache, xr_string& error);
     void destroy();
 
     Image& image(uint32_t index)

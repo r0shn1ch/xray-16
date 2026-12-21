@@ -2,7 +2,7 @@
 
 #include <cassert>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <type_traits>
 
 namespace
@@ -19,7 +19,7 @@ int main()
     using namespace xray::render::vulkan;
     const auto module = [](uintptr_t value) { return handle<VkShaderModule>(value); };
     GraphicsShaderStages stages;
-    std::string error;
+    xr_string error;
     assert(build_graphics_shader_stages({module(1), {}, {}, {}, module(5)}, stages, error));
     assert(stages.count == 2 && !stages.tessellation);
     assert(stages.stages[0].stage == VK_SHADER_STAGE_VERTEX_BIT);
@@ -32,7 +32,7 @@ int main()
     for (uint32_t i = 0; i < stages.count; ++i)
     {
         assert(stages.stages[i].module == module(i + 1));
-        assert(std::string(stages.stages[i].pName) == "main");
+        assert(xr_string(stages.stages[i].pName) == "main");
     }
     assert(stages.stages[1].stage == VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT);
     assert(stages.stages[2].stage == VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);

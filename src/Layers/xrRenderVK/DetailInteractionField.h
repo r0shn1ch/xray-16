@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DetailGroundHeightPass.h"
+#include "xrCommon/xr_string.h"
 #include "DetailInteractionPass.h"
 #include "FrameContext.h"
 #include "xrCommon/xr_vector.h"
@@ -54,7 +55,7 @@ public:
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers, const FrameDispatch& vk, FrameImagePool& pool,
-        uint32_t frame_slots, VkPipelineCache cache, std::string& error, uint32_t size = 1024, float texel_size = .0625f, float height_texel_size = .5f)
+        uint32_t frame_slots, VkPipelineCache cache, xr_string& error, uint32_t size = 1024, float texel_size = .0625f, float height_texel_size = .5f)
     {
         destroy();
         if (!physical ||
@@ -162,7 +163,7 @@ public:
     }
 
     bool record(const FrameRecordingContext& frame, const Ground& source, const xr_vector<DetailInteractionEntity>& entities, const float camera[2],
-        float delta, float frequency, float damping, Output& output, std::string& error)
+        float delta, float frequency, float damping, Output& output, xr_string& error)
     {
         output = {};
         if (!interaction_ ||

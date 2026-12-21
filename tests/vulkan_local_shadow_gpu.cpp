@@ -9,7 +9,7 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <utility>
 using namespace xray::render::vulkan;
 
@@ -38,14 +38,14 @@ static void verify_sun_regions(VkDevice device, VkQueue queue, VkCommandPool poo
         right{ { 112, 64 }, { 32, 32 } };
     dispatch.create_image = create_readable_shadow_image;
     SunShadowTargets targets;
-    std::string error;
+    xr_string error;
     if (!targets.initialize(device, VK_FORMAT_D32_SFLOAT, 2, memory, dispatch, buffers, vkCreateSampler, vkDestroySampler, error, nullptr, size,
             vkGetRenderAreaGranularity))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     BufferResource readback;
     if (!readback.initialize(device, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             memory, buffers, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto render = [&](uint32_t index, std::optional<VkRect2D> caster, bool partial)
     {
         check(vkResetCommandPool(device, pool, 0));
@@ -59,7 +59,7 @@ static void verify_sun_regions(VkDevice device, VkQueue queue, VkCommandPool poo
             throw std::runtime_error("unexpected primary shadow clear area");
         FrameRecordingContext shadow;
         if (!targets.begin(frame, region, shadow, error))
-            throw std::runtime_error(error);
+            throw std::runtime_error(error.c_str());
         if (caster)
         {
             VkClearAttachment clear{};
@@ -104,7 +104,7 @@ static void verify_sun_regions(VkDevice device, VkQueue queue, VkCommandPool poo
 
         xr_vector<float> pixels(size * size);
         if (!readback.read(0, pixels.data(), bytes, error))
-            throw std::runtime_error(error);
+            throw std::runtime_error(error.c_str());
         for (uint32_t y = 0; y < size; ++y)
             for (uint32_t x = 0; x < size; ++x)
             {
@@ -199,14 +199,14 @@ int main(int argc, char** argv)
     const auto verify_local_shadows = [&](VkFormat format)
     {
         LocalShadowTargets targets;
-        std::string error;
+        xr_string error;
         if (!targets.initialize(device, format, 2, memory, dispatch, buffers, vkCreateSampler, vkDestroySampler, error))
-            throw std::runtime_error(error);
+            throw std::runtime_error(error.c_str());
         BufferResource readback;
         constexpr VkDeviceSize readback_bytes = 11 * sizeof(uint32_t);
         if (!readback.initialize(device, readback_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, buffers, error))
-            throw std::runtime_error(error);
+            throw std::runtime_error(error.c_str());
         check(vkResetCommandPool(device, pool, 0));
         VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         check(vkBeginCommandBuffer(command, &begin));

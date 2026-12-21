@@ -1,4 +1,5 @@
 #include "ShaderReflection.h"
+#include "xrCommon/xr_to_string.h"
 #include "ShaderModule.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
@@ -53,7 +54,7 @@ int64_t signed_value(uint64_t value, uint32_t width)
 } // namespace
 
 bool resolve_shader_descriptor_counts(const ShaderReflection& reflection, const xr_vector<ShaderSpecializationValue>& values, xr_vector<uint32_t>& counts,
-    std::string& error)
+    xr_string& error)
 {
     xr_unordered_map<uint32_t, const ShaderConstantExpression*> expressions;
     xr_unordered_map<uint32_t, const ShaderConstantExpression*> specialization_ids;
@@ -347,7 +348,7 @@ bool resolve_shader_descriptor_counts(const ShaderReflection& reflection, const 
     return true;
 }
 
-bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcstr entry, ShaderReflection& result, std::string& error)
+bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcstr entry, ShaderReflection& result, xr_string& error)
 {
     result = {};
     if (!has_spirv_entry(bytes, size, stage, entry))
@@ -952,7 +953,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
             return a.set < b.set || (a.set == b.set && a.binding < b.binding);
         });
     xr_vector<uint32_t> specialization_counts;
-    std::string specialization_error;
+    xr_string specialization_error;
     if (resolve_shader_descriptor_counts(result, {}, specialization_counts, specialization_error))
         for (size_t i = 0; i < result.descriptors.size(); ++i)
             result.descriptors[i].count = specialization_counts[i];
@@ -999,7 +1000,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
     return true;
 }
 
-bool validate_shader_stage_link(const ShaderReflection& producer, const ShaderReflection& consumer, std::string& error)
+bool validate_shader_stage_link(const ShaderReflection& producer, const ShaderReflection& consumer, xr_string& error)
 {
     if (!producer.interface_complete || !consumer.interface_complete)
     {
@@ -1015,7 +1016,7 @@ bool validate_shader_stage_link(const ShaderReflection& producer, const ShaderRe
             });
         if (output == producer.outputs.end())
         {
-            error = "shader stage input location " + std::to_string(input.location) + " component " + std::to_string(input.component) + " has no producer";
+            error = "shader stage input location " + xr_to_string(input.location) + " component " + xr_to_string(input.component) + " has no producer";
             return false;
         }
         if (input.type_known &&
@@ -1025,7 +1026,7 @@ bool validate_shader_stage_link(const ShaderReflection& producer, const ShaderRe
                 input.signedness != output->signedness ||
                 input.vector_size != output->vector_size))
         {
-            error = "shader stage interface type mismatch at location " + std::to_string(input.location);
+            error = "shader stage interface type mismatch at location " + xr_to_string(input.location);
             return false;
         }
     }

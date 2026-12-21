@@ -1,4 +1,5 @@
 #include "SpecialVisuals.h"
+#include "xrCommon/xr_string.h"
 #include "SlidingWindows.h"
 #include "xrCommon/xr_vector.h"
 
@@ -24,7 +25,7 @@ float real(const uint8_t* p)
 }
 } // namespace
 
-bool decode_lod_facets(LevelBytes bytes, uint16_t material, LodFacets& result, std::string& error, bool paired)
+bool decode_lod_facets(LevelBytes bytes, uint16_t material, LodFacets& result, xr_string& error, bool paired)
 {
     constexpr size_t vertex_size = 28;
     if (!bytes.data || bytes.size != 8 * 4 * vertex_size)
@@ -162,7 +163,7 @@ uint8_t select_lod_facet(const std::array<std::array<float, 3>, 8>& normals, con
     return selected;
 }
 
-bool transform_tree_vertices(LevelBytes definition, LevelModel& model, std::string& error)
+bool transform_tree_vertices(LevelBytes definition, LevelModel& model, xr_string& error)
 {
     if (!definition.data || definition.size != 104 || model.vertices.empty())
     {
@@ -220,7 +221,7 @@ bool transform_tree_vertices(LevelBytes definition, LevelModel& model, std::stri
     return true;
 }
 
-bool decode_tree_windows(LevelBytes table, uint32_t item, const LevelModel& model, xr_vector<SlideWindow>& result, std::string& error)
+bool decode_tree_windows(LevelBytes table, uint32_t item, const LevelModel& model, xr_vector<SlideWindow>& result, xr_string& error)
 {
     if (!table.data || table.size < 4)
     {

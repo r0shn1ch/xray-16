@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/VulkanProbe.h"
+#include "xrCommon/xr_string.h"
 
 #include <cassert>
 #include <cstdint>
@@ -150,7 +151,7 @@ int main()
 {
     using xray::render::vulkan::probe_vulkan_loader;
     const xray::render::vulkan::VulkanLoaderDispatch dispatch{ load_library, unload_library, get_instance_proc_addr };
-    std::string error;
+    xr_string error;
 
     load_result = -1;
     assert(!probe_vulkan_loader(error, dispatch) && !error.empty());
@@ -208,6 +209,6 @@ int main()
     assert(probe_vulkan_loader(error, dispatch) && error.empty());
     assert(loads == 8 && unloads == 7 && destroyed_instances == 9);
 
-    assert(!probe_vulkan_loader(error) && error.find("SDL test loader error") != std::string::npos);
+    assert(!probe_vulkan_loader(error) && error.find("SDL test loader error") != xr_string::npos);
     assert(sdl_loads == 1 && sdl_unloads == 0);
 }

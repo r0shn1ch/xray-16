@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 using namespace xray::render::vulkan;
 
@@ -19,8 +19,8 @@ VkPhysicalDeviceFeatures enabled_features{};
 bool enabled_rt_address{}, enabled_rt_acceleration{}, enabled_rt_query{}, enabled_rt_pipeline{};
 bool enabled_bindless{};
 bool enabled_count{}, enabled_timeline{}, expose_count{};
-std::string count_entry;
-xr_vector<std::string> enabled_extensions;
+xr_string count_entry;
+xr_vector<xr_string> enabled_extensions;
 bool rt_address = true, rt_acceleration = true, rt_query = true, rt_pipeline = true;
 bool bindless_features = true;
 
@@ -243,16 +243,16 @@ int main()
     properties.limits.maxImageDimension2D = 4096;
     properties.limits.maxPerStageDescriptorSamplers = 20;
     properties.limits.maxPerStageDescriptorSampledImages = 20;
-    std::string error;
+    xr_string error;
     assert(supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.empty());
     properties.limits.maxPerStageDescriptorSampledImages = 15;
-    assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.find("16 fragment sampled images") != std::string::npos);
+    assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.find("16 fragment sampled images") != xr_string::npos);
     properties.limits.maxPerStageDescriptorSampledImages = 20;
     properties.limits.maxPerStageDescriptorSamplers = 15;
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error));
     properties.limits.maxPerStageDescriptorSamplers = 20;
     properties.limits.maxColorAttachments = 2;
-    assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.find("three color attachments") != std::string::npos);
+    assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.find("three color attachments") != xr_string::npos);
     properties.limits.maxColorAttachments = 3;
     sampled_depth = false;
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && !error.empty());

@@ -1,4 +1,5 @@
 #include "EngineTextureSource.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
@@ -23,7 +24,7 @@ void apply_texture_color_space(DdsTexture& decoded, bool force_linear)
 
 bool upload_engine_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types,
     const TextureUploadDispatch& vk, const void* bytes, size_t size, bool bc_supported, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending,
-    ImageStateTracker& states, std::string& error, VkExtent3D* decoded_extent, bool* decoded_cube, uint32_t maximum_dimension, uint32_t mip_skip,
+    ImageStateTracker& states, xr_string& error, VkExtent3D* decoded_extent, bool* decoded_cube, uint32_t maximum_dimension, uint32_t mip_skip,
     bool force_linear, uint32_t* decoded_layers, bool* decoded_volume)
 {
     DdsTexture decoded;

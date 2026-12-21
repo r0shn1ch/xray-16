@@ -1,4 +1,5 @@
 #include "RayQueryBatch.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "RayQueryBatchShaders.h"
 
@@ -14,7 +15,7 @@ T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
 }
 
 bool RayQueryBatch::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkPipelineCache cache, const BindlessTextureTable& textures,
-    std::string& error, nvrhi::IDevice* rhi)
+    xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device || !get || !frame_slots || frame_slots > 16 || !textures.layout() || !textures.set() || !textures.capacity())
@@ -60,7 +61,7 @@ bool RayQueryBatch::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uin
 }
 
 bool RayQueryBatch::record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& rays, const BufferResource& hits,
-    uint32_t ray_count, std::string& error) const
+    uint32_t ray_count, xr_string& error) const
 {
     if (!ready() ||
         !command ||

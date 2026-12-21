@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanThunderboltRender.h"
 #include "VulkanGameDevice.h"
 #include "VulkanLensFlareRender.h"
@@ -47,7 +48,7 @@ struct Cursor
         return true;
     }
 
-    bool name(std::string& result)
+    bool name(xr_string& result)
     {
         const size_t start = position;
         while (position < length && bytes[position] && position - start < 255)
@@ -97,7 +98,7 @@ void VulkanThunderboltDescRender::Copy(IThunderboltDescRender& source)
     if (&source == this)
         return;
     const auto& other = static_cast<VulkanThunderboltDescRender&>(source);
-    const std::string name = other.name_;
+    const xr_string name = other.name_;
     DestroyModel();
     if (!name.empty())
         CreateModel(name.c_str());
@@ -115,7 +116,7 @@ void VulkanThunderboltDescRender::CreateModel(LPCSTR name)
         return;
     }
     Cursor cursor{ static_cast<const u8*>(reader->pointer()), reader->length() };
-    std::string shader, texture;
+    xr_string shader, texture;
     u32 flags{}, count_vertices{}, count_indices{};
     float min_scale{}, max_scale{};
     bool valid = cursor.name(shader) &&
@@ -158,7 +159,7 @@ void VulkanThunderboltDescRender::CreateModel(LPCSTR name)
         Msg("! [renderer-vulkan] invalid lightning detail model: %s", name);
         return;
     }
-    std::string error;
+    xr_string error;
     if (!device_.textures().material(texture, device_.deferred(), material_, error))
     {
         Msg("! [renderer-vulkan] lightning texture '%s': %s", texture.c_str(), error.c_str());
@@ -207,7 +208,7 @@ void VulkanThunderboltRender::Render(CEffect_Thunderbolt& owner)
     gradient(device_, owner.lightning_center, owner.current->m_GradientCenter, owner.lightning_size, owner.lightning_phase);
 }
 
-bool VulkanThunderboltRender::ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, std::string& error)
+bool VulkanThunderboltRender::ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, xr_string& error)
 {
     if (resource.size() >= bytes)
         return true;
@@ -215,7 +216,7 @@ bool VulkanThunderboltRender::ensure(BufferResource& resource, size_t bytes, VkB
         device_.window().physical().memory, device_.buffer_upload().buffer, error);
 }
 
-bool VulkanThunderboltRender::record(const FrameRecordingContext& frame, std::string& error)
+bool VulkanThunderboltRender::record(const FrameRecordingContext& frame, xr_string& error)
 {
     if (indices_.empty())
         return true;

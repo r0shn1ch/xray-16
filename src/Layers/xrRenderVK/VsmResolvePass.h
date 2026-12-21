@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameKernel.h"
+#include "xrCommon/xr_string.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
 #include "xrCommon/xr_vector.h"
@@ -34,8 +35,8 @@ public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depths, VkImageView static_atlas,
         VkImageView dynamic_atlas, VkSampler sampler, const xr_vector<BufferResource*>& static_tables, const xr_vector<BufferResource*>& dynamic_tables,
         const xr_vector<BufferResource*>& parameters, const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views, VkPipelineCache cache,
-        std::string& error, nvrhi::IDevice* rhi = nullptr);
-    bool record(const FrameRecordingContext& frame, const VsmResolveParameters& parameters, VkImageLayout old_layout, std::string& error,
+        xr_string& error, nvrhi::IDevice* rhi = nullptr);
+    bool record(const FrameRecordingContext& frame, const VsmResolveParameters& parameters, VkImageLayout old_layout, xr_string& error,
         uint32_t table_image = UINT32_MAX, const BufferResource* static_override = nullptr, const BufferResource* dynamic_override = nullptr,
         VkImageView ray_view = VK_NULL_HANDLE, VkSampler ray_sampler = VK_NULL_HANDLE) const;
     void destroy();

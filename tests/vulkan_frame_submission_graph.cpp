@@ -6,7 +6,7 @@
 
 #include <cassert>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <type_traits>
 
 using namespace xray::render::vulkan;
@@ -75,7 +75,7 @@ int main()
         const auto scene = frame.add_pass("scene", FrameSubmissionGraph::Queue::Graphics);
         const auto post = frame.add_pass("postprocess", FrameSubmissionGraph::Queue::Compute);
         const auto final = frame.add_pass("final", FrameSubmissionGraph::Queue::Graphics);
-        std::string why;
+        xr_string why;
         assert(frame.depends_on(post, scene, why) && frame.depends_on(final, post, why));
         xr_vector<uint64_t> waits;
         const auto wait = [&](FrameSubmissionGraph::Queue, FrameSubmissionGraph::Queue, uint64_t token)
@@ -164,7 +164,7 @@ int main()
     const auto first = graph.add_pass("first", FrameSubmissionGraph::Queue::Compute);
     const auto second = graph.add_pass("second", FrameSubmissionGraph::Queue::Graphics);
     const auto third = graph.add_pass("third", FrameSubmissionGraph::Queue::Graphics);
-    std::string error;
+    xr_string error;
     assert(FrameSubmissionGraph::is_fixed_submission_pass(first, first, second));
     assert(FrameSubmissionGraph::is_fixed_submission_pass(second, first, second));
     assert(!FrameSubmissionGraph::is_fixed_submission_pass(third, first, second));
@@ -235,11 +235,11 @@ int main()
     assert(!graph.depends_on(external, late, error));
     assert(!graph.depends_on_submission(external, FrameSubmissionGraph::Queue::Compute, 18, error));
     assert(!graph.remove_dependency_on_submission(consumer, FrameSubmissionGraph::Queue::Compute, 17, error));
-    assert(error.find("queue wait was prepared") != std::string::npos);
+    assert(error.find("queue wait was prepared") != xr_string::npos);
     assert(graph.prepare(consumer, wait, error));
     assert(shared_wait_count == 2);
     assert(!graph.remove_dependency_on_submission(external, FrameSubmissionGraph::Queue::Compute, 17, error));
-    assert(error.find("submitted pass") != std::string::npos);
+    assert(error.find("submitted pass") != xr_string::npos);
     const auto removable = graph.add_pass("unprepared wait", FrameSubmissionGraph::Queue::Graphics);
     assert(graph.depends_on_submission(removable, FrameSubmissionGraph::Queue::Compute, 17, error));
     assert(graph.remove_dependency_on_submission(removable, FrameSubmissionGraph::Queue::Compute, 17, error));

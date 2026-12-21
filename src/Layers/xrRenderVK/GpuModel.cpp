@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "CommandBarriers.h"
 #include "GpuModel.h"
 #include "ObjectVelocityPass.h"
@@ -30,7 +31,7 @@ SlideWindow GpuModel::Mesh::raster_window(float lod, bool allow_generated) const
 }
 
 bool make_model_ray_batch(VkDeviceAddress blas, const VkTransformMatrixKHR& transform, const xr_vector<RayModelGeometry>& geometries,
-    const xr_vector<RayModelTextureSlots>& slots, RayGeometryBatch& result, std::string& error)
+    const xr_vector<RayModelTextureSlots>& slots, RayGeometryBatch& result, xr_string& error)
 {
     if (!blas || geometries.empty() || geometries.size() != slots.size())
     {
@@ -76,10 +77,10 @@ bool make_model_ray_batch(VkDeviceAddress blas, const VkTransformMatrixKHR& tran
     return true;
 }
 
-bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
-    const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error)
+bool GpuModel::add_meshes(ModelGeometry&& geometry, const xr_string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
+    const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error)
 {
-    const std::string texture = geometry.texture.empty() ? inherited_texture : geometry.texture;
+    const xr_string texture = geometry.texture.empty() ? inherited_texture : geometry.texture;
     auto children = std::move(geometry.children);
     geometry.children.clear();
     geometry.fast.reset();
@@ -227,12 +228,12 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
         if (mesh.wallmark && mesh.geometry.mode == SurfaceMode::Transparent)
             mesh.pass_graph.passes[0].fragment = animated ? "vk\\skinned_object_wallmark_blended.ps" : "vk\\object_wallmark_blended.ps";
         auto& node = mesh.pass_graph.passes[0];
-        const std::string& vertex = node.vertex;
-        const std::string& fragment = node.fragment;
+        const xr_string& vertex = node.vertex;
+        const xr_string& fragment = node.fragment;
         if (!pass.request_game_pipeline(vertex, fragment, mesh.secondary_opaque ? SurfaceMode::Transparent : mesh.geometry.mode, false, animated, error,
                 node.shader_defines, &node.shader_variant_hash))
         {
-            error = "OGF type=" + std::to_string(mesh.geometry.type) + " shader pair: " + error;
+            error = "OGF type=" + xr_to_string(mesh.geometry.type) + " shader pair: " + error;
             return false;
         }
         if (mesh.screen_blend >= 0 || mesh.environment)
@@ -260,7 +261,7 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
         bool surface_ready = false;
         if (mesh.surface)
         {
-            std::array<std::string, SurfaceMaterialTextureCount> names;
+            std::array<xr_string, SurfaceMaterialTextureCount> names;
             names.fill(texture);
             if (mesh.environment)
                 names[2] = definition.environment_texture;
@@ -363,7 +364,7 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
 #endif
         if (animated && mesh.geometry.skin_weights >= 1 && mesh.geometry.skin_weights <= 4)
         {
-            const std::string vertex = "vk\\skinned_" + std::to_string(mesh.geometry.skin_weights) + ".vs";
+            const xr_string vertex = "vk\\skinned_" + xr_to_string(mesh.geometry.skin_weights) + ".vs";
             mesh.gpu_skinning = pass.has_game_pipeline(vertex, fragment, mesh.pass_graph.passes[0].shader_variant_hash);
             for (const ModelVertex& vertex : mesh.geometry.vertices)
                 for (unsigned i = 0; i < mesh.geometry.skin_weights; ++i)
@@ -421,7 +422,7 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
 }
 
 bool GpuModel::load(pcstr name, IReader* source, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error, PFN_vkGetBufferDeviceAddress ray_address)
+    const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error, PFN_vkGetBufferDeviceAddress ray_address)
 {
     ModelGeometry decoded;
     if (!load_engine_model_geometry(name, source, decoded, error))
@@ -429,8 +430,8 @@ bool GpuModel::load(pcstr name, IReader* source, VkDevice device, VkQueue queue,
     return load_geometry(std::move(decoded), device, queue, pool, memory, upload, textures, pass, error, ray_address);
 }
 
-bool GpuModel::load_record(const VisualRecord& record, const std::string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
-    const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error,
+bool GpuModel::load_record(const VisualRecord& record, const xr_string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
+    const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error,
     PFN_vkGetBufferDeviceAddress ray_address)
 {
     ModelGeometry decoded;
@@ -442,7 +443,7 @@ bool GpuModel::load_record(const VisualRecord& record, const std::string& inheri
 }
 
 bool GpuModel::load_geometry(ModelGeometry&& decoded, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error, PFN_vkGetBufferDeviceAddress ray_address)
+    const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error, PFN_vkGetBufferDeviceAddress ray_address)
 {
     destroy();
     if (!device || !queue || !pool)
@@ -476,7 +477,7 @@ bool GpuModel::retire_completed_uploads()
     return pending_.empty();
 }
 
-bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const float* pose, size_t bones, std::string& error,
+bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const float* pose, size_t bones, xr_string& error,
     GeometryPhase phase, float lod, const IKinematics* instance, const float* normal_rows, int priority_filter, float opacity, OpaqueDraws* draws)
 {
     if (!device_ || frame.frame_index >= FrameContext::FramesInFlight)
@@ -587,7 +588,7 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
             auto& node = hud ? hud_graph.passes[0] : mesh.pass_graph.passes[0];
             if (hud)
                 node.shader_variant_hash = mesh.hud_variant_hash;
-            const std::string& vertex_name = node.vertex;
+            const xr_string& vertex_name = node.vertex;
             pcstr fragment_name = node.fragment.c_str();
             if (!pass.record_skinned(frame, mesh.skinned_vertices.handle(), mesh.indices.handle(), window.index_count, mvp, mesh.material, descriptor,
                     static_cast<uint32_t>(bones), hud ? SurfaceMode::Opaque : draw_mode, hud, window.offset, vertex_name.c_str(), fragment_name,
@@ -675,7 +676,7 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
 }
 
 bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float* current_mvp, const float* previous_mvp,
-    const IKinematics* instance, float lod, std::string& error, bool previous_pose_valid) const
+    const IKinematics* instance, float lod, xr_string& error, bool previous_pose_valid) const
 {
     static_assert(FrameContext::FramesInFlight == 2);
     if (!pass.ready() || !current_mvp || !previous_mvp || frame.frame_index >= FrameContext::FramesInFlight)
@@ -738,7 +739,7 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
     return true;
 }
 
-bool GpuModel::record_shadow(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], IKinematics* skeleton, std::string& error,
+bool GpuModel::record_shadow(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], IKinematics* skeleton, xr_string& error,
     float lod, bool hud_depth)
 {
     if (frame.frame_index >= FrameContext::FramesInFlight)
@@ -809,14 +810,14 @@ bool GpuModel::record_shadow(const FrameRecordingContext& frame, const DeferredP
                 mesh.geometry.mode == SurfaceMode::AlphaTest, window.offset, float(mesh.alpha_ref) / 255.f, 0, descriptor, false, &mesh.matrices))
         {
             if (error.empty())
-                error = "shadow pipeline/buffer mismatch type=" + std::to_string(mesh.geometry.type) + " skinned=" + std::to_string(skinned);
+                error = "shadow pipeline/buffer mismatch type=" + xr_to_string(mesh.geometry.type) + " skinned=" + xr_to_string(skinned);
             return false;
         }
     }
     return true;
 }
 
-bool GpuModel::record_animated(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], IKinematics& skeleton, std::string& error,
+bool GpuModel::record_animated(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], IKinematics& skeleton, xr_string& error,
     GeometryPhase phase, float lod, const float* normal_rows, int priority_filter, float opacity, OpaqueDraws* draws)
 {
     static_assert(sizeof(Fmatrix) == 16 * sizeof(float));
@@ -859,7 +860,7 @@ bool GpuModel::has_transparent_priority(uint8_t priority) const
     return priority < 8 && (transparentPriorities_ & (1u << priority)) != 0;
 }
 
-bool GpuModel::collect_static_ray_geometry(xr_vector<RayModelGeometry>& output, std::string& error)
+bool GpuModel::collect_static_ray_geometry(xr_vector<RayModelGeometry>& output, xr_string& error)
 {
     if (!device_ || !ray_address_)
     {
@@ -909,7 +910,7 @@ bool GpuModel::collect_static_ray_geometry(xr_vector<RayModelGeometry>& output, 
 }
 
 bool GpuModel::prepare_static_ray_blas(const AccelerationStructureDispatch& dispatch, const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
-    std::string& error)
+    xr_string& error)
 {
     if (ray_blas_)
     {
@@ -975,7 +976,7 @@ bool GpuModel::capture_ray_key(IKinematics* skeleton, uint32_t slot, ModelRayKey
 
 bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, IKinematics& skeleton, const AccelerationStructureDispatch& dispatch,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, VkDeviceAddress& address, const xr_vector<RayModelGeometry>*& geometry,
-    bool& recorded_update, std::string& error, const ModelRayKey* captured)
+    bool& recorded_update, xr_string& error, const ModelRayKey* captured)
 {
     address = 0;
     geometry = nullptr;

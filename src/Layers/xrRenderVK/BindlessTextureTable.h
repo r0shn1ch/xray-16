@@ -4,7 +4,7 @@
 #include <vulkan/vulkan.h>
 #include "NvrhiCommands.h"
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <array>
 #include <optional>
 
@@ -25,17 +25,17 @@ public:
     BindlessTextureTable(const BindlessTextureTable&) = delete;
     BindlessTextureTable& operator=(const BindlessTextureTable&) = delete;
 
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity, std::string& error, uint32_t cube_capacity = 0,
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity, xr_string& error, uint32_t cube_capacity = 0,
         nvrhi::IDevice* rhi = nullptr);
     // Sampled images and samplers have independent limits and can be
     // shared independently across materials and texture roles.
-    bool initialize_separate(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t image_capacity, uint32_t sampler_capacity, std::string& error,
+    bool initialize_separate(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t image_capacity, uint32_t sampler_capacity, xr_string& error,
         nvrhi::IDevice* rhi = nullptr);
-    bool write(uint32_t index, VkImageView view, VkSampler sampler, std::string& error, VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    bool write_cube(uint32_t index, VkImageView view, VkSampler sampler, std::string& error, VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    bool write(uint32_t index, VkImageView view, VkSampler sampler, xr_string& error, VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    bool write_cube(uint32_t index, VkImageView view, VkSampler sampler, xr_string& error, VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     // Separate table entries are append-only for the lifetime of the table.
     // The returned shader index stores the image in bits 0..15 and the sampler in 16..31.
-    std::optional<uint32_t> intern(const VkDescriptorImageInfo& image, std::string& error, bool* full = nullptr);
+    std::optional<uint32_t> intern(const VkDescriptorImageInfo& image, xr_string& error, bool* full = nullptr);
     // Called after retirement of all consumers. Preserve shader indices
     // and sampler slots when only the backing image view changes.
     bool replace_view(VkImageView previous, VkImageView next);
@@ -92,10 +92,10 @@ private:
     bool separate_{};
     std::array<xr_unordered_map<VkImageView, uint32_t>, 2> images_;
     xr_unordered_map<VkSampler, uint32_t> samplers_;
-    bool initialize_layout(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity, uint32_t secondary_capacity, bool separate, std::string& error,
+    bool initialize_layout(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity, uint32_t secondary_capacity, bool separate, xr_string& error,
         nvrhi::IDevice* rhi);
     void update(const VkWriteDescriptorSet* writes, uint32_t count);
-    bool write_binding(uint32_t binding, uint32_t index, VkDescriptorType type, const VkDescriptorImageInfo& image, std::string& error);
+    bool write_binding(uint32_t binding, uint32_t index, VkDescriptorType type, const VkDescriptorImageInfo& image, xr_string& error);
     PFN_vkDestroyDescriptorSetLayout destroy_layout_{};
     PFN_vkDestroyDescriptorPool destroy_pool_{};
     PFN_vkUpdateDescriptorSets update_sets_{};

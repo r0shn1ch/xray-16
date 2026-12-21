@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanUIRender.h"
 #include "VulkanUIShader.h"
 #include "LevelPassGraph.h"
@@ -59,7 +60,7 @@ void VulkanUIRender::setup_states()
     has_world_view_projection_ = false;
 }
 
-bool VulkanUIRender::ensure(BufferResource& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, std::string& error)
+bool VulkanUIRender::ensure(BufferResource& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, xr_string& error)
 {
     if (buffer.size() >= bytes)
         return true;
@@ -76,7 +77,7 @@ bool VulkanUIRender::has_distortion() const
         });
 }
 
-bool VulkanUIRender::record(const FrameRecordingContext& frame, std::string& error, bool distortion, VkDescriptorSet scene, VkDescriptorSet world_depth,
+bool VulkanUIRender::record(const FrameRecordingContext& frame, xr_string& error, bool distortion, VkDescriptorSet scene, VkDescriptorSet world_depth,
     bool world_only)
 {
     if (primitive_ != ptNone || !pass_ || !device_ || frame.frame_index >= frames_.size())

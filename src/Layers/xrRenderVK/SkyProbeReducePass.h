@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RayQueryBatch.h"
+#include "xrCommon/xr_string.h"
 #include "StorageComputePass.h"
 #include "xrCommon/xr_vector.h"
 #include <array>
@@ -20,10 +21,10 @@ static_assert(sizeof(SkyProbeVisibility) == 32);
 class SkyProbeReducePass
 {
 public:
-    using ShaderSource = std::function<bool(pcstr, xr_vector<uint8_t>&, std::string&)>;
+    using ShaderSource = std::function<bool(pcstr, xr_vector<uint8_t>&, xr_string&)>;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t frame_slots, VkPipelineCache cache,
-        const ShaderSource& source, std::string& error, nvrhi::IDevice* rhi = nullptr)
+        const ShaderSource& source, xr_string& error, nvrhi::IDevice* rhi = nullptr)
     {
         xr_vector<uint8_t> binary;
         if (!source("vk/sky_probe_reduce.cs.spv", binary, error))
@@ -40,7 +41,7 @@ public:
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& hits, const BufferResource& probes, uint32_t first, uint32_t count,
-        uint32_t rays_per_face, std::string& error) const
+        uint32_t rays_per_face, xr_string& error) const
     {
         const uint64_t groups = (uint64_t(count) + 63) / 64;
         const uint64_t ray_stride = uint64_t(rays_per_face) * 6;

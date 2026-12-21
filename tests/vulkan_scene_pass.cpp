@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/ScenePass.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/SceneShaders.h"
 
 #include <cassert>
@@ -166,7 +167,7 @@ int main()
     dispatch.update_descriptor_sets = update_sets;
     dispatch.cmd_bind_descriptor_sets = bind_sets;
     ScenePass pass;
-    std::string error;
+    xr_string error;
     const auto device = handle<VkDevice>(1);
     const auto render_pass = handle<VkRenderPass>(2);
     assert(pass.initialize(device, render_pass, handle<VkShaderModule>(3), handle<VkShaderModule>(4),

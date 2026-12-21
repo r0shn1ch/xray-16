@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "xrCommon/xr_string.h"
 #include "GameTextureFactory.h"
 #include "xrEngine/xrTheora_Surface.h"
 #include "xrCommon/xr_vector.h"
@@ -24,7 +25,7 @@ public:
     VulkanVideoTexture(GameTextureFactory& textures, ScenePass& pass, bool clamp = true) : textures_(textures), pass_(pass), clamp_(clamp) {}
 
     ~VulkanVideoTexture();
-    bool load(pcstr path, u32 time, std::string& error);
+    bool load(pcstr path, u32 time, xr_string& error);
     void update(u32 time, u32 frame_slot);
 
     void sync(u32 time)

@@ -2,7 +2,7 @@
 #include "xrCommon/xr_vector.h"
 #include <cstdint>
 #include <array>
-#include <string>
+#include "xrCommon/xr_string.h"
 class IReader;
 
 namespace xray::render::vulkan
@@ -15,5 +15,5 @@ inline constexpr std::array<u32, 5> particle_group_chunk_ids{
 };
 xr_vector<u8> particle_library_bytes(IReader& source);
 inline constexpr size_t editor_library_limit = 64 * 1024 * 1024;
-bool editable_particle_library_bytes(IReader& source, xr_vector<u8>& bytes, std::string& error);
+bool editable_particle_library_bytes(IReader& source, xr_vector<u8>& bytes, xr_string& error);
 }

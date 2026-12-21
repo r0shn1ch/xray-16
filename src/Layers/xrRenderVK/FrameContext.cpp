@@ -1,4 +1,5 @@
 #include "FrameContext.h"
+#include "xrCommon/xr_to_string.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
 #include "Common/Platform.hpp"
@@ -191,7 +192,7 @@ T load_device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, pcstr name
 } // namespace
 
 bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_instance_proc, VkDevice device, PFN_vkGetDeviceProcAddr get_device_proc,
-    FrameDispatch& dispatch, std::string& error)
+    FrameDispatch& dispatch, xr_string& error)
 {
     dispatch = {};
     if (!instance || !get_instance_proc || !device || !get_device_proc)
@@ -280,7 +281,7 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     return true;
 }
 
-bool FrameContext::recreate(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkExtent2D requested_extent, std::string& error)
+bool FrameContext::recreate(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkExtent2D requested_extent, xr_string& error)
 {
     if (!m_device || !m_queue || !m_command_pool || !physical_device || !surface)
     {
@@ -363,7 +364,7 @@ FrameContext::~FrameContext()
 }
 
 bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device, VkSurfaceKHR surface, VkQueue queue, uint32_t queue_family,
-    VkExtent2D requested_extent, const FrameDispatch& dispatch, std::string& error, bool allow_readback, bool use_depth, bool preserve_prepass_depth,
+    VkExtent2D requested_extent, const FrameDispatch& dispatch, xr_string& error, bool allow_readback, bool use_depth, bool preserve_prepass_depth,
     bool postprocess, float timestamp_period_ns, uint32_t timestamp_valid_bits, VkExtent2D scene_extent, nvrhi::vulkan::DeviceHandle nvrhi_device,
     bool async_compute_queue, VkQueueFlags graphics_queue_flags, VkQueueFlags compute_queue_flags, const FrameSwapchainCreateContext* swapchain_context,
     FrameSwapchainCreate swapchain_create, FrameSwapchainDestroyed swapchain_destroyed, void* swapchain_data, bool async_copy_queue,
@@ -490,7 +491,7 @@ bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device,
     return true;
 }
 
-bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkExtent2D requested_extent, std::string& error)
+bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkExtent2D requested_extent, xr_string& error)
 {
     m_physical_device = physical_device;
     VkSurfaceCapabilitiesKHR capabilities{};
@@ -703,7 +704,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
         callback_context.scene_extent = m_extent;
         VkSwapchainKHR replacement = VK_NULL_HANDLE;
         bool frame_interpolation = false;
-        std::string callback_error;
+        xr_string callback_error;
         if (m_swapchain_create(info, callback_context, m_vk, replacement, frame_interpolation, m_swapchain_data, callback_error))
         {
             if (!replacement || !m_vk.destroy_swapchain || !m_vk.get_swapchain_images || !m_vk.acquire_next_image || !m_vk.queue_present)
@@ -731,7 +732,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
         if (result != VK_SUCCESS)
         {
             record_surface_error(result);
-            error = "vkCreateSwapchainKHR failed: " + std::to_string(result);
+            error = "vkCreateSwapchainKHR failed: " + xr_to_string(result);
             return false;
         }
     }
@@ -779,7 +780,7 @@ void FrameContext::update_hdr_metadata(float paper_white, float peak, float blac
     m_hdr_metadata_black = black;
 }
 
-bool FrameContext::create_scene_colors(std::string& error)
+bool FrameContext::create_scene_colors(xr_string& error)
 {
     VkFormatProperties properties{};
     m_vk.get_format_properties(m_physical_device, m_scene_format, &properties);
@@ -831,7 +832,7 @@ bool FrameContext::create_scene_colors(std::string& error)
     return true;
 }
 
-bool FrameContext::create_multisampled_scene_colors(std::string& error)
+bool FrameContext::create_multisampled_scene_colors(xr_string& error)
 {
     if (m_scene_samples == VK_SAMPLE_COUNT_1_BIT)
         return true;
@@ -875,7 +876,7 @@ bool FrameContext::create_multisampled_scene_colors(std::string& error)
     return true;
 }
 
-bool FrameContext::request_scene_samples(VkSampleCountFlagBits samples, std::string& error)
+bool FrameContext::request_scene_samples(VkSampleCountFlagBits samples, xr_string& error)
 {
     if (samples != VK_SAMPLE_COUNT_1_BIT && samples != VK_SAMPLE_COUNT_2_BIT && samples != VK_SAMPLE_COUNT_4_BIT && samples != VK_SAMPLE_COUNT_8_BIT)
     {
@@ -892,7 +893,7 @@ bool FrameContext::request_scene_samples(VkSampleCountFlagBits samples, std::str
     return true;
 }
 
-bool FrameContext::request_scene_extent(VkExtent2D extent, std::string& error)
+bool FrameContext::request_scene_extent(VkExtent2D extent, xr_string& error)
 {
     if ((extent.width == 0) != (extent.height == 0) || ((extent.width || extent.height) && (!m_postprocess || !m_device)))
     {
@@ -983,7 +984,7 @@ bool FrameContext::prepare_prepass_color()
     return true;
 }
 
-bool FrameContext::create_render_targets(std::string& error)
+bool FrameContext::create_render_targets(xr_string& error)
 {
     m_scene_format = m_format;
     if ((m_linear_scene || hdr10_active()) && m_postprocess && m_requested_scene_extent.width && !m_frame_interpolation_swapchain)
@@ -1242,7 +1243,7 @@ VkImageView FrameContext::composite_view(uint32_t index) const
     return index < views.size() ? views[index] : VK_NULL_HANDLE;
 }
 
-bool FrameContext::create_spatial_fxaa_targets(std::string& error)
+bool FrameContext::create_spatial_fxaa_targets(xr_string& error)
 {
     // The bloom bright pass and this filter share a single-color render pass.
     // A floating-point target also avoids quantizing a filtered SDR image.
@@ -1308,7 +1309,7 @@ void FrameContext::destroy_spatial_fxaa_targets()
     set_spatial_fxaa(nullptr, nullptr);
 }
 
-bool FrameContext::create_postprocess_targets(std::string& error, VkFormat composite_format)
+bool FrameContext::create_postprocess_targets(xr_string& error, VkFormat composite_format)
 {
     m_composite_format = composite_format == VK_FORMAT_UNDEFINED ? m_format : composite_format;
     const bool independent_composite = m_offscreen_sdr || m_composite_format != m_format;
@@ -1675,7 +1676,7 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     return true;
 }
 
-bool FrameContext::attach_scene_depth(const xr_vector<VkImageView>& views, const xr_vector<VkImage>& images, std::string& error)
+bool FrameContext::attach_scene_depth(const xr_vector<VkImageView>& views, const xr_vector<VkImage>& images, xr_string& error)
 {
     if (!m_preserve_prepass_depth ||
         !m_render_pass ||
@@ -1741,7 +1742,7 @@ bool FrameContext::attach_scene_depth(const xr_vector<VkImageView>& views, const
     return true;
 }
 
-bool FrameContext::attach_temporal_exposure(VkImage image, FrameCheckedRecorder recorder, FrameHistoryValid history_valid, void* data, std::string& error)
+bool FrameContext::attach_temporal_exposure(VkImage image, FrameCheckedRecorder recorder, FrameHistoryValid history_valid, void* data, xr_string& error)
 {
     if (!m_postprocess || !image || !recorder || !history_valid || m_exposure_image)
     {
@@ -1760,7 +1761,7 @@ bool FrameContext::attach_temporal_exposure(VkImage image, FrameCheckedRecorder 
 }
 
 bool FrameContext::attach_temporal_resolve(const std::array<VkImage, 2>& history_images, const xr_vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
-    FrameHistoryValid active, FrameOutputSlot output_slot, void* data, std::string& error, VkExtent2D history_extent)
+    FrameHistoryValid active, FrameOutputSlot output_slot, void* data, xr_string& error, VkExtent2D history_extent)
 {
     if (!m_postprocess ||
         m_post_mip_levels < 2 ||
@@ -1797,7 +1798,7 @@ bool FrameContext::attach_temporal_resolve(const std::array<VkImage, 2>& history
     return true;
 }
 
-bool FrameContext::attach_fsr_masks(FsrMask reactive, FsrMask composition, std::string& error)
+bool FrameContext::attach_fsr_masks(FsrMask reactive, FsrMask composition, xr_string& error)
 {
     if (!m_fsr3_recorder || !m_reactive_mask.images.empty() || !m_composition_mask.images.empty() || !m_scene_depth_attached || !m_preserve_prepass_depth)
     {
@@ -1831,7 +1832,7 @@ bool FrameContext::attach_fsr_masks(FsrMask reactive, FsrMask composition, std::
 }
 
 bool FrameContext::attach_fsr3_upscale(const xr_vector<VkImage>& output_images, const xr_vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
-    FrameHistoryValid active, void* data, std::string& error)
+    FrameHistoryValid active, void* data, xr_string& error)
 {
     if (!m_postprocess ||
         m_post_depth_images.empty() ||
@@ -1872,7 +1873,7 @@ bool FrameContext::attach_fsr3_upscale(const xr_vector<VkImage>& output_images, 
     return true;
 }
 
-bool FrameContext::attach_postprocess_depth(const xr_vector<VkImage>& images, std::string& error)
+bool FrameContext::attach_postprocess_depth(const xr_vector<VkImage>& images, xr_string& error)
 {
     if (!m_postprocess || !m_post_depth_images.empty() || images.size() != m_images.size() || images.empty())
     {
@@ -1894,7 +1895,7 @@ bool FrameContext::attach_postprocess_depth(const xr_vector<VkImage>& images, st
     return true;
 }
 
-bool FrameContext::attach_postprocess_motion(const xr_vector<VkImage>& images, std::string& error)
+bool FrameContext::attach_postprocess_motion(const xr_vector<VkImage>& images, xr_string& error)
 {
     if (!m_postprocess ||
         !m_post_motion_images.empty() ||
@@ -1928,7 +1929,7 @@ bool FrameContext::attach_postprocess_motion(const xr_vector<VkImage>& images, s
     return true;
 }
 
-bool FrameContext::enable_interpass(std::string& error)
+bool FrameContext::enable_interpass(xr_string& error)
 {
     if (m_overlay_pass)
         return true;
@@ -2043,7 +2044,7 @@ void FrameContext::clear_depth(VkCommandBuffer command) const
     rhi_commands::clearRegion(m_vk.cmd_clear_attachments, command, attachment, rect);
 }
 
-bool FrameContext::create_commands(std::string& error)
+bool FrameContext::create_commands(xr_string& error)
 {
     // A previous command-list allocation failure may have been transient.
     m_async_compute_enabled = m_async_compute_available;
@@ -2106,7 +2107,7 @@ bool FrameContext::create_commands(std::string& error)
             m_nvrhi_compute_command_lists = {};
             m_async_compute_enabled = false;
             m_async_copy_enabled = false;
-            error = std::string("NVRHI frame command-list creation failed: ") + exception.what();
+            error = xr_string("NVRHI frame command-list creation failed: ") + exception.what();
             return false;
         }
         if (m_async_compute_enabled)
@@ -2158,7 +2159,7 @@ bool FrameContext::create_commands(std::string& error)
     return true;
 }
 
-bool FrameContext::create_sync(std::string& error)
+bool FrameContext::create_sync(xr_string& error)
 {
     if (m_nvrhi_device && m_native_vk.wait_semaphores)
         m_completion_timeline = m_nvrhi_device->getQueueSemaphore(nvrhi::CommandQueue::Graphics);
@@ -2188,7 +2189,7 @@ bool FrameContext::create_sync(std::string& error)
     return true;
 }
 
-bool FrameContext::wait_for_submitted_frames(std::string& error)
+bool FrameContext::wait_for_submitted_frames(xr_string& error)
 {
     // Called between frames, before acquiring the next image. Presentation and
     // unrelated upload work do not use the frame's scene descriptors.
@@ -2198,7 +2199,7 @@ bool FrameContext::wait_for_submitted_frames(std::string& error)
         if (result != VK_SUCCESS)
         {
             m_device_lost = result == VK_ERROR_DEVICE_LOST;
-            error = "waiting for submitted frames failed: " + std::to_string(result);
+            error = "waiting for submitted frames failed: " + xr_to_string(result);
             return false;
         }
     }
@@ -2232,7 +2233,7 @@ bool FrameContext::prefer_inline_spatial_compute() const
 #endif
 }
 
-bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& status, std::string& error, FrameRecorder recorder, void* user_data,
+bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& status, xr_string& error, FrameRecorder recorder, void* user_data,
     FrameReadbackRecorder readback, void* readback_data, FramePrepassRecorder prepass, void* prepass_data, bool clear_target, FrameRecorder compositor,
     void* compositor_data, FrameInterpassRecorder interpass, void* interpass_data, FrameRecorder overlay, void* overlay_data,
     FrameInterpassRecorder final_capture, void* final_capture_data, FrameRecorder final_overlay, void* final_overlay_data,
@@ -2339,7 +2340,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
         catch (const std::exception& exception)
         {
-            error = std::string("NVRHI frame garbage collection failed: ") + exception.what();
+            error = xr_string("NVRHI frame garbage collection failed: ") + exception.what();
             return false;
         }
     }
@@ -2583,7 +2584,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             return true;
         m_device_lost = result == VK_ERROR_DEVICE_LOST;
         m_submission_failed = true;
-        error = "Vulkan texture dependency failed before submission: " + std::to_string(result);
+        error = "Vulkan texture dependency failed before submission: " + xr_to_string(result);
         return false;
     };
     using framegraph::submit_nvrhi_command_list;
@@ -2591,7 +2592,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     const auto request_submission_command_buffer = [this, &async_submissions, &group_executors, &generated_group_passes, &generated_group_cursors,
                                                        &submission_guard, &generated_frame_graph_groups, &register_nvrhi_recording, record_async_compute,
                                                        record_async_copy, &compute_submission_pass, &graphics_prepass_pass](FrameSubmissionGraph::Pass pass,
-                                                       FrameSubmissionGraph::Queue queue, VkCommandBuffer& command_buffer, std::string& request_error)
+                                                       FrameSubmissionGraph::Queue queue, VkCommandBuffer& command_buffer, xr_string& request_error)
     {
         if (!m_nvrhi_device ||
             pass == FrameSubmissionGraph::InvalidPass ||
@@ -2666,7 +2667,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
         catch (const std::exception& exception)
         {
-            request_error = std::string("NVRHI generated command-list recording failed: ") + exception.what();
+            request_error = xr_string("NVRHI generated command-list recording failed: ") + exception.what();
             return false;
         }
         request_error.clear();
@@ -2709,7 +2710,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
         catch (const std::exception& exception)
         {
-            error = std::string("NVRHI could not begin the frame command list: ") + exception.what();
+            error = xr_string("NVRHI could not begin the frame command list: ") + exception.what();
             return false;
         }
         if (!command)
@@ -2737,7 +2738,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             }
             catch (const std::exception& exception)
             {
-                error = std::string("NVRHI could not begin the compute command list: ") + exception.what();
+                error = xr_string("NVRHI could not begin the compute command list: ") + exception.what();
                 return false;
             }
             if (!compute_command)
@@ -2923,7 +2924,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         catch (const std::exception& exception)
         {
             m_device_lost = true;
-            error = std::string("NVRHI asynchronous frame split failed: ") + exception.what();
+            error = xr_string("NVRHI asynchronous frame split failed: ") + exception.what();
             return false;
         }
     }
@@ -2969,7 +2970,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                                                         3u;
     render_info.pClearValues = clear_values;
     bool scene_requires_generated_ownership_transfer = false;
-    const auto record_scene_pass = [&](VkCommandBuffer recording_command, std::string& pass_error)
+    const auto record_scene_pass = [&](VkCommandBuffer recording_command, xr_string& pass_error)
     {
         if (!scene_requires_generated_ownership_transfer)
             callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingInputs, 1, recording_command);
@@ -3027,7 +3028,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     FrameImageGraph::Resource scene_depth{};
     const VkImageSubresourceRange scene_range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     ImageStateTracker scene_states = submitted_states;
-    std::string scene_graph_error;
+    xr_string scene_graph_error;
     const bool has_scene_depth = m_depth_format != VK_FORMAT_UNDEFINED;
     const bool borrowed_scene_depth = m_preserve_prepass_depth && m_scene_depth_attached;
     const VkImage scene_depth_image = has_scene_depth ?
@@ -3070,7 +3071,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             scene_pass_recorded = scene_graph.import_image(m_multisampled_scene_images[image_index], scene_range, multisampled_scene_color, scene_graph_error);
     }
     const auto scene_pass = scene_pass_recorded ? scene_graph.add_checked_command_pass("scene color and depth", FrameSubmissionGraph::Queue::Graphics,
-                                                      [&](VkCommandBuffer recording_command, std::string& pass_error)
+                                                      [&](VkCommandBuffer recording_command, xr_string& pass_error)
                                                       {
                                                           return record_scene_pass(recording_command, pass_error);
                                                       }) :
@@ -3088,7 +3089,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         scene_pass_recorded =
             scene_graph.write_render_pass(scene_pass, scene_color, ImageUse::ColorAttachment, m_allow_readback ? ImageUse::TransferSource : ImageUse::Present,
                 rendered_scene, scene_graph_error, load_prepass_color ? ImageUse::ColorAttachment : ImageUse::Undefined);
-    const FrameSampledImageSink import_scene_input = [&](const FrameSampledImage& input, std::string& input_error)
+    const FrameSampledImageSink import_scene_input = [&](const FrameSampledImage& input, xr_string& input_error)
     {
         const bool has_producer = input.producer_pass != FrameSubmissionGraph::InvalidPass;
         // The copy queue may be available without recording a copy group.
@@ -3224,7 +3225,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         FrameImageGraph::Resource overlay_depth{};
         FrameImageGraph::Resource overlay_multisampled_scene{};
         ImageStateTracker overlay_states = scene_states;
-        std::string overlay_error;
+        xr_string overlay_error;
         bool overlay_graph_ready = has_scene_depth && m_overlay_pass && m_allow_readback;
         if (!overlay_graph_ready)
             overlay_error = "scene overlays require readable color and depth targets";
@@ -3242,7 +3243,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         const auto add_capture_pass = [&](pcstr name, FrameInterpassRecorder capture, void* capture_data, bool sample_water)
         {
             const auto pass = overlay_graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
-                [&, capture, capture_data, sample_water](VkCommandBuffer recording_command, std::string& pass_error)
+                [&, capture, capture_data, sample_water](VkCommandBuffer recording_command, xr_string& pass_error)
                 {
                     if (sample_water)
                         callback_context.mark_pass(FrameRecordingContext::SampledPass::WaterCapture, 0, recording_command);
@@ -3256,7 +3257,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         const auto add_overlay_pass = [&](pcstr name, FrameInterpassRecorder capture, void* capture_data, FrameRecorder draw, void* draw_data)
         {
             const auto pass = overlay_graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
-                [&, capture, capture_data, draw, draw_data](VkCommandBuffer recording_command, std::string& pass_error)
+                [&, capture, capture_data, draw, draw_data](VkCommandBuffer recording_command, xr_string& pass_error)
                 {
                     if (capture)
                         if (!capture(recording_command, scene_image, image_index, capture_data, pass_error))
@@ -3399,7 +3400,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
         using SampledPass = FrameRecordingContext::SampledPass;
         const auto record_compute_post_pass = [&](const FrameRecordingContext& context, FrameSubmissionGraph::Queue queue, SampledPass pass,
-                                                  FrameCheckedRecorder recorder, void* data, std::string& record_error)
+                                                  FrameCheckedRecorder recorder, void* data, xr_string& record_error)
         {
             // The scene dependency orders compute after the graphics query
             // reset. Use graphics-family valid bits only.
@@ -3459,7 +3460,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 if (!surface && m_scene_samples == VK_SAMPLE_COUNT_1_BIT && !import_compute_shared_image(scene_depth_image, scene_depth_range, depth))
                     return false;
                 const auto pass = graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
-                    [&, recorder = mask.record](VkCommandBuffer cmd, std::string& reason)
+                    [&, recorder = mask.record](VkCommandBuffer cmd, xr_string& reason)
                     {
                         auto context = make_frame_recording_context(callback_context, cmd, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {},
                             FrameSubmissionGraph::Queue::Graphics);
@@ -3488,7 +3489,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 return false;
             const auto upscale_queue = record_async_compute ? FrameSubmissionGraph::Queue::Compute : FrameSubmissionGraph::Queue::Graphics;
             const auto upscale = graph.add_checked_command_pass("FSR3 temporal upscale", upscale_queue,
-                [&, upscale_queue, reactive, composition](VkCommandBuffer recording_command, std::string& record_error)
+                [&, upscale_queue, reactive, composition](VkCommandBuffer recording_command, xr_string& record_error)
                 {
                     FrameRecordingContext context =
                         make_frame_recording_context(callback_context, recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, upscale_queue);
@@ -3527,7 +3528,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 return false;
             const auto resolve_queue = record_async_compute ? FrameSubmissionGraph::Queue::Compute : FrameSubmissionGraph::Queue::Graphics;
             const auto resolve = graph.add_checked_command_pass("temporal color resolve", resolve_queue,
-                [&, resolve_queue](VkCommandBuffer recording_command, std::string& record_error)
+                [&, resolve_queue](VkCommandBuffer recording_command, xr_string& record_error)
                 {
                     const FrameRecordingContext context =
                         make_frame_recording_context(callback_context, recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, resolve_queue);
@@ -3586,7 +3587,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             const bool async_exposure = record_async_compute && !prefer_inline_spatial_compute();
             const auto adapt_queue = async_exposure ? FrameSubmissionGraph::Queue::Compute : FrameSubmissionGraph::Queue::Graphics;
             const auto adapt = graph.add_checked_command_pass("temporal exposure", adapt_queue,
-                [&, adapt_queue](VkCommandBuffer recording_command, std::string& record_error)
+                [&, adapt_queue](VkCommandBuffer recording_command, xr_string& record_error)
                 {
                     FrameRecordingContext context =
                         make_frame_recording_context(callback_context, recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, adapt_queue);
@@ -3832,7 +3833,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             }
             catch (const std::exception& exception)
             {
-                error = std::string("NVRHI could not close the scene continuation: ") + exception.what();
+                error = xr_string("NVRHI could not close the scene continuation: ") + exception.what();
                 return false;
             }
             if (!async_submissions.submit(
@@ -3897,7 +3898,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             }
             catch (const std::exception& exception)
             {
-                error = std::string("NVRHI could not begin the presentation continuation: ") + exception.what();
+                error = xr_string("NVRHI could not begin the presentation continuation: ") + exception.what();
                 return false;
             }
             if (!command)
@@ -3966,7 +3967,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     return false;
             }
             const auto overlay_pass = overlay_graph.add_checked_command_pass("presentation UI overlay", FrameSubmissionGraph::Queue::Graphics,
-                [&](VkCommandBuffer recording_command, std::string& pass_error)
+                [&](VkCommandBuffer recording_command, xr_string& pass_error)
                 {
                     VkRenderPassBeginInfo info{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
                     info.renderPass = m_presentation_pass;
@@ -4002,7 +4003,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             const ImageUse display_initial_use = composite_final_use;
             const ImageUse display_final_use = display_initial_use;
             FrameImageGraph::Resource scene_output{};
-            std::string display_error;
+            xr_string display_error;
             bool display_graph_ready = display_graph.import_image(composite_image, display_range, scene_output, display_error,
                 FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {}, display_initial_use);
             FrameImageGraph::Resource ui_output{};
@@ -4018,7 +4019,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             const auto add_capture = [&](pcstr name, FrameInterpassRecorder capture, void* capture_data, VkImage source, FrameImageGraph::Resource image)
             {
                 const auto pass = display_graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
-                    [&, capture, capture_data, source](VkCommandBuffer recording_command, std::string& pass_error)
+                    [&, capture, capture_data, source](VkCommandBuffer recording_command, xr_string& pass_error)
                     {
                         return capture(recording_command, source, image_index, capture_data, pass_error);
                     });
@@ -4027,7 +4028,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             const auto add_grade = [&](pcstr name, FrameRecorder grade, void* grade_data, VkFramebuffer framebuffer, FrameImageGraph::Resource& image)
             {
                 const auto pass = display_graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
-                    [&, grade, grade_data, framebuffer](VkCommandBuffer recording_command, std::string& pass_error)
+                    [&, grade, grade_data, framebuffer](VkCommandBuffer recording_command, xr_string& pass_error)
                     {
                         VkRenderPassBeginInfo info{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
                         info.renderPass = m_presentation_pass;
@@ -4066,7 +4067,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 constexpr VkImageUsageFlags ui_usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
                 const VkImage ui_image = separate_frame_generation_ui ? m_frame_generation_ui_images[image_index] : VK_NULL_HANDLE;
                 const auto register_ui = display_graph.add_checked_command_pass("frame-generation UI registration", FrameSubmissionGraph::Queue::Graphics,
-                    [&, ui_image, ui_usage](VkCommandBuffer, std::string& pass_error)
+                    [&, ui_image, ui_usage](VkCommandBuffer, xr_string& pass_error)
                     {
                         const bool registered = m_frame_generation_ui_register(ui_image, ui_image ? m_composite_format : VK_FORMAT_UNDEFINED,
                             ui_image ? m_presentation_extent : VkExtent2D{}, ui_image ? ui_usage : 0, m_frame_generation_ui_data, pass_error);
@@ -4144,13 +4145,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             FrameImageGraph readback_graph(FrameSubmissionGraph::Queue::Graphics);
             FrameImageGraph::Resource readback_source{};
             const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-            std::string readback_error;
+            xr_string readback_error;
             ImageStateTracker readback_states = submitted_states;
             if (!readback_graph.import_image(m_images[image_index], range, readback_source, readback_error, FrameSubmissionGraph::Queue::Graphics, 0,
                     VK_SHARING_MODE_EXCLUSIVE, {}, ImageUse::TransferSource))
                 return false;
             const auto readback_pass = readback_graph.add_checked_command_pass("frame readback", FrameSubmissionGraph::Queue::Graphics,
-                [&](VkCommandBuffer recording_command, std::string& pass_error)
+                [&](VkCommandBuffer recording_command, xr_string& pass_error)
                 {
                     readback(recording_command, m_images[image_index], m_presentation_extent, readback_data);
                     pass_error.clear();
@@ -4170,7 +4171,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         FrameImageGraph presentation_graph(FrameSubmissionGraph::Queue::Graphics);
         ImageStateTracker presentation_states = submitted_states;
         FrameImageGraph::Resource presentation_image{};
-        std::string presentation_error;
+        xr_string presentation_error;
         const VkImageSubresourceRange presentation_range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         const ImageUse presentation_initial_use = readback ? ImageUse::TransferSource : ImageUse::ColorAttachmentWriteTransferSource;
         bool presentation_ready = readback ||
@@ -4179,7 +4180,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             presentation_graph.import_image(m_images[image_index], presentation_range, presentation_image, presentation_error,
                 FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {}, presentation_initial_use);
         const auto handoff_pass = presentation_graph.add_checked_command_pass("swapchain presentation handoff", FrameSubmissionGraph::Queue::Graphics,
-            [](VkCommandBuffer, std::string& pass_error)
+            [](VkCommandBuffer, xr_string& pass_error)
             {
                 pass_error.clear();
                 return true;
@@ -4218,7 +4219,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         }
         catch (const std::exception& exception)
         {
-            error = std::string("NVRHI could not close the frame command list: ") + exception.what();
+            error = xr_string("NVRHI could not close the frame command list: ") + exception.what();
             return false;
         }
     }
@@ -4297,7 +4298,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         catch (const std::exception& exception)
         {
             m_device_lost = true;
-            error = std::string("NVRHI frame submission failed: ") + exception.what();
+            error = xr_string("NVRHI frame submission failed: ") + exception.what();
             return false;
         }
 
@@ -4545,7 +4546,7 @@ void FrameContext::destroy_swapchain_resources()
     if (m_frame_interpolation_swapchain && m_frame_generation_ui_register && !m_frame_generation_ui_images.empty())
     {
         // Clear the SDK's UI image reference before returning the images to the pool.
-        std::string error;
+        xr_string error;
         (void)m_frame_generation_ui_register(VK_NULL_HANDLE, VK_FORMAT_UNDEFINED, {}, 0, m_frame_generation_ui_data, error);
     }
     // The interpolation backend may still be presenting on its own queues.

@@ -17,7 +17,7 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 using namespace xray::render::vulkan;
 
@@ -122,7 +122,7 @@ struct Device
 
 std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& dispatch, bool combined, uint32_t readers, nvrhi::IDevice* rhi = nullptr)
 {
-    std::string error;
+    xr_string error;
 
     struct InputResources
     {
@@ -193,7 +193,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     if (!resources.cache.acquire(vk.device, dispatch, nullptr, base, nullptr, sampled_pass, error) ||
         !resources.cache.acquire(vk.device, dispatch, nullptr, key, combined ? &input : nullptr, resources.pass, error) ||
         !resources.cache.acquire(vk.device, dispatch, nullptr, key, combined ? &input : nullptr, hit, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     if (hit != resources.pass || (sampled_pass == hit) == combined)
         throw std::runtime_error("G-buffer pass cache reused the wrong subpass topology");
     for (uint32_t i = 0; i < 6; ++i)
@@ -548,7 +548,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         GBufferTargets targets;
         if (!targets.initialize(vk.physical, vk.device, extent, 1, VK_FORMAT_D32_SFLOAT, vk.memory, dispatch, vkCreateSampler, vkDestroySampler, error, nullptr,
                 false, nullptr, nullptr, false, &request))
-            throw std::runtime_error(error);
+            throw std::runtime_error(error.c_str());
         const VkImageView views[]{ targets.albedo_view(0), targets.normal_view(0), targets.surface_view(0), targets.depth_view(0) };
         GBufferInput::update(vk.device, vkUpdateDescriptorSets, set, views, uniform,
             { resources.sampler, resources.views[5], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL });
@@ -624,25 +624,25 @@ void test_msaa_policy()
     resolve.supportedDepthResolveModes = VK_RESOLVE_MODE_MIN_BIT | VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
     resolve.supportedStencilResolveModes = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
     GBufferMsaaConfig selected;
-    std::string error;
+    xr_string error;
     auto physical = reinterpret_cast<VkPhysicalDevice>(uintptr_t(1));
     if (!negotiate_gbuffer_msaa(physical, properties, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT, VK_SAMPLE_COUNT_4_BIT, fake_image_format, resolve,
             fake_create_render_pass2, selected, error) ||
         selected.samples != VK_SAMPLE_COUNT_2_BIT ||
         selected.depth_resolve != VK_RESOLVE_MODE_MIN_BIT ||
         selected.stencil_resolve != VK_RESOLVE_MODE_NONE)
-        throw std::runtime_error("MSAA sample or depth negotiation mismatch: " + error);
+        throw std::runtime_error(("MSAA sample or depth negotiation mismatch: " + error).c_str());
     if (!negotiate_gbuffer_msaa(physical, properties, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D24_UNORM_S8_UINT, VK_SAMPLE_COUNT_4_BIT, fake_image_format, resolve,
             fake_create_render_pass2, selected, error) ||
         selected.depth_resolve != VK_RESOLVE_MODE_SAMPLE_ZERO_BIT ||
         selected.stencil_resolve != VK_RESOLVE_MODE_SAMPLE_ZERO_BIT)
-        throw std::runtime_error("MSAA depth/stencil resolve negotiation mismatch: " + error);
+        throw std::runtime_error(("MSAA depth/stencil resolve negotiation mismatch: " + error).c_str());
     resolve.independentResolveNone = VK_TRUE;
     if (!negotiate_gbuffer_msaa(physical, properties, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D24_UNORM_S8_UINT, VK_SAMPLE_COUNT_4_BIT, fake_image_format, resolve,
             fake_create_render_pass2, selected, error) ||
         selected.depth_resolve != VK_RESOLVE_MODE_MIN_BIT ||
         selected.stencil_resolve != VK_RESOLVE_MODE_NONE)
-        throw std::runtime_error("MSAA independent depth resolve negotiation mismatch: " + error);
+        throw std::runtime_error(("MSAA independent depth resolve negotiation mismatch: " + error).c_str());
     resolve.supportedDepthResolveModes = 0;
     if (negotiate_gbuffer_msaa(physical, properties, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT, VK_SAMPLE_COUNT_4_BIT, fake_image_format, resolve,
             fake_create_render_pass2, selected, error) ||
@@ -664,7 +664,7 @@ void test_msaa_resolve(Device& vk, uint32_t instance_version, const FrameDispatc
     properties.pNext = &resolve;
     vkGetPhysicalDeviceProperties2(vk.physical, &properties);
     GBufferMsaaConfig config;
-    std::string error;
+    xr_string error;
     if (!negotiate_gbuffer_msaa(vk.physical, physical, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT, VK_SAMPLE_COUNT_4_BIT,
             vkGetPhysicalDeviceImageFormatProperties, resolve, create, config, error))
         return;
@@ -701,7 +701,7 @@ void test_msaa_resolve(Device& vk, uint32_t instance_version, const FrameDispatc
     resources.device = vk.device;
     if (!create_msaa_gbuffer_render_pass(vk.device, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT, samples,
             depth_mode, VK_RESOLVE_MODE_NONE, create, resources.pass, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     for (uint32_t i = 0; i < 8; ++i)
     {
         const bool is_depth = i % 4 == 3;
@@ -929,7 +929,7 @@ void test_msaa_resolve(Device& vk, uint32_t instance_version, const FrameDispatc
                 nullptr, readback, &config);
         };
         if (!initialize(true))
-            throw std::runtime_error(error);
+            throw std::runtime_error(error.c_str());
         if (targets.samples() != samples)
             throw std::runtime_error("G-buffer multisample count mismatch");
         check(vkResetCommandBuffer(vk.command, 0));
@@ -985,7 +985,7 @@ void test_msaa_resolve(Device& vk, uint32_t instance_version, const FrameDispatc
             throw std::runtime_error("multisample G-buffer depth preservation mismatch");
         targets.destroy();
         if (!initialize(false))
-            throw std::runtime_error("multisample scene depth targets: " + error);
+            throw std::runtime_error(("multisample scene depth targets: " + error).c_str());
         if (targets.scene_depth_image(0) == targets.graph_attachment_image(0, forward ? 0 : 3))
             throw std::runtime_error("scene depth aliases sampled G-buffer depth");
         check(vkResetCommandBuffer(vk.command, 0));
@@ -1189,12 +1189,12 @@ try
             { vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements, vkAllocateMemory, vkFreeMemory, vkBindImageMemory }))
         throw std::runtime_error("G-buffer image pool initialization failed");
     GBufferTargets targets;
-    std::string error;
+    xr_string error;
     const auto rebuild = [&]
     {
         if (!targets.initialize(vk.physical, vk.device, { 2, 2 }, 1, VK_FORMAT_D32_SFLOAT, vk.memory, dispatch, vkCreateSampler, vkDestroySampler, error,
                 &image_pool, true))
-            throw std::runtime_error(error);
+            throw std::runtime_error(error.c_str());
     };
     rebuild();
     const auto verify_depth = [&](float depth)
@@ -1260,7 +1260,7 @@ try
     targets.destroy();
     if (!targets.initialize_forward_depth(vk.physical, vk.device, { 2, 2 }, 1, VK_FORMAT_D32_SFLOAT, vk.memory, dispatch, vkCreateSampler, vkDestroySampler,
             error, &image_pool, true))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     if (targets.normal_image(0) || targets.surface_image(0) || targets.albedo_image(0))
         throw std::runtime_error("Forward+ allocated a material attachment");
     for (float depth : { 0.375f, 0.875f })

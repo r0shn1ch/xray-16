@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StorageComputePass.h"
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -12,9 +13,9 @@ class VsmPageAllocator
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkDeviceSize max_storage_range, VkPipelineCache cache,
-        std::string& error, nvrhi::IDevice* rhi = nullptr);
+        xr_string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t frame_slot, uint32_t axis, uint32_t levels, uint32_t physical_pages, const BufferResource& needed,
-        const BufferResource& table, const BufferResource& pages, const BufferResource& counters, std::string& error) const;
+        const BufferResource& table, const BufferResource& pages, const BufferResource& counters, xr_string& error) const;
     void destroy();
 
 private:

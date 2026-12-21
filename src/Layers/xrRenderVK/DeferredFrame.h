@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GBufferTargets.h"
+#include "xrCommon/xr_string.h"
 #include "GpuLevel.h"
 #include "SunShadowTargets.h"
 #include "LocalShadowTargets.h"
@@ -89,7 +90,7 @@ public:
         visibility_gbuffer_ = recorder;
     }
 
-    using ComputeRecorder = bool (*)(const FrameRecordingContext&, void*, std::string&);
+    using ComputeRecorder = bool (*)(const FrameRecordingContext&, void*, xr_string&);
 
     void set_compute_recorder(ComputeRecorder recorder, void* user)
     {
@@ -120,7 +121,7 @@ public:
     }
 
     bool render(FrameContext& frame, GBufferTargets& targets, const GpuLevel& level, DeferredPass& pass, const float (&mvp)[16], const DeferredLight& light,
-        FrameStatus& status, std::string& error, FrameRecorder ui = nullptr, void* ui_data = nullptr, FrameRecorder hud = nullptr, void* hud_data = nullptr,
+        FrameStatus& status, xr_string& error, FrameRecorder ui = nullptr, void* ui_data = nullptr, FrameRecorder hud = nullptr, void* hud_data = nullptr,
         FrameRecorder models = nullptr, void* models_data = nullptr, FrameRecorder transparent = nullptr, void* transparent_data = nullptr,
         FrameRecorder level_visuals = nullptr, void* level_data = nullptr, bool render_world = true, bool clear_target = false,
         VkDescriptorSet weather_set = VK_NULL_HANDLE, const WeatherLighting* weather = nullptr, FrameReadbackRecorder readback = nullptr,
@@ -133,7 +134,7 @@ public:
         FrameRecordValidation validate_recording = nullptr, void* validation_data = nullptr);
 
 private:
-    static bool validate_recording(void* user_data, std::string& error);
+    static bool validate_recording(void* user_data, xr_string& error);
     FrameRecordValidation external_validation_{};
     void* external_validation_data_{};
     ComputeRecorder compute_{};
@@ -160,12 +161,12 @@ private:
     static void geometry(const FrameRecordingContext& frame, void* user_data);
     static void record_motion(DeferredFrame& context, const FrameRecordingContext& frame, FrameRecordingContext& geometry_consumers, bool gbuffer_depth);
     static void lighting(const FrameRecordingContext& frame, void* user_data);
-    static bool lighting_inputs(uint32_t image_index, const FrameSampledImageSink& sink, void* user_data, std::string& error);
+    static bool lighting_inputs(uint32_t image_index, const FrameSampledImageSink& sink, void* user_data, xr_string& error);
     static void overlay(const FrameRecordingContext& frame, void* user_data);
     static void foreground(const FrameRecordingContext& frame, void* user_data);
     static void distortion_overlay(const FrameRecordingContext& frame, void* user_data);
-    static bool capture_distortion(VkCommandBuffer command, VkImage image, uint32_t index, void* user_data, std::string& error);
-    static bool capture(VkCommandBuffer command, VkImage image, uint32_t index, void* user_data, std::string& error);
+    static bool capture_distortion(VkCommandBuffer command, VkImage image, uint32_t index, void* user_data, xr_string& error);
+    static bool capture(VkCommandBuffer command, VkImage image, uint32_t index, void* user_data, xr_string& error);
     GBufferTargets* targets_{};
     SunShadowTargets* shadows_{};
     SunShadowTargets* rain_shadows_{};

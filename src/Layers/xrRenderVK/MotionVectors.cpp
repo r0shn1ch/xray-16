@@ -1,4 +1,5 @@
 #include "MotionVectors.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "MotionVectorShaders.h"
 #include "ComputePipeline.h"
@@ -84,7 +85,7 @@ bool inverse_pair(const float* matrix, const float* inverse)
 
 bool MotionVectors::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
     const xr_vector<VkImageView>& depth_views, const xr_vector<VkImage>& depth_images, const VkPhysicalDeviceMemoryProperties& memory,
-    const FrameDispatch& images, VkPipelineCache cache, bool storage_extended_formats, std::string& error, FrameImagePool* image_pool,
+    const FrameDispatch& images, VkPipelineCache cache, bool storage_extended_formats, xr_string& error, FrameImagePool* image_pool,
     bool prefer_reprojected_depth, const FrameImageSharing* sharing)
 {
     destroy();
@@ -219,7 +220,7 @@ bool MotionVectors::initialize(VkPhysicalDevice physical, VkDevice device, PFN_v
     return true;
 }
 
-bool MotionVectors::create_target(Target& target, std::string& error)
+bool MotionVectors::create_target(Target& target, xr_string& error)
 {
     VkImageCreateInfo image{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     image.imageType = VK_IMAGE_TYPE_2D;
@@ -324,11 +325,11 @@ void MotionVectors::reset_history()
     history_valid_ = false;
 }
 
-bool MotionVectors::record(const FrameRecordingContext& frame, std::string* error) const
+bool MotionVectors::record(const FrameRecordingContext& frame, xr_string* error) const
 {
     if (error)
         error->clear();
-    const auto fail = [error](const std::string& message)
+    const auto fail = [error](const xr_string& message)
     {
         if (error)
             *error = message;
@@ -349,7 +350,7 @@ bool MotionVectors::record(const FrameRecordingContext& frame, std::string* erro
     std::copy(current_inverse_.begin(), current_inverse_.end(), matrices.begin());
     if (history_valid_)
         std::copy(previous_vp_.begin(), previous_vp_.end(), matrices.begin() + 16);
-    std::string graph_error;
+    xr_string graph_error;
     ImageStateTracker states;
     const VkImageSubresourceRange depth_range{ VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
     if (!states.register_image(depth_images_[frame.image_index], depth_range, ImageUse::SampledGraphicsCompute, graph_error))
@@ -383,7 +384,7 @@ bool MotionVectors::record(const FrameRecordingContext& frame, std::string* erro
     return true;
 }
 
-bool MotionVectors::prepare_unused_image(const FrameRecordingContext& frame, std::string& error) const
+bool MotionVectors::prepare_unused_image(const FrameRecordingContext& frame, xr_string& error) const
 {
     // The compositor still binds this image. Its contents can be discarded
     // after the image fence when the frame has no reader of motion vectors.

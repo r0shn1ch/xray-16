@@ -1,4 +1,5 @@
 #include "BindlessTextureTable.h"
+#include "xrCommon/xr_string.h"
 #include <limits>
 
 namespace xray::render::vulkan
@@ -12,20 +13,20 @@ T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
 }
 }
 
-bool BindlessTextureTable::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity, std::string& error, uint32_t cube_capacity,
+bool BindlessTextureTable::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity, xr_string& error, uint32_t cube_capacity,
     nvrhi::IDevice* rhi)
 {
     return initialize_layout(device, get, capacity, cube_capacity, false, error, rhi);
 }
 
 bool BindlessTextureTable::initialize_separate(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t image_capacity, uint32_t sampler_capacity,
-    std::string& error, nvrhi::IDevice* rhi)
+    xr_string& error, nvrhi::IDevice* rhi)
 {
     return initialize_layout(device, get, image_capacity, sampler_capacity, true, error, rhi);
 }
 
 bool BindlessTextureTable::initialize_layout(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity, uint32_t secondary_capacity, bool separate,
-    std::string& error, nvrhi::IDevice* rhi)
+    xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     constexpr uint32_t max_packed_capacity = 1u << 16;
@@ -110,17 +111,17 @@ bool BindlessTextureTable::initialize_layout(VkDevice device, PFN_vkGetDevicePro
     return true;
 }
 
-bool BindlessTextureTable::write(uint32_t index, VkImageView view, VkSampler sampler, std::string& error, VkImageLayout layout)
+bool BindlessTextureTable::write(uint32_t index, VkImageView view, VkSampler sampler, xr_string& error, VkImageLayout layout)
 {
     return write_binding(0, index, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, { sampler, view, layout }, error);
 }
 
-bool BindlessTextureTable::write_cube(uint32_t index, VkImageView view, VkSampler sampler, std::string& error, VkImageLayout layout)
+bool BindlessTextureTable::write_cube(uint32_t index, VkImageView view, VkSampler sampler, xr_string& error, VkImageLayout layout)
 {
     return write_binding(1, index, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, { sampler, view, layout }, error);
 }
 
-std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo& image, std::string& error, bool* full)
+std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo& image, xr_string& error, bool* full)
 {
     if (full)
         *full = false;
@@ -176,7 +177,7 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
     return image_index | (sampler_index << 16);
 }
 
-bool BindlessTextureTable::write_binding(uint32_t binding, uint32_t index, VkDescriptorType type, const VkDescriptorImageInfo& image, std::string& error)
+bool BindlessTextureTable::write_binding(uint32_t binding, uint32_t index, VkDescriptorType type, const VkDescriptorImageInfo& image, xr_string& error)
 {
     const auto combined = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     const auto expected = !separate_ ? combined : binding ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;

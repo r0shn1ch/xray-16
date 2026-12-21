@@ -17,7 +17,7 @@
 #include <array>
 #include <functional>
 #include <optional>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -106,12 +106,12 @@ struct FrameSwapchainCreateContext
 };
 
 using FrameSwapchainCreate = bool (*)(VkSwapchainCreateInfoKHR& create_info, const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
-    VkSwapchainKHR& swapchain, bool& frame_interpolation, void* user_data, std::string& error);
+    VkSwapchainKHR& swapchain, bool& frame_interpolation, void* user_data, xr_string& error);
 using FrameSwapchainDestroyed = void (*)(void* user_data);
 using FrameSceneExtentResolver = VkExtent2D (*)(VkExtent2D presentation_extent);
 using FrameVSyncPreference = bool (*)();
 using FrameGenerationUiActive = bool (*)(void* user_data);
-using FrameGenerationUiRegister = bool (*)(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, void* user_data, std::string& error);
+using FrameGenerationUiRegister = bool (*)(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, void* user_data, xr_string& error);
 
 enum class FrameStatus
 {
@@ -202,7 +202,7 @@ struct FrameRecordingContext
         return resolve_nvrhi_command_list && command_buffer ? resolve_nvrhi_command_list(command_buffer) : nullptr;
     }
 
-    std::function<bool(FrameSubmissionGraph::Pass, FrameSubmissionGraph::Queue, VkCommandBuffer&, std::string&)> request_submission_command_buffer;
+    std::function<bool(FrameSubmissionGraph::Pass, FrameSubmissionGraph::Queue, VkCommandBuffer&, xr_string&)> request_submission_command_buffer;
     // Generated producer for current-frame motion vectors and object velocity.
     // Consumers such as Hi-Z and RTGI must wait for this pass before sampling.
     FrameSubmissionGraph::Pass geometry_motion_submission_pass = FrameSubmissionGraph::InvalidPass;
@@ -396,20 +396,20 @@ inline FrameRecordingContext make_frame_recording_context(const FrameRecordingCo
 }
 
 using FrameRecorder = void (*)(const FrameRecordingContext& frame, void* user_data);
-using FrameCheckedRecorder = bool (*)(const FrameRecordingContext& frame, void* user_data, std::string& error);
+using FrameCheckedRecorder = bool (*)(const FrameRecordingContext& frame, void* user_data, xr_string& error);
 using FrameHistoryValid = bool (*)(void* user_data);
 using FrameOutputSlot = uint32_t (*)(void* user_data);
 // Invoked once for a submitted frame after its fence signals, before its
 // per-frame resources are reused. The callback may read coherent GPU output.
-using FrameCompleted = bool (*)(uint32_t frame_index, uint32_t image_index, void* user_data, std::string& error);
+using FrameCompleted = bool (*)(uint32_t frame_index, uint32_t image_index, void* user_data, xr_string& error);
 using PrepareFrameResources = VkResult (*)(void* user_data);
 using FrameSubmitted = void (*)(uint32_t frame_index, uint32_t image_index, void* user_data);
 using FrameReadbackRecorder = void (*)(VkCommandBuffer command, VkImage image, VkExtent2D extent, void* user_data);
 // Records offscreen work before the swapchain render pass. render_pass and
 // framebuffer are null; the callback owns any pass it begins and ends.
 using FramePrepassRecorder = void (*)(const FrameRecordingContext& frame, void* user_data);
-using FrameInterpassRecorder = bool (*)(VkCommandBuffer command, VkImage image, uint32_t image_index, void* user_data, std::string& error);
-using FrameRecordValidation = bool (*)(void* user_data, std::string& error);
+using FrameInterpassRecorder = bool (*)(VkCommandBuffer command, VkImage image, uint32_t image_index, void* user_data, xr_string& error);
+using FrameRecordValidation = bool (*)(void* user_data, xr_string& error);
 
 struct FrameSampledImage
 {
@@ -422,11 +422,11 @@ struct FrameSampledImage
     ImageUse producer_use = ImageUse::Undefined;
 };
 
-using FrameSampledImageSink = std::function<bool(const FrameSampledImage&, std::string&)>;
-using FrameSampledImageProvider = bool (*)(uint32_t image_index, const FrameSampledImageSink& sink, void* user_data, std::string& error);
+using FrameSampledImageSink = std::function<bool(const FrameSampledImage&, xr_string&)>;
+using FrameSampledImageProvider = bool (*)(uint32_t image_index, const FrameSampledImageSink& sink, void* user_data, xr_string& error);
 
 bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_instance_proc, VkDevice device, PFN_vkGetDeviceProcAddr get_device_proc,
-    FrameDispatch& dispatch, std::string& error);
+    FrameDispatch& dispatch, xr_string& error);
 
 class FrameContext
 {
@@ -442,7 +442,7 @@ public:
     // Scene/interpass callbacks retain that size; the compositor and readback use
     // the surface size. Requires postprocessing to write the presentation image.
     bool initialize(VkPhysicalDevice physical_device, VkDevice device, VkSurfaceKHR surface, VkQueue queue, uint32_t queue_family, VkExtent2D requested_extent,
-        const FrameDispatch& dispatch, std::string& error, bool allow_readback = false, bool use_depth = false, bool preserve_prepass_depth = false,
+        const FrameDispatch& dispatch, xr_string& error, bool allow_readback = false, bool use_depth = false, bool preserve_prepass_depth = false,
         bool postprocess = false, float timestamp_period_ns = 0.f, uint32_t timestamp_valid_bits = 0, VkExtent2D scene_extent = {},
         nvrhi::vulkan::DeviceHandle nvrhi_device = {}, bool async_compute_queue = false, VkQueueFlags graphics_queue_flags = VK_QUEUE_GRAPHICS_BIT,
         VkQueueFlags compute_queue_flags = VK_QUEUE_COMPUTE_BIT, const FrameSwapchainCreateContext* swapchain_context = nullptr,
@@ -452,24 +452,24 @@ public:
         FrameSceneExtentResolver scene_extent_resolver = nullptr, FrameVSyncPreference vsync_preference = nullptr);
     // Borrow depth views produced by the offscreen pass. Caller must restore
     // the owned views (empty vector) before destroying the borrowed images.
-    bool attach_scene_depth(const xr_vector<VkImageView>& views, const xr_vector<VkImage>& images, std::string& error);
+    bool attach_scene_depth(const xr_vector<VkImageView>& views, const xr_vector<VkImage>& images, xr_string& error);
     // Change the sample count used by the scene render passes before the
     // caller recreates the swapchain targets. The count survives recreation.
-    bool request_scene_samples(VkSampleCountFlagBits samples, std::string& error);
-    bool request_scene_extent(VkExtent2D extent, std::string& error);
+    bool request_scene_samples(VkSampleCountFlagBits samples, xr_string& error);
+    bool request_scene_extent(VkExtent2D extent, xr_string& error);
     // The G-buffer owner copies depth to these sampled images before the
     // postprocess graph begins. Borrow their handles for graph dependencies.
-    bool attach_postprocess_depth(const xr_vector<VkImage>& images, std::string& error);
+    bool attach_postprocess_depth(const xr_vector<VkImage>& images, xr_string& error);
     // Motion vectors are produced during the geometry prepass and sampled by
     // the final postprocess. Caller owns these images through swapchain release.
-    bool attach_postprocess_motion(const xr_vector<VkImage>& images, std::string& error);
+    bool attach_postprocess_motion(const xr_vector<VkImage>& images, xr_string& error);
     // Register a shared 1x1 history image before recording begins. The caller
     // owns it and releases it after release_swapchain() and GPU idle.
-    bool attach_temporal_exposure(VkImage image, FrameCheckedRecorder recorder, FrameHistoryValid history_valid, void* data, std::string& error);
+    bool attach_temporal_exposure(VkImage image, FrameCheckedRecorder recorder, FrameHistoryValid history_valid, void* data, xr_string& error);
     bool attach_temporal_resolve(const std::array<VkImage, 2>& history_images, const xr_vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
-        FrameHistoryValid active, FrameOutputSlot output_slot, void* data, std::string& error, VkExtent2D history_extent = {});
+        FrameHistoryValid active, FrameOutputSlot output_slot, void* data, xr_string& error, VkExtent2D history_extent = {});
     bool attach_fsr3_upscale(const xr_vector<VkImage>& output_images, const xr_vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
-        FrameHistoryValid active, void* data, std::string& error);
+        FrameHistoryValid active, void* data, xr_string& error);
 
     struct FsrMask
     {
@@ -478,8 +478,8 @@ public:
         FrameHistoryValid needed{};
     };
 
-    bool attach_fsr_masks(FsrMask reactive, FsrMask composition, std::string& error);
-    bool enable_interpass(std::string& error);
+    bool attach_fsr_masks(FsrMask reactive, FsrMask composition, xr_string& error);
+    bool enable_interpass(xr_string& error);
 
     // Swapchain release/recreation discards pending notifications; callers
     // must invalidate any pending work along with swapchain-sized resources.
@@ -508,12 +508,12 @@ public:
 
     void clear_depth(VkCommandBuffer command) const;
     void record_distortion_mask(VkCommandBuffer command, uint32_t image_index, FrameRecorder recorder, void* data, VkFramebuffer target = VK_NULL_HANDLE) const;
-    bool recreate(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkExtent2D requested_extent, std::string& error);
+    bool recreate(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkExtent2D requested_extent, xr_string& error);
     bool release_swapchain();
     bool wait_idle();
-    bool wait_for_submitted_frames(std::string& error);
+    bool wait_for_submitted_frames(xr_string& error);
     bool prefer_inline_spatial_compute() const;
-    bool render_frame(const VkClearColorValue& clear, FrameStatus& status, std::string& error, FrameRecorder recorder = nullptr, void* user_data = nullptr,
+    bool render_frame(const VkClearColorValue& clear, FrameStatus& status, xr_string& error, FrameRecorder recorder = nullptr, void* user_data = nullptr,
         FrameReadbackRecorder readback = nullptr, void* readback_data = nullptr, FramePrepassRecorder prepass = nullptr, void* prepass_data = nullptr,
         bool clear_target = false, FrameRecorder compositor = nullptr, void* compositor_data = nullptr, FrameInterpassRecorder interpass = nullptr,
         void* interpass_data = nullptr, FrameRecorder overlay = nullptr, void* overlay_data = nullptr, FrameInterpassRecorder final_capture = nullptr,
@@ -761,7 +761,7 @@ public:
         m_frame_bloom = bloom;
     }
 
-    bool create_spatial_fxaa_targets(std::string& error);
+    bool create_spatial_fxaa_targets(xr_string& error);
     void destroy_spatial_fxaa_targets();
 
     VkImageView spatial_fxaa_view(size_t index) const
@@ -866,14 +866,14 @@ public:
     }
 
 private:
-    bool create_swapchain(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkExtent2D requested_extent, std::string& error);
-    bool create_render_targets(std::string& error);
+    bool create_swapchain(VkPhysicalDevice physical_device, VkSurfaceKHR surface, VkExtent2D requested_extent, xr_string& error);
+    bool create_render_targets(xr_string& error);
     std::array<VkSubpassDependency, 2> scene_pass_dependencies(bool has_depth_attachment) const;
-    bool create_scene_colors(std::string& error);
-    bool create_multisampled_scene_colors(std::string& error);
-    bool create_postprocess_targets(std::string& error, VkFormat composite_format = VK_FORMAT_UNDEFINED);
-    bool create_commands(std::string& error);
-    bool create_sync(std::string& error);
+    bool create_scene_colors(xr_string& error);
+    bool create_multisampled_scene_colors(xr_string& error);
+    bool create_postprocess_targets(xr_string& error, VkFormat composite_format = VK_FORMAT_UNDEFINED);
+    bool create_commands(xr_string& error);
+    bool create_sync(xr_string& error);
     VkResult wait_for_frame_slot(uint32_t slot) const;
     void destroy_swapchain_resources();
 

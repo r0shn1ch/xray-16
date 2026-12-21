@@ -1,4 +1,5 @@
 #include "GpuParticleUniforms.h"
+#include "xrCommon/xr_string.h"
 #include <algorithm>
 #include <limits>
 
@@ -6,7 +7,7 @@ namespace xray::render::vulkan
 {
 bool GpuParticleUniforms::initialize(VkDevice device, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-    uint32_t entries, std::string& error)
+    uint32_t entries, xr_string& error)
 {
     destroy();
     const VkDeviceSize alignment = std::max<VkDeviceSize>(limits.minUniformBufferOffsetAlignment, 1);
@@ -23,7 +24,7 @@ bool GpuParticleUniforms::initialize(VkDevice device, const VkPhysicalDeviceLimi
     { destroy(); return false; }
     error.clear(); return true;
 }
-bool GpuParticleUniforms::append(const void* data, size_t size, VkDescriptorBufferInfo& result, std::string& error)
+bool GpuParticleUniforms::append(const void* data, size_t size, VkDescriptorBufferInfo& result, xr_string& error)
 {
     if (!buffer_.handle() || !data || !size || size > 256 || size > max_range_ ||
         next_ > buffer_.size() || stride_ > buffer_.size() - next_)

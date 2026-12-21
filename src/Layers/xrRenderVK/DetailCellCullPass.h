@@ -1,5 +1,6 @@
 #pragma once
 #include "DetailGeneratePass.h"
+#include "xrCommon/xr_string.h"
 #include "DetailCellCullShaders.h"
 
 namespace xray::render::vulkan
@@ -9,7 +10,7 @@ class DetailCellCullPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
-        std::string& error, nvrhi::IDevice* rhi = nullptr)
+        xr_string& error, nvrhi::IDevice* rhi = nullptr)
     {
         update_ = reinterpret_cast<PFN_vkCmdUpdateBuffer>(get(device, "vkCmdUpdateBuffer"));
         fill_ = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
@@ -34,7 +35,7 @@ public:
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& cells, const BufferResource& visible, const BufferResource& arguments,
-        const float (&mvp)[16], const float* camera_distance, float margin, const DetailGeneratePass::Parameters& generation, std::string& error) const
+        const float (&mvp)[16], const float* camera_distance, float margin, const DetailGeneratePass::Parameters& generation, xr_string& error) const
     {
         const uint64_t per_cell = uint64_t(generation.grid_size) * generation.grid_size;
         const uint64_t candidates = uint64_t(generation.slot_count) * per_cell;

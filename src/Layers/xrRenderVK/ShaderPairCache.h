@@ -1,7 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -9,7 +9,7 @@ namespace xray::render::vulkan
 // or destroying the registry. Exact names and variant guard hash collisions.
 template <class Value> class ShaderPairCache
 {
-    struct Entry { std::string vertex, fragment; uint64_t variant{}; const Value* value{}; };
+    struct Entry { xr_string vertex, fragment; uint64_t variant{}; const Value* value{}; };
     std::array<Entry,128> entries_{};
     mutable size_t last_hit_{};
     static size_t slot(const char* vertex, const char* fragment, uint64_t variant)

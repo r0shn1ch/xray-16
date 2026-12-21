@@ -1,4 +1,5 @@
 #include "LevelRayScene.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "RayBuildSubmission.h"
 #include "xrCommon/xr_vector.h"
@@ -33,7 +34,7 @@ void copy_transform(RayHitBatchInfo& batch, const VkTransformMatrixKHR& transfor
 
 bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload,
     xr_vector<PendingBufferUpload>& pending, const xr_vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& vk,
-    const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error, bool allow_transform_updates)
+    const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, xr_string& error, bool allow_transform_updates)
 {
     destroy();
     size_t batch_count = 0;
@@ -310,7 +311,7 @@ void LevelRayScene::destroy()
     transform_updates_ = false;
 }
 
-bool LevelRayScene::record_transform_update(VkCommandBuffer command, const xr_vector<VkTransformMatrixKHR>& transforms, std::string& error)
+bool LevelRayScene::record_transform_update(VkCommandBuffer command, const xr_vector<VkTransformMatrixKHR>& transforms, xr_string& error)
 {
     if (!transform_updates_ || !command || transforms.size() != batch_data_.size() || !ray_tlas_ || !instance_address_ || !update_barrier_)
     {
@@ -355,7 +356,7 @@ bool LevelRayScene::record_transform_update(VkCommandBuffer command, const xr_ve
     return true;
 }
 
-bool LevelRayScene::write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms, std::string& error) const
+bool LevelRayScene::write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms, xr_string& error) const
 {
     if (slot >= FrameSlots || transforms.size() != hit_geometry_count_ || transforms.empty())
     {
@@ -394,7 +395,7 @@ void FrameRayScenes::complete(uint32_t index)
 bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkCommandBuffer command, VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, xr_vector<PendingBufferUpload>& pending,
     const xr_vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& dispatch,
-    const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error, bool force_update)
+    const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, xr_string& error, bool force_update)
 {
     if (slot >= slots_.size() || !command || batches.empty())
     {

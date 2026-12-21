@@ -1,4 +1,5 @@
 #include "DdsTexture.h"
+#include "xrCommon/xr_to_string.h"
 #include "BcDecoder.h"
 
 #include <gli/convert.hpp>
@@ -8,7 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <new>
-#include <sstream>
+#include "xrCommon/xr_sstream.h"
 #include <utility>
 
 namespace xray::render::vulkan
@@ -256,7 +257,7 @@ bool contiguous(uint32_t mask)
 }
 
 bool decode_legacy_pixels(const uint8_t* bytes, size_t size, uint32_t width, uint32_t height, uint32_t depth, uint32_t mip_count, uint32_t faces, bool volume,
-    DdsTexture& result, std::string& error, uint32_t maximum_dimension, uint32_t mip_skip)
+    DdsTexture& result, xr_string& error, uint32_t maximum_dimension, uint32_t mip_skip)
 {
     const uint32_t flags = read32(bytes, 80);
     const uint32_t bits = read32(bytes, 88);
@@ -267,7 +268,7 @@ bool decode_legacy_pixels(const uint8_t* bytes, size_t size, uint32_t width, uin
     uint32_t blue = read32(bytes, 100), alpha = read32(bytes, 104);
     if (bits != 8 && bits != 16 && bits != 24 && bits != 32)
     {
-        error = "unsupported DDS pixel bit count: " + std::to_string(bits);
+        error = "unsupported DDS pixel bit count: " + xr_to_string(bits);
         return false;
     }
     const uint32_t valid_bits = bits == 32 ? ~0u : (1u << bits) - 1u;
@@ -287,7 +288,7 @@ bool decode_legacy_pixels(const uint8_t* bytes, size_t size, uint32_t width, uin
         !contiguous(blue) ||
         !contiguous(alpha))
     {
-        std::ostringstream detail;
+        xr_ostringstream detail;
         detail << "unsupported DDS pixel masks flags=" << flags << " bits=" << bits << " masks=" << red << "/" << green << "/" << blue << "/" << alpha;
         error = detail.str();
         return false;
@@ -389,7 +390,7 @@ bool decode_legacy_pixels(const uint8_t* bytes, size_t size, uint32_t width, uin
 }
 } // namespace
 
-bool decode_dds(const void* data, size_t size, bool bc_supported, DdsTexture& result, std::string& error, uint32_t maximum_dimension, uint32_t mip_skip)
+bool decode_dds(const void* data, size_t size, bool bc_supported, DdsTexture& result, xr_string& error, uint32_t maximum_dimension, uint32_t mip_skip)
 try
 {
     result = {};
@@ -632,13 +633,13 @@ try
                 const auto extent = loaded.extent(level);
                 if (!bytes || bytes != expected_mip || static_cast<size_t>(extent.x) != w || static_cast<size_t>(extent.y) != h || static_cast<size_t>(extent.z) != d)
                 {
-                    error = "DDS array-layer/mip layout is inconsistent: layer=" + std::to_string(layer * faces + face) + " level=" + std::to_string(level);
+                    error = "DDS array-layer/mip layout is inconsistent: layer=" + xr_to_string(layer * faces + face) + " level=" + xr_to_string(level);
                     return false;
                 }
                 const auto* src = static_cast<const std::uint8_t*>(loaded.data(layer, face, level));
                 if (!src)
                 {
-                    error = "DDS array-layer/mip data is missing: layer=" + std::to_string(layer * faces + face) + " level=" + std::to_string(level);
+                    error = "DDS array-layer/mip data is missing: layer=" + xr_to_string(layer * faces + face) + " level=" + xr_to_string(level);
                     return false;
                 }
                 if (expand)

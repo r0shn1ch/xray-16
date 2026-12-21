@@ -9,7 +9,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 #include "VulkanKernelQueue.h"
 
@@ -311,10 +311,10 @@ int run_test(int argc, char** argv)
     check(vkQueueWaitIdle(vk.queue));
     check(vkResetCommandBuffer(vk.command, 0));
     HiZPyramid pyramid;
-    std::string error;
+    xr_string error;
     if (!pyramid.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, { source_extent.width, source_extent.height }, { vk.source_view }, { vk.source },
             { vk.motion_view }, { vk.motion }, vk.memory, image_dispatch, VK_NULL_HANDLE, error, &image_pool))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     if (pyramid.levels() != mip_extents.size() ||
         pyramid.extent().width != mip_extents.front().width ||
         pyramid.extent().height != mip_extents.front().height ||
@@ -442,7 +442,7 @@ int run_test(int argc, char** argv)
     if (!pyramid.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, { source_extent.width, source_extent.height }, { vk.source_view }, { vk.source },
             { vk.motion_view }, { vk.motion }, vk.memory, image_dispatch, VK_NULL_HANDLE, error, &image_pool) ||
         pyramid.image(0) != reused_image)
-        throw std::runtime_error("Hi-Z image was not reused after GPU-idle rebuild: " + error);
+        throw std::runtime_error(("Hi-Z image was not reused after GPU-idle rebuild: " + error).c_str());
     pyramid.destroy();
     image_pool.reset();
     return 0;

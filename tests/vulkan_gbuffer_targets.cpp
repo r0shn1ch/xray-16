@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/GBufferTargets.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/GBufferInput.h"
 #include "xrCommon/xr_vector.h"
 
@@ -314,11 +315,11 @@ int main()
         assert(eligible());
     }
     GBufferTargets targets;
-    std::string error;
+    xr_string error;
     depth_sampling_supported = false;
     assert(!targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), reinterpret_cast<VkDevice>(uintptr_t(2)), { 640, 480 }, 2,
         VK_FORMAT_D24_UNORM_S8_UINT, memory, dispatch, create_sampler, destroy_sampler, error));
-    assert(error.find("depth format") != std::string::npos && !images && !passes);
+    assert(error.find("depth format") != xr_string::npos && !images && !passes);
     depth_sampling_supported = true;
     {
         auto probe_dispatch = dispatch;

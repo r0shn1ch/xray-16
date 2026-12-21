@@ -1,4 +1,5 @@
 #include "LightGrid.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "LightGridShaders.h"
 #include "DeferredShaders.h"
@@ -31,7 +32,7 @@ static_assert(offsetof(LightData, points) == 112 && sizeof(PointRecord) == 48);
 
 bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRenderPass pass, VkDescriptorSetLayout gbuffer,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers, const ScenePassDispatch& graphics,
-    const ShaderModuleDispatch& shaders, PFN_vkCmdPipelineBarrier barrier, std::string& error, VkRenderPass color_lighting_pass, bool profile)
+    const ShaderModuleDispatch& shaders, PFN_vkCmdPipelineBarrier barrier, xr_string& error, VkRenderPass color_lighting_pass, bool profile)
 {
     destroy();
     device_ = device;
@@ -75,7 +76,7 @@ bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRende
     if (!cull_.initialize(vk_.scene_device, device_, get, vk_.pipeline_cache, sets_, 0, light_grid_shaders::Cull, sizeof(light_grid_shaders::Cull), error,
             gbuffer))
     {
-        const std::string reason = "light grid compute pipeline: " + error;
+        const xr_string reason = "light grid compute pipeline: " + error;
         error = reason;
         destroy();
         return false;
@@ -147,7 +148,7 @@ bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRende
     return true;
 }
 
-bool LightGrid::read_counters(uint32_t slot, uint32_t index, Counters& counters, std::string& error)
+bool LightGrid::read_counters(uint32_t slot, uint32_t index, Counters& counters, xr_string& error)
 {
     if (index >= images_.size() || images_[index].profile_slot != slot || slot == UINT32_MAX)
         return false;
@@ -156,7 +157,7 @@ bool LightGrid::read_counters(uint32_t slot, uint32_t index, Counters& counters,
     return image.counters.read(0, &counters, sizeof(counters), error);
 }
 
-bool LightGrid::prepare(const FrameRecordingContext& frame, const xr_vector<LocalLightUniform>& lights, const xr_vector<VkRect2D>& scissors, std::string& error,
+bool LightGrid::prepare(const FrameRecordingContext& frame, const xr_vector<LocalLightUniform>& lights, const xr_vector<VkRect2D>& scissors, xr_string& error,
     bool sample, LightGridDepth depth, uint32_t max_storage_range)
 {
     if (frame.image_index >= images_.size() || lights.size() != scissors.size())
@@ -273,7 +274,7 @@ bool LightGrid::prepare(const FrameRecordingContext& frame, const xr_vector<Loca
     }
     if (sample && (frame.lighting_without_depth ? color_profile_ : profile_))
     {
-        std::string diagnostic_error;
+        xr_string diagnostic_error;
         const Counters zero{};
         if ((image.counters.handle() ||
                 image.counters.initialize(device_, sizeof(zero), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,

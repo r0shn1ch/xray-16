@@ -1,4 +1,5 @@
 #include "GameShaderResources.h"
+#include "xrCommon/xr_to_string.h"
 #include "RuntimeSlangCompiler.h"
 #include "RuntimeGameShaderVariants.h"
 #include "xrCommon/xr_vector.h"
@@ -7,7 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
-#include <sstream>
+#include "xrCommon/xr_sstream.h"
 #include <utility>
 
 namespace xray::render::vulkan
@@ -28,9 +29,9 @@ pcstr shader_stage_name(GameShaderStage stage)
     return "";
 }
 
-const generated::RuntimeGameShaderVariant* runtime_shader_variant(const std::string& name, GameShaderStage stage, pcstr entry)
+const generated::RuntimeGameShaderVariant* runtime_shader_variant(const xr_string& name, GameShaderStage stage, pcstr entry)
 {
-    std::string portable_name = name;
+    xr_string portable_name = name;
     std::replace(portable_name.begin(), portable_name.end(), '\\', '/');
     for (const auto& variant : generated::RuntimeGameShaderVariants)
         if (portable_name == variant.name && std::strcmp(shader_stage_name(stage), variant.stage) == 0 && entry && std::strcmp(entry, variant.entry) == 0)
@@ -38,26 +39,26 @@ const generated::RuntimeGameShaderVariant* runtime_shader_variant(const std::str
     return nullptr;
 }
 
-xr_vector<std::string> runtime_shader_defines(const generated::RuntimeGameShaderVariant* variant)
+xr_vector<xr_string> runtime_shader_defines(const generated::RuntimeGameShaderVariant* variant)
 {
-    xr_vector<std::string> defines;
+    xr_vector<xr_string> defines;
     if (!variant || !variant->defines || !variant->defines[0])
         return defines;
 
-    const std::string packed(variant->defines);
+    const xr_string packed(variant->defines);
     size_t begin = 0;
     while (begin < packed.size())
     {
         const size_t end = packed.find('|', begin);
-        defines.emplace_back(packed.substr(begin, end == std::string::npos ? end : end - begin));
-        if (end == std::string::npos)
+        defines.emplace_back(packed.substr(begin, end == xr_string::npos ? end : end - begin));
+        if (end == xr_string::npos)
             break;
         begin = end + 1;
     }
     return defines;
 }
 
-bool shader_define_name(const std::string& define, std::string& name)
+bool shader_define_name(const xr_string& define, xr_string& name)
 {
     const size_t separator = define.find('=');
     name = define.substr(0, separator);
@@ -70,19 +71,19 @@ bool shader_define_name(const std::string& define, std::string& name)
         });
 }
 
-bool valid_shader_define(const std::string& define, std::string& name)
+bool valid_shader_define(const xr_string& define, xr_string& name)
 {
-    if (define.find_first_of("\r\n") != std::string::npos || define.find('\0') != std::string::npos)
+    if (define.find_first_of("\r\n") != xr_string::npos || define.find('\0') != xr_string::npos)
         return false;
     return shader_define_name(define, name);
 }
 
-bool merge_shader_defines(xr_vector<std::string>& defines, const xr_vector<std::string>& additional, std::string& error)
+bool merge_shader_defines(xr_vector<xr_string>& defines, const xr_vector<xr_string>& additional, xr_string& error)
 {
-    xr_unordered_set<std::string> base_names;
-    for (const std::string& define : defines)
+    xr_unordered_set<xr_string> base_names;
+    for (const xr_string& define : defines)
     {
-        std::string name;
+        xr_string name;
         if (!valid_shader_define(define, name))
         {
             error = "runtime shader variant contains an invalid base preprocessor define";
@@ -95,16 +96,16 @@ bool merge_shader_defines(xr_vector<std::string>& defines, const xr_vector<std::
         }
     }
 
-    for (const std::string& define : additional)
+    for (const xr_string& define : additional)
     {
-        std::string name;
+        xr_string name;
         if (!valid_shader_define(define, name))
         {
             error = "runtime shader variant contains an invalid preprocessor define";
             return false;
         }
         const auto existing = std::find_if(defines.begin(), defines.end(),
-            [&name](const std::string& item)
+            [&name](const xr_string& item)
             {
                 return item.substr(0, item.find('=')) == name;
             });
@@ -119,16 +120,16 @@ bool merge_shader_defines(xr_vector<std::string>& defines, const xr_vector<std::
 
 struct RuntimeShaderMetadata
 {
-    std::string source;
-    std::string stage;
-    std::string entry;
-    xr_vector<std::string> defines;
+    xr_string source;
+    xr_string stage;
+    xr_string entry;
+    xr_vector<xr_string> defines;
     uint64_t source_fingerprint{};
     uint64_t spirv_fingerprint{};
-    xr_vector<std::pair<std::string, uint64_t>> dependencies;
+    xr_vector<std::pair<xr_string, uint64_t>> dependencies;
 };
 
-bool parse_shader_fingerprint(const std::string& text, uint64_t& fingerprint)
+bool parse_shader_fingerprint(const xr_string& text, uint64_t& fingerprint)
 {
     if (text.size() != 16)
         return false;
@@ -149,25 +150,25 @@ bool parse_shader_fingerprint(const std::string& text, uint64_t& fingerprint)
     return true;
 }
 
-bool safe_shader_metadata_path(const std::string& path)
+bool safe_shader_metadata_path(const xr_string& path)
 {
-    if (path.compare(0, 3, "vk/") != 0 || path.size() <= 3 || path.find('\\') != std::string::npos || path.find(':') != std::string::npos)
+    if (path.compare(0, 3, "vk/") != 0 || path.size() <= 3 || path.find('\\') != xr_string::npos || path.find(':') != xr_string::npos)
         return false;
     size_t begin = 0;
     while (begin <= path.size())
     {
         const size_t end = path.find('/', begin);
-        const std::string component = path.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+        const xr_string component = path.substr(begin, end == xr_string::npos ? xr_string::npos : end - begin);
         if (component.empty() || component == "." || component == "..")
             return false;
-        if (end == std::string::npos)
+        if (end == xr_string::npos)
             break;
         begin = end + 1;
     }
     return true;
 }
 
-bool parse_runtime_shader_metadata(const xr_vector<uint8_t>& bytes, RuntimeShaderMetadata& metadata, std::string& error)
+bool parse_runtime_shader_metadata(const xr_vector<uint8_t>& bytes, RuntimeShaderMetadata& metadata, xr_string& error)
 {
     constexpr char magic[] = "XRAY_VULKAN_SHADER_METADATA_V1";
     if (bytes.empty() || bytes.size() > 1024 * 1024 || std::find(bytes.begin(), bytes.end(), uint8_t{ 0 }) != bytes.end())
@@ -176,8 +177,8 @@ bool parse_runtime_shader_metadata(const xr_vector<uint8_t>& bytes, RuntimeShade
         return false;
     }
 
-    std::istringstream stream{ std::string(bytes.begin(), bytes.end()) };
-    std::string line;
+    xr_istringstream stream{ xr_string(bytes.begin(), bytes.end()) };
+    xr_string line;
     if (!std::getline(stream, line))
     {
         error = "shader metadata has no version header";
@@ -193,7 +194,7 @@ bool parse_runtime_shader_metadata(const xr_vector<uint8_t>& bytes, RuntimeShade
 
     bool have_source = false, have_stage = false, have_entry = false;
     bool have_defines = false, have_source_fingerprint = false, have_spirv_fingerprint = false;
-    xr_unordered_set<std::string> dependency_paths;
+    xr_unordered_set<xr_string> dependency_paths;
     while (std::getline(stream, line))
     {
         if (!line.empty() && line.back() == '\r')
@@ -201,13 +202,13 @@ bool parse_runtime_shader_metadata(const xr_vector<uint8_t>& bytes, RuntimeShade
         if (line.empty())
             continue;
         const size_t separator = line.find('=');
-        if (separator == std::string::npos)
+        if (separator == xr_string::npos)
         {
             error = "shader metadata contains a malformed field";
             return false;
         }
-        const std::string key = line.substr(0, separator);
-        const std::string value = line.substr(separator + 1);
+        const xr_string key = line.substr(0, separator);
+        const xr_string value = line.substr(separator + 1);
         if (key == "source" && !have_source && safe_shader_metadata_path(value))
         {
             metadata.source = value;
@@ -232,14 +233,14 @@ bool parse_runtime_shader_metadata(const xr_vector<uint8_t>& bytes, RuntimeShade
                 while (begin <= value.size())
                 {
                     const size_t end = value.find('|', begin);
-                    const std::string define = value.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+                    const xr_string define = value.substr(begin, end == xr_string::npos ? xr_string::npos : end - begin);
                     if (define.empty())
                     {
                         error = "shader metadata contains an empty define";
                         return false;
                     }
                     metadata.defines.push_back(define);
-                    if (end == std::string::npos)
+                    if (end == xr_string::npos)
                         break;
                     begin = end + 1;
                 }
@@ -252,12 +253,12 @@ bool parse_runtime_shader_metadata(const xr_vector<uint8_t>& bytes, RuntimeShade
         else if (key == "dependency")
         {
             const size_t hash_separator = line.rfind('=');
-            const std::string path =
-                hash_separator == std::string::npos || hash_separator <= separator ? std::string() : line.substr(separator + 1, hash_separator - separator - 1);
+            const xr_string path =
+                hash_separator == xr_string::npos || hash_separator <= separator ? xr_string() : line.substr(separator + 1, hash_separator - separator - 1);
             uint64_t fingerprint = 0;
             if (!safe_shader_metadata_path(path) ||
-                path.find('=') != std::string::npos ||
-                !parse_shader_fingerprint(hash_separator == std::string::npos ? std::string() : line.substr(hash_separator + 1), fingerprint) ||
+                path.find('=') != xr_string::npos ||
+                !parse_shader_fingerprint(hash_separator == xr_string::npos ? xr_string() : line.substr(hash_separator + 1), fingerprint) ||
                 !dependency_paths.insert(path).second)
             {
                 error = "shader metadata contains an invalid or duplicate dependency";
@@ -282,7 +283,7 @@ bool parse_runtime_shader_metadata(const xr_vector<uint8_t>& bytes, RuntimeShade
 }
 
 bool runtime_shader_metadata_source_matches(const RuntimeShaderMetadata& metadata, const uint8_t* source_override, size_t source_override_size,
-    const GameShaderResources::Source& source, std::string& error)
+    const GameShaderResources::Source& source, xr_string& error)
 {
     xr_vector<uint8_t> source_bytes;
     if (source_override && source_override_size)
@@ -317,7 +318,7 @@ bool runtime_shader_metadata_source_matches(const RuntimeShaderMetadata& metadat
 }
 
 bool runtime_shader_metadata_matches(const RuntimeShaderMetadata& metadata, const uint8_t* source_override, size_t source_override_size,
-    const xr_vector<uint8_t>& spirv, const GameShaderResources::Source& source, std::string& error)
+    const xr_vector<uint8_t>& spirv, const GameShaderResources::Source& source, xr_string& error)
 {
     if (!runtime_shader_metadata_source_matches(metadata, source_override, source_override_size, source, error))
         return false;
@@ -330,9 +331,9 @@ bool runtime_shader_metadata_matches(const RuntimeShaderMetadata& metadata, cons
     return true;
 }
 
-bool load_runtime_shader_variant_metadata(const generated::RuntimeGameShaderVariant& variant, const xr_vector<std::string>& expected_defines, pcstr entry,
-    const uint8_t* source_override, size_t source_override_size, const GameShaderResources::Source& source, const std::string& spirv_name,
-    RuntimeShaderMetadata& metadata, std::string& error)
+bool load_runtime_shader_variant_metadata(const generated::RuntimeGameShaderVariant& variant, const xr_vector<xr_string>& expected_defines, pcstr entry,
+    const uint8_t* source_override, size_t source_override_size, const GameShaderResources::Source& source, const xr_string& spirv_name,
+    RuntimeShaderMetadata& metadata, xr_string& error)
 {
     xr_vector<uint8_t> metadata_bytes;
     // The compiler and APK asset checker store metadata beside the SPIR-V as
@@ -356,9 +357,9 @@ bool load_runtime_shader_variant_metadata(const generated::RuntimeGameShaderVari
     return runtime_shader_metadata_source_matches(metadata, source_override, source_override_size, source, error);
 }
 
-bool runtime_shader_metadata_matches(const generated::RuntimeGameShaderVariant& variant, const xr_vector<std::string>& expected_defines, pcstr entry,
+bool runtime_shader_metadata_matches(const generated::RuntimeGameShaderVariant& variant, const xr_vector<xr_string>& expected_defines, pcstr entry,
     const uint8_t* source_override, size_t source_override_size, const xr_vector<uint8_t>& spirv, const GameShaderResources::Source& source,
-    const std::string& spirv_name, std::string& error)
+    const xr_string& spirv_name, xr_string& error)
 {
     RuntimeShaderMetadata metadata;
     if (!load_runtime_shader_variant_metadata(variant, expected_defines, entry, source_override, source_override_size, source, spirv_name, metadata, error))
@@ -372,27 +373,27 @@ bool runtime_shader_metadata_matches(const generated::RuntimeGameShaderVariant& 
     return true;
 }
 
-std::string game_shader_cache_key(const std::string& key, pcstr entry, uint32_t flags, bool force_runtime_compile, const xr_vector<std::string>& defines,
+xr_string game_shader_cache_key(const xr_string& key, pcstr entry, uint32_t flags, bool force_runtime_compile, const xr_vector<xr_string>& defines,
     const uint8_t* source_override, size_t source_override_size)
 {
-    std::string result = key + "#" + entry + "#" + std::to_string(flags) + (force_runtime_compile ? "#runtime" : "");
-    for (const std::string& define : defines)
-        result += "#d" + std::to_string(define.size()) + ":" + define;
+    xr_string result = key + "#" + entry + "#" + xr_to_string(flags) + (force_runtime_compile ? "#runtime" : "");
+    for (const xr_string& define : defines)
+        result += "#d" + xr_to_string(define.size()) + ":" + define;
     if (source_override && source_override_size)
-        result += "#s" + std::to_string(source_override_size) + ":" + std::to_string(shader_bytes_fingerprint(source_override, source_override_size));
+        result += "#s" + xr_to_string(source_override_size) + ":" + xr_to_string(shader_bytes_fingerprint(source_override, source_override_size));
     return result;
 }
 } // namespace
 
-bool GameShaderResources::merge_defines(const xr_vector<std::string>& base, const xr_vector<std::string>& overrides, xr_vector<std::string>& result,
-    std::string& error)
+bool GameShaderResources::merge_defines(const xr_vector<xr_string>& base, const xr_vector<xr_string>& overrides, xr_vector<xr_string>& result,
+    xr_string& error)
 {
     result = base;
     return merge_shader_defines(result, overrides, error);
 }
 
-bool GameShaderResources::pipeline_defines(const std::string& name, GameShaderStage stage, pcstr entry, const xr_vector<std::string>& overrides,
-    xr_vector<std::string>& result, std::string& error) const
+bool GameShaderResources::pipeline_defines(const xr_string& name, GameShaderStage stage, pcstr entry, const xr_vector<xr_string>& overrides,
+    xr_vector<xr_string>& result, xr_string& error) const
 {
     if (has_manifest_variant(name, stage, entry))
     {
@@ -458,7 +459,7 @@ bool GameShaderResources::stage_from_target(pcstr target, GameShaderStage& stage
 GameShaderResources::GameShaderResources() = default;
 GameShaderResources::~GameShaderResources() = default;
 
-bool GameShaderResources::canonical_name(const std::string& name, GameShaderStage stage, std::string& result, std::string& error)
+bool GameShaderResources::canonical_name(const xr_string& name, GameShaderStage stage, xr_string& result, xr_string& error)
 {
     result.clear();
     pcstr extension = nullptr;
@@ -476,14 +477,14 @@ bool GameShaderResources::canonical_name(const std::string& name, GameShaderStag
         error = "unsupported legacy shader stage: " + name;
         return false;
     }
-    std::string normalized = name;
+    xr_string normalized = name;
     std::replace(normalized.begin(), normalized.end(), '/', '\\');
     if (normalized.empty() ||
         normalized.front() == '\\' ||
-        normalized.find(':') != std::string::npos ||
-        normalized.find('\0') != std::string::npos ||
-        normalized.find("..") != std::string::npos ||
-        normalized.find("\\\\") != std::string::npos ||
+        normalized.find(':') != xr_string::npos ||
+        normalized.find('\0') != xr_string::npos ||
+        normalized.find("..") != xr_string::npos ||
+        normalized.find("\\\\") != xr_string::npos ||
         normalized.back() == '\\')
     {
         error = "invalid legacy shader name: " + name;
@@ -491,7 +492,7 @@ bool GameShaderResources::canonical_name(const std::string& name, GameShaderStag
     }
     const auto ends = [&](pcstr suffix)
     {
-        const std::string s(suffix);
+        const xr_string s(suffix);
         return normalized.size() >= s.size() && normalized.compare(normalized.size() - s.size(), s.size(), s) == 0;
     };
     if (ends(".spv"))
@@ -509,10 +510,10 @@ bool GameShaderResources::canonical_name(const std::string& name, GameShaderStag
     return true;
 }
 
-bool GameShaderResources::has_manifest_variant(const std::string& name, GameShaderStage stage, pcstr entry)
+bool GameShaderResources::has_manifest_variant(const xr_string& name, GameShaderStage stage, pcstr entry)
 {
-    std::string canonical;
-    std::string error;
+    xr_string canonical;
+    xr_string error;
     return entry && *entry && canonical_name(name, stage, canonical, error) && runtime_shader_variant(canonical, stage, entry) != nullptr;
 }
 
@@ -530,11 +531,11 @@ void GameShaderResources::configure(VkDevice device, const ShaderModuleDispatch&
     tessellation_supported_ = tessellation_supported;
 }
 
-bool GameShaderResources::shader(const std::string& name, GameShaderStage stage, pcstr entry, uint32_t flags, GameShaderResource*& result, std::string& error,
-    const uint8_t* source_override, size_t source_override_size, bool force_runtime_compile, const xr_vector<std::string>& defines)
+bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, pcstr entry, uint32_t flags, GameShaderResource*& result, xr_string& error,
+    const uint8_t* source_override, size_t source_override_size, bool force_runtime_compile, const xr_vector<xr_string>& defines)
 {
     result = nullptr;
-    std::string key;
+    xr_string key;
     if (!canonical_name(name, stage, key, error))
         return false;
     if (!device_ || !source_ || !entry || !*entry)
@@ -547,7 +548,7 @@ bool GameShaderResources::shader(const std::string& name, GameShaderStage stage,
     RuntimeShaderMetadata mod_metadata;
     bool mod_metadata_present = false;
     bool mod_metadata_valid = false;
-    std::string mod_metadata_error;
+    xr_string mod_metadata_error;
     if (!variant)
     {
         xr_vector<uint8_t> metadata_bytes;
@@ -562,23 +563,23 @@ bool GameShaderResources::shader(const std::string& name, GameShaderStage stage,
                 mod_metadata_valid = runtime_shader_metadata_source_matches(mod_metadata, source_override, source_override_size, source_, mod_metadata_error);
         }
     }
-    const std::string compile_path = variant ? variant->source : mod_metadata_valid ? mod_metadata.source : key;
-    xr_vector<std::string> compile_defines = variant ? runtime_shader_defines(variant) : mod_metadata_valid ? mod_metadata.defines : xr_vector<std::string>{};
+    const xr_string compile_path = variant ? variant->source : mod_metadata_valid ? mod_metadata.source : key;
+    xr_vector<xr_string> compile_defines = variant ? runtime_shader_defines(variant) : mod_metadata_valid ? mod_metadata.defines : xr_vector<xr_string>{};
     if (!merge_shader_defines(compile_defines, defines, error))
         return false;
 
-    std::string precompiled_error;
+    xr_string precompiled_error;
     bool variant_source_valid = false;
     if (variant)
     {
         RuntimeShaderMetadata variant_metadata;
-        std::string variant_metadata_error;
+        xr_string variant_metadata_error;
         variant_source_valid = load_runtime_shader_variant_metadata(*variant, compile_defines, entry, source_override, source_override_size, source_, key,
             variant_metadata, variant_metadata_error);
         if (!variant_source_valid)
             precompiled_error = variant_metadata_error;
     }
-    const std::string cache_key = game_shader_cache_key(key, entry, flags, force_runtime_compile, compile_defines, source_override, source_override_size);
+    const xr_string cache_key = game_shader_cache_key(key, entry, flags, force_runtime_compile, compile_defines, source_override, source_override_size);
     if (mod_metadata_valid || variant_source_valid)
     {
         const auto cached = resources_.find(cache_key);
@@ -591,7 +592,7 @@ bool GameShaderResources::shader(const std::string& name, GameShaderStage stage,
     }
 
     xr_vector<uint8_t> bytes;
-    bool use_precompiled = !force_runtime_compile && flags == 0 && std::string(entry) == "main";
+    bool use_precompiled = !force_runtime_compile && flags == 0 && xr_string(entry) == "main";
     if (force_runtime_compile)
         precompiled_error = "runtime HLSL recompilation requested after interface validation";
     if (mod_metadata_present && !mod_metadata_valid)
@@ -611,7 +612,7 @@ bool GameShaderResources::shader(const std::string& name, GameShaderStage stage,
     if (use_precompiled && !variant && !mod_metadata_valid && source_override && source_override_size)
     {
         xr_vector<uint8_t> active_source;
-        std::string source_error;
+        xr_string source_error;
         const bool source_loaded = source_(key, active_source, source_error);
         const bool source_matches =
             source_loaded && active_source.size() == source_override_size && std::equal(active_source.begin(), active_source.end(), source_override);
@@ -649,8 +650,8 @@ bool GameShaderResources::shader(const std::string& name, GameShaderStage stage,
         if (bytes.empty() && variant && bundled_source_)
         {
             xr_vector<uint8_t> bundled_bytes;
-            std::string bundled_error;
-            auto bundled_variant_source = [this, &key](const std::string& name, xr_vector<uint8_t>& source_bytes, std::string& source_error)
+            xr_string bundled_error;
+            auto bundled_variant_source = [this, &key](const xr_string& name, xr_vector<uint8_t>& source_bytes, xr_string& source_error)
             {
                 if (name == key + ".spv.meta")
                     return bundled_source_(name, source_bytes, source_error);
@@ -676,7 +677,7 @@ bool GameShaderResources::shader(const std::string& name, GameShaderStage stage,
 
     if (bytes.empty())
     {
-        std::string compile_error;
+        xr_string compile_error;
         const bool compiled = runtime_compile_ ?
             runtime_compile_(compile_path, stage, entry, flags, source_, source_override, source_override_size, compile_defines, bytes, compile_error) :
             runtime_compiler_ &&

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/GpuParticleCollisionData.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/GpuParticleStaticCollision.h"
 #include "src/Layers/xrRenderVK/GpuParticleDiagnostics.h"
 #include "xrCommon/xr_vector.h"
@@ -36,7 +37,7 @@ int main()
     input.blocks.resize(1);
     input.blocks[0].count = 1;
     xr_vector<uint8_t> bytes;
-    std::string error;
+    xr_string error;
     assert(pack_gpu_particle_collision(input, 4096, bytes, error));
     uint32_t counts[4]{}, offsets[6]{};
     std::memcpy(counts, bytes.data(), sizeof(counts));

@@ -1,11 +1,12 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleCommands.h"
 #include "xrCommon/xr_vector.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
 {
-bool GpuParticleCommands::begin_generation(uint32_t root, std::string& error)
+bool GpuParticleCommands::begin_generation(uint32_t root, xr_string& error)
 {
     if (root >= roots_.size() || root > UINT32_MAX / 2)
     {
@@ -24,7 +25,7 @@ bool GpuParticleCommands::begin_generation(uint32_t root, std::string& error)
     return true;
 }
 
-bool GpuParticleCommands::enqueue(uint32_t root, fg::GpuPapiCommand command, std::string& error)
+bool GpuParticleCommands::enqueue(uint32_t root, fg::GpuPapiCommand command, xr_string& error)
 {
     if (root >= roots_.size() || root > UINT32_MAX / 2 || !roots_[root].generation || roots_[root].serial == UINT32_MAX || command.type > 7)
     {
@@ -41,7 +42,7 @@ bool GpuParticleCommands::enqueue(uint32_t root, fg::GpuPapiCommand command, std
     return true;
 }
 
-bool GpuParticleCommands::snapshot(Batch& batch, std::string& error, uint32_t capacity)
+bool GpuParticleCommands::snapshot(Batch& batch, xr_string& error, uint32_t capacity)
 {
     size_t remaining_roots = std::count_if(roots_.begin(), roots_.end(),
         [](const Root& root)
@@ -72,7 +73,7 @@ bool GpuParticleCommands::snapshot(Batch& batch, std::string& error, uint32_t ca
     return true;
 }
 
-bool GpuParticleCommands::acknowledge(uint32_t root, uint32_t generation, uint32_t serial, std::string& error)
+bool GpuParticleCommands::acknowledge(uint32_t root, uint32_t generation, uint32_t serial, xr_string& error)
 {
     if (root >= roots_.size())
     {
@@ -104,7 +105,7 @@ bool GpuParticleCommands::acknowledge(uint32_t root, uint32_t generation, uint32
     return true;
 }
 
-bool GpuParticleCommands::acknowledge(const xr_vector<fg::GpuPapiStatus>& statuses, std::string& error)
+bool GpuParticleCommands::acknowledge(const xr_vector<fg::GpuPapiStatus>& statuses, xr_string& error)
 {
     if (statuses.size() != roots_.size())
     {

@@ -1,4 +1,5 @@
 #include "GameShaderResources.h"
+#include "xrCommon/xr_to_string.h"
 #include "DeferredPass.h"
 #include "VertexInputLocations.h"
 #include "GameShaderInterface.h"
@@ -11,7 +12,7 @@
 
 namespace xray::render::vulkan
 {
-bool GameShaderResources::linked_vertex(GameShaderResource* vs, const GameShaderResource* pixel, uint32_t uniform_set, VkShaderModule& module, std::string& error)
+bool GameShaderResources::linked_vertex(GameShaderResource* vs, const GameShaderResource* pixel, uint32_t uniform_set, VkShaderModule& module, xr_string& error)
 {
     if (!pixel || vs->draw_code.empty())
         return true;
@@ -53,7 +54,7 @@ bool GameShaderResources::linked_vertex(GameShaderResource* vs, const GameShader
 
 namespace
 {
-bool specialization_values(const VkSpecializationInfo* info, xr_vector<ShaderSpecializationValue>& values, std::string& error)
+bool specialization_values(const VkSpecializationInfo* info, xr_vector<ShaderSpecializationValue>& values, xr_string& error)
 {
     values.clear();
     if (!info)
@@ -162,7 +163,7 @@ uint64_t hash_shader_resources(const std::array<const GameShaderResource*, 6>& r
     return hash;
 }
 
-uint64_t hash_shader_defines(const xr_vector<std::string>& defines)
+uint64_t hash_shader_defines(const xr_vector<xr_string>& defines)
 {
     if (defines.empty())
         return 0;
@@ -176,7 +177,7 @@ uint64_t hash_shader_defines(const xr_vector<std::string>& defines)
             hash *= 1099511628211ull;
         }
     };
-    for (const std::string& define : defines)
+    for (const xr_string& define : defines)
     {
         const size_t size = define.size();
         append(&size, sizeof(size));
@@ -202,12 +203,12 @@ uint64_t hash_pipeline_variant(uint64_t shader_variant, uint64_t specialization_
 }
 } // namespace
 
-bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, const std::string& sps, SurfaceMode mode, bool hud, bool skinned,
-    std::string& error, const std::string& shs, const std::string& sds, const std::string& sgs, const VkSpecializationInfo* vertex_specialization,
+bool GameShaderResources::pipeline(DeferredPass& pass, const xr_string& svs, const xr_string& sps, SurfaceMode mode, bool hud, bool skinned,
+    xr_string& error, const xr_string& shs, const xr_string& sds, const xr_string& sgs, const VkSpecializationInfo* vertex_specialization,
     const VkSpecializationInfo* hull_specialization, const VkSpecializationInfo* domain_specialization, const VkSpecializationInfo* geometry_specialization,
-    const VkSpecializationInfo* pixel_specialization, const xr_vector<std::string>& defines, uint64_t* variant_hash)
+    const VkSpecializationInfo* pixel_specialization, const xr_vector<xr_string>& defines, uint64_t* variant_hash)
 {
-    std::string vertex, pixel;
+    xr_string vertex, pixel;
     if (!canonical_name(svs, GameShaderStage::Vertex, vertex, error) || !canonical_name(sps, GameShaderStage::Pixel, pixel, error))
         return false;
     if (mode != SurfaceMode::Opaque && mode != SurfaceMode::AlphaTest && mode != SurfaceMode::Transparent)
@@ -243,11 +244,11 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
         !specialization_values(geometry_specialization, geometry_values, error) ||
         !specialization_values(pixel_specialization, pixel_values, error))
         return false;
-    const auto resolve_defines = [this, &defines, &error](const std::string& name, GameShaderStage stage, xr_vector<std::string>& effective)
+    const auto resolve_defines = [this, &defines, &error](const xr_string& name, GameShaderStage stage, xr_vector<xr_string>& effective)
     {
         return pipeline_defines(name, stage, "main", defines, effective, error);
     };
-    xr_vector<std::string> vertex_defines, pixel_defines, hull_defines, domain_defines, geometry_defines;
+    xr_vector<xr_string> vertex_defines, pixel_defines, hull_defines, domain_defines, geometry_defines;
     if (!resolve_defines(vertex, GameShaderStage::Vertex, vertex_defines) ||
         !resolve_defines(pixel, GameShaderStage::Pixel, pixel_defines) ||
         (!stages.hull_name.empty() &&
@@ -255,11 +256,11 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
                 !resolve_defines(stages.domain_name, GameShaderStage::Domain, domain_defines))) ||
         (!stages.geometry_name.empty() && !resolve_defines(stages.geometry_name, GameShaderStage::Geometry, geometry_defines)))
         return false;
-    xr_vector<std::string> variant_defines;
-    const auto add_stage_defines = [&variant_defines](pcstr stage, const xr_vector<std::string>& stage_defines)
+    xr_vector<xr_string> variant_defines;
+    const auto add_stage_defines = [&variant_defines](pcstr stage, const xr_vector<xr_string>& stage_defines)
     {
-        for (const std::string& define : stage_defines)
-            variant_defines.emplace_back(std::string(stage) + ":" + define);
+        for (const xr_string& define : stage_defines)
+            variant_defines.emplace_back(xr_string(stage) + ":" + define);
     };
     add_stage_defines("vs", vertex_defines);
     add_stage_defines("hs", hull_defines);
@@ -270,7 +271,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
     if (variant_hash)
         *variant_hash = shader_variant_hash;
     // Keep material lookup and recipe keys independent of the frame layout.
-    const std::string material_pixel = pixel;
+    const xr_string material_pixel = pixel;
     GameShaderResource *vs = nullptr, *ps = nullptr, *depth = nullptr;
     if (pass.forward_only() && !hud && mode == SurfaceMode::Transparent)
     {
@@ -284,10 +285,10 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
     else if (pass.forward_only() && !hud && mode != SurfaceMode::Transparent && pixel != "vk\\level_laemb_multiply.ps")
     {
         const auto stem = pixel.substr(0, pixel.size() - 3);
-        std::string depth_name = stem + "_depth.ps";
+        xr_string depth_name = stem + "_depth.ps";
         if (stem == "vk\\object_opaque" || stem == "vk\\skinned_opaque" || stem == "vk\\object_cutout" || stem == "vk\\skinned_cutout")
         {
-            const std::string prefix = skinned ? "vk\\skinned_forward" : "vk\\object_forward";
+            const xr_string prefix = skinned ? "vk\\skinned_forward" : "vk\\object_forward";
             pixel = prefix + stem.substr(stem.rfind('_')) + ".ps";
             depth_name = prefix + "_depth.ps";
         }
@@ -348,7 +349,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
             validate_game_shader_interface(resource->reflection, skinned, *stage_interface.specialization_values, error, allow_weather_arrays, direct_surface))
             continue;
 
-        const std::string precompiled_interface_error = error;
+        const xr_string precompiled_interface_error = error;
         if (!resource->precompiled_rejection.empty())
         {
             error =
@@ -361,7 +362,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
         // before failing device initialization, especially when a non-manifest
         // game .spv bypassed the sidecar fingerprint checks.
         GameShaderResource* runtime_resource = nullptr;
-        std::string runtime_error;
+        xr_string runtime_error;
         const uint8_t* runtime_source = resource->runtime_source.empty() ? nullptr : resource->runtime_source.data();
         if (shader(resource->name, resource->stage, resource->entry_point.c_str(), resource->compile_flags, runtime_resource, runtime_error, runtime_source,
                 resource->runtime_source.size(), true, resource->runtime_defines) &&
@@ -403,7 +404,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
                     "' uses an invalid " +
                     (material ? "material" : "weather") +
                     " descriptor binding " +
-                    std::to_string(descriptor.binding);
+                    xr_to_string(descriptor.binding);
                 return false;
             }
             if (index >= descriptor_counts.size() || descriptor_counts[index] == 0 || descriptor_counts[index] > binding_limit - descriptor.binding)
@@ -413,18 +414,18 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
                     "' uses an unsupported " +
                     (material ? "material" : "weather") +
                     " descriptor array at binding " +
-                    std::to_string(descriptor.binding);
+                    xr_to_string(descriptor.binding);
                 return false;
             }
             const uint32_t descriptor_count = descriptor_counts[index];
             if (material && material_bindings_seen[descriptor.binding] && stages.material_descriptor_counts[descriptor.binding] != descriptor_count)
             {
-                error = "legacy shader stages disagree on material descriptor count at binding " + std::to_string(descriptor.binding);
+                error = "legacy shader stages disagree on material descriptor count at binding " + xr_to_string(descriptor.binding);
                 return false;
             }
             if (weather && weather_bindings_seen[descriptor.binding] && stages.weather_descriptor_counts[descriptor.binding] != descriptor_count)
             {
-                error = "legacy shader stages disagree on weather descriptor count at binding " + std::to_string(descriptor.binding);
+                error = "legacy shader stages disagree on weather descriptor count at binding " + xr_to_string(descriptor.binding);
                 return false;
             }
             if (material)
@@ -448,12 +449,12 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
                         existing_shape.arrayed != descriptor.image.arrayed ||
                         existing_shape.multisampled != descriptor.image.multisampled))
                 {
-                    error = std::string("legacy shader stages disagree on ") +
+                    error = xr_string("legacy shader stages disagree on ") +
                         (material ? "material" : "weather") +
                         " image shape at binding " +
-                        std::to_string(slot) +
+                        xr_to_string(slot) +
                         " (descriptor array starts at binding " +
-                        std::to_string(descriptor.binding) +
+                        xr_to_string(descriptor.binding) +
                         ")";
                     return false;
                 }
@@ -522,11 +523,11 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
         return false;
     if (!pass.create_game_pipeline(vs->name, material_pixel, vertex_module, fragment_module, mode, hud, error, skinned, stages))
         return false;
-    std::string key = vs->name;
+    xr_string key = vs->name;
     key.push_back('\0');
     key += material_pixel;
     key.push_back('\0');
-    key += std::to_string(stages.shader_variant_hash);
+    key += xr_to_string(stages.shader_variant_hash);
     if (pipeline_recipes_.find(key) == pipeline_recipes_.end())
     {
         PipelineRecipe recipe{ vs->name, material_pixel, vertex_module, fragment_module, mode, hud, skinned, stages };
@@ -550,7 +551,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
     return true;
 }
 
-bool GameShaderResources::rebuild_pipelines(DeferredPass& pass, std::string& error)
+bool GameShaderResources::rebuild_pipelines(DeferredPass& pass, xr_string& error)
 {
     pass.begin_game_pipeline_reload();
     // A render path switch changes the fragment interfaces. Retain the old

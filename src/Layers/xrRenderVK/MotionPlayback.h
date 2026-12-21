@@ -7,7 +7,7 @@
 #include <array>
 #include <functional>
 #include <memory>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -30,7 +30,7 @@ public:
     using Finished = std::function<void()>;
 
     explicit MotionPlayback(xr_shared_ptr<const xr_vector<MotionSlot>> slots, xr_vector<uint16_t> parents = {});
-    bool find(const std::string& name, bool fx, Handle& result) const;
+    bool find(const xr_string& name, bool fx, Handle& result) const;
     bool play(Handle handle, bool fx, bool mixing = true, float power = 1.f, Finished finished = {}, float accrue = -1.f, float falloff = -1.f,
         float speed = -1.f, bool noloop = false, uint8_t channel = 0, uint16_t part_override = UINT16_MAX, const void* track = nullptr);
     void sync_track(const void* track, float time, float weight);

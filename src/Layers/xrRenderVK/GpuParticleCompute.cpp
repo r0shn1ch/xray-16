@@ -1,4 +1,5 @@
 #include "GpuParticleCompute.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleBuffers.h"
 #include "xrCommon/xr_vector.h"
 #include <algorithm>
@@ -19,7 +20,7 @@ static bool supports_particles(const VkPhysicalDeviceLimits& limits)
 }
 
 bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots,
-    VkPipelineCache cache, const Source& source, std::string& error, nvrhi::IDevice* nvrhi_device)
+    VkPipelineCache cache, const Source& source, xr_string& error, nvrhi::IDevice* nvrhi_device)
 {
     destroy();
     if (!source)
@@ -37,14 +38,14 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
             return false;
         if (bytes.size() < 20 || bytes.size() % 4 || bytes.size() > 16 * 1024 * 1024)
         {
-            error = "invalid GPU particle shader asset: " + std::string(names[i]);
+            error = "invalid GPU particle shader asset: " + xr_string(names[i]);
             return false;
         }
         words[i].resize(bytes.size() / 4);
         std::memcpy(words[i].data(), bytes.data(), bytes.size());
         if (words[i][0] != 0x07230203u)
         {
-            error = "invalid GPU particle SPIR-V magic: " + std::string(names[i]);
+            error = "invalid GPU particle SPIR-V magic: " + xr_string(names[i]);
             return false;
         }
         shaders[i] = { words[i].data(), bytes.size() };
@@ -104,7 +105,7 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
                 kernel.pipeline = nvrhi_device->createComputePipeline(nvrhi::ComputePipelineDesc().setComputeShader(shader).addBindingLayout(kernel.layout));
             if (!kernel.pipeline)
             {
-                error = std::string("NVRHI pipeline failed for ") + names[i];
+                error = xr_string("NVRHI pipeline failed for ") + names[i];
                 destroy();
                 return false;
             }
@@ -123,7 +124,7 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
 }
 
 bool GpuParticleCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
-    const std::array<Shader, 4>& shaders, std::string& error)
+    const std::array<Shader, 4>& shaders, xr_string& error)
 {
     destroy();
     if (!supports_particles(limits))
@@ -157,7 +158,7 @@ bool GpuParticleCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
 }
 
 bool GpuParticleCompute::record(Pass pass, VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers, uint32_t groups,
-    std::string& error) const
+    xr_string& error) const
 {
     if (!groups || groups > max_groups_)
     {
@@ -176,7 +177,7 @@ bool GpuParticleCompute::record(Pass pass, VkCommandBuffer command, uint32_t slo
 }
 
 bool GpuParticleCompute::record_nvrhi(Pass pass, nvrhi::ICommandList& command, const void* constants, size_t constant_bytes, const float* planes,
-    const GpuParticleBuffers& buffers, uint32_t groups, std::string& error)
+    const GpuParticleBuffers& buffers, uint32_t groups, xr_string& error)
 {
     const auto& items = GpuParticleBuffers::bindings(pass);
     if (!uses_nvrhi() || items.empty() || !constants || constant_bytes != 32 || !groups || groups > max_groups_ || (pass == Pass::Compact && !planes))
@@ -226,7 +227,7 @@ bool GpuParticleCompute::record_nvrhi(Pass pass, nvrhi::ICommandList& command, c
     }
     catch (const std::exception& exception)
     {
-        error = std::string("NVRHI particle dispatch failed: ") + exception.what();
+        error = xr_string("NVRHI particle dispatch failed: ") + exception.what();
         return false;
     }
     error.clear();

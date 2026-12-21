@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DetailInstance.h"
+#include "xrCommon/xr_string.h"
 #include "DetailCullShaders.h"
 #include "StorageComputePass.h"
 #include "xrCommon/xr_vector.h"
@@ -33,7 +34,7 @@ class DetailCullPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
-        std::string& error, nvrhi::IDevice* rhi = nullptr)
+        xr_string& error, nvrhi::IDevice* rhi = nullptr)
     {
         cached_bindings_.clear();
         update_ = reinterpret_cast<PFN_vkCmdUpdateBuffer>(get(device, "vkCmdUpdateBuffer"));
@@ -73,7 +74,7 @@ public:
     };
 
     // Each prototype has a distinct descriptor slot, instance and draw argument buffer.
-    bool record(VkCommandBuffer command, const xr_vector<Batch>& batches, const float (&mvp)[16], std::string& error, const CellSelection* selection = nullptr) const
+    bool record(VkCommandBuffer command, const xr_vector<Batch>& batches, const float (&mvp)[16], xr_string& error, const CellSelection* selection = nullptr) const
     {
         if (batches.empty())
             return true;
@@ -173,7 +174,7 @@ private:
 
     static_assert(sizeof(Parameters) == 120);
 
-    bool record_batch(VkCommandBuffer command, const Batch& batch, const CellSelection* selection, Parameters& constants, std::string& error) const
+    bool record_batch(VkCommandBuffer command, const Batch& batch, const CellSelection* selection, Parameters& constants, xr_string& error) const
     {
         const uint64_t groups = (uint64_t(batch.count) + 63) / 64;
         const uint32_t groups_x = static_cast<uint32_t>(std::min<uint64_t>(groups, max_groups_x_));

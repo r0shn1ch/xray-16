@@ -1,4 +1,5 @@
 #include "ModelTessellation.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <algorithm>
@@ -208,7 +209,7 @@ ModelVertex interpolate(const ModelVertex (&v)[3], const std::array<float, 3>& w
 }
 
 template <typename V, typename G>
-bool subdivide(G& geometry, uint8_t mode, const HeightField* height, float height_scale, std::string& error)
+bool subdivide(G& geometry, uint8_t mode, const HeightField* height, float height_scale, xr_string& error)
 {
     if (!mode)
         return true;
@@ -286,12 +287,12 @@ float HeightField::sample(float u, float v) const
     return (at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx) * (1 - fy) + (at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx) * fy;
 }
 
-bool tessellate_model(ModelGeometry& geometry, uint8_t mode, const HeightField* height, float height_scale, std::string& error)
+bool tessellate_model(ModelGeometry& geometry, uint8_t mode, const HeightField* height, float height_scale, xr_string& error)
 {
     return subdivide<ModelVertex>(geometry, mode, height, height_scale, error);
 }
 
-bool tessellate_level(LevelModel& geometry, uint8_t mode, const HeightField* height, float height_scale, std::string& error)
+bool tessellate_level(LevelModel& geometry, uint8_t mode, const HeightField* height, float height_scale, xr_string& error)
 {
     return subdivide<LevelVertex>(geometry, mode, height, height_scale, error);
 }

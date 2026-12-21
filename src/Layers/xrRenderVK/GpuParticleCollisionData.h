@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <utility>
 
 namespace xray::render::vulkan
@@ -50,7 +50,7 @@ struct GpuParticleCollisionInput
 
 // Layout matches gpu_particle_collision.h: four counts, six byte offsets,
 // padding to 48 bytes, then six contiguous 16-byte-aligned sections.
-inline bool pack_gpu_particle_collision(const GpuParticleCollisionInput& input, uint64_t max_bytes, xr_vector<uint8_t>& output, std::string& error)
+inline bool pack_gpu_particle_collision(const GpuParticleCollisionInput& input, uint64_t max_bytes, xr_vector<uint8_t>& output, xr_string& error)
 {
     const auto fits = [](uint32_t first, uint32_t count, size_t size)
     {

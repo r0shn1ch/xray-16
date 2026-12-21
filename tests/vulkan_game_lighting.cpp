@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/VulkanGameLightingMath.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/LevelLights.h"
 #include "xrCommon/xr_vector.h"
 
@@ -96,7 +97,7 @@ int main()
     real(flight, 56, 10);
     real(flight, 80, 20);
     xr_vector<VulkanLightSnapshot> decoded;
-    std::string error;
+    xr_string error;
     assert(decode_level_lights({ flight.data(), flight.size() }, false, decoded, error));
     assert(decoded.size() == 1 && decoded[0].active && decoded[0].position[0] == 10 && decoded[0].range == 20 && decoded[0].color[1] == .4f);
     xr_vector<VulkanLightSnapshot> runtime(1), scene;

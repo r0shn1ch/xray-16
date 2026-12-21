@@ -1,4 +1,5 @@
 #include "RayGeneratePass.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "RayGenerateShaders.h"
 #include "xrCommon/xr_vector.h"
@@ -18,7 +19,7 @@ T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, pcstr n)
 }
 
 bool RayGeneratePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth,
-    const xr_vector<VkImageView>& normal, VkSampler sampler, const xr_vector<BufferResource*>& outputs, VkPipelineCache cache, std::string& error, Mode mode,
+    const xr_vector<VkImageView>& normal, VkSampler sampler, const xr_vector<BufferResource*>& outputs, VkPipelineCache cache, xr_string& error, Mode mode,
     const xr_vector<BufferResource*>& primary_surface_outputs, nvrhi::IDevice* rhi, bool reconstruct_normals)
 {
     destroy();

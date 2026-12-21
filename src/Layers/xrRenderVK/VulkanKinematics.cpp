@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "xrCore/FMesh.hpp"
 #include "xrCore/Animation/Motion.hpp"
 #include "Layers/xrRender/KinematicAnimatedDefs.h"
@@ -144,7 +145,7 @@ const xr_vector<MotionSlot>& VulkanKinematics::motions() const
     return data_->animation->motions;
 }
 
-bool VulkanKinematics::play_motion(const std::string& name, bool fx, bool mixing, float power, MotionPlayback::Finished finished)
+bool VulkanKinematics::play_motion(const xr_string& name, bool fx, bool mixing, float power, MotionPlayback::Finished finished)
 {
     MotionPlayback::Handle id;
     if (!playback_.find(name, fx, id) || !playback_.play(id, fx, mixing, power, std::move(finished)))
@@ -205,7 +206,7 @@ VulkanKinematics::VulkanKinematics(const VulkanKinematics& source, IRenderVisual
         }
 }
 
-xr_unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& source, IRenderVisual* owner, std::string& error,
+xr_unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& source, IRenderVisual* owner, xr_string& error,
     xr_shared_ptr<VulkanMotionSet> animation)
 {
     if (!owner || source.bones.empty() || source.bones.size() > MaxVulkanSkeletonBones || source.root >= source.bones.size())
@@ -274,7 +275,7 @@ xr_unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& so
     return result;
 }
 
-bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::string& error)
+bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, xr_string& error)
 {
     if (!data_->meshes.empty() || (geometry.type != MT_SKELETON_ANIM && geometry.type != MT_SKELETON_RIGID))
     {
@@ -474,7 +475,7 @@ void VulkanKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool ignore_cal
     pos = bone_pose(id);
 }
 
-bool VulkanKinematics::export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result, std::string& error)
+bool VulkanKinematics::export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result, xr_string& error)
 {
     CalculateBones();
     xr_vector<xr_vector<GpuParticleCollisionTriangle>> exported(data_->bones.size());
@@ -542,7 +543,7 @@ bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, floa
         for (size_t bone = 0; bone < instances_.size(); ++bone)
             std::memcpy(pose.data() + bone * 16, &instances_[bone].mRenderTransform, sizeof(Fmatrix));
         xr_vector<LevelVertex> vertices;
-        std::string error;
+        xr_string error;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error))
             continue;
         for (u32 face : data_->child_faces[id][child])
@@ -597,7 +598,7 @@ void VulkanKinematics::EnumBoneVertices(SEnumVerticesCallback& callback, u16 id)
         if (mesh.type != MT_SKELETON_GEOMDEF_PM && mesh.type != MT_SKELETON_GEOMDEF_ST)
             continue;
         xr_vector<LevelVertex> vertices;
-        std::string error;
+        xr_string error;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error))
             continue;
         for (u32 face : data_->child_faces[id][child])

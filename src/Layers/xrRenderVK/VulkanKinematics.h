@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Include/xrRender/Kinematics.h"
+#include "xrCommon/xr_string.h"
 #include "Include/xrRender/KinematicsAnimated.h"
 #include "ModelGeometry.h"
 #include "SkeletonBones.h"
@@ -21,15 +22,15 @@ class VulkanKinematics final : public IKinematics,
                                public IKinematicsAnimated
 {
 public:
-    static xr_unique_ptr<VulkanKinematics> create(const SkeletonBones& source, IRenderVisual* owner, std::string& error,
+    static xr_unique_ptr<VulkanKinematics> create(const SkeletonBones& source, IRenderVisual* owner, xr_string& error,
         xr_shared_ptr<VulkanMotionSet> animation = {});
     xr_shared_ptr<VulkanMotionSet> motion_set() const;
     VulkanKinematics(const VulkanKinematics& source, IRenderVisual* owner);
-    bool attach_geometry(const ModelGeometry& geometry, std::string& error);
-    bool export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result, std::string& error);
+    bool attach_geometry(const ModelGeometry& geometry, xr_string& error);
+    bool export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result, xr_string& error);
     void set_motions(xr_vector<MotionSlot> motions);
     const xr_vector<MotionSlot>& motions() const;
-    bool play_motion(const std::string& name, bool fx = false, bool mixing = true, float power = 1.f, MotionPlayback::Finished finished = {});
+    bool play_motion(const xr_string& name, bool fx = false, bool mixing = true, float power = 1.f, MotionPlayback::Finished finished = {});
     void advance_motions(float seconds);
     void stop_motions(u16 part = UINT16_MAX);
     void reset_instance_state();

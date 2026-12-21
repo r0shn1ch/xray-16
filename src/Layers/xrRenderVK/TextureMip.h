@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <cctype>
 
 namespace xray::render::vulkan
@@ -62,7 +62,7 @@ inline uint32_t mip_screen_span(const float* center, float radius, const float* 
 
 // Source restrictions are additive to consumer restrictions. The UI can
 // bind arbitrary world textures, so names alone cannot determine eligibility.
-inline bool fixed_mip_source(std::string name, bool managed, bool atlas, bool volume, uint32_t layers)
+inline bool fixed_mip_source(xr_string name, bool managed, bool atlas, bool volume, uint32_t layers)
 {
     if (!managed || atlas || volume || layers != 1 || name.empty() || name.front() == '$')
         return true;
@@ -71,10 +71,10 @@ inline bool fixed_mip_source(std::string name, bool managed, bool atlas, bool vo
     for (const char* prefix : { "ui/", "fonts/", "font/", "ed/", "effects/", "fx/", "particles/", "shaders/", "sky/", "intro/", "map/", "wpn/wpn_crosshair" })
         if (name.rfind(prefix, 0) == 0)
             return true;
-    return name.find("atlas") != std::string::npos ||
-        name.find("lmap") != std::string::npos ||
+    return name.find("atlas") != xr_string::npos ||
+        name.find("lmap") != xr_string::npos ||
         name.rfind("font_", 0) == 0 ||
-        name.find("/font_") != std::string::npos;
+        name.find("/font_") != xr_string::npos;
 }
 
 struct MipDemand

@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <limits>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -41,7 +41,7 @@ struct PackedLevelGeometry
                 TargetBytes);
     }
 
-    bool append(const LevelModel& model, uint32_t& first_vertex, uint32_t& first_index, std::string& error, bool compact = false)
+    bool append(const LevelModel& model, uint32_t& first_vertex, uint32_t& first_index, xr_string& error, bool compact = false)
     {
         const size_t index_base = compact ? compact_indices.size() : indices.size();
         if (model.vertices.empty() ||

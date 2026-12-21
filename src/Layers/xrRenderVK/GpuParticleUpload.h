@@ -1,5 +1,6 @@
 #pragma once
 #include "BufferResource.h"
+#include "xrCommon/xr_string.h"
 #include "FrameSubmissionGraph.h"
 #include "xrCommon/xr_vector.h"
 #include <nvrhi/nvrhi.h>
@@ -21,10 +22,10 @@ public:
     };
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkDeviceSize bytes, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferResourceDispatch& dispatch, std::string& error);
-    bool prepare(const xr_vector<Update>& updates, std::string& error);
-    bool record_copy(VkCommandBuffer command, const xr_vector<Update>& updates, std::string& error, nvrhi::ICommandList* nvrhi_command = nullptr) const;
-    bool record(VkCommandBuffer command, const xr_vector<Update>& updates, VkQueueFlags queue_flags, std::string& error,
+        const BufferResourceDispatch& dispatch, xr_string& error);
+    bool prepare(const xr_vector<Update>& updates, xr_string& error);
+    bool record_copy(VkCommandBuffer command, const xr_vector<Update>& updates, xr_string& error, nvrhi::ICommandList* nvrhi_command = nullptr) const;
+    bool record(VkCommandBuffer command, const xr_vector<Update>& updates, VkQueueFlags queue_flags, xr_string& error,
         FrameSubmissionGraph::Queue recording_queue = FrameSubmissionGraph::Queue::Copy);
 
     VkDeviceSize capacity() const

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LevelPassGraph.h"
+#include "xrCommon/xr_string.h"
 #include "../xrRenderGraph/VisibilityId.h"
 #include <cmath>
 #include <cstring>
@@ -53,7 +54,7 @@ struct VisibilityTerrain
         return slot == Lightmap;
     }
 
-    bool complete(const std::array<std::string, Slots>& names) const
+    bool complete(const std::array<xr_string, Slots>& names) const
     {
         if (variant == Variant::Unsupported)
             return false;

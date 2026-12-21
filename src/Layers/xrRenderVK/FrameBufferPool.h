@@ -3,7 +3,7 @@
 #include "BufferResource.h"
 #include "../xrRenderGraph/ResourcePool.h"
 
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -30,7 +30,7 @@ public:
     }
 
     bool acquire(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags required_memory_properties, bool pooled_memory, BufferResource*& buffer,
-        std::string& error, VkQueueFlags shared_queue_flags = 0);
+        xr_string& error, VkQueueFlags shared_queue_flags = 0);
     bool release(BufferResource* buffer);
 
     VkDeviceSize idle_bytes() const

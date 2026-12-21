@@ -3,7 +3,7 @@
 
 #include <cassert>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace
 {
@@ -34,7 +34,7 @@ int main()
 
     ImageStateTracker states;
     ImageStateDispatch dispatch{ capture_barrier };
-    std::string error;
+    xr_string error;
     assert(states.register_image(fake_image, range, ImageUse::Undefined, error));
     assert(!states.register_image(fake_image, range, ImageUse::Undefined, error));
     assert(states.transition(fake_command, fake_image, ImageUse::TransferDestination, dispatch, error));

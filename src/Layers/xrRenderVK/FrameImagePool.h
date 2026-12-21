@@ -7,7 +7,7 @@
 #include <nvrhi/vulkan.h>
 
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -68,7 +68,7 @@ public:
         return device_ != VK_NULL_HANDLE;
     }
 
-    bool acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error, ImageOwner owner = ImageOwner::Frame);
+    bool acquire(const VkImageCreateInfo& info, VkImage& image, xr_string& error, ImageOwner owner = ImageOwner::Frame);
     FrameMemoryUsage usage() const;
     MemoryForecast forecast_resize(VkExtent2D scene, VkExtent2D next_scene, VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const;
     // Borrowed while acquired. Native-only formats and image flags have no NVRHI handle.

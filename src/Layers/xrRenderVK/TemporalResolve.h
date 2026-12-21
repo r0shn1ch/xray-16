@@ -4,7 +4,7 @@
 #include "FrameKernel.h"
 #include "xrCommon/xr_vector.h"
 #include <array>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -25,7 +25,7 @@ public:
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& scene_views,
         const xr_vector<VkImageView>& motion_views, const xr_vector<VkImageView>& depth_views, const VkPhysicalDeviceMemoryProperties& memory,
-        const FrameDispatch& images, VkPipelineCache cache, std::string& error, FrameImagePool* image_pool = nullptr, bool reprojected_depth = false,
+        const FrameDispatch& images, VkPipelineCache cache, xr_string& error, FrameImagePool* image_pool = nullptr, bool reprojected_depth = false,
         bool indirect = false, bool upscale = false, FrameImageSharing sharing = {});
     bool record(const FrameRecordingContext& frame);
     // Standalone mode owns history-image transitions; commit after submission.
@@ -37,7 +37,7 @@ public:
         commit_frame();
     }
 
-    static bool record_callback(const FrameRecordingContext& frame, void* user, std::string& error);
+    static bool record_callback(const FrameRecordingContext& frame, void* user, xr_string& error);
     static bool history_valid_callback(void* user);
     static bool active_callback(void* user);
     static uint32_t output_slot_callback(void* user);
@@ -107,7 +107,7 @@ private:
         VkImageView view{};
     };
 
-    bool create_target(Target& target, const VkPhysicalDeviceMemoryProperties& memory, std::string& error);
+    bool create_target(Target& target, const VkPhysicalDeviceMemoryProperties& memory, xr_string& error);
     VkDevice device_{};
     VkExtent2D extent_{};
     std::array<Target, 2> targets_{};

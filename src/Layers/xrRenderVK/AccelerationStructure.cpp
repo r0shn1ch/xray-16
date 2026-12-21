@@ -1,4 +1,5 @@
 #include "AccelerationStructure.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
 #include "RayBuildSubmission.h"
@@ -33,7 +34,7 @@ AccelerationStructureDispatch load_acceleration_structure_dispatch(VkDevice devi
     return vk;
 }
 
-bool make_ray_triangle_geometry(const RayIndexedMesh& mesh, VkAccelerationStructureGeometryKHR& geometry, uint32_t& primitive_count, std::string& error)
+bool make_ray_triangle_geometry(const RayIndexedMesh& mesh, VkAccelerationStructureGeometryKHR& geometry, uint32_t& primitive_count, xr_string& error)
 {
     geometry = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
     primitive_count = 0;
@@ -71,7 +72,7 @@ bool make_ray_triangle_geometry(const RayIndexedMesh& mesh, VkAccelerationStruct
 
 bool AccelerationStructure::initialize(VkDevice device, VkAccelerationStructureTypeKHR type, const VkAccelerationStructureGeometryKHR& geometry,
     uint32_t primitive_count, VkBuildAccelerationStructureFlagsKHR flags, VkDeviceSize scratch_alignment, const VkPhysicalDeviceMemoryProperties& memory,
-    const AccelerationStructureDispatch& dispatch, std::string& error)
+    const AccelerationStructureDispatch& dispatch, xr_string& error)
 {
     return initialize(device, type, xr_vector<VkAccelerationStructureGeometryKHR>{ geometry }, xr_vector<uint32_t>{ primitive_count }, flags, scratch_alignment,
         memory, dispatch, error);
@@ -79,7 +80,7 @@ bool AccelerationStructure::initialize(VkDevice device, VkAccelerationStructureT
 
 bool AccelerationStructure::initialize(VkDevice device, VkAccelerationStructureTypeKHR type, const xr_vector<VkAccelerationStructureGeometryKHR>& geometries,
     const xr_vector<uint32_t>& primitive_counts, VkBuildAccelerationStructureFlagsKHR flags, VkDeviceSize scratch_alignment,
-    const VkPhysicalDeviceMemoryProperties& memory, const AccelerationStructureDispatch& dispatch, std::string& error)
+    const VkPhysicalDeviceMemoryProperties& memory, const AccelerationStructureDispatch& dispatch, xr_string& error)
 {
     destroy();
     if (!device ||
@@ -171,13 +172,13 @@ bool AccelerationStructure::initialize(VkDevice device, VkAccelerationStructureT
 }
 
 bool AccelerationStructure::record_build(VkCommandBuffer command_buffer, const VkAccelerationStructureGeometryKHR& geometry, uint32_t primitive_count,
-    bool update, std::string& error) const
+    bool update, xr_string& error) const
 {
     return record_build(command_buffer, xr_vector<VkAccelerationStructureGeometryKHR>{ geometry }, xr_vector<uint32_t>{ primitive_count }, update, error);
 }
 
 bool AccelerationStructure::record_build(VkCommandBuffer command_buffer, const xr_vector<VkAccelerationStructureGeometryKHR>& geometries,
-    const xr_vector<uint32_t>& primitive_counts, bool update, std::string& error) const
+    const xr_vector<uint32_t>& primitive_counts, bool update, xr_string& error) const
 {
     if (!command_buffer ||
         !as_ ||
@@ -238,7 +239,7 @@ void AccelerationStructure::release_scratch()
 }
 
 bool build_ray_blas_sync(VkDevice device, VkQueue queue, VkCommandPool pool, const BufferUploadDispatch& upload, AccelerationStructure& structure,
-    const xr_vector<VkAccelerationStructureGeometryKHR>& geometries, const xr_vector<uint32_t>& primitive_counts, std::string& error)
+    const xr_vector<VkAccelerationStructureGeometryKHR>& geometries, const xr_vector<uint32_t>& primitive_counts, xr_string& error)
 {
     if (!device ||
         !queue ||

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/VisualCatalog.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <cassert>
@@ -63,7 +64,7 @@ int main()
         return LevelBytes{ data.data(), data.size() };
     };
     xr_vector<VisualRecord> records;
-    std::string error;
+    xr_string error;
     assert(parse_level_visuals(bytes(table), records, error));
     assert(error.empty() && records.size() == 13);
     assert(records[1].linked_children.size() == 1 && records[1].linked_children[0] == 0);
@@ -72,7 +73,7 @@ int main()
 
     // OGF_S_LODS is written with IWriter::w_string and read with
     // IReader::r_string, so its path is CR/LF terminated rather than a Z-string.
-    const std::string lodName = "dynamics\\devices\\dev_detector_1\\dev_detector_1_lod.ogf";
+    const xr_string lodName = "dynamics\\devices\\dev_detector_1\\dev_detector_1_lod.ogf";
     Bytes skinned = visual(10);
     Bytes lodChunk(lodName.begin(), lodName.end());
     lodChunk.push_back('\r');

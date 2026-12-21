@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
 #include "SmokeTrailDrawPass.h"
@@ -10,7 +11,7 @@ namespace xray::render::vulkan
 {
 bool SmokeTrailDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, VkRenderPass render_pass, const ScenePassDispatch& scene_api,
-    uint32_t frames, const GpuParticleCompute::Source& source, std::string& error, bool trail_mode, VkSampleCountFlagBits scene_samples)
+    uint32_t frames, const GpuParticleCompute::Source& source, xr_string& error, bool trail_mode, VkSampleCountFlagBits scene_samples)
 {
     destroy();
     const uint32_t sample_count = static_cast<uint32_t>(scene_samples);
@@ -204,7 +205,7 @@ bool SmokeTrailDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
 }
 
 bool SmokeTrailDrawPass::record(const FrameRecordingContext& frame, const SmokeTrailCompute& smoke, VkImageView noise, VkSampler sampler,
-    const SmokeTrailDrawParams& params, const float* mvp, std::string& error)
+    const SmokeTrailDrawParams& params, const float* mvp, xr_string& error)
 {
     if (trail_mode_ ||
         !pipeline_ ||
@@ -245,7 +246,7 @@ bool SmokeTrailDrawPass::record(const FrameRecordingContext& frame, const SmokeT
 }
 
 bool SmokeTrailDrawPass::record_trail(const FrameRecordingContext& frame, const xr_vector<TrailState::Group>& groups, const SmokeTrailDrawParams& params,
-    const float* mvp, VkImageView texture, VkSampler sampler, std::string& error)
+    const float* mvp, VkImageView texture, VkSampler sampler, xr_string& error)
 {
     if (!trail_mode_ ||
         !pipeline_ ||

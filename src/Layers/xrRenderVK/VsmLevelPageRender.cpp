@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VsmPageRender.h"
 #include "GpuLevel.h"
 #include "DeferredPass.h"
@@ -25,7 +26,7 @@ VsmPreparedCasters prepare_vsm_far_casters(const VsmCasterScene& scene, const Vs
         if (!job.level || job.slot >= slots)
             continue;
         VsmPageMatrix matrix;
-        std::string error;
+        xr_string error;
         if (!build_vsm_page_matrix(projection, job, matrix, error))
             continue;
         float mvp[16];
@@ -73,7 +74,7 @@ VsmPreparedCasters prepare_vsm_far_casters(const VsmCasterScene& scene, const Vs
     return result;
 }
 
-bool prepare_vsm_level_page(const FrameRecordingContext& frame, const float* light_view_projection, const VsmPageJob&, void* user, std::string& error)
+bool prepare_vsm_level_page(const FrameRecordingContext& frame, const float* light_view_projection, const VsmPageJob&, void* user, xr_string& error)
 {
     auto* context = static_cast<VsmLevelPageContext*>(user);
     if (!context || !context->level || !light_view_projection)
@@ -92,7 +93,7 @@ bool prepare_vsm_level_page(const FrameRecordingContext& frame, const float* lig
     return context->level->record_cluster_shadow_visibility(frame, matrix, error);
 }
 
-bool record_vsm_level_page(const FrameRecordingContext& frame, const float* light_view_projection, const VsmPageJob& job, void* user, std::string& error)
+bool record_vsm_level_page(const FrameRecordingContext& frame, const float* light_view_projection, const VsmPageJob& job, void* user, xr_string& error)
 {
     const auto* context = static_cast<const VsmLevelPageContext*>(user);
     if (!context || !context->level || !context->pass || !light_view_projection)

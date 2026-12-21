@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/SkeletonMotions.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <cassert>
@@ -118,8 +119,8 @@ int main()
 {
     Bytes bytes = omf();
     xr_vector<MotionSlot> slots;
-    std::string error;
-    auto resolve = [&](const std::string& path, xr_vector<MotionFile>& files, std::string&)
+    xr_string error;
+    auto resolve = [&](const xr_string& path, xr_vector<MotionFile>& files, xr_string&)
     {
         assert(path == "actor.omf" || path == "actors\\*.omf");
         files.emplace_back("actor.omf", bytes);
@@ -169,7 +170,7 @@ int main()
     assert(!parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
     assert(!error.empty() && slots[0].clips[0].frames == previous[0].clips[0].frames);
     bytes = omf();
-    auto missing = [](const std::string&, xr_vector<MotionFile>&, std::string&)
+    auto missing = [](const xr_string&, xr_vector<MotionFile>&, xr_string&)
     {
         return false;
     };

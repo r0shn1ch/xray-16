@@ -1,4 +1,5 @@
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_string.h"
 #include "VsmDemandPass.h"
 #include "CommandBarriers.h"
 #include "VsmDemandShaders.h"
@@ -18,7 +19,7 @@ T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, pcstr n)
 }
 
 bool VsmDemandPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depths, VkSampler sampler,
-    const xr_vector<BufferResource*>& parameters, const xr_vector<BufferResource*>& needed, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi)
+    const xr_vector<BufferResource*>& parameters, const xr_vector<BufferResource*>& needed, VkPipelineCache cache, xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device ||
@@ -93,7 +94,7 @@ bool VsmDemandPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkE
     return true;
 }
 
-bool VsmDemandPass::record(const FrameRecordingContext& frame, const VsmDemandParameters& params, std::string& error) const
+bool VsmDemandPass::record(const FrameRecordingContext& frame, const VsmDemandParameters& params, xr_string& error) const
 {
     if (!kernel_ ||
         !frame.command_buffer ||

@@ -1,5 +1,6 @@
 #pragma once
 #include "UploadTimeline.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include "DdsTexture.h"
@@ -168,12 +169,12 @@ struct PersistentTextureUpload
 };
 
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
-    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, std::string& error);
+    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, xr_string& error);
 // Replaces the base level of a persistent, GENERAL-layout UI image. The caller
 // must only update an image whose previous frame-slot fence has completed.
 bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types,
     const TextureUploadDispatch& vk, const UploadedTexture& texture, uint32_t width, uint32_t height, const uint8_t* rgba, PersistentTextureUpload& upload,
-    std::string& error);
+    xr_string& error);
 void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk, PersistentTextureUpload& upload);
 VkResult retire_texture_copy(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk, xr_vector<PendingTextureUpload>& pending,
     const UploadedTexture& texture);

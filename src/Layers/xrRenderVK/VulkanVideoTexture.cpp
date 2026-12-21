@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanVideoTexture.h"
 #include "xrCommon/xr_smart_pointers.h"
 #if defined(ANDROID)
@@ -18,7 +19,7 @@ VulkanVideoTexture::~VulkanVideoTexture()
             textures_.release_ui(descriptor, pass_);
 }
 
-bool VulkanVideoTexture::load(pcstr path, u32 time, std::string& error)
+bool VulkanVideoTexture::load(pcstr path, u32 time, xr_string& error)
 {
     bool avi = false;
 #if defined(ANDROID)
@@ -236,7 +237,7 @@ void VulkanVideoTexture::update(u32 time, u32 frame_slot)
         u32 image = 0;
         while (in_use[image])
             ++image;
-        std::string error;
+        xr_string error;
         if (textures_.update_ui_pixels(descriptors_[image], reinterpret_cast<const u8*>(decoded_pixels_.data()), extent_.width, extent_.height, error))
         {
             latest_image_ = image;

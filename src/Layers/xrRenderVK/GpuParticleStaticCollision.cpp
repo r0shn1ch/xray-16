@@ -1,4 +1,5 @@
 #include "GpuParticleStaticCollision.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 #include <cmath>
 
@@ -51,7 +52,7 @@ uint32_t build(xr_vector<GpuParticleCollisionNode>& nodes, xr_vector<GpuParticle
 }
 } // namespace
 
-bool build_gpu_particle_static_collision(const xr_vector<GpuParticleCollisionTriangle>& triangles, GpuParticleCollisionInput& output, std::string& error)
+bool build_gpu_particle_static_collision(const xr_vector<GpuParticleCollisionTriangle>& triangles, GpuParticleCollisionInput& output, xr_string& error)
 {
     if (triangles.size() > UINT32_MAX / 2)
     {

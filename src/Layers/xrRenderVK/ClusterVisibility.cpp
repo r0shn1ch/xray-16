@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "ClusterVisibility.h"
 #include "ClusterVisibilityShaders.h"
@@ -71,7 +72,7 @@ ClusterVisibility& ClusterVisibility::operator=(ClusterVisibility&& other) noexc
 
 bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& buffers, const xr_vector<ClusterCullRecord>& clusters, const xr_vector<ClusterCullSpan>& spans, uint32_t command_count,
-    VkDeviceSize max_storage_buffer_range, std::string& error, uint32_t count_limit, nvrhi::IDevice* rhi)
+    VkDeviceSize max_storage_buffer_range, xr_string& error, uint32_t count_limit, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device ||
@@ -316,7 +317,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     return true;
 }
 
-bool ClusterVisibility::record_view(VkCommandBuffer command, FrameBinding set, const float (&mvp)[16], uint32_t output_view, std::string& error,
+bool ClusterVisibility::record_view(VkCommandBuffer command, FrameBinding set, const float (&mvp)[16], uint32_t output_view, xr_string& error,
     VkExtent2D hiz_source_extent, VkDeviceSize compact_base, uint32_t slot) const
 {
     if (!command || !set.set)
@@ -385,7 +386,7 @@ VkDeviceSize ClusterVisibility::compact_offset(uint32_t slot, uint32_t first) co
                                                                                           compact_base_[slot] + spans_[found->second].compact_offset;
 }
 
-bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], std::string& error,
+bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], xr_string& error,
     const float* previous_mvp, VkImage previous_hiz_image, VkImageView previous_hiz, VkSampler hiz_sampler, const FrameImageSharing* previous_hiz_sharing,
     uint32_t previous_hiz_levels, bool hiz_valid) const
 {
@@ -500,7 +501,7 @@ bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (
     }
 
     const auto cull = graph.add_checked_command_pass("visibility camera and sun culling",
-        [&, use_hiz](VkCommandBuffer command, std::string& record_error)
+        [&, use_hiz](VkCommandBuffer command, xr_string& record_error)
         {
             if (!record_view(command, kernel_->sets.binding(frame.frame_index), camera_mvp, 0, record_error, use_hiz ? frame.extent : VkExtent2D{},
                     compact_base, frame.frame_index) ||
@@ -608,7 +609,7 @@ xr_vector<ClusterVisibility::MaterialStats> ClusterVisibility::consume_camera_sa
     return result;
 }
 
-bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], std::string& error) const
+bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], xr_string& error) const
 {
     if (!ready() ||
         frame.frame_index >= kernel_->sets.size() ||
@@ -634,7 +635,7 @@ bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame, c
         return false;
 
     const auto cull = graph.add_checked_command_pass("visibility local shadow culling",
-        [&](VkCommandBuffer command, std::string& record_error)
+        [&](VkCommandBuffer command, xr_string& record_error)
         {
             return record_view(command, kernel_->sets.binding(frame.frame_index), shadow_mvp, frame.shadow_command_view, record_error);
         });

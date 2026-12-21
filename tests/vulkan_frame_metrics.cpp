@@ -3,7 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <fstream>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 using namespace xray::render::vulkan;
 
@@ -23,9 +23,9 @@ int main()
     assert(summary.texture_bytes == 100 && summary.peak_texture_bytes == 100);
     assert(metrics.write_json("vulkan-frame-metrics-test.json"));
     std::ifstream input("vulkan-frame-metrics-test.json");
-    const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    assert(json.find("\"gpu_unavailable_frames\": 50") != std::string::npos);
-    assert(json.find("\"water\": 13") != std::string::npos && summary.pools.history == 14);
+    const xr_string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    assert(json.find("\"gpu_unavailable_frames\": 50") != xr_string::npos);
+    assert(json.find("\"water\": 13") != xr_string::npos && summary.pools.history == 14);
     assert(summary.pools.idle_images == 15 && summary.pools.idle_buffers == 16);
     std::remove("vulkan-frame-metrics-test.json");
 

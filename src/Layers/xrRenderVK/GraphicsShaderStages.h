@@ -4,7 +4,7 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -20,7 +20,7 @@ struct GraphicsShaderStages
     bool tessellation{};
 };
 
-inline bool build_graphics_shader_stages(const GraphicsShaderModules& modules, GraphicsShaderStages& result, std::string& error, bool vertex_only = false)
+inline bool build_graphics_shader_stages(const GraphicsShaderModules& modules, GraphicsShaderStages& result, xr_string& error, bool vertex_only = false)
 {
     result = {};
     if (!modules.vertex || (!modules.fragment && !vertex_only) || bool(modules.hull) != bool(modules.domain))

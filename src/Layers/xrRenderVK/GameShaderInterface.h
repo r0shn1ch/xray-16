@@ -4,7 +4,7 @@
 #include "ShaderReflection.h"
 #include "xrCommon/xr_vector.h"
 
-#include <string>
+#include "xrCommon/xr_to_string.h"
 
 namespace xray::render::vulkan
 {
@@ -26,7 +26,7 @@ inline pcstr shader_resource_kind_name(ShaderResourceKind kind)
 
 // Matches the descriptor layouts created by DeferredPass for game materials.
 inline bool validate_game_shader_interface(const ShaderReflection& reflection, bool skinned, const xr_vector<ShaderSpecializationValue>& specialization_values,
-    std::string& error, bool allow_weather_arrays = false, bool direct = false)
+    xr_string& error, bool allow_weather_arrays = false, bool direct = false)
 {
     const uint32_t weather_set = skinned ? 3 : 2;
     const uint32_t forward_set = skinned ? 2 : 1;
@@ -91,13 +91,13 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection, b
         if (!accepted || !count_supported)
         {
             error = "game shader descriptor set " +
-                std::to_string(descriptor.set) +
+                xr_to_string(descriptor.set) +
                 " binding " +
-                std::to_string(descriptor.binding) +
+                xr_to_string(descriptor.binding) +
                 " does not match the Vulkan material pipeline layout (kind=" +
                 shader_resource_kind_name(descriptor.kind) +
                 ", count=" +
-                std::to_string(descriptor_count) +
+                xr_to_string(descriptor_count) +
                 ", count-reflected=" +
                 (count_available ? "yes" : "no") +
                 ", runtime-array=" +
@@ -110,7 +110,7 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection, b
     return true;
 }
 
-inline bool validate_game_shader_interface(const ShaderReflection& reflection, bool skinned, std::string& error, bool allow_weather_arrays = false)
+inline bool validate_game_shader_interface(const ShaderReflection& reflection, bool skinned, xr_string& error, bool allow_weather_arrays = false)
 {
     return validate_game_shader_interface(reflection, skinned, {}, error, allow_weather_arrays);
 }

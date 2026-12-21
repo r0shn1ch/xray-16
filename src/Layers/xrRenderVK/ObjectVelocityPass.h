@@ -6,7 +6,7 @@
 #include "xrCommon/xr_smart_pointers.h"
 #include <array>
 #include <functional>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -28,7 +28,7 @@ public:
     ObjectVelocityPass& operator=(const ObjectVelocityPass&) = delete;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, VkFormat depth_format, const xr_vector<VkImageView>& velocity_views,
-        const xr_vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error, VkDescriptorSetLayout material_layout = VK_NULL_HANDLE,
+        const xr_vector<VkImageView>& depth_views, VkPipelineCache cache, xr_string& error, VkDescriptorSetLayout material_layout = VK_NULL_HANDLE,
         VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1, const DrawUniformBinding* draw_uniforms = nullptr,
         bool store_none = false, xr_shared_ptr<rhi_commands::DeferredPipelines> pipelines = {}, uint32_t vendor_id = 0, bool resolved_depth = false);
 

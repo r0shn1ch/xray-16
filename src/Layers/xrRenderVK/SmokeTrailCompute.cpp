@@ -1,4 +1,5 @@
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_string.h"
 #include "xrEngine/stdafx.h"
 #include "SmokeTrailCompute.h"
 #include "FrameImageGraph.h"
@@ -12,7 +13,7 @@ namespace xray::render::vulkan
 {
 bool SmokeTrailCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, uint32_t frames, VkPipelineCache cache,
-    const GpuParticleCompute::Source& source, std::string& error, FrameBufferPool* buffer_pool)
+    const GpuParticleCompute::Source& source, xr_string& error, FrameBufferPool* buffer_pool)
 {
     destroy();
     if (!device ||
@@ -119,7 +120,7 @@ bool SmokeTrailCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
 }
 
 bool SmokeTrailCompute::record(VkCommandBuffer command, uint32_t slot, const SmokeTrailEmitParams& emit, const SmokeTrailSimParams& simulation,
-    const SmokeTrailCompactParams& compact, bool clear, std::string& error, VkQueueFlags queue_flags, bool semaphore_handoff,
+    const SmokeTrailCompactParams& compact, bool clear, xr_string& error, VkQueueFlags queue_flags, bool semaphore_handoff,
     FrameSubmissionGraph* submission_graph, FrameSubmissionGraph::Pass compute_submission_pass, FrameSubmissionGraph::Pass graphics_continuation_pass,
     uint64_t previous_graphics_submission, uint32_t graphics_queue_family, uint32_t compute_queue_family, uint32_t copy_queue_family,
     FrameSubmissionGraph::Queue recording_queue, VkQueueFlags graphics_queue_flags, RequestSubmissionCommandBuffer request_submission_command_buffer)
@@ -193,7 +194,7 @@ bool SmokeTrailCompute::record(VkCommandBuffer command, uint32_t slot, const Smo
     if (emit.count)
     {
         const auto emit_pass = resource_graph.add_checked_command_pass("emit smoke trail points", recording_queue,
-            [&](VkCommandBuffer recording_command, std::string& pass_error)
+            [&](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 return passes_[0].record(recording_command, slot, { e, info(Simulation), info(State) }, nullptr, 1, 1, pass_error);
             });
@@ -201,14 +202,14 @@ bool SmokeTrailCompute::record(VkCommandBuffer command, uint32_t slot, const Smo
             return false;
     }
     const auto simulate_pass = resource_graph.add_checked_command_pass("simulate smoke trail points", recording_queue,
-        [&](VkCommandBuffer recording_command, std::string& pass_error)
+        [&](VkCommandBuffer recording_command, xr_string& pass_error)
         {
             return passes_[1].record(recording_command, slot, { s, info(Simulation) }, nullptr, 4, 1, pass_error);
         });
     if (!read_write(simulate_pass, Simulation))
         return false;
     const auto compact_pass = resource_graph.add_checked_command_pass("compact smoke trail draw data", recording_queue,
-        [&](VkCommandBuffer recording_command, std::string& pass_error)
+        [&](VkCommandBuffer recording_command, xr_string& pass_error)
         {
             return passes_[2]
                 .record(recording_command, slot, { c, info(ControlPoints), info(State), info(DrawArguments), info(Simulation) }, nullptr, 1, 1, pass_error);

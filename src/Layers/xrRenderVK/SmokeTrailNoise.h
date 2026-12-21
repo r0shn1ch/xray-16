@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameSubmissionGraph.h"
+#include "xrCommon/xr_string.h"
 #include "../xrRenderGraph/ResourceRetirement.h"
 #include "GpuParticleCompute.h"
 #include "GpuParticleUniforms.h"
@@ -19,11 +20,11 @@ class FrameImagePool;
 class SmokeTrailNoise
 {
 public:
-    using RequestSubmissionCommandBuffer = std::function<bool(FrameSubmissionGraph::Pass, FrameSubmissionGraph::Queue, VkCommandBuffer&, std::string&)>;
+    using RequestSubmissionCommandBuffer = std::function<bool(FrameSubmissionGraph::Pass, FrameSubmissionGraph::Queue, VkCommandBuffer&, xr_string&)>;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferResourceDispatch& dispatch, uint32_t size, uint32_t frames, VkPipelineCache cache, const GpuParticleCompute::Source& source,
-        std::string& error, uint32_t graphics_queue_family = UINT32_MAX, uint32_t compute_queue_family = UINT32_MAX, FrameImagePool* image_pool = nullptr);
-    bool record(VkCommandBuffer command, uint32_t slot, float time, float tile_scale, bool first, std::string& error,
+        xr_string& error, uint32_t graphics_queue_family = UINT32_MAX, uint32_t compute_queue_family = UINT32_MAX, FrameImagePool* image_pool = nullptr);
+    bool record(VkCommandBuffer command, uint32_t slot, float time, float tile_scale, bool first, xr_string& error,
         VkQueueFlags queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, bool semaphore_handoff = false,
         FrameSubmissionGraph* submission_graph = nullptr, FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::InvalidPass,
         FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::InvalidPass, uint64_t previous_graphics_submission = 0,

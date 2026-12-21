@@ -2,7 +2,7 @@
 
 #include "Include/xrRender/LensFlareRender.h"
 #include <vulkan/vulkan.h>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -18,7 +18,7 @@ public:
     VkDescriptorSet descriptor() const { return texture_set_; }
 private:
     VulkanGameDevice& device_;
-    std::string texture_name_;
+    xr_string texture_name_;
     VkDescriptorSet texture_set_{};
 };
 

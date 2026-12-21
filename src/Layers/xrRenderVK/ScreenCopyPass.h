@@ -7,7 +7,7 @@
 
 #include <vulkan/vulkan.h>
 
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -17,7 +17,7 @@ struct ScreenCopyDispatch : ScenePassDispatch
 {
     // Dispatch copies for HDR and presentation share the same allocation.
     xr_shared_ptr<ScreenCopyPage> page;
-    bool reserve(VkDevice device, uint32_t count, std::string& error);
+    bool reserve(VkDevice device, uint32_t count, xr_string& error);
     size_t remaining() const;
 };
 
@@ -35,7 +35,7 @@ struct PostProcessConstants
 
 static_assert(sizeof(PostProcessConstants) <= 128);
 
-bool load_screen_copy_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_device_proc, ScreenCopyDispatch& dispatch, std::string& error);
+bool load_screen_copy_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_device_proc, ScreenCopyDispatch& dispatch, xr_string& error);
 
 // Shader set 0 must use binding 0 as a sampled image and binding 1 as a
 // sampler. Keep both resources and the pass alive until submitted frames finish.
@@ -48,7 +48,7 @@ public:
     ScreenCopyPass& operator=(const ScreenCopyPass&) = delete;
 
     bool initialize(VkDevice device, VkRenderPass render_pass, VkImageView source_view, VkSampler sampler, VkShaderModule vertex_shader,
-        VkShaderModule fragment_shader, const ScreenCopyDispatch& dispatch, std::string& error, bool additive = false, bool specialize_reconstruction = false);
+        VkShaderModule fragment_shader, const ScreenCopyDispatch& dispatch, xr_string& error, bool additive = false, bool specialize_reconstruction = false);
     // Returns whether the optional specialization was used.
     bool record(const FrameRecordingContext& frame, bool allow_lean = false) const;
     bool set_source_view(VkImageView source);

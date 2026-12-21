@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameKernel.h"
+#include "xrCommon/xr_string.h"
 #include "RaySurface.h"
 
 namespace xray::render::vulkan
@@ -16,10 +17,10 @@ public:
     IndirectSunPass() = default;
     IndirectSunPass(const IndirectSunPass&) = delete;
     IndirectSunPass& operator=(const IndirectSunPass&) = delete;
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error,
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, VkDeviceSize max_storage_range, VkPipelineCache cache, xr_string& error,
         nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& surfaces, const BufferResource& rays, uint32_t count,
-        const float* direction_distance, std::string& error) const;
+        const float* direction_distance, xr_string& error) const;
     void destroy();
 
 private:

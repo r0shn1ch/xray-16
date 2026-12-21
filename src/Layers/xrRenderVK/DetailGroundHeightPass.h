@@ -1,5 +1,6 @@
 #pragma once
 #include "DetailGeneratePass.h"
+#include "xrCommon/xr_string.h"
 #include "DetailGroundHeightShaders.h"
 
 namespace xray::render::vulkan
@@ -24,7 +25,7 @@ class DetailGroundHeightPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
-        std::string& error, nvrhi::IDevice* rhi = nullptr)
+        xr_string& error, nvrhi::IDevice* rhi = nullptr)
     {
         if (limits.maxPushConstantsSize < sizeof(DetailGroundHeightParameters))
         {
@@ -44,7 +45,7 @@ public:
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& cells, const BufferResource& triangles, VkImageView destination,
-        const DetailGroundHeightParameters& params, std::string& error) const
+        const DetailGroundHeightParameters& params, xr_string& error) const
     {
         const uint32_t groups = (params.size + 7) / 8;
         if (!params.size ||

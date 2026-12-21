@@ -5,7 +5,7 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_to_string.h"
 
 namespace xray::render::vulkan
 {
@@ -46,9 +46,9 @@ enum LevelTextureRole : uint16_t
 
 struct LevelPassNode
 {
-    std::string vertex, fragment;
+    xr_string vertex, fragment;
     uint64_t shader_variant_hash{};
-    xr_vector<std::string> shader_defines;
+    xr_vector<xr_string> shader_defines;
     LevelPassTarget target{ LevelPassTarget::GBuffer };
     LevelPassBlend blend{ LevelPassBlend::Replace };
     uint16_t textures{ BaseRole };
@@ -96,7 +96,7 @@ inline LevelPassGraph secondary_opaque_level_graph(uint16_t surface_roles, bool 
 // A previous-color edge is a fixed-function attachment blend within one
 // render pass, not a sampled image. Separate target passes need an explicit
 // image transition and are deliberately rejected by this graph.
-inline bool validate_level_pass_graph(const LevelPassGraph& graph, std::string& error)
+inline bool validate_level_pass_graph(const LevelPassGraph& graph, xr_string& error)
 {
     if (!graph.count || graph.count > graph.passes.size())
     {
@@ -106,7 +106,7 @@ inline bool validate_level_pass_graph(const LevelPassGraph& graph, std::string& 
     for (uint8_t i = 0; i < graph.count; ++i)
     {
         const auto& pass = graph.passes[i];
-        const std::string prefix = "level pass graph: pass " + std::to_string(i) + " ";
+        const xr_string prefix = "level pass graph: pass " + xr_to_string(i) + " ";
         if (pass.vertex.empty() || pass.fragment.empty() || !(pass.textures & BaseRole))
         {
             error = prefix + "missing shader or base texture role";
@@ -184,12 +184,12 @@ struct RenderPassSelection
     bool particle_depth{};
 };
 
-inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPassGraph& graph, std::string& error)
+inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPassGraph& graph, xr_string& error)
 {
     graph = {};
     const auto reject = [&](pcstr reason)
     {
-        error = std::string("render pass graph: incompatible ") + reason;
+        error = xr_string("render pass graph: incompatible ") + reason;
         return false;
     };
     if (input.mode == SurfaceMode::Unresolved)
@@ -233,11 +233,11 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
             input.screen_blend == 5                                      ? LevelPassBlend::AlphaAdd :
                                                                            LevelPassBlend::Alpha;
         world.textures = BaseRole | (input.screen_blend == 5 ? EmissiveRole : 0);
-        world.vertex = input.animated ? std::string(input.hud ? "vk\\hud_skinned_" : "vk\\skinned_") + std::to_string(input.skin_weights) + ".vs" :
-                                        std::string("vk\\object_blended.vs");
+        world.vertex = input.animated ? xr_string(input.hud ? "vk\\hud_skinned_" : "vk\\skinned_") + xr_to_string(input.skin_weights) + ".vs" :
+                                        xr_string("vk\\object_blended.vs");
         pcstr fragments[]{ "set", "blended", "additive", "multiply", "multiply_2x", "alpha_add", "wallmark_multiply_2x", "set_2r", "blend_2r", "blend_4r" };
-        world.fragment = input.fog && !input.hud ? std::string(input.animated ? "vk\\skinned_model_set_fog_blended.ps" : "vk\\model_set_fog_blended.ps") :
-                                                   std::string(input.hud ? "vk\\hud_model_set_" : "vk\\model_set_") + fragments[input.screen_blend] + ".ps";
+        world.fragment = input.fog && !input.hud ? xr_string(input.animated ? "vk\\skinned_model_set_fog_blended.ps" : "vk\\model_set_fog_blended.ps") :
+                                                   xr_string(input.hud ? "vk\\hud_model_set_" : "vk\\model_set_") + fragments[input.screen_blend] + ".ps";
         graph.count = 1;
         error.clear();
         return true;
@@ -278,11 +278,11 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
                                              "blended";
         node.vertex = "vk\\particle_sprite.vs";
         node.fragment = deferred_particle_set                  ? "vk\\particle_world_deferred.ps" :
-            input.particle_screen_set && input.hud             ? std::string("vk\\hud_particle_screen_") + mode + ".ps" :
+            input.particle_screen_set && input.hud             ? xr_string("vk\\hud_particle_screen_") + mode + ".ps" :
             input.particle_screen_set && input.blend_mode == 0 ? "vk\\world_set_set.ps" :
             input.particle_screen_set && input.blend_mode == 1 ? "vk\\world_set_blended.ps" :
             input.particle_screen_set && input.blend_mode == 5 ? "vk\\glow_alpha_add.ps" :
-                                                                 std::string("vk\\particle_") +
+                                                                 xr_string("vk\\particle_") +
                 (input.hud                                                 ? "hud_" :
                         input.particle_depth && !input.particle_screen_set ? "world_soft_" :
                                                                              "world_") +
@@ -303,20 +303,20 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
             input.double_sided && !input.animated  ? "object_double_sided" :
                                                      "object_opaque";
         node.vertex = input.environment && input.hud && !input.animated ? "vk\\object_environment.vs" :
-            input.hud      ? input.animated ? "vk\\hud_skinned_" + std::to_string(input.skin_weights) + ".vs" : std::string{} :
-            input.animated ? "vk\\skinned_" + std::to_string(input.skin_weights) + ".vs" :
-                             std::string("vk\\") + family + ".vs";
-        node.fragment = input.environment && input.hud ? std::string(input.animated ? "vk\\skinned_hud_model_environment.ps" : "vk\\hud_model_environment.ps") :
-            input.hud                                  ? input.animated ? "vk\\hud_blended.ps" : std::string{} :
+            input.hud      ? input.animated ? "vk\\hud_skinned_" + xr_to_string(input.skin_weights) + ".vs" : xr_string{} :
+            input.animated ? "vk\\skinned_" + xr_to_string(input.skin_weights) + ".vs" :
+                             xr_string("vk\\") + family + ".vs";
+        node.fragment = input.environment && input.hud ? xr_string(input.animated ? "vk\\skinned_hud_model_environment.ps" : "vk\\hud_model_environment.ps") :
+            input.hud                                  ? input.animated ? "vk\\hud_blended.ps" : xr_string{} :
             input.animated && input.environment        ? "vk\\skinned_environment.ps" :
             input.animated && input.mode == SurfaceMode::Transparent ? "vk\\skinned_blended.ps" :
             input.animated && input.mode == SurfaceMode::AlphaTest   ? "vk\\skinned_cutout.ps" :
             input.animated                                           ? "vk\\skinned_opaque.ps" :
-                                                                       std::string("vk\\") + family + ".ps";
+                                                                       xr_string("vk\\") + family + ".ps";
         if (input.detail && !input.hud && !input.environment)
         {
             pcstr suffix = input.mode == SurfaceMode::Transparent ? "blended" : input.mode == SurfaceMode::AlphaTest ? "cutout" : "opaque";
-            node.fragment = std::string("vk\\") +
+            node.fragment = xr_string("vk\\") +
                 (input.animated            ? "skinned_detail_" :
                         input.double_sided ? "object_detail_double_sided_" :
                                              "object_detail_") +
@@ -344,12 +344,12 @@ struct LevelPassSelection
     bool object_lod{};
 };
 
-inline bool build_level_pass_graph(const LevelPassSelection& input, LevelPassGraph& graph, std::string& error)
+inline bool build_level_pass_graph(const LevelPassSelection& input, LevelPassGraph& graph, xr_string& error)
 {
     graph = {};
     const auto reject = [&](pcstr reason)
     {
-        error = std::string("level pass graph: incompatible ") + reason;
+        error = xr_string("level pass graph: incompatible ") + reason;
         return false;
     };
     if (input.mode == SurfaceMode::Unresolved)
@@ -409,7 +409,7 @@ inline bool build_level_pass_graph(const LevelPassSelection& input, LevelPassGra
         input.lightmapped                    ? input.mode == SurfaceMode::AlphaTest ? "level_lightmap_cutout" : "level_lightmap" :
         input.mode == SurfaceMode::AlphaTest ? "level_cutout" :
                                                "level_opaque";
-    first.vertex = std::string("vk\\") + family + ".vs";
+    first.vertex = xr_string("vk\\") + family + ".vs";
     if ((input.screen_blend >= 0 && input.screen_blend <= 4) || input.screen_blend >= 7)
         first.vertex = "vk\\level_opaque.vs";
     if (input.object_lod)
@@ -427,7 +427,7 @@ inline bool build_level_pass_graph(const LevelPassSelection& input, LevelPassGra
         input.screen_blend == 9                                                    ? "vk\\world_set_blend_4r.ps" :
         transparent && input.detail && !input.lightmapped                          ? "vk\\level_detail_unlit_blended.ps" :
         input.mode == SurfaceMode::AlphaTest && input.detail && !input.lightmapped ? "vk\\level_detail_unlit_cutout.ps" :
-                                                                                     std::string("vk\\") + family + ".ps";
+                                                                                     xr_string("vk\\") + family + ".ps";
     graph.count = 1;
     if (input.laemb)
     {
@@ -445,14 +445,14 @@ inline bool build_level_pass_graph(const LevelPassSelection& input, LevelPassGra
     return validate_level_pass_graph(graph, error);
 }
 
-inline bool build_render_pass_graph(const LevelPassSelection& input, RenderPassGraph& graph, std::string& error)
+inline bool build_render_pass_graph(const LevelPassSelection& input, RenderPassGraph& graph, xr_string& error)
 {
     return build_level_pass_graph(input, graph, error);
 }
 
 // Detail prototypes use LevelVertex without a baked lightmap. Their forward
 // variant must retain world lighting/fog and the optional diffuse detail slot.
-inline bool build_vegetation_pass_graph(SurfaceMode mode, bool detail, uint16_t surface_roles, LevelPassGraph& graph, std::string& error)
+inline bool build_vegetation_pass_graph(SurfaceMode mode, bool detail, uint16_t surface_roles, LevelPassGraph& graph, xr_string& error)
 {
     LevelPassSelection selection;
     selection.mode = mode;

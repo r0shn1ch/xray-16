@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "EngineParticleSource.h"
 #include "xrCommon/xr_vector.h"
 
@@ -67,7 +68,7 @@ bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<u8>& result)
 }
 } // namespace
 
-bool editable_particle_library_bytes(IReader& source, xr_vector<u8>& bytes, std::string& error)
+bool editable_particle_library_bytes(IReader& source, xr_vector<u8>& bytes, xr_string& error)
 {
     xr_vector<u8> expanded;
     if (!copy_editor_chunks(source, 0, expanded))

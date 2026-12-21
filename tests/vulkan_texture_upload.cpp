@@ -1,4 +1,5 @@
 #include "vulkan_mock_device.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 #include <iostream>
 
@@ -72,7 +73,7 @@ int main()
         xr_vector<PendingTextureUpload> pending;
         ImageStateTracker states;
         UploadedTexture texture{};
-        std::string error;
+        xr_string error;
         const auto destroyed = vk_mock::images_destroyed;
         fence_status = VK_NOT_READY;
         assert(!upload_texture(device, queue, pool, memory, vk, data, texture, pending, states, error));
@@ -99,7 +100,7 @@ int main()
         vk.wait_for_fences = wait_batch;
         xr_vector<PendingTextureUpload> pending;
         ImageStateTracker states;
-        std::string error;
+        xr_string error;
         std::array<UploadedTexture, 4> textures;
         for (auto& texture : textures)
             assert(upload_texture(device, queue, pool, memory, vk, data, texture, pending, states, error));
@@ -152,7 +153,7 @@ int main()
         xr_vector<PendingTextureUpload> pending;
         std::array<UploadedTexture, 3> textures;
         ImageStateTracker states;
-        std::string error;
+        xr_string error;
         for (auto& texture : textures)
             assert(upload_texture(device, queue, pool, memory, vk, data, texture, pending, states, error));
         pending[0].request(TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, true);
@@ -185,7 +186,7 @@ int main()
         ImageStateTracker states;
         xr_vector<PendingTextureUpload> pending;
         UploadedTexture live, replacement;
-        std::string error;
+        xr_string error;
         fence_status = VK_SUCCESS;
         assert(upload_texture(device, queue, pool, memory, vk, data, live, pending, states, error));
         collect_completed_uploads(device, pool, vk, pending);
@@ -232,7 +233,7 @@ int main()
         ImageStateTracker states;
         xr_vector<PendingTextureUpload> pending;
         std::array<UploadedTexture, 3> textures;
-        std::string error;
+        xr_string error;
         assert(upload_texture(device, queue, pool, staging_memory, vk, data, textures[0], pending, states, error));
         assert(pending.size() == 1 && pending.front().staging.buffer && !cache.idle[0].buffer);
         assert(pending.front().staging.preferred_cached == !reject_cached);

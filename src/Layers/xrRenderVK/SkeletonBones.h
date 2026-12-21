@@ -5,7 +5,7 @@
 
 #include <array>
 #include <cstddef>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -13,7 +13,7 @@ constexpr size_t MaxVulkanSkeletonBones = 256;
 
 struct SkeletonBone
 {
-    std::string name;
+    xr_string name;
     uint16_t parent = UINT16_MAX;
     std::array<uint8_t, 60> obb{};
     // One validated OGF_S_IKDATA record, including its version and material.
@@ -29,5 +29,5 @@ struct SkeletonBones
 
 // Parses raw, uncompressed OGF chunks without touching engine/GPU state.
 // The caller has already decompressed the IReader's chunk payload.
-bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& error);
+bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, xr_string& error);
 } // namespace xray::render::vulkan

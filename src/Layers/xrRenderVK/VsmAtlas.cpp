@@ -1,4 +1,5 @@
 #include "VsmAtlas.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
 #include "ShadowRenderPass.h"
@@ -6,7 +7,7 @@
 namespace xray::render::vulkan
 {
 bool VsmAtlas::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkFormat format, uint32_t page_size, uint32_t columns,
-    uint32_t rows, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, std::string& error,
+    uint32_t rows, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, xr_string& error,
     bool allow_readback, FrameImagePool* image_pool)
 {
     destroy();
@@ -165,7 +166,7 @@ bool VsmAtlas::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetD
     return true;
 }
 
-bool VsmAtlas::initialize_layout(VkCommandBuffer command, std::string& error) const
+bool VsmAtlas::initialize_layout(VkCommandBuffer command, xr_string& error) const
 {
     if (!command || !image_ || initialized_ || !clear_depth_)
     {
@@ -209,7 +210,7 @@ void VsmAtlas::sync_compute_reads(VkCommandBuffer command, bool before_pages) co
         before_pages ? depth : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
-bool VsmAtlas::begin_page(const FrameRecordingContext& frame, uint32_t slot, FrameRecordingContext& page_frame, std::string& error) const
+bool VsmAtlas::begin_page(const FrameRecordingContext& frame, uint32_t slot, FrameRecordingContext& page_frame, xr_string& error) const
 {
     if (!initialized_ || !frame.command_buffer || slot >= uint64_t(columns_) * rows_)
     {

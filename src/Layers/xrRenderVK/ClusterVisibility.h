@@ -11,7 +11,7 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -57,8 +57,8 @@ public:
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferResourceDispatch& buffers, const xr_vector<ClusterCullRecord>& clusters, const xr_vector<ClusterCullSpan>& spans, uint32_t command_count,
-        VkDeviceSize max_storage_buffer_range, std::string& error, uint32_t count_limit = 0, nvrhi::IDevice* rhi = nullptr);
-    bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], std::string& error,
+        VkDeviceSize max_storage_buffer_range, xr_string& error, uint32_t count_limit = 0, nvrhi::IDevice* rhi = nullptr);
+    bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], xr_string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE, VkImageView previous_hiz = VK_NULL_HANDLE,
         VkSampler hiz_sampler = VK_NULL_HANDLE, const FrameImageSharing* previous_hiz_sharing = nullptr, uint32_t previous_hiz_levels = 0,
         bool hiz_valid = false) const;
@@ -91,7 +91,7 @@ public:
     }
 
     static bool prefer_compact(uint32_t total, uint32_t selected, uint32_t limit);
-    bool record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], std::string& error) const;
+    bool record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], xr_string& error) const;
 
     VkBuffer command_buffer(uint32_t frame_index) const
     {
@@ -147,7 +147,7 @@ private:
     };
 
     static_assert(sizeof(PushConstants) == 96);
-    bool record_view(VkCommandBuffer command, FrameBinding set, const float (&mvp)[16], uint32_t output_view, std::string& error,
+    bool record_view(VkCommandBuffer command, FrameBinding set, const float (&mvp)[16], uint32_t output_view, xr_string& error,
         VkExtent2D hiz_source_extent = {}, VkDeviceSize compact_base = 0, uint32_t slot = 0) const;
 
     VkDevice device_{};

@@ -1,4 +1,5 @@
 #include "RaySurface.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "RaySurfaceShaders.h"
 
@@ -14,7 +15,7 @@ T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
 }
 
 bool RaySurfacePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, const VkPhysicalDeviceLimits& limits,
-    const VkPhysicalDeviceDescriptorIndexingProperties& indexing, const BindlessTextureTable& textures, VkPipelineCache cache, std::string& error,
+    const VkPhysicalDeviceDescriptorIndexingProperties& indexing, const BindlessTextureTable& textures, VkPipelineCache cache, xr_string& error,
     nvrhi::IDevice* rhi)
 {
     destroy();
@@ -78,7 +79,7 @@ bool RaySurfacePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
 }
 
 bool RaySurfacePass::record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& rays, const BufferResource& hits,
-    const BufferResource& surfaces, uint32_t count, std::string& error) const
+    const BufferResource& surfaces, uint32_t count, xr_string& error) const
 {
     if (!kernel_ || !command || frame_slot >= sets_.size() || frame_slot >= LevelRayScene::FrameSlots || (uint64_t(count) + 63) / 64 > uint64_t(65535) * 65535)
     {

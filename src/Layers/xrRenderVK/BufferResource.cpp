@@ -1,4 +1,5 @@
 #include "BufferResource.h"
+#include "xrCommon/xr_to_string.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_allocator.h"
 #include "xrCommon/xr_smart_pointers.h"
@@ -70,7 +71,7 @@ void release_pooled(xr_shared_ptr<BufferMemoryBlock>& block, VkDeviceSize offset
 }
 
 bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequirements& requirements, bool host_visible, bool device_address,
-    const BufferResourceDispatch& vk, xr_shared_ptr<BufferMemoryBlock>& block, VkDeviceSize& offset, std::string& error, VkResult* allocation_result)
+    const BufferResourceDispatch& vk, xr_shared_ptr<BufferMemoryBlock>& block, VkDeviceSize& offset, xr_string& error, VkResult* allocation_result)
 {
     std::lock_guard lock(pool_mutex());
     auto& blocks = pool_blocks();
@@ -129,7 +130,7 @@ bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequir
     {
         if (allocation_result)
             *allocation_result = result;
-        error = "vkAllocateMemory failed for pooled buffer block result=" + std::to_string(result) + " bytes=" + std::to_string(info.allocationSize);
+        error = "vkAllocateMemory failed for pooled buffer block result=" + xr_to_string(result) + " bytes=" + xr_to_string(info.allocationSize);
         return false;
     }
     void* mapped = nullptr;
@@ -262,7 +263,7 @@ BufferResource& BufferResource::operator=(BufferResource&& other) noexcept
 }
 
 bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags required_memory_properties,
-    const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferResourceDispatch& dispatch, std::string& error, bool pooled,
+    const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferResourceDispatch& dispatch, xr_string& error, bool pooled,
     VkQueueFlags shared_queue_flags, VkResult* allocation_result)
 {
     if (allocation_result)
@@ -292,7 +293,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
             *allocation_result = VK_SUCCESS;
     }
 
-    std::string nvrhi_error;
+    xr_string nvrhi_error;
     constexpr VkQueueFlags supported_queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
     if (shared_queue_flags & ~supported_queue_flags)
     {
@@ -366,7 +367,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
             nvrhi_error = "unknown NVRHI buffer creation failure";
         }
     }
-    const auto set_vulkan_error = [&](const std::string& message)
+    const auto set_vulkan_error = [&](const xr_string& message)
     {
         error = message;
         if (!nvrhi_error.empty())
@@ -513,7 +514,7 @@ uint64_t BufferResource::preferred_cached_allocations()
     return preferred_cached_allocation_count.load(std::memory_order_relaxed);
 }
 
-bool BufferResource::write(VkDeviceSize offset, const void* data, size_t size, std::string& error)
+bool BufferResource::write(VkDeviceSize offset, const void* data, size_t size, xr_string& error)
 {
     if (!m_buffer || !m_mapped || !data || !size || offset > m_size || size > m_size - offset || offset > std::numeric_limits<size_t>::max())
     {
@@ -525,7 +526,7 @@ bool BufferResource::write(VkDeviceSize offset, const void* data, size_t size, s
     return true;
 }
 
-bool BufferResource::read(VkDeviceSize offset, void* data, size_t size, std::string& error) const
+bool BufferResource::read(VkDeviceSize offset, void* data, size_t size, xr_string& error) const
 {
     if (!m_buffer || !m_mapped || !data || !size || offset > m_size || size > m_size - offset || offset > std::numeric_limits<size_t>::max())
     {

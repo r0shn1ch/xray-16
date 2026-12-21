@@ -4,7 +4,7 @@
 #include "FrameKernel.h"
 #include "HiZExclusions.h"
 #include "xrCommon/xr_vector.h"
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -43,7 +43,7 @@ public:
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D scene_extent, const xr_vector<VkImageView>& depth_views,
         const xr_vector<VkImage>& depth_images, const xr_vector<VkImageView>& motion_views, const xr_vector<VkImage>& motion_images,
-        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, std::string& error,
+        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, xr_string& error,
         FrameImagePool* image_pool = nullptr, const FrameImageSharing* sharing = nullptr);
     bool record(const FrameRecordingContext& frame, bool reject_dynamic_occluders, bool pair_reduction = false, const HiZExclusions* exclusions = nullptr);
 
@@ -132,7 +132,7 @@ private:
         bool initialized{};
     };
 
-    bool create_target(Target& target, std::string& error);
+    bool create_target(Target& target, xr_string& error);
     VkDevice device_{};
     VkExtent2D source_extent_{}, extent_{};
     uint32_t levels_{};

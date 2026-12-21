@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DetailAssets.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/DetailWind.h"
 #include "src/Layers/xrRenderVK/DetailInteraction.h"
 #include "xrCommon/xr_vector.h"
@@ -89,7 +90,7 @@ int main()
     slots.insert(slots.end(), { 0xff, 0xff, 0, 0, 0, 0, 0, 0 });
     slots.insert(slots.end(), 16, 0xff);
     DetailAssets decoded;
-    std::string error;
+    xr_string error;
     assert(decode_detail_assets(span(header), { span(model) }, span(slots), decoded, error));
     assert(decoded.width == 2 && decoded.prototypes[0].vertices[2].position[0] == 2.f);
     assert(decoded.cells[0].ids[0] == 0 && decoded.cells[0].ground == -180.f);

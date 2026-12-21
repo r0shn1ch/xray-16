@@ -1,4 +1,5 @@
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_string.h"
 #include "xrEngine/stdafx.h"
 #include "GpuParticleFrame.h"
 #include "FrameImageGraph.h"
@@ -10,7 +11,7 @@
 
 namespace xray::render::vulkan
 {
-bool GpuParticleFrame::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, std::string& error)
+bool GpuParticleFrame::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, xr_string& error)
 {
     fill_ = device && get ? reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer")) : nullptr;
     barrier_ = device && get ? reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier")) : nullptr;
@@ -25,7 +26,7 @@ bool GpuParticleFrame::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
 
 bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compute, const GpuParticleBuffers& buffers, GpuParticleUniforms& uniforms,
     uint32_t base, const fg::GpuPapiConstants& capacities, uint32_t pending_roots, uint32_t visible_roots, const float* planes, bool initialize_buffers,
-    std::string& error, VkQueueFlags queue_flags, bool semaphore_handoff, FrameSubmissionGraph* submission_graph,
+    xr_string& error, VkQueueFlags queue_flags, bool semaphore_handoff, FrameSubmissionGraph* submission_graph,
     FrameSubmissionGraph::Pass compute_submission_pass, FrameSubmissionGraph::Pass graphics_continuation_pass, uint64_t previous_graphics_submission,
     uint32_t graphics_queue_family, uint32_t compute_queue_family, uint32_t copy_queue_family, FrameSubmissionGraph::Queue recording_queue,
     VkQueueFlags graphics_queue_flags, RequestSubmissionCommandBuffer request_submission_command_buffer, ReadbackRecord readback_record,
@@ -80,7 +81,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         error = "GPU particle initialization exceeds dispatch limit";
         return false;
     }
-    const auto clear = [&](VkCommandBuffer recording_command, B::Resource resource, VkDeviceSize bytes, std::string& clear_error)
+    const auto clear = [&](VkCommandBuffer recording_command, B::Resource resource, VkDeviceSize bytes, xr_string& clear_error)
     {
         const auto& buffer = buffers.get(resource);
         nvrhi::ICommandList* list = resolve_nvrhi_command_list ? resolve_nvrhi_command_list(recording_command) : nullptr;
@@ -95,7 +96,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
             }
             catch (const std::exception& exception)
             {
-                clear_error = std::string("NVRHI particle buffer clear failed: ") + exception.what();
+                clear_error = xr_string("NVRHI particle buffer clear failed: ") + exception.what();
                 return false;
             }
         }
@@ -105,7 +106,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         return true;
     };
     auto dispatch = [&](VkCommandBuffer recording_command, P pass, uint32_t slot, fg::GpuPapiConstants params, VkDescriptorBufferInfo visibility,
-                        uint32_t count, std::string& dispatch_error)
+                        uint32_t count, xr_string& dispatch_error)
     {
         if (compute.uses_nvrhi())
         {
@@ -125,7 +126,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         if (compute.record(pass, recording_command, slot, descriptors, count, dispatch_error))
             return true;
         pcstr pass_name = pass == P::Initialize ? "initialize" : pass == P::Simulate ? "simulate" : pass == P::Compact ? "compact" : "motion capture";
-        dispatch_error = std::string("GPU particle ") + pass_name + " dispatch: " + dispatch_error;
+        dispatch_error = xr_string("GPU particle ") + pass_name + " dispatch: " + dispatch_error;
         return false;
     };
     fg::GpuPapiConstants params = capacities;
@@ -194,7 +195,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
             return false;
         const auto uploads = *upload_updates;
         const auto upload_pass = graph.add_checked_command_pass("upload GPU particle inputs", upload_queue,
-            [upload, uploads, &resolve_nvrhi_command_list](VkCommandBuffer recording_command, std::string& pass_error)
+            [upload, uploads, &resolve_nvrhi_command_list](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 auto* list = resolve_nvrhi_command_list ? resolve_nvrhi_command_list(recording_command) : nullptr;
                 return upload->record_copy(recording_command, uploads, pass_error, list);
@@ -230,7 +231,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
             return false;
         }
         const auto clear_status = graph.add_checked_command_pass("clear GPU particle status",
-            [&](VkCommandBuffer recording_command, std::string& clear_error)
+            [&](VkCommandBuffer recording_command, xr_string& clear_error)
             {
                 return clear(recording_command, B::Status, buffers.get(B::Status).size(), clear_error);
             });
@@ -239,7 +240,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
 
         params.phase = 0;
         const auto initialize = graph.add_checked_command_pass("initialize GPU particle pools",
-            [&, dispatch_params = params](VkCommandBuffer recording_command, std::string& pass_error)
+            [&, dispatch_params = params](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 return dispatch(recording_command, P::Initialize, base, dispatch_params, {}, static_cast<uint32_t>(groups), pass_error);
             });
@@ -252,7 +253,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
     else if (pending_roots || readback_record)
     {
         const auto clear_errors = graph.add_checked_command_pass("clear GPU particle frame errors",
-            [&](VkCommandBuffer recording_command, std::string& clear_error)
+            [&](VkCommandBuffer recording_command, xr_string& clear_error)
             {
                 return clear(recording_command, B::Errors, sizeof(uint32_t), clear_error);
             });
@@ -265,7 +266,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         params.phase = 0;
         const uint32_t emitter_groups = std::min(capacities.emitterCapacity, 65535u);
         const auto capture_motion = graph.add_checked_command_pass("capture GPU particle motion history",
-            [&, dispatch_params = params, emitter_groups](VkCommandBuffer recording_command, std::string& pass_error)
+            [&, dispatch_params = params, emitter_groups](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 return dispatch(recording_command, P::CaptureMotion, base, dispatch_params, {}, emitter_groups, pass_error);
             });
@@ -280,7 +281,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         params.phase = capacities.rootCapacity;
         params.rootCapacity = pending_roots;
         const auto simulate = graph.add_checked_command_pass("simulate GPU particles",
-            [&, dispatch_params = params](VkCommandBuffer recording_command, std::string& pass_error)
+            [&, dispatch_params = params](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 return dispatch(recording_command, P::Simulate, base, dispatch_params, {}, pending_roots, pass_error);
             });
@@ -299,7 +300,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
     if (visible_roots)
     {
         const auto clear_arguments = graph.add_checked_command_pass("clear GPU particle draw arguments",
-            [&](VkCommandBuffer recording_command, std::string& clear_error)
+            [&](VkCommandBuffer recording_command, xr_string& clear_error)
             {
                 return clear(recording_command, B::DrawArguments, bucket_count * 16, clear_error);
             });
@@ -313,7 +314,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         params.pad = 0;
         params.phase = 0;
         const auto count_visible = graph.add_checked_command_pass("count visible GPU particles",
-            [&, dispatch_params = params, visibility](VkCommandBuffer recording_command, std::string& pass_error)
+            [&, dispatch_params = params, visibility](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 return dispatch(recording_command, P::Compact, base, dispatch_params, visibility, visible_roots, pass_error);
             });
@@ -325,7 +326,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
 
         params.phase = 1;
         const auto allocate_buckets = graph.add_checked_command_pass("allocate GPU particle draw buckets",
-            [&, dispatch_params = params, visibility](VkCommandBuffer recording_command, std::string& pass_error)
+            [&, dispatch_params = params, visibility](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 return dispatch(recording_command, P::Compact, base + 1, dispatch_params, visibility, 1, pass_error);
             });
@@ -336,7 +337,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
 
         params.phase = 2;
         const auto compact = graph.add_checked_command_pass("compact GPU particle draw indices",
-            [&, dispatch_params = params, visibility](VkCommandBuffer recording_command, std::string& pass_error)
+            [&, dispatch_params = params, visibility](VkCommandBuffer recording_command, xr_string& pass_error)
             {
                 return dispatch(recording_command, P::Compact, base + 2, dispatch_params, visibility, visible_roots, pass_error);
             });

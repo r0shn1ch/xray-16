@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "CommandBarriers.h"
 #include "VulkanGameDevice.h"
 #include "ShadowStability.h"
@@ -129,7 +130,7 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
     const uint32_t variant = material->distortion ? 2u : material->screen ? 1u : 0u;
     if (!gpu_particles_->draw_bucket(frame.frame_index, root, program, material->blend, variant, draw.hud, bucket, root_effect != nullptr))
         return false;
-    std::string fragment, error;
+    xr_string fragment, error;
     bool gbuffer{};
     std::array<float, 64> constants{};
     const bool soften = soft_particles && !draw.hud && !material->screen && !material->distortion && material->blend != 0;
@@ -259,7 +260,7 @@ bool VulkanGameDevice::record_gpu_particle_motion(const FrameRecordingContext& f
         camera.water_normal = { plane.k.x, plane.k.y, plane.k.z, 0.f };
     }
     std::array<float, 64> constants{};
-    std::string error;
+    xr_string error;
     if (!gpu_particle_materials_.constants(program, Device.fTimeGlobal, &Device.mView.m[0][0], deferred_, constants, error))
         return false;
     if (gpu_transparent)
@@ -302,7 +303,7 @@ void VulkanGameDevice::record_distortion(const FrameRecordingContext& input, voi
     }
 }
 
-bool VulkanGameDevice::capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void* user, std::string& error)
+bool VulkanGameDevice::capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void* user, xr_string& error)
 {
     auto& owner = *static_cast<VulkanGameDevice*>(user);
     auto& snapshot = owner.window_.frame().presentation_render_pass() != VK_NULL_HANDLE ? owner.ui_snapshot_targets_ : owner.water_targets_;
@@ -401,7 +402,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext& frame, 
         if (!buffer.handle() && !owner.level_indirect_allocation_failed_)
         {
             constexpr VkDeviceSize capacity = 4096 * sizeof(VkDrawIndexedIndirectCommand);
-            std::string error;
+            xr_string error;
             if (!buffer.initialize(owner.window_.device(), capacity, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, physical.memory, owner.buffer_upload_.buffer, error))
             {
@@ -416,7 +417,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext& frame, 
     DeferredPass::LevelBindlessFrame bindless{};
     if (indirect.handle && !owner.level_bindless_failed_)
     {
-        std::string error;
+        xr_string error;
         if (!owner.prepare_level_bindless(slot, bindless, error))
         {
             owner.level_bindless_failed_ = true;
@@ -485,7 +486,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext& frame, 
                     false, -1, visibility_ready && scene_static ? &owner.visibility_selection_[frame.frame_index] : nullptr, frustum, capture))
             {
                 owner.level_recorded_ = false;
-                owner.level_error_ = "Vulkan opaque level visual " + std::to_string(draw.index) + " failed (lod=" + std::to_string(draw.lod) + ")";
+                owner.level_error_ = "Vulkan opaque level visual " + xr_to_string(draw.index) + " failed (lod=" + xr_string(std::to_string(draw.lod)) + ")";
                 return;
             }
         }
@@ -567,7 +568,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& input, vo
                     ->record_visual(level.index, frame, owner.deferred_, mvp, GeometryPhase::Transparent, level.lod, level.instance == nullptr, true))
             {
                 owner.level_recorded_ = false;
-                owner.level_error_ = "Vulkan secondary-priority level visual " + std::to_string(level.index) + " failed";
+                owner.level_error_ = "Vulkan secondary-priority level visual " + xr_to_string(level.index) + " failed";
                 return;
             }
         }
@@ -697,7 +698,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& input, vo
                     false, draw.priority))
             {
                 owner.level_recorded_ = false;
-                owner.level_error_ = "Vulkan transparent level visual " + std::to_string(level.index) + " failed (lod=" + std::to_string(level.lod) + ")";
+                owner.level_error_ = "Vulkan transparent level visual " + xr_to_string(level.index) + " failed (lod=" + xr_string(std::to_string(level.lod)) + ")";
                 return;
             }
         }
@@ -708,7 +709,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& input, vo
         frame.frame_index < owner.smoke_recorded_.size() &&
         owner.smoke_recorded_[frame.frame_index])
     {
-        std::string error;
+        xr_string error;
         if (!owner.smoke_draw_)
         {
             auto pass = xr_make_unique<SmokeTrailDrawPass>();
@@ -732,7 +733,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& input, vo
         auto groups = owner.trail_manager_.groups();
         if (!groups.empty())
         {
-            std::string error;
+            xr_string error;
             if (!owner.trail_draw_)
             {
                 auto pass = xr_make_unique<SmokeTrailDrawPass>();
@@ -1028,7 +1029,7 @@ void VulkanGameDevice::record_hud_depth(const FrameRecordingContext& frame, void
         return;
     auto& depth = owner.hud_depth_;
     FrameRecordingContext shadow;
-    std::string issue;
+    xr_string issue;
     if (!depth.begin(frame, depth.region(frame.image_index, std::nullopt), shadow, issue))
         return;
     shadow.viewport_offset = {};
@@ -1100,7 +1101,7 @@ void VulkanGameDevice::record_hud(const FrameRecordingContext& frame, void* user
             if (!owner.current_level_->record_hud_visual(level.index, frame, owner.deferred_, mvp, level.lod))
             {
                 owner.level_recorded_ = false;
-                owner.level_error_ = "Vulkan HUD level visual " + std::to_string(level.index) + " failed (lod=" + std::to_string(level.lod) + ")";
+                owner.level_error_ = "Vulkan HUD level visual " + xr_to_string(level.index) + " failed (lod=" + xr_string(std::to_string(level.lod)) + ")";
                 return;
             }
         }
@@ -1259,7 +1260,7 @@ void VulkanGameDevice::record_shadow_models(const FrameRecordingContext& frame, 
     }
 }
 
-bool VulkanGameDevice::record_vsm_shadow_models(const FrameRecordingContext& frame, const float* vp, const VsmPageJob&, void* user, std::string& error)
+bool VulkanGameDevice::record_vsm_shadow_models(const FrameRecordingContext& frame, const float* vp, const VsmPageJob&, void* user, xr_string& error)
 {
     if (!user || !vp)
     {
@@ -1350,7 +1351,7 @@ void VulkanGameDevice::record_models(const FrameRecordingContext& frame, void* u
     }
 }
 
-bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext& frame, void* user, std::string& error)
+bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext& frame, void* user, xr_string& error)
 {
     auto& owner = *static_cast<VulkanGameDevice*>(user);
     const bool gpu_draw_active = owner.gpu_particle_graphics_ &&
@@ -1432,7 +1433,7 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext& frame
                     draw.instance != nullptr, scene_static ? &scene_frustum : nullptr))
             {
                 owner.level_recorded_ = false;
-                owner.level_error_ = "Vulkan level visual object velocity failed (index=" + std::to_string(draw.index) + ")";
+                owner.level_error_ = "Vulkan level visual object velocity failed (index=" + xr_to_string(draw.index) + ")";
                 break;
             }
         }

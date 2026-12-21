@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleEmitters.h"
 #include "ParticleCatalog.h"
 #include "xrCommon/xr_vector.h"
@@ -34,7 +35,7 @@ bool GpuParticleEmitters::can_allocate(size_t count) const
     return count == 0;
 }
 
-bool GpuParticleEmitters::create(const ParticleEffectDef& definition, Handle& handle, std::string& error)
+bool GpuParticleEmitters::create(const ParticleEffectDef& definition, Handle& handle, xr_string& error)
 {
     if (!enabled_)
     {
@@ -72,7 +73,7 @@ bool GpuParticleEmitters::create(const ParticleEffectDef& definition, Handle& ha
     return true;
 }
 
-bool GpuParticleEmitters::enqueue(Handle handle, fg::GpuPapiCommand command, bool lifecycle, std::string& error)
+bool GpuParticleEmitters::enqueue(Handle handle, fg::GpuPapiCommand command, bool lifecycle, xr_string& error)
 {
     auto* root = find(handle);
     if (!root)
@@ -97,7 +98,7 @@ bool GpuParticleEmitters::enqueue(Handle handle, fg::GpuPapiCommand command, boo
     return true;
 }
 
-bool GpuParticleEmitters::destroy(Handle handle, std::string& error)
+bool GpuParticleEmitters::destroy(Handle handle, xr_string& error)
 {
     fg::GpuPapiCommand command{};
     command.type = 1;
@@ -110,14 +111,14 @@ bool GpuParticleEmitters::destroy(Handle handle, std::string& error)
     return true;
 }
 
-bool GpuParticleEmitters::play(Handle handle, std::string& error)
+bool GpuParticleEmitters::play(Handle handle, xr_string& error)
 {
     fg::GpuPapiCommand command{};
     command.type = 2;
     return enqueue(handle, command, true, error);
 }
 
-bool GpuParticleEmitters::stop(Handle handle, bool deferred, std::string& error)
+bool GpuParticleEmitters::stop(Handle handle, bool deferred, xr_string& error)
 {
     fg::GpuPapiCommand command{};
     command.type = 3;
@@ -125,7 +126,7 @@ bool GpuParticleEmitters::stop(Handle handle, bool deferred, std::string& error)
     return enqueue(handle, command, true, error);
 }
 
-bool GpuParticleEmitters::set_parent(Handle handle, const Fmatrix& m, const Fvector& v, bool local, std::string& error)
+bool GpuParticleEmitters::set_parent(Handle handle, const Fmatrix& m, const Fvector& v, bool local, xr_string& error)
 {
     fg::GpuPapiCommand command{};
     command.type = 4;
@@ -138,7 +139,7 @@ bool GpuParticleEmitters::set_parent(Handle handle, const Fmatrix& m, const Fvec
     return enqueue(handle, command, false, error);
 }
 
-bool GpuParticleEmitters::set_hud(Handle handle, bool hud, std::string& error)
+bool GpuParticleEmitters::set_hud(Handle handle, bool hud, xr_string& error)
 {
     auto* root = find(handle);
     if (!root)
@@ -160,7 +161,7 @@ bool GpuParticleEmitters::set_hud(Handle handle, bool hud, std::string& error)
     return true;
 }
 
-bool GpuParticleEmitters::tick(Handle handle, uint32_t milliseconds, std::string& error)
+bool GpuParticleEmitters::tick(Handle handle, uint32_t milliseconds, xr_string& error)
 {
     fg::GpuPapiCommand command{};
     command.type = 6;
@@ -168,7 +169,7 @@ bool GpuParticleEmitters::tick(Handle handle, uint32_t milliseconds, std::string
     return enqueue(handle, command, false, error);
 }
 
-bool GpuParticleEmitters::children(Handle handle, uint32_t birth, uint32_t play, uint32_t death, uint32_t flags, std::string& error)
+bool GpuParticleEmitters::children(Handle handle, uint32_t birth, uint32_t play, uint32_t death, uint32_t flags, xr_string& error)
 {
     const auto valid = [&](uint32_t id)
     {
@@ -207,7 +208,7 @@ bool GpuParticleEmitters::children(Handle handle, uint32_t birth, uint32_t play,
     return true;
 }
 
-bool GpuParticleEmitters::apply(const xr_vector<fg::GpuPapiStatus>& statuses, std::string& error)
+bool GpuParticleEmitters::apply(const xr_vector<fg::GpuPapiStatus>& statuses, xr_string& error)
 {
     if (statuses.size() != roots_.size())
     {

@@ -1,5 +1,6 @@
 #pragma once
 #include "BufferResource.h"
+#include "xrCommon/xr_string.h"
 #include "LightGridDepth.h"
 #include "FrameKernel.h"
 #include "ScenePass.h"
@@ -28,12 +29,12 @@ public:
         uint32_t occupied{}, entries{}, tested{}, contributing{};
     };
 
-    bool read_counters(uint32_t slot, uint32_t image, Counters& counters, std::string& error);
+    bool read_counters(uint32_t slot, uint32_t image, Counters& counters, xr_string& error);
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRenderPass pass, VkDescriptorSetLayout gbuffer,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers, const ScenePassDispatch& graphics,
-        const ShaderModuleDispatch& shaders, PFN_vkCmdPipelineBarrier barrier, std::string& error, VkRenderPass color_lighting_pass = VK_NULL_HANDLE,
+        const ShaderModuleDispatch& shaders, PFN_vkCmdPipelineBarrier barrier, xr_string& error, VkRenderPass color_lighting_pass = VK_NULL_HANDLE,
         bool profile = false);
-    bool prepare(const FrameRecordingContext& frame, const xr_vector<LocalLightUniform>& lights, const xr_vector<VkRect2D>& scissors, std::string& error,
+    bool prepare(const FrameRecordingContext& frame, const xr_vector<LocalLightUniform>& lights, const xr_vector<VkRect2D>& scissors, xr_string& error,
         bool sample = false, LightGridDepth depth = {}, uint32_t max_storage_range = UINT32_MAX);
     bool record(const FrameRecordingContext& frame, VkDescriptorSet gbuffer) const;
     bool contains(uint32_t image, uint32_t light) const;

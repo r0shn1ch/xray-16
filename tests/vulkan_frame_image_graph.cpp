@@ -5,7 +5,7 @@
 #include <cassert>
 #include <cstdint>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <utility>
 
 namespace
@@ -37,7 +37,7 @@ int main()
     const auto image = reinterpret_cast<VkImage>(uintptr_t(1));
     const auto command = reinterpret_cast<VkCommandBuffer>(uintptr_t(2));
     const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    std::string error;
+    xr_string error;
     {
         // A dedicated compute queue supports both dispatch-indirect and a
         // simultaneous compute read of the indirect argument buffer.
@@ -67,7 +67,7 @@ int main()
         const auto upload = graph.add_pass("upload virtual buffer", [] {});
         assert(graph.write_buffer(upload, buffer, BufferUse::TransferDestination, buffer, error));
         assert(graph.materialize_buffers(
-            [](const auto&, auto& out, std::string&)
+            [](const auto&, auto& out, xr_string&)
             {
                 out.handle = reinterpret_cast<VkBuffer>(uintptr_t(1));
                 out.owner = std::allocate_shared<int>(xr_allocator<int>{}, 0);
@@ -78,7 +78,7 @@ int main()
         assert(graph.read_buffer(sample, buffer, BufferUse::ComputeRead, error));
         FrameImageGraph::ExecutionState execution;
         assert(!graph.begin_execution(execution, error));
-        assert(error.find("transient buffer usage does not support pass read transfer-only buffer") != std::string::npos);
+        assert(error.find("transient buffer usage does not support pass read transfer-only buffer") != xr_string::npos);
     }
     {
         FrameImageGraph imported;
@@ -160,7 +160,7 @@ int main()
         assert(inventory.buffers[second_buffer.index].last_read == xray::render::framegraph::INVALID_INDEX);
         std::weak_ptr<int> staged_buffer;
         unsigned attempts = 0;
-        const auto allocate = [&](const FrameImageGraph::BufferDescription& description, FrameImageGraph::TransientBuffer& out, std::string&)
+        const auto allocate = [&](const FrameImageGraph::BufferDescription& description, FrameImageGraph::TransientBuffer& out, xr_string&)
         {
             assert(description.size == 64 &&
                 description.usage == VK_BUFFER_USAGE_STORAGE_BUFFER_BIT &&
@@ -182,7 +182,7 @@ int main()
             },
             error));
         assert(staged_buffer.expired() && !virtual_graph.buffer_handle(written_buffer) && !virtual_graph.buffer_handle(second_buffer));
-        assert(error.find("allocation interrupted") != std::string::npos);
+        assert(error.find("allocation interrupted") != xr_string::npos);
         assert(!virtual_graph.materialize_buffers(
             [&](const auto& description, auto& out, auto& reason)
             {
@@ -192,7 +192,7 @@ int main()
             },
             error));
         assert(staged_buffer.expired() && !virtual_graph.buffer_handle(written_buffer) && !virtual_graph.buffer_handle(second_buffer));
-        assert(error.find("handle already in use") != std::string::npos);
+        assert(error.find("handle already in use") != xr_string::npos);
         assert(!virtual_graph.materialize_resources(
             allocate,
             [&](const auto&, const auto&, auto&, auto&)
@@ -232,7 +232,7 @@ int main()
         assert(virtual_graph.read(copy, written_image, ImageUse::TransferSource, error));
         FrameImageGraph::ResourceLifetimes lifetimes;
         assert(!virtual_graph.compile_resource_lifetimes(lifetimes, error));
-        assert(error.find("transient image usage does not support pass copy unflagged image") != std::string::npos);
+        assert(error.find("transient image usage does not support pass copy unflagged image") != xr_string::npos);
         FrameImageGraph::BufferResource buffer_alias;
         assert(virtual_graph.import_buffer(virtual_graph.buffer_handle(written_buffer), 16, 32, BufferUse::Undefined, buffer_alias, error));
         assert(virtual_graph.nvrhi_buffer(buffer_alias) == virtual_graph.nvrhi_buffer(written_buffer));
@@ -259,7 +259,7 @@ int main()
         assert(graph.write_render_pass(pass, attachment, ImageUse::ColorAttachment, ImageUse::Sampled, attachment, error, ImageUse::Sampled));
         FrameImageGraph::ResourceLifetimes lifetimes;
         assert(!graph.compile_resource_lifetimes(lifetimes, error));
-        assert(error.find("transient image usage does not support pass draw virtual attachment") != std::string::npos);
+        assert(error.find("transient image usage does not support pass draw virtual attachment") != xr_string::npos);
     }
     {
         // A partial shadow clear preserves texels outside its render area.
@@ -631,14 +631,14 @@ int main()
     FrameImageGraph explicit_dependencies;
     xr_vector<int> explicit_order;
     const auto explicit_after = explicit_dependencies.add_checked_command_pass("compute consumer", FrameSubmissionGraph::Queue::Compute,
-        [&explicit_order](VkCommandBuffer, std::string& pass_error)
+        [&explicit_order](VkCommandBuffer, xr_string& pass_error)
         {
             explicit_order.push_back(2);
             pass_error.clear();
             return true;
         });
     const auto explicit_before = explicit_dependencies.add_checked_command_pass("graphics producer", FrameSubmissionGraph::Queue::Graphics,
-        [&explicit_order](VkCommandBuffer, std::string& pass_error)
+        [&explicit_order](VkCommandBuffer, xr_string& pass_error)
         {
             explicit_order.push_back(1);
             pass_error.clear();
@@ -672,20 +672,20 @@ int main()
     assert(explicit_dependencies.depends_on(explicit_before, explicit_after, error));
     xr_vector<FrameImageGraph::QueueGroup> cyclic_explicit_groups;
     assert(!explicit_dependencies.build_queue_groups(cyclic_explicit_groups, error));
-    assert(error.find("cyclic") != std::string::npos);
+    assert(error.find("cyclic") != xr_string::npos);
 
     // VSM resolve may sample the ray-visibility image produced by RTGI on a
     // compute queue. Its graphics group must wait for that producer even
     // though the image itself is managed by the two feature passes.
     FrameImageGraph vsm_ray_dependency;
     const auto ray_visibility = vsm_ray_dependency.add_checked_command_pass("ray visibility producer", FrameSubmissionGraph::Queue::Compute,
-        [](VkCommandBuffer, std::string& pass_error)
+        [](VkCommandBuffer, xr_string& pass_error)
         {
             pass_error.clear();
             return true;
         });
     const auto vsm_resolve = vsm_ray_dependency.add_checked_command_pass("VSM visibility resolve", FrameSubmissionGraph::Queue::Graphics,
-        [](VkCommandBuffer, std::string& pass_error)
+        [](VkCommandBuffer, xr_string& pass_error)
         {
             pass_error.clear();
             return true;
@@ -736,7 +736,7 @@ int main()
     assert(vsm_depth_graph.import_image(vsm_depth_image, depth_range, sampled_depth, error, FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE,
         {}, ImageUse::SampledGraphicsCompute));
     const auto vsm_depth_pass = vsm_depth_graph.add_checked_command_pass("VSM depth consumer", FrameSubmissionGraph::Queue::Graphics,
-        [](VkCommandBuffer, std::string& pass_error)
+        [](VkCommandBuffer, xr_string& pass_error)
         {
             pass_error.clear();
             return true;
@@ -793,7 +793,7 @@ int main()
 
     FrameImageGraph failed_command_graph;
     failed_command_graph.add_checked_command_pass("failed recording callback",
-        [](VkCommandBuffer, std::string& pass_error)
+        [](VkCommandBuffer, xr_string& pass_error)
         {
             pass_error = "synthetic command-recording failure";
             return false;
@@ -897,7 +897,7 @@ int main()
     assert(cyclic.read(second, a1, ImageUse::TransferSource, error));
     order.clear();
     assert(!cyclic.execute(command, states, { capture }, error));
-    assert(error.find("cyclic") != std::string::npos);
+    assert(error.find("cyclic") != xr_string::npos);
 
     // A late invalid import must fail before earlier passes record commands
     // or advance the real image state.
@@ -923,7 +923,7 @@ int main()
     assert(preflight.read(missing_pass, missing_resource, ImageUse::Sampled, error));
     const size_t before_failure = barriers.size();
     assert(!preflight.execute(command, states, { capture }, error));
-    assert(error.find("not registered") != std::string::npos);
+    assert(error.find("not registered") != xr_string::npos);
     assert(recorded == 0 && barriers.size() == before_failure);
     assert(states.transition(command, valid_image, range, ImageUse::TransferDestination, { capture }, error));
     assert(barriers.back().oldLayout == VK_IMAGE_LAYOUT_UNDEFINED);
@@ -1653,13 +1653,13 @@ int main()
         FrameSubmissionGraph::Queue::Copy));
     xr_vector<int> copy_upload_order;
     const auto copy_upload = copy_upload_graph.add_checked_command_pass("copy staged particle inputs", FrameSubmissionGraph::Queue::Copy,
-        [&copy_upload_order](VkCommandBuffer, std::string&)
+        [&copy_upload_order](VkCommandBuffer, xr_string&)
         {
             copy_upload_order.push_back(1);
             return true;
         });
     const auto copy_consumer = copy_upload_graph.add_checked_command_pass("consume uploaded particle inputs", FrameSubmissionGraph::Queue::Compute,
-        [&copy_upload_order](VkCommandBuffer, std::string&)
+        [&copy_upload_order](VkCommandBuffer, xr_string&)
         {
             copy_upload_order.push_back(2);
             return true;
@@ -1739,7 +1739,7 @@ int main()
     xr_vector<FrameSubmissionGraph::Pass> unknown_external_mapping;
     assert(!unknown_external_image_graph
             .generate_submission_groups(unknown_external_submissions, family_for_queue, unknown_external_groups, unknown_external_mapping, error));
-    assert(error.find("initial use") != std::string::npos);
+    assert(error.find("initial use") != xr_string::npos);
     assert(unknown_external_groups.empty() && unknown_external_mapping.empty());
 
     // Exclusive imports with a queue-owned initial state cannot be used on a
@@ -1756,7 +1756,7 @@ int main()
     xr_vector<FrameSubmissionGraph::Pass> missing_image_mapping;
     assert(!missing_image_release_graph
             .generate_submission_groups(missing_image_submissions, family_for_queue, missing_image_groups, missing_image_mapping, error));
-    assert(error.find("needs a caller release") != std::string::npos);
+    assert(error.find("needs a caller release") != xr_string::npos);
     assert(missing_image_groups.empty() && missing_image_mapping.empty());
 
     FrameImageGraph missing_buffer_release_graph;
@@ -1770,7 +1770,7 @@ int main()
     xr_vector<FrameSubmissionGraph::Pass> missing_buffer_mapping;
     assert(!missing_buffer_release_graph
             .generate_submission_groups(missing_buffer_submissions, family_for_queue, missing_buffer_groups, missing_buffer_mapping, error));
-    assert(error.find("needs a caller release") != std::string::npos);
+    assert(error.find("needs a caller release") != xr_string::npos);
     assert(missing_buffer_groups.empty() && missing_buffer_mapping.empty());
 
     // Buffer-to-image dependencies share one pass order.

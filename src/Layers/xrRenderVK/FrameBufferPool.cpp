@@ -1,4 +1,5 @@
 #include "FrameBufferPool.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_smart_pointers.h"
 
 namespace xray::render::vulkan
@@ -23,7 +24,7 @@ bool FrameBufferPool::initialize(VkDevice device, const VkPhysicalDeviceMemoryPr
 }
 
 bool FrameBufferPool::acquire(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags required_memory_properties, bool pooled_memory,
-    BufferResource*& buffer, std::string& error, VkQueueFlags shared_queue_flags)
+    BufferResource*& buffer, xr_string& error, VkQueueFlags shared_queue_flags)
 {
     buffer = nullptr;
     if (!device_ || !size || !usage)

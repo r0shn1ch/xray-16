@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Include/xrRender/RainRender.h"
+#include "xrCommon/xr_string.h"
 #include "BufferResource.h"
 #include "DetailAssets.h"
 #include "FrameContext.h"
@@ -26,7 +27,7 @@ public:
         return drop_bounds_;
     }
 
-    bool record(const FrameRecordingContext& frame, std::string& error);
+    bool record(const FrameRecordingContext& frame, xr_string& error);
 
 private:
     struct FrameBuffers
@@ -38,8 +39,8 @@ private:
 
     void quad(const Fvector& a, const Fvector& b, const Fvector& right, float width);
     void load_splash();
-    bool ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, std::string& error);
-    bool prepare_geometry(FrameBuffers& buffers, std::string& error);
+    bool ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, xr_string& error);
+    bool prepare_geometry(FrameBuffers& buffers, xr_string& error);
     VulkanGameDevice& device_;
     Fsphere drop_bounds_{
         { 0.f, 0.f, 0.f },

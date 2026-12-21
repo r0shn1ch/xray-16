@@ -1,4 +1,5 @@
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_string.h"
 #include "VsmCasterBinning.h"
 #include "CommandBarriers.h"
 #include "VsmBinShaders.h"
@@ -8,7 +9,7 @@
 namespace xray::render::vulkan
 {
 bool VsmCasterBinning::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkDeviceSize max_storage_range, VkPipelineCache cache,
-    std::string& error, nvrhi::IDevice* rhi)
+    xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device || !get)
@@ -32,7 +33,7 @@ bool VsmCasterBinning::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
 
 bool VsmCasterBinning::record(VkCommandBuffer command, uint32_t frame_slot, uint32_t caster_count, uint32_t job_budget, uint32_t pair_capacity,
     const VsmCasterBinningParameters& params, const BufferResource& casters, const BufferResource& jobs, BufferResource& params_buffer,
-    const BufferResource& pairs, std::string& error) const
+    const BufferResource& pairs, xr_string& error) const
 {
     if (!command ||
         !fill_ ||

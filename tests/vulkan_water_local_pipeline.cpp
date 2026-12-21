@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/VulkanSettings.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
 #include "src/Layers/xrRenderVK/WaterTargets.h"
 #include "vulkan_mock_device.h"
@@ -26,7 +27,7 @@ void VKAPI_PTR update_sets(VkDevice device, uint32_t write_count, const VkWriteD
 int main()
 {
     DeferredPass pass;
-    std::string error;
+    xr_string error;
     const auto shader = [](uintptr_t n)
     {
         return vk_mock::handle<VkShaderModule>(n);

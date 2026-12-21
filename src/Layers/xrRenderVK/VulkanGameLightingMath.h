@@ -3,7 +3,7 @@
 #include "xrCommon/xr_vector.h"
 #include <array>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -32,7 +32,7 @@ struct VulkanLightSnapshot
     float range{ 1.f };
     float cone{ 0.785398163f };
     std::array<float, 3> right{ 1, 0, 0 };
-    std::string texture;
+    xr_string texture;
     uint64_t id{};
     float visibility{ 1.f };
     bool hemi_only{};

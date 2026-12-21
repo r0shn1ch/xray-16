@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanStatGraphRender.h"
 #include "VulkanGameDevice.h"
 #include "xrEngine/device.h"
@@ -23,7 +24,7 @@ void VulkanStatGraphRender::OnDeviceCreate()
 {
     if (white_) return;
     constexpr uint8_t white[] = {255, 255, 255, 255};
-    std::string error;
+    xr_string error;
     if (!device_.textures().ui_pixels(white, 1, 1, device_.ui_pass(), white_, error))
         Msg("! [renderer-vulkan] stat graph texture: %s", error.c_str());
 }

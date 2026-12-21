@@ -1,4 +1,5 @@
 #include "VsmResolvePass.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "VsmResolveShaders.h"
 #include "xrCommon/xr_vector.h"
@@ -19,7 +20,7 @@ T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, pcstr n)
 bool VsmResolvePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depths, VkImageView static_atlas,
     VkImageView dynamic_atlas, VkSampler sampler, const xr_vector<BufferResource*>& static_tables, const xr_vector<BufferResource*>& dynamic_tables,
     const xr_vector<BufferResource*>& parameters, const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views, VkPipelineCache cache,
-    std::string& error, nvrhi::IDevice* rhi)
+    xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device ||
@@ -128,7 +129,7 @@ bool VsmResolvePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, Vk
     return true;
 }
 
-bool VsmResolvePass::record(const FrameRecordingContext& frame, const VsmResolveParameters& params, VkImageLayout old_layout, std::string& error,
+bool VsmResolvePass::record(const FrameRecordingContext& frame, const VsmResolveParameters& params, VkImageLayout old_layout, xr_string& error,
     uint32_t table_image, const BufferResource* static_override, const BufferResource* dynamic_override, VkImageView ray_view, VkSampler ray_sampler) const
 {
     if (table_image == UINT32_MAX)

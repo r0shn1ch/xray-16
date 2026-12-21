@@ -1,4 +1,5 @@
 #include "ParticleCatalog.h"
+#include "xrCommon/xr_to_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <algorithm>
@@ -75,7 +76,7 @@ struct Cursor
         return std::isfinite(value);
     }
 
-    bool name(std::string& value)
+    bool name(xr_string& value)
     {
         size_t end = at;
         while (end < bytes.size && bytes.data[end] && end - at < 256)
@@ -124,7 +125,7 @@ bool unique_chunks(const xr_vector<std::pair<uint32_t, LevelBytes>>& chunks)
     return true;
 }
 
-bool effect(LevelBytes bytes, ParticleEffectDef& def, std::string& reason)
+bool effect(LevelBytes bytes, ParticleEffectDef& def, xr_string& reason)
 {
     const auto reject = [&](pcstr message)
     {
@@ -206,9 +207,9 @@ bool effect(LevelBytes bytes, ParticleEffectDef& def, std::string& reason)
                 if (!scale.real(def.velocity_scale[i]))
                 {
                     if (offset + sizeof(uint32_t) > scale_bytes.size)
-                        reason = "velocity scale truncated: bytes=" + std::to_string(scale_bytes.size) + " index=" + std::to_string(i);
+                        reason = "velocity scale truncated: bytes=" + xr_to_string(scale_bytes.size) + " index=" + xr_to_string(i);
                     else
-                        reason = "velocity scale nonfinite: index=" + std::to_string(i) + " bits=" + std::to_string(get32(scale_bytes.data + offset));
+                        reason = "velocity scale nonfinite: index=" + xr_to_string(i) + " bits=" + xr_to_string(get32(scale_bytes.data + offset));
                     return false;
                 }
             }
@@ -236,7 +237,7 @@ bool read_group_item(Cursor& r, ParticleGroupItem& item, size_t& timing_offset)
     return r.real(item.begin) && r.real(item.end) && r.integer(item.flags);
 }
 
-bool group(LevelBytes bytes, ParticleGroupDef& def, std::string& reason)
+bool group(LevelBytes bytes, ParticleGroupDef& def, xr_string& reason)
 {
     xr_vector<std::pair<uint32_t, LevelBytes>> parts;
     if (!chunks(bytes, parts) || !unique_chunks(parts))
@@ -290,7 +291,7 @@ bool group(LevelBytes bytes, ParticleGroupDef& def, std::string& reason)
             size_t timing_offset;
             if (!read_group_item(r, item, timing_offset))
             {
-                reason = "effect entry " + std::to_string(i);
+                reason = "effect entry " + xr_to_string(i);
                 return false;
             }
             def.effects.push_back(std::move(item));
@@ -303,7 +304,7 @@ bool group(LevelBytes bytes, ParticleGroupDef& def, std::string& reason)
 }
 } // namespace
 
-const ParticleEffectDef* ParticleCatalog::effect(const std::string& name) const
+const ParticleEffectDef* ParticleCatalog::effect(const xr_string& name) const
 {
     for (const auto& def : effects)
         if (def.name == name)
@@ -311,7 +312,7 @@ const ParticleEffectDef* ParticleCatalog::effect(const std::string& name) const
     return nullptr;
 }
 
-const ParticleGroupDef* ParticleCatalog::group(const std::string& name) const
+const ParticleGroupDef* ParticleCatalog::group(const xr_string& name) const
 {
     for (const auto& def : groups)
         if (def.name == name)
@@ -319,7 +320,7 @@ const ParticleGroupDef* ParticleCatalog::group(const std::string& name) const
     return nullptr;
 }
 
-bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::string& error)
+bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, xr_string& error)
 {
     if (!bytes.data || bytes.size > 64 * 1024 * 1024)
     {
@@ -341,7 +342,7 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::stri
     }
     ParticleCatalog parsed;
     size_t skipped_effects = 0, skipped_groups = 0, defaulted_velocity_scales = 0;
-    std::string first_skipped;
+    xr_string first_skipped;
     for (uint32_t kind : { 3u, 4u })
     {
         const auto container = find(root, kind);
@@ -357,13 +358,13 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::stri
         {
             if (entries[i].first != i)
             {
-                error = "invalid particle definition index kind=" + std::to_string(kind) + " entry=" + std::to_string(i);
+                error = "invalid particle definition index kind=" + xr_to_string(kind) + " entry=" + xr_to_string(i);
                 return false;
             }
             if (kind == 3)
             {
                 ParticleEffectDef def;
-                std::string reason;
+                xr_string reason;
                 if (effect(entries[i].second, def, reason))
                 {
                     if (reason == "defaulted velocity scale to zero")
@@ -374,20 +375,20 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::stri
                 {
                     ++skipped_effects;
                     if (first_skipped.empty())
-                        first_skipped = "effect=" + std::to_string(i) + " reason=" + reason;
+                        first_skipped = "effect=" + xr_to_string(i) + " reason=" + reason;
                 }
             }
             else
             {
                 ParticleGroupDef def;
-                std::string reason;
+                xr_string reason;
                 if (group(entries[i].second, def, reason))
                     parsed.groups.push_back(std::move(def));
                 else
                 {
                     ++skipped_groups;
                     if (first_skipped.empty())
-                        first_skipped = "group=" + std::to_string(i) + " reason=" + reason;
+                        first_skipped = "group=" + xr_to_string(i) + " reason=" + reason;
                 }
             }
         }
@@ -420,21 +421,21 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::stri
     }
     result = std::move(parsed);
     error = skipped_effects || skipped_groups || skipped_items ? "skipped unsupported definitions: effects=" +
-            std::to_string(skipped_effects) +
+            xr_to_string(skipped_effects) +
             " groups=" +
-            std::to_string(skipped_groups) +
+            xr_to_string(skipped_groups) +
             " group-items=" +
-            std::to_string(skipped_items) +
+            xr_to_string(skipped_items) +
             " first=" +
             first_skipped :
-        defaulted_velocity_scales ? "legacy defaults applied: velocity_scale=" + std::to_string(defaulted_velocity_scales) :
-                                    std::string{};
+        defaulted_velocity_scales ? "legacy defaults applied: velocity_scale=" + xr_to_string(defaulted_velocity_scales) :
+                                    xr_string{};
     return true;
 }
 
-bool duplicate_particle_effect(xr_vector<uint8_t>& library, const std::string& source, const std::string& name, std::string& error)
+bool duplicate_particle_effect(xr_vector<uint8_t>& library, const xr_string& source, const xr_string& name, xr_string& error)
 {
-    if (name.empty() || name.size() > 255 || name.find('\0') != std::string::npos)
+    if (name.empty() || name.size() > 255 || name.find('\0') != xr_string::npos)
     {
         error = "Invalid effect copy name";
         return false;
@@ -460,7 +461,7 @@ bool duplicate_particle_effect(xr_vector<uint8_t>& library, const std::string& s
             continue;
         const auto field = find(fields, 2);
         Cursor cursor{ field };
-        std::string candidate;
+        xr_string candidate;
         if (!cursor.name(candidate))
             continue;
         if (candidate == name || (candidate == source && (record.data || !unique_chunks(fields))))
@@ -500,7 +501,7 @@ bool duplicate_particle_effect(xr_vector<uint8_t>& library, const std::string& s
     return true;
 }
 
-bool remove_particle_effect(xr_vector<uint8_t>& library, const std::string& name, std::string& error)
+bool remove_particle_effect(xr_vector<uint8_t>& library, const xr_string& name, xr_string& error)
 {
     const LevelBytes input{ library.data(), library.size() };
     ParticleCatalog catalog;
@@ -538,7 +539,7 @@ bool remove_particle_effect(xr_vector<uint8_t>& library, const std::string& name
         if (!chunks(effects[index].second, fields))
             continue;
         Cursor cursor{ find(fields, 2) };
-        std::string candidate;
+        xr_string candidate;
         if (!cursor.name(candidate) || candidate != name)
             continue;
         if (removed_index != effects.size() || !unique_chunks(fields))
@@ -565,7 +566,7 @@ bool remove_particle_effect(xr_vector<uint8_t>& library, const std::string& name
     return true;
 }
 
-bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const std::string& name, uint32_t max_particles, std::string& error,
+bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& name, uint32_t max_particles, xr_string& error,
     std::optional<float> time_limit, const ParticleSpriteMaterial* material)
 {
     if (!max_particles || max_particles > 65535 || name.empty())
@@ -602,7 +603,7 @@ bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const std::string& 
         if (!chunks(entry.second, parts))
             continue;
         Cursor field{ find(parts, 2) };
-        std::string candidate;
+        xr_string candidate;
         if (!field.name(candidate) || candidate != name)
             continue;
         if (target.data || !unique_chunks(parts) || (target = find(parts, 3)).size != sizeof(uint32_t))
@@ -665,9 +666,9 @@ bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const std::string& 
     }
     if (material)
     {
-        const auto valid_name = [](const std::string& value)
+        const auto valid_name = [](const xr_string& value)
         {
-            return value.size() < 256 && value.find('\0') == std::string::npos;
+            return value.size() < 256 && value.find('\0') == xr_string::npos;
         };
         if (!(definition->flags & 1u) || !valid_name(material->shader) || material->texture.empty() || !valid_name(material->texture))
         {
@@ -702,8 +703,8 @@ bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const std::string& 
     return true;
 }
 
-static bool update_particle_group_item(xr_vector<uint8_t>& library, const std::string& name, size_t item_index, float begin, float end, std::string& error,
-    const std::string* replacement, std::optional<ParticleGroupItemOperation> operation, bool add = false, const ParticleGroupChildEdits& children = {},
+static bool update_particle_group_item(xr_vector<uint8_t>& library, const xr_string& name, size_t item_index, float begin, float end, xr_string& error,
+    const xr_string* replacement, std::optional<ParticleGroupItemOperation> operation, bool add = false, const ParticleGroupChildEdits& children = {},
     std::optional<float> group_duration = {})
 {
     if (!operation && !group_duration && (!std::isfinite(begin) || !std::isfinite(end) || begin < 0.f || end <= begin))
@@ -745,7 +746,7 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const std::s
         if (!chunks(entry.second, parts))
             continue;
         Cursor group_name{ find(parts, 2) };
-        std::string candidate;
+        xr_string candidate;
         if (!group_name.name(candidate) || candidate != name)
             continue;
         if (record.data || !unique_chunks(parts))
@@ -892,7 +893,7 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const std::s
                         return child.has_value();
                     }))
             {
-                std::array<const std::string*, 4> names{ replacement ? replacement : &item.effect, &item.on_play, &item.on_birth, &item.on_dead };
+                std::array<const xr_string*, 4> names{ replacement ? replacement : &item.effect, &item.on_play, &item.on_birth, &item.on_dead };
                 for (size_t child = 0; child < children.size(); ++child)
                 {
                     if (!children[child])
@@ -938,24 +939,24 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const std::s
     return false;
 }
 
-bool edit_particle_group_item(xr_vector<uint8_t>& library, const std::string& name, size_t item_index, float begin, float end, std::string& error,
-    const std::string* replacement, const ParticleGroupChildEdits& children)
+bool edit_particle_group_item(xr_vector<uint8_t>& library, const xr_string& name, size_t item_index, float begin, float end, xr_string& error,
+    const xr_string* replacement, const ParticleGroupChildEdits& children)
 {
     return update_particle_group_item(library, name, item_index, begin, end, error, replacement, {}, false, children);
 }
 
-bool change_particle_group_items(xr_vector<uint8_t>& library, const std::string& name, size_t item_index, ParticleGroupItemOperation operation, std::string& error)
+bool change_particle_group_items(xr_vector<uint8_t>& library, const xr_string& name, size_t item_index, ParticleGroupItemOperation operation, xr_string& error)
 {
     return update_particle_group_item(library, name, item_index, 0.f, 0.f, error, nullptr, operation);
 }
 
-bool add_particle_group_item(xr_vector<uint8_t>& library, const std::string& group_name, const std::string& effect_name, float begin, float end,
-    std::string& error)
+bool add_particle_group_item(xr_vector<uint8_t>& library, const xr_string& group_name, const xr_string& effect_name, float begin, float end,
+    xr_string& error)
 {
     return update_particle_group_item(library, group_name, 0, begin, end, error, &effect_name, {}, true);
 }
 
-bool edit_particle_group_duration(xr_vector<uint8_t>& library, const std::string& group_name, float seconds, std::string& error)
+bool edit_particle_group_duration(xr_vector<uint8_t>& library, const xr_string& group_name, float seconds, xr_string& error)
 {
     if (!std::isfinite(seconds) || seconds < 0.f)
     {

@@ -5,7 +5,7 @@
 #include <vulkan/vulkan.h>
 #include <cstdint>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 using namespace xray::render::vulkan;
 
@@ -134,7 +134,7 @@ int main(int argc, char** argv)
 
     FrameImageGraph graph;
     FrameImageGraph::BufferResource source, destination, filled, copied;
-    std::string error;
+    xr_string error;
     FrameImageGraph::BufferResource second, second_destination;
     constexpr auto usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     if (!graph.declare_buffer(64, usage, source, error) ||
@@ -143,7 +143,7 @@ int main(int argc, char** argv)
         !graph.allow_reuse(second) ||
         !graph.import_buffer(vk.destination, 0, 32, BufferUse::Undefined, destination, error) ||
         !graph.import_buffer(vk.destination, 32, 32, BufferUse::Undefined, second_destination, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto readback = graph.add_pass("host readback", {});
     const auto copy = graph.add_pass("copy",
         [&]
@@ -160,7 +160,7 @@ int main(int argc, char** argv)
         !graph.read_buffer(copy, filled, BufferUse::TransferSource, error) ||
         !graph.write_buffer(copy, destination, BufferUse::TransferDestination, copied, error) ||
         !graph.read_buffer(readback, copied, BufferUse::HostRead, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto overwrite = graph.add_pass("new owner",
         [&]
         {
@@ -187,12 +187,12 @@ int main(int argc, char** argv)
                 return true;
             },
             error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     if (allocations != 1 || graph.buffer_handle(second) != graph.buffer_handle(source))
         throw std::runtime_error("expected one physical buffer");
     ImageStateTracker empty_states;
     if (!graph.execute(vk.command, empty_states, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     check(vkEndCommandBuffer(vk.command));
     VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
     submit.commandBufferCount = 1;

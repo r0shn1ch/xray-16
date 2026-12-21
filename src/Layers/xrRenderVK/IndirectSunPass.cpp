@@ -1,4 +1,5 @@
 #include "IndirectSunPass.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "IndirectSunShaders.h"
 #include <cstring>
@@ -15,7 +16,7 @@ T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, const char* name)
 }
 
 bool IndirectSunPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, VkDeviceSize max_storage_range, VkPipelineCache cache,
-    std::string& error, nvrhi::IDevice* rhi)
+    xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device || !get || !slots || slots > 16 || !max_storage_range)
@@ -52,7 +53,7 @@ bool IndirectSunPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, u
 }
 
 bool IndirectSunPass::record(VkCommandBuffer command, uint32_t slot, const BufferResource& surfaces, const BufferResource& rays, uint32_t count,
-    const float* direction, std::string& error) const
+    const float* direction, xr_string& error) const
 {
     const VkDeviceSize surface_bytes = VkDeviceSize(count) * sizeof(RaySurface);
     const VkDeviceSize ray_bytes = VkDeviceSize(count) * sizeof(RayQueryInput);

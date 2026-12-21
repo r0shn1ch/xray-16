@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanDebugRender.h"
 
 #ifdef DEBUG
@@ -59,7 +60,7 @@ void VulkanDebugRender::SetDebugShader(dbgShaderHandle handle)
     R_ASSERT2(handle < dbgShaderCount, "invalid debug shader handle");
     if (!shaders_[handle])
     {
-        std::string error;
+        xr_string error;
         if (!device_.textures().ui("ui\\ui_pop_up_active_back", device_.ui_pass(),
                 shaders_[handle], error))
             Msg("! [renderer-vulkan] debug texture: %s", error.c_str());

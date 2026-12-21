@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -39,9 +39,9 @@ public:
     ShaderModule(ShaderModule&& other) noexcept;
     ShaderModule& operator=(ShaderModule&& other) noexcept;
 
-    bool initialize(VkDevice device, const ShaderModuleDispatch& dispatch, const uint32_t* code, size_t size, std::string& error);
+    bool initialize(VkDevice device, const ShaderModuleDispatch& dispatch, const uint32_t* code, size_t size, xr_string& error);
     // IReader::pointer() is byte-aligned; copy to aligned words before Vulkan.
-    bool initialize_bytes(VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, std::string& error);
+    bool initialize_bytes(VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, xr_string& error);
     void destroy();
 
     VkShaderModule handle() const
@@ -60,9 +60,9 @@ private:
 class ShaderModuleCache
 {
 public:
-    ShaderModule* find(const std::string& key) const;
-    bool load(const std::string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage, pcstr entry,
-        ShaderModule*& result, std::string& error);
+    ShaderModule* find(const xr_string& key) const;
+    bool load(const xr_string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage, pcstr entry,
+        ShaderModule*& result, xr_string& error);
 
     void clear()
     {
@@ -82,7 +82,7 @@ private:
         VkDevice device{};
     };
 
-    xr_unordered_map<std::string, Entry> modules_;
+    xr_unordered_map<xr_string, Entry> modules_;
 };
 
 uint64_t shader_bytes_fingerprint(const void* bytes, size_t size);

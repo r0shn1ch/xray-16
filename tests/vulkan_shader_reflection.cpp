@@ -11,7 +11,7 @@
 
 #include <cassert>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 int main()
 {
@@ -19,7 +19,7 @@ int main()
     const auto check_locations = [](const auto& module, uint32_t expected)
     {
         ShaderReflection vertex;
-        std::string reason;
+        xr_string reason;
         assert(reflect_spirv_resources(module, sizeof(module), 0, "main", vertex, reason));
         assert(vertex_inputs::declared(vertex) == expected);
         vertex.interface_complete = false;
@@ -31,7 +31,7 @@ int main()
     check_locations(distortion_shaders::Vertex, vertex_inputs::Distortion);
     {
         ShaderReflection fog;
-        std::string reason;
+        xr_string reason;
         const auto& module = deferred_shaders::FogVolumeFragment;
         assert(reflect_spirv_resources(module, sizeof(module), 4, "main", fog, reason));
         assert(fog.push_constant_extent_known && fog.push_constant_bytes == sizeof(FogVolumeDraw));
@@ -43,7 +43,7 @@ int main()
     check_locations(deferred_shaders::RainVertex, (1u << 0) | (1u << 2));
     {
         ShaderReflection rain;
-        std::string reason;
+        xr_string reason;
         const auto& module = deferred_shaders::RainFragment;
         assert(reflect_spirv_resources(module, sizeof(module), 4, "main", rain, reason));
         assert(rain.push_constant_extent_known && rain.push_constant_bytes == 80);
@@ -53,7 +53,7 @@ int main()
     const auto check_water = [](const auto& module, bool environment)
     {
         ShaderReflection fragment;
-        std::string reason;
+        xr_string reason;
         assert(reflect_spirv_resources(module, sizeof(module), 4, "main", fragment, reason));
         uint32_t scene = 0, weather = 0;
         for (const auto& resource : fragment.descriptors)
@@ -154,7 +154,7 @@ int main()
         9, // push constant variable
     };
     ShaderReflection reflection;
-    std::string error;
+    xr_string error;
     assert(reflect_spirv_resources(words.data(), words.size() * 4, 4, "main", reflection, error));
     assert(reflection.stage == 4 && reflection.push_constants && reflection.descriptors.size() == 2);
     assert(reflection.push_constant_extent_known && reflection.push_constant_bytes == 4);
@@ -212,13 +212,13 @@ int main()
             { 7, 8, 4 }
     },
         descriptor_counts, error));
-    assert(error.find("size does not match") != std::string::npos);
+    assert(error.find("size does not match") != xr_string::npos);
     assert(!resolve_shader_descriptor_counts(reflection,
         {
             { 7, 4, UINT32_MAX }
     },
         descriptor_counts, error));
-    assert(error.find("length could not be resolved") != std::string::npos);
+    assert(error.find("length could not be resolved") != xr_string::npos);
     auto matrix_push = words;
     matrix_push[3] = 18;
     matrix_push.insert(matrix_push.end(),
@@ -238,7 +238,7 @@ int main()
         if (missing_binding[i] == 0x00040047 && missing_binding[i + 1] == 10 && missing_binding[i + 2] == 33)
             missing_binding[i + 2] = 0;
     assert(!reflect_spirv_resources(missing_binding.data(), missing_binding.size() * 4, 4, "main", reflection, error));
-    assert(error.find("missing set or binding") != std::string::npos);
+    assert(error.find("missing set or binding") != xr_string::npos);
     auto unbound_unused = words;
     for (size_t i = 5; i < unbound_unused.size(); i += unbound_unused[i] >> 16)
         if (unbound_unused[i] == 0x00040047 && unbound_unused[i + 1] == 10 && (unbound_unused[i + 2] == 33 || unbound_unused[i + 2] == 34))
@@ -274,18 +274,18 @@ int main()
     fragment_io = io_module(4, 1, 2, 0);
     assert(reflect_spirv_resources(fragment_io.data(), fragment_io.size() * 4, 4, "main", fragment, error));
     assert(!validate_shader_stage_link(vertex, fragment, error));
-    assert(error.find("type mismatch") != std::string::npos);
+    assert(error.find("type mismatch") != xr_string::npos);
     fragment_io = io_module(4, 1, 3, 1);
     assert(reflect_spirv_resources(fragment_io.data(), fragment_io.size() * 4, 4, "main", fragment, error));
     assert(!validate_shader_stage_link(vertex, fragment, error));
-    assert(error.find("no producer") != std::string::npos);
+    assert(error.find("no producer") != xr_string::npos);
     auto duplicate_io = vertex_io;
     duplicate_io[3] = 7;
     duplicate_io[5] = 0x0007000f;
     duplicate_io.insert(duplicate_io.begin() + 11, 6);
     duplicate_io.insert(duplicate_io.end(), { 0x0004003b, 4, 6, 3, 0x00040047, 6, 30, 0 });
     assert(!reflect_spirv_resources(duplicate_io.data(), duplicate_io.size() * 4, 0, "main", vertex, error));
-    assert(error.find("duplicate interface") != std::string::npos);
+    assert(error.find("duplicate interface") != xr_string::npos);
 
     const auto block_io_module = [](uint32_t stage, uint32_t storage_class, uint32_t location, uint32_t component)
     {
@@ -308,7 +308,7 @@ int main()
     block_fragment = block_io_module(4, 1, 1, 1);
     assert(reflect_spirv_resources(block_fragment.data(), block_fragment.size() * 4, 4, "main", fragment, error));
     assert(!validate_shader_stage_link(vertex, fragment, error));
-    assert(error.find("no producer") != std::string::npos);
+    assert(error.find("no producer") != xr_string::npos);
 
     assert(reflect_spirv_resources(deferred_shaders::GBufferVertex, sizeof(deferred_shaders::GBufferVertex), 0, "main", vertex, error));
     assert(reflect_spirv_resources(deferred_shaders::GBufferFragment, sizeof(deferred_shaders::GBufferFragment), 4, "main", fragment, error));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../xrRenderGraph/SkyProbeLayout.h"
+#include "xrCommon/xr_string.h"
 #include "SkyProbeReducePass.h"
 #include "xrCommon/xr_vector.h"
 
@@ -108,7 +109,7 @@ public:
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferResourceDispatch& dispatch, uint32_t slots, VkPipelineCache cache, const BindlessTextureTable& textures,
-        const SkyProbeReducePass::ShaderSource& source, std::string& error)
+        const SkyProbeReducePass::ShaderSource& source, xr_string& error)
     {
         slots_.clear();
         if (!query_.initialize(device, get, slots, cache, textures, error, dispatch.nvrhi_device) ||
@@ -131,7 +132,7 @@ public:
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const LevelRayScene& scene, const framegraph::SkyProbeLayout& layout, const BufferResource& probes,
-        uint32_t first, uint32_t count, float ray_distance, std::string& error)
+        uint32_t first, uint32_t count, float ray_distance, xr_string& error)
     {
         if (slot >= slots_.size() || count > ProbesPerSlice || !generate_sky_probe_rays(layout, first, count, ray_distance, scratch_))
         {

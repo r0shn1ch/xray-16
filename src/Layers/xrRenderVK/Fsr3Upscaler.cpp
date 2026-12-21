@@ -1,4 +1,5 @@
 #include "xrCore/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "Fsr3Upscaler.h"
 #include "NvrhiCommands.h"
 #include "FsrMaskCapabilities.h"
@@ -221,7 +222,7 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
     PFN_vkGetDeviceProcAddr get, uint32_t api_version, PFN_vkGetPhysicalDeviceFormatProperties get_format_properties, VkExtent2D render_extent,
     VkExtent2D display_extent, VkFormat scene_format, VkFormat display_format, VkFormat depth_format, VkFormat motion_format, uint32_t scene_mip_levels,
     const xr_vector<VkImage>& color_images, const xr_vector<VkImage>& depth_images, const xr_vector<VkImage>& motion_images, FrameImagePool& image_pool,
-    std::string& error, FrameImageSharing sharing)
+    xr_string& error, FrameImageSharing sharing)
 {
     if (frame_generation_context_)
         release_output_resources();
@@ -399,7 +400,7 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
 }
 
 bool Fsr3Upscaler::setup_masks(FrameContext& frame, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkDescriptorSetLayout water,
-    VkDescriptorSetLayout particles, VkPipelineCache cache, std::string& error, const xr_shared_ptr<rhi_commands::DeferredPipelines>& pipelines)
+    VkDescriptorSetLayout particles, VkPipelineCache cache, xr_string& error, const xr_shared_ptr<rhi_commands::DeferredPipelines>& pipelines)
 {
     if (!needs_mask_setup())
         return masks_ready_;
@@ -452,7 +453,7 @@ bool Fsr3Upscaler::setup_masks(FrameContext& frame, const xr_vector<VkImageView>
         const auto& sources = static_cast<Fsr3Upscaler*>(data)->mask_sources_;
         return sources.composition() && !sources.surfaces().empty();
     };
-    reactive.record = [](const FrameRecordingContext& context, void* data, std::string& reason)
+    reactive.record = [](const FrameRecordingContext& context, void* data, xr_string& reason)
     {
         auto& self = *static_cast<Fsr3Upscaler*>(data);
         if (self.reactive_mask_.record(context.command_buffer, context.image_index, self.mask_sources_))
@@ -460,7 +461,7 @@ bool Fsr3Upscaler::setup_masks(FrameContext& frame, const xr_vector<VkImageView>
         reason = "FSR reactive mask recording failed";
         return false;
     };
-    composition.record = [](const FrameRecordingContext& context, void* data, std::string& reason)
+    composition.record = [](const FrameRecordingContext& context, void* data, xr_string& reason)
     {
         auto& self = *static_cast<Fsr3Upscaler*>(data);
         if (self.composition_mask_.record(context.command_buffer, context.image_index, self.mask_sources_))
@@ -643,7 +644,7 @@ bool Fsr3Upscaler::active_callback(void* user)
     return user && static_cast<Fsr3Upscaler*>(user)->active();
 }
 
-bool Fsr3Upscaler::record_callback(const FrameRecordingContext& frame, void* user, std::string& error)
+bool Fsr3Upscaler::record_callback(const FrameRecordingContext& frame, void* user, xr_string& error)
 {
     return user && static_cast<Fsr3Upscaler*>(user)->record(frame, error);
 }
@@ -669,7 +670,7 @@ bool Fsr3Upscaler::frame_generation_ui_active_callback(void* user)
 }
 
 bool Fsr3Upscaler::register_frame_generation_ui_callback(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, void* user,
-    std::string& error)
+    xr_string& error)
 {
     if (!user)
     {
@@ -679,7 +680,7 @@ bool Fsr3Upscaler::register_frame_generation_ui_callback(VkImage image, VkFormat
     return static_cast<Fsr3Upscaler*>(user)->register_frame_generation_ui(image, format, extent, usage, error);
 }
 
-bool Fsr3Upscaler::register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, std::string& error)
+bool Fsr3Upscaler::register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, xr_string& error)
 {
 #if defined(XRAY_HAS_FSR3)
     if (!frame_interpolation_swapchain_ || !frame_generation_context_)
@@ -712,7 +713,7 @@ bool Fsr3Upscaler::register_frame_generation_ui(VkImage image, VkFormat format, 
     const FfxErrorCode result = ffxRegisterFrameinterpolationUiResourceVK(ffxGetSwapchainVK(frame_interpolation_swapchain_), ui_resource, flags);
     if (result != FFX_OK)
     {
-        error = "ffxRegisterFrameinterpolationUiResourceVK failed with code " + std::to_string(static_cast<int>(result));
+        error = "ffxRegisterFrameinterpolationUiResourceVK failed with code " + xr_to_string(static_cast<int>(result));
         return false;
     }
     error.clear();
@@ -727,7 +728,7 @@ bool Fsr3Upscaler::register_frame_generation_ui(VkImage image, VkFormat format, 
 #endif
 }
 
-bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error)
+bool Fsr3Upscaler::record(const FrameRecordingContext& frame, xr_string& error)
 {
     mask_sources_.seal();
 #if !defined(XRAY_HAS_FSR3)
@@ -842,7 +843,7 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
     }
     if (result != FFX_OK)
     {
-        error = "ffxFsr3ContextDispatchUpscale failed with code " + std::to_string(static_cast<int>(result));
+        error = "ffxFsr3ContextDispatchUpscale failed with code " + xr_to_string(static_cast<int>(result));
         reset_history();
         if (frame_generation_frame_enabled_)
             configure_frame_generation(false);
@@ -883,7 +884,7 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
 }
 
 #if defined(XRAY_HAS_FSR3)
-bool Fsr3Upscaler::create_backend_interface(FfxInterface& iface, xr_vector<uint8_t>& scratch, size_t max_contexts, std::string& error)
+bool Fsr3Upscaler::create_backend_interface(FfxInterface& iface, xr_vector<uint8_t>& scratch, size_t max_contexts, xr_string& error)
 {
     const size_t size = ffxGetScratchMemorySizeVK(physical_, max_contexts);
     if (!size)
@@ -896,13 +897,13 @@ bool Fsr3Upscaler::create_backend_interface(FfxInterface& iface, xr_vector<uint8
     const FfxErrorCode result = ffxGetInterfaceVK(&iface, ffxGetDeviceVK(&context), scratch.data(), scratch.size(), max_contexts);
     if (result != FFX_OK)
     {
-        error = "ffxGetInterfaceVK failed with code " + std::to_string(static_cast<int>(result));
+        error = "ffxGetInterfaceVK failed with code " + xr_to_string(static_cast<int>(result));
         return false;
     }
     return true;
 }
 
-bool Fsr3Upscaler::initialize_backend_interfaces(std::string& error)
+bool Fsr3Upscaler::initialize_backend_interfaces(xr_string& error)
 {
     if (backend_interfaces_initialized_)
         return true;
@@ -927,7 +928,7 @@ bool Fsr3Upscaler::initialize_backend_interfaces(std::string& error)
 }
 
 bool Fsr3Upscaler::create_context(VkExtent2D render_extent, VkExtent2D display_extent, VkFormat back_buffer_format, bool frame_generation, bool hdr_input,
-    std::string& error)
+    xr_string& error)
 {
     if (!backend_interfaces_initialized_ || context_initialized_ || !render_extent.width || !render_extent.height || !display_extent.width || !display_extent.height)
     {
@@ -960,13 +961,13 @@ bool Fsr3Upscaler::create_context(VkExtent2D render_extent, VkExtent2D display_e
     {
         ffxFsr3ContextDestroy(&context_);
         std::memset(&context_, 0, sizeof(context_));
-        error = "FSR3 context has failed pipelines (" + std::to_string(static_cast<int>(pipeline_failure)) + ")";
+        error = "FSR3 context has failed pipelines (" + xr_to_string(static_cast<int>(pipeline_failure)) + ")";
         return false;
     }
     if (result != FFX_OK)
     {
         std::memset(&context_, 0, sizeof(context_));
-        error = "ffxFsr3ContextCreate failed with code " + std::to_string(static_cast<int>(result));
+        error = "ffxFsr3ContextCreate failed with code " + xr_to_string(static_cast<int>(result));
         return false;
     }
     render_extent_ = render_extent;
@@ -1003,7 +1004,7 @@ void Fsr3Upscaler::destroy_context()
 }
 
 bool Fsr3Upscaler::create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& create_info, const FrameSwapchainCreateContext& frame_context,
-    FrameDispatch& dispatch, VkSwapchainKHR& swapchain, std::string& error)
+    FrameDispatch& dispatch, VkSwapchainKHR& swapchain, xr_string& error)
 {
     if (!frame_generation_requested_ ||
         !frame_context.instance ||
@@ -1079,7 +1080,7 @@ bool Fsr3Upscaler::create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& c
     {
         if (ffx_swapchain)
             replacement_functions.destroySwapchainKHR(device_, ffxGetVKSwapchain(ffx_swapchain), nullptr);
-        error = "ffxReplaceSwapchainForFrameinterpolationVK failed with code " + std::to_string(static_cast<int>(result));
+        error = "ffxReplaceSwapchainForFrameinterpolationVK failed with code " + xr_to_string(static_cast<int>(result));
         return false;
     }
 
@@ -1103,7 +1104,7 @@ bool Fsr3Upscaler::create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& c
 #endif
 
 bool Fsr3Upscaler::swapchain_create_callback(VkSwapchainCreateInfoKHR& create_info, const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
-    VkSwapchainKHR& swapchain, bool& frame_interpolation, void* user_data, std::string& error)
+    VkSwapchainKHR& swapchain, bool& frame_interpolation, void* user_data, xr_string& error)
 {
 #if defined(XRAY_HAS_FSR3)
     auto* self = static_cast<Fsr3Upscaler*>(user_data);

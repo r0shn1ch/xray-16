@@ -1,4 +1,5 @@
 #include "IndirectRayFrames.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "IndirectRadianceShaders.h"
 #include "IndirectLocalShaders.h"
@@ -95,7 +96,7 @@ uint32_t world_cache_signature(const LevelRayScene& scene, const float* sun_dire
 
 bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth,
     const xr_vector<VkImageView>& normal, VkSampler sampler, const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& buffers, const BindlessTextureTable& alpha_textures, VkPipelineCache cache, std::string& error,
+    const BufferResourceDispatch& buffers, const BindlessTextureTable& alpha_textures, VkPipelineCache cache, xr_string& error,
     const xr_vector<VkImage>& depth_images, const xr_vector<VkImage>& normal_images, const xr_vector<VkImageView>& albedo_views,
     const xr_vector<VkImageView>& surface_views, const xr_vector<VkImage>& albedo_images, const xr_vector<VkImage>& surface_images,
     const FrameImageSharing* sharing, bool reconstruct_normals)
@@ -374,7 +375,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
 }
 
 bool IndirectRayFrames::attach_output(VkDevice device, PFN_vkGetDeviceProcAddr get, const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
-    VkPipelineCache cache, std::string& error)
+    VkPipelineCache cache, xr_string& error)
 {
     release_output();
     if (images.size() != radiance_.size() || views.size() != radiance_.size() || images.empty())
@@ -393,7 +394,7 @@ bool IndirectRayFrames::attach_output(VkDevice device, PFN_vkGetDeviceProcAddr g
 }
 
 bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, const FrameDispatch& dispatch,
-    FrameImagePool& pool, VkPipelineCache cache, std::string& error)
+    FrameImagePool& pool, VkPipelineCache cache, xr_string& error)
 {
     if (!physical || !device || !get || !dispatch.get_format_properties || !dispatch.create_image_view || !dispatch.destroy_image_view || restir_radiance_.empty())
     {
@@ -462,7 +463,7 @@ bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice devic
 
 bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRayScene& scene, RaySurfacePass& surface_pass,
     const float* inverse_view_projection, float max_distance, uint32_t seed, const float* sun_direction_distance, const float* sky_color,
-    const float* sun_color, const xr_vector<IndirectLocalLight>& local_lights, std::string& error, const xr_vector<VkImageView>& projections,
+    const float* sun_color, const xr_vector<IndirectLocalLight>& local_lights, xr_string& error, const xr_vector<VkImageView>& projections,
     VkSampler projection_sampler, VkImageView motion_view, bool motion_history_valid, bool temporal_history_valid, VkImage motion_image,
     bool motion_has_previous_depth, const std::function<bool(const FrameRecordingContext&)>& temporal_resolve)
 {
@@ -615,7 +616,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     if (world_cache_clear_pending_)
     {
         const auto clear_cache = graph.add_checked_pass("clear world radiance cache",
-            [&](std::string& pass_error)
+            [&](xr_string& pass_error)
             {
                 pass_error.clear();
                 rhi_commands::clearBuffer(cmd_fill_buffer_, recording_frame.command_buffer, world_radiance_cache_.handle(), world_radiance_cache_.size());
@@ -677,7 +678,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     }
 
     const auto primary = graph.add_checked_pass("indirect primary ray generation",
-        [&](std::string& pass_error)
+        [&](xr_string& pass_error)
         {
             if (!generator_.record(reduced_frame, inverse_view_projection, constants))
             {
@@ -696,7 +697,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         return false;
 
     const auto trace_primary = graph.add_checked_pass("indirect primary ray query",
-        [&](std::string& pass_error)
+        [&](xr_string& pass_error)
         {
             return queries_.record(recording_frame.command_buffer, frame.frame_index, scene, rays, hits, count, pass_error);
         });
@@ -707,7 +708,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         return false;
 
     const auto reconstruct = graph.add_checked_pass("indirect hit surface reconstruction",
-        [&](std::string& pass_error)
+        [&](xr_string& pass_error)
         {
             return surface_pass.record(recording_frame.command_buffer, frame.frame_index, scene, rays, hits, surfaces_[frame.image_index], count, pass_error);
         });
@@ -719,7 +720,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         return false;
 
     const auto generate_sun = graph.add_checked_pass("indirect sun ray generation",
-        [&](std::string& pass_error)
+        [&](xr_string& pass_error)
         {
             return sun_generator_.record(recording_frame.command_buffer, frame.frame_index, surfaces_[frame.image_index], sun_rays_[frame.image_index], count,
                 sun_direction_distance, pass_error);
@@ -731,7 +732,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         return false;
 
     const auto trace_sun = graph.add_checked_pass("indirect sun ray query",
-        [&](std::string& pass_error)
+        [&](xr_string& pass_error)
         {
             return sun_queries_
                 .record(recording_frame.command_buffer, frame.frame_index, scene, sun_rays_[frame.image_index], sun_hits_[frame.image_index], count, pass_error);
@@ -748,7 +749,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         const uint32_t local_parameters[]{ count, parameters.groups_x, parameters.light_count, seed };
         const xr_vector<VkDescriptorBufferInfo> local_buffers{ info(surfaces_[frame.image_index]), info(light_buffer), info(local_rays_[frame.image_index]) };
         const auto generate_local = graph.add_checked_pass("indirect local ray generation",
-            [&, local_buffers, local_parameters](std::string& pass_error)
+            [&, local_buffers, local_parameters](xr_string& pass_error)
             {
                 return local_generator_.record(recording_frame.command_buffer, frame.frame_index, local_buffers, local_parameters, parameters.groups_x,
                     (groups + parameters.groups_x - 1) / parameters.groups_x, pass_error);
@@ -761,7 +762,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
             return false;
 
         const auto trace_local = graph.add_checked_pass("indirect local ray query",
-            [&](std::string& pass_error)
+            [&](xr_string& pass_error)
             {
                 return local_queries_.record(recording_frame.command_buffer, frame.frame_index, scene, local_rays_[frame.image_index],
                     local_hits_[frame.image_index], count, pass_error);
@@ -772,7 +773,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     }
 
     const auto evaluate_radiance = graph.add_checked_pass("indirect radiance evaluation",
-        [&](std::string& pass_error)
+        [&](xr_string& pass_error)
         {
             if (!radiance_pass_.record(recording_frame.command_buffer, frame.frame_index, buffers, &parameters, parameters.groups_x,
                     (groups + parameters.groups_x - 1) / parameters.groups_x, pass_error, projection_set))
@@ -816,7 +817,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     if (path_trace_enabled_)
     {
         const auto path_trace = graph.add_checked_pass("diffuse reference path trace",
-            [&](std::string& pass_error)
+            [&](xr_string& pass_error)
             {
                 return reference_path_trace_pass_.record(recording_frame.command_buffer, frame.frame_index, scene, rays, surfaces_[frame.image_index],
                     path_trace_history_[reservoir_input_index], path_trace_history_[reservoir_output_index_], light_buffer, projection_set,
@@ -838,7 +839,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const xr_vector<VkDescriptorBufferInfo> cache_buffers{ info(surfaces_[frame.image_index]), info(radiance_[frame.image_index]), info(rays),
         info(world_radiance_cache_) };
     const auto update_world_cache = graph.add_checked_pass("update world radiance cache",
-        [&](std::string& pass_error)
+        [&](xr_string& pass_error)
         {
             return world_cache_update_pass_.record(recording_frame.command_buffer, frame.frame_index, cache_buffers, cache_constants, parameters.groups_x,
                 (groups + parameters.groups_x - 1) / parameters.groups_x, pass_error);
@@ -864,7 +865,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         { projection_sampler,                             reuse_reservoir ? motion_view : fallback_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }
     };
     const auto resample = graph.add_checked_pass("spatiotemporal ReSTIR GI",
-        [&](std::string& pass_error)
+        [&](xr_string& pass_error)
         {
             return restir_spatial_pass_.record_mixed(recording_frame.command_buffer, frame.frame_index, spatial_buffers, spatial_images, spatial_constants,
                 (extent_.width + 7) / 8, (extent_.height + 7) / 8, pass_error);
@@ -888,7 +889,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     if (!output_layouts_.empty())
     {
         const auto resolve = graph.add_checked_pass("resolve indirect radiance",
-            [&](std::string& pass_error)
+            [&](xr_string& pass_error)
             {
                 if (!image_resolve_.record(reduced_frame, output_layouts_[frame.image_index]))
                 {

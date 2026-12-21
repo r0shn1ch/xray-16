@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DeferredPass.h"
+#include "xrCommon/xr_string.h"
 #include "GBufferInput.h"
 #include "xrCommon/xr_vector.h"
 #include <tuple>
@@ -95,7 +96,7 @@ public:
     }
 
     bool acquire(VkDevice device, const FrameDispatch& vk, PFN_vkCreateRenderPass2 create_msaa, const GBufferPassKey& key, const GBufferInput* input,
-        VkRenderPass& pass, std::string& error)
+        VkRenderPass& pass, xr_string& error)
     {
         pass = VK_NULL_HANDLE;
         const bool msaa = key.samples != VK_SAMPLE_COUNT_1_BIT;

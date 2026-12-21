@@ -3,7 +3,7 @@
 #include "xrCommon/xr_vector.h"
 #include <cstddef>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -99,11 +99,11 @@ struct ShaderReflection
 // retain their SPIR-V constant expressions and can be resolved with pipeline
 // specialization values. Unsupported interface types remain explicitly
 // incomplete and fail stage-link validation.
-bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcstr entry, ShaderReflection& result, std::string& error);
+bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcstr entry, ShaderReflection& result, xr_string& error);
 // Resolves fixed descriptor-array extents using Vulkan specialization IDs.
 // Runtime descriptor arrays resolve to zero. Values must match the scalar
 // widths declared by their specialization constants.
 bool resolve_shader_descriptor_counts(const ShaderReflection& reflection, const xr_vector<ShaderSpecializationValue>& values, xr_vector<uint32_t>& counts,
-    std::string& error);
-bool validate_shader_stage_link(const ShaderReflection& producer, const ShaderReflection& consumer, std::string& error);
+    xr_string& error);
+bool validate_shader_stage_link(const ShaderReflection& producer, const ShaderReflection& consumer, xr_string& error);
 } // namespace xray::render::vulkan

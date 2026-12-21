@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/WaterTargets.h"
+#include "xrCommon/xr_string.h"
 #include "src/Include/xrRender/WaterContactEffect.h"
 #include "src/Layers/xrRenderVK/WaterWaves.h"
 #include "src/Layers/xrRenderVK/ReceiverBounds.h"
@@ -317,7 +318,7 @@ int main()
     auto buffers = vk_mock::buffer_dispatch();
     buffers.get_buffer_memory_requirements = buffer_requirements;
     WaterTargets targets;
-    std::string error;
+    xr_string error;
     assert(targets.initialize(vk_mock::handle<VkPhysicalDevice>(4), vk_mock::handle<VkDevice>(1), VK_FORMAT_B8G8R8A8_UNORM, { 800, 600 }, 2, memory, dispatch,
         buffers, error));
     assert(vk_mock::images.size() == 4 && targets.refraction(0) && targets.distortion_field(1));

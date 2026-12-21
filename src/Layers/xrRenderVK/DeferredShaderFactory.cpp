@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "DeferredShaderFactory.h"
 #include "DeferredShaders.h"
 #include "DeferredAlphaTestShaders.h"
@@ -29,9 +30,9 @@ bool read_shader_file(pcstr path, xr_vector<uint8_t>& bytes)
 }
 } // namespace
 
-bool read_engine_shader(const std::string& name, xr_vector<uint8_t>& bytes, std::string& error)
+bool read_engine_shader(const xr_string& name, xr_vector<uint8_t>& bytes, xr_string& error)
 {
-    std::string relative = name;
+    xr_string relative = name;
     std::replace(relative.begin(), relative.end(), '/', '\\');
     string_path path;
     if (!FS.exist(path, "$game_shaders$", relative.c_str()))
@@ -56,16 +57,16 @@ void configure_engine_shader_resources(VkDevice device, const ShaderModuleDispat
     const FS_Path* shader_path = FS.get_path("$game_shaders$");
     if (shader_path && shader_path->m_Overlay)
     {
-        const std::string overlay_root = shader_path->m_Overlay;
-        bundled_source = [overlay_root](const std::string& name, xr_vector<uint8_t>& bytes, std::string& reason)
+        const xr_string overlay_root = shader_path->m_Overlay;
+        bundled_source = [overlay_root](const xr_string& name, xr_vector<uint8_t>& bytes, xr_string& reason)
         {
-            std::string relative = name;
+            xr_string relative = name;
             std::replace(relative.begin(), relative.end(), '/', '\\');
             if (relative.empty() ||
                 relative.front() == '\\' ||
-                relative.find(':') != std::string::npos ||
-                relative.find("..") != std::string::npos ||
-                relative.find('\0') != std::string::npos)
+                relative.find(':') != xr_string::npos ||
+                relative.find("..") != xr_string::npos ||
+                relative.find('\0') != xr_string::npos)
             {
                 reason = "invalid bundled shader path: " + name;
                 return false;
@@ -86,7 +87,7 @@ void configure_engine_shader_resources(VkDevice device, const ShaderModuleDispat
 }
 
 bool DeferredShaderFactory::create(VkDevice device, const ShaderModuleDispatch& shader_dispatch, const ScenePassDispatch& pass_dispatch,
-    VkRenderPass geometry_pass, VkRenderPass light_pass, DeferredPass& pass, GameShaderResources& resources, std::string& error, VkRenderPass shadow_pass,
+    VkRenderPass geometry_pass, VkRenderPass light_pass, DeferredPass& pass, GameShaderResources& resources, xr_string& error, VkRenderPass shadow_pass,
     VkRenderPass local_shadow_pass, VkRenderPass auxiliary_shadow_pass, VkRenderPass color_lighting_pass)
 {
     return build(device, shader_dispatch, &pass_dispatch, pass_dispatch.gbuffer_samples, geometry_pass, light_pass, pass, resources, error, shadow_pass,
@@ -94,7 +95,7 @@ bool DeferredShaderFactory::create(VkDevice device, const ShaderModuleDispatch& 
 }
 
 bool DeferredShaderFactory::rebuild_scene(VkDevice device, const ShaderModuleDispatch& shader_dispatch, VkSampleCountFlagBits samples,
-    VkRenderPass geometry_pass, VkRenderPass light_pass, DeferredPass& pass, GameShaderResources& resources, std::string& error, VkRenderPass local_shadow_pass,
+    VkRenderPass geometry_pass, VkRenderPass light_pass, DeferredPass& pass, GameShaderResources& resources, xr_string& error, VkRenderPass local_shadow_pass,
     VkRenderPass color_lighting_pass)
 {
     return build(device, shader_dispatch, nullptr, samples, geometry_pass, light_pass, pass, resources, error, VK_NULL_HANDLE, local_shadow_pass,
@@ -102,7 +103,7 @@ bool DeferredShaderFactory::rebuild_scene(VkDevice device, const ShaderModuleDis
 }
 
 bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& shader_dispatch, const ScenePassDispatch* initial_dispatch,
-    VkSampleCountFlagBits samples, VkRenderPass geometry_pass, VkRenderPass light_pass, DeferredPass& pass, GameShaderResources& resources, std::string& error,
+    VkSampleCountFlagBits samples, VkRenderPass geometry_pass, VkRenderPass light_pass, DeferredPass& pass, GameShaderResources& resources, xr_string& error,
     VkRenderPass shadow_pass, VkRenderPass local_shadow_pass, VkRenderPass auxiliary_shadow_pass, VkRenderPass color_lighting_pass)
 {
     ShaderModule vertex, fragment, alpha_test_fragment, transparent_fragment, light_vertex, light_fragment, weather_fragment;
@@ -157,7 +158,7 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
     if (!pass.forward_only())
     {
         ShaderModule points;
-        std::string failure;
+        xr_string failure;
         const bool msaa = samples != VK_SAMPLE_COUNT_1_BIT;
         const auto* code = msaa ? weather_shaders::FragmentTilesMsaa : weather_shaders::FragmentTiles;
         const auto bytes = msaa ? sizeof(weather_shaders::FragmentTilesMsaa) : sizeof(weather_shaders::FragmentTiles);
@@ -180,7 +181,7 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
 }
 
 bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderModuleDispatch& shader_dispatch, DeferredPass& pass,
-    GameShaderResources& resources, std::string& error)
+    GameShaderResources& resources, xr_string& error)
 {
     pass.begin_game_pipeline_reload();
 
@@ -210,8 +211,8 @@ bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderM
     };
     for (const auto& pair : pairs)
     {
-        const std::string vertex_name = std::string("vk\\") + pair.vertex + ".vs";
-        const std::string fragment_name = std::string("vk\\") + pair.fragment + ".ps";
+        const xr_string vertex_name = xr_string("vk\\") + pair.vertex + ".vs";
+        const xr_string fragment_name = xr_string("vk\\") + pair.fragment + ".ps";
         if (!resources.pipeline(pass, vertex_name, fragment_name, pair.mode, false, false, error))
         {
             pass.abort_game_pipeline_reload();
@@ -221,8 +222,8 @@ bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderM
     for (pcstr mode : { "set", "blended", "additive", "alpha_add", "multiply", "multiply_2x" })
         for (bool hud : { false, true })
         {
-            const std::string vertex_name = "vk\\level_opaque.vs";
-            const std::string fragment_name = std::string("vk\\particle_") + (hud ? "hud_" : "world_") + mode + ".ps";
+            const xr_string vertex_name = "vk\\level_opaque.vs";
+            const xr_string fragment_name = xr_string("vk\\particle_") + (hud ? "hud_" : "world_") + mode + ".ps";
             if (!resources.pipeline(pass, vertex_name, fragment_name, hud ? SurfaceMode::Opaque : SurfaceMode::Transparent, hud, false, error))
             {
                 pass.abort_game_pipeline_reload();
@@ -243,10 +244,10 @@ bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderM
     };
     for (unsigned weights = 1; weights <= 4; ++weights)
     {
-        const std::string vertex_name = "vk\\skinned_" + std::to_string(weights) + ".vs";
+        const xr_string vertex_name = "vk\\skinned_" + xr_to_string(weights) + ".vs";
         for (const auto& variant : skinned_fragments)
         {
-            const std::string fragment_name = std::string("vk\\") + variant.name + ".ps";
+            const xr_string fragment_name = xr_string("vk\\") + variant.name + ".ps";
             if (!resources.pipeline(pass, vertex_name, fragment_name, variant.mode, false, true, error))
             {
                 pass.abort_game_pipeline_reload();
@@ -256,7 +257,7 @@ bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderM
     }
     for (unsigned weights = 1; weights <= 4; ++weights)
     {
-        const std::string vertex_name = "vk\\hud_skinned_" + std::to_string(weights) + ".vs";
+        const xr_string vertex_name = "vk\\hud_skinned_" + xr_to_string(weights) + ".vs";
         if (!resources.pipeline(pass, vertex_name, "vk\\hud_blended.ps", SurfaceMode::Opaque, true, true, error))
         {
             pass.abort_game_pipeline_reload();

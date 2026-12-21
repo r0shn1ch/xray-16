@@ -1,4 +1,5 @@
 #include "VulkanHardware.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_map.h"
 
@@ -71,7 +72,7 @@ MemoryBudget PhysicalDevice::memory_budget() const
     return result;
 }
 
-bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get, const VkPhysicalDeviceProperties& properties, std::string& error)
+bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get, const VkPhysicalDeviceProperties& properties, xr_string& error)
 {
     if (!get ||
         properties.limits.maxPushConstantsSize < 128 ||
@@ -233,7 +234,7 @@ uint32_t ray_query_texture_capacity(const VkPhysicalDeviceProperties& properties
         indexing.maxUpdateAfterBindDescriptorsInAllPools, indexing.maxPerStageUpdateAfterBindResources - other_resources });
 }
 
-bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const HardwareDispatch& vk, PhysicalDevice& selected, std::string& error)
+bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const HardwareDispatch& vk, PhysicalDevice& selected, xr_string& error)
 {
     selected = {};
     if (!vk.enumerate_physical_devices ||
@@ -265,7 +266,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
         return false;
     }
 
-    std::string rejected;
+    xr_string rejected;
     int64_t best_score = std::numeric_limits<int64_t>::min();
     xr_vector<VkExtensionProperties> extensions;
     for (VkPhysicalDevice device : devices)
@@ -427,10 +428,10 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 candidate.transfer_queue_flags = families[transfer.family].queueFlags;
             }
             vk.get_physical_properties(device, &candidate.properties);
-            std::string requirements_error;
+            xr_string requirements_error;
             if (!supports_game_formats(device, vk.get_format_properties, candidate.properties, requirements_error))
             {
-                rejected = candidate.properties.deviceName + std::string(": ") + requirements_error;
+                rejected = candidate.properties.deviceName + xr_string(": ") + requirements_error;
                 continue;
             }
             vk.get_physical_features(device, &candidate.features);
@@ -515,7 +516,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
     return true;
 }
 
-bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDispatch& vk, VkDevice& device, VkQueue& graphics_queue, std::string& error,
+bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDispatch& vk, VkDevice& device, VkQueue& graphics_queue, xr_string& error,
     bool enable_ray_tracing, uint32_t instance_api_version, bool enable_bindless_textures, EnabledDeviceInfo* enabled_info, VkQueue* compute_queue,
     FrameGenerationQueues* frame_generation_queues, VkQueue* transfer_queue)
 {

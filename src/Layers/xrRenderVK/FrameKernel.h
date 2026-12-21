@@ -1,5 +1,6 @@
 #pragma once
 #include "ComputePipeline.h"
+#include "xrCommon/xr_string.h"
 #include "FrameBindings.h"
 #include "ShaderModule.h"
 #include <cstring>
@@ -33,7 +34,7 @@ public:
     }
 
     bool initialize(nvrhi::IDevice* rhi, VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache, const FrameBindings& sets, uint32_t bytes,
-        const uint32_t* code, size_t size, std::string& error, VkDescriptorSetLayout prefix = {}, VkDescriptorSetLayout materials = {},
+        const uint32_t* code, size_t size, xr_string& error, VkDescriptorSetLayout prefix = {}, VkDescriptorSetLayout materials = {},
         VkDescriptorSetLayout projection = {})
     {
         destroy();

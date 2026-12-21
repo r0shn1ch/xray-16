@@ -1,4 +1,5 @@
 #include "GpuParticleDrawPass.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
 
@@ -6,7 +7,7 @@ namespace xray::render::vulkan
 {
 bool GpuParticleDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, VkRenderPass render_pass,
     VkDescriptorSetLayout material_layout, VkDescriptorSetLayout particle_layout, VkShaderModule vertex, VkShaderModule fragment,
-    const ScenePassDispatch& scene_api, uint32_t mode, bool hud, bool gbuffer, std::string& error, VkDescriptorSetLayout scene_layout,
+    const ScenePassDispatch& scene_api, uint32_t mode, bool hud, bool gbuffer, xr_string& error, VkDescriptorSetLayout scene_layout,
     VkSampleCountFlagBits gbuffer_samples, bool velocity, bool transparent_velocity, nvrhi::IBindingLayout* owned, ParticleTarget target)
 {
     destroy();
@@ -160,7 +161,7 @@ bool GpuParticleDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
 
 bool GpuParticleDrawPass::record(const FrameRecordingContext& frame, const GpuParticleDrawBindings& bindings, const GpuParticleBuffers& buffers,
     VkDescriptorSet material, VkDescriptorBufferInfo camera, VkDescriptorBufferInfo material_params, uint32_t descriptor_slot, uint32_t bucket,
-    const void* constants, std::string& error, VkDescriptorSet scene, VkDescriptorBufferInfo lighting) const
+    const void* constants, xr_string& error, VkDescriptorSet scene, VkDescriptorBufferInfo lighting) const
 {
     const auto& indirect = buffers.get(GpuParticleBuffers::DrawArguments);
     const VkDeviceSize offset = VkDeviceSize(bucket) * sizeof(VkDrawIndirectCommand);

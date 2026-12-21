@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VulkanFrameMetrics.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 #include <iomanip>
 #include <string_view>
@@ -171,7 +172,7 @@ private:
     State state_{ State::Idle };
     uint32_t requested_{}, gpu_latency_{};
     double previous_ms_{};
-    std::string reason_;
+    xr_string reason_;
     VulkanFrameMetrics metrics_;
     xr_vector<CpuFrame> cpu_frames_;
 };

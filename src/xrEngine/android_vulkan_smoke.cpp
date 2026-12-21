@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #if defined(XR_PLATFORM_ANDROID)
@@ -148,18 +149,18 @@ void audit_frame_callback(const xray::render::vulkan::FrameRecordingContext& fra
 }
 
 bool load_shader_from_vfs(pcstr name, VkDevice device, const xray::render::vulkan::ShaderModuleDispatch& dispatch, xray::render::vulkan::ShaderModule& module,
-    std::string& error)
+    xr_string& error)
 {
     string_path path;
     if (!FS.exist(path, "$game_shaders$", name, ".spv"))
     {
-        error = std::string("compiled Vulkan shader is missing: ") + name;
+        error = xr_string("compiled Vulkan shader is missing: ") + name;
         return false;
     }
     IReader* reader = FS.r_open(path);
     if (!reader)
     {
-        error = std::string("could not read compiled Vulkan shader: ") + path;
+        error = xr_string("could not read compiled Vulkan shader: ") + path;
         return false;
     }
     const bool loaded = module.initialize_bytes(device, dispatch, reader->pointer(), reader->length(), error);
@@ -175,7 +176,7 @@ T load_device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, const char
 } // namespace
 #    endif
 
-bool Run(std::string& reason)
+bool Run(xr_string& reason)
 {
 #    if !defined(XRAY_ANDROID_HAS_VULKAN_HEADERS)
     reason = "Vulkan headers are not provided by the Android toolchain";
@@ -252,7 +253,7 @@ bool Run(std::string& reason)
             SDL_DestroyWindow(window);
     };
 
-    auto fail = [&](const std::string& message)
+    auto fail = [&](const xr_string& message)
     {
         reason = message;
         Msg("! [renderer-vulkan] %s", reason.c_str());
@@ -268,7 +269,7 @@ bool Run(std::string& reason)
     if (!window)
         return fail(SDL_GetError());
     const bool no_game_vfs = !FS.path_exist("$game_textures$");
-    std::string frame_error;
+    xr_string frame_error;
     if (!platform.initialize(window, { static_cast<uint32_t>(display.w), static_cast<uint32_t>(display.h) }, no_game_vfs, frame_error, no_game_vfs))
         return fail(frame_error);
     device = platform.device();
@@ -378,7 +379,7 @@ bool Run(std::string& reason)
             IReader* reader = FS.r_open(texture_path);
             if (!reader)
                 return fail("engine VFS could not open the fallback DDS");
-            std::string texture_error;
+            xr_string texture_error;
             const bool uploaded =
                 xray::render::vulkan::upload_engine_texture(device, queue, frame_context.command_pool(), physical_selection.memory, texture_dispatch,
                     reader->pointer(), reader->length(), physical_features.textureCompressionBC, engine_texture, texture_uploads, image_states, texture_error);
@@ -396,7 +397,7 @@ bool Run(std::string& reason)
         const xray::render::vulkan::ShaderModuleDispatch shaders{ load_device_proc<PFN_vkCreateShaderModule>(device, get_device_proc, "vkCreateShaderModule"),
             load_device_proc<PFN_vkDestroyShaderModule>(device, get_device_proc, "vkDestroyShaderModule") };
         xray::render::vulkan::SmokeTriangleDispatch draw;
-        std::string draw_error;
+        xr_string draw_error;
         if (!shaders.create || !shaders.destroy || !xray::render::vulkan::load_smoke_triangle_dispatch(device, get_device_proc, draw, draw_error))
             return fail(draw_error.empty() ? "Vulkan smoke shader procedures are unavailable" : draw_error);
         if (!smoke_vertex
@@ -512,7 +513,7 @@ bool Run(std::string& reason)
             const auto create_sampler = load_device_proc<PFN_vkCreateSampler>(device, get_device_proc, "vkCreateSampler");
             destroy_sampler = load_device_proc<PFN_vkDestroySampler>(device, get_device_proc, "vkDestroySampler");
             xray::render::vulkan::ScreenCopyDispatch copy_dispatch;
-            std::string copy_error;
+            xr_string copy_error;
             if (!shader_dispatch.create ||
                 !shader_dispatch.destroy ||
                 !create_sampler ||
@@ -581,7 +582,7 @@ bool Run(std::string& reason)
 
         // Exercise the real two-attachment geometry pass, shader-read
         // transition and fullscreen light pass on the same present submission.
-        std::string deferred_error;
+        xr_string deferred_error;
         const auto create_sampler = load_device_proc<PFN_vkCreateSampler>(device, get_device_proc, "vkCreateSampler");
         xray::render::vulkan::ScenePassDispatch deferred_dispatch;
         if (!xray::render::vulkan::load_scene_pass_dispatch(device, get_device_proc, deferred_dispatch, deferred_error) ||

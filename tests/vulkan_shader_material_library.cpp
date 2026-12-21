@@ -9,7 +9,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
-#include <string>
+#include "xrCommon/xr_to_string.h"
 #include <cstdio>
 
 using namespace xray::render::vulkan;
@@ -173,7 +173,7 @@ static void animated_texture_matrices()
     chunk(file, 2, records);
     IReader reader(file.data(), file.size());
     ShaderMaterialLibrary library;
-    std::string error;
+    xr_string error;
     assert(library.load(reader, error));
     for (const auto& [name, slot] : {
              std::pair<const char*, size_t>{        "mod\\moving_base", 0 },
@@ -222,7 +222,7 @@ static void animated_texture_matrices()
     chunk(damaged, 1, table);
     chunk(damaged, 2, records);
     IReader bad(damaged.data(), damaged.size());
-    assert(!library.load(bad, error) && error.find("matrix table is truncated") != std::string::npos);
+    assert(!library.load(bad, error) && error.find("matrix table is truncated") != xr_string::npos);
 }
 
 // Exhaust the five independently serialized S_SET flags for each mode and
@@ -234,7 +234,7 @@ static void screen_context_matrix()
     for (unsigned blend = 0; blend != 10; ++blend)
         for (unsigned flags = 0; flags != 32; ++flags)
         {
-            const std::string name = "matrix\\set_" + std::to_string(blend) + "_" + std::to_string(flags);
+            const xr_string name = "matrix\\set_" + xr_to_string(blend) + "_" + xr_to_string(flags);
             Bytes item = record("S_SET   ", name.c_str(), false, 73);
             write32(item, 7);
             item.insert(item.end(), { 'B', 'l', 'e', 'n', 'd', 'i', 'n', 'g', 0 });
@@ -247,12 +247,12 @@ static void screen_context_matrix()
     chunk(file, 2, records);
     IReader reader(file.data(), file.size());
     ShaderMaterialLibrary materials;
-    std::string error;
+    xr_string error;
     assert(materials.load(reader, error) && materials.size() == 320);
     for (unsigned blend = 0; blend != 10; ++blend)
         for (unsigned flags = 0; flags != 32; ++flags)
         {
-            const std::string name = "matrix\\set_" + std::to_string(blend) + "_" + std::to_string(flags);
+            const xr_string name = "matrix\\set_" + xr_to_string(blend) + "_" + xr_to_string(flags);
             const auto* definition = materials.find(name);
             assert(definition && definition->blending == int(blend));
             assert(definition->pass.clamp == bool(flags & 1) &&
@@ -281,7 +281,7 @@ static void screen_context_matrix()
                 }
                 if (!resolved)
                 {
-                    assert(error.find("property=") != std::string::npos || error.find("blending=") != std::string::npos);
+                    assert(error.find("property=") != xr_string::npos || error.find("blending=") != xr_string::npos);
                     continue;
                 }
                 assert(extracted_flags == definition->screen_flags &&
@@ -353,7 +353,7 @@ static void particle_context_matrix()
     for (unsigned blend = 0; blend < 6; ++blend)
         for (unsigned clamp = 0; clamp < 2; ++clamp)
         {
-            const std::string name = "matrix\\particle_" + std::to_string(blend) + "_" + std::to_string(clamp);
+            const xr_string name = "matrix\\particle_" + xr_to_string(blend) + "_" + xr_to_string(clamp);
             Bytes item = record("PARTICLE", name.c_str(), false, 91);
             write32(item, 7);
             item.insert(item.end(), { 'B', 'l', 'e', 'n', 'd', 'i', 'n', 'g', 0 });
@@ -365,12 +365,12 @@ static void particle_context_matrix()
     chunk(file, 2, records);
     IReader reader(file.data(), file.size());
     ShaderMaterialLibrary materials;
-    std::string error;
+    xr_string error;
     assert(materials.load(reader, error) && materials.size() == 12);
     for (unsigned blend = 0; blend < 6; ++blend)
         for (unsigned clamp = 0; clamp < 2; ++clamp)
         {
-            const std::string name = "matrix\\particle_" + std::to_string(blend) + "_" + std::to_string(clamp);
+            const xr_string name = "matrix\\particle_" + xr_to_string(blend) + "_" + xr_to_string(clamp);
             SurfaceMode mode{};
             int alpha = -1, selected = -1;
             MaterialDefinition definition;
@@ -515,7 +515,7 @@ int main()
     chunk(list, 52, record("MODEL   ", "models\\fur", true, 32));
     for (uint32_t selected = 0; selected <= 4; ++selected)
     {
-        Bytes tessellated = record("MODEL   ", ("models\\tess_" + std::to_string(selected)).c_str(), false);
+        Bytes tessellated = record("MODEL   ", ("models\\tess_" + xr_to_string(selected)).c_str(), false);
         tessellated[172] = 2;
         tessellation_property(tessellated, selected);
         chunk(list, 120 + selected, tessellated);
@@ -585,7 +585,7 @@ int main()
     chunk(list, 65, record("V_AREF  ", "mod\\vertex_transparent_detail", true, 40));
     for (uint32_t blend : { 2u, 3u, 4u, 7u, 8u, 9u })
     {
-        const std::string name = "mod\\world_set_" + std::to_string(blend);
+        const xr_string name = "mod\\world_set_" + xr_to_string(blend);
         Bytes world = record("S_SET   ", name.c_str(), false);
         write32(world, 7);
         world.insert(world.end(), blend_name, blend_name + std::strlen(blend_name) + 1);
@@ -604,7 +604,7 @@ int main()
     chunk(list, 85, world_set);
     for (uint32_t blend = 0; blend <= 5; ++blend)
     {
-        const std::string name = "mod\\particle_screen_" + std::to_string(blend);
+        const xr_string name = "mod\\particle_screen_" + xr_to_string(blend);
         Bytes screen = record("S_SET   ", name.c_str(), false, 53);
         write32(screen, 7);
         screen.insert(screen.end(), blend_name, blend_name + std::strlen(blend_name) + 1);
@@ -628,7 +628,7 @@ int main()
     chunk(file, 2, list);
     IReader reader(file.data(), file.size());
     ShaderMaterialLibrary library;
-    std::string error;
+    xr_string error;
     assert(library.load(reader, error) && library.size() == 56);
     const MaterialDefinition* parsed = library.find("MOD/arbitrary_reflection");
     assert(parsed && parsed->properties.size() >= 2);
@@ -655,11 +655,11 @@ int main()
     int screen_alpha_ref = -1;
     for (int blend = 0; blend <= 5; ++blend)
     {
-        const std::string name = "mod\\particle_screen_" + std::to_string(blend);
+        const xr_string name = "mod\\particle_screen_" + xr_to_string(blend);
         int selected = -1;
         assert(library.resolve(name, mode, error, &screen_alpha_ref, &selected, true) && screen_alpha_ref == 53 && selected == blend);
     }
-    assert(!library.resolve("hud\\alpha", mode, error, nullptr, nullptr, true) && error.find("Z-test") != std::string::npos);
+    assert(!library.resolve("hud\\alpha", mode, error, nullptr, nullptr, true) && error.find("Z-test") != xr_string::npos);
     assert(library.resolve("DEF_SHADERS/LEAF", mode, error) && mode == SurfaceMode::AlphaTest);
     assert(library.resolve("def_shaders\\glass", mode, error) && mode == SurfaceMode::Transparent);
     assert(library.resolve("trees\\leaf", mode, error) && mode == SurfaceMode::AlphaTest);
@@ -673,12 +673,12 @@ int main()
     for (uint32_t selected = 0; selected < 4; ++selected)
     {
         MaterialDefinition tessellated;
-        const std::string name = "models\\tess_" + std::to_string(selected);
+        const xr_string name = "models\\tess_" + xr_to_string(selected);
         assert(library.resolve(name, mode, error, nullptr, nullptr, false, false, true, false, nullptr, nullptr, &tessellated, true));
         assert(tessellated.pipeline_supported && tessellated.tessellation == selected && mode == SurfaceMode::Opaque);
     }
     assert(!library.resolve("models\\tess_4", mode, error, nullptr, nullptr, false, false, true, false, nullptr, nullptr, nullptr, true) &&
-        error.find("invalid Tessellation token") != std::string::npos);
+        error.find("invalid Tessellation token") != xr_string::npos);
     assert(library.resolve("models\\glass", mode, error) && mode == SurfaceMode::Transparent);
     assert(library.resolve("detail\\solid", mode, error, &foliage_alpha_ref) && mode == SurfaceMode::AlphaTest && foliage_alpha_ref == 200);
     assert(library.resolve("mod\\plain_vertex", mode, error) && mode == SurfaceMode::Opaque);
@@ -689,11 +689,11 @@ int main()
     int vertex_alpha_ref = -1;
     assert(library.resolve("mod\\vertex_cutout_detail", mode, error, &vertex_alpha_ref) && mode == SurfaceMode::AlphaTest && vertex_alpha_ref == 72);
     assert(library.resolve("mod\\vertex_transparent_detail", mode, error) && mode == SurfaceMode::Transparent);
-    assert(!library.resolve("unknown", mode, error) && error.find("unknown") != std::string::npos);
+    assert(!library.resolve("unknown", mode, error) && error.find("unknown") != xr_string::npos);
     assert(!library.resolve("mod\\unrecognized", mode, error) &&
-        error.find("shaders.xr blender id=5") != std::string::npos &&
-        error.find("CUSTOM") != std::string::npos &&
-        error.find("version=17") != std::string::npos);
+        error.find("shaders.xr blender id=5") != xr_string::npos &&
+        error.find("CUSTOM") != xr_string::npos &&
+        error.find("version=17") != xr_string::npos);
     MaterialDefinition reflection_definition;
     assert(library.resolve("mod\\arbitrary_reflection", mode, error, nullptr, nullptr, false, false, true, false, nullptr, nullptr, &reflection_definition) &&
         reflection_definition.environment_texture == "mod\\cube");
@@ -721,11 +721,11 @@ int main()
         !constant_definition.has_environment_constant &&
         constant_definition.environment_texture == "mod\\glow_plain");
     assert(!library.resolve("mod\\missing_env", mode, error) &&
-        error.find("id=59") != std::string::npos &&
-        error.find("Environment map / Name") != std::string::npos);
+        error.find("id=59") != xr_string::npos &&
+        error.find("Environment map / Name") != xr_string::npos);
     assert(!library.resolve("mod\\legacy_ground", mode, error) &&
-        error.find("id=57") != std::string::npos &&
-        error.find("single detail variant") != std::string::npos);
+        error.find("id=57") != xr_string::npos &&
+        error.find("single detail variant") != xr_string::npos);
     assert(library.resolve("mod\\cutout", mode, error) && mode == SurfaceMode::AlphaTest);
     int alpha_ref = -1;
     assert(library.resolve("mod\\cutout", mode, error, &alpha_ref) && alpha_ref == 200);
@@ -735,16 +735,16 @@ int main()
         wallmark_blend == 1);
     assert(library.resolve("hud\\opaque", mode, error) && mode == SurfaceMode::Opaque);
     assert(library.resolve("hud\\alpha", mode, error) && mode == SurfaceMode::Transparent);
-    assert(!library.resolve("effects\\additive", mode, error) && error.find("blending=2") != std::string::npos && error.find("id=9") != std::string::npos);
+    assert(!library.resolve("effects\\additive", mode, error) && error.find("blending=2") != xr_string::npos && error.find("id=9") != xr_string::npos);
     assert(library.resolve("mod\\world_set_0", mode, error, nullptr, nullptr, false, false, true) && mode == SurfaceMode::Transparent);
     for (int blend : { 2, 3, 4, 7, 8, 9 })
     {
-        const std::string name = "mod\\world_set_" + std::to_string(blend);
+        const xr_string name = "mod\\world_set_" + xr_to_string(blend);
         int selected = -1;
         assert(library.resolve(name, mode, error, nullptr, &selected, false, false, true) && mode == SurfaceMode::Transparent && selected == blend);
     }
     int screen_particle_blend = -1;
-    assert(!library.resolve("effects\\additive", mode, error, nullptr, &screen_particle_blend, true) && error.find("Z-test") != std::string::npos);
+    assert(!library.resolve("effects\\additive", mode, error, nullptr, &screen_particle_blend, true) && error.find("Z-test") != xr_string::npos);
     assert(library.resolve("effects\\sprite_set", mode, error, &alpha_ref) && mode == SurfaceMode::AlphaTest && alpha_ref == 200);
     int blend_mode = -1;
     TerrainMaterialTextures terrain_textures;
@@ -788,7 +788,7 @@ int main()
     chunk(missing_terrain_file, 2, missing_terrain_list);
     IReader missing_terrain_reader(missing_terrain_file.data(), missing_terrain_file.size());
     ShaderMaterialLibrary incomplete_library;
-    assert(!incomplete_library.load(missing_terrain_reader, error) && error.find("id=62") != std::string::npos && error.find("R2-R/G/B/A") != std::string::npos);
+    assert(!incomplete_library.load(missing_terrain_reader, error) && error.find("id=62") != xr_string::npos && error.find("R2-R/G/B/A") != xr_string::npos);
     Bytes incomplete_modern = record("BmmD    ", "mod\\incomplete_modern", false);
     incomplete_modern[172] = 3;
     write32(incomplete_modern, 0);
@@ -799,16 +799,16 @@ int main()
     chunk(incomplete_modern_list, 83, incomplete_modern);
     chunk(incomplete_modern_file, 2, incomplete_modern_list);
     IReader incomplete_modern_reader(incomplete_modern_file.data(), incomplete_modern_file.size());
-    assert(!incomplete_library.load(incomplete_modern_reader, error) && error.find("id=83") != std::string::npos && error.find("R2-R/G/B/A") != std::string::npos);
+    assert(!incomplete_library.load(incomplete_modern_reader, error) && error.find("id=83") != xr_string::npos && error.find("R2-R/G/B/A") != xr_string::npos);
     assert(library.resolve("effects\\flash_add", mode, error, nullptr, &blend_mode) && mode == SurfaceMode::Transparent && blend_mode == 2);
     assert(library.resolve("effects\\flash_alpha_add", mode, error, nullptr, &blend_mode) && mode == SurfaceMode::Transparent && blend_mode == 5);
-    assert(!library.resolve("effects\\multiply", mode, error) && error.find("blending=3") != std::string::npos);
+    assert(!library.resolve("effects\\multiply", mode, error) && error.find("blending=3") != xr_string::npos);
     assert(library.resolve("effects\\multiply", mode, error, nullptr, &blend_mode, true) && mode == SurfaceMode::Transparent && blend_mode == 3);
-    assert(!library.resolve("effects\\screen_multiply_2x", mode, error) && error.find("blending=4") != std::string::npos);
-    assert(!library.resolve("effects\\screen_multiply_2x", mode, error, nullptr, &blend_mode, true) && error.find("Z-test") != std::string::npos);
+    assert(!library.resolve("effects\\screen_multiply_2x", mode, error) && error.find("blending=4") != xr_string::npos);
+    assert(!library.resolve("effects\\screen_multiply_2x", mode, error, nullptr, &blend_mode, true) && error.find("Z-test") != xr_string::npos);
     assert(library.resolve("effects\\wallmarkmult", mode, error, nullptr, &blend_mode) && mode == SurfaceMode::Transparent && blend_mode == 6);
-    assert(!library.resolve("effects\\wallmarkmult", mode, error, nullptr, &blend_mode, true) && error.find("blending=6") != std::string::npos);
-    assert(!library.resolve("effects\\wallmarkmult", mode, error, nullptr, &blend_mode, false, true) && error.find("Z-test") != std::string::npos);
+    assert(!library.resolve("effects\\wallmarkmult", mode, error, nullptr, &blend_mode, true) && error.find("blending=6") != xr_string::npos);
+    assert(!library.resolve("effects\\wallmarkmult", mode, error, nullptr, &blend_mode, false, true) && error.find("Z-test") != xr_string::npos);
     for (const auto& name : { "hud\\opaque", "hud\\alpha", "effects\\additive", "effects\\screen_multiply_2x" })
     {
         assert(library.resolve(name, mode, error, &alpha_ref, &blend_mode, false, true));
@@ -820,8 +820,8 @@ int main()
         paper_definition.priority == 1 &&
         mode == SurfaceMode::Transparent &&
         blend_mode == 1);
-    assert(!library.resolve("effects\\wallmarkblend", mode, error, nullptr, nullptr, false, true) && error.find("Z-test") != std::string::npos);
-    assert(!library.resolve("trees\\leaf", mode, error, nullptr, nullptr, false, true) && error.find("screen class") != std::string::npos);
+    assert(!library.resolve("effects\\wallmarkblend", mode, error, nullptr, nullptr, false, true) && error.find("Z-test") != xr_string::npos);
+    assert(!library.resolve("trees\\leaf", mode, error, nullptr, nullptr, false, true) && error.find("screen class") != xr_string::npos);
     Bytes screen_depth = record("S_SET   ", "mod\\depth_ui", false);
     write32(screen_depth, 7);
     screen_depth.insert(screen_depth.end(), blend_name, blend_name + std::strlen(blend_name) + 1);
@@ -835,8 +835,8 @@ int main()
     assert(library.load(depth_reader, error));
     assert(library.resolve("mod\\depth_ui", mode, error, nullptr, &blend_mode, true) && mode == SurfaceMode::Transparent);
     assert(!library.resolve("mod\\depth_ui", mode, error, nullptr, &blend_mode, false, true) &&
-        error.find("Z-test") != std::string::npos &&
-        error.find("id=48") != std::string::npos);
+        error.find("Z-test") != xr_string::npos &&
+        error.find("id=48") != xr_string::npos);
     Bytes depth_write = record("S_SET   ", "mod\\depth_write", false);
     write32(depth_write, 7);
     depth_write.insert(depth_write.end(), blend_name, blend_name + std::strlen(blend_name) + 1);
@@ -849,7 +849,7 @@ int main()
     chunk(depth_write_file, 2, depth_write_list);
     IReader depth_write_reader(depth_write_file.data(), depth_write_file.size());
     assert(library.load(depth_write_reader, error));
-    assert(!library.resolve("mod\\depth_write", mode, error, nullptr, &blend_mode, true) && error.find("Z-write") != std::string::npos);
+    assert(!library.resolve("mod\\depth_write", mode, error, nullptr, &blend_mode, true) && error.find("Z-write") != xr_string::npos);
     Bytes screen_wrap = record("S_SET   ", "mod\\wrap_ui", false);
     replace_saved_string_property(screen_wrap, 3, "Name", "ui\\saved_but_unused");
     replace_saved_string_property(screen_wrap, 1, "Transform", "ui_scroll_unused");
@@ -943,7 +943,7 @@ int main()
     assert(saved_base_name != water_definition.properties.end() &&
         std::strcmp(reinterpret_cast<const char*>(saved_base_name->data.data()), "water\\saved_but_unused") == 0);
     MaterialDefinition ordinary_definition;
-    assert(!library.resolve("water\\ordinary_overlay", mode, error, nullptr, nullptr, false, false, true) && error.find("Z-test=0") != std::string::npos);
+    assert(!library.resolve("water\\ordinary_overlay", mode, error, nullptr, nullptr, false, false, true) && error.find("Z-test=0") != xr_string::npos);
     assert(library.resolve("water\\ordinary_overlay", mode, error, nullptr, nullptr, false, true, false, false, nullptr, nullptr, &ordinary_definition) &&
         ordinary_definition.role == MaterialDefinition::Role::Standard);
     assert(!library.resolve("details\\lod", mode, error, nullptr, nullptr, false, false, false) && !error.empty());
@@ -951,11 +951,11 @@ int main()
         mode == SurfaceMode::AlphaTest &&
         blend_mode == -1 &&
         flags == 0);
-    assert(!library.resolve("effects\\glow", mode, error) && error.find("blending=5") != std::string::npos);
+    assert(!library.resolve("effects\\glow", mode, error) && error.find("blending=5") != xr_string::npos);
     assert(library.resolve("effects\\glow", mode, error, nullptr, &blend_mode, false, false, true) && mode == SurfaceMode::Transparent && blend_mode == 5);
     assert(!library.resolve("mod\\fog_add", mode, error, nullptr, nullptr, false, false, true) &&
-        error.find("Fog") != std::string::npos &&
-        error.find("id=39") != std::string::npos);
+        error.find("Fog") != xr_string::npos &&
+        error.find("id=39") != xr_string::npos);
     assert(library.resolve("mod\\scaled_replace", mode, error, &alpha_ref, &blend_mode, false, false, true) &&
         mode == SurfaceMode::Transparent &&
         blend_mode == 7 &&
@@ -967,19 +967,19 @@ int main()
     chunk(future_file, 2, future_list);
     IReader future(future_file.data(), future_file.size());
     assert(library.load(future, error));
-    assert(!library.resolve("mod\\future", mode, error) && error.find("id=19") != std::string::npos && error.find("version=42") != std::string::npos);
+    assert(!library.resolve("mod\\future", mode, error) && error.find("id=19") != xr_string::npos && error.find("version=42") != xr_string::npos);
     Bytes invalid_alpha = record("LM_AREF ", "mod\\bad_aref", false, 256);
     Bytes alpha_list, alpha_file;
     chunk(alpha_list, 20, invalid_alpha);
     chunk(alpha_file, 2, alpha_list);
     IReader bad_alpha(alpha_file.data(), alpha_file.size());
-    assert(!library.load(bad_alpha, error) && error.find("Alpha ref") != std::string::npos && error.find("id=20") != std::string::npos);
+    assert(!library.load(bad_alpha, error) && error.find("Alpha ref") != xr_string::npos && error.find("id=20") != xr_string::npos);
     Bytes missing_blending = record("PARTICLE", "mod\\missing_blend", false);
     Bytes missing_list, missing_file;
     chunk(missing_list, 21, missing_blending);
     chunk(missing_file, 2, missing_list);
     IReader missing(missing_file.data(), missing_file.size());
-    assert(!library.load(missing, error) && error.find("Blending") != std::string::npos && error.find("id=21") != std::string::npos);
+    assert(!library.load(missing, error) && error.find("Blending") != xr_string::npos && error.find("id=21") != xr_string::npos);
     Bytes invalid_token = record("S_SET   ", "mod\\bad_token", false);
     write32(invalid_token, 7);
     invalid_token.insert(invalid_token.end(), blend_name, blend_name + std::strlen(blend_name) + 1);
@@ -991,13 +991,13 @@ int main()
     chunk(token_list, 22, invalid_token);
     chunk(token_file, 2, token_list);
     IReader bad_token(token_file.data(), token_file.size());
-    assert(!library.load(bad_token, error) && error.find("Blending token") != std::string::npos && error.find("id=22") != std::string::npos);
+    assert(!library.load(bad_token, error) && error.find("Blending token") != xr_string::npos && error.find("id=22") != xr_string::npos);
     Bytes malformed, broken;
     chunk(broken, 0, Bytes(5, 0));
     chunk(malformed, 2, broken);
     IReader truncated(malformed.data(), malformed.size());
     assert(!library.load(truncated, error));
-    assert(error.find("shaders.xr blender id=0") != std::string::npos);
+    assert(error.find("shaders.xr blender id=0") != xr_string::npos);
     Bytes wrong_property = record("LM      ", "invalid\\property", false);
     write32(wrong_property, 99);
     wrong_property.insert(wrong_property.end(), { 'M', 'o', 'd', 0 });
@@ -1006,7 +1006,7 @@ int main()
     chunk(invalid_file, 2, invalid_list);
     IReader unknown_property(invalid_file.data(), invalid_file.size());
     assert(!library.load(unknown_property, error));
-    assert(error.find("type=99") != std::string::npos && error.find("invalid\\property") != std::string::npos);
+    assert(error.find("type=99") != xr_string::npos && error.find("invalid\\property") != xr_string::npos);
     // Unknown properties and named matrices must not acquire the default
     // pipeline solely because the serialized class and version are familiar.
     const auto rejected_semantics = [&](Bytes source, uint32_t id, const char* shader_name, const char* expected)
@@ -1022,8 +1022,8 @@ int main()
             std::fprintf(stderr, "unexpectedly accepted material id=%u shader=%s\n", id, shader_name);
             assert(false);
         }
-        assert(error.find("id=" + std::to_string(id)) != std::string::npos);
-        assert(error.find(expected) != std::string::npos);
+        assert(error.find("id=" + xr_to_string(id)) != xr_string::npos);
+        assert(error.find(expected) != xr_string::npos);
     };
     Bytes unknown_semantics = record("LM      ", "mod\\opaque_by_name", false);
     property(unknown_semantics, 6, "Mystery lighting", 1);
@@ -1234,12 +1234,12 @@ int main()
     chunk(duplicate_list, 1, record("LM      ", "DUPLICATE", false));
     chunk(duplicate_file, 2, duplicate_list);
     IReader duplicate(duplicate_file.data(), duplicate_file.size());
-    assert(!library.load(duplicate, error) && error.find("blender id=1") != std::string::npos);
+    assert(!library.load(duplicate, error) && error.find("blender id=1") != xr_string::npos);
     Bytes oversized_file;
     Bytes oversized_list;
     write32(oversized_list, 7);
     write32(oversized_list, 9999);
     chunk(oversized_file, 2, oversized_list);
     IReader oversized(oversized_file.data(), oversized_file.size());
-    assert(!library.load(oversized, error) && error.find("truncated chunk") != std::string::npos);
+    assert(!library.load(oversized, error) && error.find("truncated chunk") != xr_string::npos);
 }

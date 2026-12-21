@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameBindings.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleBuffers.h"
 #include <array>
 
@@ -29,10 +30,10 @@ public:
     GpuParticleDrawBindings() = default;
     GpuParticleDrawBindings(const GpuParticleDrawBindings&) = delete;
     GpuParticleDrawBindings& operator=(const GpuParticleDrawBindings&) = delete;
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, std::string& error,
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, xr_string& error,
         nvrhi::IDevice* rhi = nullptr);
     bool bind(VkCommandBuffer command, VkPipelineLayout pipeline_layout, uint32_t slot, const GpuParticleBuffers& buffers, VkDescriptorBufferInfo params,
-        VkDescriptorBufferInfo material_params, std::string& error, VkDescriptorBufferInfo lighting = {}) const;
+        VkDescriptorBufferInfo material_params, xr_string& error, VkDescriptorBufferInfo lighting = {}) const;
 
     VkDescriptorSet set(uint32_t slot) const
     {

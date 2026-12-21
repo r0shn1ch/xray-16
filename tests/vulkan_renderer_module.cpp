@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "Include/xrRender/xrRender.h"
 #include "src/Layers/xrRenderVK/VulkanLevelRender.h"
 #include "src/Layers/xrRenderVK/VulkanRenderFactory.h"
@@ -98,13 +99,13 @@ static void check_module()
     }
     {
         xray::render::vulkan::ResourceIssueCounter issues;
-        const std::string source = "file=$level$/level.geom visual=2 material=7 shader='mod\\plain' reason=missing TEXCOORD1";
+        const xr_string source = "file=$level$/level.geom visual=2 material=7 shader='mod\\plain' reason=missing TEXCOORD1";
         assert(issues.record(source));
         assert(!issues.record(source) && !issues.record(source));
         assert(issues.record("file=other.ogf reason=unsupported vertex format"));
         unsigned reports = 0;
         issues.report_repeats(
-            [&](const std::string& context, uint64_t count)
+            [&](const xr_string& context, uint64_t count)
             {
                 assert(context == source && count == 3);
                 ++reports;

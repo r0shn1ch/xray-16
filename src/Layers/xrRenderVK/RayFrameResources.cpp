@@ -1,4 +1,5 @@
 #include "RayFrameResources.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
@@ -6,7 +7,7 @@ namespace xray::render::vulkan
 bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
     const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal, VkSampler sampler, const VkPhysicalDeviceProperties& properties,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers, const FrameDispatch& images, FrameImagePool& pool,
-    VkPipelineCache cache, std::string& error, bool reconstruct_normals)
+    VkPipelineCache cache, xr_string& error, bool reconstruct_normals)
 {
     destroy();
     const uint64_t pixels = uint64_t(extent.width) * extent.height;

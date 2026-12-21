@@ -1,14 +1,15 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanEnvDescriptorRender.h"
 #include "xrEngine/Environment.h"
 
 namespace xray::render::vulkan
 {
-void VulkanEnvDescriptorRender::acquire(const std::string& name, VkImageView& view)
+void VulkanEnvDescriptorRender::acquire(const xr_string& name, VkImageView& view)
 {
     if (name.empty())
         return;
-    std::string error;
+    xr_string error;
     if (!textures_.environment(name, view, error))
         Msg("! [renderer-vulkan] weather texture '%s': %s", name.c_str(), error.c_str());
 }

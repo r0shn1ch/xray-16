@@ -8,7 +8,7 @@
 #include "xrCommon/xr_vector.h"
 
 #include <array>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -45,7 +45,7 @@ public:
 
 private:
     VulkanGameDevice& device_;
-    std::string name_;
+    xr_string name_;
     xr_vector<LevelVertex> vertices_;
     xr_vector<u32> indices_;
     VkDescriptorSet material_{};
@@ -59,7 +59,7 @@ public:
     ~VulkanThunderboltRender() override;
     void Copy(IThunderboltRender& source) override;
     void Render(CEffect_Thunderbolt& owner) override;
-    bool record(const FrameRecordingContext& frame, std::string& error);
+    bool record(const FrameRecordingContext& frame, xr_string& error);
 
 private:
     struct FrameBuffers
@@ -67,7 +67,7 @@ private:
         BufferResource vertices, indices;
     };
 
-    bool ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, std::string& error);
+    bool ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, xr_string& error);
     VulkanGameDevice& device_;
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
     xr_vector<LevelVertex> vertices_;

@@ -6,7 +6,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <iostream>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 #include "VulkanKernelQueue.h"
 
@@ -238,10 +238,10 @@ try
     dispatch.create_image_view = vkCreateImageView;
     dispatch.destroy_image_view = vkDestroyImageView;
     TemporalResolve temporal;
-    std::string error;
+    xr_string error;
     if (!temporal.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, { 2, 2 }, { vk.input_view[0] }, { vk.input_view[1] }, { vk.input_view[2] }, vk.memory,
             dispatch, VK_NULL_HANDLE, error, nullptr, true))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     temporal.set_active(true);
     const auto initial_output_slot = temporal.output_slot();
     temporal.commit_frame();
@@ -250,12 +250,12 @@ try
     TemporalResolve indirect_temporal;
     if (!indirect_temporal.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, { 1, 1 }, { vk.input_view[0] }, { vk.input_view[1] }, { vk.input_view[2] },
             vk.memory, dispatch, VK_NULL_HANDLE, error, nullptr, true, true))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     indirect_temporal.set_active(true);
     TemporalResolve upscaled_temporal;
     if (!upscaled_temporal.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, { 4, 4 }, { vk.input_view[0] }, { vk.input_view[1] }, { vk.input_view[2] },
             vk.memory, dispatch, VK_NULL_HANDLE, error, nullptr, true, false, true))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     upscaled_temporal.set_active(true);
     const std::array<uint16_t, 16> motion{};
     for (uint32_t iteration = 0; iteration < 10; ++iteration)

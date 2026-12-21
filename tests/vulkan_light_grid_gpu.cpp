@@ -10,7 +10,7 @@
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <vulkan/vulkan.h>
 using namespace xray::render::vulkan;
 static unsigned grid_updates, counter_updates;
@@ -238,7 +238,7 @@ int main(int argc, char** argv)
     BufferResourceDispatch bd{ vkCreateBuffer, vkDestroyBuffer, vkGetBufferMemoryRequirements, vkAllocateMemory, vkFreeMemory, vkBindBufferMemory, vkMapMemory,
         vkUnmapMemory };
     ScenePassDispatch graphics{};
-    std::string error;
+    xr_string error;
     BufferResource environment;
     assert(environment.initialize(device, sizeof(SunShadowUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, bd, error));

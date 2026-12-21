@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "src/Layers/xrRenderVK/EngineLevelModels.h"
 #include "src/Layers/xrRenderVK/GpuModel.h"
 #include "src/Layers/xrRenderVK/ObjectVelocityPass.h"
@@ -287,7 +288,7 @@ int main()
         FS.rescan_path(shader_path->m_Overlay, true);
 
         uint64_t overlay_fingerprint = 0;
-        std::string fingerprint_error;
+        xr_string fingerprint_error;
         assert(shader_asset_fingerprint(overlay_fingerprint, fingerprint_error));
         assert(fingerprint_error.empty());
 
@@ -313,7 +314,7 @@ int main()
     memory.memoryTypeCount = 1;
     memory.memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     DeferredPass pass;
-    std::string error;
+    xr_string error;
     assert(pass.initialize(device, rp, rp, handle<VkShaderModule>(5), handle<VkShaderModule>(6), handle<VkShaderModule>(7), handle<VkShaderModule>(8),
         handle<VkShaderModule>(9), handle<VkShaderModule>(10), handle<VkShaderModule>(11), scene_dispatch(), error, rp, handle<VkShaderModule>(12),
         handle<VkShaderModule>(13), handle<VkShaderModule>(14)));
@@ -321,9 +322,9 @@ int main()
         false, error));
     for (unsigned weights = 1; weights <= 4; ++weights)
     {
-        assert(pass.create_game_pipeline("vk\\skinned_" + std::to_string(weights) + ".vs", "vk\\skinned_opaque.ps", handle<VkShaderModule>(5),
+        assert(pass.create_game_pipeline("vk\\skinned_" + xr_to_string(weights) + ".vs", "vk\\skinned_opaque.ps", handle<VkShaderModule>(5),
             handle<VkShaderModule>(6), SurfaceMode::Opaque, false, error, true));
-        assert(pass.create_game_pipeline("vk\\hud_skinned_" + std::to_string(weights) + ".vs", "vk\\hud_blended.ps", handle<VkShaderModule>(5),
+        assert(pass.create_game_pipeline("vk\\hud_skinned_" + xr_to_string(weights) + ".vs", "vk\\hud_blended.ps", handle<VkShaderModule>(5),
             handle<VkShaderModule>(6), SurfaceMode::Opaque, true, error, true));
     }
     GameTextureFactory textures;
@@ -347,13 +348,13 @@ int main()
         FS.rescan_path(FS.get_path("$game_textures$")->m_Path, false);
         FS.rescan_path(FS.get_path("$level$")->m_Path, false);
         GameTextureFactory::DetailMetadata detail;
-        std::string metadata_error;
+        xr_string metadata_error;
         assert(textures.texture_detail_metadata("arb_42", detail, metadata_error) && detail.diffuse && detail.texture == "mod_detail" && detail.scale == 3.5f);
         save(directory / "arb_42.thm", thm("mod_detail", 3.5f, true));
         FS.rescan_path(FS.get_path("$level$")->m_Path, false);
         assert(!textures.texture_detail_metadata("arb_42", detail, metadata_error) &&
-            metadata_error.find("arb_42.thm") != std::string::npos &&
-            metadata_error.find("TEXTUREPARAM") != std::string::npos);
+            metadata_error.find("arb_42.thm") != xr_string::npos &&
+            metadata_error.find("TEXTUREPARAM") != xr_string::npos);
         std::filesystem::remove(directory / "arb_42.thm");
         FS.rescan_path(FS.get_path("$level$")->m_Path, false);
         assert(textures.texture_detail_metadata("arb_42", detail, metadata_error) && detail.diffuse && detail.texture == "base_detail" && detail.scale == 1.25f);
@@ -406,9 +407,9 @@ int main()
             metadata.scale == 3.f &&
             error.empty());
         assert(!GameTextureFactory::decode_detail_metadata(params.data(), 7, extension.data(), extension.size(), metadata, error) &&
-            error.find("TEXTUREPARAM") != std::string::npos);
+            error.find("TEXTUREPARAM") != xr_string::npos);
         assert(!GameTextureFactory::decode_detail_metadata(params.data(), params.size(), extension.data(), 10, metadata, error) &&
-            error.find("DETAIL_EXT") != std::string::npos);
+            error.find("DETAIL_EXT") != xr_string::npos);
         Bytes bump;
         putfloat(bump, .08f);
         bump.insert(bump.end(), { 2, 0, 0, 0, 'm', 'o', 'd', '\\', 'n', 'o', 'r', 'm', 'a', 'l', 0 });
@@ -441,15 +442,15 @@ int main()
             metadata.parallax_texture == "h");
         extras.pbr_size = packed.size() - 1;
         assert(!GameTextureFactory::decode_detail_metadata(params.data(), params.size(), extension.data(), extension.size(), metadata, error, extras) &&
-            error.find("PBR_PACKED") != std::string::npos);
+            error.find("PBR_PACKED") != xr_string::npos);
         extras.pbr_size = packed.size();
         extras.bump_size = 8;
         assert(!GameTextureFactory::decode_detail_metadata(params.data(), params.size(), extension.data(), extension.size(), metadata, error, extras) &&
-            error.find("BUMP") != std::string::npos);
+            error.find("BUMP") != xr_string::npos);
         extras.bump_size = bump.size();
         extras.external_normal_size = normal.size() - 1;
         assert(!GameTextureFactory::decode_detail_metadata(params.data(), params.size(), extension.data(), extension.size(), metadata, error, extras) &&
-            error.find("NORMALMAP") != std::string::npos);
+            error.find("NORMALMAP") != xr_string::npos);
     }
     VkPhysicalDeviceFeatures features{};
     VkPhysicalDeviceProperties properties{};
@@ -506,7 +507,7 @@ int main()
     assert(!textures.retain_ui(dynamic_ui, ui_pass));
     assert(!textures.update_ui_pixels(dynamic_ui, ui_pixel.data(), 1, 1, error));
 
-    std::array<std::string, SurfaceMaterialTextureCount> surface_names;
+    std::array<xr_string, SurfaceMaterialTextureCount> surface_names;
     surface_names.fill("fixture");
     SurfaceParameters surface_parameters{};
     VkDescriptorSet surface_wrap{}, surface_clamp{};
@@ -522,10 +523,10 @@ int main()
     textures.release_terrain_material(surface_clamp, pass);
     // All surface slots retain their own DDS across a reload. The key must
     // also distinguish a changed slot and per-material surface factors.
-    std::array<std::string, SurfaceMaterialTextureCount> distinct_names{};
+    std::array<xr_string, SurfaceMaterialTextureCount> distinct_names{};
     for (size_t role = 0; role < distinct_names.size(); ++role)
     {
-        distinct_names[role] = "surface_role_" + std::to_string(role);
+        distinct_names[role] = "surface_role_" + xr_to_string(role);
         save(directory / (distinct_names[role] + ".dds"), Bytes(dds.begin(), dds.end()));
     }
     FS.rescan_path(FS.get_path("$level$")->m_Path, false);
@@ -536,7 +537,7 @@ int main()
         assert(gli::save_dds(packed, packed_dds));
         save(directory / "pbr_color_space.dds", Bytes(packed_dds.begin(), packed_dds.end()));
         FS.rescan_path(FS.get_path("$level$")->m_Path, false);
-        std::array<std::string, SurfaceMaterialTextureCount> names;
+        std::array<xr_string, SurfaceMaterialTextureCount> names;
         names.fill("fixture");
         names[19] = "pbr_color_space";
         SurfaceParameters parameters;
@@ -687,7 +688,7 @@ int main()
         save(directory / "level.geom", geom);
         FS.rescan_path(FS.get_path("$level$")->m_Path, false);
         put32(shaders, 1);
-        const std::string material = profile == LevelGameProfile::CoP ? "default/fixture, color_lmap, hemi_lmap" : "default/fixture";
+        const xr_string material = profile == LevelGameProfile::CoP ? "default/fixture, color_lmap, hemi_lmap" : "default/fixture";
         shaders.insert(shaders.end(), material.c_str(), material.c_str() + material.size() + 1);
         header[0] = 4;
         chunk(visual, 1, header);
@@ -862,7 +863,7 @@ int main()
         save(directory / "level.geom", missing);
         FS.rescan_path(FS.get_path("$level$")->m_Path, false);
         assert(!gpu.load(reader, device, queue, pool_handle, memory, upload_dispatch(), textures, pass, error));
-        assert(error.find(level_profile_name(profile)) != std::string::npos && error.find("level.geom") != std::string::npos);
+        assert(error.find(level_profile_name(profile)) != xr_string::npos && error.find("level.geom") != xr_string::npos);
         assert(gpu.visual_count() == 1 && gpu.record(frame, pass, mvp));
         gpu.destroy();
         assert(buffers.empty() && allocations.empty() && images.empty());
@@ -1067,8 +1068,8 @@ int main()
                 put32(names, 4);
                 for (unsigned bone = 0; bone < 4; ++bone)
                 {
-                    const auto name = std::string("bone") + std::to_string(bone);
-                    const std::string parent = bone ? "bone0" : "";
+                    const auto name = xr_string("bone") + xr_to_string(bone);
+                    const xr_string parent = bone ? "bone0" : "";
                     names.insert(names.end(), name.begin(), name.end());
                     names.push_back(0);
                     names.insert(names.end(), parent.begin(), parent.end());
@@ -1191,7 +1192,7 @@ int main()
                 ModelGeometry previous;
                 previous.type = 99;
                 assert(!load_engine_model_geometry("broken.ogf", &reader, previous, error));
-                assert(error.find("broken.ogf") != std::string::npos && previous.type == 99);
+                assert(error.find("broken.ogf") != xr_string::npos && previous.type == 99);
             }
         }
     // Nested compression is normalized through IReader, including empty chunks.
@@ -1207,7 +1208,7 @@ int main()
     oversized[11] = 0x7f;
     IReader invalid_compressed(oversized.data(), oversized.size());
     assert(!load_engine_model_reader(invalid_compressed, "bad-compression.ogf", normalized, error));
-    assert(error.find("bad-compression.ogf") != std::string::npos && error.find("id=1") != std::string::npos);
+    assert(error.find("bad-compression.ogf") != xr_string::npos && error.find("id=1") != xr_string::npos);
     textures.destroy();
     pass.destroy();
     assert(buffers.empty() && allocations.empty() && images.empty() && submits > 0 && descriptor_frees > 0);

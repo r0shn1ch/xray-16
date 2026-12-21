@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ParticleCatalog.h"
+#include "xrCommon/xr_string.h"
 #include "ParticleGroupTiming.h"
 #include "BufferResource.h"
 #include "DeferredPass.h"
@@ -45,15 +46,15 @@ public:
 
     void begin();
     ParticleSpriteVertex* append_motion(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, u32 count,
-        MotionSlice& slice, std::string& error);
-    ParticleSpriteVertex* append(const VulkanParticleEffect& effect, const float (&mvp)[16], u32 count, std::string& error);
+        MotionSlice& slice, xr_string& error);
+    ParticleSpriteVertex* append(const VulkanParticleEffect& effect, const float (&mvp)[16], u32 count, xr_string& error);
 
     void finish_draw()
     {
         draw_ends_.push_back(packets_.size());
     }
 
-    bool finish_upload(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, std::string& error);
+    bool finish_upload(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, xr_string& error);
     bool record(const FrameRecordingContext& frame, const DeferredPass& pass, size_t draw) const;
 
     size_t motion_count() const
@@ -68,7 +69,7 @@ public:
 
 private:
     ParticleSpriteVertex* allocate(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, u32 count,
-        MotionSlice* slice, std::string& error);
+        MotionSlice* slice, xr_string& error);
 
     struct Packet
     {
@@ -106,7 +107,7 @@ private:
 };
 
 // particles_xadd.s replaces the serialized S_SET program with particle.ps.
-inline bool particle_uses_screen_program(const std::string& shader, const std::string& cls)
+inline bool particle_uses_screen_program(const xr_string& shader, const xr_string& cls)
 {
     return cls == "S_SET   " && shader != "particles\\xadd";
 }
@@ -125,11 +126,11 @@ public:
     ~VulkanParticleEffect() override;
     VulkanParticleEffect(const VulkanParticleEffect&) = delete;
     bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, GameTextureFactory& textures,
-        DeferredPass& pass, std::string& error);
+        DeferredPass& pass, xr_string& error);
     bool record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud,
-        std::string& error, GeometryPhase phase = GeometryPhase::Transparent, bool prepare_only = false, ParticleForwardUpload* upload = nullptr);
+        xr_string& error, GeometryPhase phase = GeometryPhase::Transparent, bool prepare_only = false, ParticleForwardUpload* upload = nullptr);
     bool prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right, const Fvector& up,
-        bool hud, bool gpu_draw_active, std::string& error, ParticleForwardUpload* upload = nullptr);
+        bool hud, bool gpu_draw_active, xr_string& error, ParticleForwardUpload* upload = nullptr);
     bool record_particle_motion(const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float (&mvp)[16], const float (&previous_mvp)[16],
         bool history_valid, bool hud, bool gpu_draw_active);
     bool needs_dynamic_occluder_mask(bool hud, bool gpu_draw_active) const;
@@ -162,7 +163,7 @@ public:
 
     // Attach before Play; CPU simulation remains active until GPU rendering
     // and event handling are wired into the game frame.
-    bool attach_gpu_emitter(GpuParticleEmitters& emitters, std::string& error);
+    bool attach_gpu_emitter(GpuParticleEmitters& emitters, xr_string& error);
     void detach_gpu_emitter();
 
     u64 gpu_emitter_handle() const
@@ -272,7 +273,7 @@ private:
     bool gpu_parent_valid_{}, gpu_parent_local_{};
     GpuParticleEmitters* gpu_emitters_{};
     u64 gpu_emitter_{};
-    void gpu_emitter_failed(const std::string& error);
+    void gpu_emitter_failed(const xr_string& error);
     bool playing_{}, deferred_{}, hud_{};
     float elapsed_{};
     u32 remainder_{};
@@ -283,11 +284,11 @@ private:
     GameTextureFactory* textures_{};
     DeferredPass* pass_{};
     VkDescriptorSet material_{};
-    std::string material_name_;
+    xr_string material_name_;
 
     struct ShaderPair
     {
-        std::string vertex, fragment;
+        xr_string vertex, fragment;
     };
 
     std::array<ShaderPair, 2> shaders_;
@@ -344,8 +345,8 @@ public:
     VulkanParticleGroup(xr_shared_ptr<const ParticleCatalog> catalog, const ParticleGroupDef& def);
     ~VulkanParticleGroup() override;
     bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, GameTextureFactory& textures,
-        DeferredPass& pass, std::string& error);
-    bool attach_gpu_emitters(GpuParticleEmitters& emitters, std::string& error);
+        DeferredPass& pass, xr_string& error);
+    bool attach_gpu_emitters(GpuParticleEmitters& emitters, xr_string& error);
     void detach_gpu_emitters();
     void append_gpu_visible(xr_vector<u32>& roots) const;
 
@@ -369,11 +370,11 @@ public:
     }
 
     bool record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud,
-        std::string& error, GeometryPhase phase = GeometryPhase::Transparent, int priority_filter = -1,
+        xr_string& error, GeometryPhase phase = GeometryPhase::Transparent, int priority_filter = -1,
         const std::function<bool(VulkanParticleEffect&)>& gpu_record = {},
         const std::function<bool(VulkanParticleEffect&, VulkanParticleEffect&)>& gpu_child_record = {}, ParticleForwardUpload* upload = nullptr);
     bool prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right, const Fvector& up,
-        bool hud, bool gpu_draw_active, std::string& error, ParticleForwardUpload* upload = nullptr);
+        bool hud, bool gpu_draw_active, xr_string& error, ParticleForwardUpload* upload = nullptr);
     bool record_particle_motion(const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float (&mvp)[16], const float (&previous_mvp)[16],
         bool history_valid, bool hud, bool gpu_draw_active, bool transparent_only, int priority_filter = -1,
         const std::function<bool(VulkanParticleEffect&)>& gpu_record = {},
@@ -442,7 +443,7 @@ public:
 #endif
 
 private:
-    size_t spawn(const std::string& name, const Fvector& position, const Fvector& velocity, bool related, size_t root);
+    size_t spawn(const xr_string& name, const Fvector& position, const Fvector& velocity, bool related, size_t root);
     void on_particle(size_t index, bool birth, PAPI::Particle& particle, u32 particle_index);
     xr_shared_ptr<const ParticleCatalog> catalog_;
     const ParticleGroupDef* def_{};
@@ -451,7 +452,7 @@ private:
 
     struct Triggered
     {
-        std::string name;
+        xr_string name;
         xr_unique_ptr<VulkanParticleEffect> effect;
         bool related{};
         size_t root{};
@@ -459,7 +460,7 @@ private:
 
     struct Pending
     {
-        std::string name;
+        xr_string name;
         Fvector position, velocity;
         size_t root{};
         u32 particle_index{};

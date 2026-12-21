@@ -1,4 +1,5 @@
 #include "VulkanProbe.h"
+#include "xrCommon/xr_to_string.h"
 #include "VulkanHardware.h"
 #include "xrCommon/xr_vector.h"
 
@@ -28,7 +29,7 @@ PFN_vkGetInstanceProcAddr get_sdl_instance_proc_addr()
 }
 } // namespace
 
-bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatch)
+bool probe_vulkan_loader(xr_string& error, const VulkanLoaderDispatch& dispatch)
 {
     if (!dispatch.get_instance_proc_addr)
     {
@@ -49,7 +50,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
             error = "SDL could not load the platform Vulkan loader";
             pcstr detail = dispatch.get_error ? dispatch.get_error() : nullptr;
             if (detail && *detail)
-                error += ": " + std::string(detail);
+                error += ": " + xr_string(detail);
             return false;
         }
         loaded_here = true;
@@ -94,7 +95,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     const VkResult create_result = create_instance(&create_info, nullptr, &instance);
     if (create_result != VK_SUCCESS)
     {
-        error = "vkCreateInstance failed (VkResult " + std::to_string(create_result) + ")";
+        error = "vkCreateInstance failed (VkResult " + xr_to_string(create_result) + ")";
         return false;
     }
 
@@ -111,7 +112,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     {
         destroy_instance(instance, nullptr);
         error = enumerate_result == VK_SUCCESS ? "no Vulkan physical device is available" :
-                                                 "vkEnumeratePhysicalDevices failed (VkResult " + std::to_string(enumerate_result) + ")";
+                                                 "vkEnumeratePhysicalDevices failed (VkResult " + xr_to_string(enumerate_result) + ")";
         return false;
     }
 
@@ -123,7 +124,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     const auto get_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(get_instance_proc(instance, "vkGetPhysicalDeviceProperties"));
     const auto get_formats = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(get_instance_proc(instance, "vkGetPhysicalDeviceFormatProperties"));
     bool suitable = false;
-    std::string requirements_error;
+    xr_string requirements_error;
     if (fetch_result == VK_SUCCESS && get_queues && get_extensions && get_properties && get_formats)
         for (uint32_t i = 0; i < device_count && !suitable; ++i)
         {
@@ -167,7 +168,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     return true;
 }
 
-bool probe_vulkan_loader(std::string& error)
+bool probe_vulkan_loader(xr_string& error)
 {
     static const VulkanLoaderDispatch sdl_dispatch{ load_sdl_vulkan, unload_sdl_vulkan, get_sdl_instance_proc_addr, SDL_GetError };
     return probe_vulkan_loader(error, sdl_dispatch);

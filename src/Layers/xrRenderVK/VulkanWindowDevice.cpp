@@ -1,4 +1,5 @@
 #include "xrCore/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanWindowDevice.h"
 #include "NvrhiDeviceLost.h"
 #include "VulkanSettings.h"
@@ -72,7 +73,7 @@ VKAPI_ATTR VkBool32 VKAPI_CALL VulkanWindowDevice::validation_callback(VkDebugUt
     pcstr id = data && data->pMessageIdName ? data->pMessageIdName : "Vulkan";
     pcstr message = data && data->pMessage ? data->pMessage : "(no message)";
     std::lock_guard<std::mutex> lock(owner->m_validation_mutex);
-    const std::string key = std::string(id) + ": " + message;
+    const xr_string key = xr_string(id) + ": " + message;
     const unsigned repeats = ++owner->m_validation_repeats[key];
     // Preserve the first warning and exponentially spaced occurrence counts.
     // Per-draw driver hints otherwise bury errors and crash context in logs.
@@ -87,7 +88,7 @@ VKAPI_ATTR VkBool32 VKAPI_CALL VulkanWindowDevice::validation_callback(VkDebugUt
     return VK_FALSE;
 }
 
-bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool allow_readback, std::string& error, bool use_depth, bool preserve_prepass_depth,
+bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool allow_readback, xr_string& error, bool use_depth, bool preserve_prepass_depth,
     bool postprocess, VkExtent2D scene_extent, FrameSwapchainCreate swapchain_create, FrameSwapchainDestroyed swapchain_destroyed, void* swapchain_data,
     FrameSceneExtentResolver scene_extent_resolver, FrameVSyncPreference vsync_preference)
 {
@@ -259,7 +260,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
         char* log_dir = SDL_GetPrefPath("OpenXRay", "validation");
         if (log_dir)
         {
-            const std::string path = std::string(log_dir) + "vulkan-vuid.log";
+            const xr_string path = xr_string(log_dir) + "vulkan-vuid.log";
             m_validation_log = std::fopen(path.c_str(), "a");
             SDL_free(log_dir);
         }
@@ -513,12 +514,12 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     return true;
 }
 
-bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, std::string& error)
+bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, xr_string& error)
 {
     return recreate_frame(extent, m_frame.scene_samples(), error);
 }
 
-bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, VkSampleCountFlagBits scene_samples, std::string& error)
+bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, VkSampleCountFlagBits scene_samples, xr_string& error)
 {
     if (!m_device || !m_surface || !m_queue || !m_instance || !m_instance_proc || !m_device_proc || !extent.width || !extent.height)
     {
@@ -532,14 +533,14 @@ bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, VkSampleCountFlagBits
     return true;
 }
 
-bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, VkExtent2D scene_extent, std::string& error)
+bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, VkExtent2D scene_extent, xr_string& error)
 {
     if (!m_frame.request_scene_extent(scene_extent, error))
         return false;
     return recreate_frame(extent, m_frame.scene_samples(), error);
 }
 
-bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, std::string& error)
+bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, xr_string& error)
 {
     if (!m_window || !m_instance || !m_device || !m_physical.handle || !extent.width || !extent.height)
     {
@@ -585,7 +586,7 @@ bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, std::string& error)
     return true;
 }
 
-bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, VkExtent2D scene_extent, std::string& error)
+bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, VkExtent2D scene_extent, xr_string& error)
 {
     if (!m_frame.request_scene_extent(scene_extent, error))
         return false;

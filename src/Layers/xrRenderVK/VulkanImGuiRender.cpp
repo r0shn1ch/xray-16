@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanImGuiRender.h"
 #include "VulkanGameDevice.h"
 #include "xrCommon/xr_vector.h"
@@ -109,7 +110,7 @@ void VulkanImGuiRender::update_textures(ImDrawData* data)
         else if (texture->Format != ImTextureFormat_RGBA32)
             continue;
         VkDescriptorSet descriptor{};
-        std::string error;
+        xr_string error;
         if (!device_.textures().ui_pixels(pixels, width, height, device_.ui_pass(), descriptor, error))
         {
             Msg("! [renderer-vulkan] ImGui atlas: %s", error.c_str());

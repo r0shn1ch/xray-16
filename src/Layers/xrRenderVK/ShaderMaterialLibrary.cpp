@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "ShaderMaterialLibrary.h"
 #include "xrCore/stream_reader.h"
 #include "xrCommon/xr_vector.h"
@@ -67,7 +68,7 @@ struct Cursor
         return true;
     }
 
-    bool string(std::string& out)
+    bool string(xr_string& out)
     {
         if (offset == size)
             return false;
@@ -89,7 +90,7 @@ struct Cursor
     }
 };
 
-std::string lower(std::string value)
+xr_string lower(xr_string value)
 {
     std::transform(value.begin(), value.end(), value.begin(),
         [](unsigned char c)
@@ -99,25 +100,25 @@ std::string lower(std::string value)
     return value;
 }
 
-bool shader_script_is_emissive(const std::string& shader)
+bool shader_script_is_emissive(const xr_string& shader)
 {
     // Unit tests and tools can load a shader library before xrCore initializes
     // the virtual file system. Those contexts have no shader scripts to query.
     if (!xr_FS)
         return false;
-    std::string filename = shader;
+    xr_string filename = shader;
     if (filename.size() < 2 || lower(filename.substr(filename.size() - 2)) != ".s")
         filename += ".s";
     IReader* reader = FS.r_open("$game_shaders$", filename.c_str());
     if (!reader)
         return false;
-    std::string source(static_cast<pcstr>(reader->pointer()), reader->length());
+    xr_string source(static_cast<pcstr>(reader->pointer()), reader->length());
     FS.r_close(reader);
     source = lower(std::move(source));
 
     // Ignore Lua comments so examples or disabled calls do not mark a shader
     // as emissive. The shader scripts use both line and long-bracket comments.
-    std::string active;
+    xr_string active;
     active.reserve(source.size());
     for (size_t i = 0; i < source.size();)
     {
@@ -128,7 +129,7 @@ bool shader_script_is_emissive(const std::string& shader)
             {
                 i += 2;
                 const size_t end = source.find("]]", i);
-                const size_t comment_end = end == std::string::npos ? source.size() : end + 2;
+                const size_t comment_end = end == xr_string::npos ? source.size() : end + 2;
                 while (i < comment_end)
                 {
                     if (source[i] == '\n')
@@ -147,15 +148,15 @@ bool shader_script_is_emissive(const std::string& shader)
     // The legacy renderer uses the normal technique's ShaderElement flag for
     // the base material draw. A special-lighting technique alone must not
     // turn the whole material into an emitter in the Vulkan path.
-    std::string normal_technique;
+    xr_string normal_technique;
     bool in_normal = false;
     for (size_t line_start = 0; line_start < active.size();)
     {
         const size_t line_end = active.find('\n', line_start);
-        const size_t length = (line_end == std::string::npos ? active.size() : line_end) - line_start;
-        const std::string line = active.substr(line_start, length);
+        const size_t length = (line_end == xr_string::npos ? active.size() : line_end) - line_start;
+        const xr_string line = active.substr(line_start, length);
         const size_t first = line.find_first_not_of(" \t\r");
-        if (first != std::string::npos && line.compare(first, 9, "function ") == 0)
+        if (first != xr_string::npos && line.compare(first, 9, "function ") == 0)
         {
             size_t name = first + 9;
             while (name < line.size() && std::isspace(static_cast<unsigned char>(line[name])))
@@ -169,14 +170,14 @@ bool shader_script_is_emissive(const std::string& shader)
             normal_technique.append(line);
             normal_technique.push_back('\n');
         }
-        if (line_end == std::string::npos)
+        if (line_end == xr_string::npos)
             break;
         line_start = line_end + 1;
     }
     active = std::move(normal_technique);
 
     size_t offset = 0;
-    while ((offset = active.find("emissive", offset)) != std::string::npos)
+    while ((offset = active.find("emissive", offset)) != xr_string::npos)
     {
         const size_t begin = offset;
         const size_t end = offset + 8;
@@ -227,8 +228,8 @@ bool shader_script_is_emissive(const std::string& shader)
     return false;
 }
 
-bool parse_record(const u8* bytes, size_t size, std::string& name, SurfaceMode& mode, bool& supported, std::string& cls_name, u16& version, int& alpha_ref,
-    int& blending, u32& screen_flags, TerrainMaterialTextures& terrain, xr_vector<BlenderProperty>& properties, std::string& error)
+bool parse_record(const u8* bytes, size_t size, xr_string& name, SurfaceMode& mode, bool& supported, xr_string& cls_name, u16& version, int& alpha_ref,
+    int& blending, u32& screen_flags, TerrainMaterialTextures& terrain, xr_vector<BlenderProperty>& properties, xr_string& error)
 {
     // CBlender_DESC is pack(4): CLASS_ID[8], cName[128], cComputer[32],
     // cTime[4], version[2], trailing padding[2]. All fields are little endian.
@@ -237,7 +238,7 @@ bool parse_record(const u8* bytes, size_t size, std::string& name, SurfaceMode& 
         error = "invalid shaders.xr blender description";
         return false;
     }
-    name = lower(std::string(reinterpret_cast<pcstr>(bytes + 8)));
+    name = lower(xr_string(reinterpret_cast<pcstr>(bytes + 8)));
     cls_name.assign(reinterpret_cast<pcstr>(bytes), 8);
     std::reverse(cls_name.begin(), cls_name.end());
     version = u16(bytes[172]) | u16(bytes[173]) << 8;
@@ -249,11 +250,11 @@ bool parse_record(const u8* bytes, size_t size, std::string& name, SurfaceMode& 
     screen_flags = 0;
     terrain = {};
     properties.clear();
-    std::string scope;
+    xr_string scope;
     while (cursor.offset < cursor.size)
     {
         u32 type;
-        std::string property;
+        xr_string property;
         if (!cursor.u32(type) || !cursor.string(property))
         {
             error = "truncated shaders.xr property in '" + name + "'";
@@ -293,7 +294,7 @@ bool parse_record(const u8* bytes, size_t size, std::string& name, SurfaceMode& 
             length = (type == 7 ? 8 : 12) + size_t(count) * (type == 7 ? 68 : 8);
             break;
         }
-        default: error = "unknown shaders.xr property type=" + std::to_string(type) + " in '" + name + "'"; return false;
+        default: error = "unknown shaders.xr property type=" + xr_to_string(type) + " in '" + name + "'"; return false;
         }
         if (!cursor.skip(length))
         {
@@ -364,7 +365,7 @@ bool parse_record(const u8* bytes, size_t size, std::string& name, SurfaceMode& 
             }
         }
     }
-    const std::string& cls = cls_name;
+    const xr_string& cls = cls_name;
     supported = cls == "LM      " ||
         cls == "LM_AREF " ||
         cls == "V       " ||
@@ -391,12 +392,12 @@ bool parse_record(const u8* bytes, size_t size, std::string& name, SurfaceMode& 
     if (cls == "BmmDold " || cls == "BmmD    " || cls == "LmBmmD  ")
     {
         const bool any = std::any_of(terrain.detail.begin(), terrain.detail.end(),
-            [](const std::string& texture)
+            [](const xr_string& texture)
             {
                 return !texture.empty() && texture != "$null";
             });
         const bool all = std::all_of(terrain.detail.begin(), terrain.detail.end(),
-            [](const std::string& texture)
+            [](const xr_string& texture)
             {
                 return !texture.empty() && texture != "$null";
             });
@@ -435,11 +436,11 @@ bool parse_record(const u8* bytes, size_t size, std::string& name, SurfaceMode& 
 }
 } // namespace
 
-bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
+bool ShaderMaterialLibrary::load(IReader& file, xr_string& error)
 {
     clear();
     error.clear();
-    xr_unordered_map<std::string, std::array<WaveForm, 4>> constants;
+    xr_unordered_map<xr_string, std::array<WaveForm, 4>> constants;
     const auto closeChunk = [](IReader* reader)
     {
         reader->close();
@@ -451,7 +452,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
         Cursor cursor{ static_cast<const u8*>(constants_chunk->pointer()), constants_chunk->length(), 0 };
         while (cursor.offset < cursor.size)
         {
-            std::string name;
+            xr_string name;
             if (!cursor.string(name) || name.empty() || cursor.size - cursor.offset < sizeof(WaveForm) * 4)
             {
                 error = "shaders.xr constant table is truncated";
@@ -480,14 +481,14 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             }
         }
     }
-    xr_unordered_map<std::string, TextureMatrix> matrices;
+    xr_unordered_map<xr_string, TextureMatrix> matrices;
     Chunk matrices_chunk(file.open_chunk(1), closeChunk);
     if (matrices_chunk)
     {
         Cursor cursor{ static_cast<const u8*>(matrices_chunk->pointer()), matrices_chunk->length(), 0 };
         while (cursor.offset < cursor.size)
         {
-            std::string name;
+            xr_string name;
             constexpr size_t matrix_bytes = 8 + 5 * sizeof(WaveForm);
             if (!cursor.string(name) || name.empty() || cursor.size - cursor.offset < matrix_bytes)
             {
@@ -543,7 +544,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
     u32 id = 0;
     for (IReader* record = blenders->open_chunk_iterator(id); record; record = blenders->open_chunk_iterator(id, record))
     {
-        std::string name, cls;
+        xr_string name, cls;
         SurfaceMode mode{};
         bool supported = false;
         u16 version = 0;
@@ -575,7 +576,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             if (error.empty())
                 error = "duplicate or empty shaders.xr blender name: " + name;
             error =
-                "shaders.xr blender id=" + std::to_string(id) + " class='" + cls + "' version=" + std::to_string(version) + " shader='" + name + "': " + error;
+                "shaders.xr blender id=" + xr_to_string(id) + " class='" + cls + "' version=" + xr_to_string(version) + " shader='" + name + "': " + error;
             record->close();
             clear();
             return false;
@@ -652,7 +653,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
                     definition.unsupported_reason = "Environment map / " + property.name + " (invalid property)";
                     break;
                 }
-                const std::string value = lower(reinterpret_cast<pcstr>(property.data.data()));
+                const xr_string value = lower(reinterpret_cast<pcstr>(property.data.data()));
                 if (property.name == "Name")
                     definition.environment_texture = value;
                 if (property.name == "Transform")
@@ -702,7 +703,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
                     definition.unsupported_reason = "Detail map / Name (invalid texture slot)";
                     break;
                 }
-                const std::string detail(reinterpret_cast<pcstr>(property.data.data()));
+                const xr_string detail(reinterpret_cast<pcstr>(property.data.data()));
                 if (!detail.empty() && lower(detail) != "$null")
                 {
                     definition.detail_texture = lower(detail);
@@ -764,7 +765,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
                         name == "Transform" ||
                         (name == "Constant" && cls == "LaEmB   ") ||
                         (name == "Alpha-Blend" && cls != "LaEmB   " && version >= 1)));
-            const std::string path = scope + " / " + name;
+            const xr_string path = scope + " / " + name;
             const auto reject = [&](pcstr reason)
             {
                 definition.pipeline_supported = false;
@@ -830,7 +831,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             // S_SET uses those fields, but Vulkan never runs that path.
             if (name == "Transform" && property.type == 1 && property.data[0])
             {
-                const std::string matrix_name = lower(reinterpret_cast<pcstr>(property.data.data()));
+                const xr_string matrix_name = lower(reinterpret_cast<pcstr>(property.data.data()));
                 const bool consumed = (scope == "Base Texture" && cls != "S_SET   ") ||
                     (scope == "Detail map" && !terrain.enabled) ||
                     (scope == "Environment map" && (cls != "MODELEbB" || mode == SurfaceMode::Transparent));
@@ -863,7 +864,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
     return true;
 }
 
-bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode, std::string& error, int* alpha_ref, int* blend_mode, bool particle_pipeline,
+bool ShaderMaterialLibrary::resolve(const xr_string& shader, SurfaceMode& mode, xr_string& error, int* alpha_ref, int* blend_mode, bool particle_pipeline,
     bool screen_pipeline, bool level_pipeline, bool water_pipeline, u32* material_flags, TerrainMaterialTextures* terrain, MaterialDefinition* definition,
     bool model_pipeline) const
 {
@@ -874,12 +875,12 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
         return false;
     }
     const auto& material = it->second;
-    const std::string context = "shaders.xr blender id=" +
-        std::to_string(material.id) +
+    const xr_string context = "shaders.xr blender id=" +
+        xr_to_string(material.id) +
         " class='" +
         material.class_name +
         "' version=" +
-        std::to_string(material.version) +
+        xr_to_string(material.version) +
         " shader='" +
         shader +
         "'";
@@ -917,7 +918,7 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
             (material.mode == SurfaceMode::Opaque || material.mode == SurfaceMode::Transparent)) &&
         !(particle_pipeline && material.priority >= 2 && material.priority <= 3 && (material.class_name == "PARTICLE" || material.class_name == "S_SET   ")))
     {
-        error = "unsupported General / Priority=" + std::to_string(material.priority) + " in " + context + " for this render consumer";
+        error = "unsupported General / Priority=" + xr_to_string(material.priority) + " in " + context + " for this render consumer";
         return false;
     }
     if (screen_pipeline && material.class_name != "S_SET   ")
@@ -947,7 +948,7 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
             unsupported_flags & 4              ? "Z-write" :
             unsupported_flags & 8              ? "Lighting" :
                                                  "Fog";
-        error = "unsupported screen property='" + std::string(property) + "' in " + context;
+        error = "unsupported screen property='" + xr_string(property) + "' in " + context;
         return false;
     }
     if (material.class_name == "S_SET   " && level_pipeline && !(material.screen_flags & 2u))
@@ -962,7 +963,7 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
     }
     if (particle_screen_set && ((material.screen_flags & 4u) != 0) != (material.blending == 0))
     {
-        error = "unsupported particle property='Z-write' for S_SET Blending=" + std::to_string(material.blending) + " in " + context;
+        error = "unsupported particle property='Z-write' for S_SET Blending=" + xr_to_string(material.blending) + " in " + context;
         return false;
     }
     if (material.class_name == "S_SET   " && level_pipeline && material.mode != SurfaceMode::Transparent && !(material.screen_flags & 4u))
@@ -991,7 +992,7 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
             (material.blending == 6 || (level_pipeline && material.blending >= 7 && material.blending <= 9))) &&
         !(screen_pipeline && material.class_name == "S_SET   " && material.blending >= 6 && material.blending <= 9))
     {
-        error = "unsupported blending=" + std::to_string(material.blending) + " in " + context;
+        error = "unsupported blending=" + xr_to_string(material.blending) + " in " + context;
         return false;
     }
     // Screen-set blending outside particles still needs its own pipeline.
@@ -1003,12 +1004,12 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
         material.blending != 6 &&
         !(level_pipeline && ((material.blending >= 2 && material.blending <= 5) || (material.blending >= 7 && material.blending <= 9))))
     {
-        error = "unsupported blending=" + std::to_string(material.blending) + " in " + context;
+        error = "unsupported blending=" + xr_to_string(material.blending) + " in " + context;
         return false;
     }
     if (material.class_name == "PARTICLE" && !particle_pipeline && (material.blending == 3 || material.blending == 4))
     {
-        error = "unsupported blending=" + std::to_string(material.blending) + " in " + context;
+        error = "unsupported blending=" + xr_to_string(material.blending) + " in " + context;
         return false;
     }
     // Unlit world SET writes depth in the forward attachment after combine;
@@ -1033,12 +1034,12 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
     return true;
 }
 
-bool ShaderMaterialLibrary::contains(const std::string& shader) const
+bool ShaderMaterialLibrary::contains(const xr_string& shader) const
 {
     return entries_.find(lower(shader)) != entries_.end();
 }
 
-const MaterialDefinition* ShaderMaterialLibrary::find(const std::string& shader) const
+const MaterialDefinition* ShaderMaterialLibrary::find(const xr_string& shader) const
 {
     const auto it = entries_.find(lower(shader));
     return it == entries_.end() ? nullptr : &it->second;

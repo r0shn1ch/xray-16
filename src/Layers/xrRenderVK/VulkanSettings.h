@@ -3,8 +3,8 @@
 #include <cstdint>
 #include "RenderPolicy.h"
 #include "SlidingWindows.h"
-#include <string>
-#include <sstream>
+#include "xrCommon/xr_string.h"
+#include "xrCommon/xr_sstream.h"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -88,8 +88,8 @@ inline MobileVulkanQuality mobile_vulkan_quality;
 inline MobileVulkanQuality parse_mobile_vulkan_quality(const char* parameters)
 {
     MobileVulkanQuality quality;
-    std::istringstream input(parameters ? parameters : "");
-    std::string option, value;
+    xr_istringstream input(parameters ? parameters : "");
+    xr_string option, value;
     while (input >> option)
     {
         if (option.compare(0, 12, "-android-vk-") != 0 || !(input >> value))
@@ -281,8 +281,8 @@ inline void apply_vulkan_launch_settings(const char* parameters)
 {
     if (!parameters)
         return;
-    std::istringstream input(parameters);
-    std::string token, value;
+    xr_istringstream input(parameters);
+    xr_string token, value;
     while (input >> token)
     {
         if (token == "-android-mobile-preset" && input >> value)

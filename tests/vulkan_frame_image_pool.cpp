@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/FrameImagePool.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <cassert>
@@ -86,7 +87,7 @@ int main()
     description.tiling = VK_IMAGE_TILING_OPTIMAL;
     description.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     description.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    std::string error;
+    xr_string error;
     VkImage first{}, second{}, reused{}, incompatible{};
     assert(pool.acquire(description, first, error, ImageOwner::Shadow));
     assert(pool.allocation_bytes(first) == 4096);

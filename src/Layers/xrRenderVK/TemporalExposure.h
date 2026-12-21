@@ -3,7 +3,7 @@
 #include "FrameContext.h"
 #include "FrameKernel.h"
 #include "xrCommon/xr_vector.h"
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -23,7 +23,7 @@ public:
     TemporalExposure& operator=(const TemporalExposure&) = delete;
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, const xr_vector<VkImageView>& scene_views,
-        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, std::string& error,
+        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, xr_string& error,
         FrameImagePool* image_pool = nullptr, FrameImageSharing sharing = {});
     void set_parameters(float middle_gray, float low_luminance, float delta_seconds, float adaptation_speed, float amount = 1.f);
 
@@ -44,7 +44,7 @@ public:
     }
 
     bool record(const FrameRecordingContext& frame);
-    static bool record_callback(const FrameRecordingContext& frame, void* user, std::string& error);
+    static bool record_callback(const FrameRecordingContext& frame, void* user, xr_string& error);
     static bool history_valid_callback(void* user);
 
     bool ready() const

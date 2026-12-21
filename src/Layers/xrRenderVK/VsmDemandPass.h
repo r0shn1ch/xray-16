@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameKernel.h"
+#include "xrCommon/xr_string.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
 #include "xrCommon/xr_vector.h"
@@ -34,9 +35,9 @@ public:
     VsmDemandPass(const VsmDemandPass&) = delete;
     VsmDemandPass& operator=(const VsmDemandPass&) = delete;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depths, VkSampler sampler,
-        const xr_vector<BufferResource*>& parameters, const xr_vector<BufferResource*>& needed, VkPipelineCache cache, std::string& error,
+        const xr_vector<BufferResource*>& parameters, const xr_vector<BufferResource*>& needed, VkPipelineCache cache, xr_string& error,
         nvrhi::IDevice* rhi = nullptr);
-    bool record(const FrameRecordingContext& frame, const VsmDemandParameters& parameters, std::string& error) const;
+    bool record(const FrameRecordingContext& frame, const VsmDemandParameters& parameters, xr_string& error) const;
     void destroy();
 
 private:

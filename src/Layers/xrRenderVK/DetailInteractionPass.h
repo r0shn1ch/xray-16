@@ -1,5 +1,6 @@
 #pragma once
 #include "DetailInteraction.h"
+#include "xrCommon/xr_string.h"
 #include "DetailInteractionShaders.h"
 #include "StorageComputePass.h"
 
@@ -11,7 +12,7 @@ class DetailInteractionPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
-        std::string& error, nvrhi::IDevice* rhi = nullptr)
+        xr_string& error, nvrhi::IDevice* rhi = nullptr)
     {
         if (limits.maxPushConstantsSize < sizeof(DetailInteractionParameters) ||
             limits.maxComputeWorkGroupCount[0] < 128 ||
@@ -32,7 +33,7 @@ public:
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& entities, VkImageView previous, VkImageView heightmap, VkSampler height_sampler,
-        VkImageView current, const DetailInteractionParameters& params, std::string& error) const
+        VkImageView current, const DetailInteractionParameters& params, xr_string& error) const
     {
         const VkDeviceSize bytes = VkDeviceSize((std::max)(1u, params.entity_count)) * sizeof(DetailInteractionEntity);
         if (!params.size ||

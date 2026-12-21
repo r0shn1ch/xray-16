@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "Light_DB.h"
 #include "VulkanSettings.h"
 #include "Common/LevelStructure.hpp"
@@ -9,7 +10,7 @@ namespace xray::render::vulkan
 void CLight_DB::Load(IReader& level)
 {
     Unload();
-    std::string error;
+    xr_string error;
     if (IReader* chunk = level.open_chunk(fsL_LIGHT_DYNAMIC))
     {
         if (!decode_level_lights({ static_cast<const u8*>(chunk->pointer()), chunk->length() }, false, static_, error))

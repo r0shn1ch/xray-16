@@ -1,4 +1,5 @@
 #include "FrameImageGraph.h"
+#include "xrCommon/xr_string.h"
 #include "FrameBufferPool.h"
 #include "FrameImagePool.h"
 #include "xrCommon/xr_allocator.h"
@@ -28,10 +29,10 @@ struct PooledImage
 };
 } // namespace
 
-bool FrameImageGraph::materialize_images(FrameImagePool& pool, std::string& error)
+bool FrameImageGraph::materialize_images(FrameImagePool& pool, xr_string& error)
 {
     return materialize_images(
-        [&pool](const VkImageCreateInfo& info, const VkImageSubresourceRange&, TransientImage& output, std::string& failure)
+        [&pool](const VkImageCreateInfo& info, const VkImageSubresourceRange&, TransientImage& output, xr_string& failure)
         {
             auto owner = std::allocate_shared<PooledImage>(xr_allocator<PooledImage>{}, pool);
             if (!pool.acquire(info, owner->image, failure))
@@ -45,10 +46,10 @@ bool FrameImageGraph::materialize_images(FrameImagePool& pool, std::string& erro
         error);
 }
 
-bool FrameImageGraph::materialize_buffers(FrameBufferPool& pool, std::string& error)
+bool FrameImageGraph::materialize_buffers(FrameBufferPool& pool, xr_string& error)
 {
     return materialize_buffers(
-        [&pool](const BufferDescription& description, TransientBuffer& output, std::string& failure)
+        [&pool](const BufferDescription& description, TransientBuffer& output, xr_string& failure)
         {
             vulkan::BufferResource* buffer = nullptr;
             if (!pool.acquire(description.size, description.usage, description.memory_properties, description.pooled_memory, buffer, failure,
@@ -69,10 +70,10 @@ bool FrameImageGraph::materialize_buffers(FrameBufferPool& pool, std::string& er
 }
 
 bool FrameImageGraph::materialize_2d_image_views(FrameImagePool& pool, VkDevice device, PFN_vkCreateImageView create_view, PFN_vkDestroyImageView destroy_view,
-    std::string& error)
+    xr_string& error)
 {
     return materialize_images(
-        [&](const VkImageCreateInfo& info, const VkImageSubresourceRange& range, TransientImage& output, std::string& failure)
+        [&](const VkImageCreateInfo& info, const VkImageSubresourceRange& range, TransientImage& output, xr_string& failure)
         {
             if (!device || !create_view || !destroy_view || info.imageType != VK_IMAGE_TYPE_2D)
             {

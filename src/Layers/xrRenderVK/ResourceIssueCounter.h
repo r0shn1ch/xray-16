@@ -2,7 +2,7 @@
 
 #include "xrCommon/xr_unordered_map.h"
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -11,7 +11,7 @@ namespace xray::render::vulkan
 class ResourceIssueCounter
 {
 public:
-    bool record(const std::string& context)
+    bool record(const xr_string& context)
     {
         return ++counts_[context] == 1;
     }
@@ -30,6 +30,6 @@ public:
     }
 
 private:
-    xr_unordered_map<std::string, uint64_t> counts_;
+    xr_unordered_map<xr_string, uint64_t> counts_;
 };
 } // namespace xray::render::vulkan

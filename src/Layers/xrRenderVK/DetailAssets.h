@@ -4,13 +4,13 @@
 #include "xrCommon/xr_vector.h"
 
 #include <array>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
 struct DetailPrototype
 {
-    std::string shader, texture;
+    xr_string shader, texture;
     uint32_t flags{};
     float min_scale{}, max_scale{};
     xr_vector<LevelVertex> vertices;
@@ -44,5 +44,5 @@ bool decode_detail_prototype(LevelBytes source, DetailPrototype& result);
 
 // The three decompressed chunks of level.details. No engine pointers or
 // renderer resources escape the decoder; failure leaves result unchanged.
-bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects, LevelBytes slots, DetailAssets& result, std::string& error);
+bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects, LevelBytes slots, DetailAssets& result, xr_string& error);
 } // namespace xray::render::vulkan

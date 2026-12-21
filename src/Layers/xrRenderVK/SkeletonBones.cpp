@@ -1,4 +1,5 @@
 #include "Common/Common.hpp"
+#include "xrCommon/xr_string.h"
 #include "xrCore/xrCore.h"
 #include "xrCore/FMesh.hpp"
 #include "SkeletonBones.h"
@@ -41,7 +42,7 @@ bool chunk(LevelBytes ogf, uint32_t wanted, LevelBytes& result)
     return false;
 }
 
-bool string(LevelBytes bytes, size_t& offset, std::string& value)
+bool string(LevelBytes bytes, size_t& offset, xr_string& value)
 {
     const size_t start = offset;
     while (offset < bytes.size && bytes.data[offset])
@@ -59,7 +60,7 @@ bool string(LevelBytes bytes, size_t& offset, std::string& value)
 }
 } // namespace
 
-bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& error)
+bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, xr_string& error)
 {
     if (!ogf.data || ogf.size > 64 * 1024 * 1024)
     {
@@ -95,7 +96,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
     }
     SkeletonBones parsed;
     parsed.bones.resize(count);
-    xr_vector<std::string> parents(count);
+    xr_vector<xr_string> parents(count);
     size_t offset = 4;
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -174,7 +175,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
             }
             const uint32_t version = u32(ik.data + offset);
             offset += 4;
-            std::string material;
+            xr_string material;
             if (version > 1 || !string(ik, offset, material))
             {
                 error = "OGF skeleton IK version or material is invalid";

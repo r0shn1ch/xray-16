@@ -1,4 +1,5 @@
 #include "GBufferTargets.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "GBufferReads.h"
 #include "FrameImageGraph.h"
@@ -11,7 +12,7 @@ namespace xray::render::vulkan
 bool negotiate_gbuffer_msaa(VkPhysicalDevice physical, const VkPhysicalDeviceProperties& properties, VkFormat color_format, VkFormat depth_format,
     VkSampleCountFlagBits requested, PFN_vkGetPhysicalDeviceImageFormatProperties image_properties,
     const VkPhysicalDeviceDepthStencilResolveProperties& resolve_properties, PFN_vkCreateRenderPass2 create_render_pass, GBufferMsaaConfig& result,
-    std::string& error, VkFormat scene_color_format)
+    xr_string& error, VkFormat scene_color_format)
 {
     result = {};
     const uint32_t count = static_cast<uint32_t>(requested);
@@ -87,7 +88,7 @@ bool negotiate_gbuffer_msaa(VkPhysicalDevice physical, const VkPhysicalDevicePro
     return true;
 }
 
-bool GBufferTargets::create_attachment(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, Attachment& target, std::string& error,
+bool GBufferTargets::create_attachment(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, Attachment& target, xr_string& error,
     VkSampleCountFlagBits samples)
 {
     VkImageCreateInfo image{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
@@ -154,7 +155,7 @@ bool GBufferTargets::create_attachment(VkFormat format, VkImageUsageFlags usage,
 
 bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
     const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-    std::string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing,
+    xr_string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing,
     bool enable_pass_begin_probe, const GBufferCombineRequest* combine)
 {
     if (combine &&
@@ -189,7 +190,7 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
 
 bool GBufferTargets::initialize_forward_depth(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
     const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-    std::string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing)
+    xr_string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing)
 {
     return initialize_targets(physical_device, device, extent, image_count, depth_format, memory, dispatch, create_sampler, destroy_sampler, error, image_pool,
         enable_depth_readback, msaa, sharing, false, nullptr, true);
@@ -197,7 +198,7 @@ bool GBufferTargets::initialize_forward_depth(VkPhysicalDevice physical_device, 
 
 bool GBufferTargets::initialize_targets(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
     const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-    std::string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing,
+    xr_string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing,
     bool enable_pass_begin_probe, const GBufferCombineRequest* combine, bool depth_only)
 {
     destroy();
@@ -618,7 +619,7 @@ bool GBufferTargets::copy_depth(const FrameRecordingContext& frame, bool geometr
     const Target& target = targets_[frame.image_index];
     const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
     ImageStateTracker states;
-    std::string error;
+    xr_string error;
     // The geometry depth is read-only after the G-buffer pass. The snapshot
     // is fully overwritten whenever its previous content cannot be reused.
     if (!states.register_image(target.depth.image, range, source_use, error) ||
@@ -629,7 +630,7 @@ bool GBufferTargets::copy_depth(const FrameRecordingContext& frame, bool geometr
     if (!graph.import_image(target.depth.image, range, depth, error) || !graph.import_image(target.sampled_depth.image, range, sampled, error))
         return false;
     const auto copy = graph.add_checked_command_pass("G-buffer depth copy", FrameSubmissionGraph::Queue::Graphics,
-        [this, image_index = frame.image_index](VkCommandBuffer recording_command, std::string& pass_error)
+        [this, image_index = frame.image_index](VkCommandBuffer recording_command, xr_string& pass_error)
         {
             if (!record_depth_copy(recording_command, image_index))
             {
@@ -666,7 +667,7 @@ bool GBufferTargets::copy_scene_depth(const FrameRecordingContext& frame) const
     ImageStateTracker states;
     FrameImageGraph graph(FrameSubmissionGraph::Queue::Graphics);
     FrameImageGraph::Resource source, destination, copied;
-    std::string error;
+    xr_string error;
     if (!states.register_image(target.multisampled[MultisampledDepthAttachment].image, range, ImageUse::DepthStencilProduced, error) ||
         !states.register_image(target.scene_depth.image, range, ImageUse::Undefined, error) ||
         !graph.import_image(target.multisampled[MultisampledDepthAttachment].image, range, source, error, FrameSubmissionGraph::Queue::Graphics, 0,
@@ -675,7 +676,7 @@ bool GBufferTargets::copy_scene_depth(const FrameRecordingContext& frame) const
             sharing_.queue_families, ImageUse::Undefined))
         return false;
     const auto copy = graph.add_checked_command_pass("G-buffer scene depth copy", FrameSubmissionGraph::Queue::Graphics,
-        [this, index = frame.image_index](VkCommandBuffer command, std::string& pass_error)
+        [this, index = frame.image_index](VkCommandBuffer command, xr_string& pass_error)
         {
             rhi_commands::copyDepth(vk_.cmd_copy_image, command, targets_[index].multisampled[MultisampledDepthAttachment].image,
                 targets_[index].scene_depth.image, depth_format_, extent_, samples_);

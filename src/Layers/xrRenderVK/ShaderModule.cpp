@@ -1,4 +1,5 @@
 #include "ShaderModule.h"
+#include "xrCommon/xr_to_string.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
 
@@ -188,7 +189,7 @@ ShaderModule& ShaderModule::operator=(ShaderModule&& other) noexcept
     return *this;
 }
 
-bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispatch, const uint32_t* code, size_t size, std::string& error)
+bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispatch, const uint32_t* code, size_t size, xr_string& error)
 {
     destroy();
     if (!device || !dispatch.create || !dispatch.destroy || !code || size < 5 * sizeof(uint32_t) || size % sizeof(uint32_t) != 0 || code[0] != SpirvMagic)
@@ -218,7 +219,7 @@ bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispa
     if (result != VK_SUCCESS)
     {
         m_module = VK_NULL_HANDLE;
-        error = "vkCreateShaderModule failed: VkResult=" + std::to_string(static_cast<int>(result));
+        error = "vkCreateShaderModule failed: VkResult=" + xr_to_string(static_cast<int>(result));
         return false;
     }
 
@@ -228,7 +229,7 @@ bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispa
     return true;
 }
 
-bool ShaderModule::initialize_bytes(VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, std::string& error)
+bool ShaderModule::initialize_bytes(VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, xr_string& error)
 {
     if (!bytes || size < 5 * sizeof(uint32_t) || size % sizeof(uint32_t))
     {
@@ -250,14 +251,14 @@ void ShaderModule::destroy()
     m_destroy = nullptr;
 }
 
-ShaderModule* ShaderModuleCache::find(const std::string& key) const
+ShaderModule* ShaderModuleCache::find(const xr_string& key) const
 {
     const auto it = modules_.find(key);
     return it == modules_.end() ? nullptr : it->second.module.get();
 }
 
-bool ShaderModuleCache::load(const std::string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage,
-    pcstr entry, ShaderModule*& result, std::string& error)
+bool ShaderModuleCache::load(const xr_string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage,
+    pcstr entry, ShaderModule*& result, xr_string& error)
 {
     result = nullptr;
     if (key.empty() || !has_spirv_entry(bytes, size, stage, entry, dispatch.api_version))

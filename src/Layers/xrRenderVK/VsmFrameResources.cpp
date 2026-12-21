@@ -1,4 +1,5 @@
 #include "VsmFrameResources.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
@@ -6,7 +7,7 @@ namespace xray::render::vulkan
 bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
     const xr_vector<VkImageView>& depth, VkSampler depth_sampler, VkFormat shadow_format, uint32_t axis, uint32_t levels, uint32_t page_size,
     uint32_t dynamic_columns, uint32_t dynamic_rows, const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& buffers, const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache pipeline_cache, std::string& error)
+    const BufferResourceDispatch& buffers, const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache pipeline_cache, xr_string& error)
 {
     destroy();
     const uint64_t pages = uint64_t(axis) * axis * levels;

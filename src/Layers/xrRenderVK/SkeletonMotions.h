@@ -5,20 +5,20 @@
 
 #include <array>
 #include <functional>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <utility>
 
 namespace xray::render::vulkan
 {
 struct MotionMark
 {
-    std::string name;
+    xr_string name;
     xr_vector<std::array<float, 2>> intervals;
 };
 
 struct MotionDefinition
 {
-    std::string name;
+    xr_string name;
     uint32_t flags{};
     uint16_t bone_or_part{};
     uint16_t motion{};
@@ -39,7 +39,7 @@ struct BoneMotion
 
 struct MotionClip
 {
-    std::string name;
+    xr_string name;
     uint32_t frames{};
     // Indexed by the skeleton's bone ID, not the OMF partition order.
     xr_vector<BoneMotion> bones;
@@ -47,22 +47,22 @@ struct MotionClip
 
 struct MotionSlot
 {
-    std::string source;
+    xr_string source;
     xr_vector<uint8_t> raw; // retained for legacy IKinematicsAnimated motion access
-    xr_vector<std::string> partition_names;
+    xr_vector<xr_string> partition_names;
     xr_vector<xr_vector<uint16_t>> partitions;
     xr_vector<MotionDefinition> definitions;
     xr_vector<MotionClip> clips;
 };
 
-using MotionFile = std::pair<std::string, xr_vector<uint8_t>>;
-using MotionResolver = std::function<bool(const std::string&, xr_vector<MotionFile>&, std::string&)>;
+using MotionFile = std::pair<xr_string, xr_vector<uint8_t>>;
+using MotionResolver = std::function<bool(const xr_string&, xr_vector<MotionFile>&, xr_string&)>;
 
-std::string motion_reference_key(LevelBytes ogf, const xr_vector<std::string>& bones);
+xr_string motion_reference_key(LevelBytes ogf, const xr_vector<xr_string>& bones);
 
 // Reads embedded OGF motions or referenced OMF slots. The resolver receives
 // a filename or wildcard including .omf and supplies matching engine IReader bytes.
 // Result remains unchanged if any slot is missing or malformed.
-bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_names, const std::string& model_name, const MotionResolver& resolve,
-    xr_vector<MotionSlot>& result, std::string& error);
+bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<xr_string>& bone_names, const xr_string& model_name, const MotionResolver& resolve,
+    xr_vector<MotionSlot>& result, xr_string& error);
 } // namespace xray::render::vulkan

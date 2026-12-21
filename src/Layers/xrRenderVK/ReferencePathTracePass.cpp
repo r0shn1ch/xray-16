@@ -1,4 +1,5 @@
 #include "ReferencePathTracePass.h"
+#include "xrCommon/xr_string.h"
 #include "ReferencePathTraceShaders.h"
 
 namespace xray::render::vulkan
@@ -13,7 +14,7 @@ T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
 }
 
 bool ReferencePathTracePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkDeviceSize max_storage_range,
-    VkPipelineCache cache, const BindlessTextureTable& textures, VkDescriptorSetLayout projection_layout, std::string& error, nvrhi::IDevice* rhi)
+    VkPipelineCache cache, const BindlessTextureTable& textures, VkDescriptorSetLayout projection_layout, xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device ||
@@ -80,7 +81,7 @@ bool ReferencePathTracePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr
 bool ReferencePathTracePass::record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& primary_rays,
     const BufferResource& primary_surfaces, const BufferResource& previous_history, const BufferResource& next_history, const BufferResource& local_lights,
     TableBinding projection_set, VkImageView motion_view, VkSampler motion_sampler, const BufferResource& radiance,
-    const ReferencePathTraceParameters& parameters, std::string& error) const
+    const ReferencePathTraceParameters& parameters, xr_string& error) const
 {
     const uint32_t count = parameters.dimensions[0];
     if (!kernel_ ||

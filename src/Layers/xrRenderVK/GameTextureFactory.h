@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DeferredPass.h"
+#include "xrCommon/xr_string.h"
 #include "EngineTextureSource.h"
 #include "MaterialTextureRequests.h"
 #include "DdsDecodeWorker.h"
@@ -23,18 +24,18 @@ class GameTextureFactory
 {
 public:
     void prefetch_visible_mips(uint32_t frame, const PhysicalDevice& physical);
-    bool publish_visible_mips(FrameContext& frames, DeferredPass& pass, const std::function<void(VkImageView, VkImageView)>& update_tables, std::string& error);
+    bool publish_visible_mips(FrameContext& frames, DeferredPass& pass, const std::function<void(VkImageView, VkImageView)>& update_tables, xr_string& error);
     void report_mip_demand(uint32_t frame) const;
     void pin_material(VkDescriptorSet set);
     void visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed = false);
 
     struct DetailMetadata
     {
-        std::string texture;
+        xr_string texture;
         float scale{ 1.f };
         bool diffuse{}, normal{};
-        std::string bump_texture, external_normal_texture;
-        std::string metallic_texture, roughness_texture, ao_texture, parallax_texture, pbr_texture;
+        xr_string bump_texture, external_normal_texture;
+        xr_string metallic_texture, roughness_texture, ao_texture, parallax_texture, pbr_texture;
         uint32_t bump_mode{ 1 }, material{ 1 };
         float bump_height{ .05f }, material_weight{};
     };
@@ -70,50 +71,50 @@ public:
 
     bool initialize(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory, bool bc_supported,
         const VkPhysicalDeviceFeatures& features, const VkPhysicalDeviceProperties& properties, float requested_anisotropy, const TextureUploadDispatch& dispatch,
-        PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler, PFN_vkDeviceWaitIdle wait_idle, std::string& error);
+        PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler, PFN_vkDeviceWaitIdle wait_idle, xr_string& error);
     void begin_level_requests(const MaterialTextureRequests& requests);
     void end_level_requests();
-    bool material(const std::string& texture_list, DeferredPass& pass, VkDescriptorSet& result, std::string& error, bool clamp = false,
+    bool material(const xr_string& texture_list, DeferredPass& pass, VkDescriptorSet& result, xr_string& error, bool clamp = false,
         bool preserve_resolution = false);
-    bool lightmapped_material(const std::string& diffuse, const std::string& lightmap, DeferredPass& pass, VkDescriptorSet& result, std::string& error,
+    bool lightmapped_material(const xr_string& diffuse, const xr_string& lightmap, DeferredPass& pass, VkDescriptorSet& result, xr_string& error,
         bool atlas = false);
     void release_lightmapped_material(VkDescriptorSet set, DeferredPass& pass);
-    bool terrain_material(const std::string& diffuse, const std::string& lightmap, const TerrainMaterialTextures& terrain, DeferredPass& pass,
-        VkDescriptorSet& result, std::string& error);
-    bool detail_material(const std::string& diffuse, const std::string& lightmap, const std::string& detail, DeferredPass& pass, VkDescriptorSet& result,
-        std::string& error);
-    bool environment_material(const std::string& diffuse, const std::string& lightmap, const std::string& environment, bool cube, DeferredPass& pass,
-        VkDescriptorSet& result, std::string& error);
-    bool surface_material(const std::array<std::string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters, DeferredPass& pass,
-        VkDescriptorSet& result, std::string& error, bool cube_environment = false, bool clamp = false);
+    bool terrain_material(const xr_string& diffuse, const xr_string& lightmap, const TerrainMaterialTextures& terrain, DeferredPass& pass,
+        VkDescriptorSet& result, xr_string& error);
+    bool detail_material(const xr_string& diffuse, const xr_string& lightmap, const xr_string& detail, DeferredPass& pass, VkDescriptorSet& result,
+        xr_string& error);
+    bool environment_material(const xr_string& diffuse, const xr_string& lightmap, const xr_string& environment, bool cube, DeferredPass& pass,
+        VkDescriptorSet& result, xr_string& error);
+    bool surface_material(const std::array<xr_string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters, DeferredPass& pass,
+        VkDescriptorSet& result, xr_string& error, bool cube_environment = false, bool clamp = false);
     void release_terrain_material(VkDescriptorSet set, DeferredPass& pass);
-    float terrain_detail_scale(const std::string& diffuse) const;
-    bool texture_detail_metadata(const std::string& diffuse, DetailMetadata& detail, std::string& error) const;
+    float terrain_detail_scale(const xr_string& diffuse) const;
+    bool texture_detail_metadata(const xr_string& diffuse, DetailMetadata& detail, xr_string& error) const;
 
     void invalidate_metadata()
     {
         detail_metadata_cache_.clear();
     }
 
-    bool height_field(const std::string& bump_aux, const HeightField*& result, std::string& error);
+    bool height_field(const xr_string& bump_aux, const HeightField*& result, xr_string& error);
 
     static bool decode_detail_metadata(const uint8_t* params, size_t params_size, const uint8_t* extension, size_t extension_size, DetailMetadata& detail,
-        std::string& error)
+        xr_string& error)
     {
         return decode_detail_metadata(params, params_size, extension, extension_size, detail, error, MetadataExtras{});
     }
 
     static bool decode_detail_metadata(const uint8_t* params, size_t params_size, const uint8_t* extension, size_t extension_size, DetailMetadata& detail,
-        std::string& error, const MetadataExtras& extras);
-    bool ui(const std::string& texture_name, ScenePass& pass, VkDescriptorSet& result, std::string& error, VkExtent2D* extent = nullptr, bool clamp = true);
-    bool ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height, ScenePass& pass, VkDescriptorSet& result, std::string& error, bool clamp = true);
+        xr_string& error, const MetadataExtras& extras);
+    bool ui(const xr_string& texture_name, ScenePass& pass, VkDescriptorSet& result, xr_string& error, VkExtent2D* extent = nullptr, bool clamp = true);
+    bool ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height, ScenePass& pass, VkDescriptorSet& result, xr_string& error, bool clamp = true);
     // Update a persistent dynamic UI image after the frame slot that last used
     // it has completed. Its descriptor and image view remain stable.
-    bool update_ui_pixels(VkDescriptorSet set, const uint8_t* rgba, uint32_t width, uint32_t height, std::string& error);
+    bool update_ui_pixels(VkDescriptorSet set, const uint8_t* rgba, uint32_t width, uint32_t height, xr_string& error);
     // Weather textures are leased independently of material/UI descriptor sets.
     // Cubemaps retain their cube image view for sky sampling.
-    bool forward_projection(const xr_vector<std::string>& names, VkImageView& view, std::string& error);
-    bool projection_texture(const std::string& name, VkImageView& view, std::string& error, bool force_linear = false);
+    bool forward_projection(const xr_vector<xr_string>& names, VkImageView& view, xr_string& error);
+    bool projection_texture(const xr_string& name, VkImageView& view, xr_string& error, bool force_linear = false);
 
     uint64_t asset_generation() const
     {
@@ -125,10 +126,10 @@ public:
         return active_mip_bias_;
     }
 
-    bool environment(const std::string& name, VkImageView& view, std::string& error);
-    bool neutral_environment(VkImageView& view, std::string& error);
+    bool environment(const xr_string& name, VkImageView& view, xr_string& error);
+    bool neutral_environment(VkImageView& view, xr_string& error);
     bool image_shape(VkImageView view, ShaderImageShape& shape) const;
-    VkResult prepare_weather(const std::array<VkImageView, 6>& views, std::array<ShaderImageShape, 6>& shapes, std::string& error);
+    VkResult prepare_weather(const std::array<VkImageView, 6>& views, std::array<ShaderImageShape, 6>& shapes, xr_string& error);
     void release_environment(VkImageView view);
 
     VkSampler sampler() const
@@ -178,9 +179,9 @@ public:
     void retire_unused();
     void invalidate_unused();
     bool texture_quality_changed() const;
-    bool reload_assets(std::string& error, const std::function<void()>& before_rebind = {}, const std::function<void()>& after_rebind = {},
+    bool reload_assets(xr_string& error, const std::function<void()>& before_rebind = {}, const std::function<void()>& after_rebind = {},
         bool refresh_texture_quality = false);
-    bool update_sampler_settings(float requested_anisotropy, float requested_mip_bias, std::string& error, const std::function<void()>& before_rebind = {},
+    bool update_sampler_settings(float requested_anisotropy, float requested_mip_bias, xr_string& error, const std::function<void()>& before_rebind = {},
         const std::function<void()>& after_rebind = {});
     uint64_t resident_bytes() const;
 
@@ -189,7 +190,7 @@ public:
         return assets_.size();
     }
 
-    bool load_blender_library(IReader& file, std::string& error)
+    bool load_blender_library(IReader& file, xr_string& error)
     {
         return materials_.load(file, error);
     }
@@ -199,12 +200,12 @@ public:
         return materials_.size();
     }
 
-    bool has_blender(const std::string& shader) const
+    bool has_blender(const xr_string& shader) const
     {
         return materials_.contains(shader);
     }
 
-    bool surface_mode(const std::string& shader, const std::string& texture, SurfaceMode& mode, std::string& error, int* alpha_ref = nullptr,
+    bool surface_mode(const xr_string& shader, const xr_string& texture, SurfaceMode& mode, xr_string& error, int* alpha_ref = nullptr,
         int* blend_mode = nullptr, bool particle_pipeline = false, bool screen_pipeline = false, bool level_pipeline = false, bool water_pipeline = false,
         uint32_t* material_flags = nullptr, TerrainMaterialTextures* terrain = nullptr, MaterialDefinition* definition = nullptr, bool model_pipeline = false) const
     {
@@ -222,7 +223,7 @@ private:
     bool retirement_safe_{};
     bool retirement_idle() const;
     void rebind_surface_materials();
-    xr_unordered_map<std::string, HeightField> height_fields_;
+    xr_unordered_map<xr_string, HeightField> height_fields_;
 
     struct CachedMetadata
     {
@@ -231,16 +232,16 @@ private:
         int bytes{};
     };
 
-    mutable xr_unordered_map<std::string, CachedMetadata> detail_metadata_cache_;
+    mutable xr_unordered_map<xr_string, CachedMetadata> detail_metadata_cache_;
 
     struct Asset
     {
         UploadedTexture texture;
         MipDemand demand;
         uint32_t failed_mip{ UINT32_MAX };
-        std::string cache_key;
-        std::string source_path;
-        std::string quality_name;
+        xr_string cache_key;
+        xr_string source_path;
+        xr_string quality_name;
         VkDescriptorSet material_set{};
         VkDescriptorSet clamp_material_set{};
         VkDescriptorSet ui_set{};
@@ -269,7 +270,7 @@ private:
     // retain pointers to assets across background work or cache eviction.
     struct MipTransfer
     {
-        std::string key;
+        xr_string key;
         uint64_t generation{};
         uint32_t first{};
         UploadedTexture candidate;
@@ -290,7 +291,7 @@ private:
         Asset* diffuse{};
         Asset* lightmap{};
         DeferredPass* pass{};
-        std::string diffuse_path, lightmap_path;
+        xr_string diffuse_path, lightmap_path;
         size_t refs{};
     };
 
@@ -298,16 +299,16 @@ private:
     {
         VkDescriptorSet set{};
         std::array<Asset*, SurfaceMaterialTextureCount> assets{};
-        std::array<std::string, SurfaceMaterialTextureCount> paths{};
+        std::array<xr_string, SurfaceMaterialTextureCount> paths{};
         size_t count{ 7 };
         bool clamp{};
         DeferredPass* pass{};
         size_t refs{};
     };
 
-    bool load(const std::string& name, Asset*& asset, std::string& error, bool preserve_resolution = false, bool force_linear = false);
+    bool load(const xr_string& name, Asset*& asset, xr_string& error, bool preserve_resolution = false, bool force_linear = false);
     void request(const UploadedTexture& texture, TextureConsumer consumer, VkPipelineStageFlags stages, bool required = true);
-    void evict_if_unused(const std::string& name);
+    void evict_if_unused(const xr_string& name);
     VkDevice device_{};
     VkQueue queue_{};
     VkCommandPool pool_{};
@@ -346,12 +347,12 @@ private:
 
     xr_unordered_map<VkDescriptorSet, xr_vector<MipBinding>> mip_bindings_;
     void track_material(const TerrainMaterial& material);
-    xr_unordered_map<std::string, Asset> assets_;
+    xr_unordered_map<xr_string, Asset> assets_;
     xr_unordered_map<VkDescriptorSet, Asset*> ui_assets_;
     xr_unordered_map<VkDescriptorSet, Asset*> dynamic_ui_assets_;
     Asset* find_ui_asset(VkDescriptorSet set);
-    xr_unordered_map<std::string, LightmappedMaterial> lightmapped_;
-    xr_unordered_map<std::string, TerrainMaterial> terrain_;
+    xr_unordered_map<xr_string, LightmappedMaterial> lightmapped_;
+    xr_unordered_map<xr_string, TerrainMaterial> terrain_;
     uint64_t transient_id_{};
     ShaderMaterialLibrary materials_;
 };

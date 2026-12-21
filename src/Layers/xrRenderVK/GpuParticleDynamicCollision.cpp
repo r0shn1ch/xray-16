@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleDynamicCollision.h"
 #include "VulkanKinematics.h"
 #include "xrEngine/IGame_Level.h"
@@ -50,7 +51,7 @@ bool finite4(const float* values)
 }
 } // namespace
 
-bool update_gpu_particle_dynamic_collision(GpuParticleCollisionInput& data, bool enabled, bool& changed, std::string& error)
+bool update_gpu_particle_dynamic_collision(GpuParticleCollisionInput& data, bool enabled, bool& changed, xr_string& error)
 {
     GpuParticleCollisionInput next;
     if (enabled && g_pGameLevel && g_pGameLevel->bReady && g_pGamePersistent)

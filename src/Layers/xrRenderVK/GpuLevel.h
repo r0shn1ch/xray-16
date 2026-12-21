@@ -1,5 +1,6 @@
 #pragma once
 #include "WaterSurfaceMask.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_unordered_map.h"
 #include "xrCommon/xr_smart_pointers.h"
 
@@ -62,7 +63,7 @@ public:
 
     struct VisibilityTexture
     {
-        std::string name;
+        xr_string name;
         bool lightmap;
         bool linear;
         bool clamp;
@@ -73,12 +74,12 @@ public:
         return visibility_textures_;
     }
 
-    const xr_vector<std::string>& visibility_cubemaps() const
+    const xr_vector<xr_string>& visibility_cubemaps() const
     {
         return visibility_cubemaps_;
     }
 
-    bool visibility_draw_entries(uint32_t frame, VkDescriptorBufferInfo& entries, bool& host_written, std::string& error) const;
+    bool visibility_draw_entries(uint32_t frame, VkDescriptorBufferInfo& entries, bool& host_written, xr_string& error) const;
 
     VkDescriptorBufferInfo visibility_camera_commands(uint32_t frame) const
     {
@@ -93,7 +94,7 @@ public:
     GpuLevel& operator=(const GpuLevel&) = delete;
 
     bool load(IReader& level, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error,
+        const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error,
         PFN_vkGetBufferDeviceAddress get_buffer_address = nullptr, PFN_vkGetDeviceProcAddr get_device_proc = nullptr, VkDeviceSize max_storage_buffer_range = 0);
 
     const xr_vector<RayGeometryBatch>& ray_geometry_batches() const
@@ -107,12 +108,12 @@ public:
         return ray_texture_matrices_;
     }
 
-    const xr_vector<std::string>& ray_texture_names() const
+    const xr_vector<xr_string>& ray_texture_names() const
     {
         return ray_texture_names_;
     }
 
-    const xr_vector<std::string>& ray_diffuse_texture_names() const
+    const xr_vector<xr_string>& ray_diffuse_texture_names() const
     {
         return ray_diffuse_texture_names_;
     }
@@ -125,7 +126,7 @@ public:
     // Call after load, while the graphics queue is idle with respect to this level.
     // A failed optional RT build leaves the raster level intact.
     bool build_ray_scene(VkQueue queue, const AccelerationStructureDispatch& dispatch, const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
-        std::string& error);
+        xr_string& error);
 
     VkDeviceAddress ray_scene_address() const
     {
@@ -144,11 +145,11 @@ public:
         return water_surface_;
     }
 
-    bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], std::string& error,
+    bool record_cluster_visibility(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (&sun_mvp)[16], xr_string& error,
         const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE, VkImageView previous_hiz = VK_NULL_HANDLE,
         VkSampler hiz_sampler = VK_NULL_HANDLE, const FrameImageSharing* previous_hiz_sharing = nullptr, uint32_t previous_hiz_levels = 0,
         bool hiz_valid = false) const;
-    bool record_cluster_shadow_visibility(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], std::string& error) const;
+    bool record_cluster_shadow_visibility(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], xr_string& error) const;
 
     uint32_t cluster_shadow_capacity(uint32_t frame) const
     {
@@ -241,10 +242,10 @@ public:
     bool visible_sector_roots(size_t camera_sector, const Fmatrix& view_projection, const Fvector& camera_position, xr_vector<uint32_t>& roots,
         xr_vector<std::array<float, 4>>& openings) const;
     void all_level_roots(xr_vector<uint32_t>& roots) const;
-    bool enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, std::string& error);
+    bool enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, xr_string& error);
     bool enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, const FrameDispatch& dispatch,
-        std::string& error);
-    bool record_detail_interaction(const FrameRecordingContext& frame, std::string& error) const;
+        xr_string& error);
+    bool record_detail_interaction(const FrameRecordingContext& frame, xr_string& error) const;
 
     void commit_detail_interaction() const
     {
@@ -280,10 +281,10 @@ public:
 
     // Host uploads are allowed only after this frame slot's fence. The same
     // immutable source buffers feed generation and the interaction heightmap.
-    bool detail_ground_source(uint32_t frame_index, DetailGroundSource& source, std::string& error) const;
-    bool record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error, float wind_amplitude = 0.f) const;
+    bool detail_ground_source(uint32_t frame_index, DetailGroundSource& source, xr_string& error) const;
+    bool record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], xr_string& error, float wind_amplitude = 0.f) const;
     bool prepare_detail_shadows(const FrameRecordingContext& frame, float wind, const SunShadowReceivers* receivers, const xr_vector<LocalLightUniform>* lights,
-        std::string& error) const;
+        xr_string& error) const;
     bool record_detail_shadows(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&projection)[16],
         uint32_t face = LocalShadowSlots * LocalShadowFaces) const;
     bool has_detail_shadow_face(uint32_t frame, uint32_t face) const;
@@ -314,7 +315,7 @@ private:
     {
         struct TerrainRayLayer
         {
-            std::string diffuse, pbr, metallic, roughness, ao, bump, bump_aux, parallax;
+            xr_string diffuse, pbr, metallic, roughness, ao, bump, bump_aux, parallax;
         };
 
         BufferResource vertices, indices;
@@ -324,7 +325,7 @@ private:
         bool visibility_rasterizable{};
         bool visibility_material_supported{};
         bool visibility_clamp{};
-        std::string visibility_cubemap;
+        xr_string visibility_cubemap;
         float visibility_material_class{ 1.f / 3.f };
         float detail_radius{}, detail_wind_extent{};
         uint32_t first_vertex{}, first_index{};
@@ -347,7 +348,7 @@ private:
         VkDescriptorSet material{};
         bool owns_material{};
         uint32_t material_id{};
-        std::string shader;
+        xr_string shader;
         SurfaceMode mode{ SurfaceMode::Opaque };
         bool secondary_opaque{};
         uint8_t priority{ 1 };
@@ -357,7 +358,7 @@ private:
         bool glow_alpha_add{};
         bool fog{};
         bool lightmapped{};
-        std::string lightmap_texture_name;
+        xr_string lightmap_texture_name;
         bool lod_atlas{};
         bool terrain{};
         bool surface{};
@@ -370,13 +371,13 @@ private:
         std::array<WaveForm, 4> constant_waveforms{};
         TextureMatrixSet matrices;
         uint8_t tessellation{};
-        std::string bump_texture;
-        std::string visibility_external_normal;
-        std::string visibility_detail_texture, visibility_detail_bump;
+        xr_string bump_texture;
+        xr_string visibility_external_normal;
+        xr_string visibility_detail_texture, visibility_detail_bump;
         uint32_t visibility_detail_mode{};
-        std::string pbr_texture, metallic_texture, roughness_texture, ao_texture;
-        std::string parallax_texture;
-        std::string ray_normal_texture;
+        xr_string pbr_texture, metallic_texture, roughness_texture, ao_texture;
+        xr_string parallax_texture;
+        xr_string ray_normal_texture;
         std::array<TerrainRayLayer, 4> terrain_ray_layers;
         uint32_t bump_mode{ 1 };
         float bump_height{ .05f };
@@ -435,14 +436,14 @@ private:
     mutable std::array<BufferResource, FrameContext::FramesInFlight> visibility_frame_entries_;
     xr_vector<VisibilityDrawRange> visibility_draw_ranges_;
     xr_vector<VisibilityTexture> visibility_textures_;
-    xr_vector<std::string> visibility_cubemaps_;
+    xr_vector<xr_string> visibility_cubemaps_;
     // CPU-authored indirect arguments use one fenced buffer per frame slot.
     // The command array is also storage-capable for the planned GPU culler.
     ClusterVisibility cluster_visibility_;
     xr_vector<RayGeometryBatch> ray_batches_;
     xr_vector<xr_vector<TextureMatrixSet>> ray_texture_matrices_;
-    xr_vector<std::string> ray_texture_names_;
-    xr_vector<std::string> ray_diffuse_texture_names_;
+    xr_vector<xr_string> ray_texture_names_;
+    xr_vector<xr_string> ray_diffuse_texture_names_;
     xr_vector<uint8_t> ray_diffuse_texture_linear_;
     LevelRayScene ray_scene_;
     xr_vector<Mesh> meshes_;
@@ -542,7 +543,7 @@ private:
     xr_vector<DetailGroundTriangle> detail_generation_triangles_;
     DetailGeneratePass::Parameters detail_generation_params_;
     uint32_t detail_ground_cell_count_{};
-    bool record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error, float wind_amplitude) const;
+    bool record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16], xr_string& error, float wind_amplitude) const;
 
     mutable std::array<xr_vector<GpuDetailBatch>, FrameContext::FramesInFlight> gpu_detail_batches_;
     mutable std::array<bool, FrameContext::FramesInFlight> gpu_detail_recorded_{};

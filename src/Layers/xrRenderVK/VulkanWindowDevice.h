@@ -6,7 +6,7 @@
 #include <nvrhi/vulkan.h>
 #include <cstdio>
 #include <mutex>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 struct SDL_Window;
 
@@ -28,15 +28,15 @@ public:
     VulkanWindowDevice(const VulkanWindowDevice&) = delete;
     VulkanWindowDevice& operator=(const VulkanWindowDevice&) = delete;
 
-    bool initialize(SDL_Window* window, VkExtent2D extent, bool allow_readback, std::string& error, bool use_depth = false, bool preserve_prepass_depth = false,
+    bool initialize(SDL_Window* window, VkExtent2D extent, bool allow_readback, xr_string& error, bool use_depth = false, bool preserve_prepass_depth = false,
         bool postprocess = false, VkExtent2D scene_extent = {}, FrameSwapchainCreate swapchain_create = nullptr,
         FrameSwapchainDestroyed swapchain_destroyed = nullptr, void* swapchain_data = nullptr, FrameSceneExtentResolver scene_extent_resolver = nullptr,
         FrameVSyncPreference vsync_preference = nullptr);
-    bool recreate_frame(VkExtent2D extent, std::string& error);
-    bool recreate_frame(VkExtent2D extent, VkSampleCountFlagBits scene_samples, std::string& error);
-    bool recreate_frame(VkExtent2D extent, VkExtent2D scene_extent, std::string& error);
-    bool recreate_surface(VkExtent2D extent, std::string& error);
-    bool recreate_surface(VkExtent2D extent, VkExtent2D scene_extent, std::string& error);
+    bool recreate_frame(VkExtent2D extent, xr_string& error);
+    bool recreate_frame(VkExtent2D extent, VkSampleCountFlagBits scene_samples, xr_string& error);
+    bool recreate_frame(VkExtent2D extent, VkExtent2D scene_extent, xr_string& error);
+    bool recreate_surface(VkExtent2D extent, xr_string& error);
+    bool recreate_surface(VkExtent2D extent, VkExtent2D scene_extent, xr_string& error);
     void destroy();
     void log_device_loss_checkpoints() const;
 
@@ -185,6 +185,6 @@ private:
     PFN_vkDestroyDebugUtilsMessengerEXT m_destroy_debug_messenger{};
     std::FILE* m_validation_log{};
     std::mutex m_validation_mutex;
-    xr_unordered_map<std::string, unsigned> m_validation_repeats;
+    xr_unordered_map<xr_string, unsigned> m_validation_repeats;
 };
 } // namespace xray::render::vulkan

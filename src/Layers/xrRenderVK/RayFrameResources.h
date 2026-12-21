@@ -1,5 +1,6 @@
 #pragma once
 #include "RayGeneratePass.h"
+#include "xrCommon/xr_string.h"
 #include "RayVisibilityPass.h"
 #include "FrameImagePool.h"
 #include "xrCommon/xr_vector.h"
@@ -21,7 +22,7 @@ public:
     RayFrameResources& operator=(const RayFrameResources&) = delete;
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth,
         const xr_vector<VkImageView>& normal, VkSampler sampler, const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferResourceDispatch& buffers, const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache cache, std::string& error,
+        const BufferResourceDispatch& buffers, const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache cache, xr_string& error,
         bool reconstruct_normals = false);
     void destroy();
 

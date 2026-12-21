@@ -1,4 +1,5 @@
 #include "VsmPageRender.h"
+#include "xrCommon/xr_string.h"
 #include "BufferResource.h"
 #include "xrCommon/xr_vector.h"
 #include <algorithm>
@@ -26,7 +27,7 @@ bool valid_projection(const VsmPageProjection& projection)
 }
 
 bool read_vsm_static_jobs(const BufferResource& work, uint32_t axis, uint32_t levels, uint32_t budget, uint32_t atlas_slots, xr_vector<VsmPageJob>& jobs,
-    std::string& error)
+    xr_string& error)
 {
     jobs.clear();
     const uint64_t page_count = uint64_t(axis) * axis * levels;
@@ -67,7 +68,7 @@ bool read_vsm_static_jobs(const BufferResource& work, uint32_t axis, uint32_t le
 }
 
 bool read_vsm_dynamic_jobs(const BufferResource& counters, const BufferResource& pages, uint32_t axis, uint32_t levels, uint32_t atlas_slots,
-    xr_vector<VsmPageJob>& jobs, std::string& error)
+    xr_vector<VsmPageJob>& jobs, xr_string& error)
 {
     jobs.clear();
     const uint64_t count = uint64_t(axis) * axis * levels;
@@ -123,7 +124,7 @@ bool read_vsm_dynamic_jobs(const BufferResource& counters, const BufferResource&
     return true;
 }
 
-bool build_vsm_page_matrix(const VsmPageProjection& projection, const VsmPageJob& job, VsmPageMatrix& matrix, std::string& error)
+bool build_vsm_page_matrix(const VsmPageProjection& projection, const VsmPageJob& job, VsmPageMatrix& matrix, xr_string& error)
 {
     if (!valid_projection(projection) || job.level >= projection.levels || job.x >= projection.axis || job.y >= projection.axis)
     {
@@ -163,7 +164,7 @@ bool build_vsm_page_matrix(const VsmPageProjection& projection, const VsmPageJob
 }
 
 bool record_vsm_pages(const VsmAtlas& atlas, const FrameRecordingContext& frame, const VsmPageProjection& projection, const xr_vector<VsmPageJob>& jobs,
-    VsmPageDraw draw, void* user, std::string& error, VsmPagePrepare prepare)
+    VsmPageDraw draw, void* user, xr_string& error, VsmPagePrepare prepare)
 {
     if (!frame.command_buffer || !atlas.render_pass() || !draw || !valid_projection(projection))
     {

@@ -62,7 +62,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -92,10 +92,10 @@ struct Fixture
     }
 };
 
-static void require(bool condition, const std::string& message)
+static void require(bool condition, std::string_view message)
 {
     if (!condition)
-        throw std::runtime_error(message);
+        throw std::runtime_error(std::string(message));
 }
 
 static unsigned detail_descriptor_updates;
@@ -166,7 +166,7 @@ static void exercise_queue_uploads(VkDevice device, VkQueue queue, VkCommandPool
     BufferUploadDispatch buffers{ vk, vkAllocateCommandBuffers, vkFreeCommandBuffers, vkBeginCommandBuffer, vkEndCommandBuffer, vkCmdCopyBuffer,
         vkCmdPipelineBarrier, vkQueueSubmit, vkCreateFence, vkDestroyFence, vkGetFenceStatus, vkWaitForFences, timeline };
     xr_vector<PendingBufferUpload> pending;
-    std::string error;
+    xr_string error;
     BufferResource first, second, readback;
     const uint8_t bytes[]{ 11, 12, 13, 14, 15, 16, 17, 18 };
     constexpr auto usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
@@ -323,7 +323,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     bool transformed_cutout = false, bool clamp_cutout = false, bool cube_test = false,
     VisibilityTerrain::Variant terrain = VisibilityTerrain::Variant::Unsupported, bool force_fallback = false)
 {
-    std::string error;
+    xr_string error;
     xr_vector<uint8_t> shader;
     require(source("vk/visibility_software_raster.cs.spv", shader, error), error);
     require(shader.size() % sizeof(uint32_t) == 0, "invalid raster shader size");
@@ -649,7 +649,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     for (uint32_t phase = 0; phase < 2; ++phase)
     {
         const auto pass = graph.add_checked_command_pass("raster visibility test",
-            [&, phase](VkCommandBuffer cb, std::string& why)
+            [&, phase](VkCommandBuffer cb, xr_string& why)
             {
                 visibility::SoftwareRasterParameters params{};
                 for (size_t i = 0; i < 16; i += 5)
@@ -682,7 +682,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     if (bindless)
     {
         const auto resolve = graph.add_checked_command_pass("resolve visibility test",
-            [&](VkCommandBuffer cb, std::string& why)
+            [&](VkCommandBuffer cb, xr_string& why)
             {
                 const VisibilityPasses::Geometry input{ buffers[0], buffers[1], buffers[2] };
                 const VkDescriptorImageInfo ids{ views.sampler, views.images[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
@@ -899,7 +899,7 @@ static void exercise_collision_shader(VkPhysicalDevice physical, VkDevice device
     block.maximum[1] = 1.f;
     block.maximum[2] = 3.f;
     xr_vector<uint8_t> packed;
-    std::string error;
+    xr_string error;
     require(pack_gpu_particle_collision(input, limits.maxStorageBufferRange, packed, error), error);
     BufferResource collision, output;
     require(collision.initialize(device, packed.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -957,7 +957,7 @@ static void exercise_collision_shader(VkPhysicalDevice physical, VkDevice device
 static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& vk, const GpuParticleCompute::Source& source)
 {
-    std::string error;
+    xr_string error;
     SmokeTrailCompute smoke;
     require(smoke.initialize(device, vkGetDeviceProcAddr, limits, memory, vk, 1, VK_NULL_HANDLE, source, error), error);
     BufferResource readback;
@@ -1154,7 +1154,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
 static void exercise_native_grass(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& vk, const GpuParticleCompute::Source& source)
 {
-    std::string error;
+    xr_string error;
     const auto host_memory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     VkCommandBufferAllocateInfo ai{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
     ai.commandPool = pool;
@@ -1429,7 +1429,7 @@ static void exercise_native_grass(VkDevice device, VkQueue queue, VkCommandPool 
 static void exercise_owned_grass(VkDevice device, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& buffers, nvrhi::IDevice* rhi)
 {
-    std::string error;
+    xr_string error;
     DetailCullPass grass;
     require(grass.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, error, rhi), error);
     BufferResource input, instances, args, cells, dispatch;
@@ -1491,7 +1491,7 @@ static void exercise_owned_grass(VkDevice device, const VkPhysicalDeviceLimits& 
 static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers)
 {
-    std::string error;
+    xr_string error;
     DetailInteractionPass interaction;
     require(interaction.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, error, buffers.nvrhi_device), error);
     FrameImagePool images;
@@ -2040,12 +2040,12 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
 }
 
 xr_vector<uint8_t> exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& vk,
-    VkDevice device, const VkPhysicalDeviceLimits& limits, const std::string& shader_directory, float shadow_coverage, nvrhi::IDevice* rhi = nullptr)
+    VkDevice device, const VkPhysicalDeviceLimits& limits, const xr_string& shader_directory, float shadow_coverage, nvrhi::IDevice* rhi = nullptr)
 {
     if (limits.maxPushConstantsSize < 256)
         return {};
     xr_vector<uint8_t> readback;
-    std::string error;
+    xr_string error;
     ScenePassDispatch dispatch;
     require(load_scene_pass_dispatch(device, vkGetDeviceProcAddr, dispatch, error), error);
     dispatch.scene_device = rhi;
@@ -2135,10 +2135,10 @@ xr_vector<uint8_t> exercise_deferred_startup(VkQueue queue, VkCommandPool pool, 
             error);
         const auto load_game_shader = [&](ShaderModule& shader, const char* name)
         {
-            std::ifstream file(shader_directory + "/" + name, std::ios::binary | std::ios::ate);
-            require(bool(file), std::string("missing game shader: ") + name);
+            std::ifstream file((shader_directory + "/" + name).c_str(), std::ios::binary | std::ios::ate);
+            require(bool(file), xr_string("missing game shader: ") + name);
             const auto bytes = file.tellg();
-            require(bytes > 0 && bytes % 4 == 0, std::string("invalid SPIR-V size: ") + name);
+            require(bytes > 0 && bytes % 4 == 0, xr_string("invalid SPIR-V size: ") + name);
             xr_vector<uint32_t> words(static_cast<size_t>(bytes) / 4);
             file.seekg(0);
             file.read(reinterpret_cast<char*>(words.data()), bytes);
@@ -2362,12 +2362,12 @@ int main(int argc, char** argv)
         std::cerr << "shader directory is required\n";
         return 1;
     }
-    const std::string shader_directory = argv[1];
+    const xr_string shader_directory = argv[1];
     const char* collision_shader = nullptr;
     int requested_device = -1;
     for (int argument = 2; argument < argc; ++argument)
     {
-        if (std::string(argv[argument]) == "--device-index")
+        if (xr_string(argv[argument]) == "--device-index")
         {
             if (++argument >= argc)
             {
@@ -2378,7 +2378,7 @@ int main(int argc, char** argv)
             {
                 size_t parsed = 0;
                 requested_device = std::stoi(argv[argument], &parsed);
-                if (parsed != std::string(argv[argument]).size() || requested_device < 0)
+                if (parsed != xr_string(argv[argument]).size() || requested_device < 0)
                     throw std::invalid_argument("invalid adapter index");
             }
             catch (const std::exception&)
@@ -2530,7 +2530,7 @@ int main(int argc, char** argv)
         exercise_detail_interaction(physical, f.device, queue, f.pool, props.limits, memory, vk);
         if (collision_shader)
             exercise_collision_shader(physical, f.device, queue, f.pool, props.limits, memory, vk, collision_shader);
-        std::string error;
+        xr_string error;
         {
             ParticleForwardUpload upload;
             ParticleForwardUpload::MotionSlice a, b, c;
@@ -2570,9 +2570,9 @@ int main(int argc, char** argv)
             std::cout << "Shared particle color and motion pages passed\n";
         }
         GpuParticleCompute compute;
-        const auto source = [&](const std::string& name, xr_vector<uint8_t>& bytes, std::string& why)
+        const auto source = [&](const xr_string& name, xr_vector<uint8_t>& bytes, xr_string& why)
         {
-            std::ifstream file(shader_directory + "/" + name, std::ios::binary | std::ios::ate);
+            std::ifstream file((shader_directory + "/" + name).c_str(), std::ios::binary | std::ios::ate);
             const auto size = file.tellg();
             if (!file || size <= 0)
             {
@@ -3498,7 +3498,7 @@ int main(int argc, char** argv)
 
         xr_vector<GeneratedCommandList> runtime_command_lists;
         const GpuParticleFrame::RequestSubmissionCommandBuffer request_generated =
-            [&](FrameSubmissionGraph::Pass pass, FrameSubmissionGraph::Queue command_queue, VkCommandBuffer& command_buffer, std::string& request_error)
+            [&](FrameSubmissionGraph::Pass pass, FrameSubmissionGraph::Queue command_queue, VkCommandBuffer& command_buffer, xr_string& request_error)
         {
             command_buffer = VK_NULL_HANDLE;
             VkCommandBuffer generated{};

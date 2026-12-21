@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BufferResource.h"
+#include "xrCommon/xr_string.h"
 #include "BufferUpload.h"
 #include "xrCommon/xr_vector.h"
 
@@ -34,7 +35,7 @@ struct RayIndexedMesh
     bool opaque{};
 };
 
-bool make_ray_triangle_geometry(const RayIndexedMesh& mesh, VkAccelerationStructureGeometryKHR& geometry, uint32_t& primitive_count, std::string& error);
+bool make_ray_triangle_geometry(const RayIndexedMesh& mesh, VkAccelerationStructureGeometryKHR& geometry, uint32_t& primitive_count, xr_string& error);
 
 // Owns the AS and its build scratch. Callers keep geometry inputs alive until
 // the submitted build completes and synchronize subsequent reads or updates.
@@ -52,14 +53,14 @@ public:
 
     bool initialize(VkDevice device, VkAccelerationStructureTypeKHR type, const VkAccelerationStructureGeometryKHR& geometry, uint32_t primitive_count,
         VkBuildAccelerationStructureFlagsKHR flags, VkDeviceSize scratch_alignment, const VkPhysicalDeviceMemoryProperties& memory,
-        const AccelerationStructureDispatch& dispatch, std::string& error);
+        const AccelerationStructureDispatch& dispatch, xr_string& error);
     bool initialize(VkDevice device, VkAccelerationStructureTypeKHR type, const xr_vector<VkAccelerationStructureGeometryKHR>& geometries,
         const xr_vector<uint32_t>& primitive_counts, VkBuildAccelerationStructureFlagsKHR flags, VkDeviceSize scratch_alignment,
-        const VkPhysicalDeviceMemoryProperties& memory, const AccelerationStructureDispatch& dispatch, std::string& error);
+        const VkPhysicalDeviceMemoryProperties& memory, const AccelerationStructureDispatch& dispatch, xr_string& error);
     bool record_build(VkCommandBuffer command_buffer, const VkAccelerationStructureGeometryKHR& geometry, uint32_t primitive_count, bool update,
-        std::string& error) const;
+        xr_string& error) const;
     bool record_build(VkCommandBuffer command_buffer, const xr_vector<VkAccelerationStructureGeometryKHR>& geometries,
-        const xr_vector<uint32_t>& primitive_counts, bool update, std::string& error) const;
+        const xr_vector<uint32_t>& primitive_counts, bool update, xr_string& error) const;
     void destroy();
     // Static structures can discard build scratch after their build fence completes.
     void release_scratch();
@@ -90,5 +91,5 @@ private:
 // Submit one BLAS build after its uploads and wait before returning. Intended
 // for asset preparation, not frame recording; the caller owns geometry buffers.
 bool build_ray_blas_sync(VkDevice device, VkQueue queue, VkCommandPool pool, const BufferUploadDispatch& upload, AccelerationStructure& structure,
-    const xr_vector<VkAccelerationStructureGeometryKHR>& geometries, const xr_vector<uint32_t>& primitive_counts, std::string& error);
+    const xr_vector<VkAccelerationStructureGeometryKHR>& geometries, const xr_vector<uint32_t>& primitive_counts, xr_string& error);
 } // namespace xray::render::vulkan

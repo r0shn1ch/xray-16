@@ -3,7 +3,7 @@
 #include "FrameKernel.h"
 #include "xrCommon/xr_vector.h"
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -34,18 +34,18 @@ public:
     StorageComputePass(const StorageComputePass&) = delete;
     StorageComputePass& operator=(const StorageComputePass&) = delete;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, uint32_t bindings, uint32_t push_size, VkDeviceSize max_storage_range,
-        VkPipelineCache cache, const uint32_t* code, size_t code_size, std::string& error, nvrhi::IDevice* rhi = nullptr);
+        VkPipelineCache cache, const uint32_t* code, size_t code_size, xr_string& error, nvrhi::IDevice* rhi = nullptr);
     // Descriptor sets are per frame slot; the caller must wait for the slot
     // before updating it. Bindings and buffers use matching vector order.
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, const xr_vector<Binding>& bindings, uint32_t push_size,
-        VkDeviceSize max_storage_range, VkDeviceSize max_uniform_range, VkPipelineCache cache, const uint32_t* code, size_t code_size, std::string& error,
+        VkDeviceSize max_storage_range, VkDeviceSize max_uniform_range, VkPipelineCache cache, const uint32_t* code, size_t code_size, xr_string& error,
         VkDescriptorSetLayout external_layout = VK_NULL_HANDLE, nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers, const void* constants, uint32_t groups_x,
-        uint32_t groups_y, std::string& error, TableBinding external_set = VK_NULL_HANDLE, OutputBarrier output = OutputBarrier::Immediate) const;
+        uint32_t groups_y, xr_string& error, TableBinding external_set = VK_NULL_HANDLE, OutputBarrier output = OutputBarrier::Immediate) const;
     bool record_indirect(VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers, const void* constants,
-        const BufferResource& arguments, VkDeviceSize offset, std::string& error, OutputBarrier output = OutputBarrier::Immediate) const;
+        const BufferResource& arguments, VkDeviceSize offset, xr_string& error, OutputBarrier output = OutputBarrier::Immediate) const;
     bool record_mixed(VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers, const xr_vector<VkDescriptorImageInfo>& images,
-        const void* constants, uint32_t groups_x, uint32_t groups_y, std::string& error, TableBinding external_set = VK_NULL_HANDLE,
+        const void* constants, uint32_t groups_x, uint32_t groups_y, xr_string& error, TableBinding external_set = VK_NULL_HANDLE,
         VkBufferView uniform_texels = VK_NULL_HANDLE, VkBuffer indirect_arguments = VK_NULL_HANDLE, VkDeviceSize indirect_offset = 0,
         OutputBarrier output = OutputBarrier::Immediate) const;
 
@@ -59,7 +59,7 @@ public:
 private:
     friend class DetailCullPass;
     bool record_dispatch(VkCommandBuffer command, uint32_t slot, const VkDescriptorBufferInfo* buffers, size_t buffer_count, const VkDescriptorImageInfo* images,
-        size_t image_count, const void* constants, uint32_t groups_x, uint32_t groups_y, std::string& error, TableBinding external_set,
+        size_t image_count, const void* constants, uint32_t groups_x, uint32_t groups_y, xr_string& error, TableBinding external_set,
         VkBufferView uniform_texels, VkBuffer indirect_arguments, VkDeviceSize indirect_offset, OutputBarrier output, bool update_descriptors) const;
     VkDeviceSize max_storage_range_{};
     VkDeviceSize max_uniform_range_{};

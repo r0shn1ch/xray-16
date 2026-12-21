@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameKernel.h"
+#include "xrCommon/xr_string.h"
 
 #include "BufferResource.h"
 #include "LevelRayScene.h"
@@ -46,9 +47,9 @@ public:
     RayQueryBatch& operator=(const RayQueryBatch&) = delete;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkPipelineCache cache, const BindlessTextureTable& textures,
-        std::string& error, nvrhi::IDevice* rhi = nullptr);
+        xr_string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& rays, const BufferResource& hits,
-        uint32_t ray_count, std::string& error) const;
+        uint32_t ray_count, xr_string& error) const;
     void destroy();
 
     bool ready() const

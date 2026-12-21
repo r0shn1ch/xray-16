@@ -1,4 +1,5 @@
 #include "TextureUpload.h"
+#include "xrCommon/xr_to_string.h"
 #include "CommandBarriers.h"
 #include "UploadCommands.h"
 #include "NvrhiSubpass.h"
@@ -233,7 +234,7 @@ void destroy_texture(VkDevice device, const TextureUploadDispatch& vk, UploadedT
 }
 
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
-    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, std::string& error)
+    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, xr_string& error)
 {
     collect_completed_uploads(device, pool, vk, pending_uploads);
     result = {};
@@ -290,7 +291,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
         {
             if (waited == VK_ERROR_DEVICE_LOST)
                 lose_uploads(device, pool, vk, pending_uploads);
-            error = "Vulkan texture upload fence wait failed: " + std::to_string(waited);
+            error = "Vulkan texture upload fence wait failed: " + xr_to_string(waited);
             return false;
         }
         pending_bytes -= oldest.staging.capacity;
@@ -490,7 +491,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
     const VkResult ended = commands.end(vk, command);
     if (ended != VK_SUCCESS)
     {
-        const std::string reason = "Vulkan upload command finalization failed: " + std::to_string(ended);
+        const xr_string reason = "Vulkan upload command finalization failed: " + xr_to_string(ended);
         return fail(reason.c_str());
     }
 
@@ -557,7 +558,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
         const VkResult waited = wait_upload(device, vk, upload);
         if (waited != VK_SUCCESS)
         {
-            error = "Vulkan texture copy fence wait failed: " + std::to_string(waited);
+            error = "Vulkan texture copy fence wait failed: " + xr_to_string(waited);
             // The caller cannot publish this image. Both sides of the submitted
             // copy must stay alive until its fence signals or the device is lost.
             image_states.forget_image(result.image);
@@ -583,7 +584,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
 
 bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types,
     const TextureUploadDispatch& vk, const UploadedTexture& texture, uint32_t width, uint32_t height, const uint8_t* rgba, PersistentTextureUpload& upload,
-    std::string& error)
+    xr_string& error)
 {
     const VkImage image = texture.image;
     if (!device ||
@@ -637,7 +638,7 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, c
             completed = wait_upload(device, vk, upload);
         if (completed != VK_SUCCESS)
         {
-            error = "persistent Vulkan texture update fence wait failed: " + std::to_string(completed);
+            error = "persistent Vulkan texture update fence wait failed: " + xr_to_string(completed);
             return false;
         }
         upload.submitted = false;
@@ -716,7 +717,7 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, c
         const VkResult reset = vk.reset_command_buffer(upload.command, 0);
         if (reset != VK_SUCCESS)
         {
-            error = "persistent Vulkan texture update command reset failed: " + std::to_string(reset);
+            error = "persistent Vulkan texture update command reset failed: " + xr_to_string(reset);
             return false;
         }
         upload.command_recorded = false;
@@ -772,7 +773,7 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, c
     const VkResult ended = commands.end(vk, command);
     if (ended != VK_SUCCESS)
     {
-        error = "persistent Vulkan texture update command finalization failed: " + std::to_string(ended);
+        error = "persistent Vulkan texture update command finalization failed: " + xr_to_string(ended);
         return false;
     }
     if (!tracked && vk.reset_fences(device, 1, &upload.fence) != VK_SUCCESS)
@@ -783,7 +784,7 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, c
     const VkResult submitted = commands.submit(queue, vk, command, upload.fence, upload.serial);
     if (submitted != VK_SUCCESS)
     {
-        error = "persistent Vulkan texture update submission failed: " + std::to_string(submitted);
+        error = "persistent Vulkan texture update submission failed: " + xr_to_string(submitted);
         return false;
     }
     upload.submitted = true;
@@ -792,7 +793,7 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, c
         const VkResult waited = wait_upload(device, vk, upload);
         if (waited != VK_SUCCESS)
         {
-            error = "persistent Vulkan texture copy fence wait failed: " + std::to_string(waited);
+            error = "persistent Vulkan texture copy fence wait failed: " + xr_to_string(waited);
             return false;
         }
         upload.submitted = false;

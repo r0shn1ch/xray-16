@@ -6,7 +6,7 @@
 #include "MemoryBudget.h"
 #include "GBufferCounters.h"
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -107,14 +107,14 @@ struct EnabledDeviceInfo
     PFN_vkCmdDrawIndexedIndirectCount draw_indexed_indirect_count{};
 };
 
-bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const HardwareDispatch& vk, PhysicalDevice& selected, std::string& error);
-bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDispatch& vk, VkDevice& device, VkQueue& graphics_queue, std::string& error,
+bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const HardwareDispatch& vk, PhysicalDevice& selected, xr_string& error);
+bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDispatch& vk, VkDevice& device, VkQueue& graphics_queue, xr_string& error,
     bool enable_ray_tracing = false, uint32_t instance_api_version = VK_API_VERSION_1_0, bool enable_bindless_textures = false,
     EnabledDeviceInfo* enabled_info = nullptr, VkQueue* compute_queue = nullptr, FrameGenerationQueues* frame_generation_queues = nullptr,
     VkQueue* transfer_queue = nullptr);
 // Requirements shared by the capability probe and gameplay device selection.
 bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get, const VkPhysicalDeviceProperties& properties,
-    std::string& error);
+    xr_string& error);
 RayTracingAvailability probe_ray_tracing_availability(VkPhysicalDevice device, const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2);
 bool probe_bindless_texture_availability(VkPhysicalDevice device, const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,

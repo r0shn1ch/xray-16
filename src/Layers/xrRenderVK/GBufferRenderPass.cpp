@@ -1,11 +1,12 @@
 #include "DeferredPass.h"
+#include "xrCommon/xr_string.h"
 #include "GBufferInput.h"
 
 namespace xray::render::vulkan
 {
 bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkFormat normal_format, VkFormat surface_format, VkFormat depth_format,
     VkSampleCountFlagBits samples, VkResolveModeFlagBits depth_resolve, VkResolveModeFlagBits stencil_resolve, PFN_vkCreateRenderPass2 create_render_pass,
-    VkRenderPass& result, std::string& error, const rhi_commands::Targets& owners, bool depth_only)
+    VkRenderPass& result, xr_string& error, const rhi_commands::Targets& owners, bool depth_only)
 {
     result = VK_NULL_HANDLE;
     const VkSampleCountFlags valid_samples =
@@ -110,7 +111,7 @@ bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, Vk
 }
 
 bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkFormat normal_format, VkFormat surface_format, VkFormat depth_format,
-    const FrameDispatch& vk, VkRenderPass& result, std::string& error, VkAttachmentLoadOp load_op, const GBufferInput* input, bool depth_only)
+    const FrameDispatch& vk, VkRenderPass& result, xr_string& error, VkAttachmentLoadOp load_op, const GBufferInput* input, bool depth_only)
 {
     result = VK_NULL_HANDLE;
     if (!device ||

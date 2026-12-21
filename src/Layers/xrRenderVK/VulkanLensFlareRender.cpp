@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanLensFlareRender.h"
 #include "VulkanGameDevice.h"
 #include "xrEngine/xr_efflensflare.h"
@@ -32,7 +33,7 @@ void VulkanFlareRender::Copy(IFlareRender& source)
 {
     if (&source == this) return;
     const auto& other = static_cast<VulkanFlareRender&>(source);
-    const std::string name = other.texture_name_;
+    const xr_string name = other.texture_name_;
     DestroyShader();
     CreateShader(nullptr, name.c_str());
 }
@@ -42,7 +43,7 @@ void VulkanFlareRender::CreateShader(LPCSTR, LPCSTR texture)
     DestroyShader();
     if (!texture || !*texture) return;
     texture_name_ = texture;
-    std::string error;
+    xr_string error;
     if (!device_.textures().ui(texture_name_, device_.ui_pass(), texture_set_, error))
         Msg("! [renderer-vulkan] flare texture '%s': %s", texture, error.c_str());
 }

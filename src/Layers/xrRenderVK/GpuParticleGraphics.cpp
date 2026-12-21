@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "GpuParticleGraphics.h"
 #include "NvrhiDeferred.h"
 #include "ShaderModule.h"
@@ -10,7 +11,7 @@ namespace xray::render::vulkan
 {
 bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, VkDescriptorSetLayout material_layout,
-    const ScenePassDispatch& scene_api, uint32_t frames, uint32_t draws, GpuParticleCompute::Source source, std::string& error,
+    const ScenePassDispatch& scene_api, uint32_t frames, uint32_t draws, GpuParticleCompute::Source source, xr_string& error,
     VkSampleCountFlagBits gbuffer_samples, VkRenderPass velocity_render_pass, VkDescriptorSetLayout gbuffer_layout)
 {
     destroy();
@@ -89,7 +90,7 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     return true;
 }
 
-bool GpuParticleGraphics::begin_frame(uint32_t frame, std::string& error)
+bool GpuParticleGraphics::begin_frame(uint32_t frame, xr_string& error)
 {
     if (frame >= slots_.size())
     {
@@ -105,7 +106,7 @@ bool GpuParticleGraphics::begin_frame(uint32_t frame, std::string& error)
     return true;
 }
 
-bool GpuParticleGraphics::allocate_draw(uint32_t frame, const GpuParticleDrawParams& camera, const float* constants, Draw& draw, std::string& error)
+bool GpuParticleGraphics::allocate_draw(uint32_t frame, const GpuParticleDrawParams& camera, const float* constants, Draw& draw, xr_string& error)
 {
     auto& slot = *slots_[frame];
     auto* uniforms = &slot.uniforms;
@@ -135,8 +136,8 @@ bool GpuParticleGraphics::allocate_draw(uint32_t frame, const GpuParticleDrawPar
     return true;
 }
 
-bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers, VkDescriptorSet material, const std::string& fragment,
-    uint32_t blend, bool hud, bool gbuffer, const GpuParticleDrawParams& camera, const float* constants, const float* mvp, std::string& error,
+bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers, VkDescriptorSet material, const xr_string& fragment,
+    uint32_t blend, bool hud, bool gbuffer, const GpuParticleDrawParams& camera, const float* constants, const float* mvp, xr_string& error,
     VkDescriptorSetLayout scene_layout, VkDescriptorSet scene, ParticleTarget target, VkDescriptorBufferInfo lighting)
 {
     if (!device_ ||
@@ -158,19 +159,19 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
     uint64_t scene_layout_key{};
     static_assert(sizeof(scene_layout) <= sizeof(scene_layout_key));
     std::memcpy(&scene_layout_key, &scene_layout, sizeof(scene_layout));
-    const std::string key = std::to_string(render_pass_key) +
+    const xr_string key = xr_to_string(render_pass_key) +
         ":" +
-        std::to_string(scene_layout_key) +
+        xr_to_string(scene_layout_key) +
         ":" +
-        std::to_string(blend) +
+        xr_to_string(blend) +
         ":" +
-        std::to_string(hud) +
+        xr_to_string(hud) +
         ":" +
-        std::to_string(gbuffer) +
+        xr_to_string(gbuffer) +
         ":" +
-        std::to_string(gbuffer_samples_) +
+        xr_to_string(gbuffer_samples_) +
         ":" +
-        std::to_string(static_cast<unsigned>(target)) +
+        xr_to_string(static_cast<unsigned>(target)) +
         ":" +
         fragment;
     auto found = pipelines_.find(key);
@@ -180,7 +181,7 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
             reinterpret_cast<PFN_vkDestroyShaderModule>(get_(device_, "vkDestroyShaderModule")) };
         ShaderModule modules[2];
         xr_vector<uint8_t> bytes;
-        const std::string names[]{ "vk/gpu_particle_draw.vs.spv", fragment + ".spv" };
+        const xr_string names[]{ "vk/gpu_particle_draw.vs.spv", fragment + ".spv" };
         for (uint32_t i = 0; i < 2; ++i)
         {
             bytes.clear();
@@ -222,7 +223,7 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
 }
 
 bool GpuParticleGraphics::record_velocity(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers, VkDescriptorSet material,
-    const GpuParticleDrawParams& camera, const float* constants, const float* current_mvp, const float* previous_mvp, bool transparent, std::string& error)
+    const GpuParticleDrawParams& camera, const float* constants, const float* current_mvp, const float* previous_mvp, bool transparent, xr_string& error)
 {
     if (!device_ || frame.frame_index >= slots_.size() || !material || !constants || !current_mvp || !previous_mvp)
     {

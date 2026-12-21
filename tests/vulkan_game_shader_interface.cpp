@@ -1,13 +1,13 @@
 #include "src/Layers/xrRenderVK/GameShaderInterface.h"
 
 #include <cassert>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 int main()
 {
     using namespace xray::render::vulkan;
     ShaderReflection shader;
-    std::string error;
+    xr_string error;
     shader.descriptors = {
         { 0, 19, ShaderResourceKind::CombinedImageSampler },
         { 1,  0,        ShaderResourceKind::UniformBuffer },
@@ -21,7 +21,7 @@ int main()
     assert(validate_game_shader_interface(shader, true, error));
     shader.descriptors.push_back({ 4, 0, ShaderResourceKind::CombinedImageSampler });
     assert(!validate_game_shader_interface(shader, true, error));
-    assert(error.find("set 4 binding 0") != std::string::npos);
+    assert(error.find("set 4 binding 0") != xr_string::npos);
     shader.descriptors.pop_back();
     shader.descriptors[0] = { 0, SurfaceMaterialTextureCount, ShaderResourceKind::CombinedImageSampler };
     assert(!validate_game_shader_interface(shader, true, error));
@@ -41,7 +41,7 @@ int main()
     shader.push_constant_extent_known = false;
     shader.push_constant_bytes = 0;
     assert(!validate_game_shader_interface(shader, true, error));
-    assert(error.find("extent could not be reflected") != std::string::npos);
+    assert(error.find("extent could not be reflected") != xr_string::npos);
 
     ShaderReflection specialized_array;
     specialized_array.descriptors.push_back({ 0, 0, ShaderResourceKind::CombinedImageSampler, 2, { 101 }, false, {} });
@@ -57,7 +57,7 @@ int main()
             { 7, 4, SurfaceMaterialTextureCount + 1u }
     },
         error));
-    assert(error.find("count=") != std::string::npos);
+    assert(error.find("count=") != xr_string::npos);
 
     for (bool skinned : { false, true })
     {

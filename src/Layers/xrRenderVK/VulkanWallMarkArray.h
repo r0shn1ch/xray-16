@@ -3,7 +3,7 @@
 #include "Include/xrRender/WallMarkArray.h"
 #include "xrCommon/xr_vector.h"
 
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -31,10 +31,10 @@ public:
     }
 
     wm_shader GenerateWallmark() override;
-    const std::string* select_texture() const;
+    const xr_string* select_texture() const;
 
 private:
     VulkanGameDevice& device_;
-    xr_vector<std::string> textures_;
+    xr_vector<xr_string> textures_;
 };
 } // namespace xray::render::vulkan

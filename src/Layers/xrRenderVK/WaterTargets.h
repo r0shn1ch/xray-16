@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "xrCommon/xr_string.h"
 #include "BufferResource.h"
 #include "WaterWaveUpload.h"
 #include "xrCommon/xr_vector.h"
@@ -34,10 +35,10 @@ public:
     }
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, VkFormat format, VkExtent2D extent, uint32_t count,
-        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, const BufferResourceDispatch& buffers, std::string& error,
+        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, const BufferResourceDispatch& buffers, xr_string& error,
         bool refraction_only = false, FrameImagePool* image_pool = nullptr, VkRenderPass mask_pass = VK_NULL_HANDLE,
         const xr_vector<VkImageView>& depth_views = {});
-    bool write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error);
+    bool write_uniform(uint32_t index, const WaterSceneUniform& value, xr_string& error);
     bool capture(VkCommandBuffer command, VkImage source, uint32_t index);
     bool capture_distortion(VkCommandBuffer command, VkImage source, uint32_t index);
     VkFramebuffer distortion_framebuffer(uint32_t index) const;
@@ -62,8 +63,8 @@ private:
         VkFramebuffer mask_framebuffer{};
     };
 
-    bool make_image(Image& image, std::string& error, bool attachment = false);
-    bool make_image(Image& image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::string& error);
+    bool make_image(Image& image, xr_string& error, bool attachment = false);
+    bool make_image(Image& image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkImageAspectFlags aspect, xr_string& error);
     void release_image(Image& image);
     bool capture_images(VkCommandBuffer command, VkImage source, uint32_t index, bool distortion);
     VkDevice device_{};

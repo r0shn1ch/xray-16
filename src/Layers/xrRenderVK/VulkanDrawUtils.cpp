@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanDrawUtils.h"
 #include "VulkanGameDevice.h"
 #include "xrEngine/GameFont.h"
@@ -23,7 +24,7 @@ void VulkanDrawUtils::OnDeviceCreate()
 {
     if (white_) return;
     const uint8_t pixel[4]{255, 255, 255, 255};
-    std::string error;
+    xr_string error;
     R_ASSERT2(device_.textures().ui_pixels(pixel, 1, 1, device_.ui_pass(), white_, error),
         error.c_str());
     font_ = xr_new<CGameFont>("stat_font");

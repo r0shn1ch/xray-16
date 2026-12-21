@@ -1,4 +1,5 @@
 #include "SmokeTrianglePass.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 
 namespace xray::render::vulkan
@@ -18,7 +19,7 @@ bool complete(const SmokeTriangleDispatch& vk)
 }
 }
 
-bool load_smoke_triangle_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, SmokeTriangleDispatch& dispatch, std::string& error)
+bool load_smoke_triangle_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, SmokeTriangleDispatch& dispatch, xr_string& error)
 {
     dispatch = {};
     if (!device || !get_proc)
@@ -47,7 +48,7 @@ bool load_smoke_triangle_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_p
 }
 
 bool SmokeTrianglePass::initialize(VkDevice device, VkRenderPass render_pass, VkShaderModule vertex, VkShaderModule fragment,
-    const SmokeTriangleDispatch& dispatch, std::string& error)
+    const SmokeTriangleDispatch& dispatch, xr_string& error)
 {
     destroy();
     if (!device || !render_pass || !vertex || !fragment || !complete(dispatch))

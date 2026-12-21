@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DetailInstance.h"
+#include "xrCommon/xr_string.h"
 #include "DetailInteractionField.h"
 #include "DetailBendShaders.h"
 
@@ -12,7 +13,7 @@ class DetailBendPass
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
-        std::string& error, nvrhi::IDevice* rhi = nullptr)
+        xr_string& error, nvrhi::IDevice* rhi = nullptr)
     {
         if (!get || limits.maxPushConstantsSize < sizeof(Parameters))
         {
@@ -58,7 +59,7 @@ public:
     // Record independent instance buffers between one begin/end pair.
     // arguments may be null for a CPU-prepared, directly drawn instance list.
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& instances, const BufferResource* arguments, uint32_t capacity,
-        const DetailInteractionField::Output& field, std::string& error) const
+        const DetailInteractionField::Output& field, xr_string& error) const
     {
         const uint64_t groups = (uint64_t(capacity) + 63) / 64;
         const uint32_t x = static_cast<uint32_t>(std::min<uint64_t>(groups, groups_x_));

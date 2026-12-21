@@ -1,4 +1,5 @@
 #include "RayVisibilityPass.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "RayVisibilityShaders.h"
 #include "IndirectResolveShaders.h"
@@ -16,7 +17,7 @@ T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, pcstr n)
 }
 
 bool RayVisibilityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImage>& images,
-    const xr_vector<VkImageView>& views, const xr_vector<BufferResource*>& hits, VkPipelineCache cache, std::string& error, Mode mode, nvrhi::IDevice* rhi)
+    const xr_vector<VkImageView>& views, const xr_vector<BufferResource*>& hits, VkPipelineCache cache, xr_string& error, Mode mode, nvrhi::IDevice* rhi)
 {
     destroy();
     const uint64_t pixels = uint64_t(extent.width) * extent.height;

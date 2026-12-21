@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace nvrhi
 {
@@ -52,11 +52,11 @@ public:
     BufferResource& operator=(BufferResource&& other) noexcept;
 
     bool initialize(VkDevice device, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags required_memory_properties,
-        const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferResourceDispatch& dispatch, std::string& error, bool pooled = false,
+        const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferResourceDispatch& dispatch, xr_string& error, bool pooled = false,
         VkQueueFlags shared_queue_flags = 0, VkResult* allocation_result = nullptr);
-    bool write(VkDeviceSize offset, const void* data, size_t size, std::string& error);
+    bool write(VkDeviceSize offset, const void* data, size_t size, xr_string& error);
     // Caller waits for the GPU write before reading coherent host memory.
-    bool read(VkDeviceSize offset, void* data, size_t size, std::string& error) const;
+    bool read(VkDeviceSize offset, void* data, size_t size, xr_string& error) const;
     void destroy();
 
     static uint64_t preferred_cached_allocations();

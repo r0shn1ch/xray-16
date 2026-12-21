@@ -7,7 +7,7 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <utility>
 
 #if defined(XRAY_HAS_FSR3)
@@ -34,7 +34,7 @@ public:
         uint32_t api_version, PFN_vkGetPhysicalDeviceFormatProperties get_format_properties, VkExtent2D render_extent, VkExtent2D display_extent,
         VkFormat scene_format, VkFormat display_format, VkFormat depth_format, VkFormat motion_format, uint32_t scene_mip_levels,
         const xr_vector<VkImage>& color_images, const xr_vector<VkImage>& depth_images, const xr_vector<VkImage>& motion_images, FrameImagePool& image_pool,
-        std::string& error, FrameImageSharing sharing = {});
+        xr_string& error, FrameImageSharing sharing = {});
 
     void request_frame_generation(bool requested)
     {
@@ -85,7 +85,7 @@ public:
     }
 
     bool setup_masks(FrameContext& frame, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkDescriptorSetLayout water,
-        VkDescriptorSetLayout particles, VkPipelineCache cache, std::string& error, const xr_shared_ptr<rhi_commands::DeferredPipelines>& pipelines);
+        VkDescriptorSetLayout particles, VkPipelineCache cache, xr_string& error, const xr_shared_ptr<rhi_commands::DeferredPipelines>& pipelines);
 
     bool active() const
     {
@@ -134,22 +134,22 @@ public:
     VkImage output_image(uint32_t image_index) const;
     VkImageView output_view(uint32_t image_index) const;
     static bool active_callback(void* user);
-    static bool record_callback(const FrameRecordingContext& frame, void* user, std::string& error);
+    static bool record_callback(const FrameRecordingContext& frame, void* user, xr_string& error);
     static bool frame_generation_ui_active_callback(void* user);
-    static bool register_frame_generation_ui_callback(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, void* user, std::string& error);
+    static bool register_frame_generation_ui_callback(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, void* user, xr_string& error);
     static bool swapchain_create_callback(VkSwapchainCreateInfoKHR& create_info, const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
-        VkSwapchainKHR& swapchain, bool& frame_interpolation, void* user_data, std::string& error);
+        VkSwapchainKHR& swapchain, bool& frame_interpolation, void* user_data, xr_string& error);
     static void swapchain_destroyed_callback(void* user_data);
 
 private:
-    bool record(const FrameRecordingContext& frame, std::string& error);
-    bool register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, std::string& error);
+    bool record(const FrameRecordingContext& frame, xr_string& error);
+    bool register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, xr_string& error);
     void release_output_resources();
 #if defined(XRAY_HAS_FSR3)
-    bool create_backend_interface(FfxInterface& iface, xr_vector<uint8_t>& scratch, size_t max_contexts, std::string& error);
-    bool initialize_backend_interfaces(std::string& error);
+    bool create_backend_interface(FfxInterface& iface, xr_vector<uint8_t>& scratch, size_t max_contexts, xr_string& error);
+    bool initialize_backend_interfaces(xr_string& error);
     bool create_context(VkExtent2D render_extent, VkExtent2D display_extent, VkFormat back_buffer_format, bool frame_generation, bool hdr_input,
-        std::string& error);
+        xr_string& error);
 
     VkFormat upscale_output_format() const
     {
@@ -157,7 +157,7 @@ private:
     }
 
     bool create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& create_info, const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
-        VkSwapchainKHR& swapchain, std::string& error);
+        VkSwapchainKHR& swapchain, xr_string& error);
     void destroy_context();
     void configure_frame_generation(bool enabled);
 #endif

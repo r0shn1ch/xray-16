@@ -3,7 +3,7 @@
 
 #include <cassert>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 using namespace xray::render::vulkan;
 
@@ -51,7 +51,7 @@ xr_vector<uint8_t> skeleton(const char* parent = "ROOT", bool with_ik = false)
     return result;
 }
 
-bool parse(const xr_vector<uint8_t>& bytes, SkeletonBones& out, std::string& error)
+bool parse(const xr_vector<uint8_t>& bytes, SkeletonBones& out, xr_string& error)
 {
     return parse_skeleton_bones({ bytes.data(), bytes.size() }, out, error);
 }
@@ -60,7 +60,7 @@ bool parse(const xr_vector<uint8_t>& bytes, SkeletonBones& out, std::string& err
 int main()
 {
     SkeletonBones bones;
-    std::string error;
+    xr_string error;
     auto bytes = skeleton("ROOT", true);
     assert(parse(bytes, bones, error) && error.empty());
     assert(bones.root == 0 && bones.bones.size() == 2);

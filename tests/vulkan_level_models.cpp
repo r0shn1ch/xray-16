@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/LevelModels.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/VisualCatalog.h"
 #include "src/Layers/xrRenderVK/SpecialVisuals.h"
 #include "src/Layers/xrRenderVK/PackedLevelGeometry.h"
@@ -53,7 +54,7 @@ int main()
     second.vertices.resize(4);
     second.indices = { 0, 2, 3, 0, 1, 2 };
     uint32_t vertex_base = 0, index_base = 0;
-    std::string packing_error;
+    xr_string packing_error;
     assert(packed.append(first, vertex_base, index_base, packing_error));
     assert(vertex_base == 0 && index_base == 0);
     assert(!packed.would_flush(second));
@@ -117,7 +118,7 @@ int main()
         return LevelBytes{ bytes.data(), bytes.size() };
     };
     LevelModelData result;
-    std::string error;
+    xr_string error;
     // Every game profile may carry either declaration in a modded archive.
     // Keep the format decision tied to the bytes rather than the game name.
     const Bytes level_header{ 14, 0, 1, 0 };
@@ -159,12 +160,12 @@ int main()
             auto truncated = profile_vb;
             truncated.pop_back();
             assert(!load_game_level_models(profile, input(level_header), input(shaders), input(truncated), input(ib), input(visuals), result, error));
-            assert(error.find(level_profile_name(profile)) != std::string::npos && error.find("level.geom") != std::string::npos);
+            assert(error.find(level_profile_name(profile)) != xr_string::npos && error.find("level.geom") != xr_string::npos);
             assert(result.models.size() == 1);
             assert(!load_game_level_models(profile, input(Bytes{ 13, 0, 1, 0 }), input(shaders), input(profile_vb), input(ib), input(visuals), result, error));
-            assert(error.find("header") != std::string::npos);
+            assert(error.find("header") != xr_string::npos);
             assert(!load_game_level_models(profile, input(level_header), {}, input(profile_vb), input(ib), input(visuals), result, error));
-            assert(error.find("shader") != std::string::npos);
+            assert(error.find("shader") != xr_string::npos);
         }
         for (uint8_t quality = 0; quality <= 2; ++quality)
         {
@@ -180,7 +181,7 @@ int main()
         })
         {
             assert(!load_game_level_models(profile, input(rejected_header), input(shaders), input(vb), input(ib), input(visuals), result, error));
-            assert(error.find(level_profile_name(profile)) != std::string::npos && error.find("unsupported version=") != std::string::npos);
+            assert(error.find(level_profile_name(profile)) != xr_string::npos && error.find("unsupported version=") != xr_string::npos);
         }
     }
     // A repeated TEXCOORD0 would silently replace the first UV declaration;
@@ -195,13 +196,13 @@ int main()
     writeU32(duplicate_uv, 3);
     duplicate_uv.insert(duplicate_uv.end(), vb.end() - 3 * 32, vb.end());
     assert(!load_level_models(input(shaders), input(duplicate_uv), input(ib), input(visuals), result, error));
-    assert(error.find("duplicate vertex semantic=TEXCOORD0 buffer=0") != std::string::npos);
+    assert(error.find("duplicate vertex semantic=TEXCOORD0 buffer=0") != xr_string::npos);
     Bytes invalid_material_visual = visual, invalid_material_visuals;
     invalid_material_visual[8 + 2] = 7; // OGF header material ID, no matching shader table entry.
     part(invalid_material_visuals, 0, invalid_material_visual);
     assert(!load_game_level_models(LevelGameProfile::CoP, input(Bytes{ 14, 0, 1, 0 }), input(shaders), input(vb), input(ib), input(invalid_material_visuals),
         result, error));
-    assert(error.find("visual id=0 type=0 material_id=7") != std::string::npos && error.find("invalid material ID") != std::string::npos);
+    assert(error.find("visual id=0 type=0 material_id=7") != xr_string::npos && error.find("invalid material ID") != xr_string::npos);
     Bytes sparse_shaders;
     writeU32(sparse_shaders, 8);
     sparse_shaders.insert(sparse_shaders.end(), 7, 0);
@@ -428,7 +429,7 @@ int main()
         part(empty_fast_visual, 22, empty_fast_chunks);
         part(empty_fast_visuals, 0, empty_fast_visual);
         bool rejected = true;
-        std::string reason = "previous rejection";
+        xr_string reason = "previous rejection";
         assert(load_level_models(input(shaders), input(vb), input(progressive_ib), input(empty_fast_visuals), result, error, input(vb), input(progressive_ib),
             {}, &rejected, &reason));
         assert(error.empty() && !rejected && reason.empty() && result.models[0].fast);
@@ -466,7 +467,7 @@ int main()
     assert(result.models[0].fast && result.models[0].fast->depth_only);
     assert(result.models[0].fast->vertices[2].position[0] == 2);
     assert(!load_level_models(input(shaders), input(positions_only), input(progressive_ib), input(progressive_visuals), result, error));
-    assert(error.find("POSITION0/NORMAL0/TEXCOORD0 required") != std::string::npos);
+    assert(error.find("POSITION0/NORMAL0/TEXCOORD0 required") != xr_string::npos);
     assert(use_fast_depth_proxy(SurfaceMode::Opaque, 0));
     assert(!use_fast_depth_proxy(SurfaceMode::AlphaTest, 0));
     assert(!use_fast_depth_proxy(SurfaceMode::Transparent, 0));
@@ -485,7 +486,7 @@ int main()
     assert(result.models[0].fast && result.models[0].fast->windows.empty());
     incompatible_fast_vb[0] = 0xff; // The normal geometry remains usable.
     bool skipped_fast_geometry = false;
-    std::string fallback_reason;
+    xr_string fallback_reason;
     assert(load_level_models(input(shaders), input(vb), input(progressive_ib), input(fast_visuals), result, error, input(incompatible_fast_vb),
         input(progressive_ib), {}, &skipped_fast_geometry, &fallback_reason));
     assert(skipped_fast_geometry && result.models.size() == 1 && !result.models[0].fast && result.models[0].indices.size() == 6);
@@ -522,7 +523,7 @@ int main()
     assert(load_level_models(input(shaders), input(vb), input(progressive_ib), input(mixed), result, error, input(positions_only), input(progressive_ib), {},
         &skipped_fast_geometry, &fallback_reason));
     assert(result.models.size() == 92 && result.visuals.size() == 92 && result.roots.size() == 92);
-    assert(fallback_reason.find("visual id=91 type=2") != std::string::npos);
+    assert(fallback_reason.find("visual id=91 type=2") != xr_string::npos);
     for (size_t id = 0; id < 92; ++id)
         assert(result.visuals[id].mesh == int32_t(id) && bool(result.models[id].fast) == (id == 0));
     // A missing fast SWI or an invalid fast container also uses primary geometry.

@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleBuffers.h"
 #include "gpu_particles/gpu_particle_types.h"
 #include "xrCommon/xr_vector.h"
@@ -8,7 +9,7 @@
 namespace xray::render::vulkan
 {
 bool GpuParticleBuffers::initialize(VkDevice device, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch, const Capacity& capacity, std::string& error, FrameBufferPool* pool)
+    const BufferResourceDispatch& dispatch, const Capacity& capacity, xr_string& error, FrameBufferPool* pool)
 {
     destroy();
     if (!capacity.particles ||
@@ -65,7 +66,7 @@ bool GpuParticleBuffers::initialize(VkDevice device, const VkPhysicalDeviceLimit
 }
 
 bool GpuParticleBuffers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory, xr_unique_ptr<BufferResource>& owned,
-    BufferResource*& result, std::string& error)
+    BufferResource*& result, xr_string& error)
 {
     result = nullptr;
     // Prefer NVRHI for compatible particle buffers. Preserve shared Vulkan
@@ -110,7 +111,7 @@ void GpuParticleBuffers::destroy()
 }
 
 bool GpuParticleBuffers::resize_collision(VkDevice device, VkDeviceSize bytes, VkDeviceSize max_range, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch, std::string& error)
+    const BufferResourceDispatch& dispatch, xr_string& error)
 {
     if (!get(Collision).handle() || bytes < 48 || bytes % 4 || bytes > max_range)
     {
@@ -136,7 +137,7 @@ bool GpuParticleBuffers::resize_collision(VkDevice device, VkDeviceSize bytes, V
 }
 
 bool GpuParticleBuffers::resize_draw_buckets(VkDevice device, uint32_t buckets, VkDeviceSize max_range, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch, std::string& error)
+    const BufferResourceDispatch& dispatch, xr_string& error)
 {
     const VkDeviceSize bytes = VkDeviceSize(buckets) * 16;
     if (!buckets || !get(DrawArguments).handle() || bytes > max_range)
@@ -181,7 +182,7 @@ bool GpuParticleBuffers::resize_draw_buckets(VkDevice device, uint32_t buckets, 
 }
 
 bool GpuParticleBuffers::descriptors(GpuParticleCompute::Pass pass, VkDescriptorBufferInfo params, VkDescriptorBufferInfo visibility,
-    xr_vector<VkDescriptorBufferInfo>& output, std::string& error) const
+    xr_vector<VkDescriptorBufferInfo>& output, xr_string& error) const
 {
     if (!params.buffer ||
         params.range < sizeof(fg::GpuPapiConstants) ||

@@ -1,4 +1,5 @@
 #include "GameShaderResources.h"
+#include "xrCommon/xr_string.h"
 #include "ComputePipeline.h"
 #include "xrCommon/xr_vector.h"
 
@@ -6,11 +7,11 @@
 
 namespace xray::render::vulkan
 {
-bool GameShaderResources::compute_pipeline(const std::string& name, VkPipelineCache cache, VkPipelineLayout layout, PFN_vkCreateComputePipelines create,
-    PFN_vkDestroyPipeline destroy, VkPipeline& result, std::string& error, const VkSpecializationInfo* specialization)
+bool GameShaderResources::compute_pipeline(const xr_string& name, VkPipelineCache cache, VkPipelineLayout layout, PFN_vkCreateComputePipelines create,
+    PFN_vkDestroyPipeline destroy, VkPipeline& result, xr_string& error, const VkSpecializationInfo* specialization)
 {
     result = VK_NULL_HANDLE;
-    xr_vector<std::string> defines;
+    xr_vector<xr_string> defines;
     GameShaderResource* compute = nullptr;
     if (!pipeline_defines(name, GameShaderStage::Compute, "main", {}, defines, error) ||
         !shader(name, GameShaderStage::Compute, "main", 0, compute, error, nullptr, 0, false, defines))

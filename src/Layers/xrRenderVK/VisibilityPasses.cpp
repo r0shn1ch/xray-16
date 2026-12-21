@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VisibilityPasses.h"
 #include "FrameImageGraph.h"
 #include "GpuLevel.h"
@@ -14,7 +15,7 @@ namespace xray::render::vulkan
 static_assert(sizeof(LevelVertex) == 64 && offsetof(LevelVertex, normal) == 12 && offsetof(LevelVertex, uv) == 24);
 
 bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, uint32_t batch_count,
-    VkPipelineCache cache, const BindlessTextureTable& materials, const Source& source, std::string& error, nvrhi::IDevice* rhi)
+    VkPipelineCache cache, const BindlessTextureTable& materials, const Source& source, xr_string& error, nvrhi::IDevice* rhi)
 {
     slots_ = 0;
     if (!device ||
@@ -47,7 +48,7 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
             return false;
         if (bytes.size() < 20 || bytes.size() % sizeof(uint32_t))
         {
-            error = std::string("invalid visibility shader: ") + path;
+            error = xr_string("invalid visibility shader: ") + path;
             return false;
         }
         xr_vector<uint32_t> words(bytes.size() / sizeof(uint32_t));
@@ -89,7 +90,7 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
 
 bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel& level, const Targets& targets, const visibility::Camera& camera,
     const float (&eye_and_steep)[4], const BindlessTextureTable& materials, const BufferResource& draw_mask, VkBufferView draw_mask_view, FrameImagePool& pool,
-    framegraph::ResourceRetirement& retirement, std::string& error) const
+    framegraph::ResourceRetirement& retirement, xr_string& error) const
 {
     const auto& batches = level.visibility_draw_ranges();
     VkDescriptorBufferInfo entries{};
@@ -235,7 +236,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
     for (const auto phase : { RasterPhase::Depth, RasterPhase::Id })
     {
         const auto raster_pass = graph.add_checked_command_pass(phase == RasterPhase::Depth ? "visibility raster depth" : "visibility raster IDs",
-            [&, phase](VkCommandBuffer command, std::string& reason)
+            [&, phase](VkCommandBuffer command, xr_string& reason)
             {
                 for (uint32_t batch = 0; batch < batches.size(); ++batch)
                 {
@@ -262,7 +263,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         for (uint32_t phase = 0; phase < 2; ++phase)
         {
             const auto pass = graph.add_checked_command_pass(phase ? "visibility enable draws" : "visibility copy draws",
-                [&, phase](VkCommandBuffer cmd, std::string& reason)
+                [&, phase](VkCommandBuffer cmd, xr_string& reason)
                 {
                     const uint32_t initialize = 1 - phase;
                     const uint32_t count = static_cast<uint32_t>(commands.range / sizeof(VkDrawIndexedIndirectCommand));
@@ -291,7 +292,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
     else
     {
         const auto resolve_pass = graph.add_checked_command_pass("visibility material resolve",
-            [&](VkCommandBuffer command, std::string& reason)
+            [&](VkCommandBuffer command, xr_string& reason)
             {
                 const VkDescriptorImageInfo id_texture{ targets.id_sampler, graph.image_view(ids), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
                 for (uint32_t batch = 0; batch < batches.size(); ++batch)
@@ -328,7 +329,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
 
 bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_t batch, RasterPhase phase, const Geometry& geometry,
     const VkDescriptorBufferInfo& draw_commands, VkBufferView draw_mask, const BindlessTextureTable& materials, visibility::SoftwareRasterParameters parameters,
-    VkImageView ids, VkImageView depth, std::string& error) const
+    VkImageView ids, VkImageView depth, xr_string& error) const
 {
     const auto capacity = std::min<VkDeviceSize>({ draw_commands.range / sizeof(VkDrawIndexedIndirectCommand),
         geometry.entries.range / sizeof(visibility::DrawEntry), visibility::EntryCountLimit });
@@ -368,7 +369,7 @@ bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_
 
 bool VisibilityPasses::resolve(VkCommandBuffer command, uint32_t slot, uint32_t batch, const Geometry& geometry, const VkDescriptorImageInfo& ids,
     const BindlessTextureTable& materials, VkImageView base_color, VkImageView normals, VkImageView surface, VkExtent2D extent,
-    visibility::MaterialResolveParameters parameters, std::string& error) const
+    visibility::MaterialResolveParameters parameters, xr_string& error) const
 {
     if (!extent.width || !extent.height)
     {

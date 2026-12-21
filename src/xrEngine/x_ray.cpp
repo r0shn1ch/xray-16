@@ -951,7 +951,7 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         m_renderer_smoke_state = state;
         if (m_renderer_vulkan_smoke)
         {
-            std::string reason;
+            xr_string reason;
             if (commandLine && strstr(commandLine, "-vk_validation"))
                 SDL_setenv("XRAY_VK_VALIDATION", "1", 1);
             state->vulkan_probe = true;

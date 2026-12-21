@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/ParticleVisual.h"
 #include "src/Layers/xrRenderVK/LevelPassGraph.h"
 #include "src/Layers/xrRenderVK/GpuParticleTranslate.h"
@@ -96,7 +97,7 @@ int main()
     assert(particle_uses_screen_program("effects\\screen_add", "S_SET   "));
     assert(!particle_uses_screen_program("particles\\add", "PARTICLE"));
     RenderPassGraph graph;
-    std::string error;
+    xr_string error;
     RenderPassSelection xadd{ RenderConsumer::Particle, SurfaceMode::Transparent };
     xadd.blend_mode = 2;
     xadd.particle_screen_set = particle_uses_screen_program("particles\\xadd", "S_SET   ");
@@ -141,7 +142,7 @@ int main()
         }
         GpuParticleCommands command_queue(2);
         GpuParticleCommands::Batch batch;
-        std::string queue_error;
+        xr_string queue_error;
         assert(command_queue.begin_generation(1, queue_error));
         xray::render::fg::GpuPapiCommand queued{};
         assert(command_queue.enqueue(1, queued, queue_error));
@@ -235,7 +236,7 @@ int main()
             actions[1].type == PAPI::PAMoveID);
         GpuParticlePrograms programs;
         uint32_t program_id = UINT32_MAX;
-        std::string program_error;
+        xr_string program_error;
         assert(programs.intern(translated_def, program_id, program_error) && program_id == 0 && programs.dirty());
         programs.mark_uploaded();
         assert(programs.intern(translated_def, program_id, program_error) && program_id == 0 && !programs.dirty());

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/BufferUpload.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/FrameBufferPool.h"
 #include "xrCommon/xr_vector.h"
 
@@ -213,7 +214,7 @@ int main()
     const unsigned char source[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
     xr_vector<PendingBufferUpload> pending;
     BufferResource result;
-    std::string error;
+    xr_string error;
 
     assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, result, pending, error));
     assert(error.empty() && result.handle() == latest_destination && result.size() == sizeof(source));
@@ -265,7 +266,7 @@ int main()
     wait_result = VK_ERROR_DEVICE_LOST;
     BufferResource failed_wait_result;
     assert(!upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, failed_wait_result, pending, error));
-    assert(!failed_wait_result.handle() && pending.size() == MaxPendingBufferUploads && error.find("fence wait failed") != std::string::npos);
+    assert(!failed_wait_result.handle() && pending.size() == MaxPendingBufferUploads && error.find("fence wait failed") != xr_string::npos);
     wait_result = VK_SUCCESS;
     fence_status = VK_SUCCESS;
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));

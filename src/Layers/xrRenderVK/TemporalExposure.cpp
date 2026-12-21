@@ -1,4 +1,5 @@
 #include "TemporalExposure.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
 #include "TemporalExposureShaders.h"
@@ -35,7 +36,7 @@ constexpr uint32_t HistogramTileExtent = 16;
 } // namespace
 
 bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, const xr_vector<VkImageView>& scene_views,
-    const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, std::string& error, FrameImagePool* image_pool,
+    const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, xr_string& error, FrameImagePool* image_pool,
     FrameImageSharing sharing)
 {
     destroy();
@@ -282,7 +283,7 @@ bool TemporalExposure::record(const FrameRecordingContext& frame)
     return true;
 }
 
-bool TemporalExposure::record_callback(const FrameRecordingContext& frame, void* user, std::string& error)
+bool TemporalExposure::record_callback(const FrameRecordingContext& frame, void* user, xr_string& error)
 {
     if (!user || !static_cast<TemporalExposure*>(user)->record(frame))
     {

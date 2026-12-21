@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 #include "VulkanKernelQueue.h"
 
@@ -253,10 +253,10 @@ int run_test(int argc, char** argv)
     xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : -1;
-    const bool fallback = argc > 2 && std::string(argv[2]) == "fallback";
-    const bool deform_velocity = argc > 2 && std::string(argv[2]) == "deform";
-    const bool wind_velocity = argc > 2 && std::string(argv[2]) == "wind";
-    const std::string mode = argc > 2 ? argv[2] : "";
+    const bool fallback = argc > 2 && xr_string(argv[2]) == "fallback";
+    const bool deform_velocity = argc > 2 && xr_string(argv[2]) == "deform";
+    const bool wind_velocity = argc > 2 && xr_string(argv[2]) == "wind";
+    const xr_string mode = argc > 2 ? argv[2] : "";
     const bool particle_velocity = mode == "particle_offset" || mode == "particle_new";
     const bool detail_velocity = mode.find("detail") == 0;
     const bool detail_transparent = mode.find("detail_transparent") == 0;
@@ -278,16 +278,16 @@ int run_test(int argc, char** argv)
                                                                                                   { .5f, 0.f, .5f, 0.f },
                                                                                                   .25f
     };
-    const bool offset_velocity = argc > 2 && std::string(argv[2]) == "offset";
+    const bool offset_velocity = argc > 2 && xr_string(argv[2]) == "offset";
     const bool cutout_velocity = argc > 2 &&
-        (std::string(argv[2]) == "cutout" || std::string(argv[2]) == "cutout_solid" || mode == "detail_cutout" || mode == "detail_cutout_solid" || detail_transparent);
+        (xr_string(argv[2]) == "cutout" || xr_string(argv[2]) == "cutout_solid" || mode == "detail_cutout" || mode == "detail_cutout_solid" || detail_transparent);
     const bool indirect_velocity = mode == "indirect" || mode == "detail_indirect";
-    const bool skinned_cutout = argc > 2 && std::string(argv[2]) == "skinned_cutout";
-    const bool solid_cutout = argc > 2 && (std::string(argv[2]) == "cutout_solid" || skinned_cutout || mode == "detail_cutout_solid" || detail_transparent);
-    const bool blended_skinning = argc > 2 && std::string(argv[2]) == "skinned_blend";
-    const bool skinned_velocity = argc > 2 && (std::string(argv[2]) == "skinned" || blended_skinning || skinned_cutout);
+    const bool skinned_cutout = argc > 2 && xr_string(argv[2]) == "skinned_cutout";
+    const bool solid_cutout = argc > 2 && (xr_string(argv[2]) == "cutout_solid" || skinned_cutout || mode == "detail_cutout_solid" || detail_transparent);
+    const bool blended_skinning = argc > 2 && xr_string(argv[2]) == "skinned_blend";
+    const bool skinned_velocity = argc > 2 && (xr_string(argv[2]) == "skinned" || blended_skinning || skinned_cutout);
     const bool object_velocity = argc > 2 &&
-        (std::string(argv[2]) == "object" ||
+        (xr_string(argv[2]) == "object" ||
             deform_velocity ||
             wind_velocity ||
             offset_velocity ||
@@ -296,7 +296,7 @@ int run_test(int argc, char** argv)
             skinned_velocity ||
             detail_velocity ||
             particle_velocity);
-    const bool prefer_reprojected_depth = argc > 2 && (std::string(argv[2]) == "reprojected" || object_velocity);
+    const bool prefer_reprojected_depth = argc > 2 && (xr_string(argv[2]) == "reprojected" || object_velocity);
     const bool rgba = fallback || prefer_reprojected_depth;
     uint32_t family = UINT32_MAX;
     VkQueueFlags selected_family_flags{};
@@ -412,10 +412,10 @@ int run_test(int argc, char** argv)
                 static_cast<nvrhi::vulkan::IDevice*>(dispatch.compute_device)))
         throw std::runtime_error("motion image pool initialization failed");
     MotionVectors motion;
-    std::string error;
+    xr_string error;
     if (!motion.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, { 2, 2 }, { vk.depth_view }, { vk.depth }, vk.memory, dispatch, VK_NULL_HANDLE,
             !fallback, error, &image_pool, prefer_reprojected_depth))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     auto* original_texture = image_pool.nvrhi_texture(motion.image(0));
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (kernelQueue.enabled)
@@ -455,10 +455,10 @@ int run_test(int argc, char** argv)
             VkImage image{};
             const auto used = image_pool.usage().frame;
             fail_next_bind = true;
-            if (image_pool.acquire(info, image, error) || image || fail_next_bind || image_pool.usage().frame != used || error.find("bind memory") == std::string::npos)
+            if (image_pool.acquire(info, image, error) || image || fail_next_bind || image_pool.usage().frame != used || error.find("bind memory") == xr_string::npos)
                 throw std::runtime_error("failed frame texture binding leaked a pool entry");
             if (!image_pool.acquire(info, image, error))
-                throw std::runtime_error(error);
+                throw std::runtime_error(error.c_str());
             const auto* created = verify(image, info.usage);
             if (count > 1)
                 sharing.queue_families[0] = 1;
@@ -607,7 +607,7 @@ int run_test(int argc, char** argv)
             !object_pass.initialize(vk.device, vkGetDeviceProcAddr, { 2, 2 }, VK_FORMAT_D32_SFLOAT, { motion.view(0) }, { vk.depth_view }, VK_NULL_HANDLE,
                 error, vk.cutout_layout, vk.pose_layout, enabled_features.multiDrawIndirect ? physical_properties.limits.maxDrawIndirectCount : 1u, nullptr,
                 false, dispatch.compute_device ? rhi_commands::makeDeferredPipelines(*dispatch.compute_device) : nullptr, physical_properties.vendorID))
-            throw std::runtime_error("object velocity initialization failed: " + error);
+            throw std::runtime_error(("object velocity initialization failed: " + error).c_str());
         std::array<LevelVertex, 6> triangle{};
         const uint32_t base = offset_velocity ? 3 : 0;
         triangle[base].position[0] = -1.f;
@@ -750,9 +750,9 @@ int run_test(int argc, char** argv)
         frame.command_buffer = vk.command;
         frame.command_queue_flags = selected_family_flags;
         frame.graphics_queue_flags = selected_family_flags;
-        std::string record_error;
+        xr_string record_error;
         if (!motion.record(frame, &record_error))
-            throw std::runtime_error("motion record failed: " + record_error);
+            throw std::runtime_error(("motion record failed: " + record_error).c_str());
         if (object_velocity && iteration == 1)
         {
             image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -928,7 +928,7 @@ int run_test(int argc, char** argv)
         FsrMaskPass mask;
         if (!mask.initialize(vk.device, vkGetDeviceProcAddr, { 2, 2 }, image_pool, {}, VK_FORMAT_D32_SFLOAT, { vk.depth_view }, vk.cutout_layout, {}, error, {},
                 {}, {}, pipelines))
-            throw std::runtime_error(error);
+            throw std::runtime_error(error.c_str());
         std::array<ParticleSpriteVertex, 6> sprites{};
         for (size_t i = 0; i < sprites.size(); ++i)
         {
@@ -952,7 +952,7 @@ int run_test(int argc, char** argv)
             {
                 if (!mask.initialize(vk.device, vkGetDeviceProcAddr, { 2, 2 }, image_pool, {}, VK_FORMAT_D32_SFLOAT, { vk.depth_view }, vk.cutout_layout, {},
                         error, {}, {}, vk.surface_layout, pipelines))
-                    throw std::runtime_error(error);
+                    throw std::runtime_error(error.c_str());
                 std::array<LevelVertex, 3> surface{};
                 for (size_t i = 0; i < surface.size(); ++i)
                     std::copy_n(sprites[i].position, 3, surface[i].position);
@@ -1064,7 +1064,7 @@ int run_test(int argc, char** argv)
             !fallback, error, &image_pool, prefer_reprojected_depth) ||
         motion.image(0) != reused_image ||
         image_pool.nvrhi_texture(motion.image(0)) != original_texture)
-        throw std::runtime_error("motion image was not reused after GPU-idle rebuild: " + error);
+        throw std::runtime_error(("motion image was not reused after GPU-idle rebuild: " + error).c_str());
     motion.destroy();
     image_pool.reset();
     if (indirect_velocity)

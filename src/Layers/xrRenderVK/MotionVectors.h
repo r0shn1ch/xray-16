@@ -4,7 +4,7 @@
 #include "FrameKernel.h"
 #include "xrCommon/xr_vector.h"
 #include <array>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -29,7 +29,7 @@ public:
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth_views,
         const xr_vector<VkImage>& depth_images, const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache,
-        bool storage_extended_formats, std::string& error, FrameImagePool* image_pool = nullptr, bool prefer_reprojected_depth = false,
+        bool storage_extended_formats, xr_string& error, FrameImagePool* image_pool = nullptr, bool prefer_reprojected_depth = false,
         const FrameImageSharing* sharing = nullptr);
     void set_view(const float* view_projection, const float* inverse_view_projection);
     void commit_view();
@@ -50,8 +50,8 @@ public:
         return previous_vp_.data();
     }
 
-    bool record(const FrameRecordingContext& frame, std::string* error = nullptr) const;
-    bool prepare_unused_image(const FrameRecordingContext& frame, std::string& error) const;
+    bool record(const FrameRecordingContext& frame, xr_string* error = nullptr) const;
+    bool prepare_unused_image(const FrameRecordingContext& frame, xr_string& error) const;
     VkImage image(uint32_t index) const;
     VkImageView view(uint32_t index) const;
 
@@ -80,7 +80,7 @@ private:
         VkImageView view{};
     };
 
-    bool create_target(Target& target, std::string& error);
+    bool create_target(Target& target, xr_string& error);
     VkDevice device_{};
     VkExtent2D extent_{};
     VkFormat format_{ VK_FORMAT_UNDEFINED };

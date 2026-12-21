@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Include/xrRender/UIRender.h"
+#include "xrCommon/xr_string.h"
 #include "BufferResource.h"
 #include "ScenePass.h"
 #include "xrCommon/xr_vector.h"
@@ -31,7 +32,7 @@ public:
         UiDescriptorLeases leases = {});
     void setup_states();
     void reset_frame();
-    bool record(const FrameRecordingContext& frame, std::string& error, bool distortion = false, VkDescriptorSet scene = VK_NULL_HANDLE,
+    bool record(const FrameRecordingContext& frame, xr_string& error, bool distortion = false, VkDescriptorSet scene = VK_NULL_HANDLE,
         VkDescriptorSet world_depth = VK_NULL_HANDLE, bool world_only = false);
 
     void set_distortion(bool enabled)
@@ -94,7 +95,7 @@ private:
         u64 revision{};
     };
 
-    bool ensure(BufferResource& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, std::string& error);
+    bool ensure(BufferResource& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, xr_string& error);
     void add_line(u32 a, u32 b);
     void add_triangle(u32 a, u32 b, u32 c);
 

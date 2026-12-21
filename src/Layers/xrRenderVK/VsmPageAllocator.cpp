@@ -1,4 +1,5 @@
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_string.h"
 #include "VsmPageAllocator.h"
 #include "CommandBarriers.h"
 #include "VsmAllocateShaders.h"
@@ -14,7 +15,7 @@ constexpr uint32_t allocation_phases = 4;
 }
 
 bool VsmPageAllocator::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkDeviceSize max_storage_range, VkPipelineCache cache,
-    std::string& error, nvrhi::IDevice* rhi)
+    xr_string& error, nvrhi::IDevice* rhi)
 {
     destroy();
     if (!device || !get || frame_slots > UINT32_MAX / allocation_phases)
@@ -38,7 +39,7 @@ bool VsmPageAllocator::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
 }
 
 bool VsmPageAllocator::record(VkCommandBuffer command, uint32_t frame_slot, uint32_t axis, uint32_t levels, uint32_t physical_pages,
-    const BufferResource& needed, const BufferResource& table, const BufferResource& pages, const BufferResource& counters, std::string& error) const
+    const BufferResource& needed, const BufferResource& table, const BufferResource& pages, const BufferResource& counters, xr_string& error) const
 {
     if (!axis || axis > 65535u || !levels || levels > 65535u)
     {

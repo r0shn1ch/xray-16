@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BufferResource.h"
+#include "xrCommon/xr_string.h"
 #include "FrameContext.h"
 #include "VulkanGameLightingMath.h"
 #include "LightingLimits.h"
@@ -77,9 +78,9 @@ public:
     }
 
     bool initialize(VkDevice device, VkFormat format, uint32_t image_count, const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch,
-        const BufferResourceDispatch& buffers, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler, std::string& error,
+        const BufferResourceDispatch& buffers, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler, xr_string& error,
         VkDeviceSize uniform_alignment = 256, FrameImagePool* image_pool = nullptr);
-    bool reserve_lights(uint32_t image, size_t count, std::string& error);
+    bool reserve_lights(uint32_t image, size_t count, xr_string& error);
 
     struct TileRequest
     {
@@ -87,7 +88,7 @@ public:
     };
 
     using FaceMasks = std::array<uint32_t, LocalShadowSlots>;
-    bool write_light(uint32_t image, uint32_t index, const LocalLightUniform& value, const FaceMasks& dynamic_faces, std::string& error);
+    bool write_light(uint32_t image, uint32_t index, const LocalLightUniform& value, const FaceMasks& dynamic_faces, xr_string& error);
     bool light_tiles(const LocalLightUniform& light, int32_t (&tiles)[LocalShadowFaces][4], const FaceMasks& dynamic_faces) const;
 
     const auto& tile_requests() const

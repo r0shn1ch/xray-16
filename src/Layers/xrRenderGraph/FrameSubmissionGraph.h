@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <utility>
 
 namespace xray::render::framegraph
@@ -42,7 +42,7 @@ public:
         return pass;
     }
 
-    bool depends_on(Pass consumer, Pass producer, std::string& error)
+    bool depends_on(Pass consumer, Pass producer, xr_string& error)
     {
         if (!valid(consumer) || !valid(producer) || consumer == producer)
         {
@@ -71,7 +71,7 @@ public:
         return true;
     }
 
-    bool depends_on_submission(Pass consumer, Queue source_queue, uint64_t submission, std::string& error)
+    bool depends_on_submission(Pass consumer, Queue source_queue, uint64_t submission, xr_string& error)
     {
         if (!valid(consumer))
         {
@@ -101,7 +101,7 @@ public:
     // Redirects a wait on an external producer through an in-graph handoff
     // submission. This prevents a binary producer semaphore from being waited
     // by both the release and consumer submissions.
-    bool remove_dependency_on_submission(Pass consumer, Queue source_queue, uint64_t submission, std::string& error)
+    bool remove_dependency_on_submission(Pass consumer, Queue source_queue, uint64_t submission, xr_string& error)
     {
         if (!valid(consumer) || !submission)
         {
@@ -141,7 +141,7 @@ public:
     }
 
     // Returns a stable topological order without submitting any command lists.
-    bool execution_order(xr_vector<Pass>& order, std::string& error) const
+    bool execution_order(xr_vector<Pass>& order, xr_string& error) const
     {
         xr_vector<xr_vector<Pass>> outgoing(passes_.size());
         xr_vector<uint32_t> indegree(passes_.size());
@@ -186,7 +186,7 @@ public:
         return true;
     }
 
-    bool prepare(Pass consumer, const QueueWait& queue_wait, std::string& error)
+    bool prepare(Pass consumer, const QueueWait& queue_wait, xr_string& error)
     {
         if (!valid(consumer))
         {
@@ -251,7 +251,7 @@ public:
         return true;
     }
 
-    bool submit(Pass pass, const Execute& execute, const QueueWait& queue_wait, std::string& error)
+    bool submit(Pass pass, const Execute& execute, const QueueWait& queue_wait, xr_string& error)
     {
         if (!valid(pass) || !execute)
         {
@@ -338,7 +338,7 @@ private:
 
     struct PassInfo
     {
-        std::string name;
+        xr_string name;
         Queue queue = Queue::Graphics;
         QueueFamily queue_family = InvalidQueueFamily;
         xr_vector<Dependency> dependencies;

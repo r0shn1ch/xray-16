@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VisibilityPasses.h"
+#include "xrCommon/xr_string.h"
 #include "HudDrawList.h"
 #include "TransparentDrawOrder.h"
 #include "xrCommon/xr_vector.h"
@@ -72,7 +73,7 @@ struct VsmPageJob;
 class VulkanGameDevice
 {
 public:
-    bool initialize(SDL_Window* window, VkExtent2D extent, std::string& error);
+    bool initialize(SDL_Window* window, VkExtent2D extent, xr_string& error);
 
     WaterWaves& waves()
     {
@@ -101,9 +102,9 @@ public:
         light_snapshots_ = lights;
     }
 
-    VkDescriptorSet glow_texture(const std::string& name);
+    VkDescriptorSet glow_texture(const xr_string& name);
     void release_level_glows();
-    VkImageView light_projection(const std::string& name);
+    VkImageView light_projection(const xr_string& name);
     void queue_rain(VulkanRainRender& rain);
 
     void set_fog_volumes(xr_vector<FogVolume> volumes)
@@ -121,15 +122,15 @@ public:
     }
 
     bool take_screenshot(xr_vector<uint8_t>& pixels, VkExtent2D& extent, VkFormat& format);
-    void set_postprocess(const PostProcessConstants& params, std::string first, std::string second);
+    void set_postprocess(const PostProcessConstants& params, xr_string first, xr_string second);
     void detach_color_maps_for_asset_reload();
-    bool refresh_color_maps_after_asset_reload(std::string& error);
-    bool render(const GpuLevel& level, const float (&mvp)[16], const DeferredLight& light, FrameStatus& status, std::string& error, bool render_world = true,
+    bool refresh_color_maps_after_asset_reload(xr_string& error);
+    bool render(const GpuLevel& level, const float (&mvp)[16], const DeferredLight& light, FrameStatus& status, xr_string& error, bool render_world = true,
         bool clear_target = false, const DeferredEnvironment* environment = nullptr);
-    bool recreate_swapchain(VkExtent2D extent, std::string& error, bool recreate_surface = false);
-    bool prepare_for_reset(std::string& error);
+    bool recreate_swapchain(VkExtent2D extent, xr_string& error, bool recreate_surface = false);
+    bool prepare_for_reset(xr_string& error);
     void set_level_visibility(const VisibilityPasses* passes, const BindlessTextureTable* materials);
-    bool reload_game_shaders(std::string& error);
+    bool reload_game_shaders(xr_string& error);
     bool wait_idle();
 
     GpuParticleEmitters* gpu_particle_emitters() const
@@ -155,16 +156,16 @@ public:
         gpu_particle_catalog_ = std::move(catalog);
     }
 
-    bool prepare_ray_frames(std::string& error);
-    bool prepare_vsm_frames(std::string& error);
+    bool prepare_ray_frames(xr_string& error);
+    bool prepare_vsm_frames(xr_string& error);
 
-    bool enable_level_detail_interaction(GpuLevel& level, std::string& error)
+    bool enable_level_detail_interaction(GpuLevel& level, xr_string& error)
     {
         return level.enable_detail_interaction(window_.physical().handle, window_.device_proc(), window_.physical().properties.limits, frame_dispatch_, error);
     }
 
     void release_vsm_frames();
-    bool prepare_indirect_frames(RaySurfacePass& surfaces, BindlessTextureTable& alpha_textures, std::string& error);
+    bool prepare_indirect_frames(RaySurfacePass& surfaces, BindlessTextureTable& alpha_textures, xr_string& error);
     void release_indirect_frames();
     void release_ray_frames();
 
@@ -180,7 +181,7 @@ public:
     }
 
     using ModelRayPreparer = std::function<bool(GpuModel&, IKinematics*, const ModelRayKey&, VkCommandBuffer, const VkTransformMatrixKHR&, RayGeometryBatch&,
-        xr_vector<TextureMatrixSet>&, bool&, std::string&)>;
+        xr_vector<TextureMatrixSet>&, bool&, xr_string&)>;
 
     void set_model_ray_preparer(ModelRayPreparer prepare)
     {
@@ -280,8 +281,8 @@ public:
         return shader_resources_;
     }
 
-    bool request_shader_pair(const std::string& svs, const std::string& sps, SurfaceMode mode, bool hud, bool skinned, std::string& error,
-        const xr_vector<std::string>& defines = {}, uint64_t* variant_hash = nullptr, const VkSpecializationInfo* vertex_specialization = nullptr,
+    bool request_shader_pair(const xr_string& svs, const xr_string& sps, SurfaceMode mode, bool hud, bool skinned, xr_string& error,
+        const xr_vector<xr_string>& defines = {}, uint64_t* variant_hash = nullptr, const VkSpecializationInfo* vertex_specialization = nullptr,
         const VkSpecializationInfo* hull_specialization = nullptr, const VkSpecializationInfo* domain_specialization = nullptr,
         const VkSpecializationInfo* geometry_specialization = nullptr, const VkSpecializationInfo* pixel_specialization = nullptr)
     {
@@ -325,22 +326,22 @@ public:
 private:
     void release_screen_ray_frames();
     void render_lights(const float (&mvp)[16], bool render_world, const DeferredLight& light, const SunShadowUniform& sun_uniform);
-    static bool validate_frame_recording(void* user, std::string& error);
+    static bool validate_frame_recording(void* user, xr_string& error);
     static bool has_shadow_models(const float (&vp)[16], VkRect2D rect, VkExtent2D size, void* user);
     void prepare_shadow_caster_bounds();
     void prepare_hud_shadow_projection();
-    bool initialize_hud_shadow(std::string& error);
+    bool initialize_hud_shadow(xr_string& error);
     static void record_hud_depth(const FrameRecordingContext& frame, void* user);
     SunShadowTargets hud_depth_;
     bool hud_depth_ready_{};
     static void record_ui(const FrameRecordingContext& frame, void* user);
-    static bool capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void* user, std::string& error);
+    static bool capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void* user, xr_string& error);
     static void record_ui_distortion(const FrameRecordingContext& frame, void* user);
-    bool create_ui_scene_sets(std::string& error);
+    bool create_ui_scene_sets(xr_string& error);
     void release_ui_scene_sets();
     static void record_hud(const FrameRecordingContext& frame, void* user);
     static void record_shadow_models(const FrameRecordingContext& frame, const float (&vp)[16], const SunShadowReceivers* receivers, void* user);
-    static bool record_vsm_shadow_models(const FrameRecordingContext& frame, const float* vp, const VsmPageJob& job, void* user, std::string& error);
+    static bool record_vsm_shadow_models(const FrameRecordingContext& frame, const float* vp, const VsmPageJob& job, void* user, xr_string& error);
     static void record_models(const FrameRecordingContext& frame, void* user);
     static void record_transparent(const FrameRecordingContext& frame, void* user);
     static void record_rain(const FrameRecordingContext& frame, void* user);
@@ -348,20 +349,20 @@ private:
     static void prepare_light_grid(const FrameRecordingContext& frame, void* user);
     static void record_local_lights(const FrameRecordingContext& frame, const LocalShadowTargets::FaceMasks& dynamic_faces, void* user);
     static void record_level_visuals(const FrameRecordingContext& frame, void* user);
-    static bool record_object_velocity(const FrameRecordingContext& frame, void* user, std::string& error);
+    static bool record_object_velocity(const FrameRecordingContext& frame, void* user, xr_string& error);
     static void record_readback(VkCommandBuffer command, VkImage image, VkExtent2D extent, void* user);
     static void record_postprocess(const FrameRecordingContext& frame, void* user);
     static void record_spatial_fxaa(const FrameRecordingContext& frame, void* user);
     static void record_display_grade(const FrameRecordingContext& frame, void* user);
     static void record_display_output(const FrameRecordingContext& frame, void* user);
-    bool create_postprocess(std::string& error);
-    bool refresh_color_maps(std::string& error);
-    bool update_rain_shadow_resolution(std::string& error);
-    bool create_forward_targets(std::string& error);
-    bool create_water_sets(std::string& error);
+    bool create_postprocess(xr_string& error);
+    bool refresh_color_maps(xr_string& error);
+    bool update_rain_shadow_resolution(xr_string& error);
+    bool create_forward_targets(xr_string& error);
+    bool create_water_sets(xr_string& error);
     GBufferMsaaConfig negotiate_requested_msaa();
-    bool initialize_gbuffer_targets(std::string& error, const GBufferMsaaConfig* preselected = nullptr);
-    bool initialize_sun_shadow_targets(std::string& error);
+    bool initialize_gbuffer_targets(xr_string& error, const GBufferMsaaConfig* preselected = nullptr);
+    bool initialize_sun_shadow_targets(xr_string& error);
     void release_forward_targets();
 
     struct LevelDraw
@@ -442,13 +443,13 @@ private:
     bool gpu_collision_uploaded_{};
     void disable_gpu_particles();
     bool gpu_particle_failed_{};
-    static bool record_gpu_particles(const FrameRecordingContext& frame, void* user, std::string& error);
-    static bool record_pre_geometry(const FrameRecordingContext& frame, void* user, std::string& error);
+    static bool record_gpu_particles(const FrameRecordingContext& frame, void* user, xr_string& error);
+    static bool record_pre_geometry(const FrameRecordingContext& frame, void* user, xr_string& error);
     static void gpu_particles_submitted(uint32_t slot, uint32_t image, void* user);
     static VkResult prepare_frame_resources(void* user);
     double upload_wait_ms_{};
     bool sample_upload_wait_{};
-    static bool gpu_particles_completed(uint32_t slot, uint32_t image, void* user, std::string& error);
+    static bool gpu_particles_completed(uint32_t slot, uint32_t image, void* user, xr_string& error);
 #if defined(XR_PLATFORM_ANDROID)
     SDL_Window* scaled_android_window_{};
 #endif
@@ -496,9 +497,9 @@ private:
         double worker_ms{}, record_ms{};
     } vsm_caster_measurements_;
 
-    static bool vsm_frame_completed(uint32_t frame, uint32_t image, void* user, std::string& error);
+    static bool vsm_frame_completed(uint32_t frame, uint32_t image, void* user, xr_string& error);
     static bool record_vsm_requests(const FrameRecordingContext& frame, void* user);
-    static bool record_vsm_dynamic_page(const FrameRecordingContext& frame, const float* vp, const VsmPageJob& job, void* user, std::string& error);
+    static bool record_vsm_dynamic_page(const FrameRecordingContext& frame, const float* vp, const VsmPageJob& job, void* user, xr_string& error);
     IndirectRayFrames indirect_frames_;
     TemporalResolve indirect_temporal_;
     RaySurfacePass* indirect_surfaces_{};
@@ -563,11 +564,11 @@ private:
 
     ResourceRetirement retired_{ FrameContext::FramesInFlight };
     VkImageView forward_projection_view_{};
-    xr_vector<std::string> forward_projection_names_;
+    xr_vector<xr_string> forward_projection_names_;
     xr_unordered_map<VkImageView, uint32_t> forward_projection_layers_;
-    xr_unordered_set<std::string> failed_light_projections_;
-    xr_unordered_map<std::string, VkImageView> light_projections_;
-    xr_vector<std::pair<std::string, VkImageView>> indirect_projections_;
+    xr_unordered_set<xr_string> failed_light_projections_;
+    xr_unordered_map<xr_string, VkImageView> light_projections_;
+    xr_vector<std::pair<xr_string, VkImageView>> indirect_projections_;
     xr_vector<VkImageView> local_projection_views_;
     xr_vector<xr_vector<VkImageView>> local_bound_projections_;
     xr_vector<LocalLightUniform> local_uniforms_;
@@ -595,7 +596,7 @@ private:
     uint32_t level_bindless_page_limit_{};
     uint32_t level_bindless_image_capacity_{}, level_bindless_sampler_capacity_{};
     bool level_bindless_failed_{};
-    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, std::string& error, uint32_t page = 0);
+    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, xr_string& error, uint32_t page = 0);
     void release_level_bindless();
     ForwardLightUniform forward_lighting_{};
     bool local_lights_recorded_{ true };
@@ -605,16 +606,16 @@ private:
     xr_vector<VkDescriptorSet> ui_scene_sets_;
     xr_vector<VkDescriptorSet> ui_depth_sets_;
     GameTextureFactory textures_;
-    xr_unordered_map<std::string, VkDescriptorSet> glow_textures_;
+    xr_unordered_map<xr_string, VkDescriptorSet> glow_textures_;
     VulkanUIRender ui_;
     DeferredFrame frame_;
     static void record_level_visibility(const FrameRecordingContext&, const GpuLevel&, const float (&)[16], void*);
     static void draw_level_visibility(const FrameRecordingContext&, void*);
-    bool initialize_visibility_gbuffer(std::string& error);
+    bool initialize_visibility_gbuffer(xr_string& error);
     void release_visibility_gbuffer();
     void release_visibility_scratch();
     void release_forward_scratch();
-    bool ensure_visibility_targets(uint32_t slot, VkExtent2D extent, std::string& error);
+    bool ensure_visibility_targets(uint32_t slot, VkExtent2D extent, xr_string& error);
     void release_visibility_targets(VisibilityPasses::Targets& targets);
     const VisibilityPasses* visibility_passes_{};
     const BindlessTextureTable* visibility_materials_{};
@@ -643,11 +644,11 @@ private:
     xr_vector<xr_unique_ptr<ScreenCopyPass>> display_grade_passes_;
     xr_vector<xr_unique_ptr<ScreenCopyPass>> display_output_passes_;
     PostProcessConstants postprocess_params_{};
-    std::string color_map_names_[2];
-    std::string active_map_names_[2];
+    xr_string color_map_names_[2];
+    xr_string active_map_names_[2];
     VkImageView color_map_views_[2]{};
     bool ui_recorded_{ true };
-    std::string ui_error_;
+    xr_string ui_error_;
     PipelineCache pipeline_cache_;
     HudDrawList hud_draws_;
     HudShadowHistory hud_history_;
@@ -679,9 +680,9 @@ private:
     bool object_motion_vectors_needed_{};
     bool hiz_dynamic_mask_recorded_{ true };
     bool level_recorded_{ true };
-    std::string level_error_;
+    xr_string level_error_;
     bool models_recorded_{ true };
-    std::string model_error_;
+    xr_string model_error_;
     PFN_vkCreateSampler create_sampler_{};
     PFN_vkDestroySampler destroy_sampler_{};
     bool reset_required_{};

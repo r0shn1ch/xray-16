@@ -6,7 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -50,7 +50,7 @@ struct ScenePipeline
     }
 };
 
-bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, ScenePassDispatch& dispatch, std::string& error);
+bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, ScenePassDispatch& dispatch, xr_string& error);
 
 // A diagnostic forward geometry pass followed by alpha-blended textured UI.
 // The caller supplies SPIR-V modules, vertex/index buffers and optional depth.
@@ -68,17 +68,17 @@ public:
     ScenePass& operator=(const ScenePass&) = delete;
 
     bool initialize(VkDevice device, VkRenderPass render_pass, VkShaderModule scene_vertex, VkShaderModule scene_fragment, VkShaderModule ui_vertex,
-        VkShaderModule ui_fragment, const ScenePassDispatch& dispatch, std::string& error, bool use_depth = false,
+        VkShaderModule ui_fragment, const ScenePassDispatch& dispatch, xr_string& error, bool use_depth = false,
         VkRenderPass presentation_pass = VK_NULL_HANDLE);
     // The caller waits for outstanding draws before replacing the pipelines.
     bool rebuild_scene_pipelines(VkRenderPass render_pass, VkShaderModule scene_vertex, VkShaderModule scene_fragment, VkShaderModule ui_vertex,
-        VkShaderModule ui_fragment, VkSampleCountFlagBits samples, bool use_depth, std::string& error);
+        VkShaderModule ui_fragment, VkSampleCountFlagBits samples, bool use_depth, xr_string& error);
     bool record_geometry(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices, VkIndexType index_type, uint32_t index_count,
         const SceneConstants& constants, VkDeviceSize vertex_offset = 0, VkDeviceSize index_offset = 0) const;
     bool record_ui(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices, VkIndexType index_type, uint32_t index_count,
         VkDescriptorSet texture_set, const VkRect2D* scissor = nullptr, VkDeviceSize vertex_offset = 0, VkDeviceSize index_offset = 0, float alpha_ref = 0.0f,
         VkExtent2D logical_extent = {}, int blend_mode = 1, VkDescriptorSet distortion_scene = VK_NULL_HANDLE, bool world_depth = false) const;
-    bool create_ui_texture_set(VkImageView view, VkSampler sampler, VkDescriptorSet& result, std::string& error,
+    bool create_ui_texture_set(VkImageView view, VkSampler sampler, VkDescriptorSet& result, xr_string& error,
         VkImageLayout image_layout = VK_IMAGE_LAYOUT_GENERAL);
     void update_ui_texture_set(VkDescriptorSet set, VkImageView view, VkSampler sampler);
     void release_ui_texture_set(VkDescriptorSet& set);

@@ -7,7 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -46,12 +46,12 @@ public:
     };
 
     bool initialize(VkDevice device, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferResourceDispatch& dispatch, const Capacity& capacity, std::string& error, FrameBufferPool* pool = nullptr);
+        const BufferResourceDispatch& dispatch, const Capacity& capacity, xr_string& error, FrameBufferPool* pool = nullptr);
     // Requires all GPU uses of the previous collision buffer to be complete.
     bool resize_collision(VkDevice device, VkDeviceSize bytes, VkDeviceSize max_range, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferResourceDispatch& dispatch, std::string& error);
+        const BufferResourceDispatch& dispatch, xr_string& error);
     bool resize_draw_buckets(VkDevice device, uint32_t buckets, VkDeviceSize max_range, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferResourceDispatch& dispatch, std::string& error);
+        const BufferResourceDispatch& dispatch, xr_string& error);
     void destroy();
 
     // Shared by native descriptors and NVRHI binding layouts, in SPIR-V order.
@@ -120,7 +120,7 @@ public:
     // Builds descriptor vectors in the exact order declared by each shader.
     // The caller keeps the supplied uniform buffers alive until completion.
     bool descriptors(GpuParticleCompute::Pass pass, VkDescriptorBufferInfo params, VkDescriptorBufferInfo visibility, xr_vector<VkDescriptorBufferInfo>& output,
-        std::string& error) const;
+        xr_string& error) const;
 
     const BufferResource& get(Resource resource) const
     {
@@ -134,7 +134,7 @@ public:
 
 private:
     bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory, xr_unique_ptr<BufferResource>& owned, BufferResource*& result,
-        std::string& error);
+        xr_string& error);
     void replace_buffer(Resource resource, xr_unique_ptr<BufferResource> owned, BufferResource* buffer);
     VkDevice device_{};
     VkPhysicalDeviceMemoryProperties memory_{};

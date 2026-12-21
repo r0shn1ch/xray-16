@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 #include "VulkanKernelQueue.h"
 
@@ -246,9 +246,9 @@ int run_test(int argc, char** argv)
             { vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements, vkAllocateMemory, vkFreeMemory, vkBindImageMemory }))
         throw std::runtime_error("exposure image pool initialization failed");
     TemporalExposure exposure;
-    std::string error;
+    xr_string error;
     if (!exposure.initialize(vk.physical, vk.device, tracked_proc, { vk.scene_view }, vk.memory, dispatch, VK_NULL_HANDLE, error, &image_pool))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     float expected = 0.f;
     for (uint32_t iteration = 0; iteration < 10; ++iteration)
     {
@@ -333,7 +333,7 @@ int run_test(int argc, char** argv)
         throw std::runtime_error("Unrecorded exposure pass retained valid history");
     if (!exposure.initialize(vk.physical, vk.device, tracked_proc, { vk.scene_view }, vk.memory, dispatch, VK_NULL_HANDLE, error, &image_pool) ||
         exposure.image() != reused_image)
-        throw std::runtime_error("exposure image was not reused after GPU-idle rebuild: " + error);
+        throw std::runtime_error(("exposure image was not reused after GPU-idle rebuild: " + error).c_str());
     if (writes != previous_writes + 1)
         throw std::runtime_error("missing exposure fallback when update templates are unavailable");
     exposure.destroy();

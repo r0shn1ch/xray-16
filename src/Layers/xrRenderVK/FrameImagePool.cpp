@@ -1,4 +1,5 @@
 #include "FrameImagePool.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 #include <cmath>
 
@@ -127,7 +128,7 @@ FrameMemoryUsage FrameImagePool::usage() const
     return usage_;
 }
 
-bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error, ImageOwner owner)
+bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, xr_string& error, ImageOwner owner)
 {
     usage_dirty_ = true;
     image = VK_NULL_HANDLE;

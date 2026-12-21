@@ -2,7 +2,7 @@
 #include "src/Layers/xrRenderVK/EmbeddedShaderFingerprint.h"
 #include "xrCommon/xr_vector.h"
 #include <cassert>
-#include <string>
+#include "xrCommon/xr_string.h"
 using namespace xray::render::vulkan;
 
 namespace
@@ -36,11 +36,11 @@ VKAPI_ATTR VkResult VKAPI_CALL data(VkDevice, VkPipelineCache, size_t* size, voi
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL get(VkDevice, const char* name)
 {
-    if (std::string(name) == "vkCreatePipelineCache")
+    if (xr_string(name) == "vkCreatePipelineCache")
         return reinterpret_cast<PFN_vkVoidFunction>(create);
-    if (std::string(name) == "vkDestroyPipelineCache")
+    if (xr_string(name) == "vkDestroyPipelineCache")
         return reinterpret_cast<PFN_vkVoidFunction>(destroy);
-    if (std::string(name) == "vkGetPipelineCacheData")
+    if (xr_string(name) == "vkGetPipelineCacheData")
         return reinterpret_cast<PFN_vkVoidFunction>(data);
     return nullptr;
 }

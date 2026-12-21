@@ -1,4 +1,5 @@
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleUpload.h"
 #include "FrameImageGraph.h"
 #include "xrCommon/xr_vector.h"
@@ -8,7 +9,7 @@
 namespace xray::render::vulkan
 {
 bool GpuParticleUpload::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkDeviceSize bytes, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch, std::string& error)
+    const BufferResourceDispatch& dispatch, xr_string& error)
 {
     destroy();
     if (!device || !get || !bytes || bytes % 4)
@@ -60,7 +61,7 @@ bool GpuParticleUpload::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     return true;
 }
 
-bool GpuParticleUpload::prepare(const xr_vector<Update>& updates, std::string& error)
+bool GpuParticleUpload::prepare(const xr_vector<Update>& updates, xr_string& error)
 {
     if (!staging_.handle() || !copy_ || !barrier_ || updates.empty())
     {
@@ -106,7 +107,7 @@ bool GpuParticleUpload::prepare(const xr_vector<Update>& updates, std::string& e
     return true;
 }
 
-bool GpuParticleUpload::record_copy(VkCommandBuffer command, const xr_vector<Update>& updates, std::string& error, nvrhi::ICommandList* nvrhi_command) const
+bool GpuParticleUpload::record_copy(VkCommandBuffer command, const xr_vector<Update>& updates, xr_string& error, nvrhi::ICommandList* nvrhi_command) const
 {
     if (!command || !staging_.handle() || !copy_ || updates.empty())
     {
@@ -138,7 +139,7 @@ bool GpuParticleUpload::record_copy(VkCommandBuffer command, const xr_vector<Upd
             }
             catch (const std::exception& exception)
             {
-                error = std::string("NVRHI particle upload failed: ") + exception.what();
+                error = xr_string("NVRHI particle upload failed: ") + exception.what();
                 return false;
             }
         }
@@ -152,7 +153,7 @@ bool GpuParticleUpload::record_copy(VkCommandBuffer command, const xr_vector<Upd
     return true;
 }
 
-bool GpuParticleUpload::record(VkCommandBuffer command, const xr_vector<Update>& updates, VkQueueFlags queue_flags, std::string& error,
+bool GpuParticleUpload::record(VkCommandBuffer command, const xr_vector<Update>& updates, VkQueueFlags queue_flags, xr_string& error,
     FrameSubmissionGraph::Queue recording_queue)
 {
     if (!command || !barrier_ || !prepare(updates, error))
@@ -173,7 +174,7 @@ bool GpuParticleUpload::record(VkCommandBuffer command, const xr_vector<Update>&
             return false;
     }
     const auto upload = graph.add_checked_command_pass("upload GPU particle inputs", recording_queue,
-        [this, &updates](VkCommandBuffer recording_command, std::string& pass_error)
+        [this, &updates](VkCommandBuffer recording_command, xr_string& pass_error)
         {
             return record_copy(recording_command, updates, pass_error);
         });

@@ -7,7 +7,7 @@
 #include "src/Layers/xrRenderVK/HudDrawList.h"
 #include "src/Layers/xrRenderVK/HudShadowProjection.h"
 #include <cassert>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 using namespace xray::render::vulkan;
 
@@ -139,7 +139,7 @@ int main()
         assert(!projection.fit(light, { 1, 0, 2 }, 1.f));
     }
     LevelPassGraph graph;
-    std::string error;
+    xr_string error;
     LevelPassSelection base;
     base.mode = SurfaceMode::Opaque;
     base.lightmapped = true;
@@ -154,7 +154,7 @@ int main()
     assert(graph.passes[0].depth_test && graph.passes[0].depth_write);
     base.surface_roles = BumpAuxRole;
     assert(!build_level_pass_graph(base, graph, error));
-    assert(error.find("BumpAux texture without Bump") != std::string::npos);
+    assert(error.find("BumpAux texture without Bump") != xr_string::npos);
     base.surface_roles = 0;
 
     // World S_SET uses its own depth-tested forward shaders and blend factors.
@@ -186,7 +186,7 @@ int main()
     }
     base.fog = true;
     assert(!build_level_pass_graph(base, graph, error));
-    assert(error.find("S_SET blending") != std::string::npos);
+    assert(error.find("S_SET blending") != xr_string::npos);
     base.fog = false;
     for (int blend = 7; blend <= 9; ++blend)
     {
@@ -250,20 +250,20 @@ int main()
     assert(supports_shared_geometry_passes(single_pass));
     LevelPassGraph invalid = graph;
     invalid.passes[1].previous_color_pass = -1;
-    assert(!validate_level_pass_graph(invalid, error) && error.find("pass 1 missing ordered previous-color") != std::string::npos);
+    assert(!validate_level_pass_graph(invalid, error) && error.find("pass 1 missing ordered previous-color") != xr_string::npos);
     assert(!supports_shared_geometry_passes(invalid));
     invalid = graph;
     invalid.passes[1].target = LevelPassTarget::Forward;
-    assert(!validate_level_pass_graph(invalid, error) && error.find("pass 1 previous-color blend") != std::string::npos);
+    assert(!validate_level_pass_graph(invalid, error) && error.find("pass 1 previous-color blend") != xr_string::npos);
     invalid = graph;
     invalid.passes[1].depth_write = true;
-    assert(!validate_level_pass_graph(invalid, error) && error.find("pass 1 previous-color blend") != std::string::npos);
+    assert(!validate_level_pass_graph(invalid, error) && error.find("pass 1 previous-color blend") != xr_string::npos);
     invalid = graph;
     invalid.passes[1].textures = 0;
-    assert(!validate_level_pass_graph(invalid, error) && error.find("pass 1 missing shader or base") != std::string::npos);
+    assert(!validate_level_pass_graph(invalid, error) && error.find("pass 1 missing shader or base") != xr_string::npos);
     base.mode = SurfaceMode::Transparent;
     assert(!build_level_pass_graph(base, graph, error));
-    assert(graph.count == 0 && error.find("incompatible") != std::string::npos);
+    assert(graph.count == 0 && error.find("incompatible") != xr_string::npos);
 
     base = {};
     base.mode = SurfaceMode::Opaque;
@@ -302,7 +302,7 @@ int main()
         assert(!visibility_cluster_range(0, 0, 387, 400));
         assert(!visibility_cluster_range(0, 0, 4, 400));
         auto terrain = graph;
-        std::array<std::string, T::Slots> names{};
+        std::array<xr_string, T::Slots> names{};
         for (unsigned i = 0; i < 7; ++i)
             names[i] = "texture";
         const auto full = visibility_terrain(terrain, 0xffffffu, true, true, 4.f);
@@ -348,15 +348,15 @@ int main()
     base = {};
     base.mode = SurfaceMode::Opaque;
     assert(build_level_pass_graph(base, graph, error));
-    assert(std::string(graph.passes[0].vertex_for_visual(false, 7)) == "vk\\tree_opaque.vs");
-    assert(std::string(graph.passes[0].vertex_for_visual(true, 7)) == "vk\\progressive_opaque.vs");
+    assert(xr_string(graph.passes[0].vertex_for_visual(false, 7)) == "vk\\tree_opaque.vs");
+    assert(xr_string(graph.passes[0].vertex_for_visual(true, 7)) == "vk\\progressive_opaque.vs");
     base.object_lod = true;
     base.mode = SurfaceMode::AlphaTest;
     assert(build_level_pass_graph(base, graph, error));
     assert(graph.passes[0].vertex == "vk\\level_tree_s.vs" &&
         graph.passes[0].fragment == "vk\\level_cutout.ps" &&
-        std::string(graph.passes[0].vertex_for_visual(false, 7)) == "vk\\level_tree_s.vs" &&
-        std::string(graph.passes[0].vertex_for_visual(true, 7)) == "vk\\level_tree_s.vs");
+        xr_string(graph.passes[0].vertex_for_visual(false, 7)) == "vk\\level_tree_s.vs" &&
+        xr_string(graph.passes[0].vertex_for_visual(true, 7)) == "vk\\level_tree_s.vs");
 
     RenderPassGraph common;
     RenderPassSelection object_lod{ RenderConsumer::Model, SurfaceMode::AlphaTest };
@@ -365,14 +365,14 @@ int main()
     assert(common.passes[0].vertex == "vk\\object_tree_s.vs" && common.passes[0].fragment == "vk\\object_cutout.ps");
     object_lod.animated = true;
     object_lod.skin_weights = 2;
-    assert(!build_render_pass_graph(object_lod, common, error) && error.find("static two-sided") != std::string::npos);
+    assert(!build_render_pass_graph(object_lod, common, error) && error.find("static two-sided") != xr_string::npos);
     assert(build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::Opaque }, common, error));
     assert(common.passes[0].target == LevelPassTarget::GBuffer);
     assert(common.passes[0].fragment == "vk\\object_opaque.ps");
     assert(!build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::Opaque, false, false, true }, common, error));
-    assert(error.find("does not sample environment") != std::string::npos);
+    assert(error.find("does not sample environment") != xr_string::npos);
     assert(!build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::Opaque, false, true, true, false, 2 }, common, error));
-    assert(error.find("does not sample environment") != std::string::npos);
+    assert(error.find("does not sample environment") != xr_string::npos);
     assert(build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::Transparent, false, true, true, false, 2 }, common, error));
     assert(common.passes[0].fragment == "vk\\skinned_environment.ps");
     assert(build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::Transparent, true, true, true, false, 2 }, common, error));
@@ -392,7 +392,7 @@ int main()
             common.passes[0].depth_test &&
             common.passes[0].depth_write == (blend == 0) &&
             common.passes[0].vertex == "vk\\object_blended.vs" &&
-            common.passes[0].fragment == std::string("vk\\model_set_") + world_model_fragments[blend] + ".ps");
+            common.passes[0].fragment == xr_string("vk\\model_set_") + world_model_fragments[blend] + ".ps");
         model_set.animated = true;
         model_set.skin_weights = 2;
         assert(build_render_pass_graph(model_set, common, error));
@@ -403,7 +403,7 @@ int main()
             common.passes[0].depth_test &&
             common.passes[0].depth_write == (blend == 0) &&
             common.passes[0].vertex == "vk\\hud_skinned_2.vs" &&
-            common.passes[0].fragment == std::string("vk\\hud_model_set_") + world_model_fragments[blend] + ".ps");
+            common.passes[0].fragment == xr_string("vk\\hud_model_set_") + world_model_fragments[blend] + ".ps");
         model_set.animated = false;
         assert(build_render_pass_graph(model_set, common, error));
         assert(common.passes[0].vertex == "vk\\object_blended.vs");
@@ -416,7 +416,7 @@ int main()
     assert(build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::Transparent, false, false, false, true, 0, 1, 0, true }, common, error));
     assert(common.passes[0].fragment == "vk\\object_detail_double_sided_blended.ps");
     assert(!build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::Transparent, false, false, true, false, 0, 1, 0, true }, common, error));
-    assert(error.find("diffuse detail with environment") != std::string::npos);
+    assert(error.find("diffuse detail with environment") != xr_string::npos);
     assert(build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::AlphaTest, false, true, false, false, 2 }, common, error));
     assert(common.passes[0].vertex == "vk\\skinned_2.vs");
     assert(common.passes[0].fragment == "vk\\skinned_cutout.ps");
@@ -445,7 +445,7 @@ int main()
         for (bool hud : { false, true })
         {
             assert(build_render_pass_graph({ RenderConsumer::Particle, SurfaceMode::Transparent, hud, false, false, false, 0, blend }, common, error));
-            assert(common.passes[0].fragment.find(hud ? "particle_hud_" : "particle_world_") != std::string::npos);
+            assert(common.passes[0].fragment.find(hud ? "particle_hud_" : "particle_world_") != xr_string::npos);
             assert(common.passes[0].target == (!hud && blend == 0 ? LevelPassTarget::GBuffer : hud ? LevelPassTarget::Hud : LevelPassTarget::Forward));
             if (!hud && blend == 0)
                 assert(common.passes[0].fragment == "vk\\particle_world_deferred.ps");
@@ -461,7 +461,7 @@ int main()
                 common, error));
             assert(common.passes[0].depth_test && common.passes[0].depth_write == (blend == 0));
             assert(common.passes[0].fragment ==
-                (hud ? std::string("vk\\hud_particle_screen_") +
+                (hud ? xr_string("vk\\hud_particle_screen_") +
                             (blend == 0        ? "set" :
                                     blend == 1 ? "blended" :
                                     blend == 2 ? "additive" :
@@ -472,7 +472,7 @@ int main()
                         blend == 0 ? "vk\\world_set_set.ps" :
                         blend == 1 ? "vk\\world_set_blended.ps" :
                         blend == 5 ? "vk\\glow_alpha_add.ps" :
-                                     std::string("vk\\particle_world_") +
+                                     xr_string("vk\\particle_world_") +
                             (blend == 2        ? "additive" :
                                     blend == 3 ? "multiply" :
                                                  "multiply_2x") +
@@ -491,9 +491,9 @@ int main()
                                                LevelPassBlend::Alpha));
     }
     assert(!build_render_pass_graph({ RenderConsumer::Ui, SurfaceMode::Transparent, false, false, false, false, 0, 10 }, common, error));
-    assert(error.find("S_SET Blending") != std::string::npos);
+    assert(error.find("S_SET Blending") != xr_string::npos);
     assert(!build_render_pass_graph({ RenderConsumer::Model, SurfaceMode::Opaque, false, false, false, false, 0, 1, BumpAuxRole }, common, error));
-    assert(error.find("BumpAux texture without Bump") != std::string::npos);
+    assert(error.find("BumpAux texture without Bump") != xr_string::npos);
     for (SurfaceMode mode : { SurfaceMode::Opaque, SurfaceMode::AlphaTest, SurfaceMode::Transparent })
         for (uint16_t roles : { uint16_t(BumpRole | BumpAuxRole | GlossRole), uint16_t(NormalRole | GlossRole), uint16_t(EmissiveRole) })
         {

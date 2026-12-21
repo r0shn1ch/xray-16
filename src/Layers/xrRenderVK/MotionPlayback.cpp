@@ -1,4 +1,5 @@
 #include "Common/Common.hpp"
+#include "xrCommon/xr_string.h"
 #include "xrCore/xrCore.h"
 #include "xrCore/Animation/Motion.hpp"
 #include "MotionPlayback.h"
@@ -96,7 +97,7 @@ MotionPlayback::MotionPlayback(xr_shared_ptr<const xr_vector<MotionSlot>> slots,
     : slots_(std::move(slots)), parents_(std::move(parents))
 {}
 
-bool MotionPlayback::find(const std::string& name, bool fx, Handle& result) const
+bool MotionPlayback::find(const xr_string& name, bool fx, Handle& result) const
 {
     if (!slots_)
         return false;

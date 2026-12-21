@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/VulkanModelVisual.h"
 #include "src/Layers/xrRenderVK/GpuParticleDynamicCollision.h"
 #include "xrEngine/EnnumerateVertices.h"
@@ -114,7 +115,7 @@ int main()
         collision_input.nodes.resize(1);
         collision_input.dynamic_triangles.resize(1);
         bool collision_changed = false;
-        std::string collision_error;
+        xr_string collision_error;
         assert(update_gpu_particle_dynamic_collision(collision_input, false, collision_changed, collision_error) &&
             collision_changed &&
             collision_input.nodes.size() == 1 &&
@@ -130,7 +131,7 @@ int main()
         VisualRecord record;
         record.type = 3;
         auto visual = xr_make_unique<VulkanModelVisual>(record, "", nullptr);
-        std::string error;
+        xr_string error;
         auto kinematics = VulkanKinematics::create(bones, visual.get(), error);
         assert(kinematics && error.empty());
         visual->set_skeleton(std::move(kinematics));

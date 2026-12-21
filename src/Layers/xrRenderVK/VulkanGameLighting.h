@@ -7,7 +7,7 @@
 #include "xrCommon/xr_vector.h"
 
 #include <array>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -138,7 +138,7 @@ public:
         return color_;
     }
 
-    const std::string& texture() const
+    const xr_string& texture() const
     {
         return texture_;
     }
@@ -152,7 +152,7 @@ private:
     std::array<float, 3> position_{};
     std::array<float, 3> direction_{ 0.f, -1.f, 0.f };
     std::array<float, 4> color_{ 1.f, 1.f, 1.f, 1.f };
-    std::string texture_;
+    xr_string texture_;
     float radius_{ 1.f };
     bool active_{};
 };

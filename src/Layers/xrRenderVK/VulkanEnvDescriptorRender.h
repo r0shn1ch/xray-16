@@ -3,7 +3,7 @@
 #include "Include/xrRender/EnvironmentRender.h"
 #include "GameTextureFactory.h"
 
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -21,9 +21,9 @@ public:
     VkImageView clouds() const { return clouds_; }
 
 private:
-    void acquire(const std::string& name, VkImageView& view);
+    void acquire(const xr_string& name, VkImageView& view);
     GameTextureFactory& textures_;
-    std::string sky_name_, sky_environment_name_, clouds_name_;
+    xr_string sky_name_, sky_environment_name_, clouds_name_;
     VkImageView sky_{}, sky_environment_{}, clouds_{};
 };
 }

@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanRainRender.h"
 #include "LevelVisibility.h"
 #include "VulkanGameDevice.h"
@@ -73,7 +74,7 @@ void VulkanRainRender::load_splash()
         Msg("! [renderer-vulkan] missing or invalid rain impact mesh dm/rain.dm");
         return;
     }
-    std::string error;
+    xr_string error;
     if (!device_.textures().material(mesh.texture, device_.deferred(), splash_material_, error))
     {
         Msg("! [renderer-vulkan] rain impact texture: %s", error.c_str());
@@ -105,7 +106,7 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     tint_[3] = color_get_A(color) / 255.f;
     if (!material_)
     {
-        std::string error;
+        xr_string error;
         if (!device_.textures().material("fx\\fx_rain", device_.deferred(), material_, error))
         {
             Msg("! [renderer-vulkan] rain texture: %s", error.c_str());
@@ -224,7 +225,7 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     device_.queue_rain(*this);
 }
 
-bool VulkanRainRender::ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, std::string& error)
+bool VulkanRainRender::ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, xr_string& error)
 {
     if (resource.size() >= bytes)
         return true;
@@ -233,7 +234,7 @@ bool VulkanRainRender::ensure(BufferResource& resource, size_t bytes, VkBufferUs
         device_.buffer_upload().buffer, error);
 }
 
-bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& error)
+bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, xr_string& error)
 {
     if (buffers.indices.handle() && buffers.texcoords.handle() && buffers.impact_capacity >= impact_count_)
         return true;
@@ -278,7 +279,7 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& erro
     return true;
 }
 
-bool VulkanRainRender::record(const FrameRecordingContext& frame, std::string& error)
+bool VulkanRainRender::record(const FrameRecordingContext& frame, xr_string& error)
 {
     if (vertices_.empty())
         return true;

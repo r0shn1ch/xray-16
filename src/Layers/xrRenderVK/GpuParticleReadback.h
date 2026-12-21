@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameSubmissionGraph.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleBuffers.h"
 #include "gpu_particles/gpu_particle_types.h"
 #include "xrCommon/xr_vector.h"
@@ -17,10 +18,10 @@ public:
     };
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t roots, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferResourceDispatch& dispatch, std::string& error);
-    bool record(VkCommandBuffer command, const GpuParticleBuffers& buffers, VkQueueFlags queue_flags, std::string& error,
+        const BufferResourceDispatch& dispatch, xr_string& error);
+    bool record(VkCommandBuffer command, const GpuParticleBuffers& buffers, VkQueueFlags queue_flags, xr_string& error,
         FrameSubmissionGraph::Queue recording_queue = FrameSubmissionGraph::Queue::Graphics) const;
-    bool read(Result& result, std::string& error) const;
+    bool read(Result& result, xr_string& error) const;
     void destroy();
 
 private:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LevelModels.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <array>
@@ -15,7 +16,7 @@ struct LodFacets
     std::array<std::array<float, 3>, 8> normals{};
 };
 
-bool decode_lod_facets(LevelBytes bytes, uint16_t material, LodFacets& result, std::string& error, bool paired = false);
+bool decode_lod_facets(LevelBytes bytes, uint16_t material, LodFacets& result, xr_string& error, bool paired = false);
 
 struct LodSelection
 {
@@ -28,6 +29,6 @@ uint8_t select_lod_facet(const std::array<std::array<float, 3>, 8>& normals, con
 
 // OGF_TREEDEF2 stores an object transform and two five-channel color terms.
 // Static geometry uses the same quantization as the legacy tree vertex shader.
-bool transform_tree_vertices(LevelBytes definition, LevelModel& model, std::string& error);
-bool decode_tree_windows(LevelBytes table, uint32_t item, const LevelModel& model, xr_vector<SlideWindow>& result, std::string& error);
+bool transform_tree_vertices(LevelBytes definition, LevelModel& model, xr_string& error);
+bool decode_tree_windows(LevelBytes table, uint32_t item, const LevelModel& model, xr_vector<SlideWindow>& result, xr_string& error);
 } // namespace xray::render::vulkan

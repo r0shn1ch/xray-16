@@ -1,4 +1,5 @@
 #include "SlidingWindows.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <algorithm>
@@ -20,7 +21,7 @@ uint32_t u32(const uint8_t* p)
 } // namespace
 
 bool decode_slide_windows(const uint8_t* data, size_t size, const xr_vector<uint32_t>& indices, size_t vertex_count, xr_vector<SlideWindow>& result,
-    std::string& error)
+    xr_string& error)
 {
     if (!data || size < 28 || indices.size() > UINT32_MAX)
     {

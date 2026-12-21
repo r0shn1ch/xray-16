@@ -1,10 +1,11 @@
 #include "GpuParticleDrawBindings.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
 {
-bool GpuParticleDrawBindings::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, std::string& error,
+bool GpuParticleDrawBindings::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, xr_string& error,
     nvrhi::IDevice* rhi)
 {
     destroy();
@@ -55,7 +56,7 @@ bool GpuParticleDrawBindings::initialize(VkDevice device, PFN_vkGetDeviceProcAdd
 }
 
 bool GpuParticleDrawBindings::bind(VkCommandBuffer command, VkPipelineLayout pipeline_layout, uint32_t slot, const GpuParticleBuffers& buffers,
-    VkDescriptorBufferInfo params, VkDescriptorBufferInfo material_params, std::string& error, VkDescriptorBufferInfo lighting) const
+    VkDescriptorBufferInfo params, VkDescriptorBufferInfo material_params, xr_string& error, VkDescriptorBufferInfo lighting) const
 {
     if (!device_ ||
         !command ||

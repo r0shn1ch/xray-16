@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DetailInstance.h"
+#include "xrCommon/xr_to_string.h"
 #include "src/Layers/xrRenderVK/ForwardLighting.h"
 #include "src/Layers/xrRenderGraph/SkyProbeLayout.h"
 #include "src/Layers/xrRenderVK/SkyProbeBakePass.h"
@@ -523,7 +524,7 @@ int main()
     assert(!pair_cache.find("model.vs", "other.ps"));
     for (unsigned i = 0; i < 1000; ++i)
     {
-        const std::string name = "collision_" + std::to_string(i);
+        const xr_string name = "collision_" + xr_to_string(i);
         pair_cache.remember(name.c_str(), "flat.ps", &replacement);
         const int* hit = pair_cache.find("model.vs", "flat.ps");
         assert(!hit || hit == &first);
@@ -588,7 +589,7 @@ int main()
             assert(std::abs(plane.right[1] * vertex.right + plane.up[1] * vertex.up) < 1e-6f);
         }
     }
-    const std::string minimum = "-cop -android-mobile-preset Minimum -renderer-vulkan";
+    const xr_string minimum = "-cop -android-mobile-preset Minimum -renderer-vulkan";
     for (const char* name : { "ui\\ui_actor_menu", "UI\\ui_font", "intro\\intro_zaton_1", "map\\zaton", "lmap#1", "sky\\sky_1_cube", "wpn\\wpn_crosshair" })
         assert(world_texture_limit(name, minimum) == 0);
     assert(world_texture_limit("act\\stalker", minimum) == 512);

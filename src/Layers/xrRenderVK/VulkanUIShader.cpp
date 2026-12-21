@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdlib>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -46,7 +46,7 @@ void VulkanUIShader::Copy(IUIShader& source)
             static_asset_generation_ = generation;
             return;
         }
-        std::string error;
+        xr_string error;
         if (!textures_->ui(texture_, *pass_, descriptor_, error, &extent_, clamp_))
         {
             Msg("! [renderer-vulkan] UI shader copy '%s': %s", texture_.c_str(), error.c_str());
@@ -72,7 +72,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
     if (!shader_.empty() && textures_->has_blender(shader_))
     {
         SurfaceMode surface{};
-        std::string error;
+        xr_string error;
         MaterialDefinition material;
         if (!textures_->surface_mode(shader_, texture_, surface, error, &alpha_ref_, &blend_mode_, false, true, false, false, nullptr, nullptr, &material))
         {
@@ -103,7 +103,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         if (!shader_.empty())
         {
             static constexpr u8 white[]{ 255, 255, 255, 255 };
-            std::string error;
+            xr_string error;
             if (textures_->ui_pixels(white, 1, 1, *pass_, descriptor_, error, clamp_))
             {
                 extent_ = { 1, 1 };
@@ -125,7 +125,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
     if (has_video)
     {
         video_ = std::allocate_shared<VulkanVideoTexture>(xr_allocator<VulkanVideoTexture>{}, *textures_, *pass_, clamp_);
-        std::string error;
+        xr_string error;
         if (!video_->load(video_path, Device.dwTimeContinual, error))
         {
             Msg("! [renderer-vulkan] UI video '%s': %s", texture_.c_str(), error.c_str());
@@ -172,7 +172,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
                 continue;
             VkDescriptorSet frame = VK_NULL_HANDLE;
             VkExtent2D size{};
-            std::string error;
+            xr_string error;
             if (textures_->ui(line, *pass_, frame, error, &size, clamp_))
                 sequence_.push_back({ frame, size });
             else
@@ -190,7 +190,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         Msg("[renderer-vulkan] UI sequence '%s' frames=%zu fps=%d cycled=%d", texture_.c_str(), sequence_.size(), fps, sequence_cycled_ ? 1 : 0);
         return;
     }
-    std::string error;
+    xr_string error;
     if (!textures_->ui(texture_, *pass_, descriptor_, error, &extent_, clamp_))
     {
         Msg("! [renderer-vulkan] UI texture '%s': %s", texture_.c_str(), error.c_str());
@@ -205,7 +205,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
 void VulkanUIShader::use_transparent_fallback()
 {
     static constexpr u8 transparent[]{ 0, 0, 0, 0 };
-    std::string error;
+    xr_string error;
     if (!textures_->ui_pixels(transparent, 1, 1, *pass_, descriptor_, error))
         Msg("! [renderer-vulkan] UI transparent fallback '%s': %s", texture_.c_str(), error.c_str());
     else

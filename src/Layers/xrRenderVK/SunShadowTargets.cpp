@@ -1,4 +1,5 @@
 #include "SunShadowTargets.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "ShadowRenderPass.h"
 #include <algorithm>
@@ -7,7 +8,7 @@ namespace xray::render::vulkan
 {
 bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t image_count, const VkPhysicalDeviceMemoryProperties& memory,
     const FrameDispatch& dispatch, const BufferResourceDispatch& buffers, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-    std::string& error, FrameImagePool* image_pool, uint32_t size, PFN_vkGetRenderAreaGranularity get_granularity)
+    xr_string& error, FrameImagePool* image_pool, uint32_t size, PFN_vkGetRenderAreaGranularity get_granularity)
 {
     destroy();
     if (!device ||
@@ -173,7 +174,7 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
     return true;
 }
 
-bool SunShadowTargets::update_uniform(uint32_t image, const SunShadowUniform& constants, std::string& error)
+bool SunShadowTargets::update_uniform(uint32_t image, const SunShadowUniform& constants, xr_string& error)
 {
     if (image >= targets_.size())
     {
@@ -220,7 +221,7 @@ SunShadowTargets::Region SunShadowTargets::region(uint32_t image, std::optional<
     return result;
 }
 
-bool SunShadowTargets::begin(const FrameRecordingContext& frame, const Region& region, FrameRecordingContext& shadow_frame, std::string& error)
+bool SunShadowTargets::begin(const FrameRecordingContext& frame, const Region& region, FrameRecordingContext& shadow_frame, xr_string& error)
 {
     if (!pass_ || !frame.command_buffer || frame.image_index >= targets_.size())
     {
@@ -284,7 +285,7 @@ void SunShadowTargets::invalidate_contents()
     }
 }
 
-bool SunShadowTargets::set_visibility_enabled(uint32_t image, bool enabled, std::string& error)
+bool SunShadowTargets::set_visibility_enabled(uint32_t image, bool enabled, xr_string& error)
 {
     if (image >= targets_.size())
     {

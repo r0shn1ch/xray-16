@@ -1,4 +1,5 @@
 #include "GBufferTargets.h"
+#include "xrCommon/xr_string.h"
 #include "SunShadowTargets.h"
 #include "GameShaderResources.h"
 #include "DeferredShaders.h"
@@ -8,7 +9,7 @@
 
 namespace xray::render::vulkan
 {
-bool GBufferTargets::bind_lighting(DeferredPass& deferred, std::string& error)
+bool GBufferTargets::bind_lighting(DeferredPass& deferred, xr_string& error)
 {
     if (depth_only_)
         return true;
@@ -78,7 +79,7 @@ void GBufferTargets::prepare_combined_lighting(FrameContext& frame, DeferredPass
     auto geometry = shaders;
     geometry.draw_uniform_set = pass.draw_uniforms() ? 1u : 0u;
     ShaderModule vertex, opaque, cutout, screen, plain, weather;
-    std::string error;
+    xr_string error;
     using namespace deferred_shaders;
     if (!vertex.initialize(device_, shaders, GBufferVertex, sizeof(GBufferVertex), error) ||
         !opaque.initialize(device_, geometry, GBufferFragment, sizeof(GBufferFragment), error) ||

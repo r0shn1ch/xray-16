@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "ParticleVisual.h"
 #include "HiZExclusions.h"
 #include "ParticleSprite.h"
@@ -29,7 +30,7 @@ constexpr u32 enabled = 1u << 2;
 constexpr u32 deferred_stop = 1u;
 
 bool create_particle_indices(BufferResource& buffer, size_t quads, VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch, std::string& error)
+    const BufferResourceDispatch& dispatch, xr_string& error)
 {
     BufferResource replacement;
     if (!replacement.initialize(device, quads * 6 * sizeof(u32), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
@@ -150,7 +151,7 @@ VulkanParticleEffect::~VulkanParticleEffect()
         manager->DestroyActionList(actions_);
 }
 
-bool VulkanParticleEffect::attach_gpu_emitter(GpuParticleEmitters& emitters, std::string& error)
+bool VulkanParticleEffect::attach_gpu_emitter(GpuParticleEmitters& emitters, xr_string& error)
 {
     if (gpu_emitters_ || playing_ || ParticlesCount())
     {
@@ -162,13 +163,13 @@ bool VulkanParticleEffect::attach_gpu_emitter(GpuParticleEmitters& emitters, std
         return false;
     if (gpu_parent_valid_ && !emitters.set_parent(handle, gpu_parent_, gpu_parent_velocity_, gpu_parent_local_, error))
     {
-        std::string ignored;
+        xr_string ignored;
         emitters.destroy(handle, ignored);
         return false;
     }
     if (hud_ && !emitters.set_hud(handle, true, error))
     {
-        std::string ignored;
+        xr_string ignored;
         emitters.destroy(handle, ignored);
         return false;
     }
@@ -182,7 +183,7 @@ void VulkanParticleEffect::detach_gpu_emitter()
 {
     if (gpu_emitters_ && gpu_emitters_->draw_programs(gpu_emitter_))
     {
-        std::string error;
+        xr_string error;
         if (!gpu_emitters_->destroy(gpu_emitter_, error))
             Msg("! [renderer-vulkan] GPU particle emitter '%s' release: %s", def_->name.c_str(), error.c_str());
     }
@@ -312,7 +313,7 @@ bool VulkanParticleEffect::record_dynamic_occluder_mask(const FrameRecordingCont
         previous = nullptr;
     buffers.build_previous_vertices(previous);
     const auto& previous_vertices = buffers.previous_scratch;
-    std::string error;
+    xr_string error;
     if (!buffers.previous_vertices.write(0, previous_vertices.data(), previous_vertices.size() * sizeof(ParticleHistoryVertex), error))
         return bound_sprites();
     float base_rows[8]{ 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f };
@@ -328,7 +329,7 @@ bool VulkanParticleEffect::record_dynamic_occluder_mask(const FrameRecordingCont
 }
 
 bool VulkanParticleEffect::prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right,
-    const Fvector& up, bool hud, bool gpu_draw_active, std::string& error, ParticleForwardUpload* upload)
+    const Fvector& up, bool hud, bool gpu_draw_active, xr_string& error, ParticleForwardUpload* upload)
 {
     if (hud || mobile_vulkan_quality.particle_draw_percent == 0 || (!gpu_draw_active && !material_) || (gpu_draw_active && gpu_draw_compatible()))
         return true;
@@ -370,7 +371,7 @@ bool VulkanParticleEffect::record_particle_motion(const FrameRecordingContext& f
         std::memcpy(slice.history_data, previous_vertices.data(), bytes);
     else
     {
-        std::string error;
+        xr_string error;
         if (!buffers.previous_vertices.write(0, previous_vertices.data(), bytes, error))
             return false;
     }
@@ -392,7 +393,7 @@ void VulkanParticleEffect::append_gpu_visible(xr_vector<u32>& roots) const
         roots.push_back(index);
 }
 
-void VulkanParticleEffect::gpu_emitter_failed(const std::string& error)
+void VulkanParticleEffect::gpu_emitter_failed(const xr_string& error)
 {
     Msg("! [renderer-vulkan] GPU particle emitter '%s': %s", def_->name.c_str(), error.c_str());
     detach_gpu_emitter();
@@ -403,14 +404,14 @@ void VulkanParticleEffect::SetHudMode(BOOL value)
     hud_ = value;
     if (gpu_emitters_)
     {
-        std::string error;
+        xr_string error;
         if (!gpu_emitters_->set_hud(gpu_emitter_, value != FALSE, error))
             gpu_emitter_failed(error);
     }
 }
 
 bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-    GameTextureFactory& textures, DeferredPass& pass, std::string& error)
+    GameTextureFactory& textures, DeferredPass& pass, xr_string& error)
 {
     if (effect_ < 0 || actions_ < 0)
     {
@@ -503,7 +504,7 @@ void VulkanParticleEffect::UpdateParent(const Fmatrix& m, const Fvector& velocit
     gpu_parent_valid_ = true;
     if (gpu_emitters_)
     {
-        std::string error;
+        xr_string error;
         if (!gpu_emitters_->set_parent(gpu_emitter_, m, velocity, transform != FALSE, error))
             gpu_emitter_failed(error);
     }
@@ -542,7 +543,7 @@ void VulkanParticleEffect::Play()
     PAPI::ParticleManager()->PlayEffect(effect_, actions_);
     if (gpu_emitters_)
     {
-        std::string error;
+        xr_string error;
         if (!gpu_emitters_->play(gpu_emitter_, error))
             gpu_emitter_failed(error);
     }
@@ -556,7 +557,7 @@ void VulkanParticleEffect::Stop(BOOL deferred)
     PAPI::ParticleManager()->StopEffect(effect_, actions_, deferred != FALSE);
     if (gpu_emitters_)
     {
-        std::string error;
+        xr_string error;
         if (!gpu_emitters_->stop(gpu_emitter_, deferred != FALSE, error))
             gpu_emitter_failed(error);
     }
@@ -589,7 +590,7 @@ void VulkanParticleEffect::OnFrame(u32 dt)
         PAPI::ParticleManager()->Update(effect_, actions_, step_seconds);
         if (gpu_emitters_)
         {
-            std::string error;
+            xr_string error;
             if (!gpu_emitters_->tick(gpu_emitter_, step_ms, error))
                 gpu_emitter_failed(error);
         }
@@ -639,7 +640,7 @@ void VulkanParticleEffect::OnFrame(u32 dt)
 }
 
 bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right, const Fvector& up,
-    bool hud, std::string& error, GeometryPhase phase, bool prepare_only, ParticleForwardUpload* upload)
+    bool hud, xr_string& error, GeometryPhase phase, bool prepare_only, ParticleForwardUpload* upload)
 {
     const int draw_percent = hud ? 100 : mobile_vulkan_quality.particle_draw_percent;
     if (!material_ || !device_ || draw_percent == 0)
@@ -898,7 +899,7 @@ void ParticleForwardUpload::begin()
     draw_ends_.clear();
 }
 
-ParticleSpriteVertex* ParticleForwardUpload::append(const VulkanParticleEffect& effect, const float (&mvp)[16], u32 count, std::string& error)
+ParticleSpriteVertex* ParticleForwardUpload::append(const VulkanParticleEffect& effect, const float (&mvp)[16], u32 count, xr_string& error)
 {
     auto* vertices = allocate(effect.device_, effect.memory_, effect.dispatch_, count, nullptr, error);
     if (!vertices)
@@ -914,14 +915,14 @@ ParticleSpriteVertex* ParticleForwardUpload::append(const VulkanParticleEffect& 
 }
 
 ParticleSpriteVertex* ParticleForwardUpload::append_motion(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch, u32 count, MotionSlice& slice, std::string& error)
+    const BufferResourceDispatch& dispatch, u32 count, MotionSlice& slice, xr_string& error)
 {
     slice = {};
     return allocate(device, memory, dispatch, count, &slice, error);
 }
 
 ParticleSpriteVertex* ParticleForwardUpload::allocate(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-    u32 count, MotionSlice* slice, std::string& error)
+    u32 count, MotionSlice* slice, xr_string& error)
 {
     if (!count || count > INT32_MAX / 4 || count > UINT32_MAX / 6 || count > SIZE_MAX / (4 * sizeof(ParticleSpriteVertex)))
     {
@@ -980,7 +981,7 @@ ParticleSpriteVertex* ParticleForwardUpload::allocate(VkDevice device, const VkP
 }
 
 bool ParticleForwardUpload::finish_upload(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-    std::string& error)
+    xr_string& error)
 {
     for (size_t i = 0; i < pages_used(); ++i)
     {
@@ -1036,7 +1037,7 @@ void VulkanParticleGroup::visit_effects(const std::function<void(const VulkanPar
         visit(*child.effect);
 }
 
-bool VulkanParticleGroup::attach_gpu_emitters(GpuParticleEmitters& emitters, std::string& error)
+bool VulkanParticleGroup::attach_gpu_emitters(GpuParticleEmitters& emitters, xr_string& error)
 {
     if (playing_ || !triggered_.empty())
     {
@@ -1066,7 +1067,7 @@ bool VulkanParticleGroup::attach_gpu_emitters(GpuParticleEmitters& emitters, std
     for (size_t i = 0; i < def_->effects.size(); ++i)
     {
         const auto& item = def_->effects[i];
-        const auto resolve = [&](u32 bit, const std::string& name, u32& result)
+        const auto resolve = [&](u32 bit, const xr_string& name, u32& result)
         {
             if (!(item.flags & bit))
                 return true;
@@ -1112,7 +1113,7 @@ void VulkanParticleGroup::append_gpu_visible(xr_vector<u32>& roots) const
 }
 
 bool VulkanParticleGroup::initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-    GameTextureFactory& textures, DeferredPass& pass, std::string& error)
+    GameTextureFactory& textures, DeferredPass& pass, xr_string& error)
 {
     device_ = device;
     memory_ = memory;
@@ -1344,7 +1345,7 @@ void VulkanParticleGroup::SetHudMode(BOOL value)
 }
 
 bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right, const Fvector& up,
-    bool hud, std::string& error, GeometryPhase phase, int priority_filter, const std::function<bool(VulkanParticleEffect&)>& gpu_record,
+    bool hud, xr_string& error, GeometryPhase phase, int priority_filter, const std::function<bool(VulkanParticleEffect&)>& gpu_record,
     const std::function<bool(VulkanParticleEffect&, VulkanParticleEffect&)>& gpu_child_record, ParticleForwardUpload* upload)
 {
     for (auto& effect : effects_)
@@ -1356,7 +1357,7 @@ bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const Defer
     struct DrawnChild
     {
         size_t root;
-        std::string name;
+        xr_string name;
         bool handled;
     };
 
@@ -1392,7 +1393,7 @@ bool VulkanParticleGroup::record(const FrameRecordingContext& frame, const Defer
 }
 
 bool VulkanParticleGroup::prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right,
-    const Fvector& up, bool hud, bool gpu_draw_active, std::string& error, ParticleForwardUpload* upload)
+    const Fvector& up, bool hud, bool gpu_draw_active, xr_string& error, ParticleForwardUpload* upload)
 {
     if (hud)
         return true;
@@ -1427,7 +1428,7 @@ bool VulkanParticleGroup::record_particle_motion(const FrameRecordingContext& fr
     struct DrawnChild
     {
         size_t root;
-        std::string name;
+        xr_string name;
         bool handled;
     };
 
@@ -1543,7 +1544,7 @@ void VulkanParticleGroup::on_particle(size_t index, bool birth, PAPI::Particle& 
         pending_.push_back({ item.on_dead, position, velocity, index, particle_index, Pending::Kind::Free });
 }
 
-size_t VulkanParticleGroup::spawn(const std::string& name, const Fvector& position, const Fvector& velocity, bool related, size_t root)
+size_t VulkanParticleGroup::spawn(const xr_string& name, const Fvector& position, const Fvector& velocity, bool related, size_t root)
 {
     const auto* def = catalog_->effect(name);
     if (!def)
@@ -1563,7 +1564,7 @@ size_t VulkanParticleGroup::spawn(const std::string& name, const Fvector& positi
         auto child = xr_make_unique<VulkanParticleEffect>(catalog_, *def);
         if (device_)
         {
-            std::string error;
+            xr_string error;
             if (!child->initialize(device_, memory_, dispatch_, *textures_, *pass_, error))
             {
                 Msg("! [renderer-vulkan] particle child '%s': %s", name.c_str(), error.c_str());

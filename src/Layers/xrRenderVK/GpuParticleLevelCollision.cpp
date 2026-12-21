@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleLevelCollision.h"
 #include "GpuParticleDynamicCollision.h"
 #include "xrEngine/IGame_Level.h"
@@ -6,7 +7,7 @@
 
 namespace xray::render::vulkan
 {
-bool GpuParticleLevelCollision::update(bool& changed, std::string& error)
+bool GpuParticleLevelCollision::update(bool& changed, xr_string& error)
 {
     auto* level = g_pGameLevel;
     auto* model = level ? level->ObjectSpace.GetStaticModel() : nullptr;
@@ -65,7 +66,7 @@ void GpuParticleLevelCollision::clear()
     data_ = {};
 }
 
-bool GpuParticleLevelCollision::update_dynamic(bool enabled, bool& changed, std::string& error)
+bool GpuParticleLevelCollision::update_dynamic(bool enabled, bool& changed, xr_string& error)
 {
     return update_gpu_particle_dynamic_collision(data_, enabled, changed, error);
 }

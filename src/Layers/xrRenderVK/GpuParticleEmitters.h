@@ -1,5 +1,6 @@
 #pragma once
 #include "GpuParticleCommands.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticlePrograms.h"
 #include "xrCore/_matrix.h"
 #include "xrCommon/xr_vector.h"
@@ -18,20 +19,20 @@ public:
     GpuParticleEmitters(GpuParticlePrograms& programs, GpuParticleCommands& commands, uint32_t roots);
     bool can_allocate(size_t count) const;
 
-    bool register_program(const ParticleEffectDef& definition, uint32_t& id, std::string& error)
+    bool register_program(const ParticleEffectDef& definition, uint32_t& id, xr_string& error)
     {
         return programs_.intern(definition, id, error);
     }
 
-    bool create(const ParticleEffectDef& definition, Handle& handle, std::string& error);
-    bool destroy(Handle handle, std::string& error);
-    bool play(Handle handle, std::string& error);
-    bool stop(Handle handle, bool deferred, std::string& error);
-    bool set_parent(Handle handle, const Fmatrix& transform, const Fvector& velocity, bool local, std::string& error);
-    bool set_hud(Handle handle, bool hud, std::string& error);
-    bool tick(Handle handle, uint32_t milliseconds, std::string& error);
-    bool children(Handle handle, uint32_t birth, uint32_t play, uint32_t death, uint32_t flags, std::string& error);
-    bool apply(const xr_vector<fg::GpuPapiStatus>& statuses, std::string& error);
+    bool create(const ParticleEffectDef& definition, Handle& handle, xr_string& error);
+    bool destroy(Handle handle, xr_string& error);
+    bool play(Handle handle, xr_string& error);
+    bool stop(Handle handle, bool deferred, xr_string& error);
+    bool set_parent(Handle handle, const Fmatrix& transform, const Fvector& velocity, bool local, xr_string& error);
+    bool set_hud(Handle handle, bool hud, xr_string& error);
+    bool tick(Handle handle, uint32_t milliseconds, xr_string& error);
+    bool children(Handle handle, uint32_t birth, uint32_t play, uint32_t death, uint32_t flags, xr_string& error);
+    bool apply(const xr_vector<fg::GpuPapiStatus>& statuses, xr_string& error);
     bool snapshot(Handle handle, fg::GpuPapiStatus& status) const;
     bool draining(Handle handle) const;
 
@@ -55,7 +56,7 @@ private:
 
     Root* find(Handle handle);
     const Root* find(Handle handle) const;
-    bool enqueue(Handle handle, fg::GpuPapiCommand command, bool lifecycle, std::string& error);
+    bool enqueue(Handle handle, fg::GpuPapiCommand command, bool lifecycle, xr_string& error);
     GpuParticlePrograms& programs_;
     GpuParticleCommands& commands_;
     xr_vector<Root> roots_;

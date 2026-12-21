@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/LocalShadowTargets.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/RenderPolicy.h"
 #include "src/Layers/xrRenderVK/ReceiverBounds.h"
 #include <random>
@@ -185,7 +186,7 @@ int main()
     auto buffers = vk_mock::buffer_dispatch();
     buffers.get_buffer_memory_requirements = host_buffer_requirements;
     LocalShadowTargets targets;
-    std::string error;
+    xr_string error;
     const VkDevice device = vk_mock::handle<VkDevice>(1);
     assert(targets.initialize(device, VK_FORMAT_D24_UNORM_S8_UINT, 2, memory, dispatch, buffers, vk_mock::sampler, vk_mock::destroy_sampler, error, 1024));
     assert(targets.uniform_stride() == 1024);

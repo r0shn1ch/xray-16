@@ -1,4 +1,5 @@
 #include "FsrMaskPass.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
 #include "FsrMaskCapabilities.h"
@@ -44,7 +45,7 @@ void FsrMaskPass::destroy()
 }
 
 bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, FrameImagePool& pool, const FrameImageSharing& sharing,
-    VkFormat depth_format, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache, std::string& error,
+    VkFormat depth_format, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache, xr_string& error,
     VkDescriptorSetLayout particles, VkShaderModule particle_vertex, VkDescriptorSetLayout water, xr_shared_ptr<rhi_commands::DeferredPipelines> pipelines)
 {
     destroy();

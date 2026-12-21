@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DeferredPass.h"
+#include "xrCommon/xr_to_string.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
 #include "xrCommon/xr_unordered_set.h"
@@ -32,18 +33,18 @@ inline bool surface_linear_slot(size_t i, const SurfaceParameters& parameters)
 
 struct DdsSource
 {
-    std::string path, name;
+    xr_string path, name;
     uint32_t limit{}, skip{};
     bool atlas{}, linear{}, managed{};
 
-    std::string asset_key() const
+    xr_string asset_key() const
     {
         return path + (atlas ? "|atlas-native" : "") + (linear ? "|linear" : "");
     }
 
-    std::string job_key(uint64_t generation) const
+    xr_string job_key(uint64_t generation) const
     {
-        return asset_key() + "|" + std::to_string(limit) + "|" + std::to_string(skip) + "|" + std::to_string(generation);
+        return asset_key() + "|" + xr_to_string(limit) + "|" + xr_to_string(skip) + "|" + xr_to_string(generation);
     }
 };
 
@@ -58,7 +59,7 @@ public:
         ++generation_;
     }
 
-    void add(const std::string& alias, DdsSource source)
+    void add(const xr_string& alias, DdsSource source)
     {
         const auto key = source.job_key(generation_);
         auto [it, first] = unique_.emplace(key, sources_.size());
@@ -67,7 +68,7 @@ public:
             sources_.push_back(std::move(source));
     }
 
-    const DdsSource* find(const std::string& name, bool atlas, bool linear) const
+    const DdsSource* find(const xr_string& name, bool atlas, bool linear) const
     {
         if (aliases_.empty())
             return nullptr;
@@ -92,19 +93,19 @@ public:
     }
 
 private:
-    static std::string alias_key(const std::string& name, bool atlas, bool linear)
+    static xr_string alias_key(const xr_string& name, bool atlas, bool linear)
     {
         return name + char('0' + unsigned(atlas) + 2u * unsigned(linear));
     }
 
     uint64_t generation_{};
-    xr_unordered_map<std::string, size_t> aliases_, unique_;
+    xr_unordered_map<xr_string, size_t> aliases_, unique_;
     xr_vector<DdsSource> sources_;
 };
 
 struct MaterialTextureRequest
 {
-    std::string name;
+    xr_string name;
     bool atlas{}, linear{};
 };
 
@@ -113,17 +114,17 @@ struct MaterialTextureRequest
 class MaterialTextureRequests
 {
 public:
-    void add(const std::string& raw, bool atlas = false, bool linear = false)
+    void add(const xr_string& raw, bool atlas = false, bool linear = false)
     {
         const auto first = raw.find_first_not_of(" \t");
-        if (first == std::string::npos)
+        if (first == xr_string::npos)
             return;
         auto name = raw.substr(first, raw.find_last_not_of(" \t") - first + 1);
         if (seen_[unsigned(atlas) + 2u * unsigned(linear)].insert(name).second)
             items_.push_back({ std::move(name), atlas, linear });
     }
 
-    void surface(const std::array<std::string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters)
+    void surface(const std::array<xr_string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters)
     {
         for (size_t i = 0; i < names.size(); ++i)
             add(names[i].empty() ? names[0] : names[i], false, surface_linear_slot(i, parameters));
@@ -135,7 +136,7 @@ public:
     }
 
 private:
-    std::array<xr_unordered_set<std::string>, 4> seen_;
+    std::array<xr_unordered_set<xr_string>, 4> seen_;
     xr_vector<MaterialTextureRequest> items_;
 };
 } // namespace xray::render::vulkan

@@ -1,4 +1,5 @@
 #include "LocalShadowTargets.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "ShadowRenderPass.h"
 #include "../xrRenderGraph/LocalAtlasAllocator.h"
@@ -7,7 +8,7 @@ namespace xray::render::vulkan
 {
 bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t count, const VkPhysicalDeviceMemoryProperties& memory,
     const FrameDispatch& dispatch, const BufferResourceDispatch& buffers, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-    std::string& error, VkDeviceSize uniform_alignment, FrameImagePool* image_pool)
+    xr_string& error, VkDeviceSize uniform_alignment, FrameImagePool* image_pool)
 {
     destroy();
     if (!device ||
@@ -241,7 +242,7 @@ bool LocalShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t c
     return true;
 }
 
-bool LocalShadowTargets::reserve_lights(uint32_t image, size_t count, std::string& error)
+bool LocalShadowTargets::reserve_lights(uint32_t image, size_t count, xr_string& error)
 {
     if (image >= image_count_)
         return false;
@@ -312,7 +313,7 @@ bool LocalShadowTargets::light_tiles(const LocalLightUniform& light, int32_t (&t
     return true;
 }
 
-bool LocalShadowTargets::write_light(uint32_t image, uint32_t index, const LocalLightUniform& value, const FaceMasks& dynamic_faces, std::string& error)
+bool LocalShadowTargets::write_light(uint32_t image, uint32_t index, const LocalLightUniform& value, const FaceMasks& dynamic_faces, xr_string& error)
 {
     if (image >= image_count_ || index >= targets_[image].constants.size() / uniform_stride_)
         return false;

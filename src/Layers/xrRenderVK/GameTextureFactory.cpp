@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "GameTextureFactory.h"
 #include "ForwardProjection.h"
 #include "MaterialTextureRequests.h"
@@ -21,16 +22,16 @@ namespace xray::render::vulkan
 {
 namespace
 {
-std::string trim_texture_name(const std::string& name)
+xr_string trim_texture_name(const xr_string& name)
 {
     const size_t first = name.find_first_not_of(" \t");
-    if (first == std::string::npos)
+    if (first == xr_string::npos)
         return {};
     const size_t last = name.find_last_not_of(" \t");
     return name.substr(first, last - first + 1);
 }
 
-void resolve_texture_quality(const std::string& name, bool quality_managed, uint32_t& maximum_dimension, unsigned& mip_skip)
+void resolve_texture_quality(const xr_string& name, bool quality_managed, uint32_t& maximum_dimension, unsigned& mip_skip)
 {
     maximum_dimension = 0;
     mip_skip = 0;
@@ -46,7 +47,7 @@ void resolve_texture_quality(const std::string& name, bool quality_managed, uint
     bool reduce_first = false;
     if (pSettings && pSettings->section_exist("reduce_lod_texture_list"))
         for (const auto& entry : pSettings->r_section("reduce_lod_texture_list").Data)
-            if (name.find(entry.first.c_str()) != std::string::npos)
+            if (name.find(entry.first.c_str()) != xr_string::npos)
             {
                 reduce_first = true;
                 break;
@@ -65,7 +66,7 @@ bool GameTextureFactory::retirement_idle() const
 
 bool GameTextureFactory::initialize(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory, bool bc_supported,
     const VkPhysicalDeviceFeatures& features, const VkPhysicalDeviceProperties& properties, float requested_anisotropy, const TextureUploadDispatch& dispatch,
-    PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler, PFN_vkDeviceWaitIdle wait_idle, std::string& error)
+    PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler, PFN_vkDeviceWaitIdle wait_idle, xr_string& error)
 {
     destroy();
     if (!device ||
@@ -168,7 +169,7 @@ void GameTextureFactory::rebind_surface_materials()
     }
 }
 
-bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, float requested_mip_bias, std::string& error,
+bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, float requested_mip_bias, xr_string& error,
     const std::function<void()>& before_rebind, const std::function<void()>& after_rebind)
 {
     if (!device_ || !create_sampler_ || !destroy_sampler_ || !sampler_ || !wait_idle_)
@@ -245,14 +246,14 @@ void GameTextureFactory::request(const UploadedTexture& texture, TextureConsumer
         }
 }
 
-static bool resolve_dds(const std::string& name, bool preserve_resolution, bool force_linear, DdsSource& source, std::string& error)
+static bool resolve_dds(const xr_string& name, bool preserve_resolution, bool force_linear, DdsSource& source, xr_string& error)
 {
-    std::string normalized = name;
+    xr_string normalized = name;
     // Particle and UI definitions commonly retain the source extension while
     // the mounted game texture was converted to DDS.
     if (normalized.size() >= 4)
     {
-        std::string extension = normalized.substr(normalized.size() - 4);
+        xr_string extension = normalized.substr(normalized.size() - 4);
         std::transform(extension.begin(), extension.end(), extension.begin(),
             [](unsigned char ch)
             {
@@ -298,7 +299,7 @@ void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& req
     for (const auto& request : requests.items())
     {
         DdsSource source;
-        std::string ignored;
+        xr_string ignored;
         // An optional LOD atlas can be absent. Its ordinary material fallback
         // is also in the plan. Required failures are reported by load().
         if (resolve_dds(request.name, request.atlas, request.linear, source, ignored))
@@ -353,7 +354,7 @@ void GameTextureFactory::prefetch_next()
     }
 }
 
-bool GameTextureFactory::load(const std::string& name, Asset*& asset, std::string& error, bool preserve_resolution, bool force_linear)
+bool GameTextureFactory::load(const xr_string& name, Asset*& asset, xr_string& error, bool preserve_resolution, bool force_linear)
 {
     ZoneScoped;
     asset = nullptr;
@@ -488,7 +489,7 @@ void GameTextureFactory::discard_mip_transfer()
 }
 
 bool GameTextureFactory::publish_visible_mips(FrameContext& frames, DeferredPass& pass, const std::function<void(VkImageView, VkImageView)>& update_tables,
-    std::string& error)
+    xr_string& error)
 {
     auto& transfer = mip_transfer_;
     if (!transfer.ready)
@@ -533,7 +534,7 @@ bool GameTextureFactory::publish_visible_mips(FrameContext& frames, DeferredPass
     mip_transfer_ = {};
     if (vulkan_detailed_diagnostics() || std::getenv("XRAY_VK_TEXTURE_BUDGET_MB"))
         Msg("[renderer-vulkan] texture.mips published first=%u previous=%u bytes=%llu frame=%u asset=%zu", after, before,
-            static_cast<unsigned long long>(asset.bytes), mip_frame_, std::hash<std::string>{}(asset.cache_key));
+            static_cast<unsigned long long>(asset.bytes), mip_frame_, std::hash<xr_string>{}(asset.cache_key));
     return true;
 }
 
@@ -612,7 +613,7 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
             }
             auto& decoded = result.texture;
             const auto& chain = asset->texture.mips;
-            std::string error;
+            xr_string error;
             if (!result.ok ||
                 decoded.first_mip != transfer.first ||
                 decoded.source_width != chain.width ||
@@ -759,16 +760,16 @@ void GameTextureFactory::visible_material(VkDescriptorSet set, uint32_t frame, u
     }
 }
 
-bool GameTextureFactory::material(const std::string& texture_list, DeferredPass& pass, VkDescriptorSet& result, std::string& error, bool clamp,
+bool GameTextureFactory::material(const xr_string& texture_list, DeferredPass& pass, VkDescriptorSet& result, xr_string& error, bool clamp,
     bool preserve_resolution)
 {
     result = VK_NULL_HANDLE;
     const size_t comma = texture_list.find(',');
-    std::string diffuse = texture_list.substr(0, comma);
+    xr_string diffuse = texture_list.substr(0, comma);
     while (!diffuse.empty() && std::isspace(static_cast<unsigned char>(diffuse.back())))
         diffuse.pop_back();
     const size_t first = diffuse.find_first_not_of(" \t");
-    if (first != std::string::npos)
+    if (first != xr_string::npos)
         diffuse.erase(0, first);
     Asset* asset;
     if (!load(diffuse, asset, error, preserve_resolution))
@@ -797,15 +798,15 @@ bool GameTextureFactory::material(const std::string& texture_list, DeferredPass&
     return true;
 }
 
-bool GameTextureFactory::lightmapped_material(const std::string& diffuse_name, const std::string& lightmap_name, DeferredPass& pass, VkDescriptorSet& result,
-    std::string& error, bool atlas)
+bool GameTextureFactory::lightmapped_material(const xr_string& diffuse_name, const xr_string& lightmap_name, DeferredPass& pass, VkDescriptorSet& result,
+    xr_string& error, bool atlas)
 {
     result = VK_NULL_HANDLE;
-    const auto trim = [](std::string text)
+    const auto trim = [](xr_string text)
     {
         const size_t first = text.find_first_not_of(" \t");
-        if (first == std::string::npos)
-            return std::string{};
+        if (first == xr_string::npos)
+            return xr_string{};
         const size_t last = text.find_last_not_of(" \t");
         return text.substr(first, last - first + 1);
     };
@@ -817,10 +818,10 @@ bool GameTextureFactory::lightmapped_material(const std::string& diffuse_name, c
     {
         const bool invalid_diffuse = diffuse->volume || diffuse->cube || diffuse->layers != 1;
         error =
-            std::string("lightmapped texture slot ") + (invalid_diffuse ? "0 (base): " + diffuse_name : "1 (lightmap): " + lightmap_name) + " requires 2D DDS";
+            xr_string("lightmapped texture slot ") + (invalid_diffuse ? "0 (base): " + diffuse_name : "1 (lightmap): " + lightmap_name) + " requires 2D DDS";
         return false;
     }
-    std::string key = diffuse->cache_key;
+    xr_string key = diffuse->cache_key;
     key.push_back('\0');
     key += lightmap->cache_key;
     auto found = lightmapped_.find(key);
@@ -872,7 +873,7 @@ void GameTextureFactory::release_lightmapped_material(VkDescriptorSet set, Defer
         --pair.diffuse->lightmap_refs;
         if (pair.diffuse != pair.lightmap)
             --pair.lightmap->lightmap_refs;
-        const std::string diffuse_path = pair.diffuse_path, lightmap_path = pair.lightmap_path;
+        const xr_string diffuse_path = pair.diffuse_path, lightmap_path = pair.lightmap_path;
         lightmapped_.erase(it);
         evict_if_unused(diffuse_path);
         if (lightmap_path != diffuse_path)
@@ -882,8 +883,8 @@ void GameTextureFactory::release_lightmapped_material(VkDescriptorSet set, Defer
     R_ASSERT2(false, "unknown Vulkan lightmap descriptor");
 }
 
-bool GameTextureFactory::terrain_material(const std::string& diffuse_name, const std::string& lightmap_name, const TerrainMaterialTextures& channels,
-    DeferredPass& pass, VkDescriptorSet& result, std::string& error)
+bool GameTextureFactory::terrain_material(const xr_string& diffuse_name, const xr_string& lightmap_name, const TerrainMaterialTextures& channels,
+    DeferredPass& pass, VkDescriptorSet& result, xr_string& error)
 {
     result = VK_NULL_HANDLE;
     if (!channels.enabled)
@@ -892,10 +893,10 @@ bool GameTextureFactory::terrain_material(const std::string& diffuse_name, const
         return false;
     }
     TerrainMaterial item;
-    const std::string diffuse = trim_texture_name(diffuse_name);
-    const std::array<std::string, 7> names{ diffuse, trim_texture_name(lightmap_name), diffuse + "_mask", channels.detail[0], channels.detail[1],
+    const xr_string diffuse = trim_texture_name(diffuse_name);
+    const std::array<xr_string, 7> names{ diffuse, trim_texture_name(lightmap_name), diffuse + "_mask", channels.detail[0], channels.detail[1],
         channels.detail[2], channels.detail[3] };
-    std::string key;
+    xr_string key;
     for (size_t i = 0; i < names.size(); ++i)
     {
         if (!load(names[i], item.assets[i], error))
@@ -903,7 +904,7 @@ bool GameTextureFactory::terrain_material(const std::string& diffuse_name, const
         if (item.assets[i]->volume || item.assets[i]->cube || item.assets[i]->layers != 1)
         {
             constexpr pcstr roles[]{ "base", "lightmap", "mask", "R2-R", "R2-G", "R2-B", "R2-A" };
-            error = "terrain texture slot " + std::to_string(i) + " (" + roles[i] + ") requires 2D DDS: " + names[i];
+            error = "terrain texture slot " + xr_to_string(i) + " (" + roles[i] + ") requires 2D DDS: " + names[i];
             return false;
         }
         item.paths[i] = item.assets[i]->cache_key;
@@ -935,14 +936,14 @@ bool GameTextureFactory::terrain_material(const std::string& diffuse_name, const
     return true;
 }
 
-bool GameTextureFactory::detail_material(const std::string& diffuse_name, const std::string& lightmap_name, const std::string& detail_name, DeferredPass& pass,
-    VkDescriptorSet& result, std::string& error)
+bool GameTextureFactory::detail_material(const xr_string& diffuse_name, const xr_string& lightmap_name, const xr_string& detail_name, DeferredPass& pass,
+    VkDescriptorSet& result, xr_string& error)
 {
     result = VK_NULL_HANDLE;
     TerrainMaterial item;
-    const std::array<std::string, 7> names{ trim_texture_name(diffuse_name), trim_texture_name(lightmap_name), trim_texture_name(detail_name),
+    const std::array<xr_string, 7> names{ trim_texture_name(diffuse_name), trim_texture_name(lightmap_name), trim_texture_name(detail_name),
         trim_texture_name(detail_name), trim_texture_name(detail_name), trim_texture_name(detail_name), trim_texture_name(detail_name) };
-    std::string key = "single-detail";
+    xr_string key = "single-detail";
     key.push_back('\0');
     for (size_t i = 0; i < names.size(); ++i)
     {
@@ -951,7 +952,7 @@ bool GameTextureFactory::detail_material(const std::string& diffuse_name, const 
         if (item.assets[i]->volume || item.assets[i]->cube || item.assets[i]->layers != 1)
         {
             error = "single detail texture slot " +
-                std::to_string(i) +
+                xr_to_string(i) +
                 (i == 0        ? " (base)" :
                         i == 1 ? " (lightmap)" :
                                  " (detail)") +
@@ -988,16 +989,16 @@ bool GameTextureFactory::detail_material(const std::string& diffuse_name, const 
     return true;
 }
 
-bool GameTextureFactory::environment_material(const std::string& diffuse_name, const std::string& lightmap_name, const std::string& environment_name, bool cube,
-    DeferredPass& pass, VkDescriptorSet& result, std::string& error)
+bool GameTextureFactory::environment_material(const xr_string& diffuse_name, const xr_string& lightmap_name, const xr_string& environment_name, bool cube,
+    DeferredPass& pass, VkDescriptorSet& result, xr_string& error)
 {
     result = VK_NULL_HANDLE;
     TerrainMaterial item;
-    const std::string diffuse = trim_texture_name(diffuse_name);
-    const std::string lightmap = lightmap_name.empty() ? diffuse : trim_texture_name(lightmap_name);
-    const std::string environment = trim_texture_name(environment_name);
-    const std::array<std::string, 7> names{ diffuse, lightmap, environment, diffuse, diffuse, diffuse, diffuse };
-    std::string key = "environment";
+    const xr_string diffuse = trim_texture_name(diffuse_name);
+    const xr_string lightmap = lightmap_name.empty() ? diffuse : trim_texture_name(lightmap_name);
+    const xr_string environment = trim_texture_name(environment_name);
+    const std::array<xr_string, 7> names{ diffuse, lightmap, environment, diffuse, diffuse, diffuse, diffuse };
+    xr_string key = "environment";
     key.push_back('\0');
     for (size_t i = 0; i < names.size(); ++i)
     {
@@ -1005,7 +1006,7 @@ bool GameTextureFactory::environment_material(const std::string& diffuse_name, c
             return false;
         if (i < 2 && (item.assets[i]->volume || item.assets[i]->cube || item.assets[i]->layers != 1))
         {
-            error = "environment texture slot " + std::to_string(i) + " requires 2D DDS: " + names[i];
+            error = "environment texture slot " + xr_to_string(i) + " requires 2D DDS: " + names[i];
             return false;
         }
         item.paths[i] = item.assets[i]->cache_key;
@@ -1078,8 +1079,8 @@ void GameTextureFactory::release_terrain_material(VkDescriptorSet set, DeferredP
     R_ASSERT2(false, "unknown Vulkan terrain descriptor");
 }
 
-bool GameTextureFactory::surface_material(const std::array<std::string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters,
-    DeferredPass& pass, VkDescriptorSet& result, std::string& error, bool cube_environment, bool clamp)
+bool GameTextureFactory::surface_material(const std::array<xr_string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters,
+    DeferredPass& pass, VkDescriptorSet& result, xr_string& error, bool cube_environment, bool clamp)
 {
     result = VK_NULL_HANDLE;
     TerrainMaterial item;
@@ -1087,17 +1088,17 @@ bool GameTextureFactory::surface_material(const std::array<std::string, SurfaceM
     item.clamp = clamp;
     std::array<ShaderImageShape, SurfaceMaterialTextureCount> image_shapes{};
     image_shapes.fill({ ShaderImageDimension::TwoD, false, false });
-    std::string key = "surface";
+    xr_string key = "surface";
     key.push_back('\0');
     key.push_back(clamp ? '\1' : '\0');
     key.push_back(cube_environment ? '\1' : '\0');
-    std::array<std::pair<std::string, bool>, SurfaceMaterialTextureCount> requests;
+    std::array<std::pair<xr_string, bool>, SurfaceMaterialTextureCount> requests;
     for (size_t i = 0; i < names.size(); ++i)
     {
         const bool linear_data = surface_linear_slot(i, parameters);
         auto& request = requests[i];
         request = { trim_texture_name(names[i].empty() ? names[0] : names[i]), linear_data };
-        const std::string& name = request.first;
+        const xr_string& name = request.first;
         const auto previous = std::find(requests.begin(), requests.begin() + i, request);
         if (previous != requests.begin() + i)
         {
@@ -1109,7 +1110,7 @@ bool GameTextureFactory::surface_material(const std::array<std::string, SurfaceM
         {
             if (!load(name, item.assets[i], error, false, linear_data))
             {
-                error = "surface slot " + std::to_string(i) + " ('" + name + "'): " + error;
+                error = "surface slot " + xr_to_string(i) + " ('" + name + "'): " + error;
                 return false;
             }
             item.paths[i] = item.assets[i]->cache_key;
@@ -1120,7 +1121,7 @@ bool GameTextureFactory::surface_material(const std::array<std::string, SurfaceM
             !item.assets[i]->cube;
         if (!valid_shape)
         {
-            error = "surface slot " + std::to_string(i) + (expects_cube ? " requires cube DDS: " : " requires a 2D or 2D-array DDS: ") + name;
+            error = "surface slot " + xr_to_string(i) + (expects_cube ? " requires cube DDS: " : " requires a 2D or 2D-array DDS: ") + name;
             return false;
         }
         if (expects_cube)
@@ -1162,12 +1163,12 @@ bool GameTextureFactory::surface_material(const std::array<std::string, SurfaceM
     return true;
 }
 
-float GameTextureFactory::terrain_detail_scale(const std::string& diffuse) const
+float GameTextureFactory::terrain_detail_scale(const xr_string& diffuse) const
 {
     // Same THM_CHUNK_DETAIL_EXT as STextureParams::Load. FS resolves archived
     // game data and loose mod overrides without requiring an extracted game.
     string_path path;
-    const std::string name = trim_texture_name(diffuse);
+    const xr_string name = trim_texture_name(diffuse);
     const bool found = FS.exist(path, "$level$", name.c_str(), ".thm") || FS.exist(path, "$game_textures$", name.c_str(), ".thm");
     if (!found)
         return 1.f;
@@ -1192,7 +1193,7 @@ float GameTextureFactory::terrain_detail_scale(const std::string& diffuse) const
     return scale;
 }
 
-bool GameTextureFactory::height_field(const std::string& bump_aux, const HeightField*& result, std::string& error)
+bool GameTextureFactory::height_field(const xr_string& bump_aux, const HeightField*& result, xr_string& error)
 {
     result = nullptr;
     string_path path;
@@ -1255,18 +1256,18 @@ bool GameTextureFactory::height_field(const std::string& bump_aux, const HeightF
     return true;
 }
 
-bool GameTextureFactory::texture_detail_metadata(const std::string& diffuse, DetailMetadata& detail, std::string& error) const
+bool GameTextureFactory::texture_detail_metadata(const xr_string& diffuse, DetailMetadata& detail, xr_string& error) const
 {
     detail = {};
-    const std::string name = trim_texture_name(diffuse);
+    const xr_string name = trim_texture_name(diffuse);
     const auto find_implicit_maps = [&]
     {
         if (name.empty())
             return;
-        std::string base = name;
+        xr_string base = name;
         if (base.size() > 2 && base.compare(base.size() - 2, 2, "_d") == 0)
             base.resize(base.size() - 2);
-        const auto find = [&](std::string& texture, pcstr suffix)
+        const auto find = [&](xr_string& texture, pcstr suffix)
         {
             if (!texture.empty())
                 return;
@@ -1297,7 +1298,7 @@ bool GameTextureFactory::texture_detail_metadata(const std::string& diffuse, Det
     IReader* reader = FS.r_open(path);
     if (!reader)
     {
-        error = std::string(path) + " / texture THM cannot be opened";
+        error = xr_string(path) + " / texture THM cannot be opened";
         return false;
     }
     const size_t parameter_size = reader->find_chunk(0x0812);
@@ -1330,7 +1331,7 @@ bool GameTextureFactory::texture_detail_metadata(const std::string& diffuse, Det
     FS.r_close(reader);
     if (!valid)
     {
-        error = std::string(path) + " / " + error;
+        error = xr_string(path) + " / " + error;
         return false;
     }
     detail_metadata_cache_.insert_or_assign(path, CachedMetadata{ detail, age, bytes });
@@ -1340,7 +1341,7 @@ bool GameTextureFactory::texture_detail_metadata(const std::string& diffuse, Det
 }
 
 bool GameTextureFactory::decode_detail_metadata(const uint8_t* params, size_t params_size, const uint8_t* extension, size_t extension_size,
-    DetailMetadata& detail, std::string& error, const MetadataExtras& extras)
+    DetailMetadata& detail, xr_string& error, const MetadataExtras& extras)
 {
     detail = {};
     if (!params || params_size < 8)
@@ -1376,12 +1377,12 @@ bool GameTextureFactory::decode_detail_metadata(const uint8_t* params, size_t pa
     // DDS that the original renderer would never bind.
     if (detail.texture.empty())
         detail.diffuse = detail.normal = false;
-    const auto bounded_name = [&error](const uint8_t* bytes, size_t length, std::string& out, pcstr chunk) -> bool
+    const auto bounded_name = [&error](const uint8_t* bytes, size_t length, xr_string& out, pcstr chunk) -> bool
     {
         const auto* end = bytes ? static_cast<const uint8_t*>(std::memchr(bytes, 0, length)) : nullptr;
         if (!end)
         {
-            error = std::string(chunk) + " has an unterminated texture name";
+            error = xr_string(chunk) + " has an unterminated texture name";
             return false;
         }
         out.assign(reinterpret_cast<pcstr>(bytes), reinterpret_cast<pcstr>(end));
@@ -1440,7 +1441,7 @@ bool GameTextureFactory::decode_detail_metadata(const uint8_t* params, size_t pa
     return true;
 }
 
-bool GameTextureFactory::ui(const std::string& texture_name, ScenePass& pass, VkDescriptorSet& result, std::string& error, VkExtent2D* extent, bool clamp)
+bool GameTextureFactory::ui(const xr_string& texture_name, ScenePass& pass, VkDescriptorSet& result, xr_string& error, VkExtent2D* extent, bool clamp)
 {
     result = VK_NULL_HANDLE;
     Asset* asset;
@@ -1473,7 +1474,7 @@ bool GameTextureFactory::ui(const std::string& texture_name, ScenePass& pass, Vk
     return true;
 }
 
-bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height, ScenePass& pass, VkDescriptorSet& result, std::string& error, bool clamp)
+bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height, ScenePass& pass, VkDescriptorSet& result, xr_string& error, bool clamp)
 {
     result = VK_NULL_HANDLE;
     if (!device_ || !rgba || !width || !height || width > 8192 || height > 8192)
@@ -1508,8 +1509,8 @@ bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t
     request(asset.texture, TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     asset.ui_pass = &pass;
     result = clamp ? asset.ui_set : asset.wrap_ui_set;
-    asset.cache_key = "#dynamic-ui-" + std::to_string(++transient_id_);
-    const std::string asset_name = asset.cache_key;
+    asset.cache_key = "#dynamic-ui-" + xr_to_string(++transient_id_);
+    const xr_string asset_name = asset.cache_key;
     const auto [it, inserted] = assets_.emplace(asset_name, std::move(asset));
     R_ASSERT2(inserted, "dynamic Vulkan UI texture key collision");
     ui_assets_.emplace(result, &it->second);
@@ -1518,7 +1519,7 @@ bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t
     return true;
 }
 
-bool GameTextureFactory::update_ui_pixels(VkDescriptorSet set, const uint8_t* rgba, uint32_t width, uint32_t height, std::string& error)
+bool GameTextureFactory::update_ui_pixels(VkDescriptorSet set, const uint8_t* rgba, uint32_t width, uint32_t height, xr_string& error)
 {
     if (!set || !rgba || !width || !height)
     {
@@ -1541,7 +1542,7 @@ bool GameTextureFactory::update_ui_pixels(VkDescriptorSet set, const uint8_t* rg
     return false;
 }
 
-void GameTextureFactory::evict_if_unused(const std::string& name)
+void GameTextureFactory::evict_if_unused(const xr_string& name)
 {
     auto it = assets_.find(name);
     if (it == assets_.end() ||
@@ -1574,9 +1575,9 @@ void GameTextureFactory::evict_if_unused(const std::string& name)
     assets_.erase(it);
 }
 
-bool GameTextureFactory::forward_projection(const xr_vector<std::string>& names, VkImageView& view, std::string& error)
+bool GameTextureFactory::forward_projection(const xr_vector<xr_string>& names, VkImageView& view, xr_string& error)
 {
-    std::string key = "$vulkan/forward-projection";
+    xr_string key = "$vulkan/forward-projection";
     for (const auto& name : names)
         key += "|" + name;
     auto found = assets_.find(key);
@@ -1620,7 +1621,7 @@ bool GameTextureFactory::forward_projection(const xr_vector<std::string>& names,
     return true;
 }
 
-bool GameTextureFactory::projection_texture(const std::string& name, VkImageView& view, std::string& error, bool force_linear)
+bool GameTextureFactory::projection_texture(const xr_string& name, VkImageView& view, xr_string& error, bool force_linear)
 {
     if (!name.empty())
     {
@@ -1663,7 +1664,7 @@ bool GameTextureFactory::projection_texture(const std::string& name, VkImageView
     return true;
 }
 
-bool GameTextureFactory::neutral_environment(VkImageView& view, std::string& error)
+bool GameTextureFactory::neutral_environment(VkImageView& view, xr_string& error)
 {
     auto found = assets_.find("$vulkan/neutral-environment");
     if (found == assets_.end())
@@ -1697,7 +1698,7 @@ bool GameTextureFactory::neutral_environment(VkImageView& view, std::string& err
     return true;
 }
 
-bool GameTextureFactory::environment(const std::string& name, VkImageView& view, std::string& error)
+bool GameTextureFactory::environment(const xr_string& name, VkImageView& view, xr_string& error)
 {
     view = VK_NULL_HANDLE;
     Asset* asset = nullptr;
@@ -1732,7 +1733,7 @@ bool GameTextureFactory::image_shape(VkImageView view, ShaderImageShape& shape) 
     return false;
 }
 
-VkResult GameTextureFactory::prepare_weather(const std::array<VkImageView, 6>& views, std::array<ShaderImageShape, 6>& shapes, std::string& error)
+VkResult GameTextureFactory::prepare_weather(const std::array<VkImageView, 6>& views, std::array<ShaderImageShape, 6>& shapes, xr_string& error)
 {
     retire_completed_uploads();
     if (dispatch_.device_lost)
@@ -1760,7 +1761,7 @@ VkResult GameTextureFactory::prepare_weather(const std::array<VkImageView, 6>& v
         }
         if (!bindings[i])
         {
-            error = "missing or incompatible weather texture at binding " + std::to_string(i);
+            error = "missing or incompatible weather texture at binding " + xr_to_string(i);
             return VK_ERROR_FORMAT_NOT_SUPPORTED;
         }
     }
@@ -1974,7 +1975,7 @@ bool GameTextureFactory::texture_quality_changed() const
     return active_texture_lod_ != psTextureLOD || active_quality_preset_ != quality_preset;
 }
 
-bool GameTextureFactory::reload_assets(std::string& error, const std::function<void()>& before_rebind, const std::function<void()>& after_rebind,
+bool GameTextureFactory::reload_assets(xr_string& error, const std::function<void()>& before_rebind, const std::function<void()>& after_rebind,
     bool refresh_texture_quality)
 {
     end_level_requests();

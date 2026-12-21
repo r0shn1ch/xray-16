@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleRuntime.h"
 #include "GpuParticleDrawBuckets.h"
 #include "xrCommon/xr_vector.h"
@@ -10,7 +11,7 @@ namespace xray::render::vulkan
 {
 bool GpuParticleRuntime::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, const GpuParticleBuffers::Capacity& capacity, uint32_t frames,
-    VkDeviceSize staging_bytes, VkPipelineCache cache, const GpuParticleCompute::Source& source, std::string& error, FrameBufferPool* buffer_pool)
+    VkDeviceSize staging_bytes, VkPipelineCache cache, const GpuParticleCompute::Source& source, xr_string& error, FrameBufferPool* buffer_pool)
 {
     destroy();
     if (!frames || frames > 5)
@@ -51,7 +52,7 @@ bool GpuParticleRuntime::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
 }
 
 bool GpuParticleRuntime::record(uint32_t index, VkCommandBuffer command, const xr_vector<uint32_t>& visible, const GpuParticleCollisionInput* collision,
-    const float* planes, std::string& error, VkQueueFlags queue_flags, bool semaphore_handoff, FrameSubmissionGraph* submission_graph,
+    const float* planes, xr_string& error, VkQueueFlags queue_flags, bool semaphore_handoff, FrameSubmissionGraph* submission_graph,
     FrameSubmissionGraph::Pass compute_submission_pass, FrameSubmissionGraph::Pass graphics_prepass_pass, FrameSubmissionGraph::Pass graphics_continuation_pass,
     uint64_t previous_graphics_submission, bool copy_queue_available, uint32_t graphics_queue_family, uint32_t compute_queue_family, uint32_t copy_queue_family,
     FrameSubmissionGraph::Queue recording_queue, VkQueueFlags graphics_queue_flags,
@@ -79,7 +80,7 @@ bool GpuParticleRuntime::record(uint32_t index, VkCommandBuffer command, const x
     params.actionStateCapacity = capacity_.action_states;
     params.commandCount = inputs.command_count;
     params.programCount = inputs.program_count;
-    const auto readback_record = [&](VkCommandBuffer readback_command, std::string& readback_error)
+    const auto readback_record = [&](VkCommandBuffer readback_command, xr_string& readback_error)
     {
         return slot.readback.record(readback_command, buffers_, queue_flags, readback_error, recording_queue);
     };
@@ -100,7 +101,7 @@ bool GpuParticleRuntime::record(uint32_t index, VkCommandBuffer command, const x
     return true;
 }
 
-bool GpuParticleRuntime::submitted(uint32_t index, std::string& error)
+bool GpuParticleRuntime::submitted(uint32_t index, xr_string& error)
 {
     if (index >= slots_.size() || !slots_[index]->recorded || slots_[index]->inflight)
     {
@@ -121,7 +122,7 @@ bool GpuParticleRuntime::submitted(uint32_t index, std::string& error)
     return true;
 }
 
-bool GpuParticleRuntime::cancel(uint32_t index, std::string& error)
+bool GpuParticleRuntime::cancel(uint32_t index, xr_string& error)
 {
     if (index >= slots_.size() || !slots_[index]->recorded || slots_[index]->inflight)
     {
@@ -138,7 +139,7 @@ bool GpuParticleRuntime::cancel(uint32_t index, std::string& error)
     return true;
 }
 
-bool GpuParticleRuntime::complete(uint32_t index, GpuParticleReadback::Result& result, std::string& error)
+bool GpuParticleRuntime::complete(uint32_t index, GpuParticleReadback::Result& result, xr_string& error)
 {
     if (index >= slots_.size() || !slots_[index]->inflight)
     {
@@ -194,7 +195,7 @@ bool GpuParticleRuntime::draw_resize_needed(uint32_t roots) const
 }
 
 bool GpuParticleRuntime::reserve_draw_buckets(VkDevice device, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch, uint32_t visible_roots, std::string& error)
+    const BufferResourceDispatch& dispatch, uint32_t visible_roots, xr_string& error)
 {
     const uint64_t pairs = uint64_t(visible_roots) * programs_.programs().size();
     if (!commands_ || !pairs || pairs > UINT32_MAX / 28 || pairs * 28 * 16 > limits.maxStorageBufferRange)
@@ -216,7 +217,7 @@ bool GpuParticleRuntime::reserve_draw_buckets(VkDevice device, const VkPhysicalD
 }
 
 bool GpuParticleRuntime::reserve_collision(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-    const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, VkDeviceSize bytes, std::string& error)
+    const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, VkDeviceSize bytes, xr_string& error)
 {
     if (!commands_ || bytes < 48 || bytes % 4 || bytes > UINT32_MAX || bytes > limits.maxStorageBufferRange)
     {

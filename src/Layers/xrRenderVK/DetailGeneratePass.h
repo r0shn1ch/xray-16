@@ -1,5 +1,6 @@
 #pragma once
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_string.h"
 #include <cstring>
 
 #include "DetailCullPass.h"
@@ -25,7 +26,7 @@ static_assert(sizeof(DetailGenerateSlot) == 48 && sizeof(DetailGroundTriangle) =
 class DetailGeneratePass
 {
 public:
-    using Source = std::function<bool(pcstr, xr_vector<uint8_t>&, std::string&)>;
+    using Source = std::function<bool(pcstr, xr_vector<uint8_t>&, xr_string&)>;
 
     struct Parameters
     {
@@ -38,7 +39,7 @@ public:
     static_assert(sizeof(Parameters) == 32);
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
-        const Source& source, std::string& error, nvrhi::IDevice* rhi = nullptr)
+        const Source& source, xr_string& error, nvrhi::IDevice* rhi = nullptr)
     {
         if (limits.maxPerStageDescriptorStorageBuffers < 5 || limits.maxDescriptorSetStorageBuffers < 5)
         {
@@ -61,7 +62,7 @@ public:
         return compute_.initialize(device, get, slots, 5, sizeof(Parameters), limits.maxStorageBufferRange, cache, words.data(), binary.size(), error, rhi);
     }
 
-    bool candidate_count(const Parameters& params, uint32_t& count, std::string& error) const
+    bool candidate_count(const Parameters& params, uint32_t& count, xr_string& error) const
     {
         const uint64_t per_cell = uint64_t(params.grid_size) * params.grid_size;
         if (!per_cell || !params.slot_count || per_cell > max_candidates_ / params.slot_count)
@@ -74,7 +75,7 @@ public:
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& slots, const BufferResource& ground, const BufferResource& prototypes,
-        const BufferResource& output, const Parameters& params, std::string& error, const BufferResource* visible = nullptr,
+        const BufferResource& output, const Parameters& params, xr_string& error, const BufferResource* visible = nullptr,
         const BufferResource* indirect_arguments = nullptr) const
     {
         uint32_t count{};

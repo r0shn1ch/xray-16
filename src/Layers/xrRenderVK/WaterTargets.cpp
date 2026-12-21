@@ -1,4 +1,5 @@
 #include "WaterTargets.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
 #include "xrCommon/xr_vector.h"
@@ -8,7 +9,7 @@
 
 namespace xray::render::vulkan
 {
-bool WaterTargets::make_image(Image& target, std::string& error, bool attachment)
+bool WaterTargets::make_image(Image& target, xr_string& error, bool attachment)
 {
     return make_image(target, format_, extent_,
         VK_IMAGE_USAGE_SAMPLED_BIT | (attachment ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_TRANSFER_DST_BIT), VK_IMAGE_ASPECT_COLOR_BIT, error);
@@ -28,7 +29,7 @@ static VkImageCreateInfo water_image_info(VkFormat format, VkExtent2D extent, Vk
     return image;
 }
 
-bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::string& error)
+bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkImageAspectFlags aspect, xr_string& error)
 {
     const auto image = water_image_info(format, extent, usage);
     if (image_pool_)
@@ -85,7 +86,7 @@ bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent,
 }
 
 bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkFormat format, VkExtent2D extent, uint32_t count,
-    const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, const BufferResourceDispatch& buffers, std::string& error,
+    const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, const BufferResourceDispatch& buffers, xr_string& error,
     bool refraction_only, FrameImagePool* image_pool, VkRenderPass mask_pass, const xr_vector<VkImageView>& depth_views)
 {
     destroy();
@@ -165,7 +166,7 @@ bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkForm
     return true;
 }
 
-bool WaterTargets::write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error)
+bool WaterTargets::write_uniform(uint32_t index, const WaterSceneUniform& value, xr_string& error)
 {
     if (index >= targets_.size())
         return false;

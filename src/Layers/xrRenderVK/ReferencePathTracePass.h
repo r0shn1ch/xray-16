@@ -1,5 +1,6 @@
 #pragma once
 #include "FrameKernel.h"
+#include "xrCommon/xr_string.h"
 
 #include "RaySurface.h"
 #include "BindlessTextureTable.h"
@@ -40,11 +41,11 @@ public:
     ReferencePathTracePass& operator=(const ReferencePathTracePass&) = delete;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkDeviceSize max_storage_range, VkPipelineCache cache,
-        const BindlessTextureTable& textures, VkDescriptorSetLayout projection_layout, std::string& error, nvrhi::IDevice* rhi = nullptr);
+        const BindlessTextureTable& textures, VkDescriptorSetLayout projection_layout, xr_string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& primary_rays,
         const BufferResource& primary_surfaces, const BufferResource& previous_history, const BufferResource& next_history, const BufferResource& local_lights,
         TableBinding projection_set, VkImageView motion_view, VkSampler motion_sampler, const BufferResource& radiance,
-        const ReferencePathTraceParameters& parameters, std::string& error) const;
+        const ReferencePathTraceParameters& parameters, xr_string& error) const;
     void destroy();
 
 private:

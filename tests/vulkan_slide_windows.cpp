@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/SlidingWindows.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
 #include "xrCommon/xr_vector.h"
 
@@ -49,7 +50,7 @@ int main()
     writeU16(source, 1);
     writeU16(source, 3);
     xr_vector<SlideWindow> windows;
-    std::string error;
+    xr_string error;
     assert(decode_slide_windows(source.data(), source.size(), indices, 4, windows, error));
     assert(windows.size() == 2 && windows[0].index_count == 6 && windows[1].offset == 6);
     assert(select_slide_window_index(windows, 1.f) == 0);

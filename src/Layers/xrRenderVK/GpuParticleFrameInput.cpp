@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleFrameInput.h"
 #include "GpuParticleNoise.h"
 #include "xrCommon/xr_vector.h"
@@ -8,7 +9,7 @@ namespace xray::render::vulkan
 {
 bool upload_gpu_particle_frame(VkCommandBuffer command, const GpuParticleBuffers& buffers, GpuParticleUpload& upload, const GpuParticlePrograms& programs,
     const GpuParticleCommands::Batch& batch, const xr_vector<uint32_t>& visible_roots, const GpuParticleCollisionInput* collision, bool upload_noise,
-    bool force_programs, VkQueueFlags queue_flags, GpuParticleFrameInputResult& result, std::string& error, VkCommandBuffer upload_command,
+    bool force_programs, VkQueueFlags queue_flags, GpuParticleFrameInputResult& result, xr_string& error, VkCommandBuffer upload_command,
     VkQueueFlags upload_queue_flags, FrameSubmissionGraph::Queue command_queue, FrameSubmissionGraph::Queue copy_queue, bool defer_record)
 {
     using B = GpuParticleBuffers;

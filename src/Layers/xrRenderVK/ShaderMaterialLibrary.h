@@ -5,7 +5,7 @@
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
 #include <array>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 class IReader;
 
@@ -13,7 +13,7 @@ namespace xray::render::vulkan
 {
 struct TerrainMaterialTextures
 {
-    std::array<std::string, 4> detail;
+    std::array<xr_string, 4> detail;
     bool enabled{};
 };
 
@@ -22,7 +22,7 @@ struct TerrainMaterialTextures
 // environment blenders. A parsed definition is not necessarily renderable.
 struct BlenderProperty
 {
-    std::string scope, name;
+    xr_string scope, name;
     u32 type{};
     xr_vector<u8> data;
 };
@@ -62,18 +62,18 @@ struct MaterialDefinition
         Lod
     };
     u32 id{};
-    std::string shader, class_name;
+    xr_string shader, class_name;
     u16 version{};
     SurfaceMode mode{ SurfaceMode::Unresolved };
     bool pipeline_supported{};
-    std::string unsupported_reason;
+    xr_string unsupported_reason;
     int alpha_ref{ -1 }, blending{ -1 };
     u32 screen_flags{};
     MaterialPassState pass;
     Role role{ Role::Standard };
     TerrainMaterialTextures terrain;
-    std::string detail_texture;
-    std::string environment_texture, environment_transform, environment_constant;
+    xr_string detail_texture;
+    xr_string environment_texture, environment_transform, environment_constant;
     TextureMatrixSet matrices;
     std::array<WaveForm, 4> constant_waveforms{};
     bool has_environment_constant{};
@@ -91,12 +91,12 @@ struct MaterialDefinition
 class ShaderMaterialLibrary
 {
 public:
-    bool load(IReader& file, std::string& error);
-    bool resolve(const std::string& shader, SurfaceMode& mode, std::string& error, int* alpha_ref = nullptr, int* blend_mode = nullptr,
+    bool load(IReader& file, xr_string& error);
+    bool resolve(const xr_string& shader, SurfaceMode& mode, xr_string& error, int* alpha_ref = nullptr, int* blend_mode = nullptr,
         bool particle_pipeline = false, bool screen_pipeline = false, bool level_pipeline = false, bool water_pipeline = false, u32* material_flags = nullptr,
         TerrainMaterialTextures* terrain = nullptr, MaterialDefinition* definition = nullptr, bool model_pipeline = false) const;
-    const MaterialDefinition* find(const std::string& shader) const;
-    bool contains(const std::string& shader) const;
+    const MaterialDefinition* find(const xr_string& shader) const;
+    bool contains(const xr_string& shader) const;
 
     size_t size() const
     {
@@ -109,6 +109,6 @@ public:
     }
 
 private:
-    xr_unordered_map<std::string, MaterialDefinition> entries_;
+    xr_unordered_map<xr_string, MaterialDefinition> entries_;
 };
 } // namespace xray::render::vulkan

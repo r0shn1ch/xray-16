@@ -1,4 +1,5 @@
 #include "TemporalResolve.h"
+#include "xrCommon/xr_string.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
 #include "TemporalResolveShaders.h"
@@ -30,7 +31,7 @@ struct Parameters
 static_assert(sizeof(Parameters) == 28);
 } // namespace
 
-bool TemporalResolve::create_target(Target& target, const VkPhysicalDeviceMemoryProperties& memory, std::string& error)
+bool TemporalResolve::create_target(Target& target, const VkPhysicalDeviceMemoryProperties& memory, xr_string& error)
 {
     VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     info.imageType = VK_IMAGE_TYPE_2D;
@@ -92,7 +93,7 @@ bool TemporalResolve::create_target(Target& target, const VkPhysicalDeviceMemory
 
 bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
     const xr_vector<VkImageView>& scene_views, const xr_vector<VkImageView>& motion_views, const xr_vector<VkImageView>& depth_views,
-    const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, std::string& error, FrameImagePool* image_pool,
+    const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, xr_string& error, FrameImagePool* image_pool,
     bool reprojected_depth, bool indirect, bool upscale, FrameImageSharing sharing)
 {
     destroy();
@@ -271,7 +272,7 @@ bool TemporalResolve::record_standalone(const FrameRecordingContext& frame)
     return true;
 }
 
-bool TemporalResolve::record_callback(const FrameRecordingContext& frame, void* user, std::string& error)
+bool TemporalResolve::record_callback(const FrameRecordingContext& frame, void* user, xr_string& error)
 {
     if (!user || !static_cast<TemporalResolve*>(user)->record(frame))
     {

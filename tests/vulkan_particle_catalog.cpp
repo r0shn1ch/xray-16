@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/ParticleCatalog.h"
 #include "src/Layers/xrRenderVK/EngineParticleSource.h"
 #include "xrCommon/xr_vector.h"
@@ -88,7 +89,7 @@ int main()
     chunk(library, 3, effects);
     chunk(library, 4, groups);
     ParticleCatalog catalog;
-    std::string error;
+    xr_string error;
     assert(parse_particle_catalog({ library.data(), library.size() }, catalog, error));
     assert(catalog.effect("campfire") && catalog.effect("campfire")->max_particles == 64);
     assert(catalog.effect("campfire")->collision_friction == 1.f);
@@ -126,7 +127,7 @@ int main()
     chunk(timing_library, 4, timing_groups);
     Bytes retimed = timing_library;
     assert(!edit_particle_group_item(retimed, "campfire_group", 0, 3.f, 2.f, error) && retimed == timing_library);
-    const std::string replacement = "campfire_replacement";
+    const xr_string replacement = "campfire_replacement";
     assert(edit_particle_group_item(retimed, "campfire_group", 0, .5f, 4.f, error, &replacement));
     assert(parse_particle_catalog({ retimed.data(), retimed.size() }, catalog, error));
     const auto* retimed_group = catalog.group("campfire_group");
@@ -137,7 +138,7 @@ int main()
         retimed_group->time_limit == 4.f &&
         retimed_group->effects[0].effect == replacement &&
         retimed_group->effects[0].flags == 5);
-    const std::string original = "campfire";
+    const xr_string original = "campfire";
     assert(edit_particle_group_item(retimed, "campfire_group", 0, 0.f, 2.f, error, &original) && retimed == timing_library);
     ParticleGroupChildEdits children{ replacement, original, replacement };
     assert(edit_particle_group_item(retimed, "campfire_group", 0, 0.f, 2.f, error, nullptr, children));
@@ -147,7 +148,7 @@ int main()
         child_entry.on_birth == original &&
         child_entry.on_dead == replacement &&
         child_entry.flags == (5u | 2u | 32u | 64u));
-    children.fill(std::string{});
+    children.fill(xr_string{});
     assert(edit_particle_group_item(retimed, "campfire_group", 0, 0.f, 2.f, error, nullptr, children) && retimed == timing_library);
     assert(change_particle_group_items(retimed, "campfire_group", 0, ParticleGroupItemOperation::Duplicate, error));
     assert(parse_particle_catalog({ retimed.data(), retimed.size() }, catalog, error));
@@ -255,7 +256,7 @@ int main()
     for (const auto& bad : { collision_library(false, false), collision_library(true, true) })
     {
         assert(!parse_particle_catalog({ bad.data(), bad.size() }, catalog, error));
-        assert(error.find("collision chunk") != std::string::npos);
+        assert(error.find("collision chunk") != xr_string::npos);
     }
     // Exercise the production IReader adapter as well as the portable parser:
     // PED extended chunk ids must survive normalization or valid effects are
@@ -395,7 +396,7 @@ int main()
     assert(parse_particle_catalog({ missing_scale_library.data(), missing_scale_library.size() }, catalog, error));
     assert(catalog.effect("legacy_missing_scale") &&
         catalog.effect("legacy_missing_scale")->velocity_scale[0] == 0.f &&
-        error.find("velocity_scale=1") != std::string::npos);
+        error.find("velocity_scale=1") != xr_string::npos);
     const auto aligned_library = [&](bool scale_chunk, bool align_chunk, bool truncated)
     {
         Bytes def, values, table, lib;
@@ -441,10 +442,10 @@ int main()
     assert(catalog.effect("campfire")->align_rotation[0] < -1.57f);
     aligned = aligned_library(false, true, false);
     assert(parse_particle_catalog({ aligned.data(), aligned.size() }, catalog, error));
-    assert(catalog.effect("campfire") && catalog.effect("campfire")->velocity_scale[0] == 0.f && error.find("velocity_scale=1") != std::string::npos);
+    assert(catalog.effect("campfire") && catalog.effect("campfire")->velocity_scale[0] == 0.f && error.find("velocity_scale=1") != xr_string::npos);
     aligned = aligned_library(true, true, true);
     assert(parse_particle_catalog({ aligned.data(), aligned.size() }, catalog, error));
-    assert(!catalog.effect("campfire") && error.find("effects=1") != std::string::npos);
+    assert(!catalog.effect("campfire") && error.find("effects=1") != xr_string::npos);
     // Older libraries can omit the optional flags chunk; a missing child
     // effect must not make the entire group disappear.
     Bytes legacy_group, legacy_groups, legacy_library;
@@ -478,7 +479,7 @@ int main()
     chunk(wrong_library, 4, wrong_groups);
     assert(parse_particle_catalog({ wrong_library.data(), wrong_library.size() }, catalog, error));
     assert(catalog.effect("campfire") && catalog.groups.empty());
-    assert(error.find("groups=1") != std::string::npos);
+    assert(error.find("groups=1") != xr_string::npos);
     const auto previous = catalog;
     library.pop_back();
     assert(!parse_particle_catalog({ library.data(), library.size() }, catalog, error));

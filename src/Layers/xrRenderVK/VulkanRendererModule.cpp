@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "Include/xrRender/xrRender.h"
 #include "VulkanProbe.h"
 #include "VulkanLevelRender.h"
@@ -458,7 +459,7 @@ private:
 
 constexpr pcstr particle_export_name = "particles_edited";
 
-bool particle_copy_filename(pcstr stem, std::string& filename, std::string& error)
+bool particle_copy_filename(pcstr stem, xr_string& filename, xr_string& error)
 {
     const std::string_view name(stem);
     if (name.empty() ||
@@ -472,13 +473,13 @@ bool particle_copy_filename(pcstr stem, std::string& filename, std::string& erro
         error = "Use up to 63 lowercase letters, digits, underscores or hyphens for the copy name.";
         return false;
     }
-    filename = std::string(name) + ".xr";
+    filename = xr_string(name) + ".xr";
     return true;
 }
 
-bool load_particle_document(xr_vector<u8>& library, std::string& error, pcstr copy_stem = nullptr)
+bool load_particle_document(xr_vector<u8>& library, xr_string& error, pcstr copy_stem = nullptr)
 {
-    std::string filename = "particles.xr";
+    xr_string filename = "particles.xr";
     if (copy_stem && !particle_copy_filename(copy_stem, filename, error))
         return false;
     string_path path;
@@ -492,14 +493,14 @@ bool load_particle_document(xr_vector<u8>& library, std::string& error, pcstr co
         const auto length = file.tellg();
         if (length <= 0 || length > static_cast<std::streamoff>(editor_library_limit))
         {
-            error = std::string("Could not open particle copy or its size is invalid: ") + path;
+            error = xr_string("Could not open particle copy or its size is invalid: ") + path;
             return false;
         }
         xr_vector<u8> bytes(static_cast<size_t>(length));
         file.seekg(0);
         if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
         {
-            error = std::string("Could not read particle copy: ") + path;
+            error = xr_string("Could not read particle copy: ") + path;
             return false;
         }
         IReader source(bytes.data(), bytes.size());
@@ -508,7 +509,7 @@ bool load_particle_document(xr_vector<u8>& library, std::string& error, pcstr co
     IReader* source = FS.r_open(path);
     if (!source)
     {
-        error = std::string("Could not open particle library: ") + path;
+        error = xr_string("Could not open particle library: ") + path;
         return false;
     }
     const bool loaded = editable_particle_library_bytes(*source, library, error);
@@ -516,20 +517,20 @@ bool load_particle_document(xr_vector<u8>& library, std::string& error, pcstr co
     return loaded;
 }
 
-bool export_particle_document(const xr_vector<u8>& library, std::string& message, pcstr copy_stem = particle_export_name, bool replace_copy = false)
+bool export_particle_document(const xr_vector<u8>& library, xr_string& message, pcstr copy_stem = particle_export_name, bool replace_copy = false)
 {
-    std::string filename;
+    xr_string filename;
     if (!particle_copy_filename(copy_stem, filename, message))
         return false;
     string_path path;
     FS.update_path(path, "$app_data_root$", filename.c_str());
     convert_path_separators(path);
-    const std::string output = replace_copy ? std::string(path) + ".tmp" : path;
+    const xr_string output = replace_copy ? xr_string(path) + ".tmp" : path;
     FILE* file = std::fopen(output.c_str(), "wbx");
     if (!file)
     {
         const int error = errno;
-        message = std::string(error == EEXIST ? "Output already exists: " : "Could not create output: ") + output;
+        message = xr_string(error == EEXIST ? "Output already exists: " : "Could not create output: ") + output;
         return false;
     }
     const bool wrote = std::fwrite(library.data(), 1, library.size(), file) == library.size();
@@ -537,7 +538,7 @@ bool export_particle_document(const xr_vector<u8>& library, std::string& message
     if (!wrote || !closed)
     {
         std::remove(output.c_str());
-        message = std::string("incomplete particle export: ") + path;
+        message = xr_string("incomplete particle export: ") + path;
         return false;
     }
     if (replace_copy)
@@ -551,7 +552,7 @@ bool export_particle_document(const xr_vector<u8>& library, std::string& message
             return false;
         }
     }
-    message = std::string("Exported particle library to ") + path;
+    message = xr_string("Exported particle library to ") + path;
     return true;
 }
 
@@ -727,8 +728,8 @@ private:
 
     void discard_draft()
     {
-        const std::string group_name = selected_group_ < catalog_.groups.size() ? catalog_.groups[selected_group_].name : "";
-        const std::string effect_name = selected_ < catalog_.effects.size() ? catalog_.effects[selected_].name : group_name.empty() ? removed_effect_ : "";
+        const xr_string group_name = selected_group_ < catalog_.groups.size() ? catalog_.groups[selected_group_].name : "";
+        const xr_string effect_name = selected_ < catalog_.effects.size() ? catalog_.effects[selected_].name : group_name.empty() ? removed_effect_ : "";
         if (!load_draft(saved_library_))
             return;
         if (const auto* effect = effect_name.empty() ? nullptr : catalog_.effect(effect_name))
@@ -769,10 +770,10 @@ private:
         if (TranslateGpuParticleDefinition(effect, program, actions, reason))
             gpu_compatibility_ = "Effect supports Vulkan GPU simulation";
         else
-            gpu_compatibility_ = std::string("Effect uses CPU simulation: ") + reason.c_str();
+            gpu_compatibility_ = xr_string("Effect uses CPU simulation: ") + reason.c_str();
     }
 
-    void choose_effect(pcstr label, std::string& selected, bool allow_empty = false)
+    void choose_effect(pcstr label, xr_string& selected, bool allow_empty = false)
     {
         if (!ImGui::BeginCombo(label, selected.empty() ? "None" : selected.c_str()))
             return;
@@ -824,7 +825,7 @@ private:
             {
                 const auto& item = group.effects[i];
                 ImGui::PushID(&item);
-                const auto label = std::to_string(i + 1) + ". " + item.effect;
+                const auto label = xr_to_string(i + 1) + ". " + item.effect;
                 if (ImGui::Selectable(label.c_str(), group_item_ == i))
                 {
                     group_item_ = i;
@@ -832,9 +833,9 @@ private:
                     group_begin_ = item.begin;
                     group_end_ = item.end;
                     group_effect_ = item.effect;
-                    const std::string* children[]{ &item.on_play, &item.on_birth, &item.on_dead };
+                    const xr_string* children[]{ &item.on_play, &item.on_birth, &item.on_dead };
                     for (size_t child = 0; child < group_children_.size(); ++child)
-                        group_children_[child] = (item.flags & particle_group_child_flags[child]) ? *children[child] : std::string{};
+                        group_children_[child] = (item.flags & particle_group_child_flags[child]) ? *children[child] : xr_string{};
                 }
                 ImGui::PopID();
             }
@@ -861,7 +862,7 @@ private:
         }
         const auto& item = group.effects[group_item_];
         constexpr pcstr labels[]{ "Attached child", "On particle birth", "On particle death" };
-        const std::string* current[]{ &item.on_play, &item.on_birth, &item.on_dead };
+        const xr_string* current[]{ &item.on_play, &item.on_birth, &item.on_dead };
         ParticleGroupChildEdits children;
         bool children_changed = false;
         for (size_t child = 0; child < children.size(); ++child)
@@ -886,7 +887,7 @@ private:
             edited.begin = group_begin_;
             edited.end = group_end_;
             edited.effect = group_effect_;
-            std::string* fields[]{ &edited.on_play, &edited.on_birth, &edited.on_dead };
+            xr_string* fields[]{ &edited.on_play, &edited.on_birth, &edited.on_dead };
             for (size_t child = 0; child < children.size(); ++child)
             {
                 if (!children[child])
@@ -1087,24 +1088,24 @@ private:
     VulkanLevelRender& renderer_;
     xr_vector<u8> library_;
     xr_vector<u8> saved_library_;
-    std::string saved_copy_name_;
-    std::string removed_effect_;
+    xr_string saved_copy_name_;
+    xr_string removed_effect_;
     ParticleCatalog catalog_;
-    std::string message_;
-    std::string gpu_compatibility_;
+    xr_string message_;
+    xr_string gpu_compatibility_;
     char copy_name_[64]{ "particles_edited" };
     char effect_copy_name_[256]{};
     char shader_[256]{}, texture_[256]{};
     ImGuiTextFilter filter_;
     xr_unique_ptr<IParticleCustom> preview_;
-    xr_unordered_set<std::string> preview_texture_failures_;
+    xr_unordered_set<xr_string> preview_texture_failures_;
     float preview_zoom_{ 32.f };
     size_t selected_{ SIZE_MAX };
     size_t selected_group_{ SIZE_MAX };
     size_t group_item_{ SIZE_MAX };
     bool adding_group_item_{};
-    std::string group_effect_;
-    std::array<std::string, 3> group_children_;
+    xr_string group_effect_;
+    std::array<xr_string, 3> group_children_;
     float group_begin_{}, group_end_{};
     float group_duration_{};
     int limit_{};
@@ -1120,25 +1121,25 @@ public:
 
     void Execute(pcstr args) override
     {
-        const std::string input(args);
+        const xr_string input(args);
         const auto end = input.find_last_not_of(" \t");
-        const auto separator = end == std::string::npos ? end : input.find_last_of(" \t", end);
-        if (separator == std::string::npos)
+        const auto separator = end == xr_string::npos ? end : input.find_last_of(" \t", end);
+        if (separator == xr_string::npos)
         {
             InvalidSyntax();
             return;
         }
-        const auto name_end = separator ? input.find_last_not_of(" \t", separator - 1) : std::string::npos;
+        const auto name_end = separator ? input.find_last_not_of(" \t", separator - 1) : xr_string::npos;
         u32 limit{};
         const auto parsed = std::from_chars(input.data() + separator + 1, input.data() + end + 1, limit);
-        if (name_end == std::string::npos || parsed.ec != std::errc{} || parsed.ptr != input.data() + end + 1)
+        if (name_end == xr_string::npos || parsed.ec != std::errc{} || parsed.ptr != input.data() + end + 1)
         {
             InvalidSyntax();
             return;
         }
 
         xr_vector<u8> library;
-        std::string error;
+        xr_string error;
         if (!load_particle_document(library, error) ||
             !edit_particle_effect_limit(library, input.substr(0, name_end + 1), limit, error) ||
             !export_particle_document(library, error))
@@ -1372,7 +1373,7 @@ class VulkanRendererModule final : public RendererModule
     xr_vector<std::pair<pcstr, int>> modes;
     bool probe_attempted{};
     bool loader_available{};
-    std::string probe_error;
+    xr_string probe_error;
     VulkanGameDevice device;
     VulkanLevelRender renderer{ device };
     VulkanRenderFactory factory{ device };

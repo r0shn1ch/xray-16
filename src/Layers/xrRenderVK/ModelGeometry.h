@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VisualCatalog.h"
+#include "xrCommon/xr_string.h"
 #include "LevelModels.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
@@ -29,7 +30,7 @@ struct ModelGeometry
     uint8_t type{};
     uint8_t skin_weights{};
     bool depth_only{};
-    std::string shader, texture;
+    xr_string shader, texture;
     SurfaceMode mode{ SurfaceMode::Opaque };
     xr_vector<ModelVertex> vertices;
     xr_vector<uint32_t> indices;
@@ -42,10 +43,10 @@ struct ModelGeometry
 // Decodes embedded static/progressive and skinned child meshes of animated
 // and rigid skeletons. External motion references and bone transforms belong
 // to IKinematicsAnimated and are deliberately not inferred from geometry.
-bool decode_model_geometry(const VisualRecord& source, ModelGeometry& result, std::string& error);
+bool decode_model_geometry(const VisualRecord& source, ModelGeometry& result, xr_string& error);
 
 // Matrices have the engine's Fmatrix layout (i, j, k, c columns in memory).
 // Their render transforms already include the inverse bind pose. The caller
 // owns pose calculation and waits for any GPU use before replacing vertices.
-bool skin_model_mesh(const ModelGeometry& source, const float* matrices, size_t bone_count, xr_vector<LevelVertex>& result, std::string& error);
+bool skin_model_mesh(const ModelGeometry& source, const float* matrices, size_t bone_count, xr_vector<LevelVertex>& result, xr_string& error);
 } // namespace xray::render::vulkan

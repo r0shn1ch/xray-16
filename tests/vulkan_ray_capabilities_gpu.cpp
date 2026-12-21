@@ -33,7 +33,7 @@
 #include <cstring>
 #include <iostream>
 #include <fstream>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include <stdexcept>
 
 static VKAPI_ATTR VkResult VKAPI_CALL reject_native_build(VkQueue, uint32_t, const VkSubmitInfo*, VkFence)
@@ -87,7 +87,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
         shaders[i] = { code[i].data(), static_cast<size_t>(size) };
     }
     GpuParticleCompute pipelines;
-    std::string error;
+    xr_string error;
     if (!pipelines.initialize(device, vkGetDeviceProcAddr, limits, 2, VK_NULL_HANDLE, shaders, error))
     {
         std::cerr << "GPU particle pipelines: " << error << '\n';
@@ -268,7 +268,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
     return ok;
 }
 
-static bool record_test_vsm_page(const FrameRecordingContext& frame, const float* matrix, const VsmPageJob& job, void*, std::string& error)
+static bool record_test_vsm_page(const FrameRecordingContext& frame, const float* matrix, const VsmPageJob& job, void*, xr_string& error)
 {
     if (!matrix ||
         std::abs(matrix[0] - 2.f) > .001f ||
@@ -301,7 +301,7 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device, 
     VkImageView view = VK_NULL_HANDLE, next_view = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     VkSampler clamp = VK_NULL_HANDLE;
-    std::string error;
+    xr_string error;
     bool ok = false;
     do
     {
@@ -455,7 +455,7 @@ static VKAPI_ATTR void VKAPI_CALL count_upload_copy(VkCommandBuffer command, VkB
 }
 
 static bool check_staging_copy(VkDevice device, VkQueue queue, VkCommandPool pool, VkCommandBuffer command, const VkPhysicalDeviceMemoryProperties& memory,
-    BufferUploadDispatch upload, std::string& error)
+    BufferUploadDispatch upload, xr_string& error)
 {
     upload.cmd_copy_buffer = count_upload_copy;
     upload.get_fence_status = vkGetFenceStatus;
@@ -518,7 +518,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
     properties.pNext = &as_properties;
     as_properties.pNext = &indexing_properties;
     vkGetPhysicalDeviceProperties2(physical, &properties);
-    std::string error;
+    xr_string error;
     BufferResource vertices;
     BufferResource indices;
     BufferResource instances;
@@ -1667,7 +1667,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
             break;
         }
         const uint32_t inconsistent_counts[]{ 6, 0, 0 };
-        std::string readback_error;
+        xr_string readback_error;
         if (!vsm_counters.write(0, inconsistent_counts, sizeof(inconsistent_counts), error) ||
             read_vsm_dynamic_jobs(vsm_counters, vsm_pages, 2, 2, 3, overflow_jobs, readback_error) ||
             !overflow_jobs.empty() ||
@@ -2258,7 +2258,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
                     error = "VSM expected one job in slot 6, decoded " +
                         std::to_string(decoded_jobs.size()) +
                         " jobs; first slot=" +
-                        (decoded_jobs.empty() ? std::string("none") : std::to_string(decoded_jobs.front().slot));
+                        (decoded_jobs.empty() ? "none" : std::to_string(decoded_jobs.front().slot));
                 bin_ok = false;
                 break;
             }
@@ -2698,7 +2698,7 @@ int main(int argc, char** argv)
     const char* shader_directory = nullptr;
     for (int argument = 1; argument < argc; ++argument)
     {
-        if (std::string(argv[argument]) == "--device-index")
+        if (xr_string(argv[argument]) == "--device-index")
         {
             if (++argument >= argc)
             {
@@ -2709,7 +2709,7 @@ int main(int argc, char** argv)
             {
                 size_t parsed = 0;
                 requested_device = std::stoi(argv[argument], &parsed);
-                if (parsed != std::string(argv[argument]).size() || requested_device < 0)
+                if (parsed != xr_string(argv[argument]).size() || requested_device < 0)
                     throw std::invalid_argument("invalid adapter index");
             }
             catch (const std::exception&)
@@ -2859,7 +2859,7 @@ int main(int argc, char** argv)
         EnabledDeviceInfo enabled;
         VkDevice device{};
         VkQueue queue{};
-        std::string error;
+        xr_string error;
         if (!create_logical_device(selected, { vkCreateDevice, vkGetDeviceProcAddr }, device, queue, error, true, app.apiVersion, bindless, &enabled))
         {
             std::cerr << properties.deviceName << ": " << error << '\n';

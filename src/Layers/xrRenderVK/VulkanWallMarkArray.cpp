@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanWallMarkArray.h"
 #include "VulkanGameDevice.h"
 
@@ -17,7 +18,7 @@ void VulkanWallMarkArray::AppendMark(LPCSTR textures)
     if (textures && *textures) textures_.emplace_back(textures);
 }
 
-const std::string* VulkanWallMarkArray::select_texture() const
+const xr_string* VulkanWallMarkArray::select_texture() const
 {
     return textures_.empty() ? nullptr :
         &textures_[::Random.randI(0, static_cast<int>(textures_.size()))];
@@ -26,7 +27,7 @@ const std::string* VulkanWallMarkArray::select_texture() const
 wm_shader VulkanWallMarkArray::GenerateWallmark()
 {
     wm_shader shader;
-    if (const std::string* texture = select_texture())
+    if (const xr_string* texture = select_texture())
         shader->create("effects\\wallmark", texture->c_str());
     return shader;
 }

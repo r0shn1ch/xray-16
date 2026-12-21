@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/DdsTexture.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/ForwardProjection.h"
 #include "src/Layers/xrRenderVK/TextureMip.h"
 #include "src/Layers/xrRenderVK/DdsDecodeWorker.h"
@@ -120,7 +121,7 @@ int main()
             assert(!worker.submit({ "second", pin(), file.size(), true }));
             assert(worker.take("a", result) && result.ok && released == 2);
             DdsTexture expected;
-            std::string error;
+            xr_string error;
             assert(decode_dds(file.data(), file.size(), true, expected, error));
             assert(result.texture.pixels == expected.pixels && result.texture.format == expected.format);
             assert(worker.submit({ "b", pin(), 3, false }));
@@ -151,7 +152,7 @@ int main()
         assert(gli::save_dds(input, file));
 
         DdsTexture native;
-        std::string error;
+        xr_string error;
         assert(decode_dds(file.data(), file.size(), true, native, error));
         assert(native.format == (srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK));
         assert(native.extent.width == 3 && native.extent.height == 2 && native.pixels.size() == 16);
@@ -185,7 +186,7 @@ int main()
                     std::vector<char> file;
                     assert(gli::save_dds(input, file));
                     DdsTexture decoded;
-                    std::string error;
+                    xr_string error;
                     if (!decode_dds(file.data(), file.size(), false, decoded, error))
                     {
                         std::fprintf(stderr, "BC fixture cube=%d format=%d bytes=%zu: %s\n", cube, int(format), file.size(), error.c_str());
@@ -224,7 +225,7 @@ int main()
             std::vector<char> bytes;
             assert(gli::save_dds(original, bytes));
             DdsTexture decoded;
-            std::string error;
+            xr_string error;
             assert(decode_dds(bytes.data(), bytes.size(), true, decoded, error));
             assert(decoded.cube == cube && decoded.mip_levels == 4 && decoded.layers == original.faces());
             assert(decoded.copies.size() == original.faces() * 4);
@@ -261,7 +262,7 @@ int main()
              legacy_dds(0x2, 8, 0, 0, 0, 0xff, { 0x80 }), legacy_dds(0x20000, 8, 0xff, 0, 0, 0, { 0x80 }) })
     {
         DdsTexture decoded;
-        std::string error;
+        xr_string error;
         assert(decode_dds(sample.data(), sample.size(), true, decoded, error));
         assert(decoded.format == VK_FORMAT_R8G8B8A8_UNORM && decoded.copies.size() == 1);
         assert(decoded.pixels.size() == 4);
@@ -273,7 +274,7 @@ int main()
     std::vector<char> large_bytes;
     assert(gli::save_dds(large, large_bytes));
     DdsTexture large_full, large_small;
-    std::string large_error;
+    xr_string large_error;
     assert(decode_dds(large_bytes.data(), large_bytes.size(), false, large_full, large_error));
     assert(decode_dds(large_bytes.data(), large_bytes.size(), false, large_small, large_error, 256));
     assert(large_small.extent.width == 256 && large_small.mip_levels == 9);
@@ -326,7 +327,7 @@ int main()
         demand.include(live, 101, 240, MipRole::Color);
         assert(demand.requested.first == 2 && demand.prefetch_first(live) == 1);
         DdsDecodeWorker worker;
-        const auto key = std::string("stone|generation=1");
+        const auto key = xr_string("stone|generation=1");
         auto bytes = xr_shared_ptr<const void>(large_bytes.data(), [](const void*) {});
         const auto job = DdsDecodeWorker::Job{ key, bytes, large_bytes.size(), false, 0, demand.prefetch_first(live) };
         assert(worker.submit(job));
@@ -411,7 +412,7 @@ int main()
     }
     auto font = legacy_dds(0x2, 8, 0, 0, 0, 0xff, { 0x80 });
     DdsTexture decoded;
-    std::string error;
+    xr_string error;
     assert(decode_dds(font.data(), font.size(), true, decoded, error));
     assert((decoded.pixels == xr_vector<uint8_t>{ 255, 255, 255, 128 }));
     auto rgb565 = legacy_dds(0x40, 16, 0xf800, 0x07e0, 0x001f, 0, { 0x00, 0xf8 });

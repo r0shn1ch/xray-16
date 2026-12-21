@@ -1,4 +1,5 @@
 #include "src/xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/VulkanGameDevice.h"
 #include "src/Layers/xrRenderVK/VulkanFramePhaseState.h"
 #include "src/Layers/xrRenderVK/VulkanUIRender.h"
@@ -208,7 +209,7 @@ static void check_ui_flow()
     const auto device = handle<VkDevice>(1);
     const auto render_pass = handle<VkRenderPass>(2);
     ScenePass pass;
-    std::string error;
+    xr_string error;
     assert(pass.initialize(device, render_pass, handle<VkShaderModule>(3), handle<VkShaderModule>(4), handle<VkShaderModule>(5), handle<VkShaderModule>(6),
         scene, error, true));
     BufferResourceDispatch buffer{ create_buffer, destroy_buffer, requirements, allocate, free_memory, bind_memory, map, unmap };

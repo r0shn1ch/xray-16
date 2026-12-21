@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
 #include "DeferredPass.h"
@@ -80,7 +81,7 @@ bool instanced_game_vertex(std::string_view name)
 }
 
 bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment, PipelineFlag options,
-    const ScenePassDispatch& vk, VkPipeline& pipeline, std::string& error, pcstr label, uint32_t vertex_locations = vertex_inputs::GBuffer,
+    const ScenePassDispatch& vk, VkPipeline& pipeline, xr_string& error, pcstr label, uint32_t vertex_locations = vertex_inputs::GBuffer,
     const DeferredPass::GamePipelineStages& game_stages = {}, uint32_t subpass = 0)
 {
     const bool geometry_input = has(options, PipelineFlag::Geometry);
@@ -315,7 +316,7 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
 #endif
     if (result != VK_SUCCESS)
     {
-        error = std::string("vkCreateGraphicsPipelines(") + label + ") failed: VkResult=" + std::to_string(static_cast<int>(result));
+        error = xr_string("vkCreateGraphicsPipelines(") + label + ") failed: VkResult=" + xr_to_string(static_cast<int>(result));
         return false;
     }
     return true;
@@ -379,7 +380,7 @@ bool DeferredPass::level_bindless_ready(VkDescriptorSetLayout records, uint32_t 
 }
 
 bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records, VkShaderModule vertex,
-    const std::array<VkShaderModule, 16>& fragments, std::string& error, uint32_t vertex_locations, uint32_t images, uint32_t samplers,
+    const std::array<VkShaderModule, 16>& fragments, xr_string& error, uint32_t vertex_locations, uint32_t images, uint32_t samplers,
     VkShaderModule wind_vertex, uint32_t wind_locations, bool depth_only, const LevelVertices& linked)
 {
     if (level_bindless_layout_)
@@ -430,7 +431,7 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
             if (std::string_view(level_bindless_variants[i].bindless).find("lightmap") != std::string_view::npos)
                 continue;
             const auto cutout = level_bindless_variants[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None;
-            std::string wind_error;
+            xr_string wind_error;
             VkPipeline pipeline{};
             if (make_pipeline(device_, geometry_pass_, level_bindless_layout_, linked.wind[i] ? linked.wind[i] : wind_vertex, fragments[i],
                     PipelineFlag::Geometry | target | cutout, vk_, pipeline, wind_error, "bindless tree G-buffer", wind_locations))
@@ -440,7 +441,7 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
     return true;
 }
 
-bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures, const std::array<VkShaderModule, 16>& fragments, std::string& error,
+bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures, const std::array<VkShaderModule, 16>& fragments, xr_string& error,
     const LevelVertices& linked)
 {
     auto& packed = direct_level_;
@@ -580,7 +581,7 @@ bool DeferredPass::prepare_direct_weather(const FrameRecordingContext& frame, Vk
     }
     else
     {
-        std::string error;
+        xr_string error;
         if (!allocate_set(direct_set_layout_, set, error))
             return false;
     }
@@ -881,7 +882,7 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
         }
         constexpr uint32_t bindings[]{ 0, 1, 2, 36, 7, 8, 9, 10, 15, 19, 16, 17, 18 };
         std::array<uint32_t, 16> texture_slots{};
-        std::string error;
+        xr_string error;
         for (size_t i = 0; i < std::size(bindings); ++i)
         {
             bool full{};
@@ -953,7 +954,7 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
 }
 
 bool DeferredPass::create_visibility_gbuffer_pipeline(VkRenderPass render_pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment,
-    VkPipeline& pipeline, std::string& error) const
+    VkPipeline& pipeline, xr_string& error) const
 {
     return make_pipeline(device_, render_pass, layout, vertex, fragment, PipelineFlag::GBuffer, vk_, pipeline, error, "visibility G-buffer resolve");
 }
@@ -1002,7 +1003,7 @@ DeferredLight make_environment_deferred_light(const DeferredEnvironment& environ
 
 bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRenderPass light_pass, VkShaderModule geometry_vertex,
     VkShaderModule geometry_fragment, VkShaderModule alpha_test_fragment, VkShaderModule transparent_fragment, VkShaderModule light_vertex,
-    VkShaderModule light_fragment, VkShaderModule weather_fragment, const ScenePassDispatch& dispatch, std::string& error, VkRenderPass shadow_pass,
+    VkShaderModule light_fragment, VkShaderModule weather_fragment, const ScenePassDispatch& dispatch, xr_string& error, VkRenderPass shadow_pass,
     VkShaderModule shadow_vertex, VkShaderModule shadow_opaque, VkShaderModule shadow_cutout, VkRenderPass local_shadow_pass,
     VkShaderModule local_light_fragment, VkShaderModule water_fragment, VkShaderModule shadow_skin, VkShaderModule multisampled_light_fragment,
     VkShaderModule multisampled_weather_fragment, VkShaderModule multisampled_local_light_fragment, VkRenderPass auxiliary_shadow_pass,
@@ -1068,7 +1069,7 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         const VkResult step_result = (expression);                                                             \
         if (step_result != VK_SUCCESS)                                                                         \
         {                                                                                                      \
-            error = std::string(label) + " failed: VkResult=" + std::to_string(static_cast<int>(step_result)); \
+            error = xr_string(label) + " failed: VkResult=" + xr_to_string(static_cast<int>(step_result)); \
             goto failed;                                                                                       \
         }                                                                                                      \
     } while (false)
@@ -1272,7 +1273,7 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
     VkShaderModule geometry_fragment, VkShaderModule alpha_test_fragment, VkShaderModule transparent_fragment, VkShaderModule light_vertex,
     VkShaderModule light_fragment, VkShaderModule weather_fragment, VkShaderModule local_light_fragment, VkShaderModule water_fragment,
     VkShaderModule multisampled_light_fragment, VkShaderModule multisampled_weather_fragment, VkShaderModule multisampled_local_light_fragment,
-    std::string& error, VkRenderPass color_lighting_pass, VkShaderModule water_environment_fragment)
+    xr_string& error, VkRenderPass color_lighting_pass, VkShaderModule water_environment_fragment)
 {
     const VkDevice device = device_;
     const VkRenderPass shadow_pass = shadow_pass_, local_shadow_pass = local_shadow_pass_;
@@ -1422,7 +1423,7 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
         stages.fragment_specialization = &specialization;
         const auto build_sunless = [&](VkRenderPass pass, VkPipeline& pipeline)
         {
-            std::string variant_error;
+            xr_string variant_error;
             if (make_pipeline(device, pass, weather_layout_, light_vertex, weather_fragment, PipelineFlag::None, dispatch, pipeline, variant_error,
                     "sunless weather", 0, stages))
                 return;
@@ -1482,7 +1483,7 @@ bool DeferredPass::try_allocate_set(VkDescriptorSetLayout layout, VkDescriptorSe
     return vk_.allocate_descriptor_sets(device_, &info, &set) == VK_SUCCESS && set;
 }
 
-bool DeferredPass::allocate_set(VkDescriptorSetLayout layout, VkDescriptorSet& set, std::string& error)
+bool DeferredPass::allocate_set(VkDescriptorSetLayout layout, VkDescriptorSet& set, xr_string& error)
 {
     set = VK_NULL_HANDLE;
     if (!has_descriptor_pool())
@@ -1498,7 +1499,7 @@ bool DeferredPass::allocate_set(VkDescriptorSetLayout layout, VkDescriptorSet& s
     return true;
 }
 
-bool DeferredPass::allocate(VkDescriptorSetLayout layout, VkImageView first, VkImageView second, VkSampler sampler, VkDescriptorSet& set, std::string& error)
+bool DeferredPass::allocate(VkDescriptorSetLayout layout, VkImageView first, VkImageView second, VkSampler sampler, VkDescriptorSet& set, xr_string& error)
 {
     set = VK_NULL_HANDLE;
     if (!first || !sampler || (layout == gbuffer_layout_ && !second))
@@ -1779,14 +1780,14 @@ void DeferredPass::destroy_game_pipeline(GamePipeline& pipeline)
     pipeline = {};
 }
 
-bool DeferredPass::material(VkImageView albedo, VkSampler sampler, VkDescriptorSet& set, std::string& error)
+bool DeferredPass::material(VkImageView albedo, VkSampler sampler, VkDescriptorSet& set, xr_string& error)
 {
     std::array<VkImageView, SurfaceMaterialTextureCount> views;
     views.fill(albedo);
     return surface_material(views, sampler, set, error);
 }
 
-bool DeferredPass::lightmapped_material(VkImageView albedo, VkImageView lightmap, VkSampler sampler, VkDescriptorSet& set, std::string& error,
+bool DeferredPass::lightmapped_material(VkImageView albedo, VkImageView lightmap, VkSampler sampler, VkDescriptorSet& set, xr_string& error,
     VkSampler lightmap_sampler)
 {
     if (!albedo || !lightmap)
@@ -1801,7 +1802,7 @@ bool DeferredPass::lightmapped_material(VkImageView albedo, VkImageView lightmap
 }
 
 bool DeferredPass::terrain_material(const std::array<VkImageView, SurfaceMaterialBaseTextureCount>& views, VkSampler sampler, VkDescriptorSet& set,
-    std::string& error, VkSampler lightmap_sampler)
+    xr_string& error, VkSampler lightmap_sampler)
 {
     if (std::any_of(views.begin(), views.end(),
             [](VkImageView view)
@@ -1819,7 +1820,7 @@ bool DeferredPass::terrain_material(const std::array<VkImageView, SurfaceMateria
 }
 
 bool DeferredPass::surface_material(const std::array<VkImageView, SurfaceMaterialTextureCount>& views, VkSampler sampler, VkDescriptorSet& set,
-    std::string& error, VkSampler lightmap_sampler)
+    xr_string& error, VkSampler lightmap_sampler)
 {
     set = VK_NULL_HANDLE;
     if (!sampler ||
@@ -1883,11 +1884,11 @@ const DeferredPass::GamePipeline* DeferredPass::game_pipeline(pcstr vertex_name,
         return nullptr;
     if (const auto* cached = pipeline_lookup_cache_.find(vertex_name, fragment_name, variant_hash))
         return cached;
-    std::string key(vertex_name);
+    xr_string key(vertex_name);
     key.push_back('\0');
     key += fragment_name;
     key.push_back('\0');
-    key += std::to_string(variant_hash);
+    key += xr_to_string(variant_hash);
     const auto found = game_pipelines_.find(key);
     if (found == game_pipelines_.end())
         return nullptr;
@@ -1941,19 +1942,19 @@ VkDescriptorSet DeferredPass::geometry_material(VkDescriptorSet material, const 
     return resolved;
 }
 
-bool DeferredPass::has_game_pipeline(const std::string& vertex_name, const std::string& fragment_name, uint64_t variant_hash) const
+bool DeferredPass::has_game_pipeline(const xr_string& vertex_name, const xr_string& fragment_name, uint64_t variant_hash) const
 {
     return game_pipeline(vertex_name.c_str(), fragment_name.c_str(), variant_hash) != nullptr;
 }
 
-bool DeferredPass::require_game_pipeline(pcstr vertex_name, pcstr fragment_name, SurfaceMode mode, bool hud, bool skinned, std::string& error,
+bool DeferredPass::require_game_pipeline(pcstr vertex_name, pcstr fragment_name, SurfaceMode mode, bool hud, bool skinned, xr_string& error,
     uint64_t variant_hash) const
 {
     const auto* pair = game_pipeline(vertex_name, fragment_name, variant_hash);
     if (!pair)
-        error = "unknown Vulkan SVS/SPS pair: " + std::string(vertex_name ? vertex_name : "<null>") + " / " + (fragment_name ? fragment_name : "<null>");
+        error = "unknown Vulkan SVS/SPS pair: " + xr_string(vertex_name ? vertex_name : "<null>") + " / " + (fragment_name ? fragment_name : "<null>");
     else if (pair->mode != mode || pair->hud != hud || pair->skinned != skinned)
-        error = "incompatible Vulkan SVS/SPS pass parameters: " + std::string(vertex_name) + " / " + fragment_name;
+        error = "incompatible Vulkan SVS/SPS pass parameters: " + xr_string(vertex_name) + " / " + fragment_name;
     else
     {
         error.clear();
@@ -2003,16 +2004,16 @@ void DeferredPass::commit_game_pipeline_reload()
     reloading_game_pipelines_ = false;
 }
 
-bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const std::string& fragment_name, VkShaderModule vertex, VkShaderModule fragment,
-    SurfaceMode mode, bool hud, std::string& error, bool skinned)
+bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_string& fragment_name, VkShaderModule vertex, VkShaderModule fragment,
+    SurfaceMode mode, bool hud, xr_string& error, bool skinned)
 {
     return create_game_pipeline(vertex_name, fragment_name, vertex, fragment, mode, hud, error, skinned, GamePipelineStages{});
 }
 
-bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const std::string& fragment_name, VkShaderModule vertex, VkShaderModule fragment,
-    SurfaceMode mode, bool hud, std::string& error, bool skinned, const GamePipelineStages& stages)
+bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_string& fragment_name, VkShaderModule vertex, VkShaderModule fragment,
+    SurfaceMode mode, bool hud, xr_string& error, bool skinned, const GamePipelineStages& stages)
 {
-    const auto has_suffix = [](const std::string& name, pcstr suffix)
+    const auto has_suffix = [](const xr_string& name, pcstr suffix)
     {
         const size_t length = std::strlen(suffix);
         return name.size() > length && name.compare(name.size() - length, length, suffix) == 0;
@@ -2046,11 +2047,11 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
         error = "Vulkan game shader stages are missing from the pipeline layout";
         return false;
     }
-    std::string key = vertex_name;
+    xr_string key = vertex_name;
     key.push_back('\0');
     key += fragment_name;
     key.push_back('\0');
-    key += std::to_string(stages.shader_variant_hash);
+    key += xr_to_string(stages.shader_variant_hash);
     auto& registry = reloading_game_pipelines_ ? pending_game_pipelines_ : game_pipelines_;
     const auto existing = registry.find(key);
     if (existing != registry.end())
@@ -2085,7 +2086,7 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
         const uint32_t count = stages.material_descriptor_counts[binding];
         if ((!count && !compact_materials()) || count > stages.material_descriptor_counts.size() - binding)
         {
-            error = "invalid Vulkan game material descriptor count at binding " + std::to_string(binding);
+            error = "invalid Vulkan game material descriptor count at binding " + xr_to_string(binding);
             return false;
         }
         custom_material |= count > base_material_counts_[binding];
@@ -2096,7 +2097,7 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
         const uint32_t count = stages.weather_descriptor_counts[binding];
         if ((!count && !compact_materials()) || count > stages.weather_descriptor_counts.size() - binding)
         {
-            error = "invalid Vulkan game weather descriptor count at binding " + std::to_string(binding);
+            error = "invalid Vulkan game weather descriptor count at binding " + xr_to_string(binding);
             return false;
         }
         has_weather_arrays |= count > 1;
@@ -2104,7 +2105,7 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
     }
     // Transparent materials use the two environment maps, while water and
     // lighting need the entire six-image weather set. Keep their layouts separate.
-    const bool particle_depth = fragment_name.find("particle_world_soft_") != std::string::npos;
+    const bool particle_depth = fragment_name.find("particle_world_soft_") != xr_string::npos;
     const bool direct = forward_only_ && !transparent && !hud;
     const bool direct_lighting = direct || stages.direct_transparent;
     const bool omit_weather = !direct_lighting && !particle_depth && custom_material && !weather_count;
@@ -2118,7 +2119,7 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
                                                             uint32_t(stages.weather_descriptor_counts.size());
     if (layout_material_count + layout_weather_count > vk_.sampler_limit)
     {
-        error = "Vulkan sampler limit " + std::to_string(vk_.sampler_limit) + " exceeded by " + vertex_name + " / " + fragment_name;
+        error = "Vulkan sampler limit " + xr_to_string(vk_.sampler_limit) + " exceeded by " + vertex_name + " / " + fragment_name;
         return false;
     }
     if (direct_lighting || custom_material || custom_weather || particle_depth)
@@ -2185,25 +2186,25 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
         }
         game_layout = custom_pipeline_layout;
     }
-    const bool particle_additive = (fragment_name.find("particle_") != std::string::npos ||
-                                       fragment_name.find("world_set_") != std::string::npos ||
-                                       fragment_name.find("model_set_") != std::string::npos) &&
-        fragment_name.find("_additive.ps") != std::string::npos;
-    const bool particle_alpha_add = fragment_name.find("particle_") != std::string::npos && fragment_name.find("_alpha_add.ps") != std::string::npos;
+    const bool particle_additive = (fragment_name.find("particle_") != xr_string::npos ||
+                                       fragment_name.find("world_set_") != xr_string::npos ||
+                                       fragment_name.find("model_set_") != xr_string::npos) &&
+        fragment_name.find("_additive.ps") != xr_string::npos;
+    const bool particle_alpha_add = fragment_name.find("particle_") != xr_string::npos && fragment_name.find("_alpha_add.ps") != xr_string::npos;
     const bool glow_alpha_add =
         fragment_name == "vk\\glow_alpha_add.ps" || fragment_name == "vk\\model_set_alpha_add.ps" || fragment_name == "vk\\hud_model_set_alpha_add.ps";
-    const bool particle_multiply = (fragment_name.find("particle_") != std::string::npos ||
-                                       fragment_name.find("world_set_") != std::string::npos ||
-                                       fragment_name.find("model_set_") != std::string::npos) &&
-        fragment_name.find("_multiply.ps") != std::string::npos;
-    const bool particle_multiply_2x = (fragment_name.find("particle_") != std::string::npos ||
-                                          fragment_name.find("world_set_") != std::string::npos ||
-                                          fragment_name.find("model_set_") != std::string::npos) &&
-        fragment_name.find("_multiply_2x.ps") != std::string::npos;
+    const bool particle_multiply = (fragment_name.find("particle_") != xr_string::npos ||
+                                       fragment_name.find("world_set_") != xr_string::npos ||
+                                       fragment_name.find("model_set_") != xr_string::npos) &&
+        fragment_name.find("_multiply.ps") != xr_string::npos;
+    const bool particle_multiply_2x = (fragment_name.find("particle_") != xr_string::npos ||
+                                          fragment_name.find("world_set_") != xr_string::npos ||
+                                          fragment_name.find("model_set_") != xr_string::npos) &&
+        fragment_name.find("_multiply_2x.ps") != xr_string::npos;
     const bool wallmark_multiply_2x = fragment_name == "vk\\wallmark_multiply_2x.ps" ||
         fragment_name == "vk\\model_set_wallmark_multiply_2x.ps" ||
         fragment_name == "vk\\hud_model_set_wallmark_multiply_2x.ps";
-    const bool particle_set = fragment_name.find("particle_") != std::string::npos && fragment_name.find("_set.ps") != std::string::npos;
+    const bool particle_set = fragment_name.find("particle_") != xr_string::npos && fragment_name.find("_set.ps") != xr_string::npos;
     const bool world_set_depth_write = fragment_name == "vk\\world_set_set.ps" ||
         fragment_name == "vk\\level_priority_opaque.ps" ||
         fragment_name == "vk\\level_priority_lightmap.ps" ||
@@ -2270,7 +2271,7 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
     {
         // Keep the ordinary pipeline usable if the optional variant fails.
         // Never bind a single-subpass pipeline in the combined render pass.
-        std::string optional_error;
+        xr_string optional_error;
         if (!make_pipeline(device_, input_lighting_.pass, game_layout, vertex, fragment, flags, vk_, game_pipeline.input_handle, optional_error,
                 "input game shader pair", stages.vertex_locations, stages))
         {
@@ -2288,10 +2289,10 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
     game_pipeline.hud = hud;
     game_pipeline.skinned = skinned;
     game_pipeline.instanced = instanced;
-    game_pipeline.tree_wind = vertex_name.find("level_tree_w.vs") != std::string::npos;
+    game_pipeline.tree_wind = vertex_name.find("level_tree_w.vs") != xr_string::npos;
     const auto fragment_contains = [&fragment_name](pcstr name)
     {
-        return fragment_name.find(name) != std::string::npos;
+        return fragment_name.find(name) != xr_string::npos;
     };
     game_pipeline.geometry_environment =
         fragment_contains("level_environment.ps") || fragment_contains("object_environment_opaque.ps") || fragment_contains("level_laemb_base.ps");
@@ -2356,7 +2357,7 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
     return true;
 }
 
-bool DeferredPass::storage_descriptor(VkBuffer source, VkDeviceSize bytes, VkDescriptorSet& result, std::string& error)
+bool DeferredPass::storage_descriptor(VkBuffer source, VkDeviceSize bytes, VkDescriptorSet& result, xr_string& error)
 {
     result = VK_NULL_HANDLE;
     if (!device_ || !storage_layout_ || !has_descriptor_pool() || !source || !bytes)
@@ -2589,7 +2590,7 @@ void DeferredPass::update_surface_material(VkDescriptorSet set, const std::array
 }
 
 bool DeferredPass::gbuffer(VkImageView albedo, VkImageView normal, VkImageView depth, VkImageView surface, VkSampler sampler, VkDescriptorSet& set,
-    std::string& error)
+    xr_string& error)
 {
     if (!depth || !surface || !allocate(gbuffer_layout_, albedo, normal, sampler, set, error))
         return false;
@@ -2614,7 +2615,7 @@ bool DeferredPass::gbuffer(VkImageView albedo, VkImageView normal, VkImageView d
 }
 
 bool DeferredPass::gbuffer_multisampled(VkImageView albedo, VkImageView normal, VkImageView depth, VkImageView surface, VkImageView resolved_depth,
-    VkImageView resolved_normal, VkSampler sampler, VkDescriptorSet& set, std::string& error)
+    VkImageView resolved_normal, VkSampler sampler, VkDescriptorSet& set, xr_string& error)
 {
     if (!albedo || !normal || !depth || !surface || !resolved_depth || !resolved_normal || !sampler || !allocate(gbuffer_layout_, albedo, normal, sampler, set, error))
         return false;
@@ -2700,7 +2701,7 @@ void DeferredPass::bind_rain_shadow(VkDescriptorSet set, VkImageView view, VkSam
 }
 
 bool DeferredPass::local_light_set(VkImageView shadow_array, VkImageView static_shadow_array, VkSampler sampler, VkBuffer uniform, VkDeviceSize offset,
-    VkDeviceSize range, VkDescriptorSet& set, std::string& error, VkImageView projection)
+    VkDeviceSize range, VkDescriptorSet& set, xr_string& error, VkImageView projection)
 {
     set = VK_NULL_HANDLE;
     if (!has_descriptor_pool() || !shadow_array || !static_shadow_array || !sampler || !uniform || !range || !projection)
@@ -2735,7 +2736,7 @@ void DeferredPass::update_light_projection(VkDescriptorSet set, VkImageView proj
 }
 
 bool DeferredPass::water_set(uint32_t image_index, VkImageView refraction, VkImageView distortion_field, VkImageView depth, VkSampler sampler,
-    VkSampler depth_sampler, VkBuffer scene_uniform, std::string& error)
+    VkSampler depth_sampler, VkBuffer scene_uniform, xr_string& error)
 {
     if (!has_descriptor_pool() || !refraction || !distortion_field || !depth || !sampler || !depth_sampler || !scene_uniform || image_index >= 16)
     {
@@ -2791,7 +2792,7 @@ void DeferredPass::configure_draw_uniforms(const VkPhysicalDeviceMemoryPropertie
         const size_t page_index = image.used / DrawsPerPage;
         if (page_index == image.pages.size())
         {
-            std::string error;
+            xr_string error;
             if (!add_draw_page(image, error))
             {
                 Msg("! [renderer-vulkan] draw uniform allocation failed: %s", error.c_str());
@@ -2806,7 +2807,7 @@ void DeferredPass::configure_draw_uniforms(const VkPhysicalDeviceMemoryPropertie
     };
 }
 
-bool DeferredPass::add_draw_page(DrawImage& image, std::string& error)
+bool DeferredPass::add_draw_page(DrawImage& image, xr_string& error)
 {
     DrawPage page;
     if (!page.buffer.initialize(device_, DrawStride * DrawsPerPage, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -2826,7 +2827,7 @@ bool DeferredPass::add_draw_page(DrawImage& image, std::string& error)
     return true;
 }
 
-bool DeferredPass::forward_set(uint32_t image, VkBuffer buffer, std::string& error)
+bool DeferredPass::forward_set(uint32_t image, VkBuffer buffer, xr_string& error)
 {
     if (!has_descriptor_pool() || !forward_layout_ || !buffer || image >= 16)
     {
@@ -2888,7 +2889,7 @@ void DeferredPass::release_forward_sets()
 }
 
 bool DeferredPass::weather_set(VkImageView sky_a, VkImageView sky_b, VkImageView clouds_a, VkImageView clouds_b, VkImageView environment_a,
-    VkImageView environment_b, VkSampler sampler, VkDescriptorSet& set, const std::array<ShaderImageShape, 6>& image_shapes, std::string& error)
+    VkImageView environment_b, VkSampler sampler, VkDescriptorSet& set, const std::array<ShaderImageShape, 6>& image_shapes, xr_string& error)
 {
     set = VK_NULL_HANDLE;
     if (!has_descriptor_pool() || !sampler || !sky_a || !sky_b || !clouds_a || !clouds_b || !environment_a || !environment_b)
@@ -3293,7 +3294,7 @@ void DeferredPass::release_hud_shadow()
 }
 
 bool DeferredPass::prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler, const xr_vector<VkImageView>& views, VkShaderModule rigid,
-    VkShaderModule skin, VkShaderModule fragment, std::string& error)
+    VkShaderModule skin, VkShaderModule fragment, xr_string& error)
 {
     auto& h = hud_shadow_;
     const auto fail = [&](pcstr reason)
@@ -3444,7 +3445,7 @@ void DeferredPass::release_input_lighting()
 }
 
 bool DeferredPass::prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpass next, VkShaderModule vertex, VkShaderModule plain, VkShaderModule weather,
-    const xr_vector<InputLightingResources>& frames, std::string& error)
+    const xr_vector<InputLightingResources>& frames, xr_string& error)
 {
     release_input_lighting();
     if (!device_ ||
@@ -3515,7 +3516,7 @@ bool DeferredPass::prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpas
     return true;
 }
 
-bool DeferredPass::prepare_input_geometry(VkShaderModule vertex, VkShaderModule opaque, VkShaderModule cutout, std::string& error)
+bool DeferredPass::prepare_input_geometry(VkShaderModule vertex, VkShaderModule opaque, VkShaderModule cutout, xr_string& error)
 {
     auto& state = input_lighting_;
     if (!state.pass || state.geometry[0] || !vertex || !opaque || !cutout || reloading_game_pipelines_)
@@ -3576,7 +3577,7 @@ void DeferredPass::release_forward_points()
     forward_points_ = {};
 }
 
-bool DeferredPass::initialize_forward_points(VkShaderModule vertex, VkShaderModule fragment, VkRenderPass color_pass, bool multisampled, std::string& error)
+bool DeferredPass::initialize_forward_points(VkShaderModule vertex, VkShaderModule fragment, VkRenderPass color_pass, bool multisampled, xr_string& error)
 {
     release_forward_points();
     forward_points_.multisampled = multisampled;
@@ -3715,7 +3716,7 @@ bool DeferredPass::record_local_light(const FrameRecordingContext& frame, VkDesc
     return true;
 }
 
-bool DeferredPass::initialize_volume_pipeline(VkShaderModule vertex, VkShaderModule fragment, std::string& error)
+bool DeferredPass::initialize_volume_pipeline(VkShaderModule vertex, VkShaderModule fragment, xr_string& error)
 {
     static_assert(sizeof(FogVolumeDraw) <= sizeof(WeatherLighting));
     return volume_pipeline_ ||
@@ -3744,7 +3745,7 @@ bool DeferredPass::record_volume(const FrameRecordingContext& frame, VkDescripto
     return true;
 }
 
-bool DeferredPass::initialize_rain_pipeline(VkShaderModule vertex, VkShaderModule fragment, std::string& error)
+bool DeferredPass::initialize_rain_pipeline(VkShaderModule vertex, VkShaderModule fragment, xr_string& error)
 {
     VkPipeline replacement{};
     if (!make_pipeline(device_, light_pass_, geometry_layout_, vertex, fragment, PipelineFlag::Geometry | PipelineFlag::Transparent | PipelineFlag::Rain, vk_,
@@ -3784,7 +3785,7 @@ bool DeferredPass::record_rain(const FrameRecordingContext& frame, VkBuffer vert
 }
 
 bool DeferredPass::initialize_distortion(VkShaderModule vertex, VkShaderModule fragment, VkShaderModule screen_vertex, VkShaderModule composite,
-    std::string& error)
+    xr_string& error)
 {
     if (!device_ || !water_layout_ || !vertex || !fragment)
     {

@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
 #include "src/Layers/xrRenderVK/ModelTessellation.h"
 #include "src/Layers/xrRenderVK/SkinnedLod.h"
@@ -200,7 +201,7 @@ int main()
         {
             auto visual = record(links);
             ModelGeometry geometry;
-            std::string error;
+            xr_string error;
             assert(decode_model_geometry(visual, geometry, error));
             assert(geometry.type == 3 && geometry.children.size() == 1);
             const auto& child = geometry.children[0];
@@ -255,12 +256,12 @@ int main()
             {
                 ModelGeometry rejected;
                 assert(!decode_model_geometry(changed(field, std::numeric_limits<float>::quiet_NaN()), rejected, error));
-                assert(error.find("vertex=0 format=") != std::string::npos && error.find("non-finite position/normal") != std::string::npos);
+                assert(error.find("vertex=0 format=") != xr_string::npos && error.find("non-finite position/normal") != xr_string::npos);
             }
             const size_t uv = 48 + (links == 1 ? 0 : (links - 1) * 4);
             ModelGeometry rejected;
             assert(!decode_model_geometry(changed(uv, std::numeric_limits<float>::infinity()), rejected, error));
-            assert(error.find("non-finite texture coordinates") != std::string::npos);
+            assert(error.find("non-finite texture coordinates") != xr_string::npos);
             if (links == 2)
             {
                 ModelGeometry rounded;
@@ -272,7 +273,7 @@ int main()
             if (links > 1)
             {
                 assert(!decode_model_geometry(changed(48, 2.f), rejected, error));
-                assert(error.find("invalid skin weight influence=") != std::string::npos);
+                assert(error.find("invalid skin weight influence=") != xr_string::npos);
             }
             visual.embedded_children[0].source.pop_back();
             assert(!decode_model_geometry(visual, geometry, error));
@@ -301,7 +302,7 @@ int main()
         put16(skinned_windows, 3);
         chunk(source, 6, skinned_windows);
         ModelGeometry skinned_geometry;
-        std::string skinned_error;
+        xr_string skinned_error;
         assert(decode_model_geometry(animated, skinned_geometry, skinned_error));
         assert(skinned_geometry.children[0].windows.size() == 2);
         assert(select_slide_window(skinned_geometry.children[0].windows, 0.f, 6).offset == 3);
@@ -334,13 +335,13 @@ int main()
         chunk(plain.source, 3, vertices);
         chunk(plain.source, 4, indices);
         ModelGeometry geometry;
-        std::string error;
+        xr_string error;
         assert(decode_model_geometry(plain, geometry, error));
         assert(geometry.vertices[2].position[0] == 2 && geometry.indices.size() == 3);
         auto unknown_encoding = plain;
         unknown_encoding.source[8] = 0x13; // Valid chunk framing, unsupported vertex format.
         assert(!decode_model_geometry(unknown_encoding, geometry, error));
-        assert(error.find("unsupported OGF mesh vertex encoding=275 type=0") != std::string::npos);
+        assert(error.find("unsupported OGF mesh vertex encoding=275 type=0") != xr_string::npos);
         assert(geometry.vertices[2].position[0] == 2); // The previous geometry is retained.
         VisualRecord progressive = plain;
         progressive.type = 2;

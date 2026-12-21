@@ -16,7 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 using namespace xray::render::vulkan;
 
@@ -323,7 +323,7 @@ try
     sampler_info.addressModeU = sampler_info.addressModeV = sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     check(vkCreateSampler(vk.device, &sampler_info, nullptr, &vk.sampler));
 
-    std::string error;
+    xr_string error;
     ShaderModuleDispatch module_dispatch{ vkCreateShaderModule, vkDestroyShaderModule };
     ShaderModule vertex, composite_vertex, bright_shader, upsample_shader, composite_shader, shafts_shader;
     if (!vertex.initialize(vk.device, module_dispatch, postprocess_shaders::Vertex, sizeof(postprocess_shaders::Vertex), error) ||
@@ -332,17 +332,17 @@ try
         !upsample_shader.initialize(vk.device, module_dispatch, postprocess_shaders::UpsampleFragment, sizeof(postprocess_shaders::UpsampleFragment), error) ||
         !composite_shader.initialize(vk.device, module_dispatch, postprocess_shaders::Fragment, sizeof(postprocess_shaders::Fragment), error) ||
         !shafts_shader.initialize(vk.device, module_dispatch, postprocess_shaders::SunShaftsFragment, sizeof(postprocess_shaders::SunShaftsFragment), error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     ScreenCopyDispatch dispatch;
     if (!load_screen_copy_dispatch(vk.device, vkGetDeviceProcAddr, dispatch, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     if (auto* rhi = graphics.initialize(vk.instance, vk.physical, vk.device, vk.queue, family))
         dispatch.deferred_pipelines = rhi_commands::makeDeferredPipelines(*rhi);
     dispatch.update_descriptor_sets = count_updates;
     direct_updates = 0;
     dispatch.scene_color = VK_FORMAT_R8G8B8A8_UNORM;
     if (!dispatch.reserve(vk.device, 8, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     auto hdr = dispatch;
     hdr.scene_color = VK_FORMAT_R16G16B16A16_SFLOAT;
     ScreenCopyPass bright, upsample, composite, dof, focused, shafts, linear_scale, cubic_scale;
@@ -356,7 +356,7 @@ try
         !cubic_scale.initialize(vk.device, composite_render_pass, scene_view, vk.sampler, composite_vertex.handle(), composite_shader.handle(), dispatch, error,
             false, true) ||
         !shafts.initialize(vk.device, composite_render_pass, scene_view, vk.sampler, vertex.handle(), shafts_shader.handle(), dispatch, error, true))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     if (dispatch.remaining() || hdr.remaining())
         throw std::runtime_error("screen passes did not share the reserved descriptor page");
     // All eight sets must stay valid through submission without the allocator.
@@ -391,7 +391,7 @@ try
     constants.bloom[0] = 0.f;
     constants.tint[3] = .998f;
     constants.add[3] = 1.f;
-    const std::string mode = argc > 2 ? argv[2] : "";
+    const xr_string mode = argc > 2 ? argv[2] : "";
     if (mode == "kernel" || mode == "zero")
         constants.bloom[3] = dof_control(false, true, mode == "kernel" ? 10.f : 0.f);
     if (mode == "sky" || mode == "far" || mode == "edge")
@@ -470,7 +470,7 @@ try
     const VkImageSubresourceRange mip1{ VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, 0, 1 };
     if (!states.register_image(exposure_image, scene_range, ImageUse::Undefined, error) ||
         !states.transition(command, exposure_image, ImageUse::TransferDestination, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const VkClearColorValue exposure_clear{
         { .5f, 0.f, 0.f, 0.f }
     };
@@ -485,23 +485,23 @@ try
         !states.register_image(cubic_image, scene_range, ImageUse::Undefined, error) ||
         !states.register_image(shafts_image, scene_range, ImageUse::Undefined, error) ||
         !states.transition(command, scene_image, ImageUse::TransferDestination, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     VkBufferImageCopy upload_region{};
     upload_region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
     upload_region.imageExtent = { 8, 8, 1 };
     vkCmdCopyBufferToImage(command, upload, scene_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &upload_region);
     if (!states.transition(command, scene_image, ImageUse::Sampled, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     if (!states.transition(command, depth_image, ImageUse::TransferDestination, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     vkCmdCopyBufferToImage(command, depth_upload, depth_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &upload_region);
     if (!states.transition(command, depth_image, ImageUse::Sampled, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     if (!states.transition(command, shaft_depth_image, ImageUse::TransferDestination, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     vkCmdCopyBufferToImage(command, shaft_depth_upload, shaft_depth_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &upload_region);
     if (!states.transition(command, shaft_depth_image, ImageUse::Sampled, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
 
     FrameImageGraph graph;
     FrameImageGraph::Resource scene, depth, shaft_depth, bloom0, bloom1, output_resource, dof_resource, focused_resource, shafts_resource, linear_resource,
@@ -526,7 +526,7 @@ try
         !graph.import_image(linear_image, scene_range, linear_resource, error) ||
         !graph.import_image(cubic_image, scene_range, cubic_resource, error) ||
         !graph.import_image(shafts_image, scene_range, shafts_resource, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto bright_pass = graph.add_pass("bright",
         [&]
         {
@@ -542,7 +542,7 @@ try
             vkCmdEndRenderPass(command);
         });
     if (!graph.read(bright_pass, scene, ImageUse::Sampled, error) || !graph.write(bright_pass, bloom0, ImageUse::ColorAttachment, bloom0, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto downsample_pass = graph.add_pass("downsample",
         [&]
         {
@@ -556,7 +556,7 @@ try
         });
     if (!graph.read(downsample_pass, bloom0, ImageUse::TransferSource, error) ||
         !graph.write(downsample_pass, bloom1, ImageUse::TransferDestination, bloom1, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto copy_pixels = [&](VkBuffer target)
     {
         VkBufferImageCopy region{};
@@ -570,7 +570,7 @@ try
             copy_pixels(before);
         });
     if (!graph.read(before_pass, bloom0, ImageUse::TransferSource, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto upsample_pass = graph.add_pass("upsample",
         [&]
         {
@@ -583,14 +583,14 @@ try
             vkCmdEndRenderPass(command);
         });
     if (!graph.read(upsample_pass, bloom1, ImageUse::Sampled, error) || !graph.read_write(upsample_pass, bloom0, bloom0, error, ImageUse::ColorAttachment))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto after_pass = graph.add_pass("read upsampled",
         [&]
         {
             copy_pixels(after);
         });
     if (!graph.read(after_pass, bloom0, ImageUse::TransferSource, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto composite_pass = graph.add_pass("composite",
         [&]
         {
@@ -609,7 +609,7 @@ try
         !graph.read(composite_pass, bloom0, ImageUse::Sampled, error) ||
         !graph.read(composite_pass, bloom1, ImageUse::Sampled, error) ||
         !graph.write(composite_pass, output_resource, ImageUse::ColorAttachment, output_resource, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto shafts_pass = graph.add_pass("sun shafts",
         [&]
         {
@@ -630,7 +630,7 @@ try
         !graph.read(shafts_pass, bloom1, ImageUse::Sampled, error) ||
         !graph.read(shafts_pass, shaft_depth, ImageUse::Sampled, error) ||
         !graph.write(shafts_pass, shafts_resource, ImageUse::ColorAttachment, shafts_resource, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto dof_pass = graph.add_pass("depth of field",
         [&]
         {
@@ -648,7 +648,7 @@ try
     if (!graph.read(dof_pass, scene, ImageUse::Sampled, error) ||
         !graph.read(dof_pass, depth, ImageUse::Sampled, error) ||
         !graph.write(dof_pass, dof_resource, ImageUse::ColorAttachment, dof_resource, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto read_dof = graph.add_pass("read depth of field",
         [&]
         {
@@ -658,7 +658,7 @@ try
             vkCmdCopyImageToBuffer(command, graph.image_handle(dof_resource), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dof_readback, 1, &region);
         });
     if (!graph.read(read_dof, dof_resource, ImageUse::TransferSource, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto focused_pass = graph.add_pass("focused scene",
         [&]
         {
@@ -677,7 +677,7 @@ try
         !graph.read(focused_pass, scene, ImageUse::Sampled, error) ||
         !graph.read(focused_pass, depth, ImageUse::Sampled, error) ||
         !graph.write(focused_pass, focused_resource, ImageUse::ColorAttachment, focused_resource, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto scaled_pass = [&](const char* name, ScreenCopyPass& pass, VkFramebuffer framebuffer, FrameImageGraph::Resource& target, bool lean = false)
     {
         const auto index = graph.add_pass(name,
@@ -699,7 +699,7 @@ try
     };
     if (!scaled_pass("bilinear scale", linear_scale, linear_framebuffer, linear_resource) ||
         !scaled_pass("cubic scale", cubic_scale, cubic_framebuffer, cubic_resource))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto read_scaled = [&](const char* name, VkImage image, VkBuffer buffer, FrameImageGraph::Resource resource)
     {
         const auto index = graph.add_pass(name,
@@ -718,7 +718,7 @@ try
         !read_scaled("read cubic", cubic_image, cubic_readback, cubic_resource) ||
         !scaled_pass("lean cubic scale", cubic_scale, cubic_framebuffer, cubic_resource, true) ||
         !read_scaled("read lean cubic", cubic_image, lean_cubic_readback, cubic_resource))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto output_pass = graph.add_pass("read composite",
         [&]
         {
@@ -755,7 +755,7 @@ try
             },
             error) ||
         !graph.execute(command, states, { vkCmdPipelineBarrier }, error))
-        throw std::runtime_error(error);
+        throw std::runtime_error(error.c_str());
     const auto recorded = graphics.stats();
     check(graphics.submit(command, vk.queue, false));
     // Bright, upsample, two composites, shafts, two DOF draws and four scale variants.

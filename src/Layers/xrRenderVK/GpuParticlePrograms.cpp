@@ -1,11 +1,12 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticlePrograms.h"
 #include "GpuParticleTranslate.h"
 #include "ParticleCatalog.h"
 
 namespace xray::render::vulkan
 {
-bool GpuParticlePrograms::intern(const ParticleEffectDef& definition, uint32_t& id, std::string& error)
+bool GpuParticlePrograms::intern(const ParticleEffectDef& definition, uint32_t& id, xr_string& error)
 {
     if (definition.name.empty()) { error = "GPU particle definition has no name"; return false; }
     const auto found = ids_.find(definition.name);
@@ -31,7 +32,7 @@ bool GpuParticlePrograms::intern(const ParticleEffectDef& definition, uint32_t& 
     id = index; dirty_ = true; ++revision_; error.clear(); return true;
 }
 bool GpuParticlePrograms::set_material(uint32_t id, uint32_t material, uint32_t blend, uint32_t variant,
-    std::string& error)
+    xr_string& error)
 {
     if (id >= programs_.size() || blend > 5 || variant > 2)
     { error = "invalid GPU particle material mapping"; return false; }

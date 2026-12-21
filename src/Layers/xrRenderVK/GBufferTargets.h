@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GBufferTrial.h"
+#include "xrCommon/xr_string.h"
 #include "FrameImagePool.h"
 #include "xrCommon/xr_vector.h"
 
@@ -23,7 +24,7 @@ struct GBufferMsaaConfig
 bool negotiate_gbuffer_msaa(VkPhysicalDevice physical, const VkPhysicalDeviceProperties& properties, VkFormat color_format, VkFormat depth_format,
     VkSampleCountFlagBits requested, PFN_vkGetPhysicalDeviceImageFormatProperties image_properties,
     const VkPhysicalDeviceDepthStencilResolveProperties& resolve_properties, PFN_vkCreateRenderPass2 create_render_pass, GBufferMsaaConfig& result,
-    std::string& error, VkFormat scene_color_format = VK_FORMAT_UNDEFINED);
+    xr_string& error, VkFormat scene_color_format = VK_FORMAT_UNDEFINED);
 
 // Only compare measurements for the same level and lighting workload.
 // Attachment format, extent, sample count and device are checked separately.
@@ -79,7 +80,7 @@ public:
 
     bool initialize(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-        std::string& error,
+        xr_string& error,
         // The pool outlives these targets. Destroy targets after GPU idle and
         // before resetting the pool or destroying its Vulkan device.
         FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false, const GBufferMsaaConfig* msaa = nullptr,
@@ -87,7 +88,7 @@ public:
     // Forward+ produces only depth and its shader-readable snapshot.
     bool initialize_forward_depth(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-        std::string& error, FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false, const GBufferMsaaConfig* msaa = nullptr,
+        xr_string& error, FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false, const GBufferMsaaConfig* msaa = nullptr,
         const FrameImageSharing* sharing = nullptr);
 
     bool depth_only() const
@@ -101,7 +102,7 @@ public:
     VkRenderPass combined_pass(const GBufferInput& input, uint64_t workload) const;
     bool begin_combined(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame, const GBufferInput& input, uint64_t workload,
         bool sample_load = false) const;
-    bool bind_lighting(DeferredPass& pass, std::string& error);
+    bool bind_lighting(DeferredPass& pass, xr_string& error);
     void bind_sun_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
     void bind_rain_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
     void prepare_combined_lighting(FrameContext& frame, DeferredPass& pass, GameShaderResources& resources, PFN_vkGetDeviceProcAddr get,
@@ -173,7 +174,7 @@ public:
 private:
     bool initialize_targets(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-        std::string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing,
+        xr_string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing,
         bool enable_pass_begin_probe, const GBufferCombineRequest* combine, bool depth_only = false);
     bool begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame, bool sample_load, bool combined, bool secondary = false) const;
     static constexpr size_t MultisampledDepthAttachment = 3;
@@ -195,7 +196,7 @@ private:
         mutable bool sampled_depth_clear{};
     };
 
-    bool create_attachment(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, Attachment& attachment, std::string& error,
+    bool create_attachment(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, Attachment& attachment, xr_string& error,
         VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 
     VkDevice device_{};

@@ -1,4 +1,5 @@
 #include "ScreenCopyPass.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
 #include "xrCommon/xr_allocator.h"
@@ -41,7 +42,7 @@ T load_screen_copy_device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get_proc
 }
 } // namespace
 
-bool load_screen_copy_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_device_proc, ScreenCopyDispatch& dispatch, std::string& error)
+bool load_screen_copy_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_device_proc, ScreenCopyDispatch& dispatch, xr_string& error)
 {
     dispatch = {};
     if (!device || !get_device_proc)
@@ -108,7 +109,7 @@ size_t ScreenCopyDispatch::remaining() const
     return page ? page->sets.size() - page->next : 0;
 }
 
-bool ScreenCopyDispatch::reserve(VkDevice device, uint32_t count, std::string& error)
+bool ScreenCopyDispatch::reserve(VkDevice device, uint32_t count, xr_string& error)
 {
     VkDescriptorSetLayoutCreateInfo descriptor_layout_info{};
     descriptor_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -133,7 +134,7 @@ ScreenCopyPass::~ScreenCopyPass()
 }
 
 bool ScreenCopyPass::initialize(VkDevice device, VkRenderPass render_pass, VkImageView source_view, VkSampler sampler, VkShaderModule vertex_shader,
-    VkShaderModule fragment_shader, const ScreenCopyDispatch& dispatch, std::string& error, bool additive, bool specialize_reconstruction)
+    VkShaderModule fragment_shader, const ScreenCopyDispatch& dispatch, xr_string& error, bool additive, bool specialize_reconstruction)
 {
     destroy();
     if (!device || !render_pass || !source_view || !sampler || !vertex_shader || !fragment_shader || !screen_copy_complete(dispatch))

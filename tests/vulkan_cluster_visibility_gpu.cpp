@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 using namespace xray::render::vulkan;
 
@@ -24,7 +24,7 @@ VKAPI_ATTR void VKAPI_CALL count_dispatch(VkCommandBuffer command, uint32_t x, u
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice device, const char* name)
 {
-    if (std::string(name) == "vkCmdDispatch")
+    if (xr_string(name) == "vkCmdDispatch")
         return reinterpret_cast<PFN_vkVoidFunction>(count_dispatch);
     return vkGetDeviceProcAddr(device, name);
 }
@@ -55,10 +55,10 @@ struct Fixture
     }
 };
 
-void require(bool condition, const std::string& message)
+void require(bool condition, const xr_string& message)
 {
     if (!condition)
-        throw std::runtime_error(message);
+        throw std::runtime_error(message.c_str());
 }
 
 struct HiZSampling
@@ -102,7 +102,7 @@ int main(int argc, char** argv)
     int requested_device = -1;
     for (int argument = 1; argument < argc; ++argument)
     {
-        if (std::string(argv[argument]) != "--device-index" || ++argument >= argc)
+        if (xr_string(argv[argument]) != "--device-index" || ++argument >= argc)
         {
             std::cerr << "usage: vulkan_cluster_visibility_gpu_test [--device-index N]\n";
             return 1;
@@ -111,7 +111,7 @@ int main(int argc, char** argv)
         {
             size_t parsed = 0;
             requested_device = std::stoi(argv[argument], &parsed);
-            if (parsed != std::string(argv[argument]).size() || requested_device < 0)
+            if (parsed != xr_string(argv[argument]).size() || requested_device < 0)
                 throw std::invalid_argument("invalid adapter index");
         }
         catch (const std::exception&)
@@ -226,7 +226,7 @@ int main(int argc, char** argv)
         { 2, 2, 2, 42, true }
     };
     const uint32_t command_count = 4;
-    std::string error;
+    xr_string error;
     ClusterVisibility initial;
     require(initial.initialize(fixture.device, device_proc, VK_NULL_HANDLE, memory, buffers, clusters, spans, command_count,
                 properties.limits.maxStorageBufferRange, error, 2, rhi),

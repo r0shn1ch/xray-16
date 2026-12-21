@@ -1,4 +1,6 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_to_string.h"
+#include "xrCommon/xr_sstream.h"
 #include "VulkanLevelRender.h"
 #include "VulkanSettings.h"
 #include "ShadowStability.h"
@@ -96,20 +98,20 @@ float screen_threshold(float pixel_radius, float divisor, float detail_scale)
     return normalized * normalized / detail_scale;
 }
 
-xr_vector<std::string> engine_shader_defines(const VulkanWindowDevice& window, s32 skinning, s32 msaa_sample, u32 msaa_samples)
+xr_vector<xr_string> engine_shader_defines(const VulkanWindowDevice& window, s32 skinning, s32 msaa_sample, u32 msaa_samples)
 {
-    xr_vector<std::string> defines;
-    const auto add = [&defines](bool enabled, pcstr name, const std::string& value = "1")
+    xr_vector<xr_string> defines;
+    const auto add = [&defines](bool enabled, pcstr name, const xr_string& value = "1")
     {
         if (enabled)
-            defines.emplace_back(std::string(name) + "=" + value);
+            defines.emplace_back(xr_string(name) + "=" + value);
     };
     const PhysicalDevice& physical = window.physical();
     add(true, "XRAY_VULKAN");
-    add(true, "XRAY_VK_VENDOR_ID", std::to_string(physical.properties.vendorID));
-    add(true, "XRAY_VK_DEVICE_ID", std::to_string(physical.properties.deviceID));
-    add(true, "XRAY_VK_API_VERSION", std::to_string(physical.properties.apiVersion));
-    add(true, "XRAY_VK_DRIVER_VERSION", std::to_string(physical.properties.driverVersion));
+    add(true, "XRAY_VK_VENDOR_ID", xr_to_string(physical.properties.vendorID));
+    add(true, "XRAY_VK_DEVICE_ID", xr_to_string(physical.properties.deviceID));
+    add(true, "XRAY_VK_API_VERSION", xr_to_string(physical.properties.apiVersion));
+    add(true, "XRAY_VK_DRIVER_VERSION", xr_to_string(physical.properties.driverVersion));
     add(physical.features.samplerAnisotropy, "XRAY_VK_FEATURE_SAMPLER_ANISOTROPY");
     add(physical.features.multiDrawIndirect, "XRAY_VK_FEATURE_MULTI_DRAW_INDIRECT");
     add(physical.features.geometryShader, "XRAY_VK_FEATURE_GEOMETRY_SHADER");
@@ -127,20 +129,20 @@ xr_vector<std::string> engine_shader_defines(const VulkanWindowDevice& window, s
     if (skinning < 0)
         add(true, "SKIN_NONE");
     else if (skinning <= 4)
-        add(true, (std::string("SKIN_") + std::to_string(skinning)).c_str());
+        add(true, (xr_string("SKIN_") + xr_to_string(skinning)).c_str());
     add(motion_blur_strength > 0.f, "USE_MBLUR");
     add(dof_strength > 0.f, "USE_DOF");
-    const std::string quality = std::to_string(quality_preset + 1);
-    add(effective_sun_shafts_strength() > 0.f, "SUN_SHAFTS_QUALITY", shaft_quality_id == AutoQuality ? quality : std::to_string(shaft_quality_id));
-    add(effective_ao_strength() > 0.f, "SSAO_QUALITY", ao_quality_id == AutoQuality ? quality : std::to_string(ao_quality_id));
+    const xr_string quality = xr_to_string(quality_preset + 1);
+    add(effective_sun_shafts_strength() > 0.f, "SUN_SHAFTS_QUALITY", shaft_quality_id == AutoQuality ? quality : xr_to_string(shaft_quality_id));
+    add(effective_ao_strength() > 0.f, "SSAO_QUALITY", ao_quality_id == AutoQuality ? quality : xr_to_string(ao_quality_id));
     add(detail_bump != 0, "USE_DETAIL_BUMP");
     add(soft_particles != 0, "USE_SOFT_PARTICLES");
     add(steep_parallax != 0, "ALLOW_STEEPPARALLAX");
     if (msaa_samples > 1)
     {
         add(true, "USE_MSAA");
-        add(true, "MSAA_SAMPLES", std::to_string(msaa_samples));
-        add(true, "ISAMPLE", std::to_string(msaa_sample < 0 ? 0 : msaa_sample));
+        add(true, "MSAA_SAMPLES", xr_to_string(msaa_samples));
+        add(true, "ISAMPLE", xr_to_string(msaa_sample < 0 ? 0 : msaa_sample));
     }
     return defines;
 }
@@ -190,7 +192,7 @@ xrImTextureData VulkanLevelRender::GetImGuiTextureId(pcstr name)
     auto it = imgui_textures_.find(name);
     if (it == imgui_textures_.end())
     {
-        std::string error;
+        xr_string error;
         if (!textures_->ui(name, game_device_->ui_pass(), descriptor, error, &extent))
         {
             Msg("! [renderer-vulkan] ImGui texture %s: %s", name, error.c_str());
@@ -315,7 +317,7 @@ void VulkanLevelRender::OnAssetsChanged()
     if (game_device_)
     {
         refresh_engine_shader_defines();
-        std::string shader_error;
+        xr_string shader_error;
         if (!game_device_->reload_game_shaders(shader_error))
             Msg("! [renderer-vulkan] keeping previous game pipelines after reload failure: %s", shader_error.c_str());
     }
@@ -336,7 +338,7 @@ void VulkanLevelRender::OnAssetsChanged()
     {
         if (!ray_materials_.set())
             return;
-        std::string error;
+        xr_string error;
         const auto& names = ray_material_names_;
         for (size_t slot = 0; slot < names.size(); ++slot)
         {
@@ -389,7 +391,7 @@ void VulkanLevelRender::OnAssetsChanged()
         };
         if (textures_)
         {
-            std::string error;
+            xr_string error;
             const auto before = [&]
             {
                 release_ray_views();
@@ -409,7 +411,7 @@ void VulkanLevelRender::OnAssetsChanged()
                     Msg("! [renderer-vulkan] visibility materials disabled after texture reload: %s", error.c_str());
                     release_visibility_materials();
                 }
-                std::string color_map_error;
+                xr_string color_map_error;
                 if (!game_device_->refresh_color_maps_after_asset_reload(color_map_error))
                     Msg("! [renderer-vulkan] color maps unavailable after asset reload: %s", color_map_error.c_str());
                 visit(environment.WeatherCycles, true);
@@ -421,7 +423,7 @@ void VulkanLevelRender::OnAssetsChanged()
     }
     else if (textures_)
     {
-        std::string error;
+        xr_string error;
         const auto before = [&]
         {
             release_ray_views();
@@ -439,7 +441,7 @@ void VulkanLevelRender::OnAssetsChanged()
             }
             if (game_device_)
             {
-                std::string color_map_error;
+                xr_string color_map_error;
                 if (!game_device_->refresh_color_maps_after_asset_reload(color_map_error))
                     Msg("! [renderer-vulkan] color maps unavailable after asset reload: %s", color_map_error.c_str());
             }
@@ -668,7 +670,7 @@ void VulkanLevelRender::updateGamma()
 
 namespace
 {
-bool wallmark_geometry(const Fvector (&triangle)[3], const Fvector& point, float size, const std::string& texture, ModelGeometry& result)
+bool wallmark_geometry(const Fvector (&triangle)[3], const Fvector& point, float size, const xr_string& texture, ModelGeometry& result)
 {
     if (!(size > EPS_L) || texture.empty() || !_valid(point))
         return false;
@@ -723,9 +725,9 @@ bool wallmark_geometry(const Fvector (&triangle)[3], const Fvector& point, float
     return true;
 }
 
-std::string model_cache_name(pcstr name)
+xr_string model_cache_name(pcstr name)
 {
-    std::string result = name ? name : "";
+    xr_string result = name ? name : "";
     std::transform(result.begin(), result.end(), result.begin(),
         [](unsigned char c)
         {
@@ -805,7 +807,7 @@ void VulkanLevelRender::Create(SDL_Window* window, u32& width, u32& height, floa
     Destroy();
     auto device = external_game_device_ ? nullptr : xr_make_unique<VulkanGameDevice>();
     auto* resources = external_game_device_ ? external_game_device_ : device.get();
-    std::string error;
+    xr_string error;
     if (!resources->initialize(window, { width, height }, error))
     {
         xrDebug::Fatal(DEBUG_INFO, "Vulkan device creation failed: %s", error.c_str());
@@ -854,7 +856,7 @@ bool VulkanLevelRender::start_benchmark(u32 frames)
     const auto scene = window.frame().extent();
     const auto presentation = window.frame().presentation_extent();
     const auto& gpu = window.physical().properties;
-    std::ostringstream context;
+    xr_ostringstream context;
     context << "{\"source_sha\": " << std::quoted(xrCore::GetBuildCommit())
             << ", \"frame_clock\": \"steady wall time\", \"cpu_scope\": \"renderer recording/submission/present\""
             << ", \"gpu\": " << std::quoted(gpu.deviceName) << ", \"driver_version\": " << gpu.driverVersion << ", \"scene_extent\": [" << scene.width << ", "
@@ -895,8 +897,8 @@ void VulkanLevelRender::save_benchmark()
     bool saved = false;
     if (directory)
     {
-        const std::string path = std::string(directory) + "frame-benchmark.json";
-        std::ofstream output(path, std::ios::trunc);
+        const xr_string path = xr_string(directory) + "frame-benchmark.json";
+        std::ofstream output(path.c_str(), std::ios::trunc);
         output << "{\n  \"context\": " << benchmark_context_ << ",\n  \"capture\": ";
         saved = benchmark_.write_json(output);
         output << "}\n";
@@ -924,7 +926,7 @@ void VulkanLevelRender::Destroy()
         char* directory = SDL_GetPrefPath("OpenXRay", "vulkan-metrics");
         if (directory)
         {
-            const std::string path = std::string(directory) + "frame-metrics.json";
+            const xr_string path = xr_string(directory) + "frame-metrics.json";
             if (!metrics_.write_json(path))
                 Msg("! [renderer-vulkan] could not save frame metrics: %s", path.c_str());
             else
@@ -1005,7 +1007,7 @@ void VulkanLevelRender::Reset(SDL_Window* window, u32& width, u32& height, float
         return;
     }
 
-    std::string error;
+    xr_string error;
     if (textures_)
     {
         const auto release_ray_views = [&]
@@ -1024,7 +1026,7 @@ void VulkanLevelRender::Reset(SDL_Window* window, u32& width, u32& height, float
         };
         const auto rebind_ray_views = [&]
         {
-            std::string bind_error;
+            xr_string bind_error;
             if (ray_materials_.set())
             {
                 for (size_t slot = 0; slot < ray_material_names_.size(); ++slot)
@@ -1102,7 +1104,7 @@ void VulkanLevelRender::Reset(SDL_Window* window, u32& width, u32& height, float
         const auto after_sampler_rebind = [&]
         {
             rebind_ray_views();
-            std::string visibility_error;
+            xr_string visibility_error;
             if (!rebind_visibility_samplers(visibility_error))
             {
                 Msg("! [renderer-vulkan] visibility materials disabled after sampler update: %s", visibility_error.c_str());
@@ -1122,7 +1124,7 @@ void VulkanLevelRender::Reset(SDL_Window* window, u32& width, u32& height, float
             const auto after_texture_reload = [&]
             {
                 rebind_ray_views();
-                std::string visibility_error;
+                xr_string visibility_error;
                 if (!refresh_visibility_views(visibility_error))
                 {
                     Msg("! [renderer-vulkan] visibility materials disabled after texture quality update: %s", visibility_error.c_str());
@@ -1130,7 +1132,7 @@ void VulkanLevelRender::Reset(SDL_Window* window, u32& width, u32& height, float
                 }
                 if (game_device_)
                 {
-                    std::string color_map_error;
+                    xr_string color_map_error;
                     if (!game_device_->refresh_color_maps_after_asset_reload(color_map_error))
                         Msg("! [renderer-vulkan] color maps unavailable after texture quality change: %s", color_map_error.c_str());
                 }
@@ -1175,7 +1177,7 @@ void VulkanLevelRender::reset_begin()
 {
     interrupt_benchmark("surface reset");
     R_ASSERT2(game_device_ && !reset_in_progress_ && !frame_phase_.active(), "Vulkan renderer reset_begin requires an idle initialized renderer");
-    std::string error;
+    xr_string error;
     if (!game_device_->prepare_for_reset(error))
     {
         xrDebug::Fatal(DEBUG_INFO, "Vulkan renderer reset preparation failed: %s", error.c_str());
@@ -1295,7 +1297,7 @@ void VulkanLevelRender::OnDeviceCreate(pcstr shader_archive)
         return;
 
     IReader* shader_file = shader_archive ? FS.r_open(shader_archive) : nullptr;
-    std::string shader_error;
+    xr_string shader_error;
     if (!shader_file || !textures_->load_blender_library(*shader_file, shader_error))
     {
         if (shader_file)
@@ -1753,7 +1755,7 @@ void VulkanLevelRender::End()
     postprocess_.noise[3] = Device.fTimeGlobal;
     game_device_->set_postprocess(postprocess_, color_map_a_, color_map_b_);
     FrameStatus status = FrameStatus::Presented;
-    std::string error;
+    xr_string error;
     const bool clear_target = frame_clear_target_ || loading;
     frame_clear_target_ = false;
     const bool capture_cpu_frame = benchmark_.recording() && vulkan_detailed_diagnostics();
@@ -1877,7 +1879,7 @@ void VulkanLevelRender::flush_render_failures()
 void VulkanLevelRender::flush_resource_failures()
 {
     resource_failures_.report_repeats(
-        [](const std::string& context, u64 count)
+        [](const xr_string& context, u64 count)
         {
             Msg("! [renderer-vulkan] repeated resource failure %s occurrences=%llu", context.c_str(), static_cast<unsigned long long>(count));
         });
@@ -1920,7 +1922,7 @@ void VulkanLevelRender::level_Load(IReader* reader)
     model_gpu_cache_.clear();
     release_visibility_materials();
     release_ray_materials();
-    std::string error;
+    xr_string error;
     PFN_vkGetBufferDeviceAddress ray_address = nullptr;
     if (game_device_ && game_device_->window().ray_tracing_enabled())
     {
@@ -2044,7 +2046,7 @@ void VulkanLevelRender::level_Load(IReader* reader)
                             game_device_->set_model_ray_preparer(
                                 [this](GpuModel& model, IKinematics* skeleton, const ModelRayKey& key, VkCommandBuffer command,
                                     const VkTransformMatrixKHR& transform, RayGeometryBatch& batch, xr_vector<TextureMatrixSet>& matrices, bool& updated,
-                                    std::string& reason)
+                                    xr_string& reason)
                                 {
                                     return prepare_model_ray_batch(model, skeleton, key, command, transform, batch, matrices, updated, reason);
                                 });
@@ -2119,7 +2121,7 @@ void VulkanLevelRender::level_Unload()
     level_.destroy();
 }
 
-bool VulkanLevelRender::prepare_visibility_materials(const VulkanWindowDevice& window, std::string& error)
+bool VulkanLevelRender::prepare_visibility_materials(const VulkanWindowDevice& window, xr_string& error)
 {
     const auto& names = level_.visibility_textures();
     const auto& cubes = level_.visibility_cubemaps();
@@ -2186,7 +2188,7 @@ void VulkanLevelRender::release_visibility_views()
     visibility_cube_views_.clear();
 }
 
-bool VulkanLevelRender::refresh_visibility_views(std::string& error)
+bool VulkanLevelRender::refresh_visibility_views(xr_string& error)
 {
     if (!visibility_materials_.set())
     {
@@ -2234,7 +2236,7 @@ bool VulkanLevelRender::refresh_visibility_views(std::string& error)
     return rebind_visibility_samplers(error);
 }
 
-bool VulkanLevelRender::rebind_visibility_samplers(std::string& error)
+bool VulkanLevelRender::rebind_visibility_samplers(xr_string& error)
 {
     if (!visibility_materials_.set())
     {
@@ -2291,7 +2293,7 @@ void VulkanLevelRender::release_ray_materials()
 }
 
 bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key, VkCommandBuffer command,
-    const VkTransformMatrixKHR& transform, RayGeometryBatch& batch, xr_vector<TextureMatrixSet>& matrices, bool& recorded_update, std::string& error)
+    const VkTransformMatrixKHR& transform, RayGeometryBatch& batch, xr_vector<TextureMatrixSet>& matrices, bool& recorded_update, xr_string& error)
 {
     recorded_update = false;
     if (!model.ray_geometry_enabled())
@@ -2360,14 +2362,14 @@ void VulkanLevelRender::release_ray_diffuse_materials()
     ray_diffuse_material_linear_.clear();
 }
 
-bool VulkanLevelRender::acquire_model_ray_materials(const xr_vector<RayModelGeometry>& geometry, xr_vector<RayModelTextureSlots>& slots, std::string& error)
+bool VulkanLevelRender::acquire_model_ray_materials(const xr_vector<RayModelGeometry>& geometry, xr_vector<RayModelTextureSlots>& slots, xr_string& error)
 {
     if (!textures_ || !ray_materials_.set() || !ray_diffuse_materials_.set())
     {
         error = "model ray material tables are unavailable";
         return false;
     }
-    auto acquire = [&](const std::string& name, bool linear, bool alpha, u32& result) -> bool
+    auto acquire = [&](const xr_string& name, bool linear, bool alpha, u32& result) -> bool
     {
         result = UINT32_MAX;
         if (name.empty())
@@ -2446,13 +2448,13 @@ HRESULT VulkanLevelRender::shader_compile(pcstr name, IReader* source, pcstr ent
         return E_FAIL;
     }
     refresh_engine_shader_defines();
-    std::string error;
+    xr_string error;
     GameShaderResource* resource = nullptr;
-    const std::string relative = std::string(getShaderPath()) + name;
+    const xr_string relative = xr_string(getShaderPath()) + name;
     const auto* source_bytes = static_cast<const u8*>(source->pointer());
     const size_t source_size = source->length();
-    const xr_vector<std::string> defines = GameShaderResources::has_manifest_variant(relative, stage, entry) ?
-        xr_vector<std::string>{} :
+    const xr_vector<xr_string> defines = GameShaderResources::has_manifest_variant(relative, stage, entry) ?
+        xr_vector<xr_string>{} :
         engine_shader_defines(game_device_->window(), m_skinning, m_MSAASample, static_cast<u32>(game_device_->window().frame().scene_samples()));
     const bool compiled = game_device_->shader_resources().shader(relative, stage, entry, flags, resource, error, source_bytes, source_size, false, defines);
     if (!compiled)
@@ -2468,7 +2470,7 @@ IRenderVisual* VulkanLevelRender::model_Create(pcstr name, IReader* data)
 {
     R_ASSERT2(device_ && queue_ && pool_ && textures_ && pass_ && wait_idle_ && device_resource_state_.can_create_factory_objects(),
         "Vulkan model creation requires an initialized gameplay device");
-    const std::string cache_name = model_cache_name(name);
+    const xr_string cache_name = model_cache_name(name);
     if (!cache_name.empty())
     {
         auto reused = model_pool_.find(cache_name);
@@ -2482,7 +2484,7 @@ IRenderVisual* VulkanLevelRender::model_Create(pcstr name, IReader* data)
             return visual;
         }
     }
-    std::string error;
+    xr_string error;
     xr_unique_ptr<VulkanModelVisual> model;
     if (cache_name.empty())
         model = load_model_base(name, data, "", error);
@@ -2490,7 +2492,7 @@ IRenderVisual* VulkanLevelRender::model_Create(pcstr name, IReader* data)
         model = xr_make_unique<VulkanModelVisual>(*base);
     if (!model)
     {
-        const std::string context = "file=" + std::string(name ? name : "<reader>.ogf") + " stage=model_Create reason=" + error;
+        const xr_string context = "file=" + xr_string(name ? name : "<reader>.ogf") + " stage=model_Create reason=" + error;
         if (resource_failures_.record(context))
             Msg("! [renderer-vulkan] %s", context.c_str());
         return nullptr;
@@ -2522,8 +2524,8 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
     {
         // Gameplay calls IParticleCustom immediately after creation. A mod's
         // unsupported particle definition must not turn into a null visual.
-        const std::string context =
-            "file=$game_data$/particles.xr particle='" + std::string(name) + "' stage=model_CreateParticles reason=" + reason + "; using inert visual";
+        const xr_string context =
+            "file=$game_data$/particles.xr particle='" + xr_string(name) + "' stage=model_CreateParticles reason=" + reason + "; using inert visual";
         if (resource_failures_.record(context))
             Msg("! [renderer-vulkan] %s", context.c_str());
         auto catalog = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
@@ -2547,7 +2549,7 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
             return unavailable_particle("library not found");
         }
         auto catalog = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
-        std::string error;
+        xr_string error;
         const auto normalized = particle_library_bytes(*source);
         const bool parsed = parse_particle_catalog({ normalized.data(), normalized.size() }, *catalog, error);
         FS.r_close(source);
@@ -2561,12 +2563,12 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
             Msg("! [renderer-vulkan] particle library: %s", error.c_str());
         particle_catalog_ = std::move(catalog);
     }
-    std::string error;
+    xr_string error;
     if (game_device_ && gpu_particle_emitters_)
         game_device_->set_gpu_particle_catalog(particle_catalog_);
     const auto report_cpu_fallback = [&]
     {
-        const std::string context = "particle='" + std::string(name) + "' stage=GPU mirror reason=" + error + ", using CPU simulation";
+        const xr_string context = "particle='" + xr_string(name) + "' stage=GPU mirror reason=" + error + ", using CPU simulation";
         if (resource_failures_.record(context))
             Msg("! [renderer-vulkan] %s", context.c_str());
     };
@@ -2599,7 +2601,7 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
     return unavailable_particle("effect or group not found");
 }
 
-xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::load_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error,
+xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::load_model_base(pcstr name, IReader* data, const xr_string& cache_name, xr_string& error,
     bool skeletal_child)
 {
     VisualRecord record;
@@ -2608,17 +2610,17 @@ xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::load_model_base(pcstr name, 
         return nullptr;
     auto result = create_model_tree(record, "", cache_name, error, skeletal_child);
     if (!result)
-        error = std::string(name && *name ? name : "<reader>.ogf") +
+        error = xr_string(name && *name ? name : "<reader>.ogf") +
             " / type=" +
-            std::to_string(record.type) +
+            xr_to_string(record.type) +
             " shader_id=" +
-            std::to_string(record.shader_id) +
+            xr_to_string(record.shader_id) +
             " create: " +
             error;
     return result;
 }
 
-VulkanModelVisual* VulkanLevelRender::get_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error, bool skeletal_child)
+VulkanModelVisual* VulkanLevelRender::get_model_base(pcstr name, IReader* data, const xr_string& cache_name, xr_string& error, bool skeletal_child)
 {
     auto found = model_bases_.find(cache_name);
     if (found != model_bases_.end())
@@ -2632,15 +2634,15 @@ VulkanModelVisual* VulkanLevelRender::get_model_base(pcstr name, IReader* data, 
     return visual;
 }
 
-xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const VisualRecord& record, const std::string& inherited_texture,
-    const std::string& cache_name, std::string& error, bool skeletal_child, unsigned skeleton_lod_depth, ModelGeometry* decoded_skinned_mesh)
+xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const VisualRecord& record, const xr_string& inherited_texture,
+    const xr_string& cache_name, xr_string& error, bool skeletal_child, unsigned skeleton_lod_depth, ModelGeometry* decoded_skinned_mesh)
 {
     const bool skeleton = record.type == 3 || record.type == 10;
     const bool skinned = record.type == 4 || record.type == 5;
     const bool tree = record.type == 7 || record.type == 11;
     if (record.type != 0 && record.type != 1 && record.type != 2 && record.type != 6 && !tree && !skeleton && !(skeletal_child && skinned))
     {
-        error = "unsupported OGF model type " + std::to_string(record.type);
+        error = "unsupported OGF model type " + xr_to_string(record.type);
         return nullptr;
     }
     if ((record.type == 0 || record.type == 2 || tree) && (!record.embedded_children.empty() || !record.linked_children.empty()))
@@ -2718,8 +2720,8 @@ xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Visu
         }
         else
         {
-            const std::string lod_cache_name =
-                cache_name.empty() ? std::string("skeleton-lod:") + record.skeleton_lod : cache_name + ":lod:" + record.skeleton_lod;
+            const xr_string lod_cache_name =
+                cache_name.empty() ? xr_string("skeleton-lod:") + record.skeleton_lod : cache_name + ":lod:" + record.skeleton_lod;
             auto lod_visual = create_model_tree(lod_record, "", lod_cache_name, error, false, skeleton_lod_depth + 1);
             if (lod_visual)
                 model->set_skeleton_lod(std::move(lod_visual));
@@ -2755,7 +2757,7 @@ xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Visu
             geometry.texture = texture;
             geometry.shader = !record.shader.empty() ? record.shader :
                 !record.embedded_children.empty()    ? record.embedded_children.front().shader :
-                                                       std::string{};
+                                                       xr_string{};
             geometry.mode = SurfaceMode::Unresolved;
             geometry.indices = std::move(facets.meshes[face].indices);
             for (const LevelVertex& vertex : facets.meshes[face].vertices)
@@ -2784,8 +2786,8 @@ xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Visu
         SkeletonBones bones;
         if (!parse_skeleton_bones({ record.source.data(), record.source.size() }, bones, error))
             return nullptr;
-        xr_vector<std::string> bone_names;
-        std::string motion_key;
+        xr_vector<xr_string> bone_names;
+        xr_string motion_key;
         xr_shared_ptr<VulkanMotionSet> shared;
         if (record.type == 3)
         {
@@ -2837,7 +2839,7 @@ xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Visu
         if (!decode_model_geometry(record, skeleton_geometry, error) || !model->skeleton()->attach_geometry(skeleton_geometry, error))
             return nullptr;
     }
-    const std::string texture = record.texture.empty() ? inherited_texture : record.texture;
+    const xr_string texture = record.texture.empty() ? inherited_texture : record.texture;
     for (size_t index = 0; index < record.embedded_children.size(); ++index)
     {
         const auto& child = record.embedded_children[index];
@@ -2854,9 +2856,9 @@ IRenderVisual* VulkanLevelRender::model_CreateChild(pcstr name, IReader* data)
 {
     R_ASSERT2(device_ && queue_ && pool_ && textures_ && pass_ && wait_idle_ && device_resource_state_.can_create_factory_objects(),
         "Vulkan child model creation requires an initialized gameplay device");
-    const std::string filename = model_cache_name(name);
-    const std::string cache_name = filename.empty() ? "" : "child:" + filename;
-    std::string error;
+    const xr_string filename = model_cache_name(name);
+    const xr_string cache_name = filename.empty() ? "" : "child:" + filename;
+    xr_string error;
     xr_unique_ptr<VulkanModelVisual> child;
     if (cache_name.empty())
         child = load_model_base(name, data, "", error, true);
@@ -3077,9 +3079,9 @@ void VulkanLevelRender::create_wallmark(ModelGeometry&& geometry, const Fvector&
             }
         }
     }
-    const std::string texture = geometry.texture;
+    const xr_string texture = geometry.texture;
     auto model = xr_make_unique<GpuModel>();
-    std::string error;
+    xr_string error;
     if (!model->load_decoded(std::move(geometry), device_, queue_, pool_, memory_, upload_, *textures_, *pass_, error))
     {
         Msg("! [renderer-vulkan] wallmark: %s", error.c_str());
@@ -3118,7 +3120,7 @@ void VulkanLevelRender::add_StaticWallmark(IWallMarkArray* array, const Fvector&
     R_ASSERT2(materials, "Vulkan wallmark requires a Vulkan material array");
     if (!triangle || !vertices || triangle->suppress_wm)
         return;
-    const std::string* texture = materials->select_texture();
+    const xr_string* texture = materials->select_texture();
     if (!texture)
         return;
     Fvector corners[3] = { vertices[triangle->verts[0]], vertices[triangle->verts[1]], vertices[triangle->verts[2]] };
@@ -3132,7 +3134,7 @@ void VulkanLevelRender::add_SkeletonWallmark(const Fmatrix* transform, IKinemati
 {
     auto* materials = dynamic_cast<VulkanWallMarkArray*>(array);
     R_ASSERT2(materials && transform && skeleton, "Vulkan skeletal wallmark requires a live skeleton and material array");
-    const std::string* texture = materials->select_texture();
+    const xr_string* texture = materials->select_texture();
     if (!texture || !(size > EPS_L))
         return;
     skeleton->CalculateBones();

@@ -1,4 +1,5 @@
 #include "HiZPyramid.h"
+#include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include "HiZShaders.h"
 #include "ComputePipeline.h"
@@ -65,7 +66,7 @@ uint32_t half(uint32_t size)
 bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D scene_extent,
     const xr_vector<VkImageView>& depth_views, const xr_vector<VkImage>& depth_images, const xr_vector<VkImageView>& motion_views,
     const xr_vector<VkImage>& motion_images, const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache,
-    std::string& error, FrameImagePool* image_pool, const FrameImageSharing* sharing)
+    xr_string& error, FrameImagePool* image_pool, const FrameImageSharing* sharing)
 {
     destroy();
     if (!physical ||
@@ -172,7 +173,7 @@ bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGe
     }
     if (levels_ > 1)
     {
-        std::string paired_error;
+        xr_string paired_error;
         pair_pipeline_.initialize(images.compute_device, device_, get, cache, sets_, sizeof(ReductionOptions), hiz_shaders::BuildPair,
             sizeof(hiz_shaders::BuildPair), paired_error);
     }
@@ -203,7 +204,7 @@ bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGe
     return true;
 }
 
-bool HiZPyramid::create_target(Target& target, std::string& error)
+bool HiZPyramid::create_target(Target& target, xr_string& error)
 {
     VkImageCreateInfo image{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     image.imageType = VK_IMAGE_TYPE_2D;
@@ -311,7 +312,7 @@ bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_
     // The per-pass graphics query pool uses the graphics timestamp domain.
     const bool sample_graphics = compute_queue == FrameSubmissionGraph::Queue::Graphics;
     const ImageUse final_output_use = use_generated_compute ? ImageUse::ComputeSampled : ImageUse::SampledGraphicsCompute;
-    std::string error;
+    xr_string error;
     ImageStateTracker states;
     const VkImageSubresourceRange depth_range{ VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
     if (!states.register_image(depth_images_[frame.image_index], depth_range, ImageUse::SampledGraphicsCompute, error))

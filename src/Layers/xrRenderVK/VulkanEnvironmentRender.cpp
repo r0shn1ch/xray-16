@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanEnvironmentRender.h"
 #include "VulkanSettings.h"
 #include "EngineParticleSource.h"
@@ -78,7 +79,7 @@ void VulkanEnvironmentRender::Library::load()
     }
     const auto bytes = particle_library_bytes(*source);
     FS.r_close(source);
-    std::string error;
+    xr_string error;
     if (!parse_particle_catalog({ bytes.data(), bytes.size() }, catalog_, error))
     {
         Msg("! [renderer-vulkan] environment particle library: %s", error.c_str());
@@ -181,7 +182,7 @@ void VulkanEnvironmentRender::lerp(CEnvDescriptorMixer& current, IEnvDescriptorR
 
 bool VulkanEnvironmentRender::prepare_weather(const std::array<VkImageView, 6>& views)
 {
-    std::string error;
+    xr_string error;
     std::array<ShaderImageShape, 6> shapes{};
     const auto status = device_.textures().prepare_weather(views, shapes, error);
     if (status == VK_NOT_READY)

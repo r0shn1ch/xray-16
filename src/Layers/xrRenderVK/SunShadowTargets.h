@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AmbientOcclusionTaps.h"
+#include "xrCommon/xr_string.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
 #include "xrCommon/xr_vector.h"
@@ -52,15 +53,15 @@ public:
     }
 
     bool initialize(VkDevice device, VkFormat depth_format, uint32_t image_count, const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch,
-        const BufferResourceDispatch& buffers, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler, std::string& error,
+        const BufferResourceDispatch& buffers, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler, xr_string& error,
         FrameImagePool* image_pool = nullptr, uint32_t size = Size, PFN_vkGetRenderAreaGranularity get_granularity = nullptr);
-    bool update_uniform(uint32_t image, const SunShadowUniform& constants, std::string& error);
+    bool update_uniform(uint32_t image, const SunShadowUniform& constants, xr_string& error);
     bool needs_pass(uint32_t image, bool draw_casters) const;
     Region region(uint32_t image, std::optional<VkRect2D> caster_scissor) const;
-    bool begin(const FrameRecordingContext& frame, const Region& region, FrameRecordingContext& shadow_frame, std::string& error);
+    bool begin(const FrameRecordingContext& frame, const Region& region, FrameRecordingContext& shadow_frame, xr_string& error);
     void end(const FrameRecordingContext& frame, bool drew_casters);
     void invalidate_contents();
-    bool set_visibility_enabled(uint32_t image, bool enabled, std::string& error);
+    bool set_visibility_enabled(uint32_t image, bool enabled, xr_string& error);
 
     VkRenderPass render_pass() const
     {

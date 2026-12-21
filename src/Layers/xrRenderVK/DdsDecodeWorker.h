@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DdsTexture.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_smart_pointers.h"
 #include <condition_variable>
 #include <memory>
@@ -30,7 +31,7 @@ public:
 
     struct Job
     {
-        std::string key;
+        xr_string key;
         xr_shared_ptr<const void> bytes;
         size_t size{};
         bool bc{};
@@ -40,7 +41,7 @@ public:
     struct Result
     {
         DdsTexture texture;
-        std::string error;
+        xr_string error;
         bool ok{};
     };
 
@@ -86,7 +87,7 @@ public:
         return true;
     }
 
-    bool take(const std::string& key, Result& result, bool wait = true)
+    bool take(const xr_string& key, Result& result, bool wait = true)
     {
         std::unique_lock<std::mutex> lock(mutex_);
         if (state_ == State::Empty || job_.key != key)

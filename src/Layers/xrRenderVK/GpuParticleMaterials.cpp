@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleMaterials.h"
 #include "GameTextureFactory.h"
 #include "ParticleCatalog.h"
@@ -10,7 +11,7 @@
 namespace xray::render::vulkan
 {
 bool GpuParticleMaterials::sync(GpuParticlePrograms& programs, const ParticleCatalog& catalog, GameTextureFactory& textures, DeferredPass& pass,
-    std::string& error)
+    xr_string& error)
 {
     if (programs.names().size() != programs.programs().size())
     {
@@ -90,7 +91,7 @@ void GpuParticleMaterials::clear(GameTextureFactory& textures, DeferredPass& pas
     entries_.clear();
 }
 
-bool GpuParticleMaterials::fragment(uint32_t program, bool hud, std::string& name, bool& gbuffer, std::string& error, bool particle_depth) const
+bool GpuParticleMaterials::fragment(uint32_t program, bool hud, xr_string& name, bool& gbuffer, xr_string& error, bool particle_depth) const
 {
     const auto* entry = get(program);
     if (!entry || !entry->resolved || !entry->set)
@@ -112,7 +113,7 @@ bool GpuParticleMaterials::fragment(uint32_t program, bool hud, std::string& nam
     selection.particle_depth = particle_depth;
     if (!build_render_pass_graph(selection, graph, error))
         return false;
-    const std::string& source = graph.passes[0].fragment;
+    const xr_string& source = graph.passes[0].fragment;
     if (source.compare(0, 3, "vk\\") != 0)
     {
         error = "unexpected GPU particle fragment path";
@@ -125,7 +126,7 @@ bool GpuParticleMaterials::fragment(uint32_t program, bool hud, std::string& nam
 }
 
 bool GpuParticleMaterials::constants(uint32_t program, float time, const float* view, const DeferredPass& pass, std::array<float, 64>& output,
-    std::string& error) const
+    xr_string& error) const
 {
     const auto* entry = get(program);
     if (!entry || !entry->resolved || !entry->set || !view)

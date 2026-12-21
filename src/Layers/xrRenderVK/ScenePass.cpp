@@ -1,4 +1,5 @@
 #include "ScenePass.h"
+#include "xrCommon/xr_to_string.h"
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
 #include "SceneShaders.h"
@@ -228,7 +229,7 @@ bool make_pipeline(VkDevice device, VkRenderPass render_pass, VkPipelineLayout l
 }
 } // namespace
 
-bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, ScenePassDispatch& dispatch, std::string& error)
+bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, ScenePassDispatch& dispatch, xr_string& error)
 {
     dispatch = {};
     if (!device || !get_proc)
@@ -270,7 +271,7 @@ bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc,
 }
 
 bool ScenePass::initialize(VkDevice device, VkRenderPass render_pass, VkShaderModule scene_vertex, VkShaderModule scene_fragment, VkShaderModule ui_vertex,
-    VkShaderModule ui_fragment, const ScenePassDispatch& dispatch, std::string& error, bool use_depth, VkRenderPass presentation_pass)
+    VkShaderModule ui_fragment, const ScenePassDispatch& dispatch, xr_string& error, bool use_depth, VkRenderPass presentation_pass)
 {
     destroy();
     if (!device || !render_pass || (!dispatch.scene_device && (!scene_vertex || !scene_fragment || !ui_vertex || !ui_fragment)) || !complete(dispatch))
@@ -351,7 +352,7 @@ bool ScenePass::initialize(VkDevice device, VkRenderPass render_pass, VkShaderMo
             if (!make_pipeline(device, presentation_pass, m_ui_layout, ui_vertex, ui_fragment, true, false, m_vk, mode, m_presentation_ui_pipelines[mode],
                     m_builtin.get(), false, VK_SAMPLE_COUNT_1_BIT, true))
             {
-                error = "could not create presentation UI pipeline mode=" + std::to_string(mode);
+                error = "could not create presentation UI pipeline mode=" + xr_to_string(mode);
                 destroy();
                 return false;
             }
@@ -360,7 +361,7 @@ bool ScenePass::initialize(VkDevice device, VkRenderPass render_pass, VkShaderMo
 }
 
 bool ScenePass::rebuild_scene_pipelines(VkRenderPass render_pass, VkShaderModule scene_vertex, VkShaderModule scene_fragment, VkShaderModule ui_vertex,
-    VkShaderModule ui_fragment, VkSampleCountFlagBits samples, bool use_depth, std::string& error)
+    VkShaderModule ui_fragment, VkSampleCountFlagBits samples, bool use_depth, xr_string& error)
 {
     if (!m_device || !render_pass || (!m_builtin && (!m_scene_layout || !m_ui_layout || !scene_vertex || !scene_fragment || !ui_vertex || !ui_fragment)))
     {
@@ -408,7 +409,7 @@ bool ScenePass::rebuild_scene_pipelines(VkRenderPass render_pass, VkShaderModule
         release(pipeline);
     if (!built)
     {
-        error = "could not build Vulkan scene and UI pipelines for " + std::to_string(samples) + " samples";
+        error = "could not build Vulkan scene and UI pipelines for " + xr_to_string(samples) + " samples";
         return false;
     }
     error.clear();
@@ -524,7 +525,7 @@ bool ScenePass::record_ui(const FrameRecordingContext& frame, VkBuffer vertices,
     return true;
 }
 
-bool ScenePass::create_ui_texture_set(VkImageView view, VkSampler sampler, VkDescriptorSet& result, std::string& error, VkImageLayout image_layout)
+bool ScenePass::create_ui_texture_set(VkImageView view, VkSampler sampler, VkDescriptorSet& result, xr_string& error, VkImageLayout image_layout)
 {
     result = VK_NULL_HANDLE;
     if (!m_device || (!m_vk.deferred_pipelines && !m_ui_descriptor_pool) || !view || !sampler)

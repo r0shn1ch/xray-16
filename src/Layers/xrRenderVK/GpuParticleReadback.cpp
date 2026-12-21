@@ -1,4 +1,5 @@
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_string.h"
 #include "xrEngine/stdafx.h"
 #include "GpuParticleReadback.h"
 #include "FrameImageGraph.h"
@@ -6,7 +7,7 @@
 namespace xray::render::vulkan
 {
 bool GpuParticleReadback::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t roots, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch, std::string& error)
+    const BufferResourceDispatch& dispatch, xr_string& error)
 {
     destroy();
     if (!device || !get || !roots)
@@ -34,7 +35,7 @@ bool GpuParticleReadback::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     return true;
 }
 
-bool GpuParticleReadback::record(VkCommandBuffer command, const GpuParticleBuffers& buffers, VkQueueFlags queue_flags, std::string& error,
+bool GpuParticleReadback::record(VkCommandBuffer command, const GpuParticleBuffers& buffers, VkQueueFlags queue_flags, xr_string& error,
     FrameSubmissionGraph::Queue recording_queue) const
 {
     const auto& statuses = buffers.get(GpuParticleBuffers::Status);
@@ -72,7 +73,7 @@ bool GpuParticleReadback::record(VkCommandBuffer command, const GpuParticleBuffe
     return true;
 }
 
-bool GpuParticleReadback::read(Result& result, std::string& error) const
+bool GpuParticleReadback::read(Result& result, xr_string& error) const
 {
     if (!roots_ || !buffer_.handle())
     {

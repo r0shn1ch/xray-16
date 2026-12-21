@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <string>
+#include "xrCommon/xr_string.h"
 #include "SlidingWindows.h"
 
 namespace xray::render::vulkan
@@ -41,12 +41,12 @@ enum class LevelGameProfile : uint8_t
     Unknown
 };
 pcstr level_profile_name(LevelGameProfile profile);
-bool validate_level_header(LevelGameProfile profile, LevelBytes header, std::string& error);
+bool validate_level_header(LevelGameProfile profile, LevelBytes header, xr_string& error);
 
 struct LevelMaterial
 {
-    std::string shader;
-    std::string textures;
+    xr_string shader;
+    xr_string textures;
     SurfaceMode mode{ SurfaceMode::Unresolved };
 };
 
@@ -174,15 +174,15 @@ struct LevelModelData
 
 // Main geometry must decode completely. Incompatible optional fast geometry
 // can be omitted, leaving the full quality level.geom models available.
-bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers, LevelBytes visuals, LevelModelData& result, std::string& error,
+bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers, LevelBytes visuals, LevelModelData& result, xr_string& error,
     LevelBytes fast_vertex_buffers = {}, LevelBytes fast_index_buffers = {}, LevelBytes tree_windows = {}, bool* skipped_fast_geometry = nullptr,
-    std::string* fast_fallback_reason = nullptr);
+    xr_string* fast_fallback_reason = nullptr);
 bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers,
-    LevelBytes visuals, LevelModelData& result, std::string& error, LevelBytes fast_vertex_buffers = {}, LevelBytes fast_index_buffers = {},
+    LevelBytes visuals, LevelModelData& result, xr_string& error, LevelBytes fast_vertex_buffers = {}, LevelBytes fast_index_buffers = {},
     LevelBytes tree_windows = {});
 // Resolve a standalone visual's GCONTAINER against level.geom, using the
 // same bounds and index validation as the level visual table.
-bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, const VisualRecord& visual, LevelModel& result, std::string& error,
+bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, const VisualRecord& visual, LevelModel& result, xr_string& error,
     LevelBytes tree_windows = {}, bool depth_only = false);
-bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelData& result, std::string& error);
+bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelData& result, xr_string& error);
 } // namespace xray::render::vulkan

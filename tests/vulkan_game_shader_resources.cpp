@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <cstring>
 #include <iomanip>
-#include <sstream>
-#include <string>
+#include "xrCommon/xr_sstream.h"
+#include "xrCommon/xr_string.h"
 #include <type_traits>
 
 using namespace xray::render::vulkan;
@@ -65,21 +65,21 @@ void VKAPI_PTR destroy_pipeline(VkDevice, VkPipeline pipeline, const VkAllocatio
 
 int main()
 {
-    xr_vector<std::string> effective_defines;
-    std::string define_error;
-    const xr_vector<std::string> engine_defines{ "XRAY_VULKAN", "XRAY_VK_DEVICE_ID=42", "SKIN_NONE" };
-    const xr_vector<std::string> mod_overrides{ "XRAY_VK_DEVICE_ID=77", "MOD_FEATURE=1" };
+    xr_vector<xr_string> effective_defines;
+    xr_string define_error;
+    const xr_vector<xr_string> engine_defines{ "XRAY_VULKAN", "XRAY_VK_DEVICE_ID=42", "SKIN_NONE" };
+    const xr_vector<xr_string> mod_overrides{ "XRAY_VK_DEVICE_ID=77", "MOD_FEATURE=1" };
     assert(GameShaderResources::merge_defines(engine_defines, mod_overrides, effective_defines, define_error));
-    assert((effective_defines == xr_vector<std::string>{ "XRAY_VULKAN", "XRAY_VK_DEVICE_ID=77", "SKIN_NONE", "MOD_FEATURE=1" }));
+    assert((effective_defines == xr_vector<xr_string>{ "XRAY_VULKAN", "XRAY_VK_DEVICE_ID=77", "SKIN_NONE", "MOD_FEATURE=1" }));
     assert(!GameShaderResources::merge_defines({ "XRAY_VULKAN", "XRAY_VULKAN" }, {}, effective_defines, define_error));
-    assert(define_error.find("duplicate base preprocessor define") != std::string::npos);
+    assert(define_error.find("duplicate base preprocessor define") != xr_string::npos);
     GameShaderResources variant_defines;
     variant_defines.set_engine_defines(engine_defines);
     assert(GameShaderResources::has_manifest_variant("vk\\level_opaque.vs", GameShaderStage::Vertex, "main"));
     assert(variant_defines.pipeline_defines("vk\\level_opaque.vs", GameShaderStage::Vertex, "main", mod_overrides, effective_defines, define_error));
     assert(effective_defines == mod_overrides);
     assert(variant_defines.pipeline_defines("vk\\mods\\weapon.vs", GameShaderStage::Vertex, "main", mod_overrides, effective_defines, define_error));
-    assert((effective_defines == xr_vector<std::string>{ "XRAY_VULKAN", "XRAY_VK_DEVICE_ID=77", "SKIN_NONE", "MOD_FEATURE=1" }));
+    assert((effective_defines == xr_vector<xr_string>{ "XRAY_VULKAN", "XRAY_VK_DEVICE_ID=77", "SKIN_NONE", "MOD_FEATURE=1" }));
 
     struct StageCase
     {
@@ -101,7 +101,7 @@ int main()
     GameShaderStage parsed{};
     GameShaderResources resources;
     resources.configure(handle<VkDevice>(1), { create_module, destroy_module },
-        [&](const std::string& name, xr_vector<uint8_t>& bytes, std::string& error)
+        [&](const xr_string& name, xr_vector<uint8_t>& bytes, xr_string& error)
         {
             if (name.size() >= 9 && name.compare(name.size() - 9, 9, ".spv.meta") == 0)
             {
@@ -111,9 +111,9 @@ int main()
             ++source_reads;
             uint32_t model = UINT32_MAX;
             for (const auto& item : stages)
-                if (name.find(std::string(item.suffix) + ".spv") != std::string::npos)
+                if (name.find(xr_string(item.suffix) + ".spv") != xr_string::npos)
                     model = static_cast<uint32_t>(item.stage);
-            if (name.find("broken") != std::string::npos)
+            if (name.find("broken") != xr_string::npos)
                 model = 0;
             if (model == UINT32_MAX)
             {
@@ -125,13 +125,13 @@ int main()
             std::memcpy(bytes.data(), code, sizeof(code));
             return true;
         });
-    std::string error;
+    xr_string error;
     for (const auto& item : stages)
     {
         assert(GameShaderResources::stage_from_target(item.target, parsed) && parsed == item.stage);
-        std::string canonical;
+        xr_string canonical;
         assert(GameShaderResources::canonical_name("mods/effect", item.stage, canonical, error));
-        assert(canonical == std::string("mods\\effect") + item.suffix);
+        assert(canonical == xr_string("mods\\effect") + item.suffix);
         GameShaderResource* shader = nullptr;
         assert(resources.shader("mods/effect", item.stage, "main", 0, shader, error));
         assert(shader && shader->stage == item.stage);
@@ -148,7 +148,7 @@ int main()
     shader_changed = true;
     GameShaderResource* stale = nullptr;
     assert(!resources.shader("mods/effect.vs", GameShaderStage::Vertex, "main", 0, stale, error));
-    assert(!stale && error.find("changed while cached") != std::string::npos);
+    assert(!stale && error.find("changed while cached") != xr_string::npos);
     assert(created == stages.size() && destroyed == 0);
     shader_changed = false;
     assert(!resources.compute_pipeline("mods/effect", VK_NULL_HANDLE, VK_NULL_HANDLE, create_compute, destroy_pipeline, pipeline, error));
@@ -157,7 +157,7 @@ int main()
     assert(pipeline == VK_NULL_HANDLE && failed_pipeline_cleanups == 1);
     GameShaderResource* shader = nullptr;
     assert(!resources.shader("mods/broken.cs", GameShaderStage::Compute, "main", 0, shader, error));
-    assert(!shader && error.find("stage/entry mismatch") != std::string::npos);
+    assert(!shader && error.find("stage/entry mismatch") != xr_string::npos);
     assert(!resources.shader("mods/effect.cs", GameShaderStage::Pixel, "main", 0, shader, error));
     assert(!resources.shader("mods/effect", GameShaderStage::Compute, "other", 0, shader, error));
     assert(!resources.shader("mods/effect", GameShaderStage::Compute, "main", 1, shader, error));
@@ -173,8 +173,8 @@ int main()
     // A valid mod metadata file selects a source/include pair and compile
     // defines. When its precompiled binary is stale, the same defines must
     // reach the runtime compiler before the resulting module is accepted.
-    const std::string mod_source = "float4 main() : SV_Position { return 1; }\n";
-    const std::string mod_include = "#define MOD_HELPER 1\n";
+    const xr_string mod_source = "float4 main() : SV_Position { return 1; }\n";
+    const xr_string mod_include = "#define MOD_HELPER 1\n";
     const uint32_t stale_spirv_words[]{ 0x07230203, 0x00010000, 1, 2, 0, 0x0005000f, 0, 1, 0x6e69616d, 0 };
     const uint32_t compiled_spirv_words[]{ 0x07230203, 0x00010000, 2, 2, 0, 0x0005000f, 0, 1, 0x6e69616d, 0 };
     xr_vector<uint8_t> stale_spirv(sizeof(stale_spirv_words));
@@ -183,16 +183,16 @@ int main()
     std::memcpy(compiled_spirv.data(), compiled_spirv_words, sizeof(compiled_spirv_words));
     const auto fingerprint_text = [](uint64_t value)
     {
-        std::ostringstream output;
+        xr_ostringstream output;
         output << std::hex << std::setw(16) << std::setfill('0') << value;
         return output.str();
     };
-    const std::string mod_metadata = "XRAY_VULKAN_SHADER_METADATA_V1\n"
+    const xr_string mod_metadata = "XRAY_VULKAN_SHADER_METADATA_V1\n"
                                      "source=vk/mods/custom.vs\n"
                                      "stage=vs\n"
                                      "entry=main\n"
                                      "defines=XRAY_TEST_VARIANT=1|XRAY_MATERIAL_MODE=2\n";
-    const std::string complete_mod_metadata = mod_metadata +
+    const xr_string complete_mod_metadata = mod_metadata +
         "source-fingerprint=" +
         fingerprint_text(shader_bytes_fingerprint(reinterpret_cast<const uint8_t*>(mod_source.data()), mod_source.size())) +
         "\n" +
@@ -203,13 +203,13 @@ int main()
         fingerprint_text(shader_bytes_fingerprint(reinterpret_cast<const uint8_t*>(mod_include.data()), mod_include.size())) +
         "\n";
     const xr_vector<uint8_t> metadata_bytes(complete_mod_metadata.begin(), complete_mod_metadata.end());
-    xr_vector<std::string> received_defines;
-    std::string received_compile_path;
+    xr_vector<xr_string> received_defines;
+    xr_string received_compile_path;
     unsigned runtime_compile_calls = 0;
     GameShaderResources mod_resources;
     mod_resources.configure(
         handle<VkDevice>(2), { create_module, destroy_module },
-        [&](const std::string& path, xr_vector<uint8_t>& bytes, std::string& source_error)
+        [&](const xr_string& path, xr_vector<uint8_t>& bytes, xr_string& source_error)
         {
             if (path == "mods\\custom.vs.spv.meta")
                 bytes = metadata_bytes;
@@ -227,8 +227,8 @@ int main()
             return true;
         },
         false, false, {},
-        [&](const std::string& path, GameShaderStage stage, const char* entry, uint32_t flags, const GameShaderResources::Source& source,
-            const uint8_t* override_bytes, size_t override_size, const xr_vector<std::string>& defines, xr_vector<uint8_t>& output, std::string&)
+        [&](const xr_string& path, GameShaderStage stage, const char* entry, uint32_t flags, const GameShaderResources::Source& source,
+            const uint8_t* override_bytes, size_t override_size, const xr_vector<xr_string>& defines, xr_vector<uint8_t>& output, xr_string&)
         {
             ++runtime_compile_calls;
             received_compile_path = path;
@@ -236,9 +236,9 @@ int main()
             assert(stage == GameShaderStage::Vertex && std::strcmp(entry, "main") == 0 && flags == 0);
             assert(override_bytes && override_size == mod_source.size() && std::memcmp(override_bytes, mod_source.data(), mod_source.size()) == 0);
             xr_vector<uint8_t> include_bytes;
-            std::string include_error;
+            xr_string include_error;
             assert(source("vk/mods/common.h", include_bytes, include_error));
-            assert(std::string(include_bytes.begin(), include_bytes.end()) == mod_include);
+            assert(xr_string(include_bytes.begin(), include_bytes.end()) == mod_include);
             output = compiled_spirv;
             return true;
         });
@@ -247,47 +247,47 @@ int main()
         mod_source.size()));
     assert(mod_shader && runtime_compile_calls == 1);
     assert(received_compile_path == "vk/mods/custom.vs");
-    assert((received_defines == xr_vector<std::string>{ "XRAY_TEST_VARIANT=1", "XRAY_MATERIAL_MODE=2" }));
-    assert(mod_shader->precompiled_rejection.find("fingerprint") != std::string::npos);
+    assert((received_defines == xr_vector<xr_string>{ "XRAY_TEST_VARIANT=1", "XRAY_MATERIAL_MODE=2" }));
+    assert(mod_shader->precompiled_rejection.find("fingerprint") != xr_string::npos);
     GameShaderResource* mod_shader_option = nullptr;
-    const xr_vector<std::string> option_defines{ "XRAY_RENDER_PATH=1" };
+    const xr_vector<xr_string> option_defines{ "XRAY_RENDER_PATH=1" };
     assert(mod_resources.shader("mods/custom", GameShaderStage::Vertex, "main", 0, mod_shader_option, error,
         reinterpret_cast<const uint8_t*>(mod_source.data()), mod_source.size(), false, option_defines));
     assert(mod_shader_option && mod_shader_option != mod_shader && mod_resources.size() == 2);
     assert(runtime_compile_calls == 2);
-    assert((received_defines == xr_vector<std::string>{ "XRAY_TEST_VARIANT=1", "XRAY_MATERIAL_MODE=2", "XRAY_RENDER_PATH=1" }));
-    assert(mod_shader_option->precompiled_rejection.find("requested shader defines") != std::string::npos);
+    assert((received_defines == xr_vector<xr_string>{ "XRAY_TEST_VARIANT=1", "XRAY_MATERIAL_MODE=2", "XRAY_RENDER_PATH=1" }));
+    assert(mod_shader_option->precompiled_rejection.find("requested shader defines") != xr_string::npos);
     GameShaderResource* mod_shader_option_reused = nullptr;
     assert(mod_resources.shader("mods/custom", GameShaderStage::Vertex, "main", 0, mod_shader_option_reused, error,
         reinterpret_cast<const uint8_t*>(mod_source.data()), mod_source.size(), false, option_defines));
     assert(mod_shader_option_reused == mod_shader_option && runtime_compile_calls == 2);
     GameShaderResource* mod_shader_override = nullptr;
-    const xr_vector<std::string> override_defines{ "XRAY_TEST_VARIANT=9" };
+    const xr_vector<xr_string> override_defines{ "XRAY_TEST_VARIANT=9" };
     assert(mod_resources.shader("mods/custom", GameShaderStage::Vertex, "main", 0, mod_shader_override, error,
         reinterpret_cast<const uint8_t*>(mod_source.data()), mod_source.size(), false, override_defines));
     assert(mod_shader_override && mod_shader_override != mod_shader_option && runtime_compile_calls == 3);
-    assert((received_defines == xr_vector<std::string>{ "XRAY_TEST_VARIANT=9", "XRAY_MATERIAL_MODE=2" }));
+    assert((received_defines == xr_vector<xr_string>{ "XRAY_TEST_VARIANT=9", "XRAY_MATERIAL_MODE=2" }));
     GameShaderResource* invalid_variant = nullptr;
-    const xr_vector<std::string> invalid_defines{ "9XRAY_INVALID=1" };
+    const xr_vector<xr_string> invalid_defines{ "9XRAY_INVALID=1" };
     assert(!mod_resources.shader("mods/custom", GameShaderStage::Vertex, "main", 0, invalid_variant, error, reinterpret_cast<const uint8_t*>(mod_source.data()),
         mod_source.size(), false, invalid_defines));
-    assert(!invalid_variant && error.find("invalid preprocessor define") != std::string::npos);
+    assert(!invalid_variant && error.find("invalid preprocessor define") != xr_string::npos);
     assert(runtime_compile_calls == 3);
     mod_resources.clear();
     assert(created == stages.size() + 4 && destroyed == stages.size() + 4);
 
-    xr_vector<std::string> compute_defines;
+    xr_vector<xr_string> compute_defines;
     GameShaderResources compute_variant_resources;
     compute_variant_resources.configure(
         handle<VkDevice>(1), { create_module, destroy_module },
-        [](const std::string& name, xr_vector<uint8_t>&, std::string& source_error)
+        [](const xr_string& name, xr_vector<uint8_t>&, xr_string& source_error)
         {
-            source_error = name.find(".spv.meta") != std::string::npos ? "no compute metadata fixture" : "no precompiled compute fixture";
+            source_error = name.find(".spv.meta") != xr_string::npos ? "no compute metadata fixture" : "no precompiled compute fixture";
             return false;
         },
         false, false, {},
-        [&compute_defines](const std::string&, GameShaderStage stage, const char* entry, uint32_t, const GameShaderResources::Source&, const uint8_t*, size_t,
-            const xr_vector<std::string>& defines, xr_vector<uint8_t>& output, std::string& compile_error)
+        [&compute_defines](const xr_string&, GameShaderStage stage, const char* entry, uint32_t, const GameShaderResources::Source&, const uint8_t*, size_t,
+            const xr_vector<xr_string>& defines, xr_vector<uint8_t>& output, xr_string& compile_error)
         {
             assert(stage == GameShaderStage::Compute && std::strcmp(entry, "main") == 0);
             compute_defines = defines;
@@ -297,7 +297,7 @@ int main()
             compile_error.clear();
             return true;
         });
-    const xr_vector<std::string> compute_engine_defines{ "XRAY_VULKAN", "XRAY_VK_DEVICE_ID=42", "SKIN_NONE" };
+    const xr_vector<xr_string> compute_engine_defines{ "XRAY_VULKAN", "XRAY_VK_DEVICE_ID=42", "SKIN_NONE" };
     compute_variant_resources.set_engine_defines(compute_engine_defines);
     const unsigned modules_before_compute_variant = created;
     const unsigned pipelines_before_compute_variant = compute_pipelines;

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/ScreenCopyPass.h"
+#include "xrCommon/xr_string.h"
 
 #include <cassert>
 #include <cstdint>
@@ -277,7 +278,7 @@ int main()
 {
     const VkDevice device = fake_handle<VkDevice>(11);
     const auto dispatch = make_dispatch();
-    std::string error;
+    xr_string error;
     xray::render::vulkan::ScreenCopyPass pass;
     assert(pass.initialize(device, fake_handle<VkRenderPass>(9), fake_handle<VkImageView>(4), fake_handle<VkSampler>(5), fake_handle<VkShaderModule>(7),
         fake_handle<VkShaderModule>(8), dispatch, error));

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/ShaderModule.h"
+#include "xrCommon/xr_string.h"
 #include "xrCommon/xr_vector.h"
 
 #include <cassert>
@@ -83,7 +84,7 @@ int main()
     assert(has_spirv_entry(malformed, sizeof(malformed), 0, "main", VK_API_VERSION_1_1));
     malformed[5] = 0x000b000f;
     assert(!xray::render::vulkan::has_spirv_entry(malformed, sizeof(malformed), 0, "main"));
-    std::string error;
+    xr_string error;
     xray::render::vulkan::ShaderModule module;
 
     assert(!module.initialize(device, dispatch, code, sizeof(code) - 1, error));
@@ -115,7 +116,7 @@ int main()
     std::memcpy(changed_entry, vertex_entry, sizeof(changed_entry));
     changed_entry[2] = 1;
     assert(!cache.load("vk/level_opaque.vs.spv", device, dispatch, changed_entry, sizeof(changed_entry), 0, "main", again, error));
-    assert(!again && error.find("changed") != std::string::npos && create_count == 3);
+    assert(!again && error.find("changed") != xr_string::npos && create_count == 3);
     assert(!cache.load("vk/invalid.ps.spv", device, dispatch, vertex_entry, sizeof(vertex_entry), 4, "main", again, error));
     assert(!again && cache.size() == 1 && create_count == 3);
     cache.clear();
