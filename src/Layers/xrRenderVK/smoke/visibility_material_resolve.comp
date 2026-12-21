@@ -46,6 +46,7 @@ bool finiteUv(vec2 value)
 }
 
 #include "visibility_parallax.glsl"
+#include "visibility_terrain.glsl"
 
 void main()
 {
@@ -62,6 +63,15 @@ void main()
     if (draw < parameters.firstDraw || draw - parameters.firstDraw >= parameters.drawCount)
         return;
     DrawEntry entry = entries[draw];
+    bool terrain = entry.detailMode == terrainTag;
+    uint flags = 0u;
+    if (terrain)
+    {
+        if (entry.detailSlot >= uint(terrainRows.length()) ||
+            entry.detailSlot < parameters.firstDraw + parameters.drawCount ||
+            terrainRows[entry.detailSlot].tag != terrainTag) return;
+        flags = terrainRows[entry.detailSlot].flags;
+    }
     uvec3 vertexIndex;
     if (entry.geometryBatch != parameters.geometryBatch || entry.materialSlot >= parameters.materialCount ||
         !visibilityVertices(entry, visibilityTriangle(id), vertexIndex))
@@ -126,12 +136,18 @@ void main()
         vec2 bakedUv = lightmapUv * barycentrics.weights;
         vec2 bakedDx = lightmapUv * barycentrics.dx;
         vec2 bakedDy = lightmapUv * barycentrics.dy;
+        if (terrain)
+        {
+            bakedUv = uv;
+            bakedDx = uvDx;
+            bakedDy = uvDy;
+        }
         if (finiteUv(bakedUv) && finiteUv(bakedDx) && finiteUv(bakedDy))
         {
             vec4 baked = textureGrad(baseColorTextures[nonuniformEXT(entry.lightmapSlot)],
                 bakedUv, bakedDx, bakedDy);
+            bakedHemi = terrain ? clamp(color.a, 0.0, 1.0) : baked.a;
             color.a = baked.g;
-            bakedHemi = baked.a;
             normalAlpha = bakedHemi * 0.75;
         }
     }
@@ -140,7 +156,7 @@ void main()
     vec4 surface = vec4(0.0, entry.materialClass, clamp(entry.emission, 0.0, 1.0), 0.0);
     bool hasBump = entry.bumpSlot < parameters.materialCount && entry.bumpAuxSlot < parameters.materialCount;
     bool hasNormal = entry.normalSlot < parameters.materialCount;
-    bool hasDetail = entry.detailSlot < parameters.materialCount;
+    bool hasDetail = !terrain && entry.detailSlot < parameters.materialCount;
     bool hasDetailNormal = hasDetail && entry.detailMode != 0u &&
         entry.detailBumpSlot < parameters.materialCount && entry.detailBumpAuxSlot < parameters.materialCount;
     vec3 mapped = vec3(0.0, 0.0, 1.0);
@@ -156,6 +172,49 @@ void main()
     if (hasNormal)
         mapped = finiteTangentNormal(textureGrad(baseColorTextures[nonuniformEXT(entry.normalSlot)],
             uv, uvDx, uvDy).xyz * 2.0 - 1.0);
+    vec3 terrainPbr = vec3(0);
+    if (terrain)
+    {
+        vec4 weights = terrainWeights(entry.detailSlot, uv, uvDx, uvDy);
+        vec2 duv = visibilityDetailUv(entry, rawUv, 1.0) * entry.detailScale;
+        vec2 dx = visibilityDetailUv(entry, rawDx, 0.0) * entry.detailScale;
+        vec2 dy = visibilityDetailUv(entry, rawDy, 0.0) * entry.detailScale;
+        if ((flags >> 20u) != 0u)
+        {
+            mat3 pos = mat3(a.positionNormalX.xyz, b.positionNormalX.xyz, c.positionNormalX.xyz);
+            mat3 tangents = mat3(unpackSnorm4x8(a.bakedBATangentBitangent.z).xyz,
+                unpackSnorm4x8(b.bakedBATangentBitangent.z).xyz, unpackSnorm4x8(c.bakedBATangentBitangent.z).xyz);
+            mat3 bitangents = mat3(unpackSnorm4x8(a.bakedBATangentBitangent.w).xyz,
+                unpackSnorm4x8(b.bakedBATangentBitangent.w).xyz, unpackSnorm4x8(c.bakedBATangentBitangent.w).xyz);
+            duv = terrainParallax(entry, flags, weights, duv, dx, dy, pos * barycentrics.weights,
+                normal, tangent, bitangent);
+            // Reconstruct quad neighbors on this triangle, even across a silhouette.
+            mat3x2 coords = mat3x2(a.normalYZUv.zw, b.normalYZUv.zw, c.normalYZUv.zw);
+            for (int axis = 0; axis < 2; ++axis)
+            {
+                float signStep = (pixel[axis] & 1) == 0 ? 1.0 : -1.0;
+                vec2 at = ndc;
+                at[axis] += signStep * ndcPerPixel[axis];
+                VisibilityBarycentrics n;
+                if (!resolveVisibilityBarycentrics(visibilityClipPosition(a, parameters.viewProjection),
+                    visibilityClipPosition(b, parameters.viewProjection), visibilityClipPosition(c, parameters.viewProjection),
+                    at, ndcPerPixel, n)) continue;
+                vec4 mask = terrainWeights(entry.detailSlot, visibilityBaseUv(entry, coords * n.weights, 1.0),
+                    visibilityBaseUv(entry, coords * n.dx, 0.0), visibilityBaseUv(entry, coords * n.dy, 0.0));
+                vec2 next = terrainParallax(entry, flags, mask,
+                    visibilityDetailUv(entry, coords * n.weights, 1.0) * entry.detailScale,
+                    visibilityDetailUv(entry, coords * n.dx, 0.0) * entry.detailScale,
+                    visibilityDetailUv(entry, coords * n.dy, 0.0) * entry.detailScale, pos * n.weights,
+                    finiteNormal(mat3(normalA, normalB, normalC) * n.weights),
+                    tangents * n.weights, bitangents * n.weights);
+                if (!finiteUv(next)) continue;
+                if (axis == 0) dx = (next - duv) * signStep;
+                else dy = (next - duv) * signStep;
+            }
+        }
+        terrainLayers(entry, flags, weights, duv, dx, dy, color.rgb, mapped, gloss, surface.a, hasPbr, terrainPbr);
+        hasDetailNormal = (flags & 15u) != 0u;
+    }
     if (hasDetail)
     {
         vec2 detailUv = visibilityDetailUv(entry, rawUv, 1.0) * entry.detailScale + (uv - baseUv);
@@ -189,7 +248,7 @@ void main()
     }
     if (hasPbr)
     {
-        vec3 pbr = vec3(0.0, 1.0, 1.0);
+        vec3 pbr = terrain ? terrainPbr : vec3(0.0, 1.0, 1.0);
         if (entry.pbrSlot < parameters.materialCount)
             pbr = textureGrad(baseColorTextures[nonuniformEXT(entry.pbrSlot)], uv, uvDx, uvDy).rgb;
         if (entry.metallicSlot < parameters.materialCount)

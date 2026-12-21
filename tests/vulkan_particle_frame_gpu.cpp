@@ -8,6 +8,8 @@
 #include "src/Layers/xrRenderVK/VulkanGameShaders.h"
 #include "src/Layers/xrRenderVK/WeatherShaders.h"
 #include "src/Layers/xrRenderVK/VisibilityPasses.h"
+#include "src/Layers/xrRenderVK/VisibilityTerrain.h"
+#include "src/Layers/xrRenderVK/VisibilitySelection.h"
 #include "src/Layers/xrRenderVK/VisibilityMaterialAnimation.h"
 #include "src/Layers/xrRenderVK/LevelModels.h"
 #include "src/Layers/xrRenderVK/SkyProbeReducePass.h"
@@ -82,7 +84,8 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     const BufferResourceDispatch& vk, const VisibilityPasses::Source& source, bool bindless, bool steep = false,
     float alpha_cutoff = -1.f, bool parallax_cutout = false, bool shift_cutout = true,
     uint32_t detail_mode = UINT32_MAX, bool detail_scale_test = false, bool transformed_cutout = false,
-    bool clamp_cutout = false, bool cube_test = false)
+    bool clamp_cutout = false, bool cube_test = false,
+    VisibilityTerrain::Variant terrain = VisibilityTerrain::Variant::Unsupported)
 {
     std::string error;
     std::vector<uint8_t> shader;
@@ -104,6 +107,21 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         {3, 3, 0, 0, 1, 0, 0.625f, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, 0, UINT32_MAX, 0.05f},
         {6, 3, 0, 0, 1},
         {9, 3, 0, 0, 1}};
+    using Variant = VisibilityTerrain::Variant;
+    const bool terrain_mip = terrain == Variant::FlatBase && steep;
+    if (terrain != Variant::Unsupported)
+    {
+        VisibilityTerrainRow row{};
+        row.variant = uint32_t(terrain);
+        row.flags = terrain == Variant::Full ? 0xffffffu : terrain == Variant::Legacy ? 15u : 0u;
+        row.slots.fill(0);
+        if (terrain_mip) row.slots[VisibilityTerrain::Diffuse] = 1;
+        entries.emplace_back();
+        row.store(entries.back());
+        VisibilityTerrainRow::link(entries[1], 4);
+        if (terrain == Variant::FlatBase)
+            entries[1].bump_slot = entries[1].bump_aux_slot = UINT32_MAX;
+    }
     entries[1].alpha_cutoff = alpha_cutoff;
     entries[0].emission = 1.f; // PBR stores emission in surface alpha.
     entries[1].emission = 1.f; // Legacy materials store it in surface blue.
@@ -161,7 +179,25 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     }
     if (parallax_cutout)
         for (uint32_t vertex = 3; vertex < 6; ++vertex) vertices[vertex].uv[0] = .54f;
-    constexpr uint32_t visible_draws = 0b1011u;
+    if (terrain_mip)
+    {
+        // A second draw shares the left edge of the clipped triangle.
+        vertices[6] = vertices[3];
+        vertices[7] = vertices[5];
+        vertices[8] = vertices[5];
+        vertices[8].position[0] = -.75f;
+        entries[2] = entries[1];
+        entries[2].first_index = 6;
+        for (uint32_t i = 3; i < 9; ++i)
+            vertices[i].uv[0] = vertices[i].position[0] * 2.f;
+    }
+    VisibilitySelection selection;
+    selection.reset(4);
+    selection.select(0, 2);
+    selection.select(3, 1);
+    if (terrain_mip) selection.select(2, 1);
+    require(!selection.owns(1, 1), "premature visibility ownership");
+    const uint32_t visible_draws = selection.words().front();
     constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     BufferResource geometry[4], mask, readback, gradient;
     const auto upload = [&](BufferResource& buffer, const void* data, size_t bytes, VkBufferUsageFlags usage) {
@@ -224,7 +260,8 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         info.imageType = VK_IMAGE_TYPE_2D;
         info.format = i < 2 ? VK_FORMAT_R32_UINT : VK_FORMAT_R16G16B16A16_SFLOAT;
         info.extent = {8, 8, 1};
-        info.mipLevels = info.arrayLayers = 1;
+        info.mipLevels = i == 6 && terrain_mip ? 2 : 1;
+        info.arrayLayers = 1;
         info.samples = VK_SAMPLE_COUNT_1_BIT;
         info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
             VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -234,9 +271,10 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
         view_info.format = info.format;
         view_info.subresourceRange = color;
+        view_info.subresourceRange.levelCount = info.mipLevels;
         require(vkCreateImageView(device, &view_info, nullptr, &views.images[i]) == VK_SUCCESS, "visibility image view");
-        require(graph.import_image(targets[i], color, resources[i], error) &&
-            states.register_image(targets[i], color, ImageUse::Undefined, error), error);
+        require(graph.import_image(targets[i], view_info.subresourceRange, resources[i], error) &&
+            states.register_image(targets[i], view_info.subresourceRange, ImageUse::Undefined, error), error);
     }
     BindlessTextureTable materials;
     VisibilityPasses visibility_passes;
@@ -263,6 +301,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         require(vkCreateImageView(device, &cube_view, nullptr, &views.cube) == VK_SUCCESS,
             "visibility cubemap view");
         VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        if (terrain_mip) sampler_info.maxLod = 1.f;
         require(vkCreateSampler(device, &sampler_info, nullptr, &views.sampler) == VK_SUCCESS, "visibility test sampler");
         if (clamp_cutout)
         {
@@ -298,6 +337,12 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
             VkBufferImageCopy gradient_copy{0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {8, 8, 1}};
             vkCmdCopyBufferToImage(command, gradient.handle(), targets[6], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 1, &gradient_copy);
+            if (terrain_mip)
+            {
+                const VkImageSubresourceRange second{VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, 0, 1};
+                const VkClearColorValue green{{0.f, 1.f, 0.f, 1.f}};
+                vkCmdClearColorImage(command, targets[6], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &green, 1, &second);
+            }
         }
     });
     for (size_t i = 0; i < target_count; ++i)
@@ -405,6 +450,9 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     require(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
         "visibility test submit");
     vkFreeCommandBuffers(device, pool, 1, &cb);
+    selection.publish();
+    require(selection.owns(1, 1) && selection.owns(2, 1) == terrain_mip,
+        "visibility ownership disagrees with rasterized windows");
     uint32_t pixels[2][64]{};
     require(readback.read(0, pixels, sizeof(pixels), error), error);
     const bool rejected = alpha_cutoff > 0.5f || (parallax_cutout && (shift_cutout || transformed_cutout || clamp_cutout));
@@ -423,6 +471,38 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     {
         uint16_t output[3][64][4]{};
         require(readback.read(raster_bytes, output, sizeof(output), error), error);
+        if (terrain != Variant::Unsupported)
+        {
+            const auto close = [](uint16_t value, int expected) { return std::abs(int(value) - expected) <= 1; };
+            // The red mask weight is 1/11. Only that layer samples green mip 1.
+            require(close(output[0][36][0], terrain_mip ? 0x2f46 : 0x3000) &&
+                close(output[0][36][1], terrain_mip ? 0x385d : 0x3800) &&
+                close(output[0][36][2], terrain_mip ? 0x3f46 : 0x4000) && close(output[0][36][3], 0x3800),
+                "terrain RGBA detail blend and lightmap");
+            if (terrain_mip)
+            {
+                require(pixels[0][33] == visibility::pack_id(2, 0) &&
+                    pixels[0][34] == visibility::pack_id(1, 0), "terrain triangle boundary");
+                for (uint32_t channel = 0; channel < 4; ++channel)
+                    require(close(output[0][33][channel], output[0][34][channel]) &&
+                        close(output[0][34][channel], output[0][36][channel]), "terrain mip seam");
+            }
+            require(close(output[1][36][3], terrain == Variant::Full ? 0x3a7b : 0x3a00),
+                "terrain hemisphere encoding");
+            if (terrain == Variant::Full)
+                require(close(output[2][36][0], 0x3400) && close(output[2][36][1], 0x3400) &&
+                    close(output[2][36][2], 0x3400) && close(output[2][36][3], 0x3c00),
+                    "terrain PBR channel overrides");
+            else
+                require(close(output[2][36][0], terrain == Variant::Legacy ? 0x3000 : 0) &&
+                    close(output[2][36][1], 0x3900), "terrain layer gloss and class");
+            require(close(output[1][36][0], terrain == Variant::FlatBase ? 0 : 0x36fc) &&
+                close(output[1][36][1], terrain == Variant::FlatBase ? 0x3c00 : 0x32fc),
+                "terrain tangent normal blend");
+            require(output[0][20][3] == 0x3c00 && output[2][20][1] == 0x3400,
+                "terrain row overlapped ordinary draw");
+            return;
+        }
         const bool detail_color = detail_mode == 0 || detail_mode == 2;
         require(output[0][36][0] == (cube_test ? 0x3900 : detail_scale_test ? 0x3500 : detail_color ? 0x3000 : 0x3400) &&
             output[0][36][1] == (cube_test ? 0x3400 : detail_scale_test ? 0 : 0x3800) &&
@@ -1528,6 +1608,11 @@ int main(int argc, char** argv)
         exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, bindless);
         if (bindless)
         {
+            for (auto variant : {VisibilityTerrain::Variant::FlatBase, VisibilityTerrain::Variant::Legacy,
+                    VisibilityTerrain::Variant::Full})
+                for (bool steep : {false, true})
+                    exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source,
+                        true, steep, -1.f, false, true, UINT32_MAX, false, false, false, false, variant);
             exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, true);
             exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, false, 0.75f);
             exercise_visibility_raster(f.device, queue, f.pool, props.limits, memory, vk, source, true, false, 0.5f);
