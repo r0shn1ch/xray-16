@@ -34,10 +34,7 @@ public:
     bool finish_upload(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferResourceDispatch& dispatch, std::string& error);
     bool record(const FrameRecordingContext& frame, const DeferredPass& pass, size_t draw) const;
-    size_t vertices_used() const { return vertices_used_; }
-    size_t draw_count() const { return packets_.size(); }
     size_t pages_used() const { return packets_.empty() ? 0 : page_index_ + 1; }
-    size_t cached_pages_used() const;
 
 private:
     struct Packet
@@ -62,7 +59,6 @@ private:
     std::vector<size_t> draw_ends_;
     BufferResource indices_;
     size_t page_index_{};
-    size_t vertices_used_{};
     uint32_t max_quads_{};
 };
 // particles_xadd.s replaces the serialized S_SET program with particle.ps.

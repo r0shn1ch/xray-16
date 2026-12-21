@@ -1230,7 +1230,7 @@ bool DeferredFrame::capture_distortion(VkCommandBuffer command, VkImage image, u
         error.clear();
         return true;
     }
-    if (!context.water_->capture_refraction(command, image, index))
+    if (!context.water_->capture(command, image, index))
     {
         context.recorded_ = false;
         error = "water refraction image capture failed";
@@ -1246,9 +1246,6 @@ bool DeferredFrame::capture_distortion(VkCommandBuffer command, VkImage image, u
         error = "water distortion image capture failed";
         return false;
     }
-    if (Device.dwFrame % 300 == 0)
-        Msg("[renderer-vulkan] scene.distortion-field frame=%u mode=%s", Device.dwFrame,
-            target ? "attachment" : "copy");
     error.clear();
     return true;
 }

@@ -378,8 +378,6 @@ bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMem
     // state (gl/particles_xdistort.s). Keep its offset map out of color ADD.
     distortion_ = def_->shader == "particles\\xdistort";
     water_contact_ = distortion_ && is_water_contact_effect(def_->name);
-    if (distortion_)
-        Msg("[renderer-vulkan] particle.distortion definition='%s' route=scene-refraction", def_->name.c_str());
     for (bool hud : {false, true})
     {
         if (distortion_) break;
@@ -762,7 +760,6 @@ void ParticleForwardUpload::begin()
     page_index_ = 0;
     if (!pages_.empty())
         pages_.front().used = 0;
-    vertices_used_ = 0;
     max_quads_ = 0;
     packets_.clear();
     draw_ends_.clear();
@@ -814,7 +811,6 @@ ParticleSpriteVertex* ParticleForwardUpload::append(const VulkanParticleEffect& 
     packet.quads = count;
     packet.vertex_base = static_cast<int32_t>(page.used);
     page.used += vertex_count;
-    vertices_used_ += vertex_count;
     max_quads_ = std::max(max_quads_, count);
     return vertices;
 }
@@ -832,12 +828,6 @@ bool ParticleForwardUpload::finish_upload(VkDevice device, const VkPhysicalDevic
     return max_quads_ * 6 * sizeof(uint32_t) <= indices_.size() ||
         create_particle_indices(indices_, std::max<size_t>(max_quads_, indices_.size() / (3 * sizeof(uint32_t))),
             device, memory, dispatch, error);
-}
-
-size_t ParticleForwardUpload::cached_pages_used() const
-{
-    const auto end = pages_.begin() + pages_used();
-    return std::count_if(pages_.begin(), end, [](const auto& page) { return page.mapped != nullptr; });
 }
 
 bool ParticleForwardUpload::record(const FrameRecordingContext& frame, const DeferredPass& pass, size_t draw) const

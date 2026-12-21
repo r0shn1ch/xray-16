@@ -1,25 +1,40 @@
 #include "src/Layers/xrRenderVK/DeferredPass.h"
+#include "src/Layers/xrRenderVK/WaterTargets.h"
 #include "vulkan_mock_device.h"
 
 #include <cassert>
 
 using namespace xray::render::vulkan;
+namespace
+{
+void VKAPI_PTR update_sets(VkDevice device, uint32_t write_count, const VkWriteDescriptorSet* writes,
+    uint32_t copy_count, const VkCopyDescriptorSet* copies)
+{
+    for (uint32_t i = 0; i < write_count; ++i)
+        if (writes[i].dstBinding == 3 && writes[i].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+            assert(writes[i].pBufferInfo->range == sizeof(WaterSceneUniform));
+    vk_mock::update(device, write_count, writes, copy_count, copies);
+}
+}
+
 int main()
 {
     DeferredPass pass;
     std::string error;
     const auto shader = [](uintptr_t n) { return vk_mock::handle<VkShaderModule>(n); };
+    auto dispatch = vk_mock::scene_dispatch();
+    dispatch.update_descriptor_sets = update_sets;
     assert(pass.initialize(vk_mock::handle<VkDevice>(1),
         vk_mock::handle<VkRenderPass>(2), vk_mock::handle<VkRenderPass>(3),
         shader(4), shader(5), shader(6), shader(7), shader(8), shader(9), shader(10),
-        vk_mock::scene_dispatch(), error,
+        dispatch, error,
         vk_mock::handle<VkRenderPass>(11), shader(12), shader(13), shader(14),
         vk_mock::handle<VkRenderPass>(15), shader(16), shader(17)));
     VkDescriptorSet material{}, local{};
     const VkImageView image = vk_mock::handle<VkImageView>(18);
     const VkSampler sampler = vk_mock::handle<VkSampler>(19);
     assert(pass.material(image, sampler, material, error));
-    assert(pass.local_light_set(image, sampler, vk_mock::handle<VkBuffer>(20),
+    assert(pass.local_light_set(image, image, sampler, vk_mock::handle<VkBuffer>(20),
         1024, 512, local, error, image));
     assert(pass.water_set(0, image, image, image, sampler, sampler,
         vk_mock::handle<VkBuffer>(20), error));

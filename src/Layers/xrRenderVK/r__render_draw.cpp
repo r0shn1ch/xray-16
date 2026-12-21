@@ -601,10 +601,6 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &frame, vo
             owner.models_recorded_ = false;
             return;
         }
-        if (timing.sampled)
-            Msg("[renderer-vulkan] particle.forward-upload frame=%u draws=%zu vertices=%zu pages=%zu cached-pages=%zu",
-                Device.dwFrame, particle_upload->draw_count(), particle_upload->vertices_used(),
-                particle_upload->pages_used(), particle_upload->cached_pages_used());
     }
     size_t particle_draw = 0;
     for (const TransparentDrawRef &draw : draws)

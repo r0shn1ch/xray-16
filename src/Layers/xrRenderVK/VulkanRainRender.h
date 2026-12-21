@@ -24,9 +24,10 @@ public:
 private:
     struct FrameBuffers
     {
-        BufferResource vertices, indices, texcoords;
+        BufferResource vertices, indices, texcoords, attributes;
         size_t impact_capacity{};
         VkIndexType index_type{VK_INDEX_TYPE_UINT16};
+        uint32_t color{};
     };
     void quad(const Fvector& a, const Fvector& b, const Fvector& right, float width);
     void load_splash();
@@ -37,11 +38,10 @@ private:
     Fsphere drop_bounds_{{0.f, 0.f, 0.f}, .6f};
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
     std::vector<RainVertex> vertices_;
-    BufferResource vertex_attributes_;
     VkDescriptorSet material_{};
     DetailPrototype splash_;
     VkDescriptorSet splash_material_{};
-    uint32_t streak_count_{}, impact_count_{};
+    uint32_t streak_count_{}, impact_count_{}, color_{};
     bool splash_loaded_{};
     float mvp_[16]{};
 };
