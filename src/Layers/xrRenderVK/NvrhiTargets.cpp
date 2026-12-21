@@ -174,7 +174,7 @@ void Targets::destroy(PFN_vkDestroyRenderPass fallback, VkDevice device, VkRende
     fallback(device, handle, nullptr);
 }
 
-void Targets::destroy(PFN_vkDestroyFramebuffer fallback, VkDevice device, VkFramebuffer handle) const
+void Targets::destroyFramebuffer(PFN_vkDestroyFramebuffer fallback, VkDevice device, VkFramebuffer handle) const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (store_ && store_->frames.erase(handle)) return;

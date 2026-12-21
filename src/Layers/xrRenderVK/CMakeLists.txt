@@ -444,7 +444,7 @@ if (MSVC)
     target_compile_options(xrRenderVK PRIVATE /EHsc)
 endif()
 
-if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
     target_link_libraries(xrRenderVK PRIVATE
         ffx_backend_vk_android_arm64
         ffx_fsr3_android_arm64
@@ -460,11 +460,11 @@ elseif (TARGET ffx_backend_vk_x64)
     target_include_directories(xrRenderVK INTERFACE "$<TARGET_PROPERTY:ffx_backend_vk_x64,INTERFACE_INCLUDE_DIRECTORIES>")
 endif()
 
-# Slang provides runtime HLSL compilation for 64-bit Android Vulkan builds.
+# Slang provides runtime HLSL compilation for Android Vulkan builds.
 # Its Android binaries are built from the pinned source release by
 # android/build-slang.sh; the checked-in renderer remains usable on other
 # platforms with its precompiled SPIR-V assets.
-if (ANDROID AND (ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64"))
+if (ANDROID)
     if (NOT XRAY_SLANG_ROOT)
         message(FATAL_ERROR
             "XRAY_SLANG_ROOT is required for Android ${ANDROID_ABI}. Run android/build-android-native.sh "

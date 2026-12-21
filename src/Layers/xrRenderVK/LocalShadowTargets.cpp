@@ -503,7 +503,7 @@ void LocalShadowTargets::destroy()
         {
             target.constants.destroy();
             if (target.framebuffer)
-                vk_.targets.destroy(vk_.destroy_framebuffer, device_, target.framebuffer);
+                vk_.targets.destroyFramebuffer(vk_.destroy_framebuffer, device_, target.framebuffer);
             if (target.array_view)
                 vk_.destroy_image_view(device_, target.array_view, nullptr);
             if (target.image)

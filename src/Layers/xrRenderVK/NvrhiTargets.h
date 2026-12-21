@@ -17,7 +17,7 @@ public:
     VkResult create(PFN_vkCreateRenderPass2, VkDevice, const VkRenderPassCreateInfo2&, VkRenderPass*) const;
     VkResult create(PFN_vkCreateFramebuffer, VkDevice, const VkFramebufferCreateInfo&, VkFramebuffer*) const;
     void destroy(PFN_vkDestroyRenderPass, VkDevice, VkRenderPass) const;
-    void destroy(PFN_vkDestroyFramebuffer, VkDevice, VkFramebuffer) const;
+    void destroyFramebuffer(PFN_vkDestroyFramebuffer, VkDevice, VkFramebuffer) const;
     nvrhi::IFramebuffer* framebuffer(VkFramebuffer) const;
     nvrhi::IResource* pass(VkRenderPass) const;
     size_t framebufferCount() const;

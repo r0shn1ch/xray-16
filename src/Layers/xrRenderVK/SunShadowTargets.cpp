@@ -244,7 +244,7 @@ void SunShadowTargets::destroy()
         for (Target& target : targets_)
         {
             target.constants.destroy();
-            if (target.framebuffer) vk_.targets.destroy(vk_.destroy_framebuffer, device_, target.framebuffer);
+            if (target.framebuffer) vk_.targets.destroyFramebuffer(vk_.destroy_framebuffer, device_, target.framebuffer);
             if (target.view) vk_.destroy_image_view(device_, target.view, nullptr);
             if (target.image)
             {

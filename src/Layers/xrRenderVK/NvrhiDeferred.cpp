@@ -219,7 +219,7 @@ VkResult createSetLayout(const ScenePassDispatch& vk, VkDevice device,
         auto layout = createShaderLayout(owner.device, owner.imports, info, 0, true);
         if (!layout)
             return VK_ERROR_INITIALIZATION_FAILED;
-        *output = VkDescriptorSetLayout(layout->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorSetLayout).pointer);
+        *output = VkDescriptorSetLayout(layout->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorSetLayout).integer);
         if (!*output)
             return VK_ERROR_INITIALIZATION_FAILED;
         auto& group = owner.setLayouts[*output];
@@ -517,7 +517,7 @@ VkResult createLayout(const ScenePassDispatch& vk, VkDevice device,
             layout.sets.push_back(info.pSetLayouts[i]);
             const auto& owned = vk.deferred_pipelines->setLayouts;
             const auto found = owned.find(info.pSetLayouts[i]);
-            if (shared && shared->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorSetLayout).pointer == info.pSetLayouts[i])
+            if (shared && shared->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorSetLayout).integer == uint64_t(info.pSetLayouts[i]))
                 layout.bindings.push_back(shared);
             else if (found != owned.end())
                 layout.bindings.push_back(found->second.handle);

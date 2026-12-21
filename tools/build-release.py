@@ -114,7 +114,11 @@ def windows_release(jobs, enable_tests, installed, dependency_root, options):
     print(output / "xr_3da.exe", flush=True)
 
 
-def android_release(jobs, installed, options):
+def android_arches(arch):
+    return ("arm64", "armv7") if arch == "universal" else (arch,)
+
+
+def android_release(jobs, installed, options, arch):
     if sys.version_info < (3, 12):
         raise RuntimeError("The Android build requires Python 3.12 or newer")
     if not (ROOT / ".git").exists() and not (ROOT / "Externals/LuaJIT/src/lj_arch.h").exists():
@@ -126,17 +130,23 @@ def android_release(jobs, installed, options):
         if not git_bash or not git_bash.is_file():
             raise RuntimeError("Git for Windows with Git Bash is required to build the APK on Windows")
         shell = git_bash
-    environment = dict(os.environ, XRAY_ANDROID_ARM64_ONLY="ON", XRAY_ANDROID_ARMV7_ONLY="OFF",
+    environment = dict(os.environ, XRAY_ANDROID_ARM64_ONLY="ON" if arch == "arm64" else "OFF",
+                       XRAY_ANDROID_ARMV7_ONLY="ON" if arch == "armv7" else "OFF",
                        XRAY_ANDROID_GRADLE_VARIANT="release",
                        XRAY_DEPENDENCIES_INSTALLED_ONLY="ON" if installed else "OFF")
     if installed:
         environment["XRAY_ANDROID_GRADLE_OFFLINE"] = "ON"
-        for key in ("ANDROID_DEPS_PREFIX_ARM64", "SDL2_ANDROID_HOME", "GRADLE_BIN"):
+        for key in ("SDL2_ANDROID_HOME", "GRADLE_BIN"):
             if not environment.get(key) or not Path(environment[key]).exists():
                 raise RuntimeError(f"Set {key} to an installed path")
-        slang = environment.get("XRAY_SLANG_ROOT_ARM64") or environment.get("XRAY_SLANG_ROOT")
-        if not slang or not (Path(slang) / "lib/libslang-compiler.so").is_file():
-            raise RuntimeError("Set XRAY_SLANG_ROOT_ARM64 to an installed Android Slang package")
+        for abi in android_arches(arch):
+            prefix = "ANDROID_DEPS_PREFIX_" + abi.upper()
+            if not environment.get(prefix) or not Path(environment[prefix]).is_dir():
+                raise RuntimeError(f"Set {prefix} to the installed native dependencies")
+            key = "XRAY_SLANG_ROOT_" + abi.upper()
+            slang = environment.get(key) or (abi == "arm64" and environment.get("XRAY_SLANG_ROOT"))
+            if not slang or not (Path(slang) / "lib/libslang-compiler.so").is_file():
+                raise RuntimeError(f"Set {key} to an installed Android Slang package")
     environment["XRAY_PYTHON"] = Path(sys.executable).as_posix()
     if os.name == "nt" and not shutil.which("ninja"):
         sdk = Path(environment.get("ANDROID_SDK_ROOT") or environment.get("ANDROID_HOME")
@@ -152,9 +162,9 @@ def android_release(jobs, installed, options):
     subprocess.run([shell, "android/build-apk-dual.sh", *options], cwd=ROOT, env=environment, check=True)
 
 
-def build_code(target, jobs, environment=None):
+def build_code(target, jobs, environment=None, arch=None):
     work = BUILD / {"windows": "windows-cmake", "linux": "linux",
-                    "android": "android-apk-dual/native-arm64"}[target]
+                    "android": "android-apk-dual/native" if arch == "armv7" else "android-apk-dual/native-arm64"}[target]
     if not (work / "CMakeCache.txt").is_file():
         raise RuntimeError(f"Run a full {target} build first to configure {work}")
     command = ["cmake", "--build", work, "--config", "ReleaseMasterGold",
@@ -169,6 +179,8 @@ def build_code(target, jobs, environment=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("targets", nargs="+", choices=("windows", "linux", "android"))
+    parser.add_argument("--android-abi", choices=("universal", "arm64", "armv7"), default="universal",
+                        help="package both ARM architectures by default")
     parser.add_argument("--code-only", action="store_true",
                         help="incrementally build xr_3da in an existing build tree without packaging")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
@@ -192,7 +204,8 @@ def main():
         if args.renderer_sources or args.windows_deps_root or args.windows_tests:
             parser.error("--code-only uses the existing CMake configuration")
         for target in targets:
-            build_code(target, args.jobs)
+            for arch in android_arches(args.android_abi) if target == "android" else (None,):
+                build_code(target, args.jobs, arch=arch)
         return
     options = {target: source_options(target, args.renderer_sources, installed) for target in targets}
     if installed:
@@ -214,7 +227,7 @@ def main():
                             *options[target]], cwd=ROOT, check=True)
             build_code(target, args.jobs)
         else:
-            android_release(args.jobs, installed, options[target])
+            android_release(args.jobs, installed, options[target], args.android_abi)
 
 
 if __name__ == "__main__":

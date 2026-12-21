@@ -452,7 +452,11 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     VkCommandBuffer command{};
     if (!commands.begin(device, queue, pool, vk, upload.command, command))
         return fail("Vulkan upload command recording failed");
+#if defined(XRAY_HAS_NVRHI_VULKAN)
     const bool managed = commands.list() && result.nvrhi_texture;
+#else
+    constexpr bool managed = false;
+#endif
     if (!image_states.register_image(result.image, image_range,
             managed ? ImageUse::TransferDestinationGeneral : ImageUse::Undefined, error))
     {
@@ -460,6 +464,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         destroy_texture(device, vk, result);
         return false;
     }
+#if defined(XRAY_HAS_NVRHI_VULKAN)
     if (managed)
     {
         nvrhi::vulkan::uploadGeneralTexture(*commands.list(), *result.nvrhi_texture,
@@ -467,6 +472,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
             source.copies.data(), nvrhi::vulkan::TextureUploadMode::Initialize, vk.fence_after_copy);
     }
     else
+#endif
     {
         const ImageStateDispatch image_state_dispatch{vk.cmd_pipeline_barrier};
 #if defined(XR_PLATFORM_ANDROID)
@@ -750,6 +756,7 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,
     VkBufferImageCopy copy{};
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.imageExtent = {width, height, 1};
+#if defined(XRAY_HAS_NVRHI_VULKAN)
     if (commands.list() && texture.nvrhi_texture)
     {
         nvrhi::vulkan::uploadGeneralTexture(*commands.list(), *texture.nvrhi_texture,
@@ -757,6 +764,7 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,
             nvrhi::vulkan::TextureUploadMode::ReplaceBase, vk.fence_after_copy);
     }
     else
+#endif
     {
         VkImageMemoryBarrier to_transfer{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         to_transfer.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;

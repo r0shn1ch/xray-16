@@ -221,7 +221,7 @@ void WaterTargets::destroy()
         for (auto& target : targets_)
         {
             if (target.mask_framebuffer)
-                vk_.targets.destroy(vk_.destroy_framebuffer, device_, target.mask_framebuffer);
+                vk_.targets.destroyFramebuffer(vk_.destroy_framebuffer, device_, target.mask_framebuffer);
             target.constants.destroy();
             release_image(target.refraction);
             release_image(target.field);

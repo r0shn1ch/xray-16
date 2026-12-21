@@ -158,7 +158,7 @@ void VsmAtlas::destroy()
 {
     if (device_)
     {
-        if (framebuffer_) vk_.targets.destroy(vk_.destroy_framebuffer, device_, framebuffer_);
+        if (framebuffer_) vk_.targets.destroyFramebuffer(vk_.destroy_framebuffer, device_, framebuffer_);
         if (view_) vk_.destroy_image_view(device_, view_, nullptr);
         if (image_)
         {

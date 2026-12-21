@@ -114,8 +114,8 @@ The game console also accepts `r_vk_forward_plus 1` for Forward+ and
 `r_vk_forward_plus 0` for Deferred.
 Changing the mode rebuilds the render targets.
 
-`python tools/build-release.py android` packages the ARM64 release APK in
-`build/`. On Windows, Git Bash and the x86-64 MinGW GCC and G++ toolchain are
+`python tools/build-release.py android` packages a universal ARM64 and ARMv7 release APK in
+`build/`. Use `--android-abi arm64` or `--android-abi armv7` for one ABI. On Windows, Git Bash and matching MinGW host compilers are
 required for the Android build. Use `python tools/build-release.py windows android
 --dependencies download` to build both releases and download missing
 dependencies. See the [Android build instructions](android/README.md) for SDK and

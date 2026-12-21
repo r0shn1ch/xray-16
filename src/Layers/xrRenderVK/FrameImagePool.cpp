@@ -274,7 +274,7 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
                 if (error.empty()) error = "NVRHI frame texture creation failed";
                 return false;
             }
-            created = static_cast<VkImage>(texture->getNativeObject(nvrhi::ObjectTypes::VK_Image).pointer);
+            created = VkImage(texture->getNativeObject(nvrhi::ObjectTypes::VK_Image).integer);
             if (!created || !allocation.allocationSize)
             {
                 error = "NVRHI frame texture did not use the frame pool allocator";

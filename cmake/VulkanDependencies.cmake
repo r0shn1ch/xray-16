@@ -73,17 +73,23 @@ if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
     endif()
 endif()
 
-if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
+    # The SDK uses the ARM64 target name for both ARM ABIs.
+    if (ANDROID_ABI STREQUAL "armeabi-v7a")
+        set(xray_fsr3_source SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fsr3-armv7"
+            BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fsr3-armv7-build")
+    endif()
     set(FFX_API_BACKEND VK_ANDROID_ARM64 CACHE STRING "FidelityFX Vulkan Android backend" FORCE)
     set(FFX_FSR3 ON CACHE BOOL "Build FidelityFX FSR3" FORCE)
     set(FFX_AUTO_COMPILE_SHADERS ON CACHE BOOL "Compile FidelityFX shaders" FORCE)
     set(FFX_BUILD_AS_DLL OFF CACHE BOOL "Build FidelityFX as a shared library" FORCE)
     # Configure the SDK only after the host shader compiler is available.
     set(xray_fsr3_android_subdir sdk)
-    if (NOT CMAKE_HOST_WIN32)
+    if (NOT CMAKE_HOST_WIN32 OR ANDROID_ABI STREQUAL "armeabi-v7a")
         set(xray_fsr3_android_subdir host-tool-configuration)
     endif()
     FetchContent_Declare(xray_fsr3_android
+        ${xray_fsr3_source}
         DOWNLOAD_COMMAND ${xray_fsr3_fetch}
         PATCH_COMMAND "${CMAKE_COMMAND}" "-Dsdk=<SOURCE_DIR>/sdk"
             -P "${CMAKE_CURRENT_LIST_DIR}/FixFsrLumaHistory.cmake"
@@ -92,6 +98,9 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
     set(xray_fsr3_unity_build "${CMAKE_UNITY_BUILD}")
     set(CMAKE_UNITY_BUILD OFF)
     FetchContent_MakeAvailable(xray_fsr3_android)
+    if (ANDROID_ABI STREQUAL "armeabi-v7a")
+        xray_prepare_armv7(xray_fsr3_android sdk "/sdk")
+    endif()
     xray_fix_fsr_swapchain("${xray_fsr3_android_SOURCE_DIR}/sdk")
     if (NOT CMAKE_HOST_WIN32)
         if (NOT FFX_SC_EXECUTABLE)
@@ -115,6 +124,8 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
             endif()
             set(FFX_SC_EXECUTABLE "${ffx_host_compiler}")
         endif()
+    endif()
+    if (NOT CMAKE_HOST_WIN32 OR ANDROID_ABI STREQUAL "armeabi-v7a")
         add_subdirectory("${xray_fsr3_android_SOURCE_DIR}/sdk" "${xray_fsr3_android_BINARY_DIR}")
     endif()
 

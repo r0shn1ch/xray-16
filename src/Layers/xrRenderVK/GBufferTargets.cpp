@@ -731,8 +731,8 @@ void GBufferTargets::destroy()
     {
         for (auto& target : targets_)
         {
-            if (target.combined_framebuffer) vk_.targets.destroy(vk_.destroy_framebuffer, device_, target.combined_framebuffer);
-            if (target.framebuffer) vk_.targets.destroy(vk_.destroy_framebuffer, device_, target.framebuffer);
+            if (target.combined_framebuffer) vk_.targets.destroyFramebuffer(vk_.destroy_framebuffer, device_, target.combined_framebuffer);
+            if (target.framebuffer) vk_.targets.destroyFramebuffer(vk_.destroy_framebuffer, device_, target.framebuffer);
             for (Attachment* attachment : {&target.albedo, &target.normal, &target.surface,
                     &target.depth, &target.sampled_depth, &target.scene_depth,
                     &target.multisampled[0], &target.multisampled[1],

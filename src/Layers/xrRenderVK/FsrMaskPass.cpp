@@ -16,7 +16,7 @@ void FsrMaskPass::destroy()
         return;
     for (const auto& target : targets_)
     {
-        if (target.framebuffer) owners_.destroy(MASK_PROC(DestroyFramebuffer), device_, target.framebuffer);
+        if (target.framebuffer) owners_.destroyFramebuffer(MASK_PROC(DestroyFramebuffer), device_, target.framebuffer);
         if (target.view) MASK_PROC(DestroyImageView)(device_, target.view, nullptr);
         if (target.image) pool_->release(target.image);
     }

@@ -15,10 +15,15 @@ class AndroidRelease(unittest.TestCase):
         release = runpy.run_path(str(ROOT / "tools/build-release.py"))
         with patch.dict(os.environ, {"PATH": os.defpath}, clear=True), patch("shutil.which", return_value=sys.executable), \
                 patch("pathlib.Path.is_file", return_value=True), patch("subprocess.run") as run:
-            release["android_release"](3, False, [])
+            for arch, arm64, armv7 in (("arm64", "ON", "OFF"), ("armv7", "OFF", "ON"),
+                                       ("universal", "OFF", "OFF")):
+                with self.subTest(arch=arch):
+                    release["android_release"](3, False, [], arch)
+                    env = run.call_args.kwargs["env"]
+                    self.assertEqual(env["XRAY_ANDROID_ARM64_ONLY"], arm64)
+                    self.assertEqual(env["XRAY_ANDROID_ARMV7_ONLY"], armv7)
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["XRAY_PYTHON"], Path(sys.executable).as_posix())
-        self.assertEqual(env["XRAY_ANDROID_ARM64_ONLY"], "ON")
         self.assertEqual(env["XRAY_ANDROID_GRADLE_VARIANT"], "release")
         for key in ("CMAKE_BUILD_PARALLEL_LEVEL", "XRAY_SLANG_BUILD_JOBS", "VCPKG_MAX_CONCURRENCY"):
             self.assertEqual(env[key], "3")

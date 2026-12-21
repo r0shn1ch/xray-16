@@ -1242,7 +1242,7 @@ void FrameContext::destroy_spatial_fxaa_targets()
 {
     for (const auto& target : m_spatial_fxaa_targets)
     {
-        if (target.framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, target.framebuffer);
+        if (target.framebuffer) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, target.framebuffer);
         if (target.view) m_vk.destroy_image_view(m_device, target.view, nullptr);
         if (target.image)
         {
@@ -1673,13 +1673,13 @@ bool FrameContext::attach_scene_depth(const std::vector<VkImageView>& views,
         VkFramebuffer framebuffer = VK_NULL_HANDLE;
         if (m_vk.targets.create(m_vk.create_framebuffer, m_device, info, &framebuffer) != VK_SUCCESS)
         {
-            for (auto created : replacements) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, created);
+            for (auto created : replacements) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, created);
             error = "could not attach Vulkan scene depth to swapchain";
             return false;
         }
         replacements.push_back(framebuffer);
     }
-    for (auto old : m_framebuffers) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, old);
+    for (auto old : m_framebuffers) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, old);
     m_framebuffers.swap(replacements);
     m_scene_depth_images = images;
     m_scene_depth_attached = !views.empty();
@@ -4539,13 +4539,13 @@ void FrameContext::destroy_swapchain_resources()
     m_completion_pending = {};
     m_completion_images = {};
     for (VkFramebuffer framebuffer : m_framebuffers)
-        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
+        if (framebuffer) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (VkFramebuffer framebuffer : m_lighting_color_framebuffers)
-        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
+        if (framebuffer) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (VkFramebuffer framebuffer : m_composite_framebuffers)
-        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
+        if (framebuffer) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (VkFramebuffer framebuffer : m_display_output_framebuffers)
-        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
+        if (framebuffer) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, framebuffer);
     if (m_display_output_pass) m_vk.targets.destroy(m_vk.destroy_render_pass, m_device, m_display_output_pass);
     m_display_output_framebuffers.clear();
     m_display_output_pass = VK_NULL_HANDLE;
@@ -4554,13 +4554,13 @@ void FrameContext::destroy_swapchain_resources()
     for (VkImage image : m_composite_images)
         if (image) m_frame_image_pool.release(image);
     for (VkFramebuffer framebuffer : m_frame_generation_ui_framebuffers)
-        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
+        if (framebuffer) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, framebuffer);
     destroy_spatial_fxaa_targets();
     for (VkFramebuffer framebuffer : m_bloom_framebuffers)
-        if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
+        if (framebuffer) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (const auto& image_framebuffers : m_bloom_upsample_framebuffers)
         for (VkFramebuffer framebuffer : image_framebuffers)
-            if (framebuffer) m_vk.targets.destroy(m_vk.destroy_framebuffer, m_device, framebuffer);
+            if (framebuffer) m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, framebuffer);
     for (VkImageView view : m_scene_views)
         if (view) m_vk.destroy_image_view(m_device, view, nullptr);
     for (VkImageView view : m_frame_generation_ui_views)

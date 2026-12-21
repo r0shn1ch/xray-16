@@ -5,9 +5,9 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 android_abi=${1:-${XRAY_ANDROID_ABI:-arm64-v8a}}
 case "$android_abi" in
-    arm64-v8a) slang_preset=android-arm64 ;;
+    armeabi-v7a|arm64-v8a) slang_preset=android-arm64 ;;
     x86_64) slang_preset=android-x86_64 ;;
-    *) echo "Slang runtime compilation supports Android arm64-v8a and x86_64" >&2; exit 2 ;;
+    *) echo "Slang runtime compilation supports Android armeabi-v7a, arm64-v8a and x86_64" >&2; exit 2 ;;
 esac
 
 cache_root=${XRAY_SLANG_BUILD_ROOT:-"$repo_dir/build/slang"}
@@ -90,7 +90,7 @@ binary_dir="$source_dir/build-android-$android_abi"
 if [ ! -f "$binary_dir/Release/lib/libslang-compiler.so" ]; then
     (
         cd "$source_dir"
-        cmake --preset "$slang_preset" \
+        cmake --preset "$slang_preset" -B "$binary_dir" "-DANDROID_ABI=$android_abi" \
             "-DSLANG_GENERATORS_PATH=$source_dir/generators/bin" \
             -DSLANG_ENABLE_SLANGC=OFF \
             -DSLANG_ENABLE_SLANGD=OFF \
@@ -105,7 +105,7 @@ if [ ! -f "$binary_dir/Release/lib/libslang-compiler.so" ]; then
             -DSLANG_ENABLE_SLANG_PROXY=OFF \
             -DSLANG_INSTALL_USER_SKILLS=OFF \
             -DSLANG_SLANG_LLVM_FLAVOR=DISABLE >&2
-        cmake --build --preset "$slang_preset-release" --target slang --parallel "$jobs" >&2
+        cmake --build "$binary_dir" --config Release --target slang --parallel "$jobs" >&2
     )
 fi
 

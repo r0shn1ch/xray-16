@@ -48,15 +48,13 @@ if [ -z "$ndk_dir" ] || [ ! -f "$ndk_dir/build/cmake/android.toolchain.cmake" ];
     exit 2
 fi
 
-if [ "$android_abi" = arm64-v8a ] || [ "$android_abi" = x86_64 ]; then
-    if [ -z "${XRAY_SLANG_ROOT:-}" ]; then
-        XRAY_SLANG_ROOT=$("$script_dir/build-slang.sh" "$android_abi")
-        export XRAY_SLANG_ROOT
-    fi
-    if [ ! -f "$XRAY_SLANG_ROOT/lib/cmake/slang/slangConfig.cmake" ]; then
-        echo "XRAY_SLANG_ROOT must point to an installed Slang package" >&2
-        exit 2
-    fi
+if [ -z "${XRAY_SLANG_ROOT:-}" ]; then
+    XRAY_SLANG_ROOT=$("$script_dir/build-slang.sh" "$android_abi")
+    export XRAY_SLANG_ROOT
+fi
+if [ ! -f "$XRAY_SLANG_ROOT/lib/cmake/slang/slangConfig.cmake" ]; then
+    echo "XRAY_SLANG_ROOT must point to an installed Slang package" >&2
+    exit 2
 fi
 
 set -- "$@"

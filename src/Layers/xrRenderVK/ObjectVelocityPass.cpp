@@ -594,7 +594,7 @@ void ObjectVelocityPass::destroy()
         if (layout_) rhi_commands::destroyLayout(geometry_dispatch_, device_, layout_);
         geometry_dispatch_ = {};
         for (VkFramebuffer framebuffer : framebuffers_)
-            if (framebuffer && destroy_framebuffer_) owners_.destroy(destroy_framebuffer_, device_, framebuffer);
+            if (framebuffer && destroy_framebuffer_) owners_.destroyFramebuffer(destroy_framebuffer_, device_, framebuffer);
         if (pass_ && destroy_pass_) owners_.destroy(destroy_pass_, device_, pass_);
     }
     device_ = VK_NULL_HANDLE;

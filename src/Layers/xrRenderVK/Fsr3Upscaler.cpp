@@ -1050,7 +1050,7 @@ bool Fsr3Upscaler::create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& c
         {frame_context.image_acquire_queue, frame_context.image_acquire_queue_family, nullptr};
     interpolation_info.compositionMode = VK_COMPOSITION_MODE_GAME_QUEUE_FFX;
 
-    FfxSwapchain ffx_swapchain = nullptr;
+    FfxSwapchain ffx_swapchain{};
     result = ffxReplaceSwapchainForFrameinterpolationVK(
         ffxGetCommandQueueVK(frame_context.game_queue), ffx_swapchain, &create_info, &interpolation_info);
     if (result != FFX_OK || !ffx_swapchain)

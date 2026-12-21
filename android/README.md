@@ -8,6 +8,10 @@ Use an ARM64 APK on modern Android devices. The build scripts assemble the launc
 and the native engine, and can package ARMv7 and ARM64 together for devices that
 need either ABI. Game assets must come from a separate Call of Pripyat installation.
 
+Both ABIs support Vulkan when the driver passes the runtime probe. Both use
+the NVRHI Vulkan backend, runtime Slang compiler and FidelityFX integration.
+Individual features still depend on driver capabilities.
+
 ## Supported configuration
 
 | Component | Value |
@@ -22,9 +26,9 @@ need either ABI. Game assets must come from a separate Call of Pripyat installat
 | Java | JDK 17 |
 | Gameplay renderer | OpenGL ES 3.1 or Vulkan; RT features are optional on Vulkan 1.1+ devices with the required extensions |
 
-The 64-bit Android Vulkan renderer uses Slang for runtime HLSL-to-SPIR-V
+The Android Vulkan renderer uses Slang for runtime HLSL-to-SPIR-V
 fallbacks. `build-android-native.sh` builds the pinned Slang `v2026.22` release
-for `arm64-v8a` or `x86_64` when `XRAY_SLANG_ROOT` is not set. Set `XRAY_SLANG_SOURCE_DIR`
+for `armeabi-v7a`, `arm64-v8a` or `x86_64` when `XRAY_SLANG_ROOT` is not set. Set `XRAY_SLANG_SOURCE_DIR`
 to reuse a local checkout or `XRAY_SLANG_ROOT` to use an existing install.
 
 New launcher profiles select Vulkan by default. An existing saved renderer
@@ -32,8 +36,7 @@ choice remains in effect, and OpenGL ES is still selectable in the launcher.
 
 An ARMv7-only APK requires device support for 32-bit applications. The OpenGL
 ES driver must expose at least four draw buffers and four color attachments.
-The ARMv7 engine remains subject to the 32-bit address-space limit. Its Vulkan
-renderer uses the direct backend.
+The ARMv7 engine remains subject to the 32-bit address-space limit.
 
 Call of Pripyat is the intended game profile. The SoC and CS entries in the
 launcher only pass `-soc` or `-cs`; they do not make those games supported by
@@ -60,7 +63,8 @@ python3 tools/build-release.py android
 
 On Windows use `python tools/build-release.py android` from PowerShell.
 Install Git for Windows and the x86-64 MinGW GCC and G++ tools on PATH.
-The release command builds ARM64 for both Adreno and other compatible GPUs.
+The release command packages ARM64 and ARMv7 in one APK. Use
+`--android-abi arm64` or `--android-abi armv7` for a single architecture.
 It downloads missing dependencies by default. Use `--jobs 4` to limit
 parallel builds of vcpkg packages, Slang and the engine. A GitHub source
 ZIP lacks submodules. Use a Git clone for automatic setup.
@@ -86,9 +90,10 @@ Use `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME`, `JAVA_HOME`, `VCPKG_ROOT` or
 `ANDROID_DEPS_PREFIX_ARM64` or `ANDROID_DEPS_PREFIX_ARMV7` for the APK
 builder, or `ANDROID_DEPS_PREFIX` for a native build. A custom SDL source
 can be selected with `SDL2_ANDROID_HOME`. Its version must match across ABIs.
-The ARM64 FidelityFX shader compiler is reused or built for the host.
+The FidelityFX shader compiler is reused or built for the host.
 When switching between Windows and Linux, keep separate SDKs and NDKs.
-You can share the Android native prefix and `XRAY_SLANG_ROOT_ARM64` across
+You can share the Android native prefix and ABI-specific Slang installs
+(`XRAY_SLANG_ROOT_ARMV7` or `XRAY_SLANG_ROOT_ARM64`) across
 hosts for matching ABI, toolchain and dependency versions. Pass
 `--renderer-sources <previous-build>/_deps` to reuse renderer sources.
 The default mode fetches FidelityFX for the current host if the supplied
