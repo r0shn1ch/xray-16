@@ -6,18 +6,18 @@ import java.util.Map;
 import java.util.Locale;
 
 enum VulkanQualityOption {
-    RENDER_PATH("render-path", "r_vk_forward_plus", R.string.render_path, R.string.render_path_help, Impact.VARIABLE, range(0, 1, 1)),
-    POINT_SHADOWS("point-shadows", "r_vk_point_shadows", R.string.point_shadows, R.string.point_shadows_help, Impact.HIGH, range(0, 2, 1)),
-    SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.HIGH, range(0, 4, 1)),
-    VIEW_DISTANCE("view-distance", "rs_vis_distance", R.string.view_distance, R.string.view_distance_help, Impact.VARIABLE, range(40, 150, 10)),
-    WATER_WAVES("water-waves", "r_vk_water_waves", R.string.water_waves, R.string.water_waves_help, Impact.VARIABLE, range(0, 1, 1)),
+    RENDER_PATH("render-path", "r_vk_forward_plus", R.string.render_path, R.string.render_path_help, Impact.HIGH, range(0, 1, 1)),
+    POINT_SHADOWS("point-shadows", "r_vk_point_shadows", R.string.point_shadows, R.string.point_shadows_help, Impact.VARIABLE, range(0, 2, 1)),
+    SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.VARIABLE, range(0, 4, 1)),
+    VIEW_DISTANCE("view-distance", "rs_vis_distance", R.string.view_distance, R.string.view_distance_help, Impact.HIGH, range(40, 150, 10)),
+    WATER_WAVES("water-waves", "r_vk_water_waves", R.string.water_waves, R.string.water_waves_help, Impact.LOW, range(0, 1, 1)),
     GRASS("grass", "r__detail_radius", R.string.grass, R.string.grass_help, Impact.MEDIUM, range(0, 80, 10)),
-    OCCLUSION("occlusion", "r_vk_ao_strength", R.string.occlusion, R.string.occlusion_help, Impact.HIGH, range(0, 200, 10)),
-    AO_QUALITY("ao-quality", "r_vk_ao_quality", R.string.ao_quality, R.string.ao_quality_help, Impact.HIGH, range(0, 4, 1)),
-    ANTIALIASING("antialiasing", "r_vk_aa", R.string.antialiasing, R.string.antialiasing_help, Impact.VARIABLE, range(0, 2, 1)),
-    ANISOTROPY("anisotropy", "r__tf_aniso", R.string.anisotropy, R.string.anisotropy_help, Impact.LOW, range(1, 16, 1)),
-    VOLUMETRIC("volumetric", "r2_volumetric_lights", R.string.volumetric, R.string.volumetric_help, Impact.MEDIUM, range(0, 1, 1)),
-    FRAME_GENERATION("frame-generation", "r_vk_frame_generation", R.string.frame_generation, R.string.frame_generation_help, Impact.VARIABLE, range(0, 1, 1));
+    OCCLUSION("occlusion", "r_vk_ao_strength", R.string.occlusion, R.string.occlusion_help, Impact.MEDIUM, range(0, 200, 10)),
+    AO_QUALITY("ao-quality", "r_vk_ao_quality", R.string.ao_quality, R.string.ao_quality_help, Impact.MEDIUM, range(0, 4, 1)),
+    ANTIALIASING("antialiasing", "r_vk_aa", R.string.antialiasing, R.string.antialiasing_help, Impact.HIGH, range(0, 2, 1)),
+    ANISOTROPY("anisotropy", "r__tf_aniso", R.string.anisotropy, R.string.anisotropy_help, Impact.MEDIUM, range(1, 16, 1)),
+    VOLUMETRIC("volumetric", "r2_volumetric_lights", R.string.volumetric, R.string.volumetric_help, Impact.VARIABLE, range(0, 1, 1)),
+    FRAME_GENERATION("frame-generation", "r_vk_frame_generation", R.string.frame_generation, R.string.frame_generation_help, Impact.HIGH, range(0, 1, 1));
 
     static final int PRESET = -1;
     static final int GAME = -2;

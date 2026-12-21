@@ -12,7 +12,6 @@
     <string name="launch">"Запуск"</string>
     <string name="start_game">"Запустить игру"</string>
     <string name="stop_engine">"Остановить запущенный движок"</string>
-    <string name="ready">"Готово к настройке."</string>
     <string name="gamepad">"Включить поддержку геймпада"</string>
     <string name="gamepad_help">"Включает управление подключённым контроллером."</string>
     <string name="touch">"Показывать сенсорное управление"</string>
@@ -25,6 +24,8 @@
     <string name="immersive">"Полноэкранный режим Android"</string>
     <string name="immersive_help">"Скрывает системные панели Android. Чтобы вернуть их, проведите от края экрана."</string>
     <string name="show_fps">"Показывать FPS"</string>
+    <string name="rotate_landscape">"Автоповорот игры"</string>
+    <string name="rotate_landscape_help">"Переворачивать изображение при повороте телефона на 180°. Игра остаётся в альбомном режиме."</string>
     <string name="show_fps_help">"Показывает частоту кадров в углу экрана."</string>
     <string name="args_hint">"Например: -novtf"</string>
     <string name="save_settings">"Сохранить параметры"</string>
@@ -57,7 +58,6 @@
     <string name="reset_scope">"Будут забыты пути и параметры только этого лаунчера. Файлы игр, модов, "</string>
     <string name="reset_scope_files">"fsgame.ltx и user.ltx останутся без изменений."</string>
     <string name="reset">"Сбросить"</string>
-    <string name="reset_done">"Настройки лаунчера сброшены. Файлы игры не изменялись."</string>
     <string name="cancel">"Отмена"</string>
     <string name="no_folder_picker">"На устройстве нет системного выбора папки: "</string>
     <string name="no_storage_permission_needed">"На этой версии Android отдельный All files access не требуется."</string>
@@ -87,9 +87,6 @@
     <string name="probe_remove_failed">"не удалось удалить проверочный файл "</string>
     <string name="path_is_file">" существует, но это не папка"</string>
     <string name="path_create_failed">"не удалось создать "</string>
-    <string name="all_files_access">"Доступ ко всей памяти: "</string>
-    <string name="access_granted">"выдан"</string>
-    <string name="access_required">"требуется"</string>
     <string name="profile">"Профиль: "</string>
     <string name="profile_no_path">". Путь для этого профиля ещё не выбран."</string>
     <string name="profile_path_unavailable">". Папка не найдена или недоступна."</string>
@@ -106,7 +103,6 @@
     <string name="launcher_language">"Язык лаунчера"</string>
     <string name="game_language">"Язык игры"</string>
     <string name="game_language_help">"В списке только языки, найденные в папке игры. «Как в игре» оставляет язык из её настроек."</string>
-    <string name="vulkan_overrides">"Настройки Vulkan"</string>
     <string name="override_modes_help">«Как в игре» читает параметры из user.ltx или файла, указанного через -ltx. Если параметра в файле нет, игра использует своё значение по умолчанию. «Как в пресете» оставляет значение выбранного пресета.</string>
     <string name="as_in_game">"Как в игре"</string>
     <string name="as_in_preset">"Как в пресете"</string>
@@ -116,34 +112,35 @@
     <string name="option_on">"Вкл."</string>
     <string name="metres">"%1$d м"</string>
     <string name="percent">"%1$d%%"</string>
+    <string name="impact_estimate" formatted="false">"Изменение FPS относительно первого значения в группе. Оценка для одной сложной сцены с дождём. Разница до 3% может быть погрешностью. Проценты не складываются."</string>
     <string name="impact_low">"Низкое влияние на FPS"</string>
     <string name="impact_medium">"Среднее влияние на FPS"</string>
     <string name="impact_high">"Высокое влияние на FPS"</string>
     <string name="impact_variable">"Влияние на FPS зависит от устройства и сцены"</string>
     <string name="point_shadows">"Тени от точечных источников"</string>
-    <string name="point_shadows_help">"Задаёт число ламп, которым доступны карты теней большего размера. Остальные видимые точечные источники используют карты меньшего размера. Ноль отключает тени от точечных источников."</string>
+    <string name="point_shadows_help" formatted="false">"Включает тени от точечных источников и задаёт число карт высокого разрешения. Остальные видимые источники могут использовать карты меньшего размера.\n\nВыкл. → 0% · 1 → −16% · 2 → −16%\nОсновные затраты возникли при включении теней."</string>
     <string name="spot_shadows">"Тени от направленных источников"</string>
-    <string name="spot_shadows_help">"Задаёт число направленных источников, которым доступны карты теней большего размера. Остальные видимые источники используют карты меньшего размера. Ноль отключает тени от направленных источников."</string>
+    <string name="spot_shadows_help" formatted="false">"Увеличивает число направленных источников с картами теней высокого разрешения.\n\nВыкл., 1, 2, 3 и 4 → разброс до 2% FPS. В помещении с несколькими фонарями затраты могут возрасти."</string>
     <string name="grass">"Дальность травы"</string>
     <string name="view_distance">Дальность прорисовки</string>
     <string name="render_path">Режим рендеринга</string>
-    <string name="render_path_help">Deferred рассчитывает освещение после отрисовки геометрии. Forward+ рассчитывает освещение при отрисовке объектов. Скорость зависит от сцены и графического процессора. По умолчанию выбран Deferred.</string>
+    <string name="render_path_help" formatted="false">"Deferred рассчитывает освещение после отрисовки геометрии. Forward+ сначала записывает глубину и рассчитывает свет при отрисовке объектов.\n\nDeferred → 0% · Forward+ → −35%\nПри большом числе источников соотношение может измениться."</string>
     <string name="water_waves">Рябь от шагов и дождя</string>
-    <string name="water_waves_help">Добавляет круги на воде рядом с персонажами и в местах падения капель.</string>
-    <string name="view_distance_help">При меньшей дальности отрисовывается меньше далёких объектов. Это может заметно поднять FPS на открытой местности, если кадр ограничен отрисовкой. В помещении разница обычно невелика.</string>
-    <string name="grass_help">"Задаёт, как далеко от вас рисуется трава. Меньшая дальность может дать несколько процентов FPS на заросших участках. Граница травы при этом будет ближе и заметнее."</string>
+    <string name="water_waves_help" formatted="false">"Рябь и волны искажают отражения на воде.\n\nВыкл. → 0% · Вкл. → около −1%\nВ кадре было мало воды. На открытом водоёме затраты могут возрасти."</string>
+    <string name="view_distance_help" formatted="false">"Дальность видимости влияет на число объектов в кадре.\n\nДальность → изменение FPS\n40% → 0% · 50% → −2% · 60% → −3%\n70% → −6% · 80% → −7% · 90% → −9%\n100% → −9% · 110% → −10% · 120% → −11%\n130% → −12% · 140% → −14% · 150% → −16%"</string>
+    <string name="grass_help" formatted="false">"Радиус прорисовки травы. Чем гуще растительность, тем сильнее влияние.\n\n0 → 0% · 10 → 0% · 20 → −1%\n30 → −1% · 40 → −1% · 50 → −2%\n60 → −4% · 70 → −5% · 80 → −7%"</string>
     <string name="occlusion">"Интенсивность затенения (AO)"</string>
-    <string name="occlusion_help" formatted="false">"Затемняет углы и места, где предметы соприкасаются с полом или стенами. При нулевой интенсивности эффект отключается. Это может дать порядка 10% FPS и больше, если освещение сильно нагружает видеокарту."</string>
+    <string name="occlusion_help" formatted="false">"Усиливает затемнение в местах контакта объектов.\n\nВыкл. → 0%\n10–200% → около −5% на низком качестве AO. Между соседними делениями с шагом 10% разница меньше 2%. Чтобы повысить FPS, меняйте качество AO или отключите эффект."</string>
     <string name="ao_quality">"Качество затенения (AO)"</string>
-    <string name="ao_quality_help">"Более высокое качество делает затенение ровнее, но требует больше работы от видеокарты. Снизьте его, если затенение хочется оставить, а FPS не хватает. При нулевой интенсивности AO этот параметр не действует."</string>
+    <string name="ao_quality_help" formatted="false">"Чем больше направлений расчёта, тем меньше шума в затенении. При нулевой интенсивности настройка не влияет на FPS.\n\nНизкое → 0% · Среднее → −3%\nВысокое → −8% · Ультра → −12%\nАвто → −4% со средним пресетом. Зависит от пресета."</string>
     <string name="antialiasing">"Сглаживание"</string>
-    <string name="antialiasing_help">"FXAA смягчает ступеньки на краях и обычно стоит несколько процентов FPS или меньше. TAA уменьшает мерцание тонких деталей в движении, но может размыть изображение."</string>
+    <string name="antialiasing_help" formatted="false">"FXAA сглаживает края в текущем кадре. TAA использует предыдущие кадры и уменьшает мерцание мелких деталей при движении.\n\nВыкл. → 0% · FXAA → −2% · TAA → −22%"</string>
     <string name="anisotropy">"Анизотропная фильтрация"</string>
-    <string name="anisotropy_help">"Помогает сохранить чёткость текстур, на которые вы смотрите под углом: дороги, пола и земли вдали. Влияние на FPS обычно небольшое."</string>
+    <string name="anisotropy_help" formatted="false">"Делает текстуры чётче при взгляде под углом.\n\n1× (выкл.) → 0% · 2× → −2% · 3× → −1%\n4× → −4% · 5× → −4% · 6× → −4%\n7× → −5% · 8× → −6% · 9× → −7%\n10× → −5% · 11× → −6% · 12× → −6%\n13× → −6% · 14× → −7% · 15× → −5% · 16× → −8%"</string>
     <string name="volumetric">"Объёмный свет"</string>
-    <string name="volumetric_help">"Добавляет видимые лучи в воздухе. Отключение освобождает несколько процентов FPS, когда лучи занимают большую часть кадра. Лампы и фонари продолжат освещать сцену."</string>
+    <string name="volumetric_help" formatted="false">"Добавляет видимые лучи от источников света.\n\nВыкл. и Вкл. → разница меньше 3% FPS. При нескольких видимых лучах в помещении затраты могут возрасти."</string>
     <string name="frame_generation">"Генерация кадров FSR 3.1"</string>
-    <string name="frame_generation_help">"Вставляет промежуточные кадры между кадрами игры. Движение может выглядеть плавнее, но управление не становится отзывчивее. Если игра и так идёт рывками, генерация может добавить задержку и артефакты."</string>
+    <string name="frame_generation_help" formatted="false">"Включает FSR 3.1 и вставляет промежуточные кадры. При низкой исходной частоте может заметно расти задержка управления.\n\nПри масштабе 50% относительно билинейного режима\nВыкл. → 0% · Вкл. → около −72% исходных FPS. Вставленные кадры не учитываются."</string>
     <string-array name="tabs">
         <item>"Игра"</item>
         <item>"Настройки"</item>
@@ -211,9 +208,9 @@
     <string name="renderer">"Рендерер"</string>
     <string name="renderer_help">"Выбирает, как игра рисует графику. Если с Vulkan есть проблемы, попробуйте OpenGL ES. Настройки ниже действуют при запуске с Vulkan."</string>
     <string name="graphics_preset">"Пресет графики"</string>
-    <string name="graphics_preset_help">"Меняет сразу несколько настроек, в том числе качество текстур, траву и тени. Более низкий пресет обычно разгружает видеокарту. Настройки, выбранные вручную, имеют приоритет."</string>
+    <string name="graphics_preset_help" formatted="false">"Пресет меняет сразу несколько параметров. Ручные настройки имеют приоритет.\n\nМинимум → 0% · Низкий → −7%\nСредний → −23% · Высокий → −28%\nЭкстремальный → −32%"</string>
     <string name="render_resolution">"Разрешение 3D"</string>
-    <string name="render_resolution_help" formatted="false">"Меняет разрешение самой сцены. Меню и интерфейс остаются чёткими. Если кадр упирается в видеокарту, выигрыш может составить десятки процентов. Чем ниже масштаб, тем хуже видно мелкие детали вдали. В режиме «Авто» игра начинает с масштаба 50%. На Vulkan масштаб затем можно изменить в меню игры."</string>
+    <string name="render_resolution_help" formatted="false">"Масштаб меняет разрешение 3D-сцены. Интерфейс сохраняет размер экрана. Авто использует настройку игры и начинает с 50%, если масштаб не задан. Фиксированный выбор имеет приоритет.\n\n50% → 0% · 40% → +19%\n67% → −28% · 75% → −42%\n100% → −61% · 640×480 → +43%\nРезультат 640×480 зависит от разрешения экрана."</string>
     <string name="appearance">"Внешний вид"</string>
     <string name="launcher_theme">"Тема"</string>
     <string name="graphics">"Графика"</string>

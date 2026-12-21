@@ -83,24 +83,8 @@ that Android has already killed or a native process that has crashed.
 
 ## Logs
 
-Each launch creates separate Android session logs under the selected game's
-`_appdata_/logs` directory:
-
-```text
-android_<timestamp>_<pid>_<id>.log
-activity_<timestamp>_<pid>_<id>.log
-android_<timestamp>_<pid>_<id>.log.native-exit.txt
-android_<timestamp>_<pid>_<id>.log.native-tombstone.pb
-```
-
-The last two files appear when available. **Save Android crash reports** is
-enabled by default. On Android 11 and later, returning to the launcher
-stores the engine's exit information in the same log directory. On Android 12
-and later, a native crash also stores Android's protobuf tombstone if the
-system provides it. Sharing diagnostics includes these saved files once.
-The diagnostics tab reads a bounded tail of the latest session. **Clear**
-removes Android diagnostic files only while the engine is stopped; it does not
-remove saves, screenshots, `user.ltx` or game resources.
+The engine writes its standard game log under the selected game's
+`_appdata_/logs` directory.
 
 For native crashes, collect `logcat`, the Android crash buffer and the game log
 directory as described in [../README.md](../README.md). Symbolication requires

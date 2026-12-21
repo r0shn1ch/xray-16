@@ -12,7 +12,6 @@
     <string name="launch">"Launch"</string>
     <string name="start_game">"Start game"</string>
     <string name="stop_engine">"Stop running engine"</string>
-    <string name="ready">"Ready to configure."</string>
     <string name="gamepad">"Enable gamepad"</string>
     <string name="gamepad_help">"Play with a connected controller."</string>
     <string name="touch">"Show touch controls"</string>
@@ -25,6 +24,8 @@
     <string name="immersive">"Android fullscreen"</string>
     <string name="immersive_help">"Hide the Android system bars. Swipe in from the edge to bring them back."</string>
     <string name="show_fps">"Show FPS"</string>
+    <string name="rotate_landscape">"Rotate game automatically"</string>
+    <string name="rotate_landscape_help">"Flip the game when the phone turns 180°. Both orientations stay in landscape."</string>
     <string name="show_fps_help">"Show the frame rate in the corner of the screen."</string>
     <string name="args_hint">"For example, -novtf"</string>
     <string name="save_settings">"Save settings"</string>
@@ -57,7 +58,6 @@
     <string name="reset_scope">"The launcher will clear its saved paths and options. This keeps your game files, mods, "</string>
     <string name="reset_scope_files">"fsgame.ltx and user.ltx intact."</string>
     <string name="reset">"Reset"</string>
-    <string name="reset_done">"Launcher settings reset. Game files were kept."</string>
     <string name="cancel">"Cancel"</string>
     <string name="no_folder_picker">"The system folder picker is unavailable: "</string>
     <string name="no_storage_permission_needed">"This Android version does not require separate all-files access."</string>
@@ -87,9 +87,6 @@
     <string name="probe_remove_failed">"could not remove test file "</string>
     <string name="path_is_file">" exists and is not a folder"</string>
     <string name="path_create_failed">"could not create "</string>
-    <string name="all_files_access">"All-files access: "</string>
-    <string name="access_granted">"granted"</string>
-    <string name="access_required">"required"</string>
     <string name="profile">"Profile: "</string>
     <string name="profile_no_path">". Choose a folder for this profile."</string>
     <string name="profile_path_unavailable">". The folder is missing or inaccessible."</string>
@@ -106,7 +103,6 @@
     <string name="launcher_language">"Launcher language"</string>
     <string name="game_language">"Game language"</string>
     <string name="game_language_help">"The list shows the languages found in the game folder. In-game setting keeps the language saved by the game."</string>
-    <string name="vulkan_overrides">"Vulkan settings"</string>
     <string name="override_modes_help">In-game setting reads user.ltx or the file specified with -ltx. If the file contains no value for an option, the game uses its default. Preset value follows the selected preset.</string>
     <string name="as_in_game">"In-game setting"</string>
     <string name="as_in_preset">"Preset value"</string>
@@ -116,34 +112,35 @@
     <string name="option_on">"On"</string>
     <string name="metres">"%1$d m"</string>
     <string name="percent">"%1$d%%"</string>
+    <string name="impact_estimate" formatted="false">"FPS change relative to the first value in each group. Estimates cover one demanding rainy scene. Differences up to 3% may be noise. Percentages do not add up."</string>
     <string name="impact_low">"Low FPS impact"</string>
     <string name="impact_medium">"Moderate FPS impact"</string>
     <string name="impact_high">"High FPS impact"</string>
     <string name="impact_variable">"FPS impact varies by device and scene"</string>
     <string name="point_shadows">"Point-light shadows"</string>
-    <string name="point_shadows_help">"Sets how many lamps can use larger shadow maps. Other visible point lights use smaller maps. Zero turns off point-light shadows."</string>
+    <string name="point_shadows_help" formatted="false">"Enables point light shadows and sets the number of high-resolution maps. Other visible lights may use smaller maps.\n\nOff → 0% · 1 → −16% · 2 → −16%\nMost of the cost came from enabling shadows."</string>
     <string name="spot_shadows">"Spotlight shadows"</string>
-    <string name="spot_shadows_help">"Sets how many spotlights can use larger shadow maps. Other visible spotlights use smaller maps. Zero turns off spotlight shadows."</string>
+    <string name="spot_shadows_help" formatted="false">"Sets how many spotlights use high-resolution shadow maps.\n\nOff, 1, 2, 3 and 4 → within 2% FPS. Rooms with several lights can cost more."</string>
     <string name="grass">"Grass distance"</string>
     <string name="view_distance">Draw distance</string>
     <string name="render_path">Rendering mode</string>
-    <string name="render_path_help">Deferred calculates lighting after drawing geometry. Forward+ calculates lighting as it draws objects. Performance depends on the scene and GPU. Deferred is the default.</string>
+    <string name="render_path_help" formatted="false">"Deferred lights the scene after drawing geometry. Forward+ runs a depth pass, then lights objects as it draws them.\n\nDeferred → 0% · Forward+ → −35%\nThe difference can change with many lights."</string>
     <string name="water_waves">Footstep and rain ripples</string>
-    <string name="water_waves_help">Adds ripples where characters step in water and raindrops hit the surface.</string>
-    <string name="view_distance_help">A shorter distance draws fewer distant objects. This can noticeably raise FPS outdoors when rendering is the bottleneck. Indoors the difference is usually small.</string>
-    <string name="grass_help">"Sets how far away grass is drawn. A shorter distance can gain a few percent of FPS in grassy areas, but brings the visible edge of the grass closer."</string>
+    <string name="water_waves_help" formatted="false">"Ripples and waves distort reflections.\n\nOff → 0% · On → about −1%\nOnly a small part of the view contained water. Open water can cost more."</string>
+    <string name="view_distance_help" formatted="false">"A longer view distance draws more objects.\n\nDistance → FPS change\n40% → 0% · 50% → −2% · 60% → −3%\n70% → −6% · 80% → −7% · 90% → −9%\n100% → −9% · 110% → −10% · 120% → −11%\n130% → −12% · 140% → −14% · 150% → −16%"</string>
+    <string name="grass_help" formatted="false">"Grass draw radius. Dense vegetation can cost more.\n\n0 → 0% · 10 → 0% · 20 → −1%\n30 → −1% · 40 → −1% · 50 → −2%\n60 → −4% · 70 → −5% · 80 → −7%"</string>
     <string name="occlusion">"Ambient occlusion intensity"</string>
-    <string name="occlusion_help" formatted="false">"Darkens corners and the spots where objects meet floors or walls. Zero turns the effect off. That can gain around 10% FPS or more when lighting puts a heavy load on the GPU."</string>
+    <string name="occlusion_help" formatted="false">"Darkens contact areas between objects.\n\nOff → 0%\n10–200% → about −5% at Low AO quality. Adjacent 10% steps differ by less than 2%. Reduce AO quality or disable the effect to gain FPS."</string>
     <string name="ao_quality">"Ambient occlusion quality"</string>
-    <string name="ao_quality_help">"Higher quality gives smoother shading and costs more GPU time. Lower it if you want to keep ambient occlusion and recover some FPS. This setting has no effect when AO intensity is zero."</string>
+    <string name="ao_quality_help" formatted="false">"More sampling directions reduce shading noise. Quality has no cost at zero strength.\n\nLow → 0% · Medium → −3%\nHigh → −8% · Ultra → −12%\nAuto → −4% on the default preset. Varies by preset."</string>
     <string name="antialiasing">"Anti-aliasing"</string>
-    <string name="antialiasing_help">"FXAA smooths jagged edges and usually costs a few percent of FPS or less. TAA reduces shimmer on fine detail in motion, but can soften the image."</string>
+    <string name="antialiasing_help" formatted="false">"FXAA smooths edges in the current frame. TAA uses previous frames to reduce shimmering in motion.\n\nOff → 0% · FXAA → −2% · TAA → −22%"</string>
     <string name="anisotropy">"Anisotropic filtering"</string>
-    <string name="anisotropy_help">"Keeps textures such as roads, floors and distant terrain sharp when viewed at an angle. The FPS cost is usually small."</string>
+    <string name="anisotropy_help" formatted="false">"Keeps textures sharp at oblique angles.\n\n1× (off) → 0% · 2× → −2% · 3× → −1%\n4× → −4% · 5× → −4% · 6× → −4%\n7× → −5% · 8× → −6% · 9× → −7%\n10× → −5% · 11× → −6% · 12× → −6%\n13× → −6% · 14× → −7% · 15× → −5% · 16× → −8%"</string>
     <string name="volumetric">"Volumetric lighting"</string>
-    <string name="volumetric_help">"Makes light beams visible in the air. Turning it off can recover a few percent of FPS when shafts cover much of the screen. Lamps and flashlights still light the scene."</string>
+    <string name="volumetric_help" formatted="false">"Adds visible light beams.\n\nOff and On differed by less than 3% FPS. Several visible beams indoors can cost more."</string>
     <string name="frame_generation">"FSR 3.1 frame generation"</string>
-    <string name="frame_generation_help">"Inserts interpolated frames between frames rendered by the game. Motion can look smoother without making the controls more responsive. If the game already stutters, frame generation can add lag and artifacts."</string>
+    <string name="frame_generation_help" formatted="false">"Enables FSR 3.1 and inserts intermediate frames. Input latency may increase at low source frame rates.\n\nAt 50% scale relative to bilinear scaling\nOff → 0% · On → about −72% source FPS. Generated frames are excluded."</string>
     <string-array name="tabs">
         <item>"Game"</item>
         <item>"Settings"</item>
@@ -211,9 +208,9 @@
     <string name="renderer">"Renderer"</string>
     <string name="renderer_help">"Choose how the game draws its graphics. If Vulkan gives you trouble, try OpenGL ES. The Vulkan options below apply only to that renderer."</string>
     <string name="graphics_preset">"Graphics preset"</string>
-    <string name="graphics_preset_help">"Changes several settings at once, including texture quality, grass and shadows. A lower preset generally reduces GPU load. Individual overrides take priority."</string>
+    <string name="graphics_preset_help" formatted="false">"A preset changes several settings at once. Manual overrides take priority.\n\nMinimum → 0% · Low → −7%\nDefault → −23% · High → −28%\nExtreme → −32%"</string>
     <string name="render_resolution">"3D resolution"</string>
-    <string name="render_resolution_help" formatted="false">"Changes the resolution of the 3D scene. Menus and the HUD stay sharp. Lowering the scale can improve FPS by tens of percent when the GPU is the bottleneck, at the cost of fine detail in the distance. Auto starts at 50% scale. On Vulkan you can then change it in the game\'s graphics menu."</string>
+    <string name="render_resolution_help" formatted="false">"Scales the 3D scene while keeping the interface at display resolution. Auto follows the game setting and starts at 50% if unset. Fixed sizes take precedence.\n\n50% → 0% · 40% → +19%\n67% → −28% · 75% → −42%\n100% → −61% · 640×480 → +43%\nThe gain at 640×480 depends on display resolution."</string>
     <string name="appearance">"Appearance"</string>
     <string name="launcher_theme">"Theme"</string>
     <string name="graphics">"Graphics"</string>

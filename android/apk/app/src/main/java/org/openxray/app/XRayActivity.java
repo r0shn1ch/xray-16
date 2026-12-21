@@ -36,12 +36,18 @@ public final class XRayActivity extends SDLActivity {
     private final Map<Integer, AndroidVideoPlayer> videoPlayers = new HashMap<>();
     private int nextVideoPlayerId = 1;
 
+    private void applyGameOrientation() {
+        boolean rotate = getIntent().getBooleanExtra(LauncherActivity.EXTRA_ROTATE_LANDSCAPE, false);
+        setRequestedOrientation(rotate ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                       : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Apply orientation before SDL creates its SurfaceView.
         // Doing it after super.onCreate leaves the first drawable portrait
         // and forces a destructive surface recreation during native startup.
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        applyGameOrientation();
         if (getIntent().getBooleanExtra(LauncherActivity.EXTRA_KEEP_SCREEN_ON, true))
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersiveMode = getIntent().getBooleanExtra(LauncherActivity.EXTRA_IMMERSIVE, true);
@@ -130,7 +136,7 @@ public final class XRayActivity extends SDLActivity {
 
     @Override
     protected void onResume() {
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        applyGameOrientation();
         super.onResume();
         if (mSurface != null)
             applyImmersiveMode();
@@ -168,7 +174,7 @@ public final class XRayActivity extends SDLActivity {
         // Keep the original launch intent so an Activity recreation cannot
         // silently lose the selected game root or profile.
 
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        applyGameOrientation();
         applyImmersiveMode();
     }
 
@@ -181,7 +187,7 @@ public final class XRayActivity extends SDLActivity {
         // portrait-rotated image. The engine Activity is always landscape;
         // the launcher remains independently locked to portrait.
 
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        applyGameOrientation();
     }
 
     @Override

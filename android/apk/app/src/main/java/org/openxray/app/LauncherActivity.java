@@ -75,6 +75,7 @@ public final class LauncherActivity extends Activity {
     public static final String EXTRA_RENDER_SCALE = "org.openxray.extra.RENDER_SCALE";
     public static final String EXTRA_RENDER_AUTO = "org.openxray.extra.RENDER_AUTO";
     public static final String EXTRA_SHOW_FPS = "org.openxray.extra.SHOW_FPS";
+    public static final String EXTRA_ROTATE_LANDSCAPE = "org.openxray.extra.ROTATE_LANDSCAPE";
 
     private static final String PREFS = "openxray_launcher";
     private static final String PREF_THEME = "launcher_theme";
@@ -98,6 +99,7 @@ public final class LauncherActivity extends Activity {
     private static final int AUTO_START_PERCENT = 50;
     private static final String LEGACY_FSR3_FRAME_GENERATION = "fsr3_frame_generation";
     private static final String PREF_SHOW_FPS = "show_fps";
+    private static final String PREF_ROTATE_LANDSCAPE = "rotate_landscape";
 
     public static final int RENDERER_AUTO = 0;
     public static final int RENDERER_GLES = 1;
@@ -126,7 +128,8 @@ public final class LauncherActivity extends Activity {
     private CheckBox immersiveMode;
     private CheckBox touchControlsEnabled;
     private CheckBox showFps;
-    private TextView accessStatus;
+    private CheckBox rotateLandscape;
+    private Button storageAccess;
     private TextView gameInspection;
     private TextView status;
     private TextView updateStatus;
@@ -347,10 +350,8 @@ public final class LauncherActivity extends Activity {
         gameInspection.setPadding(dp(2), dp(6), dp(2), dp(10));
         content.addView(gameInspection, matchWrap());
 
-        accessStatus = bodyText("");
-        content.addView(accessStatus, matchWrap());
-
-        content.addView(actionButton(getString(R.string.storage_access), view -> requestAllFilesAccess()), matchWrap());
+        storageAccess = actionButton(getString(R.string.storage_access), view -> requestAllFilesAccess());
+        content.addView(storageAccess, matchWrap());
 
         gameLanguage = new SettingChoice(R.string.game_language, 0);
         addSetting(content, gameLanguage, R.string.game_language_help, null);
@@ -369,7 +370,8 @@ public final class LauncherActivity extends Activity {
         stopParams.setMarginStart(dp(6));
         launchActions.addView(stopButton, stopParams);
         content.addView(launchActions, matchWrap());
-        status = bodyText(getString(R.string.ready));
+        status = bodyText("");
+        status.setVisibility(View.GONE);
         status.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         status.setPadding(dp(2), dp(10), dp(2), dp(14));
         content.addView(status, matchWrap());
@@ -434,12 +436,14 @@ public final class LauncherActivity extends Activity {
         immersiveMode = makeCheckBox(getString(R.string.immersive),
                 getString(R.string.immersive_help));
         showFps = makeCheckBox(getString(R.string.show_fps), getString(R.string.show_fps_help));
+        rotateLandscape = makeCheckBox(getString(R.string.rotate_landscape), getString(R.string.rotate_landscape_help));
         content.addView(gamepadEnabled, matchWrap());
         content.addView(touchControlsEnabled, matchWrap());
         content.addView(splashEnabled, matchWrap());
         content.addView(keepScreenOn, matchWrap());
         content.addView(immersiveMode, matchWrap());
         content.addView(showFps, matchWrap());
+        content.addView(rotateLandscape, matchWrap());
 
         addSectionTitle(content, getResources().getStringArray(R.array.settings_sections)[4]);
         customArgs = new EditText(this);
@@ -569,6 +573,11 @@ public final class LauncherActivity extends Activity {
             content.addView(rating, matchWrap());
         }
         content.addView(bodyText(getString(description)), matchWrap());
+        if (impact != null) {
+            TextView estimate = bodyText(getString(R.string.impact_estimate));
+            estimate.setPadding(0, dp(10), 0, 0);
+            content.addView(estimate, matchWrap());
+        }
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
         new AlertDialog.Builder(this).setTitle(title).setView(scroll)
@@ -867,6 +876,7 @@ public final class LauncherActivity extends Activity {
         }
         selectStoredResolution(preferences.getString(PREF_RENDER_RESOLUTION, "auto"));
         showFps.setChecked(preferences.getBoolean(PREF_SHOW_FPS, true));
+        rotateLandscape.setChecked(preferences.getBoolean(PREF_ROTATE_LANDSCAPE, false));
         refreshGameLanguages();
         showPage(preferences.getInt(PREF_ACTIVE_PAGE, PAGE_GAME));
     }
@@ -890,6 +900,7 @@ public final class LauncherActivity extends Activity {
                 .putInt(PREF_GRAPHICS_PRESET, graphicsPreset.getSelectedItemPosition())
                 .putString(PREF_RENDER_RESOLUTION, selectedRenderResolution().id)
                 .putBoolean(PREF_SHOW_FPS, showFps.isChecked())
+                .putBoolean(PREF_ROTATE_LANDSCAPE, rotateLandscape.isChecked())
                 .putInt(PREF_ACTIVE_PAGE, activePage);
         for (VulkanQualityOption option : VulkanQualityOption.values())
             editor.putInt(option.preference(), option.value(vulkanQuality[option.ordinal()].getSelectedItemPosition()));
@@ -1174,6 +1185,7 @@ public final class LauncherActivity extends Activity {
         intent.putExtra(EXTRA_RENDER_AUTO, resolution.id.equals("auto"));
         intent.putExtra(EXTRA_GRAPHICS_PRESET, graphicsPreset.getSelectedItemPosition());
         intent.putExtra(EXTRA_SHOW_FPS, showFps.isChecked());
+        intent.putExtra(EXTRA_ROTATE_LANDSCAPE, rotateLandscape.isChecked());
         intent.putExtra(EXTRA_GAME_PATH, gamePath.getText().toString().trim());
         intent.putExtra(EXTRA_GAME_VARIANT, activeGameVariant);
 
@@ -1476,17 +1488,15 @@ public final class LauncherActivity extends Activity {
     }
 
     private void refreshAccessStatus() {
-        if (accessStatus == null)
-            return;
-        boolean granted = hasStorageAccess();
-        accessStatus.setText(getString(R.string.all_files_access) + (granted ? getString(R.string.access_granted) : getString(R.string.access_required)));
-        accessStatus.setTextColor(granted ? statusColor(0xff197337, 0xff9ed5a7) : statusColor(0xffbe4623, 0xffffaa92));
+        if (storageAccess != null)
+            storageAccess.setVisibility(hasStorageAccess() ? View.GONE : View.VISIBLE);
     }
 
     private void refreshGameInspection() {
         refreshGameLanguages();
         if (gameInspection == null || gamePath == null)
             return;
+        gameInspection.setVisibility(View.VISIBLE);
         String selectedPath = gamePath.getText().toString().trim();
         if (selectedPath.isEmpty()) {
             gameInspection.setText(getString(R.string.profile) + profileName(activeGameVariant)
@@ -1507,7 +1517,7 @@ public final class LauncherActivity extends Activity {
             gameInspection.setText(getString(R.string.unwritable_saves));
             gameInspection.setTextColor(statusColor(0xffbe4623, 0xffffaa92));
         } else {
-            gameInspection.setText("");
+            gameInspection.setVisibility(View.GONE);
         }
     }
 
@@ -1594,8 +1604,10 @@ public final class LauncherActivity extends Activity {
     }
 
     private void setStatus(String message) {
-        if (status != null)
+        if (status != null) {
             status.setText(message);
+            status.setVisibility(message == null || message.isEmpty() ? View.GONE : View.VISIBLE);
+        }
     }
 
     private int dp(int value) {
