@@ -2341,7 +2341,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     std::copy_n(light.color, 3, weather_lighting_.sun_color_blend);
     last_ui_draw_calls_ = ui_.draw_calls();
     last_ui_triangles_ = ui_.triangles();
-    if (Device.dwPrecacheFrame &&
+    if (vulkan_detailed_diagnostics() && Device.dwPrecacheFrame &&
         (Device.dwPrecacheFrame == Device.dwPrecacheTotal || Device.dwPrecacheFrame % 10 == 0))
         Msg("[renderer-vulkan] frame.begin precache=%u world=%d clear=%d water=%d ui-draws=%u level-draws=%zu "
             "model-draws=%zu particles=%zu ambient=%.3f sun=(%.3f,%.3f,%.3f)",
@@ -2573,7 +2573,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         sun_projection.build_projection_ortho(shadow_span, shadow_span, SunShadowNearPlane, SunShadowFarPlane);
         sun_uniform.options[2] = sun_shadow_draws_enabled(Core.Params) ? .08f : -1.f;
 #if defined(XR_PLATFORM_ANDROID)
-        if (Device.dwFrame % 300 == 0)
+        if (vulkan_diagnostic_sample(Device.dwFrame))
             Msg("[renderer-vulkan] shadow.range frame=%u preset=%u span=%.1fm texel=%.4fm receiver-bias=%.3fm",
                 Device.dwFrame, quality_preset, shadow_span, shadow_span / sun_shadows_.size(), SunShadowReceiverOffset);
 #endif
@@ -2661,7 +2661,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         indirect_frames_.reset_reservoir_history();
     }
     deferred_.set_forward_weather(render_world ? weather_set_ : VK_NULL_HANDLE);
-    if (render_world && Device.dwFrame % 300 == 0)
+    if (render_world && vulkan_diagnostic_sample(Device.dwFrame))
         Msg("[renderer-vulkan] shadow.casters visible-models=%zu caster-models=%zu", model_draws_.size(),
             shadow_model_draws_.size());
     frame_.set_shadow_recorder(record_shadow_models, has_shadow_models, this);

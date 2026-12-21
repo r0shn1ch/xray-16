@@ -25,11 +25,6 @@ void VulkanEnvDescriptorRender::OnDeviceCreate(CEnvDescriptor& owner)
     acquire(sky_name_, sky_);
     acquire(sky_environment_name_, sky_environment_);
     acquire(clouds_name_, clouds_);
-    static unsigned descriptors = 0;
-    if (++descriptors <= 8 || descriptors % 32 == 0)
-        Msg("[renderer-vulkan] weather.assets descriptor=%u sky='%s' cube=%d clouds='%s' cloud-view=%d",
-            descriptors, sky_name_.c_str(), sky_ != VK_NULL_HANDLE,
-            clouds_name_.c_str(), clouds_ != VK_NULL_HANDLE);
 }
 
 void VulkanEnvDescriptorRender::Copy(IEnvDescriptorRender& source)

@@ -1425,7 +1425,7 @@ void VulkanLevelRender::Calculate()
         if (warmup)
             excluded = warmup->snapshot().id;
         const bool rebuilt = object_scene_lights_.refresh(Lights.SceneLights(), excluded);
-        if (Device.dwFrame % 300 == 0)
+        if (vulkan_diagnostic_sample(Device.dwFrame))
             Msg("[renderer-vulkan] lighting.object-grid frame=%u lights=%zu rebuilt=%d",
                 Device.dwFrame, object_scene_lights_.size(), int(rebuilt));
     }
@@ -1784,7 +1784,7 @@ void VulkanLevelRender::End()
     last_render_error_.clear();
     const auto now = std::chrono::steady_clock::now();
     const double cpu_ms = std::chrono::duration<double, std::milli>(now - cpu_begin).count();
-    if (Device.dwPrecacheFrame &&
+    if (vulkan_detailed_diagnostics() && Device.dwPrecacheFrame &&
         (Device.dwPrecacheFrame == Device.dwPrecacheTotal || Device.dwPrecacheFrame % 10 == 0))
         Msg("[renderer-vulkan] frame.end frame=%u precache=%u status=%d cpu=%.2fms ui-draws=%u", Device.dwFrame,
             Device.dwPrecacheFrame, static_cast<int>(status), cpu_ms, game_device_->last_ui_draw_calls());

@@ -195,7 +195,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         const uint32_t width = bounds[2] - bounds[0], height = bounds[3] - bounds[1];
         if (width && height && (width < sun_size || height < sun_size))
             caster_scissor = VkRect2D{{int32_t(bounds[0]), int32_t(bounds[1])}, {width, height}};
-        if (Device.dwFrame % 300 == 0)
+        if (vulkan_diagnostic_sample(Device.dwFrame))
             Msg("[renderer-vulkan] shadow.scissor frame=%u area=%ux%u full=%u", Device.dwFrame, width, height, sun_size);
     }
     const auto sun_region = context.shadows_ ? context.shadows_->region(frame.image_index, caster_scissor) :

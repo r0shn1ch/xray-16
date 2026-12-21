@@ -349,13 +349,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         if (animated && !mesh.secondary_opaque && !mesh.wallmark &&
             mesh.geometry.mode == SurfaceMode::Opaque && !(tessellation_enabled && definition.tessellation))
         {
-            const auto begin = std::chrono::steady_clock::now();
             mesh.generated_lod = append_skinned_lod_windows(mesh.geometry);
-            if (mesh.generated_lod[0].index_count || mesh.generated_lod[1].index_count)
-                Msg("[renderer-vulkan] model.skinned-lod.build texture='%s' triangles=%u/%u/%u ms=%.3f",
-                    texture.c_str(), mesh.full_index_count / 3, mesh.generated_lod[0].index_count / 3,
-                    mesh.generated_lod[1].index_count / 3,
-                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
         }
         if (!upload_buffer(device, queue, pool, memory, upload, mesh.geometry.indices.data(),
                            mesh.geometry.indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | ray_usage,

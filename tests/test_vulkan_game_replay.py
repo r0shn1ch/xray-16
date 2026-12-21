@@ -1,6 +1,6 @@
 """Set XRAY_REPLAY_LOGS to os.pathsep-separated engine logs from the rainy
 torch replay. Each replay must load a save, play a camera demo, benchmark
-the world and exercise both lighting paths with pass profiling enabled.
+the world and exercise both lighting paths with -vk-profile-passes enabled.
 """
 import json
 import os

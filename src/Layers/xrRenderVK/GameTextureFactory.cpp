@@ -433,7 +433,7 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     using Milliseconds = std::chrono::duration<double, std::milli>;
     const double elapsed = Milliseconds(Clock::now() - load_begin).count();
     const double lookup = profile_game_stalls ? Milliseconds(load_begin - lookup_begin).count() : 0.;
-    if (elapsed > 20. || (profile_game_stalls && elapsed + lookup >= 5.))
+    if ((vulkan_detailed_diagnostics() && elapsed > 20.) || (profile_game_stalls && elapsed + lookup >= 5.))
     {
         const auto open_ms = Milliseconds(after_open - load_begin).count();
         Msg("[renderer-vulkan] texture.slow name='%s' ms=%.2f limit=%u extent=%ux%u success=%d "

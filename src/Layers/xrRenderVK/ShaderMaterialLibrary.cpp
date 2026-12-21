@@ -676,19 +676,6 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             // does the same, so preserve and validate this field without
             // rejecting valid non-default selectors.
         }
-        Msg("[renderer-vulkan] material.definition file=shaders.xr id=%u name='%s' class='%s' version=%u mode=%s priority=%u alpha-ref=%d blending=%d flags=0x%x role=%s terrain=%d detail='%s' environment='%s' transform='%s' constant='%s' tessellation=%u passes=%u properties=%zu supported=%d reason='%s'",
-            id, name.c_str(), cls.c_str(), version,
-            mode == SurfaceMode::Transparent ? "transparent" : mode == SurfaceMode::AlphaTest ? "cutout" : "opaque",
-            definition.priority, alpha_ref, blending, definition.screen_flags,
-            definition.role == MaterialDefinition::Role::Water ? "water" :
-            definition.role == MaterialDefinition::Role::WallmarkBlend ? "wallmark-blend" :
-            definition.role == MaterialDefinition::Role::Lod ? "lod" : "standard",
-            terrain.enabled ? 1 : 0, definition.detail_texture.c_str(),
-            definition.environment_texture.c_str(), definition.environment_transform.c_str(),
-            definition.environment_constant.c_str(), definition.tessellation,
-            cls == "LaEmB   " ? 2u : 1u,
-            definition.properties.size(), definition.pipeline_supported ? 1 : 0,
-            definition.unsupported_reason.c_str());
     }
     if (entries_.empty()) { error = "shaders.xr contains no blender definitions"; return false; }
     error.clear();

@@ -36,7 +36,6 @@
 #include <cstring>
 #include <charconv>
 #include <limits>
-#include <unordered_set>
 #if defined(XR_PLATFORM_ANDROID)
 #include <unistd.h>
 #endif
@@ -324,7 +323,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     std::unordered_map<std::string, uint32_t> ray_texture_slots;
     std::unordered_map<std::string, uint32_t> ray_diffuse_texture_slots;
     std::unordered_map<uint32_t, const Mesh *> material_cache;
-    std::unordered_set<uint16_t> reported_multiply;
     const auto flush_geometry = [&]() -> bool {
         if (awaiting_batch.empty())
             return true;
@@ -582,13 +580,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     material.textures + "): " + error;
             return false;
         }
-        Msg("[renderer-vulkan] level.material id=%u shader='%s' textures='%s' mode=%u priority=%u blend=%d "
-            "flags=0x%x lightmap-uv=%d",
-            model.material, material.shader.c_str(), material.textures.c_str(), unsigned(mode),
-            definition.priority, blend_mode, material_flags, model.lightmap_uv);
-        if ((blend_mode == 3 || blend_mode == 4 || blend_mode == 6) && reported_multiply.insert(model.material).second)
-            Msg("[renderer-vulkan] level.multiply material=%u shader='%s' textures='%s' blend=%d flags=0x%x",
-                model.material, material.shader.c_str(), material.textures.c_str(), blend_mode, material_flags);
         if (definition.class_name == "MODELEbB")
         {
             error = "level material id=" + std::to_string(model.material) + " shader='" + material.shader +
@@ -1166,7 +1157,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         return false;
     for (LevelModel &model : models.models)
     {
-        if (uploaded_models % 64 == 0)
+        if (vulkan_detailed_diagnostics() && uploaded_models % 64 == 0)
             Msg("[renderer-vulkan] level.geometry progress=%zu/%zu pending=%zu elapsed-ms=%lld", uploaded_models,
                 models.models.size(), prepared.pending_.size(),
                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(

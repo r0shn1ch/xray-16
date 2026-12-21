@@ -7,7 +7,6 @@
 #include <cstring>
 #include <cstdlib>
 #include <string>
-#include <unordered_set>
 
 namespace xray::render::vulkan
 {
@@ -196,11 +195,6 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
     {
         static_asset_generation_ = generation;
     }
-    static std::unordered_set<std::string> reported;
-    if (reported.emplace(shader_ + " / " + texture_).second)
-        Msg("[renderer-vulkan] ui.asset shader='%s' texture='%s' extent=%ux%u valid=%d blend=%d alpha-ref=%d clamp=%d",
-            shader_.c_str(), texture_.c_str(), extent_.width, extent_.height,
-            descriptor_ != VK_NULL_HANDLE ? 1 : 0, blend_mode_, alpha_ref_, clamp_ ? 1 : 0);
 }
 
 void VulkanUIShader::use_transparent_fallback()

@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "VulkanEnvironmentRender.h"
+#include "VulkanSettings.h"
 #include "EngineParticleSource.h"
 #include "VulkanGameDevice.h"
 #include "xrEngine/Environment.h"
@@ -244,7 +245,7 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
     const float cloud_rotation = std::fmod(current.clouds_rotation, PI_MUL_2) +
         (current.clouds_rotation < 0.f ? PI_MUL_2 : 0.f);
     lighting_.cloud_params = pack_fog_pair(cloud_time, cloud_rotation);
-    if (Device.dwFrame % 300 == 0)
+    if (vulkan_diagnostic_sample(Device.dwFrame))
         Msg("[renderer-vulkan] weather.frame frame=%u sky=(%.3f,%.3f,%.3f) cloud-alpha=%.3f cloud-planar=1 cloud-angle=%.3f shared-textures=%u sky-a=%d sky-b=%d",
             Device.dwFrame, lighting_.sky_color[0], lighting_.sky_color[1],
             lighting_.sky_color[2], current.clouds_color.w, cloud_rotation,

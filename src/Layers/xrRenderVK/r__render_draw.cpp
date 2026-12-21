@@ -31,61 +31,27 @@ namespace xray::render::vulkan
 {
 namespace
 {
-// Attribute CPU recording time to actual render passes in the normal device
-// log. Aggregate CPU p95 also includes acquisition/fence waits.
 struct PassCpuSample
 {
-    const char *name;
-    const DeferredPass* pass{};
-    uint32_t draws{};
-    bool sampled{Device.dwFrame % 300 == 0};
-    std::chrono::steady_clock::time_point begin{
-        sampled ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{}};
-    std::chrono::steady_clock::time_point section_begin{begin};
-    struct Section
+    const char* name;
+    const DeferredPass* pass;
+    static bool enabled()
     {
-        const char* name;
-        double ms;
-        uint32_t draws;
-    };
-    std::array<Section, 8> sections;
-    size_t section_count{};
-    uint32_t section_draws{draws};
-    void checkpoint(const char* section)
-    {
-        if (!sampled || section_count == sections.size())
-            return;
-        const auto now = std::chrono::steady_clock::now();
-        const auto current_draws = pass ? pass->draw_calls() : 0;
-        sections[section_count++] = {section, std::chrono::duration<double, std::milli>(now - section_begin).count(),
-            current_draws - section_draws};
-        section_begin = now;
-        section_draws = current_draws;
+        static const bool profile = std::strstr(Core.Params, "-vk-profile-passes") != nullptr;
+        return profile && Device.dwFrame % 300 == 0;
     }
+    const bool sampled = enabled();
+    const uint32_t first_draw = sampled ? pass->draw_calls() : 0;
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point start = sampled ? Clock::now() : Clock::time_point{};
+
     ~PassCpuSample()
     {
-        if (!sampled)
-            return;
-        const double ms = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - begin).count();
-        if (pass)
+        if (sampled)
             Msg("[renderer-vulkan] pass.cpu frame=%u pass=%s ms=%.3f draws=%u", Device.dwFrame, name,
-                ms, pass->draw_calls() - draws);
-        else
-            Msg("[renderer-vulkan] pass.cpu frame=%u pass=%s ms=%.3f", Device.dwFrame, name, ms);
-        for (size_t i = 0; i < section_count; ++i)
-        {
-            const auto& section = sections[i];
-            if (pass)
-                Msg("[renderer-vulkan] pass.cpu frame=%u pass=%s ms=%.3f draws=%u", Device.dwFrame,
-                    section.name, section.ms, section.draws);
-            else
-                Msg("[renderer-vulkan] pass.cpu frame=%u pass=%s ms=%.3f", Device.dwFrame,
-                    section.name, section.ms);
-        }
+                std::chrono::duration<double, std::milli>(Clock::now() - start).count(), pass->draw_calls() - first_draw);
     }
 };
-
 } // namespace
 
 bool VulkanGameDevice::gpu_particle_draw_available(const FrameRecordingContext& frame) const
@@ -376,7 +342,7 @@ void VulkanGameDevice::record_postprocess(const FrameRecordingContext &frame, vo
                 pass.set_color_maps(owner.color_map_views_[0], owner.color_map_views_[1]);
             lean = pass.record(frame, true);
         }
-        if (lean && Device.dwFrame % 60 == 0)
+        if (lean && vulkan_diagnostic_sample(Device.dwFrame))
             Msg("[renderer-vulkan] composite.lean frame=%u", Device.dwFrame);
         if (owner.sun_shafts_active_ && !owner.window_.frame().spatial_fxaa_active())
             owner.sun_shaft_passes_[frame.image_index]->record(frame);
@@ -394,7 +360,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     using SampledPass = FrameRecordingContext::SampledPass;
     frame.mark_pass(SampledPass::GBufferLevel, 0);
     auto &owner = *static_cast<VulkanGameDevice *>(user);
-    PassCpuSample timing{"opaque-level", &owner.deferred_, owner.deferred_.draw_calls()};
+    PassCpuSample timing{"opaque-level", &owner.deferred_};
     GeometryCommandCache::IndirectBuffer indirect{};
     const auto& physical = owner.window_.physical();
     // Both command streams execute after CPU recording. Their material pages
@@ -510,7 +476,6 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
         std::chrono::steady_clock::time_point{};
     materials.finish();
     frame.mark_pass(SampledPass::GBufferLevel, 1);
-    timing.checkpoint("opaque-level-geometry");
     if (bindless.profile)
     {
         const double finish_ms = std::chrono::duration<double, std::milli>(
@@ -560,7 +525,6 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
         owner.level_error_ = "Vulkan level detail recording failed";
     }
     frame.mark_pass(SampledPass::GBufferDetails, 1);
-    timing.checkpoint("opaque-level-details");
 }
 
 void VulkanGameDevice::record_transparent(const FrameRecordingContext &input, void *user)
@@ -568,7 +532,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &input, vo
     auto &owner = *static_cast<VulkanGameDevice *>(user);
     auto frame = input;
     frame.fsr_mask_sources = owner.fsr3_upscaler_.mask_sources();
-    PassCpuSample timing{"transparent", &owner.deferred_, owner.deferred_.draw_calls()};
+    PassCpuSample timing{"transparent", &owner.deferred_};
     auto command_batch = owner.deferred_.geometry_batch();
     if (frame.image_index >= owner.forward_buffers_.size() ||
         (!owner.targets_.depth_only() && !frame.forward_points_written && !owner.forward_buffers_[frame.image_index].write(0,
@@ -944,7 +908,7 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame,
     if (direct && std::none_of(owner.local_uniforms_.begin(), owner.local_uniforms_.end(),
             [](const auto& light) { return light.volumetric(); }))
         return;
-    PassCpuSample timing{"local-lights", &owner.deferred_, owner.deferred_.draw_calls()};
+    PassCpuSample timing{"local-lights", &owner.deferred_};
     if (frame.image_index >= owner.local_sets_.size())
     {
         owner.local_lights_recorded_ = false;
@@ -967,7 +931,7 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame,
         frame.mark_pass(sampled_pass, 1);
         owner.deferred_.account_light_grid_draw();
     }
-    if (Device.dwFrame % 300 == 0)
+    if (vulkan_diagnostic_sample(Device.dwFrame))
         Msg("[renderer-vulkan] light.grid frame=%u point-lights=%u total=%zu", Device.dwFrame,
             owner.light_grid_.count(frame.image_index), owner.local_uniforms_.size());
     // Only the recorded lighting pipeline determines which sources still
@@ -1251,8 +1215,7 @@ void VulkanGameDevice::record_shadow_models(const FrameRecordingContext &frame, 
     auto &owner = *static_cast<VulkanGameDevice *>(user);
     const auto command_batch = owner.deferred_.geometry_batch();
     PassCpuSample timing{owner.deferred_.is_sun_shadow_pass(frame.render_pass) ? "sun-shadow-models" :
-        receivers ? "rain-shadow-models" : "shadow-models", &owner.deferred_,
-        owner.deferred_.draw_calls()};
+        receivers ? "rain-shadow-models" : "shadow-models", &owner.deferred_};
     Fmatrix light;
     std::memcpy(&light, vp, sizeof(light));
     const auto opening = frame.geometry_clip_bounds();
@@ -1322,7 +1285,7 @@ bool VulkanGameDevice::record_vsm_shadow_models(const FrameRecordingContext &fra
 void VulkanGameDevice::record_models(const FrameRecordingContext &frame, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
-    PassCpuSample timing{"opaque-models", &owner.deferred_, owner.deferred_.draw_calls()};
+    PassCpuSample timing{"opaque-models", &owner.deferred_};
     auto command_batch = owner.deferred_.geometry_batch();
     const uint64_t prior_lod_savings = owner.deferred_.skinned_lod_saved_triangles();
     auto* draws = owner.targets_.depth_only() ? &owner.forward_model_draws_ : nullptr;
@@ -1393,7 +1356,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
     std::string& error)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
-    PassCpuSample timing{"object-velocity"};
     const bool gpu_draw_active = owner.gpu_particle_graphics_ && !owner.gpu_particle_graphics_failed_ &&
         !owner.gpu_particle_failed_ && frame.frame_index < owner.gpu_particle_recorded_.size() &&
         owner.gpu_particle_recorded_[frame.frame_index];
@@ -1404,7 +1366,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
         error = owner.model_error_;
         return false;
     }
-    timing.checkpoint("velocity-begin");
     // Forward particles and transparent details only need velocity when a
     // temporal effect consumes it. Hi-Z reads depth copied before forward draws.
     if (owner.object_motion_vectors_needed_ && frame.frame_index < owner.particle_forward_uploads_.size())
@@ -1434,7 +1395,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
                 owner.buffer_upload_.buffer, owner.model_error_))
             owner.models_recorded_ = false;
     }
-    timing.checkpoint("velocity-particle-prepare");
     {
         const auto batch = owner.object_velocity_.geometry_batch();
         for (const ModelDraw& draw : owner.model_draws_)
@@ -1451,7 +1411,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
             }
         }
     }
-    timing.checkpoint("velocity-models");
     if (owner.models_recorded_ && owner.scene_visibility_ && owner.current_level_)
     {
         auto geometry = owner.object_velocity_.geometry_batch();
@@ -1479,7 +1438,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
             }
         }
     }
-    timing.checkpoint("velocity-level");
     if (owner.models_recorded_)
     {
         const bool particle_history_valid = owner.motion_.history_valid();
@@ -1510,7 +1468,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
             }
         }
     }
-    timing.checkpoint("velocity-particle-mask");
     if (owner.models_recorded_)
     {
         const bool particle_history_valid = owner.motion_.history_valid();
@@ -1541,7 +1498,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
         owner.hiz_dynamic_mask_recorded_ = false;
         owner.frame_.set_hiz_dynamic_mask_enabled(false);
     }
-    timing.checkpoint("velocity-particle-opaque");
     if (owner.models_recorded_ && owner.level_recorded_ && owner.current_level_)
     {
         const bool have_previous_view = owner.motion_.history_valid();
@@ -1562,7 +1518,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
             owner.level_error_ = "Vulkan detail wind velocity recording failed";
         }
     }
-    timing.checkpoint("velocity-trees-details");
     if (owner.object_motion_vectors_needed_ && owner.models_recorded_ && owner.level_recorded_)
     {
         const auto batch = owner.object_velocity_.geometry_batch();
@@ -1641,7 +1596,6 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
         }
     }
     owner.object_velocity_.end(frame);
-    timing.checkpoint("velocity-transparent");
     if (!owner.models_recorded_)
     {
         error = owner.model_error_.empty() ? "object velocity model recording failed" : owner.model_error_;
