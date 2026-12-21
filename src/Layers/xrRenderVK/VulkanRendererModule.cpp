@@ -113,24 +113,26 @@ class VulkanPreset final : public CCC_Token
     VulkanLevelRender& renderer_;
 };
 
-class VulkanRenderScale final : public CCC_Token
+class VulkanSceneOption final : public CCC_Token
 {
   public:
-    explicit VulkanRenderScale(VulkanLevelRender& renderer)
-        : CCC_Token("r_vk_render_scale", &render_scale_percent, render_scale_tokens), renderer_(renderer)
+    VulkanSceneOption(pcstr name, u32* setting, const xr_token* choices, VulkanLevelRender& renderer)
+        : CCC_Token(name, setting, choices), renderer_(renderer)
     {
     }
 
     void Execute(pcstr args) override
     {
-        const auto previous = render_scale_percent;
+        const auto previous = *value;
         CCC_Token::Execute(args);
-        if (previous == render_scale_percent)
+        if (previous == *value)
             return;
 #if defined(XR_PLATFORM_ANDROID)
-        if (android_render_size_requested(Core.Params) && !android_render_size_is_auto(Core.Params))
+        if (value == &render_scale_percent && android_render_size_requested(Core.Params) &&
+            !android_render_size_is_auto(Core.Params))
             return;
 #endif
+        // Both the history extent and the FSR context are selected at scene creation.
         renderer_.request_graphics_settings_reset();
     }
 
@@ -1082,8 +1084,8 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&ssao);
     Console->AddCommand(&shafts);
     Console->AddCommand(&dof_switch);
-    static CCC_Token upscaler("r_vk_upscaler", &spatial_upscaler, upscale_tokens);
-    static VulkanRenderScale render_scale(renderer);
+    static VulkanSceneOption upscaler("r_vk_upscaler", &spatial_upscaler, upscale_tokens, renderer);
+    static VulkanSceneOption render_scale("r_vk_render_scale", &render_scale_percent, render_scale_tokens, renderer);
     static VulkanSceneResolution scene_resolution(renderer);
     static CCC_Token frame_generation_option("r_vk_frame_generation", &frame_generation,
         off_on_tokens);
