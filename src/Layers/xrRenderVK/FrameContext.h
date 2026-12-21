@@ -241,6 +241,7 @@ struct FrameRecordingContext
     };
     // Static local faces may be reused while the player camera moves.
     std::optional<ShadowLodView> shadow_lod_view;
+    uint32_t shadow_command_view{1};
 
     std::optional<std::array<float, 4>> geometry_clip_bounds() const
     {
@@ -429,6 +430,7 @@ public:
         VkExtent2D requested_extent, std::string& error);
     bool release_swapchain();
     bool wait_idle();
+    bool wait_for_submitted_frames(std::string& error);
     bool prefer_inline_spatial_compute() const;
     bool render_frame(const VkClearColorValue& clear, FrameStatus& status, std::string& error,
         FrameRecorder recorder = nullptr, void* user_data = nullptr,

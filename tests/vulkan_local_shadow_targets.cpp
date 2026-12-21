@@ -288,6 +288,15 @@ int main()
     const auto quality_slots = retain_local_shadow_slots(prioritized_lights, {23, 41}, {false, true},
         LocalShadowLargeSlots);
     assert(quality_slots[0] == LocalShadowLargeSlots && quality_slots[1] == 0);
+    const auto promoted = retain_local_shadow_slots(prioritized_lights, {23, 41}, {true, true},
+        LocalShadowLargeSlots);
+    assert(promoted[0] == 1 && promoted[1] == 0 && !prioritized_lights[LocalShadowLargeSlots]);
+    std::array<uint64_t, 3> full{{41, 23, 7}};
+    const auto retained = retain_local_shadow_slots(full, {23, 41, 7}, {true, false, false}, 1);
+    assert(retained[0] == 1 && retained[1] == 0 && retained[2] == 2);
+    const auto reclaimed = retain_local_shadow_slots(full, {23, 7, 99}, {true, false, false}, 1);
+    assert(reclaimed[0] == 0 && reclaimed[1] == 2 && reclaimed[2] == 1);
+    assert(full[0] == 23 && full[1] == 99 && full[2] == 7);
     requests[0] = {4096, LocalShadowFaces};
     requests[1] = {0, LocalShadowFaces};
     targets.layout_tiles(requests);

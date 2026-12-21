@@ -855,7 +855,7 @@ bool VulkanLevelRender::start_benchmark(uint32_t frames)
     return true;
 }
 
-void VulkanLevelRender::request_sampler_settings_reset()
+void VulkanLevelRender::request_graphics_settings_reset()
 {
     if (textures_ && game_device_)
         game_device_->request_reset();

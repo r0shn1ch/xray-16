@@ -289,8 +289,18 @@ int main(int argc, char** argv)
         "local-shadow command-buffer reset failed");
     const float distant_camera[3]{0.f, 0.f, -10000.f};
     require(visibility.record_shadow_view(frame, identity, distant_camera, 90.f, error), error);
+    frame.shadow_command_view = 0;
+    require(!visibility.record_shadow_view(frame, identity, distant_camera, 90.f, error), "camera range overwritten");
+    frame.shadow_command_view = visibility.shadow_capacity(frame.frame_index) + 1;
+    require(!visibility.record_shadow_view(frame, identity, distant_camera, 90.f, error), "invalid face accepted");
+    frame.shadow_command_view = 2;
+    float outside[16]{};
+    std::memcpy(outside, identity, sizeof(outside));
+    outside[12] = 10000.f;
+    require(visibility.record_shadow_view(frame, outside, distant_camera, 90.f, error), error);
+    frame.shadow_command_view = 1;
     command_read.offset = visibility.command_offset(1, 0);
-    command_read.size = sizeof(VkDrawIndexedIndirectCommand) * command_count;
+    command_read.size = sizeof(commands);
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
         0, 0, nullptr, 1, &command_read, 0, nullptr);
     const VkBufferCopy local_shadow_copy{command_read.offset, 0, command_read.size};
@@ -307,7 +317,9 @@ int main(int argc, char** argv)
         vkWaitForFences(fixture.device, 1, &local_shadow_fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
     vkDestroyFence(fixture.device, local_shadow_fence, nullptr);
     require(local_shadow_completed, "Cluster DAG local-shadow dispatch did not complete");
-    require(readback.read(0, commands.data(), sizeof(VkDrawIndexedIndirectCommand) * command_count, error), error);
+    require(readback.read(0, commands.data(), sizeof(commands), error), error);
+    require(!commands[4].indexCount && !commands[5].indexCount &&
+            !commands[6].indexCount && !commands[7].indexCount, "second shadow face reused first face commands");
     require(same_command(commands[0], 3, 1, 104, 3) &&
             same_command(commands[1], 0, 0, 120, 3) &&
             same_command(commands[2], 3, 1, 204, 7) &&

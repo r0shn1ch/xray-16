@@ -2,6 +2,7 @@
 #include "ClusterVisibility.h"
 #include "ClusterVisibilityShaders.h"
 #include "ComputePipeline.h"
+#include "LocalShadowTargets.h"
 #include "FrameImageGraph.h"
 #include "ShaderModule.h"
 #include "ShadowStability.h"
@@ -203,16 +204,26 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         destroy();
         return false;
     }
+    const VkDeviceSize view_bytes = command_bytes / 2;
+    const auto max_faces = (std::min)(VkDeviceSize(LocalShadowFaces), max_storage_buffer_range / view_bytes - 1);
     for (BufferResource& output : commands_)
-        if (!output.initialize(device_, command_bytes,
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-                    VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                memory, buffers, error, true))
+    {
+        for (auto faces = max_faces; ; faces /= 2)
         {
-            destroy();
-            return false;
+            if (output.initialize(device_, view_bytes * (faces + 1),
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                    memory, buffers, error, true))
+                break;
+            output.destroy();
+            if (faces == 1)
+            {
+                destroy();
+                return false;
+            }
         }
+    }
     std::array<float, 16> initial_mvp{};
     initial_mvp[0] = initial_mvp[5] = initial_mvp[10] = initial_mvp[15] = 1.f;
     for (BufferResource& previous : previous_mvp_)
@@ -507,6 +518,7 @@ bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame,
     const float (&shadow_mvp)[16], const float (&camera)[3], float fov_degrees, std::string& error) const
 {
     if (!ready() || frame.frame_index >= sets_.size() || frame.extent.height == 0 ||
+        !frame.shadow_command_view || frame.shadow_command_view > shadow_capacity(frame.frame_index) ||
         !std::isfinite(fov_degrees) || !std::isfinite(camera[0]) || !std::isfinite(camera[1]) ||
         !std::isfinite(camera[2]))
     {
@@ -528,7 +540,7 @@ bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame,
     const VkDeviceSize group_bytes = VkDeviceSize(group_count_) * sizeof(ClusterCullGroup);
     const VkDeviceSize cluster_bytes = VkDeviceSize(cluster_count_) * sizeof(ClusterCullRecord);
     const VkDeviceSize matrix_bytes = sizeof(float) * 16;
-    const VkDeviceSize command_offset_bytes = command_offset(1, 0);
+    const VkDeviceSize command_offset_bytes = command_offset(frame.shadow_command_view, 0);
     const VkDeviceSize command_bytes = VkDeviceSize(command_count_) * sizeof(VkDrawIndexedIndirectCommand);
     if (!graph.import_buffer(groups_.handle(), 0, group_bytes, BufferUse::HostWrite, groups, error) ||
         !graph.import_buffer(clusters_.handle(), 0, cluster_bytes, BufferUse::HostWrite, clusters, error) ||
@@ -544,7 +556,7 @@ bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame,
     const auto cull = graph.add_checked_command_pass("cluster DAG local shadow culling",
         [&, projection_scale](VkCommandBuffer command, std::string& record_error) {
         return record_view(command, sets_[frame.frame_index], shadow_mvp, camera,
-            projection_scale, 1, record_error, {}, orthographic_scale > 0.f);
+            projection_scale, frame.shadow_command_view, record_error, {}, orthographic_scale > 0.f);
     });
     FrameImageGraph::BufferResource written_commands;
     if (!graph.read_buffer(cull, groups, BufferUse::ComputeRead, error) ||

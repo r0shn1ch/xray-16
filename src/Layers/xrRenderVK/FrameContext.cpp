@@ -2026,6 +2026,23 @@ bool FrameContext::create_sync(std::string& error)
     return true;
 }
 
+bool FrameContext::wait_for_submitted_frames(std::string& error)
+{
+    // Called between frames, before acquiring the next image. Presentation and
+    // unrelated upload work do not use the frame's scene descriptors.
+    for (uint32_t slot = 0; slot < FramesInFlight; ++slot)
+    {
+        const VkResult result = wait_for_frame_slot(slot);
+        if (result != VK_SUCCESS)
+        {
+            m_device_lost = result == VK_ERROR_DEVICE_LOST;
+            error = "waiting for submitted frames failed: " + std::to_string(result);
+            return false;
+        }
+    }
+    return true;
+}
+
 VkResult FrameContext::wait_for_frame_slot(uint32_t slot) const
 {
     if (!uses_completion_timeline())

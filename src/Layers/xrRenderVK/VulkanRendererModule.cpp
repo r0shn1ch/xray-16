@@ -72,7 +72,7 @@ class VulkanPreset final : public CCC_Token
         {
             set_vulkan_quality(quality_preset);
             if (quality_preset != previous_preset || effective_texture_anisotropy() != previous_anisotropy)
-                renderer_.request_sampler_settings_reset();
+                renderer_.request_graphics_settings_reset();
             const auto& quality = render_quality(quality_preset);
             Msg("[renderer-vulkan] quality preset=%s texture-limit=%u anisotropy=%d detail-distance=%d "
                 "detail-spacing=%.3f detail-updates=%d point-shadows=%d spot-shadows=%d sun-span=%.0f "
@@ -98,7 +98,7 @@ class VulkanSamplerAnisotropy final : public CCC_Integer
         const int previous = effective_texture_anisotropy();
         CCC_Integer::Execute(args);
         if (effective_texture_anisotropy() != previous)
-            renderer_.request_sampler_settings_reset();
+            renderer_.request_graphics_settings_reset();
     }
   private:
     VulkanLevelRender& renderer_;
@@ -117,7 +117,7 @@ class VulkanSamplerMipBias final : public CCC_Float
         CCC_Float::Execute(args);
         if (texture_mip_bias != previous)
         {
-            renderer_.request_sampler_settings_reset();
+            renderer_.request_graphics_settings_reset();
         }
     }
   private:
