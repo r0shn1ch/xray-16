@@ -256,6 +256,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         // A scissor alone still submits every caster inside its enclosing
         // rectangle. Keep the extruded frustum for mesh and model culling.
         rain_receivers.emplace(context.mvp_, projection, rain_size);
+        rain_receivers->limit_vertical_rain(context.shadow_uniform_.inverse_view_projection,
+            projection, rain_size, context.shadow_uniform_.rain_params[2], context.shadow_uniform_.rain_receiver_offset);
         const auto visible = rain_receivers->raster_bounds(projection, rain_size);
         const uint32_t left = std::max(wetness[0], visible[0]), top = std::max(wetness[1], visible[1]);
         const uint32_t right = std::min(wetness[2], visible[2]), bottom = std::min(wetness[3], visible[3]);
