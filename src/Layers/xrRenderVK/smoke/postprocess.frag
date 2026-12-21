@@ -34,7 +34,9 @@ float random_noise(uvec2 cell, uint tick)
     seed ^= seed >> 15;
     seed *= 0x846ca68bu;
     seed ^= seed >> 16;
-    return float(seed >> 8) * (1.0 / 16777216.0);
+    // Average the four bytes of one hash. This keeps unit mean modulation
+    // without the frequent black and white outliers of uniform grain.
+    return dot(unpackUnorm4x8(seed), vec4(0.25));
 }
 
 vec3 sample_source(vec2 uv)
