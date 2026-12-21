@@ -200,6 +200,7 @@ cp -R "$repo_dir/android/apk/app/src/main/res/." "$project_dir/app/src/main/res/
 asset_root="$project_dir/app/src/main/assets"
 remove_path "$asset_root"
 mkdir -p "$asset_root/gamedata"
+cp "$repo_dir/src/xr_3da/splash_oxr.bmp" "$asset_root/logo.bmp"
 cp "$repo_dir/res/fsgame.ltx" "$asset_root/fsgame.ltx"
 cp -R "$repo_dir/res/gamedata/." "$asset_root/gamedata/"
 # Compiler scratch files and an accidentally nested output directory are not
