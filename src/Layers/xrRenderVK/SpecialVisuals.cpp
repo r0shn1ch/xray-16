@@ -181,6 +181,7 @@ bool transform_tree_vertices(LevelBytes definition, LevelModel& model, xr_string
         }
     }
     model.tree_wind_base_y = matrix[13];
+    model.tree_origin_xz = { matrix[12], matrix[14] };
     // Desktop halves the serialized scale/bias, then multiplies by
     // Tree_SBC (default 1.5) and the deferred factor 1.3333.
     const float hemi_scale = real(definition.data + 76) * .999975f;

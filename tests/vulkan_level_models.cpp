@@ -759,6 +759,16 @@ int main()
                 assert(result.models[0].tree_wind_weights.size() == 3);
                 assert(std::abs(result.models[0].tree_wind_weights[0] - (uv_type == 7 ? 321.f / 2048.f : 0.f)) < 1e-6f);
                 assert(result.models[0].tree_wind_base_y == 2.f);
+                auto& tree = result.models[0];
+                auto& front = tree.vertices[0];
+                auto& back = tree.vertices[1];
+                front.position[1] = tree.tree_wind_base_y + 1.f;
+                back = front;
+                for (auto& component : back.normal)
+                    component = -component;
+                smooth_leaf_normals(tree);
+                for (size_t axis = 0; axis < 3; ++axis)
+                    assert(front.normal[axis] == back.normal[axis]);
                 assert(pack_tree_wind_attributes(result.models[0]));
                 assert(result.models[0].vertices[0].lightmap_uv[0] == result.models[0].tree_wind_weights[0]);
                 assert(result.models[0].vertices[0].lightmap_uv[1] == 2.f);

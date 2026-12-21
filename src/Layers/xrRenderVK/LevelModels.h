@@ -3,6 +3,7 @@
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -107,11 +108,36 @@ struct LevelModel
     // transformed into world space; base height is the tree transform origin.
     xr_vector<float> tree_wind_weights;
     float tree_wind_base_y{};
+    std::array<float, 2> tree_origin_xz{};
     xr_shared_ptr<LevelModel> fast;
 };
 
 // D_TREE wave materials do not use the lightmap UV channel. Pack only after
 // material selection so other tree materials retain their original lightmap.
+// Leaf cards can share a position with opposite normals. Project the outward
+// direction onto the card normal so both sides receive the same lighting.
+inline void smooth_leaf_normals(LevelModel& model)
+{
+    for (auto& vertex : model.vertices)
+    {
+        float x = vertex.position[0] - model.tree_origin_xz[0];
+        float y = vertex.position[1] - model.tree_wind_base_y;
+        float z = vertex.position[2] - model.tree_origin_xz[1];
+        auto& n = vertex.normal;
+        const float projection = x * n[0] + y * n[1] + z * n[2];
+        x += n[0] * projection;
+        y += n[1] * projection;
+        z += n[2] * projection;
+        const float length = std::sqrt(x * x + y * y + z * z);
+        if (length > 0.f && std::isfinite(length))
+        {
+            n[0] = x / length;
+            n[1] = y / length;
+            n[2] = z / length;
+        }
+    }
+}
+
 inline bool pack_tree_wind_attributes(LevelModel& model)
 {
     if (!model.tree || (!model.tree_wind_weights.empty() && model.tree_wind_weights.size() != model.vertices.size()))

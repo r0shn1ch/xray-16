@@ -987,6 +987,8 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                 error = "tree wind requires unused lightmap coordinates and matching rigidity values";
                 return false;
             }
+            if (mesh.tree && mesh.mode == SurfaceMode::AlphaTest && !model.lod_pairs)
+                smooth_leaf_normals(model);
             if (mesh.wallmark_multiply || mesh.wallmark_blend)
                 offset_level_wallmark(model);
             if (model.lod_pairs)
