@@ -22,6 +22,7 @@
 #include "Fsr3Upscaler.h"
 #include "LocalShadowTargets.h"
 #include "PipelineCache.h"
+#include "RenderPolicy.h"
 #include "ScreenCopyPass.h"
 #include "VulkanFontRender.h"
 #include "VulkanUIRender.h"
@@ -436,22 +437,16 @@ class VulkanGameDevice
     {
         const VulkanLightSnapshot *light;
         float distance;
+        VkRect2D scissor;
+        bool volumetric;
+        bool shadow_visible{};
         int shadow_rank{-1};
     };
     std::vector<LightCandidate> light_candidates_;
-    std::vector<std::pair<float, LightCandidate*>> shadow_candidates_;
+    std::vector<std::pair<LocalShadowPriority, LightCandidate*>> shadow_candidates_;
     std::array<uint64_t, LocalShadowSlots> local_shadow_slot_lights_{};
-    struct DiagnosticShadowSlot
-    {
-        uint64_t id{};
-        uint32_t size{}, faces{};
-        bool visible{};
-        bool operator==(const DiagnosticShadowSlot& other) const
-        {
-            return id == other.id && size == other.size && faces == other.faces && visible == other.visible;
-        }
-    };
-    std::array<DiagnosticShadowSlot, LocalShadowSlots> diagnostic_shadow_slots_{};
+    std::array<float, LocalShadowSlots> local_shadow_slot_strength_{};
+
     ResourceRetirement retired_{FrameContext::FramesInFlight};
     std::unordered_set<std::string> failed_light_projections_;
     std::unordered_map<std::string, VkImageView> light_projections_;

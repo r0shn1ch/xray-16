@@ -858,8 +858,9 @@ int main(int argc, char **argv)
         const VkDescriptorSetLayoutBinding local_bindings[]{
             {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
             {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-            {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
-        layout_info.bindingCount = 3;
+            {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+            {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        layout_info.bindingCount = std::size(local_bindings);
         layout_info.pBindings = local_bindings;
         VkDescriptorSetLayout local_layout{};
         check(vkCreateDescriptorSetLayout(device, &layout_info, nullptr, &local_layout));
@@ -881,6 +882,12 @@ int main(int argc, char **argv)
         array_view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6};
         VkImageView shadow_array_view{};
         check(vkCreateImageView(device, &array_view_info, nullptr, &shadow_array_view));
+        const Image static_atlas = image(memory, format, VK_IMAGE_TILING_OPTIMAL,
+            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 6, 8);
+        upload_solid_cube(memory, queue, commands, cmd, static_atlas, {1, 0, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED);
+        array_view_info.image = static_atlas.image;
+        VkImageView static_array_view{};
+        check(vkCreateImageView(device, &array_view_info, nullptr, &static_array_view));
         buffer_info.size = sizeof(LocalLightUniform);
         buffer_info.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
         VkBuffer local_buffer{};
@@ -906,10 +913,11 @@ int main(int argc, char **argv)
             vkUnmapMemory(device, local_memory);
         };
         const VkDescriptorImageInfo local_images[]{{sampler, shadow_array_view, VK_IMAGE_LAYOUT_GENERAL},
-                                                   {sampler, input[18].view, VK_IMAGE_LAYOUT_GENERAL}};
+                                                   {sampler, input[18].view, VK_IMAGE_LAYOUT_GENERAL},
+                                                   {sampler, static_array_view, VK_IMAGE_LAYOUT_GENERAL}};
         const VkDescriptorBufferInfo local_buffer_info{local_buffer, 0, sizeof(LocalLightUniform)};
-        VkWriteDescriptorSet local_writes[3]{};
-        for (unsigned i = 0; i < 3; ++i)
+        VkWriteDescriptorSet local_writes[4]{};
+        for (unsigned i = 0; i < std::size(local_writes); ++i)
         {
             auto &write = local_writes[i];
             write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -921,9 +929,9 @@ int main(int argc, char **argv)
             if (i == 1)
                 write.pBufferInfo = &local_buffer_info;
             else
-                write.pImageInfo = &local_images[i == 0 ? 0 : 1];
+                write.pImageInfo = &local_images[i == 0 ? 0 : i - 1];
         }
-        vkUpdateDescriptorSets(device, 3, local_writes, 0, nullptr);
+        vkUpdateDescriptorSets(device, std::size(local_writes), local_writes, 0, nullptr);
         const auto instanced_vertex = module("level_detail_interaction.vs.spv");
         const DetailInstance detail_instances[]{detail_instance(-.5f, 0, .5f, 0, .6f, .4f),
                                                 detail_instance(.5f, 0, .5f, 3.14159265359f, .6f, .8f)};
@@ -2200,8 +2208,8 @@ int main(int argc, char **argv)
         auto* ao_taps = constants + offsetof(SunShadowUniform, ao_tap_offsets) / sizeof(float);
         for (unsigned tap = 0; tap < 4; ++tap)
         {
-            ao_taps[tap * 4] = 4.f;
-            ao_taps[tap * 4 + 2] = 8.f;
+            const int32_t tap_offsets[]{4, 0, 8, 0};
+            std::memcpy(ao_taps + tap * 4, tap_offsets, sizeof(tap_offsets));
         }
         // All taps are nearby and on the positive side of the shading normal.
         // Subtract the matte control to isolate the environment reflection.
@@ -2371,6 +2379,10 @@ int main(int argc, char **argv)
         upload_solid_cube(memory, queue, commands, cmd, local_atlas,
             std::array<float, 4>{.75f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
         near(execute(local_fragment, push, false, weather_vs)[0][0], lamp_value, "local shadow keeps visible receiver");
+        upload_solid_cube(memory, queue, commands, cmd, static_atlas, {.25f, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
+        near(execute(local_fragment, push, false, weather_vs)[0][0], .1f,
+            "cached static depth blocks a receiver lit by the dynamic atlas");
+        upload_solid_cube(memory, queue, commands, cmd, static_atlas, {1, 0, 0, 1}, VK_IMAGE_LAYOUT_GENERAL);
         // At the tile centre, the inner four lit texels carry 9/16 of the
         // full tent. A 2x2 footprint would give the unshadowed light value.
         std::vector<uint8_t> tent_pixels(size_t(local_atlas.width) * local_atlas.height * sizeof(float) * 4);
@@ -3217,6 +3229,10 @@ int main(int argc, char **argv)
         vkDestroyImageView(device, local_atlas.view, nullptr);
         vkDestroyImage(device, local_atlas.image, nullptr);
         vkFreeMemory(device, local_atlas.memory, nullptr);
+        vkDestroyImageView(device, static_array_view, nullptr);
+        vkDestroyImageView(device, static_atlas.view, nullptr);
+        vkDestroyImage(device, static_atlas.image, nullptr);
+        vkFreeMemory(device, static_atlas.memory, nullptr);
         vkDestroySampler(device, environment_sampler, nullptr);
         vkDestroySampler(device, sun_shadow_sampler, nullptr);
         std::cout << "surface channel readback: base/lightmap "

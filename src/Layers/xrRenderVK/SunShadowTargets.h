@@ -25,7 +25,8 @@ struct alignas(16) SunShadowUniform
     float rain_params[4]{};
     // Legacy fog visibility plane and its weather color.
     float fog_plane[4]{0.f, 0.f, 0.f, 1.f};
-    float fog_color[4]{};
+    float fog_color[3]{};
+    float rain_receiver_offset{.035f};
     float ao_settings[4]{};
     AmbientOcclusionTaps ao_tap_offsets{};
 };

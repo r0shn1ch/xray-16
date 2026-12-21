@@ -11,13 +11,8 @@ float rain_wetness(vec3 world_position, vec3 normal, vec3 camera_position)
     if (distance_squared >= far_distance * far_distance)
         return 0.0;
 
-    // Offset outward by about a map texel so downward projection does not
-    // self-occlude rain-facing wall pixels.
     ivec2 size = textureSize(rain_shadow, 0);
-    float texel_world = 2.0 / max(length(shadow.rain_view_projection[0].xyz) *
-        float(size.x), 1e-4);
-    vec3 sample_position = world_position + vec3(normal.x, 0.0, normal.z) *
-        max(0.035, 1.25 * texel_world);
+    vec3 sample_position = world_position + vec3(normal.x, 0.0, normal.z) * shadow.rain_receiver_offset;
     vec4 clip = shadow.rain_view_projection * vec4(sample_position, 1.0);
     if (clip.w <= 0.0)
         return 0.0;

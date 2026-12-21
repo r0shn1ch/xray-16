@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <tuple>
 namespace xray::render::vulkan
 {
 struct RenderQuality
@@ -74,18 +75,27 @@ inline float local_shadow_rank_distance(float distance_squared, bool retained)
     return distance * distance;
 }
 
-// Assign slots before viewport clipping. An offscreen lamp keeps its place
-// in the budget without recording a shadow pass for that frame.
+using LocalShadowPriority = std::tuple<bool, bool, bool, float, uint64_t>;
+
+inline LocalShadowPriority local_shadow_priority(bool visible, bool inside_light, float distance_squared,
+    bool retained, uint64_t id)
+{
+    // Keep an active light while the camera is inside its influence. Another
+    // lamp becoming closer would otherwise remove every shadow from this light.
+    return {!visible, !inside_light, !(inside_light && retained),
+        local_shadow_rank_distance(distance_squared, retained), id};
+}
+
 struct LocalShadowBudget
 {
     unsigned total_limit, point_limit, spot_limit;
     unsigned used{}, points{}, spots{};
 
-    int reserve(bool casts_shadow, bool spot, float distance_squared, float range)
+    int reserve(bool casts_shadow, bool spot, float distance_squared, float range, bool visible = false)
     {
         auto& type_count = spot ? spots : points;
         if (!casts_shadow || used >= total_limit || type_count >= (spot ? spot_limit : point_limit) ||
-            distance_squared > 25.f * range * range)
+            (!visible && distance_squared > 25.f * range * range))
             return -1;
         ++type_count;
         return static_cast<int>(used++);

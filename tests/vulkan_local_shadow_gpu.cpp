@@ -187,7 +187,7 @@ int main(int argc, char** argv)
     VkCommandBuffer command{};
     check(vkAllocateCommandBuffers(device, &allocation, &command));
     verify_sun_regions(device, queue, pool, command, memory, dispatch, buffers);
-    const auto verify_local_shadows = [&](VkFormat format, bool graph_managed_layouts)
+    const auto verify_local_shadows = [&](VkFormat format)
     {
         LocalShadowTargets targets;
         std::string error;
@@ -241,40 +241,29 @@ int main(int argc, char** argv)
         };
         constexpr VkPipelineStageFlags depth_stages =
             VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        if (graph_managed_layouts)
-        {
-            transition(targets.cache_image(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depth_stages, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-            transition(targets.image(0), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, depth_stages, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-        }
-        assert(targets.copy_cached_faces(frame, {{{0, 1}, {0, LocalShadowFaces}}}, graph_managed_layouts));
-        if (graph_managed_layouts)
-        {
-            transition(targets.cache_image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT);
-            transition(targets.image(0), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, depth_stages,
-                VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-        }
-        std::array<FrameRecordingContext, LocalShadowFaces> overlay;
-        assert(targets.begin_cached_overlay(frame, 1, LocalShadowFaces, overlay, graph_managed_layouts));
-        shadow = overlay[1];
+        const auto begin_dynamic = [&](const std::array<uint32_t, LocalShadowSlots>& face_counts,
+                                       FrameRecordingContext& atlas) {
+            transition(targets.image(frame.image_index), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, depth_stages, depth_stages,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+            assert(targets.begin_dynamic_atlas(frame, face_counts, atlas));
+        };
+        FrameRecordingContext atlas, dynamic_second;
+        begin_dynamic({1, LocalShadowFaces}, atlas);
+        assert(targets.dynamic_face(atlas, 1, 1, shadow));
+        assert(targets.dynamic_face(atlas, 1, 2, dynamic_second));
         clear.clearValue.depthStencil.depth = .1f;
         rect.rect.extent = {1, 1};
         vkCmdClearAttachments(command, 1, &clear, 1, &rect);
         clear.clearValue.depthStencil.depth = .3f;
-        rect.rect.offset = overlay[2].viewport_offset;
+        rect.rect.offset = dynamic_second.viewport_offset;
         vkCmdClearAttachments(command, 1, &clear, 1, &rect);
         targets.end(command);
         // Depth written by dynamic casters must never pollute the shared static cache.
-        auto read_depth = [&](uint32_t index, VkDeviceSize offset, int32_t x = 0, int32_t y = 0) {
+        auto read_depth = [&](uint32_t index, VkDeviceSize offset, int32_t x = 0, int32_t y = 0,
+                              bool static_atlas = false) {
             VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-            barrier.image = targets.image(index);
+            barrier.image = static_atlas ? targets.cache_image() : targets.image(index);
             barrier.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
             barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
             barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -292,7 +281,7 @@ int main(int argc, char** argv)
             copy.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
             copy.imageOffset = {shadow.viewport_offset.x + x, shadow.viewport_offset.y + y, 0};
             copy.imageExtent = {1, 1, 1};
-            vkCmdCopyImageToBuffer(command, targets.image(index), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            vkCmdCopyImageToBuffer(command, barrier.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                    readback.handle(), 1, &copy);
             std::swap(barrier.oldLayout, barrier.newLayout);
             barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
@@ -303,16 +292,16 @@ int main(int argc, char** argv)
                 0, 0, nullptr, 0, nullptr, 1, &barrier);
         };
         read_depth(0, 0);
-        shadow = overlay[2];
-        read_depth(0, 32, 1, 0); // Keep the copied depth beside the dynamic caster.
+        shadow = dynamic_second;
+        read_depth(0, 32, 1, 0, true); // Static depth survives the dynamic pass.
         read_depth(0, 36);
         shadow = spot;
-        read_depth(0, 40);
+        read_depth(0, 40, 0, 0, true);
         frame.image_index = 1;
         frame.frame_index = 1;
         assert(targets.initialize_layers(frame));
-        assert(targets.copy_cached_faces(frame, {{{}, {1, 1}}}));
-        assert(targets.begin_face(frame, 1, 1, shadow, false, true));
+        begin_dynamic({0, 2}, atlas);
+        assert(targets.dynamic_face(atlas, 1, 1, shadow));
         targets.end(command);
         read_depth(1, 4);
         // Execute production GPU shadow skinning with one through four bones.
@@ -519,7 +508,7 @@ int main(int argc, char** argv)
                 std::memcpy(&actual, &values[i], 4);
             else
                 actual = float(values[i] & 0xffffff) / 16777215.f;
-            constexpr float expected[]{.1f, .2f, .1f, .15f, .2f, .25f, 1.f, .1f, .7f, .3f, .45f};
+            constexpr float expected[]{.1f, 1.f, .1f, .15f, .2f, .25f, 1.f, .1f, .7f, .3f, .45f};
             if (std::abs(actual - expected[i]) > .001f)
                 throw std::runtime_error("local shadow cache, skinning, or point guard depth mismatch");
         }
@@ -536,8 +525,7 @@ int main(int argc, char** argv)
         targets.destroy();
     };
     for (VkFormat format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT})
-        for (bool graph_managed_layouts : {false, true})
-            verify_local_shadows(format, graph_managed_layouts);
+        verify_local_shadows(format);
     vkDestroyCommandPool(device, pool, nullptr);
     vkDestroyDevice(device, nullptr);
     vkDestroyInstance(instance, nullptr);

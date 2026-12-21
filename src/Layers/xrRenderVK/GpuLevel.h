@@ -381,7 +381,6 @@ class GpuLevel
     std::array<float, 4> detail_generation_camera_{};
     std::optional<Fvector> detail_streaming_origin_;
     mutable bool detail_gpu_generation_failed_{};
-    mutable unsigned detail_generations_{}, detail_cache_hits_{};
     bool detail_cache_gpu_only_{};
     struct DetailPlacementInputs
     {

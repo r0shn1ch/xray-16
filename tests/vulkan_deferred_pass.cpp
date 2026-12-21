@@ -1346,7 +1346,7 @@ int main()
     shadows.rebind_compatible_render_passes(geometry_frame.render_pass, handle<VkRenderPass>(11),
         recreated_sun, {}, {}, recreated_rain);
     const auto spot_pass = handle<VkRenderPass>(204);
-    shadows.set_local_shadow_graph_passes(spot_pass, {}, {});
+    shadows.set_local_shadow_graph_pass(spot_pass);
     for (const auto [frame_pass, pipeline_pass] : {std::pair{recreated_sun, sun_pass},
             std::pair{recreated_rain, rain_pass}, std::pair{spot_pass, rain_pass}})
     {

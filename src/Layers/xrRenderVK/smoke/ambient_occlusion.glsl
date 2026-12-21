@@ -11,7 +11,7 @@ vec3 ao_world_position(vec2 uv, float depth)
     return clip.xyz / clip.w;
 }
 
-float ambient_occlusion(float depth, vec2 uv, vec3 normal)
+float ambient_occlusion(float depth, vec2 uv, vec3 normal, vec4 center_clip)
 {
     if (!(shadow.options.w > 0.0 && depth >= 0.0 && depth < 1.0) ||
         any(isnan(normal)) || any(isinf(normal)))
@@ -20,7 +20,6 @@ float ambient_occlusion(float depth, vec2 uv, vec3 normal)
     vec2 pixel_center = uv * vec2(size);
     ivec2 center = clamp(ivec2(pixel_center), ivec2(0), size - 1);
     mat4 inverse_vp = shadow.inverse_view_projection;
-    vec4 center_clip = inverse_vp * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     vec3 position = center_clip.xyz / center_clip.w;
     if (any(isnan(position)) || any(isinf(position))) return 1.0;
     vec4 pixel_x = inverse_vp[0] * (2.0 / float(size.x));
@@ -32,8 +31,8 @@ float ambient_occlusion(float depth, vec2 uv, vec3 normal)
     {
         for (int i = 0; i < direction_count; ++i)
         {
-            vec4 taps = shadow.ao_tap_offsets[i];
-            ivec2 offset = ivec2(round(ring == 0 ? taps.xy : taps.zw));
+            ivec4 taps = shadow.ao_tap_offsets[i];
+            ivec2 offset = ring == 0 ? taps.xy : taps.zw;
             if (all(equal(offset, ivec2(0))))
                 continue;
             ivec2 pixel = center + offset;

@@ -18,9 +18,10 @@ layout(set = 0, binding = 4, std140) uniform ShadowConstants {
     mat4 rain_view_projection;
     vec4 rain_params;
     vec4 fog_plane;
-    vec4 fog_color;
+    vec3 fog_color;
+    float rain_receiver_offset;
     vec4 ao_settings;
-    vec4 ao_tap_offsets[16];
+    ivec4 ao_tap_offsets[16];
 } shadow;
 #ifdef GBUFFER_MSAA
 layout(set = 0, binding = 5) uniform sampler2DMS surface_buffer;
@@ -152,7 +153,7 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
         sun_scale = sun_visibility(sun_receiver, screen_uv);
         sunlight = diffuse * sun_scale * light.color.rgb;
     }
-    float ao = diagnostic ? 1.0 : ambient_occlusion(depth, screen_uv, normal);
+    float ao = diagnostic ? 1.0 : ambient_occlusion(depth, screen_uv, normal, world_clip);
     vec3 lit = wet_albedo *
         ((shadow.ambient_color.rgb + shadow.hemi_color.rgb * hemisphere) * ao + sunlight);
     if (is_pbr)
