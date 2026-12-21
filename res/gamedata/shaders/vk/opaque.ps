@@ -536,11 +536,12 @@ float4 main(Fragment fragment) : SV_Target0
             detail_uv).rgb;
 #endif
 #if defined(VK_UNLIT)
+#if defined(VK_WALLMARK_FADE) || defined(VK_WALLMARK_BLEND)
 #if defined(VK_WALLMARK_FADE)
     texel.a *= saturate(terrain_alpha_threshold);
-    return texel;
-#elif defined(VK_WALLMARK_BLEND)
+#else
     clip(texel.a - terrain_alpha_threshold);
+#endif
     // Modulate the already lit receiver. Half intensity is neutral for
     // multiply-2x, so transparent edges leave the underlying wall intact.
     return float4(lerp(float3(0.5, 0.5, 0.5), texel.rgb, texel.a), texel.a);

@@ -1734,7 +1734,7 @@ void VulkanLevelRender::End()
             if (mark.transform)
                 mark.transform->transform_tiny(world_center, object_center);
             const bool visible = ViewBase.testSphere_dirty(world_center, mark.radius);
-            const float opacity = mark.lifetime > 0.f ? std::clamp(1.f - mark.remaining_ttl / mark.lifetime, 0.f, 1.f) : 1.f;
+            const float opacity = mark.lifetime > 0.f ? std::clamp(mark.remaining_ttl / mark.lifetime, 0.f, 1.f) : 1.f;
             Fmatrix transform = view_projection;
             if (mark.transform)
                 transform.mul(view_projection, *mark.transform);
