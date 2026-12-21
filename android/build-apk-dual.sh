@@ -309,11 +309,6 @@ python3 "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-vertex-variants.json" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-fragment-variants.json" \
     --apk "$apk"
-if ! unzip -p "$apk" assets/gamedata/openxray-bundle.sha256 | \
-    cmp - "$asset_root/gamedata/openxray-bundle.sha256"; then
-    echo "Gradle packaged stale engine gamedata fingerprint" >&2
-    exit 1
-fi
 if [ "$armv7" = ON ]; then
     python3 "$repo_dir/tools/check_android_vulkan_route.py" \
         --repo "$repo_dir" --sdl-root "$sdl_dir" --native-lib "$native_lib" \
@@ -348,32 +343,40 @@ if ! printf '%s\n' "$apk_badging" | grep -Fq "versionCode='$port_version_code' v
     echo "Gradle produced an APK with a stale launcher version (expected $port_version / $port_version_code)" >&2
     exit 1
 fi
-for abi in $abis; do
-    libdir="$project_dir/app/src/main/jniLibs/$abi"
-    for staged_library in "$libdir/"*.so; do
-        library=${staged_library##*/}
-        if ! unzip -p "$apk" "lib/$abi/$library" | cmp - "$libdir/$library"; then
-            echo "Gradle packaged a stale $abi/$library" >&2
-            exit 1
-        fi
-    done
-done
-packaged_abis=$(zipinfo -1 "$apk" | sed -n 's#^lib/\([^/]*\)/.*#\1#p' | sort -u)
-expected_abis=$(printf '%s\n' $abis | sort -u)
-if [ "$packaged_abis" != "$expected_abis" ]; then
-    echo "Gradle produced unexpected APK ABIs: $packaged_abis" >&2
-    exit 1
-fi
-if zipinfo -1 "$apk" | grep -q '^assets/gamedata/gamedata/'; then
-    echo "Gradle packaged a duplicate nested gamedata tree" >&2
-    exit 1
-fi
-duplicate_entries=$(zipinfo -1 "$apk" | sort | uniq -d)
-if [ -n "$duplicate_entries" ]; then
-    echo "Gradle produced duplicate APK entries:" >&2
-    echo "$duplicate_entries" >&2
-    exit 1
-fi
+python3 - "$apk" "$asset_root" "$project_dir/app/src/main/jniLibs" $abis <<'PY'
+from collections import Counter
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+apk, assets, native_libs = map(Path, sys.argv[1:4])
+expected_abis = set(sys.argv[4:])
+with ZipFile(apk) as archive:
+    entries = archive.namelist()
+    duplicates = sorted(name for name, count in Counter(entries).items() if count > 1)
+    if duplicates:
+        sys.exit("Gradle produced duplicate APK entries:\n" + "\n".join(duplicates))
+    if any(name.startswith("assets/gamedata/gamedata/") for name in entries):
+        sys.exit("Gradle packaged a duplicate nested gamedata tree")
+    packaged_abis = {name.split("/")[1] for name in entries if name.startswith("lib/") and name.count("/") >= 2}
+    if packaged_abis != expected_abis:
+        sys.exit("Gradle produced unexpected APK ABIs: " + ", ".join(sorted(packaged_abis)))
+
+    fingerprint = "gamedata/openxray-bundle.sha256"
+    if "assets/" + fingerprint not in entries or archive.read("assets/" + fingerprint) != (assets / fingerprint).read_bytes():
+        sys.exit("Gradle packaged stale engine gamedata fingerprint")
+    for abi in sorted(expected_abis):
+        for staged in sorted((native_libs / abi).glob("*.so")):
+            name = f"lib/{abi}/{staged.name}"
+            if name not in entries:
+                sys.exit(f"Gradle omitted {abi}/{staged.name}")
+            with archive.open(name) as packed, staged.open("rb") as source:
+                for block in iter(lambda: packed.read(1024 * 1024), b""):
+                    if block != source.read(len(block)):
+                        sys.exit(f"Gradle packaged a stale {abi}/{staged.name}")
+                if source.read(1):
+                    sys.exit(f"Gradle packaged a truncated {abi}/{staged.name}")
+PY
 
 if [ -n "${ANDROID_DEBUG_KEYSTORE:-}" ]; then
     debug_keystore=$ANDROID_DEBUG_KEYSTORE

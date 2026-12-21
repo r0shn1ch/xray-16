@@ -8,6 +8,7 @@ import java.util.Locale;
 enum VulkanQualityOption {
     POINT_SHADOWS("point-shadows", "r_vk_point_shadows", R.string.point_shadows, R.string.point_shadows_help, Impact.HIGH, range(0, 2, 1)),
     SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.HIGH, range(0, 4, 1)),
+    VIEW_DISTANCE("view-distance", "rs_vis_distance", R.string.view_distance, R.string.view_distance_help, Impact.VARIABLE, range(40, 150, 10)),
     GRASS("grass", "r__detail_radius", R.string.grass, R.string.grass_help, Impact.MEDIUM, range(0, 80, 10)),
     OCCLUSION("occlusion", "r_vk_ao_strength", R.string.occlusion, R.string.occlusion_help, Impact.HIGH, range(0, 200, 10)),
     AO_QUALITY("ao-quality", "r_vk_ao_quality", R.string.ao_quality, R.string.ao_quality_help, Impact.HIGH, range(0, 4, 1)),
@@ -110,9 +111,10 @@ enum VulkanQualityOption {
             case SPOT_SHADOWS:
             case ANISOTROPY:
             case OCCLUSION:
+            case VIEW_DISTANCE:
                 try {
                     float numeric = Float.parseFloat(saved);
-                    if (this == OCCLUSION)
+                    if (this == OCCLUSION || this == VIEW_DISTANCE)
                         numeric *= 100;
                     int rounded = Math.round(numeric);
                     return Float.isFinite(numeric) && rounded >= this.values[0]
@@ -140,6 +142,8 @@ enum VulkanQualityOption {
                 return value == 0 ? context.getString(R.string.option_off) : context.getString(R.string.metres, value);
             case OCCLUSION:
                 return value == 0 ? context.getString(R.string.option_off) : context.getString(R.string.percent, value);
+            case VIEW_DISTANCE:
+                return context.getString(R.string.percent, value);
             case POINT_SHADOWS:
             case SPOT_SHADOWS:
                 return value == 0 ? context.getString(R.string.option_off) : Integer.toString(value);
@@ -156,7 +160,8 @@ enum VulkanQualityOption {
 
     String consoleValue(int value) {
         switch (this) {
-            case OCCLUSION: return Float.toString(value / 100f);
+            case OCCLUSION:
+            case VIEW_DISTANCE: return Float.toString(value / 100f);
             case AO_QUALITY: return AO_LEVELS[value];
             case ANTIALIASING: return value == 0 ? "off" : value == 1 ? "FXAA" : "TAA";
             case GRASS:
@@ -168,7 +173,12 @@ enum VulkanQualityOption {
         }
     }
 
-    boolean changedByPreset() {
-        return this == GRASS || this == ANISOTROPY || this == POINT_SHADOWS || this == SPOT_SHADOWS;
+    boolean canRestoreAfterPreset(String saved) {
+        if (saved == null)
+            return false;
+        if (this == VIEW_DISTANCE)
+            return saved.matches("[0-9]+(?:\\.[0-9]*)?");
+        return (this == GRASS || this == ANISOTROPY || this == POINT_SHADOWS || this == SPOT_SHADOWS)
+                && saved.matches("[0-9]+");
     }
 }
