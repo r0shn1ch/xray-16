@@ -140,6 +140,7 @@ class GpuModel
             std::array<uint32_t, FrameContext::FramesInFlight> shadow_frames{UINT32_MAX, UINT32_MAX};
         };
         ModelGeometry geometry;
+        std::array<float, 4> mip_bounds{};
         BufferResource skinned_vertices;
         std::array<BufferResource, FrameContext::FramesInFlight> vertices;
         std::unordered_map<const IKinematics *, std::array<BufferResource, FrameContext::FramesInFlight>>

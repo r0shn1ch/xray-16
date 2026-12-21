@@ -412,6 +412,7 @@ bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMem
         release_gpu();
         return false;
     }
+    textures.pin_material(material_);
     material_name_ = def_->texture;
     return true;
 }

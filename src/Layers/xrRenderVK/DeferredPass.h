@@ -394,6 +394,7 @@ class DeferredPass
                         const char *fragment_name, float alpha_ref = 128.f / 255.f, const float *normal_rows = nullptr,
                         float detail_scale = 1.f, const float *environment_camera = nullptr,
                         const TextureMatrixSet *matrices = nullptr, uint64_t variant_hash = 0) const;
+    void replace_material_view(VkImageView previous, VkImageView next);
     void update_material(VkDescriptorSet set, VkImageView view, VkSampler sampler);
     void update_lightmapped_material(VkDescriptorSet set, VkImageView albedo, VkImageView lightmap, VkSampler sampler,
                                      VkSampler lightmap_sampler = VK_NULL_HANDLE);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DdsTexture.h"
+#include "TextureMip.h"
 #include "ImageStateTracker.h"
 
 #include <nvrhi/vulkan.h>
@@ -59,6 +60,8 @@ struct UploadedTexture
     nvrhi::TextureHandle nvrhi_texture;
     VkDeviceSize required_bytes = 0;
     uint64_t generation{};
+    MipChain mips{};
+    uint32_t heap{VK_MAX_MEMORY_HEAPS};
 };
 
 struct TextureStagingBuffer

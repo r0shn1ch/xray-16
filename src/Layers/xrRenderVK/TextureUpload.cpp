@@ -407,6 +407,23 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     VkMemoryRequirements requirements{};
     vk.get_image_memory_requirements(device, result.image, &requirements);
     result.required_bytes = requirements.size;
+    if (result.nvrhi_texture)
+    {
+        // NVRHI owns the allocation. Attribute it only if all compatible
+        // device-local memory types point at the same heap.
+        for (uint32_t i = 0; i < memory_types.memoryTypeCount; ++i)
+        {
+            const auto& type = memory_types.memoryTypes[i];
+            if (!(requirements.memoryTypeBits & (1u << i)) ||
+                !(type.propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) continue;
+            if (result.heap != VK_MAX_MEMORY_HEAPS && result.heap != type.heapIndex)
+            {
+                result.heap = VK_MAX_MEMORY_HEAPS;
+                break;
+            }
+            result.heap = type.heapIndex;
+        }
+    }
     VkImageSubresourceRange image_range{};
     image_range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     image_range.levelCount = source.mip_levels;
@@ -427,6 +444,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
             return fail("Vulkan texture memory type is unavailable");
         allocate.allocationSize = requirements.size;
         allocate.memoryTypeIndex = image_type;
+        result.heap = memory_types.memoryTypes[image_type].heapIndex;
         if (vk.allocate_memory(device, &allocate, nullptr, &result.memory) != VK_SUCCESS ||
             vk.bind_image_memory(device, result.image, result.memory, 0) != VK_SUCCESS)
             return fail("Vulkan texture image memory allocation failed");
@@ -496,6 +514,9 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
         return fail("Vulkan texture view creation failed");
 
     static std::atomic<uint64_t> next_generation{1};
+    result.mips = {source.source_width ? source.source_width : source.extent.width,
+        source.source_height ? source.source_height : source.extent.height,
+        {source.first_mip, source.first_mip + source.mip_levels}};
     upload.generation = result.generation = next_generation.fetch_add(1, std::memory_order_relaxed);
     upload.copy_queue = queue;
     upload.fence_after_copy = vk.fence_after_copy;

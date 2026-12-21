@@ -89,6 +89,24 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         meshes_.emplace_back();
         auto &mesh = meshes_.back();
         mesh.geometry = std::move(decoded);
+        if (!mesh.geometry.vertices.empty())
+        {
+            const auto* first = mesh.geometry.vertices.front().position;
+            float low[3]{first[0], first[1], first[2]}, high[3]{first[0], first[1], first[2]};
+            for (const auto& vertex : mesh.geometry.vertices)
+                for (unsigned axis = 0; axis < 3; ++axis)
+                {
+                    low[axis] = (std::min)(low[axis], vertex.position[axis]);
+                    high[axis] = (std::max)(high[axis], vertex.position[axis]);
+                }
+            for (unsigned axis = 0; axis < 3; ++axis)
+            {
+                mesh.mip_bounds[axis] = (low[axis] + high[axis]) * .5f;
+                const float half = (high[axis] - low[axis]) * .5f;
+                mesh.mip_bounds[3] += half * half;
+            }
+            mesh.mip_bounds[3] = std::sqrt(mesh.mip_bounds[3]);
+        }
         mesh.wallmark = mesh.geometry.shader == "effects\\wallmark";
         mesh.ray_diffuse_texture = texture;
         MaterialDefinition definition;
@@ -366,6 +384,8 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
                                       (definition.class_name == "S_SET   " || definition.class_name == "PARTICLE") &&
                                           definition.pass.clamp)))
             return false;
+        if (mesh.geometry.mode == SurfaceMode::AlphaTest || definition.role == MaterialDefinition::Role::Lod)
+            textures.pin_material(mesh.material);
         const auto material_ready = sample_time();
         const bool ray_eligible = ray_address_ && !mesh.tree_surface && !mesh.secondary_opaque &&
             mesh.geometry.mode != SurfaceMode::Transparent;
@@ -586,6 +606,13 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
         const SlideWindow window = mesh.raster_window(lod, phase != GeometryPhase::Hud);
         if (!window.index_count)
             continue;
+        if (textures_)
+        {
+            const bool fixed = skinned || phase == GeometryPhase::Hud || mesh.geometry.mode == SurfaceMode::AlphaTest;
+            textures_->visible_material(mesh.material, Device.dwFrame, fixed ? UINT32_MAX :
+                mip_screen_span(mesh.mip_bounds.data(), mesh.mip_bounds[3], mvp,
+                    frame.extent.width, frame.extent.height), fixed);
+        }
         if (window.offset >= mesh.full_index_count)
             pass.count_skinned_lod_savings((mesh.full_index_count - window.index_count) / 3);
         if (gpu_skinning)

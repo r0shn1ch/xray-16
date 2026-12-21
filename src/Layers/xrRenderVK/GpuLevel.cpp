@@ -1174,6 +1174,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     "' textures='" + material.textures + "': " + error;
             return false;
         }
+        if (mode == SurfaceMode::AlphaTest || mesh.lod_atlas || plan.atlas)
+            textures.pin_material(mesh.material);
         mesh.owns_material = true;
         for (uint8_t index = 0; index < mesh.pass_graph.count; ++index)
         {
@@ -1931,6 +1933,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             error = "level.details / " + prototype.texture + ": " + error;
             return false;
         }
+        textures.pin_material(mesh.material);
         mesh.index_count = static_cast<uint32_t>(prototype.indices.size());
         mesh.vertex_bytes = prototype.vertices.size() * sizeof(LevelVertex);
         mesh.index_bytes = prototype.indices.size() * sizeof(uint32_t);
@@ -3079,6 +3082,7 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
             if (!batch.count)
                 continue;
             const auto& mesh = detail_meshes_[i];
+            if (textures_) textures_->visible_material(mesh.material, Device.dwFrame, UINT32_MAX, true);
             const auto& node = mesh.pass_graph.passes[0];
             if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
                     mesh.material, mesh.mode, 0, node.vertex.c_str(), node.fragment.c_str(),
@@ -3141,6 +3145,7 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
         }
         if (!buffer.instance_count)
             continue;
+        if (textures_) textures_->visible_material(mesh.material, Device.dwFrame, UINT32_MAX, true);
         const auto &node = mesh.pass_graph.passes[0];
         if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp,
                                   mesh.material, mesh.mode, 0, node.vertex.c_str(), node.fragment.c_str(),
@@ -3337,6 +3342,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
             (transparent && (mesh.secondary_opaque != secondary_only ||
                              (!secondary_only && priority_filter >= 0 && mesh.priority != priority_filter))))
             return true;
+        if (textures_)
+            textures_->visible_material(mesh.material, Device.dwFrame, UINT32_MAX, true);
         const char *vertex = "vk\\level_lod.vs";
         const char *fragment = "vk\\level_lod.ps";
 #if defined(XR_PLATFORM_ANDROID)
@@ -3391,6 +3398,10 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         auto* pipeline_ref = vertex == first.vertex.c_str() ? &mesh.geometry_pipeline_refs[0] : nullptr;
         const bool visibility_owns_geometry = visibility_rasterized && phase == GeometryPhase::OpaqueAndAlphaTest &&
             (window_cluster ? window_cluster->visibility_rasterizable : mesh.visibility_rasterizable);
+        if (selected && window.index_count && textures_)
+            textures_->visible_material(mesh.material, Device.dwFrame,
+                mip_screen_span(sphere.data(), radius, mvp, frame.extent.width, frame.extent.height),
+                mesh.mode == SurfaceMode::AlphaTest);
         if (selected && window.index_count && !visibility_owns_geometry)
         {
             const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 0.f};

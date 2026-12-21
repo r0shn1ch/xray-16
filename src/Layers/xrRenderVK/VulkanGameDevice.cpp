@@ -2044,6 +2044,17 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                               const DeferredEnvironment *environment)
 {
     window_.frame().set_checkpoint_frame(Device.dwFrame);
+    if (!textures_.publish_visible_mips(window_.frame(), deferred_, [this](VkImageView previous, VkImageView next) {
+            for (auto& pages : level_bindless_storage_)
+                for (auto& page : pages)
+                    if (page->textures.set() && !page->textures.replace_view(previous, next))
+                    {
+                        page->textures.destroy();
+                        page->texture_slots.clear();
+                        page->uploaded_records.clear();
+                    }
+        }, error))
+        return false;
     // A prior frame can abort before its visibility output is consumed.
     visibility_recorded_ = {};
     float render_mvp[16];
@@ -2734,7 +2745,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     const auto submitted = window_.frame().submission_serial();
     const bool publish_frame = status == FrameStatus::Presented && submitted != before_submission;
     if (publish_frame && render_world)
+    {
         hiz_.commit_history(hiz_dynamic_mask_recorded_);
+        textures_.prefetch_visible_mips(Device.dwFrame, window_.physical());
+    }
     else
     {
         level.discard_detail_interaction();
@@ -2753,6 +2767,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     }
     if (sample_cpu)
     {
+        if (render_world) textures_.report_mip_demand(Device.dwFrame);
         const auto &timing = window_.frame().cpu_timing();
         const auto scene = window_.frame().extent();
         const auto& eye = Device.vCameraPosition;

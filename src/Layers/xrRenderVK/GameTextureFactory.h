@@ -13,12 +13,19 @@
 namespace xray::render::vulkan
 {
 class ScenePass;
+struct PhysicalDevice;
 
 // The same engine VFS DDS becomes a sampled material or UI descriptor. The
 // caller waits for all in-flight frames before destroying the factory/passes.
 class GameTextureFactory
 {
   public:
+    void prefetch_visible_mips(uint32_t frame, const PhysicalDevice& physical);
+    bool publish_visible_mips(FrameContext& frames, DeferredPass& pass,
+        const std::function<void(VkImageView, VkImageView)>& update_tables, std::string& error);
+    void report_mip_demand(uint32_t frame) const;
+    void pin_material(VkDescriptorSet set);
+    void visible_material(VkDescriptorSet set, uint32_t frame, uint32_t pixels, bool fixed = false);
     struct DetailMetadata
     {
         std::string texture;
@@ -184,6 +191,8 @@ class GameTextureFactory
     struct Asset
     {
         UploadedTexture texture;
+        MipDemand demand;
+        uint32_t failed_mip{UINT32_MAX};
         std::string cache_key;
         std::string source_path;
         std::string quality_name;
@@ -210,6 +219,23 @@ class GameTextureFactory
         DeferredPass *material_pass{};
         ScenePass *ui_pass{};
     };
+    // A single outstanding read and copy bounds staging pressure. Never
+    // retain pointers to assets across background work or cache eviction.
+    struct MipTransfer
+    {
+        std::string key;
+        uint64_t generation{};
+        uint32_t first{};
+        UploadedTexture candidate;
+        VkExtent2D extent{};
+        bool ready{};
+    };
+    MipTransfer mip_transfer_;
+    std::unique_ptr<DdsDecodeWorker> mip_decoder_;
+    Asset* mip_wanted_{};
+    uint32_t mip_frame_{};
+    Asset* trim_candidate(uint32_t frame, const PhysicalDevice& physical);
+    void discard_mip_transfer();
     struct LightmappedMaterial
     {
         VkDescriptorSet set{};
@@ -263,6 +289,9 @@ class GameTextureFactory
     ImageStateTracker states_;
     std::vector<PendingTextureUpload> pending_;
     TextureStagingCache staging_cache_;
+    struct MipBinding { Asset* asset; MipRole role; };
+    std::unordered_map<VkDescriptorSet, std::vector<MipBinding>> mip_bindings_;
+    void track_material(const TerrainMaterial& material);
     std::unordered_map<std::string, Asset> assets_;
     std::unordered_map<VkDescriptorSet, Asset *> ui_assets_;
     std::unordered_map<VkDescriptorSet, Asset *> dynamic_ui_assets_;

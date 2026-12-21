@@ -198,7 +198,7 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
     BindlessTextureTable table;
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory allocation = VK_NULL_HANDLE;
-    VkImageView view = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE, next_view = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     VkSampler clamp = VK_NULL_HANDLE;
     std::string error;
@@ -234,6 +234,7 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
         view_info.format = image_info.format;
         view_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         if (vkCreateImageView(device, &view_info, nullptr, &view) != VK_SUCCESS) break;
+        if (vkCreateImageView(device, &view_info, nullptr, &next_view) != VK_SUCCESS) break;
         VkSamplerCreateInfo sampler_info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         sampler_info.magFilter = sampler_info.minFilter = VK_FILTER_NEAREST;
         sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -255,10 +256,17 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
             ok = table.intern(general, error) == 0 && !table.intern(clamp_general, error, &full) && full &&
                  table.intern(read_only, error) == 1 &&
                  table.intern(general, error) == 0 && table.intern(read_only, error) == 1 &&
+                 table.replace_view(view, next_view) &&
+                 table.intern({sampler, next_view, VK_IMAGE_LAYOUT_GENERAL}, error) == 0 &&
+                 table.intern({sampler, next_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, error) == 1 &&
+                 !table.intern(general, error, &full) && full && table.interned_images() == 2 &&
                  !table.intern({sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL}, error, &full) && !full &&
                  table.initialize_separate(device, vkGetDeviceProcAddr, 1, 2, error) &&
                  table.intern(general, error) == 0 && !table.intern(read_only, error, &full) && full &&
-                 table.intern(clamp_general, error) == (1u << 16) && table.intern(general, error) == 0;
+                 table.intern(clamp_general, error) == (1u << 16) && table.intern(general, error) == 0 &&
+                 table.replace_view(view, next_view) &&
+                 table.intern({clamp, next_view, VK_IMAGE_LAYOUT_GENERAL}, error) == (1u << 16) &&
+                 table.intern({sampler, next_view, VK_IMAGE_LAYOUT_GENERAL}, error) == 0;
         }
     } while (false);
     if (!ok) std::cerr << "bindless table: " << error << '\n';
@@ -266,6 +274,7 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
     table.destroy();
     if (clamp) vkDestroySampler(device, clamp, nullptr);
     if (sampler) vkDestroySampler(device, sampler, nullptr);
+    if (next_view) vkDestroyImageView(device, next_view, nullptr);
     if (view) vkDestroyImageView(device, view, nullptr);
     if (image) vkDestroyImage(device, image, nullptr);
     if (allocation) vkFreeMemory(device, allocation, nullptr);
