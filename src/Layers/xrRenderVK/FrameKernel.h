@@ -16,15 +16,25 @@ public:
     FrameKernel() = default;
     FrameKernel(const FrameKernel&) = delete;
     FrameKernel& operator=(const FrameKernel&) = delete;
-    ~FrameKernel() { destroy(); }
-    explicit operator bool() const { return pipeline_ != VK_NULL_HANDLE; }
 
-    bool supportsIndirect() const { return dispatchIndirect_ != nullptr; }
+    ~FrameKernel()
+    {
+        destroy();
+    }
 
-    bool initialize(nvrhi::IDevice* rhi, VkDevice device, PFN_vkGetDeviceProcAddr get,
-        VkPipelineCache cache, const FrameBindings& sets, uint32_t bytes,
-        const uint32_t* code, size_t size, std::string& error, VkDescriptorSetLayout prefix = {},
-        VkDescriptorSetLayout materials = {}, VkDescriptorSetLayout projection = {})
+    explicit operator bool() const
+    {
+        return pipeline_ != VK_NULL_HANDLE;
+    }
+
+    bool supportsIndirect() const
+    {
+        return dispatchIndirect_ != nullptr;
+    }
+
+    bool initialize(nvrhi::IDevice* rhi, VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache, const FrameBindings& sets, uint32_t bytes,
+        const uint32_t* code, size_t size, std::string& error, VkDescriptorSetLayout prefix = {}, VkDescriptorSetLayout materials = {},
+        VkDescriptorSetLayout projection = {})
     {
         destroy();
         device_ = device;
@@ -49,7 +59,8 @@ public:
                 const auto layout = owned_->getNativeObject(nvrhi::ObjectTypes::VK_PipelineLayout);
                 std::memcpy(&pipeline_, &pso.integer, sizeof(pipeline_));
                 std::memcpy(&layout_, &layout.integer, sizeof(layout_));
-                if (pipeline_ && layout_) return true;
+                if (pipeline_ && layout_)
+                    return true;
             }
             error = "NVRHI frame compute pipeline creation failed";
             destroy();
@@ -60,45 +71,45 @@ public:
         const auto create = reinterpret_cast<PFN_vkCreateComputePipelines>(get(device, "vkCreateComputePipelines"));
         destroyLayout_ = reinterpret_cast<PFN_vkDestroyPipelineLayout>(get(device, "vkDestroyPipelineLayout"));
         destroyPipeline_ = reinterpret_cast<PFN_vkDestroyPipeline>(get(device, "vkDestroyPipeline"));
-        const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, bytes};
+        const VkPushConstantRange range{ VK_SHADER_STAGE_COMPUTE_BIT, 0, bytes };
         VkPipelineLayoutCreateInfo info{};
         info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        const VkDescriptorSetLayout layouts[]{prefix, sets.nativeLayout(), materials, projection};
+        const VkDescriptorSetLayout layouts[]{ prefix, sets.nativeLayout(), materials, projection };
         info.setLayoutCount = firstSet_ + (projection ? 3u : materials ? 2u : 1u);
         info.pSetLayouts = prefix ? layouts : layouts + 1;
         info.pushConstantRangeCount = bytes ? 1u : 0u;
         info.pPushConstantRanges = &range;
-        if (!createLayout || !destroyLayout_ || !create || !destroyPipeline_ ||
-            createLayout(device, &info, nullptr, &layout_) != VK_SUCCESS)
+        if (!createLayout || !destroyLayout_ || !create || !destroyPipeline_ || createLayout(device, &info, nullptr, &layout_) != VK_SUCCESS)
         {
             error = "frame compute pipeline layout creation failed";
             return false;
         }
         ShaderModule shader;
-        const ShaderModuleDispatch modules{
-            reinterpret_cast<PFN_vkCreateShaderModule>(get(device, "vkCreateShaderModule")),
-            reinterpret_cast<PFN_vkDestroyShaderModule>(get(device, "vkDestroyShaderModule"))};
+        const ShaderModuleDispatch modules{ reinterpret_cast<PFN_vkCreateShaderModule>(get(device, "vkCreateShaderModule")),
+            reinterpret_cast<PFN_vkDestroyShaderModule>(get(device, "vkDestroyShaderModule")) };
         return shader.initialize(device, modules, code, size, error) &&
-            create_compute_pipeline(device, cache, layout_, shader.handle(), "main", create,
-                destroyPipeline_, pipeline_, error);
+            create_compute_pipeline(device, cache, layout_, shader.handle(), "main", create, destroyPipeline_, pipeline_, error);
     }
 
-    void record(VkCommandBuffer cmd, FrameBinding slot, const void* constants, uint32_t x, uint32_t y,
-        bool bind = true, TableBinding materials = {}, TableBinding projection = {},
-        VkBuffer indirect = {}, VkDeviceSize offset = 0) const
+    void record(VkCommandBuffer cmd, FrameBinding slot, const void* constants, uint32_t x, uint32_t y, bool bind = true, TableBinding materials = {},
+        TableBinding projection = {}, VkBuffer indirect = {}, VkDeviceSize offset = 0) const
     {
         // Contiguous chunks of one dispatch share a pipeline and set.
-        if (owned_ && rhi_commands::runKernel(cmd, owned_, slot.owner, constants, bytes_, x, y, bind, firstSet_,
-                materials, projection, indirect, offset)) return;
+        if (owned_ && rhi_commands::runKernel(cmd, owned_, slot.owner, constants, bytes_, x, y, bind, firstSet_, materials, projection, indirect, offset))
+            return;
         if (bind)
         {
             rhi_commands::pipeline(bind_, cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
-            const VkDescriptorSet tables[]{slot.set, materials.set, projection.set};
-            nvrhi::IBindingSet* owners[]{slot.owner, materials.owner, projection.owner};
+            const VkDescriptorSet tables[]{ slot.set, materials.set, projection.set };
+            nvrhi::IBindingSet* owners[]{ slot.owner, materials.owner, projection.owner };
             rhi_commands::sets(sets_, cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, firstSet_,
-                projection ? 3u : materials ? 2u : 1u, tables, 0, nullptr, owners);
+                projection    ? 3u :
+                    materials ? 2u :
+                                1u,
+                tables, 0, nullptr, owners);
         }
-        if (constants) push_(cmd, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, bytes_, constants);
+        if (constants)
+            push_(cmd, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, bytes_, constants);
         if (indirect)
             rhi_commands::dispatchIndirect(dispatchIndirect_, cmd, indirect, offset);
         else
@@ -109,8 +120,10 @@ public:
     {
         if (!owned_)
         {
-            if (pipeline_) destroyPipeline_(device_, pipeline_, nullptr);
-            if (layout_) destroyLayout_(device_, layout_, nullptr);
+            if (pipeline_)
+                destroyPipeline_(device_, pipeline_, nullptr);
+            if (layout_)
+                destroyLayout_(device_, layout_, nullptr);
         }
         owned_ = nullptr;
         pipeline_ = VK_NULL_HANDLE;
@@ -131,4 +144,4 @@ private:
     PFN_vkDestroyPipeline destroyPipeline_{};
     PFN_vkDestroyPipelineLayout destroyLayout_{};
 };
-}
+} // namespace xray::render::vulkan

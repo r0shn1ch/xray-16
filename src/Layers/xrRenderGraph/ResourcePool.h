@@ -37,7 +37,7 @@ public:
         auto resource = create();
         if (!resource)
             return nullptr;
-        entries_.push_back({descriptor, std::move(resource), frame_, true});
+        entries_.push_back({ descriptor, std::move(resource), frame_, true });
         return entries_.back().resource.get();
     }
 
@@ -59,23 +59,31 @@ public:
     void tick()
     {
         ++frame_;
-        entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [this](const Entry& entry) {
-            return !entry.in_use && frame_ - entry.last_used >= EvictAfterFrames;
-        }), entries_.end());
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+                           [this](const Entry& entry)
+                           {
+                               return !entry.in_use && frame_ - entry.last_used >= EvictAfterFrames;
+                           }),
+            entries_.end());
     }
 
-    template<class Visitor>
+    template <class Visitor>
     void visit_idle(Visitor visit) const
     {
         for (const auto& entry : entries_)
-            if (!entry.in_use) visit(*entry.resource);
+            if (!entry.in_use)
+                visit(*entry.resource);
     }
 
     bool evict_idle()
     {
         const auto before = entries_.size();
         entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
-            [](const Entry& entry) { return !entry.in_use; }), entries_.end());
+                           [](const Entry& entry)
+                           {
+                               return !entry.in_use;
+                           }),
+            entries_.end());
         return entries_.size() != before;
     }
 
@@ -93,8 +101,9 @@ private:
         uint64_t last_used;
         bool in_use;
     };
+
     static constexpr uint64_t EvictAfterFrames = 4;
     xr_vector<Entry> entries_;
     uint64_t frame_{};
 };
-}
+} // namespace xray::render::framegraph

@@ -16,8 +16,10 @@ struct DetailShadowCell
     static DetailShadowCell bounds(int x, int z, float ground, float height, float reach)
     {
         const float half = (height + .1f) * .5f;
-        return {{2.f * x + 1.f, ground + half, 2.f * z + 1.f},
-            {1.f + reach, half + reach, 1.f + reach}};
+        return {
+            { 2.f * x + 1.f, ground + half, 2.f * z + 1.f },
+            {   1.f + reach,  half + reach,   1.f + reach }
+        };
     }
 
     bool overlaps(const std::array<float, 4>& sphere) const
@@ -31,7 +33,7 @@ struct DetailShadowCell
         return distance_squared <= sphere[3] * sphere[3];
     }
 
-    template<class Frustum>
+    template <class Frustum>
     bool casts_into_face(const std::array<float, 4>& light, const Frustum& face) const
     {
         return overlaps(light) && face.visible_box(center.data(), extent.data());
@@ -42,4 +44,4 @@ struct DetailShadowCell
         return overlaps(range) && (!receivers || receivers->visible_box(center, extent));
     }
 };
-}
+} // namespace xray::render::vulkan

@@ -13,6 +13,7 @@ struct RayQueryInput
     float origin_min[4]{};
     float direction_max[4]{};
 };
+
 static_assert(sizeof(RayQueryInput) == 32);
 
 struct RayQueryHit
@@ -25,6 +26,7 @@ struct RayQueryHit
     uint32_t material_id{};
     float barycentric[2]{};
 };
+
 static_assert(sizeof(RayQueryHit) == 32);
 
 // Query result indices address LevelRayScene's batch and geometry tables.
@@ -33,19 +35,26 @@ class RayQueryBatch
 {
 public:
     static constexpr uint32_t MaxGroupsX = 4096;
-    ~RayQueryBatch() { destroy(); }
+
+    ~RayQueryBatch()
+    {
+        destroy();
+    }
+
     RayQueryBatch() = default;
     RayQueryBatch(const RayQueryBatch&) = delete;
     RayQueryBatch& operator=(const RayQueryBatch&) = delete;
 
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
-        uint32_t frame_slots, VkPipelineCache cache,
-        const BindlessTextureTable& textures, std::string& error, nvrhi::IDevice* rhi = nullptr);
-    bool record(VkCommandBuffer command, uint32_t frame_slot,
-        const LevelRayScene& scene, const BufferResource& rays,
-        const BufferResource& hits, uint32_t ray_count, std::string& error) const;
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkPipelineCache cache, const BindlessTextureTable& textures,
+        std::string& error, nvrhi::IDevice* rhi = nullptr);
+    bool record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& rays, const BufferResource& hits,
+        uint32_t ray_count, std::string& error) const;
     void destroy();
-    bool ready() const { return bool(kernel_); }
+
+    bool ready() const
+    {
+        return bool(kernel_);
+    }
 
 private:
     VkDevice device_ = VK_NULL_HANDLE;
@@ -56,4 +65,4 @@ private:
     PFN_vkUpdateDescriptorSets update_sets_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };
-}
+} // namespace xray::render::vulkan

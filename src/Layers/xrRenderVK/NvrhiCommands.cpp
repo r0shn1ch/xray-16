@@ -77,8 +77,7 @@ struct List
     uint32_t boundDynamic{};
     uint32_t boundOffsets[nvrhi::c_MaxBindingLayouts]{};
 
-    bool reuseSets(VkPipelineLayout layout, uint32_t first, uint32_t count,
-        const VkDescriptorSet* sets, const uint32_t* offset)
+    bool reuseSets(VkPipelineLayout layout, uint32_t first, uint32_t count, const VkDescriptorSet* sets, const uint32_t* offset)
     {
         if (boundLayout != layout)
         {
@@ -115,6 +114,7 @@ public:
     std::shared_ptr<Imports> imports;
     xr_unordered_map<VkPipeline, nvrhi::GraphicsPipelineHandle> graphics;
     xr_unordered_map<VkPipeline, nvrhi::ComputePipelineHandle> compute;
+
     // Thousands of vertex/index buffers may be visited in a frame. Keep
     // imports adjacent and grow with the working set, avoiding a node lookup
     // after each collision. Entries are never individually removed.
@@ -126,6 +126,7 @@ public:
             Key key{};
             Handle value;
         };
+
         xr_vector<Entry> entries;
         unsigned bits{};
         size_t used{};
@@ -145,14 +146,19 @@ public:
         void grow()
         {
             bits = bits ? bits + 1 : 8;
-            xr_vector<Entry> old(size_t{1} << bits);
+            xr_vector<Entry> old(size_t{ 1 } << bits);
             entries.swap(old);
             for (auto& entry : old)
-                if (entry.key) find(entry.key) = std::move(entry);
+                if (entry.key)
+                    find(entry.key) = std::move(entry);
         }
 
     public:
-        size_t size() const { return used; }
+        size_t size() const
+        {
+            return used;
+        }
+
         void clear()
         {
             entries.clear();
@@ -162,7 +168,8 @@ public:
 
         Handle& operator[](Key key)
         {
-            if (used * 2 >= entries.size()) grow();
+            if (used * 2 >= entries.size())
+                grow();
             auto& entry = find(key);
             if (!entry.key)
             {
@@ -177,6 +184,7 @@ public:
     {
         ImportTable<VkBuffer, nvrhi::BufferHandle> handles;
     };
+
     using BufferTableHandle = nvrhi::RefCountPtr<BufferTable>;
     BufferTableHandle buffers = BufferTableHandle::Create(new BufferTable);
     ImportTable<VkDescriptorSet, nvrhi::BindingSetHandle> descriptorSets;
@@ -186,15 +194,21 @@ public:
     nvrhi::ITexture* transfer(VkImage image, VkFormat format, VkExtent2D extent, uint32_t mips, uint32_t samples = 1, uint32_t volumeDepth = 0)
     {
         const auto dimension = volumeDepth ? nvrhi::TextureDimension::Texture3D :
-            samples > 1 ? nvrhi::TextureDimension::Texture2DMS : nvrhi::TextureDimension::Texture2D;
+            samples > 1                    ? nvrhi::TextureDimension::Texture2DMS :
+                                             nvrhi::TextureDimension::Texture2D;
         const uint32_t depth = volumeDepth ? volumeDepth : 1;
         auto& handle = transfers[image];
         if (handle)
         {
             const auto& desc = handle->getDesc();
-            if (desc.width == extent.width && desc.height == extent.height && desc.depth == depth &&
-                desc.dimension == dimension && desc.mipLevels == mips && desc.sampleCount == samples &&
-                nv::convertFormat(desc.format) == format) return handle.Get();
+            if (desc.width == extent.width &&
+                desc.height == extent.height &&
+                desc.depth == depth &&
+                desc.dimension == dimension &&
+                desc.mipLevels == mips &&
+                desc.sampleCount == samples &&
+                nv::convertFormat(desc.format) == format)
+                return handle.Get();
         }
         nvrhi::TextureDesc desc;
         desc.width = extent.width;
@@ -204,10 +218,10 @@ public:
         desc.dimension = dimension;
         desc.depth = depth;
         desc.format = attachmentFormat(format);
-        if (desc.format == nvrhi::Format::UNKNOWN) return nullptr;
+        if (desc.format == nvrhi::Format::UNKNOWN)
+            return nullptr;
         // Transfer-only import. The frame graph owns the allocation and barriers.
-        handle = device->createHandleForNativeTexture(nvrhi::ObjectTypes::VK_Image,
-            nvrhi::Object(uint64_t(image)), desc);
+        handle = device->createHandleForNativeTexture(nvrhi::ObjectTypes::VK_Image, nvrhi::Object(uint64_t(image)), desc);
         return handle.Get();
     }
 
@@ -230,7 +244,8 @@ public:
         // in place, even if a new level has replaced all native handles.
         if (buffers->handles.size() > 16384)
             buffers = BufferTableHandle::Create(new BufferTable);
-        if (transferBuffers.size() > 512) transferBuffers.clear();
+        if (transferBuffers.size() > 512)
+            transferBuffers.clear();
         if (graphics.size() > 4096)
             graphics.clear();
         if (compute.size() > 512)
@@ -255,7 +270,8 @@ public:
 
     nvrhi::IBindingSet* binding(VkDescriptorSet handle)
     {
-        if (!handle) return nullptr;
+        if (!handle)
+            return nullptr;
         auto& set = descriptorSets[handle];
         if (!set)
             set = nvrhi::BindingSetHandle::Create(new Set(imports, handle));
@@ -277,8 +293,7 @@ public:
         auto& state = list.draw;
         // A direct draw ignores indirect arguments. Retain the last buffer
         // until another state change or a draw from a different buffer.
-        if (!list.graphicsDirty && (!indirect ||
-            (state.indirectParams == buffer(indirect) && state.indirectCountBuffer == buffer(count))))
+        if (!list.graphicsDirty && (!indirect || (state.indirectParams == buffer(indirect) && state.indirectCountBuffer == buffer(count))))
             return;
         if (list.graphics != list.appliedGraphics || (list.graphicsLayout && list.graphicsLayout != list.appliedLayout))
         {
@@ -288,14 +303,13 @@ public:
             if (list.graphicsOwner)
             {
                 const auto& retained = list.bindings.entry(list.graphics);
-                state.pipeline = retained.key == list.graphics ? retained.pipeline :
-                    findDeferred(*list.graphicsOwner, list.graphics);
+                state.pipeline = retained.key == list.graphics ? retained.pipeline : findDeferred(*list.graphicsOwner, list.graphics);
             }
             if (!state.pipeline)
             {
                 auto& pipeline = graphics[list.graphics];
-                if (!pipeline || (list.graphicsLayout &&
-                    static_cast<nv::GraphicsPipeline*>(pipeline.Get())->pipelineLayout != vk::PipelineLayout(list.graphicsLayout)))
+                if (!pipeline ||
+                    (list.graphicsLayout && static_cast<nv::GraphicsPipeline*>(pipeline.Get())->pipelineLayout != vk::PipelineLayout(list.graphicsLayout)))
                     pipeline = nvrhi::GraphicsPipelineHandle::Create(new Pipeline<nv::GraphicsPipeline>(imports, list.graphics, list.graphicsLayout));
                 state.pipeline = pipeline;
             }
@@ -386,9 +400,11 @@ nvrhi::IDevice* Frame::recordingDevice(VkCommandBuffer primary)
 
 bool Frame::attachSecondary(VkCommandBuffer cmd, nvrhi::CommandListHandle& list)
 {
-    if (!cache_ || !cmd || list) return false;
+    if (!cache_ || !cmd || list)
+        return false;
     list = cache_->device->createCommandList();
-    if (!list) return false;
+    if (!list)
+        return false;
     nv::openSecondary(*list, cmd);
     attach(cmd, list.Get());
     return true;
@@ -425,13 +441,21 @@ Stats Frame::stats() const
     return {};
 }
 
-nvrhi::IDevice* Frame::recordingDevice(VkCommandBuffer) { return nullptr; }
-bool Frame::attachSecondary(VkCommandBuffer, nvrhi::CommandListHandle&) { return false; }
+nvrhi::IDevice* Frame::recordingDevice(VkCommandBuffer)
+{
+    return nullptr;
+}
+
+bool Frame::attachSecondary(VkCommandBuffer, nvrhi::CommandListHandle&)
+{
+    return false;
+}
+
 void invalidate(VkCommandBuffer) {}
 #endif
 
-void beginPass(PFN_vkCmdBeginRenderPass fallback, VkCommandBuffer cmd, const VkRenderPassBeginInfo* info,
-    VkSubpassContents contents, uint32_t subpasses, const Targets* owners)
+void beginPass(PFN_vkCmdBeginRenderPass fallback, VkCommandBuffer cmd, const VkRenderPassBeginInfo* info, VkSubpassContents contents, uint32_t subpasses,
+    const Targets* owners)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
@@ -439,7 +463,8 @@ void beginPass(PFN_vkCmdBeginRenderPass fallback, VkCommandBuffer cmd, const VkR
         auto* target = owners ? owners->framebuffer(info->framebuffer) : nullptr;
         auto* pass = owners ? owners->pass(info->renderPass) : nullptr;
         nv::beginSubpasses(*list->commands, *info, contents, subpasses, target, pass);
-        if (target && pass) ++active->counters.ownedTargets;
+        if (target && pass)
+            ++active->counters.ownedTargets;
         ++active->counters.passes;
         return;
     }
@@ -459,8 +484,7 @@ void nextSubpass(PFN_vkCmdNextSubpass fallback, VkCommandBuffer cmd, VkSubpassCo
     fallback(cmd, contents);
 }
 
-void executeSecondary(PFN_vkCmdExecuteCommands fallback, VkCommandBuffer cmd, uint32_t count,
-    const VkCommandBuffer* commands)
+void executeSecondary(PFN_vkCmdExecuteCommands fallback, VkCommandBuffer cmd, uint32_t count, const VkCommandBuffer* commands)
 {
     // Executing secondaries invalidates graphics state on the primary.
     invalidate(cmd);
@@ -487,10 +511,10 @@ void endPass(PFN_vkCmdEndRenderPass fallback, VkCommandBuffer cmd)
 }
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-struct TextureTable final : Lifetime, nv::DescriptorTable
+struct TextureTable final : Lifetime,
+                            nv::DescriptorTable
 {
-    explicit TextureTable(const std::shared_ptr<Imports>& owner)
-        : Lifetime{owner}, nv::DescriptorTable(owner->context) {}
+    explicit TextureTable(const std::shared_ptr<Imports>& owner) : Lifetime{ owner }, nv::DescriptorTable(owner->context) {}
 };
 #endif
 
@@ -506,8 +530,8 @@ bool submitBarriers(VkCommandBuffer command, const nvrhi::vulkan::GraphBarriers&
     return false;
 }
 
-void buildAcceleration(PFN_vkCmdBuildAccelerationStructuresKHR fallback, VkCommandBuffer cmd,
-    const VkAccelerationStructureBuildGeometryInfoKHR& build, const VkAccelerationStructureBuildRangeInfoKHR* ranges)
+void buildAcceleration(PFN_vkCmdBuildAccelerationStructuresKHR fallback, VkCommandBuffer cmd, const VkAccelerationStructureBuildGeometryInfoKHR& build,
+    const VkAccelerationStructureBuildRangeInfoKHR* ranges)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
@@ -519,13 +543,13 @@ void buildAcceleration(PFN_vkCmdBuildAccelerationStructuresKHR fallback, VkComma
     fallback(cmd, 1, &build, &ranges);
 }
 
-void readback(PFN_vkCmdCopyImageToBuffer fallback, VkCommandBuffer cmd, VkImage src, VkFormat format,
-    VkBuffer dst, VkDeviceSize bytes, const VkBufferImageCopy& region)
+void readback(PFN_vkCmdCopyImageToBuffer fallback, VkCommandBuffer cmd, VkImage src, VkFormat format, VkBuffer dst, VkDeviceSize bytes,
+    const VkBufferImageCopy& region)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
     {
-        const VkExtent2D extent{region.imageExtent.width, region.imageExtent.height};
+        const VkExtent2D extent{ region.imageExtent.width, region.imageExtent.height };
         if (auto* image = active->transfer(src, format, extent, 1))
             return nvrhi::vulkan::copyReadback(*list->commands, *image, *active->buffer(dst, bytes), region);
     }
@@ -533,14 +557,13 @@ void readback(PFN_vkCmdCopyImageToBuffer fallback, VkCommandBuffer cmd, VkImage 
     fallback(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &region);
 }
 
-void copyNoiseVolume(PFN_vkCmdCopyBufferToImage fallback, VkCommandBuffer cmd, VkBuffer src, VkImage dst,
-    const VkBufferImageCopy& region)
+void copyNoiseVolume(PFN_vkCmdCopyBufferToImage fallback, VkCommandBuffer cmd, VkBuffer src, VkImage dst, const VkBufferImageCopy& region)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
     {
         const auto extent = region.imageExtent;
-        auto* volume = active->transfer(dst, VK_FORMAT_R8G8B8A8_UNORM, {extent.width, extent.height}, 1, 1, extent.depth);
+        auto* volume = active->transfer(dst, VK_FORMAT_R8G8B8A8_UNORM, { extent.width, extent.height }, 1, 1, extent.depth);
         if (volume)
         {
             auto* buffer = active->buffer(src, VkDeviceSize(extent.width) * extent.height * extent.depth * 4);
@@ -565,19 +588,20 @@ void resetCounter(PFN_vkCmdFillBuffer fallback, VkCommandBuffer cmd, VkBuffer bu
     fallback(cmd, buffer, offset, sizeof(uint32_t), 0);
 }
 
-void rasterRegion(PFN_vkCmdSetViewport setViewport, PFN_vkCmdSetScissor setScissor, VkCommandBuffer cmd,
-    const VkViewport* viewport, const VkRect2D* scissor)
+void rasterRegion(PFN_vkCmdSetViewport setViewport, PFN_vkCmdSetScissor setScissor, VkCommandBuffer cmd, const VkViewport* viewport, const VkRect2D* scissor)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
         return nvrhi::vulkan::setRasterRegion(*list->commands, viewport, scissor);
 #endif
-    if (viewport) setViewport(cmd, 0, 1, viewport);
-    if (scissor) setScissor(cmd, 0, 1, scissor);
+    if (viewport)
+        setViewport(cmd, 0, 1, viewport);
+    if (scissor)
+        setScissor(cmd, 0, 1, scissor);
 }
 
-void constantRange(PFN_vkCmdPushConstants fallback, VkCommandBuffer cmd, VkPipelineLayout layout,
-    VkShaderStageFlags stages, uint32_t offset, uint32_t size, const void* values)
+void constantRange(PFN_vkCmdPushConstants fallback, VkCommandBuffer cmd, VkPipelineLayout layout, VkShaderStageFlags stages, uint32_t offset, uint32_t size,
+    const void* values)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
@@ -586,8 +610,7 @@ void constantRange(PFN_vkCmdPushConstants fallback, VkCommandBuffer cmd, VkPipel
     fallback(cmd, layout, stages, offset, size, values);
 }
 
-void clearRegion(PFN_vkCmdClearAttachments fallback, VkCommandBuffer cmd, const VkClearAttachment& attachment,
-    const VkClearRect& rect)
+void clearRegion(PFN_vkCmdClearAttachments fallback, VkCommandBuffer cmd, const VkClearAttachment& attachment, const VkClearRect& rect)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
@@ -596,8 +619,7 @@ void clearRegion(PFN_vkCmdClearAttachments fallback, VkCommandBuffer cmd, const 
     fallback(cmd, 1, &attachment, 1, &rect);
 }
 
-void blit(PFN_vkCmdBlitImage fallback, VkCommandBuffer cmd, VkImage src, VkImage dst,
-    const VkImageBlit& region, VkFilter filter)
+void blit(PFN_vkCmdBlitImage fallback, VkCommandBuffer cmd, VkImage src, VkImage dst, const VkImageBlit& region, VkFilter filter)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
@@ -618,8 +640,8 @@ void clearBuffer(PFN_vkCmdFillBuffer fallback, VkCommandBuffer cmd, VkBuffer buf
     fallback(cmd, buffer, 0, bytes, 0);
 }
 
-void copyBuffer(PFN_vkCmdCopyBuffer fallback, VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, VkDeviceSize bytes,
-    VkDeviceSize sourceOffset, VkDeviceSize destinationOffset)
+void copyBuffer(PFN_vkCmdCopyBuffer fallback, VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, VkDeviceSize bytes, VkDeviceSize sourceOffset,
+    VkDeviceSize destinationOffset)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
@@ -630,12 +652,11 @@ void copyBuffer(PFN_vkCmdCopyBuffer fallback, VkCommandBuffer cmd, VkBuffer src,
         return;
     }
 #endif
-    const VkBufferCopy copy{sourceOffset, destinationOffset, bytes};
+    const VkBufferCopy copy{ sourceOffset, destinationOffset, bytes };
     fallback(cmd, src, dst, 1, &copy);
 }
 
-void copyDepth(PFN_vkCmdCopyImage fallback, VkCommandBuffer cmd, VkImage src, VkImage dst,
-    VkFormat format, VkExtent2D extent, VkSampleCountFlagBits samples)
+void copyDepth(PFN_vkCmdCopyImage fallback, VkCommandBuffer cmd, VkImage src, VkImage dst, VkFormat format, VkExtent2D extent, VkSampleCountFlagBits samples)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     // NVRHI copies every aspect. Packed depth/stencil targets must preserve stencil.
@@ -654,8 +675,8 @@ void copyDepth(PFN_vkCmdCopyImage fallback, VkCommandBuffer cmd, VkImage src, Vk
     }
 #endif
     VkImageCopy region{};
-    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-    region.extent = {extent.width, extent.height, 1};
+    region.srcSubresource = region.dstSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
+    region.extent = { extent.width, extent.height, 1 };
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
         return nv::copyDepthAspect(*list->commands, src, dst, region);
@@ -663,8 +684,7 @@ void copyDepth(PFN_vkCmdCopyImage fallback, VkCommandBuffer cmd, VkImage src, Vk
     fallback(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 }
 
-void copyColor(PFN_vkCmdCopyImage fallback, VkCommandBuffer cmd, VkImage src, VkImage dst,
-    VkFormat format, VkExtent2D extent, uint32_t destinationMips)
+void copyColor(PFN_vkCmdCopyImage fallback, VkCommandBuffer cmd, VkImage src, VkImage dst, VkFormat format, VkExtent2D extent, uint32_t destinationMips)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* list = get(cmd))
@@ -679,13 +699,12 @@ void copyColor(PFN_vkCmdCopyImage fallback, VkCommandBuffer cmd, VkImage src, Vk
     }
 #endif
     VkImageCopy region{};
-    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.extent = {extent.width, extent.height, 1};
+    region.srcSubresource = region.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    region.extent = { extent.width, extent.height, 1 };
     fallback(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 }
 
-bool copyUploadBuffer(nvrhi::IDevice& device, nvrhi::ICommandList& list, VkBuffer source,
-    VkBuffer destination, nvrhi::IBuffer* target, VkDeviceSize bytes)
+bool copyUploadBuffer(nvrhi::IDevice& device, nvrhi::ICommandList& list, VkBuffer source, VkBuffer destination, nvrhi::IBuffer* target, VkDeviceSize bytes)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     // Upload buffers can share a memory block and lack device-address usage.
@@ -707,15 +726,16 @@ bool copyUploadBuffer(nvrhi::IDevice& device, nvrhi::ICommandList& list, VkBuffe
 #endif
 }
 
-nvrhi::DescriptorTableHandle createTextureTable(nvrhi::IDevice& device, VkDescriptorSetLayout& layout,
-    VkDescriptorSet& set, uint32_t images, uint32_t secondary, bool separate)
+nvrhi::DescriptorTableHandle createTextureTable(nvrhi::IDevice& device, VkDescriptorSetLayout& layout, VkDescriptorSet& set, uint32_t images,
+    uint32_t secondary, bool separate)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    struct Layout final : Lifetime, nv::BindingLayout
+    struct Layout final : Lifetime,
+                          nv::BindingLayout
     {
-        Layout(const std::shared_ptr<Imports>& owner, const nvrhi::BindlessLayoutDesc& desc)
-            : Lifetime{owner}, nv::BindingLayout(owner->context, desc) {}
+        Layout(const std::shared_ptr<Imports>& owner, const nvrhi::BindlessLayoutDesc& desc) : Lifetime{ owner }, nv::BindingLayout(owner->context, desc) {}
     };
+
     // Preserve independent sampler limits and the exact enabled indexing flags.
     // Baking a generic bindless layout would size both arrays like the image array.
     nvrhi::BindlessLayoutDesc desc;
@@ -723,40 +743,46 @@ nvrhi::DescriptorTableHandle createTextureTable(nvrhi::IDevice& device, VkDescri
     desc.maxCapacity = images;
     desc.registerSpaces.push_back(nvrhi::BindingLayoutItem::Texture_SRV(0));
     if (secondary)
-        desc.registerSpaces.push_back(separate ? nvrhi::BindingLayoutItem::Sampler(1) :
-            nvrhi::BindingLayoutItem::Texture_SRV(1));
+        desc.registerSpaces.push_back(separate ? nvrhi::BindingLayoutItem::Sampler(1) : nvrhi::BindingLayoutItem::Texture_SRV(1));
     auto imports = std::make_shared<Imports>(device);
     auto* native = new Layout(imports, desc);
     auto owner = nvrhi::BindingLayoutHandle::Create(native);
     auto& bindings = native->vulkanLayoutBindings;
-    if (secondary) bindings[1].descriptorCount = secondary;
+    if (secondary)
+        bindings[1].descriptorCount = secondary;
     if (separate)
-        native->descriptorPoolSizeInfo = {{vk::DescriptorType::eSampledImage, images},
-            {vk::DescriptorType::eSampler, secondary}};
+        native->descriptorPoolSizeInfo = {
+            { vk::DescriptorType::eSampledImage,    images },
+            {      vk::DescriptorType::eSampler, secondary }
+        };
     else
     {
-        for (auto& binding : bindings) binding.descriptorType = vk::DescriptorType::eCombinedImageSampler;
-        native->descriptorPoolSizeInfo = {{vk::DescriptorType::eCombinedImageSampler, images + secondary}};
+        for (auto& binding : bindings)
+            binding.descriptorType = vk::DescriptorType::eCombinedImageSampler;
+        native->descriptorPoolSizeInfo = {
+            { vk::DescriptorType::eCombinedImageSampler, images + secondary }
+        };
     }
     const auto flags = vk::DescriptorBindingFlagBits::eUpdateAfterBind | vk::DescriptorBindingFlagBits::ePartiallyBound;
-    const vk::DescriptorBindingFlags entries[]{flags, flags};
+    const vk::DescriptorBindingFlags entries[]{ flags, flags };
     vk::DescriptorSetLayoutBindingFlagsCreateInfo indexing(uint32_t(bindings.size()), entries);
     vk::DescriptorSetLayoutCreateInfo info;
     info.setBindings(bindings).setPNext(&indexing).setFlags(vk::DescriptorSetLayoutCreateFlagBits::eUpdateAfterBindPool);
     auto& context = imports->context;
-    if (context.device.createDescriptorSetLayout(&info, context.allocationCallbacks, &native->descriptorSetLayout)
-        != vk::Result::eSuccess) return {};
+    if (context.device.createDescriptorSetLayout(&info, context.allocationCallbacks, &native->descriptorSetLayout) != vk::Result::eSuccess)
+        return {};
     auto* table = new TextureTable(imports);
     table->layout = owner;
     table->capacity = images;
     auto result = nvrhi::DescriptorTableHandle::Create(table);
     vk::DescriptorPoolCreateInfo pool;
     pool.setFlags(vk::DescriptorPoolCreateFlagBits::eUpdateAfterBind).setMaxSets(1).setPoolSizes(native->descriptorPoolSizeInfo);
-    if (context.device.createDescriptorPool(&pool, context.allocationCallbacks, &table->descriptorPool)
-        != vk::Result::eSuccess) return {};
+    if (context.device.createDescriptorPool(&pool, context.allocationCallbacks, &table->descriptorPool) != vk::Result::eSuccess)
+        return {};
     vk::DescriptorSetAllocateInfo alloc;
     alloc.setDescriptorPool(table->descriptorPool).setSetLayouts(native->descriptorSetLayout);
-    if (context.device.allocateDescriptorSets(&alloc, &table->descriptorSet) != vk::Result::eSuccess) return {};
+    if (context.device.allocateDescriptorSets(&alloc, &table->descriptorSet) != vk::Result::eSuccess)
+        return {};
     layout = native->descriptorSetLayout;
     set = table->descriptorSet;
     return result;
@@ -780,36 +806,45 @@ void writeTextureTable(nvrhi::IDescriptorTable& table, const VkWriteDescriptorSe
         updates[i].dstSet = native.descriptorSet;
         updates[i].descriptorType = binding.descriptorType;
     }
-    static_cast<TextureTable&>(native).owner->context.device.updateDescriptorSets(
-        count, updates, 0, nullptr);
+    static_cast<TextureTable&>(native).owner->context.device.updateDescriptorSets(count, updates, 0, nullptr);
 #endif
 }
 
-nvrhi::BindingLayoutHandle importLayout(nvrhi::IDevice& device, VkDescriptorSetLayout layout, uint32_t pushBytes,
-    nvrhi::ShaderType visibility)
+nvrhi::BindingLayoutHandle importLayout(nvrhi::IDevice& device, VkDescriptorSetLayout layout, uint32_t pushBytes, nvrhi::ShaderType visibility)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     // Existing UI textures use combined samplers, which have no NVRHI binding type.
-    struct Layout final : Lifetime, nv::BindingLayout
+    struct Layout final : Lifetime,
+                          nv::BindingLayout
     {
         Layout(const std::shared_ptr<Imports>& owner, const nvrhi::BindingLayoutDesc& desc, VkDescriptorSetLayout handle)
-            : Lifetime{owner}, nv::BindingLayout(owner->context, desc) { descriptorSetLayout = handle; }
-        ~Layout() override { descriptorSetLayout = nullptr; }
+            : Lifetime{ owner }, nv::BindingLayout(owner->context, desc)
+        {
+            descriptorSetLayout = handle;
+        }
+
+        ~Layout() override
+        {
+            descriptorSetLayout = nullptr;
+        }
     };
+
     nvrhi::BindingLayoutDesc desc;
     desc.visibility = visibility;
-    if (pushBytes) desc.addItem(nvrhi::BindingLayoutItem::PushConstants(0, pushBytes));
+    if (pushBytes)
+        desc.addItem(nvrhi::BindingLayoutItem::PushConstants(0, pushBytes));
     return nvrhi::BindingLayoutHandle::Create(new Layout(std::make_shared<Imports>(device), desc, layout));
 #else
     return {};
 #endif
 }
 
-nvrhi::GraphicsPipelineHandle createSubpass(nvrhi::IDevice& device, VkRenderPass pass,
-    const nvrhi::GraphicsPipelineDesc& desc, VkFormat color, VkFormat depth, uint32_t samples)
+nvrhi::GraphicsPipelineHandle createSubpass(nvrhi::IDevice& device, VkRenderPass pass, const nvrhi::GraphicsPipelineDesc& desc, VkFormat color, VkFormat depth,
+    uint32_t samples)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    const auto format = [](VkFormat value) {
+    const auto format = [](VkFormat value)
+    {
         for (int i = 1; i < int(nvrhi::Format::COUNT); ++i)
             if (nv::convertFormat(nvrhi::Format(i)) == value)
                 return nvrhi::Format(i);
@@ -817,30 +852,30 @@ nvrhi::GraphicsPipelineHandle createSubpass(nvrhi::IDevice& device, VkRenderPass
     };
     nvrhi::FramebufferInfo info;
     info.colorFormats.push_back(format(color));
-    if (depth != VK_FORMAT_UNDEFINED) info.depthFormat = format(depth);
+    if (depth != VK_FORMAT_UNDEFINED)
+        info.depthFormat = format(depth);
     info.sampleCount = samples;
-    return nv::createSubpassPipeline(device, {pass}, desc, info);
+    return nv::createSubpassPipeline(device, { pass }, desc, info);
 #else
     return {};
 #endif
 }
 
-bool drawScene(VkCommandBuffer cmd, nvrhi::IGraphicsPipeline* pipeline, const VkViewport& viewport,
-    const VkRect2D& scissor, VkBuffer vertices, VkDeviceSize vertexOffset, VkBuffer indices, VkDeviceSize indexOffset,
-    VkIndexType indexType, uint32_t count, const void* constants, uint32_t bytes,
+bool drawScene(VkCommandBuffer cmd, nvrhi::IGraphicsPipeline* pipeline, const VkViewport& viewport, const VkRect2D& scissor, VkBuffer vertices,
+    VkDeviceSize vertexOffset, VkBuffer indices, VkDeviceSize indexOffset, VkIndexType indexType, uint32_t count, const void* constants, uint32_t bytes,
     VkDescriptorSet texture, VkDescriptorSet scene, const DeferredPipelines* owner)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     auto* list = get(cmd);
-    if (!list || !pipeline || indexOffset > UINT32_MAX) return false;
+    if (!list || !pipeline || indexOffset > UINT32_MAX)
+        return false;
     auto& state = list->draw;
     state.pipeline = pipeline;
     state.indirectParams = nullptr;
     state.indirectCountBuffer = nullptr;
     state.vertexBuffers.resize(1);
-    state.vertexBuffers[0] = {active->buffer(vertices), 0, vertexOffset};
-    state.indexBuffer = {active->buffer(indices), indexType == VK_INDEX_TYPE_UINT16 ?
-        nvrhi::Format::R16_UINT : nvrhi::Format::R32_UINT, uint32_t(indexOffset)};
+    state.vertexBuffers[0] = { active->buffer(vertices), 0, vertexOffset };
+    state.indexBuffer = { active->buffer(indices), indexType == VK_INDEX_TYPE_UINT16 ? nvrhi::Format::R16_UINT : nvrhi::Format::R32_UINT, uint32_t(indexOffset) };
     state.bindings.resize(0);
     if (texture)
     {
@@ -851,14 +886,14 @@ bool drawScene(VkCommandBuffer cmd, nvrhi::IGraphicsPipeline* pipeline, const Vk
     }
     // NVRHI flips Vulkan viewports for D3D coordinates. Scene shaders
     // already use Vulkan coordinates, so supply the inverse Y transform.
-    state.viewport.viewports.push_back({viewport.x, viewport.x + viewport.width,
-        viewport.y + viewport.height, viewport.y, viewport.minDepth, viewport.maxDepth});
-    state.viewport.scissorRects.push_back({scissor.offset.x, scissor.offset.x + int(scissor.extent.width),
-        scissor.offset.y, scissor.offset.y + int(scissor.extent.height)});
+    state.viewport.viewports
+        .push_back({ viewport.x, viewport.x + viewport.width, viewport.y + viewport.height, viewport.y, viewport.minDepth, viewport.maxDepth });
+    state.viewport.scissorRects
+        .push_back({ scissor.offset.x, scissor.offset.x + int(scissor.extent.width), scissor.offset.y, scissor.offset.y + int(scissor.extent.height) });
     list->boundLayout = {};
     list->commands->setGraphicsState(state);
     list->commands->setPushConstants(constants, bytes);
-    list->commands->drawIndexed({count, 1, 0, 0, 0});
+    list->commands->drawIndexed({ count, 1, 0, 0, 0 });
     ++active->counters.direct;
     ++active->counters.graphicsStates;
     state.viewport.viewports.resize(0);
@@ -873,8 +908,7 @@ bool drawScene(VkCommandBuffer cmd, nvrhi::IGraphicsPipeline* pipeline, const Vk
 #endif
 }
 
-void pipeline(PFN_vkCmdBindPipeline fallback, VkCommandBuffer cmd, VkPipelineBindPoint point, VkPipeline pipeline,
-    const DeferredPipelines* owner)
+void pipeline(PFN_vkCmdBindPipeline fallback, VkCommandBuffer cmd, VkPipelineBindPoint point, VkPipeline pipeline, const DeferredPipelines* owner)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* l = get(cmd))
@@ -960,7 +994,8 @@ void sets(PFN_vkCmdBindDescriptorSets fallback, VkCommandBuffer cmd, VkPipelineB
             return;
         }
     }
-    if (l && point == VK_PIPELINE_BIND_POINT_GRAPHICS) l->boundLayout = {};
+    if (l && point == VK_PIPELINE_BIND_POINT_GRAPHICS)
+        l->boundLayout = {};
 #endif
     fallback(cmd, point, layout, first, count, sets, dynamics, offsets);
 }
@@ -995,8 +1030,8 @@ void indices(PFN_vkCmdBindIndexBuffer fallback, VkCommandBuffer cmd, VkBuffer bu
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (auto* l = get(cmd); l && offset <= UINT32_MAX && (type == VK_INDEX_TYPE_UINT16 || type == VK_INDEX_TYPE_UINT32))
     {
-        const nvrhi::IndexBufferBinding binding{ active->buffer(buffer),
-            type == VK_INDEX_TYPE_UINT16 ? nvrhi::Format::R16_UINT : nvrhi::Format::R32_UINT, uint32_t(offset) };
+        const nvrhi::IndexBufferBinding binding{ active->buffer(buffer), type == VK_INDEX_TYPE_UINT16 ? nvrhi::Format::R16_UINT : nvrhi::Format::R32_UINT,
+            uint32_t(offset) };
         if (!l->draw.indexBuffer.buffer || l->draw.indexBuffer != binding)
         {
             l->draw.indexBuffer = binding;
@@ -1092,38 +1127,41 @@ void indexedCount(PFN_vkCmdDrawIndexedIndirectCount fallback, VkCommandBuffer cm
 }
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std::shared_ptr<Imports>& imports,
-    const VkDescriptorSetLayoutCreateInfo& info, uint32_t pushBytes, bool readOnlyBuffers)
+nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std::shared_ptr<Imports>& imports, const VkDescriptorSetLayoutCreateInfo& info,
+    uint32_t pushBytes, bool readOnlyBuffers)
 {
-    if (!info.bindingCount || !info.pBindings || info.flags || info.pNext) return {};
+    if (!info.bindingCount || !info.pBindings || info.flags || info.pNext)
+        return {};
     nvrhi::BindingLayoutDesc desc;
     desc.visibility = nvrhi::ShaderType::None;
-    desc.bindingOffsets = {0, 0, 0, 0};
+    desc.bindingOffsets = { 0, 0, 0, 0 };
     using Item = nvrhi::BindingLayoutItem;
     bool customTypes = false;
     VkShaderStageFlags stages{};
     for (uint32_t i = 0; i < info.bindingCount; ++i)
     {
         const auto& b = info.pBindings[i];
-        if (!b.descriptorCount || b.descriptorCount > UINT16_MAX || !b.stageFlags || b.pImmutableSamplers ||
+        if (!b.descriptorCount ||
+            b.descriptorCount > UINT16_MAX ||
+            !b.stageFlags ||
+            b.pImmutableSamplers ||
             (b.stageFlags & ~(VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_ALL_GRAPHICS)))
             return {};
         stages |= b.stageFlags;
         switch (b.descriptorType)
         {
         case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: desc.addItem(Item::RayTracingAccelStruct(b.binding)); break;
-        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-            desc.addItem(readOnlyBuffers ? Item::RawBuffer_SRV(b.binding) : Item::RawBuffer_UAV(b.binding));
-            break;
+        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:             desc.addItem(readOnlyBuffers ? Item::RawBuffer_SRV(b.binding) : Item::RawBuffer_UAV(b.binding)); break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
-            if (b.descriptorCount != 1) return {};
+            if (b.descriptorCount != 1)
+                return {};
             desc.addItem(Item::VolatileConstantBuffer(b.binding));
             break;
-        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: desc.addItem(Item::ConstantBuffer(b.binding)); break;
+        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:       desc.addItem(Item::ConstantBuffer(b.binding)); break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: desc.addItem(Item::TypedBuffer_SRV(b.binding)); break;
-        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: desc.addItem(Item::Texture_UAV(b.binding)); break;
-        case VK_DESCRIPTOR_TYPE_SAMPLER: desc.addItem(Item::Sampler(b.binding)); break;
-        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: desc.addItem(Item::Texture_SRV(b.binding)); break;
+        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:        desc.addItem(Item::Texture_UAV(b.binding)); break;
+        case VK_DESCRIPTOR_TYPE_SAMPLER:              desc.addItem(Item::Sampler(b.binding)); break;
+        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:        desc.addItem(Item::Texture_SRV(b.binding)); break;
         case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
             desc.addItem(Item::Texture_SRV(b.binding));
@@ -1134,34 +1172,40 @@ nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std:
         desc.bindings.back().setSize(b.descriptorCount);
     }
     const bool shared = (stages & (stages - 1)) != 0;
-    if (pushBytes && stages != VK_SHADER_STAGE_COMPUTE_BIT) return {};
+    if (pushBytes && stages != VK_SHADER_STAGE_COMPUTE_BIT)
+        return {};
     // The pinned backend uses Vulkan bit values for core graphics and compute stages.
     desc.visibility = nvrhi::ShaderType(stages);
-    if (pushBytes) desc.addItem(Item::PushConstants(0, pushBytes));
+    if (pushBytes)
+        desc.addItem(Item::PushConstants(0, pushBytes));
 
     nvrhi::BindingLayoutHandle layout;
     if (customTypes || shared)
     {
         // Apply Vulkan-specific types before NVRHI computes pool sizes.
-        struct FrameLayout final : Lifetime, nv::BindingLayout
+        struct FrameLayout final : Lifetime,
+                                   nv::BindingLayout
         {
-            FrameLayout(const std::shared_ptr<Imports>& owner, const nvrhi::BindingLayoutDesc& d)
-                : Lifetime{owner}, nv::BindingLayout(owner->context, d) {}
+            FrameLayout(const std::shared_ptr<Imports>& owner, const nvrhi::BindingLayoutDesc& d) : Lifetime{ owner }, nv::BindingLayout(owner->context, d) {}
         };
+
         auto* native = new FrameLayout(imports, desc);
         layout = nvrhi::BindingLayoutHandle::Create(native);
         // Preserve the individual stage masks declared by the shaders.
-        if (native->vulkanLayoutBindings.size() != info.bindingCount) return {};
+        if (native->vulkanLayoutBindings.size() != info.bindingCount)
+            return {};
         for (uint32_t i = 0; i < info.bindingCount; ++i)
         {
             auto& b = native->vulkanLayoutBindings[i];
-            if (b.binding != info.pBindings[i].binding) return {};
+            if (b.binding != info.pBindings[i].binding)
+                return {};
             b.stageFlags = vk::ShaderStageFlags(info.pBindings[i].stageFlags);
             const auto type = info.pBindings[i].descriptorType;
             if (type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)
                 b.descriptorType = vk::DescriptorType(type);
         }
-        if (native->bake() != vk::Result::eSuccess) return {};
+        if (native->bake() != vk::Result::eSuccess)
+            return {};
     }
     else
         layout = device.createBindingLayout(desc);
@@ -1170,20 +1214,24 @@ nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std:
 #endif
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindingLayout* layout,
-    xr_vector<VkDescriptorSet>& slots, xr_vector<nvrhi::BindingSetHandle>& handles, bool recyclable)
+bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindingLayout* layout, xr_vector<VkDescriptorSet>& slots,
+    xr_vector<nvrhi::BindingSetHandle>& handles, bool recyclable)
 {
-    if (slots.empty() || !handles.empty() || slots.size() > UINT32_MAX) return false;
+    if (slots.empty() || !handles.empty() || slots.size() > UINT32_MAX)
+        return false;
     auto* native = static_cast<nv::BindingLayout*>(layout);
-    if (!native || !native->descriptorSetLayout) return false;
+    if (!native || !native->descriptorSetLayout)
+        return false;
 
     // NVRHI normally allocates a separate pool for each binding set.
     // Recyclable sets need an independent pool owner so the only reference
     // left on an idle slot is the one held by the allocator.
-    struct Page final : Lifetime, nv::BindingSet
+    struct Page final : Lifetime,
+                        nv::BindingSet
     {
-        explicit Page(const std::shared_ptr<Imports>& owner) : Lifetime{owner}, nv::BindingSet(owner->context) {}
+        explicit Page(const std::shared_ptr<Imports>& owner) : Lifetime{ owner }, nv::BindingSet(owner->context) {}
     };
+
     auto* page = new Page(imports);
     auto owner = nvrhi::BindingSetHandle::Create(page);
     page->layout = layout;
@@ -1191,7 +1239,8 @@ bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindin
     const auto count = uint32_t(slots.size());
     for (auto& size : sizes)
     {
-        if (size.descriptorCount > UINT32_MAX / count) return false;
+        if (size.descriptorCount > UINT32_MAX / count)
+            return false;
         size.descriptorCount *= count;
     }
     vk::DescriptorPoolCreateInfo pool;
@@ -1205,14 +1254,16 @@ bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindin
     xr_vector<vk::DescriptorSet> sets(count);
     vk::DescriptorSetAllocateInfo alloc;
     alloc.setDescriptorPool(page->descriptorPool).setSetLayouts(layouts);
-    if (context.device.allocateDescriptorSets(&alloc, sets.data()) != vk::Result::eSuccess) return false;
+    if (context.device.allocateDescriptorSets(&alloc, sets.data()) != vk::Result::eSuccess)
+        return false;
     handles.reserve(count);
     for (uint32_t i = 0; i < count; ++i)
     {
         const bool separate = recyclable || i != 0;
         auto* binding = separate ? new Page(imports) : page;
         auto handle = separate ? nvrhi::BindingSetHandle::Create(binding) : owner;
-        if (separate) binding->resources.push_back(owner);
+        if (separate)
+            binding->resources.push_back(owner);
         binding->layout = layout;
         binding->descriptorSet = sets[i];
         binding->desc.trackLiveness = true;
@@ -1231,33 +1282,36 @@ struct StoragePayload
     VkDescriptorImageInfo images[StorageWriter::Capacity];
     VkBufferView texels;
 };
-}
+} // namespace
 
 void StorageWriter::clear()
 {
-    if (plan_) destroy_(device_, plan_, nullptr);
+    if (plan_)
+        destroy_(device_, plan_, nullptr);
     plan_ = VK_NULL_HANDLE;
     fallback_.clear();
 }
 
-bool StorageWriter::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, nvrhi::IBindingLayout* layout,
-    const VkDescriptorSetLayoutCreateInfo& desc)
+bool StorageWriter::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, nvrhi::IBindingLayout* layout, const VkDescriptorSetLayoutCreateInfo& desc)
 {
     clear();
     const auto* bindings = desc.pBindings;
-    if (!device || !get || !bindings || !desc.bindingCount || desc.bindingCount > Capacity) return false;
+    if (!device || !get || !bindings || !desc.bindingCount || desc.bindingCount > Capacity)
+        return false;
     bool texels = false;
     for (uint32_t i = 0; i < desc.bindingCount; ++i)
     {
-        if (bindings[i].descriptorCount != 1) return false;
+        if (bindings[i].descriptorCount != 1)
+            return false;
         switch (bindings[i].descriptorType)
         {
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: break;
+        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:          break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
-            if (texels) return false;
+            if (texels)
+                return false;
             texels = true;
             break;
         default: return false;
@@ -1267,8 +1321,7 @@ bool StorageWriter::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, nvr
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (layout)
     {
-        const auto create = reinterpret_cast<PFN_vkCreateDescriptorUpdateTemplate>(
-            get(device, "vkCreateDescriptorUpdateTemplate"));
+        const auto create = reinterpret_cast<PFN_vkCreateDescriptorUpdateTemplate>(get(device, "vkCreateDescriptorUpdateTemplate"));
         destroy_ = reinterpret_cast<PFN_vkDestroyDescriptorUpdateTemplate>(get(device, "vkDestroyDescriptorUpdateTemplate"));
         apply_ = reinterpret_cast<PFN_vkUpdateDescriptorSetWithTemplate>(get(device, "vkUpdateDescriptorSetWithTemplate"));
         if (create && destroy_ && apply_)
@@ -1282,17 +1335,11 @@ bool StorageWriter::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, nvr
                 switch (b.descriptorType)
                 {
                 case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-                case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-                    offset = offsetof(StoragePayload, buffers) + buffers++ * sizeof(VkDescriptorBufferInfo);
-                    break;
-                case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
-                    offset = offsetof(StoragePayload, texels);
-                    break;
-                default:
-                    offset = offsetof(StoragePayload, images) + images++ * sizeof(VkDescriptorImageInfo);
-                    break;
+                case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:       offset = offsetof(StoragePayload, buffers) + buffers++ * sizeof(VkDescriptorBufferInfo); break;
+                case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: offset = offsetof(StoragePayload, texels); break;
+                default:                                      offset = offsetof(StoragePayload, images) + images++ * sizeof(VkDescriptorImageInfo); break;
                 }
-                entries[i] = {b.binding, 0, 1, b.descriptorType, offset, 0};
+                entries[i] = { b.binding, 0, 1, b.descriptorType, offset, 0 };
             }
             VkDescriptorUpdateTemplateCreateInfo info{};
             info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_CREATE_INFO;
@@ -1310,7 +1357,8 @@ bool StorageWriter::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, nvr
     }
 #endif
     write_ = reinterpret_cast<PFN_vkUpdateDescriptorSets>(get(device, "vkUpdateDescriptorSets"));
-    if (!write_) return false;
+    if (!write_)
+        return false;
     for (uint32_t i = 0; i < desc.bindingCount; ++i)
     {
         const auto& b = bindings[i];
@@ -1324,19 +1372,22 @@ bool StorageWriter::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, nvr
     return true;
 }
 
-void StorageWriter::update(nvrhi::IBindingSet* owner, VkDescriptorSet set, const VkDescriptorBufferInfo* buffers,
-    size_t bufferCount, const VkDescriptorImageInfo* images, size_t imageCount, VkBufferView texels) const
+void StorageWriter::update(nvrhi::IBindingSet* owner, VkDescriptorSet set, const VkDescriptorBufferInfo* buffers, size_t bufferCount,
+    const VkDescriptorImageInfo* images, size_t imageCount, VkBufferView texels) const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (owner) set = static_cast<nv::BindingSet*>(owner)->descriptorSet;
+    if (owner)
+        set = static_cast<nv::BindingSet*>(owner)->descriptorSet;
     if (plan_)
     {
         // Buffer-only kernels can pass their original contiguous array directly.
         if (!imageCount && !texels)
             return apply_(device_, set, plan_, buffers);
         StoragePayload data;
-        if (bufferCount) std::memcpy(data.buffers, buffers, bufferCount * sizeof(*buffers));
-        if (imageCount) std::memcpy(data.images, images, imageCount * sizeof(*images));
+        if (bufferCount)
+            std::memcpy(data.buffers, buffers, bufferCount * sizeof(*buffers));
+        if (imageCount)
+            std::memcpy(data.images, images, imageCount * sizeof(*images));
         data.texels = texels;
         return apply_(device_, set, plan_, &data);
     }
@@ -1350,68 +1401,74 @@ void StorageWriter::update(nvrhi::IBindingSet* owner, VkDescriptorSet set, const
         switch (item.descriptorType)
         {
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: item.pBufferInfo = buffers++; break;
+        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:       item.pBufferInfo = buffers++; break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: item.pTexelBufferView = &texels; break;
-        default: item.pImageInfo = images++; break;
+        default:                                      item.pImageInfo = images++; break;
         }
     }
     write_(device_, uint32_t(fallback_.size()), writes, 0, nullptr);
 }
 
-nvrhi::BindingLayoutHandle createFrameBindings(nvrhi::IDevice& device, const VkDescriptorSetLayoutCreateInfo& info,
-    uint32_t pushBytes, xr_vector<VkDescriptorSet>& slots, xr_vector<nvrhi::BindingSetHandle>& handles)
+nvrhi::BindingLayoutHandle createFrameBindings(nvrhi::IDevice& device, const VkDescriptorSetLayoutCreateInfo& info, uint32_t pushBytes,
+    xr_vector<VkDescriptorSet>& slots, xr_vector<nvrhi::BindingSetHandle>& handles)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (slots.empty() || !handles.empty() || slots.size() > UINT32_MAX) return {};
+    if (slots.empty() || !handles.empty() || slots.size() > UINT32_MAX)
+        return {};
     auto imports = std::make_shared<Imports>(device);
     auto layout = createShaderLayout(device, imports, info, pushBytes, false);
-    if (!allocateBindingPage(imports, layout.Get(), slots, handles, false)) return {};
+    if (!allocateBindingPage(imports, layout.Get(), slots, handles, false))
+        return {};
     return layout;
 #else
     return {};
 #endif
 }
 
-nvrhi::ComputePipelineHandle createKernel(nvrhi::IDevice& device, nvrhi::IBindingLayout* bindings,
-    const uint32_t* code, size_t size, VkDescriptorSetLayout prefix, VkDescriptorSetLayout extra,
-    VkDescriptorSetLayout projection)
+nvrhi::ComputePipelineHandle createKernel(nvrhi::IDevice& device, nvrhi::IBindingLayout* bindings, const uint32_t* code, size_t size,
+    VkDescriptorSetLayout prefix, VkDescriptorSetLayout extra, VkDescriptorSetLayout projection)
 {
     nvrhi::ShaderDesc desc;
     desc.shaderType = nvrhi::ShaderType::Compute;
     auto shader = device.createShader(desc, code, size);
-    if (!shader) return nullptr;
+    if (!shader)
+        return nullptr;
     // Keep shader set numbers intact, including a reserved G-buffer prefix
     // or an external material table following the per-frame storage set.
     nvrhi::ComputePipelineDesc pipeline;
     if (prefix)
     {
         auto reserved = importLayout(device, prefix, 0, desc.shaderType);
-        if (!reserved) return nullptr;
+        if (!reserved)
+            return nullptr;
         pipeline.addBindingLayout(reserved);
     }
-    if (!bindings) return nullptr;
+    if (!bindings)
+        return nullptr;
     pipeline.addBindingLayout(bindings);
     if (extra)
     {
         auto table = importLayout(device, extra, 0, desc.shaderType);
-        if (!table) return nullptr;
+        if (!table)
+            return nullptr;
         pipeline.addBindingLayout(table);
     }
     if (projection)
     {
         auto table = importLayout(device, projection, 0, desc.shaderType);
-        if (!table) return nullptr;
+        if (!table)
+            return nullptr;
         pipeline.addBindingLayout(table);
     }
     return device.createComputePipeline(pipeline.setComputeShader(shader));
 }
 
-bool runKernel(VkCommandBuffer cmd, nvrhi::IComputePipeline* pipeline, nvrhi::IBindingSet* set,
-    const void* constants, uint32_t bytes, uint32_t x, uint32_t y, bool bind, uint32_t firstSet,
-    TableBinding extra, TableBinding projection, VkBuffer indirect, VkDeviceSize offset)
+bool runKernel(VkCommandBuffer cmd, nvrhi::IComputePipeline* pipeline, nvrhi::IBindingSet* set, const void* constants, uint32_t bytes, uint32_t x, uint32_t y,
+    bool bind, uint32_t firstSet, TableBinding extra, TableBinding projection, VkBuffer indirect, VkDeviceSize offset)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (indirect && offset > UINT32_MAX) return false;
+    if (indirect && offset > UINT32_MAX)
+        return false;
     if (auto* list = get(cmd))
     {
         if (bind)
@@ -1420,10 +1477,13 @@ bool runKernel(VkCommandBuffer cmd, nvrhi::IComputePipeline* pipeline, nvrhi::IB
             state.pipeline = pipeline;
             state.indirectParams = active->buffer(indirect);
             state.bindings.resize(firstSet + (projection ? 3 : extra ? 2 : 1));
-            if (firstSet) state.bindings[0] = nullptr;
+            if (firstSet)
+                state.bindings[0] = nullptr;
             state.bindings[firstSet] = set;
-            if (extra) state.bindings[firstSet + 1] = extra.owner ? extra.owner : active->binding(extra.set);
-            if (projection) state.bindings[firstSet + 2] = projection.owner ? projection.owner : active->binding(projection.set);
+            if (extra)
+                state.bindings[firstSet + 1] = extra.owner ? extra.owner : active->binding(extra.set);
+            if (projection)
+                state.bindings[firstSet + 2] = projection.owner ? projection.owner : active->binding(projection.set);
             list->commands->setComputeState(state);
             state.bindings.resize(0);
             list->compute = {};
@@ -1431,7 +1491,8 @@ bool runKernel(VkCommandBuffer cmd, nvrhi::IComputePipeline* pipeline, nvrhi::IB
             list->graphicsDirty = true;
             ++active->counters.computeStates;
         }
-        if (constants) list->commands->setPushConstants(constants, bytes);
+        if (constants)
+            list->commands->setPushConstants(constants, bytes);
         if (indirect)
             list->commands->dispatchIndirect(static_cast<uint32_t>(offset));
         else

@@ -10,18 +10,23 @@ namespace xray::render::vulkan
 class GpuParticleReadback
 {
 public:
-    struct Result { xr_vector<fg::GpuPapiStatus> statuses; uint32_t errors{}; };
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t roots,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, std::string& error);
-    bool record(VkCommandBuffer command, const GpuParticleBuffers& buffers,
-        VkQueueFlags queue_flags, std::string& error,
+    struct Result
+    {
+        xr_vector<fg::GpuPapiStatus> statuses;
+        uint32_t errors{};
+    };
+
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t roots, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, std::string& error);
+    bool record(VkCommandBuffer command, const GpuParticleBuffers& buffers, VkQueueFlags queue_flags, std::string& error,
         FrameSubmissionGraph::Queue recording_queue = FrameSubmissionGraph::Queue::Graphics) const;
     bool read(Result& result, std::string& error) const;
     void destroy();
+
 private:
     BufferResource buffer_;
     uint32_t roots_{};
     PFN_vkCmdCopyBuffer copy_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };
-}
+} // namespace xray::render::vulkan

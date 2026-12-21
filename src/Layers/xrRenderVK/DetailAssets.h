@@ -19,7 +19,7 @@ struct DetailPrototype
     std::array<float, 2> placement_scale_range() const
     {
         // Match the classic level.details decompressor at its default detail height.
-        return {min_scale * .5f, max_scale * .9f};
+        return { min_scale * .5f, max_scale * .9f };
     }
 };
 
@@ -28,7 +28,7 @@ struct DetailCell
     float ground{}, height{};
     std::array<uint8_t, 4> ids{};
     std::array<std::array<uint8_t, 4>, 4> palette{};
-    uint8_t baked_hemisphere{15};
+    uint8_t baked_hemisphere{ 15 };
 };
 
 struct DetailAssets
@@ -44,6 +44,5 @@ bool decode_detail_prototype(LevelBytes source, DetailPrototype& result);
 
 // The three decompressed chunks of level.details. No engine pointers or
 // renderer resources escape the decoder; failure leaves result unchanged.
-bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects,
-    LevelBytes slots, DetailAssets& result, std::string& error);
-}
+bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects, LevelBytes slots, DetailAssets& result, std::string& error);
+} // namespace xray::render::vulkan

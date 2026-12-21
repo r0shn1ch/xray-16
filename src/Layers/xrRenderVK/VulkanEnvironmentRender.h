@@ -13,21 +13,29 @@
 namespace xray::render::vulkan
 {
 class VulkanGameDevice;
+
 class VulkanEnvironmentRender final : public IEnvironmentRender
 {
 public:
     explicit VulkanEnvironmentRender(VulkanGameDevice& device) : device_(device) {}
-    ~VulkanEnvironmentRender() override { Clear(); }
+
+    ~VulkanEnvironmentRender() override
+    {
+        Clear();
+    }
+
     void Copy(IEnvironmentRender& source) override;
     void RenderSky(CEnvironment& env) override;
     void RenderClouds(CEnvironment& env) override;
     void OnDeviceCreate() override;
     void OnDeviceDestroy() override;
     void Clear() override;
-    void lerp(CEnvDescriptorMixer& current, IEnvDescriptorRender* a,
-        IEnvDescriptorRender* b) override;
+    void lerp(CEnvDescriptorMixer& current, IEnvDescriptorRender* a, IEnvDescriptorRender* b) override;
+
     particles_systems::library_interface const& particles_systems_library() override
-    { return particles_; }
+    {
+        return particles_;
+    }
 
 public:
     // The game-facing library can also be exercised with a decoded catalog
@@ -44,12 +52,14 @@ public:
         void load();
         void assign(ParticleCatalog catalog);
         void clear();
+
     private:
         ParticleCatalog catalog_;
         xr_vector<shared_str> ids_;
         xr_vector<std::unique_ptr<particles_systems::PS::CPGDef>> definitions_;
         xr_vector<particles_systems::PS::CPGDef const*> pointers_;
     };
+
 private:
     Library particles_;
     VulkanGameDevice& device_;
@@ -61,4 +71,4 @@ private:
     WeatherLighting lighting_{};
     bool weather_error_reported_{};
 };
-}
+} // namespace xray::render::vulkan

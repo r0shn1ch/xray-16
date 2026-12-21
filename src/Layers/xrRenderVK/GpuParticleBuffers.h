@@ -15,61 +15,125 @@ namespace xray::render::vulkan
 class GpuParticleBuffers
 {
 public:
-    enum Resource : size_t { Particles, Emitters, ActionState, Programs, Actions, Commands,
-        RootCommands, Noise, ParticleAllocation, StateAllocation, Errors, Status, Collision,
-        VisibleRoots, Indices, DrawArguments, BucketOffsets, BucketCursors, Count };
+    enum Resource : size_t
+    {
+        Particles,
+        Emitters,
+        ActionState,
+        Programs,
+        Actions,
+        Commands,
+        RootCommands,
+        Noise,
+        ParticleAllocation,
+        StateAllocation,
+        Errors,
+        Status,
+        Collision,
+        VisibleRoots,
+        Indices,
+        DrawArguments,
+        BucketOffsets,
+        BucketCursors,
+        Count
+    };
+
     struct Capacity
     {
         uint32_t particles{}, emitters{}, action_states{}, programs{}, actions{}, commands{}, roots{}, noise_values{};
         VkDeviceSize collision_bytes{};
     };
-    bool initialize(VkDevice device, const VkPhysicalDeviceLimits& limits,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-        const Capacity& capacity, std::string& error, FrameBufferPool* pool = nullptr);
+
+    bool initialize(VkDevice device, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, const Capacity& capacity, std::string& error, FrameBufferPool* pool = nullptr);
     // Requires all GPU uses of the previous collision buffer to be complete.
-    bool resize_collision(VkDevice device, VkDeviceSize bytes, VkDeviceSize max_range,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, std::string& error);
-    bool resize_draw_buckets(VkDevice device, uint32_t buckets, VkDeviceSize max_range,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, std::string& error);
+    bool resize_collision(VkDevice device, VkDeviceSize bytes, VkDeviceSize max_range, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, std::string& error);
+    bool resize_draw_buckets(VkDevice device, uint32_t buckets, VkDeviceSize max_range, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, std::string& error);
     void destroy();
+
     // Shared by native descriptors and NVRHI binding layouts, in SPIR-V order.
-    struct Binding { Resource resource; bool writable; };
+    struct Binding
+    {
+        Resource resource;
+        bool writable;
+    };
+
     static const xr_vector<Binding>& bindings(GpuParticleCompute::Pass pass)
     {
-        static const xr_vector<Binding> init{{Emitters,true}, {ParticleAllocation,true},
-            {StateAllocation,true}, {Errors,true}};
-        static const xr_vector<Binding> simulation{{Particles,true}, {Emitters,true}, {ActionState,true},
-            {Programs,false}, {Actions,false}, {Commands,false}, {RootCommands,false}, {Noise,false},
-            {ParticleAllocation,true}, {StateAllocation,true}, {Errors,true}, {Status,true}, {Collision,false}};
-        static const xr_vector<Binding> compact{{VisibleRoots,false}, {Particles,false}, {Emitters,false},
-            {Programs,false}, {Indices,true}, {DrawArguments,true}, {BucketOffsets,true}, {BucketCursors,true}};
-        static const xr_vector<Binding> motion{{Particles,true}, {Emitters,false}};
+        static const xr_vector<Binding> init{
+            {           Emitters, true },
+            { ParticleAllocation, true },
+            {    StateAllocation, true },
+            {             Errors, true }
+        };
+        static const xr_vector<Binding> simulation{
+            {          Particles,  true },
+            {           Emitters,  true },
+            {        ActionState,  true },
+            {           Programs, false },
+            {            Actions, false },
+            {           Commands, false },
+            {       RootCommands, false },
+            {              Noise, false },
+            { ParticleAllocation,  true },
+            {    StateAllocation,  true },
+            {             Errors,  true },
+            {             Status,  true },
+            {          Collision, false }
+        };
+        static const xr_vector<Binding> compact{
+            {  VisibleRoots, false },
+            {     Particles, false },
+            {      Emitters, false },
+            {      Programs, false },
+            {       Indices,  true },
+            { DrawArguments,  true },
+            { BucketOffsets,  true },
+            { BucketCursors,  true }
+        };
+        static const xr_vector<Binding> motion{
+            { Particles,  true },
+            {  Emitters, false }
+        };
         static const xr_vector<Binding> empty;
         switch (pass)
         {
-        case GpuParticleCompute::Pass::Initialize: return init;
-        case GpuParticleCompute::Pass::Simulate: return simulation;
-        case GpuParticleCompute::Pass::Compact: return compact;
+        case GpuParticleCompute::Pass::Initialize:    return init;
+        case GpuParticleCompute::Pass::Simulate:      return simulation;
+        case GpuParticleCompute::Pass::Compact:       return compact;
         case GpuParticleCompute::Pass::CaptureMotion: return motion;
-        default: return empty;
+        default:                                      return empty;
         }
     }
+
     bool supports_nvrhi() const
     {
         for (auto* buffer : buffers_)
-            if (!buffer || !buffer->nvrhi_buffer()) return false;
+            if (!buffer || !buffer->nvrhi_buffer())
+                return false;
         return true;
     }
+
     // Builds descriptor vectors in the exact order declared by each shader.
     // The caller keeps the supplied uniform buffers alive until completion.
-    bool descriptors(GpuParticleCompute::Pass pass, VkDescriptorBufferInfo params,
-        VkDescriptorBufferInfo visibility, xr_vector<VkDescriptorBufferInfo>& output, std::string& error) const;
+    bool descriptors(GpuParticleCompute::Pass pass, VkDescriptorBufferInfo params, VkDescriptorBufferInfo visibility, xr_vector<VkDescriptorBufferInfo>& output,
+        std::string& error) const;
+
     const BufferResource& get(Resource resource) const
-    { return buffers_[resource] ? *buffers_[resource] : empty_buffers_[resource]; }
-    uint32_t root_slots() const { return root_slots_; }
+    {
+        return buffers_[resource] ? *buffers_[resource] : empty_buffers_[resource];
+    }
+
+    uint32_t root_slots() const
+    {
+        return root_slots_;
+    }
+
 private:
-    bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory,
-        std::unique_ptr<BufferResource>& owned, BufferResource*& result, std::string& error);
+    bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory, std::unique_ptr<BufferResource>& owned, BufferResource*& result,
+        std::string& error);
     void replace_buffer(Resource resource, std::unique_ptr<BufferResource> owned, BufferResource* buffer);
     VkDevice device_{};
     VkPhysicalDeviceMemoryProperties memory_{};
@@ -80,4 +144,4 @@ private:
     std::array<std::unique_ptr<BufferResource>, Count> owned_buffers_{};
     std::array<BufferResource, Count> empty_buffers_{};
 };
-}
+} // namespace xray::render::vulkan

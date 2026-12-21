@@ -8,6 +8,7 @@
 namespace xray::render::vulkan
 {
 constexpr uint32_t ForwardLightCapacity = XRAY_VK_MAX_LOCAL_LIGHTS;
+
 struct alignas(16) ForwardLightUniform
 {
     float inverse_view_projection[16]{};
@@ -16,19 +17,22 @@ struct alignas(16) ForwardLightUniform
     float viewport[4]{};
     float fog_color_start[4]{};
     float fog_end_camera[4]{};
-    float fog_plane[4]{0.f, 0.f, 0.f, 1.f};
+    float fog_plane[4]{ 0.f, 0.f, 0.f, 1.f };
     float ambient_color[4]{};
     float hemi_color[4]{};
+
     struct alignas(16) Local
     {
         float position_range[4]{};
         float direction_cone[4]{};
         float color_type[4]{};
     } local[ForwardLightCapacity]{};
+
     alignas(16) uint32_t extra_blocks{};
     uint32_t receiver_effects{};
     // Sources shaded by the tiled combine or by the material itself.
     uint32_t opaque_points[2]{};
+
     uint64_t opaque_mask() const
     {
         return opaque_points[0] | (uint64_t(opaque_points[1]) << 32);
@@ -54,6 +58,7 @@ struct alignas(16) ForwardLightUniform
     // xyz = orthogonal projector right vector / tan(half cone), w = layer + 1.
     float projectors[ForwardLightCapacity][4]{};
 };
+
 // Same addressing as the first 64 lights, stored only on frames that overflow.
 struct alignas(16) ForwardLightBlock
 {
@@ -61,6 +66,7 @@ struct alignas(16) ForwardLightBlock
     ForwardLightUniform::Local lights[ForwardLightCapacity]{};
     float projectors[ForwardLightCapacity][4]{};
 };
+
 static_assert(sizeof(ForwardLightUniform::Local) == 48);
 static_assert(offsetof(ForwardLightBlock, lights) == 2560);
 static_assert(offsetof(ForwardLightBlock, projectors) == 5632);
@@ -83,6 +89,7 @@ static_assert(sizeof(ForwardLightUniform) <= 16384);
 // Two individually addressable UBO ranges in one image-owned allocation.
 // Vulkan guarantees minUniformBufferOffsetAlignment is at most 256 bytes.
 constexpr size_t ForwardShadowOffset = (sizeof(ForwardLightUniform) + 255u) & ~size_t(255u);
+
 struct alignas(16) ForwardShadowUniform
 {
     struct alignas(16) Slot
@@ -92,6 +99,7 @@ struct alignas(16) ForwardShadowUniform
         float parameters[4]{};
     } slots[XRAY_VK_FORWARD_SHADOW_SLOTS]{};
 };
+
 static_assert(sizeof(ForwardShadowUniform::Slot) == 496);
 static_assert(sizeof(ForwardShadowUniform) <= 16384);
-}
+} // namespace xray::render::vulkan

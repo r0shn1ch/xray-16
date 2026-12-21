@@ -14,17 +14,26 @@ class FsrMaskPass
 {
 public:
     FsrMaskPass() = default;
-    ~FsrMaskPass() { destroy(); }
+
+    ~FsrMaskPass()
+    {
+        destroy();
+    }
+
     FsrMaskPass(const FsrMaskPass&) = delete;
     FsrMaskPass& operator=(const FsrMaskPass&) = delete;
 
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        FrameImagePool& pool, const FrameImageSharing& sharing, VkFormat depth_format,
-        const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache,
-        std::string& error, VkDescriptorSetLayout particles = {}, VkShaderModule particle_vertex = {},
-        VkDescriptorSetLayout water = {}, std::shared_ptr<rhi_commands::DeferredPipelines> pipelines = {});
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, FrameImagePool& pool, const FrameImageSharing& sharing,
+        VkFormat depth_format, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache, std::string& error,
+        VkDescriptorSetLayout particles = {}, VkShaderModule particle_vertex = {}, VkDescriptorSetLayout water = {},
+        std::shared_ptr<rhi_commands::DeferredPipelines> pipelines = {});
     void destroy();
-    VkImage image(uint32_t index) const { return index < targets_.size() ? targets_[index].image : VK_NULL_HANDLE; }
+
+    VkImage image(uint32_t index) const
+    {
+        return index < targets_.size() ? targets_[index].image : VK_NULL_HANDLE;
+    }
+
     bool record(VkCommandBuffer command, uint32_t index, const FsrMaskSources& sources) const;
 
 private:
@@ -34,6 +43,7 @@ private:
         VkImageView view{};
         VkFramebuffer framebuffer{};
     };
+
     VkDevice device_{};
     PFN_vkGetDeviceProcAddr get_{};
     VkExtent2D extent_{};
@@ -57,4 +67,4 @@ private:
     PFN_vkCmdDrawIndexed indexed_{};
     PFN_vkCmdDrawIndirect indirect_draw_{};
 };
-}
+} // namespace xray::render::vulkan

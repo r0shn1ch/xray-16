@@ -15,31 +15,33 @@
 // library interface nevertheless requires CPGDef storage and stable names.
 namespace xray::render::RENDER_NAMESPACE::PS
 {
-CPGDef::CPGDef() : m_fTimeLimit(0.f) { m_Flags.zero(); }
+CPGDef::CPGDef() : m_fTimeLimit(0.f)
+{
+    m_Flags.zero();
+}
+
 CPGDef::~CPGDef()
 {
-    for (auto* effect : m_Effects) xr_delete(effect);
+    for (auto* effect : m_Effects)
+        xr_delete(effect);
 }
-}
+} // namespace xray::render::RENDER_NAMESPACE::PS
 
 namespace xray::render::vulkan
 {
 VulkanEnvironmentRender::Library::~Library() = default;
 
-particles_systems::PS::CPGDef const* const*
-VulkanEnvironmentRender::Library::particles_group_begin() const
+particles_systems::PS::CPGDef const* const* VulkanEnvironmentRender::Library::particles_group_begin() const
 {
     return pointers_.empty() ? nullptr : pointers_.data();
 }
 
-particles_systems::PS::CPGDef const* const*
-VulkanEnvironmentRender::Library::particles_group_end() const
+particles_systems::PS::CPGDef const* const* VulkanEnvironmentRender::Library::particles_group_end() const
 {
     return pointers_.empty() ? nullptr : pointers_.data() + pointers_.size();
 }
 
-void VulkanEnvironmentRender::Library::particles_group_next(
-    particles_systems::PS::CPGDef const* const*& iterator) const
+void VulkanEnvironmentRender::Library::particles_group_next(particles_systems::PS::CPGDef const* const*& iterator) const
 {
     // An iterator retained across a catalog reload is no longer part of this
     // array. Relational pointer comparisons against it are undefined; accept
@@ -52,8 +54,7 @@ void VulkanEnvironmentRender::Library::particles_group_next(
         }
 }
 
-shared_str const& VulkanEnvironmentRender::Library::particles_group_id(
-    particles_systems::PS::CPGDef const& group) const
+shared_str const& VulkanEnvironmentRender::Library::particles_group_id(particles_systems::PS::CPGDef const& group) const
 {
     return group.m_Name;
 }
@@ -77,7 +78,7 @@ void VulkanEnvironmentRender::Library::load()
     const auto bytes = particle_library_bytes(*source);
     FS.r_close(source);
     std::string error;
-    if (!parse_particle_catalog({bytes.data(), bytes.size()}, catalog_, error))
+    if (!parse_particle_catalog({ bytes.data(), bytes.size() }, catalog_, error))
     {
         Msg("! [renderer-vulkan] environment particle library: %s", error.c_str());
         return;
@@ -127,14 +128,24 @@ void VulkanEnvironmentRender::Library::clear()
 
 void VulkanEnvironmentRender::Copy(IEnvironmentRender& source)
 {
-    if (&source == this) return;
+    if (&source == this)
+        return;
     const auto& other = static_cast<VulkanEnvironmentRender&>(source);
     Clear();
     requested_ = other.requested_;
 }
 
-void VulkanEnvironmentRender::OnDeviceCreate() { particles_.load(); }
-void VulkanEnvironmentRender::OnDeviceDestroy() { Clear(); particles_.clear(); }
+void VulkanEnvironmentRender::OnDeviceCreate()
+{
+    particles_.load();
+}
+
+void VulkanEnvironmentRender::OnDeviceDestroy()
+{
+    Clear();
+    particles_.clear();
+}
+
 void VulkanEnvironmentRender::release_weather()
 {
     if (weather_set_)
@@ -154,14 +165,13 @@ void VulkanEnvironmentRender::Clear()
     weather_error_reported_ = false;
 }
 
-void VulkanEnvironmentRender::lerp(CEnvDescriptorMixer& current,
-    IEnvDescriptorRender* a, IEnvDescriptorRender* b)
+void VulkanEnvironmentRender::lerp(CEnvDescriptorMixer& current, IEnvDescriptorRender* a, IEnvDescriptorRender* b)
 {
     const auto* first = static_cast<const VulkanEnvDescriptorRender*>(a);
     const auto* second = static_cast<const VulkanEnvDescriptorRender*>(b);
-    if (!requested_.select({first ? first->sky() : VK_NULL_HANDLE, second ? second->sky() : VK_NULL_HANDLE,
-            first ? first->clouds() : VK_NULL_HANDLE, second ? second->clouds() : VK_NULL_HANDLE,
-            first ? first->sky_environment() : VK_NULL_HANDLE, second ? second->sky_environment() : VK_NULL_HANDLE},
+    if (!requested_.select({ first ? first->sky() : VK_NULL_HANDLE, second ? second->sky() : VK_NULL_HANDLE, first ? first->clouds() : VK_NULL_HANDLE,
+                               second ? second->clouds() : VK_NULL_HANDLE, first ? first->sky_environment() : VK_NULL_HANDLE,
+                               second ? second->sky_environment() : VK_NULL_HANDLE },
             current.weight, device_.surface_generation()))
         return;
 
@@ -176,8 +186,8 @@ bool VulkanEnvironmentRender::prepare_weather(const std::array<VkImageView, 6>& 
     if (status == VK_NOT_READY)
         return false;
     VkDescriptorSet next{};
-    if (status != VK_SUCCESS || !device_.deferred().weather_set(views[0], views[1], views[2], views[3],
-            views[4], views[5], device_.textures().sampler(), next, shapes, error))
+    if (status != VK_SUCCESS ||
+        !device_.deferred().weather_set(views[0], views[1], views[2], views[3], views[4], views[5], device_.textures().sampler(), next, shapes, error))
     {
         if (status == VK_SUCCESS)
             for (auto view : views)
@@ -190,16 +200,22 @@ bool VulkanEnvironmentRender::prepare_weather(const std::array<VkImageView, 6>& 
     device_.retire_weather(weather_set_, weather_);
     weather_set_ = next;
     lighting_.shared_textures = 0;
-    if (views[0] == views[1]) lighting_.shared_textures |= WeatherLighting::SharedSky;
-    if (views[2] == views[3]) lighting_.shared_textures |= WeatherLighting::SharedClouds;
-    if (views[4] == views[5]) lighting_.shared_textures |= WeatherLighting::SharedEnvironment;
+    if (views[0] == views[1])
+        lighting_.shared_textures |= WeatherLighting::SharedSky;
+    if (views[2] == views[3])
+        lighting_.shared_textures |= WeatherLighting::SharedClouds;
+    if (views[4] == views[5])
+        lighting_.shared_textures |= WeatherLighting::SharedEnvironment;
     return true;
 }
 
 void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
 {
     weather_.activate(requested_, device_.surface_generation(),
-        [this](const auto& views) { return prepare_weather(views); });
+        [this](const auto& views)
+        {
+            return prepare_weather(views);
+        });
     if (!weather_set_)
         return;
     Fmatrix inverse;
@@ -214,8 +230,7 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
         inverse.transform(near_world, near_clip);
         inverse.transform(far_world, far_clip);
         Fvector result;
-        result.set(far_world.x / far_world.w - near_world.x / near_world.w,
-            far_world.y / far_world.w - near_world.y / near_world.w,
+        result.set(far_world.x / far_world.w - near_world.x / near_world.w, far_world.y / far_world.w - near_world.y / near_world.w,
             far_world.z / far_world.w - near_world.z / near_world.w);
         return result;
     };
@@ -223,13 +238,18 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
     const Fvector base = ray(-1.f, 1.f);
     const Fvector dx = ray(1.f, 1.f);
     const Fvector dy = ray(-1.f, -1.f);
-    lighting_.ray_base[0] = base.x; lighting_.ray_base[1] = base.y; lighting_.ray_base[2] = base.z;
-    lighting_.ray_dx[0] = dx.x - base.x; lighting_.ray_dx[1] = dx.y - base.y; lighting_.ray_dx[2] = dx.z - base.z;
-    lighting_.ray_dy[0] = dy.x - base.x; lighting_.ray_dy[1] = dy.y - base.y; lighting_.ray_dy[2] = dy.z - base.z;
+    lighting_.ray_base[0] = base.x;
+    lighting_.ray_base[1] = base.y;
+    lighting_.ray_base[2] = base.z;
+    lighting_.ray_dx[0] = dx.x - base.x;
+    lighting_.ray_dx[1] = dx.y - base.y;
+    lighting_.ray_dx[2] = dx.z - base.z;
+    lighting_.ray_dy[0] = dy.x - base.x;
+    lighting_.ray_dy[1] = dy.y - base.y;
+    lighting_.ray_dy[2] = dy.z - base.z;
     const auto& current = env.CurrentEnv;
-    const float fog_color[]{current.fog_color.x, current.fog_color.y, current.fog_color.z};
-    set_weather_fog(lighting_.ray_base, lighting_.ray_dx, lighting_.ray_dy,
-        fog_color, current.fog_near, current.fog_far, current.far_plane);
+    const float fog_color[]{ current.fog_color.x, current.fog_color.y, current.fog_color.z };
+    set_weather_fog(lighting_.ray_base, lighting_.ray_dx, lighting_.ray_dy, fog_color, current.fog_near, current.fog_far, current.far_plane);
     lighting_.sun_color_blend[3] = weather_.blend;
     lighting_.sky_color[0] = current.sky_color.x;
     lighting_.sky_color[1] = current.sky_color.y;
@@ -242,24 +262,23 @@ void VulkanEnvironmentRender::RenderSky(CEnvironment& env)
     // The legacy cloud vertex shader scrolls two planar XZ projections over
     // the hemisphere. Pack rotation and elapsed seconds in one component.
     const float cloud_time = std::fmod(std::max(0.f, Device.fTimeGlobal), 256.f);
-    const float cloud_rotation = std::fmod(current.clouds_rotation, PI_MUL_2) +
-        (current.clouds_rotation < 0.f ? PI_MUL_2 : 0.f);
+    const float cloud_rotation = std::fmod(current.clouds_rotation, PI_MUL_2) + (current.clouds_rotation < 0.f ? PI_MUL_2 : 0.f);
     lighting_.cloud_params = pack_fog_pair(cloud_time, cloud_rotation);
     if (vulkan_diagnostic_sample(Device.dwFrame))
-        Msg("[renderer-vulkan] weather.frame frame=%u sky=(%.3f,%.3f,%.3f) cloud-alpha=%.3f cloud-planar=1 cloud-angle=%.3f shared-textures=%u sky-a=%d sky-b=%d",
-            Device.dwFrame, lighting_.sky_color[0], lighting_.sky_color[1],
-            lighting_.sky_color[2], current.clouds_color.w, cloud_rotation,
-            lighting_.shared_textures, weather_.views[0] != VK_NULL_HANDLE,
-            weather_.views[1] != VK_NULL_HANDLE);
+        Msg("[renderer-vulkan] weather.frame frame=%u sky=(%.3f,%.3f,%.3f) cloud-alpha=%.3f cloud-planar=1 cloud-angle=%.3f shared-textures=%u sky-a=%d "
+            "sky-b=%d",
+            Device.dwFrame, lighting_.sky_color[0], lighting_.sky_color[1], lighting_.sky_color[2], current.clouds_color.w, cloud_rotation,
+            lighting_.shared_textures, weather_.views[0] != VK_NULL_HANDLE, weather_.views[1] != VK_NULL_HANDLE);
     device_.queue_weather(weather_set_, lighting_, fog_color, current.fog_near, current.fog_far);
 }
 
 void VulkanEnvironmentRender::RenderClouds(CEnvironment& env)
 {
-    if (!weather_set_) return;
+    if (!weather_set_)
+        return;
     lighting_.clouds_color[3] = env.CurrentEnv.clouds_color.w;
     const auto& current = env.CurrentEnv;
-    const float fog_color[]{current.fog_color.x, current.fog_color.y, current.fog_color.z};
+    const float fog_color[]{ current.fog_color.x, current.fog_color.y, current.fog_color.z };
     device_.queue_weather(weather_set_, lighting_, fog_color, current.fog_near, current.fog_far);
 }
-}
+} // namespace xray::render::vulkan

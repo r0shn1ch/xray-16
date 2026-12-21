@@ -11,26 +11,22 @@
 
 namespace xray::render::vulkan
 {
-const char *level_profile_name(LevelGameProfile profile)
+const char* level_profile_name(LevelGameProfile profile)
 {
     switch (profile)
     {
-    case LevelGameProfile::SoC:
-        return "SoC";
-    case LevelGameProfile::CS:
-        return "CS";
-    case LevelGameProfile::CoP:
-        return "CoP";
+    case LevelGameProfile::SoC: return "SoC";
+    case LevelGameProfile::CS:  return "CS";
+    case LevelGameProfile::CoP: return "CoP";
     }
     return "unknown";
 }
 
-bool validate_level_header(LevelGameProfile profile, LevelBytes header, std::string &error)
+bool validate_level_header(LevelGameProfile profile, LevelBytes header, std::string& error)
 {
     // All three shipped R2 level formats use hdrLEVEL v14. The profile is
     // selected by the game, never inferred from a vertex declaration.
-    const bool known =
-        profile == LevelGameProfile::SoC || profile == LevelGameProfile::CS || profile == LevelGameProfile::CoP;
+    const bool known = profile == LevelGameProfile::SoC || profile == LevelGameProfile::CS || profile == LevelGameProfile::CoP;
     if (!known || !header.data || header.size != 4)
     {
         error = std::string(level_profile_name(profile)) + " level / header: invalid or truncated header";
@@ -38,29 +34,28 @@ bool validate_level_header(LevelGameProfile profile, LevelBytes header, std::str
     }
     if (header.data[0] != 14 || header.data[1] != 0 || header.data[2] > 2 || header.data[3] != 0)
     {
-        error = std::string(level_profile_name(profile)) + " level / header: unsupported version=" +
-                std::to_string(unsigned(header.data[0]) | unsigned(header.data[1]) << 8) +
-                " quality=" + std::to_string(header.data[2]);
+        error = std::string(level_profile_name(profile)) +
+            " level / header: unsupported version=" +
+            std::to_string(unsigned(header.data[0]) | unsigned(header.data[1]) << 8) +
+            " quality=" +
+            std::to_string(header.data[2]);
         return false;
     }
     error.clear();
     return true;
 }
 
-bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBytes shaders, LevelBytes vertex_buffers,
-                            LevelBytes index_buffers, LevelBytes visuals, LevelModelData &result, std::string &error,
-                            LevelBytes fast_vertex_buffers, LevelBytes fast_index_buffers, LevelBytes tree_windows)
+bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers,
+    LevelBytes visuals, LevelModelData& result, std::string& error, LevelBytes fast_vertex_buffers, LevelBytes fast_index_buffers, LevelBytes tree_windows)
 {
     if (!validate_level_header(profile, header, error))
         return false;
-    if (load_level_models(shaders, vertex_buffers, index_buffers, visuals, result, error, fast_vertex_buffers,
-                          fast_index_buffers, tree_windows))
+    if (load_level_models(shaders, vertex_buffers, index_buffers, visuals, result, error, fast_vertex_buffers, fast_index_buffers, tree_windows))
     {
         result.profile = profile;
         return true;
     }
-    const char *file =
-        error.find("vertex") != std::string::npos || error.find("index") != std::string::npos ? "level.geom" : "level";
+    const char* file = error.find("vertex") != std::string::npos || error.find("index") != std::string::npos ? "level.geom" : "level";
     if (error.find("geomX") != std::string::npos)
         file = "level.geomX";
     error = std::string(level_profile_name(profile)) + " " + file + " / decode: " + error;
@@ -69,8 +64,8 @@ bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBy
 
 namespace
 {
-constexpr uint32_t ogf_header = 1, ogf_vertices = 3, ogf_indices = 4, ogf_swi = 6, ogf_children = 9, ogf_links = 10,
-                   ogf_lod = 11, ogf_tree = 12, ogf_tree_swi = 20, ogf_container = 21, ogf_fastpath = 22;
+constexpr uint32_t ogf_header = 1, ogf_vertices = 3, ogf_indices = 4, ogf_swi = 6, ogf_children = 9, ogf_links = 10, ogf_lod = 11, ogf_tree = 12,
+                   ogf_tree_swi = 20, ogf_container = 21, ogf_fastpath = 22;
 constexpr size_t max_vertices = 4'000'000, max_indices = 12'000'000;
 
 struct Cursor
@@ -78,24 +73,25 @@ struct Cursor
     LevelBytes bytes;
     size_t offset{};
 
-    bool take(size_t size, LevelBytes &out)
+    bool take(size_t size, LevelBytes& out)
     {
         if (!bytes.data || offset > bytes.size || size > bytes.size - offset)
             return false;
-        out = {bytes.data + offset, size};
+        out = { bytes.data + offset, size };
         offset += size;
         return true;
     }
-    bool u32(uint32_t &value)
+
+    bool u32(uint32_t& value)
     {
         LevelBytes part;
         if (!take(4, part))
             return false;
-        value = uint32_t(part.data[0]) | (uint32_t(part.data[1]) << 8) | (uint32_t(part.data[2]) << 16) |
-                (uint32_t(part.data[3]) << 24);
+        value = uint32_t(part.data[0]) | (uint32_t(part.data[1]) << 8) | (uint32_t(part.data[2]) << 16) | (uint32_t(part.data[3]) << 24);
         return true;
     }
-    bool u16(uint16_t &value)
+
+    bool u16(uint16_t& value)
     {
         LevelBytes part;
         if (!take(2, part))
@@ -103,7 +99,8 @@ struct Cursor
         value = uint16_t(part.data[0]) | (uint16_t(part.data[1]) << 8);
         return true;
     }
-    bool f32(float &value)
+
+    bool f32(float& value)
     {
         uint32_t bits;
         if (!u32(bits))
@@ -111,15 +108,16 @@ struct Cursor
         std::memcpy(&value, &bits, sizeof(value));
         return true;
     }
+
     bool done() const
     {
         return offset == bytes.size;
     }
 };
 
-bool chunk(LevelBytes bytes, uint32_t id, LevelBytes &out)
+bool chunk(LevelBytes bytes, uint32_t id, LevelBytes& out)
 {
-    Cursor c{bytes};
+    Cursor c{ bytes };
     while (!c.done())
     {
         uint32_t key, size;
@@ -150,9 +148,9 @@ struct VertexBuffer
     bool depth_only{};
 };
 
-bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::string &error, bool depth_only = false)
+bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer>& buffers, std::string& error, bool depth_only = false)
 {
-    Cursor c{bytes};
+    Cursor c{ bytes };
     uint32_t count;
     if (!c.u32(count))
     {
@@ -195,7 +193,7 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
             const uint8_t type = element.data[4], usage = element.data[6], index = element.data[7];
             // Decode the common static declarations; reject unknown sizes to
             // avoid calculating a wrong stride for subsequent vertices.
-            const size_t type_sizes[]{4, 8, 12, 16, 4, 4, 4, 8, 4, 4, 8, 4, 8, 4, 4, 4, 8};
+            const size_t type_sizes[]{ 4, 8, 12, 16, 4, 4, 4, 8, 4, 4, 8, 4, 8, 4, 4, 4, 8 };
             if (type >= sizeof(type_sizes) / sizeof(*type_sizes))
             {
                 error = "unsupported vertex declaration type=" + std::to_string(type) + " buffer=" + std::to_string(i);
@@ -207,7 +205,8 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
                 error = "invalid vertex stride buffer=" + std::to_string(i);
                 return false;
             }
-            const auto duplicate = [&](const char *semantic) {
+            const auto duplicate = [&](const char* semantic)
+            {
                 error = "duplicate vertex semantic=" + std::string(semantic) + " buffer=" + std::to_string(i);
                 return false;
             };
@@ -262,8 +261,7 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
         uint32_t vertex_count;
         if (!ended || position < 0 || (!depth_only && (normal < 0 || uv < 0)) || !stride)
         {
-            error =
-                "unsupported vertex semantics buffer=" + std::to_string(i) + " (POSITION0/NORMAL0/TEXCOORD0 required)";
+            error = "unsupported vertex semantics buffer=" + std::to_string(i) + " (POSITION0/NORMAL0/TEXCOORD0 required)";
             return false;
         }
         if (!c.u32(vertex_count))
@@ -294,25 +292,22 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
         for (uint32_t v = 0; v < vertex_count; ++v)
         {
             LevelVertex vertex;
-            const uint8_t *source = data.data + stride * v;
+            const uint8_t* source = data.data + stride * v;
             std::memcpy(vertex.position, source + position, sizeof(vertex.position));
             if (normal >= 0 && normal_type == 2)
                 std::memcpy(vertex.normal, source + normal, sizeof(vertex.normal));
             else if (normal >= 0)
             {
-                const uint32_t packed = uint32_t(source[normal]) | (uint32_t(source[normal + 1]) << 8) |
-                                        (uint32_t(source[normal + 2]) << 16);
+                const uint32_t packed = uint32_t(source[normal]) | (uint32_t(source[normal + 1]) << 8) | (uint32_t(source[normal + 2]) << 16);
                 for (int axis = 0; axis < 3; ++axis)
                     vertex.normal[axis] = float((packed >> ((2 - axis) * 8)) & 255) * (2.f / 255.f) - 1.f;
             }
             for (unsigned axis = 0; axis < 3; ++axis)
             {
                 if (tangent >= 0)
-                    vertex.tangent[axis] =
-                        int8_t(std::round((float(source[tangent + 2 - axis]) * (2.f / 255.f) - 1.f) * 127.f));
+                    vertex.tangent[axis] = int8_t(std::round((float(source[tangent + 2 - axis]) * (2.f / 255.f) - 1.f) * 127.f));
                 if (binormal >= 0)
-                    vertex.bitangent[axis] =
-                        int8_t(std::round((float(source[binormal + 2 - axis]) * (2.f / 255.f) - 1.f) * 127.f));
+                    vertex.bitangent[axis] = int8_t(std::round((float(source[binormal + 2 - axis]) * (2.f / 255.f) - 1.f) * 127.f));
             }
             if (uv >= 0 && uv_type == 1)
                 std::memcpy(vertex.uv, source + uv, sizeof(vertex.uv));
@@ -321,8 +316,7 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
                 std::array<float, 2> tree_uv{};
                 for (int axis = 0; axis < 2; ++axis)
                 {
-                    const auto primary =
-                        int16_t(uint16_t(source[uv + axis * 2]) | (uint16_t(source[uv + axis * 2 + 1]) << 8));
+                    const auto primary = int16_t(uint16_t(source[uv + axis * 2]) | (uint16_t(source[uv + axis * 2 + 1]) << 8));
                     const int extra = axis == 0 ? tangent : binormal;
                     const float fraction = extra >= 0 && uv_type == 6 ? float(source[extra + 3]) * (1.f / 255.f) : 0.f;
                     vertex.uv[axis] = (float(primary) + fraction) * (32.f / 32768.f);
@@ -331,8 +325,7 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
                     tree_uv[axis] = float(primary) * (16.f / 32768.f);
                 }
                 buffer.tree_uv.push_back(tree_uv);
-                const int16_t rigidity = uv_type == 7 ?
-                    int16_t(uint16_t(source[uv + 4]) | (uint16_t(source[uv + 5]) << 8)) : 0;
+                const int16_t rigidity = uv_type == 7 ? int16_t(uint16_t(source[uv + 4]) | (uint16_t(source[uv + 5]) << 8)) : 0;
                 buffer.tree_wind_weights.push_back(float(rigidity) / 2048.f);
             }
             if (uv1 >= 0)
@@ -342,8 +335,7 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
                 else
                     for (int axis = 0; axis < 2; ++axis)
                     {
-                        const auto encoded =
-                            int16_t(uint16_t(source[uv1 + axis * 2]) | uint16_t(source[uv1 + axis * 2 + 1]) << 8);
+                        const auto encoded = int16_t(uint16_t(source[uv1 + axis * 2]) | uint16_t(source[uv1 + axis * 2 + 1]) << 8);
                         // The packed base UV has a 32x texture repeat; the
                         // secondary lightmap UV is an atlas coordinate. GLES
                         // unpack_tc_lmap uses exactly 1/32768 here.
@@ -353,10 +345,7 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
             if (color >= 0)
             {
                 for (unsigned channel = 0; channel < 4; ++channel)
-                    vertex.baked[channel] = float(source[color + (channel == 0   ? 2
-                                                                  : channel == 2 ? 0
-                                                                                 : channel)]) /
-                                            255.f;
+                    vertex.baked[channel] = float(source[color + (channel == 0 ? 2 : channel == 2 ? 0 : channel)]) / 255.f;
             }
             if (normal >= 0 && normal_type != 2)
                 buffer.packed_hemi.push_back(source[normal + 3]);
@@ -396,9 +385,9 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::stri
     return true;
 }
 
-bool read_indices(LevelBytes bytes, xr_vector<xr_vector<uint16_t>> &buffers, std::string &error)
+bool read_indices(LevelBytes bytes, xr_vector<xr_vector<uint16_t>>& buffers, std::string& error)
 {
-    Cursor c{bytes};
+    Cursor c{ bytes };
     uint32_t count;
     if (!c.u32(count))
     {
@@ -444,9 +433,9 @@ bool read_indices(LevelBytes bytes, xr_vector<xr_vector<uint16_t>> &buffers, std
     return true;
 }
 
-bool read_materials(LevelBytes bytes, xr_vector<LevelMaterial> &materials)
+bool read_materials(LevelBytes bytes, xr_vector<LevelMaterial>& materials)
 {
-    Cursor c{bytes};
+    Cursor c{ bytes };
     uint32_t count;
     if (!c.u32(count) || count > 65536)
         return false;
@@ -458,7 +447,7 @@ bool read_materials(LevelBytes bytes, xr_vector<LevelMaterial> &materials)
             ++c.offset;
         if (c.offset == c.bytes.size)
             return false;
-        std::string name(reinterpret_cast<const char *>(c.bytes.data + begin), c.offset - begin);
+        std::string name(reinterpret_cast<const char*>(c.bytes.data + begin), c.offset - begin);
         ++c.offset;
         const size_t slash = name.find('/');
         if (!name.empty() && (slash == std::string::npos || slash == 0 || slash == name.size() - 1))
@@ -477,11 +466,9 @@ bool read_materials(LevelBytes bytes, xr_vector<LevelMaterial> &materials)
     return c.done();
 }
 
-bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
-                   const xr_vector<xr_vector<uint16_t>> &indices, size_t material_count,
-                   xr_vector<LevelModel> &models, xr_vector<LevelVisual> &nodes, size_t node_index, unsigned depth,
-                   const xr_vector<VertexBuffer> *fast_vertices = nullptr,
-                   const xr_vector<xr_vector<uint16_t>> *fast_indices = nullptr, LevelBytes tree_windows = {}, std::string* fast_rejection = nullptr)
+bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, const xr_vector<xr_vector<uint16_t>>& indices, size_t material_count,
+    xr_vector<LevelModel>& models, xr_vector<LevelVisual>& nodes, size_t node_index, unsigned depth, const xr_vector<VertexBuffer>* fast_vertices = nullptr,
+    const xr_vector<xr_vector<uint16_t>>* fast_indices = nullptr, LevelBytes tree_windows = {}, std::string* fast_rejection = nullptr)
 {
     if (depth > 32 || node_index >= nodes.size())
         return false;
@@ -504,8 +491,7 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
             LevelBytes facet_bytes;
             LodFacets facets;
             std::string error;
-            if (material >= material_count || !chunk(visual, ogf_lod, facet_bytes) ||
-                !decode_lod_facets(facet_bytes, material, facets, error, true))
+            if (material >= material_count || !chunk(visual, ogf_lod, facet_bytes) || !decode_lod_facets(facet_bytes, material, facets, error, true))
                 return false;
             nodes[node_index].lod_normals = facets.normals;
             for (size_t i = 0; i < 8; ++i)
@@ -521,7 +507,7 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
             return false;
         if (has_links)
         {
-            Cursor c{links};
+            Cursor c{ links };
             uint32_t count;
             if (!c.u32(count) || count > nodes.size() || links.size != 4 + size_t(count) * 4)
                 return false;
@@ -536,7 +522,7 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
         }
         else
         {
-            Cursor c{embedded};
+            Cursor c{ embedded };
             uint32_t expected = 0;
             while (!c.done())
             {
@@ -547,8 +533,8 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
                 const size_t index = nodes.size();
                 nodes.emplace_back();
                 nodes[node_index].children.push_back(static_cast<uint32_t>(index));
-                if (!decode_visual(child, vertices, indices, material_count, models, nodes, index, depth + 1,
-                                   fast_vertices, fast_indices, tree_windows, fast_rejection))
+                if (!decode_visual(child, vertices, indices, material_count, models, nodes, index, depth + 1, fast_vertices, fast_indices, tree_windows,
+                        fast_rejection))
                     return false;
             }
         }
@@ -562,15 +548,23 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
     if (material >= material_count)
         return false;
     LevelBytes container, unused;
-    if (!chunk(visual, ogf_container, container) || container.size != 24 || chunk(visual, ogf_vertices, unused) ||
-        chunk(visual, ogf_indices, unused))
+    if (!chunk(visual, ogf_container, container) || container.size != 24 || chunk(visual, ogf_vertices, unused) || chunk(visual, ogf_indices, unused))
         return false;
-    Cursor geometry{container};
+    Cursor geometry{ container };
     uint32_t vb, vbase, vcount, ib, ibase, icount;
-    if (!geometry.u32(vb) || !geometry.u32(vbase) || !geometry.u32(vcount) || !geometry.u32(ib) ||
-        !geometry.u32(ibase) || !geometry.u32(icount) || vb >= vertices.size() || ib >= indices.size() || icount % 3 ||
-        vbase > vertices[vb].vertices.size() || vcount > vertices[vb].vertices.size() - vbase ||
-        ibase > indices[ib].size() || icount > indices[ib].size() - ibase)
+    if (!geometry.u32(vb) ||
+        !geometry.u32(vbase) ||
+        !geometry.u32(vcount) ||
+        !geometry.u32(ib) ||
+        !geometry.u32(ibase) ||
+        !geometry.u32(icount) ||
+        vb >= vertices.size() ||
+        ib >= indices.size() ||
+        icount % 3 ||
+        vbase > vertices[vb].vertices.size() ||
+        vcount > vertices[vb].vertices.size() - vbase ||
+        ibase > indices[ib].size() ||
+        icount > indices[ib].size() - ibase)
         return false;
     LevelModel model;
     model.material = material;
@@ -587,18 +581,17 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
     if (type == 7 || type == 11)
     {
         model.tree = true;
-        const auto &hemi = vertices[vb].packed_hemi;
+        const auto& hemi = vertices[vb].packed_hemi;
         if (!hemi.empty())
             for (size_t i = 0; i < model.vertices.size(); ++i)
                 model.vertices[i].baked[3] = float(hemi[vbase + i]) / 255.f;
-        const auto &tree_uv = vertices[vb].tree_uv;
+        const auto& tree_uv = vertices[vb].tree_uv;
         if (!tree_uv.empty())
             for (size_t i = 0; i < model.vertices.size(); ++i)
                 std::copy(tree_uv[vbase + i].begin(), tree_uv[vbase + i].end(), model.vertices[i].uv);
-        const auto &wind_weights = vertices[vb].tree_wind_weights;
+        const auto& wind_weights = vertices[vb].tree_wind_weights;
         if (!wind_weights.empty())
-            model.tree_wind_weights.assign(wind_weights.begin() + vbase,
-                wind_weights.begin() + vbase + model.vertices.size());
+            model.tree_wind_weights.assign(wind_weights.begin() + vbase, wind_weights.begin() + vbase + model.vertices.size());
         LevelBytes definition;
         std::string error;
         if (!chunk(visual, ogf_tree, definition) || !transform_tree_vertices(definition, model, error))
@@ -609,7 +602,7 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
             uint32_t item;
             if (!chunk(visual, ogf_tree_swi, reference) || reference.size != 4)
                 return false;
-            Cursor cursor{reference};
+            Cursor cursor{ reference };
             if (!cursor.u32(item) || !decode_tree_windows(tree_windows, item, model, model.windows, error))
                 return false;
         }
@@ -618,8 +611,7 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
     {
         LevelBytes swi;
         std::string error;
-        if (!chunk(visual, ogf_swi, swi) ||
-            !decode_slide_windows(swi.data, swi.size, model.indices, model.vertices.size(), model.windows, error))
+        if (!chunk(visual, ogf_swi, swi) || !decode_slide_windows(swi.data, swi.size, model.indices, model.vertices.size(), model.windows, error))
             return false;
     }
     if (type == 0 || type == 2)
@@ -632,21 +624,19 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
             {
                 xr_vector<uint8_t> combined;
                 combined.reserve(8 + header.size + fast.size);
-                for (uint32_t word : {ogf_header, static_cast<uint32_t>(header.size)})
+                for (uint32_t word : { ogf_header, static_cast<uint32_t>(header.size) })
                     for (unsigned byte = 0; byte < 4; ++byte)
                         combined.push_back(static_cast<uint8_t>(word >> (byte * 8)));
                 combined.insert(combined.end(), header.data, header.data + header.size);
                 combined.insert(combined.end(), fast.data, fast.data + fast.size);
                 xr_vector<LevelVisual> fast_nodes(1);
-                if (!decode_visual({combined.data(), combined.size()}, *fast_vertices, *fast_indices,
-                        material_count, fast_models, fast_nodes, 0, depth + 1))
+                if (!decode_visual({ combined.data(), combined.size() }, *fast_vertices, *fast_indices, material_count, fast_models, fast_nodes, 0, depth + 1))
                     fast_models.clear();
             }
             if (fast_models.size() == 1)
                 model.fast = std::make_shared<LevelModel>(std::move(fast_models.front()));
             else if (fast_rejection && fast_rejection->empty())
-                *fast_rejection = "optional FASTPATH rejected: level OGF visual id=" +
-                    std::to_string(node_index) + " type=" + std::to_string(type);
+                *fast_rejection = "optional FASTPATH rejected: level OGF visual id=" + std::to_string(node_index) + " type=" + std::to_string(type);
         }
     }
     // The level header's sphere is occasionally stale (notably on tree and
@@ -655,10 +645,10 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
     // world-space vertices only when the header cannot enclose them.
     if (!model.vertices.empty())
     {
-        auto &bounds = nodes[node_index].bounds;
+        auto& bounds = nodes[node_index].bounds;
         bool outside = false;
         const double radius = bounds[9];
-        for (const auto &vertex : model.vertices)
+        for (const auto& vertex : model.vertices)
         {
             const double dx = double(vertex.position[0]) - bounds[6];
             const double dy = double(vertex.position[1]) - bounds[7];
@@ -671,9 +661,9 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
         }
         if (outside)
         {
-            float minimum[3]{INFINITY, INFINITY, INFINITY};
-            float maximum[3]{-INFINITY, -INFINITY, -INFINITY};
-            for (const auto &vertex : model.vertices)
+            float minimum[3]{ INFINITY, INFINITY, INFINITY };
+            float maximum[3]{ -INFINITY, -INFINITY, -INFINITY };
+            for (const auto& vertex : model.vertices)
                 for (int axis = 0; axis < 3; ++axis)
                 {
                     minimum[axis] = std::min(minimum[axis], vertex.position[axis]);
@@ -696,27 +686,24 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
     return true;
 }
 
-bool read_visuals(LevelBytes bytes, const xr_vector<VertexBuffer> &vertices,
-                  const xr_vector<xr_vector<uint16_t>> &indices, size_t material_count, LevelModelData &loaded,
-                  const xr_vector<VertexBuffer> *fast_vertices,
-                  const xr_vector<xr_vector<uint16_t>> *fast_indices, LevelBytes tree_windows, std::string &error,
-                  std::string* fast_rejection)
+bool read_visuals(LevelBytes bytes, const xr_vector<VertexBuffer>& vertices, const xr_vector<xr_vector<uint16_t>>& indices, size_t material_count,
+    LevelModelData& loaded, const xr_vector<VertexBuffer>* fast_vertices, const xr_vector<xr_vector<uint16_t>>* fast_indices, LevelBytes tree_windows,
+    std::string& error, std::string* fast_rejection)
 {
-    Cursor c{bytes};
+    Cursor c{ bytes };
     xr_vector<LevelBytes> records;
     while (!c.done())
     {
         uint32_t id, size;
         LevelBytes body;
-        if (!c.u32(id) || !c.u32(size) || id != records.size() || (id & 0x80000000u) || !c.take(size, body) ||
-            records.size() >= 1'000'000)
+        if (!c.u32(id) || !c.u32(size) || id != records.size() || (id & 0x80000000u) || !c.take(size, body) || records.size() >= 1'000'000)
             return false;
         records.push_back(body);
     }
     loaded.visuals.resize(records.size());
     for (size_t i = 0; i < records.size(); ++i)
-        if (!decode_visual(records[i], vertices, indices, material_count, loaded.models, loaded.visuals, i, 0,
-                           fast_vertices, fast_indices, tree_windows, fast_rejection))
+        if (!decode_visual(records[i], vertices, indices, material_count, loaded.models, loaded.visuals, i, 0, fast_vertices, fast_indices, tree_windows,
+                fast_rejection))
         {
             LevelBytes header;
             error = "level OGF visual id=" + std::to_string(i);
@@ -726,8 +713,7 @@ bool read_visuals(LevelBytes bytes, const xr_vector<VertexBuffer> &vertices,
                 const unsigned material = unsigned(header.data[2]) | unsigned(header.data[3]) << 8;
                 error += " type=" + std::to_string(type) + " material_id=" + std::to_string(material);
                 if (material < loaded.materials.size())
-                    error += " shader='" + loaded.materials[material].shader + "' textures='" +
-                             loaded.materials[material].textures + "'";
+                    error += " shader='" + loaded.materials[material].shader + "' textures='" + loaded.materials[material].textures + "'";
                 if (type != 0 && type != 1 && type != 2 && type != 6 && type != 7 && type != 11)
                     error += " unsupported OGF type";
                 else if (material >= material_count && type != 1)
@@ -740,7 +726,8 @@ bool read_visuals(LevelBytes bytes, const xr_vector<VertexBuffer> &vertices,
             return false;
         }
     xr_vector<uint8_t> state(loaded.visuals.size()), referenced(loaded.visuals.size());
-    auto visit = [&](auto &&self, size_t index) -> bool {
+    auto visit = [&](auto&& self, size_t index) -> bool
+    {
         if (state[index] == 1)
             return false;
         if (state[index] == 2)
@@ -767,10 +754,8 @@ bool read_visuals(LevelBytes bytes, const xr_vector<VertexBuffer> &vertices,
 }
 } // namespace
 
-bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers, LevelBytes visuals,
-                       LevelModelData &result, std::string &error, LevelBytes fast_vertex_buffers,
-                       LevelBytes fast_index_buffers, LevelBytes tree_windows, bool *skipped_fast_geometry,
-                       std::string *fast_fallback_reason)
+bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes index_buffers, LevelBytes visuals, LevelModelData& result, std::string& error,
+    LevelBytes fast_vertex_buffers, LevelBytes fast_index_buffers, LevelBytes tree_windows, bool* skipped_fast_geometry, std::string* fast_fallback_reason)
 {
     if (skipped_fast_geometry)
         *skipped_fast_geometry = false;
@@ -791,31 +776,27 @@ bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes
         error = "level index buffers: " + error;
     else
     {
-        const bool valid_fast_vertices =
-            !has_fast || (fast_vertex_buffers.data && read_vertices(fast_vertex_buffers, fast_vertices, error, true));
+        const bool valid_fast_vertices = !has_fast || (fast_vertex_buffers.data && read_vertices(fast_vertex_buffers, fast_vertices, error, true));
         const std::string fast_vertex_error = error;
-        const bool valid_fast_indices =
-            !has_fast || (fast_index_buffers.data && read_indices(fast_index_buffers, fast_indices, error));
+        const bool valid_fast_indices = !has_fast || (fast_index_buffers.data && read_indices(fast_index_buffers, fast_indices, error));
         const std::string fast_index_error = error;
         if (has_fast && (!valid_fast_vertices || !valid_fast_indices))
         {
             if (skipped_fast_geometry)
                 *skipped_fast_geometry = true;
             if (fast_fallback_reason)
-                *fast_fallback_reason = !fast_vertex_buffers.data  ? "missing vertex chunk"
-                                        : !fast_index_buffers.data ? "missing index chunk"
-                                        : !valid_fast_vertices     ? fast_vertex_error
-                                                                   : fast_index_error;
+                *fast_fallback_reason = !fast_vertex_buffers.data ? "missing vertex chunk" :
+                    !fast_index_buffers.data                      ? "missing index chunk" :
+                    !valid_fast_vertices                          ? fast_vertex_error :
+                                                                    fast_index_error;
             has_fast = false;
             fast_vertices.clear();
             fast_indices.clear();
             error.clear();
         }
         std::string fast_rejection;
-        const bool valid_visuals =
-            read_visuals(visuals, vertices, indices, loaded.materials.size(), loaded,
-                         has_fast ? &fast_vertices : nullptr, has_fast ? &fast_indices : nullptr,
-                         tree_windows, error, &fast_rejection);
+        const bool valid_visuals = read_visuals(visuals, vertices, indices, loaded.materials.size(), loaded, has_fast ? &fast_vertices : nullptr,
+            has_fast ? &fast_indices : nullptr, tree_windows, error, &fast_rejection);
         if (valid_visuals && !fast_rejection.empty())
         {
             if (skipped_fast_geometry)
@@ -838,8 +819,8 @@ bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes
     return false;
 }
 
-bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, const VisualRecord &visual,
-                          LevelModel &result, std::string &error, LevelBytes tree_windows, bool depth_only)
+bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, const VisualRecord& visual, LevelModel& result, std::string& error,
+    LevelBytes tree_windows, bool depth_only)
 {
     if (visual.type != 0 && visual.type != 2 && visual.type != 7 && visual.type != 11)
     {
@@ -850,15 +831,20 @@ bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, c
     xr_vector<xr_vector<uint16_t>> indices;
     xr_vector<LevelModel> models;
     xr_vector<LevelVisual> nodes(1);
-    if (!read_vertices(vertex_buffers, vertices, error, depth_only) || !read_indices(index_buffers, indices, error) ||
-        !decode_visual({visual.source.data(), visual.source.size()}, vertices, indices, size_t(visual.shader_id) + 1,
-                       models, nodes, 0, 0, nullptr, nullptr, tree_windows) ||
+    if (!read_vertices(vertex_buffers, vertices, error, depth_only) ||
+        !read_indices(index_buffers, indices, error) ||
+        !decode_visual({ visual.source.data(), visual.source.size() }, vertices, indices, size_t(visual.shader_id) + 1, models, nodes, 0, 0, nullptr, nullptr,
+            tree_windows) ||
         models.size() != 1)
     {
         if (error.empty())
             error = "invalid visual geometry or material index";
-        error = "standalone OGF GCONTAINER type=" + std::to_string(visual.type) +
-                " shader_id=" + std::to_string(visual.shader_id) + " cannot be resolved against level.geom: " + error;
+        error = "standalone OGF GCONTAINER type=" +
+            std::to_string(visual.type) +
+            " shader_id=" +
+            std::to_string(visual.shader_id) +
+            " cannot be resolved against level.geom: " +
+            error;
         return false;
     }
     result = std::move(models.front());
@@ -866,7 +852,7 @@ bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, c
     return true;
 }
 
-bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelData &result, std::string &error)
+bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelData& result, std::string& error)
 {
     constexpr uint32_t sector_portals_chunk = 1;
     constexpr uint32_t sector_root_chunk = 2;
@@ -879,7 +865,7 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
 
     xr_vector<LevelPortal> parsed_portals;
     parsed_portals.reserve(portals.size / serialized_portal_size);
-    Cursor portal_cursor{portals};
+    Cursor portal_cursor{ portals };
     while (!portal_cursor.done())
     {
         LevelPortal portal;
@@ -890,9 +876,9 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
             return false;
         }
         std::array<std::array<float, 3>, 6> vertices{};
-        for (auto &vertex : vertices)
+        for (auto& vertex : vertices)
         {
-            for (float &coordinate : vertex)
+            for (float& coordinate : vertex)
             {
                 if (!portal_cursor.f32(coordinate))
                 {
@@ -914,21 +900,20 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
                     return false;
                 }
         portal.vertices.assign(vertices.begin(), vertices.begin() + vertex_count);
-        for (const auto &vertex : portal.vertices)
+        for (const auto& vertex : portal.vertices)
             for (size_t axis = 0; axis < 3; ++axis)
                 portal.center[axis] += vertex[axis];
         const float inverse_count = 1.f / static_cast<float>(vertex_count);
-        for (float &coordinate : portal.center)
+        for (float& coordinate : portal.center)
             coordinate *= inverse_count;
-        for (const auto &vertex : portal.vertices)
+        for (const auto& vertex : portal.vertices)
         {
             const float x = vertex[0] - portal.center[0];
             const float y = vertex[1] - portal.center[1];
             const float z = vertex[2] - portal.center[2];
             portal.radius = std::max(portal.radius, std::sqrt(x * x + y * y + z * z));
         }
-        if (!std::isfinite(portal.center[0]) || !std::isfinite(portal.center[1]) || !std::isfinite(portal.center[2]) ||
-            !std::isfinite(portal.radius))
+        if (!std::isfinite(portal.center[0]) || !std::isfinite(portal.center[1]) || !std::isfinite(portal.center[2]) || !std::isfinite(portal.radius))
         {
             error = "non-finite level portal bounds";
             return false;
@@ -937,33 +922,38 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
     }
 
     xr_vector<LevelSector> parsed_sectors;
-    Cursor sector_cursor{sectors};
+    Cursor sector_cursor{ sectors };
     while (!sector_cursor.done())
     {
         uint32_t sector_id, chunk_size;
         LevelBytes sector_bytes;
-        if (!sector_cursor.u32(sector_id) || !sector_cursor.u32(chunk_size) || sector_id != parsed_sectors.size() ||
-            parsed_sectors.size() >= 65536 || !sector_cursor.take(chunk_size, sector_bytes))
+        if (!sector_cursor.u32(sector_id) ||
+            !sector_cursor.u32(chunk_size) ||
+            sector_id != parsed_sectors.size() ||
+            parsed_sectors.size() >= 65536 ||
+            !sector_cursor.take(chunk_size, sector_bytes))
         {
             error = "invalid level sector table";
             return false;
         }
 
         LevelBytes portal_ids, root_bytes;
-        if (!chunk(sector_bytes, sector_portals_chunk, portal_ids) || portal_ids.size % 2 ||
-            !chunk(sector_bytes, sector_root_chunk, root_bytes) || root_bytes.size != sizeof(uint32_t))
+        if (!chunk(sector_bytes, sector_portals_chunk, portal_ids) ||
+            portal_ids.size % 2 ||
+            !chunk(sector_bytes, sector_root_chunk, root_bytes) ||
+            root_bytes.size != sizeof(uint32_t))
         {
             error = "sector is missing portal links or its root visual";
             return false;
         }
         LevelSector sector;
-        Cursor root_cursor{root_bytes};
+        Cursor root_cursor{ root_bytes };
         if (!root_cursor.u32(sector.root) || sector.root >= result.visuals.size())
         {
             error = "sector references an invalid root visual";
             return false;
         }
-        Cursor links_cursor{portal_ids};
+        Cursor links_cursor{ portal_ids };
         while (!links_cursor.done())
         {
             uint16_t portal_id;
@@ -979,15 +969,15 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
 
     for (size_t portal_id = 0; portal_id < parsed_portals.size(); ++portal_id)
     {
-        const LevelPortal &portal = parsed_portals[portal_id];
+        const LevelPortal& portal = parsed_portals[portal_id];
         if (portal.sector_front >= parsed_sectors.size() || portal.sector_back >= parsed_sectors.size())
         {
             error = "portal references an invalid sector";
             return false;
         }
-        for (uint32_t sector_id : {uint32_t(portal.sector_front), uint32_t(portal.sector_back)})
+        for (uint32_t sector_id : { uint32_t(portal.sector_front), uint32_t(portal.sector_back) })
         {
-            const auto &links = parsed_sectors[sector_id].portals;
+            const auto& links = parsed_sectors[sector_id].portals;
             if (std::find(links.begin(), links.end(), static_cast<uint16_t>(portal_id)) == links.end())
             {
                 error = "portal is not linked from both of its sectors";
@@ -999,7 +989,7 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
     {
         for (uint16_t portal_id : parsed_sectors[sector_id].portals)
         {
-            const LevelPortal &portal = parsed_portals[portal_id];
+            const LevelPortal& portal = parsed_portals[portal_id];
             if (portal.sector_front != sector_id && portal.sector_back != sector_id)
             {
                 error = "sector links a portal belonging to other sectors";

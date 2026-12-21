@@ -25,11 +25,12 @@ struct VulkanFrameSample
 
 class VulkanFrameMetrics
 {
-  public:
+public:
     uint64_t frame_count() const
     {
         return total_frames_;
     }
+
     struct Summary
     {
         uint64_t frames{};
@@ -46,8 +47,7 @@ class VulkanFrameMetrics
 
     void record(VulkanFrameSample sample)
     {
-        if (!std::isfinite(sample.frame_ms) || sample.frame_ms <= 0. || !std::isfinite(sample.cpu_ms) ||
-            sample.cpu_ms < 0.)
+        if (!std::isfinite(sample.frame_ms) || sample.frame_ms <= 0. || !std::isfinite(sample.cpu_ms) || sample.cpu_ms < 0.)
             return;
         if (sample.gpu_ms && (!std::isfinite(*sample.gpu_ms) || *sample.gpu_ms < 0.))
             sample.gpu_ms.reset();
@@ -72,7 +72,7 @@ class VulkanFrameMetrics
         result.geometry_bytes = samples_.back().geometry_bytes;
         xr_vector<double> frame, cpu, gpu;
         double duration = 0.;
-        for (const auto &sample : samples_)
+        for (const auto& sample : samples_)
         {
             duration += sample.frame_ms;
             frame.push_back(sample.frame_ms);
@@ -100,20 +100,19 @@ class VulkanFrameMetrics
         return result;
     }
 
-    bool write_json(const std::string &path) const
+    bool write_json(const std::string& path) const
     {
         std::ofstream out(path, std::ios::trunc);
         return write_json(out);
     }
 
-    bool write_json(std::ostream &out) const
+    bool write_json(std::ostream& out) const
     {
         if (!out)
             return false;
         const auto stats = summary();
-        out << "{\n  \"frame_p50_ms\": " << stats.frame_p50_ms << ",\n  \"frame_p99_ms\": " << stats.frame_p99_ms
-            << ",\n  \"cpu_p50_ms\": " << stats.cpu_p50_ms << ",\n  \"cpu_p99_ms\": " << stats.cpu_p99_ms
-            << ",\n  \"gpu_p50_ms\": ";
+        out << "{\n  \"frame_p50_ms\": " << stats.frame_p50_ms << ",\n  \"frame_p99_ms\": " << stats.frame_p99_ms << ",\n  \"cpu_p50_ms\": " << stats.cpu_p50_ms
+            << ",\n  \"cpu_p99_ms\": " << stats.cpu_p99_ms << ",\n  \"gpu_p50_ms\": ";
         if (stats.gpu_p50_ms)
             out << *stats.gpu_p50_ms;
         else
@@ -124,22 +123,19 @@ class VulkanFrameMetrics
         else
             out << "null";
         out << ",\n";
-        out << "  \"frames\": " << stats.frames << ",\n  \"fps\": " << stats.fps
-            << ",\n  \"frame_p95_ms\": " << stats.frame_p95_ms << ",\n  \"cpu_p95_ms\": " << stats.cpu_p95_ms
-            << ",\n  \"gpu_p95_ms\": ";
+        out << "  \"frames\": " << stats.frames << ",\n  \"fps\": " << stats.fps << ",\n  \"frame_p95_ms\": " << stats.frame_p95_ms
+            << ",\n  \"cpu_p95_ms\": " << stats.cpu_p95_ms << ",\n  \"gpu_p95_ms\": ";
         if (stats.gpu_p95_ms)
             out << *stats.gpu_p95_ms;
         else
             out << "null";
-        out << ",\n  \"gpu_unavailable_frames\": " << stats.gpu_unavailable_frames
-            << ",\n  \"memory_bytes\": {\"textures\": " << stats.texture_bytes
-            << ", \"geometry\": " << stats.geometry_bytes << ", \"peak_textures\": " << stats.peak_texture_bytes
-            << ", \"frame_targets\": " << stats.pools.frame << ", \"shadows\": " << stats.pools.shadows
-            << ", \"water\": " << stats.pools.water << ", \"history\": " << stats.pools.history
+        out << ",\n  \"gpu_unavailable_frames\": " << stats.gpu_unavailable_frames << ",\n  \"memory_bytes\": {\"textures\": " << stats.texture_bytes
+            << ", \"geometry\": " << stats.geometry_bytes << ", \"peak_textures\": " << stats.peak_texture_bytes << ", \"frame_targets\": " << stats.pools.frame
+            << ", \"shadows\": " << stats.pools.shadows << ", \"water\": " << stats.pools.water << ", \"history\": " << stats.pools.history
             << ", \"idle_images\": " << stats.pools.idle_images << ", \"idle_buffers\": " << stats.pools.idle_buffers
             << ", \"peak_geometry\": " << stats.peak_geometry_bytes << "},\n  \"samples\": [\n";
         bool first = true;
-        for (const auto &sample : samples_)
+        for (const auto& sample : samples_)
         {
             if (!first)
                 out << ",\n";
@@ -149,22 +145,22 @@ class VulkanFrameMetrics
                 out << *sample.gpu_ms;
             else
                 out << "null";
-            out << ", \"textures\": " << sample.texture_bytes << ", \"geometry\": " << sample.geometry_bytes
-                << ", \"frame_targets\": " << sample.pools.frame << ", \"shadows\": " << sample.pools.shadows
-                << ", \"water\": " << sample.pools.water << ", \"history\": " << sample.pools.history
-                << ", \"idle_images\": " << sample.pools.idle_images << ", \"idle_buffers\": " << sample.pools.idle_buffers
-                << ", \"draws\": " << sample.draws << '}';
+            out << ", \"textures\": " << sample.texture_bytes << ", \"geometry\": " << sample.geometry_bytes << ", \"frame_targets\": " << sample.pools.frame
+                << ", \"shadows\": " << sample.pools.shadows << ", \"water\": " << sample.pools.water << ", \"history\": " << sample.pools.history
+                << ", \"idle_images\": " << sample.pools.idle_images << ", \"idle_buffers\": " << sample.pools.idle_buffers << ", \"draws\": " << sample.draws
+                << '}';
         }
         out << "\n  ]\n}\n";
         return out.good();
     }
 
-  private:
-    static double percentile(xr_vector<double> &values, double quantile)
+private:
+    static double percentile(xr_vector<double>& values, double quantile)
     {
         std::sort(values.begin(), values.end());
         return values[static_cast<size_t>(std::ceil(values.size() * quantile)) - 1];
     }
+
     xr_deque<VulkanFrameSample> samples_;
     uint64_t total_frames_{}, peak_texture_bytes_{}, peak_geometry_bytes_{};
 };

@@ -22,7 +22,11 @@ public:
     static constexpr size_t metadata = 2048u * 6u * 15u * (sizeof(VkBufferImageCopy) + 3u);
     static_assert(budget > metadata);
     static constexpr size_t max_input = (budget - metadata) / 10u;
-    static bool fits(size_t bytes) { return bytes && bytes <= max_input; }
+
+    static bool fits(size_t bytes)
+    {
+        return bytes && bytes <= max_input;
+    }
 
     struct Job
     {
@@ -32,6 +36,7 @@ public:
         bool bc{};
         uint32_t limit{}, skip{};
     };
+
     struct Result
     {
         DdsTexture texture;
@@ -40,7 +45,14 @@ public:
         bool ok{};
     };
 
-    DdsDecodeWorker() : worker_([this] { run(); }) {}
+    DdsDecodeWorker()
+        : worker_(
+              [this]
+              {
+                  run();
+              })
+    {}
+
     ~DdsDecodeWorker()
     {
         {
@@ -54,7 +66,8 @@ public:
     bool submit(Job job)
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (state_ != State::Empty || !job.bytes || !fits(job.size)) return false;
+        if (state_ != State::Empty || !job.bytes || !fits(job.size))
+            return false;
         job_ = std::move(job);
         state_ = State::Queued;
         changed_.notify_one();
@@ -66,7 +79,8 @@ public:
     bool discard_ready()
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (state_ != State::Ready) return false;
+        if (state_ != State::Ready)
+            return false;
         result_ = {};
         job_ = {};
         state_ = State::Empty;
@@ -76,9 +90,15 @@ public:
     bool take(const std::string& key, Result& result, bool wait = true)
     {
         std::unique_lock<std::mutex> lock(mutex_);
-        if (state_ == State::Empty || job_.key != key) return false;
-        if (!wait && state_ != State::Ready) return false;
-        changed_.wait(lock, [this] { return state_ == State::Ready; });
+        if (state_ == State::Empty || job_.key != key)
+            return false;
+        if (!wait && state_ != State::Ready)
+            return false;
+        changed_.wait(lock,
+            [this]
+            {
+                return state_ == State::Ready;
+            });
         result = std::move(result_);
         result_ = {};
         job_ = {}; // Release the reader on the VFS owner thread.
@@ -92,15 +112,19 @@ private:
         std::unique_lock<std::mutex> lock(mutex_);
         for (;;)
         {
-            changed_.wait(lock, [this] { return stopping_ || state_ == State::Queued; });
-            if (stopping_) return;
+            changed_.wait(lock,
+                [this]
+                {
+                    return stopping_ || state_ == State::Queued;
+                });
+            if (stopping_)
+                return;
             lock.unlock();
             using Clock = std::chrono::steady_clock;
             const auto start = Clock::now();
             try
             {
-                result_.ok = decode_dds(job_.bytes.get(), job_.size, job_.bc, result_.texture,
-                    result_.error, job_.limit, job_.skip);
+                result_.ok = decode_dds(job_.bytes.get(), job_.size, job_.bc, result_.texture, result_.error, job_.limit, job_.skip);
             }
             catch (...)
             {
@@ -114,7 +138,12 @@ private:
         }
     }
 
-    enum class State { Empty, Queued, Ready };
+    enum class State
+    {
+        Empty,
+        Queued,
+        Ready
+    };
     State state_{};
     bool stopping_{};
     Job job_;
@@ -123,4 +152,4 @@ private:
     std::condition_variable changed_;
     std::thread worker_;
 };
-}
+} // namespace xray::render::vulkan

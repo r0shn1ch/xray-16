@@ -17,29 +17,33 @@ struct RaySurface
     float position_valid[4]{};
     float normal[4]{};
     float uv[2]{};
-    uint32_t material_id{UINT32_MAX};
-    uint32_t texture_slot{UINT32_MAX}; // Index into GpuLevel::ray_diffuse_texture_names().
-    float albedo[4]{1.f, 1.f, 1.f, 1.f};
+    uint32_t material_id{ UINT32_MAX };
+    uint32_t texture_slot{ UINT32_MAX }; // Index into GpuLevel::ray_diffuse_texture_names().
+    float albedo[4]{ 1.f, 1.f, 1.f, 1.f };
     // metallic, roughness, AO, flags (bit 0 = packed PBR map, bit 1 = emissive)
-    float pbr[4]{0.f, 1.f, 1.f, 0.f};
+    float pbr[4]{ 0.f, 1.f, 1.f, 0.f };
     float geometric_normal[4]{}; // Face normal oriented against the incoming ray.
 };
+
 static_assert(sizeof(RaySurface) == 96);
 
 // Descriptor slots may only be reused after the corresponding frame fence.
 class RaySurfacePass
 {
 public:
-    ~RaySurfacePass() { destroy(); }
+    ~RaySurfacePass()
+    {
+        destroy();
+    }
+
     RaySurfacePass() = default;
     RaySurfacePass(const RaySurfacePass&) = delete;
     RaySurfacePass& operator=(const RaySurfacePass&) = delete;
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots,
-        const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceDescriptorIndexingProperties& indexing,
-        const BindlessTextureTable& textures, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr);
-    bool record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene,
-        const BufferResource& rays, const BufferResource& hits, const BufferResource& surfaces,
-        uint32_t count, std::string& error) const;
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, const VkPhysicalDeviceLimits& limits,
+        const VkPhysicalDeviceDescriptorIndexingProperties& indexing, const BindlessTextureTable& textures, VkPipelineCache cache, std::string& error,
+        nvrhi::IDevice* rhi = nullptr);
+    bool record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& rays, const BufferResource& hits,
+        const BufferResource& surfaces, uint32_t count, std::string& error) const;
     void destroy();
 
 private:
@@ -50,4 +54,4 @@ private:
     StreamingBindings sets_;
     PFN_vkCmdPipelineBarrier barrier_{};
 };
-}
+} // namespace xray::render::vulkan

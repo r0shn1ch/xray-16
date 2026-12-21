@@ -10,15 +10,16 @@ namespace xray::render::vulkan
 {
 namespace
 {
-bool supports_extension(const xr_vector<VkExtensionProperties> &extensions, const char *name)
+bool supports_extension(const xr_vector<VkExtensionProperties>& extensions, const char* name)
 {
-    return std::any_of(extensions.begin(), extensions.end(), [name](const VkExtensionProperties &extension) {
-        return std::strcmp(extension.extensionName, name) == 0;
-    });
+    return std::any_of(extensions.begin(), extensions.end(),
+        [name](const VkExtensionProperties& extension)
+        {
+            return std::strcmp(extension.extensionName, name) == 0;
+        });
 }
 
-bool has_swapchain_extension(VkPhysicalDevice device, PFN_vkEnumerateDeviceExtensionProperties enumerate,
-                             xr_vector<VkExtensionProperties> &extensions)
+bool has_swapchain_extension(VkPhysicalDevice device, PFN_vkEnumerateDeviceExtensionProperties enumerate, xr_vector<VkExtensionProperties>& extensions)
 {
     uint32_t count = 0;
     if (enumerate(device, nullptr, &count, nullptr) != VK_SUCCESS || count == 0)
@@ -32,25 +33,16 @@ bool has_swapchain_extension(VkPhysicalDevice device, PFN_vkEnumerateDeviceExten
     return supports_extension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 }
 
-int64_t score_device(const VkPhysicalDeviceProperties &properties, uint64_t local_memory_bytes, uint32_t queue_count)
+int64_t score_device(const VkPhysicalDeviceProperties& properties, uint64_t local_memory_bytes, uint32_t queue_count)
 {
     int64_t score = static_cast<int64_t>(std::min<uint64_t>(local_memory_bytes >> 20, 65535));
     switch (properties.deviceType)
     {
-    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
-        score += 1'000'000;
-        break;
-    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
-        score += 800'000;
-        break;
-    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
-        score += 400'000;
-        break;
-    case VK_PHYSICAL_DEVICE_TYPE_CPU:
-        score += 100'000;
-        break;
-    default:
-        break;
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:   score += 1'000'000; break;
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: score += 800'000; break;
+    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:    score += 400'000; break;
+    case VK_PHYSICAL_DEVICE_TYPE_CPU:            score += 100'000; break;
+    default:                                     break;
     }
     score += static_cast<int64_t>(properties.limits.maxImageDimension2D);
     score += static_cast<int64_t>(queue_count) * 100;
@@ -63,8 +55,8 @@ MemoryBudget PhysicalDevice::memory_budget() const
     MemoryBudget result{};
     if (!handle || !query_budget || !memory.memoryHeapCount || memory.memoryHeapCount > result.size())
         return result;
-    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
-    VkPhysicalDeviceMemoryProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT };
+    VkPhysicalDeviceMemoryProperties2 properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2 };
     properties.pNext = &budget;
     query_budget(handle, &properties);
     if (properties.memoryProperties.memoryHeapCount != memory.memoryHeapCount)
@@ -72,38 +64,36 @@ MemoryBudget PhysicalDevice::memory_budget() const
     for (uint32_t i = 0; i < memory.memoryHeapCount; ++i)
     {
         const auto size = memory.memoryHeaps[i].size;
-        if (properties.memoryProperties.memoryHeaps[i].size != size || !budget.heapBudget[i] ||
-            budget.heapBudget[i] > size || budget.heapUsage[i] > size)
+        if (properties.memoryProperties.memoryHeaps[i].size != size || !budget.heapBudget[i] || budget.heapBudget[i] > size || budget.heapUsage[i] > size)
             continue;
-        result[i] = {budget.heapBudget[i], budget.heapUsage[i]};
+        result[i] = { budget.heapBudget[i], budget.heapUsage[i] };
     }
     return result;
 }
 
-bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get,
-                           const VkPhysicalDeviceProperties &properties, std::string &error)
+bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get, const VkPhysicalDeviceProperties& properties, std::string& error)
 {
-    if (!get || properties.limits.maxPushConstantsSize < 128 || properties.limits.maxColorAttachments < 3 ||
+    if (!get ||
+        properties.limits.maxPushConstantsSize < 128 ||
+        properties.limits.maxColorAttachments < 3 ||
         properties.limits.maxImageDimension2D < 1024 ||
         // Lighting and stock terrain both fit sixteen combined samplers.
-        properties.limits.maxPerStageDescriptorSamplers < 16 ||
-        properties.limits.maxPerStageDescriptorSampledImages < 16)
+        properties.limits.maxPerStageDescriptorSamplers < 16 || properties.limits.maxPerStageDescriptorSampledImages < 16)
     {
         error = "Vulkan gameplay needs 128 push-constant bytes, three color attachments, "
                 "1024px textures and 16 fragment sampled images/samplers";
         return false;
     }
-    const auto supports = [&](VkFormat format, VkFormatFeatureFlags required) {
+    const auto supports = [&](VkFormat format, VkFormatFeatureFlags required)
+    {
         VkFormatProperties available{};
         get(device, format, &available);
         return (available.optimalTilingFeatures & required) == required;
     };
     const auto color = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
     if (!supports(VK_FORMAT_R8G8B8A8_UNORM, color) ||
-        (!supports(VK_FORMAT_D32_SFLOAT,
-                   VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) &&
-         !supports(VK_FORMAT_D16_UNORM,
-                   VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)))
+        (!supports(VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) &&
+            !supports(VK_FORMAT_D16_UNORM, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)))
     {
         error = "Vulkan gameplay attachment or sampled depth formats are unavailable";
         return false;
@@ -112,103 +102,96 @@ bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceForma
     return true;
 }
 
-RayTracingAvailability probe_ray_tracing_availability(VkPhysicalDevice device,
-    const xr_vector<VkExtensionProperties>& extensions,
-    uint32_t api_version, PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
+RayTracingAvailability probe_ray_tracing_availability(VkPhysicalDevice device, const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
+    PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
 {
     RayTracingAvailability result;
-    result.vulkan11_dependencies =
-        supports_extension(extensions, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) &&
+    result.vulkan11_dependencies = supports_extension(extensions, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) &&
         supports_extension(extensions, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) &&
         supports_extension(extensions, VK_KHR_SPIRV_1_4_EXTENSION_NAME) &&
         supports_extension(extensions, VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME);
     const bool acceleration_dependencies = api_version >= VK_API_VERSION_1_2 ||
         (api_version >= VK_API_VERSION_1_1 &&
-         supports_extension(extensions, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) &&
-         supports_extension(extensions, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
+            supports_extension(extensions, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) &&
+            supports_extension(extensions, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
     const bool shader_dependencies = api_version >= VK_API_VERSION_1_2 ||
         (api_version >= VK_API_VERSION_1_1 &&
-         supports_extension(extensions, VK_KHR_SPIRV_1_4_EXTENSION_NAME) &&
-         supports_extension(extensions, VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME));
-    if (!device || !get_features2 ||
+            supports_extension(extensions, VK_KHR_SPIRV_1_4_EXTENSION_NAME) &&
+            supports_extension(extensions, VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME));
+    if (!device ||
+        !get_features2 ||
         !supports_extension(extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) ||
         !supports_extension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) ||
         !acceleration_dependencies)
         return result;
-    VkPhysicalDeviceBufferDeviceAddressFeatures address{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
-    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
-    VkPhysicalDeviceRayQueryFeaturesKHR query{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
-    VkPhysicalDeviceRayTracingPipelineFeaturesKHR pipeline{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
-    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    VkPhysicalDeviceBufferDeviceAddressFeatures address{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES };
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
+    VkPhysicalDeviceRayQueryFeaturesKHR query{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR pipeline{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR };
+    VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
     features.pNext = &address;
     address.pNext = &acceleration;
     acceleration.pNext = &query;
     query.pNext = &pipeline;
     get_features2(device, &features);
     result.acceleration_structure = address.bufferDeviceAddress && acceleration.accelerationStructure;
-    result.ray_query = result.acceleration_structure && shader_dependencies && query.rayQuery &&
-        supports_extension(extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME);
-    result.ray_tracing_pipeline = result.acceleration_structure && shader_dependencies &&
+    result.ray_query = result.acceleration_structure && shader_dependencies && query.rayQuery && supports_extension(extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME);
+    result.ray_tracing_pipeline = result.acceleration_structure &&
+        shader_dependencies &&
         pipeline.rayTracingPipeline &&
         supports_extension(extensions, VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
     return result;
 }
 
-bool probe_bindless_texture_availability(VkPhysicalDevice device,
-    const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
+bool probe_bindless_texture_availability(VkPhysicalDevice device, const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
 {
-    if (!device || !get_features2 || api_version < VK_API_VERSION_1_1 ||
-        (api_version < VK_API_VERSION_1_2 &&
-         !supports_extension(extensions, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)))
+    if (!device ||
+        !get_features2 ||
+        api_version < VK_API_VERSION_1_1 ||
+        (api_version < VK_API_VERSION_1_2 && !supports_extension(extensions, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)))
         return false;
-    VkPhysicalDeviceDescriptorIndexingFeatures indexing{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
-    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    VkPhysicalDeviceDescriptorIndexingFeatures indexing{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES };
+    VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
     features.pNext = &indexing;
     get_features2(device, &features);
     return indexing.shaderSampledImageArrayNonUniformIndexing &&
-        indexing.runtimeDescriptorArray && indexing.descriptorBindingPartiallyBound &&
+        indexing.runtimeDescriptorArray &&
+        indexing.descriptorBindingPartiallyBound &&
         indexing.descriptorBindingSampledImageUpdateAfterBind;
 }
 
-bool probe_timeline_semaphore_availability(VkPhysicalDevice device,
-    const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
+bool probe_timeline_semaphore_availability(VkPhysicalDevice device, const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
 {
-    if (!device || !get_features2 || api_version < VK_API_VERSION_1_1 ||
-        (api_version < VK_API_VERSION_1_2 &&
-            !supports_extension(extensions, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME)))
+    if (!device ||
+        !get_features2 ||
+        api_version < VK_API_VERSION_1_1 ||
+        (api_version < VK_API_VERSION_1_2 && !supports_extension(extensions, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME)))
         return false;
-    VkPhysicalDeviceTimelineSemaphoreFeatures timeline{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES};
-    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    VkPhysicalDeviceTimelineSemaphoreFeatures timeline{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES };
+    VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
     features.pNext = &timeline;
     get_features2(device, &features);
     return timeline.timelineSemaphore == VK_TRUE;
 }
 
-bool probe_synchronization2_availability(VkPhysicalDevice device,
-    const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
+bool probe_synchronization2_availability(VkPhysicalDevice device, const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
 {
-    if (!device || !get_features2 || api_version < VK_API_VERSION_1_1 ||
-        (api_version < VK_API_VERSION_1_3 &&
-            !supports_extension(extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)))
+    if (!device ||
+        !get_features2 ||
+        api_version < VK_API_VERSION_1_1 ||
+        (api_version < VK_API_VERSION_1_3 && !supports_extension(extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)))
         return false;
-    VkPhysicalDeviceSynchronization2Features sync{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
-    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    VkPhysicalDeviceSynchronization2Features sync{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES };
+    VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
     features.pNext = &sync;
     get_features2(device, &features);
     return sync.synchronization2 == VK_TRUE;
 }
 
-uint32_t visibility_texture_capacity(const VkPhysicalDeviceProperties& properties,
-    const VkPhysicalDeviceDescriptorIndexingProperties& indexing)
+uint32_t visibility_texture_capacity(const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceDescriptorIndexingProperties& indexing)
 {
     // Raster uses four storage buffers, two storage images and one uniform
     // texel buffer; resolve uses three of each plus the sampled ID image.
@@ -227,16 +210,12 @@ uint32_t visibility_texture_capacity(const VkPhysicalDeviceProperties& propertie
         indexing.maxDescriptorSetUpdateAfterBindSamplers <= 1 ||
         indexing.maxPerStageUpdateAfterBindResources <= other_resources)
         return 0;
-    return std::min({indexing.maxPerStageDescriptorUpdateAfterBindSampledImages - 1,
-        indexing.maxPerStageDescriptorUpdateAfterBindSamplers - 1,
-        indexing.maxDescriptorSetUpdateAfterBindSampledImages - 1,
-        indexing.maxDescriptorSetUpdateAfterBindSamplers - 1,
-        indexing.maxPerStageUpdateAfterBindResources - other_resources,
-        indexing.maxUpdateAfterBindDescriptorsInAllPools});
+    return std::min({ indexing.maxPerStageDescriptorUpdateAfterBindSampledImages - 1, indexing.maxPerStageDescriptorUpdateAfterBindSamplers - 1,
+        indexing.maxDescriptorSetUpdateAfterBindSampledImages - 1, indexing.maxDescriptorSetUpdateAfterBindSamplers - 1,
+        indexing.maxPerStageUpdateAfterBindResources - other_resources, indexing.maxUpdateAfterBindDescriptorsInAllPools });
 }
 
-uint32_t ray_query_texture_capacity(const VkPhysicalDeviceProperties& properties,
-    const VkPhysicalDeviceDescriptorIndexingProperties& indexing,
+uint32_t ray_query_texture_capacity(const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceDescriptorIndexingProperties& indexing,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& acceleration)
 {
     constexpr uint32_t storage_buffers = 5;
@@ -249,21 +228,22 @@ uint32_t ray_query_texture_capacity(const VkPhysicalDeviceProperties& properties
         acceleration.maxDescriptorSetUpdateAfterBindAccelerationStructures < 1 ||
         indexing.maxPerStageUpdateAfterBindResources <= other_resources)
         return 0;
-    return std::min({indexing.maxPerStageDescriptorUpdateAfterBindSampledImages,
-        indexing.maxPerStageDescriptorUpdateAfterBindSamplers,
-        indexing.maxDescriptorSetUpdateAfterBindSampledImages,
-        indexing.maxDescriptorSetUpdateAfterBindSamplers,
-        indexing.maxUpdateAfterBindDescriptorsInAllPools,
-        indexing.maxPerStageUpdateAfterBindResources - other_resources});
+    return std::min({ indexing.maxPerStageDescriptorUpdateAfterBindSampledImages, indexing.maxPerStageDescriptorUpdateAfterBindSamplers,
+        indexing.maxDescriptorSetUpdateAfterBindSampledImages, indexing.maxDescriptorSetUpdateAfterBindSamplers,
+        indexing.maxUpdateAfterBindDescriptorsInAllPools, indexing.maxPerStageUpdateAfterBindResources - other_resources });
 }
 
-bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const HardwareDispatch &vk,
-                            PhysicalDevice &selected, std::string &error)
+bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const HardwareDispatch& vk, PhysicalDevice& selected, std::string& error)
 {
     selected = {};
-    if (!vk.enumerate_physical_devices || !vk.get_queue_families || !vk.get_surface_support ||
-        !vk.enumerate_device_extensions || !vk.get_physical_properties || !vk.get_physical_features ||
-        !vk.get_memory_properties || !vk.get_format_properties)
+    if (!vk.enumerate_physical_devices ||
+        !vk.get_queue_families ||
+        !vk.get_surface_support ||
+        !vk.enumerate_device_extensions ||
+        !vk.get_physical_properties ||
+        !vk.get_physical_features ||
+        !vk.get_memory_properties ||
+        !vk.get_format_properties)
     {
         error = "required Vulkan hardware procedures are unavailable";
         return false;
@@ -300,13 +280,11 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
         for (uint32_t family = 0; family < family_count; ++family)
         {
             const VkQueueFlags required = VK_QUEUE_GRAPHICS_BIT;
-            if (families[family].queueCount == 0 ||
-                (families[family].queueFlags & required) != required)
+            if (families[family].queueCount == 0 || (families[family].queueFlags & required) != required)
                 continue;
 
             VkBool32 presentation_supported = VK_FALSE;
-            if (vk.get_surface_support(device, family, surface, &presentation_supported) != VK_SUCCESS ||
-                !presentation_supported)
+            if (vk.get_surface_support(device, family, surface, &presentation_supported) != VK_SUCCESS || !presentation_supported)
                 continue;
 
             PhysicalDevice candidate;
@@ -318,8 +296,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             // dedicated compute-capable family; cross-family buffers are
             // created with concurrent sharing and the frame submission
             // semaphore carries the producer/consumer dependency.
-            if ((families[family].queueFlags & VK_QUEUE_COMPUTE_BIT) &&
-                families[family].queueCount >= 2)
+            if ((families[family].queueFlags & VK_QUEUE_COMPUTE_BIT) && families[family].queueCount >= 2)
             {
                 candidate.compute_queue_family = family;
                 candidate.compute_queue_index = 1;
@@ -341,8 +318,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             {
                 for (uint32_t compute_family = 0; compute_family < family_count; ++compute_family)
                 {
-                    if (compute_family != family && families[compute_family].queueCount &&
-                        (families[compute_family].queueFlags & VK_QUEUE_COMPUTE_BIT))
+                    if (compute_family != family && families[compute_family].queueCount && (families[compute_family].queueFlags & VK_QUEUE_COMPUTE_BIT))
                     {
                         candidate.compute_queue_family = compute_family;
                         break;
@@ -352,8 +328,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             // A single queue that supports both graphics and compute is a
             // valid synchronous fallback. Preserve its family metadata so
             // NVRHI and the frame dependency graph see the actual capability.
-            if (candidate.compute_queue_family == UINT32_MAX &&
-                (families[family].queueFlags & VK_QUEUE_COMPUTE_BIT))
+            if (candidate.compute_queue_family == UINT32_MAX && (families[family].queueFlags & VK_QUEUE_COMPUTE_BIT))
             {
                 candidate.compute_queue_family = family;
                 candidate.compute_queue_index = 0;
@@ -371,26 +346,24 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 uint32_t family = UINT32_MAX;
                 uint32_t index = UINT32_MAX;
             };
+
             xr_vector<xr_vector<bool>> occupied(family_count);
             for (uint32_t family_index = 0; family_index < family_count; ++family_index)
                 occupied[family_index].resize(families[family_index].queueCount, false);
             occupied[family][0] = true;
-            if (candidate.compute_queue_family != UINT32_MAX &&
-                candidate.compute_queue_index < occupied[candidate.compute_queue_family].size())
+            if (candidate.compute_queue_family != UINT32_MAX && candidate.compute_queue_index < occupied[candidate.compute_queue_family].size())
                 occupied[candidate.compute_queue_family][candidate.compute_queue_index] = true;
 
             auto claim_queue = [&](QueueSlot& slot, VkQueueFlags required_flags, bool require_present)
             {
                 for (uint32_t queue_family = 0; queue_family < family_count; ++queue_family)
                 {
-                    if (!families[queue_family].queueCount ||
-                        (families[queue_family].queueFlags & required_flags) != required_flags)
+                    if (!families[queue_family].queueCount || (families[queue_family].queueFlags & required_flags) != required_flags)
                         continue;
                     if (require_present)
                     {
                         VkBool32 supported = VK_FALSE;
-                        if (vk.get_surface_support(device, queue_family, surface, &supported) != VK_SUCCESS ||
-                            !supported)
+                        if (vk.get_surface_support(device, queue_family, surface, &supported) != VK_SUCCESS || !supported)
                             continue;
                     }
                     for (uint32_t queue_index = 0; queue_index < occupied[queue_family].size(); ++queue_index)
@@ -398,7 +371,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                         if (occupied[queue_family][queue_index])
                             continue;
                         occupied[queue_family][queue_index] = true;
-                        slot = {queue_family, queue_index};
+                        slot = { queue_family, queue_index };
                         return true;
                     }
                 }
@@ -406,15 +379,14 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             };
 
             QueueSlot async_compute{};
-            if (candidate.compute_queue_family != UINT32_MAX &&
-                !(candidate.compute_queue_family == family && candidate.compute_queue_index == 0))
-                async_compute = {candidate.compute_queue_family, candidate.compute_queue_index};
+            if (candidate.compute_queue_family != UINT32_MAX && !(candidate.compute_queue_family == family && candidate.compute_queue_index == 0))
+                async_compute = { candidate.compute_queue_family, candidate.compute_queue_index };
             else if (!claim_queue(async_compute, VK_QUEUE_COMPUTE_BIT, false))
                 async_compute = {};
             QueueSlot frame_present{};
             QueueSlot image_acquire{};
-            const bool has_frame_generation_queues = async_compute.family != UINT32_MAX &&
-                claim_queue(frame_present, 0, true) && claim_queue(image_acquire, 0, false);
+            const bool has_frame_generation_queues =
+                async_compute.family != UINT32_MAX && claim_queue(frame_present, 0, true) && claim_queue(image_acquire, 0, false);
             if (has_frame_generation_queues)
             {
                 candidate.frame_generation_present_family = frame_present.family;
@@ -431,7 +403,8 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 for (uint32_t transfer_family = 0; transfer_family < family_count; ++transfer_family)
                 {
                     const VkQueueFlags flags = families[transfer_family].queueFlags;
-                    if (!families[transfer_family].queueCount || !(flags & VK_QUEUE_TRANSFER_BIT) ||
+                    if (!families[transfer_family].queueCount ||
+                        !(flags & VK_QUEUE_TRANSFER_BIT) ||
                         ((flags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == 0) != dedicated)
                         continue;
                     for (uint32_t queue_index = 0; queue_index < occupied[transfer_family].size(); ++queue_index)
@@ -439,7 +412,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                         if (occupied[transfer_family][queue_index])
                             continue;
                         occupied[transfer_family][queue_index] = true;
-                        transfer = {transfer_family, queue_index};
+                        transfer = { transfer_family, queue_index };
                         return true;
                     }
                 }
@@ -464,15 +437,11 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
 #if defined(XRAY_HAS_FSR3)
             if (vk.get_physical_features2)
             {
-                candidate.fsr_shader_float16_extension =
-                    supports_extension(extensions, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
-                candidate.fsr_subgroup_size_control_extension =
-                    supports_extension(extensions, VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
-                VkPhysicalDeviceShaderFloat16Int8Features float16{
-                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
-                VkPhysicalDeviceSubgroupSizeControlFeatures subgroup{
-                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES};
-                VkPhysicalDeviceFeatures2 fsr_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+                candidate.fsr_shader_float16_extension = supports_extension(extensions, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+                candidate.fsr_subgroup_size_control_extension = supports_extension(extensions, VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
+                VkPhysicalDeviceShaderFloat16Int8Features float16{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES };
+                VkPhysicalDeviceSubgroupSizeControlFeatures subgroup{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES };
+                VkPhysicalDeviceFeatures2 fsr_features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
                 if (candidate.properties.apiVersion >= VK_API_VERSION_1_2 || candidate.fsr_shader_float16_extension)
                     fsr_features.pNext = &float16;
                 if (candidate.properties.apiVersion >= VK_API_VERSION_1_3 || candidate.fsr_subgroup_size_control_extension)
@@ -486,43 +455,34 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 candidate.fsr_subgroup_size_control = subgroup.subgroupSizeControl != VK_FALSE;
             }
 #endif
-            candidate.ray_tracing = probe_ray_tracing_availability(device, extensions,
-                candidate.properties.apiVersion,
-                vk.get_physical_features2);
-            candidate.bindless_textures = probe_bindless_texture_availability(device,
-                extensions, candidate.properties.apiVersion, vk.get_physical_features2);
-            candidate.timeline_semaphore = probe_timeline_semaphore_availability(device,
-                extensions, candidate.properties.apiVersion, vk.get_physical_features2);
+            candidate.ray_tracing = probe_ray_tracing_availability(device, extensions, candidate.properties.apiVersion, vk.get_physical_features2);
+            candidate.bindless_textures = probe_bindless_texture_availability(device, extensions, candidate.properties.apiVersion, vk.get_physical_features2);
+            candidate.timeline_semaphore = probe_timeline_semaphore_availability(device, extensions, candidate.properties.apiVersion, vk.get_physical_features2);
             candidate.synchronization2_extension = supports_extension(extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
-            candidate.synchronization2 = probe_synchronization2_availability(device,
-                extensions, candidate.properties.apiVersion, vk.get_physical_features2);
-            candidate.diagnostic_checkpoints = supports_extension(extensions,
-                VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
-            for (const char* name : {VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME,
-                     VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME})
+            candidate.synchronization2 = probe_synchronization2_availability(device, extensions, candidate.properties.apiVersion, vk.get_physical_features2);
+            candidate.diagnostic_checkpoints = supports_extension(extensions, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+            for (const char* name :
+                { VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME })
                 if (supports_extension(extensions, name))
                 {
                     candidate.store_none_extension = name;
                     break;
                 }
             if (vk.enumerate_counters && supports_extension(extensions, VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME))
-                candidate.gbuffer_counters = GBufferCounters::probe(device, family, families[family].timestampValidBits,
-                    vk.get_physical_features2, vk.enumerate_counters, vk.counter_passes);
+                candidate.gbuffer_counters = GBufferCounters::probe(device, family, families[family].timestampValidBits, vk.get_physical_features2,
+                    vk.enumerate_counters, vk.counter_passes);
             candidate.hdr_metadata = supports_extension(extensions, VK_EXT_HDR_METADATA_EXTENSION_NAME);
-            candidate.create_render_pass2_extension = supports_extension(extensions,
-                VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
-            candidate.depth_stencil_resolve_extension = supports_extension(extensions,
-                VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+            candidate.create_render_pass2_extension = supports_extension(extensions, VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+            candidate.depth_stencil_resolve_extension = supports_extension(extensions, VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
             if (candidate.properties.apiVersion >= VK_API_VERSION_1_2 && vk.get_physical_features2)
             {
-                VkPhysicalDeviceVulkan12Features core{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-                VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+                VkPhysicalDeviceVulkan12Features core{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+                VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
                 features.pNext = &core;
                 vk.get_physical_features2(device, &features);
                 candidate.draw_indirect_count_core = core.drawIndirectCount == VK_TRUE;
             }
-            candidate.draw_indirect_count_extension = supports_extension(extensions,
-                VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
+            candidate.draw_indirect_count_extension = supports_extension(extensions, VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
             vk.get_memory_properties(device, &candidate.memory);
             // Physical-device query only. Do not require a device extension
             // or change device selection if budget reporting is unavailable.
@@ -531,8 +491,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             for (uint32_t heap = 0; heap < candidate.memory.memoryHeapCount; ++heap)
                 if (candidate.memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
                     candidate.local_memory_bytes += candidate.memory.memoryHeaps[heap].size;
-            candidate.score =
-                score_device(candidate.properties, candidate.local_memory_bytes, families[family].queueCount);
+            candidate.score = score_device(candidate.properties, candidate.local_memory_bytes, families[family].queueCount);
             if (candidate.compute_queue_family != UINT32_MAX)
                 candidate.score += 80;
 #if defined(XRAY_HAS_FSR3_ANDROID)
@@ -557,52 +516,47 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
     return true;
 }
 
-bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDispatch &vk, VkDevice &device,
-                           VkQueue &graphics_queue, std::string &error, bool enable_ray_tracing,
-                           uint32_t instance_api_version, bool enable_bindless_textures,
-                           EnabledDeviceInfo* enabled_info, VkQueue* compute_queue,
-                           FrameGenerationQueues* frame_generation_queues, VkQueue* transfer_queue)
+bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDispatch& vk, VkDevice& device, VkQueue& graphics_queue, std::string& error,
+    bool enable_ray_tracing, uint32_t instance_api_version, bool enable_bindless_textures, EnabledDeviceInfo* enabled_info, VkQueue* compute_queue,
+    FrameGenerationQueues* frame_generation_queues, VkQueue* transfer_queue)
 {
     device = VK_NULL_HANDLE;
     graphics_queue = VK_NULL_HANDLE;
-    if (compute_queue) *compute_queue = VK_NULL_HANDLE;
-    if (frame_generation_queues) *frame_generation_queues = {};
-    if (transfer_queue) *transfer_queue = VK_NULL_HANDLE;
-    if (enabled_info) *enabled_info = {};
-    if (!physical_device.handle || physical_device.graphics_present_family == UINT32_MAX || !vk.create_device ||
-        !vk.get_device_proc)
+    if (compute_queue)
+        *compute_queue = VK_NULL_HANDLE;
+    if (frame_generation_queues)
+        *frame_generation_queues = {};
+    if (transfer_queue)
+        *transfer_queue = VK_NULL_HANDLE;
+    if (enabled_info)
+        *enabled_info = {};
+    if (!physical_device.handle || physical_device.graphics_present_family == UINT32_MAX || !vk.create_device || !vk.get_device_proc)
     {
         error = "Vulkan device selection or creation procedures are invalid";
         return false;
     }
 
-    if (enable_ray_tracing && (!physical_device.ray_tracing.acceleration_structure ||
-        (!physical_device.ray_tracing.ray_query && !physical_device.ray_tracing.ray_tracing_pipeline)))
+    if (enable_ray_tracing &&
+        (!physical_device.ray_tracing.acceleration_structure || (!physical_device.ray_tracing.ray_query && !physical_device.ray_tracing.ray_tracing_pipeline)))
     {
         error = "selected Vulkan GPU has no enabled ray-query or ray-tracing-pipeline capability";
         return false;
     }
-    const uint32_t effective_api_version = std::min(instance_api_version,
-        physical_device.properties.apiVersion);
-    if (enable_bindless_textures && (!physical_device.bindless_textures ||
-        effective_api_version < VK_API_VERSION_1_1))
+    const uint32_t effective_api_version = std::min(instance_api_version, physical_device.properties.apiVersion);
+    if (enable_bindless_textures && (!physical_device.bindless_textures || effective_api_version < VK_API_VERSION_1_1))
     {
         error = "bindless textures need Vulkan 1.1 and descriptor indexing features";
         return false;
     }
-    if (enable_ray_tracing && (effective_api_version < VK_API_VERSION_1_1 ||
-        (effective_api_version < VK_API_VERSION_1_2 &&
-         !physical_device.ray_tracing.vulkan11_dependencies)))
+    if (enable_ray_tracing &&
+        (effective_api_version < VK_API_VERSION_1_1 || (effective_api_version < VK_API_VERSION_1_2 && !physical_device.ray_tracing.vulkan11_dependencies)))
     {
         error = "ray tracing needs a Vulkan 1.1 instance with dependency extensions or Vulkan 1.2";
         return false;
     }
-    const bool request_compute_queue = compute_queue &&
-        physical_device.compute_queue_family != UINT32_MAX;
-    const bool request_transfer_queue = transfer_queue &&
-        physical_device.transfer_queue_family != UINT32_MAX;
-    const bool request_frame_generation_queues = frame_generation_queues &&
-        physical_device.frame_generation_queues;
+    const bool request_compute_queue = compute_queue && physical_device.compute_queue_family != UINT32_MAX;
+    const bool request_transfer_queue = transfer_queue && physical_device.transfer_queue_family != UINT32_MAX;
+    const bool request_frame_generation_queues = frame_generation_queues && physical_device.frame_generation_queues;
     xr_map<uint32_t, uint32_t> requested_queue_counts;
     auto request_queue = [&](uint32_t family, uint32_t index)
     {
@@ -615,12 +569,9 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         request_queue(physical_device.transfer_queue_family, physical_device.transfer_queue_index);
     if (request_frame_generation_queues)
     {
-        request_queue(physical_device.frame_generation_present_family,
-            physical_device.frame_generation_present_index);
-        request_queue(physical_device.frame_generation_compute_family,
-            physical_device.frame_generation_compute_index);
-        request_queue(physical_device.frame_generation_acquire_family,
-            physical_device.frame_generation_acquire_index);
+        request_queue(physical_device.frame_generation_present_family, physical_device.frame_generation_present_index);
+        request_queue(physical_device.frame_generation_compute_family, physical_device.frame_generation_compute_index);
+        request_queue(physical_device.frame_generation_acquire_family, physical_device.frame_generation_acquire_index);
     }
     xr_vector<xr_vector<float>> queue_priorities(requested_queue_counts.size());
     xr_vector<VkDeviceQueueCreateInfo> queue_infos(requested_queue_counts.size());
@@ -635,29 +586,26 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         queue_info.queueCount = count;
         queue_info.pQueuePriorities = priorities.data();
     }
-    xr_vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    xr_vector<const char*> extensions{ VK_KHR_SWAPCHAIN_EXTENSION_NAME };
     if (effective_api_version < VK_API_VERSION_1_3 && physical_device.store_none_extension)
         extensions.push_back(physical_device.store_none_extension);
     if (vk.enable_diagnostic_checkpoints && physical_device.diagnostic_checkpoints)
         extensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
-    const bool use_float16 = physical_device.fsr_shader_float16 &&
-        (effective_api_version >= VK_API_VERSION_1_2 || physical_device.fsr_shader_float16_extension);
-    const bool use_subgroup_size_control = physical_device.fsr_subgroup_size_control &&
-        (effective_api_version >= VK_API_VERSION_1_3 || physical_device.fsr_subgroup_size_control_extension);
+    const bool use_float16 = physical_device.fsr_shader_float16 && (effective_api_version >= VK_API_VERSION_1_2 || physical_device.fsr_shader_float16_extension);
+    const bool use_subgroup_size_control =
+        physical_device.fsr_subgroup_size_control && (effective_api_version >= VK_API_VERSION_1_3 || physical_device.fsr_subgroup_size_control_extension);
     if (use_float16 && effective_api_version < VK_API_VERSION_1_2)
         extensions.push_back(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
     if (use_subgroup_size_control && effective_api_version < VK_API_VERSION_1_3)
         extensions.push_back(VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
-    const bool use_sync2 = physical_device.synchronization2 &&
-        (effective_api_version >= VK_API_VERSION_1_3 || physical_device.synchronization2_extension);
+    const bool use_sync2 = physical_device.synchronization2 && (effective_api_version >= VK_API_VERSION_1_3 || physical_device.synchronization2_extension);
     if (use_sync2 && effective_api_version < VK_API_VERSION_1_3)
         extensions.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
     if (physical_device.hdr_metadata)
         extensions.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
     if (physical_device.timeline_semaphore && effective_api_version < VK_API_VERSION_1_2)
         extensions.push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
-    if (enable_bindless_textures && effective_api_version < VK_API_VERSION_1_2 &&
-        !enable_ray_tracing)
+    if (enable_bindless_textures && effective_api_version < VK_API_VERSION_1_2 && !enable_ray_tracing)
         extensions.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
     if (enable_ray_tracing)
     {
@@ -675,22 +623,23 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         if (physical_device.ray_tracing.ray_tracing_pipeline)
             extensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
     }
-    if (effective_api_version >= VK_API_VERSION_1_1 && effective_api_version < VK_API_VERSION_1_2 &&
-        physical_device.create_render_pass2_extension && physical_device.depth_stencil_resolve_extension)
+    if (effective_api_version >= VK_API_VERSION_1_1 &&
+        effective_api_version < VK_API_VERSION_1_2 &&
+        physical_device.create_render_pass2_extension &&
+        physical_device.depth_stencil_resolve_extension)
     {
         extensions.push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
         extensions.push_back(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
     }
-    const bool count_batches = physical_device.features.multiDrawIndirect &&
-        physical_device.properties.limits.maxDrawIndirectCount > 1;
-    const bool core_count = count_batches && effective_api_version >= VK_API_VERSION_1_2 &&
-        physical_device.draw_indirect_count_core;
+    const bool count_batches = physical_device.features.multiDrawIndirect && physical_device.properties.limits.maxDrawIndirectCount > 1;
+    const bool core_count = count_batches && effective_api_version >= VK_API_VERSION_1_2 && physical_device.draw_indirect_count_core;
     const bool extension_count = count_batches && !core_count && physical_device.draw_indirect_count_extension;
     if (extension_count)
         extensions.push_back(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
     bool profiling = physical_device.gbuffer_counters && effective_api_version >= VK_API_VERSION_1_1;
-    if (profiling) extensions.push_back(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
-    VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    if (profiling)
+        extensions.push_back(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
+    VkDeviceCreateInfo device_info{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
     device_info.queueCreateInfoCount = static_cast<uint32_t>(queue_infos.size());
     device_info.pQueueCreateInfos = queue_infos.data();
     device_info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
@@ -708,29 +657,20 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     enabled_features.geometryShader = physical_device.features.geometryShader;
     enabled_features.shaderInt16 = use_float16 && physical_device.features.shaderInt16;
     enabled_features.tessellationShader = physical_device.features.tessellationShader;
-    enabled_features.shaderStorageImageExtendedFormats =
-        physical_device.features.shaderStorageImageExtendedFormats;
-    enabled_features.shaderStorageImageReadWithoutFormat =
-        physical_device.features.shaderStorageImageReadWithoutFormat;
-    enabled_features.shaderStorageImageWriteWithoutFormat =
-        physical_device.features.shaderStorageImageWriteWithoutFormat;
+    enabled_features.shaderStorageImageExtendedFormats = physical_device.features.shaderStorageImageExtendedFormats;
+    enabled_features.shaderStorageImageReadWithoutFormat = physical_device.features.shaderStorageImageReadWithoutFormat;
+    enabled_features.shaderStorageImageWriteWithoutFormat = physical_device.features.shaderStorageImageWriteWithoutFormat;
     device_info.pEnabledFeatures = &enabled_features;
-    VkPhysicalDeviceFeatures2 features2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-    VkPhysicalDeviceTimelineSemaphoreFeatures timeline{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES};
-    VkPhysicalDeviceBufferDeviceAddressFeatures address{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
-    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
-    VkPhysicalDeviceRayQueryFeaturesKHR query{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
-    VkPhysicalDeviceRayTracingPipelineFeaturesKHR pipeline{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
-    VkPhysicalDeviceDescriptorIndexingFeatures indexing{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
-    VkPhysicalDeviceSynchronization2Features sync2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
+    VkPhysicalDeviceFeatures2 features2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+    VkPhysicalDeviceTimelineSemaphoreFeatures timeline{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES };
+    VkPhysicalDeviceBufferDeviceAddressFeatures address{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES };
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
+    VkPhysicalDeviceRayQueryFeaturesKHR query{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR pipeline{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR };
+    VkPhysicalDeviceDescriptorIndexingFeatures indexing{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES };
+    VkPhysicalDeviceSynchronization2Features sync2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES };
     // Promoted feature structures cannot coexist with Vulkan12Features.
-    VkPhysicalDeviceVulkan12Features core{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    VkPhysicalDeviceVulkan12Features core{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
     if (core_count)
     {
         core.drawIndirectCount = VK_TRUE;
@@ -790,23 +730,21 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     }
     // FidelityFX chooses its shader variants from the physical feature list.
     // Enable those features on the logical device before it creates the pipelines.
-    VkPhysicalDeviceShaderFloat16Int8Features float16{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+    VkPhysicalDeviceShaderFloat16Int8Features float16{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES };
     if (use_float16 && !core_count)
     {
         float16.shaderFloat16 = VK_TRUE;
         float16.pNext = features2.pNext;
         features2.pNext = &float16;
     }
-    VkPhysicalDeviceSubgroupSizeControlFeatures subgroup{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES};
+    VkPhysicalDeviceSubgroupSizeControlFeatures subgroup{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES };
     if (use_subgroup_size_control)
     {
         subgroup.subgroupSizeControl = VK_TRUE;
         subgroup.pNext = features2.pNext;
         features2.pNext = &subgroup;
     }
-    VkPhysicalDevicePerformanceQueryFeaturesKHR queries{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR};
+    VkPhysicalDevicePerformanceQueryFeaturesKHR queries{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR };
     if (profiling)
     {
         queries.performanceCounterQueryPools = VK_TRUE;
@@ -865,8 +803,7 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     }
     if (request_compute_queue)
     {
-        get_queue(device, physical_device.compute_queue_family, physical_device.compute_queue_index,
-            compute_queue);
+        get_queue(device, physical_device.compute_queue_family, physical_device.compute_queue_index, compute_queue);
         if (!*compute_queue)
         {
             error = "the selected Vulkan compute queue could not be acquired";
@@ -880,8 +817,7 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     }
     if (request_transfer_queue)
     {
-        get_queue(device, physical_device.transfer_queue_family, physical_device.transfer_queue_index,
-            transfer_queue);
+        get_queue(device, physical_device.transfer_queue_family, physical_device.transfer_queue_index, transfer_queue);
         if (!*transfer_queue)
         {
             error = "the selected Vulkan transfer queue could not be acquired";
@@ -890,20 +826,19 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
                 destroy(device, nullptr);
             device = VK_NULL_HANDLE;
             graphics_queue = VK_NULL_HANDLE;
-            if (compute_queue) *compute_queue = VK_NULL_HANDLE;
+            if (compute_queue)
+                *compute_queue = VK_NULL_HANDLE;
             return false;
         }
     }
     if (request_frame_generation_queues)
     {
-        get_queue(device, physical_device.frame_generation_present_family,
-            physical_device.frame_generation_present_index, &frame_generation_queues->present);
-        get_queue(device, physical_device.frame_generation_compute_family,
-            physical_device.frame_generation_compute_index, &frame_generation_queues->async_compute);
-        get_queue(device, physical_device.frame_generation_acquire_family,
-            physical_device.frame_generation_acquire_index, &frame_generation_queues->image_acquire);
-        if (!frame_generation_queues->present || !frame_generation_queues->async_compute ||
-            !frame_generation_queues->image_acquire)
+        get_queue(device, physical_device.frame_generation_present_family, physical_device.frame_generation_present_index, &frame_generation_queues->present);
+        get_queue(device, physical_device.frame_generation_compute_family, physical_device.frame_generation_compute_index,
+            &frame_generation_queues->async_compute);
+        get_queue(device, physical_device.frame_generation_acquire_family, physical_device.frame_generation_acquire_index,
+            &frame_generation_queues->image_acquire);
+        if (!frame_generation_queues->present || !frame_generation_queues->async_compute || !frame_generation_queues->image_acquire)
         {
             error = "the selected Vulkan frame-generation queues could not be acquired";
             const auto destroy = reinterpret_cast<PFN_vkDestroyDevice>(vk.get_device_proc(device, "vkDestroyDevice"));
@@ -911,8 +846,10 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
                 destroy(device, nullptr);
             device = VK_NULL_HANDLE;
             graphics_queue = VK_NULL_HANDLE;
-            if (compute_queue) *compute_queue = VK_NULL_HANDLE;
-            if (transfer_queue) *transfer_queue = VK_NULL_HANDLE;
+            if (compute_queue)
+                *compute_queue = VK_NULL_HANDLE;
+            if (transfer_queue)
+                *transfer_queue = VK_NULL_HANDLE;
             *frame_generation_queues = {};
             return false;
         }
@@ -923,9 +860,8 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         enabled_info->extensions = extensions;
         enabled_info->performance_queries = profiling;
         if (core_count || extension_count)
-            enabled_info->draw_indexed_indirect_count = reinterpret_cast<PFN_vkCmdDrawIndexedIndirectCount>(
-                vk.get_device_proc(device, core_count ? "vkCmdDrawIndexedIndirectCount" :
-                    "vkCmdDrawIndexedIndirectCountKHR"));
+            enabled_info->draw_indexed_indirect_count = reinterpret_cast<PFN_vkCmdDrawIndexedIndirectCount>(vk
+                    .get_device_proc(device, core_count ? "vkCmdDrawIndexedIndirectCount" : "vkCmdDrawIndexedIndirectCountKHR"));
         enabled_info->store_none = effective_api_version >= VK_API_VERSION_1_3 || physical_device.store_none_extension;
         enabled_info->buffer_device_address = enable_ray_tracing;
         // The engine currently enables sampled-image update-after-bind only.

@@ -17,6 +17,7 @@ class IDevice;
 namespace xray::render::vulkan
 {
 struct BufferMemoryBlock;
+
 struct BufferResourceDispatch
 {
     PFN_vkCreateBuffer create_buffer{};
@@ -49,10 +50,8 @@ public:
     BufferResource(BufferResource&& other) noexcept;
     BufferResource& operator=(BufferResource&& other) noexcept;
 
-    bool initialize(VkDevice device, VkDeviceSize size, VkBufferUsageFlags usage,
-        VkMemoryPropertyFlags required_memory_properties,
-        const VkPhysicalDeviceMemoryProperties& memory_properties,
-        const BufferResourceDispatch& dispatch, std::string& error, bool pooled = false,
+    bool initialize(VkDevice device, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags required_memory_properties,
+        const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferResourceDispatch& dispatch, std::string& error, bool pooled = false,
         VkQueueFlags shared_queue_flags = 0, VkResult* allocation_result = nullptr);
     bool write(VkDeviceSize offset, const void* data, size_t size, std::string& error);
     // Caller waits for the GPU write before reading coherent host memory.
@@ -60,17 +59,49 @@ public:
     void destroy();
 
     static uint64_t preferred_cached_allocations();
-    VkBuffer handle() const { return m_buffer; }
+
+    VkBuffer handle() const
+    {
+        return m_buffer;
+    }
+
     // Unlike Vulkan handle values, this identity is unique across reallocations.
-    uint64_t allocation_id() const { return m_allocation_id; }
+    uint64_t allocation_id() const
+    {
+        return m_allocation_id;
+    }
+
     // Borrowed from this owner; invalid after destroy or move.
-    nvrhi::IBuffer* nvrhi_buffer() const { return m_nvrhi_buffer; }
-    VkDeviceSize size() const { return m_size; }
-    VkSharingMode sharing_mode() const { return m_sharing_mode; }
-    const xr_vector<uint32_t>& sharing_queue_families() const { return m_sharing_queue_families; }
-    bool host_visible() const { return m_mapped != nullptr; }
+    nvrhi::IBuffer* nvrhi_buffer() const
+    {
+        return m_nvrhi_buffer;
+    }
+
+    VkDeviceSize size() const
+    {
+        return m_size;
+    }
+
+    VkSharingMode sharing_mode() const
+    {
+        return m_sharing_mode;
+    }
+
+    const xr_vector<uint32_t>& sharing_queue_families() const
+    {
+        return m_sharing_queue_families;
+    }
+
+    bool host_visible() const
+    {
+        return m_mapped != nullptr;
+    }
+
     // Borrowed coherent mapping. The caller synchronizes access and stays within size().
-    void* mapped_data() { return m_mapped; }
+    void* mapped_data()
+    {
+        return m_mapped;
+    }
 
 private:
     VkDevice m_device = VK_NULL_HANDLE;
@@ -86,4 +117,4 @@ private:
     VkDeviceSize m_pool_offset{};
     BufferResourceDispatch m_vk{};
 };
-}
+} // namespace xray::render::vulkan

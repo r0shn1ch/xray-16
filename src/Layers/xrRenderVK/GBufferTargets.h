@@ -8,22 +8,23 @@ namespace xray::render::vulkan
 {
 class SunShadowTargets;
 class GameShaderResources;
+
 struct GBufferMsaaConfig
 {
-    VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
-    VkResolveModeFlagBits depth_resolve{VK_RESOLVE_MODE_NONE};
-    VkResolveModeFlagBits stencil_resolve{VK_RESOLVE_MODE_NONE};
+    VkSampleCountFlagBits samples{ VK_SAMPLE_COUNT_1_BIT };
+    VkResolveModeFlagBits depth_resolve{ VK_RESOLVE_MODE_NONE };
+    VkResolveModeFlagBits stencil_resolve{ VK_RESOLVE_MODE_NONE };
     PFN_vkCreateRenderPass2 create_render_pass{};
 };
+
 // Queries the actual attachment format/usage combinations and chooses the
 // highest supported count no greater than the request. The caller must have
 // enabled Vulkan 1.2 or the equivalent render-pass/depth-resolve extensions.
-bool negotiate_gbuffer_msaa(VkPhysicalDevice physical, const VkPhysicalDeviceProperties& properties,
-    VkFormat color_format, VkFormat depth_format, VkSampleCountFlagBits requested,
-    PFN_vkGetPhysicalDeviceImageFormatProperties image_properties,
-    const VkPhysicalDeviceDepthStencilResolveProperties& resolve_properties,
-    PFN_vkCreateRenderPass2 create_render_pass, GBufferMsaaConfig& result, std::string& error,
-    VkFormat scene_color_format = VK_FORMAT_UNDEFINED);
+bool negotiate_gbuffer_msaa(VkPhysicalDevice physical, const VkPhysicalDeviceProperties& properties, VkFormat color_format, VkFormat depth_format,
+    VkSampleCountFlagBits requested, PFN_vkGetPhysicalDeviceImageFormatProperties image_properties,
+    const VkPhysicalDeviceDepthStencilResolveProperties& resolve_properties, PFN_vkCreateRenderPass2 create_render_pass, GBufferMsaaConfig& result,
+    std::string& error, VkFormat scene_color_format = VK_FORMAT_UNDEFINED);
+
 // Only compare measurements for the same level and lighting workload.
 // Attachment format, extent, sample count and device are checked separately.
 struct GBufferScenePlan
@@ -31,22 +32,22 @@ struct GBufferScenePlan
     GBufferInput input{};
     uint64_t workload{};
 
-    static GBufferScenePlan describe(VkFormat format, VkSampleCountFlagBits samples, uint64_t level,
-        uint32_t consumers, const SunShadowUniform& shadow, const DeferredLight& light,
-        const WeatherLighting* weather)
+    static GBufferScenePlan describe(VkFormat format, VkSampleCountFlagBits samples, uint64_t level, uint32_t consumers, const SunShadowUniform& shadow,
+        const DeferredLight& light, const WeatherLighting* weather)
     {
-        const auto input = GBufferInput::describe(format, samples, consumers, shadow,
-            weather ? weather->sun_color_blend : light.color);
-        if (!input.compatible()) return {};
+        const auto input = GBufferInput::describe(format, samples, consumers, shadow, weather ? weather->sun_color_blend : light.color);
+        if (!input.compatible())
+            return {};
         uint64_t signature = level;
-        const auto mix = [&](uint32_t value) {
+        const auto mix = [&](uint32_t value)
+        {
             signature ^= uint64_t(value) + 0x9e3779b97f4a7c15ull + (signature << 6) + (signature >> 2);
         };
         mix(consumers);
         mix(weather != nullptr);
         mix(weather ? weather->shared_textures : 0);
         mix(shadow.rain_params[0] > 1e-4f);
-        return {input, signature};
+        return { input, signature };
     }
 };
 
@@ -67,46 +68,52 @@ class GBufferTargets
 {
 public:
     GBufferTargets() = default;
-    ~GBufferTargets() { destroy(); }
+
+    ~GBufferTargets()
+    {
+        destroy();
+    }
+
     GBufferTargets(const GBufferTargets&) = delete;
     GBufferTargets& operator=(const GBufferTargets&) = delete;
 
-    bool initialize(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count,
-        VkFormat depth_format, const VkPhysicalDeviceMemoryProperties& memory,
-        const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler,
-        PFN_vkDestroySampler destroy_sampler, std::string& error,
+    bool initialize(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
+        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
+        std::string& error,
         // The pool outlives these targets. Destroy targets after GPU idle and
         // before resetting the pool or destroying its Vulkan device.
-        FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false,
-        const GBufferMsaaConfig* msaa = nullptr,
-        const FrameImageSharing* sharing = nullptr, bool enable_pass_begin_probe = false,
-        const GBufferCombineRequest* combine = nullptr);
+        FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false, const GBufferMsaaConfig* msaa = nullptr,
+        const FrameImageSharing* sharing = nullptr, bool enable_pass_begin_probe = false, const GBufferCombineRequest* combine = nullptr);
     // Forward+ produces only depth and its shader-readable snapshot.
-    bool initialize_forward_depth(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent,
-        uint32_t image_count, VkFormat depth_format, const VkPhysicalDeviceMemoryProperties& memory,
-        const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
-        std::string& error, FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false,
-        const GBufferMsaaConfig* msaa = nullptr, const FrameImageSharing* sharing = nullptr);
-    bool depth_only() const { return depth_only_; }
+    bool initialize_forward_depth(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
+        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
+        std::string& error, FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false, const GBufferMsaaConfig* msaa = nullptr,
+        const FrameImageSharing* sharing = nullptr);
+
+    bool depth_only() const
+    {
+        return depth_only_;
+    }
+
     // Recheck the live consumers before selecting geometry and lighting pipelines.
     VkRenderPass trial_pass(const GBufferScenePlan& plan) const;
-    bool profile(const FrameRecordingContext& frame, const GBufferScenePlan& plan, const float* matrix,
-        GBufferPassMeasurement& decision);
+    bool profile(const FrameRecordingContext& frame, const GBufferScenePlan& plan, const float* matrix, GBufferPassMeasurement& decision);
     VkRenderPass combined_pass(const GBufferInput& input, uint64_t workload) const;
-    bool begin_combined(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
-        const GBufferInput& input, uint64_t workload, bool sample_load = false) const;
+    bool begin_combined(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame, const GBufferInput& input, uint64_t workload,
+        bool sample_load = false) const;
     bool bind_lighting(DeferredPass& pass, std::string& error);
     void bind_sun_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
     void bind_rain_shadow(DeferredPass& pass, const SunShadowTargets& shadow);
-    void prepare_combined_lighting(FrameContext& frame, DeferredPass& pass, GameShaderResources& resources,
-        PFN_vkGetDeviceProcAddr get, const SunShadowTargets& sun, const SunShadowTargets& rain);
+    void prepare_combined_lighting(FrameContext& frame, DeferredPass& pass, GameShaderResources& resources, PFN_vkGetDeviceProcAddr get,
+        const SunShadowTargets& sun, const SunShadowTargets& rain);
     void release_lighting(DeferredPass& pass);
-    bool begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
-        bool sample_load = false, bool secondary = false) const;
+    bool begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame, bool sample_load = false, bool secondary = false) const;
+
     VkFramebuffer framebuffer(uint32_t image) const
     {
         return image < targets_.size() ? targets_[image].framebuffer : VK_NULL_HANDLE;
     }
+
     void end(VkCommandBuffer command) const;
     // Returns the render-pass attachments in declaration order: the three
     // multisampled colors and depth followed by their resolved attachments,
@@ -116,8 +123,7 @@ public:
     VkImageAspectFlags graph_attachment_aspect(uint32_t attachment_index) const;
     bool lighting_samples_attachment(uint32_t attachment_index) const;
     bool depth_copy_needed(uint32_t image_index, bool geometry_depth_is_clear) const;
-    bool copy_depth(const FrameRecordingContext& frame, bool geometry_depth_is_clear = false,
-        ImageUse source_use = ImageUse::DepthStencilProduced) const;
+    bool copy_depth(const FrameRecordingContext& frame, bool geometry_depth_is_clear = false, ImageUse source_use = ImageUse::DepthStencilProduced) const;
     void invalidate_sampled_depth();
     bool copy_scene_depth(const FrameRecordingContext& frame) const;
     bool record_depth_copy(VkCommandBuffer command, uint32_t image_index) const;
@@ -141,29 +147,44 @@ public:
     VkImage normal_image(uint32_t image_index) const;
     VkImageView surface_view(uint32_t image_index) const;
     VkImage surface_image(uint32_t image_index) const;
-    VkSampler sampler() const { return sampler_; }
-    const FrameImageSharing& image_sharing() const { return sharing_; }
-    VkRenderPass render_pass() const { return pass_; }
-    VkSampleCountFlagBits samples() const { return samples_; }
+
+    VkSampler sampler() const
+    {
+        return sampler_;
+    }
+
+    const FrameImageSharing& image_sharing() const
+    {
+        return sharing_;
+    }
+
+    VkRenderPass render_pass() const
+    {
+        return pass_;
+    }
+
+    VkSampleCountFlagBits samples() const
+    {
+        return samples_;
+    }
+
     void destroy();
 
 private:
-    bool initialize_targets(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count,
-        VkFormat depth_format, const VkPhysicalDeviceMemoryProperties& memory,
-        const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler,
-        PFN_vkDestroySampler destroy_sampler, std::string& error,
-        FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa,
-        const FrameImageSharing* sharing, bool enable_pass_begin_probe,
-        const GBufferCombineRequest* combine, bool depth_only = false);
-    bool begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
-        bool sample_load, bool combined, bool secondary = false) const;
+    bool initialize_targets(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count, VkFormat depth_format,
+        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
+        std::string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing,
+        bool enable_pass_begin_probe, const GBufferCombineRequest* combine, bool depth_only = false);
+    bool begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame, bool sample_load, bool combined, bool secondary = false) const;
     static constexpr size_t MultisampledDepthAttachment = 3;
+
     struct Attachment
     {
         VkImage image{};
         VkDeviceMemory memory{};
         VkImageView view{};
     };
+
     struct Target
     {
         Attachment albedo, normal, surface, depth, sampled_depth, scene_depth;
@@ -173,14 +194,14 @@ private:
         VkDescriptorSet lighting{}, multisampled_lighting{};
         mutable bool sampled_depth_clear{};
     };
-    bool create_attachment(VkFormat format, VkImageUsageFlags usage,
-        VkImageAspectFlags aspect, Attachment& attachment, std::string& error,
+
+    bool create_attachment(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, Attachment& attachment, std::string& error,
         VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 
     VkDevice device_{};
     VkExtent2D extent_{};
-    VkFormat depth_format_{VK_FORMAT_UNDEFINED};
-    VkSampleCountFlagBits samples_{VK_SAMPLE_COUNT_1_BIT};
+    VkFormat depth_format_{ VK_FORMAT_UNDEFINED };
+    VkSampleCountFlagBits samples_{ VK_SAMPLE_COUNT_1_BIT };
     GBufferPassCache passes_;
     VkRenderPass pass_{}, combined_pass_{};
     GBufferPassKey base_key_{};
@@ -188,9 +209,15 @@ private:
     GBufferPassMeasurement measurement_{};
     GBufferQueries* queries_{};
     GBufferTrial trial_{};
-    enum class QueryPhase { Reset, Ready, Pending, Finished };
-    QueryPhase phase_{QueryPhase::Reset};
-    uint32_t query_frame_{UINT32_MAX};
+    enum class QueryPhase
+    {
+        Reset,
+        Ready,
+        Pending,
+        Finished
+    };
+    QueryPhase phase_{ QueryPhase::Reset };
+    uint32_t query_frame_{ UINT32_MAX };
     bool trial_candidate_{};
     VkRenderPass explicit_clear_pass_{};
     VkSampler sampler_{};
@@ -201,4 +228,4 @@ private:
     FrameImageSharing sharing_{};
     xr_vector<Target> targets_;
 };
-}
+} // namespace xray::render::vulkan

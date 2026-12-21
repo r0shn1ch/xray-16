@@ -14,8 +14,7 @@ namespace xray::render::vulkan
 // Flight in level chunk 6: controller:u32 + Flight:104. R_Light in
 // build.lights chunk 1:104, with different field offsets. Decode fixed-width
 // fields rather than depending on host struct packing.
-inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLightSnapshot> &result,
-                                std::string &error)
+inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLightSnapshot>& result, std::string& error)
 {
     const size_t stride = hemi ? 104 : 108;
     if ((!bytes.data && bytes.size) || bytes.size % stride || bytes.size / stride > 250000)
@@ -23,10 +22,12 @@ inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLig
         error = "invalid level light record table";
         return false;
     }
-    const auto integer = [](const uint8_t *p) {
+    const auto integer = [](const uint8_t* p)
+    {
         return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
     };
-    const auto real = [&](const uint8_t *p) {
+    const auto real = [&](const uint8_t* p)
+    {
         const uint32_t bits = integer(p);
         float f;
         std::memcpy(&f, &bits, 4);
@@ -35,7 +36,7 @@ inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLig
     xr_vector<VulkanLightSnapshot> prepared;
     for (size_t at = 0; at < bytes.size; at += stride)
     {
-        const auto *p = bytes.data + at + (hemi ? 0 : 4);
+        const auto* p = bytes.data + at + (hemi ? 0 : 4);
         const uint32_t type = hemi ? (uint32_t(p[0]) | uint32_t(p[1]) << 8) : integer(p);
         if (hemi ? type != 1 : type == 3)
             continue; // Weather owns the directional sun.
@@ -52,8 +53,7 @@ inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLig
         {
             light.color[axis] = real(p + 4 + axis * 4);
             light.position[axis] = real(p + (hemi ? 16 : 52) + axis * 4);
-            if (!std::isfinite(light.color[axis]) || !std::isfinite(light.position[axis]) ||
-                std::abs(light.position[axis]) > 1e7f || light.color[axis] < 0)
+            if (!std::isfinite(light.color[axis]) || !std::isfinite(light.position[axis]) || std::abs(light.position[axis]) > 1e7f || light.color[axis] < 0)
             {
                 error = "non-finite or invalid level light color/position";
                 return false;
@@ -67,7 +67,7 @@ inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLig
         }
         if (hemi)
         {
-            light.attenuation = {real(p + 52), real(p + 56), real(p + 60), real(p + 48)};
+            light.attenuation = { real(p + 52), real(p + 56), real(p + 60), real(p + 48) };
             for (float f : light.attenuation)
                 if (!std::isfinite(f))
                 {
@@ -85,9 +85,8 @@ inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLig
 
 // Match CLight_DB::add_light in the desktop dynamic renderer. The
 // level-chunk lights are the legacy R1 set; they are opt-in for R2/GL.
-inline void collect_scene_lights(xr_vector<VulkanLightSnapshot>& scene,
-    const xr_vector<VulkanLightSnapshot>& runtime, const xr_vector<VulkanLightSnapshot>& legacy,
-    bool allow_legacy)
+inline void collect_scene_lights(xr_vector<VulkanLightSnapshot>& scene, const xr_vector<VulkanLightSnapshot>& runtime,
+    const xr_vector<VulkanLightSnapshot>& legacy, bool allow_legacy)
 {
     scene.assign(runtime.begin(), runtime.end());
     if (allow_legacy)
@@ -102,10 +101,12 @@ class VulkanHemiLightGrid
     xr_vector<VulkanLightSnapshot> sources_;
     xr_unordered_map<uint64_t, xr_vector<size_t>> cells_;
     xr_vector<size_t> broad_;
+
     static int cell(float value)
     {
         return int(std::floor(value / cell_size));
     }
+
     static uint64_t key(int x, int z)
     {
         return uint64_t(uint32_t(x)) << 32 | uint32_t(z);
@@ -113,14 +114,14 @@ class VulkanHemiLightGrid
 
     static std::array<int, 4> cell_bounds(const VulkanLightSnapshot& source)
     {
-        constexpr std::array<int, 4> empty{0, -1, 0, -1};
+        constexpr std::array<int, 4> empty{ 0, -1, 0, -1 };
         if (!std::isfinite(source.range) || source.range <= 0 || source.range > 100000)
             return empty;
         for (float component : source.position)
             if (!std::isfinite(component) || std::abs(component) > 1e7f)
                 return empty;
-        return {cell(source.position[0] - source.range), cell(source.position[0] + source.range),
-                cell(source.position[2] - source.range), cell(source.position[2] + source.range)};
+        return { cell(source.position[0] - source.range), cell(source.position[0] + source.range), cell(source.position[2] - source.range),
+            cell(source.position[2] + source.range) };
     }
 
     void rebuild_cells()
@@ -141,7 +142,7 @@ class VulkanHemiLightGrid
         }
     }
 
-  public:
+public:
     void reset(xr_vector<VulkanLightSnapshot> sources = {})
     {
         sources_ = std::move(sources);
@@ -176,17 +177,20 @@ class VulkanHemiLightGrid
             rebuild_cells();
         return rebuild;
     }
+
     size_t size() const
     {
         return sources_.size();
     }
-    void append(const std::array<float, 3> &position, xr_vector<VulkanLightSnapshot> &out) const
+
+    void append(const std::array<float, 3>& position, xr_vector<VulkanLightSnapshot>& out) const
     {
         for (float f : position)
             if (!std::isfinite(f) || std::abs(f) > 1e7f)
                 return;
-        const auto add = [&](size_t index) {
-            const auto &s = sources_[index];
+        const auto add = [&](size_t index)
+        {
+            const auto& s = sources_[index];
             double d = 0;
             for (unsigned axis = 0; axis < 3; ++axis)
             {

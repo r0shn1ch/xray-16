@@ -10,7 +10,9 @@ namespace xray::render::framegraph
 constexpr uint32_t kLocalShadowAtlas = 4096;
 constexpr uint32_t kLocalAtlasLevels = 6;
 constexpr uint32_t kLocalAtlasNodes = 1365;
-struct LocalAtlasAllocator {
+
+struct LocalAtlasAllocator
+{
     uint16_t nodeX[kLocalAtlasNodes] = {};
     uint16_t nodeY[kLocalAtlasNodes] = {};
     uint8_t nodeLevel[kLocalAtlasNodes] = {};
@@ -25,9 +27,17 @@ struct LocalAtlasAllocator {
     bool AllocateFaces(uint32_t level, uint32_t count, std::array<uint32_t, 6>& faces);
     void Free(uint32_t node);
     void Rect(uint32_t node, uint32_t& x, uint32_t& y, uint32_t& size) const;
-    uint32_t UsedTexels() const { return usedTexels; }
 
-    static uint32_t SizeOf(uint32_t level) { return kLocalShadowAtlas >> level; }
+    uint32_t UsedTexels() const
+    {
+        return usedTexels;
+    }
+
+    static uint32_t SizeOf(uint32_t level)
+    {
+        return kLocalShadowAtlas >> level;
+    }
+
     static uint32_t LevelOf(uint32_t size);
 
 private:
@@ -42,7 +52,8 @@ inline uint32_t LocalAtlasAllocator::LevelOf(uint32_t size)
 {
     uint32_t level = 0;
     uint32_t s = kLocalShadowAtlas;
-    while (s > size && level + 1 < kLocalAtlasLevels) {
+    while (s > size && level + 1 < kLocalAtlasLevels)
+    {
         s >>= 1;
         ++level;
     }
@@ -56,12 +67,15 @@ inline void LocalAtlasAllocator::Build()
     nodeLevel[0] = 0;
     uint32_t base = 0;
     uint32_t count = 1;
-    for (uint32_t level = 1; level < kLocalAtlasLevels; ++level) {
+    for (uint32_t level = 1; level < kLocalAtlasLevels; ++level)
+    {
         const uint32_t childBase = base + count;
         const uint32_t size = SizeOf(level);
-        for (uint32_t p = 0; p < count; ++p) {
+        for (uint32_t p = 0; p < count; ++p)
+        {
             const uint32_t parent = base + p;
-            for (uint32_t k = 0; k < 4; ++k) {
+            for (uint32_t k = 0; k < 4; ++k)
+            {
                 const uint32_t child = childBase + p * 4 + k;
                 nodeX[child] = uint16_t(nodeX[parent] + (k & 1u) * size);
                 nodeY[child] = uint16_t(nodeY[parent] + (k >> 1) * size);
@@ -94,7 +108,8 @@ inline void LocalAtlasAllocator::ListRemove(uint32_t node)
 inline void LocalAtlasAllocator::AddFreeRegion(uint32_t node, uint32_t width, uint32_t height)
 {
     const uint32_t x = nodeX[node], y = nodeY[node];
-    if (x >= width || y >= height) return;
+    if (x >= width || y >= height)
+        return;
     const uint32_t level = nodeLevel[node], size = SizeOf(level);
     if (size <= width - x && size <= height - y)
     {
@@ -102,7 +117,8 @@ inline void LocalAtlasAllocator::AddFreeRegion(uint32_t node, uint32_t width, ui
         ListPush(node);
         return;
     }
-    if (level + 1 == kLocalAtlasLevels) return;
+    if (level + 1 == kLocalAtlasLevels)
+        return;
     nodeState[node] = 1;
     for (uint32_t child = node * 4 + 4; child > node * 4; --child)
         AddFreeRegion(child, width, height);
@@ -112,7 +128,8 @@ inline void LocalAtlasAllocator::Reset(uint32_t width, uint32_t height)
 {
     if (!built)
         Build();
-    for (uint32_t i = 0; i < kLocalAtlasNodes; ++i) {
+    for (uint32_t i = 0; i < kLocalAtlasNodes; ++i)
+    {
         nodeState[i] = 3;
         nodeSlot[i] = 0;
     }
@@ -124,7 +141,8 @@ inline void LocalAtlasAllocator::Reset(uint32_t width, uint32_t height)
 
 inline uint32_t LocalAtlasAllocator::Take(uint32_t level)
 {
-    if (!freeList[level].empty()) {
+    if (!freeList[level].empty())
+    {
         const uint32_t node = freeList[level].back();
         ListRemove(node);
         nodeState[node] = 3;
@@ -138,7 +156,8 @@ inline uint32_t LocalAtlasAllocator::Take(uint32_t level)
     nodeState[parent] = 1;
     const uint32_t parentBase = ((1u << (2u * (level - 1))) - 1u) / 3u;
     const uint32_t base = ((1u << (2u * level)) - 1u) / 3u + (parent - parentBase) * 4u;
-    for (uint32_t k = 3; k > 0; --k) {
+    for (uint32_t k = 3; k > 0; --k)
+    {
         nodeState[base + k] = 0;
         ListPush(base + k);
     }
@@ -170,7 +189,8 @@ inline void LocalAtlasAllocator::Free(uint32_t node)
     usedTexels -= size * size;
     nodeState[node] = 0;
     ListPush(node);
-    while (level > 0) {
+    while (level > 0)
+    {
         const uint32_t levelBase = ((1u << (2u * level)) - 1u) / 3u;
         const uint32_t sibBase = levelBase + (((node - levelBase) >> 2) << 2);
         bool all = true;
@@ -179,7 +199,8 @@ inline void LocalAtlasAllocator::Free(uint32_t node)
                 all = false;
         if (!all)
             break;
-        for (uint32_t k = 0; k < 4; ++k) {
+        for (uint32_t k = 0; k < 4; ++k)
+        {
             ListRemove(sibBase + k);
             nodeState[sibBase + k] = 3;
         }
@@ -198,8 +219,7 @@ inline void LocalAtlasAllocator::Rect(uint32_t node, uint32_t& x, uint32_t& y, u
     size = SizeOf(nodeLevel[node]);
 }
 
-inline bool LocalAtlasAllocator::AllocateFaces(uint32_t level, uint32_t count,
-    std::array<uint32_t, 6>& faces)
+inline bool LocalAtlasAllocator::AllocateFaces(uint32_t level, uint32_t count, std::array<uint32_t, 6>& faces)
 {
     if (!count || count > faces.size())
         return false;
@@ -218,4 +238,4 @@ inline bool LocalAtlasAllocator::AllocateFaces(uint32_t level, uint32_t count,
     faces = allocated;
     return true;
 }
-}
+} // namespace xray::render::framegraph

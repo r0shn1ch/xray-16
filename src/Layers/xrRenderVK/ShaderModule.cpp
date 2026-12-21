@@ -23,8 +23,7 @@ uint64_t shader_bytes_fingerprint(const void* bytes, size_t size)
     return value;
 }
 
-bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry,
-    uint32_t api_version)
+bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry, uint32_t api_version)
 {
     if (!bytes || !entry || !*entry || size < 20 || size % sizeof(uint32_t))
         return false;
@@ -46,8 +45,8 @@ bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char*
             const char* name = reinterpret_cast<const char*>(words.data() + offset + 3);
             const size_t capacity = (count - 3) * sizeof(uint32_t);
             const void* terminator = std::memchr(name, 0, capacity);
-            if (terminator && std::strlen(entry) ==
-                static_cast<size_t>(static_cast<const char*>(terminator) - name) &&
+            if (terminator &&
+                std::strlen(entry) == static_cast<size_t>(static_cast<const char*>(terminator) - name) &&
                 std::memcmp(name, entry, std::strlen(entry)) == 0)
                 found = true;
         }
@@ -76,12 +75,12 @@ bool strip_vertex_output(xr_vector<uint32_t>& code, uint32_t location)
                 return false;
             entry = i;
             first_interface = i + 3;
-            while (first_interface < i + count && code[first_interface++] >> 24) {}
+            while (first_interface < i + count && code[first_interface++] >> 24)
+            {}
         }
         if (op == 71 && count == 4 && code[i + 2] == 30 && code[i + 3] == location)
             candidates.push_back(code[i + 1]);
-        if (op == 59 && count == 4 && code[i + 3] == 3 &&
-            std::find(candidates.begin(), candidates.end(), code[i + 2]) != candidates.end())
+        if (op == 59 && count == 4 && code[i + 3] == 3 && std::find(candidates.begin(), candidates.end(), code[i + 2]) != candidates.end())
         {
             if (id)
                 return false;
@@ -106,8 +105,7 @@ bool strip_vertex_output(xr_vector<uint32_t>& code, uint32_t location)
             result.insert(result.end(), begin + 1, field);
             result.insert(result.end(), field + 1, end);
         }
-        else if (!((op == 5 || op == 71 || op == 62) && count >= 3 && code[i + 1] == id) &&
-                 !(op == 59 && count == 4 && code[i + 2] == id))
+        else if (!((op == 5 || op == 71 || op == 62) && count >= 3 && code[i + 1] == id) && !(op == 59 && count == 4 && code[i + 2] == id))
         {
             // Access chains, loads, or unknown uses require the original
             // interface. A literal matching the ID is a safe false positive.
@@ -157,10 +155,11 @@ bool move_draw_constants_to_uniform(xr_vector<uint32_t>& code, uint32_t set)
         if (!annotations_end)
             return false;
         constexpr uint32_t decorate = (4u << 16) | 71u;
-        code.insert(code.begin() + annotations_end, {
-            decorate, variable, 34u, set, // DescriptorSet
-            decorate, variable, 33u, 1u  // Binding
-        });
+        code.insert(code.begin() + annotations_end,
+            {
+                decorate, variable, 34u, set, // DescriptorSet
+                decorate, variable, 33u, 1u   // Binding
+            });
     }
     return true;
 }
@@ -190,12 +189,10 @@ ShaderModule& ShaderModule::operator=(ShaderModule&& other) noexcept
     return *this;
 }
 
-bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispatch,
-    const uint32_t* code, size_t size, std::string& error)
+bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispatch, const uint32_t* code, size_t size, std::string& error)
 {
     destroy();
-    if (!device || !dispatch.create || !dispatch.destroy || !code || size < 5 * sizeof(uint32_t) ||
-        size % sizeof(uint32_t) != 0 || code[0] != SpirvMagic)
+    if (!device || !dispatch.create || !dispatch.destroy || !code || size < 5 * sizeof(uint32_t) || size % sizeof(uint32_t) != 0 || code[0] != SpirvMagic)
     {
         error = "invalid SPIR-V shader module input";
         return false;
@@ -232,8 +229,7 @@ bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispa
     return true;
 }
 
-bool ShaderModule::initialize_bytes(VkDevice device, const ShaderModuleDispatch& dispatch,
-    const void* bytes, size_t size, std::string& error)
+bool ShaderModule::initialize_bytes(VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, std::string& error)
 {
     if (!bytes || size < 5 * sizeof(uint32_t) || size % sizeof(uint32_t))
     {
@@ -261,9 +257,8 @@ ShaderModule* ShaderModuleCache::find(const std::string& key) const
     return it == modules_.end() ? nullptr : it->second.module.get();
 }
 
-bool ShaderModuleCache::load(const std::string& key, VkDevice device, const ShaderModuleDispatch& dispatch,
-    const void* bytes, size_t size, uint32_t stage, const char* entry,
-    ShaderModule*& result, std::string& error)
+bool ShaderModuleCache::load(const std::string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage,
+    const char* entry, ShaderModule*& result, std::string& error)
 {
     result = nullptr;
     if (key.empty() || !has_spirv_entry(bytes, size, stage, entry, dispatch.api_version))
@@ -287,7 +282,7 @@ bool ShaderModuleCache::load(const std::string& key, VkDevice device, const Shad
     if (!module->initialize_bytes(device, dispatch, bytes, size, error))
         return false;
     result = module.get();
-    modules_.emplace(key, Entry{std::move(module), fingerprint, device});
+    modules_.emplace(key, Entry{ std::move(module), fingerprint, device });
     return true;
 }
-}
+} // namespace xray::render::vulkan

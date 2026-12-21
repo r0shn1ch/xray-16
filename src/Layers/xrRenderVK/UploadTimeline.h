@@ -1,7 +1,11 @@
 #pragma once
 #include <vulkan/vulkan.h>
 #include <memory>
-namespace nvrhi { class IDevice; }
+
+namespace nvrhi
+{
+class IDevice;
+}
 
 namespace xray::render::vulkan
 {
@@ -18,4 +22,4 @@ struct UploadTimeline
     PFN_vkGetSemaphoreCounterValue counter{};
     std::shared_ptr<UploadListCache> lists;
 };
-}
+} // namespace xray::render::vulkan

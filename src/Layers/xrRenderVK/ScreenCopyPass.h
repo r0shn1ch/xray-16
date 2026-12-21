@@ -11,6 +11,7 @@
 namespace xray::render::vulkan
 {
 struct ScreenCopyPage;
+
 struct ScreenCopyDispatch : ScenePassDispatch
 {
     // Dispatch copies for HDR and presentation share the same allocation.
@@ -21,19 +22,19 @@ struct ScreenCopyDispatch : ScenePassDispatch
 
 struct PostProcessConstants
 {
-    float grade[4]{1.f, 1.f, 1.f, 0.f};
-    float tint[4]{1.f, 1.f, 1.f, 0.f}; // w is projected DOF focus depth
-    float add[4]{}; // w is DOF strength
-    float gray_weights[4]{.333f, .333f, .333f, 0.f}; // w enables GPU temporal exposure
-    float effect[4]{}; // Blur, duality and grayscale; auxiliary passes reuse the slots as needed.
-    float noise[4]{}; // intensity, grain, fps, elapsed time
-    float color_map[4]{}; // influence, interpolation, middle gray, FXAA + 2 * cubic upscale
-    float bloom[4]{0.14f, 0.72f, 4.f, 0.12f}; // intensity, threshold, upsample radius, soft knee
+    float grade[4]{ 1.f, 1.f, 1.f, 0.f };
+    float tint[4]{ 1.f, 1.f, 1.f, 0.f };               // w is projected DOF focus depth
+    float add[4]{};                                    // w is DOF strength
+    float gray_weights[4]{ .333f, .333f, .333f, 0.f }; // w enables GPU temporal exposure
+    float effect[4]{};                                 // Blur, duality and grayscale; auxiliary passes reuse the slots as needed.
+    float noise[4]{};                                  // intensity, grain, fps, elapsed time
+    float color_map[4]{};                              // influence, interpolation, middle gray, FXAA + 2 * cubic upscale
+    float bloom[4]{ 0.14f, 0.72f, 4.f, 0.12f };        // intensity, threshold, upsample radius, soft knee
 };
+
 static_assert(sizeof(PostProcessConstants) <= 128);
 
-bool load_screen_copy_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_device_proc,
-    ScreenCopyDispatch& dispatch, std::string& error);
+bool load_screen_copy_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_device_proc, ScreenCopyDispatch& dispatch, std::string& error);
 
 // Shader set 0 must use binding 0 as a sampled image and binding 1 as a
 // sampler. Keep both resources and the pass alive until submitted frames finish.
@@ -45,14 +46,17 @@ public:
     ScreenCopyPass(const ScreenCopyPass&) = delete;
     ScreenCopyPass& operator=(const ScreenCopyPass&) = delete;
 
-    bool initialize(VkDevice device, VkRenderPass render_pass, VkImageView source_view,
-        VkSampler sampler, VkShaderModule vertex_shader, VkShaderModule fragment_shader,
-        const ScreenCopyDispatch& dispatch, std::string& error, bool additive = false,
-        bool specialize_reconstruction = false);
+    bool initialize(VkDevice device, VkRenderPass render_pass, VkImageView source_view, VkSampler sampler, VkShaderModule vertex_shader,
+        VkShaderModule fragment_shader, const ScreenCopyDispatch& dispatch, std::string& error, bool additive = false, bool specialize_reconstruction = false);
     // Returns whether the optional specialization was used.
     bool record(const FrameRecordingContext& frame, bool allow_lean = false) const;
     bool set_source_view(VkImageView source);
-    void set_constants(const PostProcessConstants& constants) { m_constants = constants; }
+
+    void set_constants(const PostProcessConstants& constants)
+    {
+        m_constants = constants;
+    }
+
     // The HDR10 output shader interprets the first four push constants as
     // display calibration instead of postprocess grading values.
     // pattern: 0 disabled, 1 full screen, 2 compact while controls are open.
@@ -80,4 +84,4 @@ private:
     VkPipeline m_lean_pipeline = VK_NULL_HANDLE;
     VkPipeline m_lean_bilinear_pipeline = VK_NULL_HANDLE;
 };
-}
+} // namespace xray::render::vulkan

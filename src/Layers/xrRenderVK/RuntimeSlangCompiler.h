@@ -11,17 +11,16 @@ namespace xray::render::vulkan
 // shader VFS used by the renderer.
 class RuntimeSlangCompiler
 {
-  public:
+public:
     explicit RuntimeSlangCompiler(uint32_t api_version = VK_API_VERSION_1_1);
     ~RuntimeSlangCompiler();
-    RuntimeSlangCompiler(const RuntimeSlangCompiler &) = delete;
-    RuntimeSlangCompiler &operator=(const RuntimeSlangCompiler &) = delete;
+    RuntimeSlangCompiler(const RuntimeSlangCompiler&) = delete;
+    RuntimeSlangCompiler& operator=(const RuntimeSlangCompiler&) = delete;
 
-    bool compile(const std::string &path, GameShaderStage stage, const char *entry, uint32_t flags,
-        const GameShaderResources::Source &source, const uint8_t *source_override, size_t source_override_size,
-        const xr_vector<std::string> &defines, xr_vector<uint8_t> &spirv, std::string &error);
+    bool compile(const std::string& path, GameShaderStage stage, const char* entry, uint32_t flags, const GameShaderResources::Source& source,
+        const uint8_t* source_override, size_t source_override_size, const xr_vector<std::string>& defines, xr_vector<uint8_t>& spirv, std::string& error);
 
-  private:
+private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     const char* const profile_;

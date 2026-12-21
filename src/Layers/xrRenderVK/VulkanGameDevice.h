@@ -65,206 +65,266 @@ class VulkanParticleGroup;
 class VulkanRainRender;
 class VulkanThunderboltRender;
 struct VsmPageJob;
+
 // Owns the Vulkan gameplay frame resources. Destruction waits for submitted
 // work before releasing descriptors, pipelines, images and the device.
 class VulkanGameDevice
 {
-  public:
-    bool initialize(SDL_Window *window, VkExtent2D extent, std::string &error);
-    WaterWaves& waves() { return waves_; }
+public:
+    bool initialize(SDL_Window* window, VkExtent2D extent, std::string& error);
+
+    WaterWaves& waves()
+    {
+        return waves_;
+    }
+
     void begin_frame();
+
     FrameMemoryUsage frame_memory()
     {
         auto usage = window_.frame().image_pool().usage();
         usage.idle_buffers = frame_buffer_pool_.idle_bytes();
         return usage;
     }
-    uint64_t surface_generation() const { return surface_generation_; }
+
+    uint64_t surface_generation() const
+    {
+        return surface_generation_;
+    }
+
     void retire_weather(VkDescriptorSet set, const struct WeatherTextures& textures);
-    void queue_weather(VkDescriptorSet set, const WeatherLighting &lighting, const float (&fog_color)[3],
-                       float fog_near, float fog_far);
-    void queue_lights(const xr_vector<VulkanLightSnapshot> &lights)
+    void queue_weather(VkDescriptorSet set, const WeatherLighting& lighting, const float (&fog_color)[3], float fog_near, float fog_far);
+
+    void queue_lights(const xr_vector<VulkanLightSnapshot>& lights)
     {
         light_snapshots_ = lights;
     }
-    VkDescriptorSet glow_texture(const std::string &name);
+
+    VkDescriptorSet glow_texture(const std::string& name);
     void release_level_glows();
-    VkImageView light_projection(const std::string &name);
-    void queue_rain(VulkanRainRender &rain);
-    void set_fog_volumes(xr_vector<FogVolume> volumes) { fog_volumes_ = std::move(volumes); }
-    void queue_thunderbolt(VulkanThunderboltRender &bolt);
-    void discard_rain(const VulkanRainRender *rain);
-    void discard_thunderbolt(const VulkanThunderboltRender *bolt);
+    VkImageView light_projection(const std::string& name);
+    void queue_rain(VulkanRainRender& rain);
+
+    void set_fog_volumes(xr_vector<FogVolume> volumes)
+    {
+        fog_volumes_ = std::move(volumes);
+    }
+
+    void queue_thunderbolt(VulkanThunderboltRender& bolt);
+    void discard_rain(const VulkanRainRender* rain);
+    void discard_thunderbolt(const VulkanThunderboltRender* bolt);
+
     void request_screenshot()
     {
         screenshot_requested_ = !window_.frame().hdr10_active();
     }
-    bool take_screenshot(xr_vector<uint8_t> &pixels, VkExtent2D &extent, VkFormat &format);
-    void set_postprocess(const PostProcessConstants &params, std::string first, std::string second);
+
+    bool take_screenshot(xr_vector<uint8_t>& pixels, VkExtent2D& extent, VkFormat& format);
+    void set_postprocess(const PostProcessConstants& params, std::string first, std::string second);
     void detach_color_maps_for_asset_reload();
-    bool refresh_color_maps_after_asset_reload(std::string &error);
-    bool render(const GpuLevel &level, const float (&mvp)[16], const DeferredLight &light, FrameStatus &status,
-                std::string &error, bool render_world = true, bool clear_target = false,
-                const DeferredEnvironment *environment = nullptr);
-    bool recreate_swapchain(VkExtent2D extent, std::string &error, bool recreate_surface = false);
-    bool prepare_for_reset(std::string &error);
+    bool refresh_color_maps_after_asset_reload(std::string& error);
+    bool render(const GpuLevel& level, const float (&mvp)[16], const DeferredLight& light, FrameStatus& status, std::string& error, bool render_world = true,
+        bool clear_target = false, const DeferredEnvironment* environment = nullptr);
+    bool recreate_swapchain(VkExtent2D extent, std::string& error, bool recreate_surface = false);
+    bool prepare_for_reset(std::string& error);
     void set_level_visibility(const VisibilityPasses* passes, const BindlessTextureTable* materials);
-    bool reload_game_shaders(std::string &error);
+    bool reload_game_shaders(std::string& error);
     bool wait_idle();
-    GpuParticleEmitters* gpu_particle_emitters() const { return gpu_particle_failed_ ? nullptr : gpu_particle_emitters_.get(); }
+
+    GpuParticleEmitters* gpu_particle_emitters() const
+    {
+        return gpu_particle_failed_ ? nullptr : gpu_particle_emitters_.get();
+    }
+
     void update_smoke_trail(const Fvector& position, const Fvector& direction, float dt, uint32_t frame)
-    { if (smoke_compute_) smoke_controller_.update(&position.x, &direction.x, dt, frame); }
+    {
+        if (smoke_compute_)
+            smoke_controller_.update(&position.x, &direction.x, dt, frame);
+    }
+
     bool update_projectile_trail(uint64_t id, const Fvector& start, const Fvector& end, float width, uint32_t frame, float dt, uint32_t color)
-    { return trail_enabled_ && !trail_failed_ && trail_manager_.observe(id, &start.x, &end.x, width, frame, dt, color); }
+    {
+        return trail_enabled_ && !trail_failed_ && trail_manager_.observe(id, &start.x, &end.x, width, frame, dt, color);
+    }
+
     void release_trail_texture();
-    void set_gpu_particle_catalog(std::shared_ptr<const ParticleCatalog> catalog) { gpu_particle_catalog_ = std::move(catalog); }
+
+    void set_gpu_particle_catalog(std::shared_ptr<const ParticleCatalog> catalog)
+    {
+        gpu_particle_catalog_ = std::move(catalog);
+    }
+
     bool prepare_ray_frames(std::string& error);
     bool prepare_vsm_frames(std::string& error);
+
     bool enable_level_detail_interaction(GpuLevel& level, std::string& error)
     {
-        return level.enable_detail_interaction(window_.physical().handle, window_.device_proc(),
-            window_.physical().properties.limits, frame_dispatch_, error);
+        return level.enable_detail_interaction(window_.physical().handle, window_.device_proc(), window_.physical().properties.limits, frame_dispatch_, error);
     }
+
     void release_vsm_frames();
-    bool prepare_indirect_frames(RaySurfacePass& surfaces, BindlessTextureTable& alpha_textures,
-        std::string& error);
+    bool prepare_indirect_frames(RaySurfacePass& surfaces, BindlessTextureTable& alpha_textures, std::string& error);
     void release_indirect_frames();
     void release_ray_frames();
+
     bool sample_sky(const std::array<float, 3>& position, std::array<float, 6>& faces) const
-    { return sample_sky_probes(sky_probe_layout_, sky_probe_cpu_, position, faces); }
+    {
+        return sample_sky_probes(sky_probe_layout_, sky_probe_cpu_, position, faces);
+    }
+
     void set_ray_queries(RayQueryBatch* queries, const BindlessTextureTable* sky_probe_textures)
     {
         ray_queries_ = queries;
         sky_probe_textures_ = sky_probe_textures;
     }
-    using ModelRayPreparer = std::function<bool(GpuModel&, IKinematics*, const ModelRayKey&, VkCommandBuffer,
-        const VkTransformMatrixKHR&, RayGeometryBatch&, xr_vector<TextureMatrixSet>&, bool&, std::string&)>;
-    void set_model_ray_preparer(ModelRayPreparer prepare) { model_ray_preparer_ = std::move(prepare); }
-    template <class T> void retire(std::unique_ptr<T> resource)
+
+    using ModelRayPreparer = std::function<bool(GpuModel&, IKinematics*, const ModelRayKey&, VkCommandBuffer, const VkTransformMatrixKHR&, RayGeometryBatch&,
+        xr_vector<TextureMatrixSet>&, bool&, std::string&)>;
+
+    void set_model_ray_preparer(ModelRayPreparer prepare)
+    {
+        model_ray_preparer_ = std::move(prepare);
+    }
+
+    template <class T>
+    void retire(std::unique_ptr<T> resource)
     {
         retired_.retire(std::move(resource));
     }
+
     void collect_retired(uint32_t slot);
 
     bool needs_model_shadow_casters() const;
-    void queue_model(GpuModel &model, IKinematics *skeleton, const float (&mvp)[16], bool hud = false,
-                     float sort_distance = 0.f, const void *instance = nullptr, float lod = 1.f,
-                     const Fmatrix *world = nullptr, const float *hemi_faces = nullptr, bool shadow_only = false,
-                     const Fsphere *shadow_bounds = nullptr, float opacity = 1.f, bool casts_shadow = false,
-                     bool first_person_geometry = false);
-    void queue_level_visual(uint32_t index, const float (&mvp)[16], bool hud = false, float sort_distance = 0.f,
-                            const void *instance = nullptr, float lod = 1.f, const Fmatrix* world = nullptr,
-                            const std::array<float, 4>* portal_opening = nullptr);
-    void queue_particle(IRenderVisual *visual, const float (&mvp)[16], const Fvector &right, const Fvector &up,
-                        bool hud, float distance);
+    void queue_model(GpuModel& model, IKinematics* skeleton, const float (&mvp)[16], bool hud = false, float sort_distance = 0.f,
+        const void* instance = nullptr, float lod = 1.f, const Fmatrix* world = nullptr, const float* hemi_faces = nullptr, bool shadow_only = false,
+        const Fsphere* shadow_bounds = nullptr, float opacity = 1.f, bool casts_shadow = false, bool first_person_geometry = false);
+    void queue_level_visual(uint32_t index, const float (&mvp)[16], bool hud = false, float sort_distance = 0.f, const void* instance = nullptr,
+        float lod = 1.f, const Fmatrix* world = nullptr, const std::array<float, 4>* portal_opening = nullptr);
+    void queue_particle(IRenderVisual* visual, const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud, float distance);
     void discard_scene_draws();
-    void discard_model_draws(const void *instance);
+    void discard_model_draws(const void* instance);
+
     void use_scene_visibility(bool enabled)
     {
         scene_visibility_ = enabled;
     }
+
     void destroy();
     void save_pipeline_cache();
     bool reset_required() const;
+
     bool device_lost() const
     {
         return window_.frame().device_lost();
     }
+
     bool surface_lost() const
     {
         return window_.frame().surface_lost();
     }
+
     void clear_reset_required()
     {
         reset_required_ = false;
     }
+
     void request_reset()
     {
         if (window_.device())
             reset_required_ = true;
     }
+
     ~VulkanGameDevice()
     {
         destroy();
     }
 
-    VulkanUIRender &ui()
+    VulkanUIRender& ui()
     {
         return ui_;
     }
+
     uint32_t last_ui_draw_calls() const
     {
         return last_ui_draw_calls_;
     }
+
     uint32_t last_ui_triangles() const
     {
         return last_ui_triangles_;
     }
+
     std::unique_ptr<VulkanUIShader> create_ui_shader()
     {
         return std::make_unique<VulkanUIShader>(textures_, ui_pass_);
     }
+
     std::unique_ptr<VulkanFontRender> create_font_render()
     {
         return std::make_unique<VulkanFontRender>(*this);
     }
-    GameTextureFactory &textures()
+
+    GameTextureFactory& textures()
     {
         return textures_;
     }
-    DeferredPass &deferred()
+
+    DeferredPass& deferred()
     {
         return deferred_;
     }
-    GameShaderResources &shader_resources()
+
+    GameShaderResources& shader_resources()
     {
         return shader_resources_;
     }
-    bool request_shader_pair(const std::string &svs, const std::string &sps, SurfaceMode mode, bool hud, bool skinned,
-                             std::string &error, const xr_vector<std::string> &defines = {},
-                             uint64_t *variant_hash = nullptr,
-                             const VkSpecializationInfo *vertex_specialization = nullptr,
-                             const VkSpecializationInfo *hull_specialization = nullptr,
-                             const VkSpecializationInfo *domain_specialization = nullptr,
-                             const VkSpecializationInfo *geometry_specialization = nullptr,
-                             const VkSpecializationInfo *pixel_specialization = nullptr)
+
+    bool request_shader_pair(const std::string& svs, const std::string& sps, SurfaceMode mode, bool hud, bool skinned, std::string& error,
+        const xr_vector<std::string>& defines = {}, uint64_t* variant_hash = nullptr, const VkSpecializationInfo* vertex_specialization = nullptr,
+        const VkSpecializationInfo* hull_specialization = nullptr, const VkSpecializationInfo* domain_specialization = nullptr,
+        const VkSpecializationInfo* geometry_specialization = nullptr, const VkSpecializationInfo* pixel_specialization = nullptr)
     {
-        return shader_resources_.pipeline(deferred_, svs, sps, mode, hud, skinned, error,
-            {}, {}, {}, vertex_specialization, hull_specialization, domain_specialization,
-            geometry_specialization, pixel_specialization, defines, variant_hash);
+        return shader_resources_.pipeline(deferred_, svs, sps, mode, hud, skinned, error, {}, {}, {}, vertex_specialization, hull_specialization,
+            domain_specialization, geometry_specialization, pixel_specialization, defines, variant_hash);
     }
-    ScenePass &ui_pass()
+
+    ScenePass& ui_pass()
     {
         return ui_pass_;
     }
+
     struct RayDeviceData
     {
         AccelerationStructureDispatch dispatch{};
-        VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-        VkPhysicalDeviceDescriptorIndexingProperties indexing{
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES};
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR };
+        VkPhysicalDeviceDescriptorIndexingProperties indexing{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES };
         bool valid{};
     };
-    const RayDeviceData& ray_device() const { return ray_device_; }
-    VulkanWindowDevice &window()
+
+    const RayDeviceData& ray_device() const
+    {
+        return ray_device_;
+    }
+
+    VulkanWindowDevice& window()
     {
         return window_;
     }
-    const BufferUploadDispatch &buffer_upload() const
+
+    const BufferUploadDispatch& buffer_upload() const
     {
         return buffer_upload_;
     }
+
     PFN_vkDeviceWaitIdle device_wait_idle_proc() const
     {
         return frame_dispatch_.device_wait_idle;
     }
 
-  private:
+private:
     void release_screen_ray_frames();
-    void render_lights(const float (&mvp)[16], bool render_world, const DeferredLight &light,
-                       const SunShadowUniform &sun_uniform);
-    static bool validate_frame_recording(void *user, std::string& error);
+    void render_lights(const float (&mvp)[16], bool render_world, const DeferredLight& light, const SunShadowUniform& sun_uniform);
+    static bool validate_frame_recording(void* user, std::string& error);
     static bool has_shadow_models(const float (&vp)[16], VkRect2D rect, VkExtent2D size, void* user);
     void prepare_shadow_caster_bounds();
     void prepare_hud_shadow_projection();
@@ -272,40 +332,37 @@ class VulkanGameDevice
     static void record_hud_depth(const FrameRecordingContext& frame, void* user);
     SunShadowTargets hud_depth_;
     bool hud_depth_ready_{};
-    static void record_ui(const FrameRecordingContext &frame, void *user);
-    static bool capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void *user,
-        std::string& error);
-    static void record_ui_distortion(const FrameRecordingContext &frame, void *user);
-    bool create_ui_scene_sets(std::string &error);
+    static void record_ui(const FrameRecordingContext& frame, void* user);
+    static bool capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void* user, std::string& error);
+    static void record_ui_distortion(const FrameRecordingContext& frame, void* user);
+    bool create_ui_scene_sets(std::string& error);
     void release_ui_scene_sets();
-    static void record_hud(const FrameRecordingContext &frame, void *user);
-    static void record_shadow_models(const FrameRecordingContext &frame, const float (&vp)[16],
-                                     const SunShadowReceivers* receivers, void *user);
-    static bool record_vsm_shadow_models(const FrameRecordingContext &frame, const float *vp,
-                                         const VsmPageJob &job, void *user, std::string &error);
-    static void record_models(const FrameRecordingContext &frame, void *user);
-    static void record_transparent(const FrameRecordingContext &frame, void *user);
-    static void record_rain(const FrameRecordingContext &frame, void *user);
-    static void record_distortion(const FrameRecordingContext &frame, void *user);
-    static void prepare_light_grid(const FrameRecordingContext &frame, void *user);
-    static void record_local_lights(const FrameRecordingContext &frame,
-        const LocalShadowTargets::FaceMasks& dynamic_faces, void *user);
-    static void record_level_visuals(const FrameRecordingContext &frame, void *user);
-    static bool record_object_velocity(const FrameRecordingContext &frame, void *user, std::string& error);
-    static void record_readback(VkCommandBuffer command, VkImage image, VkExtent2D extent, void *user);
-    static void record_postprocess(const FrameRecordingContext &frame, void *user);
+    static void record_hud(const FrameRecordingContext& frame, void* user);
+    static void record_shadow_models(const FrameRecordingContext& frame, const float (&vp)[16], const SunShadowReceivers* receivers, void* user);
+    static bool record_vsm_shadow_models(const FrameRecordingContext& frame, const float* vp, const VsmPageJob& job, void* user, std::string& error);
+    static void record_models(const FrameRecordingContext& frame, void* user);
+    static void record_transparent(const FrameRecordingContext& frame, void* user);
+    static void record_rain(const FrameRecordingContext& frame, void* user);
+    static void record_distortion(const FrameRecordingContext& frame, void* user);
+    static void prepare_light_grid(const FrameRecordingContext& frame, void* user);
+    static void record_local_lights(const FrameRecordingContext& frame, const LocalShadowTargets::FaceMasks& dynamic_faces, void* user);
+    static void record_level_visuals(const FrameRecordingContext& frame, void* user);
+    static bool record_object_velocity(const FrameRecordingContext& frame, void* user, std::string& error);
+    static void record_readback(VkCommandBuffer command, VkImage image, VkExtent2D extent, void* user);
+    static void record_postprocess(const FrameRecordingContext& frame, void* user);
     static void record_spatial_fxaa(const FrameRecordingContext& frame, void* user);
-    static void record_display_grade(const FrameRecordingContext &frame, void *user);
+    static void record_display_grade(const FrameRecordingContext& frame, void* user);
     static void record_display_output(const FrameRecordingContext& frame, void* user);
-    bool create_postprocess(std::string &error);
-    bool refresh_color_maps(std::string &error);
-    bool update_rain_shadow_resolution(std::string &error);
-    bool create_forward_targets(std::string &error);
+    bool create_postprocess(std::string& error);
+    bool refresh_color_maps(std::string& error);
+    bool update_rain_shadow_resolution(std::string& error);
+    bool create_forward_targets(std::string& error);
     bool create_water_sets(std::string& error);
     GBufferMsaaConfig negotiate_requested_msaa();
     bool initialize_gbuffer_targets(std::string& error, const GBufferMsaaConfig* preselected = nullptr);
     bool initialize_sun_shadow_targets(std::string& error);
     void release_forward_targets();
+
     struct LevelDraw
     {
         uint32_t index{};
@@ -315,15 +372,16 @@ class VulkanGameDevice
         bool has_previous_mvp{};
         bool moved{};
         float sort_distance{};
-        float lod{1.f};
+        float lod{ 1.f };
         bool hud{};
-        const void *instance{};
+        const void* instance{};
     };
+
     struct ModelDraw
     {
-        GpuModel *model{};
-        const void *instance{};
-        IKinematics *skeleton{};
+        GpuModel* model{};
+        const void* instance{};
+        IKinematics* skeleton{};
         std::array<float, 16> mvp{};
         std::array<float, 16> previous_mvp{};
         bool has_previous_mvp{};
@@ -334,28 +392,29 @@ class VulkanGameDevice
         std::array<float, 4> shadow_sphere{};
         bool has_shadow_sphere{};
         float sort_distance{};
-        float lod{1.f};
-        float opacity{1.f};
+        float lod{ 1.f };
+        float opacity{ 1.f };
         bool hud{};
         bool first_person_geometry{};
         Fsphere shadow_bounds() const;
     };
+
     struct ParticleDraw
     {
-        IRenderVisual *visual{};
+        IRenderVisual* visual{};
         std::array<float, 16> mvp{};
         Fvector right{}, up{};
         float sort_distance{};
         bool hud{};
     };
+
     bool gpu_particle_draw_available(const FrameRecordingContext& frame) const;
-    bool record_particle_draw(const FrameRecordingContext& frame, const ParticleDraw& draw, GeometryPhase phase,
-        bool hud, int priority = -1, ParticleForwardUpload* upload = nullptr);
-    bool record_gpu_particle_effect(const FrameRecordingContext& frame, VulkanParticleEffect& effect,
-        const ParticleDraw& draw, GeometryPhase phase, VulkanParticleEffect* root_effect = nullptr);
-    bool record_gpu_particle_motion(const FrameRecordingContext& frame, VulkanParticleEffect& effect,
-        const ParticleDraw& draw, const float* current_mvp, const float* previous_mvp,
-        bool transparent, VulkanParticleEffect* root_effect = nullptr);
+    bool record_particle_draw(const FrameRecordingContext& frame, const ParticleDraw& draw, GeometryPhase phase, bool hud, int priority = -1,
+        ParticleForwardUpload* upload = nullptr);
+    bool record_gpu_particle_effect(const FrameRecordingContext& frame, VulkanParticleEffect& effect, const ParticleDraw& draw, GeometryPhase phase,
+        VulkanParticleEffect* root_effect = nullptr);
+    bool record_gpu_particle_motion(const FrameRecordingContext& frame, VulkanParticleEffect& effect, const ParticleDraw& draw, const float* current_mvp,
+        const float* previous_mvp, bool transparent, VulkanParticleEffect* root_effect = nullptr);
     VulkanWindowDevice window_;
     FrameBufferPool frame_buffer_pool_;
     std::unique_ptr<GpuParticleRuntime> gpu_particles_;
@@ -390,7 +449,7 @@ class VulkanGameDevice
     bool sample_upload_wait_{};
     static bool gpu_particles_completed(uint32_t slot, uint32_t image, void* user, std::string& error);
 #if defined(XR_PLATFORM_ANDROID)
-    SDL_Window *scaled_android_window_{};
+    SDL_Window* scaled_android_window_{};
 #endif
     FrameDispatch frame_dispatch_{};
     TextureUploadDispatch texture_dispatch_{};
@@ -398,7 +457,7 @@ class VulkanGameDevice
     GBufferTargets targets_;
     GBufferMsaaConfig gbuffer_msaa_config_{};
     bool gbuffer_msaa_configured_{};
-    uint32_t gbuffer_msaa_request_{1};
+    uint32_t gbuffer_msaa_request_{ 1 };
     RayFrameResources ray_frames_;
     VsmFrameResources vsm_frames_;
     TreeWindParameters current_tree_wind_{}, previous_tree_wind_{};
@@ -406,8 +465,13 @@ class VulkanGameDevice
     DetailWindParameters current_detail_wind_{}, previous_detail_wind_{};
     VsmClipmap vsm_clipmap_{};
     bool vsm_cache_initialized_{};
-    enum class VsmWorkState { Idle, Waiting, Ready };
-    VsmWorkState vsm_work_state_{VsmWorkState::Idle};
+    enum class VsmWorkState
+    {
+        Idle,
+        Waiting,
+        Ready
+    };
+    VsmWorkState vsm_work_state_{ VsmWorkState::Idle };
     VsmClipmap vsm_pending_clipmap_{}, vsm_previous_clipmap_{};
     VsmClipmap vsm_visible_clipmap_{};
     VsmStaticCacheParameters vsm_pending_cache_{};
@@ -424,20 +488,21 @@ class VulkanGameDevice
     std::future<VsmPreparedCasters> vsm_caster_job_;
     float vsm_caster_wind_{};
     bool vsm_caster_pending_{}, vsm_caster_waited_{};
+
     struct VsmCasterMeasurements
     {
         uint64_t publications{}, held{}, prepared_pages{}, casters{}, draws{}, triangles{};
         double worker_ms{}, record_ms{};
     } vsm_caster_measurements_;
+
     static bool vsm_frame_completed(uint32_t frame, uint32_t image, void* user, std::string& error);
     static bool record_vsm_requests(const FrameRecordingContext& frame, void* user);
-    static bool record_vsm_dynamic_page(const FrameRecordingContext& frame, const float* vp,
-        const VsmPageJob& job, void* user, std::string& error);
+    static bool record_vsm_dynamic_page(const FrameRecordingContext& frame, const float* vp, const VsmPageJob& job, void* user, std::string& error);
     IndirectRayFrames indirect_frames_;
     TemporalResolve indirect_temporal_;
     RaySurfacePass* indirect_surfaces_{};
     BindlessTextureTable* indirect_alpha_textures_{};
-    uint32_t indirect_recorded_image_{UINT32_MAX};
+    uint32_t indirect_recorded_image_{ UINT32_MAX };
     RayQueryBatch* ray_queries_{};
     const BindlessTextureTable* sky_probe_textures_{};
     std::unique_ptr<SkyProbeBakePass> sky_probe_bake_;
@@ -452,10 +517,10 @@ class VulkanGameDevice
     void record_sky_probe_slice(const FrameRecordingContext& frame, const LevelRayScene& scene);
     RayDeviceData ray_device_;
     FrameRayScenes model_ray_scenes_;
-    uint32_t recorded_ray_slot_{UINT32_MAX};
+    uint32_t recorded_ray_slot_{ UINT32_MAX };
     ModelRayPreparer model_ray_preparer_;
-    static bool record_ray_visibility(const FrameRecordingContext& frame, const GpuLevel& level,
-        const SunShadowUniform& shadow, const DeferredLight& light, void* user);
+    static bool record_ray_visibility(const FrameRecordingContext& frame, const GpuLevel& level, const SunShadowUniform& shadow, const DeferredLight& light,
+        void* user);
     HiZPyramid hiz_;
     HiZExclusions hiz_exclusions_;
     ViewHistory history_;
@@ -480,20 +545,22 @@ class VulkanGameDevice
     xr_vector<xr_vector<VkDescriptorSet>> local_sets_;
     xr_vector<VkBuffer> local_descriptor_buffers_;
     xr_vector<VulkanLightSnapshot> light_snapshots_;
+
     struct LightCandidate
     {
-        const VulkanLightSnapshot *light;
+        const VulkanLightSnapshot* light;
         float distance;
         VkRect2D scissor;
         bool volumetric;
         bool shadow_visible{};
-        int shadow_rank{-1};
+        int shadow_rank{ -1 };
     };
+
     xr_vector<LightCandidate> light_candidates_;
     xr_vector<std::pair<LocalShadowPriority, LightCandidate*>> shadow_candidates_;
     std::array<uint64_t, LocalShadowSlots> local_shadow_slot_lights_{};
 
-    ResourceRetirement retired_{FrameContext::FramesInFlight};
+    ResourceRetirement retired_{ FrameContext::FramesInFlight };
     VkImageView forward_projection_view_{};
     xr_vector<std::string> forward_projection_names_;
     xr_unordered_map<VkImageView, uint32_t> forward_projection_layers_;
@@ -508,6 +575,7 @@ class VulkanGameDevice
     xr_vector<ForwardLightBlock> forward_extra_;
     std::array<BufferResource, FrameContext::FramesInFlight * 2> level_indirect_buffers_;
     bool level_indirect_allocation_failed_{};
+
     struct LevelBindlessStorage
     {
         BindlessTextureTable textures;
@@ -518,6 +586,7 @@ class VulkanGameDevice
         uint64_t material_revision{};
         bool stable_records{};
     };
+
     using LevelPages = xr_vector<std::unique_ptr<LevelBindlessStorage>>;
     std::array<LevelPages, FrameContext::FramesInFlight * 2> level_bindless_storage_;
     xr_vector<DeferredPass::LevelBindlessMaterial> level_bindless_cpu_records_;
@@ -525,11 +594,10 @@ class VulkanGameDevice
     uint32_t level_bindless_page_limit_{};
     uint32_t level_bindless_image_capacity_{}, level_bindless_sampler_capacity_{};
     bool level_bindless_failed_{};
-    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, std::string& error,
-        uint32_t page = 0);
+    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, std::string& error, uint32_t page = 0);
     void release_level_bindless();
     ForwardLightUniform forward_lighting_{};
-    bool local_lights_recorded_{true};
+    bool local_lights_recorded_{ true };
     DeferredPass deferred_;
     GameShaderResources shader_resources_;
     ScenePass ui_pass_;
@@ -570,14 +638,14 @@ class VulkanGameDevice
     bool sun_shafts_active_{};
     xr_vector<std::unique_ptr<ScreenCopyPass>> bloom_bright_passes_;
     xr_vector<xr_vector<std::unique_ptr<ScreenCopyPass>>> bloom_upsample_passes_;
-    float legacy_bloom_factor_{0.5f};
+    float legacy_bloom_factor_{ 0.5f };
     xr_vector<std::unique_ptr<ScreenCopyPass>> display_grade_passes_;
     xr_vector<std::unique_ptr<ScreenCopyPass>> display_output_passes_;
     PostProcessConstants postprocess_params_{};
     std::string color_map_names_[2];
     std::string active_map_names_[2];
     VkImageView color_map_views_[2]{};
-    bool ui_recorded_{true};
+    bool ui_recorded_{ true };
     std::string ui_error_;
     PipelineCache pipeline_cache_;
     HudDrawList hud_draws_;
@@ -586,38 +654,38 @@ class VulkanGameDevice
     xr_vector<ModelDraw> model_draws_;
     xr_vector<ModelDraw> shadow_model_draws_;
     xr_vector<Fsphere> shadow_caster_bounds_;
-    xr_unordered_multimap<const GpuModel *, size_t> shadow_draw_lookup_;
+    xr_unordered_multimap<const GpuModel*, size_t> shadow_draw_lookup_;
     xr_vector<ParticleDraw> particle_draws_;
     xr_vector<const ParticleDraw*> distortionDraws_;
     xr_vector<TransparentDrawRef> transparentDraws_;
     xr_vector<TransparentDrawRef> transparentMotionDraws_;
     std::array<ParticleForwardUpload, FrameContext::FramesInFlight> particle_forward_uploads_;
-    xr_vector<VulkanRainRender *> rain_draws_;
+    xr_vector<VulkanRainRender*> rain_draws_;
     xr_vector<FogVolume> fog_volumes_;
     bool fog_pipeline_failed_{};
     float fog_mvp_[16]{}, fog_illumination_[3]{};
     void record_fog_volumes(const FrameRecordingContext& frame);
-    xr_vector<VulkanThunderboltRender *> thunderbolt_draws_;
+    xr_vector<VulkanThunderboltRender*> thunderbolt_draws_;
     xr_vector<LevelDraw> level_draws_;
     GpuLevel::ForwardDraws forward_level_draws_;
     GpuModel::OpaqueDraws forward_model_draws_;
     // A visual can be submitted through several sector roots. Look up only
     // submissions for the same visual instead of scanning every draw.
     xr_unordered_multimap<uint32_t, size_t> level_draw_lookup_;
-    const GpuLevel *current_level_{};
+    const GpuLevel* current_level_{};
     std::array<float, 16> scene_mvp_{};
     bool scene_visibility_{};
     bool object_motion_vectors_needed_{};
-    bool hiz_dynamic_mask_recorded_{true};
-    bool level_recorded_{true};
+    bool hiz_dynamic_mask_recorded_{ true };
+    bool level_recorded_{ true };
     std::string level_error_;
-    bool models_recorded_{true};
+    bool models_recorded_{ true };
     std::string model_error_;
     PFN_vkCreateSampler create_sampler_{};
     PFN_vkDestroySampler destroy_sampler_{};
     bool reset_required_{};
     bool generation_requested_{};
-    uint64_t surface_generation_{1};
+    uint64_t surface_generation_{ 1 };
     VkDescriptorSet weather_set_{};
     VkImageView forward_fallback_environment_{};
     WeatherLighting weather_lighting_{};

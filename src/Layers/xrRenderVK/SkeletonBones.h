@@ -30,4 +30,4 @@ struct SkeletonBones
 // Parses raw, uncompressed OGF chunks without touching engine/GPU state.
 // The caller has already decompressed the IReader's chunk payload.
 bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& error);
-}
+} // namespace xray::render::vulkan

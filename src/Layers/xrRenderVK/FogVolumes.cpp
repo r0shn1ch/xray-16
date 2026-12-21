@@ -61,7 +61,7 @@ void parse_profile(FogVolume& volume, pcstr path)
         if (ini.line_exist(section, "Position"))
         {
             const auto v = ini.r_fvector3(section, "Position");
-            emitter.origin = {v.x / grid - .5f, .5f - v.y / grid, v.z / grid - .5f};
+            emitter.origin = { v.x / grid - .5f, .5f - v.y / grid, v.z / grid - .5f };
         }
         else if (ini.line_exist(section, "WorldPosition"))
         {
@@ -74,12 +74,11 @@ void parse_profile(FogVolume& volume, pcstr path)
         }
         else
             continue;
-        if (ini.line_exist(section, "FlowDirection") &&
-            (!ini.line_exist(section, "ApplyImpulse") || ini.r_bool(section, "ApplyImpulse")))
+        if (ini.line_exist(section, "FlowDirection") && (!ini.line_exist(section, "ApplyImpulse") || ini.r_bool(section, "ApplyImpulse")))
         {
             const auto v = ini.r_fvector3(section, "FlowDirection");
             const float speed = get(section, "FlowSpeed", 0.f) / grid;
-            emitter.velocity = {v.x * speed, -v.y * speed, v.z * speed};
+            emitter.velocity = { v.x * speed, -v.y * speed, v.z * speed };
         }
         emitter.radius = std::max(1.f / grid, get(section, "Radius", .1f) * get(section, "Sigma", 1.f));
         emitter.density = get(section, "Density", 0.f);
@@ -112,7 +111,7 @@ xr_vector<FogVolume> load_fog_volumes()
             Fmatrix transform;
             if (!read_inverse(*reader, volume.inverse.data(), transform) || reader->elapsed() < static_cast<ptrdiff_t>(sizeof(u32)))
                 break;
-            volume.center = {transform.c.x, transform.c.y, transform.c.z};
+            volume.center = { transform.c.x, transform.c.y, transform.c.z };
             volume.radius = .5f * (transform.i.magnitude() + transform.j.magnitude() + transform.k.magnitude());
             const auto obstacles = reader->r_u32();
             if (obstacles > reader->elapsed() / sizeof(Fmatrix))
@@ -133,8 +132,7 @@ xr_vector<FogVolume> load_fog_volumes()
                     volume.obstacles.push_back(local);
                 }
             }
-            if (profile.size() >= sizeof(filename) / 2 || profile.find("..") != xr_string::npos ||
-                !FS.exist(filename, "$game_config$", profile.c_str()))
+            if (profile.size() >= sizeof(filename) / 2 || profile.find("..") != xr_string::npos || !FS.exist(filename, "$game_config$", profile.c_str()))
                 continue;
             parse_profile(volume, filename);
             if (!volume.emitters.empty())
@@ -157,8 +155,10 @@ void VulkanGameDevice::record_fog_volumes(const FrameRecordingContext& frame)
         const auto bounds = projection.bounds(volume.center, volume.radius, frame.extent.width, frame.extent.height);
         if (bounds.left >= bounds.right || bounds.top >= bounds.bottom)
             continue;
-        const VkRect2D rect{{int32_t(bounds.left), int32_t(bounds.top)},
-            {bounds.right - bounds.left, bounds.bottom - bounds.top}};
+        const VkRect2D rect{
+            {       int32_t(bounds.left),        int32_t(bounds.top) },
+            { bounds.right - bounds.left, bounds.bottom - bounds.top }
+        };
         FogVolumeDraw draw{};
         std::memcpy(draw.world_to_local, volume.inverse.data(), sizeof(draw.world_to_local));
         for (const auto& emitter : volume.emitters)
@@ -167,15 +167,13 @@ void VulkanGameDevice::record_fog_volumes(const FrameRecordingContext& frame)
             // grid. Their opacity integrates through the actual volume, including
             // when the eye enters the box or a wall cuts the stream in half.
             constexpr unsigned parcels = 4;
-            const float draught = emitter.period > 0.f ?
-                1.f + emitter.amplitude * std::sin(PI_MUL_2 * time / emitter.period + emitter.phase) : 1.f;
+            const float draught = emitter.period > 0.f ? 1.f + emitter.amplitude * std::sin(PI_MUL_2 * time / emitter.period + emitter.phase) : 1.f;
             // Estimate how long a parcel stays in the box. Include buoyancy so
             // an emitter without initial velocity still starts at the source.
-            const float speed = std::sqrt(emitter.velocity[0] * emitter.velocity[0] +
-                emitter.velocity[1] * emitter.velocity[1] + emitter.velocity[2] * emitter.velocity[2]);
+            const float speed =
+                std::sqrt(emitter.velocity[0] * emitter.velocity[0] + emitter.velocity[1] * emitter.velocity[1] + emitter.velocity[2] * emitter.velocity[2]);
             const float acceleration = volume.buoyancy / 69.f;
-            const float travel = 2.f / std::max(.02f, speed +
-                std::sqrt(speed * speed + 2.f * std::abs(acceleration)));
+            const float travel = 2.f / std::max(.02f, speed + std::sqrt(speed * speed + 2.f * std::abs(acceleration)));
             for (unsigned j = 0; j < parcels; ++j)
             {
                 const float along = float(j) / parcels;
@@ -184,8 +182,7 @@ void VulkanGameDevice::record_fog_volumes(const FrameRecordingContext& frame)
                 const float phase = age * .45f - time;
                 const float curl = volume.confinement * along;
                 p[0] = emitter.origin[0] + emitter.velocity[0] * age * draught + curl * std::sin(phase);
-                p[1] = emitter.origin[1] + emitter.velocity[1] * age * draught +
-                    .5f * acceleration * age * age;
+                p[1] = emitter.origin[1] + emitter.velocity[1] * age * draught + .5f * acceleration * age * age;
                 p[2] = emitter.origin[2] + emitter.velocity[2] * age * draught + curl * std::cos(phase);
                 p[3] = emitter.radius * (1.f + along) * std::pow(volume.decay, age);
                 for (const auto& obstacle : volume.obstacles)
@@ -194,7 +191,7 @@ void VulkanGameDevice::record_fog_volumes(const FrameRecordingContext& frame)
                     for (unsigned k = 0; k < 3; ++k)
                     {
                         const auto* row = obstacle.data() + k * 4;
-                        inside &= std::abs(row[0]*p[0] + row[1]*p[1] + row[2]*p[2] + row[3]) < .5f;
+                        inside &= std::abs(row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3]) < .5f;
                     }
                     if (inside)
                     {
@@ -205,9 +202,8 @@ void VulkanGameDevice::record_fog_volumes(const FrameRecordingContext& frame)
             }
             for (unsigned channel = 0; channel < 3; ++channel)
             {
-                constexpr float fire_color[]{1.f, .33f, .05f};
-                draw.radiance_density[channel] = volume.fire ? fire_color[channel] :
-                    std::max(.0f, volume.hemi * fog_illumination_[channel]);
+                constexpr float fire_color[]{ 1.f, .33f, .05f };
+                draw.radiance_density[channel] = volume.fire ? fire_color[channel] : std::max(.0f, volume.hemi * fog_illumination_[channel]);
             }
             draw.radiance_density[3] = emitter.density / (emitter.radius * parcels);
             if (!deferred_.record_volume(frame, targets_.lighting_set(frame.image_index), draw, rect))

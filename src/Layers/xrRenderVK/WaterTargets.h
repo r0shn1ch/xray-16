@@ -11,25 +11,31 @@ struct alignas(16) WaterSceneUniform
 {
     float inverse_view_projection[16]{};
     float camera_position[4]{};
-    float fog_plane[4]{0.f, 0.f, 0.f, 1.f};
+    float fog_plane[4]{ 0.f, 0.f, 0.f, 1.f };
     float fog_color[3]{};
     float environment_blend{};
 };
+
 static_assert(sizeof(WaterSceneUniform) == 112);
 constexpr size_t WaterUniformRange = sizeof(WaterSceneUniform) + 16 + sizeof(WaterWaveUpload::layers);
 static_assert(WaterUniformRange <= 16384);
 static_assert(sizeof(WaterWaveUpload::Layer) == 16 + 450 * 16);
+
 // The opaque snapshot serves water refraction. After
 // transparent world rendering, particles reuse that snapshot and the field image.
 class WaterTargets
 {
 public:
     WaterWaveUpload wave_upload_;
-    ~WaterTargets() { destroy(); }
+
+    ~WaterTargets()
+    {
+        destroy();
+    }
+
     bool initialize(VkPhysicalDevice physical, VkDevice device, VkFormat format, VkExtent2D extent, uint32_t count,
-        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch,
-        const BufferResourceDispatch& buffers, std::string& error, bool refraction_only = false,
-        FrameImagePool* image_pool = nullptr, VkRenderPass mask_pass = VK_NULL_HANDLE,
+        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch, const BufferResourceDispatch& buffers, std::string& error,
+        bool refraction_only = false, FrameImagePool* image_pool = nullptr, VkRenderPass mask_pass = VK_NULL_HANDLE,
         const xr_vector<VkImageView>& depth_views = {});
     bool write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error);
     bool capture(VkCommandBuffer command, VkImage source, uint32_t index);
@@ -48,23 +54,24 @@ private:
         VkDeviceMemory memory{};
         VkImageView view{};
     };
+
     struct Target
     {
         Image refraction, field;
         BufferResource constants;
         VkFramebuffer mask_framebuffer{};
     };
+
     bool make_image(Image& image, std::string& error, bool attachment = false);
-    bool make_image(Image& image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage,
-        VkImageAspectFlags aspect, std::string& error);
+    bool make_image(Image& image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkImageAspectFlags aspect, std::string& error);
     void release_image(Image& image);
     bool capture_images(VkCommandBuffer command, VkImage source, uint32_t index, bool distortion);
     VkDevice device_{};
-    VkFormat format_{VK_FORMAT_UNDEFINED};
+    VkFormat format_{ VK_FORMAT_UNDEFINED };
     VkExtent2D extent_{};
     VkPhysicalDeviceMemoryProperties memory_{};
     FrameDispatch vk_{};
     FrameImagePool* image_pool_{};
     xr_vector<Target> targets_;
 };
-}
+} // namespace xray::render::vulkan

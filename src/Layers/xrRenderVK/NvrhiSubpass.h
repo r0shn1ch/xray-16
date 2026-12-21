@@ -23,6 +23,7 @@ struct SubpassBindings
     // keeps every imported buffer wrapper alive until this list retires.
     IResource* bufferTable{};
     bool retained{};
+
     // Only valid within a single command list. Every cached pointer is
     // owned by that list's referencedResources until its submission retires.
     struct PipelineEntry
@@ -30,13 +31,16 @@ struct SubpassBindings
         VkPipeline key{};
         IGraphicsPipeline* pipeline{};
     };
+
     static constexpr unsigned cacheBits = 5;
     PipelineEntry pipelines[1u << cacheBits]{};
+
     PipelineEntry& entry(VkPipeline pipeline)
     {
         const auto key = uint64_t(pipeline);
         return pipelines[(key * 0x9e3779b97f4a7c15ull) >> (64 - cacheBits)];
     }
+
     // Only sets retained by this command list may be cached. Their Vulkan
     // handles cannot be recycled until the corresponding list is retired.
     struct SetEntry
@@ -44,24 +48,30 @@ struct SubpassBindings
         VkDescriptorSet key{};
         IBindingSet* binding{};
     };
+
     SetEntry sets[1u << cacheBits]{};
+
     SetEntry& setEntry(VkDescriptorSet set)
     {
         const auto key = uint64_t(set);
         return sets[(key * 0x9e3779b97f4a7c15ull) >> (64 - cacheBits)];
     }
+
     uint32_t dynamicMask{};
     uint32_t offsets[c_MaxBindingLayouts]{};
 };
 
 // Bulk DDS and persistent UI uploads keep images in GENERAL. Cached host
 // allocations may be external to NVRHI and remain owned by the upload slot.
-enum class TextureUploadMode { Initialize, ReplaceBase };
-void uploadGeneralTexture(ICommandList&, ITexture&, IBuffer* staging, VkBuffer external,
-    uint32_t count, const VkBufferImageCopy*, TextureUploadMode, bool fenceAfterCopy);
+enum class TextureUploadMode
+{
+    Initialize,
+    ReplaceBase
+};
+void uploadGeneralTexture(ICommandList&, ITexture&, IBuffer* staging, VkBuffer external, uint32_t count, const VkBufferImageCopy*, TextureUploadMode,
+    bool fenceAfterCopy);
 
-void buildExternalAccelerationStructure(ICommandList&, const VkAccelerationStructureBuildGeometryInfoKHR&,
-    const VkAccelerationStructureBuildRangeInfoKHR*);
+void buildExternalAccelerationStructure(ICommandList&, const VkAccelerationStructureBuildGeometryInfoKHR&, const VkAccelerationStructureBuildRangeInfoKHR*);
 void copyDepthAspect(ICommandList&, VkImage source, VkImage destination, const VkImageCopy&);
 void copyReadback(ICommandList&, ITexture&, IBuffer&, const VkBufferImageCopy&);
 void copyVolume(ICommandList&, IBuffer&, ITexture&, const VkBufferImageCopy&);
@@ -70,14 +80,12 @@ void setConstantRange(ICommandList&, VkPipelineLayout, VkShaderStageFlags, uint3
 void clearRegion(ICommandList&, const VkClearAttachment&, const VkClearRect&);
 void blitRegion(ICommandList&, VkImage, VkImage, const VkImageBlit&, VkFilter);
 void commitGraphBarriers(ICommandList&, const GraphBarriers&);
-void beginSubpasses(ICommandList&, const VkRenderPassBeginInfo&, VkSubpassContents, uint32_t count,
-    IFramebuffer*, IResource*);
+void beginSubpasses(ICommandList&, const VkRenderPassBeginInfo&, VkSubpassContents, uint32_t count, IFramebuffer*, IResource*);
 bool nextSubpass(ICommandList&, VkSubpassContents);
 bool executeSecondary(ICommandList&, uint32_t count, const VkCommandBuffer*);
 bool endSubpasses(ICommandList&);
 void openSecondary(ICommandList&, VkCommandBuffer);
 void setSubpassState(ICommandList&, const GraphicsState&, SubpassBindings&);
 
-GraphicsPipelineHandle createSubpassPipeline(nvrhi::IDevice&, const SubpassInfo&,
-    const GraphicsPipelineDesc&, const FramebufferInfo&);
-}
+GraphicsPipelineHandle createSubpassPipeline(nvrhi::IDevice&, const SubpassInfo&, const GraphicsPipelineDesc&, const FramebufferInfo&);
+} // namespace nvrhi::vulkan

@@ -6,7 +6,8 @@ namespace xray::render::vulkan
 {
 void VulkanEnvDescriptorRender::acquire(const std::string& name, VkImageView& view)
 {
-    if (name.empty()) return;
+    if (name.empty())
+        return;
     std::string error;
     if (!textures_.environment(name, view, error))
         Msg("! [renderer-vulkan] weather texture '%s': %s", name.c_str(), error.c_str());
@@ -29,7 +30,8 @@ void VulkanEnvDescriptorRender::OnDeviceCreate(CEnvDescriptor& owner)
 
 void VulkanEnvDescriptorRender::Copy(IEnvDescriptorRender& source)
 {
-    if (&source == this) return;
+    if (&source == this)
+        return;
     auto& other = static_cast<VulkanEnvDescriptorRender&>(source);
     OnDeviceDestroy();
     sky_name_ = other.sky_name_;
@@ -50,4 +52,4 @@ void VulkanEnvDescriptorRender::OnDeviceDestroy()
     sky_environment_name_.clear();
     clouds_name_.clear();
 }
-}
+} // namespace xray::render::vulkan

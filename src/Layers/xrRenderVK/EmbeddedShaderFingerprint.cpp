@@ -111,4 +111,4 @@ void append_embedded_shader_fingerprint(PipelineCacheFingerprint& fingerprint)
     XRAY_HASH_SHADER("weather.msaa.ps", weather_shaders::FragmentMsaa);
 #undef XRAY_HASH_SHADER
 }
-}
+} // namespace xray::render::vulkan

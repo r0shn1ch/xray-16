@@ -22,7 +22,8 @@ public:
     nvrhi::IResource* pass(VkRenderPass) const;
     size_t framebufferCount() const;
     size_t passCount() const;
+
 private:
     std::shared_ptr<TargetStore> store_;
 };
-}
+} // namespace xray::render::vulkan::rhi_commands

@@ -10,12 +10,14 @@ namespace xray::render::vulkan
 struct alignas(16) WaterWaveUpload
 {
     static constexpr int width = 60;
+
     struct Layer
     {
         float origin_x, origin_z, elevation, inverse_spacing;
         uint32_t slopes[width * width / 2];
     };
+
     Layer layers[2];
     size_t count{};
 };
-}
+} // namespace xray::render::vulkan

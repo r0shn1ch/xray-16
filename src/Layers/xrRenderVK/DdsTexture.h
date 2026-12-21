@@ -27,4 +27,4 @@ struct DdsTexture
 // Accepts legacy 2D/cube/volume DDS and DX10 2D/cube arrays and volumes from
 // the game's virtual filesystem. 1D targets are unsupported.
 bool decode_dds(const void* data, size_t size, bool bc_supported, DdsTexture& result, std::string& error, uint32_t maximum_dimension = 0, uint32_t mip_skip = 0);
-}
+} // namespace xray::render::vulkan

@@ -8,15 +8,16 @@ namespace
 {
 void particle_chunk(xr_vector<uint8_t>& out, uint32_t id, const void* data, size_t size)
 {
-    for (unsigned shift = 0; shift < 32; shift += 8) out.push_back(uint8_t(id >> shift));
-    for (unsigned shift = 0; shift < 32; shift += 8) out.push_back(uint8_t(size >> shift));
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        out.push_back(uint8_t(id >> shift));
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        out.push_back(uint8_t(size >> shift));
     if (size)
     {
         const auto* bytes = static_cast<const uint8_t*>(data);
         out.insert(out.end(), bytes, bytes + size);
     }
 }
-
 
 bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<uint8_t>& result)
 {
@@ -36,8 +37,7 @@ bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<uint8_t>& res
             if (size < 4)
                 return false;
             const auto* header = static_cast<const uint8_t*>(source.pointer());
-            const uint32_t decoded = uint32_t(header[0]) | uint32_t(header[1]) << 8 |
-                uint32_t(header[2]) << 16 | uint32_t(header[3]) << 24;
+            const uint32_t decoded = uint32_t(header[0]) | uint32_t(header[1]) << 8 | uint32_t(header[2]) << 16 | uint32_t(header[3]) << 24;
             if (!decoded || decoded > editor_library_limit)
                 return false;
         }
@@ -45,8 +45,7 @@ bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<uint8_t>& res
     }
 
     uint32_t tagged_id{};
-    for (IReader* child = source.open_chunk_iterator(tagged_id); child;
-         child = source.open_chunk_iterator(tagged_id, child))
+    for (IReader* child = source.open_chunk_iterator(tagged_id); child; child = source.open_chunk_iterator(tagged_id, child))
     {
         const uint32_t id = tagged_id & ~CFS_CompressMark;
         xr_vector<uint8_t> descendants;
@@ -66,7 +65,7 @@ bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<uint8_t>& res
     }
     return true;
 }
-}
+} // namespace
 
 bool editable_particle_library_bytes(IReader& source, xr_vector<uint8_t>& bytes, std::string& error)
 {
@@ -91,10 +90,11 @@ xr_vector<uint8_t> particle_library_bytes(IReader& source)
         particle_chunk(library, 1, version->pointer(), version->length());
         version->close();
     }
-    for (uint32_t kind : {3u, 4u})
+    for (uint32_t kind : { 3u, 4u })
     {
         IReader* container = source.open_chunk(kind);
-        if (!container) continue;
+        if (!container)
+            continue;
         xr_vector<uint8_t> definitions;
         // Particle effect records store optional fields above the small
         // sequential range too: collision, velocity scale and path alignment
@@ -103,9 +103,11 @@ xr_vector<uint8_t> particle_library_bytes(IReader& source)
         for (uint32_t index = 0; index < 100000; ++index)
         {
             IReader* definition = container->open_chunk(index);
-            if (!definition) break;
+            if (!definition)
+                break;
             xr_vector<uint8_t> fields;
-            const auto append_field = [&](uint32_t field) {
+            const auto append_field = [&](uint32_t field)
+            {
                 if (IReader* value = definition->open_chunk(field))
                 {
                     particle_chunk(fields, field, value->pointer(), value->length());
@@ -113,9 +115,11 @@ xr_vector<uint8_t> particle_library_bytes(IReader& source)
                 }
             };
             if (kind == 3)
-                for (uint32_t field : particle_effect_chunk_ids) append_field(field);
+                for (uint32_t field : particle_effect_chunk_ids)
+                    append_field(field);
             else
-                for (uint32_t field : particle_group_chunk_ids) append_field(field);
+                for (uint32_t field : particle_group_chunk_ids)
+                    append_field(field);
             particle_chunk(definitions, index, fields.data(), fields.size());
             definition->close();
         }
@@ -124,5 +128,4 @@ xr_vector<uint8_t> particle_library_bytes(IReader& source)
     }
     return library;
 }
-
-}
+} // namespace xray::render::vulkan

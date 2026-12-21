@@ -12,6 +12,7 @@
 namespace xray::render::vulkan
 {
 class GpuLevel;
+
 class VisibilityPasses
 {
 public:
@@ -21,8 +22,18 @@ public:
     {
         VkDescriptorBufferInfo entries{}, indices{}, vertices{};
     };
-    enum class RasterPhase : uint32_t { Depth, Id };
-    struct Target { VkImage image{}; VkImageView view{}; };
+    enum class RasterPhase : uint32_t
+    {
+        Depth,
+        Id
+    };
+
+    struct Target
+    {
+        VkImage image{};
+        VkImageView view{};
+    };
+
     struct Targets
     {
         Target depth, base_color, normals, surface;
@@ -32,15 +43,12 @@ public:
     };
 
     // Caller owns the outputs per in-flight slot. The graph allocates the ID image.
-    bool record(const FrameRecordingContext& frame, const GpuLevel& level, const Targets& targets,
-        const visibility::Camera& camera, const float (&eye_and_steep)[4], const BindlessTextureTable& materials,
-        const BufferResource& draw_mask, VkBufferView draw_mask_view,
-        FrameImagePool& pool, framegraph::ResourceRetirement& retirement,
-        std::string& error) const;
+    bool record(const FrameRecordingContext& frame, const GpuLevel& level, const Targets& targets, const visibility::Camera& camera,
+        const float (&eye_and_steep)[4], const BindlessTextureTable& materials, const BufferResource& draw_mask, VkBufferView draw_mask_view,
+        FrameImagePool& pool, framegraph::ResourceRetirement& retirement, std::string& error) const;
 
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, uint32_t batch_count, VkPipelineCache cache, const BindlessTextureTable& materials, const Source& source,
-        std::string& error, nvrhi::IDevice* rhi = nullptr);
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, uint32_t batch_count,
+        VkPipelineCache cache, const BindlessTextureTable& materials, const Source& source, std::string& error, nvrhi::IDevice* rhi = nullptr);
 
     // Record all depth batches before any ID batch. Each batch and phase has
     // its own descriptor set in the frame slot.
@@ -50,14 +58,12 @@ public:
     // have no indices or instances, and only entries in the draw range are read.
     bool rasterize(VkCommandBuffer command, uint32_t slot, uint32_t batch, RasterPhase phase, const Geometry& geometry,
         const VkDescriptorBufferInfo& draw_commands, VkBufferView draw_mask, const BindlessTextureTable& materials,
-        visibility::SoftwareRasterParameters parameters,
-        VkImageView ids, VkImageView depth, std::string& error) const;
+        visibility::SoftwareRasterParameters parameters, VkImageView ids, VkImageView depth, std::string& error) const;
 
     // The RGBA16F outputs and ID image cover the same extent. Background
     // pixels retain their previous output values.
-    bool resolve(VkCommandBuffer command, uint32_t slot, uint32_t batch, const Geometry& geometry,
-        const VkDescriptorImageInfo& ids, const BindlessTextureTable& materials,
-        VkImageView base_color, VkImageView normals, VkImageView surface, VkExtent2D extent,
+    bool resolve(VkCommandBuffer command, uint32_t slot, uint32_t batch, const Geometry& geometry, const VkDescriptorImageInfo& ids,
+        const BindlessTextureTable& materials, VkImageView base_color, VkImageView normals, VkImageView surface, VkExtent2D extent,
         visibility::MaterialResolveParameters parameters, std::string& error) const;
 
 private:
@@ -72,4 +78,4 @@ private:
     PFN_vkCmdClearColorImage clear_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };
-}
+} // namespace xray::render::vulkan

@@ -6,7 +6,8 @@
 #include <utility>
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-#include "NvrhiFrameTexture.h"
+#    include "NvrhiFrameTexture.h"
+
 namespace
 {
 nvrhi::Format to_nvrhi_format(VkFormat format)
@@ -19,7 +20,7 @@ nvrhi::Format to_nvrhi_format(VkFormat format)
     }
     return nvrhi::Format::UNKNOWN;
 }
-}
+} // namespace
 #endif
 
 namespace xray::render::vulkan
@@ -27,34 +28,37 @@ namespace xray::render::vulkan
 FrameImageSharing frame_image_sharing(uint32_t graphics_family, uint32_t compute_family)
 {
     FrameImageSharing sharing;
-    if (graphics_family == VK_QUEUE_FAMILY_IGNORED || compute_family == VK_QUEUE_FAMILY_IGNORED ||
-        graphics_family == compute_family)
+    if (graphics_family == VK_QUEUE_FAMILY_IGNORED || compute_family == VK_QUEUE_FAMILY_IGNORED || graphics_family == compute_family)
         return sharing;
     sharing.mode = VK_SHARING_MODE_CONCURRENT;
-    sharing.queue_families = {graphics_family, compute_family};
+    sharing.queue_families = { graphics_family, compute_family };
     std::sort(sharing.queue_families.begin(), sharing.queue_families.end());
     return sharing;
 }
 
 FrameImagePool::Descriptor FrameImagePool::describe(const VkImageCreateInfo& info)
 {
-    Descriptor descriptor{info.flags, info.imageType, info.format, info.extent, info.mipLevels,
-        info.arrayLayers, info.samples, info.tiling, info.usage, info.sharingMode, {}, info.initialLayout};
+    Descriptor descriptor{ info.flags, info.imageType, info.format, info.extent, info.mipLevels, info.arrayLayers, info.samples, info.tiling, info.usage,
+        info.sharingMode, {}, info.initialLayout };
     if (info.sharingMode == VK_SHARING_MODE_CONCURRENT && info.pQueueFamilyIndices)
     {
-        descriptor.sharing_queue_families.assign(info.pQueueFamilyIndices,
-            info.pQueueFamilyIndices + info.queueFamilyIndexCount);
+        descriptor.sharing_queue_families.assign(info.pQueueFamilyIndices, info.pQueueFamilyIndices + info.queueFamilyIndexCount);
         std::sort(descriptor.sharing_queue_families.begin(), descriptor.sharing_queue_families.end());
     }
     return descriptor;
 }
 
-bool FrameImagePool::initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
-    const FrameImagePoolDispatch& dispatch, nvrhi::vulkan::DeviceHandle nvrhi_device)
+bool FrameImagePool::initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const FrameImagePoolDispatch& dispatch,
+    nvrhi::vulkan::DeviceHandle nvrhi_device)
 {
     reset();
-    if (!device || !dispatch.create_image || !dispatch.destroy_image || !dispatch.get_requirements ||
-        !dispatch.allocate_memory || !dispatch.free_memory || !dispatch.bind_memory)
+    if (!device ||
+        !dispatch.create_image ||
+        !dispatch.destroy_image ||
+        !dispatch.get_requirements ||
+        !dispatch.allocate_memory ||
+        !dispatch.free_memory ||
+        !dispatch.bind_memory)
         return false;
     device_ = device;
     memory_ = memory;
@@ -63,21 +67,25 @@ bool FrameImagePool::initialize(VkDevice device, const VkPhysicalDeviceMemoryPro
     return true;
 }
 
-MemoryForecast FrameImagePool::forecast_resize(VkExtent2D scene, VkExtent2D next_scene,
-    VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const
+MemoryForecast FrameImagePool::forecast_resize(VkExtent2D scene, VkExtent2D next_scene, VkExtent2D output, VkExtent2D next_output,
+    VkSampleCountFlagBits samples) const
 {
     MemoryForecast forecast;
     for (const auto& entry : entries_)
     {
-        if (!entry.in_use) continue;
+        if (!entry.in_use)
+            continue;
         const auto& d = entry.descriptor;
-        const auto matches = [&](VkExtent2D extent) {
+        const auto matches = [&](VkExtent2D extent)
+        {
             return d.extent.width == extent.width && d.extent.height == extent.height;
         };
         // Use the driver's actual allocation footprint, including tiling and
         // mips. For ambiguous equal-size targets take the larger growth.
-        const auto growth = [](VkExtent2D old, VkExtent2D next) -> double {
-            if (!old.width || !old.height) return 1.;
+        const auto growth = [](VkExtent2D old, VkExtent2D next) -> double
+        {
+            if (!old.width || !old.height)
+                return 1.;
             return (double(next.width) * next.height) / (double(old.width) * old.height);
         };
         double scale = 1.;
@@ -85,28 +93,35 @@ MemoryForecast FrameImagePool::forecast_resize(VkExtent2D scene, VkExtent2D next
             scale = (std::max)(scale, growth(scene, next_scene));
         if (matches(output))
             scale = (std::max)(scale, growth(output, next_output));
-        if (matches(scene) && samples > d.samples && entry.owner == ImageOwner::Frame &&
+        if (matches(scene) &&
+            samples > d.samples &&
+            entry.owner == ImageOwner::Frame &&
             (d.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)))
             scale *= double(samples) / double(d.samples);
         const double bytes = double(entry.allocation) * scale;
-        forecast.add(entry.heap, bytes >= double(UINT64_MAX) ? UINT64_MAX : VkDeviceSize(std::ceil(bytes)),
-            entry.alignment);
+        forecast.add(entry.heap, bytes >= double(UINT64_MAX) ? UINT64_MAX : VkDeviceSize(std::ceil(bytes)), entry.alignment);
     }
     return forecast;
 }
 
 FrameMemoryUsage FrameImagePool::usage() const
 {
-    if (!usage_dirty_) return usage_;
+    if (!usage_dirty_)
+        return usage_;
     usage_ = {};
     // Count each allocation once, regardless of which backend owns it.
     for (const auto& entry : entries_)
     {
-        if (!entry.in_use) usage_.idle_images += entry.allocation;
-        else if (entry.owner == ImageOwner::Shadow) usage_.shadows += entry.allocation;
-        else if (entry.owner == ImageOwner::Water) usage_.water += entry.allocation;
-        else if (entry.owner == ImageOwner::History) usage_.history += entry.allocation;
-        else usage_.frame += entry.allocation;
+        if (!entry.in_use)
+            usage_.idle_images += entry.allocation;
+        else if (entry.owner == ImageOwner::Shadow)
+            usage_.shadows += entry.allocation;
+        else if (entry.owner == ImageOwner::Water)
+            usage_.water += entry.allocation;
+        else if (entry.owner == ImageOwner::History)
+            usage_.history += entry.allocation;
+        else
+            usage_.frame += entry.allocation;
     }
     usage_dirty_ = false;
     return usage_;
@@ -116,16 +131,19 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
 {
     usage_dirty_ = true;
     image = VK_NULL_HANDLE;
-    const bool valid_shape =
-        (info.imageType == VK_IMAGE_TYPE_1D && info.extent.height == 1 && info.extent.depth == 1) ||
+    const bool valid_shape = (info.imageType == VK_IMAGE_TYPE_1D && info.extent.height == 1 && info.extent.depth == 1) ||
         (info.imageType == VK_IMAGE_TYPE_2D && info.extent.depth == 1) ||
         (info.imageType == VK_IMAGE_TYPE_3D && info.extent.depth && info.arrayLayers == 1);
-    if (!device_ || info.sType != VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO || info.pNext ||
-        !valid_shape || !info.extent.width || !info.extent.height || !info.mipLevels || !info.arrayLayers ||
-        (info.sharingMode == VK_SHARING_MODE_EXCLUSIVE &&
-            (info.queueFamilyIndexCount != 0 || info.pQueueFamilyIndices != nullptr)) ||
-        (info.sharingMode == VK_SHARING_MODE_CONCURRENT &&
-            (info.queueFamilyIndexCount < 2 || !info.pQueueFamilyIndices)) ||
+    if (!device_ ||
+        info.sType != VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO ||
+        info.pNext ||
+        !valid_shape ||
+        !info.extent.width ||
+        !info.extent.height ||
+        !info.mipLevels ||
+        !info.arrayLayers ||
+        (info.sharingMode == VK_SHARING_MODE_EXCLUSIVE && (info.queueFamilyIndexCount != 0 || info.pQueueFamilyIndices != nullptr)) ||
+        (info.sharingMode == VK_SHARING_MODE_CONCURRENT && (info.queueFamilyIndexCount < 2 || !info.pQueueFamilyIndices)) ||
         (info.sharingMode != VK_SHARING_MODE_EXCLUSIVE && info.sharingMode != VK_SHARING_MODE_CONCURRENT))
     {
         error = "frame image pool needs a valid image shape and sharing description";
@@ -133,11 +151,9 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     }
     if (info.sharingMode == VK_SHARING_MODE_CONCURRENT)
     {
-        xr_vector<uint32_t> families(info.pQueueFamilyIndices,
-            info.pQueueFamilyIndices + info.queueFamilyIndexCount);
+        xr_vector<uint32_t> families(info.pQueueFamilyIndices, info.pQueueFamilyIndices + info.queueFamilyIndexCount);
         std::sort(families.begin(), families.end());
-        if (families.front() == VK_QUEUE_FAMILY_IGNORED ||
-            std::adjacent_find(families.begin(), families.end()) != families.end())
+        if (families.front() == VK_QUEUE_FAMILY_IGNORED || std::adjacent_find(families.begin(), families.end()) != families.end())
         {
             error = "frame image pool needs distinct concurrent queue families";
             return false;
@@ -145,8 +161,11 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     }
     const Descriptor descriptor = describe(info);
     constexpr VkImageUsageFlags reusable_usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        VK_IMAGE_USAGE_SAMPLED_BIT |
+        VK_IMAGE_USAGE_STORAGE_BIT |
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     Entry* reusable = nullptr;
     for (Entry& entry : entries_)
     {
@@ -157,7 +176,8 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
             reusable = &entry;
             break;
         }
-        if (!reusable && descriptor.initial_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
+        if (!reusable &&
+            descriptor.initial_layout == VK_IMAGE_LAYOUT_UNDEFINED &&
             !(entry.descriptor.usage & ~reusable_usage) &&
             (entry.descriptor.usage & descriptor.usage) == descriptor.usage &&
             entry.descriptor.same_layout(descriptor))
@@ -174,15 +194,15 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     }
 
     VkMemoryRequirements requirements{};
-    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    const auto allocate = [&](VkImage created, const VkAllocationCallbacks* callbacks, VkDeviceMemory& memory) {
+    VkMemoryAllocateInfo allocation{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+    const auto allocate = [&](VkImage created, const VkAllocationCallbacks* callbacks, VkDeviceMemory& memory)
+    {
         vk_.get_requirements(device_, created, &requirements);
         uint32_t regular = UINT32_MAX, lazy = UINT32_MAX;
         for (uint32_t i = 0; i < memory_.memoryTypeCount; ++i)
         {
             const auto flags = memory_.memoryTypes[i].propertyFlags;
-            if (!(requirements.memoryTypeBits & (1u << i)) || !(flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ||
-                (flags & VK_MEMORY_PROPERTY_PROTECTED_BIT))
+            if (!(requirements.memoryTypeBits & (1u << i)) || !(flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) || (flags & VK_MEMORY_PROPERTY_PROTECTED_BIT))
                 continue;
             if (flags & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT)
             {
@@ -208,12 +228,15 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
         if (allocated == VK_ERROR_OUT_OF_DEVICE_MEMORY)
         {
             const auto before = entries_.size();
-            entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [&](Entry& entry) {
-                if (entry.in_use)
-                    return false;
-                destroy(entry);
-                return true;
-            }), entries_.end());
+            entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+                               [&](Entry& entry)
+                               {
+                                   if (entry.in_use)
+                                       return false;
+                                   destroy(entry);
+                                   return true;
+                               }),
+                entries_.end());
             if (entries_.size() != before)
                 allocated = vk_.allocate_memory(device_, &allocation, callbacks, &memory);
         }
@@ -235,10 +258,8 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     VkDeviceMemory memory{};
     nvrhi::TextureHandle texture;
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    constexpr VkImageUsageFlags frame_usage = reusable_usage | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-        VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
-    if (nvrhi_device_ && !info.flags && info.tiling == VK_IMAGE_TILING_OPTIMAL &&
-        info.initialLayout == VK_IMAGE_LAYOUT_UNDEFINED && !(info.usage & ~frame_usage))
+    constexpr VkImageUsageFlags frame_usage = reusable_usage | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+    if (nvrhi_device_ && !info.flags && info.tiling == VK_IMAGE_TILING_OPTIMAL && info.initialLayout == VK_IMAGE_LAYOUT_UNDEFINED && !(info.usage & ~frame_usage))
     {
         const nvrhi::Format format = to_nvrhi_format(info.format);
         if (format != nvrhi::Format::UNKNOWN)
@@ -262,8 +283,7 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
             else
                 texture_desc.dimension = array ? Dimension::Texture2DArray : Dimension::Texture2D;
             texture_desc.isShaderResource = (info.usage & VK_IMAGE_USAGE_SAMPLED_BIT) != 0;
-            texture_desc.isRenderTarget = (info.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0;
+            texture_desc.isRenderTarget = (info.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0;
             texture_desc.isUAV = (info.usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0;
             texture_desc.debugName = "Vulkan frame image pool";
 
@@ -272,7 +292,8 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
             texture = nvrhi_device_->createTexture(texture_desc);
             if (!texture)
             {
-                if (error.empty()) error = "NVRHI frame texture creation failed";
+                if (error.empty())
+                    error = "NVRHI frame texture creation failed";
                 return false;
             }
             created = VkImage(texture->getNativeObject(nvrhi::ObjectTypes::VK_Image).integer);
@@ -297,8 +318,8 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
             return false;
         }
     }
-    entries_.push_back({descriptor, created, memory, std::move(texture), frame_, true, owner,
-        allocation.allocationSize, memory_.memoryTypes[allocation.memoryTypeIndex].heapIndex, requirements.alignment});
+    entries_.push_back({ descriptor, created, memory, std::move(texture), frame_, true, owner, allocation.allocationSize,
+        memory_.memoryTypes[allocation.memoryTypeIndex].heapIndex, requirements.alignment });
     image = created;
     error.clear();
     return true;
@@ -346,10 +367,10 @@ VkDeviceSize FrameImagePool::trim(const MemoryForecast& forecast, const MemoryBu
         {
             auto oldest = entries_.end();
             for (auto it = entries_.begin(); it != entries_.end(); ++it)
-                if (!it->in_use && it->heap == heap &&
-                    (oldest == entries_.end() || it->last_used < oldest->last_used))
+                if (!it->in_use && it->heap == heap && (oldest == entries_.end() || it->last_used < oldest->last_used))
                     oldest = it;
-            if (oldest == entries_.end()) break;
+            if (oldest == entries_.end())
+                break;
             remaining -= (std::min)(remaining, oldest->allocation);
             freed += oldest->allocation;
             destroy(*oldest);
@@ -385,4 +406,4 @@ void FrameImagePool::reset()
     vk_ = {};
     frame_ = 0;
 }
-}
+} // namespace xray::render::vulkan

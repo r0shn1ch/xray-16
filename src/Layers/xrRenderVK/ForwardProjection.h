@@ -12,16 +12,22 @@ namespace xray::render::vulkan
 // including on devices without non-uniform sampled image indexing.
 inline bool make_forward_projection(const xr_vector<DdsTexture>& sources, DdsTexture& result)
 {
-    if (sources.empty() || sources.size() > UINT32_MAX) return false;
+    if (sources.empty() || sources.size() > UINT32_MAX)
+        return false;
     DdsTexture array;
     array.format = VK_FORMAT_R8_UNORM;
-    array.extent = {1, 1, 1};
+    array.extent = { 1, 1, 1 };
     // TextureUpload chooses a 2D array view only for multiple layers.
     array.layers = (std::max)(2u, uint32_t(sources.size()));
     for (const auto& source : sources)
     {
-        if (source.volume || source.cube || source.layers != 1 || source.extent.depth != 1 ||
-            !source.extent.width || !source.extent.height || source.copies.empty() ||
+        if (source.volume ||
+            source.cube ||
+            source.layers != 1 ||
+            source.extent.depth != 1 ||
+            !source.extent.width ||
+            !source.extent.height ||
+            source.copies.empty() ||
             source.copies.size() != source.mip_levels)
             return false;
         array.extent.width = (std::max)(array.extent.width, source.extent.width);
@@ -29,14 +35,16 @@ inline bool make_forward_projection(const xr_vector<DdsTexture>& sources, DdsTex
         array.mip_levels = (std::max)(array.mip_levels, source.mip_levels);
     }
     const auto side = (std::max)(array.extent.width, array.extent.height);
-    if (array.mip_levels > 32 || !(side >> (array.mip_levels - 1))) return false;
+    if (array.mip_levels > 32 || !(side >> (array.mip_levels - 1)))
+        return false;
     for (uint32_t layer = 0; layer < array.layers; ++layer)
     {
         const auto& source = sources[(std::min)(layer, uint32_t(sources.size() - 1))];
         const bool gray = source.format == VK_FORMAT_R8_UNORM;
         const bool bgra = source.format == VK_FORMAT_B8G8R8A8_UNORM || source.format == VK_FORMAT_B8G8R8A8_SRGB;
         const bool srgb = source.format == VK_FORMAT_B8G8R8A8_SRGB || source.format == VK_FORMAT_R8G8B8A8_SRGB;
-        if (!gray && !bgra && !srgb && source.format != VK_FORMAT_R8G8B8A8_UNORM) return false;
+        if (!gray && !bgra && !srgb && source.format != VK_FORMAT_R8G8B8A8_UNORM)
+            return false;
         uint8_t linear[256];
         for (unsigned i = 0; i < 256; ++i)
         {
@@ -51,22 +59,24 @@ inline bool make_forward_projection(const xr_vector<DdsTexture>& sources, DdsTex
             const auto& copy = source.copies[(std::min)(mip, source.mip_levels - 1)];
             const auto sw = copy.imageExtent.width, sh = copy.imageExtent.height;
             const unsigned stride = gray ? 1u : 4u;
-            if (!sw || !sh || copy.bufferRowLength || copy.bufferOffset > source.pixels.size() ||
-                sw > (source.pixels.size() - copy.bufferOffset) / stride / sh)
+            if (!sw || !sh || copy.bufferRowLength || copy.bufferOffset > source.pixels.size() || sw > (source.pixels.size() - copy.bufferOffset) / stride / sh)
                 return false;
             const auto* pixels = source.pixels.data() + copy.bufferOffset + (bgra ? 2 : 0);
             const auto offset = (array.pixels.size() + 3u) & ~size_t(3);
-            if (offset > array.pixels.max_size() || w > (array.pixels.max_size() - offset) / h) return false;
+            if (offset > array.pixels.max_size() || w > (array.pixels.max_size() - offset) / h)
+                return false;
             array.pixels.resize(offset + size_t(w) * h);
             auto* out = array.pixels.data() + offset;
             if (w == sw && h == sh)
             {
-                for (size_t i = 0; i < size_t(w) * h; ++i) out[i] = linear[pixels[i * stride]];
+                for (size_t i = 0; i < size_t(w) * h; ++i)
+                    out[i] = linear[pixels[i * stride]];
             }
             else
             {
                 // Keep normalized UVs and the original sampler's repeat addressing.
-                const auto fetch = [&](int x, int y) {
+                const auto fetch = [&](int x, int y)
+                {
                     const auto sx = (x + int(sw)) % int(sw);
                     const auto sy = (y + int(sh)) % int(sh);
                     return float(linear[pixels[(size_t(sy) * sw + sx) * stride]]);
@@ -84,12 +94,12 @@ inline bool make_forward_projection(const xr_vector<DdsTexture>& sources, DdsTex
             }
             VkBufferImageCopy region{};
             region.bufferOffset = offset;
-            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, layer, 1};
-            region.imageExtent = {w, h, 1};
+            region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, mip, layer, 1 };
+            region.imageExtent = { w, h, 1 };
             array.copies.push_back(region);
         }
     }
     result = std::move(array);
     return true;
 }
-}
+} // namespace xray::render::vulkan

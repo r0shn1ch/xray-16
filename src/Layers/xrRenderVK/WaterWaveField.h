@@ -16,6 +16,7 @@ public:
     {
         float height{}, velocity{};
     };
+
     static constexpr int side = 128;
     static constexpr float spacing = 0.125f;
     static constexpr float speed = 2.f; // metres per second
@@ -28,8 +29,7 @@ public:
             return false;
         const int left = index(x) - side / 2, top = index(z) - side / 2;
         const int dx = left - left_, dz = top - top_;
-        const bool changed = cells_.empty() || body != body_ || elevation != elevation_ ||
-            bool(surface) != !wet_.empty();
+        const bool changed = cells_.empty() || body != body_ || elevation != elevation_ || bool(surface) != !wet_.empty();
         if (changed || std::abs(dx) >= side || std::abs(dz) >= side)
         {
             cells_.assign(side * side, Cell{});
@@ -41,8 +41,7 @@ public:
             std::fill(scratch_.begin(), scratch_.end(), Cell{});
             const int start = std::max(0, -dx);
             for (int row = std::max(0, -dz); row < std::min(side, side - dz); ++row)
-                std::copy_n(cells_.data() + (row + dz) * side + start + dx, side - std::abs(dx),
-                    scratch_.data() + row * side + start);
+                std::copy_n(cells_.data() + (row + dz) * side + start + dx, side - std::abs(dx), scratch_.data() + row * side + start);
             cells_.swap(scratch_);
         }
         left_ = left;
@@ -56,9 +55,20 @@ public:
         return true;
     }
 
-    float origin_x() const { return left_ * spacing; }
-    float origin_z() const { return top_ * spacing; }
-    const xr_vector<Cell>& cells() const { return cells_; }
+    float origin_x() const
+    {
+        return left_ * spacing;
+    }
+
+    float origin_z() const
+    {
+        return top_ * spacing;
+    }
+
+    const xr_vector<Cell>& cells() const
+    {
+        return cells_;
+    }
 
     const Cell* sample(float x, float z) const
     {
@@ -68,7 +78,10 @@ public:
         return i >= 0 && i < side && j >= 0 && j < side ? &cells_[j * side + i] : nullptr;
     }
 
-    bool wet(int p) const { return wet_.empty() || wet_[p]; }
+    bool wet(int p) const
+    {
+        return wet_.empty() || wet_[p];
+    }
 
     bool impulse(float x, float z, float velocity)
     {
@@ -100,6 +113,7 @@ public:
 
 private:
     static constexpr int band = side / 8;
+
     void integrate()
     {
         constexpr float dt = static_cast<float>(step);
@@ -122,8 +136,7 @@ private:
                     continue;
                 }
                 const auto& c = cells_[p];
-                const float lap = cells_[p - 1].height + cells_[p + 1].height +
-                    cells_[p - side].height + cells_[p + side].height - 4.f * c.height;
+                const float lap = cells_[p - 1].height + cells_[p + 1].height + cells_[p - side].height + cells_[p + side].height - 4.f * c.height;
                 const int distance = std::min(edge, std::min(i, side - 1 - i));
                 const float t = float(std::max(0, band - distance)) / band;
                 const float absorb = 1.f - t * t * 0.5f;
@@ -134,7 +147,11 @@ private:
         cells_.swap(scratch_);
     }
 
-    static int index(float position) { return static_cast<int>(std::floor(position / spacing)); }
+    static int index(float position)
+    {
+        return static_cast<int>(std::floor(position / spacing));
+    }
+
     xr_vector<Cell> cells_, scratch_;
     xr_vector<uint8_t> wet_;
     int left_{}, top_{};
@@ -142,4 +159,4 @@ private:
     float elevation_{};
     double remainder_{};
 };
-}
+} // namespace xray::render::vulkan

@@ -13,7 +13,9 @@ inline constexpr uint32_t RayMaterialEmissive = 1u << 0;
 
 struct RayGeometryBatch
 {
-    VkTransformMatrixKHR transform{{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}};
+    VkTransformMatrixKHR transform{
+        { { 1.f, 0.f, 0.f, 0.f }, { 0.f, 1.f, 0.f, 0.f }, { 0.f, 0.f, 1.f, 0.f } }
+    };
     // Optional prebuilt BLAS. Its owner and the exact ordered geometry buffers
     // must outlive this scene and every submitted query that references it.
     VkDeviceAddress external_blas{};
@@ -47,10 +49,11 @@ struct RayHitBatchInfo
     uint32_t first_geometry{};
     uint32_t geometry_count{};
     uint32_t padding[2]{};
-    float row0[4]{1.f, 0.f, 0.f, 0.f};
-    float row1[4]{0.f, 1.f, 0.f, 0.f};
-    float row2[4]{0.f, 0.f, 1.f, 0.f};
+    float row0[4]{ 1.f, 0.f, 0.f, 0.f };
+    float row1[4]{ 0.f, 1.f, 0.f, 0.f };
+    float row2[4]{ 0.f, 0.f, 1.f, 0.f };
 };
+
 static_assert(sizeof(RayHitBatchInfo) == 64);
 
 // std430-compatible information for indexed triangle fetch after a ray hit.
@@ -72,17 +75,20 @@ struct RayHitGeometryInfo
     uint32_t normal_texture_slot{};
     uint32_t normal_aux_texture_slot{};
     uint32_t terrain_texture_slots[33];
-    float terrain_scale{1.f};
+    float terrain_scale{ 1.f };
     float parallax_height{};
 };
+
 static_assert(sizeof(RayHitGeometryInfo) == 208);
+
 struct RayTextureTransform
 {
-    float row0[4]{1.f, 0.f, 0.f, 0.f};
-    float row1[4]{0.f, 1.f, 0.f, 0.f};
-    float detail_row0[4]{1.f, 0.f, 0.f, 0.f};
-    float detail_row1[4]{0.f, 1.f, 0.f, 0.f};
+    float row0[4]{ 1.f, 0.f, 0.f, 0.f };
+    float row1[4]{ 0.f, 1.f, 0.f, 0.f };
+    float detail_row0[4]{ 1.f, 0.f, 0.f, 0.f };
+    float detail_row1[4]{ 0.f, 1.f, 0.f, 0.f };
 };
+
 static_assert(sizeof(RayTextureTransform) == 64);
 
 // Static level AS owner. Geometry input buffers and the graphics queue belong
@@ -90,36 +96,76 @@ static_assert(sizeof(RayTextureTransform) == 64);
 class LevelRayScene
 {
 public:
-    ~LevelRayScene() { destroy(); }
+    ~LevelRayScene()
+    {
+        destroy();
+    }
+
     LevelRayScene() = default;
     LevelRayScene(const LevelRayScene&) = delete;
     LevelRayScene& operator=(const LevelRayScene&) = delete;
 
-    bool build(VkDevice device, VkQueue queue, VkCommandPool pool,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload,
-        xr_vector<PendingBufferUpload>& pending, const xr_vector<RayGeometryBatch>& batches,
-        const AccelerationStructureDispatch& dispatch,
-        const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error,
-        bool allow_transform_updates = false);
+    bool build(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload,
+        xr_vector<PendingBufferUpload>& pending, const xr_vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& dispatch,
+        const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error, bool allow_transform_updates = false);
     // Caller must wait for all previous users of this scene before this call,
     // then submit the recorded command before any subsequent scene use.
-    bool record_transform_update(VkCommandBuffer command,
-        const xr_vector<VkTransformMatrixKHR>& transforms, std::string& error);
+    bool record_transform_update(VkCommandBuffer command, const xr_vector<VkTransformMatrixKHR>& transforms, std::string& error);
     void destroy();
-    VkAccelerationStructureKHR handle() const { return ray_tlas_ ? ray_tlas_->handle() : VK_NULL_HANDLE; }
-    VkDeviceAddress address() const { return ray_tlas_ ? ray_tlas_->address() : 0; }
-    size_t blas_count() const { return ray_blas_.size(); }
+
+    VkAccelerationStructureKHR handle() const
+    {
+        return ray_tlas_ ? ray_tlas_->handle() : VK_NULL_HANDLE;
+    }
+
+    VkDeviceAddress address() const
+    {
+        return ray_tlas_ ? ray_tlas_->address() : 0;
+    }
+
+    size_t blas_count() const
+    {
+        return ray_blas_.size();
+    }
+
     VkDeviceAddress batch_blas_address(size_t batch) const
-    { return batch < batch_blas_addresses_.size() ? batch_blas_addresses_[batch] : 0; }
-    const xr_vector<uint32_t>& instance_batch_indices() const { return instance_batch_indices_; }
-    const BufferResource& hit_batch_buffer() const { return hit_batches_; }
-    const BufferResource& hit_geometry_buffer() const { return hit_geometries_; }
-    size_t hit_batch_count() const { return hit_batch_count_; }
-    size_t hit_geometry_count() const { return hit_geometry_count_; }
+    {
+        return batch < batch_blas_addresses_.size() ? batch_blas_addresses_[batch] : 0;
+    }
+
+    const xr_vector<uint32_t>& instance_batch_indices() const
+    {
+        return instance_batch_indices_;
+    }
+
+    const BufferResource& hit_batch_buffer() const
+    {
+        return hit_batches_;
+    }
+
+    const BufferResource& hit_geometry_buffer() const
+    {
+        return hit_geometries_;
+    }
+
+    size_t hit_batch_count() const
+    {
+        return hit_batch_count_;
+    }
+
+    size_t hit_geometry_count() const
+    {
+        return hit_geometry_count_;
+    }
+
     static constexpr uint32_t FrameSlots = 2;
-    const BufferResource& texture_transform_buffer(uint32_t slot) const { return texture_transforms_.at(slot); }
-    bool write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms,
-        std::string& error) const;
+
+    const BufferResource& texture_transform_buffer(uint32_t slot) const
+    {
+        return texture_transforms_.at(slot);
+    }
+
+    bool write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms, std::string& error) const;
 
 private:
     xr_vector<std::unique_ptr<AccelerationStructure>> ray_blas_;
@@ -146,12 +192,10 @@ private:
 class FrameRayScenes
 {
 public:
-    bool prepare(uint32_t slot, uint64_t topology_revision, VkCommandBuffer command,
-        VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferUploadDispatch& upload, xr_vector<PendingBufferUpload>& pending,
+    bool prepare(uint32_t slot, uint64_t topology_revision, VkCommandBuffer command, VkDevice device, VkQueue queue, VkCommandPool pool,
+        const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, xr_vector<PendingBufferUpload>& pending,
         const xr_vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& dispatch,
-        const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error,
-        bool force_update = false);
+        const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error, bool force_update = false);
     const LevelRayScene* scene(uint32_t slot) const;
     // Only the frame fence or a device idle wait permits releasing owners.
     void complete(uint32_t slot);
@@ -170,6 +214,7 @@ private:
         uint64_t revision{};
         bool valid{};
     };
+
     std::array<Slot, LevelRayScene::FrameSlots> slots_;
 };
-}
+} // namespace xray::render::vulkan

@@ -11,7 +11,8 @@ namespace xray::render::vulkan
 // in the upper half for absent sky, and zero in the lower half for legacy radius.
 inline float dof_control(bool gameplay, bool has_kernel, float kernel, float sky_amount = -1.f)
 {
-    if (!has_kernel && sky_amount < 0.f) return gameplay ? 1.f : 0.f;
+    if (!has_kernel && sky_amount < 0.f)
+        return gameplay ? 1.f : 0.f;
     const float radius = has_kernel ? 2.f + std::round(kernel * 409.f) : 0.f;
     const float sky = sky_amount >= 0.f ? 1.f + std::round(sky_amount * 4094.f) : 0.f;
     const float code = sky * 4096.f + radius;
@@ -24,9 +25,7 @@ inline float sky_defocus(float depth, float focus, const float (&range)[3])
 {
     const float distance = std::abs(depth - focus);
     const float limit = depth < focus ? range[0] : range[1];
-    const float factor = range[2] == 1.f ?
-        distance / std::max(std::abs(limit - focus), 1.e-6f) :
-        (distance / std::max(1.f - focus, 1.e-5f) - .03f) / .67f;
+    const float factor = range[2] == 1.f ? distance / std::max(std::abs(limit - focus), 1.e-6f) : (distance / std::max(1.f - focus, 1.e-5f) - .03f) / .67f;
     const float t = std::clamp(factor, 0.f, 1.f);
     return t * t * (3.f - 2.f * t);
 }
@@ -40,13 +39,12 @@ struct DofFrame
 // Derive the entire composite state anew. Neither gameplay transitions nor
 // reapplying a preset may modify the saved focus, kernel or sky distance.
 template <class Project>
-DofFrame resolve_dof(float configured_focus, bool override_focus, float near_distance, float focus_distance,
-    float far_distance, bool has_kernel, float kernel, bool has_sky, float sky, Project project)
+DofFrame resolve_dof(float configured_focus, bool override_focus, float near_distance, float focus_distance, float far_distance, bool has_kernel, float kernel,
+    bool has_sky, float sky, Project project)
 {
     DofFrame result;
     const bool active = override_focus && std::isfinite(focus_distance);
-    const bool range = active && std::isfinite(near_distance) && std::isfinite(far_distance) &&
-        near_distance < focus_distance && focus_distance < far_distance;
+    const bool range = active && std::isfinite(near_distance) && std::isfinite(far_distance) && near_distance < focus_distance && focus_distance < far_distance;
     result.focus = project(active ? focus_distance : configured_focus);
     if (range)
     {
@@ -58,4 +56,4 @@ DofFrame resolve_dof(float configured_focus, bool override_focus, float near_dis
     result.range[2] = dof_control(range, has_kernel, kernel, amount);
     return result;
 }
-}
+} // namespace xray::render::vulkan

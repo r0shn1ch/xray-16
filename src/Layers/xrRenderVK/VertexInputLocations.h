@@ -6,7 +6,11 @@ namespace xray::render::vulkan::vertex_inputs
 {
 // The built-in passes use fixed vertex interfaces. vulkan_shader_reflection
 // checks these against the embedded modules whenever the shaders change.
-constexpr uint32_t location(uint32_t index) { return 1u << index; }
+constexpr uint32_t location(uint32_t index)
+{
+    return 1u << index;
+}
+
 constexpr uint32_t Geometry = location(0) | location(1) | location(2);
 constexpr uint32_t GBuffer = Geometry | location(7) | location(8);
 constexpr uint32_t Shadow = location(0) | location(2) | location(11);
@@ -27,4 +31,4 @@ inline uint32_t declared(const ShaderReflection& shader)
     }
     return mask;
 }
-}
+} // namespace xray::render::vulkan::vertex_inputs

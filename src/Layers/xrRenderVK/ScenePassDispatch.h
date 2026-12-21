@@ -3,10 +3,17 @@
 #include <memory>
 #include <vulkan/vulkan.h>
 
-namespace nvrhi { class IDevice; }
+namespace nvrhi
+{
+class IDevice;
+}
+
 namespace xray::render::vulkan
 {
-namespace rhi_commands { class DeferredPipelines; }
+namespace rhi_commands
+{
+class DeferredPipelines;
+}
 
 struct ScenePassDispatch
 {
@@ -33,19 +40,19 @@ struct ScenePassDispatch
     PFN_vkCmdBindDescriptorSets cmd_bind_descriptor_sets{};
     PFN_vkCmdDraw cmd_draw{};
     VkPipelineCache pipeline_cache{};
-    VkShaderStageFlags game_stage_flags{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT};
-    VkSampleCountFlagBits gbuffer_samples{VK_SAMPLE_COUNT_1_BIT};
-    uint32_t max_draw_indirect_count{1};
+    VkShaderStageFlags game_stage_flags{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT };
+    VkSampleCountFlagBits gbuffer_samples{ VK_SAMPLE_COUNT_1_BIT };
+    uint32_t max_draw_indirect_count{ 1 };
     bool multi_draw_indirect{};
     bool draw_indirect_first_instance{};
     bool buffered_draws{};
     bool compact_materials{};
-    bool independent_blend{true};
-    uint32_t sampler_limit{UINT32_MAX};
+    bool independent_blend{ true };
+    uint32_t sampler_limit{ UINT32_MAX };
     nvrhi::IDevice* scene_device{};
     VkFormat scene_color{}, presentation_color{}, scene_depth{};
     VkFormat shadow_depth{}, auxiliary_shadow_depth{};
     VkRenderPass auxiliary_shadow_pass{};
     std::shared_ptr<rhi_commands::DeferredPipelines> deferred_pipelines;
 };
-}
+} // namespace xray::render::vulkan

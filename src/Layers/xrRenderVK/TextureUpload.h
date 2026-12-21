@@ -63,7 +63,7 @@ struct UploadedTexture
     VkDeviceSize required_bytes = 0;
     uint64_t generation{};
     MipChain mips{};
-    uint32_t heap{VK_MAX_MEMORY_HEAPS};
+    uint32_t heap{ VK_MAX_MEMORY_HEAPS };
 };
 
 struct TextureStagingBuffer
@@ -79,14 +79,21 @@ struct TextureStagingBuffer
 struct TextureStagingCache
 {
     static constexpr std::array<VkDeviceSize, 4> capacities{
-        256u * 1024u, 1024u * 1024u, 2u * 1024u * 1024u, 8u * 1024u * 1024u,
+        256u * 1024u,
+        1024u * 1024u,
+        2u * 1024u * 1024u,
+        8u * 1024u * 1024u,
     };
     std::array<TextureStagingBuffer, capacities.size()> idle;
 };
 
 enum class TextureConsumer : uint32_t
 {
-    Material = 1, Bindless = 2, UI = 4, Compute = 8, Environment = 16
+    Material = 1,
+    Bindless = 2,
+    UI = 4,
+    Compute = 8,
+    Environment = 16
 };
 
 // Keep staging and commands alive until the submission fence signals.
@@ -100,7 +107,7 @@ struct PendingTextureUpload
     uint64_t generation{};
     VkPipelineStageFlags first_read{};
     uint32_t consumers{};
-    bool prefetch{true};
+    bool prefetch{ true };
     UploadedTexture cancelled{};
     VkQueue copy_queue{};
     bool fence_after_copy{};
@@ -120,6 +127,7 @@ struct PendingTextureUpload
     {
         return generation && generation == texture.generation && image == texture.image && view == texture.view;
     }
+
     void request(TextureConsumer consumer, VkPipelineStageFlags stages, bool required)
     {
         consumers |= static_cast<uint32_t>(consumer);
@@ -132,8 +140,7 @@ struct PendingTextureUpload
 
 // Only publish a complete view after its copy has retired. A replacement
 // must be newer than the live generation, even when native handles are reused.
-inline bool texture_ready_for_publication(const UploadedTexture& candidate,
-    const xr_vector<PendingTextureUpload>& pending, uint64_t live_generation = 0)
+inline bool texture_ready_for_publication(const UploadedTexture& candidate, const xr_vector<PendingTextureUpload>& pending, uint64_t live_generation = 0)
 {
     if (!candidate.image || !candidate.view || candidate.generation <= live_generation)
         return false;
@@ -176,27 +183,21 @@ struct TextureUploadTimings
     bool staging_preferred_cached{};
 };
 
-bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
-    const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
-    const DdsTexture& source, UploadedTexture& result,
-    xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states,
-    std::string& error, TextureUploadTimings* timings = nullptr);
+bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
+    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, std::string& error,
+    TextureUploadTimings* timings = nullptr);
 // Replaces the base level of a persistent, GENERAL-layout UI image. The caller
 // must only update an image whose previous frame-slot fence has completed.
-bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,
-    const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
-    const UploadedTexture& texture, uint32_t width, uint32_t height, const uint8_t* rgba,
-    PersistentTextureUpload& upload, std::string& error);
-void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool,
-    const TextureUploadDispatch& vk, PersistentTextureUpload& upload);
-VkResult retire_texture_copy(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    xr_vector<PendingTextureUpload>& pending, const UploadedTexture& texture);
-void collect_completed_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    xr_vector<PendingTextureUpload>& pending_uploads);
-VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    xr_vector<PendingTextureUpload>& pending, VkQueue graphics, VkQueue compute);
-bool wait_for_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    xr_vector<PendingTextureUpload>& pending_uploads);
+bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types,
+    const TextureUploadDispatch& vk, const UploadedTexture& texture, uint32_t width, uint32_t height, const uint8_t* rgba, PersistentTextureUpload& upload,
+    std::string& error);
+void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk, PersistentTextureUpload& upload);
+VkResult retire_texture_copy(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk, xr_vector<PendingTextureUpload>& pending,
+    const UploadedTexture& texture);
+void collect_completed_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk, xr_vector<PendingTextureUpload>& pending_uploads);
+VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk, xr_vector<PendingTextureUpload>& pending, VkQueue graphics,
+    VkQueue compute);
+bool wait_for_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk, xr_vector<PendingTextureUpload>& pending_uploads);
 void destroy_texture_staging_cache(VkDevice device, const TextureUploadDispatch& vk, TextureStagingCache& cache);
 void destroy_texture(VkDevice device, const TextureUploadDispatch& vk, UploadedTexture& texture);
-}
+} // namespace xray::render::vulkan

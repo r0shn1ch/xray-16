@@ -19,16 +19,18 @@ class VulkanWindowDevice
 {
 public:
     VulkanWindowDevice() = default;
-    ~VulkanWindowDevice() { destroy(); }
+
+    ~VulkanWindowDevice()
+    {
+        destroy();
+    }
+
     VulkanWindowDevice(const VulkanWindowDevice&) = delete;
     VulkanWindowDevice& operator=(const VulkanWindowDevice&) = delete;
 
-    bool initialize(SDL_Window* window, VkExtent2D extent, bool allow_readback,
-        std::string& error, bool use_depth = false, bool preserve_prepass_depth = false,
-        bool postprocess = false, VkExtent2D scene_extent = {},
-        FrameSwapchainCreate swapchain_create = nullptr,
-        FrameSwapchainDestroyed swapchain_destroyed = nullptr, void* swapchain_data = nullptr,
-        FrameSceneExtentResolver scene_extent_resolver = nullptr,
+    bool initialize(SDL_Window* window, VkExtent2D extent, bool allow_readback, std::string& error, bool use_depth = false, bool preserve_prepass_depth = false,
+        bool postprocess = false, VkExtent2D scene_extent = {}, FrameSwapchainCreate swapchain_create = nullptr,
+        FrameSwapchainDestroyed swapchain_destroyed = nullptr, void* swapchain_data = nullptr, FrameSceneExtentResolver scene_extent_resolver = nullptr,
         FrameVSyncPreference vsync_preference = nullptr);
     bool recreate_frame(VkExtent2D extent, std::string& error);
     bool recreate_frame(VkExtent2D extent, VkSampleCountFlagBits scene_samples, std::string& error);
@@ -37,33 +39,120 @@ public:
     bool recreate_surface(VkExtent2D extent, VkExtent2D scene_extent, std::string& error);
     void destroy();
     void log_device_loss_checkpoints() const;
-    VkDevice device() const { return m_device; }
-    nvrhi::IDevice* nvrhi_device() const { return m_nvrhi_device.Get(); }
-    PFN_vkCmdDrawIndexedIndirectCount draw_indexed_indirect_count() const { return m_draw_indexed_indirect_count; }
-    bool buffer_device_address_enabled() const { return m_buffer_device_address_enabled; }
-    bool nvrhi_synchronization2_enabled() const { return m_nvrhi_synchronization2_enabled; }
-    VkInstance instance() const { return m_instance; }
-    VkQueue queue() const { return m_queue; }
-    VkQueue compute_queue() const { return m_compute_queue; }
-    VkQueue transfer_queue() const { return m_transfer_queue; }
-    const FrameGenerationQueues& frame_generation_queues() const { return m_frame_generation_queues; }
-    bool ray_tracing_enabled() const { return m_ray_tracing_enabled; }
-    bool bindless_textures_enabled() const { return m_bindless_textures_enabled; }
-    bool gbuffer_msaa_resolve_available() const { return m_gbuffer_msaa_resolve_available; }
-    PFN_vkGetPhysicalDeviceImageFormatProperties image_format_properties() const { return m_image_format_properties; }
-    PFN_vkCreateRenderPass2 create_render_pass2() const { return m_create_render_pass2; }
+
+    VkDevice device() const
+    {
+        return m_device;
+    }
+
+    nvrhi::IDevice* nvrhi_device() const
+    {
+        return m_nvrhi_device.Get();
+    }
+
+    PFN_vkCmdDrawIndexedIndirectCount draw_indexed_indirect_count() const
+    {
+        return m_draw_indexed_indirect_count;
+    }
+
+    bool buffer_device_address_enabled() const
+    {
+        return m_buffer_device_address_enabled;
+    }
+
+    bool nvrhi_synchronization2_enabled() const
+    {
+        return m_nvrhi_synchronization2_enabled;
+    }
+
+    VkInstance instance() const
+    {
+        return m_instance;
+    }
+
+    VkQueue queue() const
+    {
+        return m_queue;
+    }
+
+    VkQueue compute_queue() const
+    {
+        return m_compute_queue;
+    }
+
+    VkQueue transfer_queue() const
+    {
+        return m_transfer_queue;
+    }
+
+    const FrameGenerationQueues& frame_generation_queues() const
+    {
+        return m_frame_generation_queues;
+    }
+
+    bool ray_tracing_enabled() const
+    {
+        return m_ray_tracing_enabled;
+    }
+
+    bool bindless_textures_enabled() const
+    {
+        return m_bindless_textures_enabled;
+    }
+
+    bool gbuffer_msaa_resolve_available() const
+    {
+        return m_gbuffer_msaa_resolve_available;
+    }
+
+    PFN_vkGetPhysicalDeviceImageFormatProperties image_format_properties() const
+    {
+        return m_image_format_properties;
+    }
+
+    PFN_vkCreateRenderPass2 create_render_pass2() const
+    {
+        return m_create_render_pass2;
+    }
+
     const VkPhysicalDeviceDepthStencilResolveProperties& depth_stencil_resolve_properties() const
-    { return m_depth_stencil_resolve_properties; }
-    uint32_t api_version() const { return m_api_version; }
-    const PhysicalDevice& physical() const { return m_physical; }
-    FrameContext& frame() { return m_frame; }
-    const FrameContext& frame() const { return m_frame; }
-    PFN_vkGetInstanceProcAddr instance_proc() const { return m_instance_proc; }
-    PFN_vkGetDeviceProcAddr device_proc() const { return m_device_proc; }
+    {
+        return m_depth_stencil_resolve_properties;
+    }
+
+    uint32_t api_version() const
+    {
+        return m_api_version;
+    }
+
+    const PhysicalDevice& physical() const
+    {
+        return m_physical;
+    }
+
+    FrameContext& frame()
+    {
+        return m_frame;
+    }
+
+    const FrameContext& frame() const
+    {
+        return m_frame;
+    }
+
+    PFN_vkGetInstanceProcAddr instance_proc() const
+    {
+        return m_instance_proc;
+    }
+
+    PFN_vkGetDeviceProcAddr device_proc() const
+    {
+        return m_device_proc;
+    }
 
 private:
-    static VKAPI_ATTR VkBool32 VKAPI_CALL validation_callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-        VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT* data, void* user);
+    static VKAPI_ATTR VkBool32 VKAPI_CALL validation_callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT type,
+        const VkDebugUtilsMessengerCallbackDataEXT* data, void* user);
     VkInstance m_instance = VK_NULL_HANDLE;
     SDL_Window* m_window{};
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;
@@ -80,9 +169,8 @@ private:
     bool m_bindless_textures_enabled = false;
     bool m_gbuffer_msaa_resolve_available = false;
     PhysicalDevice m_physical{};
-    uint32_t m_api_version{VK_API_VERSION_1_0};
-    VkPhysicalDeviceDepthStencilResolveProperties m_depth_stencil_resolve_properties{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES};
+    uint32_t m_api_version{ VK_API_VERSION_1_0 };
+    VkPhysicalDeviceDepthStencilResolveProperties m_depth_stencil_resolve_properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES };
     PFN_vkGetPhysicalDeviceImageFormatProperties m_image_format_properties{};
     PFN_vkCreateRenderPass2 m_create_render_pass2{};
     FrameContext m_frame;
@@ -99,4 +187,4 @@ private:
     std::mutex m_validation_mutex;
     xr_unordered_map<std::string, unsigned> m_validation_repeats;
 };
-}
+} // namespace xray::render::vulkan

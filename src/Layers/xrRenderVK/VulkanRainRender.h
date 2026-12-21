@@ -11,14 +11,21 @@
 namespace xray::render::vulkan
 {
 class VulkanGameDevice;
+
 class VulkanRainRender final : public IRainRender
 {
 public:
     explicit VulkanRainRender(VulkanGameDevice& device) : device_(device) {}
+
     ~VulkanRainRender() override;
     void Copy(IRainRender& source) override;
     void Render(CEffect_Rain& owner) override;
-    const Fsphere& GetDropBounds() const override { return drop_bounds_; }
+
+    const Fsphere& GetDropBounds() const override
+    {
+        return drop_bounds_;
+    }
+
     bool record(const FrameRecordingContext& frame, std::string& error);
 
 private:
@@ -26,15 +33,18 @@ private:
     {
         BufferResource vertices, indices, texcoords;
         size_t impact_capacity{};
-        VkIndexType index_type{VK_INDEX_TYPE_UINT16};
+        VkIndexType index_type{ VK_INDEX_TYPE_UINT16 };
     };
+
     void quad(const Fvector& a, const Fvector& b, const Fvector& right, float width);
     void load_splash();
-    bool ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage,
-        std::string& error);
+    bool ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, std::string& error);
     bool prepare_geometry(FrameBuffers& buffers, std::string& error);
     VulkanGameDevice& device_;
-    Fsphere drop_bounds_{{0.f, 0.f, 0.f}, .6f};
+    Fsphere drop_bounds_{
+        { 0.f, 0.f, 0.f },
+        .6f
+    };
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
     xr_vector<RainVertex> vertices_;
     VkDescriptorSet material_{};
@@ -45,4 +55,4 @@ private:
     bool splash_loaded_{};
     float mvp_[16]{};
 };
-}
+} // namespace xray::render::vulkan

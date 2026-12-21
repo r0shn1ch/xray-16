@@ -208,8 +208,7 @@ bool read_params(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSl
         if (!r.string_z(def.name) || def.name.empty() || !r.u32(def.flags) || !r.u16(def.bone_or_part) || !r.u16(def.motion))
             return false;
         lowercase(def.name);
-        if (def.bone_or_part != UINT16_MAX &&
-            ((def.flags & 1u) ? def.bone_or_part >= bones.size() : def.bone_or_part >= slot.partitions.size()))
+        if (def.bone_or_part != UINT16_MAX && ((def.flags & 1u) ? def.bone_or_part >= bones.size() : def.bone_or_part >= slot.partitions.size()))
             return false;
         for (auto& param : def.parameters)
             if (!r.f32(param))
@@ -270,10 +269,9 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
         {
             uint32_t id, size;
             const uint8_t* payload;
-            ordered = next_chunk.u32(id) && next_chunk.u32(size) && id == m + 1 &&
-                next_chunk.take(size, payload);
+            ordered = next_chunk.u32(id) && next_chunk.u32(size) && id == m + 1 && next_chunk.take(size, payload);
             if (ordered)
-                data = {payload, size};
+                data = { payload, size };
         }
         if (!ordered && (!find_chunk(bytes, m + 1, data) || !data.data))
             return false;
@@ -284,7 +282,8 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
         lowercase(clip.name);
         // Definition lookup indices follow the named motion chunks. The
         // definition's separate motion field selects its playback track.
-        if (slot.definitions[m].name != clip.name) return false;
+        if (slot.definitions[m].name != clip.name)
+            return false;
         clip.bones.resize(remap.size());
         for (uint16_t id : remap)
         {
@@ -307,8 +306,7 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
                 if (!r.u32(crc))
                     return false;
                 const bool wide = (motion.flags & 4) != 0;
-                const bool loaded = wide ? r.keys(clip.frames, motion.translations16) :
-                    r.keys(clip.frames, motion.translations8);
+                const bool loaded = wide ? r.keys(clip.frames, motion.translations16) : r.keys(clip.frames, motion.translations8);
                 if (!loaded)
                     return false;
                 if (!r.vec3(motion.translation_size))

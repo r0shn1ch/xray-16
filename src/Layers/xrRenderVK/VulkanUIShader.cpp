@@ -13,9 +13,9 @@ namespace xray::render::vulkan
 void VulkanUIShader::Copy(IUIShader& source)
 {
     const auto* other = dynamic_cast<VulkanUIShader*>(&source);
-    R_ASSERT2(other && other->textures_ == textures_ && other->pass_ == pass_,
-        "Vulkan UI shaders can only be copied within their owning device");
-    if (other == this) return;
+    R_ASSERT2(other && other->textures_ == textures_ && other->pass_ == pass_, "Vulkan UI shaders can only be copied within their owning device");
+    if (other == this)
+        return;
     if (!other->sequence_.empty() || (other->descriptor_ && other->texture_.empty()))
     {
         create(other->shader_.c_str(), other->texture_.c_str());
@@ -73,23 +73,23 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         SurfaceMode surface{};
         std::string error;
         MaterialDefinition material;
-        if (!textures_->surface_mode(shader_, texture_, surface, error,
-                &alpha_ref_, &blend_mode_, false, true, false, false,
-                nullptr, nullptr, &material))
+        if (!textures_->surface_mode(shader_, texture_, surface, error, &alpha_ref_, &blend_mode_, false, true, false, false, nullptr, nullptr, &material))
         {
             // The engine submits unlit world S_SET effects (notably tracers)
             // through IUIRender::pttLIT. Resolve their real depth contract;
             // accepting these as depth-free overlays would show through walls.
-            world_depth_ = textures_->surface_mode(shader_, texture_, surface, error,
-                &alpha_ref_, &blend_mode_, false, false, true, false,
-                nullptr, nullptr, &material) && material.class_name == "S_SET   " &&
-                material.pass.depth_test && !material.pass.depth_write &&
-                !material.pass.lighting && !material.pass.fog;
+            world_depth_ =
+                textures_->surface_mode(shader_, texture_, surface, error, &alpha_ref_, &blend_mode_, false, false, true, false, nullptr, nullptr, &material) &&
+                material.class_name == "S_SET   " &&
+                material.pass.depth_test &&
+                !material.pass.depth_write &&
+                !material.pass.lighting &&
+                !material.pass.fog;
             if (!world_depth_)
             {
-                if (error.empty()) error = "world UI needs unlit, unfogged Z-test=1/Z-write=0 S_SET";
-                Msg("! [renderer-vulkan] UI material shader='%s' texture='%s': %s",
-                    shader_.c_str(), texture_.c_str(), error.c_str());
+                if (error.empty())
+                    error = "world UI needs unlit, unfogged Z-test=1/Z-write=0 S_SET";
+                Msg("! [renderer-vulkan] UI material shader='%s' texture='%s': %s", shader_.c_str(), texture_.c_str(), error.c_str());
                 use_transparent_fallback();
                 return;
             }
@@ -101,11 +101,11 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         // Named shaders can draw with vertex color alone, as the HUD crosshair does.
         if (!shader_.empty())
         {
-            static constexpr uint8_t white[]{255, 255, 255, 255};
+            static constexpr uint8_t white[]{ 255, 255, 255, 255 };
             std::string error;
             if (textures_->ui_pixels(white, 1, 1, *pass_, descriptor_, error, clamp_))
             {
-                extent_ = {1, 1};
+                extent_ = { 1, 1 };
                 return;
             }
             Msg("! [renderer-vulkan] UI vertex color shader '%s': %s", shader_.c_str(), error.c_str());
@@ -140,7 +140,11 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
     if (FS.exist(sequence_path, "$game_textures$", texture_.c_str(), ".seq"))
     {
         IReader* source = FS.r_open(sequence_path);
-        if (!source) { use_transparent_fallback(); return; }
+        if (!source)
+        {
+            use_transparent_fallback();
+            return;
+        }
         string256 line;
         source->r_string(line, sizeof(line));
         _Trim(line);
@@ -163,12 +167,13 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         {
             source->r_string(line, sizeof(line));
             _Trim(line);
-            if (!line[0]) continue;
+            if (!line[0])
+                continue;
             VkDescriptorSet frame = VK_NULL_HANDLE;
             VkExtent2D size{};
             std::string error;
             if (textures_->ui(line, *pass_, frame, error, &size, clamp_))
-                sequence_.push_back({frame, size});
+                sequence_.push_back({ frame, size });
             else
                 Msg("! [renderer-vulkan] UI sequence '%s' frame='%s': %s", texture_.c_str(), line, error.c_str());
         }
@@ -181,8 +186,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         }
         descriptor_ = sequence_.front().descriptor;
         extent_ = sequence_.front().extent;
-        Msg("[renderer-vulkan] UI sequence '%s' frames=%zu fps=%d cycled=%d",
-            texture_.c_str(), sequence_.size(), fps, sequence_cycled_ ? 1 : 0);
+        Msg("[renderer-vulkan] UI sequence '%s' frames=%zu fps=%d cycled=%d", texture_.c_str(), sequence_.size(), fps, sequence_cycled_ ? 1 : 0);
         return;
     }
     std::string error;
@@ -199,12 +203,12 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
 
 void VulkanUIShader::use_transparent_fallback()
 {
-    static constexpr uint8_t transparent[]{0, 0, 0, 0};
+    static constexpr uint8_t transparent[]{ 0, 0, 0, 0 };
     std::string error;
     if (!textures_->ui_pixels(transparent, 1, 1, *pass_, descriptor_, error))
         Msg("! [renderer-vulkan] UI transparent fallback '%s': %s", texture_.c_str(), error.c_str());
     else
-        extent_ = {1, 1};
+        extent_ = { 1, 1 };
 }
 
 void VulkanUIShader::destroy()
@@ -232,8 +236,7 @@ void VulkanUIShader::destroy()
 bool VulkanUIShader::operator==(const IUIShader& source) const
 {
     const auto* other = dynamic_cast<const VulkanUIShader*>(&source);
-    return other && textures_ == other->textures_ && pass_ == other->pass_ &&
-        shader_ == other->shader_ && texture_ == other->texture_;
+    return other && textures_ == other->textures_ && pass_ == other->pass_ && shader_ == other->shader_ && texture_ == other->texture_;
 }
 
 bool VulkanUIShader::GetBaseTextureResolution(Fvector2& size)
@@ -248,7 +251,8 @@ VkDescriptorSet VulkanUIShader::current_descriptor(u32 time)
     {
         const size_t count = sequence_.size();
         size_t frame = (time / sequence_ms_per_frame_) % (sequence_cycled_ ? count * 2 : count);
-        if (sequence_cycled_ && frame >= count) frame = count * 2 - 1 - frame;
+        if (sequence_cycled_ && frame >= count)
+            frame = count * 2 - 1 - frame;
         descriptor_ = sequence_[frame].descriptor;
         extent_ = sequence_[frame].extent;
     }
@@ -270,4 +274,4 @@ xrImTextureData VulkanUIShader::GetImGuiTextureId()
     result.size.set(float(extent_.width), float(extent_.height));
     return result;
 }
-}
+} // namespace xray::render::vulkan

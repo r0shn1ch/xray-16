@@ -29,10 +29,10 @@ inline constexpr unsigned DefaultVulkanQuality = 1;
 #else
 inline constexpr unsigned DefaultVulkanQuality = 2;
 #endif
-inline constexpr int PresetAnisotropy[]{2, 4, 8, 16, 16};
-inline constexpr uint32_t PresetSunShaftSamples[]{8, 12, 16, 24, 32};
-inline constexpr uint32_t PresetAODirections[]{4, 8, 8, 12, 16};
-inline constexpr float PresetDetailSpacing[]{1.f, .75f, .5f, .375f, .25f};
+inline constexpr int PresetAnisotropy[]{ 2, 4, 8, 16, 16 };
+inline constexpr uint32_t PresetSunShaftSamples[]{ 8, 12, 16, 24, 32 };
+inline constexpr uint32_t PresetAODirections[]{ 4, 8, 8, 12, 16 };
+inline constexpr float PresetDetailSpacing[]{ 1.f, .75f, .5f, .375f, .25f };
 inline uint32_t quality_preset = DefaultVulkanQuality;
 inline int detail_shadow_radius = 0;
 inline int detail_radius = RenderQualities[DefaultVulkanQuality].detail_distance;
@@ -68,6 +68,7 @@ inline float hemisphere_scale = 1.f;
 inline float sun_scale = 1.f;
 inline int sun_enabled = 1;
 inline uint32_t sun_shadows_enabled = 1;
+
 struct MobileVulkanQuality
 {
     int sun_shadows = -1;
@@ -81,6 +82,7 @@ struct MobileVulkanQuality
     int volumetric_lights = -1;
     int frame_generation = -1;
 };
+
 inline MobileVulkanQuality mobile_vulkan_quality;
 
 inline MobileVulkanQuality parse_mobile_vulkan_quality(const char* parameters)
@@ -124,9 +126,9 @@ inline MobileVulkanQuality parse_mobile_vulkan_quality(const char* parameters)
 inline bool sun_shadow_draws_enabled(const char* command_line)
 {
     const auto setting = mobile_vulkan_quality.sun_shadows;
-    return sun_enabled && (setting < 0 ? sun_shadows_enabled : setting != 0) &&
-        (!command_line || !std::strstr(command_line, "-vk-no-sun-shadows"));
+    return sun_enabled && (setting < 0 ? sun_shadows_enabled : setting != 0) && (!command_line || !std::strstr(command_line, "-vk-no-sun-shadows"));
 }
+
 inline int tonemap_enabled = 1;
 inline int level_bindless_indirect = 1;
 inline int level_bindless_stable_records = 1;
@@ -160,44 +162,73 @@ inline uint32_t ao_quality_id = AutoQuality;
 inline uint32_t ao_mode = 1;
 inline uint32_t sun_quality = 1;
 inline uint32_t sun_map_size = 0;
-inline uint32_t ao_directions_override() { return ao_quality_id == AutoQuality ? 0u : ao_quality_id * 4u; }
+
+inline uint32_t ao_directions_override()
+{
+    return ao_quality_id == AutoQuality ? 0u : ao_quality_id * 4u;
+}
+
 inline int dof_enabled = 0;
 inline float dof_strength = 0.f;
 inline float dof_focus = 2.5f;
+
 struct OptionalDofValue
 {
     float value;
     bool specified{};
 };
-inline OptionalDofValue dof_kernel{5.f}, dof_sky{30.f};
+
+inline OptionalDofValue dof_kernel{ 5.f }, dof_sky{ 30.f };
 inline float motion_blur_strength = 0.f;
 inline float sun_shafts_strength = 1.f;
 inline uint32_t shaft_quality_id = AutoQuality;
-inline uint32_t sun_shaft_samples_override() { return shaft_quality_id == AutoQuality ? 0u : shaft_quality_id * 8u; }
-inline float effective_sun_shafts_strength() { return shaft_quality_id ? sun_shafts_strength : 0.f; }
+
+inline uint32_t sun_shaft_samples_override()
+{
+    return shaft_quality_id == AutoQuality ? 0u : shaft_quality_id * 8u;
+}
+
+inline float effective_sun_shafts_strength()
+{
+    return shaft_quality_id ? sun_shafts_strength : 0.f;
+}
+
 inline int volumetric_lights_enabled = 1;
+
 inline int effective_detail_radius()
 {
     const int setting = mobile_vulkan_quality.grass_radius;
     return setting < 0 ? detail_radius : setting;
 }
+
 inline int effective_local_shadow_budget(int preset_budget)
 {
     const int setting = mobile_vulkan_quality.local_shadows;
     return setting < 0 ? preset_budget : setting;
 }
-inline float effective_ao_strength() { return mobile_vulkan_quality.disable_ao || !ao_mode || !ao_quality_id ? 0.f : ao_strength; }
-inline bool effective_local_lights() { return !mobile_vulkan_quality.disable_local_lights; }
+
+inline float effective_ao_strength()
+{
+    return mobile_vulkan_quality.disable_ao || !ao_mode || !ao_quality_id ? 0.f : ao_strength;
+}
+
+inline bool effective_local_lights()
+{
+    return !mobile_vulkan_quality.disable_local_lights;
+}
+
 inline int effective_texture_anisotropy()
 {
     const int setting = mobile_vulkan_quality.anisotropy;
     return setting < 0 ? texture_anisotropy : setting;
 }
+
 inline int effective_volumetric_lights()
 {
     const int setting = mobile_vulkan_quality.volumetric_lights;
     return setting < 0 ? volumetric_lights_enabled : setting;
 }
+
 inline float rtgi_strength = 1.f;
 inline int rtgi_available = 0;
 // Requested G-buffer MSAA sample count (0 disables MSAA). This setting is
@@ -205,11 +236,13 @@ inline int rtgi_available = 0;
 inline uint32_t gbuffer_msaa_samples = 1;
 // Independent of desktop MSAA: off, FXAA, or temporal color resolve.
 inline uint32_t antialiasing = 1;
+
 inline uint32_t effective_antialiasing()
 {
     const int setting = mobile_vulkan_quality.antialiasing;
     return setting < 0 ? antialiasing : uint32_t(setting);
 }
+
 // Scene reconstruction at presentation resolution: bilinear, cubic or temporal.
 inline uint32_t spatial_upscaler = 0;
 inline uint32_t render_scale_percent = 0;
@@ -244,7 +277,7 @@ inline void set_vulkan_quality(unsigned preset)
 
 // Interpret explicit command-line overrides as defaults. The saved user
 // config and subsequent changes in the game own these settings.
-inline void apply_vulkan_launch_settings(const char *parameters)
+inline void apply_vulkan_launch_settings(const char* parameters)
 {
     if (!parameters)
         return;
@@ -254,7 +287,7 @@ inline void apply_vulkan_launch_settings(const char *parameters)
     {
         if (token == "-android-mobile-preset" && input >> value)
         {
-            const char *names[]{"Minimum", "Low", "Default", "High", "Extreme"};
+            const char* names[]{ "Minimum", "Low", "Default", "High", "Extreme" };
             for (uint32_t i = 0; i < 5; ++i)
                 if (value == names[i])
                 {
@@ -264,7 +297,7 @@ inline void apply_vulkan_launch_settings(const char *parameters)
         }
         else if ((token == "-vk-detail-distance" || token == "-vk-anisotropy") && input >> value)
         {
-            char *end = nullptr;
+            char* end = nullptr;
             const long distance = std::strtol(value.c_str(), &end, 10);
             if (end != value.c_str() && !*end)
             {
@@ -276,7 +309,7 @@ inline void apply_vulkan_launch_settings(const char *parameters)
         }
         else if (token == "-vk-msaa" && input >> value)
         {
-            char *end = nullptr;
+            char* end = nullptr;
             const long samples = std::strtol(value.c_str(), &end, 10);
             if (end != value.c_str() && !*end && (samples == 0 || samples == 1 || samples == 2 || samples == 4 || samples == 8))
                 gbuffer_msaa_samples = samples == 0 ? 1u : static_cast<uint32_t>(samples);
@@ -285,12 +318,10 @@ inline void apply_vulkan_launch_settings(const char *parameters)
         {
             if (!(input >> value))
                 break;
-            char *end = nullptr;
+            char* end = nullptr;
             const float scale = std::strtof(value.c_str(), &end);
             if (end != value.c_str() && !*end && std::isfinite(scale))
-                (token == "-vk-ambient-scale" ? ambient_scale
-                 : token == "-vk-hemi-scale"  ? hemisphere_scale
-                                              : sun_scale) = std::clamp(scale, 0.f, 3.f);
+                (token == "-vk-ambient-scale" ? ambient_scale : token == "-vk-hemi-scale" ? hemisphere_scale : sun_scale) = std::clamp(scale, 0.f, 3.f);
         }
         else if (token == "-vk-no-tonemap")
             tonemap_enabled = 0;

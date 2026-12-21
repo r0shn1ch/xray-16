@@ -34,7 +34,8 @@ struct alignas(16) ForwardLightTiles
 
     void sphere(uint32_t light, float distance, float radius)
     {
-        if (light >= 64) return;
+        if (light >= 64)
+            return;
         uint32_t first = 0, last = ShellCount - 1;
         if (std::isfinite(distance) && std::isfinite(radius) && distance >= 0 && radius >= 0)
         {
@@ -43,7 +44,8 @@ struct alignas(16) ForwardLightTiles
             const float near_edge = (std::max)(0.f, distance - radius);
             const float far_edge = distance + radius;
             first = shell(near_edge * near_edge);
-            if (first) --first;
+            if (first)
+                --first;
             last = (std::min)(ShellCount - 1, shell(far_edge * far_edge) + 1);
         }
         for (auto i = first; i <= last; ++i)
@@ -62,10 +64,13 @@ struct alignas(16) ForwardLightTiles
     // lists in O(number of lights + length of the two axes).
     void rectangle(uint32_t light, uint32_t tile, uint32_t left, uint32_t top, uint32_t right, uint32_t bottom)
     {
-        if (light >= 64 || !tile || left >= right || top >= bottom) return;
+        if (light >= 64 || !tile || left >= right || top >= bottom)
+            return;
         const uint32_t bit = 1u << (light % 32);
-        const auto mark = [&](uint32_t i, uint32_t word) {
-            if (i < Size) axes[i][word + light / 32] ^= bit;
+        const auto mark = [&](uint32_t i, uint32_t word)
+        {
+            if (i < Size)
+                axes[i][word + light / 32] ^= bit;
         };
         mark(left / tile, 0);
         mark((right - 1) / tile + 1, 0);
@@ -80,4 +85,4 @@ struct alignas(16) ForwardLightTiles
                 axes[i][j] ^= axes[i - 1][j];
     }
 };
-}
+} // namespace xray::render::vulkan

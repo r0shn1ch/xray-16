@@ -8,20 +8,24 @@ namespace xray::render::vulkan
 class IndirectSunPass
 {
 public:
-    ~IndirectSunPass() { destroy(); }
+    ~IndirectSunPass()
+    {
+        destroy();
+    }
+
     IndirectSunPass() = default;
     IndirectSunPass(const IndirectSunPass&) = delete;
     IndirectSunPass& operator=(const IndirectSunPass&) = delete;
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots,
-        VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr);
-    bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& surfaces,
-        const BufferResource& rays, uint32_t count, const float* direction_distance,
-        std::string& error) const;
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error,
+        nvrhi::IDevice* rhi = nullptr);
+    bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& surfaces, const BufferResource& rays, uint32_t count,
+        const float* direction_distance, std::string& error) const;
     void destroy();
+
 private:
     VkDeviceSize max_storage_range_{};
     FrameKernel kernel_;
     StreamingBindings sets_;
     PFN_vkCmdPipelineBarrier barrier_{};
 };
-}
+} // namespace xray::render::vulkan

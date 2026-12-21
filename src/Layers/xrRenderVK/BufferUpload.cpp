@@ -17,16 +17,28 @@ namespace
 {
 bool complete(const BufferUploadDispatch& vk)
 {
-    return vk.buffer.create_buffer && vk.buffer.destroy_buffer && vk.buffer.get_buffer_memory_requirements &&
-        vk.buffer.allocate_memory && vk.buffer.free_memory && vk.buffer.bind_buffer_memory &&
-        vk.buffer.map_memory && vk.buffer.unmap_memory && vk.allocate_command_buffers &&
-        vk.free_command_buffers && vk.begin_command_buffer && vk.end_command_buffer && vk.cmd_copy_buffer &&
-        vk.cmd_pipeline_barrier && vk.queue_submit && vk.create_fence && vk.destroy_fence &&
-        vk.get_fence_status && vk.wait_for_fences;
+    return vk.buffer.create_buffer &&
+        vk.buffer.destroy_buffer &&
+        vk.buffer.get_buffer_memory_requirements &&
+        vk.buffer.allocate_memory &&
+        vk.buffer.free_memory &&
+        vk.buffer.bind_buffer_memory &&
+        vk.buffer.map_memory &&
+        vk.buffer.unmap_memory &&
+        vk.allocate_command_buffers &&
+        vk.free_command_buffers &&
+        vk.begin_command_buffer &&
+        vk.end_command_buffer &&
+        vk.cmd_copy_buffer &&
+        vk.cmd_pipeline_barrier &&
+        vk.queue_submit &&
+        vk.create_fence &&
+        vk.destroy_fence &&
+        vk.get_fence_status &&
+        vk.wait_for_fences;
 }
 
-void release_upload(VkDevice device, VkCommandPool pool, const BufferUploadDispatch& vk,
-    PendingBufferUpload& upload)
+void release_upload(VkDevice device, VkCommandPool pool, const BufferUploadDispatch& vk, PendingBufferUpload& upload)
 {
     if (upload.fence)
         vk.destroy_fence(device, upload.fence, nullptr);
@@ -39,12 +51,10 @@ void release_upload(VkDevice device, VkCommandPool pool, const BufferUploadDispa
 bool write_buffer(BufferResource& buffer, const void* data, size_t size, size_t padded_size, std::string& error)
 {
     constexpr unsigned char padding[3]{};
-    return buffer.write(0, data, size, error) &&
-        (size == padded_size || buffer.write(size, padding, padded_size - size, error));
+    return buffer.write(0, data, size, error) && (size == padded_size || buffer.write(size, padding, padded_size - size, error));
 }
 
-constexpr VkMemoryPropertyFlags coherent_local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+constexpr VkMemoryPropertyFlags coherent_local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
 bool has_coherent_unified_memory(const VkPhysicalDeviceMemoryProperties& memory)
 {
@@ -60,13 +70,11 @@ bool has_coherent_unified_memory(const VkPhysicalDeviceMemoryProperties& memory)
     }
     return has_coherent_local_type && (ordinary_heaps & (ordinary_heaps - 1)) == 0;
 }
-}
+} // namespace
 
-bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
-    const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferUploadDispatch& vk,
-    const void* data, size_t size, VkBufferUsageFlags usage, BufferResource& result,
-    xr_vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination,
-    BufferUploadPath path)
+bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_properties,
+    const BufferUploadDispatch& vk, const void* data, size_t size, VkBufferUsageFlags usage, BufferResource& result,
+    xr_vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination, BufferUploadPath path)
 {
     if (!device || !queue || !pool || !data || !size || !usage || result.handle() || !complete(vk))
     {
@@ -87,8 +95,7 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         // The consuming draw is submitted after these writes. Vulkan queue
         // submission makes coherent host writes visible to that draw.
         BufferResource direct;
-        if (direct.initialize(device, buffer_size, destination_usage, coherent_local,
-                memory_properties, vk.buffer, error, pooled_destination) &&
+        if (direct.initialize(device, buffer_size, destination_usage, coherent_local, memory_properties, vk.buffer, error, pooled_destination) &&
             write_buffer(direct, data, size, padded_size, error))
         {
             result = std::move(direct);
@@ -101,7 +108,8 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     for (const auto& entry : pending_uploads)
         pending_bytes += entry.staging.size();
     while (!pending_uploads.empty() &&
-        (pending_uploads.size() >= MaxPendingBufferUploads || buffer_size > MaxPendingBufferStagingBytes ||
+        (pending_uploads.size() >= MaxPendingBufferUploads ||
+            buffer_size > MaxPendingBufferStagingBytes ||
             pending_bytes > MaxPendingBufferStagingBytes - buffer_size))
     {
         PendingBufferUpload& oldest = pending_uploads.front();
@@ -129,8 +137,8 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         return false;
     };
 
-    if (!destination.initialize(device, buffer_size, destination_usage,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_properties, vk.buffer, error, pooled_destination))
+    if (!destination
+            .initialize(device, buffer_size, destination_usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_properties, vk.buffer, error, pooled_destination))
     {
         cleanup();
         return false;
@@ -138,11 +146,11 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
 
     // NVRHI records vkCmdUpdateBuffer up to its Vulkan limit. Its backend
     // rounds sizes up to four bytes, so never expose an unpadded source.
-    const bool inline_write = vk.timeline.owner && vk.timeline.queue == queue &&
-        destination.nvrhi_buffer() && size == padded_size && size <= 65536;
-    if (!inline_write && (!upload.staging.initialize(device, buffer_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, memory_properties, vk.buffer, error) ||
-        !write_buffer(upload.staging, data, size, padded_size, error)))
+    const bool inline_write = vk.timeline.owner && vk.timeline.queue == queue && destination.nvrhi_buffer() && size == padded_size && size <= 65536;
+    if (!inline_write &&
+        (!upload.staging
+                .initialize(device, buffer_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, memory_properties, vk.buffer, error) ||
+            !write_buffer(upload.staging, data, size, padded_size, error)))
     {
         cleanup();
         return false;
@@ -152,11 +160,17 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     if (!commands.begin(device, queue, pool, vk, upload.command_buffer, command))
         return fail("could not begin buffer upload commands");
 
-    const VkBufferCopy copy{0, 0, buffer_size};
+    const VkBufferCopy copy{ 0, 0, buffer_size };
     if (inline_write)
     {
-        try { commands.list()->writeBuffer(destination.nvrhi_buffer(), data, size); }
-        catch (...) { return fail("NVRHI buffer write failed"); }
+        try
+        {
+            commands.list()->writeBuffer(destination.nvrhi_buffer(), data, size);
+        }
+        catch (...)
+        {
+            return fail("NVRHI buffer write failed");
+        }
     }
     else
     {
@@ -165,10 +179,13 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         {
             try
             {
-                recorded = rhi_commands::copyUploadBuffer(*vk.timeline.owner, *list, upload.staging.handle(),
-                    destination.handle(), destination.nvrhi_buffer(), buffer_size);
+                recorded = rhi_commands::copyUploadBuffer(*vk.timeline.owner, *list, upload.staging.handle(), destination.handle(), destination.nvrhi_buffer(),
+                    buffer_size);
             }
-            catch (...) { return fail("NVRHI staging buffer copy failed"); }
+            catch (...)
+            {
+                return fail("NVRHI staging buffer copy failed");
+            }
         }
         if (!recorded)
             vk.cmd_copy_buffer(command, upload.staging.handle(), destination.handle(), 1, &copy);
@@ -182,8 +199,8 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     destination_barrier.buffer = destination.handle();
     destination_barrier.offset = 0;
     destination_barrier.size = buffer_size;
-    rhi_commands::barriers(vk.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 1, &destination_barrier, 0, nullptr);
+    rhi_commands::barriers(vk.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 1,
+        &destination_barrier, 0, nullptr);
     if (commands.end(vk, command) != VK_SUCCESS)
         return fail("vkEndCommandBuffer failed for buffer upload");
 
@@ -199,8 +216,7 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
         if (pending_uploads.size() == pending_uploads.capacity())
         {
             const size_t capacity = pending_uploads.capacity();
-            const size_t next = capacity > pending_uploads.max_size() / 2 ?
-                capacity + 1 : capacity ? capacity * 2 : 1;
+            const size_t next = capacity > pending_uploads.max_size() / 2 ? capacity + 1 : capacity ? capacity * 2 : 1;
             pending_uploads.reserve(next);
         }
     }
@@ -225,8 +241,7 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     return true;
 }
 
-void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool,
-    const BufferUploadDispatch& vk, xr_vector<PendingBufferUpload>& pending_uploads)
+void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool, const BufferUploadDispatch& vk, xr_vector<PendingBufferUpload>& pending_uploads)
 {
     UploadPoll poll;
     auto it = pending_uploads.begin();
@@ -242,8 +257,7 @@ void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool,
     }
 }
 
-bool wait_for_buffer_uploads(VkDevice device, VkCommandPool pool,
-    const BufferUploadDispatch& vk, xr_vector<PendingBufferUpload>& pending_uploads)
+bool wait_for_buffer_uploads(VkDevice device, VkCommandPool pool, const BufferUploadDispatch& vk, xr_vector<PendingBufferUpload>& pending_uploads)
 {
     uint64_t last = 0;
     VkResult result = VK_SUCCESS;
@@ -251,18 +265,22 @@ bool wait_for_buffer_uploads(VkDevice device, VkCommandPool pool,
     {
         if (upload.serial)
         {
-            if (upload.serial > last) last = upload.serial;
+            if (upload.serial > last)
+                last = upload.serial;
             continue;
         }
         result = wait_upload(device, vk, upload);
-        if (result != VK_SUCCESS) break;
+        if (result != VK_SUCCESS)
+            break;
     }
-    if (result == VK_SUCCESS && last) result = wait_upload_serial(device, vk.timeline, last);
+    if (result == VK_SUCCESS && last)
+        result = wait_upload_serial(device, vk.timeline, last);
     const bool device_lost = result == VK_ERROR_DEVICE_LOST;
-    if (result != VK_SUCCESS && !device_lost) return false;
+    if (result != VK_SUCCESS && !device_lost)
+        return false;
     for (auto& upload : pending_uploads)
         release_upload(device, pool, vk, upload);
     pending_uploads.clear();
     return !device_lost;
 }
-}
+} // namespace xray::render::vulkan

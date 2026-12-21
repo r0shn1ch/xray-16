@@ -18,4 +18,4 @@ struct VulkanLoaderDispatch
 // Surface presentation support is checked once SDL has created the game window.
 bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatch);
 bool probe_vulkan_loader(std::string& error);
-}
+} // namespace xray::render::vulkan

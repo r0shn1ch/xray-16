@@ -24,23 +24,28 @@ struct PackedLevelGeometry
     static bool fits_compact_indices(const LevelModel& model)
     {
         return std::all_of(model.indices.begin(), model.indices.end(),
-            [](uint32_t index) { return index <= UINT16_MAX; });
+            [](uint32_t index)
+            {
+                return index <= UINT16_MAX;
+            });
     }
 
     bool would_flush(const LevelModel& model, bool compact = false) const
     {
         return !vertices.empty() &&
-            (vertices.size() * sizeof(LevelVertex) + indices.size() * sizeof(uint32_t) +
-             compact_indices.size() * sizeof(uint16_t) +
-             model.vertices.size() * sizeof(LevelVertex) +
-             model.indices.size() * (compact ? sizeof(uint16_t) : sizeof(uint32_t)) > TargetBytes);
+            (vertices.size() * sizeof(LevelVertex) +
+                    indices.size() * sizeof(uint32_t) +
+                    compact_indices.size() * sizeof(uint16_t) +
+                    model.vertices.size() * sizeof(LevelVertex) +
+                    model.indices.size() * (compact ? sizeof(uint16_t) : sizeof(uint32_t)) >
+                TargetBytes);
     }
 
-    bool append(const LevelModel& model, uint32_t& first_vertex,
-        uint32_t& first_index, std::string& error, bool compact = false)
+    bool append(const LevelModel& model, uint32_t& first_vertex, uint32_t& first_index, std::string& error, bool compact = false)
     {
         const size_t index_base = compact ? compact_indices.size() : indices.size();
-        if (model.vertices.empty() || model.indices.empty() ||
+        if (model.vertices.empty() ||
+            model.indices.empty() ||
             model.vertices.size() > size_t(INT32_MAX) ||
             vertices.size() > size_t(INT32_MAX) - model.vertices.size() ||
             model.indices.size() > size_t(UINT32_MAX) ||
@@ -63,6 +68,7 @@ struct PackedLevelGeometry
             indices.insert(indices.end(), model.indices.begin(), model.indices.end());
         return true;
     }
+
     void reset()
     {
         xr_vector<LevelVertex>().swap(vertices);
@@ -70,4 +76,4 @@ struct PackedLevelGeometry
         xr_vector<uint16_t>().swap(compact_indices);
     }
 };
-}
+} // namespace xray::render::vulkan

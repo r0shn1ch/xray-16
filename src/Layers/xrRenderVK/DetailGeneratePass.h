@@ -15,7 +15,11 @@ struct DetailGenerateSlot
     uint32_t palettes[4]{};
 };
 
-struct DetailGroundTriangle { float a[4]{}, b[4]{}, c[4]{}; };
+struct DetailGroundTriangle
+{
+    float a[4]{}, b[4]{}, c[4]{};
+};
+
 static_assert(sizeof(DetailGenerateSlot) == 48 && sizeof(DetailGroundTriangle) == 48);
 
 class DetailGeneratePass
@@ -30,13 +34,17 @@ public:
         uint32_t compact_cells{};
         float camera_x{}, camera_z{}, inverse_radius_squared{};
     };
+
     static_assert(sizeof(Parameters) == 32);
 
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, VkPipelineCache cache, const Source& source, std::string& error, nvrhi::IDevice* rhi = nullptr)
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
+        const Source& source, std::string& error, nvrhi::IDevice* rhi = nullptr)
     {
         if (limits.maxPerStageDescriptorStorageBuffers < 5 || limits.maxDescriptorSetStorageBuffers < 5)
-        { error = "GPU detail generation needs five storage bindings"; return false; }
+        {
+            error = "GPU detail generation needs five storage bindings";
+            return false;
+        }
         xr_vector<uint8_t> binary;
         if (!source("vk/detail_generate.cs.spv", binary, error))
             return false;
@@ -50,8 +58,7 @@ public:
         max_groups_x_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
         max_groups_y_ = std::min(limits.maxComputeWorkGroupCount[1], 65535u);
         max_candidates_ = limits.maxStorageBufferRange / sizeof(GeneratedDetail);
-        return compute_.initialize(device, get, slots, 5, sizeof(Parameters), limits.maxStorageBufferRange,
-            cache, words.data(), binary.size(), error, rhi);
+        return compute_.initialize(device, get, slots, 5, sizeof(Parameters), limits.maxStorageBufferRange, cache, words.data(), binary.size(), error, rhi);
     }
 
     bool candidate_count(const Parameters& params, uint32_t& count, std::string& error) const
@@ -66,17 +73,16 @@ public:
         return true;
     }
 
-    bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& slots,
-        const BufferResource& ground, const BufferResource& prototypes, const BufferResource& output,
-        const Parameters& params, std::string& error, const BufferResource* visible = nullptr,
+    bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& slots, const BufferResource& ground, const BufferResource& prototypes,
+        const BufferResource& output, const Parameters& params, std::string& error, const BufferResource* visible = nullptr,
         const BufferResource* indirect_arguments = nullptr) const
     {
         uint32_t count{};
-        if (!candidate_count(params, count, error)) return false;
+        if (!candidate_count(params, count, error))
+            return false;
         if (params.slot_count > slots.size() / sizeof(DetailGenerateSlot) ||
             count > output.size() / sizeof(GeneratedDetail) ||
-            (params.compact_cells && (!visible || !indirect_arguments ||
-                visible->size() / sizeof(uint32_t) < uint64_t(params.slot_count) + 1)) ||
+            (params.compact_cells && (!visible || !indirect_arguments || visible->size() / sizeof(uint32_t) < uint64_t(params.slot_count) + 1)) ||
             (!params.compact_cells && (visible || indirect_arguments)))
         {
             error = "invalid GPU detail generation range";
@@ -91,10 +97,13 @@ public:
             return false;
         }
         const auto& selection = visible ? *visible : slots;
-        const xr_vector<VkDescriptorBufferInfo> descriptors{{slots.handle(), 0, slots.size()},
-            {ground.handle(), 0, ground.size()}, {prototypes.handle(), 0, prototypes.size()},
-            {output.handle(), 0, count * sizeof(GeneratedDetail)},
-            {selection.handle(), 0, selection.size()}};
+        const xr_vector<VkDescriptorBufferInfo> descriptors{
+            {      slots.handle(), 0,                    slots.size() },
+            {     ground.handle(), 0,                   ground.size() },
+            { prototypes.handle(), 0,               prototypes.size() },
+            {     output.handle(), 0, count * sizeof(GeneratedDetail) },
+            {  selection.handle(), 0,                selection.size() }
+        };
         if (indirect_arguments)
             return compute_.record_indirect(command, slot, descriptors, &params, *indirect_arguments, 0, error);
         return compute_.record(command, slot, descriptors, &params, groups_x, static_cast<uint32_t>(groups_y), error);
@@ -105,4 +114,4 @@ private:
     uint32_t max_groups_x_{}, max_groups_y_{};
     uint32_t max_candidates_{};
 };
-}
+} // namespace xray::render::vulkan

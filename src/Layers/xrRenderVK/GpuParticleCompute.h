@@ -8,27 +8,43 @@
 namespace xray::render::vulkan
 {
 class GpuParticleBuffers;
+
 // Owns the four upstream PAPI compute pipelines. The caller owns all buffers
 // and supplies one descriptor-set slot per in-flight dispatch of each pass.
 class GpuParticleCompute
 {
 public:
-    struct Shader { const uint32_t* code{}; size_t bytes{}; };
-    enum class Pass { Initialize, Simulate, Compact, CaptureMotion };
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, VkPipelineCache cache, const std::array<Shader, 4>& shaders, std::string& error);
+    struct Shader
+    {
+        const uint32_t* code{};
+        size_t bytes{};
+    };
+    enum class Pass
+    {
+        Initialize,
+        Simulate,
+        Compact,
+        CaptureMotion
+    };
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
+        const std::array<Shader, 4>& shaders, std::string& error);
     using Source = std::function<bool(const std::string&, xr_vector<uint8_t>&, std::string&)>;
-    bool initialize_from_source(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        uint32_t slots, VkPipelineCache cache, const Source& source, std::string& error,
-        nvrhi::IDevice* nvrhi_device = nullptr);
-    bool record(Pass pass, VkCommandBuffer command, uint32_t slot,
-        const xr_vector<VkDescriptorBufferInfo>& buffers, uint32_t groups, std::string& error) const;
-    bool uses_nvrhi() const { return nvrhi_device_ != nullptr; }
-    bool record_nvrhi(Pass pass, nvrhi::ICommandList& command, const void* constants, size_t constant_bytes,
-        const float* planes, const GpuParticleBuffers& buffers, uint32_t groups, std::string& error);
+    bool initialize_from_source(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
+        const Source& source, std::string& error, nvrhi::IDevice* nvrhi_device = nullptr);
+    bool record(Pass pass, VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers, uint32_t groups, std::string& error) const;
+
+    bool uses_nvrhi() const
+    {
+        return nvrhi_device_ != nullptr;
+    }
+
+    bool record_nvrhi(Pass pass, nvrhi::ICommandList& command, const void* constants, size_t constant_bytes, const float* planes,
+        const GpuParticleBuffers& buffers, uint32_t groups, std::string& error);
     void destroy();
+
 private:
     StorageComputePass init_, simulate_, compact_, capture_motion_;
+
     struct Kernel
     {
         nvrhi::BindingLayoutHandle layout;
@@ -36,9 +52,10 @@ private:
         nvrhi::BindingSetHandle bindings;
         std::array<nvrhi::IBuffer*, 13> bound{};
     };
+
     nvrhi::IDevice* nvrhi_device_{};
     std::array<Kernel, 4> kernels_;
     nvrhi::BufferHandle constants_, planes_;
     uint32_t max_groups_{};
 };
-}
+} // namespace xray::render::vulkan

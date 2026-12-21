@@ -13,6 +13,7 @@ struct FogVolumeDraw
     float center_radius[4][4]{};
     float radiance_density[4]{};
 };
+
 static_assert(sizeof(FogVolumeDraw) == 128);
 
 struct FogVolume
@@ -22,6 +23,7 @@ struct FogVolume
         std::array<float, 3> origin{}, velocity{};
         float radius{}, density{}, period{}, phase{}, amplitude{};
     };
+
     std::array<float, 12> inverse{};
     std::array<float, 3> center{};
     float radius{}, hemi{}, decay{}, buoyancy{}, confinement{};

@@ -20,7 +20,8 @@ WallmarkVertex interpolate(const WallmarkVertex& a, const WallmarkVertex& b, flo
 
 void clip(xr_vector<WallmarkVertex>& polygon, bool u, float boundary, bool upper)
 {
-    if (polygon.empty()) return;
+    if (polygon.empty())
+        return;
     xr_vector<WallmarkVertex> output;
     output.reserve(polygon.size() + 1);
     auto previous = polygon.back();
@@ -35,25 +36,30 @@ void clip(xr_vector<WallmarkVertex>& polygon, bool u, float boundary, bool upper
             const float t = (boundary - a) / (b - a);
             output.push_back(interpolate(previous, vertex, std::clamp(t, 0.f, 1.f)));
         }
-        if (is_inside) output.push_back(vertex);
+        if (is_inside)
+            output.push_back(vertex);
         previous = vertex;
     }
     polygon.swap(output);
 }
-}
+} // namespace
 
 xr_vector<WallmarkVertex> clip_wallmark_triangle(const std::array<WallmarkVertex, 3>& triangle)
 {
     for (const auto& vertex : triangle)
-        if (!std::isfinite(vertex.u) || !std::isfinite(vertex.v) ||
-            !std::isfinite(vertex.position[0]) || !std::isfinite(vertex.position[1]) ||
-            !std::isfinite(vertex.position[2])) return {};
+        if (!std::isfinite(vertex.u) ||
+            !std::isfinite(vertex.v) ||
+            !std::isfinite(vertex.position[0]) ||
+            !std::isfinite(vertex.position[1]) ||
+            !std::isfinite(vertex.position[2]))
+            return {};
     xr_vector<WallmarkVertex> polygon(triangle.begin(), triangle.end());
     clip(polygon, true, 0.f, false);
     clip(polygon, true, 1.f, true);
     clip(polygon, false, 0.f, false);
     clip(polygon, false, 1.f, true);
-    if (polygon.size() < 3) return {};
+    if (polygon.size() < 3)
+        return {};
     xr_vector<WallmarkVertex> triangles;
     triangles.reserve((polygon.size() - 2) * 3);
     for (size_t i = 2; i < polygon.size(); ++i)
@@ -64,4 +70,4 @@ xr_vector<WallmarkVertex> clip_wallmark_triangle(const std::array<WallmarkVertex
     }
     return triangles;
 }
-}
+} // namespace xray::render::vulkan

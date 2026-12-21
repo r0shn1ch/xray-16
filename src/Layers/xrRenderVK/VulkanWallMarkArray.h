@@ -16,10 +16,20 @@ class VulkanWallMarkArray final : public IWallMarkArray
 {
 public:
     explicit VulkanWallMarkArray(VulkanGameDevice& device) : device_(device) {}
+
     void Copy(IWallMarkArray& source) override;
     void AppendMark(LPCSTR textures) override;
-    void clear() override { textures_.clear(); }
-    bool empty() override { return textures_.empty(); }
+
+    void clear() override
+    {
+        textures_.clear();
+    }
+
+    bool empty() override
+    {
+        return textures_.empty();
+    }
+
     wm_shader GenerateWallmark() override;
     const std::string* select_texture() const;
 
@@ -27,4 +37,4 @@ private:
     VulkanGameDevice& device_;
     xr_vector<std::string> textures_;
 };
-}
+} // namespace xray::render::vulkan

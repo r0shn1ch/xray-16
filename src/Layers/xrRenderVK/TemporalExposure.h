@@ -13,26 +13,60 @@ class TemporalExposure
 {
 public:
     TemporalExposure() = default;
-    ~TemporalExposure() { destroy(); }
+
+    ~TemporalExposure()
+    {
+        destroy();
+    }
+
     TemporalExposure(const TemporalExposure&) = delete;
     TemporalExposure& operator=(const TemporalExposure&) = delete;
 
-    bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-        const xr_vector<VkImageView>& scene_views, const VkPhysicalDeviceMemoryProperties& memory,
-        const FrameDispatch& images, VkPipelineCache cache, std::string& error,
+    bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, const xr_vector<VkImageView>& scene_views,
+        const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images, VkPipelineCache cache, std::string& error,
         FrameImagePool* image_pool = nullptr, FrameImageSharing sharing = {});
-    void set_parameters(float middle_gray, float low_luminance, float delta_seconds, float adaptation_speed,
-        float amount = 1.f);
-    bool history_valid() const { return history_valid_; }
-    void commit_frame() { history_valid_ = recorded_; recorded_ = false; }
-    void reset_history() { history_valid_ = recorded_ = false; }
+    void set_parameters(float middle_gray, float low_luminance, float delta_seconds, float adaptation_speed, float amount = 1.f);
+
+    bool history_valid() const
+    {
+        return history_valid_;
+    }
+
+    void commit_frame()
+    {
+        history_valid_ = recorded_;
+        recorded_ = false;
+    }
+
+    void reset_history()
+    {
+        history_valid_ = recorded_ = false;
+    }
+
     bool record(const FrameRecordingContext& frame);
     static bool record_callback(const FrameRecordingContext& frame, void* user, std::string& error);
     static bool history_valid_callback(void* user);
-    bool ready() const { return bool(pipeline_) && bool(histogram_pipeline_); }
-    VkImage image() const { return image_; }
-    VkImageView view() const { return view_; }
-    VkSampler sampler() const { return sampler_; }
+
+    bool ready() const
+    {
+        return bool(pipeline_) && bool(histogram_pipeline_);
+    }
+
+    VkImage image() const
+    {
+        return image_;
+    }
+
+    VkImageView view() const
+    {
+        return view_;
+    }
+
+    VkSampler sampler() const
+    {
+        return sampler_;
+    }
+
     void destroy();
 
 private:
@@ -49,10 +83,10 @@ private:
     FrameDispatch images_{};
     FrameImagePool* image_pool_{};
     FrameImageSharing sharing_{};
-    float middle_gray_{1.f};
-    float amount_{1.f};
-    float low_luminance_{0.1f};
-    float blend_{1.f};
+    float middle_gray_{ 1.f };
+    float amount_{ 1.f };
+    float low_luminance_{ 0.1f };
+    float blend_{ 1.f };
     bool history_valid_{};
     bool recorded_{};
     PFN_vkDestroySampler destroy_sampler_{};

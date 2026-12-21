@@ -20,32 +20,41 @@ struct MipChain
     MipRange resident{};
 };
 
-enum class MipRole : uint8_t { Color, Lightmap, Surface, Fixed };
+enum class MipRole : uint8_t
+{
+    Color,
+    Lightmap,
+    Surface,
+    Fixed
+};
 
 // Conservative clipped screen span of the box enclosing a bounding sphere.
 // A near-plane crossing or missing bounds must not reduce texture detail.
-inline uint32_t mip_screen_span(const float* center, float radius, const float* mvp,
-    uint32_t width, uint32_t height)
+inline uint32_t mip_screen_span(const float* center, float radius, const float* mvp, uint32_t width, uint32_t height)
 {
-    if (!center || !mvp || !(radius > 0) || !width || !height) return UINT32_MAX;
-    auto interval = [&](unsigned axis, float& lo, float& hi) {
-        const float value = mvp[12 + axis] + center[0] * mvp[axis] +
-            center[1] * mvp[4 + axis] + center[2] * mvp[8 + axis];
+    if (!center || !mvp || !(radius > 0) || !width || !height)
+        return UINT32_MAX;
+    auto interval = [&](unsigned axis, float& lo, float& hi)
+    {
+        const float value = mvp[12 + axis] + center[0] * mvp[axis] + center[1] * mvp[4 + axis] + center[2] * mvp[8 + axis];
         const float delta = radius * (std::abs(mvp[axis]) + std::abs(mvp[4 + axis]) + std::abs(mvp[8 + axis]));
         lo = value - delta;
         hi = value + delta;
         return std::isfinite(lo) && std::isfinite(hi);
     };
     float near_w, far_w;
-    if (!interval(3, near_w, far_w) || near_w <= 0) return UINT32_MAX;
+    if (!interval(3, near_w, far_w) || near_w <= 0)
+        return UINT32_MAX;
     float span = 0;
     for (unsigned axis = 0; axis < 2; ++axis)
     {
         float low, high;
-        if (!interval(axis, low, high)) return UINT32_MAX;
+        if (!interval(axis, low, high))
+            return UINT32_MAX;
         low = (std::max)(-1.f, low / (low < 0 ? near_w : far_w));
         high = (std::min)(1.f, high / (high > 0 ? near_w : far_w));
-        if (high <= low) return 0;
+        if (high <= low)
+            return 0;
         span = (std::max)(span, (high - low) * .5f * (axis ? height : width));
     }
     return static_cast<uint32_t>(std::ceil(span));
@@ -55,14 +64,17 @@ inline uint32_t mip_screen_span(const float* center, float radius, const float* 
 // bind arbitrary world textures, so names alone cannot determine eligibility.
 inline bool fixed_mip_source(std::string name, bool managed, bool atlas, bool volume, uint32_t layers)
 {
-    if (!managed || atlas || volume || layers != 1 || name.empty() || name.front() == '$') return true;
+    if (!managed || atlas || volume || layers != 1 || name.empty() || name.front() == '$')
+        return true;
     for (char& ch : name)
         ch = ch == '\\' ? '/' : char(std::tolower(static_cast<unsigned char>(ch)));
-    for (const char* prefix : {"ui/", "fonts/", "font/", "ed/", "effects/", "fx/", "particles/",
-             "shaders/", "sky/", "intro/", "map/", "wpn/wpn_crosshair"})
-        if (name.rfind(prefix, 0) == 0) return true;
-    return name.find("atlas") != std::string::npos || name.find("lmap") != std::string::npos ||
-        name.rfind("font_", 0) == 0 || name.find("/font_") != std::string::npos;
+    for (const char* prefix : { "ui/", "fonts/", "font/", "ed/", "effects/", "fx/", "particles/", "shaders/", "sky/", "intro/", "map/", "wpn/wpn_crosshair" })
+        if (name.rfind(prefix, 0) == 0)
+            return true;
+    return name.find("atlas") != std::string::npos ||
+        name.find("lmap") != std::string::npos ||
+        name.rfind("font_", 0) == 0 ||
+        name.find("/font_") != std::string::npos;
 }
 
 struct MipDemand
@@ -72,7 +84,7 @@ struct MipDemand
     // Retain the finest demand across the current and previous sampling
     // windows. An approach is never delayed by the eviction policy.
     static constexpr uint32_t Window = 32;
-    uint32_t recent_first{UINT32_MAX}, prior_first{UINT32_MAX};
+    uint32_t recent_first{ UINT32_MAX }, prior_first{ UINT32_MAX };
     uint8_t roles{};
     bool pinned{};
 
@@ -84,7 +96,10 @@ struct MipDemand
         requested = quality;
     }
 
-    bool replaceable() const { return !pinned && quality.end > quality.first + 1; }
+    bool replaceable() const
+    {
+        return !pinned && quality.end > quality.first + 1;
+    }
 
     void reset(MipRange allowed)
     {
@@ -99,7 +114,8 @@ struct MipDemand
     uint32_t prefetch_first(const MipChain& chain) const
     {
         auto first = requested.first;
-        if (!previous_pixels || pixels <= previous_pixels) return first;
+        if (!previous_pixels || pixels <= previous_pixels)
+            return first;
         const uint64_t predicted = uint64_t(pixels) + (pixels - previous_pixels);
         const auto size = (std::max)(chain.width, chain.height);
         while (first > quality.first && first < 32 && (size >> first) < predicted)
@@ -109,7 +125,8 @@ struct MipDemand
 
     void include(const MipChain& chain, uint32_t stamp, uint32_t span, MipRole role)
     {
-        if (!span || quality.first >= quality.end) return;
+        if (!span || quality.first >= quality.end)
+            return;
         if (!roles || frame != stamp)
         {
             if (stamp / Window != frame / Window)
@@ -121,7 +138,7 @@ struct MipDemand
             frame = stamp;
             roles = 0;
             pixels = 0;
-            requested = {quality.end - 1, quality.end};
+            requested = { quality.end - 1, quality.end };
         }
         roles |= uint8_t(1u << unsigned(role));
         pixels = (std::max)(pixels, span);
@@ -141,14 +158,15 @@ struct MipDemand
     uint32_t trim_first(const MipChain& chain, uint32_t now) const
     {
         const auto live = chain.resident.first;
-        if (!replaceable() || !roles || chain.resident.end != quality.end) return live;
+        if (!replaceable() || !roles || chain.resident.end != quality.end)
+            return live;
         // Leave one sharper mip for a returning camera. Offscreen objects
         // keep their last visible footprint until both windows have expired.
         const bool cold = now - frame >= 2 * Window;
-        const auto needed = cold ? (std::min)(quality.end - 1, requested.first + 2) :
-            (std::min)(recent_first, prior_first);
-        if (needed == UINT32_MAX || needed <= live + 1) return live;
+        const auto needed = cold ? (std::min)(quality.end - 1, requested.first + 2) : (std::min)(recent_first, prior_first);
+        if (needed == UINT32_MAX || needed <= live + 1)
+            return live;
         return needed - 1;
     }
 };
-}
+} // namespace xray::render::vulkan

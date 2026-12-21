@@ -12,21 +12,20 @@ inline const char* shader_resource_kind_name(ShaderResourceKind kind)
 {
     switch (kind)
     {
-    case ShaderResourceKind::Sampler: return "sampler";
-    case ShaderResourceKind::SampledImage: return "sampled-image";
-    case ShaderResourceKind::StorageImage: return "storage-image";
-    case ShaderResourceKind::CombinedImageSampler: return "combined-image-sampler";
-    case ShaderResourceKind::UniformBuffer: return "uniform-buffer";
-    case ShaderResourceKind::StorageBuffer: return "storage-buffer";
+    case ShaderResourceKind::Sampler:               return "sampler";
+    case ShaderResourceKind::SampledImage:          return "sampled-image";
+    case ShaderResourceKind::StorageImage:          return "storage-image";
+    case ShaderResourceKind::CombinedImageSampler:  return "combined-image-sampler";
+    case ShaderResourceKind::UniformBuffer:         return "uniform-buffer";
+    case ShaderResourceKind::StorageBuffer:         return "storage-buffer";
     case ShaderResourceKind::AccelerationStructure: return "acceleration-structure";
-    case ShaderResourceKind::Unknown: return "unknown";
+    case ShaderResourceKind::Unknown:               return "unknown";
     }
     return "invalid";
 }
 
 // Matches the descriptor layouts created by DeferredPass for game materials.
-inline bool validate_game_shader_interface(const ShaderReflection& reflection,
-    bool skinned, const xr_vector<ShaderSpecializationValue>& specialization_values,
+inline bool validate_game_shader_interface(const ShaderReflection& reflection, bool skinned, const xr_vector<ShaderSpecializationValue>& specialization_values,
     std::string& error, bool allow_weather_arrays = false, bool direct = false)
 {
     const uint32_t weather_set = skinned ? 3 : 2;
@@ -47,46 +46,63 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection,
     for (size_t descriptor_index = 0; descriptor_index < reflection.descriptors.size(); ++descriptor_index)
     {
         const ShaderDescriptor& descriptor = reflection.descriptors[descriptor_index];
-        const bool direct_resource = direct && descriptor.set == weather_set && !descriptor.runtime_sized &&
+        const bool direct_resource = direct &&
+            descriptor.set == weather_set &&
+            !descriptor.runtime_sized &&
             ((descriptor.binding == 6 && descriptor.kind == ShaderResourceKind::StorageBuffer) ||
-                ((descriptor.binding == 7 || descriptor.binding == 9) && descriptor.kind == ShaderResourceKind::CombinedImageSampler &&
-                    descriptor.image.arrayed && descriptor.image.dimension == ShaderImageDimension::TwoD &&
+                ((descriptor.binding == 7 || descriptor.binding == 9) &&
+                    descriptor.kind == ShaderResourceKind::CombinedImageSampler &&
+                    descriptor.image.arrayed &&
+                    descriptor.image.dimension == ShaderImageDimension::TwoD &&
                     !descriptor.image.multisampled) ||
-                ((descriptor.binding == 10 || descriptor.binding == 11) && descriptor.kind == ShaderResourceKind::CombinedImageSampler &&
-                    !descriptor.image.arrayed && descriptor.image.dimension == ShaderImageDimension::TwoD &&
+                ((descriptor.binding == 10 || descriptor.binding == 11) &&
+                    descriptor.kind == ShaderResourceKind::CombinedImageSampler &&
+                    !descriptor.image.arrayed &&
+                    descriptor.image.dimension == ShaderImageDimension::TwoD &&
                     !descriptor.image.multisampled) ||
                 (descriptor.binding == 8 && descriptor.kind == ShaderResourceKind::UniformBuffer));
         bool accepted = false;
         if (descriptor.set == 0)
-            accepted = descriptor.binding < SurfaceMaterialTextureCount &&
-                descriptor.kind == ShaderResourceKind::CombinedImageSampler;
+            accepted = descriptor.binding < SurfaceMaterialTextureCount && descriptor.kind == ShaderResourceKind::CombinedImageSampler;
         else if (skinned && descriptor.set == 1)
             accepted = descriptor.binding == 0 && descriptor.kind == ShaderResourceKind::StorageBuffer;
         else if (descriptor.set == forward_set)
             accepted = descriptor.binding == 0 && descriptor.kind == ShaderResourceKind::UniformBuffer;
         else if (descriptor.set == weather_set)
-            accepted = direct_resource || (descriptor.binding < 6 &&
-                descriptor.kind == ShaderResourceKind::CombinedImageSampler);
+            accepted = direct_resource || (descriptor.binding < 6 && descriptor.kind == ShaderResourceKind::CombinedImageSampler);
         const bool count_available = descriptor_index < descriptor_counts.size();
         const uint32_t descriptor_count = count_available ? descriptor_counts[descriptor_index] : 0;
-        const bool material_array_supported = descriptor.set == 0 && count_available &&
-            !descriptor.runtime_sized && descriptor.binding < SurfaceMaterialTextureCount && descriptor_count > 0 &&
+        const bool material_array_supported = descriptor.set == 0 &&
+            count_available &&
+            !descriptor.runtime_sized &&
+            descriptor.binding < SurfaceMaterialTextureCount &&
+            descriptor_count > 0 &&
             descriptor_count <= SurfaceMaterialTextureCount - descriptor.binding;
-        const bool weather_array_supported = descriptor.set == weather_set && count_available &&
-            !descriptor.runtime_sized && descriptor.binding < 6 && descriptor_count > 0 &&
-            descriptor_count <= 6 - descriptor.binding && (descriptor_count == 1 || allow_weather_arrays);
-        const bool count_supported = descriptor.set == 0 ? material_array_supported :
+        const bool weather_array_supported = descriptor.set == weather_set &&
+            count_available &&
+            !descriptor.runtime_sized &&
+            descriptor.binding < 6 &&
+            descriptor_count > 0 &&
+            descriptor_count <= 6 - descriptor.binding &&
+            (descriptor_count == 1 || allow_weather_arrays);
+        const bool count_supported = descriptor.set == 0      ? material_array_supported :
             descriptor.set == weather_set && !direct_resource ? weather_array_supported :
-                count_available && descriptor_count == 1;
+                                                                count_available && descriptor_count == 1;
         if (!accepted || !count_supported)
         {
-            error = "game shader descriptor set " + std::to_string(descriptor.set) +
-                " binding " + std::to_string(descriptor.binding) +
+            error = "game shader descriptor set " +
+                std::to_string(descriptor.set) +
+                " binding " +
+                std::to_string(descriptor.binding) +
                 " does not match the Vulkan material pipeline layout (kind=" +
-                shader_resource_kind_name(descriptor.kind) + ", count=" +
-                std::to_string(descriptor_count) + ", count-reflected=" +
-                (count_available ? "yes" : "no") + ", runtime-array=" +
-                (descriptor.runtime_sized ? "yes" : "no") + ")";
+                shader_resource_kind_name(descriptor.kind) +
+                ", count=" +
+                std::to_string(descriptor_count) +
+                ", count-reflected=" +
+                (count_available ? "yes" : "no") +
+                ", runtime-array=" +
+                (descriptor.runtime_sized ? "yes" : "no") +
+                ")";
             return false;
         }
     }
@@ -94,9 +110,8 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection,
     return true;
 }
 
-inline bool validate_game_shader_interface(const ShaderReflection& reflection,
-    bool skinned, std::string& error, bool allow_weather_arrays = false)
+inline bool validate_game_shader_interface(const ShaderReflection& reflection, bool skinned, std::string& error, bool allow_weather_arrays = false)
 {
     return validate_game_shader_interface(reflection, skinned, {}, error, allow_weather_arrays);
 }
-}
+} // namespace xray::render::vulkan

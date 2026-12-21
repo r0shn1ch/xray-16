@@ -4,7 +4,6 @@
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
 
-
 namespace xray::render::vulkan
 {
 // Each pool contains only combined image samplers, with the same descriptor
@@ -17,19 +16,18 @@ class MaterialDescriptorPools
         VkDescriptorPool pool{};
         uint32_t descriptors{}, capacity{}, used{};
     };
+
     xr_vector<Page> pages_;
     xr_unordered_map<VkDescriptorSet, size_t> owners_;
 
 public:
-    VkResult allocate(VkDevice device, const ScenePassDispatch& vk, VkDescriptorSetLayout layout,
-        uint32_t descriptors, VkDescriptorSet& result)
+    VkResult allocate(VkDevice device, const ScenePassDispatch& vk, VkDescriptorSetLayout layout, uint32_t descriptors, VkDescriptorSet& result)
     {
         result = VK_NULL_HANDLE;
         if (!descriptors || descriptors > UINT32_MAX / 256u)
             return VK_ERROR_INITIALIZATION_FAILED;
         size_t index = 0;
-        while (index < pages_.size() && (pages_[index].descriptors != descriptors ||
-            pages_[index].used == pages_[index].capacity))
+        while (index < pages_.size() && (pages_[index].descriptors != descriptors || pages_[index].used == pages_[index].capacity))
             ++index;
         const bool new_page = index == pages_.size();
         if (new_page)
@@ -40,8 +38,8 @@ public:
             for (const auto& page : pages_)
                 if (page.descriptors == descriptors)
                     capacity = 256;
-            VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, capacity * descriptors};
-            VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+            VkDescriptorPoolSize size{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, capacity * descriptors };
+            VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
             pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
             pool.maxSets = capacity;
             pool.poolSizeCount = 1;
@@ -50,10 +48,10 @@ public:
             const auto created = vk.create_descriptor_pool(device, &pool, nullptr, &handle);
             if (created != VK_SUCCESS)
                 return created;
-            pages_.push_back({handle, descriptors, capacity, 0});
+            pages_.push_back({ handle, descriptors, capacity, 0 });
         }
         auto& page = pages_[index];
-        VkDescriptorSetAllocateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        VkDescriptorSetAllocateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
         info.descriptorPool = page.pool;
         info.descriptorSetCount = 1;
         info.pSetLayouts = &layout;
@@ -95,4 +93,4 @@ public:
         pages_.clear();
     }
 };
-}
+} // namespace xray::render::vulkan

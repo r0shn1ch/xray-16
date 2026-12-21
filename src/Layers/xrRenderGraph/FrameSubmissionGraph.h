@@ -17,7 +17,12 @@ namespace xray::render::framegraph
 class FrameSubmissionGraph
 {
 public:
-    enum class Queue : uint8_t { Graphics, Compute, Copy };
+    enum class Queue : uint8_t
+    {
+        Graphics,
+        Compute,
+        Copy
+    };
     using QueueFamily = uint32_t;
     using Pass = uint32_t;
     static constexpr Pass InvalidPass = UINT32_MAX;
@@ -25,17 +30,15 @@ public:
     using QueueWait = std::function<void(Queue destination, Queue source, uint64_t submission)>;
     using Execute = std::function<uint64_t(Queue queue)>;
 
-    static bool is_fixed_submission_pass(Pass candidate, Pass compute_submission,
-        Pass graphics_prepass)
+    static bool is_fixed_submission_pass(Pass candidate, Pass compute_submission, Pass graphics_prepass)
     {
         return candidate == compute_submission || candidate == graphics_prepass;
     }
 
-    Pass add_pass(const char* name, Queue queue,
-        QueueFamily queue_family = InvalidQueueFamily)
+    Pass add_pass(const char* name, Queue queue, QueueFamily queue_family = InvalidQueueFamily)
     {
         const Pass pass = static_cast<Pass>(passes_.size());
-        passes_.push_back({name ? name : "", queue, queue_family, {}, 0});
+        passes_.push_back({ name ? name : "", queue, queue_family, {}, 0 });
         return pass;
     }
 
@@ -63,13 +66,12 @@ public:
             error = "Frame submission graph: dependency would create a cycle";
             return false;
         }
-        dependencies.push_back({producer});
+        dependencies.push_back({ producer });
         error.clear();
         return true;
     }
 
-    bool depends_on_submission(Pass consumer, Queue source_queue, uint64_t submission,
-        std::string& error)
+    bool depends_on_submission(Pass consumer, Queue source_queue, uint64_t submission, std::string& error)
     {
         if (!valid(consumer))
         {
@@ -80,8 +82,7 @@ public:
         {
             auto& dependencies = passes_[consumer].dependencies;
             for (const Dependency& dependency : dependencies)
-                if (dependency.external && dependency.source_queue == source_queue &&
-                    dependency.submission == submission)
+                if (dependency.external && dependency.source_queue == source_queue && dependency.submission == submission)
                 {
                     error.clear();
                     return true;
@@ -91,7 +92,7 @@ public:
                 error = "Frame submission graph: cannot add a dependency to a submitted pass";
                 return false;
             }
-            dependencies.push_back({InvalidPass, source_queue, submission, true});
+            dependencies.push_back({ InvalidPass, source_queue, submission, true });
         }
         error.clear();
         return true;
@@ -100,8 +101,7 @@ public:
     // Redirects a wait on an external producer through an in-graph handoff
     // submission. This prevents a binary producer semaphore from being waited
     // by both the release and consumer submissions.
-    bool remove_dependency_on_submission(Pass consumer, Queue source_queue, uint64_t submission,
-        std::string& error)
+    bool remove_dependency_on_submission(Pass consumer, Queue source_queue, uint64_t submission, std::string& error)
     {
         if (!valid(consumer) || !submission)
         {
@@ -121,9 +121,9 @@ public:
             return false;
         }
         const auto matching = std::find_if(dependencies.begin(), dependencies.end(),
-            [source_queue, submission](const Dependency& dependency) {
-                return dependency.external && dependency.source_queue == source_queue &&
-                    dependency.submission == submission;
+            [source_queue, submission](const Dependency& dependency)
+            {
+                return dependency.external && dependency.source_queue == source_queue && dependency.submission == submission;
             });
         if (matching != dependencies.end() && passes_[consumer].queued_waits[index] >= submission)
         {
@@ -131,10 +131,11 @@ public:
             return false;
         }
         dependencies.erase(std::remove_if(dependencies.begin(), dependencies.end(),
-            [source_queue, submission](const Dependency& dependency) {
-                return dependency.external && dependency.source_queue == source_queue &&
-                    dependency.submission == submission;
-            }), dependencies.end());
+                               [source_queue, submission](const Dependency& dependency)
+                               {
+                                   return dependency.external && dependency.source_queue == source_queue && dependency.submission == submission;
+                               }),
+            dependencies.end());
         error.clear();
         return true;
     }
@@ -196,11 +197,9 @@ public:
         // Validate the whole pass before changing the destination queue.
         for (const Dependency& dependency : consumer_info.dependencies)
         {
-            if (!dependency.external &&
-                (!valid(dependency.producer) || !passes_[dependency.producer].submission))
+            if (!dependency.external && (!valid(dependency.producer) || !passes_[dependency.producer].submission))
             {
-                error = "Frame submission graph: dependency submitted after its consumer: " +
-                    consumer_info.name;
+                error = "Frame submission graph: dependency submitted after its consumer: " + consumer_info.name;
                 return false;
             }
         }
@@ -244,8 +243,7 @@ public:
             }
             catch (const std::exception& exception)
             {
-                error = "Frame submission graph: queue wait failed for " + consumer_info.name +
-                    ": " + exception.what();
+                error = "Frame submission graph: queue wait failed for " + consumer_info.name + ": " + exception.what();
                 return false;
             }
         }
@@ -253,8 +251,7 @@ public:
         return true;
     }
 
-    bool submit(Pass pass, const Execute& execute, const QueueWait& queue_wait,
-        std::string& error)
+    bool submit(Pass pass, const Execute& execute, const QueueWait& queue_wait, std::string& error)
     {
         if (!valid(pass) || !execute)
         {
@@ -275,8 +272,7 @@ public:
         }
         catch (const std::exception& exception)
         {
-            error = "Frame submission graph: command-list submission failed for " + info.name +
-                ": " + exception.what();
+            error = "Frame submission graph: command-list submission failed for " + info.name + ": " + exception.what();
             return false;
         }
         if (!info.submission)
@@ -292,10 +288,12 @@ public:
     {
         return valid(pass) ? passes_[pass].submission : 0;
     }
+
     Queue queue(Pass pass) const
     {
         return valid(pass) ? passes_[pass].queue : Queue::Graphics;
     }
+
     QueueFamily queue_family(Pass pass) const
     {
         return valid(pass) ? passes_[pass].queue_family : InvalidQueueFamily;
@@ -304,7 +302,7 @@ public:
 private:
     bool has_path(Pass from, Pass to) const
     {
-        xr_vector<Pass> pending{from};
+        xr_vector<Pass> pending{ from };
         xr_vector<bool> visited(passes_.size());
         visited[from] = true;
         while (!pending.empty())
@@ -337,6 +335,7 @@ private:
         uint64_t submission{};
         bool external{};
     };
+
     struct PassInfo
     {
         std::string name;
@@ -347,7 +346,11 @@ private:
         std::array<uint64_t, 3> queued_waits{};
     };
 
-    bool valid(Pass pass) const { return pass < passes_.size(); }
+    bool valid(Pass pass) const
+    {
+        return pass < passes_.size();
+    }
+
     xr_vector<PassInfo> passes_;
 };
-}
+} // namespace xray::render::framegraph

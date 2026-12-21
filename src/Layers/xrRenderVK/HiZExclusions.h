@@ -15,11 +15,13 @@ struct HiZExclusions
     xr_vector<Rect> rectangles;
     uint32_t width{}, height{};
     bool unknown{};
+
     struct ParticleBucket
     {
         const void* draw;
         uint32_t bucket;
     };
+
     xr_vector<ParticleBucket> pending_particles;
 
     // GPU emitters can diverge from their CPU simulation. Only the matching
@@ -27,7 +29,10 @@ struct HiZExclusions
     void cover_particle(const void* draw, uint32_t bucket)
     {
         const auto found = std::find_if(pending_particles.begin(), pending_particles.end(),
-            [=](const ParticleBucket& entry) { return entry.draw == draw && entry.bucket == bucket; });
+            [=](const ParticleBucket& entry)
+            {
+                return entry.draw == draw && entry.bucket == bucket;
+            });
         if (found != pending_particles.end())
         {
             *found = pending_particles.back();
@@ -35,7 +40,7 @@ struct HiZExclusions
         }
     }
 
-    template<class Vertex>
+    template <class Vertex>
     void include_billboards(const Vertex* vertices, size_t count, const float* current)
     {
         if (!vertices || !count || count % 4)
@@ -62,7 +67,7 @@ struct HiZExclusions
         for (unsigned axis = 0; axis < 3; ++axis)
         {
             center[axis] = low[axis] * .5f + high[axis] * .5f;
-            extent = (std::max)({extent, center[axis] - low[axis], high[axis] - center[axis]});
+            extent = (std::max)({ extent, center[axis] - low[axis], high[axis] - center[axis] });
         }
         include(center, extent, current);
     }
@@ -86,8 +91,8 @@ struct HiZExclusions
             return;
         }
         constexpr double infinity = std::numeric_limits<double>::infinity();
-        double low[2]{infinity, infinity}, high[2]{-infinity, -infinity};
-        for (const float* matrix : {current, previous})
+        double low[2]{ infinity, infinity }, high[2]{ -infinity, -infinity };
+        for (const float* matrix : { current, previous })
         {
             if (!matrix)
                 continue;
@@ -100,8 +105,7 @@ struct HiZExclusions
                 {
                     clip[component] = matrix[12 + component];
                     for (unsigned axis = 0; axis < 3; ++axis)
-                        clip[component] += (double(center[axis]) + ((corner >> axis) & 1 ? radius : -radius)) *
-                            matrix[axis * 4 + component];
+                        clip[component] += (double(center[axis]) + ((corner >> axis) & 1 ? radius : -radius)) * matrix[axis * 4 + component];
                     if (!std::isfinite(clip[component]))
                     {
                         unknown = true;
@@ -135,4 +139,4 @@ struct HiZExclusions
         rectangles.push_back(rect);
     }
 };
-}
+} // namespace xray::render::vulkan

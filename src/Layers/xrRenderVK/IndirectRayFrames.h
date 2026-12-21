@@ -23,8 +23,9 @@ struct IndirectLocalLight
     float direction_cone[4]{};
     float color_type[4]{};
     float spot_right[4]{}; // normalized basis and tan(half cone)
-    uint32_t projection_slot{UINT32_MAX}, padding[3]{};
+    uint32_t projection_slot{ UINT32_MAX }, padding[3]{};
 };
+
 static_assert(sizeof(IndirectLocalLight) == 80);
 
 struct RestirGIReservoir
@@ -37,63 +38,110 @@ struct RestirGIReservoir
     float proposal_pdf{};
     uint32_t packed_surface[2]{};
 };
+
 static_assert(sizeof(RestirGIReservoir) == 48);
+
 // Per-swapchain-image indirect-ray resources. Input views and the alpha texture
 // table outlive this object. Destroy or rebuild only after GPU work is idle.
 class IndirectRayFrames
 {
 public:
-    ~IndirectRayFrames() { destroy(); }
+    ~IndirectRayFrames()
+    {
+        destroy();
+    }
+
     IndirectRayFrames() = default;
     IndirectRayFrames(const IndirectRayFrames&) = delete;
     IndirectRayFrames& operator=(const IndirectRayFrames&) = delete;
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal, VkSampler sampler,
-        const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory,
-        const BufferResourceDispatch& buffers, const BindlessTextureTable& alpha_textures,
-        VkPipelineCache cache, std::string& error,
-        const xr_vector<VkImage>& depth_images = {}, const xr_vector<VkImage>& normal_images = {},
-        const xr_vector<VkImageView>& albedo_views = {}, const xr_vector<VkImageView>& surface_views = {},
-        const xr_vector<VkImage>& albedo_images = {}, const xr_vector<VkImage>& surface_images = {},
-        const FrameImageSharing* sharing = nullptr, bool reconstruct_normals = false);
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal,
+        VkSampler sampler, const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
+        const BindlessTextureTable& alpha_textures, VkPipelineCache cache, std::string& error, const xr_vector<VkImage>& depth_images = {},
+        const xr_vector<VkImage>& normal_images = {}, const xr_vector<VkImageView>& albedo_views = {}, const xr_vector<VkImageView>& surface_views = {},
+        const xr_vector<VkImage>& albedo_images = {}, const xr_vector<VkImage>& surface_images = {}, const FrameImageSharing* sharing = nullptr,
+        bool reconstruct_normals = false);
     // Images must be RGBA16F with storage and sampled usage and outlive this object.
-    bool attach_output(VkDevice device, PFN_vkGetDeviceProcAddr get, const xr_vector<VkImage>& images,
-        const xr_vector<VkImageView>& views, VkPipelineCache cache, std::string& error);
-    bool prepare_output(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-        const FrameDispatch& dispatch, FrameImagePool& pool, VkPipelineCache cache, std::string& error);
-    bool record(const FrameRecordingContext& frame, const LevelRayScene& scene, RaySurfacePass& surface_pass,
-        const float* inverse_view_projection, float max_distance, uint32_t seed,
-        const float* sun_direction_distance, const float* sky_color, const float* sun_color,
-        const xr_vector<IndirectLocalLight>& local_lights, std::string& error,
-        const xr_vector<VkImageView>& projections = {}, VkSampler projection_sampler = VK_NULL_HANDLE,
-        VkImageView motion_view = VK_NULL_HANDLE, bool motion_history_valid = false,
-        bool temporal_history_valid = false,
-        VkImage motion_image = VK_NULL_HANDLE, bool motion_has_previous_depth = false,
+    bool attach_output(VkDevice device, PFN_vkGetDeviceProcAddr get, const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
+        VkPipelineCache cache, std::string& error);
+    bool prepare_output(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, const FrameDispatch& dispatch, FrameImagePool& pool,
+        VkPipelineCache cache, std::string& error);
+    bool record(const FrameRecordingContext& frame, const LevelRayScene& scene, RaySurfacePass& surface_pass, const float* inverse_view_projection,
+        float max_distance, uint32_t seed, const float* sun_direction_distance, const float* sky_color, const float* sun_color,
+        const xr_vector<IndirectLocalLight>& local_lights, std::string& error, const xr_vector<VkImageView>& projections = {},
+        VkSampler projection_sampler = VK_NULL_HANDLE, VkImageView motion_view = VK_NULL_HANDLE, bool motion_history_valid = false,
+        bool temporal_history_valid = false, VkImage motion_image = VK_NULL_HANDLE, bool motion_has_previous_depth = false,
         const std::function<bool(const FrameRecordingContext&)>& temporal_resolve = {});
+
     void reset_reservoir_history()
     {
         reservoir_history_valid_ = false;
         reservoir_history_index_ = 0;
         world_cache_clear_pending_ = true;
     }
+
     void commit_reservoir_history()
     {
         reservoir_history_index_ = reservoir_output_index_;
         reservoir_history_valid_ = true;
         world_cache_clear_pending_ = false;
     }
+
     void destroy();
-    const BufferResource& surfaces(uint32_t index) const { return surfaces_.at(index); }
-    const BufferResource& sun_hits(uint32_t index) const { return sun_hits_.at(index); }
-    const BufferResource& sun_rays(uint32_t index) const { return sun_rays_.at(index); }
-    const BufferResource& radiance(uint32_t index) const { return radiance_.at(index); }
-    VkExtent2D extent() const { return extent_; }
-    VkImageView output_view(uint32_t index) const { return index < output_views_.size() ? output_views_[index] : VK_NULL_HANDLE; }
-    VkImage output_image(uint32_t index) const { return index < owned_images_.size() ? owned_images_[index] : VK_NULL_HANDLE; }
-    uint32_t projection_capacity() const { return projection_tables_.empty() ? 0 : projection_tables_[0]->capacity(); }
-    bool reference_path_trace_enabled() const { return path_trace_enabled_; }
-    bool reference_path_trace_history_reused() const { return path_trace_history_reused_; }
-    void mark_output_recorded(uint32_t index) { output_layouts_.at(index) = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
+
+    const BufferResource& surfaces(uint32_t index) const
+    {
+        return surfaces_.at(index);
+    }
+
+    const BufferResource& sun_hits(uint32_t index) const
+    {
+        return sun_hits_.at(index);
+    }
+
+    const BufferResource& sun_rays(uint32_t index) const
+    {
+        return sun_rays_.at(index);
+    }
+
+    const BufferResource& radiance(uint32_t index) const
+    {
+        return radiance_.at(index);
+    }
+
+    VkExtent2D extent() const
+    {
+        return extent_;
+    }
+
+    VkImageView output_view(uint32_t index) const
+    {
+        return index < output_views_.size() ? output_views_[index] : VK_NULL_HANDLE;
+    }
+
+    VkImage output_image(uint32_t index) const
+    {
+        return index < owned_images_.size() ? owned_images_[index] : VK_NULL_HANDLE;
+    }
+
+    uint32_t projection_capacity() const
+    {
+        return projection_tables_.empty() ? 0 : projection_tables_[0]->capacity();
+    }
+
+    bool reference_path_trace_enabled() const
+    {
+        return path_trace_enabled_;
+    }
+
+    bool reference_path_trace_history_reused() const
+    {
+        return path_trace_history_reused_;
+    }
+
+    void mark_output_recorded(uint32_t index)
+    {
+        output_layouts_.at(index) = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
 
 private:
     VkExtent2D extent_{};
@@ -119,7 +167,7 @@ private:
     StorageComputePass restir_spatial_pass_;
     PFN_vkCmdPipelineBarrier cmd_pipeline_barrier_{};
     PFN_vkCmdFillBuffer cmd_fill_buffer_{};
-    bool world_cache_clear_pending_{true};
+    bool world_cache_clear_pending_{ true };
     uint32_t world_cache_signature_{};
     bool path_trace_enabled_{};
     bool path_trace_history_reused_{};
@@ -139,4 +187,4 @@ private:
     xr_vector<VkImageView> output_views_;
     void release_output();
 };
-}
+} // namespace xray::render::vulkan

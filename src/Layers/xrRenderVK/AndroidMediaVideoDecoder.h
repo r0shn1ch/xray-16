@@ -2,10 +2,10 @@
 
 #if defined(ANDROID)
 
-#include "xrCommon/xr_vector.h"
-#include <cstdint>
-#include <memory>
-#include <string>
+#    include "xrCommon/xr_vector.h"
+#    include <cstdint>
+#    include <memory>
+#    include <string>
 
 namespace xray::render::vulkan
 {
@@ -28,6 +28,6 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
-}
+} // namespace xray::render::vulkan
 
 #endif // ANDROID

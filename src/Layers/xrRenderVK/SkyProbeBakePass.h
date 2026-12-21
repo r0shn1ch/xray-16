@@ -8,8 +8,7 @@ namespace xray::render::vulkan
 {
 inline constexpr uint32_t SkyProbeRaysPerFace = 8;
 
-inline bool sample_sky_probes(const framegraph::SkyProbeLayout& layout,
-    const xr_vector<SkyProbeVisibility>& probes, const std::array<float, 3>& position,
+inline bool sample_sky_probes(const framegraph::SkyProbeLayout& layout, const xr_vector<SkyProbeVisibility>& probes, const std::array<float, 3>& position,
     std::array<float, 6>& faces)
 {
     if (!layout.count || probes.empty() || probes.size() > layout.count)
@@ -20,11 +19,9 @@ inline bool sample_sky_probes(const framegraph::SkyProbeLayout& layout,
     {
         const uint32_t last = layout.dimensions[axis] - 1;
         const double end = double(layout.origin[axis]) + double(layout.spacing) * last;
-        if (!std::isfinite(position[axis]) || position[axis] < layout.origin[axis] ||
-            position[axis] > static_cast<float>(end))
+        if (!std::isfinite(position[axis]) || position[axis] < layout.origin[axis] || position[axis] > static_cast<float>(end))
             return false;
-        double coordinate = std::min((double(position[axis]) - layout.origin[axis]) / layout.spacing,
-            double(last));
+        double coordinate = std::min((double(position[axis]) - layout.origin[axis]) / layout.spacing, double(last));
         // Positions produced by the bake are rounded to float. At an exact
         // baked position, avoid weighting an adjacent, potentially unbaked probe.
         const double nearest = std::round(coordinate);
@@ -59,14 +56,14 @@ inline bool sample_sky_probes(const framegraph::SkyProbeLayout& layout,
     return true;
 }
 
-inline bool generate_sky_probe_rays(const framegraph::SkyProbeLayout& layout, uint32_t first,
-    uint32_t count, float distance, xr_vector<RayQueryInput>& rays)
+inline bool generate_sky_probe_rays(const framegraph::SkyProbeLayout& layout, uint32_t first, uint32_t count, float distance, xr_vector<RayQueryInput>& rays)
 {
     if (!count || uint64_t(first) + count > layout.count || !std::isfinite(distance) || distance <= .05f)
         return false;
     rays.clear();
     rays.reserve(size_t(count) * 6 * SkyProbeRaysPerFace);
-    static const auto directions = [] {
+    static const auto directions = []
+    {
         std::array<std::array<float, 3>, 6 * SkyProbeRaysPerFace> result{};
         constexpr float golden_angle = 2.39996323f;
         for (unsigned face = 0; face < 6; ++face)
@@ -109,9 +106,8 @@ class SkyProbeBakePass
 public:
     static constexpr uint32_t ProbesPerSlice = 32;
 
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-        uint32_t slots, VkPipelineCache cache, const BindlessTextureTable& textures,
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, uint32_t slots, VkPipelineCache cache, const BindlessTextureTable& textures,
         const SkyProbeReducePass::ShaderSource& source, std::string& error)
     {
         slots_.clear();
@@ -124,10 +120,9 @@ public:
         constexpr auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         slots_.resize(slots);
         for (auto& slot : slots_)
-            if (!slot.rays.initialize(device, input_bytes, usage,
-                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, dispatch, error) ||
-                !slot.hits.initialize(device, output_bytes, usage,
-                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, dispatch, error))
+            if (!slot.rays.initialize(device, input_bytes, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, dispatch,
+                    error) ||
+                !slot.hits.initialize(device, output_bytes, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, dispatch, error))
             {
                 slots_.clear();
                 return false;
@@ -135,28 +130,29 @@ public:
         return true;
     }
 
-    bool record(VkCommandBuffer command, uint32_t slot, const LevelRayScene& scene,
-        const framegraph::SkyProbeLayout& layout, const BufferResource& probes, uint32_t first,
-        uint32_t count, float ray_distance, std::string& error)
+    bool record(VkCommandBuffer command, uint32_t slot, const LevelRayScene& scene, const framegraph::SkyProbeLayout& layout, const BufferResource& probes,
+        uint32_t first, uint32_t count, float ray_distance, std::string& error)
     {
-        if (slot >= slots_.size() || count > ProbesPerSlice ||
-            !generate_sky_probe_rays(layout, first, count, ray_distance, scratch_))
+        if (slot >= slots_.size() || count > ProbesPerSlice || !generate_sky_probe_rays(layout, first, count, ray_distance, scratch_))
         {
             error = "invalid sky probe bake slice";
             return false;
         }
         auto& buffers = slots_[slot];
         return buffers.rays.write(0, scratch_.data(), scratch_.size() * sizeof(RayQueryInput), error) &&
-            query_.record(command, slot, scene, buffers.rays, buffers.hits,
-                static_cast<uint32_t>(scratch_.size()), error) &&
+            query_.record(command, slot, scene, buffers.rays, buffers.hits, static_cast<uint32_t>(scratch_.size()), error) &&
             reduce_.record(command, slot, buffers.hits, probes, first, count, SkyProbeRaysPerFace, error);
     }
 
 private:
-    struct Slot { BufferResource rays, hits; };
+    struct Slot
+    {
+        BufferResource rays, hits;
+    };
+
     RayQueryBatch query_;
     SkyProbeReducePass reduce_;
     xr_vector<Slot> slots_;
     xr_vector<RayQueryInput> scratch_;
 };
-}
+} // namespace xray::render::vulkan

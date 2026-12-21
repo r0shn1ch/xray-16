@@ -20,12 +20,16 @@ public:
     void report_repeats(Report report) const
     {
         for (const auto& [context, count] : counts_)
-            if (count > 1) report(context, count);
+            if (count > 1)
+                report(context, count);
     }
 
-    void clear() { counts_.clear(); }
+    void clear()
+    {
+        counts_.clear();
+    }
 
 private:
     xr_unordered_map<std::string, uint64_t> counts_;
 };
-}
+} // namespace xray::render::vulkan

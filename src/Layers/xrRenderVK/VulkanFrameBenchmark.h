@@ -14,11 +14,13 @@ class VulkanFrameBenchmark
 {
 public:
     static constexpr uint32_t MaximumFrames = 36000;
+
     struct ScenePreparation
     {
         double object_lighting_ms{}, camera_sector_ms{}, level_roots_ms{}, detail_queue_ms{};
         double dynamic_models_ms{}, shadow_casters_ms{}, hud_ms{}, world_effects_ms{}, geometry_metric_ms{};
     };
+
     struct CpuFrame
     {
         uint32_t engine_frame{};
@@ -59,18 +61,36 @@ public:
         return true;
     }
 
-    bool active() const { return state_ == State::Armed || state_ == State::Recording; }
-    bool recording() const { return state_ == State::Recording; }
-    bool complete() const { return state_ == State::Complete; }
-    uint32_t requested_frames() const { return requested_; }
-    const VulkanFrameMetrics& metrics() const { return metrics_; }
+    bool active() const
+    {
+        return state_ == State::Armed || state_ == State::Recording;
+    }
+
+    bool recording() const
+    {
+        return state_ == State::Recording;
+    }
+
+    bool complete() const
+    {
+        return state_ == State::Complete;
+    }
+
+    uint32_t requested_frames() const
+    {
+        return requested_;
+    }
+
+    const VulkanFrameMetrics& metrics() const
+    {
+        return metrics_;
+    }
 
     // now_ms must be a monotonic wall clock, independent of game time_factor.
     // GPU results describe submissions gpu_latency_ frames earlier. Omit the
     // first results so work submitted before the interval cannot contaminate
     // its GPU distribution; the final pending results are not awaited.
-    bool frame(double now_ms, VulkanFrameSample sample, bool eligible, bool presented,
-        const CpuFrame* cpu_frame = nullptr)
+    bool frame(double now_ms, VulkanFrameSample sample, bool eligible, bool presented, const CpuFrame* cpu_frame = nullptr)
     {
         if (!active())
             return false;
@@ -84,8 +104,7 @@ public:
         }
         sample.frame_ms = now_ms - previous_ms_;
         previous_ms_ = now_ms;
-        if (!std::isfinite(sample.frame_ms) || sample.frame_ms <= 0. ||
-            !std::isfinite(sample.cpu_ms) || sample.cpu_ms < 0.)
+        if (!std::isfinite(sample.frame_ms) || sample.frame_ms <= 0. || !std::isfinite(sample.cpu_ms) || sample.cpu_ms < 0.)
             return interrupt("invalid frame timing");
         if (metrics_.frame_count() < gpu_latency_)
             sample.gpu_ms.reset();
@@ -111,10 +130,8 @@ public:
 
     bool write_json(std::ostream& out) const
     {
-        out << "{\n  \"schema_version\": 1,\n  \"complete\": " << (complete() ? "true" : "false")
-            << ",\n  \"requested_frames\": " << requested_
-            << ",\n  \"gpu_latency_frames\": " << gpu_latency_
-            << ",\n  \"interruption\": " << std::quoted(reason_) << ",\n  \"metrics\": ";
+        out << "{\n  \"schema_version\": 1,\n  \"complete\": " << (complete() ? "true" : "false") << ",\n  \"requested_frames\": " << requested_
+            << ",\n  \"gpu_latency_frames\": " << gpu_latency_ << ",\n  \"interruption\": " << std::quoted(reason_) << ",\n  \"metrics\": ";
         if (!metrics_.write_json(out))
             return false;
         if (!cpu_frames_.empty())
@@ -126,23 +143,14 @@ public:
                 if (!first)
                     out << ',';
                 first = false;
-                out << "\n    {\"engine_frame\": " << frame.engine_frame
-                    << ", \"frame_move_ms\": " << frame.frame_move_ms
-                    << ", \"previous_parallel_wait_ms\": " << frame.previous_parallel_wait_ms
-                    << ", \"acquire_ms\": " << frame.acquire_ms
-                    << ", \"slot_wait_ms\": " << frame.slot_wait_ms
-                    << ", \"image_wait_ms\": " << frame.image_wait_ms
-                    << ", \"record_ms\": " << frame.record_ms
-                    << ", \"forward_ms\": " << frame.forward_ms
-                    << ", \"present_ms\": " << frame.present_ms
-                    << ", \"object_lighting_ms\": " << frame.preparation.object_lighting_ms
-                    << ", \"camera_sector_ms\": " << frame.preparation.camera_sector_ms
-                    << ", \"level_roots_ms\": " << frame.preparation.level_roots_ms
-                    << ", \"detail_queue_ms\": " << frame.preparation.detail_queue_ms
-                    << ", \"dynamic_models_ms\": " << frame.preparation.dynamic_models_ms
-                    << ", \"shadow_casters_ms\": " << frame.preparation.shadow_casters_ms
-                    << ", \"hud_preparation_ms\": " << frame.preparation.hud_ms
-                    << ", \"world_effects_ms\": " << frame.preparation.world_effects_ms
+                out << "\n    {\"engine_frame\": " << frame.engine_frame << ", \"frame_move_ms\": " << frame.frame_move_ms
+                    << ", \"previous_parallel_wait_ms\": " << frame.previous_parallel_wait_ms << ", \"acquire_ms\": " << frame.acquire_ms
+                    << ", \"slot_wait_ms\": " << frame.slot_wait_ms << ", \"image_wait_ms\": " << frame.image_wait_ms << ", \"record_ms\": " << frame.record_ms
+                    << ", \"forward_ms\": " << frame.forward_ms << ", \"present_ms\": " << frame.present_ms
+                    << ", \"object_lighting_ms\": " << frame.preparation.object_lighting_ms << ", \"camera_sector_ms\": " << frame.preparation.camera_sector_ms
+                    << ", \"level_roots_ms\": " << frame.preparation.level_roots_ms << ", \"detail_queue_ms\": " << frame.preparation.detail_queue_ms
+                    << ", \"dynamic_models_ms\": " << frame.preparation.dynamic_models_ms << ", \"shadow_casters_ms\": " << frame.preparation.shadow_casters_ms
+                    << ", \"hud_preparation_ms\": " << frame.preparation.hud_ms << ", \"world_effects_ms\": " << frame.preparation.world_effects_ms
                     << ", \"geometry_metric_ms\": " << frame.preparation.geometry_metric_ms << '}';
             }
             out << "\n  ]\n";
@@ -152,12 +160,19 @@ public:
     }
 
 private:
-    enum class State { Idle, Armed, Recording, Complete, Interrupted };
-    State state_{State::Idle};
+    enum class State
+    {
+        Idle,
+        Armed,
+        Recording,
+        Complete,
+        Interrupted
+    };
+    State state_{ State::Idle };
     uint32_t requested_{}, gpu_latency_{};
     double previous_ms_{};
     std::string reason_;
     VulkanFrameMetrics metrics_;
     xr_vector<CpuFrame> cpu_frames_;
 };
-}
+} // namespace xray::render::vulkan

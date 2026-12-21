@@ -10,20 +10,28 @@ namespace xray::render::vulkan
 {
 class WaterWaves
 {
-    struct Contact { float x, y, z, power; };
+    struct Contact
+    {
+        float x, y, z, power;
+    };
+
     struct Plane
     {
         float elevation;
         WaterWaveField field;
         double age;
     };
+
     std::mutex guard_;
-    std::atomic<bool> enabled_{false};
+    std::atomic<bool> enabled_{ false };
     xr_vector<Contact> pending_, incoming_;
     xr_vector<Plane> planes_;
 
 public:
-    bool enabled() const { return enabled_.load(std::memory_order_relaxed); }
+    bool enabled() const
+    {
+        return enabled_.load(std::memory_order_relaxed);
+    }
 
     void reset()
     {
@@ -39,7 +47,8 @@ public:
         if (!std::isfinite(y) || !std::isfinite(power) || power <= 0.f)
             return;
         std::lock_guard<std::mutex> lock(guard_);
-        if (enabled()) pending_.push_back({x, y, z, power});
+        if (enabled())
+            pending_.push_back({ x, y, z, power });
     }
 
     const WaterWaveField* field(float elevation) const
@@ -61,12 +70,14 @@ public:
             {
                 if (!slot || std::abs(candidate->elevation - eye_y) < std::abs(slot->elevation - eye_y))
                     std::swap(candidate, slot);
-                if (!candidate) break;
+                if (!candidate)
+                    break;
             }
         }
         for (const Plane* plane : nearest)
         {
-            if (!plane) break;
+            if (!plane)
+                break;
             auto& dst = out.layers[out.count++];
             const auto& field = plane->field;
             constexpr float dx = WaterWaveField::spacing;
@@ -80,9 +91,9 @@ public:
             dst.elevation = plane->elevation;
             dst.inverse_spacing = 0.5f / dx;
             const auto& cells = field.cells();
-            const auto encode = [](float delta) {
-                return uint32_t(int(std::round(std::clamp(delta * (127.f / WaterWaveField::spacing),
-                    -127.f, 127.f)))) & 255u;
+            const auto encode = [](float delta)
+            {
+                return uint32_t(int(std::round(std::clamp(delta * (127.f / WaterWaveField::spacing), -127.f, 127.f)))) & 255u;
             };
             for (int j = 0; j < width; ++j)
                 for (int i = 0; i < width; i += 2)
@@ -91,7 +102,8 @@ public:
                     for (int k = 0; k < 2; ++k)
                     {
                         const int p = (iz + j * 2) * side + ix + (i + k) * 2;
-                        if (!field.wet(p)) continue;
+                        if (!field.wet(p))
+                            continue;
                         const auto sx = encode(cells[p - 1].height - cells[p + 1].height);
                         const auto sz = encode(cells[p - side].height - cells[p + side].height);
                         pair |= (sx | (sz << 8)) << (16 * k);
@@ -105,7 +117,8 @@ public:
     {
         if (!water)
         {
-            if (enabled()) reset();
+            if (enabled())
+                reset();
             return;
         }
         enabled_ = true;
@@ -114,7 +127,8 @@ public:
             incoming_.clear();
             pending_.swap(incoming_);
         }
-        if (paused) return;
+        if (paused)
+            return;
         if (!(dt >= 0 && dt < WaterWaveField::side / 8 * WaterWaveField::spacing / WaterWaveField::speed))
         {
             planes_.clear();
@@ -131,12 +145,14 @@ public:
         {
             if (!(std::abs(hit.x - x) <= span / 2 && std::abs(hit.z - z) <= span / 2))
                 continue;
-            auto plane = std::find_if(planes_.begin(), planes_.end(), [&](const Plane& p) {
-                return std::abs(p.elevation - hit.y) < 0.01f;
-            });
+            auto plane = std::find_if(planes_.begin(), planes_.end(),
+                [&](const Plane& p)
+                {
+                    return std::abs(p.elevation - hit.y) < 0.01f;
+                });
             if (plane == planes_.end())
             {
-                planes_.push_back({hit.y, {}, 0});
+                planes_.push_back({ hit.y, {}, 0 });
                 plane = planes_.end() - 1;
                 plane->field.center(0, hit.y, x, z, surface);
                 if (!plane->field.impulse(hit.x, hit.z, -hit.power))
@@ -146,9 +162,12 @@ public:
             if (plane->field.impulse(hit.x, hit.z, -hit.power))
                 plane->age = 0;
         }
-        planes_.erase(std::remove_if(planes_.begin(), planes_.end(), [span](const Plane& p) {
-            return p.age > span / WaterWaveField::speed;
-        }), planes_.end());
+        planes_.erase(std::remove_if(planes_.begin(), planes_.end(),
+                          [span](const Plane& p)
+                          {
+                              return p.age > span / WaterWaveField::speed;
+                          }),
+            planes_.end());
     }
 };
-}
+} // namespace xray::render::vulkan
