@@ -50,6 +50,7 @@
     <string name="apk_version">"APK version "</string>
     <string name="verify_complete">" verified. Confirm the installation in Android."</string>
     <string name="automatic_resolution">Auto</string>
+    <string name="auto_start_resolution">Auto (%1$d%%)</string>
     <string name="resolution_percent">%1$d%% · %2$d × %3$d</string>
     <string name="selected_profile">"Selected profile: "</string>
     <string name="confirm_reset">"Reset launcher settings?"</string>
@@ -106,7 +107,7 @@
     <string name="game_language">"Game language"</string>
     <string name="game_language_help">"The list shows the languages found in the game folder. In-game setting keeps the language saved by the game."</string>
     <string name="vulkan_overrides">"Vulkan settings"</string>
-    <string name="override_modes_help">"In-game setting uses the saved value. Preset value follows the selected preset. The percentages in these tips are rough guides."</string>
+    <string name="override_modes_help">In-game setting reads user.ltx or the file specified with -ltx. If the file contains no value for an option, the game uses its default. Preset value follows the selected preset.</string>
     <string name="as_in_game">"In-game setting"</string>
     <string name="as_in_preset">"Preset value"</string>
     <string name="setting_help">"About %1$s"</string>
@@ -119,18 +120,12 @@
     <string name="impact_medium">"Moderate FPS impact"</string>
     <string name="impact_high">"High FPS impact"</string>
     <string name="impact_variable">"FPS impact varies by device and scene"</string>
-    <string name="sun_shadows">"Sun shadows"</string>
-    <string name="sun_shadows_help">"Sun shadows are most visible outdoors. Turning them off also removes the player\'s shadow and can recover a few percent of FPS in busy outdoor areas."</string>
-    <string name="local_lights">"Local lights"</string>
-    <string name="local_lights_help">"Controls light from lamps, flashlights and fires. Turning it off makes the biggest difference to both the picture and FPS in areas with many lights. To keep the lighting, reduce the number of shadows first."</string>
     <string name="point_shadows">"Point-light shadows"</string>
     <string name="point_shadows_help">"Limits how many lamps and other lights that shine in all directions can cast shadows. These shadows cost more than spotlight shadows. You may gain a few percent of FPS by turning them off in a room with several lamps. The lamps still light the room."</string>
     <string name="spot_shadows">"Spotlight shadows"</string>
     <string name="spot_shadows_help">"Limits how many flashlights and other spotlights can cast shadows. A shadow costs more when there are many objects in the beam. Disabling these shadows can gain a few percent of FPS around several active spotlights."</string>
     <string name="grass">"Grass distance"</string>
     <string name="grass_help">"Sets how far away grass is drawn. A shorter distance can gain a few percent of FPS in grassy areas, but brings the visible edge of the grass closer."</string>
-    <string name="particles">"Particle limit"</string>
-    <string name="particles_help">"A lower limit makes smoke, dust and sparks less dense. It helps when effects fill the screen, especially in combat. In a quiet scene the difference is usually small."</string>
     <string name="occlusion">"Ambient occlusion intensity"</string>
     <string name="occlusion_help" formatted="false">"Darkens corners and the spots where objects meet floors or walls. Zero turns the effect off. That can gain around 10% FPS or more when lighting puts a heavy load on the GPU."</string>
     <string name="ao_quality">"Ambient occlusion quality"</string>
@@ -220,7 +215,7 @@
     <string name="graphics_preset">"Graphics preset"</string>
     <string name="graphics_preset_help">"Changes several settings at once, including texture quality, grass and shadows. A lower preset generally reduces GPU load. Individual overrides take priority."</string>
     <string name="render_resolution">"3D resolution"</string>
-    <string name="render_resolution_help">"Changes the resolution of the 3D scene. Menus and the HUD stay sharp. Lowering the scale can improve FPS by tens of percent when the GPU is the bottleneck, at the cost of fine detail in the distance."</string>
+    <string name="render_resolution_help" formatted="false">"Changes the resolution of the 3D scene. Menus and the HUD stay sharp. Lowering the scale can improve FPS by tens of percent when the GPU is the bottleneck, at the cost of fine detail in the distance. Auto starts at 50% scale. On Vulkan you can then change it in the game\'s graphics menu."</string>
     <string name="appearance">"Appearance"</string>
     <string name="launcher_theme">"Theme"</string>
     <string name="graphics">"Graphics"</string>
@@ -234,5 +229,6 @@
         <item>System default</item>
     </string-array>
     <string name="as_in_game_with_value">"In-game setting (%1$s)"</string>
-    <string name="game_value_unsaved">"no saved value"</string>
+    <string name="game_value_default">default</string>
+    <string name="game_config_unavailable">settings file unavailable</string>
 </resources>
