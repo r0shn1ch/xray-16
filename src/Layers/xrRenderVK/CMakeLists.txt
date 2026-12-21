@@ -222,6 +222,8 @@ target_sources(xrRenderVK PRIVATE
     TemporalResolve.cpp
     TemporalResolve.h
     TemporalResolveShaders.h
+    FsrMaskPass.cpp
+    FsrMaskPass.h
     Fsr3Upscaler.cpp
     Fsr3Upscaler.h
     smoke/temporal_resolve.comp

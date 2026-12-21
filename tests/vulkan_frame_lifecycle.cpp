@@ -687,6 +687,82 @@ int main()
     world_dispatch.cmd_copy_image=copy_image;
     world_dispatch.cmd_blit_image=blit_image;
     world_dispatch.cmd_pipeline_barrier=barrier;
+    for (bool multisampled : {false, true})
+    {
+        assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
+            true, true, true, true, 0.f, 0, {320, 180}, {}, false,
+            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, VK_QUEUE_COMPUTE_BIT));
+        assert(frame.attach_scene_depth({handle<VkImageView>(801), handle<VkImageView>(802)},
+            {handle<VkImage>(901), handle<VkImage>(902)}, error));
+        if (multisampled)
+        {
+            assert(frame.request_scene_samples(VK_SAMPLE_COUNT_2_BIT, error));
+            assert(frame.recreate(physical, surface, {640, 360}, error));
+            assert(frame.attach_scene_depth({handle<VkImageView>(801), handle<VkImageView>(802)},
+                {handle<VkImage>(901), handle<VkImage>(902)}, error));
+        }
+        assert(frame.attach_postprocess_depth({handle<VkImage>(903), handle<VkImage>(904)}, error));
+        struct MaskTest { bool active{true}, particles{true}, surfaces{true}; } state;
+        const auto upscale = [](const FrameRecordingContext& context, void* data, std::string&) {
+            auto& current = *static_cast<MaskTest*>(data);
+            assert(context.extent.width == 320 && context.extent.height == 180);
+            assert(context.fsr_reactive == (current.particles ? handle<VkImage>(9100 + context.image_index) : VK_NULL_HANDLE));
+            assert(context.fsr_composition == (current.surfaces ? handle<VkImage>(9200 + context.image_index) : VK_NULL_HANDLE));
+            pass_order.push_back(103);
+            return true;
+        };
+        assert(frame.attach_fsr3_upscale({handle<VkImage>(9300), handle<VkImage>(9301)},
+            {handle<VkImage>(9400), handle<VkImage>(9401)}, upscale,
+            [](void* p) { return static_cast<MaskTest*>(p)->active; }, &state, error));
+        FrameContext::FsrMask reactive{{handle<VkImage>(9100), handle<VkImage>(9101)},
+            [](const FrameRecordingContext& context, void*, std::string&) {
+                assert(context.extent.width == 320 && context.extent.height == 180);
+                pass_order.push_back(101);
+                return true;
+            }, [](void* p) { return static_cast<MaskTest*>(p)->particles; }};
+        FrameContext::FsrMask surface_mask{{handle<VkImage>(9200), handle<VkImage>(9201)},
+            [](const FrameRecordingContext&, void*, std::string&) {
+                pass_order.push_back(102);
+                return true;
+            }, [](void* p) { return static_cast<MaskTest*>(p)->surfaces; }};
+        assert(!frame.attach_fsr_masks(reactive, reactive, error));
+        assert(frame.attach_fsr_masks(reactive, surface_mask, error));
+        expected_bloom_pass = frame.bloom_render_pass();
+        expected_upsample_pass = frame.bloom_upsample_render_pass();
+        expected_presentation = {640, 360};
+        for (auto flags : {7, 5, 6, 4, 3})
+        {
+            state = {bool(flags & 4), bool(flags & 1), bool(flags & 2)};
+            pass_order.clear();
+            image_barriers.clear();
+            const bool ok = frame.render_frame(clear, status, error, scaled_scene, nullptr,
+                nullptr, nullptr, nullptr, nullptr, false, scaled_output);
+            if (!ok) std::fprintf(stderr, "FSR graph failed: %s\n", error.c_str());
+            assert(ok);
+            auto pos = [](int stage) { return std::find(pass_order.begin(), pass_order.end(), stage); };
+            assert((pos(103) != pass_order.end()) == state.active);
+            for (int i = 0; i < 2; ++i)
+            {
+                const bool needed = state.active && (i ? state.surfaces : state.particles);
+                assert((pos(101 + i) < pos(103)) == needed);
+                assert((pos(101 + i) != pass_order.end()) == needed);
+                const auto& images = i ? surface_mask.images : reactive.images;
+                bool readable = false;
+                for (auto& barrier : image_barriers)
+                    if (std::find(images.begin(), images.end(), barrier.image) != images.end())
+                    {
+                        assert(needed);
+                        readable |= barrier.oldLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL &&
+                            barrier.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+                            (barrier.dstAccessMask & VK_ACCESS_SHADER_READ_BIT);
+                    }
+                assert(readable == needed);
+            }
+        }
+        frame.destroy();
+        pass_order.clear();
+        upsample_levels.clear();
+    }
     framebuffer_extents.clear();
     assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
         true, false, false, true, 0.f, 0, {320, 180}, {}, false,

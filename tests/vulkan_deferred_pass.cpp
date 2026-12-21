@@ -901,6 +901,30 @@ int main()
                                       dispatch, result, error));
     assert(result && error.empty());
 
+    {
+        FsrMaskSources sources;
+        FrameRecordingContext scene{};
+        scene.fsr_mask_sources = &sources;
+        sources.begin(true);
+        scene.note_fsr_source(FsrMaskSource::Opaque);
+        scene.note_fsr_source(FsrMaskSource::Presentation);
+        scene.note_fsr_source(FsrMaskSource::Water);
+        assert(!sources.reactive() && !sources.composition());
+        scene.note_fsr_source(FsrMaskSource::Particle);
+        assert(sources.reactive() && !sources.composition());
+        scene.note_fsr_source(FsrMaskSource::Glass);
+        sources.seal();
+        scene.note_fsr_source(FsrMaskSource::Water);
+        assert(sources.composition() && !sources.contains(FsrMaskSource::Water));
+        sources.begin(true);
+        scene.note_fsr_source(FsrMaskSource::Water);
+        assert(!sources.reactive() && sources.composition() && !sources.contains(FsrMaskSource::Glass));
+        scene.note_fsr_source(FsrMaskSource::Distortion);
+        assert(sources.reactive());
+        sources.begin(false);
+        scene.note_fsr_source(FsrMaskSource::Particle);
+        assert(!sources.reactive() && !sources.composition());
+    }
     ScenePassDispatch pass_dispatch{};
     pass_dispatch.pipeline_cache = handle<VkPipelineCache>(700);
     pass_dispatch.game_stage_flags = expected_game_stage_flags;

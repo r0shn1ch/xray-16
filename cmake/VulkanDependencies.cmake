@@ -55,6 +55,8 @@ if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
     endif()
     FetchContent_Declare(xray_fsr3_windows
         DOWNLOAD_COMMAND ${xray_fsr3_fetch}
+        PATCH_COMMAND "${CMAKE_COMMAND}" "-Dsdk=<SOURCE_DIR>/sdk"
+            -P "${CMAKE_CURRENT_LIST_DIR}/FixFsrLumaHistory.cmake"
         SOURCE_SUBDIR sdk
     )
     # SDK archives include shared utility sources. Keep them in separate
@@ -81,6 +83,8 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
     endif()
     FetchContent_Declare(xray_fsr3_android
         DOWNLOAD_COMMAND ${xray_fsr3_fetch}
+        PATCH_COMMAND "${CMAKE_COMMAND}" "-Dsdk=<SOURCE_DIR>/sdk"
+            -P "${CMAKE_CURRENT_LIST_DIR}/FixFsrLumaHistory.cmake"
         SOURCE_SUBDIR "${xray_fsr3_android_subdir}"
     )
     FetchContent_MakeAvailable(xray_fsr3_android)

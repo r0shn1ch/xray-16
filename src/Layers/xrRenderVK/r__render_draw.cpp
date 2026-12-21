@@ -186,6 +186,8 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
         gpu_particle_graphics_failed_ = true;
         return false;
     }
+    if (!gbuffer && !draw.hud)
+        frame.note_fsr_source(material->distortion ? FsrMaskSource::Distortion : FsrMaskSource::Particle);
     if (gbuffer && !draw.hud)
     {
         hiz_exclusions_.pending_particles.push_back({&draw, bucket});
@@ -259,9 +261,11 @@ bool VulkanGameDevice::record_gpu_particle_motion(const FrameRecordingContext& f
     return true;
 }
 
-void VulkanGameDevice::record_distortion(const FrameRecordingContext &frame, void *user)
+void VulkanGameDevice::record_distortion(const FrameRecordingContext &input, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
+    auto frame = input;
+    frame.fsr_mask_sources = owner.fsr3_upscaler_.mask_sources();
     auto command_batch = owner.deferred_.geometry_batch();
     std::vector<const ParticleDraw *> sorted;
     for (const auto &draw : owner.particle_draws_)
@@ -500,9 +504,11 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     timing.checkpoint("opaque-level-details");
 }
 
-void VulkanGameDevice::record_transparent(const FrameRecordingContext &frame, void *user)
+void VulkanGameDevice::record_transparent(const FrameRecordingContext &input, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
+    auto frame = input;
+    frame.fsr_mask_sources = owner.fsr3_upscaler_.mask_sources();
     PassCpuSample timing{"transparent", &owner.deferred_, owner.deferred_.draw_calls()};
     auto command_batch = owner.deferred_.geometry_batch();
     if (frame.image_index >= owner.forward_buffers_.size() ||

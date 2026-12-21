@@ -2666,6 +2666,19 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (sample_cpu)
         window_.frame().sample_gpu_passes(Device.dwFrame, probe_mode);
     const bool ui_distortion = ui_.has_distortion();
+    if (fsr3_upscaler_.needs_mask_setup())
+    {
+        auto& context = window_.frame();
+        std::vector<VkImageView> depth;
+        for (uint32_t i = 0; i < context.image_count(); ++i)
+            depth.push_back(targets_.depth_view(i));
+        std::string mask_error;
+        if (!fsr3_upscaler_.setup_masks(context, depth, deferred_.material_layout(), deferred_.water_scene_layout(),
+                gpu_particle_graphics_ ? gpu_particle_graphics_->particle_layout() : VK_NULL_HANDLE,
+                pipeline_cache_.handle(), mask_error))
+            Msg("! [renderer-vulkan] FSR masks disabled for this surface: %s", mask_error.c_str());
+    }
+    fsr3_upscaler_.begin_mask_sources();
     const auto before_submission = window_.frame().submission_serial();
     if (!frame_.render(window_.frame(), targets_, level, deferred_, render_mvp, light, status, error, record_ui, this,
                        record_hud, this, record_models, this, record_transparent, this,
@@ -2751,11 +2764,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 unsigned(hiz_status.incomplete_geometry), unsigned(hiz_status.particle_depth),
                 unsigned(hiz_dynamic_mask_enabled && !hiz_dynamic_mask_recorded_),
                 hiz_exclusions_.rectangles.size(), unsigned(hiz_exclusions_.unknown), unsigned(hiz_status.invalid_projection));
+        const auto* masks = fsr3_upscaler_.mask_sources();
         Msg("[renderer-vulkan] frame.cpu frame=%u fence=%.3f acquire=%.3f record=%.3f submit=%.3f present=%.3f "
             "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-wait=%.3f "
             "object-motion=%d motion-vectors=%d hiz-mask=%d aa=%u upscaler=%u shafts=%s camera-motion=%d scene-grade=%d "
             "completion=%s async-compute=%u combined-ui=%u ui-distortion=%u display-grade=%u lighting-depth-io-skipped=%u "
-            "composite-direct=%u host-cached-buffers=%llu fsr3-generation-ready=%u fsr3-presents=%llu",
+            "composite-direct=%u host-cached-buffers=%llu fsr3-generation-ready=%u fsr3-presents=%llu "
+            "fsr-reactive-draws=%zu fsr-composition-draws=%zu",
             Device.dwFrame, timing.fence_ms, timing.acquire_ms, timing.record_ms, timing.submit_ms, timing.present_ms,
             timing.fence_ms - timing.image_fence_ms, timing.image_fence_ms, timing.maintenance_ms,
             pending_uploads, upload_wait_ms_, int(object_motion_needed), int(object_motion_vectors_needed_),
@@ -2766,7 +2781,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             unsigned(timing.lighting_depth_io_skipped), unsigned(timing.composite_reads_scene),
             static_cast<unsigned long long>(BufferResource::preferred_cached_allocations()),
             unsigned(fsr3_upscaler_.frame_generation_ready()),
-            static_cast<unsigned long long>(fsr3_upscaler_.frame_generation_present_count()));
+            static_cast<unsigned long long>(fsr3_upscaler_.frame_generation_present_count()),
+            masks ? masks->particles().size() : size_t{}, masks ? masks->surfaces().size() : size_t{});
         if (timing.pass_begin_probe.mode != PassBeginProbeMode::Off)
         {
             const auto& probe = timing.pass_begin_probe;

@@ -63,6 +63,10 @@ void append_embedded_shader_fingerprint(PipelineCacheFingerprint& fingerprint)
     XRAY_HASH_SHADER("motion.detail.vs", object_velocity_shaders::DetailVertex);
     XRAY_HASH_SHADER("motion.detail.transparent.ps", object_velocity_shaders::TransparentFragment);
     XRAY_HASH_SHADER("motion.object.skin.vs", object_velocity_shaders::SkinnedVertex);
+    XRAY_HASH_SHADER("fsr.surface.vs", object_velocity_shaders::FsrSurfaceVertex);
+    XRAY_HASH_SHADER("fsr.surface.ps", object_velocity_shaders::FsrSurfaceFragment);
+    XRAY_HASH_SHADER("fsr.particle.vs", object_velocity_shaders::FsrParticleVertex);
+    XRAY_HASH_SHADER("fsr.particle.ps", object_velocity_shaders::FsrParticleFragment);
     XRAY_HASH_SHADER("motion.object.particle.vs", object_velocity_shaders::ParticleVelocityVertex);
     XRAY_HASH_SHADER("motion.object.particle.ps", object_velocity_shaders::ParticleVelocityFragment);
     XRAY_HASH_SHADER("motion.object.ps", object_velocity_shaders::Fragment);

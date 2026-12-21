@@ -3,6 +3,7 @@
 #include "FrameSubmissionGraph.h"
 #include "ImageStateTracker.h"
 #include "FrameImagePool.h"
+#include "FsrMaskSources.h"
 
 #include <vulkan/vulkan.h>
 
@@ -187,6 +188,7 @@ struct FrameRecordingContext
     PFN_vkCmdPipelineBarrier cmd_pipeline_barrier{};
     VkImageView postprocess_input{};
     VkImage fsr_scene_color{};
+    VkImage fsr_reactive{}, fsr_composition{};
     struct TimestampRange
     {
         VkQueryPool pool{};
@@ -243,6 +245,11 @@ struct FrameRecordingContext
     // Static local faces may be reused while the player camera moves.
     std::optional<ShadowLodView> shadow_lod_view;
     uint32_t shadow_command_view{1};
+    FsrMaskSources* fsr_mask_sources{};
+    void note_fsr_source(FsrMaskSource source) const
+    {
+            fsr_mask_sources->include(source);
+    }
 
     std::optional<std::array<float, 4>> geometry_clip_bounds() const
     {
@@ -413,6 +420,13 @@ public:
     bool attach_fsr3_upscale(const std::vector<VkImage>& output_images,
         const std::vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
         FrameHistoryValid active, void* data, std::string& error);
+    struct FsrMask
+    {
+        std::vector<VkImage> images;
+        FrameCheckedRecorder record{};
+        FrameHistoryValid needed{};
+    };
+    bool attach_fsr_masks(FsrMask reactive, FsrMask composition, std::string& error);
     bool enable_interpass(std::string& error);
     // Swapchain release/recreation discards pending notifications; callers
     // must invalidate any pending work along with swapchain-sized resources.
@@ -706,6 +720,7 @@ private:
     void* m_temporal_data{};
     std::vector<VkImage> m_fsr3_output_images;
     std::vector<VkImage> m_fsr3_motion_images;
+    FsrMask m_reactive_mask, m_composition_mask;
     FrameCheckedRecorder m_fsr3_recorder{};
     FrameHistoryValid m_fsr3_active{};
     void* m_fsr3_data{};

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/MotionVectors.h"
+#include "src/Layers/xrRenderVK/FsrMaskPass.h"
 #include "src/Layers/xrRenderVK/ObjectVelocityPass.h"
 #include "src/Layers/xrRenderVK/LevelModels.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
@@ -41,6 +42,10 @@ struct Fixture
     VkDescriptorSetLayout cutout_layout{};
     VkDescriptorPool cutout_pool{};
     VkDescriptorSet cutout_set{};
+    VkDescriptorSetLayout surface_layout{};
+    VkDescriptorPool surface_pool{};
+    VkBuffer surface_uniform{};
+    VkDeviceMemory surface_memory{};
     VkDescriptorSetLayout pose_layout{};
     VkDescriptorPool pose_pool{};
     VkDescriptorSet pose_sets[2]{};
@@ -56,6 +61,10 @@ struct Fixture
         if (device)
         {
             vkDeviceWaitIdle(device);
+            if (surface_pool) vkDestroyDescriptorPool(device, surface_pool, nullptr);
+            if (surface_layout) vkDestroyDescriptorSetLayout(device, surface_layout, nullptr);
+            if (surface_uniform) vkDestroyBuffer(device, surface_uniform, nullptr);
+            if (surface_memory) vkFreeMemory(device, surface_memory, nullptr);
             if (pose_pool) vkDestroyDescriptorPool(device, pose_pool, nullptr);
             if (pose_layout) vkDestroyDescriptorSetLayout(device, pose_layout, nullptr);
             for (uint32_t i = 0; i < 2; ++i)
@@ -106,6 +115,47 @@ struct Fixture
                 return result;
             }
         throw std::runtime_error("motion GPU test memory type unavailable");
+    }
+
+    VkDescriptorSet make_surface_set()
+    {
+        const VkDescriptorSetLayoutBinding bindings[]{
+            {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+            {3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        layout.bindingCount = 2;
+        layout.pBindings = bindings;
+        check(vkCreateDescriptorSetLayout(device, &layout, nullptr, &surface_layout));
+        const VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1},
+            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}};
+        VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        pool_info.maxSets = 1;
+        pool_info.poolSizeCount = 2;
+        pool_info.pPoolSizes = sizes;
+        check(vkCreateDescriptorPool(device, &pool_info, nullptr, &surface_pool));
+        VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        alloc.descriptorPool = surface_pool;
+        alloc.descriptorSetCount = 1;
+        alloc.pSetLayouts = &surface_layout;
+        VkDescriptorSet set{};
+        check(vkAllocateDescriptorSets(device, &alloc, &set));
+        std::array<float, 64> scene{};
+        scene[16 + 11] = -.5f;
+        scene[16 + 15] = scene[39] = 1.f;
+        buffer(sizeof(scene), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, surface_uniform, surface_memory);
+        void* data{};
+        check(vkMapMemory(device, surface_memory, 0, sizeof(scene), 0, &data));
+        std::memcpy(data, scene.data(), sizeof(scene));
+        vkUnmapMemory(device, surface_memory);
+        const VkDescriptorImageInfo sampled{cutout_sampler, depth_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkDescriptorBufferInfo uniform{surface_uniform, 0, sizeof(scene)};
+        const VkWriteDescriptorSet writes[]{
+            {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1,
+                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sampled, nullptr, nullptr},
+            {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 3, 0, 1,
+                VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &uniform, nullptr}};
+        vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
+        return set;
     }
 
     void buffer(VkDeviceSize bytes, VkBufferUsageFlags usage, VkBuffer& result, VkDeviceMemory& allocation)
@@ -689,6 +739,111 @@ int run_test(int argc, char** argv)
     }
     check(vkDeviceWaitIdle(vk.device));
     object_pass.destroy();
+    if (mode == "cutout")
+    {
+        // This logical device did not enable independent blend.
+        if (enabled_features.independentBlend)
+            throw std::runtime_error("FSR mask compatibility test requires independent blend disabled");
+        FsrMaskPass mask;
+        if (!mask.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, image_pool, {}, VK_FORMAT_D32_SFLOAT,
+                {vk.depth_view}, vk.cutout_layout, {}, error))
+            throw std::runtime_error(error);
+        std::array<ParticleSpriteVertex, 6> sprites{};
+        for (size_t i = 0; i < sprites.size(); ++i)
+        {
+            auto& v = sprites[i];
+            v.position[0] = i % 3 == 1 ? 3.f : -1.f;
+            v.position[1] = i % 3 == 2 ? 3.f : -1.f;
+            v.position[2] = .75f;
+            v.baked[3] = i < 3 ? 128 : 64;
+        }
+        check(vkMapMemory(vk.device, vk.vertex_memory, 0, sizeof(sprites), 0, &mapped));
+        std::memcpy(mapped, sprites.data(), sizeof(sprites));
+        vkUnmapMemory(vk.device, vk.vertex_memory);
+        FsrMaskSources sources;
+        const auto water = vk.make_surface_set();
+        // Two overlapping sprites, empty texel, empty frame, glass, simple
+        // water, environment water with view-space thickness, empty frame.
+        constexpr int expected[]{128, 0, 0, 102, 204, 184, 0};
+        for (unsigned test = 0; test < std::size(expected); ++test)
+        {
+            if (test == 3)
+            {
+                if (!mask.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, image_pool, {}, VK_FORMAT_D32_SFLOAT,
+                        {vk.depth_view}, vk.cutout_layout, {}, error, {}, {}, vk.surface_layout))
+                    throw std::runtime_error(error);
+                std::array<LevelVertex, 3> surface{};
+                for (size_t i = 0; i < surface.size(); ++i)
+                    std::copy_n(sprites[i].position, 3, surface[i].position);
+                check(vkMapMemory(vk.device, vk.vertex_memory, 0, sizeof(surface), 0, &mapped));
+                std::memcpy(mapped, surface.data(), sizeof(surface));
+                vkUnmapMemory(vk.device, vk.vertex_memory);
+            }
+            sources.begin(true, true);
+            FsrMaskDraw draw(identity.data(), vk.cutout_set);
+            draw.vertices = vk.vertices;
+            draw.indices = vk.indices;
+            draw.count = 3;
+            // Shift into the opaque half of the two-texel sprite only for the first frame.
+            draw.constants[19] = test == 0 ? .75f : .25f;
+            if (test < 2)
+            {
+                sources.particle(draw);
+                draw.base = 3;
+                sources.particle(draw);
+            }
+            if (test >= 3 && test <= 5)
+            {
+                draw.auxiliary = water;
+                draw.constants[16] = test == 3 ? -.4f : .8f;
+                draw.constants[17] = test == 5 ? 1.f : 0.f;
+                sources.surface(draw);
+            }
+            sources.seal();
+            check(vkResetCommandBuffer(vk.command, 0));
+            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            check(vkBeginCommandBuffer(vk.command, &begin));
+            if (!test)
+                image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+            if (test == 3)
+                image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT,
+                    VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                    VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            image_barrier(vk.command, mask.image(0), VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+            if (!mask.record(vk.command, 0, sources))
+                throw std::runtime_error("FSR mask recording failed");
+            image_barrier(vk.command, mask.image(0), VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkBufferImageCopy copy{};
+            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            copy.imageExtent = {2, 2, 1};
+            vkCmdCopyImageToBuffer(vk.command, mask.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                vk.readback, 1, &copy);
+            check(vkEndCommandBuffer(vk.command));
+            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            submit.commandBufferCount = 1;
+            submit.pCommandBuffers = &vk.command;
+            check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+            check(vkQueueWaitIdle(vk.queue));
+            check(vkMapMemory(vk.device, vk.readback_memory, 0, 4, 0, &mapped));
+            const auto* pixels = static_cast<const uint8_t*>(mapped);
+            for (unsigned i = 0; i < 4; ++i)
+                if (pixels[i] != (i == 2 ? expected[test] : 0))
+                    throw std::runtime_error("FSR mask coverage mismatch at pixel " + std::to_string(i) +
+                        " frame " + std::to_string(test) + " got " + std::to_string(pixels[i]));
+            vkUnmapMemory(vk.device, vk.readback_memory);
+        }
+    }
     const VkImage reused_image = motion.image(0);
     motion.set_view(identity.data(), identity.data());
     motion.commit_view();

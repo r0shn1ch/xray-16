@@ -1687,6 +1687,40 @@ bool FrameContext::attach_temporal_resolve(const std::array<VkImage, 2>& history
     return true;
 }
 
+bool FrameContext::attach_fsr_masks(FsrMask reactive, FsrMask composition, std::string& error)
+{
+    if (!m_fsr3_recorder || !m_reactive_mask.images.empty() || !m_composition_mask.images.empty() ||
+        !m_scene_depth_attached || !m_preserve_prepass_depth)
+    {
+        error = "FSR masks require an attached upscaler and preserved scene depth";
+        return false;
+    }
+    ImageStateTracker candidate = m_post_image_states;
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    for (const auto* mask : {&reactive, &composition})
+    {
+        if (!mask->record || !mask->needed || mask->images.size() != m_images.size())
+        {
+            error = "incomplete FSR mask targets";
+            return false;
+        }
+        for (auto image : mask->images)
+        {
+            if (!image || candidate.has_image(image))
+            {
+                error = "FSR mask aliases another frame image";
+                return false;
+            }
+            if (!candidate.register_image(image, range, ImageUse::Undefined, error))
+                return false;
+        }
+    }
+    m_post_image_states = std::move(candidate);
+    m_reactive_mask = std::move(reactive);
+    m_composition_mask = std::move(composition);
+    return true;
+}
+
 bool FrameContext::attach_fsr3_upscale(const std::vector<VkImage>& output_images,
     const std::vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
     FrameHistoryValid active, void* data, std::string& error)
@@ -3281,19 +3315,65 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 (!has_postprocess_motion &&
                     !import_compute_shared_image(m_fsr3_motion_images[image_index], scene_range, motion)))
                 return false;
+            // The forward scene has been recorded. Replay only draws from this
+            // image, with the same jittered MVP and the unscaled render extent.
+            const bool reactive = m_reactive_mask.needed && m_reactive_mask.needed(m_fsr3_data);
+            const bool composition = m_composition_mask.needed && m_composition_mask.needed(m_fsr3_data);
+            FrameImageGraph::Resource reactive_output{}, composition_output{};
+            const auto add_mask = [&](const FsrMask& mask, const char* name, bool surface,
+                                      FrameImageGraph::Resource& result) {
+                FrameImageGraph::Resource target{}, depth = sampled_depth;
+                if (!import_compute_shared_image(mask.images[image_index], scene_range, target))
+                    return false;
+                // With MSAA the sampled texture is already the single-sample
+                // depth resolve. Without MSAA it is a separate sampled copy.
+                if (!surface && m_scene_samples == VK_SAMPLE_COUNT_1_BIT &&
+                    !import_compute_shared_image(scene_depth_image, scene_depth_range, depth))
+                    return false;
+                const auto pass = graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
+                    [&, recorder = mask.record](VkCommandBuffer cmd, std::string& reason) {
+                        auto context = make_frame_recording_context(callback_context, cmd,
+                            VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, FrameSubmissionGraph::Queue::Graphics);
+                        return recorder(context, m_fsr3_data, reason);
+                    });
+                if (surface)
+                {
+                    if (!graph.read(pass, depth, ImageUse::Sampled, error))
+                        return false;
+                }
+                else
+                {
+                    // STORE preserves the depth values, but is still a memory
+                    // write. Order subsequent sampling of the same resolve.
+                    FrameImageGraph::Resource stored{};
+                    if (!graph.write_render_pass(pass, depth, ImageUse::DepthStencilAttachment,
+                            ImageUse::DepthStencilReadOnly, stored, error, ImageUse::DepthStencilReadOnly))
+                        return false;
+                    if (m_scene_samples != VK_SAMPLE_COUNT_1_BIT)
+                        sampled_depth = stored;
+                }
+                return graph.write(pass, target, ImageUse::ColorAttachment, result, error);
+            };
+            if ((reactive && !add_mask(m_reactive_mask, "FSR particle coverage", false, reactive_output)) ||
+                (composition && !add_mask(m_composition_mask, "FSR surface coverage", true, composition_output)))
+                return false;
             const auto upscale_queue = record_async_compute ? FrameSubmissionGraph::Queue::Compute :
                 FrameSubmissionGraph::Queue::Graphics;
             const auto upscale = graph.add_checked_command_pass("FSR3 temporal upscale", upscale_queue,
-                [&, upscale_queue](VkCommandBuffer recording_command, std::string& record_error) {
+                [&, upscale_queue, reactive, composition](VkCommandBuffer recording_command, std::string& record_error) {
                 FrameRecordingContext context = make_frame_recording_context(callback_context,
                     recording_command, VK_NULL_HANDLE, VK_NULL_HANDLE, m_extent, 0, {}, upscale_queue);
                 if (direct_scene_color)
                     context.fsr_scene_color = scene_image;
+                if (reactive) context.fsr_reactive = m_reactive_mask.images[image_index];
+                if (composition) context.fsr_composition = m_composition_mask.images[image_index];
                 return record_compute_post_pass(context, upscale_queue, SampledPass::Fsr3Upscale,
                     m_fsr3_recorder, m_fsr3_data, record_error);
             });
             const auto fsr_input = direct_scene_color ? scene_color : mips.front();
-            if (!graph.read(upscale, fsr_input, ImageUse::ComputeSampled, error) ||
+            if ((reactive && !graph.read(upscale, reactive_output, ImageUse::ComputeSampled, error)) ||
+                (composition && !graph.read(upscale, composition_output, ImageUse::ComputeSampled, error)) ||
+                !graph.read(upscale, fsr_input, ImageUse::ComputeSampled, error) ||
                 !graph.read(upscale, motion, ImageUse::ComputeSampled, error) ||
                 !graph.read(upscale, sampled_depth, ImageUse::ComputeSampled, error) ||
                 !graph.write(upscale, output_image, ImageUse::StorageWrite, fsr3_output, error))
@@ -4514,6 +4594,8 @@ void FrameContext::destroy_swapchain_resources()
     m_temporal_active = nullptr;
     m_temporal_output_slot = nullptr;
     m_temporal_data = nullptr;
+    m_reactive_mask = {};
+    m_composition_mask = {};
     m_fsr3_output_images.clear();
     m_fsr3_motion_images.clear();
     m_fsr3_recorder = nullptr;

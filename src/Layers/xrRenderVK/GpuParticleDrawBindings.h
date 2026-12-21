@@ -28,6 +28,7 @@ public:
     bool bind(VkCommandBuffer command, VkPipelineLayout pipeline_layout, uint32_t slot,
         const GpuParticleBuffers& buffers, VkDescriptorBufferInfo params,
         VkDescriptorBufferInfo material_params, std::string& error) const;
+    VkDescriptorSet set(uint32_t slot) const { return slot < sets_.size() ? sets_[slot] : VK_NULL_HANDLE; }
     VkDescriptorSetLayout layout() const { return layout_; }
     void destroy();
 private:

@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/VulkanHardware.h"
 
 #include "src/Layers/xrRenderVK/LevelBindlessLimits.h"
+#include "src/Layers/xrRenderVK/FsrMaskCapabilities.h"
 #include <cassert>
 #include <algorithm>
 #include <cstdint>
@@ -125,9 +126,23 @@ PFN_vkVoidFunction VKAPI_PTR device_proc(VkDevice, const char* name)
     return nullptr;
 }
 
+VkFormatFeatureFlags mask_features{};
+VkResult VKAPI_PTR mask_image(VkPhysicalDevice, VkFormat format, VkImageType type, VkImageTiling tiling,
+    VkImageUsageFlags usage, VkImageCreateFlags flags, VkImageFormatProperties* properties)
+{
+    assert(format == VK_FORMAT_R8_UNORM && type == VK_IMAGE_TYPE_2D && tiling == VK_IMAGE_TILING_OPTIMAL &&
+        usage == FsrMaskUsage && flags == 0);
+    properties->maxExtent = {1280, 720, 1};
+    properties->maxResourceSize = 1280 * 720;
+    properties->sampleCounts = VK_SAMPLE_COUNT_1_BIT;
+    return VK_SUCCESS;
+}
+
 void VKAPI_PTR formats(VkPhysicalDevice, VkFormat format, VkFormatProperties* output)
 {
     *output = {};
+    if (format == VK_FORMAT_R8_UNORM)
+        output->optimalTilingFeatures = mask_features;
     if (format == VK_FORMAT_R8G8B8A8_UNORM)
         output->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
             (color_attachment ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0);
@@ -153,6 +168,16 @@ static void VKAPI_PTR query_heaps(VkPhysicalDevice, VkPhysicalDeviceMemoryProper
 
 int main()
 {
+    {
+        const auto device = reinterpret_cast<VkPhysicalDevice>(uintptr_t(1));
+        mask_features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        assert(!supports_fsr_masks(device, {1280, 720}, formats, mask_image));
+        mask_features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+        assert(supports_fsr_masks(device, {1280, 720}, formats, mask_image));
+        assert(!supports_fsr_masks(device, {1281, 720}, formats, mask_image));
+        assert(!supports_fsr_masks(device, {1280, 720}, formats, nullptr));
+    }
     {
         VkPhysicalDeviceLimits l{};
         l.maxPushConstantsSize = 128;
