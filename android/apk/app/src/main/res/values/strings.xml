@@ -1,3 +1,238 @@
 <resources>
-    <string name="app_name">OpenXRay Android</string>
+    <string name="picked_folder">"Выбрана папка: "</string>
+    <string name="folder_uri">"Папка выбрана через системный проводник, но Android не раскрыл прямой путь. "</string>
+    <string name="enter_path">"Укажите его вручную: native-движок не может читать content:// URI как обычный каталог."</string>
+    <string name="permission_granted">"Доступ к файлам выдан."</string>
+    <string name="permission_denied">"Доступ к файлам не выдан. Его можно включить в настройках приложения."</string>
+    <string name="version">"Версия "</string>
+    <string name="game_profile">"Профиль игры"</string>
+    <string name="game_installation">"Установка игры"</string>
+    <string name="choose_folder">"Выбрать папку"</string>
+    <string name="storage_access">"Настроить доступ к памяти"</string>
+    <string name="launch">"Запуск"</string>
+    <string name="start_game">"Запустить игру"</string>
+    <string name="stop_engine">"Остановить запущенный движок"</string>
+    <string name="ready">"Готово к настройке."</string>
+    <string name="gamepad">"Включить поддержку геймпада"</string>
+    <string name="gamepad_help">"Включает управление подключённым контроллером."</string>
+    <string name="touch">"Показывать сенсорное управление"</string>
+    <string name="touch_help">"Стик отвечает за движение, кнопки — за стрельбу, действия и инвентарь. "</string>
+    <string name="touch_look">"Чтобы повернуть камеру, проведите пальцем по свободной части экрана."</string>
+    <string name="splash">"Показывать заставку OpenXRay"</string>
+    <string name="splash_help">"Показывает заставку OpenXRay перед входом в игру."</string>
+    <string name="keep_awake">"Не выключать экран во время игры"</string>
+    <string name="keep_awake_help">"Экран не погаснет, пока игра открыта, в том числе во время загрузки."</string>
+    <string name="immersive">"Полноэкранный режим Android"</string>
+    <string name="immersive_help">"Скрывает системные панели Android. Чтобы вернуть их, проведите от края экрана."</string>
+    <string name="show_fps">"Показывать FPS"</string>
+    <string name="show_fps_help">"Показывает частоту кадров в углу экрана."</string>
+    <string name="args_hint">"Например: -novtf"</string>
+    <string name="save_settings">"Сохранить параметры"</string>
+    <string name="saved_settings">"Параметры сохранены."</string>
+    <string name="reset_settings">"Сбросить настройки лаунчера"</string>
+    <string name="updates">"Обновления"</string>
+    <string name="updates_help">"Проверяет, вышла ли новая версия OpenXRay для Android. "</string>
+    <string name="updates_integrity">"Перед установкой APK проверяется по SHA-256."</string>
+    <string name="installed_version">"Установлена версия "</string>
+    <string name="check_updates">"Проверить обновления"</string>
+    <string name="checking_updates">"Проверяю опубликованные релизы…"</string>
+    <string name="check_updates_failed">"Не удалось проверить обновления: "</string>
+    <string name="no_update">"Обновлений нет. Установлена последняя опубликованная версия."</string>
+    <string name="available_version">"Доступна версия "</string>
+    <string name="package_verification">"APK будет проверен по SHA-256 перед установкой."</string>
+    <string name="update_available">"Доступно обновление"</string>
+    <string name="install">"Установить"</string>
+    <string name="later">"Позже"</string>
+    <string name="allow_install">"Разрешите установку из OpenXRay. После возврата начнётся загрузка."</string>
+    <string name="install_permission_failed">"Android не открыл разрешение на установку приложений."</string>
+    <string name="downloading_update">"Загружаю и проверяю APK версии "</string>
+    <string name="update_install_failed">"Не удалось установить обновление: "</string>
+    <string name="apk_version">"APK версии "</string>
+    <string name="verify_complete">" проверен. Подтвердите установку в системном окне Android."</string>
+    <string name="automatic_resolution">Авто</string>
+    <string name="resolution_percent">%1$d%% · %2$d × %3$d</string>
+    <string name="selected_profile">"Выбран профиль: "</string>
+    <string name="confirm_reset">"Сбросить настройки лаунчера?"</string>
+    <string name="reset_scope">"Будут забыты пути и параметры только этого лаунчера. Файлы игр, модов, "</string>
+    <string name="reset_scope_files">"fsgame.ltx и user.ltx останутся без изменений."</string>
+    <string name="reset">"Сбросить"</string>
+    <string name="reset_done">"Настройки лаунчера сброшены. Файлы игры не изменялись."</string>
+    <string name="cancel">"Отмена"</string>
+    <string name="no_folder_picker">"На устройстве нет системного выбора папки: "</string>
+    <string name="no_storage_permission_needed">"На этой версии Android отдельный All files access не требуется."</string>
+    <string name="storage_already_granted">"Доступ ко всей памяти уже выдан."</string>
+    <string name="storage_settings_failed">"Android не смог открыть страницу доступа к файлам: "</string>
+    <string name="storage_needed">"Нужен доступ к файлам"</string>
+    <string name="storage_help">"Игра загружает файлы STALKER из выбранной папки. "</string>
+    <string name="storage_help_android">"На Android 11 и новее включите «Разрешить управление всеми файлами» для приложения."</string>
+    <string name="open_settings">"Открыть настройки"</string>
+    <string name="storage_pending">"Доступ пока не выдан. Его можно включить на вкладке «Игра»."</string>
+    <string name="bringing_game_forward">"Возвращаю уже запущенный движок на экран…"</string>
+    <string name="resume_failed">"Не удалось вернуть игру: "</string>
+    <string name="invalid_args">"Ошибка в дополнительных аргументах: "</string>
+    <string name="starting_openxray">"Запускаю OpenXRay: "</string>
+    <string name="starting_engine">"OpenXRay: запуск движка…"</string>
+    <string name="engine_start_failed">"Не удалось запустить процесс движка: "</string>
+    <string name="openxray_start_failed">"OpenXRay: не удалось запустить движок"</string>
+    <string name="dangling_escape">"последний символ \'\\\' не экранирует аргумент"</string>
+    <string name="unclosed_quote">"не закрыта кавычка"</string>
+    <string name="reserved_arg">"зарезервированный аргумент "</string>
+    <string name="grant_access_first">"Сначала включите доступ ко всей памяти."</string>
+    <string name="missing_game_path">"Папка STALKER не выбрана."</string>
+    <string name="unreadable_game_path">"Выбранный путь не является доступной для чтения папкой."</string>
+    <string name="unwritable_game_path">"Нет записи в папку STALKER/_appdata_: "</string>
+    <string name="renderer_data_failed">"Не удалось подготовить внутренние данные рендера."</string>
+    <string name="engine_data_failed">"Не удалось подготовить внутренние данные движка: "</string>
+    <string name="probe_remove_failed">"не удалось удалить проверочный файл "</string>
+    <string name="path_is_file">" существует, но это не папка"</string>
+    <string name="path_create_failed">"не удалось создать "</string>
+    <string name="all_files_access">"Доступ ко всей памяти: "</string>
+    <string name="access_granted">"выдан"</string>
+    <string name="access_required">"требуется"</string>
+    <string name="profile">"Профиль: "</string>
+    <string name="profile_no_path">". Путь для этого профиля ещё не выбран."</string>
+    <string name="profile_path_unavailable">". Папка не найдена или недоступна."</string>
+    <string name="unwritable_saves">"Папка сохранений недоступна для записи."</string>
+    <string name="return_to_game">"Вернуться в запущенную игру"</string>
+    <string name="engine_already_stopped">"Процесс движка уже остановлен."</string>
+    <string name="confirm_stop">"Остановить движок?"</string>
+    <string name="stop_warning">"Процесс игры будет принудительно завершён. Несохранённый прогресс потеряется."</string>
+    <string name="stop">"Остановить"</string>
+    <string name="stopping">"Останавливаю процесс движка…"</string>
+    <string name="stopped">"Процесс движка остановлен."</string>
+    <string name="stop_failed">"Движок не завершился после принудительной остановки."</string>
+    <string name="app_name">"OpenXRay Android"</string>
+    <string name="launcher_language">"Язык лаунчера"</string>
+    <string name="game_language">"Язык игры"</string>
+    <string name="game_language_help">"В списке только языки, найденные в папке игры. «Как в игре» оставляет язык из её настроек."</string>
+    <string name="vulkan_overrides">"Настройки Vulkan"</string>
+    <string name="override_modes_help">"«Как в игре» берёт сохранённое значение, «Как в пресете» — значение выбранного пресета. Проценты в подсказках дают примерный порядок выигрыша."</string>
+    <string name="as_in_game">"Как в игре"</string>
+    <string name="as_in_preset">"Как в пресете"</string>
+    <string name="setting_help">"Описание: %1$s"</string>
+    <string name="launch_config_failed">"Не удалось подготовить настройки запуска: %1$s"</string>
+    <string name="option_off">"Выкл."</string>
+    <string name="option_on">"Вкл."</string>
+    <string name="metres">"%1$d м"</string>
+    <string name="percent">"%1$d%%"</string>
+    <string name="impact_low">"Низкое влияние на FPS"</string>
+    <string name="impact_medium">"Среднее влияние на FPS"</string>
+    <string name="impact_high">"Высокое влияние на FPS"</string>
+    <string name="impact_variable">"Влияние на FPS зависит от устройства и сцены"</string>
+    <string name="sun_shadows">"Солнечные тени"</string>
+    <string name="sun_shadows_help">"Солнечные тени видны прежде всего на улице. Если их отключить, тень персонажа тоже исчезнет. На открытой местности с множеством объектов это может немного поднять FPS."</string>
+    <string name="local_lights">"Локальные источники света"</string>
+    <string name="local_lights_help">"Управляет светом от ламп, фонарей и костров. Отключение заметнее всего по картинке и по FPS там, где много источников света. Чтобы сохранить освещение, сначала попробуйте уменьшить число теней от ламп и фонарей."</string>
+    <string name="point_shadows">"Тени от точечных источников"</string>
+    <string name="point_shadows_help">"Ограничивает число ламп и других источников, которые светят во все стороны и отбрасывают тени. Такие тени дороже теней от фонарей. Если убрать их в помещении с несколькими лампами, можно выиграть несколько процентов FPS. Сами лампы продолжат светить."</string>
+    <string name="spot_shadows">"Тени от направленных источников"</string>
+    <string name="spot_shadows_help">"Ограничивает число фонарей и других направленных источников, которые отбрасывают тени. Чем больше предметов в луче, тем дороже тень. Отключение может дать несколько процентов FPS, если таких источников много."</string>
+    <string name="grass">"Дальность травы"</string>
+    <string name="grass_help">"Задаёт, как далеко от вас рисуется трава. Меньшая дальность может дать несколько процентов FPS на заросших участках. Граница травы при этом будет ближе и заметнее."</string>
+    <string name="particles">"Лимит частиц"</string>
+    <string name="particles_help">"Меньший лимит делает дым, пыль и искры реже. Это помогает, когда эффекты закрывают большую часть экрана, например в перестрелке. В спокойной сцене разница обычно мала."</string>
+    <string name="occlusion">"Интенсивность затенения (AO)"</string>
+    <string name="occlusion_help" formatted="false">"Затемняет углы и места, где предметы соприкасаются с полом или стенами. При нулевой интенсивности эффект отключается. Это может дать порядка 10% FPS и больше, если освещение сильно нагружает видеокарту."</string>
+    <string name="ao_quality">"Качество затенения (AO)"</string>
+    <string name="ao_quality_help">"Более высокое качество делает затенение ровнее, но требует больше работы от видеокарты. Снизьте его, если затенение хочется оставить, а FPS не хватает. При нулевой интенсивности AO этот параметр не действует."</string>
+    <string name="antialiasing">"Сглаживание"</string>
+    <string name="antialiasing_help">"FXAA смягчает ступеньки на краях и обычно стоит несколько процентов FPS или меньше. TAA уменьшает мерцание тонких деталей в движении, но может размыть изображение."</string>
+    <string name="anisotropy">"Анизотропная фильтрация"</string>
+    <string name="anisotropy_help">"Помогает сохранить чёткость текстур, на которые вы смотрите под углом: дороги, пола и земли вдали. Влияние на FPS обычно небольшое."</string>
+    <string name="volumetric">"Объёмный свет"</string>
+    <string name="volumetric_help">"Добавляет видимые лучи в воздухе. Отключение освобождает несколько процентов FPS, когда лучи занимают большую часть кадра. Лампы и фонари продолжат освещать сцену."</string>
+    <string name="direct_composite">"Прямой композитинг"</string>
+    <string name="direct_composite_help">"Позволяет вывести готовый кадр без лишнего копирования. Выигрыш обычно небольшой, до нескольких процентов. Если эффектам нужна промежуточная копия, игра всё равно её создаёт."</string>
+    <string name="lean_composite">"Упрощённый композитинг"</string>
+    <string name="lean_composite_help">"Упрощает сборку итогового кадра. На одних устройствах это немного ускоряет игру, на других снижает FPS. Если после включения игра идёт хуже, верните исходное значение."</string>
+    <string name="indirect_batch">"Группировка indirect-вызовов"</string>
+    <string name="indirect_batch_help">"Объединяет команды отрисовки уровня, чтобы процессор тратил на них меньше времени. Может дать несколько процентов FPS в сложной сцене, если нагрузка упирается в процессор. Если кадр ограничен видеокартой, разница обычно мала."</string>
+    <string name="lua_scan">"Сканирование userdata в LuaJIT"</string>
+    <string name="lua_scan_help">"Может сократить редкие паузы, когда LuaJIT освобождает память скриптов. Средний FPS от этого почти не меняется."</string>
+    <string name="frame_generation">"Генерация кадров FSR 3.1"</string>
+    <string name="frame_generation_help">"Вставляет промежуточные кадры между кадрами игры. Движение может выглядеть плавнее, но управление не становится отзывчивее. Если игра и так идёт рывками, генерация может добавить задержку и артефакты."</string>
+    <string-array name="tabs">
+        <item>"Игра"</item>
+        <item>"Настройки"</item>
+    </string-array>
+    <string-array name="game_labels">
+        <item>"Автоматически"</item>
+        <item>"Тень Чернобыля"</item>
+        <item>"Чистое Небо"</item>
+        <item>"Зов Припяти"</item>
+    </string-array>
+    <string-array name="game_names">
+        <item>"Автоматически"</item>
+        <item>"Тень Чернобыля"</item>
+        <item>"Чистое Небо"</item>
+        <item>"Зов Припяти"</item>
+    </string-array>
+    <string-array name="renderer_labels">
+        <item>"Автоматически"</item>
+        <item>"OpenGL ES"</item>
+        <item>"Vulkan"</item>
+    </string-array>
+    <string-array name="graphics_labels">
+        <item>"Как в игре"</item>
+        <item>"Минимум"</item>
+        <item>"Низкий"</item>
+        <item>"Средний"</item>
+        <item>"Высокий"</item>
+        <item>"Экстремальный"</item>
+    </string-array>
+    <string-array name="settings_sections">
+        <item>"Рендерер"</item>
+        <item>"Пресет графики"</item>
+        <item>"Разрешение 3D"</item>
+        <item>"Управление и экран"</item>
+        <item>"Дополнительные аргументы"</item>
+    </string-array>
+    <string-array name="launcher_languages">
+        <item>"Русский"</item>
+        <item>"English"</item>
+    </string-array>
+    <string-array name="ao_quality_levels">
+        <item>"Авто"</item>
+        <item>"Низкое"</item>
+        <item>"Среднее"</item>
+        <item>"Высокое"</item>
+        <item>"Ультра"</item>
+    </string-array>
+    <string name="update_newer_android">"Эта версия обновления требует более новую версию Android."</string>
+    <string name="update_invalid_manifest">"Релиз содержит некорректные данные обновления."</string>
+    <string name="update_missing_apk">"В релизе отсутствует APK "</string>
+    <string name="update_read_release_failed">"Не удалось прочитать сведения о релизе."</string>
+    <string name="update_no_sha">"SHA-256 недоступен на этом устройстве."</string>
+    <string name="update_http">"Сервер вернул HTTP "</string>
+    <string name="update_download_redirect">"Загрузка обновления перенаправлена на незащищённый адрес."</string>
+    <string name="update_size_mismatch">"Размер APK не совпадает с манифестом обновления."</string>
+    <string name="update_incomplete">"Загрузка APK завершилась не полностью."</string>
+    <string name="update_bad_digest">"Контрольная сумма APK не совпала; установка отменена."</string>
+    <string name="update_replace_failed">"Не удалось заменить временный APK."</string>
+    <string name="update_prepare_failed">"Не удалось подготовить APK к установке."</string>
+    <string name="update_github_http">"GitHub вернул HTTP "</string>
+    <string name="update_response_redirect">"Ответ перенаправлен на незащищённый адрес."</string>
+    <string name="update_response_too_large">"Ответ GitHub превышает допустимый размер."</string>
+    <string name="update_https_required">"Ссылка на обновление должна использовать HTTPS."</string>
+    <string name="update_bad_url">"Некорректная ссылка на обновление."</string>
+    <string name="renderer">"Рендерер"</string>
+    <string name="renderer_help">"Выбирает, как игра рисует графику. Если с Vulkan есть проблемы, попробуйте OpenGL ES. Настройки ниже действуют при запуске с Vulkan."</string>
+    <string name="graphics_preset">"Пресет графики"</string>
+    <string name="graphics_preset_help">"Меняет сразу несколько настроек, в том числе качество текстур, траву и тени. Более низкий пресет обычно разгружает видеокарту. Настройки, выбранные вручную, имеют приоритет."</string>
+    <string name="render_resolution">"Разрешение 3D"</string>
+    <string name="render_resolution_help">"Меняет разрешение самой сцены. Меню и интерфейс остаются чёткими. Если кадр упирается в видеокарту, выигрыш может составить десятки процентов. Чем ниже масштаб, тем хуже видно мелкие детали вдали."</string>
+    <string name="appearance">"Внешний вид"</string>
+    <string name="launcher_theme">"Тема"</string>
+    <string name="graphics">"Графика"</string>
+    <string name="lighting_settings">"Освещение и тени"</string>
+    <string name="image_settings">"Детализация и эффекты"</string>
+    <string name="optimization_settings">"Оптимизации Vulkan"</string>
+    <string name="setting_selection">"%1$s. Текущее значение: %2$s"</string>
+    <string-array name="launcher_themes">
+        <item>Тёмная</item>
+        <item>Светлая</item>
+        <item>Как в системе</item>
+    </string-array>
+    <string name="as_in_game_with_value">"Как в игре (%1$s)"</string>
+    <string name="game_value_unsaved">"не сохранено"</string>
 </resources>

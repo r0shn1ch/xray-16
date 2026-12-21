@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import re
@@ -21,6 +22,17 @@ def native_version(header):
             raise ValueError(f"Missing SDL_{field} in {header}")
         values.append(int(match[1]))
     return tuple(values)
+
+
+def embedded_native_version(library):
+    with library.open("rb") as binary:
+        with mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            if data[:4] != b"\x7fELF":
+                raise ValueError(f"Not a native ELF library: {library}")
+            matches = set(re.findall(rb"OpenXRay-SDL2:(\d+)\.(\d+)\.(\d+)\x00", data))
+    if len(matches) != 1:
+        raise ValueError(f"Missing or ambiguous SDL version in {library}; rebuild the native library")
+    return tuple(map(int, matches.pop()))
 
 
 def java_version(activity):
@@ -42,11 +54,16 @@ def host_path(value):
     return Path(value)
 
 
-def stage(project, headers, sources=(), builds=(), repo=ROOT, prepare_project=False):
+def stage(project, headers, sources=(), builds=(), repo=ROOT, prepare_project=False, libraries=()):
     versions = {native_version(header) for header in headers}
     if len(versions) != 1:
         raise ValueError(f"APK ABIs use different SDL versions: {sorted(versions)}")
     expected = next(iter(versions))
+    for library in libraries:
+        linked = embedded_native_version(library)
+        if linked != expected:
+            raise ValueError(f"{library} embeds SDL {linked} but the dependency headers report {expected}; "
+                             "rebuild the native library against those dependencies")
     if expected[0] != 2:
         raise ValueError(f"This launcher requires SDL 2, got {expected}")
     candidates = []
@@ -119,13 +136,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--version-header", type=Path, action="append", required=True)
+    parser.add_argument("--native-library", type=Path, action="append", default=[])
     parser.add_argument("--sdl-source", type=Path, action="append", default=[])
     parser.add_argument("--sdl-build", type=Path, action="append", default=[])
     parser.add_argument("--prepare-project", action="store_true")
     args = parser.parse_args()
     try:
         result = stage(args.project, args.version_header, args.sdl_source, args.sdl_build,
-                       prepare_project=args.prepare_project)
+                       prepare_project=args.prepare_project, libraries=args.native_library)
     except (OSError, ValueError) as error:
         parser.exit(1, f"SDL Java/native pairing failed: {error}\n")
     print(f"SDL Java/native pair {result['version']}: staged {len(result['java_sha256'])} Java classes from {result['source']}")
