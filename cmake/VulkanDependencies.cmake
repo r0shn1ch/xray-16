@@ -29,6 +29,7 @@ else()
         sdk/tools/ffx_shader_compiler/libs/tiny-process-library)
     set(xray_fsr3_selection "-Dtree=${xray_fsr3_tree}")
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/FixFsrSwapchain.cmake")
 set(xray_fsr3_fetch
     "${CMAKE_COMMAND}"
     "-Ddestination=<SOURCE_DIR>"
@@ -64,6 +65,7 @@ if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
     set(xray_fsr3_unity_build "${CMAKE_UNITY_BUILD}")
     set(CMAKE_UNITY_BUILD OFF)
     FetchContent_MakeAvailable(xray_fsr3_windows)
+    xray_fix_fsr_swapchain("${xray_fsr3_windows_SOURCE_DIR}/sdk")
     set(CMAKE_UNITY_BUILD "${xray_fsr3_unity_build}")
     unset(xray_fsr3_unity_build)
     if (xray_fsr3_multi_config)
@@ -88,6 +90,7 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
         SOURCE_SUBDIR "${xray_fsr3_android_subdir}"
     )
     FetchContent_MakeAvailable(xray_fsr3_android)
+    xray_fix_fsr_swapchain("${xray_fsr3_android_SOURCE_DIR}/sdk")
     if (NOT CMAKE_HOST_WIN32)
         if (NOT FFX_SC_EXECUTABLE)
             find_program(FFX_SC_EXECUTABLE NAMES FidelityFX_SC NO_CMAKE_FIND_ROOT_PATH)

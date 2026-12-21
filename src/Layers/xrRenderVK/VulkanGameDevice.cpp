@@ -510,6 +510,18 @@ bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t image, vo
     return true;
 }
 
+bool VulkanGameDevice::reset_required() const
+{
+#if defined(XRAY_HAS_FSR3)
+    // The FSR swapchain is selected at creation, not when a console
+    // variable changes. Compare against the last attempt to avoid a reset
+    // loop when the platform cannot supply an interpolation swapchain.
+    if (frame_generation_requested() != generation_requested_)
+        return true;
+#endif
+    return reset_required_;
+}
+
 bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::string &error)
 {
     destroy();
@@ -518,7 +530,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     if (launcher_generation)
         mobile_vulkan_quality.frame_generation = 0;
 #endif
-    fsr3_upscaler_.request_frame_generation(frame_generation_requested());
+    generation_requested_ = frame_generation_requested();
+    fsr3_upscaler_.request_frame_generation(generation_requested_);
     VkExtent2D scene_extent{};
     FrameSceneExtentResolver scene_extent_resolver = nullptr;
     FrameVSyncPreference vsync_preference = []() -> bool { return psDeviceFlags.test(rsVSync); };
@@ -537,8 +550,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
 #endif
     readback_enabled_ = window_.initialize(window, extent, true, error, true, true, true, scene_extent,
 #if defined(XRAY_HAS_FSR3)
-        frame_generation_requested() ? Fsr3Upscaler::swapchain_create_callback : nullptr,
-        frame_generation_requested() ? Fsr3Upscaler::swapchain_destroyed_callback : nullptr,
+        Fsr3Upscaler::swapchain_create_callback, Fsr3Upscaler::swapchain_destroyed_callback,
         &fsr3_upscaler_, scene_extent_resolver, vsync_preference);
 #else
         nullptr, nullptr, nullptr, scene_extent_resolver, vsync_preference);
@@ -577,6 +589,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
             mobile_vulkan_quality.frame_generation = 0;
         else
             frame_generation = 0;
+        generation_requested_ = false;
         Msg("! [renderer-vulkan] FSR frame generation requested but unavailable; check swapchain and queue support");
     }
 #else
@@ -4062,6 +4075,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     exposure_.destroy();
     temporal_.destroy();
     fsr3_upscaler_.reset_for_reinitialize();
+    generation_requested_ = frame_generation_requested();
+    fsr3_upscaler_.request_frame_generation(generation_requested_);
     reset_temporal_sampling();
     temporal_jitter_active_ = false;
     hiz_.destroy();

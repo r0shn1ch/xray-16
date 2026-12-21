@@ -1075,6 +1075,8 @@ bool Fsr3Upscaler::swapchain_create_callback(VkSwapchainCreateInfoKHR& create_in
         error = "FSR frame-generation callback has no owner";
         return false;
     }
+    if (!self->frame_generation_requested_)
+        return false;
     const bool created = self->create_frame_generation_swapchain(
         create_info, context, dispatch, swapchain, error);
     frame_interpolation = created;

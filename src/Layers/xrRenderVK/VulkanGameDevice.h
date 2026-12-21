@@ -164,10 +164,7 @@ class VulkanGameDevice
     }
     void destroy();
     void save_pipeline_cache();
-    bool reset_required() const
-    {
-        return reset_required_;
-    }
+    bool reset_required() const;
     bool device_lost() const
     {
         return window_.frame().device_lost();
@@ -615,6 +612,7 @@ class VulkanGameDevice
     PFN_vkCreateSampler create_sampler_{};
     PFN_vkDestroySampler destroy_sampler_{};
     bool reset_required_{};
+    bool generation_requested_{};
     uint64_t surface_generation_{1};
     VkDescriptorSet weather_set_{};
     VkImageView forward_fallback_environment_{};
