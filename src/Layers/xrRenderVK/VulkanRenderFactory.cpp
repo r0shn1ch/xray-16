@@ -18,111 +18,111 @@ namespace xray::render::vulkan
 {
 IUIShader* VulkanRenderFactory::CreateUIShader()
 {
-    return new VulkanUIShader(device_.textures(), device_.ui_pass());
+    return xr_new<VulkanUIShader>(device_.textures(), device_.ui_pass());
 }
 void VulkanRenderFactory::DestroyUIShader(IUIShader* object)
 {
-    delete object;
+    xr_delete(object);
 }
 IFontRender* VulkanRenderFactory::CreateFontRender()
 {
-    return new VulkanFontRender(device_);
+    return xr_new<VulkanFontRender>(device_);
 }
 void VulkanRenderFactory::DestroyFontRender(IFontRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 IImGuiRender* VulkanRenderFactory::CreateImGuiRender()
 {
-    return new VulkanImGuiRender(device_);
+    return xr_new<VulkanImGuiRender>(device_);
 }
 void VulkanRenderFactory::DestroyImGuiRender(IImGuiRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 IUISequenceVideoItem* VulkanRenderFactory::CreateUISequenceVideoItem()
 {
-    return new VulkanUISequenceVideoItem(device_);
+    return xr_new<VulkanUISequenceVideoItem>(device_);
 }
 void VulkanRenderFactory::DestroyUISequenceVideoItem(IUISequenceVideoItem* object)
 {
-    delete object;
+    xr_delete(object);
 }
 
 IStatGraphRender* VulkanRenderFactory::CreateStatGraphRender()
 {
-    return new VulkanStatGraphRender(device_);
+    return xr_new<VulkanStatGraphRender>(device_);
 }
 void VulkanRenderFactory::DestroyStatGraphRender(IStatGraphRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 
 IWallMarkArray* VulkanRenderFactory::CreateWallMarkArray()
 {
-    return new VulkanWallMarkArray(device_);
+    return xr_new<VulkanWallMarkArray>(device_);
 }
 void VulkanRenderFactory::DestroyWallMarkArray(IWallMarkArray* object)
 {
-    delete object;
+    xr_delete(object);
 }
 
 #ifndef _EDITOR
 IEnvDescriptorRender* VulkanRenderFactory::CreateEnvDescriptorRender()
 {
-    return new VulkanEnvDescriptorRender(device_.textures());
+    return xr_new<VulkanEnvDescriptorRender>(device_.textures());
 }
 void VulkanRenderFactory::DestroyEnvDescriptorRender(IEnvDescriptorRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 IEnvironmentRender* VulkanRenderFactory::CreateEnvironmentRender()
 {
-    return new VulkanEnvironmentRender(device_);
+    return xr_new<VulkanEnvironmentRender>(device_);
 }
 void VulkanRenderFactory::DestroyEnvironmentRender(IEnvironmentRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 IRainRender* VulkanRenderFactory::CreateRainRender()
 {
-    return new VulkanRainRender(device_);
+    return xr_new<VulkanRainRender>(device_);
 }
 void VulkanRenderFactory::DestroyRainRender(IRainRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 IFlareRender* VulkanRenderFactory::CreateFlareRender()
 {
-    return new VulkanFlareRender(device_);
+    return xr_new<VulkanFlareRender>(device_);
 }
 void VulkanRenderFactory::DestroyFlareRender(IFlareRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 ILensFlareRender* VulkanRenderFactory::CreateLensFlareRender()
 {
-    return new VulkanLensFlareRender(device_);
+    return xr_new<VulkanLensFlareRender>(device_);
 }
 void VulkanRenderFactory::DestroyLensFlareRender(ILensFlareRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 IThunderboltDescRender* VulkanRenderFactory::CreateThunderboltDescRender()
 {
-    return new VulkanThunderboltDescRender(device_);
+    return xr_new<VulkanThunderboltDescRender>(device_);
 }
 void VulkanRenderFactory::DestroyThunderboltDescRender(IThunderboltDescRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 IThunderboltRender* VulkanRenderFactory::CreateThunderboltRender()
 {
-    return new VulkanThunderboltRender(device_);
+    return xr_new<VulkanThunderboltRender>(device_);
 }
 void VulkanRenderFactory::DestroyThunderboltRender(IThunderboltRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 #endif
 
@@ -130,11 +130,11 @@ void VulkanRenderFactory::DestroyThunderboltRender(IThunderboltRender* object)
 #ifdef DEBUG
 IObjectSpaceRender* VulkanRenderFactory::CreateObjectSpaceRender()
 {
-    return new VulkanObjectSpaceRender();
+    return xr_new<VulkanObjectSpaceRender>();
 }
 void VulkanRenderFactory::DestroyObjectSpaceRender(IObjectSpaceRender* object)
 {
-    delete object;
+    xr_delete(object);
 }
 #endif
 #endif
