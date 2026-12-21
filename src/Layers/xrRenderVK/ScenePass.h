@@ -48,6 +48,7 @@ struct ScenePassDispatch
     PFN_vkCmdPushConstants cmd_push_constants{};
     PFN_vkCmdDrawIndexed cmd_draw_indexed{};
     PFN_vkCmdDrawIndexedIndirect cmd_draw_indexed_indirect{};
+    PFN_vkCmdDrawIndexedIndirectCount cmd_draw_indexed_indirect_count{};
     PFN_vkCreateDescriptorSetLayout create_descriptor_set_layout{};
     PFN_vkDestroyDescriptorSetLayout destroy_descriptor_set_layout{};
     PFN_vkCreateDescriptorPool create_descriptor_pool{};

@@ -507,7 +507,8 @@ class DeferredPass
                          VkBuffer instances = VK_NULL_HANDLE, uint32_t instance_count = 1,
                          VkBuffer indirect_commands = VK_NULL_HANDLE, VkDeviceSize indirect_offset = 0,
                          uint32_t indirect_draw_count = 0, uint64_t variant_hash = 0,
-                         GeometryPipelineRef* pipeline_ref = nullptr) const;
+                         GeometryPipelineRef* pipeline_ref = nullptr,
+                         VkDeviceSize compact_offset = VK_WHOLE_SIZE) const;
     bool record_sun_shadow(const FrameRecordingContext &frame, VkBuffer vertices, IndexBufferBinding indices,
                            uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material, bool alpha_test,
                            uint32_t first_index = 0, float alpha_ref = 128.f / 255.f, int32_t vertex_base = 0,
@@ -515,6 +516,7 @@ class DeferredPass
                            const TextureMatrixSet* matrices = nullptr,
                            VkBuffer indirect_commands = VK_NULL_HANDLE, VkDeviceSize indirect_offset = 0,
                            uint32_t indirect_draw_count = 0, uint32_t indirect_triangles = 0) const;
+    uint32_t cluster_count_limit() const;
     bool supports_multi_draw_indirect() const { return vk_.multi_draw_indirect; }
     bool is_sun_shadow_pass(VkRenderPass render_pass) const { return render_pass && render_pass == shadow_pass_; }
     VkPipelineCache pipeline_cache() const { return vk_.pipeline_cache; }

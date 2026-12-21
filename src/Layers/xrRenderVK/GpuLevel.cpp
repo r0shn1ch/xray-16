@@ -1321,6 +1321,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         std::vector<ClusterCullRecord> cull_clusters;
         std::vector<ClusterCullSpan> cull_spans;
         bool metadata_valid = true;
+        bool opaque = false;
+        uint32_t material_id = 0;
         const auto append_hierarchy = [&](const ClusterLodData& data, uint32_t command_first,
             uint32_t first_index, int32_t vertex_offset, uint32_t& group_first, uint32_t& group_count,
             uint32_t& cluster_first, uint32_t& cluster_count) -> bool
@@ -1338,6 +1340,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             span.cluster_first = static_cast<uint32_t>(cull_clusters.size());
             span.cluster_count = static_cast<uint32_t>(data.clusters.size());
             span.command_first = command_first;
+            span.material_id = material_id;
+            span.opaque = opaque;
             span.first_index = first_index;
             span.vertex_offset = vertex_offset;
             group_first = span.group_first;
@@ -1378,6 +1382,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         };
         for (Mesh& mesh : prepared.meshes_)
         {
+            material_id = mesh.material_id;
+            opaque = mesh.mode == SurfaceMode::Opaque && supports_cluster_lod_pass_graph(mesh.pass_graph);
             if (!append_hierarchy(mesh.cluster_lod, mesh.cluster_first_draw_command,
                     mesh.cluster_first_index, static_cast<int32_t>(mesh.first_vertex),
                     mesh.cluster_cull_group_first, mesh.cluster_cull_group_count,
@@ -1399,6 +1405,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             if (metadata_valid && mesh.fast)
             {
                 Mesh& fast = *mesh.fast;
+                opaque = false;
                 if (!append_hierarchy(fast.cluster_lod, fast.cluster_first_draw_command,
                         fast.cluster_first_index, static_cast<int32_t>(fast.first_vertex),
                         fast.cluster_cull_group_first, fast.cluster_cull_group_count,
@@ -1422,7 +1429,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         if (metadata_valid && !cull_spans.empty() &&
             !prepared.cluster_visibility_.initialize(device, get_device_proc, pass.pipeline_cache(), memory,
                 upload.buffer, cull_groups, cull_clusters, cull_spans,
-                static_cast<uint32_t>(cluster_draw_count), max_storage_buffer_range, error))
+                static_cast<uint32_t>(cluster_draw_count), max_storage_buffer_range, error, pass.cluster_count_limit()))
         {
             Msg("! [renderer-vulkan] GPU cluster visibility unavailable; retaining CPU selection: %s", error.c_str());
             error.clear();
@@ -1958,9 +1965,22 @@ bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
         return true;
     }
     const float camera[3]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z};
-    return cluster_visibility_.record(frame, camera_mvp, sun_mvp, camera, Device.fFOV, shadow_height,
+    const bool report = vulkan_detailed_diagnostics();
+    const bool tune = cluster_visibility_.has_packets();
+    if (report || tune)
+    {
+        uint32_t serial{};
+        for (const auto& stats : cluster_visibility_.consume_camera_sample(frame.frame_index, serial, report, tune))
+            Msg("[renderer-vulkan] clusters frame=%u material=%u selected=%u commands=%u empty=%.2f%%",
+                serial, stats.material, stats.selected, stats.total, stats.empty_percent());
+    }
+    const bool recorded = cluster_visibility_.record(frame, camera_mvp, sun_mvp, camera, Device.fFOV, shadow_height,
         error, previous_mvp, previous_hiz_image, previous_hiz, hiz_sampler,
         previous_hiz_sharing, previous_hiz_levels, hiz_valid);
+    if (recorded && (cluster_visibility_.needs_policy_sample() ||
+            ((report || tune) && vulkan_diagnostic_sample(Device.dwFrame))))
+        cluster_visibility_.sample_camera_commands(frame, Device.dwFrame);
+    return recorded;
 }
 
 bool GpuLevel::record_cluster_shadow_visibility(const FrameRecordingContext& frame,
@@ -3307,7 +3327,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                             mesh.terrain_scale, mesh.environment ? camera : nullptr,
                             mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
                             VK_NULL_HANDLE, 1, commands, command_offset,
-                            window_cluster->cull_cluster_count, first.shader_variant_hash, pipeline_ref))
+                            window_cluster->cull_cluster_count, first.shader_variant_hash, pipeline_ref,
+                            cluster_visibility_.compact_offset(frame.frame_index, window_cluster->first_draw_command)))
                     {
                         if (!record_followup_material_pass(mesh.packed_cluster_indices, 0, 0, commands,
                                 command_offset, window_cluster->cull_cluster_count))
@@ -3388,7 +3409,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
                             mesh.terrain_scale, mesh.environment ? camera : nullptr,
                             mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
                             VK_NULL_HANDLE, 1, commands, command_offset,
-                            mesh.cluster_cull_cluster_count, first.shader_variant_hash, pipeline_ref))
+                            mesh.cluster_cull_cluster_count, first.shader_variant_hash, pipeline_ref,
+                            cluster_visibility_.compact_offset(frame.frame_index, mesh.cluster_first_draw_command)))
                     {
                         if (!record_followup_material_pass(mesh.packed_cluster_indices, 0, 0, commands,
                                 command_offset, mesh.cluster_cull_cluster_count))

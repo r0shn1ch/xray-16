@@ -61,6 +61,7 @@ struct PhysicalDevice
     bool create_render_pass2_extension{};
     bool depth_stencil_resolve_extension{};
     bool draw_indirect_count_extension{};
+    bool draw_indirect_count_core{};
     bool frame_generation_queues{};
     bool fsr_shader_float16{};
     bool fsr_shader_float16_extension{};
@@ -94,6 +95,7 @@ struct EnabledDeviceInfo
     bool timeline_semaphore{};
     bool synchronization2{};
     bool store_none{};
+    PFN_vkCmdDrawIndexedIndirectCount draw_indexed_indirect_count{};
 };
 
 bool select_physical_device(VkInstance instance, VkSurfaceKHR surface,

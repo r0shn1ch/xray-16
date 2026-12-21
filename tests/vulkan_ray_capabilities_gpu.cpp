@@ -2017,13 +2017,30 @@ int main(int argc, char** argv)
         selected.ray_tracing = rt;
         selected.bindless_textures = bindless;
         vkGetPhysicalDeviceFeatures(devices[i], &selected.features);
+        if (properties.apiVersion >= VK_API_VERSION_1_2)
+        {
+            VkPhysicalDeviceVulkan12Features core{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+            VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            features.pNext = &core;
+            get_features2(devices[i], &features);
+            selected.draw_indirect_count_core = core.drawIndirectCount;
+            selected.timeline_semaphore = core.timelineSemaphore;
+        }
+        EnabledDeviceInfo enabled;
         VkDevice device{};
         VkQueue queue{};
         std::string error;
         if (!create_logical_device(selected, {vkCreateDevice, vkGetDeviceProcAddr},
-                device, queue, error, true, app.apiVersion, bindless))
+                device, queue, error, true, app.apiVersion, bindless, &enabled))
         {
             std::cerr << properties.deviceName << ": " << error << '\n';
+            vkDestroyInstance(instance, nullptr);
+            return 1;
+        }
+        if (selected.draw_indirect_count_core && selected.features.multiDrawIndirect &&
+            properties.limits.maxDrawIndirectCount > 1 && !enabled.draw_indexed_indirect_count)
+        {
+            vkDestroyDevice(device, nullptr);
             vkDestroyInstance(instance, nullptr);
             return 1;
         }

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include "BufferResource.h"
 #include "FrameContext.h"
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -37,6 +39,11 @@ struct ClusterCullSpan
     uint32_t command_first{};
     uint32_t first_index{};
     int32_t vertex_offset{};
+    uint32_t material_id{};
+    bool opaque{};
+    VkDeviceSize compact_offset{VK_WHOLE_SIZE};
+    mutable bool prefer_compact{true};
+    mutable std::array<bool, FrameContext::FramesInFlight> compact_active{};
 };
 
 // Generates camera and sun draw arguments on the GPU. Input ranges are packed
@@ -55,7 +62,7 @@ public:
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
         const std::vector<ClusterCullGroup>& groups, const std::vector<ClusterCullRecord>& clusters,
         const std::vector<ClusterCullSpan>& spans, uint32_t command_count,
-        VkDeviceSize max_storage_buffer_range, std::string& error);
+        VkDeviceSize max_storage_buffer_range, std::string& error, uint32_t count_limit = 0);
     bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
         const float (&sun_mvp)[16], const float (&camera)[3], float fov_degrees, uint32_t shadow_height,
         std::string& error, const float* previous_mvp = nullptr,
@@ -64,6 +71,18 @@ public:
         uint32_t previous_hiz_levels = 0, bool hiz_valid = false) const;
     // Rebuilds the shadow command segment for a local light or virtual page.
     // Call outside the shadow render pass before its indirect draw.
+    struct MaterialStats
+    {
+        uint32_t material{}, selected{}, total{};
+        float empty_percent() const { return total ? 100.f * (total - selected) / total : 0.f; }
+    };
+    void sample_camera_commands(const FrameRecordingContext& frame, uint32_t serial) const;
+    // The caller has waited for this frame slot before recording its next use.
+    std::vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial,
+        bool report = true, bool tune = false) const;
+    bool needs_policy_sample() const { return !compact_spans_.empty() && !policy_sampled_; }
+    bool has_packets() const { return !compact_spans_.empty(); }
+    static bool prefer_compact(uint32_t total, uint32_t selected, uint32_t limit);
     bool record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16],
         const float (&camera)[3], float fov_degrees, std::string& error) const;
     VkBuffer command_buffer(uint32_t frame_index) const
@@ -72,11 +91,15 @@ public:
     { return {command_buffer(frame_index), 0, VkDeviceSize(command_count_) * sizeof(VkDrawIndexedIndirectCommand)}; }
     VkDeviceSize command_offset(uint32_t view, uint32_t command) const
     { return (VkDeviceSize(view) * command_count_ + command) * sizeof(VkDrawIndexedIndirectCommand); }
+    // Each batch starts with one count followed by commands with a source ID as the sixth word.
+    static constexpr uint32_t MaxBatch = 65535u * 64u;
+    static constexpr VkDeviceSize CompactStride = sizeof(VkDrawIndexedIndirectCommand) + sizeof(uint32_t);
+    VkDeviceSize compact_offset(uint32_t slot, uint32_t first) const;
     uint32_t shadow_capacity(uint32_t frame) const
     {
         if (frame >= commands_.size() || !command_count_ || !commands_[frame].size())
             return 0;
-        return uint32_t(commands_[frame].size() / command_offset(1, 0)) - 1;
+        return shadow_views_[frame];
     }
     bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
     uint64_t bytes() const
@@ -99,11 +122,12 @@ private:
     static_assert(sizeof(PushConstants) == 128);
     bool record_view(VkCommandBuffer command, VkDescriptorSet set, const float (&mvp)[16],
         const float (&camera)[3], float projection_scale, uint32_t output_view,
-        std::string& error, VkExtent2D hiz_source_extent = {}, bool orthographic = false) const;
+        std::string& error, VkExtent2D hiz_source_extent = {}, bool orthographic = false,
+        VkDeviceSize compact_base = 0, uint32_t slot = 0) const;
 
     VkDevice device_{};
     BufferResource groups_, clusters_;
-    std::array<BufferResource, FrameContext::FramesInFlight> commands_;
+    mutable std::array<BufferResource, FrameContext::FramesInFlight> commands_;
     mutable std::array<BufferResource, FrameContext::FramesInFlight> previous_mvp_;
     VkDescriptorSetLayout set_layout_{};
     VkDescriptorPool pool_{};
@@ -132,6 +156,12 @@ private:
     uint32_t command_count_{};
     std::array<VkDescriptorSet, FrameContext::FramesInFlight> sets_{};
     std::vector<ClusterCullSpan> spans_;
+    std::unordered_map<uint32_t, size_t> compact_spans_;
+    std::array<uint32_t, FrameContext::FramesInFlight> shadow_views_{};
+    std::array<VkDeviceSize, FrameContext::FramesInFlight> compact_base_{};
+    uint32_t count_limit_{};
+    mutable bool policy_sampled_{};
+    mutable std::array<std::optional<uint32_t>, FrameContext::FramesInFlight> sampled_{};
     uint32_t group_count_{};
     uint32_t cluster_count_{};
 };

@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "DeferredPass.h"
+#include "ClusterVisibility.h"
 #include "VertexInputLocations.h"
 #include "BindlessTextureTable.h"
 #include "GraphicsShaderStages.h"
@@ -2605,6 +2606,12 @@ void DeferredPass::release_gbuffer(VkDescriptorSet &set)
     set = VK_NULL_HANDLE;
 }
 
+uint32_t DeferredPass::cluster_count_limit() const
+{
+    return vk_.cmd_draw_indexed_indirect_count && vk_.multi_draw_indirect ?
+        (std::min)(vk_.max_draw_indirect_count, ClusterVisibility::MaxBatch) : 0;
+}
+
 bool DeferredPass::record_geometry(const FrameRecordingContext &frame, VkBuffer vertices, IndexBufferBinding indices,
                                    uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material_set,
                                    SurfaceMode mode, uint32_t first_index, const char *vertex_name,
@@ -2614,7 +2621,7 @@ bool DeferredPass::record_geometry(const FrameRecordingContext &frame, VkBuffer 
                                    const TextureMatrixSet *matrices, VkBuffer instances, uint32_t instance_count,
                                    VkBuffer indirect_commands, VkDeviceSize indirect_offset,
                                    uint32_t indirect_draw_count, uint64_t variant_hash,
-                                   GeometryPipelineRef* pipeline_ref) const
+                                   GeometryPipelineRef* pipeline_ref, VkDeviceSize compact_offset) const
 {
     const auto* pair = geometry_pipeline(vertex_name, fragment_name, variant_hash, pipeline_ref);
     const bool instanced = pair && pair->instanced;
@@ -2693,13 +2700,24 @@ bool DeferredPass::record_geometry(const FrameRecordingContext &frame, VkBuffer 
     }
     if (indirect_commands)
     {
-        const uint32_t max_count = vk_.multi_draw_indirect ? std::max(vk_.max_draw_indirect_count, 1u) : 1u;
+        const bool compact = compact_offset != VK_WHOLE_SIZE && mode == SurfaceMode::Opaque &&
+            !instances && cluster_count_limit() > 1;
+        const uint32_t max_count = compact ? cluster_count_limit() :
+            (vk_.multi_draw_indirect ? std::max(vk_.max_draw_indirect_count, 1u) : 1u);
         for (uint32_t first = 0; first < indirect_draw_count;)
         {
             const uint32_t count = std::min(indirect_draw_count - first, max_count);
-            vk_.cmd_draw_indexed_indirect(frame.command_buffer, indirect_commands,
-                indirect_offset + VkDeviceSize(first) * sizeof(VkDrawIndexedIndirectCommand), count,
-                sizeof(VkDrawIndexedIndirectCommand));
+            if (compact)
+            {
+                const auto offset = compact_offset + sizeof(uint32_t);
+                vk_.cmd_draw_indexed_indirect_count(frame.command_buffer, indirect_commands, offset,
+                    indirect_commands, compact_offset, count, ClusterVisibility::CompactStride);
+                compact_offset = offset + count * ClusterVisibility::CompactStride;
+            }
+            else
+                vk_.cmd_draw_indexed_indirect(frame.command_buffer, indirect_commands,
+                    indirect_offset + VkDeviceSize(first) * sizeof(VkDrawIndexedIndirectCommand), count,
+                    sizeof(VkDrawIndexedIndirectCommand));
             first += count;
         }
     }
