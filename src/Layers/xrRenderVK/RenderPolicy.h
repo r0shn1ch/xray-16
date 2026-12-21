@@ -36,6 +36,23 @@ inline float detail_distance_scale(float normalized_distance_squared)
     return 1.f - t * t * (3.f - 2.f * t);
 }
 
+struct DetailShadowLod
+{
+    float scale, coverage;
+};
+
+inline DetailShadowLod detail_shadow_lod(float distance_squared, float draw_distance, float shadow_distance)
+{
+    if (!(draw_distance > 0.f && shadow_distance > 0.f)) return {};
+    const float scale = detail_distance_scale(distance_squared / (draw_distance * draw_distance));
+    if (!(scale > 0.f)) return {};
+    // The ordinary placement already fades at the detail limit. Only apply
+    // extra coverage loss when the shadow setting ends before that limit.
+    const float coverage = shadow_distance < draw_distance ?
+        detail_distance_scale(distance_squared / (shadow_distance * shadow_distance)) : 1.f;
+    return {scale, coverage};
+}
+
 // Keep a small streaming apron around the exact GPU distance test. This
 // excludes the corners and distant floors of the rectangular search without
 // removing a cell that can contribute to the current frame.

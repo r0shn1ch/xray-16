@@ -18,6 +18,7 @@
 #include "SlidingWindows.h"
 #include "ModelTessellation.h"
 #include "ShadowStability.h"
+#include "DetailShadowCells.h"
 #include "xrEngine/device.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
@@ -2429,9 +2430,244 @@ uint32_t detail_random(uint32_t value)
 }
 } // namespace
 
+template<class Accept, class Height, class Emit>
+static void generate_detail_slot(const DetailAssets& details, size_t index, unsigned grid_size,
+    float sample_spacing, float density, Accept accept, Height height, Emit emit)
+{
+    const auto& cell = details.cells[index];
+    const float slot_x = float(int(index % details.width) - details.offset_x) * 2.f;
+    const float slot_z = float(int(index / details.width) - details.offset_z) * 2.f;
+    for (unsigned rz = 0; rz < grid_size; ++rz)
+        for (unsigned rx = 0; rx < grid_size; ++rx)
+        {
+            const uint32_t seed = detail_random(uint32_t(index) ^ (uint32_t(rx + rz * grid_size) * 0x9e3779b9u));
+            const float u = (float(rx) + .5f) / grid_size;
+            const float v = (float(rz) + .5f) / grid_size;
+            float weights[4]{};
+            float sum = 0.f;
+            for (unsigned n = 0; n < 4; ++n)
+            {
+                if (cell.ids[n] == 63)
+                    continue;
+                const auto &p = cell.palette[n];
+                weights[n] = (p[0] * (1 - u) + p[1] * u) * (1 - v) + (p[2] * (1 - u) + p[3] * u) * v;
+                sum += weights[n];
+            }
+            if (sum <= 0.f || float(seed & 255u) / 255.f > density * std::min(1.f, sum / 15.f))
+                continue;
+            float choice = float((seed >> 8) & 65535u) / 65536.f * sum;
+            unsigned model = 0;
+            for (; model < 3 && choice >= weights[model]; ++model)
+                choice -= weights[model];
+            if (!accept(cell.ids[model])) continue;
+            const float jx = float((seed >> 16) & 15u) / 16.f - .5f;
+            const float jz = float((seed >> 20) & 15u) / 16.f - .5f;
+            const float x = slot_x + (float(rx) + .5f + jx * .5f) * sample_spacing;
+            const float z = slot_z + (float(rz) + .5f + jz * .5f) * sample_spacing;
+            const float ground = height(x, z);
+            if (ground < cell.ground)
+                continue;
+            const DetailPrototype &prototype = details.prototypes[cell.ids[model]];
+            const auto range = prototype.placement_scale_range();
+            const float t = float((seed >> 24) & 255u) / 255.f;
+            emit(cell.ids[model], cell.baked_hemisphere, x, ground, z,
+                                  float(seed & 65535u) * (6.2831853f / 65536.f),
+                                  range[0] + t * (range[1] - range[0]));
+        }
+}
+
+void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
+    const std::vector<LocalLightUniform>* lights, std::vector<DetailCasterCell>& indices) const
+{
+    indices.clear();
+    auto range = detail_generation_camera_;
+    range[3] = std::min(range[3], distance);
+    if (!(range[3] > 0.f) || details_.cells.empty()) return;
+    if (detail_interaction_ && !detail_interaction_failed_) wind += 1.25f;
+    std::array<float, 63> reach{};
+    for (size_t i = 0; i < std::min(reach.size(), detail_meshes_.size()); ++i)
+    {
+        const auto& mesh = detail_meshes_[i];
+        reach[i] = detail_wind_radius(mesh.detail_radius, mesh.detail_wind_extent, wind) *
+            details_.prototypes[i].placement_scale_range()[1];
+    }
+    struct Face
+    {
+        uint32_t index;
+        std::array<float, 4> sphere;
+        LevelSphereFrustum frustum;
+    };
+    std::vector<Face> faces;
+    if (lights)
+    {
+        for (const auto& light : *lights)
+        {
+            if (light.shadow_params[2] <= .5f) continue;
+            const auto first = uint32_t(light.shadow_params[0]);
+            if (first >= DetailSun || first % LocalShadowFaces) continue;
+            const auto& p = light.position_range;
+            const uint32_t count = light.color_type[3] >= .5f ? 1 : LocalShadowFaces;
+            for (uint32_t i = 0; i < count; ++i)
+                faces.push_back({first + i, {p[0], p[1], p[2], p[3]}, LevelSphereFrustum(light.shadow_matrices[i])});
+        }
+    }
+    if (!receivers && faces.empty()) return;
+    // Both placement paths register resident slots before any camera frustum culling.
+    for (const auto& entry : detail_cache_)
+    {
+        const auto index = entry.first;
+        const auto& cell = details_.cells[index];
+        float radius = 0.f;
+        for (auto id : cell.ids)
+            if (id < reach.size()) radius = std::max(radius, reach[id]);
+        if (!(radius > 0.f)) continue;
+        const auto bounds = DetailShadowCell::bounds(int(index % details_.width) - details_.offset_x,
+            int(index / details_.width) - details_.offset_z, cell.ground, cell.height, radius);
+        if (!bounds.casts_into(range, faces.empty() ? receivers : nullptr)) continue;
+        DetailCasterCell candidate{index, {}};
+        if (receivers && (faces.empty() || receivers->visible_box(bounds.center, bounds.extent))) candidate.faces.set(DetailSun);
+        for (const auto& face : faces)
+            if (bounds.casts_into_face(face.sphere, face.frustum))
+                candidate.faces.set(face.index);
+        if (candidate.faces.any()) indices.push_back(candidate);
+    }
+    std::sort(indices.begin(), indices.end(), [](const auto& a, const auto& b) { return a.index < b.index; });
+}
+
+bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float wind,
+    const SunShadowReceivers* receivers, const std::vector<LocalLightUniform>* lights, std::string& error) const
+{
+    auto& batch = detail_shadow_batches_[frame.frame_index];
+    batch.count = 0;
+    for (auto& ranges : batch.ranges) ranges.clear();
+    if (detail_shadow_radius <= 0) return true;
+    std::vector<DetailCasterCell> cells;
+    collect_detail_shadow_cells(float(detail_shadow_radius), wind, receivers, lights, cells);
+    if (cells.empty()) return true;
+
+    const auto& camera = detail_generation_camera_;
+    const float radius = std::min(camera[3], float(detail_shadow_radius));
+    std::bitset<DetailSun + 1> active;
+    for (const auto& cell : cells) active |= cell.faces;
+    std::vector<uint32_t> active_faces;
+    for (uint32_t face = 0; face <= DetailSun; ++face)
+        if (active.test(face)) active_faces.push_back(face);
+    struct Span { size_t cell; uint32_t count; };
+    std::vector<std::vector<Span>> spans(detail_meshes_.size());
+    std::vector<std::vector<DetailInstance>> groups(detail_meshes_.size());
+    for (size_t n = 0; n < cells.size(); ++n)
+    {
+        const size_t index = cells[n].index;
+        const float dx = float(int(index % details_.width) - details_.offset_x) * 2.f + 1.f - camera[0];
+        const float dz = float(int(index / details_.width) - details_.offset_z) * 2.f + 1.f - camera[2];
+        const auto lod = detail_shadow_lod(dx*dx + dz*dz, camera[3], radius);
+        if (lod.coverage <= 0.f) continue;
+        const auto append = [&](const DetailPlacement& p) {
+            auto& runs = spans[p.model];
+            if (runs.empty() || runs.back().cell != n) runs.push_back({n, 0});
+            ++runs.back().count;
+            // The depth-only stream uses the unused hemisphere channel for coverage.
+            groups[p.model].push_back(detail_instance(p.x, p.y, p.z, p.yaw, p.scale * lod.scale, lod.coverage));
+        };
+        for (const auto& p : detail_cache_.at(index)) append(p);
+        if (!detail_cache_gpu_only_) continue;
+        // The camera dispatch deliberately removes offscreen slots. Recreate
+        // opaque placements once from the same resident ground triangles.
+        const auto ground = detail_ground_cache_.find(index);
+        if (ground == detail_ground_cache_.end() || ground->second.empty()) continue;
+        auto [it, inserted] = detail_shadow_cache_.try_emplace(index);
+        if (inserted)
+        {
+            const auto& params = detail_generation_params_;
+            const auto& cell = details_.cells[index];
+            generate_detail_slot(details_, index, params.grid_size, params.sample_spacing, params.density,
+                [&](uint8_t model) {
+                    return model < detail_meshes_.size() && detail_meshes_[model].mode != SurfaceMode::Transparent;
+                },
+                [&](float x, float z) {
+                    float best = cell.ground - 5.f;
+                    for (const auto& t : ground->second)
+                    {
+                        const float ax = t.b[0]-t.a[0], az = t.b[2]-t.a[2];
+                        const float bx = t.c[0]-t.a[0], bz = t.c[2]-t.a[2];
+                        const float det = az*bx - ax*bz;
+                        if (det < 1e-6f) continue;
+                        const float u = (z-t.a[2])*bx - (x-t.a[0])*bz;
+                        const float v = (x-t.a[0])*az - (z-t.a[2])*ax;
+                        if (std::min(u,v) < 0.f || u+v > det) continue;
+                        const float y = t.a[1] + (u/det)*(t.b[1]-t.a[1]) + (v/det)*(t.c[1]-t.a[1]);
+                        if (y >= cell.ground && y <= cell.ground + cell.height + .1f) best = std::max(best, y);
+                    }
+                    return best;
+                },
+                [&](uint8_t model, uint8_t hemi, float x, float y, float z, float yaw, float scale) {
+                    it->second.push_back({model, hemi, x, y, z, yaw, scale});
+                });
+        }
+        for (const auto& p : it->second) append(p);
+    }
+    std::vector<DetailInstance> instances;
+    for (uint32_t i = 0; i < groups.size(); ++i)
+    {
+        const auto& group = groups[i];
+        if (group.empty()) continue;
+        // Upload each instance once. Merge adjacent slots independently for each light face.
+        uint32_t first = uint32_t(instances.size());
+        for (const auto& span : spans[i])
+        {
+            const auto& mask = cells[span.cell].faces;
+            for (uint32_t face : active_faces)
+            {
+                if (!mask.test(face)) continue;
+                auto& ranges = batch.ranges[face];
+                if (!ranges.empty() && ranges.back().model == i && ranges.back().first + ranges.back().count == first)
+                    ranges.back().count += span.count;
+                else
+                    ranges.push_back({i, first, span.count});
+            }
+            first += span.count;
+        }
+        instances.insert(instances.end(), group.begin(), group.end());
+    }
+    if (instances.empty()) return true;
+    auto& buffer = batch.instances;
+    const auto bytes = instances.size() * sizeof(DetailInstance);
+    if ((buffer.size() < bytes && !buffer.initialize(device_, std::max<VkDeviceSize>(bytes, buffer.size()*2),
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory_, upload_.buffer, error)) ||
+        !buffer.write(0, instances.data(), bytes, error))
+        return false;
+    batch.count = uint32_t(instances.size());
+    return true;
+}
+
+bool GpuLevel::has_detail_shadow_face(uint32_t frame, uint32_t face) const
+{
+    const auto& batch = detail_shadow_batches_[frame];
+    return batch.count && face < DetailSun && !batch.ranges[face].empty();
+}
+
+bool GpuLevel::record_detail_shadows(const FrameRecordingContext& frame, const DeferredPass& pass,
+    const float (&projection)[16], uint32_t face) const
+{
+    const auto& batch = detail_shadow_batches_[frame.frame_index];
+    if (!batch.count) return true;
+    for (const auto& range : batch.ranges[face])
+    {
+        const auto& mesh = detail_meshes_[range.model];
+        const float cutoff = float(std::max(mesh.alpha_ref, 1)) / 255.f;
+        if (!pass.record_sun_shadow(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count,
+                projection, mesh.material, true, 0, cutoff, 0, {}, false, &mesh.matrices, {}, 0, 0, 0,
+                batch.instances.handle(), range.count, range.first))
+            return false;
+    }
+    return true;
+}
+
 void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
 {
     visible_details_.clear();
+    detail_generation_camera_ = {};
     detail_generation_params_ = {};
     detail_ground_cell_count_ = 0;
     if (details_.cells.empty() || !g_pGameLevel || !std::isfinite(camera.x) || !std::isfinite(camera.y) ||
@@ -2519,6 +2755,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
     if (detail_spacing_ != spacing || detail_cache_gpu_only_ != gpu_generation)
     {
         detail_cache_.clear();
+        detail_shadow_cache_.clear();
         detail_ground_cache_.clear();
         detail_generation_cells_.clear();
         detail_generation_triangles_.clear();
@@ -2586,36 +2823,14 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
                 });
             if (needs_cpu_placements)
             {
-                for (unsigned rz = 0; rz < grid_size; ++rz)
-                    for (unsigned rx = 0; rx < grid_size; ++rx)
-                    {
-                        const uint32_t seed = detail_random(uint32_t(index) ^ (uint32_t(rx + rz * grid_size) * 0x9e3779b9u));
-                        const float u = (float(rx) + .5f) / grid_size;
-                        const float v = (float(rz) + .5f) / grid_size;
-                        float weights[4]{};
-                        float sum = 0.f;
-                        for (unsigned n = 0; n < 4; ++n)
-                        {
-                            if (cell.ids[n] == 63)
-                                continue;
-                            const auto &p = cell.palette[n];
-                            weights[n] = (p[0] * (1 - u) + p[1] * u) * (1 - v) + (p[2] * (1 - u) + p[3] * u) * v;
-                            sum += weights[n];
-                        }
-                        if (sum <= 0.f || float(seed & 255u) / 255.f > density * std::min(1.f, sum / 15.f))
-                            continue;
-                        float choice = float((seed >> 8) & 65535u) / 65536.f * sum;
-                        unsigned model = 0;
-                        for (; model < 3 && choice >= weights[model]; ++model)
-                            choice -= weights[model];
-                        if (cell.ids[model] >= detail_meshes_.size() ||
-                            (gpu_generation && detail_meshes_[cell.ids[model]].mode != SurfaceMode::Transparent))
-                            continue;
-                        const float jx = float((seed >> 16) & 15u) / 16.f - .5f;
-                        const float jz = float((seed >> 20) & 15u) / 16.f - .5f;
+                generate_detail_slot(details_, index, grid_size, sample_spacing, density,
+                    [&](uint8_t model) {
+                        return model < detail_meshes_.size() &&
+                            (!gpu_generation || detail_meshes_[model].mode == SurfaceMode::Transparent);
+                    },
+                    [&](float x, float z) {
                         Fvector origin, down;
-                        origin.set(slot_x + (float(rx) + .5f + jx * .5f) * sample_spacing, cell.ground + cell.height + 5.f,
-                                   slot_z + (float(rz) + .5f + jz * .5f) * sample_spacing);
+                        origin.set(x, cell.ground + cell.height + 5.f, z);
                         down.set(0.f, -1.f, 0.f);
                         // Match the GLES decompressor: ignore passable faces
                         // and intersect only triangles belonging to this slot.
@@ -2636,15 +2851,11 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
                                     ground = std::max(ground, height);
                             }
                         }
-                        if (ground < cell.ground)
-                            continue;
-                        const DetailPrototype &prototype = details_.prototypes[cell.ids[model]];
-                        const auto range = prototype.placement_scale_range();
-                        const float t = float((seed >> 24) & 255u) / 255.f;
-                        placements.push_back({cell.ids[model], cell.baked_hemisphere, origin.x, ground, origin.z,
-                                              float(seed & 65535u) * (6.2831853f / 65536.f),
-                                              range[0] + t * (range[1] - range[0])});
-                    }
+                        return ground;
+                    },
+                    [&](uint8_t model, uint8_t hemi, float x, float y, float z, float yaw, float scale) {
+                        placements.push_back({model, hemi, x, y, z, yaw, scale});
+                    });
             }
             found = detail_cache_.emplace(index, std::move(placements)).first;
         }
@@ -2723,6 +2934,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
             if (std::abs(x - cx) > radius * 2 || std::abs(z - cz) > radius * 2)
             {
                 detail_ground_cache_.erase(it->first);
+                detail_shadow_cache_.erase(it->first);
                 it = detail_cache_.erase(it);
             }
             else
@@ -2802,7 +3014,7 @@ bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDev
 {
     if (detail_interaction_) return true;
     if (!detail_generate_ || detail_meshes_.empty()) return true;
-    const size_t slots=(detail_meshes_.size()+1)*FrameContext::FramesInFlight;
+    const size_t slots=(detail_meshes_.size()+2)*FrameContext::FramesInFlight;
     if (slots>1024) { error="too many detail interaction prototypes"; return false; }
     auto pool=std::make_unique<FrameImagePool>();
     if (!pool->initialize(device_,memory_,{vk.create_image,vk.destroy_image,vk.get_image_memory_requirements,
@@ -2843,7 +3055,7 @@ bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, std
     if (!detail_interaction_->record(frame,ground,contacts.entities,camera,Device.fTimeDelta,1.f,.5f,field,error))
         return false;
     const auto& batches=gpu_detail_batches_[frame.frame_index];
-    const uint32_t first=static_cast<uint32_t>(frame.frame_index*(detail_meshes_.size()+1));
+    const uint32_t first=static_cast<uint32_t>(frame.frame_index*(detail_meshes_.size()+2));
     detail_bend_->begin(frame.command_buffer);
     bool recorded = true;
     for (size_t model=0; model<batches.size(); ++model)
@@ -2860,6 +3072,10 @@ bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, std
     if (recorded && count)
         recorded = detail_bend_->record(frame.command_buffer,first+static_cast<uint32_t>(detail_meshes_.size()),
             transparent_detail_instances_[frame.frame_index],nullptr,static_cast<uint32_t>(count),field,error);
+    const auto& shadow = detail_shadow_batches_[frame.frame_index];
+    if (recorded && detail_shadow_radius > 0 && shadow.count)
+        recorded = detail_bend_->record(frame.command_buffer, first + static_cast<uint32_t>(detail_meshes_.size()+1),
+            shadow.instances, nullptr, shadow.count, field, error);
     detail_bend_->end(frame.command_buffer);
     return recorded;
 }
@@ -4181,6 +4397,13 @@ void GpuLevel::destroy()
     detail_meshes_.clear();
     details_ = {};
     detail_cache_.clear();
+    detail_shadow_cache_.clear();
+    for (auto& batch : detail_shadow_batches_)
+    {
+        batch.instances.destroy();
+        for (auto& ranges : batch.ranges) ranges.clear();
+        batch.count = 0;
+    }
     visible_details_.clear();
     for (auto &buffers : detail_batches_)
         buffers.clear();

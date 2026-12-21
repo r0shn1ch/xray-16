@@ -248,7 +248,8 @@ class DeferredPass
                     VkShaderModule multisampled_local_light_fragment = VK_NULL_HANDLE,
                     VkRenderPass auxiliary_shadow_pass = VK_NULL_HANDLE,
                     VkRenderPass color_lighting_pass = VK_NULL_HANDLE,
-                    VkShaderModule water_environment_fragment = VK_NULL_HANDLE);
+                    VkShaderModule water_environment_fragment = VK_NULL_HANDLE,
+                    VkShaderModule shadow_detail = VK_NULL_HANDLE, VkShaderModule detail_cutout = VK_NULL_HANDLE);
     // Requires idle GPU and a rebuild of registered game shader pipelines when samples change.
     bool rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderPass light_pass, VkSampleCountFlagBits samples,
         VkShaderModule geometry_vertex, VkShaderModule geometry_fragment, VkShaderModule alpha_test_fragment,
@@ -541,7 +542,9 @@ class DeferredPass
                            VkDescriptorSet pose = VK_NULL_HANDLE, bool tree_wave = false,
                            const TextureMatrixSet* matrices = nullptr,
                            VkBuffer indirect_commands = VK_NULL_HANDLE, VkDeviceSize indirect_offset = 0,
-                           uint32_t indirect_draw_count = 0, uint32_t indirect_triangles = 0) const;
+                           uint32_t indirect_draw_count = 0, uint32_t indirect_triangles = 0,
+                           VkBuffer detail_instances = VK_NULL_HANDLE, uint32_t instance_count = 1,
+                           uint32_t first_instance = 0) const;
     uint32_t cluster_count_limit() const;
     bool supports_multi_draw_indirect() const { return vk_.multi_draw_indirect; }
     bool is_sun_shadow_pass(VkRenderPass render_pass) const { return render_pass && render_pass == shadow_pass_; }
@@ -714,7 +717,7 @@ class DeferredPass
     }
     struct ShadowPipelines
     {
-        VkPipeline opaque{}, cutout{}, wind_opaque{}, wind_cutout{}, skin_opaque{}, skin_cutout{};
+        VkPipeline opaque{}, cutout{}, wind_opaque{}, wind_cutout{}, detail_cutout{}, skin_opaque{}, skin_cutout{};
     };
     ShadowPipelines shadow_pipelines_, auxiliary_shadow_pipelines_;
     struct HudShadowState

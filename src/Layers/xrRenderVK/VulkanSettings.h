@@ -32,6 +32,7 @@ inline constexpr uint32_t PresetSunShaftSamples[]{8, 12, 16, 24, 32};
 inline constexpr uint32_t PresetAODirections[]{4, 8, 8, 12, 16};
 inline constexpr float PresetDetailSpacing[]{1.f, .75f, .5f, .375f, .25f};
 inline uint32_t quality_preset = DefaultVulkanQuality;
+inline int detail_shadow_radius = 0;
 inline int detail_radius = RenderQualities[DefaultVulkanQuality].detail_distance;
 inline float detail_spacing = PresetDetailSpacing[DefaultVulkanQuality];
 inline int tessellation_enabled = 0;

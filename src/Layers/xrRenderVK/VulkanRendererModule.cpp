@@ -1023,6 +1023,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&wet_surfaces_near);
     Console->AddCommand(&wet_surfaces_far);
     Console->AddCommand(&wet_surfaces_resolution);
+    static CCC_Integer detail_shadows("r_vk_detail_shadow_radius", &detail_shadow_radius, 0, 80);
     static CCC_Integer detail_updates("r_vk_detail_update_cells", &detail_update_cells, 1, 256);
     static CCC_Integer point_shadows("r_vk_point_shadows", &point_shadow_budget, 0, 2);
     static CCC_Integer spot_shadows("r_vk_spot_shadows", &spot_shadow_budget, 0, 4);
@@ -1144,6 +1145,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&mip_bias);
     Console->AddCommand(&r1_mip_bias);
     Console->AddCommand(&r2_mip_bias);
+    Console->AddCommand(&detail_shadows);
     Console->AddCommand(&detail_updates);
     Console->AddCommand(&ambient);
     Console->AddCommand(&hemisphere);

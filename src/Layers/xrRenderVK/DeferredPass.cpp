@@ -747,7 +747,8 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
                               VkShaderModule shadow_skin, VkShaderModule multisampled_light_fragment,
                               VkShaderModule multisampled_weather_fragment,
                               VkShaderModule multisampled_local_light_fragment, VkRenderPass auxiliary_shadow_pass,
-                              VkRenderPass color_lighting_pass, VkShaderModule water_environment_fragment)
+                              VkRenderPass color_lighting_pass, VkShaderModule water_environment_fragment,
+                              VkShaderModule shadow_detail, VkShaderModule detail_cutout)
 {
     destroy();
     if (!device || !geometry_pass || !light_pass || !geometry_vertex || !geometry_fragment || !alpha_test_fragment ||
@@ -958,6 +959,12 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
                     flags, vk_, pipelines.wind_opaque, error, "wind shadow opaque", vertex_inputs::Shadow) ||
                 !make_pipeline(device, pass, geometry_layout_, shadow_vertex, shadow_cutout,
                     flags, vk_, pipelines.wind_cutout, error, "wind shadow cutout", vertex_inputs::Shadow))
+                return false;
+            constexpr auto detail_inputs = vertex_inputs::location(0) | vertex_inputs::location(2) |
+                vertex_inputs::location(5) | vertex_inputs::location(9) | vertex_inputs::location(10) |
+                vertex_inputs::location(12) | vertex_inputs::location(13);
+            if (shadow_detail && !make_pipeline(device, pass, geometry_layout_, shadow_detail, detail_cutout,
+                    flags | PipelineFlag::Instanced, vk_, pipelines.detail_cutout, error, "detail shadow", detail_inputs))
                 return false;
             return !shadow_skin ||
                 (make_pipeline(device, pass, skinned_layout_, shadow_skin, shadow_opaque,
@@ -2922,11 +2929,15 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
                                      bool alpha_test, uint32_t first_index, float alpha_ref, int32_t vertex_base,
                                      VkDescriptorSet pose, bool tree_wave, const TextureMatrixSet* matrices,
                                      VkBuffer indirect_commands, VkDeviceSize indirect_offset,
-                                     uint32_t indirect_draw_count, uint32_t indirect_triangles) const
+                                     uint32_t indirect_draw_count, uint32_t indirect_triangles,
+                                     VkBuffer detail_instances, uint32_t instance_count, uint32_t first_instance) const
 {
+    if (detail_instances && (pose || tree_wave || !alpha_test || !instance_count))
+        return false;
     const auto& pipelines = frame.render_pass != shadow_pass_ && auxiliary_shadow_pipelines_.opaque ?
         auxiliary_shadow_pipelines_ : shadow_pipelines_;
-    const VkPipeline pipeline = pose ? (alpha_test ? pipelines.skin_cutout : pipelines.skin_opaque) :
+    const VkPipeline pipeline = detail_instances ? pipelines.detail_cutout :
+        pose ? (alpha_test ? pipelines.skin_cutout : pipelines.skin_opaque) :
         tree_wave ? (alpha_test ? pipelines.wind_cutout : pipelines.wind_opaque) :
                     (alpha_test ? pipelines.cutout : pipelines.opaque);
     const auto layout = pose ? skinned_layout_ : geometry_layout_;
@@ -2940,7 +2951,8 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
         (!indirect_commands && indirect_draw_count))
         return false;
     if (alpha_test) require_material(material);
-    command_cache_.bind(vk_, frame, pipeline, layout, vertices, indices, alpha_test ? material : VK_NULL_HANDLE);
+    command_cache_.bind(vk_, frame, pipeline, layout, vertices, indices, alpha_test ? material : VK_NULL_HANDLE,
+        detail_instances);
     command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 0,
                         sizeof(mvp), mvp);
     if (alpha_test)
@@ -2955,7 +2967,13 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
             std::copy_n(base[0].begin(), 4, rows);
             std::copy_n(base[1].begin(), 4, rows + 4);
         }
-        if (tree_wave && !pose)
+        if (detail_instances)
+        {
+            rows[2] = detail_wind_.phase;
+            command_cache_.push(vk_, frame.command_buffer, layout, game_stage_flags_, 112,
+                sizeof(detail_wind_.directions), detail_wind_.directions);
+        }
+        else if (tree_wave && !pose)
         {
             rows[2] = tree_wind_.direction[0];
             rows[6] = tree_wind_.direction[1];
@@ -2989,9 +3007,9 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
         }
     }
     else
-        vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
+        vk_.cmd_draw_indexed(frame.command_buffer, index_count, instance_count, first_index, vertex_base, first_instance);
     ++draw_calls_;
-    triangles_ += indirect_commands ? indirect_triangles : index_count / 3;
+    triangles_ += indirect_commands ? indirect_triangles : (index_count / 3) * instance_count;
     return true;
 }
 
@@ -3673,7 +3691,7 @@ void DeferredPass::destroy()
             vk_.destroy_pipeline(device_, multisampled_local_light_pipeline_, nullptr);
         for (const auto* shadows : {&shadow_pipelines_, &auxiliary_shadow_pipelines_})
             for (VkPipeline pipeline : {shadows->opaque, shadows->cutout, shadows->wind_opaque,
-                    shadows->wind_cutout, shadows->skin_opaque, shadows->skin_cutout})
+                    shadows->wind_cutout, shadows->detail_cutout, shadows->skin_opaque, shadows->skin_cutout})
                 if (pipeline)
                     vk_.destroy_pipeline(device_, pipeline, nullptr);
         if (local_light_pipeline_)
