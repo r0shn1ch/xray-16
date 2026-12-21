@@ -73,12 +73,23 @@ function(xray_add_externals)
             find_program(xray_luajit_host_cc NAMES gcc clang REQUIRED NO_CACHE)
             set(LUAJIT_HOST_C_COMPILER "${xray_luajit_host_cc}")
         endif()
+        # Changing a nested project's compiler resets its cache during
+        # configuration, dropping the target flags passed on the command line.
+        set(lua_build_dir "${CMAKE_CURRENT_BINARY_DIR}/Externals/LuaJIT-proj")
+        foreach(tool IN ITEMS minilua buildvm)
+            set(tool_dir "${lua_build_dir}/HostBuildTools/${tool}")
+            if (EXISTS "${tool_dir}/CMakeCache.txt")
+                load_cache("${tool_dir}" READ_WITH_PREFIX host_ CMAKE_C_COMPILER CMAKE_C_FLAGS)
+                if (NOT host_CMAKE_C_COMPILER STREQUAL LUAJIT_HOST_C_COMPILER OR NOT host_CMAKE_C_FLAGS)
+                    file(REMOVE "${tool_dir}/CMakeCache.txt" "${tool_dir}/${tool}.exe" "${tool_dir}/Release/${tool}.exe")
+                endif()
+            endif()
+        endforeach()
         # buildvm runs on Windows but must generate frames for the Android ABI.
         set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
         set(lua_target_os "-DLUAJIT_OS=LUAJIT_OS_LINUX")
         set(LUAJIT_HOST_C_COMPILER "${LUAJIT_HOST_C_COMPILER}\;${lua_target_os}")
 
-        set(lua_build_dir "${CMAKE_CURRENT_BINARY_DIR}/Externals/LuaJIT-proj")
         set(lua_buildvm_dir "${lua_build_dir}/HostBuildTools/buildvm")
         if (EXISTS "${lua_buildvm_dir}/compile_commands.json")
             file(STRINGS "${lua_buildvm_dir}/compile_commands.json" buildvm_target

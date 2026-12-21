@@ -51,9 +51,13 @@ For builds under WSL, use a checkout on the Linux filesystem so dependency
 archives can create symbolic links.
 On Ubuntu, install `zip`, `unzip` and `glslang-tools`. An optimizing
 `glslangValidator` on PATH avoids building glslang through vcpkg.
-ARMv7 and x86 builds also need to run 32-bit LuaJIT build tools. Use an x86 MinGW
-compiler on Windows and a Linux host with i386 execution or QEMU user-mode
-emulation.
+ARMv7 and x86 builds run 32-bit LuaJIT tools. On Windows the SDK setup
+checks that the host compiler can link a static 32-bit executable. If no
+suitable compiler is on PATH, it downloads a pinned LLVM-MinGW archive,
+verifies its SHA-256 digest and caches the toolchain under `build/`.
+Set `LUAJIT_HOST_C_COMPILER` to select a compiler explicitly. Installed-only
+builds require a working compiler on PATH, in the cache or at that path.
+Linux hosts need i386 execution or QEMU user-mode emulation.
 
 ```sh
 git clone --branch vulkan/renderer-foundation https://github.com/r0shn1ch/xray-16.git

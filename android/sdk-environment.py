@@ -57,6 +57,51 @@ def extract_zip(archive, directory):
                 filename.chmod(mode)
 
 
+def links_win32(compiler):
+    if not compiler:
+        return False
+    with tempfile.TemporaryDirectory() as work:
+        source = b"typedef char ptr32[sizeof(void*) == 4 ? 1 : -1]; int main(void) { return 0; }"
+        try:
+            result = subprocess.run([compiler, "-m32", "-static", "-x", "c", "-", "-o", "probe.exe"],
+                                    input=source, cwd=work, capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return result.returncode == 0 and (Path(work) / "probe.exe").is_file()
+
+
+def win32_host_compiler():
+    # LuaJIT runs minilua and buildvm on the host with target-sized pointers.
+    override = os.environ.get("LUAJIT_HOST_C_COMPILER") or os.environ.get("XRAY_WIN32_HOST_CC")
+    if override:
+        compiler = shutil.which(override)
+        if not links_win32(compiler):
+            raise RuntimeError("LUAJIT_HOST_C_COMPILER must link static 32-bit Windows executables")
+        return Path(compiler).absolute()
+    for name in ("i686-w64-mingw32-gcc", "i686-w64-mingw32-clang", "gcc", "clang"):
+        compiler = shutil.which(name)
+        if links_win32(compiler):
+            return Path(compiler).absolute()
+
+    version = "20261215"
+    package = f"llvm-mingw-{version}-ucrt-x86_64"
+    tool = Path(package) / "bin/i686-w64-mingw32-clang.exe"
+    if links_win32(BUILD / tool):
+        return BUILD / tool
+    if INSTALLED_ONLY:
+        raise RuntimeError("Install a 32-bit MinGW compiler or set LUAJIT_HOST_C_COMPILER")
+    BUILD.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BUILD) as work:
+        archive = Path(work) / f"{package}.zip"
+        download_archive(f"https://github.com/mstorsjo/llvm-mingw/releases/download/{version}/{archive.name}",
+                         archive, "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797")
+        extract_zip(archive, work)
+        if not links_win32(Path(work) / tool):
+            raise RuntimeError("Downloaded LLVM-MinGW cannot link 32-bit LuaJIT host tools")
+        (Path(work) / package).rename(BUILD / package)
+    return BUILD / tool
+
+
 def accepts_jdk(home):
     release = home / "release"
     compiler = home / "bin" / ("javac.exe" if os.name == "nt" else "javac")
@@ -171,6 +216,12 @@ def android_environment(native_only):
     if missing and INSTALLED_ONLY:
         raise RuntimeError(f"Missing Android SDK packages in {root}: " + ", ".join(missing))
     environment = {"ANDROID_HOME": root, "ANDROID_SDK_ROOT": root, "ANDROID_NDK_HOME": ndk}
+    if windows:
+        if native_only:
+            if os.environ.get("XRAY_ANDROID_ABI", "armeabi-v7a") in ("armeabi-v7a", "x86"):
+                environment["LUAJIT_HOST_C_COMPILER"] = win32_host_compiler()
+        elif os.environ.get("XRAY_ANDROID_ARM64_ONLY") != "ON" and os.environ.get("XRAY_ANDROID_ABI_FILTER") != "x86_64":
+            environment["XRAY_WIN32_HOST_CC"] = win32_host_compiler()
     if missing or not native_only:
         java = java_home()
         environment["JAVA_HOME"] = java

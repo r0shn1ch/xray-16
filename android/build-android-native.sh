@@ -111,12 +111,6 @@ if [ -z "$luajit_host_compiler" ] && { [ "$android_abi" = arm64-v8a ] || [ "$and
     fi
 elif [ -z "$luajit_host_compiler" ]; then
     case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*)
-            luajit_host_compiler=$(command -v i686-w64-mingw32-gcc || command -v gcc || command -v clang || true)
-            if [ -n "$luajit_host_compiler" ] && [ -f "${luajit_host_compiler}.exe" ]; then
-                luajit_host_compiler="${luajit_host_compiler}.exe"
-            fi
-            ;;
         Linux*)
             luajit_host_compiler="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android26-clang"
             ;;
