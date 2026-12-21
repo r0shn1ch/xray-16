@@ -2187,7 +2187,7 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
     batch.count = 0;
     for (auto& ranges : batch.ranges)
         ranges.clear();
-    if (g_detail_shadow_radius <= 0)
+    if (g_detail_shadow_radius <= 0 || m_detail_generation_camera[3] <= 0.f)
         return true;
     xr_vector<DetailCasterCell> cells;
     collect_detail_shadow_cells(float(g_detail_shadow_radius), wind, receivers, lights, cells);
@@ -2347,10 +2347,12 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
     m_detail_ground_cell_count = 0;
     if (m_details.cells.empty() || !g_pGameLevel || !std::isfinite(camera.x) || !std::isfinite(camera.y) || !std::isfinite(camera.z))
         return;
-    max_distance = std::clamp(max_distance, 0.f, 80.f);
+    max_distance = std::clamp(max_distance, 0.f, float(MAX_DETAIL_RADIUS));
     if (max_distance < 1.f)
         return;
-    const float spacing = std::isfinite(g_detail_spacing) ? std::clamp(g_detail_spacing, .25f, 1.f) : .5f;
+    const float spacing = std::isfinite(g_detail_spacing)
+        ? std::clamp(g_detail_spacing, PRESET_DETAIL_SPACING[std::size(PRESET_DETAIL_SPACING) - 1], PRESET_DETAIL_SPACING[0])
+        : PRESET_DETAIL_SPACING[DEFAULT_VULKAN_QUALITY];
     const unsigned grid_size = detail_grid_size(spacing);
     const float sample_spacing = DETAIL_SLOT_SIZE / grid_size;
     const float density = sample_spacing * sample_spacing / (spacing * spacing);
@@ -2453,15 +2455,29 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
                           return m_detail_cache.find(cell.index) != m_detail_cache.end();
                       }),
         updates.end());
-    std::stable_sort(updates.begin(), updates.end(),
+    // Prepare the camera slot and its immediate neighbours together on a cold cache.
+    auto pending = updates.begin();
+    if (m_detail_cache.empty())
+    {
+        pending = std::partition(pending, updates.end(),
+            [&](const NearbyCell& cell)
+            {
+                return std::abs(int(cell.index % m_details.width) - cx) <= 1 &&
+                    std::abs(int(cell.index / m_details.width) - cz) <= 1;
+            });
+    }
+    const size_t initial = pending - updates.begin();
+    const size_t batch = std::min(updates.size(), std::max<size_t>(initial, g_detail_update_cells));
+    std::partial_sort(pending, updates.begin() + batch, updates.end(),
         [](const NearbyCell& a, const NearbyCell& b)
         {
-            return a.distance_squared < b.distance_squared;
+            return a.distance_squared == b.distance_squared ? a.index < b.index : a.distance_squared < b.distance_squared;
         });
+    updates.resize(batch);
 #if defined(XR_PLATFORM_ANDROID)
     const auto prepare_begin = std::chrono::steady_clock::now();
+    size_t updated = 0;
 #endif
-    int updated = 0;
     for (const NearbyCell& nearby : updates)
     {
         const size_t index = nearby.index;
@@ -2472,20 +2488,19 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
         auto found = m_detail_cache.find(index);
         if (found == m_detail_cache.end())
         {
-            if (updated >= g_detail_update_cells)
-                continue;
 #if defined(XR_PLATFORM_ANDROID)
-            if (updated && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - prepare_begin).count() >= g_detail_prepare_ms)
+            if (updated && updated >= initial &&
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - prepare_begin).count() >= g_detail_prepare_ms)
                 break;
-#endif
             ++updated;
+#endif
             xr_vector<DetailPlacement> placements;
             // Query the slot once, then test its triangles for every
             // placement. A ray query per blade causes long frame stalls
             // whenever a new group of cells enters the camera radius.
             Fvector box_center, box_half;
-            box_center.set(slot_x + 1.f, cell.ground + cell.height * .5f, slot_z + 1.f);
-            box_half.set(1.f, cell.height * .5f + 5.f, 1.f);
+            box_center.set(slot_x + DETAIL_SLOT_SIZE_2, cell.ground + cell.height * .5f, slot_z + DETAIL_SLOT_SIZE_2);
+            box_half.set(DETAIL_SLOT_SIZE_2, cell.height * .5f + 5.f, DETAIL_SLOT_SIZE_2);
             collider.box_query(CDB::OPT_FULL_TEST, g_pGameLevel->ObjectSpace.GetStaticModel(), box_center, box_half);
             const auto* tris = g_pGameLevel->ObjectSpace.GetStaticTris();
             const auto* verts = g_pGameLevel->ObjectSpace.GetStaticVerts();
@@ -2760,7 +2775,8 @@ bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDev
 
 bool GpuLevel::record_detail_interaction(const FrameRecordingContext& frame, xr_string& error) const
 {
-    if (!m_detail_interaction ||
+    if (m_detail_generation_camera[3] <= 0.f ||
+        !m_detail_interaction ||
         !m_detail_bend ||
         m_detail_interaction_failed ||
         frame.frame_index >= m_gpu_detail_batches.size() ||
