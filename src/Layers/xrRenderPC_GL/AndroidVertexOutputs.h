@@ -18,13 +18,11 @@ inline size_t implicit_vertex_block_size(std::string_view source, bool volumetri
         return true;
     };
 
-    if (!match("out") || !match("gl_PerVertex") || !match("{") || !match("vec4") ||
-        !match("gl_Position") || !match(";"))
+    if (!match("out") || !match("gl_PerVertex") || !match("{") || !match("vec4") || !match("gl_Position") || !match(";"))
         return 0;
 
     // The stock volumetric vertex shader guards its clip writes with !GL_ES.
-    if (volumetric && match("float") &&
-        !(match("gl_ClipDistance") && match("[") && match("6") && match("]") && match(";")))
+    if (volumetric && match("float") && !(match("gl_ClipDistance") && match("[") && match("6") && match("]") && match(";")))
         return 0;
 
     return match("}") && match(";") ? pos : 0;

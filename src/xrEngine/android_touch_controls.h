@@ -2,7 +2,7 @@
 
 #if defined(XR_PLATFORM_ANDROID)
 
-#include <cstdint>
+#    include <cstdint>
 
 // Tagged SDL_MOUSEMOTION used to carry a normalized absolute tap position.
 // The high bit is outside SDL's mouse-button state mask.

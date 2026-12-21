@@ -3,7 +3,12 @@
 #include <string_view>
 #include <cmath>
 
-enum class WaterStepHit { Ignore, Liquid, Solid };
+enum class WaterStepHit
+{
+    Ignore,
+    Liquid,
+    Solid
+};
 
 // Ray hits need not be sorted. A deck below a wet foot must not block
 // the water above it, but a deck separating the foot from water must.
@@ -23,8 +28,10 @@ float water_step_surface(const Hits& hits, float ankle, float sole, Classify cla
                 surface = hit.range;
             break;
         case WaterStepHit::Solid:
-            if (hit.range <= ankle && hit.range > above) above = hit.range;
-            if (hit.range >= ankle && hit.range < below) below = hit.range;
+            if (hit.range <= ankle && hit.range > above)
+                above = hit.range;
+            if (hit.range >= ankle && hit.range < below)
+                below = hit.range;
             break;
         case WaterStepHit::Ignore: break;
         }

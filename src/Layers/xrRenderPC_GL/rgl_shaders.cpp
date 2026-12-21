@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #if defined(XR_PLATFORM_ANDROID)
-#include "AndroidVertexOutputs.h"
+#    include "AndroidVertexOutputs.h"
 #endif
 #ifdef XR_PLATFORM_WEB
 #include "rgl_essl_web.h"
@@ -331,8 +331,7 @@ xr_string transform_android_glsl_source(cpcstr source, size_t length, char stage
     xr_string transformed;
     transformed.reserve(length + 256);
     const xr_string sourcePath = normalize_android_shader_path(sourceName);
-    const bool implicitVertexOutputs = stage == 'v' && !GLAD_GL_ES_VERSION_3_2 &&
-        !GLAD_GL_EXT_shader_io_blocks && !GLAD_GL_OES_shader_io_blocks;
+    const bool implicitVertexOutputs = stage == 'v' && !GLAD_GL_ES_VERSION_3_2 && !GLAD_GL_EXT_shader_io_blocks && !GLAD_GL_OES_shader_io_blocks;
     size_t blankUntil = 0;
 
     size_t offset = 0;
@@ -357,8 +356,8 @@ xr_string transform_android_glsl_source(cpcstr source, size_t length, char stage
         // Match before processing includes, including sources from game archives.
         if (implicitVertexOutputs && trimmed.compare(0, 3, "out") == 0)
         {
-            const size_t count = gles::implicit_vertex_block_size({source + offset, length - offset},
-                android_shader_path_matches(sourcePath, "v_volumetric.h"));
+            const size_t count =
+                gles::implicit_vertex_block_size({ source + offset, length - offset }, android_shader_path_matches(sourcePath, "v_volumetric.h"));
             if (count)
                 blankUntil = offset + count;
         }

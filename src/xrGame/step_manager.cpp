@@ -23,21 +23,22 @@ void submit_water_step(CEntityAlive* actor, const Fvector& foot, u16 material, f
     constexpr float depth = 1.f, sole = 0.15f;
     Fvector start = foot;
     start.y += depth;
-    const Fvector down{0.f, -1.f, 0.f};
+    const Fvector down{ 0.f, -1.f, 0.f };
     collide::rq_results hits;
     const collide::ray_defs ray(start, down, depth + sole, 0, collide::rqtBoth);
     auto& space = Level().ObjectSpace;
     if (!space.RayQuery(hits, ray, nullptr, nullptr, nullptr, actor))
         return;
-    const auto surface = water_step_surface(*hits.r_get(), depth, sole, [&](const auto& hit) {
-        if (hit.O || hit.element < 0)
-            return WaterStepHit::Solid;
-        const auto id = space.GetStaticTris()[hit.element].material;
-        if (id == material)
-            return WaterStepHit::Liquid;
-        return id < GMLib.CountMaterial() && GMLib.GetMaterialByIdx(id)->Flags.test(SGameMtl::flPassable) ?
-            WaterStepHit::Ignore : WaterStepHit::Solid;
-    });
+    const auto surface = water_step_surface(*hits.r_get(), depth, sole,
+        [&](const auto& hit)
+        {
+            if (hit.O || hit.element < 0)
+                return WaterStepHit::Solid;
+            const auto id = space.GetStaticTris()[hit.element].material;
+            if (id == material)
+                return WaterStepHit::Liquid;
+            return id < GMLib.CountMaterial() && GMLib.GetMaterialByIdx(id)->Flags.test(SGameMtl::flPassable) ? WaterStepHit::Ignore : WaterStepHit::Solid;
+        });
     if (surface < 0.f)
         return;
     start.y -= surface;
