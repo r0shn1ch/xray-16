@@ -385,7 +385,7 @@ bool DeferredPass::level_bindless_ready(VkDescriptorSetLayout records, uint32_t 
 bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records,
     VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
     uint32_t vertex_locations, uint32_t images, uint32_t samplers,
-    VkShaderModule wind_vertex, uint32_t wind_locations, bool depth_only)
+    VkShaderModule wind_vertex, uint32_t wind_locations, bool depth_only, const LevelVertices& linked)
 {
     if (level_bindless_layout_)
     {
@@ -414,7 +414,7 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
     for (size_t i = 0; i < fragments.size(); ++i)
     {
         const auto cutout = level_bindless_variants[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None;
-        if (!make_pipeline(device_, geometry_pass_, level_bindless_layout_, vertex, fragments[i],
+        if (!make_pipeline(device_, geometry_pass_, level_bindless_layout_, linked.rigid[i] ? linked.rigid[i] : vertex, fragments[i],
                 PipelineFlag::Geometry | target | cutout, vk_, level_bindless_pipelines_[i],
                 error, "bindless level G-buffer", vertex_locations))
         {
@@ -435,7 +435,7 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
             const auto cutout = level_bindless_variants[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None;
             std::string wind_error;
             VkPipeline pipeline{};
-            if (make_pipeline(device_, geometry_pass_, level_bindless_layout_, wind_vertex, fragments[i],
+            if (make_pipeline(device_, geometry_pass_, level_bindless_layout_, linked.wind[i] ? linked.wind[i] : wind_vertex, fragments[i],
                     PipelineFlag::Geometry | target | cutout, vk_, pipeline,
                     wind_error, "bindless tree G-buffer", wind_locations))
                 level_wind_pipelines_[i] = pipeline;
@@ -445,7 +445,7 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
 }
 
 bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures,
-    const std::array<VkShaderModule, 16>& fragments, std::string& error)
+    const std::array<VkShaderModule, 16>& fragments, std::string& error, const LevelVertices& linked)
 {
     auto& packed = direct_level_;
     if (packed.attempted) return packed.layout != VK_NULL_HANDLE;
@@ -502,11 +502,11 @@ bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures,
         const auto flags = PipelineFlag::Geometry | target |
             (level_bindless_variants[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None);
         VkPipeline pipeline{};
-        if (make_pipeline(device_, pass, packed.layout, key.vertex, fragments[i], flags, vk_,
+        if (make_pipeline(device_, pass, packed.layout, linked.rigid[i] ? linked.rigid[i] : key.vertex, fragments[i], flags, vk_,
                 pipeline, error, "Forward+ level", key.locations))
             packed.rigid[i] = pipeline;
         if (level_wind_pipelines_[i] && make_pipeline(device_, pass, packed.layout,
-                key.wind_vertex, fragments[i], flags, vk_, pipeline, error, "Forward+ tree", key.wind_locations))
+                linked.wind[i] ? linked.wind[i] : key.wind_vertex, fragments[i], flags, vk_, pipeline, error, "Forward+ tree", key.wind_locations))
             packed.wind[i] = pipeline;
         if (key.depth_only && (!packed.rigid[i] || (level_wind_pipelines_[i] && !packed.wind[i])))
         {
@@ -2199,7 +2199,8 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
                 (mode == SurfaceMode::AlphaTest ? PipelineFlag::Cutout : PipelineFlag::None);
     VkPipeline color{};
     if (!make_pipeline(device_, transparent || hud ? light_pass_ : geometry_pass_, game_layout,
-            vertex, direct ? stages.depth_fragment : fragment, direct ? flags | PipelineFlag::ForwardDepth : flags,
+            direct && stages.depth_vertex ? stages.depth_vertex : vertex, direct ? stages.depth_fragment : fragment,
+            direct ? flags | PipelineFlag::ForwardDepth : flags,
             vk_, pipeline, error, "game shader pair", stages.vertex_locations, stages) ||
         (direct && !make_pipeline(device_, light_pass_, game_layout, vertex, fragment,
             flags | PipelineFlag::ForwardColor, vk_, color, error, "forward game color", stages.vertex_locations, stages)))

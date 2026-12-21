@@ -718,7 +718,8 @@ bool GameShaderResources::shader(const std::string &name, GameShaderStage stage,
         error = "legacy shader reflection '" + key + "': " + error;
         return false;
     }
-    if (dispatch_.draw_uniform_set && stage != GameShaderStage::Compute && resource->reflection.push_constants)
+    if (stage == GameShaderStage::Vertex ||
+        (dispatch_.draw_uniform_set && stage != GameShaderStage::Compute && resource->reflection.push_constants))
         resource->draw_code = bytes;
     auto native = dispatch_;
     native.draw_uniform_set = 0;

@@ -1088,6 +1088,11 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         GameShaderResource* vertex{};
         if (!shader_resources_.shader("vk\\level_bindless.vs", GameShaderStage::Vertex, "main", 0, vertex, error))
             return false;
+        GameShaderResource* wind{};
+        std::string wind_error;
+        if (!shader_resources_.shader("vk\\level_bindless_tree_w.vs", GameShaderStage::Vertex, "main", 0, wind, wind_error))
+            wind = nullptr;
+        DeferredPass::LevelVertices linked{};
         std::array<VkShaderModule, 16> fragments{};
         for (size_t i = 0; i < fragments.size(); ++i)
         {
@@ -1099,19 +1104,26 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
             if (!shader_resources_.shader(name, GameShaderStage::Pixel, "main", 0, fragment, error))
                 return false;
             fragments[i] = fragment->module.handle();
+            if (!shader_resources_.linked_vertex(vertex, fragment, 0, linked.rigid[i], error) ||
+                (wind && !shader_resources_.linked_vertex(wind, fragment, 0, linked.wind[i], error)))
+                return false;
         }
-        GameShaderResource* wind{};
-        std::string wind_error;
-        if (!shader_resources_.shader("vk\\level_bindless_tree_w.vs", GameShaderStage::Vertex, "main", 0, wind, wind_error))
-            wind = nullptr;
         if (!deferred_.initialize_level_bindless(storage.textures.layout(), deferred_.storage_layout(),
                 vertex->module.handle(), fragments, error, vertex_inputs::declared(vertex->reflection),
                 storage.textures.capacity(), storage.textures.sampler_capacity(),
-                wind ? wind->module.handle() : VK_NULL_HANDLE, wind ? vertex_inputs::declared(wind->reflection) : 0, targets_.depth_only()))
+                wind ? wind->module.handle() : VK_NULL_HANDLE, wind ? vertex_inputs::declared(wind->reflection) : 0, targets_.depth_only(), linked))
             return false;
     }
     if (targets_.depth_only() && deferred_.needs_direct_level())
     {
+        GameShaderResource* vertex{};
+        if (!shader_resources_.shader("vk\\level_bindless.vs", GameShaderStage::Vertex, "main", 0, vertex, error))
+            return false;
+        GameShaderResource* wind{};
+        std::string wind_error;
+        if (!shader_resources_.shader("vk\\level_bindless_tree_w.vs", GameShaderStage::Vertex, "main", 0, wind, wind_error))
+            wind = nullptr;
+        DeferredPass::LevelVertices linked{};
         std::array<VkShaderModule, 16> fragments{};
         std::string shader_error, pipeline_error;
         for (size_t i = 0; i < fragments.size(); ++i)
@@ -1122,8 +1134,11 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
             if (!shader_resources_.shader(name, GameShaderStage::Pixel, "main", 0, fragment, shader_error))
                 break;
             fragments[i] = fragment->module.handle();
+            if (!shader_resources_.linked_vertex(vertex, fragment, 0, linked.rigid[i], error) ||
+                (wind && !shader_resources_.linked_vertex(wind, fragment, 0, linked.wind[i], error)))
+                return false;
         }
-        if (!deferred_.initialize_direct_level(storage.textures.layout(), fragments, pipeline_error))
+        if (!deferred_.initialize_direct_level(storage.textures.layout(), fragments, pipeline_error, linked))
         {
             error = shader_error.empty() ? pipeline_error : shader_error;
             return false;

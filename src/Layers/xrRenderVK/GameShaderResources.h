@@ -37,6 +37,12 @@ struct GameShaderResource
     ShaderModule module;
     std::vector<uint8_t> draw_code;
     std::array<ShaderModule, 2> uniform_modules;
+    struct LinkedVertex
+    {
+        uint32_t mask, uniform_set;
+        ShaderModule module;
+    };
+    std::vector<LinkedVertex> linked_vertices;
     ShaderReflection reflection;
     uint64_t content_fingerprint{};
 };
@@ -48,6 +54,8 @@ class GameShaderResources
     using RuntimeCompile = std::function<bool(const std::string &, GameShaderStage, const char *, uint32_t,
         const Source &, const uint8_t *, size_t, const std::vector<std::string> &,
         std::vector<uint8_t> &, std::string &)>;
+    bool linked_vertex(GameShaderResource* vs, const GameShaderResource* pixel,
+        uint32_t uniform_set, VkShaderModule& module, std::string& error);
     GameShaderResources();
     ~GameShaderResources();
     void configure(VkDevice device, const ShaderModuleDispatch &dispatch, Source source,

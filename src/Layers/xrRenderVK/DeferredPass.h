@@ -199,10 +199,15 @@ class DeferredPass
     private:
         DeferredPass& pass_;
     };
+    struct LevelVertices
+    {
+        std::array<VkShaderModule, 16> rigid, wind;
+    };
     bool initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records,
         VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
         uint32_t vertex_locations, uint32_t images, uint32_t samplers,
-        VkShaderModule wind_vertex = VK_NULL_HANDLE, uint32_t wind_locations = 0, bool depth_only = false);
+        VkShaderModule wind_vertex = VK_NULL_HANDLE, uint32_t wind_locations = 0, bool depth_only = false,
+        const LevelVertices& linked = LevelVertices{});
     bool level_bindless_ready(VkDescriptorSetLayout records, uint32_t images, uint32_t samplers, bool depth_only = false) const;
     bool prepare_direct_weather(const FrameRecordingContext& frame, VkImageView rain, VkSampler sampler,
         VkDescriptorImageInfo sun, VkDescriptorImageInfo depth, VkDescriptorBufferInfo extra,
@@ -211,7 +216,7 @@ class DeferredPass
     VkDescriptorSet direct_level_lighting(const FrameRecordingContext& frame, VkBuffer lights);
     bool needs_direct_level() const { return level_pipeline_key_.depth_only && !direct_level_.attempted; }
     bool initialize_direct_level(VkDescriptorSetLayout textures, const std::array<VkShaderModule, 16>& fragments,
-        std::string& error);
+        std::string& error, const LevelVertices& linked = LevelVertices{});
     void release_level_bindless();
     uint64_t level_material_change() const { return level_material_change_; }
     bool level_bindless_slots_changed(const LevelBindlessSlots& slots) const;
@@ -298,7 +303,7 @@ class DeferredPass
 
     struct GamePipelineStages
     {
-        VkShaderModule hull{}, domain{}, geometry{}, depth_fragment{};
+        VkShaderModule hull{}, domain{}, geometry{}, depth_fragment{}, depth_vertex{};
         std::string hull_name, domain_name, geometry_name;
         uint64_t specialization_hash{}, shader_fingerprint{}, shader_variant_hash{};
         uint32_t vertex_locations{UINT32_MAX};

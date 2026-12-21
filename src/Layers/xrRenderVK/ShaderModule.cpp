@@ -1,5 +1,6 @@
 #include "ShaderModule.h"
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 #include <vector>
@@ -50,6 +51,73 @@ bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char*
         offset += count;
     }
     return found;
+}
+
+bool strip_vertex_output(std::vector<uint32_t>& code, uint32_t location)
+{
+    if (code.size() < 5 || code[0] != SpirvMagic)
+        return false;
+    // Only handle the single-entry, flat interface emitted by the game
+    // compiler. Inputs may share the same location as outputs.
+    std::vector<uint32_t> candidates;
+    uint32_t id = 0;
+    size_t entry = 0, first_interface = 0;
+    for (size_t i = 5; i < code.size();)
+    {
+        const auto count = code[i] >> 16, op = code[i] & 0xffffu;
+        if (!count || count > code.size() - i)
+            return false;
+        if (op == 15) // OpEntryPoint
+        {
+            if (entry || count < 4 || code[i + 1] != 0)
+                return false;
+            entry = i;
+            first_interface = i + 3;
+            while (first_interface < i + count && code[first_interface++] >> 24) {}
+        }
+        if (op == 71 && count == 4 && code[i + 2] == 30 && code[i + 3] == location)
+            candidates.push_back(code[i + 1]);
+        if (op == 59 && count == 4 && code[i + 3] == 3 &&
+            std::find(candidates.begin(), candidates.end(), code[i + 2]) != candidates.end())
+        {
+            if (id)
+                return false;
+            id = code[i + 2];
+        }
+        i += count;
+    }
+    if (!entry || !id)
+        return false;
+    std::vector<uint32_t> result(code.begin(), code.begin() + 5);
+    result.reserve(code.size());
+    for (size_t i = 5; i < code.size();)
+    {
+        const auto count = code[i] >> 16, op = code[i] & 0xffffu;
+        const auto begin = code.begin() + i, end = begin + count;
+        if (i == entry)
+        {
+            const auto field = std::find(code.begin() + first_interface, end, id);
+            if (field == end)
+                return false;
+            result.push_back(code[i] - (1u << 16));
+            result.insert(result.end(), begin + 1, field);
+            result.insert(result.end(), field + 1, end);
+        }
+        else if (!((op == 5 || op == 71 || op == 62) && count >= 3 && code[i + 1] == id) &&
+                 !(op == 59 && count == 4 && code[i + 2] == id))
+        {
+            // Access chains, loads, or unknown uses require the original
+            // interface. A literal matching the ID is a safe false positive.
+            // OpMemberDecorate addresses a struct type, never a variable.
+            // Its literal byte offset can equal the output ID.
+            if (op != 72 && std::find(begin + 1, end, id) != end)
+                return false;
+            result.insert(result.end(), begin, end);
+        }
+        i += count;
+    }
+    code.swap(result);
+    return true;
 }
 
 // The engine's draw blocks use explicit offsets and std140-compatible rows.

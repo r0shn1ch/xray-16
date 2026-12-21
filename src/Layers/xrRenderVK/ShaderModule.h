@@ -22,6 +22,8 @@ struct ShaderModuleDispatch
 
 // Reject malformed binaries before creating a Vulkan shader module. SPIR-V
 // execution models 0..5 cover vertex, tessellation, geometry, fragment and compute.
+// Drop only standalone outputs written exclusively by direct OpStore.
+bool strip_vertex_output(std::vector<uint32_t>& code, uint32_t location);
 bool move_draw_constants_to_uniform(std::vector<uint32_t>& code, uint32_t set);
 bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry);
 

@@ -11,6 +11,42 @@
 
 namespace xray::render::vulkan
 {
+bool GameShaderResources::linked_vertex(GameShaderResource* vs, const GameShaderResource* pixel,
+    uint32_t uniform_set, VkShaderModule& module, std::string& error)
+{
+    if (!pixel || vs->draw_code.empty())
+        return true;
+    uint32_t mask = 0;
+    for (const auto& output : vs->reflection.outputs)
+        if (output.location < 32 && std::none_of(pixel->reflection.inputs.begin(), pixel->reflection.inputs.end(),
+                [&](const auto& input) { return input.location == output.location; }))
+            mask |= 1u << output.location;
+    if (!mask)
+        return true;
+    auto dispatch = dispatch_;
+    dispatch.draw_uniform_set = uniform_set;
+    for (const auto& variant : vs->linked_vertices)
+        if (variant.mask == mask && variant.uniform_set == dispatch.draw_uniform_set)
+        {
+            module = variant.module.handle();
+            return true;
+        }
+    std::vector<uint32_t> words(vs->draw_code.size() / sizeof(uint32_t));
+    std::memcpy(words.data(), vs->draw_code.data(), vs->draw_code.size());
+    bool changed = false;
+    for (uint32_t loc = 0; loc < 32; ++loc)
+        if (mask & (1u << loc))
+            changed |= strip_vertex_output(words, loc);
+    if (!changed)
+        return true;
+    ShaderModule linked;
+    if (!linked.initialize(device_, dispatch, words.data(), words.size() * sizeof(uint32_t), error))
+        return false;
+    module = linked.handle();
+    vs->linked_vertices.push_back({mask, dispatch.draw_uniform_set, std::move(linked)});
+    return true;
+}
+
 namespace
 {
 bool specialization_values(const VkSpecializationInfo* info,
@@ -470,7 +506,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
         if (!resource)
             return true;
         module = resource->module.handle();
-        if (resource->draw_code.empty())
+        if (resource->draw_code.empty() || !dispatch_.draw_uniform_set || !resource->reflection.push_constants)
             return true;
         auto& adapted = resource->uniform_modules[skinned ? 1 : 0];
         auto dispatch = dispatch_;
@@ -484,6 +520,13 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
     VkShaderModule vertex_module{}, fragment_module{};
     if (!draw_module(vs, vertex_module) || !draw_module(ps, fragment_module) || !draw_module(hs, stages.hull) ||
         !draw_module(ds, stages.domain) || !draw_module(gs, stages.geometry) || !draw_module(depth, stages.depth_fragment))
+        return false;
+    const auto link_vertex = [&](const GameShaderResource* pixel, VkShaderModule& module) {
+        const uint32_t set = dispatch_.draw_uniform_set && vs->reflection.push_constants ? (skinned ? 2 : 1) : 0;
+        return hs || ds || gs || linked_vertex(vs, pixel, set, module, error);
+    };
+    stages.depth_vertex = vertex_module;
+    if (!link_vertex(ps, vertex_module) || !link_vertex(depth, stages.depth_vertex))
         return false;
     if (!pass.create_game_pipeline(vs->name, material_pixel, vertex_module, fragment_module,
             mode, hud, error, skinned, stages))
