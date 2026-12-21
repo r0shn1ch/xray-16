@@ -743,42 +743,27 @@ if (XRAY_BUILD_VULKAN_TESTS)
 
     xray_add_vulkan_state_test(map_location_serialization tests/map_location_serialization.cpp)
 
-    add_executable(vulkan_model_geometry_test
-        "${XRAY_SOURCE_DIR}/tests/vulkan_model_geometry.cpp"
-    )
-    target_include_directories(vulkan_model_geometry_test PRIVATE
-        "${XRAY_SOURCE_DIR}"
-        "${XRAY_SOURCE_DIR}/src"
-        $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
-    )
-    target_compile_definitions(vulkan_model_geometry_test PRIVATE SDL_MAIN_HANDLED)
-    target_link_libraries(vulkan_model_geometry_test PRIVATE
-        xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem xrParticles)
-    add_test(NAME vulkan_model_geometry COMMAND vulkan_model_geometry_test)
+    function(xray_add_vulkan_engine_test name)
+        set(target "${name}_test")
+        add_executable(${target} "${XRAY_SOURCE_DIR}/tests/${name}.cpp")
+        target_include_directories(${target} PRIVATE
+            "${XRAY_SOURCE_DIR}"
+            "${XRAY_SOURCE_DIR}/src"
+            $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
+        target_compile_definitions(${target} PRIVATE SDL_MAIN_HANDLED)
+        target_compile_options(${target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
+        target_link_libraries(${target} PRIVATE xrRenderVK xrParticles xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
+        add_test(NAME ${name} COMMAND ${target})
+    endfunction()
 
-    add_executable(vulkan_kinematics_test
-        "${XRAY_SOURCE_DIR}/tests/vulkan_kinematics.cpp"
-    )
-    target_include_directories(vulkan_kinematics_test PRIVATE
-        "${XRAY_SOURCE_DIR}"
-        "${XRAY_SOURCE_DIR}/src"
-        $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
-    )
-    target_compile_definitions(vulkan_kinematics_test PRIVATE SDL_MAIN_HANDLED PURE_DYNAMIC_CAST)
-    target_link_libraries(vulkan_kinematics_test PRIVATE xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem xrParticles)
-    add_test(NAME vulkan_kinematics COMMAND vulkan_kinematics_test)
-
-    add_executable(vulkan_particle_visual_test
-        "${XRAY_SOURCE_DIR}/tests/vulkan_particle_visual.cpp"
-    )
-    target_include_directories(vulkan_particle_visual_test PRIVATE
-        "${XRAY_SOURCE_DIR}"
-        "${XRAY_SOURCE_DIR}/src"
-        $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
-    )
-    target_compile_definitions(vulkan_particle_visual_test PRIVATE SDL_MAIN_HANDLED)
-    target_link_libraries(vulkan_particle_visual_test PRIVATE xrRenderVK xrParticles xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
-    add_test(NAME vulkan_particle_visual COMMAND vulkan_particle_visual_test)
+    xray_add_vulkan_engine_test(vulkan_model_geometry)
+    xray_add_vulkan_engine_test(vulkan_kinematics)
+    target_compile_definitions(vulkan_kinematics_test PRIVATE PURE_DYNAMIC_CAST)
+    xray_add_vulkan_engine_test(vulkan_particle_visual)
+    xray_add_vulkan_engine_test(vulkan_renderer_module)
+    xray_add_vulkan_engine_test(vulkan_ui_flow)
+    xray_add_vulkan_engine_test(vulkan_asset_flow)
+    set_target_properties(vulkan_asset_flow_test PROPERTIES OUTPUT_NAME vulkan_asset_flow)
 
     if (Vulkan_FOUND AND NOT ANDROID)
         add_executable(vulkan_particle_frame_gpu_test "${XRAY_SOURCE_DIR}/tests/vulkan_particle_frame_gpu.cpp")
@@ -799,31 +784,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
             SKIP_RETURN_CODE 77 TIMEOUT 120 WORKING_DIRECTORY "${XRAY_SOURCE_DIR}"
             FAIL_REGULAR_EXPRESSION "Validation Error;SYNC-HAZARD")
     endif()
-
-    add_executable(vulkan_renderer_module_test
-        "${XRAY_SOURCE_DIR}/tests/vulkan_renderer_module.cpp"
-    )
-    target_include_directories(vulkan_renderer_module_test PRIVATE
-        "${XRAY_SOURCE_DIR}"
-        "${XRAY_SOURCE_DIR}/src"
-        $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
-    )
-    target_compile_definitions(vulkan_renderer_module_test PRIVATE SDL_MAIN_HANDLED)
-    target_link_libraries(vulkan_renderer_module_test PRIVATE xrRenderVK xrParticles xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
-    add_test(NAME vulkan_renderer_module COMMAND vulkan_renderer_module_test)
-    add_executable(vulkan_ui_flow_test "${XRAY_SOURCE_DIR}/tests/vulkan_ui_flow.cpp")
-    target_include_directories(vulkan_ui_flow_test PRIVATE "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/src"
-        $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
-    target_compile_definitions(vulkan_ui_flow_test PRIVATE SDL_MAIN_HANDLED)
-    target_link_libraries(vulkan_ui_flow_test PRIVATE xrRenderVK xrParticles xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
-    add_test(NAME vulkan_ui_flow COMMAND vulkan_ui_flow_test)
-    add_executable(vulkan_asset_flow_test "${XRAY_SOURCE_DIR}/tests/vulkan_asset_flow.cpp")
-    set_target_properties(vulkan_asset_flow_test PROPERTIES OUTPUT_NAME vulkan_asset_flow)
-    target_include_directories(vulkan_asset_flow_test PRIVATE "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/src"
-        $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
-    target_compile_definitions(vulkan_asset_flow_test PRIVATE SDL_MAIN_HANDLED)
-    target_link_libraries(vulkan_asset_flow_test PRIVATE xrRenderVK xrParticles xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
-    add_test(NAME vulkan_asset_flow COMMAND vulkan_asset_flow_test)
 
     if (NOT ANDROID AND UNIX)
         add_executable(vulkan_validation_host_test "${XRAY_SOURCE_DIR}/tests/vulkan_validation_host.cpp")
