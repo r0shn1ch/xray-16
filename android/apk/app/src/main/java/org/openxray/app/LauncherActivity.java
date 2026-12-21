@@ -44,6 +44,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -685,6 +686,25 @@ public final class LauncherActivity extends Activity {
     }
 
     private void checkForUpdates() {
+        String nativeDir = new File(getApplicationInfo().nativeLibraryDir).getName();
+        if ("x86".equals(nativeDir) || "x86_64".equals(nativeDir)) {
+            setUpdateStatus(getString(R.string.nightly_unavailable));
+            return;
+        }
+        if (!android.os.Process.is64Bit() && Arrays.asList(Build.SUPPORTED_64_BIT_ABIS).contains("arm64-v8a")) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.check_updates)
+                    .setMessage(R.string.update_arm64_choice)
+                    .setPositiveButton("ARM64", (dialog, which) -> checkForUpdates("arm64"))
+                    .setNegativeButton("ARMv7", (dialog, which) -> checkForUpdates("armv7"))
+                    .setNeutralButton(android.R.string.cancel, null)
+                    .show();
+            return;
+        }
+        checkForUpdates(android.os.Process.is64Bit() ? "arm64" : "armv7");
+    }
+
+    private void checkForUpdates(String arch) {
         if (updateButton != null)
             updateButton.setEnabled(false);
         setUpdateStatus(getString(R.string.checking_updates));
@@ -692,7 +712,7 @@ public final class LauncherActivity extends Activity {
             AppUpdater.Update update = null;
             String error = null;
             try {
-                update = AppUpdater.checkForUpdate(this, BuildConfig.VERSION_CODE);
+                update = AppUpdater.checkForUpdate(this, BuildConfig.VERSION_CODE, arch);
             } catch (IOException exception) {
                 error = exception.getMessage();
             }

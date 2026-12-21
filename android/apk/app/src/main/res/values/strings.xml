@@ -42,6 +42,7 @@
     <string name="no_update">"Более новой ночной сборки нет."</string>
     <string name="available_version">"Доступна версия "</string>
     <string name="package_verification">"APK будет проверен по SHA-256 перед установкой."</string>
+    <string name="update_arm64_choice">"Установлена 32-битная версия ARMv7. Устройство поддерживает ARM64. Чтобы избежать предупреждения Android о 32-битных приложениях, выберите ARM64. Для какой версии проверить обновления?"</string>
     <string name="update_available">"Доступно обновление"</string>
     <string name="install">"Установить"</string>
     <string name="later">"Позже"</string>

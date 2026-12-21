@@ -42,6 +42,7 @@
     <string name="no_update">"No newer nightly build is available."</string>
     <string name="available_version">"Available version "</string>
     <string name="package_verification">"The APK will be verified using SHA-256 before installation."</string>
+    <string name="update_arm64_choice">"The installed ARMv7 build is 32-bit. This device supports ARM64. Choose ARM64 to avoid the Android warning about 32-bit apps. Which build should we check for updates?"</string>
     <string name="update_available">"Update available"</string>
     <string name="install">"Install"</string>
     <string name="later">"Later"</string>
