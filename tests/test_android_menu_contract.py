@@ -212,8 +212,8 @@ class AndroidMenuContractTest(unittest.TestCase):
         import shutil
         import subprocess
         import tempfile
-        built = ROOT / "build/windows-vulkan/Externals/LuaJIT-proj/HostBuildTools/minilua/Release/minilua.exe"
-        interpreter = shutil.which("luajit") or shutil.which("lua") or (str(built) if built.exists() else None)
+        candidates = (ROOT / "build").glob("*/Externals/LuaJIT-proj/HostBuildTools/minilua/Release/minilua.exe")
+        interpreter = shutil.which("luajit") or shutil.which("lua") or next(map(str, candidates), None)
         if not interpreter:
             self.skipTest("minilua is not built")
         source = (ROOT / "res/gamedata/scripts/ui_mm_opt_main.script").read_text()

@@ -81,6 +81,43 @@ class AndroidLauncherConfigTest(unittest.TestCase):
                         assert result.contains("r__tf_aniso 8") && !result.contains("r__detail_radius 30");
                         assert result.contains("rs_vis_distance 1.2") && result.contains("r_vk_aa FXAA");
                         assert Files.readString(data.resolve("custom.ltx")).equals(source);
+                        // Reuse a session across launches with conflicting saved settings.
+                        // Expected commands are independent of the enum's serializer.
+                        String saved = source + "r_vk_forward_plus 1\nr_vk_water_waves off\n"
+                                + "r_vk_frame_generation on\nr_vk_point_shadows 0\n";
+                        Files.writeString(data.resolve("custom.ltx"), saved);
+                        for (int path : new int[]{0, 1, 0}) {
+                            for (int waves : new int[]{1, 0}) {
+                                for (int generation : new int[]{1, 0}) {
+                                    choices.put(RENDER_PATH, path);
+                                    choices.put(WATER_WAVES, waves);
+                                    choices.put(FRAME_GENERATION, generation);
+                                    choices.put(POINT_SHADOWS, 2);
+                                    choices.put(SPOT_SHADOWS, 4);
+                                    choices.put(VOLUMETRIC, 1);
+                                    choices.put(OCCLUSION, 70);
+                                    choices.put(AO_QUALITY, 3);
+                                    String[] argsIn = {"-ltx", "custom.ltx", "-nosound", "-start",
+                                            "server(save/single/alife/load)", "client(localhost)"};
+                                    String[] actual = LauncherGameConfig.prepare(root.toFile(), 3,
+                                            "Default", "", choices, argsIn);
+                                    assert Arrays.equals(actual, new String[]{"-nosound", "-start",
+                                            "server(save/single/alife/load)", "client(localhost)",
+                                            "-ltx", "launcher-session-3"});
+                                    List<String> expected = new ArrayList<>(Arrays.asList(
+                                            "cfg_load custom", "_preset Default", "r_vk_forward_plus " + path,
+                                            "r_vk_point_shadows 2", "r_vk_spot_shadows 4", "rs_vis_distance 1.2",
+                                            "r_vk_water_waves " + (waves == 1 ? "on" : "off"),
+                                            "r_vk_ao_strength 0.7", "r_vk_ao_quality High", "r_vk_aa FXAA",
+                                            "r__tf_aniso 8", "r2_volumetric_lights on"));
+                                    if (generation == 1) expected.add("r_vk_upscaler FSR 3.1");
+                                    expected.add("r_vk_frame_generation " + (generation == 1 ? "on" : "off"));
+                                    List<String> session = Files.readAllLines(file);
+                                    assert session.equals(expected) : session;
+                                    assert Files.readString(data.resolve("custom.ltx")).equals(saved);
+                                }
+                            }
+                        }
                     }
                 }
             """)

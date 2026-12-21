@@ -304,7 +304,10 @@ int main(int argc, char** argv)
         assert(grid.count(0) == 0 && !grid.contains(0, 0));
         error.clear();
     }
-    for (unsigned frame = 0; frame < 10; ++frame)
+    // Walk the edge of a shelter across both light tiles, then leave the
+    // wet range and return. Reuse each image with both wet and dry data.
+    constexpr float roof_edges[] = {-1.f, -.5f, 0.f, .5f, 1.f, 1.f, 0.f};
+    for (unsigned frame = 0; frame < 10 + std::size(roof_edges); ++frame)
     {
         SunShadowUniform weather{};
         if (frame == 1)
@@ -312,7 +315,10 @@ int main(int argc, char** argv)
             weather.fog_plane[0] = .1f;
             weather.fog_plane[3] = .35f;
         }
-        if (frame == 4)
+        const bool crossing = frame >= 10;
+        const float edge = crossing ? roof_edges[frame - 10] : 0.f;
+        const bool beyond_range = frame == 15;
+        if (frame == 4 || crossing)
         {
             for (unsigned i = 0; i < 16; i += 5)
                 weather.rain_view_projection[i] = 1.f;
@@ -320,6 +326,18 @@ int main(int argc, char** argv)
             weather.rain_params[0] = .8f;
             weather.rain_params[1] = 10.f;
             weather.rain_params[2] = 12.f;
+            if (crossing)
+            {
+                // The +Z normal shifts the sampled receiver towards the roof.
+                // Compensate so the projected depth crosses .5 exactly at edge.
+                weather.rain_view_projection[2] = .2f;
+                weather.rain_view_projection[14] = -.2f * edge - weather.rain_receiver_offset;
+                if (beyond_range)
+                {
+                    weather.rain_params[1] = 0.f;
+                    weather.rain_params[2] = .25f;
+                }
+            }
         }
         assert(environment.write(0, &weather, sizeof(weather), error));
         check(vkResetCommandPool(device, commands, 0));
@@ -455,7 +473,7 @@ int main(int argc, char** argv)
         assert(grid.read_counters(0, imageIndex, counts, error) == profile);
         if (profile)
         {
-            if (frame < 7 || frame == 9)
+            if (frame < 7 || frame >= 9)
             {
                 assert(counts.occupied == 2 && counts.entries == (split_grid ? 64 : 128));
                 assert(counts.tested == counts.entries * 16 && counts.contributing == counts.tested / (frame == 6 ? 2 : 1));
@@ -469,7 +487,7 @@ int main(int argc, char** argv)
         }
         float pixels[32][4]{};
         assert(readback.read(0, pixels, sizeof(pixels), error));
-        for (unsigned x : {0u, 7u, 15u, 16u, 23u, 31u})
+        for (unsigned x = 0; x < 32; ++x)
         {
             const bool left = x < 16;
             const float world_x = (float(x) + .5f) / 16.f - 1.f;
@@ -484,7 +502,10 @@ int main(int argc, char** argv)
             {
                 const float expected = frame != 2 && channel == light_channel ? value : 0.f;
                 const float actual = pixels[x][channel];
-                if (frame == 4 && channel == 0)
+                if (!std::isfinite(actual))
+                    throw std::runtime_error("Non-finite local lighting");
+                const bool exposed = frame == 4 || (crossing && !beyond_range && world_x < edge);
+                if (exposed && channel == light_channel)
                 {
                     if (!(actual > expected * .8f && actual < expected * .98f))
                     {
