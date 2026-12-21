@@ -1,3 +1,8 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "xrCore/FMesh.hpp"
+#include "xrCore/Animation/Motion.hpp"
+#include "Layers/xrRender/KinematicAnimatedDefs.h"
 #include "SkeletonMotions.h"
 #include "SkeletonBones.h"
 #include "xrCommon/xr_vector.h"
@@ -12,8 +17,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t params_id = 15, motions_id = 14;
-constexpr size_t max_slots = 48, max_motions = 0x3ffe, max_frames = 100000;
+constexpr size_t max_motions = 0x3ffe, max_frames = 100000;
 
 struct Cursor
 {
@@ -168,7 +172,7 @@ bool read_params(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSl
 {
     Cursor r{ bytes };
     uint16_t version, part_count;
-    if (!r.u16(version) || version > 4 || !r.u16(part_count) || part_count > 4)
+    if (!r.u16(version) || version > xrOGF_SMParamsVersion || !r.u16(part_count) || part_count > MAX_PARTS)
         return false;
     remap.assign(bones.size(), UINT16_MAX);
     for (uint16_t p = 0; p < part_count; ++p)
@@ -208,7 +212,7 @@ bool read_params(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSl
         if (!r.string_z(def.name) || def.name.empty() || !r.u32(def.flags) || !r.u16(def.bone_or_part) || !r.u16(def.motion))
             return false;
         lowercase(def.name);
-        if (def.bone_or_part != UINT16_MAX && ((def.flags & 1u) ? def.bone_or_part >= bones.size() : def.bone_or_part >= slot.partitions.size()))
+        if (def.bone_or_part != UINT16_MAX && ((def.flags & esmFX) ? def.bone_or_part >= bones.size() : def.bone_or_part >= slot.partitions.size()))
             return false;
         for (auto& param : def.parameters)
             if (!r.f32(param))
@@ -288,9 +292,9 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
         for (uint16_t id : remap)
         {
             auto& motion = clip.bones[id];
-            if (!r.u8(motion.flags) || (motion.flags & ~uint8_t(7)))
+            if (!r.u8(motion.flags) || (motion.flags & ~uint8_t(flTKeyPresent | flRKeyAbsent | flTKey16IsBit)))
                 return false;
-            const bool constant_rotation = (motion.flags & 2) != 0;
+            const bool constant_rotation = (motion.flags & flRKeyAbsent) != 0;
             const size_t rotations = constant_rotation ? 1 : clip.frames;
             if (!constant_rotation)
             {
@@ -300,12 +304,12 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
             }
             if (!r.keys(rotations, motion.rotations))
                 return false;
-            if (motion.flags & 1)
+            if (motion.flags & flTKeyPresent)
             {
                 uint32_t crc;
                 if (!r.u32(crc))
                     return false;
-                const bool wide = (motion.flags & 4) != 0;
+                const bool wide = (motion.flags & flTKey16IsBit) != 0;
                 const bool loaded = wide ? r.keys(clip.frames, motion.translations16) : r.keys(clip.frames, motion.translations8);
                 if (!loaded)
                     return false;
@@ -325,7 +329,7 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
 bool read_slot(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSlot& slot, std::string& error)
 {
     LevelBytes params, motions;
-    if (!find_chunk(bytes, params_id, params) || !find_chunk(bytes, motions_id, motions) || !params.data || !motions.data)
+    if (!find_chunk(bytes, OGF_S_SMPARAMS, params) || !find_chunk(bytes, OGF_S_MOTIONS, motions) || !params.data || !motions.data)
     {
         error = "motion source has no valid parameters or clip chunks";
         return false;
@@ -343,7 +347,7 @@ bool read_slot(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSlot
 std::string motion_reference_key(LevelBytes ogf, const xr_vector<std::string>& bones)
 {
     LevelBytes refs{}, refs2{};
-    if (!find_chunk(ogf, 19, refs) || !find_chunk(ogf, 24, refs2) || !!refs.data == !!refs2.data)
+    if (!find_chunk(ogf, OGF_S_MOTION_REFS, refs) || !find_chunk(ogf, OGF_S_MOTION_REFS2, refs2) || !!refs.data == !!refs2.data)
         return {};
     // Track remapping depends on bone order. Embedded motions are model-specific.
     std::string key(1, refs.data ? 19 : 24);
@@ -372,7 +376,7 @@ bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_n
         return false;
     }
     LevelBytes refs, refs2;
-    if (!find_chunk(ogf, 19, refs) || !find_chunk(ogf, 24, refs2) || (refs.data && refs2.data))
+    if (!find_chunk(ogf, OGF_S_MOTION_REFS, refs) || !find_chunk(ogf, OGF_S_MOTION_REFS2, refs2) || (refs.data && refs2.data))
     {
         error = "motion references are invalid";
         return false;
@@ -410,7 +414,7 @@ bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_n
         else
         {
             uint32_t count;
-            if (!r.u32(count) || !count || count >= max_slots)
+            if (!r.u32(count) || !count || count >= MAX_ANIM_SLOT)
             {
                 error = "motion reference count is invalid";
                 return false;
@@ -450,7 +454,7 @@ bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_n
             }
             for (auto& file : files)
             {
-                if (parsed.size() + 1 >= max_slots)
+                if (parsed.size() + 1 >= MAX_ANIM_SLOT)
                 {
                     error = "too many motion slots";
                     return false;

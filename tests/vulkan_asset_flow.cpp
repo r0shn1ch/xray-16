@@ -154,8 +154,7 @@ VisualRecord record(unsigned links)
     VisualRecord child;
     child.type = 5;
     xr_vector<uint8_t> vertices, indices;
-    constexpr uint32_t formats[]{ 0, 0x12071980, 0x240e3300, 0x481c6600, 0x5a238f80 };
-    put32(vertices, formats[links]);
+    put32(vertices, links);
     put32(vertices, 3);
     for (unsigned v = 0; v < 3; ++v)
     {

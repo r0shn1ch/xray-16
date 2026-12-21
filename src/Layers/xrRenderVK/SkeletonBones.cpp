@@ -1,3 +1,6 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "xrCore/FMesh.hpp"
 #include "SkeletonBones.h"
 #include "xrCommon/xr_vector.h"
 
@@ -79,7 +82,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
         cursor += 8 + length;
     }
     LevelBytes names, ik, user_data;
-    if (!chunk(ogf, 13, names) || names.size < 4)
+    if (!chunk(ogf, OGF_S_BONE_NAMES, names) || names.size < 4)
     {
         error = "OGF skeleton has no valid bone-name chunk";
         return false;
@@ -158,7 +161,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
         }
     }
 
-    if (chunk(ogf, 16, ik))
+    if (chunk(ogf, OGF_S_IKDATA, ik))
     {
         offset = 0;
         for (auto& bone : parsed.bones)
@@ -194,7 +197,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
             return false;
         }
     }
-    if (chunk(ogf, 17, user_data))
+    if (chunk(ogf, OGF_S_USERDATA, user_data))
         parsed.user_data.assign(user_data.data, user_data.data + user_data.size);
     result = std::move(parsed);
     error.clear();

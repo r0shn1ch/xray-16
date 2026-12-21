@@ -1,3 +1,6 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "xrCore/Animation/Motion.hpp"
 #include "MotionPlayback.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
@@ -15,7 +18,7 @@ std::array<float, 4> quaternion(const std::array<int16_t, 4>& packed)
     float length = 0.f;
     for (size_t i = 0; i < 4; ++i)
     {
-        result[i] = packed[i] / 32767.f;
+        result[i] = packed[i] / KEY_Quant;
         length += result[i] * result[i];
     }
     if (length <= 0.f)
@@ -55,7 +58,7 @@ bool sample_motion_key(const MotionClip& clip, uint16_t bone, float seconds, Mot
     const auto& track = clip.bones[bone];
     if (track.rotations.size() != 1 && track.rotations.size() != clip.frames)
         return false;
-    const float frame = std::fmod(seconds * 30.f, float(clip.frames));
+    const float frame = std::fmod(seconds * SAMPLE_FPS, float(clip.frames));
     if (!std::isfinite(frame))
         return false;
     const size_t first = static_cast<size_t>(std::floor(frame));
@@ -70,13 +73,15 @@ bool sample_motion_key(const MotionClip& clip, uint16_t bone, float seconds, Mot
     for (size_t axis = 0; axis < 3; ++axis)
     {
         float position = track.translation_init[axis];
-        if (track.flags & 1)
+        if (track.flags & flTKeyPresent)
         {
             const auto value = [&](size_t at) -> float
             {
-                return (track.flags & 4 ? float(track.translations16[at][axis]) : float(track.translations8[at][axis])) * track.translation_size[axis] + position;
+                return (track.flags & flTKey16IsBit ? float(track.translations16[at][axis]) : float(track.translations8[at][axis])) *
+                    track.translation_size[axis] +
+                    position;
             };
-            if ((track.flags & 4 ? track.translations16.size() : track.translations8.size()) != clip.frames)
+            if ((track.flags & flTKey16IsBit ? track.translations16.size() : track.translations8.size()) != clip.frames)
                 return false;
             sampled.translation[axis] = value(first) * (1.f - fraction) + value(next) * fraction;
         }
@@ -99,7 +104,7 @@ bool MotionPlayback::find(const std::string& name, bool fx, Handle& result) cons
         for (size_t d = 0; d < (*slots_)[s - 1].definitions.size(); ++d)
         {
             const auto& def = (*slots_)[s - 1].definitions[d];
-            if (def.name == name && bool(def.flags & 1) == fx)
+            if (def.name == name && bool(def.flags & esmFX) == fx)
             {
                 result = { s - 1, d };
                 return true;
@@ -120,7 +125,7 @@ bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Fini
         return false;
     const auto& def = (*slots_)[handle.slot].definitions[handle.definition];
     const auto& slot = (*slots_)[handle.slot];
-    if (bool(def.flags & 1) != fx || def.motion >= slot.clips.size())
+    if (bool(def.flags & esmFX) != fx || def.motion >= slot.clips.size())
         return false;
     const uint16_t part = part_override == UINT16_MAX ? def.bone_or_part : part_override;
     if (!fx && part != UINT16_MAX && part >= slot.partitions.size())
@@ -148,7 +153,7 @@ bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Fini
     state.accrue = accrue >= 0.f ? accrue : def.parameters[2];
     state.falloff = falloff >= 0.f ? falloff : def.parameters[3];
     state.speed = speed >= 0.f ? speed : def.parameters[0];
-    state.stop_at_end = fx || noloop || (def.flags & 2);
+    state.stop_at_end = fx || noloop || (def.flags & esmStopAtEnd);
     state.weight = mixing ? 0.f : state.power;
     state.finished = std::move(finished);
     active_.push_back(std::move(state));
@@ -162,7 +167,7 @@ void MotionPlayback::sync_track(const void* track, float time, float weight)
         {
             const auto& slot = (*slots_)[active.handle.slot];
             const auto& clip = slot.clips[slot.definitions[active.handle.definition].motion];
-            const float final_sample = float(clip.frames > 0 ? clip.frames - 1 : 0) / 30.f;
+            const float final_sample = float(clip.frames > 0 ? clip.frames - 1 : 0) / SAMPLE_FPS;
             active.time = std::clamp(time, 0.f, final_sample);
             active.weight = weight;
             break;
@@ -211,12 +216,12 @@ void MotionPlayback::advance(float seconds)
             continue;
         const auto& slot = (*slots_)[active.handle.slot];
         const auto& def = slot.definitions[active.handle.definition];
-        const float duration = slot.clips[def.motion].frames / 30.f;
+        const float duration = slot.clips[def.motion].frames / SAMPLE_FPS;
         if (!active.ended)
             active.time += seconds * active.speed;
         if (active.time >= duration && active.stop_at_end)
         {
-            active.time = duration > 1.f / 30.f ? duration - 1.f / 30.f : 0.f;
+            active.time = duration > SAMPLE_SPF ? duration - SAMPLE_SPF : 0.f;
             if (!active.ended)
             {
                 active.ended = true;

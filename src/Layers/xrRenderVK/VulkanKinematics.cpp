@@ -1,4 +1,7 @@
 #include "xrEngine/stdafx.h"
+#include "xrCore/FMesh.hpp"
+#include "xrCore/Animation/Motion.hpp"
+#include "Layers/xrRender/KinematicAnimatedDefs.h"
 #include "VulkanKinematics.h"
 #include "xrCore/FS.h"
 #include "xrCore/xr_ini.h"
@@ -273,7 +276,7 @@ xr_unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& so
 
 bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::string& error)
 {
-    if (!data_->meshes.empty() || (geometry.type != 3 && geometry.type != 10))
+    if (!data_->meshes.empty() || (geometry.type != MT_SKELETON_ANIM && geometry.type != MT_SKELETON_RIGID))
     {
         error = "Vulkan skeleton has invalid or duplicate child geometry";
         return false;
@@ -282,7 +285,7 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::strin
     bool has_skinned = false;
     for (const auto& child : meshes)
     {
-        if (child.type != 4 && child.type != 5)
+        if (child.type != MT_SKELETON_GEOMDEF_PM && child.type != MT_SKELETON_GEOMDEF_ST)
             continue;
         has_skinned = true;
         if (child.indices.size() % 3)
@@ -305,7 +308,7 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::strin
     for (size_t child = 0; child < meshes.size(); ++child)
     {
         const auto& mesh = meshes[child];
-        if (mesh.type != 4 && mesh.type != 5)
+        if (mesh.type != MT_SKELETON_GEOMDEF_PM && mesh.type != MT_SKELETON_GEOMDEF_ST)
             continue;
         for (size_t face = 0; face < mesh.indices.size() / 3; ++face)
         {
@@ -481,7 +484,7 @@ bool VulkanKinematics::export_collision_triangles(xr_vector<xr_vector<GpuParticl
     for (size_t child = 0; child < data_->meshes.size(); ++child)
     {
         const auto& mesh = data_->meshes[child];
-        if (mesh.type != 4 && mesh.type != 5)
+        if (mesh.type != MT_SKELETON_GEOMDEF_PM && mesh.type != MT_SKELETON_GEOMDEF_ST)
             continue;
         xr_vector<LevelVertex> vertices;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error))
@@ -533,7 +536,7 @@ bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, floa
     for (size_t child = 0; child < data_->meshes.size(); ++child)
     {
         const auto& mesh = data_->meshes[child];
-        if (mesh.type != 4 && mesh.type != 5)
+        if (mesh.type != MT_SKELETON_GEOMDEF_PM && mesh.type != MT_SKELETON_GEOMDEF_ST)
             continue;
         xr_vector<float> pose(instances_.size() * 16);
         for (size_t bone = 0; bone < instances_.size(); ++bone)
@@ -591,7 +594,7 @@ void VulkanKinematics::EnumBoneVertices(SEnumVerticesCallback& callback, u16 id)
     for (size_t child = 0; child < data_->meshes.size(); ++child)
     {
         const auto& mesh = data_->meshes[child];
-        if (mesh.type != 4 && mesh.type != 5)
+        if (mesh.type != MT_SKELETON_GEOMDEF_PM && mesh.type != MT_SKELETON_GEOMDEF_ST)
             continue;
         xr_vector<LevelVertex> vertices;
         std::string error;
@@ -933,7 +936,7 @@ MotionID VulkanKinematics::ID_Cycle_Safe(LPCSTR name)
         for (size_t index = 0; index < data_->animation->motions[slot - 1].definitions.size(); ++index)
         {
             const auto& def = data_->animation->motions[slot - 1].definitions[index];
-            if (!(def.flags & 1) && xr_stricmp(def.name.c_str(), name) == 0)
+            if (!(def.flags & esmFX) && xr_stricmp(def.name.c_str(), name) == 0)
                 return MotionID(static_cast<u16>(slot - 1), static_cast<u16>(index));
         }
     return {};
@@ -964,7 +967,7 @@ MotionID VulkanKinematics::ID_FX_Safe(LPCSTR name)
         for (size_t index = 0; index < data_->animation->motions[slot - 1].definitions.size(); ++index)
         {
             const auto& def = data_->animation->motions[slot - 1].definitions[index];
-            if ((def.flags & 1) && xr_stricmp(def.name.c_str(), name) == 0)
+            if ((def.flags & esmFX) && xr_stricmp(def.name.c_str(), name) == 0)
                 return MotionID(static_cast<u16>(slot - 1), static_cast<u16>(index));
         }
     return {};
@@ -980,10 +983,10 @@ MotionID VulkanKinematics::ID_FX(LPCSTR name)
 CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixing, float accrue, float falloff, float speed, float power, bool noloop,
     PlayCallback callback, LPVOID param, u8 channel)
 {
-    if (!valid_motion(id) || channel >= 4 || !std::isfinite(power) || power < 0.f)
+    if (!valid_motion(id) || channel >= MAX_CHANNELS || !std::isfinite(power) || power < 0.f)
         return nullptr;
     const auto& definition = data_->animation->motions[id.slot].definitions[id.idx];
-    if (bool(definition.flags & 1) != fx)
+    if (bool(definition.flags & esmFX) != fx)
         return nullptr;
     if (!fx && part != BI_NONE && part >= data_->animation->motions[0].partitions.size())
         return nullptr;
@@ -1061,7 +1064,7 @@ CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixi
                 old->bone_or_part == part &&
                 old.get() != result &&
                 valid_motion(old->motionID) &&
-                !(data_->animation->motions[old->motionID.slot].definitions[old->motionID.idx].flags & 1))
+                !(data_->animation->motions[old->motionID.slot].definitions[old->motionID.idx].flags & esmFX))
             {
                 if (!mixing || falloff <= 0.f)
                 {
@@ -1114,7 +1117,7 @@ CBlend* VulkanKinematics::LL_PlayCycle(u16 part, MotionID id, BOOL mixing, PlayC
     const auto* def = LL_GetMotionDef(id);
     if (!def)
         return nullptr;
-    return LL_PlayCycle(part, id, mixing, def->Accrue(), def->Falloff(), def->Speed(), (def->flags & 2) != 0, callback, param, channel);
+    return LL_PlayCycle(part, id, mixing, def->Accrue(), def->Falloff(), def->Speed(), (def->flags & esmStopAtEnd) != 0, callback, param, channel);
 }
 
 CBlend* VulkanKinematics::PlayCycle(LPCSTR name, BOOL mixing, PlayCallback callback, LPVOID param, u8 channel)
@@ -1162,10 +1165,10 @@ void VulkanKinematics::LL_CloseCycle(u16 part, u8 mask)
     playback_.stop_cycles(part, mask);
     for (auto& blend : blends_)
     {
-        if (blend->blend_state() == CBlend::eFREE_SLOT || blend->bone_or_part != part || blend->channel >= 4 || !(mask & (1u << blend->channel)))
+        if (blend->blend_state() == CBlend::eFREE_SLOT || blend->bone_or_part != part || blend->channel >= MAX_CHANNELS || !(mask & (1u << blend->channel)))
             continue;
         const auto& slot = data_->animation->motions[blend->motionID.slot];
-        if (slot.definitions[blend->motionID.idx].flags & 1)
+        if (slot.definitions[blend->motionID.idx].flags & esmFX)
             continue;
 
         if (blend_destroy_)
@@ -1178,7 +1181,7 @@ void VulkanKinematics::LL_CloseCycle(u16 part, u8 mask)
 
 void VulkanKinematics::LL_SetChannelFactor(u16 channel, float factor)
 {
-    if (channel < 4 && std::isfinite(factor))
+    if (channel < MAX_CHANNELS && std::isfinite(factor))
     {
         channel_factors_[channel] = std::clamp(factor, 0.f, 1.f);
         playback_.set_channel_factor(static_cast<u8>(channel), factor);
@@ -1193,7 +1196,7 @@ void VulkanKinematics::LL_UpdateTracks(float dt, bool force, bool leave_blends)
     {
         if (blend->blend_state() == CBlend::eFREE_SLOT)
             continue;
-        const bool fx = (data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1) != 0;
+        const bool fx = (data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & esmFX) != 0;
         if (!fx)
         {
             // Game scripts can pause, reverse or seek this CBlend. Use the
@@ -1269,7 +1272,7 @@ u32 VulkanKinematics::LL_PartBlendsCount(u32 part)
     for (const auto& blend : blends_)
         if (blend->blend_state() != CBlend::eFREE_SLOT &&
             blend->bone_or_part == part &&
-            !(data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1))
+            !(data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & esmFX))
             ++count;
     return count;
 }
@@ -1279,7 +1282,7 @@ CBlend* VulkanKinematics::LL_PartBlend(u32 part, u32 index)
     for (const auto& blend : blends_)
         if (blend->blend_state() != CBlend::eFREE_SLOT &&
             blend->bone_or_part == part &&
-            !(data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1))
+            !(data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & esmFX))
         {
             if (!index--)
                 return blend.get();
@@ -1314,7 +1317,7 @@ void VulkanKinematics::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 mask
             continue;
         const auto& slot = data_->animation->motions[blend->motionID.slot];
         const auto& definition = slot.definitions[blend->motionID.idx];
-        if (definition.flags & 1)
+        if (definition.flags & esmFX)
         {
             if (blend->bone_or_part != id)
                 continue;
@@ -1386,7 +1389,7 @@ float VulkanKinematics::get_animation_length(MotionID id)
     if (!valid_motion(id))
         return 0.f;
     const auto& slot = data_->animation->motions[id.slot];
-    return slot.clips[slot.definitions[id.idx].motion].frames / 30.f;
+    return slot.clips[slot.definitions[id.idx].motion].frames / SAMPLE_FPS;
 }
 
 #ifdef DEBUG

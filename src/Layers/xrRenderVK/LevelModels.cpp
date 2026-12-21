@@ -1,3 +1,6 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "xrCore/FMesh.hpp"
 #include "LevelModels.h"
 #include "VisualCatalog.h"
 #include "SpecialVisuals.h"
@@ -65,8 +68,6 @@ bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBy
 
 namespace
 {
-constexpr uint32_t ogf_header = 1, ogf_vertices = 3, ogf_indices = 4, ogf_swi = 6, ogf_children = 9, ogf_links = 10, ogf_lod = 11, ogf_tree = 12,
-                   ogf_tree_swi = 20, ogf_container = 21, ogf_fastpath = 22;
 constexpr size_t max_vertices = 4'000'000, max_indices = 12'000'000;
 
 struct Cursor
@@ -474,7 +475,7 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, c
     if (depth > 32 || node_index >= nodes.size())
         return false;
     LevelBytes header;
-    if (!chunk(visual, ogf_header, header) || header.size != 44 || header.data[0] != 4)
+    if (!chunk(visual, OGF_HEADER, header) || header.size != sizeof(ogf_header) || header.data[0] != xrOGF_FormatVersion)
         return false;
     const uint8_t type = header.data[1];
     const uint16_t material = uint16_t(header.data[2]) | (uint16_t(header.data[3]) << 8);
@@ -485,14 +486,14 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, c
             return false;
     if (nodes[node_index].bounds[9] < 0)
         return false;
-    if (type == 1 || type == 6) // Hierarchy or its eight-sided LOD impostor.
+    if (type == MT_HIERRARHY || type == MT_LOD) // Hierarchy or its eight-sided LOD impostor.
     {
-        if (type == 6)
+        if (type == MT_LOD)
         {
             LevelBytes facet_bytes;
             LodFacets facets;
             std::string error;
-            if (material >= material_count || !chunk(visual, ogf_lod, facet_bytes) || !decode_lod_facets(facet_bytes, material, facets, error, true))
+            if (material >= material_count || !chunk(visual, OGF_LODDEF2, facet_bytes) || !decode_lod_facets(facet_bytes, material, facets, error, true))
                 return false;
             nodes[node_index].lod_normals = facets.normals;
             for (size_t i = 0; i < 8; ++i)
@@ -502,8 +503,8 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, c
             }
         }
         LevelBytes links, embedded;
-        const bool has_links = chunk(visual, ogf_links, links);
-        const bool has_embedded = chunk(visual, ogf_children, embedded);
+        const bool has_links = chunk(visual, OGF_CHILDREN_L, links);
+        const bool has_embedded = chunk(visual, OGF_CHILDREN, embedded);
         if (has_links == has_embedded)
             return false;
         if (has_links)
@@ -544,12 +545,12 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, c
     // Types 8/9 are runtime particle effects/groups loaded from particles.xr,
     // never level.geom containers. Type 12 is the DX11-only volume in
     // level.fog_vol; the GLES model pool cannot instantiate it from OGF.
-    if (type != 0 && type != 2 && type != 7 && type != 11)
+    if (type != MT_NORMAL && type != MT_PROGRESSIVE && type != MT_TREE_ST && type != MT_TREE_PM)
         return false;
     if (material >= material_count)
         return false;
     LevelBytes container, unused;
-    if (!chunk(visual, ogf_container, container) || container.size != 24 || chunk(visual, ogf_vertices, unused) || chunk(visual, ogf_indices, unused))
+    if (!chunk(visual, OGF_GCONTAINER, container) || container.size != 24 || chunk(visual, OGF_VERTICES, unused) || chunk(visual, OGF_INDICES, unused))
         return false;
     Cursor geometry{ container };
     uint32_t vb, vbase, vcount, ib, ibase, icount;
@@ -579,7 +580,7 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, c
             return false;
         model.indices.push_back(indices[ib][n]);
     }
-    if (type == 7 || type == 11)
+    if (type == MT_TREE_ST || type == MT_TREE_PM)
     {
         model.tree = true;
         const auto& hemi = vertices[vb].packed_hemi;
@@ -595,37 +596,37 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, c
             model.tree_wind_weights.assign(wind_weights.begin() + vbase, wind_weights.begin() + vbase + model.vertices.size());
         LevelBytes definition;
         std::string error;
-        if (!chunk(visual, ogf_tree, definition) || !transform_tree_vertices(definition, model, error))
+        if (!chunk(visual, OGF_TREEDEF2, definition) || !transform_tree_vertices(definition, model, error))
             return false;
-        if (type == 11)
+        if (type == MT_TREE_PM)
         {
             LevelBytes reference;
             uint32_t item;
-            if (!chunk(visual, ogf_tree_swi, reference) || reference.size != 4)
+            if (!chunk(visual, OGF_SWICONTAINER, reference) || reference.size != 4)
                 return false;
             Cursor cursor{ reference };
             if (!cursor.u32(item) || !decode_tree_windows(tree_windows, item, model, model.windows, error))
                 return false;
         }
     }
-    if (type == 2)
+    if (type == MT_PROGRESSIVE)
     {
         LevelBytes swi;
         std::string error;
-        if (!chunk(visual, ogf_swi, swi) || !decode_slide_windows(swi.data, swi.size, model.indices, model.vertices.size(), model.windows, error))
+        if (!chunk(visual, OGF_SWIDATA, swi) || !decode_slide_windows(swi.data, swi.size, model.indices, model.vertices.size(), model.windows, error))
             return false;
     }
-    if (type == 0 || type == 2)
+    if (type == MT_NORMAL || type == MT_PROGRESSIVE)
     {
         LevelBytes fast;
-        if (fast_vertices && fast_indices && chunk(visual, ogf_fastpath, fast))
+        if (fast_vertices && fast_indices && chunk(visual, OGF_FASTPATH, fast))
         {
             xr_vector<LevelModel> fast_models;
             if (fast.size <= 64 * 1024 * 1024)
             {
                 xr_vector<uint8_t> combined;
                 combined.reserve(8 + header.size + fast.size);
-                for (uint32_t word : { ogf_header, static_cast<uint32_t>(header.size) })
+                for (uint32_t word : { static_cast<u32>(OGF_HEADER), static_cast<u32>(header.size) })
                     for (unsigned byte = 0; byte < 4; ++byte)
                         combined.push_back(static_cast<uint8_t>(word >> (byte * 8)));
                 combined.insert(combined.end(), header.data, header.data + header.size);
@@ -708,16 +709,16 @@ bool read_visuals(LevelBytes bytes, const xr_vector<VertexBuffer>& vertices, con
         {
             LevelBytes header;
             error = "level OGF visual id=" + std::to_string(i);
-            if (chunk(records[i], ogf_header, header) && header.size >= 4)
+            if (chunk(records[i], OGF_HEADER, header) && header.size >= 4)
             {
                 const unsigned type = header.data[1];
                 const unsigned material = unsigned(header.data[2]) | unsigned(header.data[3]) << 8;
                 error += " type=" + std::to_string(type) + " material_id=" + std::to_string(material);
                 if (material < loaded.materials.size())
                     error += " shader='" + loaded.materials[material].shader + "' textures='" + loaded.materials[material].textures + "'";
-                if (type != 0 && type != 1 && type != 2 && type != 6 && type != 7 && type != 11)
+                if (type != MT_NORMAL && type != MT_HIERRARHY && type != MT_PROGRESSIVE && type != MT_LOD && type != MT_TREE_ST && type != MT_TREE_PM)
                     error += " unsupported OGF type";
-                else if (material >= material_count && type != 1)
+                else if (material >= material_count && type != MT_HIERRARHY)
                     error += " invalid material ID";
                 else
                     error += " invalid geometry, sliding windows or child references";
@@ -823,7 +824,7 @@ bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes
 bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, const VisualRecord& visual, LevelModel& result, std::string& error,
     LevelBytes tree_windows, bool depth_only)
 {
-    if (visual.type != 0 && visual.type != 2 && visual.type != 7 && visual.type != 11)
+    if (visual.type != MT_NORMAL && visual.type != MT_PROGRESSIVE && visual.type != MT_TREE_ST && visual.type != MT_TREE_PM)
     {
         error = "container-backed standalone visual must be static or progressive";
         return false;

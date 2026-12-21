@@ -1,3 +1,6 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "xrCore/FMesh.hpp"
 #include "VisualCatalog.h"
 #include "xrCommon/xr_vector.h"
 
@@ -9,8 +12,6 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t header_id = 1, texture_id = 2, children_id = 9, linked_id = 10;
-constexpr uint32_t skeleton_lods_id = 23;
 constexpr unsigned max_depth = 32;
 constexpr size_t max_visuals = 1'000'000;
 
@@ -121,15 +122,15 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, un
             bytes,
             [&](uint32_t id, LevelBytes body)
             {
-                if (id == header_id)
+                if (id == OGF_HEADER)
                 {
                     if (header)
                         return fail(&error, "duplicate OGF header chunk");
-                    if (body.size != 44)
+                    if (body.size != sizeof(ogf_header))
                         return fail(&error, "OGF header size is " + std::to_string(body.size) + ", expected 44");
-                    if (body.data[0] != 4)
+                    if (body.data[0] != xrOGF_FormatVersion)
                         return fail(&error, "unsupported OGF format version=" + std::to_string(body.data[0]));
-                    if (body.data[1] > 12)
+                    if (body.data[1] > MT_3DFLUIDVOLUME)
                         return fail(&error, "unsupported OGF visual type=" + std::to_string(body.data[1]));
                     header = true;
                     visual.type = body.data[1];
@@ -141,7 +142,7 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, un
                     if (visual.bounds[9] < 0)
                         return fail(&error, "OGF header has a negative bounding-sphere radius");
                 }
-                else if (id == texture_id)
+                else if (id == OGF_TEXTURE)
                 {
                     if (texture)
                         return fail(&error, "duplicate OGF texture chunk");
@@ -152,7 +153,7 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, un
                     // FBasicVisual::Load reads the two Z-strings and leaves any
                     // format-specific trailing bytes opaque.
                 }
-                else if (id == skeleton_lods_id) // OGF_S_LODS
+                else if (id == OGF_S_LODS) // OGF_S_LODS
                 {
                     if (skeleton_lod)
                         return fail(&error, "duplicate OGF skeleton LOD chunk");
@@ -167,7 +168,7 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, un
                     if (!valid_optional_skeleton_lod(visual.skeleton_lod))
                         visual.skeleton_lod.clear();
                 }
-                else if (id == linked_id)
+                else if (id == OGF_CHILDREN_L)
                 {
                     if (links)
                         return fail(&error, "duplicate OGF linked-children chunk");
@@ -181,7 +182,7 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, un
                     for (uint32_t i = 0; i < count; ++i)
                         visual.linked_children.push_back(read_u32(body.data + 4 + size_t(i) * 4));
                 }
-                else if (id == children_id)
+                else if (id == OGF_CHILDREN)
                 {
                     if (children)
                         return fail(&error, "duplicate OGF embedded-children chunk");
@@ -215,7 +216,7 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, std::string& error, un
         return fail(&error, "OGF visual has no header chunk");
     if (links && children)
         return fail(&error, "OGF visual has both linked and embedded children");
-    if (skeleton_lod && visual.type != 3 && visual.type != 10)
+    if (skeleton_lod && visual.type != MT_SKELETON_ANIM && visual.type != MT_SKELETON_RIGID)
         return fail(&error, "OGF skeleton LOD chunk used by visual type=" + std::to_string(visual.type));
     if (copy_source)
         visual.source.assign(bytes.data, bytes.data + bytes.size);
@@ -233,7 +234,7 @@ bool parse_standalone_visual(LevelBytes bytes, VisualRecord& result, std::string
         each_chunk(bytes,
             [&](uint32_t id, LevelBytes body)
             {
-                if (id == header_id && body.size >= 4)
+                if (id == OGF_HEADER && body.size >= 4)
                 {
                     type = body.data[1];
                     shader = uint16_t(body.data[2]) | (uint16_t(body.data[3]) << 8);

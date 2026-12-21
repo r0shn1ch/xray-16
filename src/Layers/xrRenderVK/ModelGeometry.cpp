@@ -1,3 +1,6 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "xrCore/FMesh.hpp"
 #include "ModelGeometry.h"
 #include "SkeletonBones.h"
 #include "xrCommon/xr_vector.h"
@@ -9,7 +12,6 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t vertices_id = 3, indices_id = 4, sliding_id = 6;
 constexpr size_t max_vertices = 4'000'000, max_indices = 12'000'000;
 
 uint16_t u16(const uint8_t* p)
@@ -153,7 +155,7 @@ bool vertex(const uint8_t* p, unsigned links, ModelVertex& out, std::string& err
 bool mesh(const VisualRecord& source, ModelGeometry& out, std::string& error)
 {
     LevelBytes vertices, indices;
-    if (!find_chunk(source.source, vertices_id, vertices) || !find_chunk(source.source, indices_id, indices) || vertices.size < 8 || indices.size < 4)
+    if (!find_chunk(source.source, OGF_VERTICES, vertices) || !find_chunk(source.source, OGF_INDICES, indices) || vertices.size < 8 || indices.size < 4)
     {
         error = "OGF model mesh has no embedded vertices or indices";
         return false;
@@ -166,15 +168,15 @@ bool mesh(const VisualRecord& source, ModelGeometry& out, std::string& error)
         return false;
     }
     unsigned links = 0;
-    if (format == 1 || format == 0x12071980u)
+    if (format == 1 || format == OGF_VERTEXFORMAT_FVF_1L)
         links = 1;
-    else if (format == 2 || format == 0x240e3300u)
+    else if (format == 2 || format == OGF_VERTEXFORMAT_FVF_2L)
         links = 2;
-    else if (format == 3 || format == 0x481c6600u)
+    else if (format == 3 || format == OGF_VERTEXFORMAT_FVF_3L)
         links = 3;
-    else if (format == 4 || format == 0x5a238f80u)
+    else if (format == 4 || format == OGF_VERTEXFORMAT_FVF_4L)
         links = 4;
-    const bool plain = source.type == 0 || source.type == 2;
+    const bool plain = source.type == MT_NORMAL || source.type == MT_PROGRESSIVE;
     if (plain ? format != 0x112u : !links)
     {
         error = "unsupported OGF mesh vertex encoding=" + std::to_string(format) + " type=" + std::to_string(source.type);
@@ -235,10 +237,10 @@ bool mesh(const VisualRecord& source, ModelGeometry& out, std::string& error)
         }
         out.indices.push_back(index);
     }
-    if (source.type == 2 || source.type == 4)
+    if (source.type == MT_PROGRESSIVE || source.type == MT_SKELETON_GEOMDEF_PM)
     {
         LevelBytes windows;
-        if (!find_chunk(source.source, sliding_id, windows))
+        if (!find_chunk(source.source, OGF_SWIDATA, windows))
         {
             error = "progressive OGF mesh has no sliding window";
             return false;
@@ -260,12 +262,12 @@ bool decode(const VisualRecord& source, ModelGeometry& out, std::string& error, 
     out.shader = source.shader;
     out.texture = source.texture;
     out.mode = SurfaceMode::Unresolved;
-    if (source.type == 0 || source.type == 2 || source.type == 4 || source.type == 5)
+    if (source.type == MT_NORMAL || source.type == MT_PROGRESSIVE || source.type == MT_SKELETON_GEOMDEF_PM || source.type == MT_SKELETON_GEOMDEF_ST)
     {
         if (!mesh(source, out, error))
             return false;
     }
-    else if (source.type != 1 && source.type != 3 && source.type != 10)
+    else if (source.type != MT_HIERRARHY && source.type != MT_SKELETON_ANIM && source.type != MT_SKELETON_RIGID)
     {
         error = "OGF model type has no Vulkan geometry decoder";
         return false;
@@ -285,7 +287,7 @@ bool decode(const VisualRecord& source, ModelGeometry& out, std::string& error, 
             return false;
         }
     }
-    if ((source.type == 3 || source.type == 10) && out.children.empty())
+    if ((source.type == MT_SKELETON_ANIM || source.type == MT_SKELETON_RIGID) && out.children.empty())
     {
         error = "OGF skeleton has no child geometry";
         return false;
@@ -309,7 +311,11 @@ bool decode_model_geometry(const VisualRecord& source, ModelGeometry& result, st
 
 bool skin_model_mesh(const ModelGeometry& source, const float* matrices, size_t bone_count, xr_vector<LevelVertex>& result, std::string& error)
 {
-    if ((source.type != 4 && source.type != 5) || source.vertices.empty() || !matrices || !bone_count || bone_count > MaxVulkanSkeletonBones)
+    if ((source.type != MT_SKELETON_GEOMDEF_PM && source.type != MT_SKELETON_GEOMDEF_ST) ||
+        source.vertices.empty() ||
+        !matrices ||
+        !bone_count ||
+        bone_count > MaxVulkanSkeletonBones)
     {
         error = "skinned model needs vertices and a valid bone pose";
         return false;
