@@ -1480,14 +1480,17 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             }
         }
     }
-    if (pass.supports_multi_draw_indirect() && !prepared.visuals_.empty())
+    const auto shadow_meshes = pass.supports_multi_draw_indirect() ?
+        std::count_if(prepared.visuals_.begin(), prepared.visuals_.end(),
+            [](const LevelVisual& visual) { return visual.mesh >= 0; }) : 0;
+    if (shadow_meshes)
     {
-        // Traversal visits each visual once, and each eligible visual
-        // contributes at most one command to the primary sun map.
-        const VkDeviceSize bytes = VkDeviceSize(prepared.visuals_.size()) * sizeof(VkDrawIndexedIndirectCommand);
+        // Each traversal visits a mesh visual at most once. Keep disjoint
+        // ranges: the sun draws may still be pending when we record rain.
+        const VkDeviceSize bytes = 2 * VkDeviceSize(shadow_meshes) * sizeof(VkDrawIndexedIndirectCommand);
         std::string issue;
         bool ready = true;
-        for (auto& commands : prepared.sun_shadow_commands_)
+        for (auto& commands : prepared.shadow_commands_)
             if (!commands.initialize(device, bytes, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                     memory, upload.buffer, issue, true))
@@ -1496,12 +1499,12 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 break;
             }
         if (ready)
-            prepared.sun_shadow_groups_.resize(prepared.geometry_batches_.size() * 2);
+            prepared.shadow_groups_.resize(prepared.geometry_batches_.size() * 2);
         else
         {
-            for (auto& commands : prepared.sun_shadow_commands_)
+            for (auto& commands : prepared.shadow_commands_)
                 commands.destroy();
-            Msg("! [renderer-vulkan] sun shadow indirect buffers unavailable: %s", issue.c_str());
+            Msg("! [renderer-vulkan] shadow indirect buffers unavailable: %s", issue.c_str());
         }
     }
     size_t geometry_buffers = 0;
@@ -1677,8 +1680,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     pass_ = prepared.pass_;
     pending_ = std::move(prepared.pending_);
     geometry_batches_ = std::move(prepared.geometry_batches_);
-    sun_shadow_commands_ = std::move(prepared.sun_shadow_commands_);
-    sun_shadow_groups_ = std::move(prepared.sun_shadow_groups_);
+    shadow_commands_ = std::move(prepared.shadow_commands_);
+    shadow_groups_ = std::move(prepared.shadow_groups_);
     visibility_draw_entries_ = std::move(prepared.visibility_draw_entries_);
     visibility_matrix_ranges_ = std::move(prepared.visibility_matrix_ranges_);
     visibility_dynamic_entries_ = std::move(prepared.visibility_dynamic_entries_);
@@ -1883,10 +1886,11 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
     auto command_batch = pass.geometry_batch();
     const auto lod_view = shadow_lod_view(frame);
     const float shadow_scale = orthographic_shadow_scale(sun_mvp, frame.extent.width, frame.extent.height);
-    const bool batch_static = receivers && pass.is_sun_shadow_pass(frame.render_pass) &&
-        frame.frame_index < sun_shadow_commands_.size() && !sun_shadow_groups_.empty();
+    const bool rain = pass.is_rain_shadow_pass(frame.render_pass);
+    const bool batch_static = receivers && !prepared_casters && (rain || pass.is_sun_shadow_pass(frame.render_pass)) &&
+        frame.frame_index < shadow_commands_.size() && !shadow_groups_.empty();
     if (batch_static)
-        for (auto& group : sun_shadow_groups_)
+        for (auto& group : shadow_groups_)
         {
             group.commands.clear();
             group.triangles = 0;
@@ -1947,7 +1951,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                         mesh.geometry_batch < geometry_batches_.size())
                     {
                         const size_t key = size_t(mesh.geometry_batch) * 2 + (mesh.index_type == VK_INDEX_TYPE_UINT16);
-                        auto& group = sun_shadow_groups_[key];
+                        auto& group = shadow_groups_[key];
                         group.commands.push_back({shadow_window.index_count, 1, first_index, int32_t(mesh.first_vertex), 0});
                         group.triangles += shadow_window.index_count / 3;
                     }
@@ -2001,11 +2005,13 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
     }
     if (batch_static)
     {
-        auto& indirect = sun_shadow_commands_[frame.frame_index];
-        VkDeviceSize offset = 0;
-        for (size_t key = 0; key < sun_shadow_groups_.size(); ++key)
+        auto& indirect = shadow_commands_[frame.frame_index];
+        const VkDeviceSize pass_bytes = indirect.size() / 2;
+        VkDeviceSize offset = rain ? pass_bytes : 0;
+        const VkDeviceSize end = offset + pass_bytes;
+        for (size_t key = 0; key < shadow_groups_.size(); ++key)
         {
-            const auto& group = sun_shadow_groups_[key];
+            const auto& group = shadow_groups_[key];
             if (group.commands.empty())
                 continue;
             const auto& buffers = geometry_batches_[key / 2];
@@ -2024,9 +2030,10 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
             {
                 const VkDeviceSize bytes = group.commands.size() * sizeof(VkDrawIndexedIndirectCommand);
                 std::string error;
-                if (!indirect.write(offset, group.commands.data(), static_cast<size_t>(bytes), error))
+                if (bytes > end - offset ||
+                    !indirect.write(offset, group.commands.data(), static_cast<size_t>(bytes), error))
                 {
-                    Msg("! [renderer-vulkan] sun shadow indirect upload failed: %s", error.c_str());
+                    Msg("! [renderer-vulkan] shadow indirect upload failed: %s", error.c_str());
                     return false;
                 }
                 if (!pass.record_sun_shadow(frame, vertices, indices, 0, sun_mvp, VK_NULL_HANDLE, false, 0, 0.f,
@@ -2036,6 +2043,9 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
                 offset += bytes;
             }
         }
+        if (rain && vulkan_diagnostic_sample(Device.dwFrame))
+            Msg("[renderer-vulkan] rain.shadow indirect-draws=%llu",
+                static_cast<unsigned long long>((offset - pass_bytes) / sizeof(VkDrawIndexedIndirectCommand)));
     }
     return true;
 }
@@ -3708,8 +3718,8 @@ void GpuLevel::destroy()
     meshes_.clear();
     mesh_geometry_bytes_ = 0;
     geometry_batches_.clear();
-    sun_shadow_groups_.clear();
-    for (auto& commands : sun_shadow_commands_)
+    shadow_groups_.clear();
+    for (auto& commands : shadow_commands_)
         commands.destroy();
     visibility_draw_entries_.destroy();
     for (auto& entries : visibility_frame_entries_) entries.destroy();

@@ -89,8 +89,12 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     vertices_.clear();
     streak_count_ = impact_count_ = 0;
     if (!(density > EPS_L)) return;
-    color_ = color_rgba_f(weather.rain_color.x, weather.rain_color.y, weather.rain_color.z,
+    const u32 color = color_rgba_f(weather.rain_color.x, weather.rain_color.y, weather.rain_color.z,
         .5f * (1.f + density));
+    tint_[0] = color_get_R(color) / 255.f;
+    tint_[1] = color_get_G(color) / 255.f;
+    tint_[2] = color_get_B(color) / 255.f;
+    tint_[3] = color_get_A(color) / 255.f;
     if (!material_)
     {
         std::string error;
@@ -272,18 +276,6 @@ bool VulkanRainRender::record(const FrameRecordingContext& frame, std::string& e
 {
     if (vertices_.empty()) return true;
     auto& buffers = frames_[frame.frame_index % frames_.size()];
-    if (!buffers.attributes.handle() || buffers.color != color_)
-    {
-        RainVertexAttributes attributes;
-        attributes.baked[0] = uint8_t(color_get_R(color_));
-        attributes.baked[1] = uint8_t(color_get_G(color_));
-        attributes.baked[2] = uint8_t(color_get_B(color_));
-        attributes.baked[3] = uint8_t(color_get_A(color_));
-        if (!ensure(buffers.attributes, sizeof(attributes), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) ||
-            !buffers.attributes.write(0, &attributes, sizeof(attributes), error))
-            return false;
-        buffers.color = color_;
-    }
     const VkDeviceSize vertex_bytes = vertices_.size() * sizeof(RainVertex);
     if (!(ensure(buffers.vertices, vertex_bytes,
             VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) &&
@@ -292,11 +284,10 @@ bool VulkanRainRender::record(const FrameRecordingContext& frame, std::string& e
         return false;
 
     const auto vertices = buffers.vertices.handle();
-    const auto attributes = buffers.attributes.handle();
     const auto texcoords = buffers.texcoords.handle();
     const IndexBufferBinding indices{buffers.indices.handle(), buffers.index_type};
     auto& pass = device_.deferred();
-    if (streak_count_ && !pass.record_rain(frame, vertices, attributes, texcoords, indices, streak_count_ * 6,
+    if (streak_count_ && !pass.record_rain(frame, vertices, tint_, texcoords, indices, streak_count_ * 6,
             mvp_, material_))
         return false;
     const auto impact_indices = static_cast<uint32_t>(impact_count_ * splash_.indices.size());
@@ -304,7 +295,7 @@ bool VulkanRainRender::record(const FrameRecordingContext& frame, std::string& e
     // binding to land after the fixed-capacity streak UV region with the same base vertex.
     const uint32_t impact_base = streak_count_ * 4;
     const VkDeviceSize impact_texcoord_offset = VkDeviceSize(StreakVertices - impact_base) * sizeof(RainTexcoord);
-    return !impact_indices || pass.record_rain(frame, vertices, attributes, texcoords, indices, impact_indices,
+    return !impact_indices || pass.record_rain(frame, vertices, tint_, texcoords, indices, impact_indices,
         mvp_, splash_material_, StreakIndices, static_cast<int32_t>(impact_base), impact_texcoord_offset);
 }
 }

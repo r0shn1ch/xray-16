@@ -39,6 +39,16 @@ int main()
             assert(descriptor.set == 0 && (descriptor.binding == 4 || descriptor.binding == 8));
         assert(fog.descriptors[0].binding != fog.descriptors[1].binding);
     }
+    check_locations(deferred_shaders::RainVertex, (1u << 0) | (1u << 2));
+    {
+        ShaderReflection rain;
+        std::string reason;
+        const auto& module = deferred_shaders::RainFragment;
+        assert(reflect_spirv_resources(module, sizeof(module), 4, "main", rain, reason));
+        assert(rain.push_constant_extent_known && rain.push_constant_bytes == 80);
+        assert(rain.descriptors.size() == 1);
+        assert(rain.descriptors[0].set == 0 && rain.descriptors[0].binding == 0);
+    }
     const auto check_water = [](const auto& module, bool environment) {
         ShaderReflection fragment;
         std::string reason;

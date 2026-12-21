@@ -24,10 +24,9 @@ public:
 private:
     struct FrameBuffers
     {
-        BufferResource vertices, indices, texcoords, attributes;
+        BufferResource vertices, indices, texcoords;
         size_t impact_capacity{};
         VkIndexType index_type{VK_INDEX_TYPE_UINT16};
-        uint32_t color{};
     };
     void quad(const Fvector& a, const Fvector& b, const Fvector& right, float width);
     void load_splash();
@@ -41,7 +40,8 @@ private:
     VkDescriptorSet material_{};
     DetailPrototype splash_;
     VkDescriptorSet splash_material_{};
-    uint32_t streak_count_{}, impact_count_{}, color_{};
+    uint32_t streak_count_{}, impact_count_{};
+    float tint_[4]{};
     bool splash_loaded_{};
     float mvp_[16]{};
 };

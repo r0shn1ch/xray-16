@@ -153,17 +153,10 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     const bool rain = has(options, PipelineFlag::Rain);
     const VkVertexInputBindingDescription rain_bindings[]{
         {0, sizeof(RainVertex), VK_VERTEX_INPUT_RATE_VERTEX},
-        {1, sizeof(RainVertexAttributes), VK_VERTEX_INPUT_RATE_INSTANCE},
         {2, sizeof(RainTexcoord), VK_VERTEX_INPUT_RATE_VERTEX}};
     const VkVertexInputAttributeDescription rain_attributes[]{
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(RainVertex, position)},
-        {1, 1, VK_FORMAT_R8G8B8A8_SNORM, offsetof(RainVertexAttributes, normal)},
-        {2, 2, VK_FORMAT_R32G32_SFLOAT, 0},
-        {5, 1, VK_FORMAT_R8G8B8A8_UNORM, offsetof(RainVertexAttributes, zero)},
-        {6, 1, VK_FORMAT_R8G8B8A8_UNORM, offsetof(RainVertexAttributes, baked)},
-        {7, 1, VK_FORMAT_R8G8B8A8_SNORM, offsetof(RainVertexAttributes, zero)},
-        {8, 1, VK_FORMAT_R8G8B8A8_SNORM, offsetof(RainVertexAttributes, zero)},
-        {11, 1, VK_FORMAT_R8G8B8A8_UNORM, offsetof(RainVertexAttributes, zero)}};
+        {2, 2, VK_FORMAT_R32G32_SFLOAT, 0}};
     const bool instanced = has(options, PipelineFlag::Instanced);
     const VkVertexInputBindingDescription instance_bindings[]{
         binding, {1, sizeof(DetailInstance), VK_VERTEX_INPUT_RATE_INSTANCE}};
@@ -184,7 +177,7 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     inputs.vertexBindingDescriptionCount = geometry_input ? (rain ? std::size(rain_bindings) : instanced ? 2 : 1) : 0;
     inputs.pVertexBindingDescriptions = geometry_input ? (instanced ? instance_bindings :
         rain ? rain_bindings : &binding) : nullptr;
-    inputs.vertexAttributeDescriptionCount = geometry_input ? (instanced ? 12 : skinned ? 7 : 8) : 0;
+    inputs.vertexAttributeDescriptionCount = geometry_input ? (rain ? std::size(rain_attributes) : instanced ? 12 : skinned ? 7 : 8) : 0;
     inputs.pVertexAttributeDescriptions = geometry_input ? (instanced ? instance_attributes
         : rain ? rain_attributes : skinned ? skinned_attributes :
         particle_sprite ? particle_attributes : static_attributes) : nullptr;
@@ -3546,26 +3539,20 @@ bool DeferredPass::initialize_rain_pipeline(VkShaderModule vertex, VkShaderModul
     return true;
 }
 
-bool DeferredPass::record_rain(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer attributes,
+bool DeferredPass::record_rain(const FrameRecordingContext& frame, VkBuffer vertices, const float (&tint)[4],
     VkBuffer texcoords, IndexBufferBinding indices, uint32_t index_count, const float (&mvp)[16],
     VkDescriptorSet material, uint32_t first_index, int32_t vertex_offset, VkDeviceSize texcoord_offset) const
 {
     if (!rain_pipeline_ || !lighting_compatible(frame) || !frame.command_buffer || !frame.extent.width ||
-        !frame.extent.height || !vertices || !attributes || !texcoords || !indices || !index_count || !material)
+        !frame.extent.height || !vertices || !texcoords || !indices || !index_count || !material)
         return false;
     require_material(material);
-    command_cache_.bind(vk_, frame, rain_pipeline_, geometry_layout_, vertices, indices, material, attributes);
+    command_cache_.bind(vk_, frame, rain_pipeline_, geometry_layout_, vertices, indices, material);
     vk_.cmd_bind_vertex_buffers(frame.command_buffer, 2, 1, &texcoords, &texcoord_offset);
-    command_cache_.push_draw(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 0, sizeof(mvp), mvp);
-    push_surface(frame, geometry_layout_, material);
-    constexpr float detail_scale = 1.f;
-    command_cache_.push_draw(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 68,
-        sizeof(detail_scale), &detail_scale);
-    push_texture_matrices(frame, geometry_layout_, nullptr);
-    if (vk_.buffered_draws)
-        command_cache_.push(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 0, sizeof(mvp), mvp);
-    if (!command_cache_.bind_draw(draw_uniforms(), frame, geometry_layout_, 1))
-        return false;
+    // The MVP and weather tint fit the portable push constant range, even
+    // when other game shaders require a dynamic draw uniform buffer.
+    command_cache_.push(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, 0, sizeof(mvp), mvp);
+    command_cache_.push(vk_, frame.command_buffer, geometry_layout_, game_stage_flags_, sizeof(mvp), sizeof(tint), tint);
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_offset, 0);
     ++draw_calls_;
     triangles_ += index_count / 3;

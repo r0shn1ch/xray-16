@@ -550,6 +550,7 @@ class DeferredPass
                            uint32_t first_instance = 0) const;
     uint32_t cluster_count_limit() const;
     bool supports_multi_draw_indirect() const { return vk_.multi_draw_indirect; }
+    bool is_rain_shadow_pass(VkRenderPass render_pass) const { return render_pass && render_pass == rain_shadow_pass_; }
     bool is_sun_shadow_pass(VkRenderPass render_pass) const { return render_pass && render_pass == shadow_pass_; }
     VkPipelineCache pipeline_cache() const { return vk_.pipeline_cache; }
     bool create_visibility_gbuffer_pipeline(VkRenderPass render_pass, VkPipelineLayout layout,
@@ -597,7 +598,7 @@ class DeferredPass
     bool record_volume(const FrameRecordingContext& frame, VkDescriptorSet gbuffer,
         const FogVolumeDraw& draw, const VkRect2D& scissor) const;
     bool initialize_rain_pipeline(VkShaderModule vertex, VkShaderModule fragment, std::string& error);
-    bool record_rain(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer attributes, VkBuffer texcoords,
+    bool record_rain(const FrameRecordingContext& frame, VkBuffer vertices, const float (&tint)[4], VkBuffer texcoords,
         IndexBufferBinding indices, uint32_t index_count, const float (&mvp)[16], VkDescriptorSet material,
         uint32_t first_index = 0, int32_t vertex_offset = 0, VkDeviceSize texcoord_offset = 0) const;
     bool initialize_distortion(VkShaderModule vertex, VkShaderModule fragment, VkShaderModule screen_vertex,
