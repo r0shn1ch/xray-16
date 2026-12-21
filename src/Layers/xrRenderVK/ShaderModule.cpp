@@ -23,13 +23,16 @@ uint64_t shader_bytes_fingerprint(const void* bytes, size_t size)
     return value;
 }
 
-bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry)
+bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry,
+    uint32_t api_version)
 {
     if (!bytes || !entry || !*entry || size < 20 || size % sizeof(uint32_t))
         return false;
     std::vector<uint32_t> words(size / sizeof(uint32_t));
     std::memcpy(words.data(), bytes, size);
     if (words[0] != SpirvMagic || !words[3] || words[4])
+        return false;
+    if (api_version < VK_API_VERSION_1_1 && words[1] != 0x00010000)
         return false;
     bool found = false;
     for (size_t offset = 5; offset < words.size();)
@@ -263,7 +266,7 @@ bool ShaderModuleCache::load(const std::string& key, VkDevice device, const Shad
     ShaderModule*& result, std::string& error)
 {
     result = nullptr;
-    if (key.empty() || !has_spirv_entry(bytes, size, stage, entry))
+    if (key.empty() || !has_spirv_entry(bytes, size, stage, entry, dispatch.api_version))
     {
         error = "invalid SPIR-V stage or entry for '" + key + "'";
         return false;

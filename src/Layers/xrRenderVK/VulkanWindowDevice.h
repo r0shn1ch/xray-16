@@ -54,6 +54,7 @@ public:
     PFN_vkCreateRenderPass2 create_render_pass2() const { return m_create_render_pass2; }
     const VkPhysicalDeviceDepthStencilResolveProperties& depth_stencil_resolve_properties() const
     { return m_depth_stencil_resolve_properties; }
+    uint32_t api_version() const { return m_api_version; }
     const PhysicalDevice& physical() const { return m_physical; }
     FrameContext& frame() { return m_frame; }
     const FrameContext& frame() const { return m_frame; }
@@ -79,6 +80,7 @@ private:
     bool m_bindless_textures_enabled = false;
     bool m_gbuffer_msaa_resolve_available = false;
     PhysicalDevice m_physical{};
+    uint32_t m_api_version{VK_API_VERSION_1_0};
     VkPhysicalDeviceDepthStencilResolveProperties m_depth_stencil_resolve_properties{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES};
     PFN_vkGetPhysicalDeviceImageFormatProperties m_image_format_properties{};

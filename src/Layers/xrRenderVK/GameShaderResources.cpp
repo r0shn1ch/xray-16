@@ -504,7 +504,7 @@ void GameShaderResources::configure(VkDevice device, const ShaderModuleDispatch 
     source_ = std::move(source);
     bundled_source_ = std::move(bundled_source);
     runtime_compile_ = std::move(runtime_compile);
-    runtime_compiler_ = std::make_unique<RuntimeSlangCompiler>();
+    runtime_compiler_ = std::make_unique<RuntimeSlangCompiler>(dispatch.api_version);
     geometry_supported_ = geometry_supported;
     tessellation_supported_ = tessellation_supported;
 }
@@ -624,9 +624,9 @@ bool GameShaderResources::shader(const std::string &name, GameShaderStage stage,
         {
             bytes.clear();
         }
-        if (!bytes.empty() && !has_spirv_entry(bytes.data(), bytes.size(), static_cast<uint32_t>(stage), entry))
+        if (!bytes.empty() && !has_spirv_entry(bytes.data(), bytes.size(), static_cast<uint32_t>(stage), entry, dispatch_.api_version))
         {
-            precompiled_error = "precompiled SPIR-V stage/entry mismatch: " + key;
+            precompiled_error = "precompiled SPIR-V version/stage/entry mismatch: " + key;
             bytes.clear();
         }
 
@@ -650,7 +650,7 @@ bool GameShaderResources::shader(const std::string &name, GameShaderStage stage,
                 runtime_shader_metadata_matches(*variant, compile_defines, entry,
                     source_override, source_override_size, bundled_bytes, bundled_variant_source, key,
                     bundled_error) &&
-                has_spirv_entry(bundled_bytes.data(), bundled_bytes.size(), static_cast<uint32_t>(stage), entry))
+                has_spirv_entry(bundled_bytes.data(), bundled_bytes.size(), static_cast<uint32_t>(stage), entry, dispatch_.api_version))
             {
                 bytes = std::move(bundled_bytes);
                 precompiled_error.clear();
@@ -682,9 +682,9 @@ bool GameShaderResources::shader(const std::string &name, GameShaderStage stage,
         }
     }
 
-    if (!has_spirv_entry(bytes.data(), bytes.size(), static_cast<uint32_t>(stage), entry))
+    if (!has_spirv_entry(bytes.data(), bytes.size(), static_cast<uint32_t>(stage), entry, dispatch_.api_version))
     {
-        error = "compiled SPIR-V stage/entry mismatch: " + key;
+        error = "compiled SPIR-V version/stage/entry mismatch: " + key;
         return false;
     }
 

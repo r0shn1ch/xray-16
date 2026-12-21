@@ -83,6 +83,11 @@ int main()
     assert(!xray::render::vulkan::has_spirv_entry(vertex_entry, sizeof(vertex_entry), 0, "other"));
     uint32_t malformed[10]{};
     std::memcpy(malformed, vertex_entry, sizeof(vertex_entry));
+    using xray::render::vulkan::has_spirv_entry;
+    assert(has_spirv_entry(malformed, sizeof(malformed), 0, "main", VK_API_VERSION_1_0));
+    malformed[1] = 0x00010300;
+    assert(!has_spirv_entry(malformed, sizeof(malformed), 0, "main", VK_API_VERSION_1_0));
+    assert(has_spirv_entry(malformed, sizeof(malformed), 0, "main", VK_API_VERSION_1_1));
     malformed[5] = 0x000b000f;
     assert(!xray::render::vulkan::has_spirv_entry(malformed, sizeof(malformed), 0, "main"));
     std::string error;

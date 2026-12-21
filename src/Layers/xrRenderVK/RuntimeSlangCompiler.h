@@ -11,7 +11,7 @@ namespace xray::render::vulkan
 class RuntimeSlangCompiler
 {
   public:
-    RuntimeSlangCompiler();
+    explicit RuntimeSlangCompiler(uint32_t api_version = VK_API_VERSION_1_1);
     ~RuntimeSlangCompiler();
     RuntimeSlangCompiler(const RuntimeSlangCompiler &) = delete;
     RuntimeSlangCompiler &operator=(const RuntimeSlangCompiler &) = delete;
@@ -23,5 +23,6 @@ class RuntimeSlangCompiler
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    const char* const profile_;
 };
 } // namespace xray::render::vulkan

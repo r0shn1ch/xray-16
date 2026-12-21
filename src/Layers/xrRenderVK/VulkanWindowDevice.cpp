@@ -298,9 +298,9 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         if (budget[i].known())
             SDL_Log("[renderer-vulkan] heap=%u budget=%llu usage=%llu", i,
                 static_cast<unsigned long long>(budget[i].budget), static_cast<unsigned long long>(budget[i].usage));
-    const uint32_t effective_api_version = std::min(app.apiVersion, m_physical.properties.apiVersion);
-    const bool core_msaa_resolve = effective_api_version >= VK_API_VERSION_1_2;
-    const bool extension_msaa_resolve = effective_api_version >= VK_API_VERSION_1_1 &&
+    m_api_version = std::min(app.apiVersion, m_physical.properties.apiVersion);
+    const bool core_msaa_resolve = m_api_version >= VK_API_VERSION_1_2;
+    const bool extension_msaa_resolve = m_api_version >= VK_API_VERSION_1_1 &&
         m_physical.create_render_pass2_extension && m_physical.depth_stencil_resolve_extension;
     if (core_msaa_resolve || extension_msaa_resolve)
     {
@@ -448,14 +448,14 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
     m_destroy_device = reinterpret_cast<PFN_vkDestroyDevice>(m_device_proc(m_device, "vkDestroyDevice"));
     m_image_format_properties = load_instance_proc<PFN_vkGetPhysicalDeviceImageFormatProperties>(
         m_instance, m_instance_proc, "vkGetPhysicalDeviceImageFormatProperties");
-    const char* render_pass2_name = effective_api_version >= VK_API_VERSION_1_2 ?
+    const char* render_pass2_name = m_api_version >= VK_API_VERSION_1_2 ?
         "vkCreateRenderPass2" : "vkCreateRenderPass2KHR";
     m_create_render_pass2 = reinterpret_cast<PFN_vkCreateRenderPass2>(m_device_proc(m_device, render_pass2_name));
     m_gbuffer_msaa_resolve_available = (core_msaa_resolve || extension_msaa_resolve) &&
         m_image_format_properties && m_create_render_pass2 &&
         m_depth_stencil_resolve_properties.supportedDepthResolveModes != VK_RESOLVE_MODE_NONE;
     SDL_Log("[renderer-vulkan] gbuffer.msaa_resolve api=%u.%u available=%d depth-modes=0x%x stencil-modes=0x%x",
-        VK_VERSION_MAJOR(effective_api_version), VK_VERSION_MINOR(effective_api_version),
+        VK_VERSION_MAJOR(m_api_version), VK_VERSION_MINOR(m_api_version),
         int(m_gbuffer_msaa_resolve_available),
         m_depth_stencil_resolve_properties.supportedDepthResolveModes,
         m_depth_stencil_resolve_properties.supportedStencilResolveModes);
@@ -479,7 +479,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
             frame_dispatch.cmd_set_checkpoint ? "enabled" : "unavailable");
     frame_dispatch.store_none = enabled_device_info.store_none;
     SDL_Log("[renderer-vulkan] depth.read-only store=%s",
-        !frame_dispatch.store_none ? "store" : effective_api_version >= VK_API_VERSION_1_3 ?
+        !frame_dispatch.store_none ? "store" : m_api_version >= VK_API_VERSION_1_3 ?
             "none-core" : m_physical.store_none_extension);
     m_wait_idle = frame_dispatch.device_wait_idle;
     uint32_t timestamp_bits = 0;
@@ -511,7 +511,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         swapchain_context.compute_queue_family = m_physical.frame_generation_compute_family;
         swapchain_context.image_acquire_queue = m_frame_generation_queues.image_acquire;
         swapchain_context.image_acquire_queue_family = m_physical.frame_generation_acquire_family;
-        swapchain_context.api_version = m_physical.properties.apiVersion;
+        swapchain_context.api_version = m_api_version;
         swapchain_context.scene_extent = scene_extent.width ? scene_extent : extent;
     }
     const char* linear_scene = SDL_getenv("XRAY_VK_HDR_LINEAR_SCENE");

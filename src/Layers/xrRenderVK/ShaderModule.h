@@ -18,6 +18,7 @@ struct ShaderModuleDispatch
     // Only graphics modules whose draw constants are supplied by the
     // per-image uniform stream opt in. Set zero always holds materials.
     uint32_t draw_uniform_set{};
+    uint32_t api_version{VK_API_VERSION_1_1};
 };
 
 // Reject malformed binaries before creating a Vulkan shader module. SPIR-V
@@ -25,7 +26,8 @@ struct ShaderModuleDispatch
 // Drop only standalone outputs written exclusively by direct OpStore.
 bool strip_vertex_output(std::vector<uint32_t>& code, uint32_t location);
 bool move_draw_constants_to_uniform(std::vector<uint32_t>& code, uint32_t set);
-bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry);
+bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry,
+    uint32_t api_version = VK_API_VERSION_1_1);
 
 class ShaderModule
 {

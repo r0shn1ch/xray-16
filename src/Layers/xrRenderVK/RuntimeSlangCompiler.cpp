@@ -204,7 +204,8 @@ struct RuntimeSlangCompiler::Impl
 #endif
 };
 
-RuntimeSlangCompiler::RuntimeSlangCompiler() : impl_(std::make_unique<Impl>())
+RuntimeSlangCompiler::RuntimeSlangCompiler(uint32_t api_version)
+    : impl_(std::make_unique<Impl>()), profile_(api_version < VK_API_VERSION_1_1 ? "spirv_1_0" : "spirv_1_3")
 {
 }
 
@@ -348,7 +349,12 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
     };
     slang::TargetDesc target{};
     target.format = SLANG_SPIRV;
-    target.profile = impl_->global_session->findProfile("spirv_1_3");
+    target.profile = impl_->global_session->findProfile(profile_);
+    if (target.profile == SLANG_PROFILE_UNKNOWN)
+    {
+        error = std::string("Unsupported Slang profile: ") + profile_;
+        return false;
+    }
     target.compilerOptionEntries = target_options;
     target.compilerOptionEntryCount = static_cast<uint32_t>(sizeof(target_options) / sizeof(target_options[0]));
 

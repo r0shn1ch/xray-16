@@ -564,7 +564,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     {
         const auto& physical = window_.physical();
         ray_device_.dispatch = load_acceleration_structure_dispatch(window_.device(), window_.device_proc(),
-            physical.properties.apiVersion >= VK_API_VERSION_1_2);
+            window_.api_version() >= VK_API_VERSION_1_2);
         auto get = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
             window_.instance_proc()(window_.instance(), "vkGetPhysicalDeviceProperties2"));
         if (!get)
@@ -822,6 +822,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         frame_.set_hiz_pyramid(&hiz_);
         frame_.set_motion_vectors(&motion_);
         auto game_shaders = shaders;
+        game_shaders.api_version = window_.api_version();
         game_shaders.draw_uniform_set = scene_dispatch.buffered_draws ? 1u : 0u;
         configure_engine_shader_resources(device, game_shaders, shader_resources_,
             physical.features.geometryShader, physical.features.tessellationShader);
@@ -1352,7 +1353,7 @@ bool VulkanGameDevice::create_postprocess(std::string &error)
             motion_images.push_back(motion_.image(i));
         }
         if (fsr3_upscaler_.initialize(window_.instance(), window_.instance_proc(),
-                physical.handle, device, get, physical.properties.apiVersion,
+                physical.handle, device, get, window_.api_version(),
                 frame_dispatch_.get_format_properties, frame.extent(), frame.presentation_extent(),
                 frame.scene_format(), frame.scene_format(), frame.depth_format(), motion_.format(),
                 frame.postprocess_mip_levels(), color_images, depth_images, motion_images,
