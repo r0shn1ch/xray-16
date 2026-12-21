@@ -1,10 +1,10 @@
 #pragma once
 
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -13,8 +13,8 @@ struct DetailPrototype
     std::string shader, texture;
     uint32_t flags{};
     float min_scale{}, max_scale{};
-    std::vector<LevelVertex> vertices;
-    std::vector<uint32_t> indices;
+    xr_vector<LevelVertex> vertices;
+    xr_vector<uint32_t> indices;
 
     std::array<float, 2> placement_scale_range() const
     {
@@ -35,8 +35,8 @@ struct DetailAssets
 {
     int32_t offset_x{}, offset_z{};
     uint32_t width{}, height{};
-    std::vector<DetailPrototype> prototypes;
-    std::vector<DetailCell> cells;
+    xr_vector<DetailPrototype> prototypes;
+    xr_vector<DetailCell> cells;
 };
 
 // A level detail prototype and a standalone .dm mesh share this format.
@@ -44,6 +44,6 @@ bool decode_detail_prototype(LevelBytes source, DetailPrototype& result);
 
 // The three decompressed chunks of level.details. No engine pointers or
 // renderer resources escape the decoder; failure leaves result unchanged.
-bool decode_detail_assets(LevelBytes header, const std::vector<LevelBytes>& objects,
+bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects,
     LevelBytes slots, DetailAssets& result, std::string& error);
 }

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/MotionPlayback.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cmath>
@@ -7,7 +8,7 @@ using namespace xray::render::vulkan;
 
 int main()
 {
-    auto slots = std::make_shared<std::vector<MotionSlot>>();
+    auto slots = std::make_shared<xr_vector<MotionSlot>>();
     auto& slot = slots->emplace_back();
     slot.partition_names = {"all"};
     slot.partitions = {{0, 1}};

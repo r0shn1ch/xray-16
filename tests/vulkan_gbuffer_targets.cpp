@@ -1,10 +1,10 @@
 #include "src/Layers/xrRenderVK/GBufferTargets.h"
 #include "src/Layers/xrRenderVK/GBufferInput.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cassert>
 #include <utility>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -12,16 +12,16 @@ namespace
 {
 uint32_t images, image_views, framebuffers, passes, samplers, begun, ended, depth_images, created_images;
 VkImage copied_source{}, copied_destination{};
-std::vector<VkImageMemoryBarrier> depth_copy_barriers;
-std::vector<std::pair<VkPipelineStageFlags, VkPipelineStageFlags>> depth_copy_stages;
-std::vector<std::pair<VkSharingMode, std::vector<uint32_t>>> image_sharing;
+xr_vector<VkImageMemoryBarrier> depth_copy_barriers;
+xr_vector<std::pair<VkPipelineStageFlags, VkPipelineStageFlags>> depth_copy_stages;
+xr_vector<std::pair<VkSharingMode, xr_vector<uint32_t>>> image_sharing;
 bool depth_sampling_supported = true;
 uint32_t input_images{}, combined_attempts{}, reject_attempt{};
 VkResult VKAPI_PTR create_image(VkDevice, const VkImageCreateInfo* info,
     const VkAllocationCallbacks*, VkImage* output)
 {
     if (info->usage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT) ++input_images;
-    std::vector<uint32_t> families;
+    xr_vector<uint32_t> families;
     if (info->pQueueFamilyIndices)
         families.assign(info->pQueueFamilyIndices, info->pQueueFamilyIndices + info->queueFamilyIndexCount);
     image_sharing.emplace_back(info->sharingMode, std::move(families));
@@ -373,7 +373,7 @@ int main()
     assert(image_sharing.size() == created_images);
     for (size_t index = first_created; index < image_sharing.size(); ++index)
         assert(image_sharing[index].first == VK_SHARING_MODE_CONCURRENT &&
-            image_sharing[index].second == std::vector<uint32_t>({2, 5}));
+            image_sharing[index].second == xr_vector<uint32_t>({2, 5}));
     targets.destroy();
     assert(images == 10 && image_views == 0);
     assert(targets.initialize(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), device,

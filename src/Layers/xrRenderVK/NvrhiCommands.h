@@ -1,6 +1,6 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <memory>
-#include <vector>
 #include <nvrhi/nvrhi.h>
 #include <vulkan/vulkan.h>
 
@@ -46,7 +46,7 @@ private:
     PFN_vkDestroyDescriptorUpdateTemplate destroy_{};
     PFN_vkUpdateDescriptorSetWithTemplate apply_{};
     PFN_vkUpdateDescriptorSets write_{};
-    std::vector<VkWriteDescriptorSet> fallback_;
+    xr_vector<VkWriteDescriptorSet> fallback_;
 };
 
 struct Stats
@@ -116,7 +116,7 @@ nvrhi::BindingLayoutHandle importLayout(nvrhi::IDevice& device, VkDescriptorSetL
     nvrhi::ShaderType visibility = nvrhi::ShaderType::Vertex | nvrhi::ShaderType::Pixel);
 // Allocate synchronized graphics or compute slots from a single NVRHI Vulkan pool.
 nvrhi::BindingLayoutHandle createFrameBindings(nvrhi::IDevice&, const VkDescriptorSetLayoutCreateInfo&,
-    uint32_t pushBytes, std::vector<VkDescriptorSet>& slots, std::vector<nvrhi::BindingSetHandle>& handles);
+    uint32_t pushBytes, xr_vector<VkDescriptorSet>& slots, xr_vector<nvrhi::BindingSetHandle>& handles);
 nvrhi::ComputePipelineHandle createKernel(nvrhi::IDevice& device, nvrhi::IBindingLayout* bindings,
     const uint32_t* code, size_t size, VkDescriptorSetLayout prefix, VkDescriptorSetLayout extra,
     VkDescriptorSetLayout projection = {});

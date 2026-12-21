@@ -2,6 +2,7 @@
 #include "xrEngine/stdafx.h"
 #include "GpuParticleFrame.h"
 #include "FrameImageGraph.h"
+#include "xrCommon/xr_vector.h"
 #include <nvrhi/nvrhi.h>
 #include <algorithm>
 #include <array>
@@ -28,7 +29,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
     FrameSubmissionGraph::Queue recording_queue, VkQueueFlags graphics_queue_flags,
     RequestSubmissionCommandBuffer request_submission_command_buffer,
     ReadbackRecord readback_record, GpuParticleUpload* upload,
-    const std::vector<GpuParticleUpload::Update>* upload_updates,
+    const xr_vector<GpuParticleUpload::Update>* upload_updates,
     bool use_copy_queue, ResolveNvrhiCommandList resolve_nvrhi_command_list) const
 {
     using B = GpuParticleBuffers;
@@ -91,7 +92,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
             return compute.record_nvrhi(pass, *list, &params, sizeof(params), planes, buffers, count, dispatch_error);
         }
         VkDescriptorBufferInfo constants{};
-        std::vector<VkDescriptorBufferInfo> descriptors;
+        xr_vector<VkDescriptorBufferInfo> descriptors;
         if (!uniforms.append(&params, sizeof(params), constants, dispatch_error) ||
             !buffers.descriptors(pass, constants, visibility, descriptors, dispatch_error))
             return false;
@@ -311,8 +312,8 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         request_submission_command_buffer;
     if (use_generated_submissions)
     {
-        std::vector<FrameImageGraph::QueueGroup> queue_groups;
-        std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+        xr_vector<FrameImageGraph::QueueGroup> queue_groups;
+        xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
         if (!graph.generate_submission_groups(*submission_graph,
                 [graphics_queue_family, compute_queue_family, copy_queue_family](FrameSubmissionGraph::Queue queue) {
                     if (queue == FrameSubmissionGraph::Queue::Compute) return compute_queue_family;

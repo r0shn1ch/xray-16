@@ -4,6 +4,7 @@
 #include "TemporalExposureShaders.h"
 #include "ComputePipeline.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -31,7 +32,7 @@ constexpr uint32_t HistogramTileExtent = 16;
 }
 
 bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-    const std::vector<VkImageView>& scene_views, const VkPhysicalDeviceMemoryProperties& memory,
+    const xr_vector<VkImageView>& scene_views, const VkPhysicalDeviceMemoryProperties& memory,
     const FrameDispatch& images, VkPipelineCache cache, std::string& error,
     FrameImagePool* image_pool, FrameImageSharing sharing)
 {

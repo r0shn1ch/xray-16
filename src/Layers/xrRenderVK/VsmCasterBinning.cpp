@@ -2,6 +2,7 @@
 #include "VsmCasterBinning.h"
 #include "CommandBarriers.h"
 #include "VsmBinShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <cmath>
 
 namespace xray::render::vulkan
@@ -53,7 +54,7 @@ bool VsmCasterBinning::record(VkCommandBuffer command, uint32_t frame_slot, uint
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
     if (!caster_count || !job_budget) { error.clear(); return true; }
     const uint32_t limits[]{caster_count, job_budget, pair_capacity, 0};
-    const std::vector<VkDescriptorBufferInfo> buffers{{casters.handle(), 0, casters.size()},
+    const xr_vector<VkDescriptorBufferInfo> buffers{{casters.handle(), 0, casters.size()},
         {jobs.handle(), 0, jobs.size()}, {params_buffer.handle(), 0, sizeof(params)}, {pairs.handle(), 0, pairs.size()}};
     return pass_.record(command, frame_slot, buffers, limits, (caster_count + 63) / 64, job_budget, error);
 }

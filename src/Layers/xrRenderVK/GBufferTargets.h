@@ -2,6 +2,7 @@
 
 #include "GBufferTrial.h"
 #include "FrameImagePool.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -55,7 +56,7 @@ struct GBufferCombineRequest
     GBufferPassMeasurement measurement{};
     uint64_t workload{};
     // Borrowed scene color views in swapchain order. They must outlive the targets.
-    std::vector<VkImageView> outputs;
+    xr_vector<VkImageView> outputs;
     GBufferQueries* queries{};
 };
 
@@ -198,6 +199,6 @@ private:
     PFN_vkDestroySampler destroy_sampler_{};
     FrameImagePool* image_pool_{};
     FrameImageSharing sharing_{};
-    std::vector<Target> targets_;
+    xr_vector<Target> targets_;
 };
 }

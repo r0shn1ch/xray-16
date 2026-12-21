@@ -1,12 +1,12 @@
 #include "VulkanProbe.h"
 #include "VulkanHardware.h"
+#include "xrCommon/xr_vector.h"
 
 #include <SDL_vulkan.h>
 #include <SDL_error.h>
 
 #include <algorithm>
 #include <cstring>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -116,7 +116,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
         return false;
     }
 
-    std::vector<VkPhysicalDevice> devices(device_count);
+    xr_vector<VkPhysicalDevice> devices(device_count);
     const VkResult fetch_result = enumerate_devices(instance, &device_count, devices.data());
     const auto get_queues = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(
         get_instance_proc(instance, "vkGetPhysicalDeviceQueueFamilyProperties"));
@@ -135,8 +135,8 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
             get_queues(devices[i], &queue_count, nullptr);
             if (!queue_count || get_extensions(devices[i], nullptr, &extension_count, nullptr) != VK_SUCCESS ||
                 !extension_count) continue;
-            std::vector<VkQueueFamilyProperties> queues(queue_count);
-            std::vector<VkExtensionProperties> extensions(extension_count);
+            xr_vector<VkQueueFamilyProperties> queues(queue_count);
+            xr_vector<VkExtensionProperties> extensions(extension_count);
             get_queues(devices[i], &queue_count, queues.data());
             if (get_extensions(devices[i], nullptr, &extension_count, extensions.data()) != VK_SUCCESS)
                 continue;

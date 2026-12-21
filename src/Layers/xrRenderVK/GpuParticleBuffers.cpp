@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "GpuParticleBuffers.h"
 #include "gpu_particles/gpu_particle_types.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
@@ -151,14 +152,14 @@ bool GpuParticleBuffers::resize_draw_buckets(VkDevice device, uint32_t buckets, 
     error.clear(); return true;
 }
 bool GpuParticleBuffers::descriptors(GpuParticleCompute::Pass pass, VkDescriptorBufferInfo params,
-    VkDescriptorBufferInfo visibility, std::vector<VkDescriptorBufferInfo>& output, std::string& error) const
+    VkDescriptorBufferInfo visibility, xr_vector<VkDescriptorBufferInfo>& output, std::string& error) const
 {
     if (!params.buffer || params.range < sizeof(fg::GpuPapiConstants) ||
         (pass == GpuParticleCompute::Pass::Compact && (!visibility.buffer || visibility.range < 6 * 16)))
     { error = "invalid GPU particle uniform buffer"; return false; }
     const auto& selected = bindings(pass);
     if (selected.empty()) { error = "invalid GPU particle compute pass"; return false; }
-    std::vector<VkDescriptorBufferInfo> result{params};
+    xr_vector<VkDescriptorBufferInfo> result{params};
     if (pass == GpuParticleCompute::Pass::Compact) result.push_back(visibility);
     for (const auto& binding : selected)
     {

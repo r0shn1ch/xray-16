@@ -4,6 +4,7 @@
 #include "DeferredShaders.h"
 #include "DeferredAlphaTestShaders.h"
 #include "GBufferInputShaders.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -59,7 +60,7 @@ void GBufferTargets::prepare_combined_lighting(FrameContext& frame, DeferredPass
     if (!combined_pass_) return;
     pass.release_input_lighting();
     if (!get || !frame.prepare_prepass_color() || frame.scene_color_views().size() != targets_.size()) return;
-    std::vector<DeferredPass::InputLightingResources> bindings(targets_.size());
+    xr_vector<DeferredPass::InputLightingResources> bindings(targets_.size());
     for (uint32_t i = 0; i < targets_.size(); ++i)
     {
         const auto& target = targets_[i];

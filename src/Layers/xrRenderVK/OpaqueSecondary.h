@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OpaquePacket.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -8,15 +9,15 @@ namespace xray::render::vulkan
 // so that no timestamp is lost and no empty recording task is scheduled.
 class OpaqueSecondary
 {
-    const std::vector<OpaquePacket>& packets_;
+    const xr_vector<OpaquePacket>& packets_;
     const FrameRecordingContext& frame_;
-    std::vector<uint32_t> starts_;
-    std::vector<VkCommandBuffer> commands_;
+    xr_vector<uint32_t> starts_;
+    xr_vector<VkCommandBuffer> commands_;
     nvrhi::IDevice* device_{};
-    std::vector<uint32_t> recordedDraws_;
+    xr_vector<uint32_t> recordedDraws_;
 
 public:
-    OpaqueSecondary(const std::vector<OpaquePacket>& packets, const FrameRecordingContext& frame)
+    OpaqueSecondary(const xr_vector<OpaquePacket>& packets, const FrameRecordingContext& frame)
         : packets_(packets), frame_(frame) {}
 
     uint32_t prepare()

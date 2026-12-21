@@ -1,5 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "EngineLevelModels.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_set.h"
 
 #include "Common/LevelStructure.hpp"
 #include "xrCore/FMesh.hpp"
@@ -9,7 +11,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <unordered_set>
 
 namespace xray::render::vulkan
 {
@@ -31,7 +32,7 @@ bool load_engine_detail_assets(DetailAssets& result, std::string& error)
     IReader* models = file->open_chunk(1);
     IReader* slots = file->open_chunk(2);
     bool valid = header && models && slots && header->length() == 24;
-    std::vector<LevelBytes> objects;
+    xr_vector<LevelBytes> objects;
     xr_vector<IReader*> object_readers;
     if (valid)
     {
@@ -63,8 +64,8 @@ bool load_engine_detail_assets(DetailAssets& result, std::string& error)
 }
 namespace
 {
-void append_chunk(std::vector<uint8_t> &bytes, uint32_t id, const uint8_t *data, size_t size);
-void store_chunk_size(std::vector<uint8_t>& bytes, size_t payload, uint32_t size)
+void append_chunk(xr_vector<uint8_t> &bytes, uint32_t id, const uint8_t *data, size_t size);
+void store_chunk_size(xr_vector<uint8_t>& bytes, size_t payload, uint32_t size)
 {
     for (unsigned i = 0; i < sizeof(size); ++i)
         bytes[payload - sizeof(size) + i] = static_cast<uint8_t>(size >> (8 * i));
@@ -86,7 +87,7 @@ bool ordered_motion_chunks(IReader& motions, u32 clip_count)
     return table.eof();
 }
 
-bool normalize_chunks(IReader &reader, bool table, std::vector<uint8_t> &output, std::string &error, unsigned depth)
+bool normalize_chunks(IReader &reader, bool table, xr_vector<uint8_t> &output, std::string &error, unsigned depth)
 {
     if (depth > 64 || reader.length() > 64 * 1024 * 1024)
     {
@@ -94,7 +95,7 @@ bool normalize_chunks(IReader &reader, bool table, std::vector<uint8_t> &output,
         return false;
     }
     reader.rewind();
-    std::unordered_set<u32> seen;
+    xr_unordered_set<u32> seen;
     while (!reader.eof())
     {
         if (reader.elapsed() < 8)
@@ -173,10 +174,10 @@ LevelGameProfile game_profile()
 }
 } // namespace
 
-bool normalize_engine_visual_chunks(IReader &reader, bool table, std::vector<uint8_t> &result, std::string &error)
+bool normalize_engine_visual_chunks(IReader &reader, bool table, xr_vector<uint8_t> &result, std::string &error)
 {
     const size_t position = reader.tell();
-    std::vector<uint8_t> normalized;
+    xr_vector<uint8_t> normalized;
     if (reader.length() <= 64 * 1024 * 1024)
         normalized.reserve(reader.length());
     const bool loaded = normalize_chunks(reader, table, normalized, error, 0);
@@ -191,14 +192,14 @@ bool normalize_engine_visual_chunks(IReader &reader, bool table, std::vector<uin
 
 bool load_engine_model_reader(IReader &reader, const char *name, VisualRecord &result, std::string &error)
 {
-    std::vector<uint8_t> bytes;
+    xr_vector<uint8_t> bytes;
     if (normalize_engine_visual_chunks(reader, false, bytes, error) && parse_owned_ogf_visual(std::move(bytes), result, error))
         return true;
     error = std::string(name && *name ? name : "<reader>.ogf") + " / OGF decode: " + error;
     return false;
 }
 
-bool load_engine_visual_catalog(IReader &level, std::vector<VisualRecord> &result, std::string &error)
+bool load_engine_visual_catalog(IReader &level, xr_vector<VisualRecord> &result, std::string &error)
 {
     IReader *visuals = level.open_chunk(fsL_VISUALS);
     if (!visuals)
@@ -206,7 +207,7 @@ bool load_engine_visual_catalog(IReader &level, std::vector<VisualRecord> &resul
         error = "level has no OGF visual table";
         return false;
     }
-    std::vector<uint8_t> bytes;
+    xr_vector<uint8_t> bytes;
     const bool loaded = normalize_engine_visual_chunks(*visuals, true, bytes, error) && parse_level_visuals({bytes.data(), bytes.size()}, result, error);
     visuals->close();
     return loaded;
@@ -319,7 +320,7 @@ bool decode_container_geometry(const VisualRecord& visual, pcstr geometry_name, 
     return true;
 }
 
-void append_chunk(std::vector<uint8_t>& bytes, uint32_t id, const uint8_t* data, size_t size)
+void append_chunk(xr_vector<uint8_t>& bytes, uint32_t id, const uint8_t* data, size_t size)
 {
     for (uint32_t value : {id, static_cast<uint32_t>(size)})
         for (unsigned i = 0; i < 4; ++i)
@@ -358,7 +359,7 @@ bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& res
                 error = "progressive OGF fast path is missing its header, geometry or sliding windows";
                 return false;
             }
-            std::vector<uint8_t> nested;
+            xr_vector<uint8_t> nested;
             append_chunk(nested, OGF_HEADER, static_cast<const uint8_t*>(header->pointer()), header->length());
             nested.insert(nested.end(), fast_bytes, fast_bytes + fast_size);
             header->close();
@@ -384,7 +385,7 @@ bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& res
     return true;
 }
 
-bool load_engine_motion_files(const std::string& pattern, std::vector<MotionFile>& files, std::string& error)
+bool load_engine_motion_files(const std::string& pattern, xr_vector<MotionFile>& files, std::string& error)
 {
     xr_vector<std::string> names;
     if (pattern.find('*') != std::string::npos)
@@ -398,7 +399,7 @@ bool load_engine_motion_files(const std::string& pattern, std::vector<MotionFile
     else
         names.push_back(pattern);
 
-    std::vector<MotionFile> loaded;
+    xr_vector<MotionFile> loaded;
     for (const auto& name : names)
     {
         string_path filename;
@@ -415,7 +416,7 @@ bool load_engine_motion_files(const std::string& pattern, std::vector<MotionFile
         }
         IReader* params = reader->open_chunk(OGF_S_SMPARAMS);
         IReader* motions = reader->open_chunk(OGF_S_MOTIONS);
-        std::vector<uint8_t> bytes;
+        xr_vector<uint8_t> bytes;
         if (params && motions && params->length() <= UINT32_MAX)
         {
             IReader* count = motions->open_chunk(0);
@@ -554,7 +555,7 @@ bool load_engine_level_models(IReader &level, LevelModelData &result, std::strin
                 fast_ib->close();
             FS.r_close(fast);
         }
-        std::vector<uint8_t> visual_bytes;
+        xr_vector<uint8_t> visual_bytes;
         if (error.empty() && normalize_engine_visual_chunks(*visuals, true, visual_bytes, error))
         {
             bool skipped_fast_geometry = false;

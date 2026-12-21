@@ -1,6 +1,7 @@
 #pragma once
 
 #include "VulkanFrameMetrics.h"
+#include "xrCommon/xr_vector.h"
 #include <iomanip>
 #include <string_view>
 
@@ -157,6 +158,6 @@ private:
     double previous_ms_{};
     std::string reason_;
     VulkanFrameMetrics metrics_;
-    std::vector<CpuFrame> cpu_frames_;
+    xr_vector<CpuFrame> cpu_frames_;
 };
 }

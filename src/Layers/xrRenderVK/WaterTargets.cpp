@@ -1,6 +1,7 @@
 #include "WaterTargets.h"
 #include "CommandBarriers.h"
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cstring>
@@ -72,7 +73,7 @@ bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkForm
     uint32_t count, const VkPhysicalDeviceMemoryProperties& memory,
     const FrameDispatch& dispatch, const BufferResourceDispatch& buffers,
     std::string& error, bool refraction_only, FrameImagePool* image_pool,
-    VkRenderPass mask_pass, const std::vector<VkImageView>& depth_views)
+    VkRenderPass mask_pass, const xr_vector<VkImageView>& depth_views)
 {
     destroy();
     if (!physical || !device || format == VK_FORMAT_UNDEFINED || !extent.width || !extent.height ||

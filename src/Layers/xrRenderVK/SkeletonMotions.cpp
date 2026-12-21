@@ -1,5 +1,6 @@
 #include "SkeletonMotions.h"
 #include "SkeletonBones.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cctype>
@@ -62,7 +63,7 @@ struct Cursor
     }
 
     template <class Key, size_t components>
-    bool keys(size_t count, std::vector<std::array<Key, components>>& result)
+    bool keys(size_t count, xr_vector<std::array<Key, components>>& result)
     {
         constexpr size_t stride = sizeof(Key) * components;
         const uint8_t* payload;
@@ -163,7 +164,7 @@ void lowercase(std::string& value)
         });
 }
 
-bool read_params(LevelBytes bytes, const std::vector<std::string>& bones, MotionSlot& slot, std::vector<uint16_t>& remap)
+bool read_params(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSlot& slot, xr_vector<uint16_t>& remap)
 {
     Cursor r{ bytes };
     uint16_t version, part_count;
@@ -245,7 +246,7 @@ bool read_params(LevelBytes bytes, const std::vector<std::string>& bones, Motion
     return r.done();
 }
 
-bool read_motions(LevelBytes bytes, const std::vector<uint16_t>& remap, MotionSlot& slot)
+bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot& slot)
 {
     LevelBytes count_bytes;
     if (!find_chunk(bytes, 0, count_bytes) || count_bytes.size != 4)
@@ -323,7 +324,7 @@ bool read_motions(LevelBytes bytes, const std::vector<uint16_t>& remap, MotionSl
     return true;
 }
 
-bool read_slot(LevelBytes bytes, const std::vector<std::string>& bones, MotionSlot& slot, std::string& error)
+bool read_slot(LevelBytes bytes, const xr_vector<std::string>& bones, MotionSlot& slot, std::string& error)
 {
     LevelBytes params, motions;
     if (!find_chunk(bytes, params_id, params) || !find_chunk(bytes, motions_id, motions) || !params.data || !motions.data)
@@ -331,7 +332,7 @@ bool read_slot(LevelBytes bytes, const std::vector<std::string>& bones, MotionSl
         error = "motion source has no valid parameters or clip chunks";
         return false;
     }
-    std::vector<uint16_t> remap;
+    xr_vector<uint16_t> remap;
     if (!read_params(params, bones, slot, remap) || !read_motions(motions, remap, slot))
     {
         error = "motion source has invalid partitions, definitions or tracks: " + slot.source;
@@ -341,7 +342,7 @@ bool read_slot(LevelBytes bytes, const std::vector<std::string>& bones, MotionSl
 }
 } // namespace
 
-std::string motion_reference_key(LevelBytes ogf, const std::vector<std::string>& bones)
+std::string motion_reference_key(LevelBytes ogf, const xr_vector<std::string>& bones)
 {
     LevelBytes refs{}, refs2{};
     if (!find_chunk(ogf, 19, refs) || !find_chunk(ogf, 24, refs2) || !!refs.data == !!refs2.data)
@@ -359,8 +360,8 @@ std::string motion_reference_key(LevelBytes ogf, const std::vector<std::string>&
     return key;
 }
 
-bool parse_skeleton_motions(LevelBytes ogf, const std::vector<std::string>& bone_names, const std::string& model_name, const MotionResolver& resolve,
-    std::vector<MotionSlot>& result, std::string& error)
+bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<std::string>& bone_names, const std::string& model_name, const MotionResolver& resolve,
+    xr_vector<MotionSlot>& result, std::string& error)
 {
     if (!ogf.data || bone_names.empty())
     {
@@ -378,10 +379,10 @@ bool parse_skeleton_motions(LevelBytes ogf, const std::vector<std::string>& bone
         error = "motion references are invalid";
         return false;
     }
-    std::vector<MotionSlot> parsed;
+    xr_vector<MotionSlot> parsed;
     if (refs.data || refs2.data)
     {
-        std::vector<std::string> names;
+        xr_vector<std::string> names;
         Cursor r{ refs.data ? refs : refs2 };
         if (refs.data)
         {
@@ -442,7 +443,7 @@ bool parse_skeleton_motions(LevelBytes ogf, const std::vector<std::string>& bone
             lowercase(name);
             if (name.size() < 4 || name.compare(name.size() - 4, 4, ".omf") != 0)
                 name += ".omf";
-            std::vector<MotionFile> files;
+            xr_vector<MotionFile> files;
             if (!resolve(name, files, error) || files.empty())
             {
                 if (error.empty())

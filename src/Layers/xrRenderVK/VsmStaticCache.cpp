@@ -2,6 +2,7 @@
 #include "VsmStaticCache.h"
 #include "CommandBarriers.h"
 #include "VsmCacheShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <limits>
 
@@ -57,7 +58,7 @@ bool VsmStaticCache::render_and_publish(const VsmAtlas& atlas, const FrameRecord
 {
     if (projection.axis != params.axis || projection.levels != params.levels || atlas.page_count() > UINT32_MAX)
     { error = "VSM static page projection does not match its cache"; return false; }
-    std::vector<VsmPageJob> jobs;
+    xr_vector<VsmPageJob> jobs;
     if (!read_vsm_static_jobs(work, params.axis, params.levels, params.budget,
             static_cast<uint32_t>(atlas.page_count()), jobs, error) ||
         !record_vsm_pages(atlas, frame, projection, jobs, draw, user, error, prepare)) return false;
@@ -92,7 +93,7 @@ bool VsmStaticCache::record(bool publication, VkCommandBuffer command, uint32_t 
     const uint64_t items = publication ? std::max<uint64_t>(1, params.budget) : count;
     const uint32_t groups = static_cast<uint32_t>((items + 63) / 64);
     params.groups_x = std::min(groups, 65535u);
-    const std::vector<VkDescriptorBufferInfo> buffers{{needed.handle(), 0, needed.size()},
+    const xr_vector<VkDescriptorBufferInfo> buffers{{needed.handle(), 0, needed.size()},
         {table.handle(), 0, table.size()}, {slots.handle(), 0, slots.size()}, {work.handle(), 0, work.size()}};
     const uint32_t groups_y = (groups + params.groups_x - 1) / params.groups_x;
     if (publication)

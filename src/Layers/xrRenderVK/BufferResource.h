@@ -1,12 +1,12 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace nvrhi
 {
@@ -67,7 +67,7 @@ public:
     nvrhi::IBuffer* nvrhi_buffer() const { return m_nvrhi_buffer; }
     VkDeviceSize size() const { return m_size; }
     VkSharingMode sharing_mode() const { return m_sharing_mode; }
-    const std::vector<uint32_t>& sharing_queue_families() const { return m_sharing_queue_families; }
+    const xr_vector<uint32_t>& sharing_queue_families() const { return m_sharing_queue_families; }
     bool host_visible() const { return m_mapped != nullptr; }
     // Borrowed coherent mapping. The caller synchronizes access and stays within size().
     void* mapped_data() { return m_mapped; }
@@ -78,7 +78,7 @@ private:
     uint64_t m_allocation_id = 0;
     VkDeviceMemory m_memory = VK_NULL_HANDLE;
     VkSharingMode m_sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
-    std::vector<uint32_t> m_sharing_queue_families;
+    xr_vector<uint32_t> m_sharing_queue_families;
     nvrhi::IBuffer* m_nvrhi_buffer{};
     VkDeviceSize m_size = 0;
     void* m_mapped = nullptr;

@@ -7,6 +7,7 @@
 #include "xrEngine/xr_collide_form.h"
 #include "xrEngine/cf_dynamic_mesh.h"
 #include "xrCore/Animation/Bone.hpp"
+#include "xrCommon/xr_vector.h"
 #include <cmath>
 
 namespace xray::render::vulkan
@@ -21,7 +22,7 @@ void matrix_rows(const Fmatrix& matrix, float* row0, float* row1, float* row2)
     row1[0] = matrix._12; row1[1] = matrix._22; row1[2] = matrix._32; row1[3] = matrix._42;
     row2[0] = matrix._13; row2[1] = matrix._23; row2[2] = matrix._33; row2[3] = matrix._43;
 }
-template<class T> bool same(const std::vector<T>& a, const std::vector<T>& b)
+template<class T> bool same(const xr_vector<T>& a, const xr_vector<T>& b)
 { return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0); }
 bool finite4(const float* values)
 { return std::isfinite(values[0]) && std::isfinite(values[1]) && std::isfinite(values[2]) && std::isfinite(values[3]); }
@@ -56,7 +57,7 @@ bool update_gpu_particle_dynamic_collision(GpuParticleCollisionInput& data, bool
             vector4(gpu.sphere, center, form->getSphere().R);
             if (!finite4(gpu.spatial_sphere) || !finite4(gpu.sphere))
             { error = "nonfinite GPU particle object bounds"; return false; }
-            std::vector<std::vector<GpuParticleCollisionTriangle>> triangles;
+            xr_vector<xr_vector<GpuParticleCollisionTriangle>> triangles;
             if (gpu.mesh)
             {
                 Fmatrix inverse; inverse.invert(object->XFORM());

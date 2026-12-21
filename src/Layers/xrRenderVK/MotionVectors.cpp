@@ -4,6 +4,7 @@
 #include "ComputePipeline.h"
 #include "FrameImageGraph.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -75,8 +76,8 @@ bool inverse_pair(const float* matrix, const float* inverse)
 }
 
 bool MotionVectors::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-    VkExtent2D extent, const std::vector<VkImageView>& depth_views,
-    const std::vector<VkImage>& depth_images,
+    VkExtent2D extent, const xr_vector<VkImageView>& depth_views,
+    const xr_vector<VkImage>& depth_images,
     const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images,
     VkPipelineCache cache, bool storage_extended_formats, std::string& error,
     FrameImagePool* image_pool, bool prefer_reprojected_depth,

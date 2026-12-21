@@ -1,4 +1,5 @@
 #include "MotionPlayback.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -77,8 +78,8 @@ bool sample_motion_key(const MotionClip& clip, uint16_t bone, float seconds, Mot
     return true;
 }
 
-MotionPlayback::MotionPlayback(std::shared_ptr<const std::vector<MotionSlot>> slots,
-    std::vector<uint16_t> parents)
+MotionPlayback::MotionPlayback(std::shared_ptr<const xr_vector<MotionSlot>> slots,
+    xr_vector<uint16_t> parents)
     : slots_(std::move(slots)), parents_(std::move(parents)) {}
 
 bool MotionPlayback::find(const std::string& name, bool fx, Handle& result) const
@@ -180,7 +181,7 @@ void MotionPlayback::stop_cycles(uint16_t part, uint8_t channel_mask)
 void MotionPlayback::advance(float seconds)
 {
     if (!std::isfinite(seconds) || seconds < 0.f) return;
-    std::vector<Finished> completed;
+    xr_vector<Finished> completed;
     for (auto& active : active_)
     {
         if (active.track) continue;

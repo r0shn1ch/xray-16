@@ -7,6 +7,7 @@
 #include "HudShadowProjection.h"
 #include "VisibilitySelection.h"
 #include "BindlessTextureTable.h"
+#include "xrCommon/xr_unordered_set.h"
 
 #include "DeferredFrame.h"
 #include "FogVolumes.h"
@@ -52,11 +53,9 @@
 #include <array>
 #include "SkyProbeBakePass.h"
 #include "ResourceRetirement.h"
-#include <unordered_set>
 #include <memory>
 #include <future>
 #include "xrCommon/xr_unordered_map.h"
-#include <vector>
 #include <functional>
 
 namespace xray::render::vulkan
@@ -84,7 +83,7 @@ class VulkanGameDevice
     void retire_weather(VkDescriptorSet set, const struct WeatherTextures& textures);
     void queue_weather(VkDescriptorSet set, const WeatherLighting &lighting, const float (&fog_color)[3],
                        float fog_near, float fog_far);
-    void queue_lights(const std::vector<VulkanLightSnapshot> &lights)
+    void queue_lights(const xr_vector<VulkanLightSnapshot> &lights)
     {
         light_snapshots_ = lights;
     }
@@ -92,7 +91,7 @@ class VulkanGameDevice
     void release_level_glows();
     VkImageView light_projection(const std::string &name);
     void queue_rain(VulkanRainRender &rain);
-    void set_fog_volumes(std::vector<FogVolume> volumes) { fog_volumes_ = std::move(volumes); }
+    void set_fog_volumes(xr_vector<FogVolume> volumes) { fog_volumes_ = std::move(volumes); }
     void queue_thunderbolt(VulkanThunderboltRender &bolt);
     void discard_rain(const VulkanRainRender *rain);
     void discard_thunderbolt(const VulkanThunderboltRender *bolt);
@@ -100,7 +99,7 @@ class VulkanGameDevice
     {
         screenshot_requested_ = !window_.frame().hdr10_active();
     }
-    bool take_screenshot(std::vector<uint8_t> &pixels, VkExtent2D &extent, VkFormat &format);
+    bool take_screenshot(xr_vector<uint8_t> &pixels, VkExtent2D &extent, VkFormat &format);
     void set_postprocess(const PostProcessConstants &params, std::string first, std::string second);
     void detach_color_maps_for_asset_reload();
     bool refresh_color_maps_after_asset_reload(std::string &error);
@@ -139,7 +138,7 @@ class VulkanGameDevice
         sky_probe_textures_ = sky_probe_textures;
     }
     using ModelRayPreparer = std::function<bool(GpuModel&, IKinematics*, const ModelRayKey&, VkCommandBuffer,
-        const VkTransformMatrixKHR&, RayGeometryBatch&, std::vector<TextureMatrixSet>&, bool&, std::string&)>;
+        const VkTransformMatrixKHR&, RayGeometryBatch&, xr_vector<TextureMatrixSet>&, bool&, std::string&)>;
     void set_model_ray_preparer(ModelRayPreparer prepare) { model_ray_preparer_ = std::move(prepare); }
     template <class T> void retire(std::unique_ptr<T> resource)
     {
@@ -222,7 +221,7 @@ class VulkanGameDevice
         return shader_resources_;
     }
     bool request_shader_pair(const std::string &svs, const std::string &sps, SurfaceMode mode, bool hud, bool skinned,
-                             std::string &error, const std::vector<std::string> &defines = {},
+                             std::string &error, const xr_vector<std::string> &defines = {},
                              uint64_t *variant_hash = nullptr,
                              const VkSpecializationInfo *vertex_specialization = nullptr,
                              const VkSpecializationInfo *hull_specialization = nullptr,
@@ -420,7 +419,7 @@ class VulkanGameDevice
     bool vsm_visible_valid_{};
     bool vsm_ray_visibility_{};
     VkImageView forward_visibility_view_{}, forward_indirect_view_{};
-    std::vector<VsmPageJob> vsm_dynamic_jobs_;
+    xr_vector<VsmPageJob> vsm_dynamic_jobs_;
     std::shared_ptr<const VsmCasterScene> vsm_pending_caster_scene_;
     std::future<VsmPreparedCasters> vsm_caster_job_;
     float vsm_caster_wind_{};
@@ -447,7 +446,7 @@ class VulkanGameDevice
     uint32_t sky_probe_next_{};
     uint32_t sky_probe_completed_end_{};
     std::array<uint32_t, FrameContext::FramesInFlight> sky_probe_submitted_end_{};
-    std::vector<SkyProbeVisibility> sky_probe_cpu_;
+    xr_vector<SkyProbeVisibility> sky_probe_cpu_;
     bool sky_probe_failed_{};
     std::array<uint32_t, FrameContext::FramesInFlight> sky_probe_recorded_{};
     void record_sky_probe_slice(const FrameRecordingContext& frame, const LevelRayScene& scene);
@@ -478,9 +477,9 @@ class VulkanGameDevice
     SunShadowTargets rain_shadows_;
     LocalShadowTargets local_shadows_;
     LightGrid light_grid_;
-    std::vector<std::vector<VkDescriptorSet>> local_sets_;
-    std::vector<VkBuffer> local_descriptor_buffers_;
-    std::vector<VulkanLightSnapshot> light_snapshots_;
+    xr_vector<xr_vector<VkDescriptorSet>> local_sets_;
+    xr_vector<VkBuffer> local_descriptor_buffers_;
+    xr_vector<VulkanLightSnapshot> light_snapshots_;
     struct LightCandidate
     {
         const VulkanLightSnapshot *light;
@@ -490,39 +489,39 @@ class VulkanGameDevice
         bool shadow_visible{};
         int shadow_rank{-1};
     };
-    std::vector<LightCandidate> light_candidates_;
-    std::vector<std::pair<LocalShadowPriority, LightCandidate*>> shadow_candidates_;
+    xr_vector<LightCandidate> light_candidates_;
+    xr_vector<std::pair<LocalShadowPriority, LightCandidate*>> shadow_candidates_;
     std::array<uint64_t, LocalShadowSlots> local_shadow_slot_lights_{};
 
     ResourceRetirement retired_{FrameContext::FramesInFlight};
     VkImageView forward_projection_view_{};
-    std::vector<std::string> forward_projection_names_;
+    xr_vector<std::string> forward_projection_names_;
     xr_unordered_map<VkImageView, uint32_t> forward_projection_layers_;
-    std::unordered_set<std::string> failed_light_projections_;
+    xr_unordered_set<std::string> failed_light_projections_;
     xr_unordered_map<std::string, VkImageView> light_projections_;
-    std::vector<std::pair<std::string, VkImageView>> indirect_projections_;
-    std::vector<VkImageView> local_projection_views_;
-    std::vector<std::vector<VkImageView>> local_bound_projections_;
-    std::vector<LocalLightUniform> local_uniforms_;
-    std::vector<VkRect2D> local_scissors_;
-    std::vector<BufferResource> forward_buffers_, forward_extra_buffers_;
-    std::vector<ForwardLightBlock> forward_extra_;
+    xr_vector<std::pair<std::string, VkImageView>> indirect_projections_;
+    xr_vector<VkImageView> local_projection_views_;
+    xr_vector<xr_vector<VkImageView>> local_bound_projections_;
+    xr_vector<LocalLightUniform> local_uniforms_;
+    xr_vector<VkRect2D> local_scissors_;
+    xr_vector<BufferResource> forward_buffers_, forward_extra_buffers_;
+    xr_vector<ForwardLightBlock> forward_extra_;
     std::array<BufferResource, FrameContext::FramesInFlight * 2> level_indirect_buffers_;
     bool level_indirect_allocation_failed_{};
     struct LevelBindlessStorage
     {
         BindlessTextureTable textures;
         BufferResource records;
-        std::vector<DeferredPass::LevelBindlessMaterial> uploaded_records;
+        xr_vector<DeferredPass::LevelBindlessMaterial> uploaded_records;
         DeferredPass::LevelBindlessSlots texture_slots;
         VkDescriptorSet set{};
         uint64_t material_revision{};
         bool stable_records{};
     };
-    using LevelPages = std::vector<std::unique_ptr<LevelBindlessStorage>>;
+    using LevelPages = xr_vector<std::unique_ptr<LevelBindlessStorage>>;
     std::array<LevelPages, FrameContext::FramesInFlight * 2> level_bindless_storage_;
-    std::vector<DeferredPass::LevelBindlessMaterial> level_bindless_cpu_records_;
-    std::vector<DeferredPass::LevelBindlessRecordUse> level_bindless_record_use_;
+    xr_vector<DeferredPass::LevelBindlessMaterial> level_bindless_cpu_records_;
+    xr_vector<DeferredPass::LevelBindlessRecordUse> level_bindless_record_use_;
     uint32_t level_bindless_page_limit_{};
     uint32_t level_bindless_image_capacity_{}, level_bindless_sampler_capacity_{};
     bool level_bindless_failed_{};
@@ -534,8 +533,8 @@ class VulkanGameDevice
     DeferredPass deferred_;
     GameShaderResources shader_resources_;
     ScenePass ui_pass_;
-    std::vector<VkDescriptorSet> ui_scene_sets_;
-    std::vector<VkDescriptorSet> ui_depth_sets_;
+    xr_vector<VkDescriptorSet> ui_scene_sets_;
+    xr_vector<VkDescriptorSet> ui_depth_sets_;
     GameTextureFactory textures_;
     xr_unordered_map<std::string, VkDescriptorSet> glow_textures_;
     VulkanUIRender ui_;
@@ -560,20 +559,20 @@ class VulkanGameDevice
     std::array<BufferResource, FrameContext::FramesInFlight> visibility_draw_masks_, visibility_filtered_;
     std::array<VkBufferView, FrameContext::FramesInFlight> visibility_mask_views_{};
     PFN_vkDestroyBufferView destroy_visibility_mask_view_{};
-    std::vector<std::unique_ptr<ScreenCopyPass>> postprocess_passes_;
-    std::vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_passes_;
-    std::vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_composite_passes_;
-    std::vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_present_passes_;
-    std::vector<std::array<std::unique_ptr<ScreenCopyPass>, 2>> temporal_upscale_passes_;
-    std::vector<std::unique_ptr<ScreenCopyPass>> fsr3_upscale_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> postprocess_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_composite_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_present_passes_;
+    xr_vector<std::array<std::unique_ptr<ScreenCopyPass>, 2>> temporal_upscale_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> fsr3_upscale_passes_;
     bool temporal_upscale_{};
-    std::vector<std::unique_ptr<ScreenCopyPass>> sun_shaft_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> sun_shaft_passes_;
     bool sun_shafts_active_{};
-    std::vector<std::unique_ptr<ScreenCopyPass>> bloom_bright_passes_;
-    std::vector<std::vector<std::unique_ptr<ScreenCopyPass>>> bloom_upsample_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> bloom_bright_passes_;
+    xr_vector<xr_vector<std::unique_ptr<ScreenCopyPass>>> bloom_upsample_passes_;
     float legacy_bloom_factor_{0.5f};
-    std::vector<std::unique_ptr<ScreenCopyPass>> display_grade_passes_;
-    std::vector<std::unique_ptr<ScreenCopyPass>> display_output_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> display_grade_passes_;
+    xr_vector<std::unique_ptr<ScreenCopyPass>> display_output_passes_;
     PostProcessConstants postprocess_params_{};
     std::string color_map_names_[2];
     std::string active_map_names_[2];
@@ -586,25 +585,25 @@ class VulkanGameDevice
     std::optional<HudShadowProjection> hud_projection_;
     xr_vector<ModelDraw> model_draws_;
     xr_vector<ModelDraw> shadow_model_draws_;
-    std::vector<Fsphere> shadow_caster_bounds_;
-    std::unordered_multimap<const GpuModel *, size_t> shadow_draw_lookup_;
+    xr_vector<Fsphere> shadow_caster_bounds_;
+    xr_unordered_multimap<const GpuModel *, size_t> shadow_draw_lookup_;
     xr_vector<ParticleDraw> particle_draws_;
     xr_vector<const ParticleDraw*> distortionDraws_;
     xr_vector<TransparentDrawRef> transparentDraws_;
     xr_vector<TransparentDrawRef> transparentMotionDraws_;
     std::array<ParticleForwardUpload, FrameContext::FramesInFlight> particle_forward_uploads_;
-    std::vector<VulkanRainRender *> rain_draws_;
-    std::vector<FogVolume> fog_volumes_;
+    xr_vector<VulkanRainRender *> rain_draws_;
+    xr_vector<FogVolume> fog_volumes_;
     bool fog_pipeline_failed_{};
     float fog_mvp_[16]{}, fog_illumination_[3]{};
     void record_fog_volumes(const FrameRecordingContext& frame);
-    std::vector<VulkanThunderboltRender *> thunderbolt_draws_;
+    xr_vector<VulkanThunderboltRender *> thunderbolt_draws_;
     xr_vector<LevelDraw> level_draws_;
     GpuLevel::ForwardDraws forward_level_draws_;
     GpuModel::OpaqueDraws forward_model_draws_;
     // A visual can be submitted through several sector roots. Look up only
     // submissions for the same visual instead of scanning every draw.
-    std::unordered_multimap<uint32_t, size_t> level_draw_lookup_;
+    xr_unordered_multimap<uint32_t, size_t> level_draw_lookup_;
     const GpuLevel *current_level_{};
     std::array<float, 16> scene_mvp_{};
     bool scene_visibility_{};

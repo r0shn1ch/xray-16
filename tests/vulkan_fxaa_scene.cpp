@@ -1,3 +1,4 @@
+#include "xrCommon/xr_vector.h"
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cassert>
@@ -5,7 +6,6 @@
 #include <fstream>
 #include <iostream>
 #include <string>
-#include <vector>
 
 namespace
 {
@@ -18,7 +18,7 @@ using glm::abs;
 using glm::clamp;
 using std::sqrt;
 constexpr int Width = 96, Height = 64;
-std::vector<vec3> source(Width * Height);
+xr_vector<vec3> source(Width * Height);
 unsigned samples;
 
 vec3 aa_sample(vec2 uv)
@@ -38,12 +38,12 @@ vec3 aa_sample(vec2 uv)
 
 vec2 uv(int x, int y) { return vec2((x + .5f) / Width, (y + .5f) / Height); }
 const vec2 pixel(1.f / Width, 1.f / Height);
-void write_scene(const std::string& filename, const std::vector<vec3>& filtered)
+void write_scene(const std::string& filename, const xr_vector<vec3>& filtered)
 {
     std::ofstream out(filename, std::ios::binary);
     out << "P6\n" << Width * 2 << ' ' << Height << "\n255\n";
     for (int y = 0; y < Height; ++y)
-        for (const auto* image : {static_cast<const std::vector<vec3>*>(&source), &filtered})
+        for (const auto* image : {static_cast<const xr_vector<vec3>*>(&source), &filtered})
             for (int x = 0; x < Width; ++x)
                 for (unsigned c = 0; c < 3; ++c)
                     out.put(char(std::lround(255.f * std::clamp((*image)[y * Width + x][c], 0.f, 1.f))));
@@ -83,7 +83,7 @@ int main(int argc, char** argv)
             for (int y = 0; y < Height; ++y)
                 for (int x = 0; x < Width; ++x)
                     source[y * Width + x] = x + .5f > offset + slope * (y + .5f) ? ink : vec3(0.f);
-            std::vector<vec3> filtered(source.size());
+            xr_vector<vec3> filtered(source.size());
             for (int y = 0; y < Height; ++y)
                 for (int x = 0; x < Width; ++x)
                 {

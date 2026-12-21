@@ -3,10 +3,11 @@
 #include "ShaderModule.h"
 #include "ShaderReflection.h"
 #include "DeferredPass.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -32,17 +33,17 @@ struct GameShaderResource
     GameShaderStage stage{};
     uint32_t compile_flags{};
     std::string precompiled_rejection;
-    std::vector<uint8_t> runtime_source;
-    std::vector<std::string> runtime_defines;
+    xr_vector<uint8_t> runtime_source;
+    xr_vector<std::string> runtime_defines;
     ShaderModule module;
-    std::vector<uint8_t> draw_code;
+    xr_vector<uint8_t> draw_code;
     std::array<ShaderModule, 2> uniform_modules;
     struct LinkedVertex
     {
         uint32_t mask, uniform_set;
         ShaderModule module;
     };
-    std::vector<LinkedVertex> linked_vertices;
+    xr_vector<LinkedVertex> linked_vertices;
     ShaderReflection reflection;
     uint64_t content_fingerprint{};
 };
@@ -50,10 +51,10 @@ struct GameShaderResource
 class GameShaderResources
 {
   public:
-    using Source = std::function<bool(const std::string &, std::vector<uint8_t> &, std::string &)>;
+    using Source = std::function<bool(const std::string &, xr_vector<uint8_t> &, std::string &)>;
     using RuntimeCompile = std::function<bool(const std::string &, GameShaderStage, const char *, uint32_t,
-        const Source &, const uint8_t *, size_t, const std::vector<std::string> &,
-        std::vector<uint8_t> &, std::string &)>;
+        const Source &, const uint8_t *, size_t, const xr_vector<std::string> &,
+        xr_vector<uint8_t> &, std::string &)>;
     bool linked_vertex(GameShaderResource* vs, const GameShaderResource* pixel,
         uint32_t uniform_set, VkShaderModule& module, std::string& error);
     GameShaderResources();
@@ -61,20 +62,20 @@ class GameShaderResources
     void configure(VkDevice device, const ShaderModuleDispatch &dispatch, Source source,
         bool geometry_supported = false, bool tessellation_supported = false, Source bundled_source = {},
         RuntimeCompile runtime_compile = {});
-    void set_engine_defines(const std::vector<std::string>& defines)
+    void set_engine_defines(const xr_vector<std::string>& defines)
     {
         engine_defines_ = defines;
     }
-    static bool merge_defines(const std::vector<std::string>& base,
-        const std::vector<std::string>& overrides, std::vector<std::string>& result,
+    static bool merge_defines(const xr_vector<std::string>& base,
+        const xr_vector<std::string>& overrides, xr_vector<std::string>& result,
         std::string& error);
     bool pipeline_defines(const std::string& name, GameShaderStage stage, const char* entry,
-        const std::vector<std::string>& overrides, std::vector<std::string>& result,
+        const xr_vector<std::string>& overrides, xr_vector<std::string>& result,
         std::string& error) const;
     bool shader(const std::string &name, GameShaderStage stage, const char *entry, uint32_t flags,
         GameShaderResource *&result, std::string &error, const uint8_t *source_override = nullptr,
         size_t source_override_size = 0, bool force_runtime_compile = false,
-        const std::vector<std::string> &defines = {});
+        const xr_vector<std::string> &defines = {});
     bool compute_pipeline(const std::string &name, VkPipelineCache cache, VkPipelineLayout layout,
         PFN_vkCreateComputePipelines create, PFN_vkDestroyPipeline destroy,
         VkPipeline &result, std::string &error,
@@ -87,7 +88,7 @@ class GameShaderResources
         const VkSpecializationInfo *domain_specialization = nullptr,
         const VkSpecializationInfo *geometry_specialization = nullptr,
         const VkSpecializationInfo *pixel_specialization = nullptr,
-        const std::vector<std::string> &defines = {}, uint64_t *variant_hash = nullptr);
+        const xr_vector<std::string> &defines = {}, uint64_t *variant_hash = nullptr);
     void clear()
     {
         pipeline_recipes_.clear();
@@ -113,11 +114,11 @@ class GameShaderResources
         DeferredPass::GamePipelineStages stages;
         struct Specialization
         {
-            std::vector<VkSpecializationMapEntry> entries;
-            std::vector<uint8_t> bytes;
+            xr_vector<VkSpecializationMapEntry> entries;
+            xr_vector<uint8_t> bytes;
         };
         std::array<Specialization, 5> specialization;
-        std::vector<std::string> defines;
+        xr_vector<std::string> defines;
         bool direct{};
     };
     VkDevice device_{};
@@ -128,8 +129,8 @@ class GameShaderResources
     std::unique_ptr<RuntimeSlangCompiler> runtime_compiler_;
     bool geometry_supported_{};
     bool tessellation_supported_{};
-    std::vector<std::string> engine_defines_;
-    std::unordered_map<std::string, std::unique_ptr<GameShaderResource>> resources_;
-    std::unordered_map<std::string, PipelineRecipe> pipeline_recipes_;
+    xr_vector<std::string> engine_defines_;
+    xr_unordered_map<std::string, std::unique_ptr<GameShaderResource>> resources_;
+    xr_unordered_map<std::string, PipelineRecipe> pipeline_recipes_;
 };
 } // namespace xray::render::vulkan

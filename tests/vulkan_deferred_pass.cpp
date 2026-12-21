@@ -11,6 +11,8 @@
 #include "src/Layers/xrRenderVK/GameShaderResources.h"
 #include "src/Layers/xrRenderVK/LevelPassGraph.h"
 #include "src/Layers/xrRenderVK/DetailInstance.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 
 #include <cassert>
 #include <cstddef>
@@ -18,7 +20,6 @@
 #include <cstring>
 #include <limits>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 using namespace xray::render::vulkan;
@@ -60,7 +61,7 @@ float expected_world_alpha_ref{.25f};
 bool distinct_surface_images{}, surface_bindings_checked{};
 float expected_environment_camera[4]{2.f, 3.f, 4.f, 1.f};
 VkPipeline bound_pipeline{};
-std::unordered_map<VkPipeline, VkRenderPass> shadow_pipeline_passes;
+xr_unordered_map<VkPipeline, VkRenderPass> shadow_pipeline_passes;
 bool instanced_detail_probe{};
 uint32_t detail_instance_binds{}, detail_instance_draws{};
 VkDeviceSize expected_instance_offset{};
@@ -1100,7 +1101,7 @@ int main()
     {
         using Record = DeferredPass::LevelBindlessMaterial;
         std::array<Record, 48> cpu{}, gpu{};
-        std::vector<Record> snapshot;
+        xr_vector<Record> snapshot;
         snapshot.reserve(cpu.size());
         DeferredPass::LevelBindlessFrame frame{};
         frame.cpu_records = cpu.data();
@@ -1130,7 +1131,7 @@ int main()
         using Use = DeferredPass::LevelBindlessRecordUse;
         std::array<Record, 3> cpu{}, gpu{};
         std::array<Use, 3> usage{};
-        std::vector<Record> snapshot;
+        xr_vector<Record> snapshot;
         snapshot.reserve(cpu.size());
         DeferredPass::LevelBindlessFrame frame{};
         frame.capacity = static_cast<uint32_t>(cpu.size());
@@ -1176,7 +1177,7 @@ int main()
     {
         using Record = DeferredPass::LevelBindlessMaterial;
         Record staging{}, gpu[2]{}, record{};
-        std::vector<Record> snapshots[2];
+        xr_vector<Record> snapshots[2];
         DeferredPass::LevelBindlessFrame frame{};
         DeferredPass::LevelBindlessSlot slot{};
         frame.capacity = 1;
@@ -1244,7 +1245,7 @@ int main()
     assert(deferred.material(albedo, sampler, material, error));
     assert(material == updated_material && descriptor_updates == 1 && updated_albedo == albedo &&
            updated_sampler == sampler);
-    std::vector<PendingTextureUpload> pending_images(2);
+    xr_vector<PendingTextureUpload> pending_images(2);
     pending_images[0].view = albedo;
     pending_images[1].view = handle<VkImageView>(9999);
     deferred.track_uploads(&pending_images);
@@ -1510,7 +1511,7 @@ int main()
         },
         +[](VkDevice, VkShaderModule, const VkAllocationCallbacks *) { ++*destroys; }};
     resources.configure(
-        handle<VkDevice>(2), modules, [&](const std::string &name, std::vector<uint8_t> &bytes, std::string &reason) {
+        handle<VkDevice>(2), modules, [&](const std::string &name, xr_vector<uint8_t> &bytes, std::string &reason) {
             ++source_reads;
             if (name != "legacy\\deffer_base.vs.spv" && name != "legacy\\deffer_base.ps.spv" &&
                 name != "legacy\\light_grid.cs.spv")

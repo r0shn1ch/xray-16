@@ -1,6 +1,6 @@
 #pragma once
+#include "xrCommon/xr_unordered_map.h"
 #include <array>
-#include <unordered_map>
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
@@ -42,7 +42,7 @@ class ObjectVisibility
         float value{};
         bool static_result{};
     };
-    std::unordered_map<uint64_t, Entry> local_;
+    xr_unordered_map<uint64_t, Entry> local_;
     std::array<float, 3> position_{};
     std::array<float, 26> sky_{};
     uint64_t static_revision_{};

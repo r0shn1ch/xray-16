@@ -3,6 +3,7 @@
 #include "NvrhiDeferred.h"
 #include "SmokeTrailDrawPass.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -65,7 +66,7 @@ bool SmokeTrailDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     ShaderModule modules[2];
     for (uint32_t i = 0; i < 2; ++i)
     {
-        std::vector<uint8_t> bytes;
+        xr_vector<uint8_t> bytes;
         if (!source(names[i], bytes, error) || !has_spirv_entry(bytes.data(), bytes.size(), i ? 4 : 0, "main") ||
             !modules[i].initialize_bytes(device, shaders, bytes.data(), bytes.size(), error))
         { if (error.empty()) error = "invalid smoke trail graphics shader"; destroy(); return false; }
@@ -139,7 +140,7 @@ bool SmokeTrailDrawPass::record(const FrameRecordingContext& frame, const SmokeT
     rhi_commands::indirect(draw_, frame.command_buffer, smoke.get(SmokeTrailCompute::DrawArguments).handle(), 0, 1, sizeof(VkDrawIndirectCommand));
     error.clear(); return true;
 }
-bool SmokeTrailDrawPass::record_trail(const FrameRecordingContext& frame, const std::vector<TrailState::Group>& groups,
+bool SmokeTrailDrawPass::record_trail(const FrameRecordingContext& frame, const xr_vector<TrailState::Group>& groups,
     const SmokeTrailDrawParams& params, const float* mvp, VkImageView texture, VkSampler sampler, std::string& error)
 {
     if (!trail_mode_ || !pipeline_ || !frame.command_buffer || frame.render_pass != render_pass_ ||

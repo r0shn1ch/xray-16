@@ -2,6 +2,7 @@
 
 #include "DeferredPass.h"
 #include "ShaderReflection.h"
+#include "xrCommon/xr_vector.h"
 
 #include <string>
 
@@ -25,7 +26,7 @@ inline const char* shader_resource_kind_name(ShaderResourceKind kind)
 
 // Matches the descriptor layouts created by DeferredPass for game materials.
 inline bool validate_game_shader_interface(const ShaderReflection& reflection,
-    bool skinned, const std::vector<ShaderSpecializationValue>& specialization_values,
+    bool skinned, const xr_vector<ShaderSpecializationValue>& specialization_values,
     std::string& error, bool allow_weather_arrays = false, bool direct = false)
 {
     const uint32_t weather_set = skinned ? 3 : 2;
@@ -40,7 +41,7 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection,
         error = "game shader push constants exceed the Vulkan material pipeline range";
         return false;
     }
-    std::vector<uint32_t> descriptor_counts;
+    xr_vector<uint32_t> descriptor_counts;
     if (!resolve_shader_descriptor_counts(reflection, specialization_values, descriptor_counts, error))
         return false;
     for (size_t descriptor_index = 0; descriptor_index < reflection.descriptors.size(); ++descriptor_index)

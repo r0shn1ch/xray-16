@@ -8,9 +8,9 @@
 #include "MotionPlayback.h"
 #include "GpuParticleCollisionData.h"
 #include "xrCore/Animation/Bone.hpp"
+#include "xrCommon/xr_vector.h"
 
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -23,9 +23,9 @@ public:
     std::shared_ptr<VulkanMotionSet> motion_set() const;
     VulkanKinematics(const VulkanKinematics& source, IRenderVisual* owner);
     bool attach_geometry(const ModelGeometry& geometry, std::string& error);
-    bool export_collision_triangles(std::vector<std::vector<GpuParticleCollisionTriangle>>& result, std::string& error);
-    void set_motions(std::vector<MotionSlot> motions);
-    const std::vector<MotionSlot>& motions() const;
+    bool export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result, std::string& error);
+    void set_motions(xr_vector<MotionSlot> motions);
+    const xr_vector<MotionSlot>& motions() const;
     bool play_motion(const std::string& name, bool fx = false, bool mixing = true,
         float power = 1.f, MotionPlayback::Finished finished = {});
     void advance_motions(float seconds);
@@ -132,11 +132,11 @@ private:
     void set_visible(u16 id, BOOL visible, BOOL recursive);
     std::shared_ptr<Data> data_;
     IRenderVisual* owner_{};
-    std::vector<CBoneInstance> instances_;
-    std::vector<KinematicsABT::additional_bone_transform> offsets_;
+    xr_vector<CBoneInstance> instances_;
+    xr_vector<KinematicsABT::additional_bone_transform> offsets_;
     MotionPlayback playback_;
     CPartition partitions_;
-    std::vector<std::unique_ptr<CBlend>> blends_;
+    xr_vector<std::unique_ptr<CBlend>> blends_;
     IBlendDestroyCallback* blend_destroy_{};
     IUpdateTracksCallback* tracks_update_{};
     u32 last_motion_frame_{UINT32_MAX};
@@ -144,7 +144,7 @@ private:
     float channel_factors_[4]{1.f, 1.f, 1.f, 1.f};
     u16 root_ = BI_NONE;
     u64 visible_{};
-    std::vector<uint8_t> extended_visibility_;
+    xr_vector<uint8_t> extended_visibility_;
     bool dirty_{true};
     UpdateCallback update_{};
     void* update_param_{};

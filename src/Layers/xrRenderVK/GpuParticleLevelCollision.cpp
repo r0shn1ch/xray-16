@@ -2,6 +2,7 @@
 #include "GpuParticleLevelCollision.h"
 #include "GpuParticleDynamicCollision.h"
 #include "xrEngine/IGame_Level.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -18,7 +19,7 @@ bool GpuParticleLevelCollision::update(bool& changed, std::string& error)
     { changed = false; error.clear(); return true; }
     if ((triangle_count && (!triangles || !vertices || !vertex_count)) || triangle_count > UINT32_MAX / 2)
     { error = "invalid GPU particle level collision geometry"; return false; }
-    std::vector<GpuParticleCollisionTriangle> converted;
+    xr_vector<GpuParticleCollisionTriangle> converted;
     converted.reserve(triangle_count);
     for (uint32_t i = 0; i < triangle_count; ++i)
     {

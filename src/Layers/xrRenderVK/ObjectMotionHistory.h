@@ -1,5 +1,6 @@
 #pragma once
 
+#include "xrCommon/xr_unordered_map.h"
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -7,7 +8,6 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
-#include <unordered_map>
 #include <utility>
 
 namespace xray::render::vulkan
@@ -79,7 +79,7 @@ private:
             if (!std::isfinite(value)) return false;
         return true;
     }
-    std::unordered_map<Key, Entry, Hash> submitted_;
-    std::unordered_map<Key, Entry, Hash> pending_;
+    xr_unordered_map<Key, Entry, Hash> submitted_;
+    xr_unordered_map<Key, Entry, Hash> pending_;
 };
 }

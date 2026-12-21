@@ -1,5 +1,6 @@
 #include "SpecialVisuals.h"
 #include "SlidingWindows.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -223,7 +224,7 @@ bool transform_tree_vertices(LevelBytes definition, LevelModel &model, std::stri
     return true;
 }
 
-bool decode_tree_windows(LevelBytes table, uint32_t item, const LevelModel &model, std::vector<SlideWindow> &result,
+bool decode_tree_windows(LevelBytes table, uint32_t item, const LevelModel &model, xr_vector<SlideWindow> &result,
                          std::string &error)
 {
     if (!table.data || table.size < 4)

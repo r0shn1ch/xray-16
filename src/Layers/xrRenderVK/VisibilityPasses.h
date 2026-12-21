@@ -5,6 +5,7 @@
 #include "FrameContext.h"
 #include "Layers/xrRenderGraph/VisibilityId.h"
 #include "Layers/xrRenderGraph/ResourceRetirement.h"
+#include "xrCommon/xr_vector.h"
 
 #include <functional>
 
@@ -14,7 +15,7 @@ class GpuLevel;
 class VisibilityPasses
 {
 public:
-    using Source = std::function<bool(const char*, std::vector<uint8_t>&, std::string&)>;
+    using Source = std::function<bool(const char*, xr_vector<uint8_t>&, std::string&)>;
 
     struct Geometry
     {

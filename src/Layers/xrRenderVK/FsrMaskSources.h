@@ -1,10 +1,10 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -58,14 +58,14 @@ public:
         if (capturing())
             particles_.push_back(draw);
     }
-    const std::vector<FsrMaskDraw>& particles() const { return particles_; }
+    const xr_vector<FsrMaskDraw>& particles() const { return particles_; }
 
     void surface(const FsrMaskDraw& draw)
     {
         if (capturing())
             surfaces_.push_back(draw);
     }
-    const std::vector<FsrMaskDraw>& surfaces() const { return surfaces_; }
+    const xr_vector<FsrMaskDraw>& surfaces() const { return surfaces_; }
 
     void seal() { collecting_ = false; }
     bool contains(FsrMaskSource source) const { return (sources_ & bit(source)) != 0; }
@@ -76,6 +76,6 @@ private:
     static constexpr uint32_t bit(FsrMaskSource source) { return 1u << static_cast<unsigned>(source); }
     uint32_t sources_{};
     bool collecting_{}, capture_{};
-    std::vector<FsrMaskDraw> particles_, surfaces_;
+    xr_vector<FsrMaskDraw> particles_, surfaces_;
 };
 }

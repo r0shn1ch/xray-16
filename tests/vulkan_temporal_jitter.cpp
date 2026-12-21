@@ -1,14 +1,14 @@
 #include "src/Layers/xrRenderVK/TemporalJitter.h"
+#include "xrCommon/xr_set.h"
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <set>
 
 int main()
 {
     using namespace xray::render::vulkan;
     const VkExtent2D extent{1280, 720};
-    std::set<std::pair<float, float>> samples;
+    xr_set<std::pair<float, float>> samples;
     for (uint32_t frame = 0; frame < 8; ++frame)
     {
         const auto ndc = temporal_jitter_ndc(frame, extent);

@@ -1,5 +1,6 @@
 #include "Layers/xrRenderVK/ClusterVisibility.h"
 #include "VulkanKernelQueue.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
@@ -8,7 +9,6 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -123,7 +123,7 @@ int main(int argc, char** argv)
         std::cerr << "no Vulkan physical device is available\n";
         return 77;
     }
-    std::vector<VkPhysicalDevice> devices(device_count);
+    xr_vector<VkPhysicalDevice> devices(device_count);
     if (vkEnumeratePhysicalDevices(fixture.instance, &device_count, devices.data()) != VK_SUCCESS)
     {
         std::cerr << "Vulkan physical-device enumeration failed\n";
@@ -148,7 +148,7 @@ int main(int argc, char** argv)
         vkGetPhysicalDeviceProperties(devices[index], &candidate_properties);
         uint32_t family_count = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &family_count, nullptr);
-        std::vector<VkQueueFamilyProperties> families(family_count);
+        xr_vector<VkQueueFamilyProperties> families(family_count);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &family_count, families.data());
         for (uint32_t family = 0; family < family_count; ++family)
         {
@@ -198,13 +198,13 @@ int main(int argc, char** argv)
     const BufferResourceDispatch buffers{vkCreateBuffer, vkDestroyBuffer, vkGetBufferMemoryRequirements,
         vkAllocateMemory, vkFreeMemory, vkBindBufferMemory, vkMapMemory, vkUnmapMemory,
         nullptr, selected_family, selected_family, selected_family};
-    const std::vector<ClusterCullRecord> clusters{
+    const xr_vector<ClusterCullRecord> clusters{
         {{.2f, 0.f, .5f, .1f}, 100, 3, 4, 3},
         {{4.f, 0.f, .5f, .1f}, 100, 3, 20, 6},
         {{0.f, 0.f, .5f, .1f}, 200, 7, 4, 3},
         {{4.f, 0.f, .5f, .1f}, 200, 7, 20, 6}};
     // Independent mesh ranges have separate indirect-command segments.
-    const std::vector<ClusterCullSpan> spans{
+    const xr_vector<ClusterCullSpan> spans{
         {0, 2, 0, 42, true},
         {2, 2, 2, 42, true}};
     const uint32_t command_count = 4;
@@ -298,9 +298,9 @@ int main(int argc, char** argv)
     require(kernels.submit(command, queue) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
         "compute dispatch did not complete");
 
-    std::vector<uint8_t> camera_selection;
+    xr_vector<uint8_t> camera_selection;
     const auto stats = visibility.consume_camera_sample(frame.frame_index, serial, true, false, &camera_selection);
-    require(camera_selection == std::vector<uint8_t>({1, 0, 1, 0}),
+    require(camera_selection == xr_vector<uint8_t>({1, 0, 1, 0}),
         "camera profile mixed shadow commands or mesh ranges");
     require(serial == 123 && stats.size() == 1 && stats[0].material == 42 && stats[0].selected == 2 &&
             stats[0].total == 4 && stats[0].empty_percent() == 50.f, "incorrect material command statistics");

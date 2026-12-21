@@ -2,9 +2,9 @@
 
 #include "FrameContext.h"
 #include "FrameKernel.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -23,8 +23,8 @@ public:
     MotionVectors& operator=(const MotionVectors&) = delete;
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-        VkExtent2D extent, const std::vector<VkImageView>& depth_views,
-        const std::vector<VkImage>& depth_images,
+        VkExtent2D extent, const xr_vector<VkImageView>& depth_views,
+        const xr_vector<VkImage>& depth_images,
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images,
         VkPipelineCache cache, bool storage_extended_formats, std::string& error,
         FrameImagePool* image_pool = nullptr, bool prefer_reprojected_depth = false,
@@ -60,8 +60,8 @@ private:
     FrameDispatch images_{};
     FrameImagePool* image_pool_{};
     FrameImageSharing sharing_{};
-    std::vector<Target> targets_;
-    std::vector<VkImage> depth_images_;
+    xr_vector<Target> targets_;
+    xr_vector<VkImage> depth_images_;
     std::array<float, 16> current_vp_{};
     std::array<float, 16> current_inverse_{};
     std::array<float, 16> previous_vp_{};

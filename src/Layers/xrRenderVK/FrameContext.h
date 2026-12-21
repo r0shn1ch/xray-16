@@ -9,6 +9,7 @@
 #include "FsrMaskSources.h"
 #include "GBufferQueries.h"
 #include "OpaqueWorkerPools.h"
+#include "xrCommon/xr_vector.h"
 
 #include <vulkan/vulkan.h>
 
@@ -16,7 +17,6 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -417,33 +417,33 @@ public:
         FrameVSyncPreference vsync_preference = nullptr);
     // Borrow depth views produced by the offscreen pass. Caller must restore
     // the owned views (empty vector) before destroying the borrowed images.
-    bool attach_scene_depth(const std::vector<VkImageView>& views,
-        const std::vector<VkImage>& images, std::string& error);
+    bool attach_scene_depth(const xr_vector<VkImageView>& views,
+        const xr_vector<VkImage>& images, std::string& error);
     // Change the sample count used by the scene render passes before the
     // caller recreates the swapchain targets. The count survives recreation.
     bool request_scene_samples(VkSampleCountFlagBits samples, std::string& error);
     bool request_scene_extent(VkExtent2D extent, std::string& error);
     // The G-buffer owner copies depth to these sampled images before the
     // postprocess graph begins. Borrow their handles for graph dependencies.
-    bool attach_postprocess_depth(const std::vector<VkImage>& images, std::string& error);
+    bool attach_postprocess_depth(const xr_vector<VkImage>& images, std::string& error);
     // Motion vectors are produced during the geometry prepass and sampled by
     // the final postprocess. Caller owns these images through swapchain release.
-    bool attach_postprocess_motion(const std::vector<VkImage>& images, std::string& error);
+    bool attach_postprocess_motion(const xr_vector<VkImage>& images, std::string& error);
     // Register a shared 1x1 history image before recording begins. The caller
     // owns it and releases it after release_swapchain() and GPU idle.
     bool attach_temporal_exposure(VkImage image, FrameCheckedRecorder recorder, FrameHistoryValid history_valid,
         void* data,
         std::string& error);
     bool attach_temporal_resolve(const std::array<VkImage, 2>& history_images,
-        const std::vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
+        const xr_vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
         FrameHistoryValid active, FrameOutputSlot output_slot, void* data,
         std::string& error, VkExtent2D history_extent = {});
-    bool attach_fsr3_upscale(const std::vector<VkImage>& output_images,
-        const std::vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
+    bool attach_fsr3_upscale(const xr_vector<VkImage>& output_images,
+        const xr_vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
         FrameHistoryValid active, void* data, std::string& error);
     struct FsrMask
     {
-        std::vector<VkImage> images;
+        xr_vector<VkImage> images;
         FrameCheckedRecorder record{};
         FrameHistoryValid needed{};
     };
@@ -561,7 +561,7 @@ public:
         return m_gbuffer_queries || m_gbuffer_queries.initialize(m_device, get, m_queue_family, counters, 1)
             ? &m_gbuffer_queries : nullptr;
     }
-    const std::vector<VkImageView>& scene_color_views() const { return m_scene_views; }
+    const xr_vector<VkImageView>& scene_color_views() const { return m_scene_views; }
     VkRenderPass lighting_color_render_pass() const { return m_lighting_color_pass; }
     VkRenderPass overlay_render_pass() const { return m_overlay_pass; }
     VkRenderPass distortion_render_pass() const { return m_distortion_pass; }
@@ -636,7 +636,7 @@ private:
     std::shared_ptr<rhi_commands::Cache> m_command_cache;
     std::array<std::array<nvrhi::CommandListHandle, 3>, FramesInFlight> m_nvrhi_command_lists{};
     std::array<nvrhi::CommandListHandle, FramesInFlight> m_nvrhi_compute_command_lists{};
-    std::array<std::array<std::vector<nvrhi::CommandListHandle>, 3>, FramesInFlight>
+    std::array<std::array<xr_vector<nvrhi::CommandListHandle>, 3>, FramesInFlight>
         m_nvrhi_frame_graph_command_lists{};
     bool m_async_compute_available = false;
     bool m_async_copy_available = false;
@@ -672,7 +672,7 @@ private:
     VkRenderPass m_lighting_color_pass = VK_NULL_HANDLE;
     VkRenderPass m_lighting_load_pass = VK_NULL_HANDLE;
     VkRenderPass m_lighting_color_clear_pass = VK_NULL_HANDLE;
-    std::vector<VkFramebuffer> m_lighting_color_framebuffers;
+    xr_vector<VkFramebuffer> m_lighting_color_framebuffers;
     VkRenderPass m_overlay_pass = VK_NULL_HANDLE;
     VkRenderPass m_distortion_pass = VK_NULL_HANDLE;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
@@ -720,27 +720,27 @@ private:
     bool m_frame_exposure = true;
     bool m_frame_bloom = true;
     bool m_scene_depth_attached = false;
-    std::vector<VkImage> m_images;
-    std::vector<VkImageView> m_image_views;
-    std::vector<VkImage> m_scene_images;
-    std::vector<VkImageView> m_scene_views;
+    xr_vector<VkImage> m_images;
+    xr_vector<VkImageView> m_image_views;
+    xr_vector<VkImage> m_scene_images;
+    xr_vector<VkImageView> m_scene_views;
     bool m_scene_color_sampled{};
-    std::vector<VkImage> m_multisampled_scene_images;
-    std::vector<VkImageView> m_multisampled_scene_views;
-    std::vector<VkImage> m_depth_images;
-    std::vector<VkImage> m_scene_depth_images;
-    std::vector<VkDeviceMemory> m_depth_memories;
-    std::vector<VkImageView> m_depth_views;
-    std::vector<VkFramebuffer> m_framebuffers;
+    xr_vector<VkImage> m_multisampled_scene_images;
+    xr_vector<VkImageView> m_multisampled_scene_views;
+    xr_vector<VkImage> m_depth_images;
+    xr_vector<VkImage> m_scene_depth_images;
+    xr_vector<VkDeviceMemory> m_depth_memories;
+    xr_vector<VkImageView> m_depth_views;
+    xr_vector<VkFramebuffer> m_framebuffers;
     VkRenderPass m_composite_pass = VK_NULL_HANDLE;
     VkRenderPass m_bloom_pass = VK_NULL_HANDLE;
     VkRenderPass m_bloom_upsample_pass = VK_NULL_HANDLE;
     VkRenderPass m_presentation_pass = VK_NULL_HANDLE;
     VkRenderPass m_ui_clear_pass = VK_NULL_HANDLE;
-    std::vector<VkImage> m_post_images;
+    xr_vector<VkImage> m_post_images;
     FrameImagePool m_frame_image_pool;
-    std::vector<VkImage> m_post_depth_images;
-    std::vector<VkImage> m_post_motion_images;
+    xr_vector<VkImage> m_post_depth_images;
+    xr_vector<VkImage> m_post_motion_images;
     ImageStateTracker m_post_image_states;
     VkImage m_exposure_image = VK_NULL_HANDLE;
     FrameCheckedRecorder m_exposure_recorder{};
@@ -748,13 +748,13 @@ private:
     void* m_exposure_data{};
     std::array<VkImage, 2> m_temporal_images{};
     VkExtent2D m_temporal_extent{};
-    std::vector<VkImage> m_temporal_motion_images;
+    xr_vector<VkImage> m_temporal_motion_images;
     FrameCheckedRecorder m_temporal_recorder{};
     FrameHistoryValid m_temporal_active{};
     FrameOutputSlot m_temporal_output_slot{};
     void* m_temporal_data{};
-    std::vector<VkImage> m_fsr3_output_images;
-    std::vector<VkImage> m_fsr3_motion_images;
+    xr_vector<VkImage> m_fsr3_output_images;
+    xr_vector<VkImage> m_fsr3_motion_images;
     FsrMask m_reactive_mask, m_composition_mask;
     FrameCheckedRecorder m_fsr3_recorder{};
     FrameHistoryValid m_fsr3_active{};
@@ -763,36 +763,36 @@ private:
     uint32_t m_bloom_mip_levels{1};
     VkExtent2D m_bloom_extent{};
     VkFormat m_bloom_format = VK_FORMAT_UNDEFINED;
-    std::vector<VkImageView> m_post_views;
-    std::vector<VkImageView> m_post_base_views;
-    std::vector<VkImage> m_bloom_images;
-    std::vector<VkImageView> m_bloom_views;
-    std::vector<VkImageView> m_bloom_target_views;
-    std::vector<VkFramebuffer> m_bloom_framebuffers;
-    std::vector<std::vector<VkImageView>> m_bloom_level_views;
-    std::vector<std::vector<VkFramebuffer>> m_bloom_upsample_framebuffers;
+    xr_vector<VkImageView> m_post_views;
+    xr_vector<VkImageView> m_post_base_views;
+    xr_vector<VkImage> m_bloom_images;
+    xr_vector<VkImageView> m_bloom_views;
+    xr_vector<VkImageView> m_bloom_target_views;
+    xr_vector<VkFramebuffer> m_bloom_framebuffers;
+    xr_vector<xr_vector<VkImageView>> m_bloom_level_views;
+    xr_vector<xr_vector<VkFramebuffer>> m_bloom_upsample_framebuffers;
     struct SpatialFxaaTarget
     {
         VkImage image{};
         VkImageView view{};
         VkFramebuffer framebuffer{};
     };
-    std::vector<SpatialFxaaTarget> m_spatial_fxaa_targets;
+    xr_vector<SpatialFxaaTarget> m_spatial_fxaa_targets;
     FrameRecorder m_spatial_fxaa_recorder{};
     void* m_spatial_fxaa_data{};
     bool m_spatial_fxaa_grades_scene{};
-    std::vector<VkFramebuffer> m_composite_framebuffers;
-    std::vector<VkImage> m_composite_images;
-    std::vector<VkImageView> m_composite_views;
+    xr_vector<VkFramebuffer> m_composite_framebuffers;
+    xr_vector<VkImage> m_composite_images;
+    xr_vector<VkImageView> m_composite_views;
     VkRenderPass m_display_output_pass{};
-    std::vector<VkFramebuffer> m_display_output_framebuffers;
+    xr_vector<VkFramebuffer> m_display_output_framebuffers;
     FrameRecorder m_display_output_recorder{};
     void* m_display_output_data{};
-    std::vector<VkImage> m_frame_generation_ui_images;
-    std::vector<VkImageView> m_frame_generation_ui_views;
-    std::vector<VkFramebuffer> m_frame_generation_ui_framebuffers;
-    std::vector<VkCommandBuffer> m_commands;
-    std::vector<VkSemaphore> m_render_finished;
+    xr_vector<VkImage> m_frame_generation_ui_images;
+    xr_vector<VkImageView> m_frame_generation_ui_views;
+    xr_vector<VkFramebuffer> m_frame_generation_ui_framebuffers;
+    xr_vector<VkCommandBuffer> m_commands;
+    xr_vector<VkSemaphore> m_render_finished;
     std::array<VkSemaphore, FramesInFlight> m_image_available{};
     std::array<VkFence, FramesInFlight> m_frame_fences{};
     VkSemaphore m_completion_timeline{}; // Borrowed from the NVRHI graphics queue.
@@ -805,7 +805,7 @@ private:
     FrameSubmitted m_frame_submitted{};
     FrameCompleted m_observer_completed{};
     void* m_frame_observer_data{};
-    std::vector<uint32_t> m_image_completion_slots;
+    xr_vector<uint32_t> m_image_completion_slots;
     uint32_t m_current_frame{};
     bool m_device_lost{};
     bool m_submission_failed{};

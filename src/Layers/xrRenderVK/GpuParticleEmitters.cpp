@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "GpuParticleEmitters.h"
 #include "ParticleCatalog.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
@@ -103,7 +104,7 @@ bool GpuParticleEmitters::children(Handle handle, uint32_t birth, uint32_t play,
             programs.push_back(id);
     return true;
 }
-bool GpuParticleEmitters::apply(const std::vector<fg::GpuPapiStatus>& statuses, std::string& error)
+bool GpuParticleEmitters::apply(const xr_vector<fg::GpuPapiStatus>& statuses, std::string& error)
 {
     if (statuses.size() != roots_.size()) { error = "GPU particle emitter status count mismatch"; return false; }
     for (size_t i = 0; i < roots_.size(); ++i)
@@ -148,7 +149,7 @@ bool GpuParticleEmitters::visible_index(Handle handle, uint32_t& index) const
     if (!root || !root->has_snapshot) return false;
     index = (static_cast<uint32_t>(handle) - 1) * 2; return true;
 }
-const std::vector<uint32_t>* GpuParticleEmitters::draw_programs(Handle handle) const
+const xr_vector<uint32_t>* GpuParticleEmitters::draw_programs(Handle handle) const
 {
     const auto* root = find(handle);
     return root ? &root->draw_programs : nullptr;

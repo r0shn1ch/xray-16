@@ -1,9 +1,10 @@
 #include "RayFrameResources.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
 bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-    const std::vector<VkImageView>& depth, const std::vector<VkImageView>& normal,
+    const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal,
     VkSampler sampler, const VkPhysicalDeviceProperties& properties,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
     const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache cache, std::string& error, bool reconstruct_normals)
@@ -32,7 +33,7 @@ bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
     rays_.resize(depth.size()); hits_.resize(depth.size());
     images_.resize(depth.size()); views_.resize(depth.size());
     layouts_.assign(depth.size(), VK_IMAGE_LAYOUT_UNDEFINED);
-    std::vector<BufferResource*> rays, hits;
+    xr_vector<BufferResource*> rays, hits;
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     info.imageType = VK_IMAGE_TYPE_2D; info.format = VK_FORMAT_R32_SFLOAT;
     info.extent = {extent.width, extent.height, 1}; info.mipLevels = info.arrayLayers = 1;

@@ -2,8 +2,9 @@
 #include "GpuParticleDrawPass.h"
 #include "GpuParticleUniforms.h"
 #include "GpuParticleCompute.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <memory>
-#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -42,7 +43,7 @@ private:
     struct Slot
     {
         GpuParticleUniforms uniforms;
-        std::vector<std::unique_ptr<Page>> overflow;
+        xr_vector<std::unique_ptr<Page>> overflow;
         uint32_t draws{};
     };
     struct Draw
@@ -64,8 +65,8 @@ private:
     VkSampleCountFlagBits gbuffer_samples_{VK_SAMPLE_COUNT_1_BIT};
     GpuParticleCompute::Source source_;
     GpuParticleDrawBindings bindings_;
-    std::vector<std::unique_ptr<Slot>> slots_;
-    std::unordered_map<std::string, std::unique_ptr<GpuParticleDrawPass>> pipelines_;
+    xr_vector<std::unique_ptr<Slot>> slots_;
+    xr_unordered_map<std::string, std::unique_ptr<GpuParticleDrawPass>> pipelines_;
     GpuParticleDrawPass velocity_opaque_, velocity_transparent_;
 };
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "UploadTimeline.h"
+#include "xrCommon/xr_vector.h"
 
 #include "DdsTexture.h"
 #include "TextureMip.h"
@@ -8,7 +9,6 @@
 #include <nvrhi/vulkan.h>
 
 #include <array>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -133,7 +133,7 @@ struct PendingTextureUpload
 // Only publish a complete view after its copy has retired. A replacement
 // must be newer than the live generation, even when native handles are reused.
 inline bool texture_ready_for_publication(const UploadedTexture& candidate,
-    const std::vector<PendingTextureUpload>& pending, uint64_t live_generation = 0)
+    const xr_vector<PendingTextureUpload>& pending, uint64_t live_generation = 0)
 {
     if (!candidate.image || !candidate.view || candidate.generation <= live_generation)
         return false;
@@ -179,7 +179,7 @@ struct TextureUploadTimings
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
     const DdsTexture& source, UploadedTexture& result,
-    std::vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states,
+    xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states,
     std::string& error, TextureUploadTimings* timings = nullptr);
 // Replaces the base level of a persistent, GENERAL-layout UI image. The caller
 // must only update an image whose previous frame-slot fence has completed.
@@ -190,13 +190,13 @@ bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,
 void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool,
     const TextureUploadDispatch& vk, PersistentTextureUpload& upload);
 VkResult retire_texture_copy(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending, const UploadedTexture& texture);
+    xr_vector<PendingTextureUpload>& pending, const UploadedTexture& texture);
 void collect_completed_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending_uploads);
+    xr_vector<PendingTextureUpload>& pending_uploads);
 VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending, VkQueue graphics, VkQueue compute);
+    xr_vector<PendingTextureUpload>& pending, VkQueue graphics, VkQueue compute);
 bool wait_for_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending_uploads);
+    xr_vector<PendingTextureUpload>& pending_uploads);
 void destroy_texture_staging_cache(VkDevice device, const TextureUploadDispatch& vk, TextureStagingCache& cache);
 void destroy_texture(VkDevice device, const TextureUploadDispatch& vk, UploadedTexture& texture);
 }

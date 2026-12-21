@@ -1,9 +1,9 @@
 #pragma once
 
 #include "Include/xrRender/WallMarkArray.h"
+#include "xrCommon/xr_vector.h"
 
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -25,6 +25,6 @@ public:
 
 private:
     VulkanGameDevice& device_;
-    std::vector<std::string> textures_;
+    xr_vector<std::string> textures_;
 };
 }

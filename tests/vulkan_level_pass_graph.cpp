@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/LevelPassGraph.h"
 #include "src/Layers/xrRenderVK/TransparentDrawOrder.h"
+#include "xrCommon/xr_vector.h"
 
 #include "src/Layers/xrRenderVK/VisibilityTerrain.h"
 #include "src/Layers/xrRenderVK/VisibilitySelection.h"
@@ -7,7 +8,6 @@
 #include "src/Layers/xrRenderVK/HudShadowProjection.h"
 #include <cassert>
 #include <string>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -33,7 +33,7 @@ int main()
     {
         struct Model
         {
-            void collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& out) const
+            void collect_hud_receivers(size_t index, float lod, xr_vector<HudDrawList::Receiver>& out) const
             {
                 if (lod > 0) out.push_back({index, 2});
             }
@@ -278,7 +278,7 @@ int main()
     {
         using T = VisibilityTerrain;
         namespace ids = xray::render::visibility;
-        std::vector<ids::DrawEntry> entries(4);
+        xr_vector<ids::DrawEntry> entries(4);
         VisibilityTerrainRow row{};
         row.slots.fill(UINT32_MAX);
         row.slots[T::Mask] = 17;
@@ -521,7 +521,7 @@ int main()
     assert(validate_level_pass_graph(secondary_lightmap, error));
     assert(secondary_lightmap.passes[0].fragment == "vk\\level_priority_lightmap.ps" &&
         (secondary_lightmap.passes[0].textures & LightmapRole));
-    std::vector<TransparentDrawRef> overlap = {
+    xr_vector<TransparentDrawRef> overlap = {
         {4.f, false, 0, false, true},
         {16.f, false, 1, false, false},
         {9.f, true, 2, false, false},
@@ -530,7 +530,7 @@ int main()
     sort_transparent_draws(overlap);
     assert(overlap[0].index == 1 && overlap[1].index == 2 &&
         overlap[2].index == 3 && overlap[3].index == 0);
-    std::vector<TransparentDrawRef> priority_overlap = {
+    xr_vector<TransparentDrawRef> priority_overlap = {
         {100.f, false, 0, true, false, 3},
         {1.f, false, 1, true, false, 2},
         {5.f, false, 2, true, false, 2},

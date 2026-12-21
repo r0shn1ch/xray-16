@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/HiZPyramid.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <algorithm>
 #include <array>
@@ -9,7 +10,6 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "VulkanKernelQueue.h"
 
@@ -156,7 +156,7 @@ int run_test(int argc, char** argv)
     uint32_t count{};
     check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
     if (!count) return 77;
-    std::vector<VkPhysicalDevice> devices(count);
+    xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : -1;
     uint32_t family = UINT32_MAX;
@@ -179,7 +179,7 @@ int run_test(int argc, char** argv)
             continue;
         uint32_t families{};
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, nullptr);
-        std::vector<VkQueueFamilyProperties> queues(families);
+        xr_vector<VkQueueFamilyProperties> queues(families);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, queues.data());
         for (uint32_t i = 0; i < families; ++i)
             if ((queues[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) ==
@@ -320,7 +320,7 @@ int run_test(int argc, char** argv)
             input[i] = pattern == 0 ? float(i) / float(source_pixels) : pattern == 1 ? .25f : .5f;
         if (pattern == 2) input.back() = 1.f;
         if (pattern == 3) input.front() = std::numeric_limits<float>::quiet_NaN();
-        std::vector<float> previous(input.begin(), input.end());
+        xr_vector<float> previous(input.begin(), input.end());
         for (auto& depth : previous)
             if (!std::isfinite(depth)) depth = 1.f;
         previous[masked_pixel] = 1.f;
@@ -335,11 +335,11 @@ int run_test(int argc, char** argv)
             for (auto y = rect[1]; y < rect[3]; ++y)
                 for (auto x = rect[0]; x < rect[2]; ++x)
                     previous[y * source_extent.width + x] = 1.f;
-        std::vector<float> expected;
+        xr_vector<float> expected;
         VkExtent3D previous_extent = source_extent;
         for (const auto extent : mip_extents)
         {
-            std::vector<float> reduced(extent.width * extent.height);
+            xr_vector<float> reduced(extent.width * extent.height);
             for (uint32_t y = 0; y < previous_extent.height; ++y)
                 for (uint32_t x = 0; x < previous_extent.width; ++x)
                 {

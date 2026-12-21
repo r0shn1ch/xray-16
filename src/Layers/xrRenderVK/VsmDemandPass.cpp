@@ -2,6 +2,7 @@
 #include "VsmDemandPass.h"
 #include "CommandBarriers.h"
 #include "VsmDemandShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 
@@ -12,8 +13,8 @@ template<class T> T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, const char* n)
 { return reinterpret_cast<T>(get(d, n)); }
 }
 bool VsmDemandPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-    const std::vector<VkImageView>& depths, VkSampler sampler,
-    const std::vector<BufferResource*>& parameters, const std::vector<BufferResource*>& needed,
+    const xr_vector<VkImageView>& depths, VkSampler sampler,
+    const xr_vector<BufferResource*>& parameters, const xr_vector<BufferResource*>& needed,
     VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi)
 {
     destroy();

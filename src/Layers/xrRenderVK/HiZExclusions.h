@@ -1,9 +1,9 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 #include <limits>
 
 namespace xray::render::vulkan
@@ -12,7 +12,7 @@ namespace xray::render::vulkan
 struct HiZExclusions
 {
     using Rect = std::array<uint32_t, 4>;
-    std::vector<Rect> rectangles;
+    xr_vector<Rect> rectangles;
     uint32_t width{}, height{};
     bool unknown{};
     struct ParticleBucket
@@ -20,7 +20,7 @@ struct HiZExclusions
         const void* draw;
         uint32_t bucket;
     };
-    std::vector<ParticleBucket> pending_particles;
+    xr_vector<ParticleBucket> pending_particles;
 
     // GPU emitters can diverge from their CPU simulation. Only the matching
     // velocity draw covers the actual sprites, including newly spawned children.

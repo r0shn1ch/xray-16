@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/TemporalExposure.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <array>
 #include <cmath>
@@ -7,7 +8,6 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "VulkanKernelQueue.h"
 
@@ -140,7 +140,7 @@ int run_test(int argc, char** argv)
     uint32_t count{};
     check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
     if (!count) return 77;
-    std::vector<VkPhysicalDevice> devices(count);
+    xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : -1;
     uint32_t family = UINT32_MAX;
@@ -156,7 +156,7 @@ int run_test(int argc, char** argv)
             !(scene_support.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) continue;
         uint32_t families{};
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, nullptr);
-        std::vector<VkQueueFamilyProperties> queues(families);
+        xr_vector<VkQueueFamilyProperties> queues(families);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, queues.data());
         for (uint32_t i = 0; i < families; ++i)
             if ((queues[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) ==

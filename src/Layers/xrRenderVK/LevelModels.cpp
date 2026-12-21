@@ -1,6 +1,7 @@
 #include "LevelModels.h"
 #include "VisualCatalog.h"
 #include "SpecialVisuals.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cctype>
@@ -138,18 +139,18 @@ bool chunk(LevelBytes bytes, uint32_t id, LevelBytes &out)
 
 struct VertexBuffer
 {
-    std::vector<LevelVertex> vertices;
+    xr_vector<LevelVertex> vertices;
     // The same SHORT2/SHORT4 declaration has different meanings in base
     // geometry and FTreeVisual. Keep the authored tree coordinates until the
     // visual type is known; base UVs also contain fractions from T/B alpha.
-    std::vector<std::array<float, 2>> tree_uv;
-    std::vector<float> tree_wind_weights;
-    std::vector<uint8_t> packed_hemi;
+    xr_vector<std::array<float, 2>> tree_uv;
+    xr_vector<float> tree_wind_weights;
+    xr_vector<uint8_t> packed_hemi;
     bool lightmap_uv{};
     bool depth_only{};
 };
 
-bool read_vertices(LevelBytes bytes, std::vector<VertexBuffer> &buffers, std::string &error, bool depth_only = false)
+bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer> &buffers, std::string &error, bool depth_only = false)
 {
     Cursor c{bytes};
     uint32_t count;
@@ -395,7 +396,7 @@ bool read_vertices(LevelBytes bytes, std::vector<VertexBuffer> &buffers, std::st
     return true;
 }
 
-bool read_indices(LevelBytes bytes, std::vector<std::vector<uint16_t>> &buffers, std::string &error)
+bool read_indices(LevelBytes bytes, xr_vector<xr_vector<uint16_t>> &buffers, std::string &error)
 {
     Cursor c{bytes};
     uint32_t count;
@@ -429,7 +430,7 @@ bool read_indices(LevelBytes bytes, std::vector<std::vector<uint16_t>> &buffers,
             error = "truncated index payload buffer=" + std::to_string(i);
             return false;
         }
-        std::vector<uint16_t> indices;
+        xr_vector<uint16_t> indices;
         indices.reserve(index_count);
         for (uint32_t n = 0; n < index_count; ++n)
             indices.push_back(uint16_t(data.data[n * 2]) | (uint16_t(data.data[n * 2 + 1]) << 8));
@@ -443,7 +444,7 @@ bool read_indices(LevelBytes bytes, std::vector<std::vector<uint16_t>> &buffers,
     return true;
 }
 
-bool read_materials(LevelBytes bytes, std::vector<LevelMaterial> &materials)
+bool read_materials(LevelBytes bytes, xr_vector<LevelMaterial> &materials)
 {
     Cursor c{bytes};
     uint32_t count;
@@ -476,11 +477,11 @@ bool read_materials(LevelBytes bytes, std::vector<LevelMaterial> &materials)
     return c.done();
 }
 
-bool decode_visual(LevelBytes visual, const std::vector<VertexBuffer> &vertices,
-                   const std::vector<std::vector<uint16_t>> &indices, size_t material_count,
-                   std::vector<LevelModel> &models, std::vector<LevelVisual> &nodes, size_t node_index, unsigned depth,
-                   const std::vector<VertexBuffer> *fast_vertices = nullptr,
-                   const std::vector<std::vector<uint16_t>> *fast_indices = nullptr, LevelBytes tree_windows = {}, std::string* fast_rejection = nullptr)
+bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer> &vertices,
+                   const xr_vector<xr_vector<uint16_t>> &indices, size_t material_count,
+                   xr_vector<LevelModel> &models, xr_vector<LevelVisual> &nodes, size_t node_index, unsigned depth,
+                   const xr_vector<VertexBuffer> *fast_vertices = nullptr,
+                   const xr_vector<xr_vector<uint16_t>> *fast_indices = nullptr, LevelBytes tree_windows = {}, std::string* fast_rejection = nullptr)
 {
     if (depth > 32 || node_index >= nodes.size())
         return false;
@@ -626,17 +627,17 @@ bool decode_visual(LevelBytes visual, const std::vector<VertexBuffer> &vertices,
         LevelBytes fast;
         if (fast_vertices && fast_indices && chunk(visual, ogf_fastpath, fast))
         {
-            std::vector<LevelModel> fast_models;
+            xr_vector<LevelModel> fast_models;
             if (fast.size <= 64 * 1024 * 1024)
             {
-                std::vector<uint8_t> combined;
+                xr_vector<uint8_t> combined;
                 combined.reserve(8 + header.size + fast.size);
                 for (uint32_t word : {ogf_header, static_cast<uint32_t>(header.size)})
                     for (unsigned byte = 0; byte < 4; ++byte)
                         combined.push_back(static_cast<uint8_t>(word >> (byte * 8)));
                 combined.insert(combined.end(), header.data, header.data + header.size);
                 combined.insert(combined.end(), fast.data, fast.data + fast.size);
-                std::vector<LevelVisual> fast_nodes(1);
+                xr_vector<LevelVisual> fast_nodes(1);
                 if (!decode_visual({combined.data(), combined.size()}, *fast_vertices, *fast_indices,
                         material_count, fast_models, fast_nodes, 0, depth + 1))
                     fast_models.clear();
@@ -695,14 +696,14 @@ bool decode_visual(LevelBytes visual, const std::vector<VertexBuffer> &vertices,
     return true;
 }
 
-bool read_visuals(LevelBytes bytes, const std::vector<VertexBuffer> &vertices,
-                  const std::vector<std::vector<uint16_t>> &indices, size_t material_count, LevelModelData &loaded,
-                  const std::vector<VertexBuffer> *fast_vertices,
-                  const std::vector<std::vector<uint16_t>> *fast_indices, LevelBytes tree_windows, std::string &error,
+bool read_visuals(LevelBytes bytes, const xr_vector<VertexBuffer> &vertices,
+                  const xr_vector<xr_vector<uint16_t>> &indices, size_t material_count, LevelModelData &loaded,
+                  const xr_vector<VertexBuffer> *fast_vertices,
+                  const xr_vector<xr_vector<uint16_t>> *fast_indices, LevelBytes tree_windows, std::string &error,
                   std::string* fast_rejection)
 {
     Cursor c{bytes};
-    std::vector<LevelBytes> records;
+    xr_vector<LevelBytes> records;
     while (!c.done())
     {
         uint32_t id, size;
@@ -738,7 +739,7 @@ bool read_visuals(LevelBytes bytes, const std::vector<VertexBuffer> &vertices,
                 error += " invalid or truncated header";
             return false;
         }
-    std::vector<uint8_t> state(loaded.visuals.size()), referenced(loaded.visuals.size());
+    xr_vector<uint8_t> state(loaded.visuals.size()), referenced(loaded.visuals.size());
     auto visit = [&](auto &&self, size_t index) -> bool {
         if (state[index] == 1)
             return false;
@@ -776,10 +777,10 @@ bool load_level_models(LevelBytes shaders, LevelBytes vertex_buffers, LevelBytes
     if (fast_fallback_reason)
         fast_fallback_reason->clear();
     LevelModelData loaded;
-    std::vector<VertexBuffer> vertices;
-    std::vector<std::vector<uint16_t>> indices;
-    std::vector<VertexBuffer> fast_vertices;
-    std::vector<std::vector<uint16_t>> fast_indices;
+    xr_vector<VertexBuffer> vertices;
+    xr_vector<xr_vector<uint16_t>> indices;
+    xr_vector<VertexBuffer> fast_vertices;
+    xr_vector<xr_vector<uint16_t>> fast_indices;
     bool has_fast = fast_vertex_buffers.data || fast_index_buffers.data;
     error.clear();
     if (!read_materials(shaders, loaded.materials))
@@ -845,10 +846,10 @@ bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, c
         error = "container-backed standalone visual must be static or progressive";
         return false;
     }
-    std::vector<VertexBuffer> vertices;
-    std::vector<std::vector<uint16_t>> indices;
-    std::vector<LevelModel> models;
-    std::vector<LevelVisual> nodes(1);
+    xr_vector<VertexBuffer> vertices;
+    xr_vector<xr_vector<uint16_t>> indices;
+    xr_vector<LevelModel> models;
+    xr_vector<LevelVisual> nodes(1);
     if (!read_vertices(vertex_buffers, vertices, error, depth_only) || !read_indices(index_buffers, indices, error) ||
         !decode_visual({visual.source.data(), visual.source.size()}, vertices, indices, size_t(visual.shader_id) + 1,
                        models, nodes, 0, 0, nullptr, nullptr, tree_windows) ||
@@ -876,7 +877,7 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
         return false;
     }
 
-    std::vector<LevelPortal> parsed_portals;
+    xr_vector<LevelPortal> parsed_portals;
     parsed_portals.reserve(portals.size / serialized_portal_size);
     Cursor portal_cursor{portals};
     while (!portal_cursor.done())
@@ -935,7 +936,7 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
         parsed_portals.push_back(std::move(portal));
     }
 
-    std::vector<LevelSector> parsed_sectors;
+    xr_vector<LevelSector> parsed_sectors;
     Cursor sector_cursor{sectors};
     while (!sector_cursor.done())
     {

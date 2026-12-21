@@ -1,12 +1,13 @@
 #include "src/Layers/xrRenderVK/FrameContext.h"
 #include "src/Layers/xrRenderGraph/ResourceDependencies.h"
 #include "src/Layers/xrRenderGraph/NvrhiResourceState.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_set.h"
 
 #include <cassert>
 #include <cstdint>
 #include <string>
 #include <type_traits>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -60,7 +61,7 @@ int main()
         const auto final = frame.add_pass("final", FrameSubmissionGraph::Queue::Graphics);
         std::string why;
         assert(frame.depends_on(post, scene, why) && frame.depends_on(final, post, why));
-        std::vector<uint64_t> waits;
+        xr_vector<uint64_t> waits;
         const auto wait = [&](FrameSubmissionGraph::Queue, FrameSubmissionGraph::Queue, uint64_t token) {
             waits.push_back(token);
         };
@@ -72,20 +73,20 @@ int main()
         assert(next.depends_on_submission(next_compute, FrameSubmissionGraph::Queue::Graphics,
             frame.submission(final), why));
         assert(next.prepare(next_compute, wait, why));
-        assert((waits == std::vector<uint64_t>{11, 21, 12}));
+        assert((waits == xr_vector<uint64_t>{11, 21, 12}));
     }
     {
         using xray::render::framegraph::sort_passes;
-        std::vector<std::set<uint32_t>> edges{{1}, {}};
-        std::vector<uint32_t> order{77};
-        assert(!sort_passes(edges, {0}, order) && order == std::vector<uint32_t>{77});
-        assert(!sort_passes(edges, {0, 0}, order) && order == std::vector<uint32_t>{77});
+        xr_vector<xr_set<uint32_t>> edges{{1}, {}};
+        xr_vector<uint32_t> order{77};
+        assert(!sort_passes(edges, {0}, order) && order == xr_vector<uint32_t>{77});
+        assert(!sort_passes(edges, {0, 0}, order) && order == xr_vector<uint32_t>{77});
         edges[0].insert(2);
-        assert(!sort_passes(edges, {0, 1}, order) && order == std::vector<uint32_t>{77});
+        assert(!sort_passes(edges, {0, 1}, order) && order == xr_vector<uint32_t>{77});
         edges[0].erase(2);
-        assert(sort_passes(edges, {0, 1}, order) && order == (std::vector<uint32_t>{0, 1}));
+        assert(sort_passes(edges, {0, 1}, order) && order == (xr_vector<uint32_t>{0, 1}));
         edges[1].insert(0);
-        assert(!sort_passes(edges, {1, 1}, order) && order == (std::vector<uint32_t>{0, 1}));
+        assert(!sort_passes(edges, {1, 1}, order) && order == (xr_vector<uint32_t>{0, 1}));
     }
     {
         using namespace xray::render::framegraph;
@@ -97,22 +98,22 @@ int main()
         assert(transient.read(1, 1));
         assert(!transient.write(0, 2, false, version) && version == 1);
         assert(transient.write(1, 2, true, version) && version == 2);
-        assert(transient.versions()[1].readers == (std::vector<uint32_t>{1, 2}));
+        assert(transient.versions()[1].readers == (xr_vector<uint32_t>{1, 2}));
         ResourceVersionSequence imported(true);
         assert(imported.read(0, 0));
         assert(imported.write(0, 1, true, version) && version == 1);
 
         ResourceDependencyGraph graph(5);
         // Two readers of a written version must finish before its overwrite.
-        const std::vector<ResourceVersion> resource{{INVALID_INDEX, {}}, {0, {1, 2}}, {3, {4}}};
+        const xr_vector<ResourceVersion> resource{{INVALID_INDEX, {}}, {0, {1, 2}}, {3, {4}}};
         assert(graph.add_versions(resource));
         const auto before = graph.edges();
         assert(!graph.add_versions({{INVALID_INDEX, {1}}, {INVALID_INDEX, {}}}));
         assert(graph.edges() == before);
         assert(!graph.add_versions({{INVALID_INDEX, {5}}}));
         assert(graph.edges() == before);
-        std::vector<uint32_t> order;
-        assert(graph.compile(order) && order == (std::vector<uint32_t>{0, 1, 2, 3, 4}));
+        xr_vector<uint32_t> order;
+        assert(graph.compile(order) && order == (xr_vector<uint32_t>{0, 1, 2, 3, 4}));
         assert(graph.add_edge(4, 0));
         assert(!graph.compile(order));
     }
@@ -130,9 +131,9 @@ int main()
     assert(graph.depends_on(third, first, error)); // duplicate edge is idempotent
     assert(!graph.depends_on(first, third, error)); // reject a cycle before submission
 
-    std::vector<FrameSubmissionGraph::Pass> order;
+    xr_vector<FrameSubmissionGraph::Pass> order;
     assert(graph.execution_order(order, error));
-    assert((order == std::vector<FrameSubmissionGraph::Pass>{first, second, third}));
+    assert((order == xr_vector<FrameSubmissionGraph::Pass>{first, second, third}));
 
     const auto external = graph.add_pass("external wait", FrameSubmissionGraph::Queue::Graphics);
     assert(graph.depends_on_submission(external, FrameSubmissionGraph::Queue::Compute, 11, error));

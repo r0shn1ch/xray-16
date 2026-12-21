@@ -1,5 +1,6 @@
 #include "ModelGeometry.h"
 #include "SkeletonBones.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cmath>
 #include <cstring>
@@ -25,7 +26,7 @@ float f32(const uint8_t* p)
     return value;
 }
 
-bool find_chunk(const std::vector<uint8_t>& source, uint32_t wanted, LevelBytes& chunk)
+bool find_chunk(const xr_vector<uint8_t>& source, uint32_t wanted, LevelBytes& chunk)
 {
     size_t offset = 0;
     while (offset < source.size())
@@ -284,7 +285,7 @@ bool decode_model_geometry(const VisualRecord &source, ModelGeometry &result, st
 }
 
 bool skin_model_mesh(const ModelGeometry& source, const float* matrices,
-    size_t bone_count, std::vector<LevelVertex>& result, std::string& error)
+    size_t bone_count, xr_vector<LevelVertex>& result, std::string& error)
 {
     if ((source.type != 4 && source.type != 5) || source.vertices.empty() ||
         !matrices || !bone_count || bone_count > MaxVulkanSkeletonBones)
@@ -292,7 +293,7 @@ bool skin_model_mesh(const ModelGeometry& source, const float* matrices,
         error = "skinned model needs vertices and a valid bone pose";
         return false;
     }
-    std::vector<LevelVertex> prepared(source.vertices.size());
+    xr_vector<LevelVertex> prepared(source.vertices.size());
     for (size_t i = 0; i < source.vertices.size(); ++i)
     {
         const ModelVertex& from = source.vertices[i];

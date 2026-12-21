@@ -2,6 +2,7 @@
 #include "GameTextureFactory.h"
 #include "ForwardProjection.h"
 #include "MaterialTextureRequests.h"
+#include "xrCommon/xr_vector.h"
 
 #include "ScenePass.h"
 #include "TextureQuality.h"
@@ -1565,14 +1566,14 @@ void GameTextureFactory::evict_if_unused(const std::string &name)
     assets_.erase(it);
 }
 
-bool GameTextureFactory::forward_projection(const std::vector<std::string>& names, VkImageView& view, std::string& error)
+bool GameTextureFactory::forward_projection(const xr_vector<std::string>& names, VkImageView& view, std::string& error)
 {
     std::string key = "$vulkan/forward-projection";
     for (const auto& name : names) key += "|" + name;
     auto found = assets_.find(key);
     if (found == assets_.end())
     {
-        std::vector<DdsTexture> sources;
+        xr_vector<DdsTexture> sources;
         sources.reserve(names.size());
         for (const auto& name : names)
         {
@@ -1995,7 +1996,7 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
         uint32_t maximum_dimension{};
         unsigned mip_skip{};
     };
-    std::vector<Staged> staged;
+    xr_vector<Staged> staged;
     auto discard = [&] {
         if (!finish_uploads())
             R_ASSERT2(wait_idle_(device_) == VK_SUCCESS, "Vulkan reload staging needs an idle device");
@@ -2054,7 +2055,7 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
     }
     // Keep environment entries alive while their old view leases are dropped.
     // The callback clears the weather descriptor before any old view is freed.
-    std::vector<Asset *> environment_assets;
+    xr_vector<Asset *> environment_assets;
     if (before_rebind)
     {
         for (auto &[path, asset] : assets_)

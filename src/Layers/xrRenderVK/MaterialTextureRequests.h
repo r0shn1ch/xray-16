@@ -1,8 +1,9 @@
 #pragma once
 
 #include "DeferredPass.h"
-#include <unordered_set>
-#include <unordered_map>
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_unordered_set.h"
 
 namespace xray::render::vulkan
 {
@@ -74,7 +75,7 @@ public:
         const auto it = unique_.find(source.job_key(generation_));
         return it == unique_.end() ? sources_.size() : it->second;
     }
-    const std::vector<DdsSource>& sources() const { return sources_; }
+    const xr_vector<DdsSource>& sources() const { return sources_; }
     uint64_t generation() const { return generation_; }
 
 private:
@@ -83,8 +84,8 @@ private:
         return name + char('0' + unsigned(atlas) + 2u * unsigned(linear));
     }
     uint64_t generation_{};
-    std::unordered_map<std::string, size_t> aliases_, unique_;
-    std::vector<DdsSource> sources_;
+    xr_unordered_map<std::string, size_t> aliases_, unique_;
+    xr_vector<DdsSource> sources_;
 };
 
 struct MaterialTextureRequest
@@ -115,10 +116,10 @@ public:
             add(names[i].empty() ? names[0] : names[i], false, surface_linear_slot(i, parameters));
     }
 
-    const std::vector<MaterialTextureRequest>& items() const { return items_; }
+    const xr_vector<MaterialTextureRequest>& items() const { return items_; }
 
 private:
-    std::array<std::unordered_set<std::string>, 4> seen_;
-    std::vector<MaterialTextureRequest> items_;
+    std::array<xr_unordered_set<std::string>, 4> seen_;
+    xr_vector<MaterialTextureRequest> items_;
 };
 }

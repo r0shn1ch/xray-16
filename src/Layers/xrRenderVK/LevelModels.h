@@ -1,11 +1,11 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <vector>
 #include "SlidingWindows.h"
 
 namespace xray::render::vulkan
@@ -94,12 +94,12 @@ struct LevelModel
     bool tree{};
     bool lightmap_uv{};
     bool depth_only{}; // geomX may contain POSITION0 without shading attributes
-    std::vector<LevelVertex> vertices;
-    std::vector<uint32_t> indices;
-    std::vector<SlideWindow> windows;
+    xr_vector<LevelVertex> vertices;
+    xr_vector<uint32_t> indices;
+    xr_vector<SlideWindow> windows;
     // Authored tree-wave rigidity, parallel to vertices. Positions are
     // transformed into world space; base height is the tree transform origin.
-    std::vector<float> tree_wind_weights;
+    xr_vector<float> tree_wind_weights;
     float tree_wind_base_y{};
     std::shared_ptr<LevelModel> fast;
 };
@@ -135,7 +135,7 @@ struct LevelVisual
     uint8_t type{};
     int32_t mesh{-1};
     std::array<float, 10> bounds{}; // OGF box min/max, sphere center/radius
-    std::vector<uint32_t> children;
+    xr_vector<uint32_t> children;
     std::array<int32_t, 8> lod_facets{-1, -1, -1, -1, -1, -1, -1, -1};
     std::array<std::array<float, 3>, 8> lod_normals{};
 };
@@ -144,7 +144,7 @@ struct LevelPortal
 {
     uint16_t sector_front{};
     uint16_t sector_back{};
-    std::vector<std::array<float, 3>> vertices;
+    xr_vector<std::array<float, 3>> vertices;
     std::array<float, 3> center{};
     float radius{};
 };
@@ -152,18 +152,18 @@ struct LevelPortal
 struct LevelSector
 {
     uint32_t root{};
-    std::vector<uint16_t> portals;
+    xr_vector<uint16_t> portals;
 };
 
 struct LevelModelData
 {
     LevelGameProfile profile{LevelGameProfile::Unknown};
-    std::vector<LevelMaterial> materials;
-    std::vector<LevelModel> models;
-    std::vector<LevelVisual> visuals;
-    std::vector<uint32_t> roots;
-    std::vector<LevelSector> sectors;
-    std::vector<LevelPortal> portals;
+    xr_vector<LevelMaterial> materials;
+    xr_vector<LevelModel> models;
+    xr_vector<LevelVisual> visuals;
+    xr_vector<uint32_t> roots;
+    xr_vector<LevelSector> sectors;
+    xr_vector<LevelPortal> portals;
 };
 
 // Main geometry must decode completely. Incompatible optional fast geometry

@@ -2,6 +2,7 @@
 #include "GpuParticleFrame.h"
 #include "GpuParticleFrameInput.h"
 #include "GpuParticleReadback.h"
+#include "xrCommon/xr_vector.h"
 #include <memory>
 
 namespace xray::render::vulkan
@@ -18,7 +19,7 @@ public:
         const GpuParticleBuffers::Capacity& capacity, uint32_t frames, VkDeviceSize staging_bytes,
         VkPipelineCache cache, const GpuParticleCompute::Source& source, std::string& error,
         FrameBufferPool* buffer_pool = nullptr);
-    bool record(uint32_t slot, VkCommandBuffer command, const std::vector<uint32_t>& visible_roots,
+    bool record(uint32_t slot, VkCommandBuffer command, const xr_vector<uint32_t>& visible_roots,
         const GpuParticleCollisionInput* collision, const float* planes, std::string& error,
         VkQueueFlags queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT,
         bool semaphore_handoff = false,
@@ -65,14 +66,14 @@ private:
         bool recorded{}, inflight{}, initializes{}, uploaded_programs{};
         uint64_t program_revision{};
         uint32_t draw_program_count{};
-        std::vector<uint32_t> visible_roots;
+        xr_vector<uint32_t> visible_roots;
     };
     GpuParticleCompute compute_;
     GpuParticleBuffers buffers_;
     GpuParticleFrame frame_;
     GpuParticlePrograms programs_;
     std::unique_ptr<GpuParticleCommands> commands_;
-    std::vector<std::unique_ptr<Slot>> slots_;
+    xr_vector<std::unique_ptr<Slot>> slots_;
     GpuParticleBuffers::Capacity capacity_{};
     bool initialized_{}, initial_recorded_{};
 };

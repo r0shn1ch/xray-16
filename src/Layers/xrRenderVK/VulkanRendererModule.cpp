@@ -7,6 +7,8 @@
 #include "VulkanDrawUtils.h"
 #include "VulkanDebugRender.h"
 #include "VulkanSettings.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_set.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/AndroidRenderSize.h"
 #endif
@@ -29,7 +31,6 @@
 #include <filesystem>
 #include <fstream>
 #include <string_view>
-#include <unordered_set>
 
 namespace xray::render::vulkan
 {
@@ -374,7 +375,7 @@ bool particle_copy_filename(pcstr stem, std::string& filename, std::string& erro
     return true;
 }
 
-bool load_particle_document(std::vector<uint8_t>& library, std::string& error, pcstr copy_stem = nullptr)
+bool load_particle_document(xr_vector<uint8_t>& library, std::string& error, pcstr copy_stem = nullptr)
 {
     std::string filename = "particles.xr";
     if (copy_stem && !particle_copy_filename(copy_stem, filename, error))
@@ -393,7 +394,7 @@ bool load_particle_document(std::vector<uint8_t>& library, std::string& error, p
             error = std::string("Could not open particle copy or its size is invalid: ") + path;
             return false;
         }
-        std::vector<uint8_t> bytes(static_cast<size_t>(length));
+        xr_vector<uint8_t> bytes(static_cast<size_t>(length));
         file.seekg(0);
         if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
         {
@@ -414,7 +415,7 @@ bool load_particle_document(std::vector<uint8_t>& library, std::string& error, p
     return loaded;
 }
 
-bool export_particle_document(const std::vector<uint8_t>& library, std::string& message,
+bool export_particle_document(const xr_vector<uint8_t>& library, std::string& message,
     pcstr copy_stem = particle_export_name, bool replace_copy = false)
 {
     std::string filename;
@@ -949,7 +950,7 @@ private:
 
     void open(pcstr copy_stem = nullptr)
     {
-        std::vector<uint8_t> bytes;
+        xr_vector<uint8_t> bytes;
         if (load_particle_document(bytes, message_, copy_stem) && load_draft(bytes))
         {
             saved_library_ = std::move(bytes);
@@ -959,7 +960,7 @@ private:
 
     void save_copy()
     {
-        std::vector<uint8_t> current;
+        xr_vector<uint8_t> current;
         if (!load_particle_document(current, message_, saved_copy_name_.c_str()))
             return;
         if (current != saved_library_)
@@ -974,7 +975,7 @@ private:
         }
     }
 
-    bool load_draft(const std::vector<uint8_t>& bytes)
+    bool load_draft(const xr_vector<uint8_t>& bytes)
     {
         ParticleCatalog catalog;
         if (!parse_particle_catalog({bytes.data(), bytes.size()}, catalog, message_))
@@ -992,8 +993,8 @@ private:
     }
 
     VulkanLevelRender& renderer_;
-    std::vector<uint8_t> library_;
-    std::vector<uint8_t> saved_library_;
+    xr_vector<uint8_t> library_;
+    xr_vector<uint8_t> saved_library_;
     std::string saved_copy_name_;
     std::string removed_effect_;
     ParticleCatalog catalog_;
@@ -1004,7 +1005,7 @@ private:
     char shader_[256]{}, texture_[256]{};
     ImGuiTextFilter filter_;
     std::unique_ptr<IParticleCustom> preview_;
-    std::unordered_set<std::string> preview_texture_failures_;
+    xr_unordered_set<std::string> preview_texture_failures_;
     float preview_zoom_{32.f};
     size_t selected_{SIZE_MAX};
     size_t selected_group_{SIZE_MAX};
@@ -1044,7 +1045,7 @@ public:
             return;
         }
 
-        std::vector<uint8_t> library;
+        xr_vector<uint8_t> library;
         std::string error;
         if (!load_particle_document(library, error) ||
             !edit_particle_effect_limit(library, input.substr(0, name_end + 1), limit, error) ||

@@ -5,6 +5,7 @@
 #include "xrEngine/EnnumerateVertices.h"
 #include "xrEngine/vis_common.h"
 #include "Include/xrRender/DrawUtils.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,7 +28,7 @@ struct VulkanMotionSet
     {
         ~MotionContainer() { clean(false); }
     };
-    std::vector<MotionSlot> motions;
+    xr_vector<MotionSlot> motions;
     // Legacy motion objects back the low-level IKinematicsAnimated queries.
     // Release handles before cleaning unused entries in their private cache.
     std::unique_ptr<MotionContainer> motion_container;
@@ -42,10 +43,10 @@ struct VulkanKinematics::Data
     accel names;
     u16 root = BI_NONE;
     std::unique_ptr<CInifile> user_data;
-    std::vector<ModelGeometry> meshes;
+    xr_vector<ModelGeometry> meshes;
     // OGF meshes can contain more than 65535 faces. The legacy CBoneData
     // index is u16; Vulkan picking and enumeration need the full face index.
-    std::vector<std::vector<std::vector<uint32_t>>> child_faces;
+    xr_vector<xr_vector<xr_vector<uint32_t>>> child_faces;
 };
 
 #ifdef DEBUG
@@ -98,7 +99,7 @@ void VulkanKinematics::initialize_partitions()
     }
 }
 
-void VulkanKinematics::set_motions(std::vector<MotionSlot> motions)
+void VulkanKinematics::set_motions(xr_vector<MotionSlot> motions)
 {
     data_->animation->motions = std::move(motions);
     playback_.reset();
@@ -123,11 +124,11 @@ void VulkanKinematics::set_motions(std::vector<MotionSlot> motions)
         // motions_value::load copies track keys into its own storage. Keeping
         // the source OMF as well as both decoded representations multiplied
         // memory usage by every model referencing the same animation set.
-        std::vector<uint8_t>().swap(slot.raw);
+        xr_vector<uint8_t>().swap(slot.raw);
     }
 }
 
-const std::vector<MotionSlot>& VulkanKinematics::motions() const
+const xr_vector<MotionSlot>& VulkanKinematics::motions() const
 {
     return data_->animation->motions;
 }
@@ -157,9 +158,9 @@ void VulkanKinematics::stop_motions(uint16_t part)
 
 VulkanKinematics::VulkanKinematics(std::shared_ptr<Data> data, IRenderVisual* owner)
     : data_(std::move(data)), owner_(owner), instances_(data_->bones.size()),
-      playback_(std::shared_ptr<const std::vector<MotionSlot>>(data_, &data_->animation->motions), [&]
+      playback_(std::shared_ptr<const xr_vector<MotionSlot>>(data_, &data_->animation->motions), [&]
       {
-          std::vector<uint16_t> parents;
+          xr_vector<uint16_t> parents;
           parents.reserve(data_->bones.size());
           for (const auto* bone : data_->bones) parents.push_back(bone->GetParentID());
           return parents;
@@ -264,7 +265,7 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::strin
         error = "Vulkan skeleton has invalid or duplicate child geometry";
         return false;
     }
-    std::vector<ModelGeometry> meshes = geometry.children;
+    xr_vector<ModelGeometry> meshes = geometry.children;
     bool has_skinned = false;
     for (const auto& child : meshes)
     {
@@ -450,19 +451,19 @@ void VulkanKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool ignore_cal
     pos = bone_pose(id);
 }
 
-bool VulkanKinematics::export_collision_triangles(std::vector<std::vector<GpuParticleCollisionTriangle>>& result,
+bool VulkanKinematics::export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result,
     std::string& error)
 {
     CalculateBones();
-    std::vector<std::vector<GpuParticleCollisionTriangle>> exported(data_->bones.size());
-    std::vector<float> pose(instances_.size() * 16);
+    xr_vector<xr_vector<GpuParticleCollisionTriangle>> exported(data_->bones.size());
+    xr_vector<float> pose(instances_.size() * 16);
     for (size_t bone = 0; bone < instances_.size(); ++bone)
         std::memcpy(pose.data() + bone * 16, &instances_[bone].mRenderTransform, sizeof(Fmatrix));
     for (size_t child = 0; child < data_->meshes.size(); ++child)
     {
         const auto& mesh = data_->meshes[child];
         if (mesh.type != 4 && mesh.type != 5) continue;
-        std::vector<LevelVertex> vertices;
+        xr_vector<LevelVertex> vertices;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error)) return false;
         for (size_t bone = 0; bone < data_->bones.size(); ++bone)
         {
@@ -502,10 +503,10 @@ bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, floa
         const auto& mesh = data_->meshes[child];
         if (mesh.type != 4 && mesh.type != 5)
             continue;
-        std::vector<float> pose(instances_.size() * 16);
+        xr_vector<float> pose(instances_.size() * 16);
         for (size_t bone = 0; bone < instances_.size(); ++bone)
             std::memcpy(pose.data() + bone * 16, &instances_[bone].mRenderTransform, sizeof(Fmatrix));
-        std::vector<LevelVertex> vertices;
+        xr_vector<LevelVertex> vertices;
         std::string error;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error))
             continue;
@@ -552,14 +553,14 @@ void VulkanKinematics::EnumBoneVertices(SEnumVerticesCallback& callback, u16 id)
 {
     R_ASSERT2(id < data_->bones.size(), "invalid Vulkan bone enumeration ID");
     CalculateBones();
-    std::vector<float> pose(instances_.size() * 16);
+    xr_vector<float> pose(instances_.size() * 16);
     for (size_t bone = 0; bone < instances_.size(); ++bone)
         std::memcpy(pose.data() + bone * 16, &instances_[bone].mRenderTransform, sizeof(Fmatrix));
     for (size_t child = 0; child < data_->meshes.size(); ++child)
     {
         const auto& mesh = data_->meshes[child];
         if (mesh.type != 4 && mesh.type != 5) continue;
-        std::vector<LevelVertex> vertices;
+        xr_vector<LevelVertex> vertices;
         std::string error;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error)) continue;
         for (uint32_t face : data_->child_faces[id][child])
@@ -1059,7 +1060,7 @@ void VulkanKinematics::LL_SetChannelFactor(u16 channel, float factor)
 
 void VulkanKinematics::LL_UpdateTracks(float dt, bool force, bool leave_blends)
 {
-    std::vector<std::pair<CBlend*, PlayCallback>> completed_cycles;
+    xr_vector<std::pair<CBlend*, PlayCallback>> completed_cycles;
     for (auto& blend : blends_)
     {
         if (blend->blend_state() == CBlend::eFREE_SLOT) continue;

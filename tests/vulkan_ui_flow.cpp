@@ -2,13 +2,14 @@
 #include "src/Layers/xrRenderVK/VulkanGameDevice.h"
 #include "src/Layers/xrRenderVK/VulkanFramePhaseState.h"
 #include "src/Layers/xrRenderVK/VulkanUIRender.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #ifdef NDEBUG
 #undef NDEBUG // Keep assertions active after including production headers.
 #endif
 #include <cassert>
 #include <memory>
 #include <type_traits>
-#include <unordered_map>
 
 using namespace xray::render::vulkan;
 
@@ -23,10 +24,10 @@ template <class T> T handle(uintptr_t n)
 }
 uintptr_t next_handle = 100;
 uint32_t draws{}, total_indices{}, buffers_destroyed{};
-std::unordered_map<VkBuffer, VkDeviceSize> buffers;
-std::unordered_map<VkDeviceMemory, std::vector<uint8_t>> allocations;
-std::vector<VkDescriptorSet> bound_textures;
-std::unordered_map<VkDescriptorSet, unsigned> refs;
+xr_unordered_map<VkBuffer, VkDeviceSize> buffers;
+xr_unordered_map<VkDeviceMemory, xr_vector<uint8_t>> allocations;
+xr_vector<VkDescriptorSet> bound_textures;
+xr_unordered_map<VkDescriptorSet, unsigned> refs;
 
 VkResult VKAPI_PTR create_buffer(VkDevice, const VkBufferCreateInfo *info, const VkAllocationCallbacks *, VkBuffer *out)
 {

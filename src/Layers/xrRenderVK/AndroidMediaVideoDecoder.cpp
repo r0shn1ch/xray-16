@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_vector.h"
 
 #if defined(ANDROID)
 
@@ -16,7 +17,6 @@
 #include <cstring>
 #include <string>
 #include <unistd.h>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -25,7 +25,7 @@ namespace
 constexpr size_t MaxVideoFileSize = 256ull * 1024 * 1024;
 constexpr size_t MaxDecodedFrameBytes = 32ull * 1024 * 1024;
 
-bool ReadVideoFile(const char* path, std::vector<uint8_t>& contents, std::string& error)
+bool ReadVideoFile(const char* path, xr_vector<uint8_t>& contents, std::string& error)
 {
     IReader* reader = FS.r_open(path);
     if (!reader)
@@ -162,7 +162,7 @@ struct AndroidMediaVideoDecoder::Impl
         is_playing = false;
     }
 
-    bool makeSourceFile(const std::vector<uint8_t>& contents, std::string& error)
+    bool makeSourceFile(const xr_vector<uint8_t>& contents, std::string& error)
     {
         char* preference_path = SDL_GetPrefPath("OpenXRay", "video");
         if (!preference_path)
@@ -174,7 +174,7 @@ struct AndroidMediaVideoDecoder::Impl
         std::string temporary_path(preference_path);
         SDL_free(preference_path);
         temporary_path += "video-XXXXXX";
-        std::vector<char> path_buffer(temporary_path.begin(), temporary_path.end());
+        xr_vector<char> path_buffer(temporary_path.begin(), temporary_path.end());
         path_buffer.push_back('\0');
         const int fd = ::mkstemp(path_buffer.data());
         if (fd < 0)
@@ -198,7 +198,7 @@ struct AndroidMediaVideoDecoder::Impl
     bool load(const char* path, std::string& error)
     {
         shutdown();
-        std::vector<uint8_t> contents;
+        xr_vector<uint8_t> contents;
         if (!ReadVideoFile(path, contents, error) || !makeSourceFile(contents, error))
         {
             shutdown();
@@ -325,7 +325,7 @@ struct AndroidMediaVideoDecoder::Impl
         return is_playing;
     }
 
-    bool update(uint32_t time, std::vector<uint32_t>& pixels)
+    bool update(uint32_t time, xr_vector<uint32_t>& pixels)
     {
         if (decoder_id < 0 || !is_playing)
             return false;
@@ -383,7 +383,7 @@ bool AndroidMediaVideoDecoder::load(const char* path, uint32_t& width, uint32_t&
 void AndroidMediaVideoDecoder::play(bool looped, uint32_t time) { impl_->play(looped, time); }
 void AndroidMediaVideoDecoder::stop() { impl_->stop(); }
 bool AndroidMediaVideoDecoder::playing() const { return const_cast<Impl&>(*impl_).playing(); }
-bool AndroidMediaVideoDecoder::update(uint32_t time, std::vector<uint32_t>& pixels)
+bool AndroidMediaVideoDecoder::update(uint32_t time, xr_vector<uint32_t>& pixels)
 {
     return impl_->update(time, pixels);
 }

@@ -1,8 +1,8 @@
 #pragma once
 #include "VsmAtlas.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <optional>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -28,13 +28,13 @@ struct VsmCasterScene
         uint32_t first_child{}, child_count{};
         bool bounded{}, static_caster{};
     };
-    std::vector<Node> nodes;
-    std::vector<uint32_t> roots, children;
+    xr_vector<Node> nodes;
+    xr_vector<uint32_t> roots, children;
 };
 
 struct VsmPreparedCasters
 {
-    std::vector<std::optional<std::vector<uint32_t>>> slots;
+    xr_vector<std::optional<xr_vector<uint32_t>>> slots;
     uint32_t pages{};
     size_t casters{};
     double milliseconds{};
@@ -43,7 +43,7 @@ struct VsmPreparedCasters
 bool build_vsm_page_matrix(const VsmPageProjection& projection, const VsmPageJob& job,
     VsmPageMatrix& matrix, std::string& error);
 VsmPreparedCasters prepare_vsm_far_casters(const VsmCasterScene& scene, const VsmPageProjection& projection,
-    const std::vector<VsmPageJob>& jobs, uint32_t slots, float wind_amplitude);
+    const xr_vector<VsmPageJob>& jobs, uint32_t slots, float wind_amplitude);
 using VsmPageDraw = bool (*)(const FrameRecordingContext& frame, const float* light_view_projection,
     const VsmPageJob& job, void* user, std::string& error);
 using VsmPagePrepare = bool (*)(const FrameRecordingContext& frame, const float* light_view_projection,
@@ -52,16 +52,16 @@ using VsmPagePrepare = bool (*)(const FrameRecordingContext& frame, const float*
 // Caller supplies completed/validated jobs and holds the atlas write lease.
 // Pages must only be published if this function and the submission succeed.
 bool record_vsm_pages(const VsmAtlas& atlas, const FrameRecordingContext& frame,
-    const VsmPageProjection& projection, const std::vector<VsmPageJob>& jobs,
+    const VsmPageProjection& projection, const xr_vector<VsmPageJob>& jobs,
     VsmPageDraw draw, void* user, std::string& error, VsmPagePrepare prepare = nullptr);
 
 // Read after the producing submission's fence has completed. The work buffers
 // must remain unchanged until the corresponding pages have been drawn and, for
 // static pages, published with the same cache parameters.
 bool read_vsm_static_jobs(const BufferResource& work, uint32_t axis, uint32_t levels,
-    uint32_t budget, uint32_t atlas_slots, std::vector<VsmPageJob>& jobs, std::string& error);
+    uint32_t budget, uint32_t atlas_slots, xr_vector<VsmPageJob>& jobs, std::string& error);
 bool read_vsm_dynamic_jobs(const BufferResource& counters, const BufferResource& pages,
-    uint32_t axis, uint32_t levels, uint32_t atlas_slots, std::vector<VsmPageJob>& jobs,
+    uint32_t axis, uint32_t levels, uint32_t atlas_slots, xr_vector<VsmPageJob>& jobs,
     std::string& error);
 
 struct VsmLevelPageContext

@@ -1,11 +1,12 @@
 #include "FrameImageGraph.h"
 #include "CommandBarriers.h"
 #include "FrameBufferPool.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_set.h"
 
 #include <algorithm>
 #include <array>
 #include <exception>
-#include <set>
 #include <utility>
 #include <limits>
 
@@ -66,13 +67,13 @@ bool try_allocate_transient(Allocate&& allocate, std::string& error)
     }
 }
 
-bool valid_sharing_metadata(VkSharingMode mode, const std::vector<uint32_t>& queue_families)
+bool valid_sharing_metadata(VkSharingMode mode, const xr_vector<uint32_t>& queue_families)
 {
     if (mode == VK_SHARING_MODE_EXCLUSIVE)
         return true;
     if (mode != VK_SHARING_MODE_CONCURRENT || queue_families.size() < 2)
         return false;
-    std::set<uint32_t> unique(queue_families.begin(), queue_families.end());
+    xr_set<uint32_t> unique(queue_families.begin(), queue_families.end());
     return unique.size() == queue_families.size() &&
         unique.find(VK_QUEUE_FAMILY_IGNORED) == unique.end();
 }
@@ -153,7 +154,7 @@ bool supported_on_queue(BufferUse use, VkQueueFlags flags)
 bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size,
     BufferUse initial_use, BufferResource& resource, std::string& error,
     FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission,
-    VkSharingMode sharing_mode, std::vector<uint32_t> sharing_queue_families,
+    VkSharingMode sharing_mode, xr_vector<uint32_t> sharing_queue_families,
     FrameSubmissionGraph::Pass initial_producer_pass, nvrhi::IBuffer* native_buffer)
 {
     if (initial_submission && initial_producer_pass != FrameSubmissionGraph::InvalidPass)
@@ -251,7 +252,7 @@ bool FrameImageGraph::materialize_buffers(const AllocateBuffer& allocate, std::s
 bool FrameImageGraph::allocate_buffers(const AllocateBuffer& allocate,
     const ResourceLifetimes& lifetimes, PendingBuffers& allocations, std::string& error) const
 {
-    std::set<VkBuffer> handles;
+    xr_set<VkBuffer> handles;
     for (const auto& buffer : m_buffers)
         if (buffer.buffer) handles.insert(buffer.buffer);
     for (size_t index = 0; index < m_buffers.size(); ++index)
@@ -325,9 +326,9 @@ nvrhi::IBuffer* FrameImageGraph::nvrhi_buffer(BufferResource resource) const
 
 void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirement, uint32_t slots)
 {
-    std::vector<std::shared_ptr<void>> owners;
-    std::vector<VkBuffer> retired_buffers;
-    std::vector<VkImage> retired_images;
+    xr_vector<std::shared_ptr<void>> owners;
+    xr_vector<VkBuffer> retired_buffers;
+    xr_vector<VkImage> retired_images;
     for (const auto& buffer : m_buffers)
         if (buffer.allocation) { owners.push_back(buffer.allocation); retired_buffers.push_back(buffer.buffer); }
     for (const auto& image : m_images)
@@ -377,8 +378,8 @@ bool FrameImageGraph::buffer_ranges_overlap(BufferResource first, BufferResource
     return a.buffer && a.buffer == b.buffer && a.offset < b.offset + b.size && b.offset < a.offset + a.size;
 }
 
-void FrameImageGraph::add_buffer_alias_hazard_edges(std::vector<std::set<Pass>>& edges,
-    std::vector<uint32_t>& indegree) const
+void FrameImageGraph::add_buffer_alias_hazard_edges(xr_vector<xr_set<Pass>>& edges,
+    xr_vector<uint32_t>& indegree) const
 {
     struct AccessRange
     {
@@ -388,7 +389,7 @@ void FrameImageGraph::add_buffer_alias_hazard_edges(std::vector<std::set<Pass>>&
         VkDeviceSize begin, end;
         bool writes;
     };
-    std::vector<AccessRange> accesses;
+    xr_vector<AccessRange> accesses;
     for (Pass pass = 0; pass < m_passes.size(); ++pass)
     {
         for (const BufferAccess& access : m_passes[pass].buffer_reads)
@@ -405,8 +406,8 @@ void FrameImageGraph::add_buffer_alias_hazard_edges(std::vector<std::set<Pass>>&
         }
     }
     const auto has_path = [&edges](Pass from, Pass to) {
-        std::vector<Pass> pending{from};
-        std::vector<bool> visited(edges.size());
+        xr_vector<Pass> pending{from};
+        xr_vector<bool> visited(edges.size());
         visited[from] = true;
         while (!pending.empty())
         {
@@ -565,7 +566,7 @@ bool FrameImageGraph::read_write_buffer(Pass pass, BufferResource resource,
 bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange& range,
     Resource& resource, std::string& error, FrameSubmissionGraph::Queue initial_queue,
     uint64_t initial_submission, VkSharingMode sharing_mode,
-    std::vector<uint32_t> sharing_queue_families, ImageUse initial_use,
+    xr_vector<uint32_t> sharing_queue_families, ImageUse initial_use,
     FrameSubmissionGraph::Pass initial_producer_pass, nvrhi::ITexture* native_texture)
 {
     if (initial_submission && initial_producer_pass != FrameSubmissionGraph::InvalidPass)
@@ -685,7 +686,7 @@ bool FrameImageGraph::materialize_images(const AllocateImage& allocate, std::str
 bool FrameImageGraph::allocate_images(const AllocateImage& allocate,
     const ResourceLifetimes& lifetimes, PendingImages& allocations, std::string& error) const
 {
-    std::set<VkImage> handles;
+    xr_set<VkImage> handles;
     for (const auto& image : m_images)
         if (image.image) handles.insert(image.image);
     for (size_t index = 0; index < m_images.size(); ++index)
@@ -865,8 +866,8 @@ bool FrameImageGraph::image_ranges_overlap(Resource first, Resource second) cons
     return a.image && a.image == b.image && image_subresources_overlap(a.range, b.range);
 }
 
-void FrameImageGraph::add_image_alias_hazard_edges(std::vector<std::set<Pass>>& edges,
-    std::vector<uint32_t>& indegree) const
+void FrameImageGraph::add_image_alias_hazard_edges(xr_vector<xr_set<Pass>>& edges,
+    xr_vector<uint32_t>& indegree) const
 {
     struct AccessRange
     {
@@ -876,7 +877,7 @@ void FrameImageGraph::add_image_alias_hazard_edges(std::vector<std::set<Pass>>& 
         VkImageSubresourceRange range;
         bool writes;
     };
-    std::vector<AccessRange> accesses;
+    xr_vector<AccessRange> accesses;
     for (Pass pass = 0; pass < m_passes.size(); ++pass)
     {
         for (const Access& access : m_passes[pass].reads)
@@ -891,8 +892,8 @@ void FrameImageGraph::add_image_alias_hazard_edges(std::vector<std::set<Pass>>& 
         }
     }
     const auto has_path = [&edges](Pass from, Pass to) {
-        std::vector<Pass> pending{from};
-        std::vector<bool> visited(edges.size());
+        xr_vector<Pass> pending{from};
+        xr_vector<bool> visited(edges.size());
         visited[from] = true;
         while (!pending.empty())
         {
@@ -1118,8 +1119,8 @@ bool FrameImageGraph::read_write(Pass pass, Resource resource, Resource& next, s
     return true;
 }
 
-bool FrameImageGraph::build_pass_graph(std::vector<std::set<Pass>>& edges,
-    std::vector<Pass>& order, std::string& error) const
+bool FrameImageGraph::build_pass_graph(xr_vector<xr_set<Pass>>& edges,
+    xr_vector<Pass>& order, std::string& error) const
 {
     framegraph::ResourceDependencyGraph graph(m_passes.size());
     for (const Image& image : m_images)
@@ -1261,10 +1262,10 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     const ImageBytes& image_bytes) const
 {
     ResourceLifetimes compiled;
-    std::vector<std::set<Pass>> edges;
+    xr_vector<xr_set<Pass>> edges;
     if (!build_pass_graph(edges, compiled.pass_order, error) || !validate_transient_usage(error))
         return false;
-    std::vector<uint32_t> execution_indices(compiled.pass_order.size());
+    xr_vector<uint32_t> execution_indices(compiled.pass_order.size());
     for (uint32_t index = 0; index < compiled.pass_order.size(); ++index)
         execution_indices[compiled.pass_order[index]] = index;
     const auto describe = [&](const auto& resource, ResourceInterval& interval)
@@ -1328,8 +1329,8 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     const auto precedes = [&](Pass from, Pass to) {
         if (m_passes[from].queue == m_passes[to].queue)
             return execution_indices[from] < execution_indices[to];
-        std::vector<Pass> pending{from};
-        std::vector<bool> visited(edges.size());
+        xr_vector<Pass> pending{from};
+        xr_vector<bool> visited(edges.size());
         while (!pending.empty())
         {
             const auto pass = pending.back();
@@ -1348,7 +1349,7 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     };
     const auto plan = [&](const auto& resources, auto& intervals, auto compatible)
     {
-        std::vector<uint32_t> candidates;
+        xr_vector<uint32_t> candidates;
         for (uint32_t i = 0; i < intervals.size(); ++i)
         {
             auto& current = intervals[i];
@@ -1369,7 +1370,7 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
         std::stable_sort(candidates.begin(), candidates.end(), [&](uint32_t a, uint32_t b) {
             return intervals[a].first_use < intervals[b].first_use;
         });
-        std::vector<uint32_t> tails;
+        xr_vector<uint32_t> tails;
         for (uint32_t i : candidates)
         {
             auto tail = std::find_if(tails.begin(), tails.end(), [&](uint32_t j) {
@@ -1416,15 +1417,15 @@ bool FrameImageGraph::compile_resource_lifetimes(ResourceLifetimes& lifetimes, s
     return true;
 }
 
-bool FrameImageGraph::build_queue_groups(std::vector<QueueGroup>& groups,
+bool FrameImageGraph::build_queue_groups(xr_vector<QueueGroup>& groups,
     std::string& error) const
 {
-    std::vector<std::set<Pass>> edges;
-    std::vector<Pass> pass_order;
+    xr_vector<xr_set<Pass>> edges;
+    xr_vector<Pass> pass_order;
     if (!build_pass_graph(edges, pass_order, error))
         return false;
 
-    std::vector<QueueGroup> candidate;
+    xr_vector<QueueGroup> candidate;
     std::array<uint32_t, 3> groups_for_queue{};
     for (Pass pass : pass_order)
     {
@@ -1458,8 +1459,8 @@ bool FrameImageGraph::build_queue_groups(std::vector<QueueGroup>& groups,
 }
 
 bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissions,
-    const QueueFamilyForQueue& queue_family_for_queue, std::vector<QueueGroup>& groups,
-    std::vector<FrameSubmissionGraph::Pass>& submission_for_pass, std::string& error) const
+    const QueueFamilyForQueue& queue_family_for_queue, xr_vector<QueueGroup>& groups,
+    xr_vector<FrameSubmissionGraph::Pass>& submission_for_pass, std::string& error) const
 {
     if (!queue_family_for_queue)
     {
@@ -1467,12 +1468,12 @@ bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissio
         return false;
     }
 
-    std::vector<QueueGroup> candidate_groups;
+    xr_vector<QueueGroup> candidate_groups;
     if (!build_queue_groups(candidate_groups, error))
         return false;
 
     FrameSubmissionGraph candidate_submissions = submissions;
-    std::vector<FrameSubmissionGraph::Pass> candidate_mapping(m_passes.size(),
+    xr_vector<FrameSubmissionGraph::Pass> candidate_mapping(m_passes.size(),
         FrameSubmissionGraph::InvalidPass);
     std::array<FrameSubmissionGraph::Pass, 3> last_submission_for_queue{
         FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass,
@@ -1509,10 +1510,10 @@ bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissio
             candidate_mapping, queue_family_for_queue, error))
         return false;
 
-    std::vector<FrameSubmissionGraph::Pass> execution_order;
+    xr_vector<FrameSubmissionGraph::Pass> execution_order;
     if (!candidate_submissions.execution_order(execution_order, error))
         return false;
-    std::vector<size_t> submission_rank(execution_order.size(),
+    xr_vector<size_t> submission_rank(execution_order.size(),
         std::numeric_limits<size_t>::max());
     for (size_t rank = 0; rank < execution_order.size(); ++rank)
         submission_rank[execution_order[rank]] = rank;
@@ -1533,8 +1534,8 @@ bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissio
 }
 
 bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& submissions,
-    std::vector<QueueGroup>& groups,
-    const std::vector<FrameSubmissionGraph::Pass>& submission_for_pass,
+    xr_vector<QueueGroup>& groups,
+    const xr_vector<FrameSubmissionGraph::Pass>& submission_for_pass,
     const QueueFamilyForQueue& queue_family_for_queue, std::string& error) const
 {
     if (!queue_family_for_queue || submission_for_pass.size() != m_passes.size())
@@ -1544,8 +1545,8 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
     }
 
     const Pass invalid_pass = ~0u;
-    std::vector<uint32_t> group_for_pass(m_passes.size(), invalid_pass);
-    std::vector<size_t> pass_rank(m_passes.size(), std::numeric_limits<size_t>::max());
+    xr_vector<uint32_t> group_for_pass(m_passes.size(), invalid_pass);
+    xr_vector<size_t> pass_rank(m_passes.size(), std::numeric_limits<size_t>::max());
     size_t next_rank = 0;
     for (uint32_t group_index = 0; group_index < groups.size(); ++group_index)
     {
@@ -1578,11 +1579,11 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             groups[group_for_pass[pass]].queue_family : FrameSubmissionGraph::InvalidQueueFamily;
     };
     const auto validate_concurrent_families = [&](VkSharingMode sharing_mode,
-        const std::vector<uint32_t>& sharing_queue_families,
-        const std::set<uint32_t>& families, const char* kind, size_t resource_index) {
+        const xr_vector<uint32_t>& sharing_queue_families,
+        const xr_set<uint32_t>& families, const char* kind, size_t resource_index) {
         if (sharing_mode != VK_SHARING_MODE_CONCURRENT)
             return true;
-        const std::set<uint32_t> shared_families(sharing_queue_families.begin(),
+        const xr_set<uint32_t> shared_families(sharing_queue_families.begin(),
             sharing_queue_families.end());
         for (uint32_t family : families)
             if (shared_families.find(family) == shared_families.end())
@@ -1615,12 +1616,12 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
         FrameSubmissionGraph::Pass producer_pass;
         size_t group_index;
     };
-    std::vector<InitialReleaseGroup> initial_release_groups;
+    xr_vector<InitialReleaseGroup> initial_release_groups;
     const auto add_initial_release = [&](FrameSubmissionGraph::Queue source_queue,
         uint32_t source_family, uint64_t source_submission,
         FrameSubmissionGraph::Pass source_producer_pass,
         const QueueGroup::OwnershipTransfer& transfer, Pass first_use,
-        const std::vector<Pass>& initial_consumers) {
+        const xr_vector<Pass>& initial_consumers) {
         auto release = std::find_if(initial_release_groups.begin(), initial_release_groups.end(),
             [source_queue, source_family, source_submission, source_producer_pass](
                 const InitialReleaseGroup& entry) {
@@ -1688,8 +1689,8 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
 
     struct ImagePassUse { Pass pass; ImageUse use; uint32_t resource_id; };
     struct BufferPassUse { Pass pass; BufferUse use; uint32_t resource_id; };
-    std::vector<std::vector<ImagePassUse>> image_accesses(m_images.size());
-    std::vector<std::vector<BufferPassUse>> buffer_accesses(m_buffers.size());
+    xr_vector<xr_vector<ImagePassUse>> image_accesses(m_images.size());
+    xr_vector<xr_vector<BufferPassUse>> buffer_accesses(m_buffers.size());
     for (Pass pass = 0; pass < m_passes.size(); ++pass)
     {
         const PassInfo& info = m_passes[pass];
@@ -1705,14 +1706,14 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             buffer_accesses[access.resource.index].push_back({pass, access.use, access.resource.index});
     }
 
-    std::vector<bool> image_processed(m_images.size(), false);
+    xr_vector<bool> image_processed(m_images.size(), false);
     for (uint32_t first_resource = 0; first_resource < m_images.size(); ++first_resource)
     {
         if (image_processed[first_resource])
             continue;
         const VkImage image_handle = m_images[first_resource].image;
-        std::vector<uint32_t> resources;
-        std::vector<uint32_t> mip_boundaries, layer_boundaries;
+        xr_vector<uint32_t> resources;
+        xr_vector<uint32_t> mip_boundaries, layer_boundaries;
         VkImageAspectFlags aspects = 0;
         for (uint32_t resource = first_resource; resource < m_images.size(); ++resource)
         {
@@ -1752,8 +1753,8 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                         continue;
                     const VkImageSubresourceRange cell{aspect, mip_begin, mip_end - mip_begin,
                         layer_begin, layer_end - layer_begin};
-                    std::vector<uint32_t> active_resources;
-                    std::vector<ImagePassUse> accesses;
+                    xr_vector<uint32_t> active_resources;
+                    xr_vector<ImagePassUse> accesses;
                     for (uint32_t resource : resources)
                     {
                         const Image& imported = m_images[resource];
@@ -1792,7 +1793,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                         }
                     }
 
-                    std::set<uint32_t> families;
+                    xr_set<uint32_t> families;
                     for (const ImagePassUse& access : accesses)
                         families.insert(family_for_pass(access.pass));
                     const bool has_initial_producer = initial.initial_submission ||
@@ -1852,7 +1853,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                         transfer.source_image_use = initial.initial_use;
                         transfer.destination_image_use = first.use;
                         transfer.image_range = cell;
-                        std::vector<Pass> initial_consumers;
+                        xr_vector<Pass> initial_consumers;
                         initial_consumers.reserve(accesses.size());
                         for (const ImagePassUse& access : accesses)
                             initial_consumers.push_back(access.pass);
@@ -1904,14 +1905,14 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
         }
     }
 
-    std::vector<bool> buffer_processed(m_buffers.size(), false);
+    xr_vector<bool> buffer_processed(m_buffers.size(), false);
     for (uint32_t first_resource = 0; first_resource < m_buffers.size(); ++first_resource)
     {
         if (buffer_processed[first_resource])
             continue;
         const VkBuffer buffer_handle = m_buffers[first_resource].buffer;
-        std::vector<uint32_t> resources;
-        std::vector<VkDeviceSize> boundaries;
+        xr_vector<uint32_t> resources;
+        xr_vector<VkDeviceSize> boundaries;
         for (uint32_t resource = first_resource; resource < m_buffers.size(); ++resource)
         {
             const Buffer& buffer = m_buffers[resource];
@@ -1930,8 +1931,8 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             const VkDeviceSize end = boundaries[boundary_index];
             if (begin == end)
                 continue;
-            std::vector<uint32_t> active_resources;
-            std::vector<BufferPassUse> accesses;
+            xr_vector<uint32_t> active_resources;
+            xr_vector<BufferPassUse> accesses;
             for (uint32_t resource : resources)
             {
                 const Buffer& imported = m_buffers[resource];
@@ -1967,7 +1968,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             const bool host_initial_use = initial.initial_use == BufferUse::HostWrite ||
                 initial.initial_use == BufferUse::HostRead ||
                 initial.initial_use == BufferUse::Undefined;
-            std::set<uint32_t> families;
+            xr_set<uint32_t> families;
             for (const BufferPassUse& access : accesses)
                 families.insert(family_for_pass(access.pass));
             const bool has_initial_producer = initial.initial_submission ||
@@ -2026,7 +2027,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                 transfer.destination_buffer_use = first.use;
                 transfer.buffer_offset = begin;
                 transfer.buffer_size = end - begin;
-                std::vector<Pass> initial_consumers;
+                xr_vector<Pass> initial_consumers;
                 initial_consumers.reserve(accesses.size());
                 for (const BufferPassUse& access : accesses)
                     initial_consumers.push_back(access.pass);
@@ -2088,8 +2089,8 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
         error = "Frame image graph: submission mapping is unavailable";
         return false;
     }
-    std::vector<std::set<Pass>> edges;
-    std::vector<Pass> pass_order;
+    xr_vector<xr_set<Pass>> edges;
+    xr_vector<Pass> pass_order;
     if (!build_pass_graph(edges, pass_order, error))
         return false;
 
@@ -2135,7 +2136,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     };
     const auto add_in_graph_wait = [&](Pass pass, FrameSubmissionGraph::Pass producer,
         FrameSubmissionGraph::Queue producer_queue, VkSharingMode sharing_mode,
-        const std::vector<uint32_t>& sharing_queue_families) {
+        const xr_vector<uint32_t>& sharing_queue_families) {
         const FrameSubmissionGraph::Pass consumer = submission_for_pass(pass);
         if (consumer == FrameSubmissionGraph::InvalidPass)
         {
@@ -2226,7 +2227,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
                 buffer.initial_submission))
             return false;
     }
-    std::vector<FrameSubmissionGraph::Pass> submission_order;
+    xr_vector<FrameSubmissionGraph::Pass> submission_order;
     if (!submissions.execution_order(submission_order, error))
         return false;
     error.clear();
@@ -2274,11 +2275,11 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     };
 
     const auto validate_resource_families = [&](VkSharingMode sharing_mode,
-        const std::vector<uint32_t>& sharing_queue_families,
+        const xr_vector<uint32_t>& sharing_queue_families,
         FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission,
         FrameSubmissionGraph::Pass initial_producer_pass,
-        const std::vector<Version>& versions, const char* resource_kind, size_t resource_index) {
-        std::set<uint32_t> families;
+        const xr_vector<Version>& versions, const char* resource_kind, size_t resource_index) {
+        xr_set<uint32_t> families;
         const auto include_queue = [&](FrameSubmissionGraph::Queue queue) {
             const uint32_t family = queue_family_for_queue(queue);
             if (family == VK_QUEUE_FAMILY_IGNORED)
@@ -2323,7 +2324,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
         }
         if (sharing_mode == VK_SHARING_MODE_CONCURRENT)
         {
-            const std::set<uint32_t> shared_families(sharing_queue_families.begin(),
+            const xr_set<uint32_t> shared_families(sharing_queue_families.begin(),
                 sharing_queue_families.end());
             for (uint32_t family : families)
                 if (shared_families.find(family) == shared_families.end())
@@ -2354,7 +2355,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
             const Image& second = m_images[j];
             if (first.image != second.image || !image_subresources_overlap(first.range, second.range))
                 continue;
-            std::set<uint32_t> families;
+            xr_set<uint32_t> families;
             const auto collect_families = [&](const Image& image) {
                 const auto include_queue = [&](FrameSubmissionGraph::Queue queue) {
                     const uint32_t family = queue_family_for_queue(queue);
@@ -2419,7 +2420,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
             if (first.buffer != second.buffer || first.offset >= second.offset + second.size ||
                 second.offset >= first.offset + first.size)
                 continue;
-            std::set<uint32_t> families;
+            xr_set<uint32_t> families;
             const auto collect_families = [&](const Buffer& buffer) {
                 const auto include_queue = [&](FrameSubmissionGraph::Queue queue) {
                     const uint32_t family = queue_family_for_queue(queue);
@@ -2500,7 +2501,7 @@ bool FrameImageGraph::begin_execution(ExecutionState& state, std::string& error)
             if (!handle || std::any_of(m_buffers.begin(), m_buffers.begin() + i,
                     [handle](const Buffer& existing) { return existing.buffer == handle; }))
                 continue;
-            std::vector<VkDeviceSize> boundaries;
+            xr_vector<VkDeviceSize> boundaries;
             for (const Buffer& buffer : m_buffers)
                 if (buffer.buffer == handle)
                 {
@@ -2551,7 +2552,7 @@ bool FrameImageGraph::execute(VkCommandBuffer command, ImageStateTracker& states
         }
     }
 
-    std::vector<QueueGroup> groups;
+    xr_vector<QueueGroup> groups;
     if (!build_queue_groups(groups, error))
         return false;
     ExecutionState state;
@@ -2594,8 +2595,8 @@ bool FrameImageGraph::execute_group(const QueueGroup& group, VkCommandBuffer com
         return false;
     }
     // A caller-supplied group can list its passes in any order.
-    std::vector<std::set<Pass>> edges;
-    std::vector<Pass> order;
+    xr_vector<xr_set<Pass>> edges;
+    xr_vector<Pass> order;
     if (!build_pass_graph(edges, order, error))
         return false;
     return execute_internal(command, states, state, vk, error, queue_flags,
@@ -2606,7 +2607,7 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
     ExecutionState& state, const ImageStateDispatch& vk, std::string& error,
     VkQueueFlags queue_flags, bool semaphore_handoff,
     FrameSubmissionGraph::Queue recording_queue,
-    const QueueGroup* selected_group, const std::vector<Pass>& order) const
+    const QueueGroup* selected_group, const xr_vector<Pass>& order) const
 {
     if (state.graph != this)
     {
@@ -2718,7 +2719,7 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                 return false;
         }
     }
-    std::set<const QueueGroup::OwnershipTransfer*> acquired_image_transfers;
+    xr_set<const QueueGroup::OwnershipTransfer*> acquired_image_transfers;
     const auto transition_image = [&](Pass pass, const Access& access) {
         const Image& image = m_images[access.resource.index];
         if (selected_group)
@@ -2758,11 +2759,11 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
             image_tracker(image).transition(command, image.image, image.range, access.use, vk, error,
             queue_flags, semaphore_handoff);
     };
-    std::set<std::pair<const QueueGroup::OwnershipTransfer*, VkDeviceSize>> acquired_buffer_segments;
+    xr_set<std::pair<const QueueGroup::OwnershipTransfer*, VkDeviceSize>> acquired_buffer_segments;
     const auto transition_buffer = [&](Pass pass, const BufferAccess& access) {
         const Buffer& buffer = m_buffers[access.resource.index];
         const VkDeviceSize end = buffer.offset + buffer.size;
-        std::vector<const QueueGroup::OwnershipTransfer*> transfers;
+        xr_vector<const QueueGroup::OwnershipTransfer*> transfers;
         if (selected_group)
         {
             for (const QueueGroup::OwnershipTransfer& transfer : selected_group->ownership_acquires)
@@ -2784,7 +2785,7 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                 transfers.push_back(&transfer);
             }
         }
-        std::vector<VkDeviceSize> acquired_bytes(transfers.size(), 0);
+        xr_vector<VkDeviceSize> acquired_bytes(transfers.size(), 0);
         bool found_segment = false;
         for (BufferStateSegment& segment : state.buffers)
         {

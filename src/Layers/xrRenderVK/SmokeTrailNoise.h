@@ -3,10 +3,10 @@
 #include "../xrRenderGraph/ResourceRetirement.h"
 #include "GpuParticleCompute.h"
 #include "GpuParticleUniforms.h"
+#include "xrCommon/xr_vector.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -44,11 +44,11 @@ private:
     FrameImagePool* image_pool_{};
     VkImage image_{}; VkDeviceMemory memory_{}; VkImageView view_{}; VkSampler sampler_{};
     VkSharingMode image_sharing_mode_ = VK_SHARING_MODE_EXCLUSIVE;
-    std::vector<uint32_t> image_sharing_queue_families_;
+    xr_vector<uint32_t> image_sharing_queue_families_;
     uint32_t graphics_queue_family_ = VK_QUEUE_FAMILY_IGNORED;
     uint32_t compute_queue_family_ = VK_QUEUE_FAMILY_IGNORED;
     BufferResource buffer_; StorageComputePass compute_;
-    std::vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
+    xr_vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
     PFN_vkDestroyImage destroy_image_{}; PFN_vkFreeMemory free_memory_{};
     PFN_vkDestroyImageView destroy_view_{}; PFN_vkDestroySampler destroy_sampler_{};
     PFN_vkCmdPipelineBarrier barrier_{}; PFN_vkCmdCopyBufferToImage copy_{};

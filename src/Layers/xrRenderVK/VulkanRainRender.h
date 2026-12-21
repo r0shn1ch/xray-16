@@ -4,9 +4,9 @@
 #include "BufferResource.h"
 #include "DetailAssets.h"
 #include "FrameContext.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -36,7 +36,7 @@ private:
     VulkanGameDevice& device_;
     Fsphere drop_bounds_{{0.f, 0.f, 0.f}, .6f};
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
-    std::vector<RainVertex> vertices_;
+    xr_vector<RainVertex> vertices_;
     VkDescriptorSet material_{};
     DetailPrototype splash_;
     VkDescriptorSet splash_material_{};

@@ -4,14 +4,14 @@
 #include "FrameSubmissionGraph.h"
 #include "../xrRenderGraph/ResourceDependencies.h"
 #include "../xrRenderGraph/ResourceRetirement.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_set.h"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
-#include <vector>
 
 namespace nvrhi { class ITexture; class IBuffer; }
 
@@ -78,12 +78,12 @@ public:
 
         FrameSubmissionGraph::Queue queue = FrameSubmissionGraph::Queue::Graphics;
         std::string name;
-        std::vector<Pass> passes;
+        xr_vector<Pass> passes;
         uint32_t queue_family = FrameSubmissionGraph::InvalidQueueFamily;
         FrameSubmissionGraph::Pass submission = FrameSubmissionGraph::InvalidPass;
         uint64_t external_submission = 0;
-        std::vector<OwnershipTransfer> ownership_releases;
-        std::vector<OwnershipTransfer> ownership_acquires;
+        xr_vector<OwnershipTransfer> ownership_releases;
+        xr_vector<OwnershipTransfer> ownership_acquires;
     };
     struct BufferStateSegment
     {
@@ -98,7 +98,7 @@ public:
     struct ExecutionState
     {
         const FrameImageGraph* graph = nullptr;
-        std::vector<BufferStateSegment> buffers;
+        xr_vector<BufferStateSegment> buffers;
         ImageStateTracker transient_images;
     };
 
@@ -109,7 +109,7 @@ public:
         FrameSubmissionGraph::Queue initial_queue = FrameSubmissionGraph::Queue::Graphics,
         uint64_t initial_submission = 0,
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE,
-        std::vector<uint32_t> sharing_queue_families = {},
+        xr_vector<uint32_t> sharing_queue_families = {},
         ImageUse initial_use = ImageUse::Undefined,
         FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass,
         nvrhi::ITexture* nvrhi_texture = nullptr);
@@ -118,14 +118,14 @@ public:
         FrameSubmissionGraph::Queue initial_queue = FrameSubmissionGraph::Queue::Graphics,
         uint64_t initial_submission = 0,
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE,
-        std::vector<uint32_t> sharing_queue_families = {},
+        xr_vector<uint32_t> sharing_queue_families = {},
         FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass,
         nvrhi::IBuffer* nvrhi_buffer = nullptr);
     struct TransientBuffer
     {
         VkBuffer handle{};
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
-        std::vector<uint32_t> queue_families;
+        xr_vector<uint32_t> queue_families;
         std::shared_ptr<void> owner;
         // Optional borrowed handle. Its lifetime must be covered by owner.
         nvrhi::IBuffer* nvrhi_buffer{};
@@ -200,7 +200,7 @@ public:
     bool read_write_buffer(Pass pass, BufferResource resource, BufferUse use,
         BufferResource& next, std::string& error);
     // Orders command groups by resource hazards.
-    bool build_queue_groups(std::vector<QueueGroup>& groups, std::string& error) const;
+    bool build_queue_groups(xr_vector<QueueGroup>& groups, std::string& error) const;
     struct ResourceInterval : framegraph::ResourceLifetime
     {
         uint32_t first_write = framegraph::INVALID_INDEX;
@@ -223,17 +223,17 @@ public:
     {
         // First and last use are positions in pass_order, across all queues.
         // They describe recording order. GPU reuse additionally requires completion.
-        std::vector<Pass> pass_order;
-        std::vector<ResourceInterval> images;
-        std::vector<ResourceInterval> buffers;
+        xr_vector<Pass> pass_order;
+        xr_vector<ResourceInterval> images;
+        xr_vector<ResourceInterval> buffers;
     };
     bool compile_resource_lifetimes(ResourceLifetimes& lifetimes, std::string& error,
         const ImageBytes& image_bytes = {}) const;
     // Adds submissions, cross-queue waits and ownership transfers for exclusive resources.
     bool generate_submission_groups(FrameSubmissionGraph& submissions,
         const QueueFamilyForQueue& queue_family_for_queue,
-        std::vector<QueueGroup>& groups,
-        std::vector<FrameSubmissionGraph::Pass>& submission_for_pass,
+        xr_vector<QueueGroup>& groups,
+        xr_vector<FrameSubmissionGraph::Pass>& submission_for_pass,
         std::string& error) const;
     bool begin_execution(ExecutionState& state, std::string& error) const;
     // Unmapped passes stay local. Generated transfers can defer imported-producer waits.
@@ -260,8 +260,8 @@ public:
         bool semaphore_handoff = false) const;
 
 private:
-    using PendingBuffers = std::vector<std::pair<size_t, TransientBuffer>>;
-    using PendingImages = std::vector<std::pair<size_t, TransientImage>>;
+    using PendingBuffers = xr_vector<std::pair<size_t, TransientBuffer>>;
+    using PendingImages = xr_vector<std::pair<size_t, TransientImage>>;
     bool validate_transient_usage(std::string& error) const;
     bool allocate_buffers(const AllocateBuffer& allocate, const ResourceLifetimes& lifetimes,
         PendingBuffers& allocations, std::string& error) const;
@@ -279,7 +279,7 @@ private:
         uint64_t initial_submission{};
         FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass;
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
-        std::vector<uint32_t> sharing_queue_families;
+        xr_vector<uint32_t> sharing_queue_families;
         framegraph::ResourceVersionSequence versions{};
         bool history{}, external_descriptor{};
         bool reusable{};
@@ -308,7 +308,7 @@ private:
         uint64_t initial_submission{};
         FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass;
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
-        std::vector<uint32_t> sharing_queue_families;
+        xr_vector<uint32_t> sharing_queue_families;
         framegraph::ResourceVersionSequence versions{};
         bool history{}, external_descriptor{};
         bool reusable{};
@@ -331,10 +331,10 @@ private:
         CheckedRecord checked_record;
         CommandRecord command_record;
         CheckedCommandRecord checked_command_record;
-        std::vector<Access> reads;
-        std::vector<Access> writes;
-        std::vector<BufferAccess> buffer_reads;
-        std::vector<BufferAccess> buffer_writes;
+        xr_vector<Access> reads;
+        xr_vector<Access> writes;
+        xr_vector<BufferAccess> buffer_reads;
+        xr_vector<BufferAccess> buffer_writes;
     };
     struct Dependency
     {
@@ -345,27 +345,27 @@ private:
     bool valid(Pass pass, Resource resource, std::string& error) const;
     bool valid_buffer(Pass pass, BufferResource resource, std::string& error) const;
     bool image_ranges_overlap(Resource first, Resource second) const;
-    void add_image_alias_hazard_edges(std::vector<std::set<Pass>>& edges,
-        std::vector<uint32_t>& indegree) const;
+    void add_image_alias_hazard_edges(xr_vector<xr_set<Pass>>& edges,
+        xr_vector<uint32_t>& indegree) const;
     bool buffer_ranges_overlap(BufferResource first, BufferResource second) const;
-    void add_buffer_alias_hazard_edges(std::vector<std::set<Pass>>& edges,
-        std::vector<uint32_t>& indegree) const;
+    void add_buffer_alias_hazard_edges(xr_vector<xr_set<Pass>>& edges,
+        xr_vector<uint32_t>& indegree) const;
     bool add_generated_ownership_transfers(FrameSubmissionGraph& submissions,
-        std::vector<QueueGroup>& groups,
-        const std::vector<FrameSubmissionGraph::Pass>& submission_for_pass,
+        xr_vector<QueueGroup>& groups,
+        const xr_vector<FrameSubmissionGraph::Pass>& submission_for_pass,
         const QueueFamilyForQueue& queue_family_for_queue,
         std::string& error) const;
-    bool build_pass_graph(std::vector<std::set<Pass>>& edges,
-        std::vector<Pass>& order, std::string& error) const;
+    bool build_pass_graph(xr_vector<xr_set<Pass>>& edges,
+        xr_vector<Pass>& order, std::string& error) const;
     bool execute_internal(VkCommandBuffer command, ImageStateTracker& states,
         ExecutionState& state, const ImageStateDispatch& vk, std::string& error,
         VkQueueFlags queue_flags, bool semaphore_handoff,
         FrameSubmissionGraph::Queue recording_queue,
-        const QueueGroup* selected_group, const std::vector<Pass>& order) const;
-    std::vector<Image> m_images;
-    std::vector<Buffer> m_buffers;
-    std::vector<PassInfo> m_passes;
-    std::vector<Dependency> m_dependencies;
+        const QueueGroup* selected_group, const xr_vector<Pass>& order) const;
+    xr_vector<Image> m_images;
+    xr_vector<Buffer> m_buffers;
+    xr_vector<PassInfo> m_passes;
+    xr_vector<Dependency> m_dependencies;
     const uint64_t generation_ = framegraph::allocate_graph_generation();
     FrameSubmissionGraph::Queue default_queue_;
 };

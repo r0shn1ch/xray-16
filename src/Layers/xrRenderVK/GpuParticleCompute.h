@@ -1,5 +1,6 @@
 #pragma once
 #include "StorageComputePass.h"
+#include "xrCommon/xr_vector.h"
 #include <nvrhi/nvrhi.h>
 #include <array>
 #include <functional>
@@ -16,12 +17,12 @@ public:
     enum class Pass { Initialize, Simulate, Compact, CaptureMotion };
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         uint32_t slots, VkPipelineCache cache, const std::array<Shader, 4>& shaders, std::string& error);
-    using Source = std::function<bool(const std::string&, std::vector<uint8_t>&, std::string&)>;
+    using Source = std::function<bool(const std::string&, xr_vector<uint8_t>&, std::string&)>;
     bool initialize_from_source(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         uint32_t slots, VkPipelineCache cache, const Source& source, std::string& error,
         nvrhi::IDevice* nvrhi_device = nullptr);
     bool record(Pass pass, VkCommandBuffer command, uint32_t slot,
-        const std::vector<VkDescriptorBufferInfo>& buffers, uint32_t groups, std::string& error) const;
+        const xr_vector<VkDescriptorBufferInfo>& buffers, uint32_t groups, std::string& error) const;
     bool uses_nvrhi() const { return nvrhi_device_ != nullptr; }
     bool record_nvrhi(Pass pass, nvrhi::ICommandList& command, const void* constants, size_t constant_bytes,
         const float* planes, const GpuParticleBuffers& buffers, uint32_t groups, std::string& error);

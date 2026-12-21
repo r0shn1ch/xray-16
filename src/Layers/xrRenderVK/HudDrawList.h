@@ -1,8 +1,8 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cstddef>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -22,8 +22,8 @@ struct HudDrawList
         size_t model;
         size_t mesh;
     };
-    std::vector<Draw> draws;
-    std::vector<Receiver> receivers;
+    xr_vector<Draw> draws;
+    xr_vector<Receiver> receivers;
 
     void clear()
     {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameShaderResources.h"
+#include "xrCommon/xr_vector.h"
 #include <memory>
 
 namespace xray::render::vulkan
@@ -18,7 +19,7 @@ class RuntimeSlangCompiler
 
     bool compile(const std::string &path, GameShaderStage stage, const char *entry, uint32_t flags,
         const GameShaderResources::Source &source, const uint8_t *source_override, size_t source_override_size,
-        const std::vector<std::string> &defines, std::vector<uint8_t> &spirv, std::string &error);
+        const xr_vector<std::string> &defines, xr_vector<uint8_t> &spirv, std::string &error);
 
   private:
     struct Impl;

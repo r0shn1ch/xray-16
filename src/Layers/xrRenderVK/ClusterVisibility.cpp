@@ -4,10 +4,11 @@
 #include "ClusterVisibilityShaders.h"
 #include "LocalShadowTargets.h"
 #include "FrameImageGraph.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_map.h"
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -69,8 +70,8 @@ ClusterVisibility& ClusterVisibility::operator=(ClusterVisibility&& other) noexc
 
 bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-    const std::vector<ClusterCullRecord>& clusters,
-    const std::vector<ClusterCullSpan>& spans, uint32_t command_count,
+    const xr_vector<ClusterCullRecord>& clusters,
+    const xr_vector<ClusterCullSpan>& spans, uint32_t command_count,
     VkDeviceSize max_storage_buffer_range, std::string& error, uint32_t count_limit, nvrhi::IDevice* rhi)
 {
     destroy();
@@ -563,14 +564,14 @@ bool ClusterVisibility::prefer_compact(uint32_t total, uint32_t selected, uint32
     return packed < sparse;
 }
 
-std::vector<ClusterVisibility::MaterialStats> ClusterVisibility::consume_camera_sample(
-    uint32_t slot, uint32_t& serial, bool report, bool tune, std::vector<uint8_t>* selected_commands) const
+xr_vector<ClusterVisibility::MaterialStats> ClusterVisibility::consume_camera_sample(
+    uint32_t slot, uint32_t& serial, bool report, bool tune, xr_vector<uint8_t>* selected_commands) const
 {
     if (slot >= sampled_.size() || !sampled_[slot])
         return {};
     serial = *sampled_[slot];
     sampled_[slot].reset();
-    std::map<uint32_t, MaterialStats> groups;
+    xr_map<uint32_t, MaterialStats> groups;
     const auto* mapped = static_cast<const unsigned char*>(commands_[slot].mapped_data());
     if (!mapped)
         return {};
@@ -599,7 +600,7 @@ std::vector<ClusterVisibility::MaterialStats> ClusterVisibility::consume_camera_
         }
     }
     policy_sampled_ |= tune;
-    std::vector<MaterialStats> result;
+    xr_vector<MaterialStats> result;
     result.reserve(groups.size());
     for (const auto& entry : groups)
         result.push_back(entry.second);

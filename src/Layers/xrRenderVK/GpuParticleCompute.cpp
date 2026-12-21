@@ -1,5 +1,6 @@
 #include "GpuParticleCompute.h"
 #include "GpuParticleBuffers.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cstring>
 
@@ -21,11 +22,11 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
     if (!source) { error = "GPU particle shader source unavailable"; return false; }
     const char* names[]{"vk/gpu_particle_init.cs.spv", "vk/gpu_particle_simulate.cs.spv",
         "vk/gpu_particle_compact.cs.spv", "vk/gpu_particle_motion_capture.cs.spv"};
-    std::array<std::vector<uint32_t>, 4> words;
+    std::array<xr_vector<uint32_t>, 4> words;
     std::array<Shader, 4> shaders{};
     for (size_t i = 0; i < words.size(); ++i)
     {
-        std::vector<uint8_t> bytes;
+        xr_vector<uint8_t> bytes;
         if (!source(names[i], bytes, error)) return false;
         if (bytes.size() < 20 || bytes.size() % 4 || bytes.size() > 16 * 1024 * 1024)
         { error = "invalid GPU particle shader asset: " + std::string(names[i]); return false; }
@@ -101,7 +102,7 @@ bool GpuParticleCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     { error = "device limits do not support GPU particle compute shaders"; return false; }
     using Binding = StorageComputePass::Binding;
     const auto layout = [](uint32_t count, uint32_t uniforms) {
-        std::vector<Binding> bindings;
+        xr_vector<Binding> bindings;
         for (uint32_t i = 0; i < count; ++i)
             bindings.push_back({i, i < uniforms ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER});
         return bindings;
@@ -119,7 +120,7 @@ bool GpuParticleCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     error.clear(); return true;
 }
 bool GpuParticleCompute::record(Pass pass, VkCommandBuffer command, uint32_t slot,
-    const std::vector<VkDescriptorBufferInfo>& buffers, uint32_t groups, std::string& error) const
+    const xr_vector<VkDescriptorBufferInfo>& buffers, uint32_t groups, std::string& error) const
 {
     if (!groups || groups > max_groups_)
     { error = "invalid GPU particle compute group count"; return false; }

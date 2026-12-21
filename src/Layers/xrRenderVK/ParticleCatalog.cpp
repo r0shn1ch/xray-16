@@ -1,4 +1,5 @@
 #include "ParticleCatalog.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -72,7 +73,7 @@ struct Cursor
     bool done() const { return at == bytes.size; }
 };
 
-bool chunks(LevelBytes bytes, std::vector<std::pair<uint32_t, LevelBytes>>& result)
+bool chunks(LevelBytes bytes, xr_vector<std::pair<uint32_t, LevelBytes>>& result)
 {
     Cursor r{bytes};
     while (!r.done())
@@ -84,12 +85,12 @@ bool chunks(LevelBytes bytes, std::vector<std::pair<uint32_t, LevelBytes>>& resu
     }
     return true;
 }
-LevelBytes find(const std::vector<std::pair<uint32_t, LevelBytes>>& chunks, uint32_t id)
+LevelBytes find(const xr_vector<std::pair<uint32_t, LevelBytes>>& chunks, uint32_t id)
 {
     for (const auto& chunk : chunks) if (chunk.first == id) return chunk.second;
     return {};
 }
-bool unique_chunks(const std::vector<std::pair<uint32_t, LevelBytes>>& chunks)
+bool unique_chunks(const xr_vector<std::pair<uint32_t, LevelBytes>>& chunks)
 {
     for (size_t i = 0; i < chunks.size(); ++i)
         for (size_t j = i + 1; j < chunks.size(); ++j)
@@ -100,7 +101,7 @@ bool unique_chunks(const std::vector<std::pair<uint32_t, LevelBytes>>& chunks)
 bool effect(LevelBytes bytes, ParticleEffectDef& def, std::string& reason)
 {
     const auto reject = [&](const char* message) { reason = message; return false; };
-    std::vector<std::pair<uint32_t, LevelBytes>> parts;
+    xr_vector<std::pair<uint32_t, LevelBytes>> parts;
     if (!chunks(bytes, parts) || !unique_chunks(parts)) return reject("chunk table");
     Cursor version{find(parts, 1)}, name{find(parts, 2)}, maximum{find(parts, 3)}, flags{find(parts, 5)};
     uint16_t number;
@@ -204,7 +205,7 @@ bool read_group_item(Cursor& r, ParticleGroupItem& item, size_t& timing_offset)
 
 bool group(LevelBytes bytes, ParticleGroupDef& def, std::string& reason)
 {
-    std::vector<std::pair<uint32_t, LevelBytes>> parts;
+    xr_vector<std::pair<uint32_t, LevelBytes>> parts;
     if (!chunks(bytes, parts) || !unique_chunks(parts)) { reason = "chunk table"; return false; }
     Cursor version{find(parts, 1)}, name{find(parts, 2)}, flags{find(parts, 3)};
     uint16_t number;
@@ -256,7 +257,7 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::stri
 {
     if (!bytes.data || bytes.size > 64 * 1024 * 1024)
     { error = "particle catalog is missing or too large"; return false; }
-    std::vector<std::pair<uint32_t, LevelBytes>> root;
+    xr_vector<std::pair<uint32_t, LevelBytes>> root;
     Cursor version;
     if (!chunks(bytes, root) || !unique_chunks(root) || !(version.bytes = find(root, 1)).data)
     { error = "invalid particle library chunk table"; return false; }
@@ -270,7 +271,7 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::stri
     {
         const auto container = find(root, kind);
         if (!container.data) continue;
-        std::vector<std::pair<uint32_t, LevelBytes>> entries;
+        xr_vector<std::pair<uint32_t, LevelBytes>> entries;
         if (!chunks(container, entries) || entries.size() > 100000)
         { error = "invalid particle library entries"; return false; }
         for (size_t i = 0; i < entries.size(); ++i)
@@ -330,7 +331,7 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::stri
         "legacy defaults applied: velocity_scale=" + std::to_string(defaulted_velocity_scales) : std::string{};
     return true;
 }
-bool duplicate_particle_effect(std::vector<uint8_t>& library, const std::string& source,
+bool duplicate_particle_effect(xr_vector<uint8_t>& library, const std::string& source,
     const std::string& name, std::string& error)
 {
     if (name.empty() || name.size() > 255 || name.find('\0') != std::string::npos)
@@ -346,7 +347,7 @@ bool duplicate_particle_effect(std::vector<uint8_t>& library, const std::string&
         error = "Source effect missing or copy name already used by a group";
         return false;
     }
-    std::vector<std::pair<uint32_t, LevelBytes>> root, entries, fields;
+    xr_vector<std::pair<uint32_t, LevelBytes>> root, entries, fields;
     chunks(input, root);
     const auto table = find(root, 3);
     chunks(table, entries);
@@ -378,7 +379,7 @@ bool duplicate_particle_effect(std::vector<uint8_t>& library, const std::string&
         error = "Effect copy exceeds the particle library size limit";
         return false;
     }
-    std::vector<uint8_t> copy(8);
+    xr_vector<uint8_t> copy(8);
     put32(copy.data(), static_cast<uint32_t>(entries.size()));
     put32(copy.data() + 4, static_cast<uint32_t>(copied_size));
     copy.insert(copy.end(), record.data, old_name.data);
@@ -392,13 +393,13 @@ bool duplicate_particle_effect(std::vector<uint8_t>& library, const std::string&
     return true;
 }
 
-bool remove_particle_effect(std::vector<uint8_t>& library, const std::string& name, std::string& error)
+bool remove_particle_effect(xr_vector<uint8_t>& library, const std::string& name, std::string& error)
 {
     const LevelBytes input{library.data(), library.size()};
     ParticleCatalog catalog;
     if (!parse_particle_catalog(input, catalog, error))
         return false;
-    std::vector<std::pair<uint32_t, LevelBytes>> root, effects, groups, fields;
+    xr_vector<std::pair<uint32_t, LevelBytes>> root, effects, groups, fields;
     if (!chunks(input, root) || !unique_chunks(root))
     {
         error = "The particle library has ambiguous tables";
@@ -457,7 +458,7 @@ bool remove_particle_effect(std::vector<uint8_t>& library, const std::string& na
     return true;
 }
 
-bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string& name,
+bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const std::string& name,
     uint32_t max_particles, std::string& error, std::optional<float> time_limit,
     const ParticleSpriteMaterial* material)
 {
@@ -481,7 +482,7 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
         error = "particle effect is missing or unsupported: " + name;
         return false;
     }
-    std::vector<std::pair<uint32_t, LevelBytes>> root, entries, parts;
+    xr_vector<std::pair<uint32_t, LevelBytes>> root, entries, parts;
     if (!chunks(input, root) || !chunks(find(root, 3), entries))
     {
         error = "invalid particle effect table";
@@ -518,7 +519,7 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
     // the runtime does not interpret, including unknown legacy chunks.
     const auto offset = [&](const uint8_t* field) { return static_cast<size_t>(field - input.data); };
     const auto write = put32;
-    std::vector<uint8_t> updated(record.data, record.data + record.size);
+    xr_vector<uint8_t> updated(record.data, record.data + record.size);
     const auto local_offset = [&](LevelBytes field) { return static_cast<size_t>(field.data - record.data); };
     write(updated.data() + local_offset(target), max_particles);
     if (time_limit)
@@ -560,7 +561,7 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
         }
         const auto start = local_offset(sprite);
         const auto old_names_size = definition->shader.size() + definition->texture.size() + 2;
-        std::vector<uint8_t> names(material->shader.c_str(), material->shader.c_str() + material->shader.size() + 1);
+        xr_vector<uint8_t> names(material->shader.c_str(), material->shader.c_str() + material->shader.size() + 1);
         names.insert(names.end(), material->texture.c_str(), material->texture.c_str() + material->texture.size() + 1);
         updated.erase(updated.begin() + start, updated.begin() + start + old_names_size);
         updated.insert(updated.begin() + start, names.begin(), names.end());
@@ -586,7 +587,7 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
     return true;
 }
 
-static bool update_particle_group_item(std::vector<uint8_t>& library, const std::string& name,
+static bool update_particle_group_item(xr_vector<uint8_t>& library, const std::string& name,
     size_t item_index, float begin, float end, std::string& error, const std::string* replacement,
     std::optional<ParticleGroupItemOperation> operation, bool add = false,
     const ParticleGroupChildEdits& children = {}, std::optional<float> group_duration = {})
@@ -620,7 +621,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
         error = "Group effect entry not found: " + name;
         return false;
     }
-    std::vector<std::pair<uint32_t, LevelBytes>> root, groups, parts;
+    xr_vector<std::pair<uint32_t, LevelBytes>> root, groups, parts;
     chunks(input, root);
     const auto table = find(root, 4);
     chunks(table, groups);
@@ -691,7 +692,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
             }
         }
         const auto prefix = effects.data ? 0u : 12u;
-        std::vector<uint8_t> bytes(prefix + replacement->size() + 4 + 12, 0);
+        xr_vector<uint8_t> bytes(prefix + replacement->size() + 4 + 12, 0);
         if (bytes.size() > max_catalog_bytes - library.size())
         {
             error = "Particle catalog exceeds the size limit.";
@@ -757,7 +758,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
                         error = "Duplicating this entry would exceed the particle library limits.";
                         return false;
                     }
-                    const std::vector<uint8_t> copy(library.begin() + start, library.begin() + finish);
+                    const xr_vector<uint8_t> copy(library.begin() + start, library.begin() + finish);
                     library.insert(library.begin() + finish, copy.begin(), copy.end());
                     resize_chunks(0, size);
                     put32(library.data() + effects_offset, count + 1);
@@ -787,7 +788,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
                     else
                         item.flags |= flag;
                 }
-                std::vector<uint8_t> serialized;
+                xr_vector<uint8_t> serialized;
                 for (const auto* field : names)
                 {
                     serialized.insert(serialized.end(), field->begin(), field->end());
@@ -821,26 +822,26 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
     return false;
 }
 
-bool edit_particle_group_item(std::vector<uint8_t>& library, const std::string& name,
+bool edit_particle_group_item(xr_vector<uint8_t>& library, const std::string& name,
     size_t item_index, float begin, float end, std::string& error, const std::string* replacement,
     const ParticleGroupChildEdits& children)
 {
     return update_particle_group_item(library, name, item_index, begin, end, error, replacement, {}, false, children);
 }
 
-bool change_particle_group_items(std::vector<uint8_t>& library, const std::string& name,
+bool change_particle_group_items(xr_vector<uint8_t>& library, const std::string& name,
     size_t item_index, ParticleGroupItemOperation operation, std::string& error)
 {
     return update_particle_group_item(library, name, item_index, 0.f, 0.f, error, nullptr, operation);
 }
 
-bool add_particle_group_item(std::vector<uint8_t>& library, const std::string& group_name,
+bool add_particle_group_item(xr_vector<uint8_t>& library, const std::string& group_name,
     const std::string& effect_name, float begin, float end, std::string& error)
 {
     return update_particle_group_item(library, group_name, 0, begin, end, error, &effect_name, {}, true);
 }
 
-bool edit_particle_group_duration(std::vector<uint8_t>& library, const std::string& group_name,
+bool edit_particle_group_duration(xr_vector<uint8_t>& library, const std::string& group_name,
     float seconds, std::string& error)
 {
     if (!std::isfinite(seconds) || seconds < 0.f)

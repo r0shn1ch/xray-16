@@ -7,6 +7,7 @@
 #include "WaterTargets.h"
 #include "HiZPyramid.h"
 #include "MotionVectors.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -73,7 +74,7 @@ class DeferredFrame
                 void *readback_data = nullptr, FrameRecorder compositor = nullptr, void *compositor_data = nullptr,
                 SunShadowTargets *shadows = nullptr, const SunShadowUniform *shadow_uniform = nullptr,
                 LocalShadowTargets *local_shadows = nullptr,
-                const std::vector<LocalLightUniform> *local_lights = nullptr, LocalLightRecorder local_lighting = nullptr,
+                const xr_vector<LocalLightUniform> *local_lights = nullptr, LocalLightRecorder local_lighting = nullptr,
                 void *local_data = nullptr, WaterTargets *water = nullptr,
                 SunShadowTargets *rain_shadows = nullptr,
                 const WaterSceneUniform *water_uniform = nullptr, FrameInterpassRecorder final_capture = nullptr,
@@ -128,7 +129,7 @@ class DeferredFrame
     FrameSubmissionGraph::Pass gbuffer_input_producer_pass_ = FrameSubmissionGraph::InvalidPass;
     FrameSubmissionGraph::Pass depth_input_producer_pass_ = FrameSubmissionGraph::InvalidPass;
     LocalShadowTargets *local_shadows_{};
-    const std::vector<LocalLightUniform> *local_lights_{};
+    const xr_vector<LocalLightUniform> *local_lights_{};
     LocalLightRecorder local_lighting_{};
     LocalShadowTargets::FaceMasks dynamic_shadow_faces_{};
     void *local_data_{};

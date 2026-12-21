@@ -1,7 +1,7 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <cstdint>
 #include <memory>
-#include <vector>
 #include <utility>
 #include <algorithm>
 namespace xray::render::framegraph
@@ -15,7 +15,7 @@ class ResourceRetirement
         uint32_t pending;
         std::shared_ptr<void> resource;
     };
-    std::vector<Entry> entries_;
+    xr_vector<Entry> entries_;
     uint32_t slots_;
 
   public:
@@ -54,7 +54,7 @@ class ResourceRetirement
         if (slot >= slots_)
             return;
         const uint32_t completed_slot = 1u << slot;
-        std::vector<std::shared_ptr<void>> completed;
+        xr_vector<std::shared_ptr<void>> completed;
         // Allocate before changing any pending masks. Release callbacks can
         // schedule new work, so run them after removing the completed entries.
         completed.reserve(std::count_if(entries_.begin(), entries_.end(),
@@ -74,7 +74,7 @@ class ResourceRetirement
         // for every relevant queue, so drain those follow-up entries too.
         while (!entries_.empty())
         {
-            std::vector<Entry> pending;
+            xr_vector<Entry> pending;
             pending.swap(entries_);
         }
     }

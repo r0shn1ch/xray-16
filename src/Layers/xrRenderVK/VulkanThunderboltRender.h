@@ -5,10 +5,10 @@
 #include "BufferResource.h"
 #include "FrameContext.h"
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -21,14 +21,14 @@ public:
     void Copy(IThunderboltDescRender& source) override;
     void CreateModel(LPCSTR name) override;
     void DestroyModel() override;
-    const std::vector<LevelVertex>& vertices() const { return vertices_; }
-    const std::vector<uint32_t>& indices() const { return indices_; }
+    const xr_vector<LevelVertex>& vertices() const { return vertices_; }
+    const xr_vector<uint32_t>& indices() const { return indices_; }
     VkDescriptorSet material() const { return material_; }
 private:
     VulkanGameDevice& device_;
     std::string name_;
-    std::vector<LevelVertex> vertices_;
-    std::vector<uint32_t> indices_;
+    xr_vector<LevelVertex> vertices_;
+    xr_vector<uint32_t> indices_;
     VkDescriptorSet material_{};
 };
 
@@ -46,8 +46,8 @@ private:
         std::string& error);
     VulkanGameDevice& device_;
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
-    std::vector<LevelVertex> vertices_;
-    std::vector<uint32_t> indices_;
+    xr_vector<LevelVertex> vertices_;
+    xr_vector<uint32_t> indices_;
     VkDescriptorSet material_{};
     float mvp_[16]{};
 };

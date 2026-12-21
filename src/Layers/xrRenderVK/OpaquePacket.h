@@ -3,12 +3,12 @@
 #include "ScenePass.h"
 #include "NvrhiCommands.h"
 #include "OpaqueWorkerPools.h"
+#include "xrCommon/xr_vector.h"
 #include <cassert>
 #include <cstring>
 #include <type_traits>
 #include <utility>
 #include <variant>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -34,11 +34,11 @@ class OpaquePacket
     };
     using Command = std::variant<Marker, Pipeline, VkViewport, VkRect2D, Vertices, Indices, Sets, Push,
         VkDrawIndexedIndirectCommand, Indirect, Draw>;
-    std::vector<Command> commands_;
-    std::vector<VkBuffer> vertices_;
-    std::vector<VkDeviceSize> offsets_;
-    std::vector<VkDescriptorSet> sets_;
-    std::vector<uint32_t> dynamic_, constants_;
+    xr_vector<Command> commands_;
+    xr_vector<VkBuffer> vertices_;
+    xr_vector<VkDeviceSize> offsets_;
+    xr_vector<VkDescriptorSet> sets_;
+    xr_vector<uint32_t> dynamic_, constants_;
     uint32_t order_{}, draws_{};
     ScenePassDispatch dispatch_{};
 
@@ -114,7 +114,7 @@ class OpaqueCapture
 {
     using Packet = OpaquePacket;
     inline static thread_local Packet* active_{};
-    inline static thread_local std::vector<Packet>* output_{};
+    inline static thread_local xr_vector<Packet>* output_{};
 
     static void split()
     {
@@ -230,7 +230,7 @@ public:
         if (vk.cmd_draw_indexed_indirect_count) vk.cmd_draw_indexed_indirect_count = indirect_count;
         if (vk.cmd_draw) vk.cmd_draw = draw;
     }
-    void collect(FrameRecordingContext& frame, std::vector<Packet>& packets)
+    void collect(FrameRecordingContext& frame, xr_vector<Packet>& packets)
     {
         output_ = &packets;
         frame.opaque_marker = marker;

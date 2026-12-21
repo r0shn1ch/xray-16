@@ -1,13 +1,14 @@
 #include "xrEngine/stdafx.h"
 #include "GpuParticleFrameInput.h"
 #include "GpuParticleNoise.h"
-#include <unordered_set>
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_set.h"
 
 namespace xray::render::vulkan
 {
 bool upload_gpu_particle_frame(VkCommandBuffer command, const GpuParticleBuffers& buffers,
     GpuParticleUpload& upload, const GpuParticlePrograms& programs, const GpuParticleCommands::Batch& batch,
-    const std::vector<uint32_t>& visible_roots, const GpuParticleCollisionInput* collision,
+    const xr_vector<uint32_t>& visible_roots, const GpuParticleCollisionInput* collision,
     bool upload_noise, bool force_programs, VkQueueFlags queue_flags,
     GpuParticleFrameInputResult& result, std::string& error,
     VkCommandBuffer upload_command, VkQueueFlags upload_queue_flags,
@@ -23,7 +24,7 @@ bool upload_gpu_particle_frame(VkCommandBuffer command, const GpuParticleBuffers
         { error = "GPU particle material index exceeds the material table"; return false; }
     const auto is_root = [&](uint32_t index) { return index % 2 == 0 && index / 2 < buffers.root_slots(); };
     size_t next = 0;
-    std::unordered_set<uint32_t> command_roots;
+    xr_unordered_set<uint32_t> command_roots;
     for (const auto& range : batch.ranges)
     {
         if (!range[1] || range[0] != next || range[0] > batch.commands.size() ||
@@ -47,16 +48,16 @@ bool upload_gpu_particle_frame(VkCommandBuffer command, const GpuParticleBuffers
         next += range[1];
     }
     if (next != batch.commands.size()) { error = "unreferenced GPU particle commands"; return false; }
-    std::unordered_set<uint32_t> visible;
+    xr_unordered_set<uint32_t> visible;
     for (uint32_t index : visible_roots)
         if (!is_root(index) || !visible.insert(index).second)
         { error = "invalid visible GPU particle root"; return false; }
-    std::vector<uint8_t> collision_bytes;
+    xr_vector<uint8_t> collision_bytes;
     if (collision && !pack_gpu_particle_collision(*collision, buffers.get(B::Collision).size(), collision_bytes, error))
         return false;
     std::array<Fvector4, 514> noise{};
     if (upload_noise) noise = gpu_particle_noise_table();
-    std::vector<GpuParticleUpload::Update> updates;
+    xr_vector<GpuParticleUpload::Update> updates;
     const bool update_programs = force_programs || programs.dirty();
     const auto add = [&](B::Resource id, const void* data, size_t bytes) {
         if (bytes) updates.push_back({&buffers.get(id), 0, data, bytes});

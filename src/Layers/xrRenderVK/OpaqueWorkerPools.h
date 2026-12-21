@@ -1,9 +1,9 @@
 #pragma once
 
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_vector.h"
 #include <atomic>
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -40,7 +40,7 @@ class OpaqueWorker
     OpaqueReplayState state_{};
     std::shared_ptr<rhi_commands::Cache> cache_;
     nvrhi::CommandListHandle recording_;
-    std::vector<VkDescriptorPoolSize> sizes_;
+    xr_vector<VkDescriptorPoolSize> sizes_;
     uint32_t capacity_{};
     bool allocated_{};
     std::atomic<bool> claimed_{false};
@@ -126,7 +126,7 @@ public:
 
 class OpaqueFramePools
 {
-    std::vector<std::unique_ptr<OpaqueWorker>> workers_;
+    xr_vector<std::unique_ptr<OpaqueWorker>> workers_;
     VkDevice device_{};
     uint32_t family_{};
     OpaquePoolDispatch vk_{};

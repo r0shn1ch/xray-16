@@ -1,5 +1,6 @@
 #include "GameShaderResources.h"
 #include "ComputePipeline.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cstring>
 
@@ -10,13 +11,13 @@ bool GameShaderResources::compute_pipeline(const std::string &name, VkPipelineCa
     std::string &error, const VkSpecializationInfo *specialization)
 {
     result = VK_NULL_HANDLE;
-    std::vector<std::string> defines;
+    xr_vector<std::string> defines;
     GameShaderResource *compute = nullptr;
     if (!pipeline_defines(name, GameShaderStage::Compute, "main", {}, defines, error) ||
         !shader(name, GameShaderStage::Compute, "main", 0, compute, error,
             nullptr, 0, false, defines))
         return false;
-    std::vector<ShaderSpecializationValue> values;
+    xr_vector<ShaderSpecializationValue> values;
     if (specialization)
     {
         if (specialization->mapEntryCount && (!specialization->pMapEntries || !specialization->pData))
@@ -39,7 +40,7 @@ bool GameShaderResources::compute_pipeline(const std::string &name, VkPipelineCa
             values.push_back({entry.constantID, static_cast<uint32_t>(entry.size), value});
         }
     }
-    std::vector<uint32_t> descriptor_counts;
+    xr_vector<uint32_t> descriptor_counts;
     if (!resolve_shader_descriptor_counts(compute->reflection, values, descriptor_counts, error))
         return false;
     return create_compute_pipeline(device_, cache, layout, compute->module.handle(), "main",

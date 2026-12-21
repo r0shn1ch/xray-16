@@ -1,5 +1,6 @@
 #pragma once
 #include "ModelGeometry.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -53,14 +54,14 @@ template <class Vertex> bool valid_tangent_basis(const Vertex &v)
 // Valid authored data needs no triangle pass or temporary allocation. Repair
 // missing/collapsed frames in object space, before view-dependent derivatives.
 template <class Vertex>
-void prepare_tangent_basis(std::vector<Vertex> &vertices, const std::vector<uint32_t> &indices)
+void prepare_tangent_basis(xr_vector<Vertex> &vertices, const xr_vector<uint32_t> &indices)
 {
     if (std::all_of(vertices.begin(), vertices.end(), [](const Vertex &v) { return valid_tangent_basis(v); }))
         return;
-    std::vector<uint8_t> repair(vertices.size());
+    xr_vector<uint8_t> repair(vertices.size());
     for (size_t i = 0; i < vertices.size(); ++i)
         repair[i] = !valid_tangent_basis(vertices[i]);
-    std::vector<std::array<float, 9>> frames(vertices.size());
+    xr_vector<std::array<float, 9>> frames(vertices.size());
     for (size_t i = 0; i + 2 < indices.size(); i += 3)
     {
         const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];

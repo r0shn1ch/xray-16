@@ -1,14 +1,14 @@
 #pragma once
 #include "FrameMemoryUsage.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_deque.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <deque>
 #include <fstream>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -70,7 +70,7 @@ class VulkanFrameMetrics
         result.pools = samples_.back().pools;
         result.texture_bytes = samples_.back().texture_bytes;
         result.geometry_bytes = samples_.back().geometry_bytes;
-        std::vector<double> frame, cpu, gpu;
+        xr_vector<double> frame, cpu, gpu;
         double duration = 0.;
         for (const auto &sample : samples_)
         {
@@ -160,12 +160,12 @@ class VulkanFrameMetrics
     }
 
   private:
-    static double percentile(std::vector<double> &values, double quantile)
+    static double percentile(xr_vector<double> &values, double quantile)
     {
         std::sort(values.begin(), values.end());
         return values[static_cast<size_t>(std::ceil(values.size() * quantile)) - 1];
     }
-    std::deque<VulkanFrameSample> samples_;
+    xr_deque<VulkanFrameSample> samples_;
     uint64_t total_frames_{}, peak_texture_bytes_{}, peak_geometry_bytes_{};
 };
 } // namespace xray::render::vulkan

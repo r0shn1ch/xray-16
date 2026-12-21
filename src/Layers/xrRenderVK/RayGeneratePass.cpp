@@ -1,6 +1,7 @@
 #include "RayGeneratePass.h"
 #include "CommandBarriers.h"
 #include "RayGenerateShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -12,9 +13,9 @@ template<class T> T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, const char* n)
 { return reinterpret_cast<T>(get(d, n)); }
 }
 bool RayGeneratePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-    const std::vector<VkImageView>& depth, const std::vector<VkImageView>& normal,
-    VkSampler sampler, const std::vector<BufferResource*>& outputs, VkPipelineCache cache, std::string& error,
-    Mode mode, const std::vector<BufferResource*>& primary_surface_outputs, nvrhi::IDevice* rhi, bool reconstruct_normals)
+    const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal,
+    VkSampler sampler, const xr_vector<BufferResource*>& outputs, VkPipelineCache cache, std::string& error,
+    Mode mode, const xr_vector<BufferResource*>& primary_surface_outputs, nvrhi::IDevice* rhi, bool reconstruct_normals)
 {
     destroy();
     const uint64_t pixels = uint64_t(extent.width) * extent.height;

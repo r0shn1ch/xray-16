@@ -4,9 +4,9 @@
 #include "Include/xrRender/UIShader.h"
 #include "GameTextureFactory.h"
 #include "VulkanVideoTexture.h"
+#include "xrCommon/xr_vector.h"
 
 #include <optional>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -49,7 +49,7 @@ private:
     bool world_depth_{};
     std::shared_ptr<VulkanVideoTexture> video_;
     struct SequenceFrame { VkDescriptorSet descriptor; VkExtent2D extent; };
-    std::vector<SequenceFrame> sequence_;
+    xr_vector<SequenceFrame> sequence_;
     u32 sequence_ms_per_frame_{};
     bool sequence_cycled_{};
 };

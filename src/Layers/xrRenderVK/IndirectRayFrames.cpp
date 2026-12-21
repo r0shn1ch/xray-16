@@ -7,6 +7,7 @@
 #include "ReferencePathTracePass.h"
 #include "LightingLimits.h"
 #include "FrameImageGraph.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,7 +36,7 @@ struct WorldRadianceCacheCellLayout
 static_assert(sizeof(WorldRadianceCacheCellLayout) == 172);
 
 uint32_t world_cache_signature(const LevelRayScene& scene, const float* sun_direction_distance,
-    const float* sky_color, const float* sun_color, const std::vector<IndirectLocalLight>& local_lights)
+    const float* sky_color, const float* sun_color, const xr_vector<IndirectLocalLight>& local_lights)
 {
     uint32_t hash = 2166136261u;
     const auto mix = [](uint32_t& target, uint32_t value) {
@@ -88,13 +89,13 @@ uint32_t world_cache_signature(const LevelRayScene& scene, const float* sun_dire
 }
 
 bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-    const std::vector<VkImageView>& depth, const std::vector<VkImageView>& normal, VkSampler sampler,
+    const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal, VkSampler sampler,
     const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& buffers, const BindlessTextureTable& alpha_textures,
     VkPipelineCache cache, std::string& error,
-    const std::vector<VkImage>& depth_images, const std::vector<VkImage>& normal_images,
-    const std::vector<VkImageView>& albedo_views, const std::vector<VkImageView>& surface_views,
-    const std::vector<VkImage>& albedo_images, const std::vector<VkImage>& surface_images,
+    const xr_vector<VkImage>& depth_images, const xr_vector<VkImage>& normal_images,
+    const xr_vector<VkImageView>& albedo_views, const xr_vector<VkImageView>& surface_views,
+    const xr_vector<VkImage>& albedo_images, const xr_vector<VkImage>& surface_images,
     const FrameImageSharing* sharing, bool reconstruct_normals)
 {
     destroy();
@@ -214,7 +215,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
             error.clear();
         }
     }
-    std::vector<BufferResource*> outputs;
+    xr_vector<BufferResource*> outputs;
     for (size_t i = 0; i < depth.size(); ++i)
     {
         const auto storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -237,7 +238,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         { destroy(); return false; }
         outputs.push_back(&rays_[i]);
     }
-    std::vector<BufferResource*> primary_surface_outputs;
+    xr_vector<BufferResource*> primary_surface_outputs;
     for (auto& buffer : primary_surfaces_) primary_surface_outputs.push_back(&buffer);
     compute_device_ = buffers.nvrhi_device;
     if (!generator_.initialize(device, get, extent, depth, normal, sampler, outputs, cache, error,
@@ -251,7 +252,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
             sizeof(indirect_local_shaders::Generate), error, buffers.nvrhi_device)) ||
         (local_shadows_ && !local_queries_.initialize(device, get, FrameContext::FramesInFlight, cache, alpha_textures, error, compute_device_)))
     { destroy(); return false; }
-    const std::vector<StorageComputePass::Binding> restir_bindings{
+    const xr_vector<StorageComputePass::Binding> restir_bindings{
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
         {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}, {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
         {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}, {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
@@ -279,7 +280,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         path_trace_enabled_ = false;
         error.clear();
     }
-    std::vector<StorageComputePass::Binding> layout;
+    xr_vector<StorageComputePass::Binding> layout;
     for (uint32_t binding = 0; binding < (local_shadows_ ? 7u : 6u); ++binding)
         layout.push_back({binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER});
     layout.push_back({7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER});
@@ -304,13 +305,13 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
 }
 
 bool IndirectRayFrames::attach_output(VkDevice device, PFN_vkGetDeviceProcAddr get,
-    const std::vector<VkImage>& images, const std::vector<VkImageView>& views,
+    const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
     VkPipelineCache cache, std::string& error)
 {
     release_output();
     if (images.size() != radiance_.size() || views.size() != radiance_.size() || images.empty())
     { error = "indirect output image count does not match frame resources"; return false; }
-    std::vector<BufferResource*> buffers;
+    xr_vector<BufferResource*> buffers;
     for (auto& buffer : restir_radiance_) buffers.push_back(&buffer);
     if (!image_resolve_.initialize(device, get, extent_, images, views, buffers, cache, error,
             RayVisibilityPass::Mode::IndirectRadiance, compute_device_))
@@ -331,8 +332,8 @@ bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice devic
     const VkFormatFeatureFlags required = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
     if ((properties.optimalTilingFeatures & required) != required)
     { error = "indirect output requires sampled and storage RGBA16F images"; return false; }
-    std::vector<VkImage> images(restir_radiance_.size());
-    std::vector<VkImageView> views(restir_radiance_.size());
+    xr_vector<VkImage> images(restir_radiance_.size());
+    xr_vector<VkImageView> views(restir_radiance_.size());
     const auto discard = [&] {
         for (VkImageView view : views) if (view) dispatch.destroy_image_view(device, view, nullptr);
         for (VkImage image : images) if (image) pool.release(image);
@@ -364,8 +365,8 @@ bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice devic
 bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRayScene& scene,
     RaySurfacePass& surface_pass, const float* inverse_view_projection, float max_distance,
     uint32_t seed, const float* sun_direction_distance, const float* sky_color, const float* sun_color,
-    const std::vector<IndirectLocalLight>& local_lights, std::string& error,
-    const std::vector<VkImageView>& projections, VkSampler projection_sampler,
+    const xr_vector<IndirectLocalLight>& local_lights, std::string& error,
+    const xr_vector<VkImageView>& projections, VkSampler projection_sampler,
     VkImageView motion_view, bool motion_history_valid, bool temporal_history_valid,
     VkImage motion_image, bool motion_has_previous_depth,
     const std::function<bool(const FrameRecordingContext&)>& temporal_resolve)
@@ -443,7 +444,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const auto info = [](const BufferResource& buffer) {
         return VkDescriptorBufferInfo{buffer.handle(), 0, buffer.size()};
     };
-    std::vector<VkDescriptorBufferInfo> buffers{info(rays), info(surfaces_[frame.image_index]),
+    xr_vector<VkDescriptorBufferInfo> buffers{info(rays), info(surfaces_[frame.image_index]),
         info(sun_rays_[frame.image_index]), info(sun_hits_[frame.image_index]),
         info(radiance_[frame.image_index]), info(light_buffer)};
     if (local_shadows_) buffers.push_back(info(local_hits_[frame.image_index]));
@@ -635,7 +636,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     if (use_local_shadow_rays)
     {
         const uint32_t local_parameters[]{count, parameters.groups_x, parameters.light_count, seed};
-        const std::vector<VkDescriptorBufferInfo> local_buffers{info(surfaces_[frame.image_index]),
+        const xr_vector<VkDescriptorBufferInfo> local_buffers{info(surfaces_[frame.image_index]),
             info(light_buffer), info(local_rays_[frame.image_index])};
         const auto generate_local = graph.add_checked_pass("indirect local ray generation",
             [&, local_buffers, local_parameters](std::string& pass_error) {
@@ -728,7 +729,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     }
 
     const uint32_t cache_constants[]{count, parameters.groups_x, seed, 0u};
-    const std::vector<VkDescriptorBufferInfo> cache_buffers{info(surfaces_[frame.image_index]),
+    const xr_vector<VkDescriptorBufferInfo> cache_buffers{info(surfaces_[frame.image_index]),
         info(radiance_[frame.image_index]), info(rays), info(world_radiance_cache_)};
     const auto update_world_cache = graph.add_checked_pass("update world radiance cache", [&](std::string& pass_error) {
         return world_cache_update_pass_.record(recording_frame.command_buffer, frame.frame_index, cache_buffers,
@@ -747,11 +748,11 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const uint32_t spatial_constants[]{extent_.width, extent_.height, seed,
         reuse_reservoir ? (motion_has_previous_depth ? 3u : 1u) : 0u,
         material_inputs_valid ? 1u : 0u};
-    const std::vector<VkDescriptorBufferInfo> spatial_buffers{info(radiance_[frame.image_index]),
+    const xr_vector<VkDescriptorBufferInfo> spatial_buffers{info(radiance_[frame.image_index]),
         info(primary_surfaces_[frame.image_index]), info(rays), info(reservoir_history_[reservoir_input_index]),
         info(reservoir_history_[reservoir_output_index_]), info(restir_radiance_[frame.image_index])};
     const VkImageView fallback_view = normal_views_[frame.image_index];
-    const std::vector<VkDescriptorImageInfo> spatial_images{
+    const xr_vector<VkDescriptorImageInfo> spatial_images{
         {projection_sampler, material_inputs_valid ? albedo_views_[frame.image_index] : fallback_view,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
         {projection_sampler, fallback_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -807,8 +808,8 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     }
     if (use_generated_compute)
     {
-        std::vector<FrameImageGraph::QueueGroup> groups;
-        std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+        xr_vector<FrameImageGraph::QueueGroup> groups;
+        xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
         const auto queue_family = [&](FrameSubmissionGraph::Queue queue) {
             if (queue == FrameSubmissionGraph::Queue::Compute) return frame.compute_queue_family;
             if (queue == FrameSubmissionGraph::Queue::Copy) return frame.copy_queue_family;

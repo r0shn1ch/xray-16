@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 
@@ -25,5 +26,5 @@ uint8_t select_lod_facet(const std::array<std::array<float, 3>, 8>& normals,
 // Static geometry uses the same quantization as the legacy tree vertex shader.
 bool transform_tree_vertices(LevelBytes definition, LevelModel& model, std::string& error);
 bool decode_tree_windows(LevelBytes table, uint32_t item,
-    const LevelModel& model, std::vector<SlideWindow>& result, std::string& error);
+    const LevelModel& model, xr_vector<SlideWindow>& result, std::string& error);
 } // namespace xray::render::vulkan

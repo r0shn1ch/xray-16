@@ -1,10 +1,10 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <utility>
-#include <vector>
 
 namespace xray::render::framegraph
 {
@@ -94,7 +94,7 @@ private:
         bool in_use;
     };
     static constexpr uint64_t EvictAfterFrames = 4;
-    std::vector<Entry> entries_;
+    xr_vector<Entry> entries_;
     uint64_t frame_{};
 };
 }

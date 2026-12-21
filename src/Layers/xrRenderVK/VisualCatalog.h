@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 
@@ -18,9 +19,9 @@ struct VisualRecord
     std::string texture;
     // Optional external low-detail model referenced by OGF_S_LODS on skeletons.
     std::string skeleton_lod;
-    std::vector<uint32_t> linked_children;
-    std::vector<VisualRecord> embedded_children;
-    std::vector<uint8_t> source;
+    xr_vector<uint32_t> linked_children;
+    xr_vector<VisualRecord> embedded_children;
+    xr_vector<uint8_t> source;
 };
 
 constexpr bool is_static_skeleton_lod_type(uint8_t type) noexcept
@@ -29,6 +30,6 @@ constexpr bool is_static_skeleton_lod_type(uint8_t type) noexcept
 }
 
 bool parse_ogf_visual(LevelBytes bytes, VisualRecord& result, std::string& error);
-bool parse_owned_ogf_visual(std::vector<uint8_t>&& bytes, VisualRecord& result, std::string& error);
-bool parse_level_visuals(LevelBytes bytes, std::vector<VisualRecord>& result, std::string& error);
+bool parse_owned_ogf_visual(xr_vector<uint8_t>&& bytes, VisualRecord& result, std::string& error);
+bool parse_level_visuals(LevelBytes bytes, xr_vector<VisualRecord>& result, std::string& error);
 }

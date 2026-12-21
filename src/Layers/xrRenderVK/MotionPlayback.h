@@ -1,12 +1,12 @@
 #pragma once
 
 #include "SkeletonMotions.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <functional>
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -24,8 +24,8 @@ public:
     struct Handle { size_t slot{}, definition{}; };
     using Finished = std::function<void()>;
 
-    explicit MotionPlayback(std::shared_ptr<const std::vector<MotionSlot>> slots,
-        std::vector<uint16_t> parents = {});
+    explicit MotionPlayback(std::shared_ptr<const xr_vector<MotionSlot>> slots,
+        xr_vector<uint16_t> parents = {});
     bool find(const std::string& name, bool fx, Handle& result) const;
     bool play(Handle handle, bool fx, bool mixing = true, float power = 1.f,
         Finished finished = {}, float accrue = -1.f, float falloff = -1.f,
@@ -54,9 +54,9 @@ private:
         const void* track{};
     };
     bool affects(const Active& active, uint16_t bone) const;
-    std::shared_ptr<const std::vector<MotionSlot>> slots_;
-    std::vector<uint16_t> parents_;
-    std::vector<Active> active_;
+    std::shared_ptr<const xr_vector<MotionSlot>> slots_;
+    xr_vector<uint16_t> parents_;
+    xr_vector<Active> active_;
     std::array<float, 4> channel_factors_{1.f, 1.f, 1.f, 1.f};
 };
 

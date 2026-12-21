@@ -4,6 +4,7 @@
 #include "VsmPageAllocator.h"
 #include "VsmStaticCache.h"
 #include "VsmResolvePass.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -22,7 +23,7 @@ public:
     };
     ~VsmFrameResources() { destroy(); }
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-        VkExtent2D extent, const std::vector<VkImageView>& depth, VkSampler depth_sampler, VkFormat shadow_format,
+        VkExtent2D extent, const xr_vector<VkImageView>& depth, VkSampler depth_sampler, VkFormat shadow_format,
         uint32_t axis, uint32_t levels, uint32_t page_size, uint32_t dynamic_columns,
         uint32_t dynamic_rows, const VkPhysicalDeviceProperties& properties,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
@@ -40,6 +41,6 @@ private:
     VkDevice device_{};
     FrameDispatch dispatch_{};
     FrameImagePool* pool_{};
-    std::vector<Image> images_;
+    xr_vector<Image> images_;
 };
 }

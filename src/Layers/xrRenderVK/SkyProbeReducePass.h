@@ -2,6 +2,7 @@
 
 #include "RayQueryBatch.h"
 #include "StorageComputePass.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <cstring>
 #include <functional>
@@ -18,12 +19,12 @@ static_assert(sizeof(SkyProbeVisibility) == 32);
 class SkyProbeReducePass
 {
 public:
-    using ShaderSource = std::function<bool(const char*, std::vector<uint8_t>&, std::string&)>;
+    using ShaderSource = std::function<bool(const char*, xr_vector<uint8_t>&, std::string&)>;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         uint32_t frame_slots, VkPipelineCache cache, const ShaderSource& source, std::string& error, nvrhi::IDevice* rhi = nullptr)
     {
-        std::vector<uint8_t> binary;
+        xr_vector<uint8_t> binary;
         if (!source("vk/sky_probe_reduce.cs.spv", binary, error))
             return false;
         if (binary.size() < 20 || binary.size() % sizeof(uint32_t))
@@ -31,7 +32,7 @@ public:
             error = "invalid sky probe reduction shader";
             return false;
         }
-        std::vector<uint32_t> words(binary.size() / sizeof(uint32_t));
+        xr_vector<uint32_t> words(binary.size() / sizeof(uint32_t));
         std::memcpy(words.data(), binary.data(), binary.size());
         max_groups_ = limits.maxComputeWorkGroupCount[0];
         return pass_.initialize(device, get, frame_slots, 2, sizeof(Slice), limits.maxStorageBufferRange,

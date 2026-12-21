@@ -1,6 +1,7 @@
 #include "LevelRayScene.h"
 #include "CommandBarriers.h"
 #include "RayBuildSubmission.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -27,7 +28,7 @@ void copy_transform(RayHitBatchInfo& batch, const VkTransformMatrixKHR& transfor
 }
 bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload,
-    std::vector<PendingBufferUpload>& pending, const std::vector<RayGeometryBatch>& batches,
+    xr_vector<PendingBufferUpload>& pending, const xr_vector<RayGeometryBatch>& batches,
     const AccelerationStructureDispatch& vk,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error,
     bool allow_transform_updates)
@@ -67,13 +68,13 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool,
         return submit_ray_build(device, queue, pool, upload, record, error);
     };
 
-    std::vector<std::unique_ptr<AccelerationStructure>> blas;
+    xr_vector<std::unique_ptr<AccelerationStructure>> blas;
     blas.reserve(batch_count);
-    std::vector<uint32_t> batch_indices;
+    xr_vector<uint32_t> batch_indices;
     batch_indices.reserve(batch_count);
-    std::vector<VkDeviceAddress> batch_addresses(batches.size());
-    std::vector<RayHitBatchInfo> hit_batches(batches.size());
-    std::vector<RayHitGeometryInfo> hit_geometries;
+    xr_vector<VkDeviceAddress> batch_addresses(batches.size());
+    xr_vector<RayHitBatchInfo> hit_batches(batches.size());
+    xr_vector<RayHitGeometryInfo> hit_geometries;
     for (size_t batch_index = 0; batch_index < batches.size(); ++batch_index)
     {
         const auto& batch = batches[batch_index];
@@ -192,14 +193,14 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool,
             hit_geometries.size() * sizeof(hit_geometries[0]), error))
         return false;
     std::array<BufferResource, FrameSlots> transform_buffers;
-    const std::vector<RayTextureTransform> identity(hit_geometries.size());
+    const xr_vector<RayTextureTransform> identity(hit_geometries.size());
     for (auto& buffer : transform_buffers)
         if (!buffer.initialize(device, identity.size() * sizeof(identity[0]), storage_usage,
                 host_memory, memory, vk.buffers, error) ||
             !buffer.write(0, identity.data(), identity.size() * sizeof(identity[0]), error))
             return false;
 
-    std::vector<VkAccelerationStructureInstanceKHR> instances(batch_count);
+    xr_vector<VkAccelerationStructureInstanceKHR> instances(batch_count);
     for (size_t i = 0; i < batch_count; ++i)
     {
         auto& instance = instances[i];
@@ -302,7 +303,7 @@ void LevelRayScene::destroy()
 }
 
 bool LevelRayScene::record_transform_update(VkCommandBuffer command,
-    const std::vector<VkTransformMatrixKHR>& transforms, std::string& error)
+    const xr_vector<VkTransformMatrixKHR>& transforms, std::string& error)
 {
     if (!transform_updates_ || !command || transforms.size() != batch_data_.size() || !ray_tlas_ ||
         !instance_address_ || !update_barrier_)
@@ -344,7 +345,7 @@ bool LevelRayScene::record_transform_update(VkCommandBuffer command,
 }
 
 bool LevelRayScene::write_texture_transforms(uint32_t slot,
-    const std::vector<RayTextureTransform>& transforms, std::string& error) const
+    const xr_vector<RayTextureTransform>& transforms, std::string& error) const
 {
     if (slot >= FrameSlots || transforms.size() != hit_geometry_count_ || transforms.empty())
     { error = "ray texture transform count or frame slot is invalid"; return false; }
@@ -372,8 +373,8 @@ void FrameRayScenes::complete(uint32_t index)
 
 bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkCommandBuffer command,
     VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferUploadDispatch& upload, std::vector<PendingBufferUpload>& pending,
-    const std::vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& dispatch,
+    const BufferUploadDispatch& upload, xr_vector<PendingBufferUpload>& pending,
+    const xr_vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& dispatch,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error, bool force_update)
 {
     if (slot >= slots_.size() || !command || batches.empty())
@@ -382,7 +383,7 @@ bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkComman
         if (!batch.geometries.empty() && !batch.external_blas)
         { error = "frame ray scene requires retained external BLAS inputs"; return false; }
     auto& frame = slots_[slot];
-    std::vector<VkTransformMatrixKHR> transforms;
+    xr_vector<VkTransformMatrixKHR> transforms;
     transforms.reserve(batches.size());
     for (const auto& batch : batches) transforms.push_back(batch.transform);
     // A recycled device address alone cannot identify a previous BLAS.

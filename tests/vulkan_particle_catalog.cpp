@@ -1,12 +1,13 @@
 #include "xrEngine/stdafx.h"
 #include "src/Layers/xrRenderVK/ParticleCatalog.h"
 #include "src/Layers/xrRenderVK/EngineParticleSource.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstring>
 
 using namespace xray::render::vulkan;
-using Bytes = std::vector<uint8_t>;
+using Bytes = xr_vector<uint8_t>;
 
 static void put_u16(Bytes& b, uint16_t n) { b.push_back(uint8_t(n)); b.push_back(uint8_t(n >> 8)); }
 static void put_u32(Bytes& b, uint32_t n)

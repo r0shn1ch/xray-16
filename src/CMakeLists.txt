@@ -105,7 +105,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
     xray_add_vulkan_state_test(vulkan_object_motion_history_test tests/vulkan_object_motion_history.cpp)
     xray_add_vulkan_state_test(engine_grass_interaction_test tests/engine_grass_interaction.cpp)
     find_package(Threads REQUIRED)
-    target_link_libraries(engine_grass_interaction_test PRIVATE Threads::Threads)
+    target_link_libraries(engine_grass_interaction_test PRIVATE Threads::Threads xrCore)
     xray_add_vulkan_state_test(vulkan_pipeline_cache_test tests/vulkan_pipeline_cache.cpp)
     target_sources(vulkan_pipeline_cache_test PRIVATE
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/EmbeddedShaderFingerprint.cpp")
@@ -198,7 +198,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_include_directories(vulkan_particle_catalog_test PRIVATE
         "${XRAY_SOURCE_DIR}/src" $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
     target_compile_definitions(vulkan_particle_catalog_test PRIVATE SDL_MAIN_HANDLED)
-    target_link_libraries(vulkan_particle_catalog_test PRIVATE xrCore)
+    target_link_libraries(vulkan_particle_catalog_test PRIVATE xrEngine xrScriptEngine xrCore)
     target_sources(vulkan_motion_playback_test PRIVATE
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/MotionPlayback.cpp")
     target_sources(vulkan_skeleton_motions_test PRIVATE
@@ -495,7 +495,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         target_link_libraries(vulkan_light_grid_gpu_test PRIVATE xrVulkanCommands)
         target_include_directories(vulkan_light_grid_gpu_test PRIVATE "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
         target_link_libraries(vulkan_light_grid_gpu_test PRIVATE Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
-        target_compile_definitions(vulkan_light_grid_gpu_test PRIVATE NOMINMAX)
+        target_compile_definitions(vulkan_light_grid_gpu_test PRIVATE NOMINMAX DEBUG)
         target_compile_options(vulkan_light_grid_gpu_test PRIVATE
             $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
             $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
@@ -522,7 +522,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_NVRHI_INCLUDE_DIRS}"
             $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
         target_link_libraries(vulkan_local_shadow_gpu_test PRIVATE xrVulkanCommands Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
-        target_compile_definitions(vulkan_local_shadow_gpu_test PRIVATE NOMINMAX)
+        target_compile_definitions(vulkan_local_shadow_gpu_test PRIVATE NOMINMAX DEBUG)
         target_compile_options(vulkan_local_shadow_gpu_test PRIVATE
             $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
             $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
@@ -564,7 +564,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_include_directories(vulkan_scene_pass_test PRIVATE
         "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
         "${XRAY_NVRHI_INCLUDE_DIRS}")
-    target_compile_definitions(vulkan_scene_pass_test PRIVATE NOMINMAX)
+    target_compile_definitions(vulkan_scene_pass_test PRIVATE NOMINMAX DEBUG)
     target_compile_options(vulkan_scene_pass_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
@@ -614,7 +614,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
     )
-    target_link_libraries(vulkan_cluster_visibility_gpu_test PRIVATE xrRenderVK xrCDB xrCore Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
+    target_link_libraries(vulkan_cluster_visibility_gpu_test PRIVATE xrRenderVK xrEngine xrScriptEngine xrCDB xrCore Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
     if(TARGET nvrhi_vk)
         add_test(NAME vulkan_nvrhi_cluster_visibility_gpu
             COMMAND vulkan_cluster_visibility_gpu_test ${_xray_vk_gpu_device_option_args})
@@ -637,6 +637,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
     add_executable(vulkan_level_pass_graph_test
         "${XRAY_SOURCE_DIR}/tests/vulkan_level_pass_graph.cpp")
     target_include_directories(vulkan_level_pass_graph_test PRIVATE "${XRAY_SOURCE_DIR}")
+    target_compile_definitions(vulkan_level_pass_graph_test PRIVATE DEBUG)
     target_compile_options(vulkan_level_pass_graph_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
@@ -646,6 +647,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         "${XRAY_SOURCE_DIR}/tests/vulkan_detail_assets.cpp"
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/DetailAssets.cpp")
     target_include_directories(vulkan_detail_assets_test PRIVATE "${XRAY_SOURCE_DIR}")
+    target_compile_definitions(vulkan_detail_assets_test PRIVATE DEBUG)
     target_compile_options(vulkan_detail_assets_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
@@ -669,7 +671,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         "${XRAY_NVRHI_INCLUDE_DIRS}"
         $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
     target_link_libraries(vulkan_local_shadow_targets_test PRIVATE xrVulkanCommands Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
-    target_compile_definitions(vulkan_local_shadow_targets_test PRIVATE NOMINMAX)
+    target_compile_definitions(vulkan_local_shadow_targets_test PRIVATE NOMINMAX DEBUG)
     target_compile_options(vulkan_local_shadow_targets_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
@@ -688,7 +690,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         "${XRAY_NVRHI_INCLUDE_DIRS}"
         $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
     target_link_libraries(vulkan_water_targets_test PRIVATE xrVulkanCommands Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
-    target_compile_definitions(vulkan_water_targets_test PRIVATE NOMINMAX)
+    target_compile_definitions(vulkan_water_targets_test PRIVATE NOMINMAX DEBUG)
     target_compile_options(vulkan_water_targets_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
@@ -701,6 +703,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
     target_include_directories(vulkan_gbuffer_targets_test PRIVATE
         "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+    target_compile_definitions(vulkan_gbuffer_targets_test PRIVATE DEBUG)
     target_compile_options(vulkan_gbuffer_targets_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
@@ -712,6 +715,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         xrRenderVK xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
     target_include_directories(vulkan_water_local_pipeline_test PRIVATE
         "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+    target_compile_definitions(vulkan_water_local_pipeline_test PRIVATE DEBUG)
     target_compile_options(vulkan_water_local_pipeline_test PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
@@ -845,6 +849,15 @@ if (XRAY_BUILD_VULKAN_TESTS)
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
     )
     add_test(NAME vulkan_shader_module COMMAND vulkan_shader_module_test)
+
+    # Standalone render tests use the same allocator as the engine.
+    get_property(renderTargets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS renderTargets)
+        if (target MATCHES "^vulkan_.*_test$")
+            target_include_directories(${target} PRIVATE "${XRAY_SOURCE_DIR}/src")
+            target_link_libraries(${target} PRIVATE xrCore)
+        endif()
+    endforeach()
 
     if (WIN32)
         # ReleaseMasterGold engine DLLs may depend on SDL2d.dll from the Debug

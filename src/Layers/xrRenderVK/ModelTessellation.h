@@ -1,13 +1,14 @@
 #pragma once
 
 #include "ModelGeometry.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
 struct HeightField
 {
     uint32_t width{}, height{};
-    std::vector<uint8_t> values;
+    xr_vector<uint8_t> values;
     float sample(float u, float v) const;
 };
 

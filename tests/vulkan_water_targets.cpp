@@ -3,10 +3,11 @@
 #include "src/Layers/xrRenderVK/WaterWaves.h"
 #include "src/Layers/xrRenderVK/ReceiverBounds.h"
 #include "vulkan_mock_device.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_unordered_set.h"
 
 #include <cassert>
-#include <unordered_map>
-#include <unordered_set>
 
 using namespace xray::render::vulkan;
 namespace
@@ -19,8 +20,8 @@ VkResult VKAPI_PTR allocate_water(VkDevice device, const VkMemoryAllocateInfo* i
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     return vk_mock::allocate(device, info, callbacks, memory);
 }
-std::unordered_map<VkImage, VkImageLayout> image_layouts;
-std::unordered_set<VkImage> color_attachments;
+xr_unordered_map<VkImage, VkImageLayout> image_layouts;
+xr_unordered_set<VkImage> color_attachments;
 uint32_t mask_framebuffers{};
 void VKAPI_PTR buffer_requirements(VkDevice device, VkBuffer buffer,
     VkMemoryRequirements* out)
@@ -123,7 +124,7 @@ int main()
         const float a[]{-1, -1, -1}, b[]{1, 1, -1}, c[]{0, 0, 1};
         slope.add(a, b, c);
         slope.add(a, a, b);
-        std::vector<uint8_t> wet;
+        xr_vector<uint8_t> wet;
         slope.rasterize(wet, 8, .125f, -.5f, -.5f, .0625f);
         for (int j = 0; j < 8; ++j)
             for (int i = 0; i < 8; ++i)
@@ -304,7 +305,7 @@ int main()
     targets.destroy();
     assert(vk_mock::images.empty() && vk_mock::buffers.empty() && vk_mock::allocations.empty());
 
-    const std::vector<VkImageView> depth{vk_mock::handle<VkImageView>(91), vk_mock::handle<VkImageView>(92)};
+    const xr_vector<VkImageView> depth{vk_mock::handle<VkImageView>(91), vk_mock::handle<VkImageView>(92)};
     assert(targets.initialize(vk_mock::handle<VkPhysicalDevice>(4), vk_mock::handle<VkDevice>(1),
         VK_FORMAT_B8G8R8A8_UNORM, {800, 600}, 2, memory, dispatch, buffers, error, false,
         nullptr, vk_mock::handle<VkRenderPass>(90), depth));

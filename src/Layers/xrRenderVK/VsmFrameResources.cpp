@@ -1,9 +1,10 @@
 #include "VsmFrameResources.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
 bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-    VkExtent2D extent, const std::vector<VkImageView>& depth, VkSampler depth_sampler, VkFormat shadow_format,
+    VkExtent2D extent, const xr_vector<VkImageView>& depth, VkSampler depth_sampler, VkFormat shadow_format,
     uint32_t axis, uint32_t levels, uint32_t page_size, uint32_t dynamic_columns,
     uint32_t dynamic_rows, const VkPhysicalDeviceProperties& properties,
     const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
@@ -47,8 +48,8 @@ bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
         !visible_dynamic_table.initialize(device, pages * 4, storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error)) return fail();
     images_.resize(depth.size());
-    std::vector<BufferResource*> demand_parameters, needed, static_tables, dynamic_tables, resolve_parameters;
-    std::vector<VkImage> outputs; std::vector<VkImageView> views;
+    xr_vector<BufferResource*> demand_parameters, needed, static_tables, dynamic_tables, resolve_parameters;
+    xr_vector<VkImage> outputs; xr_vector<VkImageView> views;
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     info.imageType = VK_IMAGE_TYPE_2D; info.format = VK_FORMAT_R32_SFLOAT;
     info.extent = {extent.width, extent.height, 1}; info.mipLevels = info.arrayLayers = 1;

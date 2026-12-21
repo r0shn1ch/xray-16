@@ -1,18 +1,18 @@
 #pragma once
 
 #include "FGTypes.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_set.h"
 #include <cstddef>
 #include <limits>
-#include <set>
 #include <utility>
-#include <vector>
 
 namespace xray::render::framegraph
 {
 struct ResourceVersion
 {
     uint32_t producer = INVALID_INDEX;
-    std::vector<uint32_t> readers;
+    xr_vector<uint32_t> readers;
 };
 
 // Shared SSA-style version tracking for imported and transient resources.
@@ -40,8 +40,8 @@ public:
         return true;
     }
 
-    const std::vector<ResourceVersion>& versions() const { return versions_; }
-    operator const std::vector<ResourceVersion>&() const { return versions_; }
+    const xr_vector<ResourceVersion>& versions() const { return versions_; }
+    operator const xr_vector<ResourceVersion>&() const { return versions_; }
     size_t size() const { return versions_.size(); }
     const ResourceVersion& operator[](size_t index) const { return versions_[index]; }
     const ResourceVersion& front() const { return versions_.front(); }
@@ -55,7 +55,7 @@ private:
         return pass != INVALID_INDEX && version < versions_.size() &&
             (imported_ || version != 0) && versions_[version].producer != pass;
     }
-    std::vector<ResourceVersion> versions_{{}};
+    xr_vector<ResourceVersion> versions_{{}};
     bool imported_;
 };
 
@@ -73,8 +73,8 @@ struct ResourceLifetime
     }
 };
 
-inline bool resource_lifetime(const std::vector<ResourceVersion>& versions,
-    const std::vector<uint32_t>& execution_indices, ResourceLifetime& lifetime)
+inline bool resource_lifetime(const xr_vector<ResourceVersion>& versions,
+    const xr_vector<uint32_t>& execution_indices, ResourceLifetime& lifetime)
 {
     ResourceLifetime compiled;
     for (const auto& version : versions)
@@ -98,7 +98,7 @@ inline bool resource_lifetime(const std::vector<ResourceVersion>& versions,
 }
 
 template <typename AddEdge>
-void add_resource_dependencies(const std::vector<ResourceVersion>& versions, AddEdge&& add_edge)
+void add_resource_dependencies(const xr_vector<ResourceVersion>& versions, AddEdge&& add_edge)
 {
     for (size_t i = 0; i < versions.size(); ++i)
     {
@@ -114,12 +114,12 @@ void add_resource_dependencies(const std::vector<ResourceVersion>& versions, Add
     }
 }
 
-inline bool sort_passes(const std::vector<std::set<uint32_t>>& edges,
-    std::vector<uint32_t> indegree, std::vector<uint32_t>& order)
+inline bool sort_passes(const xr_vector<xr_set<uint32_t>>& edges,
+    xr_vector<uint32_t> indegree, xr_vector<uint32_t>& order)
 {
     if (edges.size() != indegree.size() || edges.size() > std::numeric_limits<uint32_t>::max())
         return false;
-    std::vector<uint32_t> actual_indegree(edges.size());
+    xr_vector<uint32_t> actual_indegree(edges.size());
     for (const auto& consumers : edges)
         for (uint32_t consumer : consumers)
         {
@@ -129,10 +129,10 @@ inline bool sort_passes(const std::vector<std::set<uint32_t>>& edges,
         }
     if (actual_indegree != indegree)
         return false;
-    std::set<uint32_t> ready;
+    xr_set<uint32_t> ready;
     for (uint32_t pass = 0; pass < edges.size(); ++pass)
         if (!indegree[pass]) ready.insert(pass);
-    std::vector<uint32_t> sorted;
+    xr_vector<uint32_t> sorted;
     sorted.reserve(edges.size());
     while (!ready.empty())
     {
@@ -164,7 +164,7 @@ public:
         return true;
     }
 
-    bool add_versions(const std::vector<ResourceVersion>& versions)
+    bool add_versions(const xr_vector<ResourceVersion>& versions)
     {
         // Validate before inserting, so malformed chains cannot partially
         // mutate the dependency graph.
@@ -182,12 +182,12 @@ public:
         return true;
     }
 
-    std::vector<std::set<uint32_t>>& edges() { return edges_; }
-    std::vector<uint32_t>& indegree() { return indegree_; }
-    bool compile(std::vector<uint32_t>& order) const { return sort_passes(edges_, indegree_, order); }
+    xr_vector<xr_set<uint32_t>>& edges() { return edges_; }
+    xr_vector<uint32_t>& indegree() { return indegree_; }
+    bool compile(xr_vector<uint32_t>& order) const { return sort_passes(edges_, indegree_, order); }
 
 private:
-    std::vector<std::set<uint32_t>> edges_;
-    std::vector<uint32_t> indegree_;
+    xr_vector<xr_set<uint32_t>> edges_;
+    xr_vector<uint32_t> indegree_;
 };
 }

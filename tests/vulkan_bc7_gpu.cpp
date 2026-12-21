@@ -2,6 +2,7 @@
 // No shader compiler or pre-generated reference images are needed: native
 // compressed and software-expanded textures are blitted into RGBA8 readback.
 #include "../src/Layers/xrRenderVK/Bc7Decoder.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <algorithm>
 #include <array>
@@ -11,7 +12,6 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace
 {
@@ -29,9 +29,9 @@ struct Fixture
     VkQueue queue{};
     VkCommandPool pool{};
     VkPhysicalDeviceMemoryProperties memory{};
-    std::vector<VkImage> images;
-    std::vector<VkBuffer> buffers;
-    std::vector<VkDeviceMemory> allocations;
+    xr_vector<VkImage> images;
+    xr_vector<VkBuffer> buffers;
+    xr_vector<VkDeviceMemory> allocations;
 
     ~Fixture()
     {
@@ -127,7 +127,7 @@ void bits(uint8_t* block, unsigned offset, unsigned count, unsigned value)
             (((value >> bit) & 1u) << (offset % 8)));
 }
 
-void run(Fixture& vk, bool srgb, const std::vector<uint8_t>& compressed, const std::vector<uint8_t>& decoded)
+void run(Fixture& vk, bool srgb, const xr_vector<uint8_t>& compressed, const xr_vector<uint8_t>& decoded)
 {
     const VkImage native = vk.image(srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK, Width, Height);
     const VkImage fallback = vk.image(srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, Width, Height);
@@ -224,7 +224,7 @@ int main(int argc, char** argv)
         check(vkCreateInstance(&instance, nullptr, &vk.instance));
         uint32_t count = 0;
         check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
-        std::vector<VkPhysicalDevice> devices(count);
+        xr_vector<VkPhysicalDevice> devices(count);
         if (count) check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
         const int selected = argc > 1 ? std::stoi(argv[1]) : -1;
         if (selected >= 0 && size_t(selected) >= devices.size()) return 77;
@@ -258,7 +258,7 @@ int main(int argc, char** argv)
         vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
         uint32_t count_families = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(vk.physical, &count_families, nullptr);
-        std::vector<VkQueueFamilyProperties> families(count_families);
+        xr_vector<VkQueueFamilyProperties> families(count_families);
         vkGetPhysicalDeviceQueueFamilyProperties(vk.physical, &count_families, families.data());
         uint32_t family = 0;
         while (family < count_families && !(families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) ++family;
@@ -280,7 +280,7 @@ int main(int argc, char** argv)
         pool.queueFamilyIndex = family;
         check(vkCreateCommandPool(vk.device, &pool, nullptr, &vk.pool));
 
-        std::vector<uint8_t> compressed(CompressedBytes), decoded(RgbaBytes);
+        xr_vector<uint8_t> compressed(CompressedBytes), decoded(RgbaBytes);
         uint32_t random = 0x94d03b71u;
         for (unsigned block = 0; block < Blocks; ++block)
         {

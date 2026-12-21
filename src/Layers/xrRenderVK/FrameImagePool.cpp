@@ -1,4 +1,5 @@
 #include "FrameImagePool.h"
+#include "xrCommon/xr_vector.h"
 #include <cmath>
 
 #include <algorithm>
@@ -132,7 +133,7 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     }
     if (info.sharingMode == VK_SHARING_MODE_CONCURRENT)
     {
-        std::vector<uint32_t> families(info.pQueueFamilyIndices,
+        xr_vector<uint32_t> families(info.pQueueFamilyIndices,
             info.pQueueFamilyIndices + info.queueFamilyIndexCount);
         std::sort(families.begin(), families.end());
         if (families.front() == VK_QUEUE_FAMILY_IGNORED ||

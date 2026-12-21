@@ -1,11 +1,11 @@
 #pragma once
 
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -20,7 +20,7 @@ struct ParticleEffectDef
     float frame_rate{24.f};
     std::array<float,3> velocity_scale{};
     std::array<float,3> align_rotation{-1.57079632679f,0.f,0.f};
-    std::vector<uint8_t> actions;
+    xr_vector<uint8_t> actions;
 };
 
 struct ParticleGroupItem
@@ -36,39 +36,39 @@ struct ParticleGroupDef
     uint32_t flags{};
     float time_limit{};
     float authored_time_limit{};
-    std::vector<ParticleGroupItem> effects;
+    xr_vector<ParticleGroupItem> effects;
 };
 
 struct ParticleCatalog
 {
-    std::vector<ParticleEffectDef> effects;
-    std::vector<ParticleGroupDef> groups;
+    xr_vector<ParticleEffectDef> effects;
+    xr_vector<ParticleGroupDef> groups;
     const ParticleEffectDef* effect(const std::string& name) const;
     const ParticleGroupDef* group(const std::string& name) const;
 };
 
 bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::string& error);
-bool duplicate_particle_effect(std::vector<uint8_t>& library, const std::string& source,
+bool duplicate_particle_effect(xr_vector<uint8_t>& library, const std::string& source,
     const std::string& name, std::string& error);
-bool remove_particle_effect(std::vector<uint8_t>& library, const std::string& name, std::string& error);
+bool remove_particle_effect(xr_vector<uint8_t>& library, const std::string& name, std::string& error);
 struct ParticleSpriteMaterial
 {
     std::string shader, texture;
 };
 
-bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string& name,
+bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const std::string& name,
     uint32_t max_particles, std::string& error, std::optional<float> time_limit = {},
     const ParticleSpriteMaterial* material = nullptr);
 using ParticleGroupChildEdits = std::array<std::optional<std::string>, 3>; // Attached, birth, death
 inline constexpr std::array<uint32_t, 3> particle_group_child_flags{1u << 1, 1u << 5, 1u << 6};
-bool edit_particle_group_item(std::vector<uint8_t>& library, const std::string& name,
+bool edit_particle_group_item(xr_vector<uint8_t>& library, const std::string& name,
     size_t item_index, float begin, float end, std::string& error, const std::string* replacement = nullptr,
     const ParticleGroupChildEdits& children = {});
 enum class ParticleGroupItemOperation { Duplicate, Remove };
-bool change_particle_group_items(std::vector<uint8_t>& library, const std::string& name,
+bool change_particle_group_items(xr_vector<uint8_t>& library, const std::string& name,
     size_t item_index, ParticleGroupItemOperation operation, std::string& error);
-bool add_particle_group_item(std::vector<uint8_t>& library, const std::string& group_name,
+bool add_particle_group_item(xr_vector<uint8_t>& library, const std::string& group_name,
     const std::string& effect_name, float begin, float end, std::string& error);
-bool edit_particle_group_duration(std::vector<uint8_t>& library, const std::string& group_name,
+bool edit_particle_group_duration(xr_vector<uint8_t>& library, const std::string& group_name,
     float seconds, std::string& error);
 } // namespace xray::render::vulkan

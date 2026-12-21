@@ -2,6 +2,7 @@
 
 #include "VisualCatalog.h"
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <memory>
 
@@ -29,12 +30,12 @@ struct ModelGeometry
     bool depth_only{};
     std::string shader, texture;
     SurfaceMode mode{SurfaceMode::Opaque};
-    std::vector<ModelVertex> vertices;
-    std::vector<uint32_t> indices;
-    std::vector<SlideWindow> windows;
+    xr_vector<ModelVertex> vertices;
+    xr_vector<uint32_t> indices;
+    xr_vector<SlideWindow> windows;
     // OGF_FASTPATH has its own index/vertex data and sliding windows.
     std::shared_ptr<ModelGeometry> fast;
-    std::vector<ModelGeometry> children;
+    xr_vector<ModelGeometry> children;
 };
 
 // Decodes embedded static/progressive and skinned child meshes of animated
@@ -47,5 +48,5 @@ bool decode_model_geometry(const VisualRecord& source, ModelGeometry& result,
 // Their render transforms already include the inverse bind pose. The caller
 // owns pose calculation and waits for any GPU use before replacing vertices.
 bool skin_model_mesh(const ModelGeometry& source, const float* matrices,
-    size_t bone_count, std::vector<LevelVertex>& result, std::string& error);
+    size_t bone_count, xr_vector<LevelVertex>& result, std::string& error);
 }

@@ -1,6 +1,6 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <cstdint>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -21,7 +21,7 @@ public:
         for (uint32_t i = first; i < first + count; ++i)
             words_[i / 32] |= 1u << (i % 32);
     }
-    const std::vector<uint32_t>& words() const { return words_; }
+    const xr_vector<uint32_t>& words() const { return words_; }
     void publish() { ready_ = true; }
     bool ready() const { return ready_; }
     bool owns(uint32_t first, uint32_t count) const
@@ -42,7 +42,7 @@ private:
     {
         return count && first < count_ && count <= count_ - first;
     }
-    std::vector<uint32_t> words_;
+    xr_vector<uint32_t> words_;
     uint32_t count_{};
     bool ready_{};
 };

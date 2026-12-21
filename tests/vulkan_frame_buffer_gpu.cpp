@@ -1,10 +1,10 @@
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
+#include "xrCommon/xr_vector.h"
 
 #include <vulkan/vulkan.h>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -80,14 +80,14 @@ int main(int argc, char** argv)
     uint32_t count = 0;
     check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
     if (!count) return 77;
-    std::vector<VkPhysicalDevice> devices(count);
+    xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : 0;
     if (selected < 0 || uint32_t(selected) >= count) return 77;
     VkPhysicalDevice physical = devices[selected];
     uint32_t family_count = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, nullptr);
-    std::vector<VkQueueFamilyProperties> families(family_count);
+    xr_vector<VkQueueFamilyProperties> families(family_count);
     vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, families.data());
     uint32_t family = UINT32_MAX;
     for (uint32_t i = 0; i < family_count; ++i)

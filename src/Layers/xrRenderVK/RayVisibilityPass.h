@@ -2,6 +2,7 @@
 #include "FrameKernel.h"
 #include "RayQueryBatch.h"
 #include "FrameContext.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -16,8 +17,8 @@ public:
     RayVisibilityPass(const RayVisibilityPass&) = delete;
     RayVisibilityPass& operator=(const RayVisibilityPass&) = delete;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        const std::vector<VkImage>& images, const std::vector<VkImageView>& views,
-        const std::vector<BufferResource*>& hits, VkPipelineCache cache, std::string& error,
+        const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
+        const xr_vector<BufferResource*>& hits, VkPipelineCache cache, std::string& error,
         Mode mode = Mode::Visibility, nvrhi::IDevice* rhi = nullptr);
     bool record(const FrameRecordingContext& frame, VkImageLayout old_layout) const;
     void destroy();
@@ -26,7 +27,7 @@ private:
     VkExtent2D extent_{};
     FrameKernel kernel_;
     FrameBindings sets_;
-    std::vector<VkImage> images_;
+    xr_vector<VkImage> images_;
     PFN_vkCmdPipelineBarrier barrier_{};
 };
 }

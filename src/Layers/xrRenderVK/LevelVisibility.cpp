@@ -1,5 +1,6 @@
 #include "LevelVisibility.h"
 #include "xrCDB/Frustum.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cmath>
 #include <algorithm>
@@ -72,7 +73,7 @@ ScreenBounds project_portal(const LevelPortal& portal, const CFrustum& frustum, 
 }
 }
 
-size_t camera_sector_from_portals(const std::vector<LevelPortal> &portals, const Fvector &position,
+size_t camera_sector_from_portals(const xr_vector<LevelPortal> &portals, const Fvector &position,
                                   const Fvector &direction, float geometry_distance, size_t geometry_sector)
 {
     float nearest = geometry_distance + EPS;
@@ -128,10 +129,10 @@ size_t camera_sector_from_portals(const std::vector<LevelPortal> &portals, const
     return sector;
 }
 
-bool select_visible_sector_roots(const std::vector<LevelSector> &sectors, const std::vector<LevelPortal> &portals,
+bool select_visible_sector_roots(const xr_vector<LevelSector> &sectors, const xr_vector<LevelPortal> &portals,
                                  size_t visual_count, size_t camera_sector, const Fmatrix &view_projection,
-                                 const Fvector &camera_position, std::vector<uint32_t> &roots,
-                                 std::vector<std::array<float, 4>>* openings)
+                                 const Fvector &camera_position, xr_vector<uint32_t> &roots,
+                                 xr_vector<std::array<float, 4>>* openings)
 {
     roots.clear();
     if (openings)
@@ -157,14 +158,14 @@ bool select_visible_sector_roots(const std::vector<LevelSector> &sectors, const 
             return false;
     }
 
-    std::vector<uint32_t> pending{static_cast<uint32_t>(camera_sector)};
-    std::vector<uint32_t> selected;
-    std::vector<ScreenBounds> selected_openings;
-    std::vector<ScreenBounds> sector_openings(sectors.size());
-    std::vector<uint8_t> queued_sectors(sectors.size(), 0);
-    std::vector<ScreenBounds> portal_openings(portals.size());
-    std::vector<uint8_t> projected_portals(portals.size(), 0);
-    std::vector<uint32_t> root_indices(visual_count, UINT32_MAX);
+    xr_vector<uint32_t> pending{static_cast<uint32_t>(camera_sector)};
+    xr_vector<uint32_t> selected;
+    xr_vector<ScreenBounds> selected_openings;
+    xr_vector<ScreenBounds> sector_openings(sectors.size());
+    xr_vector<uint8_t> queued_sectors(sectors.size(), 0);
+    xr_vector<ScreenBounds> portal_openings(portals.size());
+    xr_vector<uint8_t> projected_portals(portals.size(), 0);
+    xr_vector<uint32_t> root_indices(visual_count, UINT32_MAX);
     sector_openings[camera_sector] = full_screen;
     queued_sectors[camera_sector] = 1;
 
@@ -230,10 +231,10 @@ bool select_visible_sector_roots(const std::vector<LevelSector> &sectors, const 
     return !roots.empty();
 }
 
-void append_unsectored_level_roots(const std::vector<uint32_t> &level_roots, const std::vector<LevelSector> &sectors,
-                                   size_t visual_count, std::vector<uint32_t> &visible_roots)
+void append_unsectored_level_roots(const xr_vector<uint32_t> &level_roots, const xr_vector<LevelSector> &sectors,
+                                   size_t visual_count, xr_vector<uint32_t> &visible_roots)
 {
-    std::vector<uint8_t> sector_owned(visual_count, 0), added(visual_count, 0);
+    xr_vector<uint8_t> sector_owned(visual_count, 0), added(visual_count, 0);
     for (const LevelSector &sector : sectors)
         if (sector.root < visual_count)
             sector_owned[sector.root] = 1;

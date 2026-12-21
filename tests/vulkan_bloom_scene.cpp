@@ -3,6 +3,7 @@
 #include <cmath>
 #include <glm/glm.hpp>
 
+using std::abs;
 using glm::clamp;
 using glm::dot;
 using glm::max;

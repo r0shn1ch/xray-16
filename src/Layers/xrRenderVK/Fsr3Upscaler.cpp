@@ -4,6 +4,7 @@
 #include "FsrMaskCapabilities.h"
 #include "DeferredShaderFactory.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 
 #include "xrCore/log.h"
 
@@ -71,7 +72,7 @@ template <typename T> T device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get
 PFN_vkGetDeviceProcAddr fsr_device_proc = nullptr;
 
 #if defined(XR_PLATFORM_ANDROID)
-using FsrImageViews = std::vector<std::pair<VkImageViewCreateInfo, VkImageView>>;
+using FsrImageViews = xr_vector<std::pair<VkImageViewCreateInfo, VkImageView>>;
 
 struct FsrViewScope;
 thread_local FsrViewScope* fsr_view_scope = nullptr;
@@ -165,7 +166,7 @@ VKAPI_ATTR VkResult VKAPI_CALL fsr_create_descriptor_pool(VkDevice device,
         }))
         return create(device, info, allocator, pool);
 
-    std::vector<VkDescriptorPoolSize> sizes(begin, end);
+    xr_vector<VkDescriptorPoolSize> sizes(begin, end);
     bool storage = false;
     const uint32_t buffers = info->maxSets * (FFX_MAX_NUM_SRVS + FFX_MAX_NUM_UAVS);
     for (auto& size : sizes)
@@ -220,8 +221,8 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
     uint32_t api_version, PFN_vkGetPhysicalDeviceFormatProperties get_format_properties,
     VkExtent2D render_extent, VkExtent2D display_extent, VkFormat scene_format,
     VkFormat display_format, VkFormat depth_format, VkFormat motion_format, uint32_t scene_mip_levels,
-    const std::vector<VkImage>& color_images, const std::vector<VkImage>& depth_images,
-    const std::vector<VkImage>& motion_images, FrameImagePool& image_pool, std::string& error,
+    const xr_vector<VkImage>& color_images, const xr_vector<VkImage>& depth_images,
+    const xr_vector<VkImage>& motion_images, FrameImagePool& image_pool, std::string& error,
     FrameImageSharing sharing)
 {
     if (frame_generation_context_)
@@ -359,7 +360,7 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
 #endif
 }
 
-bool Fsr3Upscaler::setup_masks(FrameContext& frame, const std::vector<VkImageView>& depth,
+bool Fsr3Upscaler::setup_masks(FrameContext& frame, const xr_vector<VkImageView>& depth,
     VkDescriptorSetLayout material, VkDescriptorSetLayout water, VkDescriptorSetLayout particles,
     VkPipelineCache cache, std::string& error, const std::shared_ptr<rhi_commands::DeferredPipelines>& pipelines)
 {
@@ -386,7 +387,7 @@ bool Fsr3Upscaler::setup_masks(FrameContext& frame, const std::vector<VkImageVie
         const ShaderModuleDispatch shaders{
             reinterpret_cast<PFN_vkCreateShaderModule>(get_(device_, "vkCreateShaderModule")),
             reinterpret_cast<PFN_vkDestroyShaderModule>(get_(device_, "vkDestroyShaderModule"))};
-        std::vector<uint8_t> bytes;
+        xr_vector<uint8_t> bytes;
         if (!read_engine_shader("vk/gpu_particle_draw.vs.spv", bytes, error) ||
             !has_spirv_entry(bytes.data(), bytes.size(), 0, "main") ||
             !vertex.initialize_bytes(device_, shaders, bytes.data(), bytes.size(), error))
@@ -858,7 +859,7 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, std::string& error
 }
 
 #if defined(XRAY_HAS_FSR3)
-bool Fsr3Upscaler::create_backend_interface(FfxInterface& iface, std::vector<uint8_t>& scratch,
+bool Fsr3Upscaler::create_backend_interface(FfxInterface& iface, xr_vector<uint8_t>& scratch,
     size_t max_contexts, std::string& error)
 {
     const size_t size = ffxGetScratchMemorySizeVK(physical_, max_contexts);

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "xrCoreAPI.h"
 #include "xr_types.h"
+#include <type_traits>
+#include <utility>
 
 #include <new>
 

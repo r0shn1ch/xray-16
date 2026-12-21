@@ -1,4 +1,6 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <optional>
 #include <memory>
 #include "FrameKernel.h"
@@ -9,8 +11,6 @@
 #include <array>
 #include <cstdint>
 #include <string>
-#include <vector>
-#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -50,8 +50,8 @@ public:
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-        const std::vector<ClusterCullRecord>& clusters,
-        const std::vector<ClusterCullSpan>& spans, uint32_t command_count,
+        const xr_vector<ClusterCullRecord>& clusters,
+        const xr_vector<ClusterCullSpan>& spans, uint32_t command_count,
         VkDeviceSize max_storage_buffer_range, std::string& error, uint32_t count_limit = 0,
         nvrhi::IDevice* rhi = nullptr);
     bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
@@ -69,8 +69,8 @@ public:
     };
     void sample_camera_commands(const FrameRecordingContext& frame, uint32_t serial) const;
     // The caller has waited for this frame slot before recording its next use.
-    std::vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial,
-        bool report = true, bool tune = false, std::vector<uint8_t>* selected_commands = nullptr) const;
+    xr_vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial,
+        bool report = true, bool tune = false, xr_vector<uint8_t>* selected_commands = nullptr) const;
     bool needs_policy_sample() const { return !compact_spans_.empty() && !policy_sampled_; }
     bool has_packets() const { return !compact_spans_.empty(); }
     static bool prefer_compact(uint32_t total, uint32_t selected, uint32_t limit);
@@ -139,8 +139,8 @@ private:
     VkSampler fallback_hiz_sampler_{};
     mutable bool fallback_hiz_initialized_{};
     uint32_t command_count_{};
-    std::vector<ClusterCullSpan> spans_;
-    std::unordered_map<uint32_t, size_t> compact_spans_;
+    xr_vector<ClusterCullSpan> spans_;
+    xr_unordered_map<uint32_t, size_t> compact_spans_;
     std::array<uint32_t, FrameContext::FramesInFlight> shadow_views_{};
     std::array<VkDeviceSize, FrameContext::FramesInFlight> compact_base_{};
     std::array<VkDeviceSize, FrameContext::FramesInFlight> packet_table_{};

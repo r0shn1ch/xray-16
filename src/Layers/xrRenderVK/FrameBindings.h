@@ -2,6 +2,7 @@
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
 #include "ScenePassDispatch.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
@@ -53,7 +54,7 @@ public:
         const auto fail = [&]() { clear(); return false; };
         if (!create || !createPool || !allocate || !destroyLayout_ || !destroyPool_) return fail();
 
-        std::vector<VkDescriptorPoolSize> sizes;
+        xr_vector<VkDescriptorPoolSize> sizes;
         for (uint32_t i = 0; i < info.bindingCount; ++i)
         {
             const auto& binding = info.pBindings[i];
@@ -78,7 +79,7 @@ public:
         VkDescriptorPool pool{};
         if (createPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS) return fail();
         pool_ = pool;
-        std::vector<VkDescriptorSetLayout> layouts(count, native_);
+        xr_vector<VkDescriptorSetLayout> layouts(count, native_);
         VkDescriptorSetAllocateInfo alloc{};
         alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         alloc.descriptorPool = pool_;
@@ -131,8 +132,8 @@ private:
         return updates_.get();
     }
 
-    std::vector<VkDescriptorSet> slots_;
-    std::vector<nvrhi::BindingSetHandle> handles_;
+    xr_vector<VkDescriptorSet> slots_;
+    xr_vector<nvrhi::BindingSetHandle> handles_;
     nvrhi::BindingLayoutHandle layout_;
     mutable std::shared_ptr<rhi_commands::FrameUpdates> updates_;
     PFN_vkGetDeviceProcAddr get_{};

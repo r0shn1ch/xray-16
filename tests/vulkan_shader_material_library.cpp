@@ -2,18 +2,18 @@
 #include "src/Layers/xrRenderVK/ShaderMaterialLibrary.h"
 #include "src/Layers/xrRenderVK/LevelPassGraph.h"
 #include "src/Layers/xrRenderVK/VisibilityMaterialAnimation.h"
+#include "xrCommon/xr_vector.h"
 
 #undef NDEBUG
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
-#include <vector>
 #include <string>
 #include <cstdio>
 
 using namespace xray::render::vulkan;
-using Bytes = std::vector<uint8_t>;
+using Bytes = xr_vector<uint8_t>;
 
 static void write32(Bytes& bytes, uint32_t n)
 { for (unsigned i = 0; i < 4; ++i) bytes.push_back(static_cast<uint8_t>(n >> (i * 8))); }
@@ -159,11 +159,11 @@ static void animated_texture_matrices()
     const auto second = moving.evaluate(2.f, nullptr);
     assert(first[0][0] == 2.f && first[1][1] == 3.f &&
         second[0][3] > first[0][3] && second[1][3] == first[1][3]);
-    std::vector<xray::render::visibility::DrawEntry> visibility_entries(4);
+    xr_vector<xray::render::visibility::DrawEntry> visibility_entries(4);
     TextureMatrixSet both = library.find("mod\\moving_base")->matrices;
     both.enabled[1] = true;
     both.values[1] = library.find("mod\\moving_detail")->matrices.values[1];
-    std::vector<VisibilityMatrixRange> ranges{{1, 2, both}};
+    xr_vector<VisibilityMatrixRange> ranges{{1, 2, both}};
     assert(update_visibility_material_matrices(visibility_entries, ranges, 1.f, nullptr));
     assert(visibility_entries[0].base_u_x == 1.f && visibility_entries[1].base_u_x == first[0][0] &&
         visibility_entries[1].base_u_offset == first[0][3] &&

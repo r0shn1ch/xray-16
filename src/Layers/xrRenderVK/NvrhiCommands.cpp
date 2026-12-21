@@ -2,6 +2,9 @@
 #include "CommandBarriers.h"
 #include "NvrhiTargets.h"
 #include "NvrhiDeferred.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_deque.h"
 #include <cstring>
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
@@ -110,8 +113,8 @@ public:
     nvrhi::IDevice* device;
 
     std::shared_ptr<Imports> imports;
-    std::unordered_map<VkPipeline, nvrhi::GraphicsPipelineHandle> graphics;
-    std::unordered_map<VkPipeline, nvrhi::ComputePipelineHandle> compute;
+    xr_unordered_map<VkPipeline, nvrhi::GraphicsPipelineHandle> graphics;
+    xr_unordered_map<VkPipeline, nvrhi::ComputePipelineHandle> compute;
     // Thousands of vertex/index buffers may be visited in a frame. Keep
     // imports adjacent and grow with the working set, avoiding a node lookup
     // after each collision. Entries are never individually removed.
@@ -123,7 +126,7 @@ public:
             Key key{};
             Handle value;
         };
-        std::vector<Entry> entries;
+        xr_vector<Entry> entries;
         unsigned bits{};
         size_t used{};
 
@@ -142,7 +145,7 @@ public:
         void grow()
         {
             bits = bits ? bits + 1 : 8;
-            std::vector<Entry> old(size_t{1} << bits);
+            xr_vector<Entry> old(size_t{1} << bits);
             entries.swap(old);
             for (auto& entry : old)
                 if (entry.key) find(entry.key) = std::move(entry);
@@ -177,8 +180,8 @@ public:
     using BufferTableHandle = nvrhi::RefCountPtr<BufferTable>;
     BufferTableHandle buffers = BufferTableHandle::Create(new BufferTable);
     ImportTable<VkDescriptorSet, nvrhi::BindingSetHandle> descriptorSets;
-    std::unordered_map<VkBuffer, nvrhi::BufferHandle> transferBuffers;
-    std::unordered_map<VkImage, nvrhi::TextureHandle> transfers;
+    xr_unordered_map<VkBuffer, nvrhi::BufferHandle> transferBuffers;
+    xr_unordered_map<VkImage, nvrhi::TextureHandle> transfers;
 
     nvrhi::ITexture* transfer(VkImage image, VkFormat format, VkExtent2D extent, uint32_t mips, uint32_t samples = 1, uint32_t volumeDepth = 0)
     {
@@ -208,7 +211,7 @@ public:
         return handle.Get();
     }
 
-    std::deque<List> lists;
+    xr_deque<List> lists;
     List* current{};
     Stats counters{};
 
@@ -1168,7 +1171,7 @@ nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std:
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
 bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindingLayout* layout,
-    std::vector<VkDescriptorSet>& slots, std::vector<nvrhi::BindingSetHandle>& handles, bool recyclable)
+    xr_vector<VkDescriptorSet>& slots, xr_vector<nvrhi::BindingSetHandle>& handles, bool recyclable)
 {
     if (slots.empty() || !handles.empty() || slots.size() > UINT32_MAX) return false;
     auto* native = static_cast<nv::BindingLayout*>(layout);
@@ -1198,8 +1201,8 @@ bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindin
     if (context.device.createDescriptorPool(&pool, context.allocationCallbacks, &allocated) != vk::Result::eSuccess)
         return false;
     page->descriptorPool = allocated;
-    std::vector<vk::DescriptorSetLayout> layouts(count, native->descriptorSetLayout);
-    std::vector<vk::DescriptorSet> sets(count);
+    xr_vector<vk::DescriptorSetLayout> layouts(count, native->descriptorSetLayout);
+    xr_vector<vk::DescriptorSet> sets(count);
     vk::DescriptorSetAllocateInfo alloc;
     alloc.setDescriptorPool(page->descriptorPool).setSetLayouts(layouts);
     if (context.device.allocateDescriptorSets(&alloc, sets.data()) != vk::Result::eSuccess) return false;
@@ -1356,7 +1359,7 @@ void StorageWriter::update(nvrhi::IBindingSet* owner, VkDescriptorSet set, const
 }
 
 nvrhi::BindingLayoutHandle createFrameBindings(nvrhi::IDevice& device, const VkDescriptorSetLayoutCreateInfo& info,
-    uint32_t pushBytes, std::vector<VkDescriptorSet>& slots, std::vector<nvrhi::BindingSetHandle>& handles)
+    uint32_t pushBytes, xr_vector<VkDescriptorSet>& slots, xr_vector<nvrhi::BindingSetHandle>& handles)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (slots.empty() || !handles.empty() || slots.size() > UINT32_MAX) return {};

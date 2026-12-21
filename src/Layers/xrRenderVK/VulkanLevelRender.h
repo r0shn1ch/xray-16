@@ -25,7 +25,6 @@
 
 #include <chrono>
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -168,10 +167,10 @@ private:
   bool refresh_visibility_views(std::string& error);
   bool rebind_visibility_samplers(std::string& error);
   void release_visibility_materials();
-  bool acquire_model_ray_materials(const std::vector<RayModelGeometry>& geometry,
-      std::vector<RayModelTextureSlots>& slots, std::string& error);
+  bool acquire_model_ray_materials(const xr_vector<RayModelGeometry>& geometry,
+      xr_vector<RayModelTextureSlots>& slots, std::string& error);
   bool prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key, VkCommandBuffer command,
-      const VkTransformMatrixKHR& transform, RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices,
+      const VkTransformMatrixKHR& transform, RayGeometryBatch& batch, xr_vector<TextureMatrixSet>& matrices,
       bool& recorded_update, std::string& error);
   void flush_render_failures();
   void flush_resource_failures();
@@ -193,13 +192,13 @@ private:
   BindlessTextureTable ray_diffuse_materials_;
   BindlessTextureTable visibility_materials_;
   std::unique_ptr<VisibilityPasses> visibility_passes_;
-  std::vector<VkImageView> visibility_material_views_;
-  std::vector<VkImageView> visibility_cube_views_;
+  xr_vector<VkImageView> visibility_material_views_;
+  xr_vector<VkImageView> visibility_cube_views_;
   RaySurfacePass ray_surfaces_;
-  std::vector<VkImageView> ray_material_views_;
-  std::vector<VkImageView> ray_diffuse_material_views_;
-  std::vector<std::string> ray_material_names_, ray_diffuse_material_names_;
-  std::vector<uint8_t> ray_diffuse_material_linear_;
+  xr_vector<VkImageView> ray_material_views_;
+  xr_vector<VkImageView> ray_diffuse_material_views_;
+  xr_vector<std::string> ray_material_names_, ray_diffuse_material_names_;
+  xr_vector<uint8_t> ray_diffuse_material_linear_;
   std::string last_render_error_;
   uint32_t repeated_render_errors_{};
   ResourceIssueCounter resource_failures_;
@@ -208,10 +207,10 @@ private:
   xr_unordered_map<IRenderVisual *, std::unique_ptr<VulkanParticleGroup>> particle_groups_;
   std::shared_ptr<const ParticleCatalog> particle_catalog_;
   GpuParticleEmitters* gpu_particle_emitters_{};
-  std::unordered_multimap<std::string, std::unique_ptr<VulkanModelVisual>> model_pool_;
+  xr_unordered_multimap<std::string, std::unique_ptr<VulkanModelVisual>> model_pool_;
   xr_unordered_map<std::string, std::unique_ptr<VulkanModelVisual>> model_bases_;
   xr_unordered_map<std::string, std::weak_ptr<VulkanMotionSet>> motion_sets_;
-  std::vector<const GpuModel*> geometry_models_;
+  xr_vector<const GpuModel*> geometry_models_;
   bool geometry_models_dirty_ = true;
   xr_unordered_map<std::string, std::weak_ptr<GpuModel>> model_gpu_cache_;
   xr_vector<std::weak_ptr<GpuModel>> pending_model_uploads_;
@@ -230,16 +229,16 @@ private:
   VulkanSurfaceLifecycle surface_state_;
   std::unique_ptr<VulkanGameDevice> owned_game_device_;
   VulkanGameDevice *external_game_device_{};
-  std::vector<VulkanLight *> lights_;
+  xr_vector<VulkanLight *> lights_;
   xr_unordered_map<IRenderVisual*, std::pair<const VulkanModelVisual*, const void*>> model_visual_index_;
   CLight_DB Lights;
   VulkanHemiLightGrid object_scene_lights_;
-  std::vector<VulkanGlow *> glows_;
+  xr_vector<VulkanGlow *> glows_;
   IRender_Sector::sector_id_t last_camera_sector_{IRender_Sector::INVALID_SECTOR_ID};
   // World glows use screen-space UI quads. Cache static-geometry visibility
   // briefly so they do not shine through walls without a ray test per frame.
   xr_unordered_map<const VulkanGlow*, std::pair<u32, bool>> glow_visibility_;
-  std::vector<VulkanObjectSpecific *> object_specifics_;
+  xr_vector<VulkanObjectSpecific *> object_specifics_;
   struct Wallmark
   {
       std::unique_ptr<GpuModel> model;
@@ -250,7 +249,7 @@ private:
       float remaining_ttl{}, lifetime{}, radius{};
       std::string texture;
   };
-    std::vector<Wallmark> wallmarks_;
+    xr_vector<Wallmark> wallmarks_;
     VulkanDeviceResourceState device_resource_state_;
     bool reset_in_progress_{};
     bool device_loss_reported_{};

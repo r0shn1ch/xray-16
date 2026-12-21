@@ -2,7 +2,7 @@
 #include "FrameKernel.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
-#include <vector>
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -27,10 +27,10 @@ public:
     VsmResolvePass(const VsmResolvePass&) = delete;
     VsmResolvePass& operator=(const VsmResolvePass&) = delete;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        const std::vector<VkImageView>& depths, VkImageView static_atlas, VkImageView dynamic_atlas,
-        VkSampler sampler, const std::vector<BufferResource*>& static_tables,
-        const std::vector<BufferResource*>& dynamic_tables, const std::vector<BufferResource*>& parameters,
-        const std::vector<VkImage>& images, const std::vector<VkImageView>& views,
+        const xr_vector<VkImageView>& depths, VkImageView static_atlas, VkImageView dynamic_atlas,
+        VkSampler sampler, const xr_vector<BufferResource*>& static_tables,
+        const xr_vector<BufferResource*>& dynamic_tables, const xr_vector<BufferResource*>& parameters,
+        const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
         VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(const FrameRecordingContext& frame, const VsmResolveParameters& parameters,
         VkImageLayout old_layout, std::string& error, uint32_t table_image = UINT32_MAX,
@@ -41,10 +41,10 @@ private:
     VkDevice device_{}; VkExtent2D extent_{};
     FrameKernel kernel_;
     FrameBindings sets_;
-    std::vector<VkImage> images_;
-    std::vector<VkImageView> fallback_views_;
+    xr_vector<VkImage> images_;
+    xr_vector<VkImageView> fallback_views_;
     VkSampler fallback_sampler_{};
-    std::vector<BufferResource*> static_tables_, dynamic_tables_, parameters_;
+    xr_vector<BufferResource*> static_tables_, dynamic_tables_, parameters_;
     PFN_vkCmdPipelineBarrier barrier_{};
     PFN_vkUpdateDescriptorSets update_sets_{};
 };

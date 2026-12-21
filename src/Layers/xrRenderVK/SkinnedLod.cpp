@@ -1,4 +1,5 @@
 #include "SkinnedLod.h"
+#include "xrCommon/xr_vector.h"
 #include <meshoptimizer.h>
 
 #include <algorithm>
@@ -44,7 +45,7 @@ SkinnedLodWindows append_skinned_lod_windows(ModelGeometry& mesh)
         count > std::numeric_limits<uint32_t>::max() / 3)
         return windows;
 
-    std::vector<std::array<float, 5>> attributes;
+    xr_vector<std::array<float, 5>> attributes;
     attributes.reserve(mesh.vertices.size());
     for (const auto& v : mesh.vertices)
     {
@@ -56,7 +57,7 @@ SkinnedLodWindows append_skinned_lod_windows(ModelGeometry& mesh)
         attributes.push_back(attribute);
     }
 
-    std::vector<unsigned char> locked(mesh.vertices.size());
+    xr_vector<unsigned char> locked(mesh.vertices.size());
     for (size_t i = 0; i < count; i += 3)
     {
         const uint32_t* triangle = mesh.indices.data() + i;
@@ -74,7 +75,7 @@ SkinnedLodWindows append_skinned_lod_windows(ModelGeometry& mesh)
     constexpr float attribute_weights[]{.5f, .5f, .5f, .5f, .5f};
     constexpr size_t target_percent[]{60, 35};
     constexpr float error_limit[]{.008f, .015f};
-    std::vector<uint32_t> reduced(count);
+    xr_vector<uint32_t> reduced(count);
     size_t previous = count;
     for (size_t i = 0; i < windows.size(); ++i)
     {

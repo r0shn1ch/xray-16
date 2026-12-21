@@ -7,6 +7,7 @@
 #include "LevelVisibility.h"
 #include "ReceiverBounds.h"
 #include "VulkanSettings.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +34,7 @@ bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTar
     geometry.render_pass = targets.render_pass();
     geometry.framebuffer = targets.framebuffer(frame.image_index);
     if (!geometry.render_pass || !geometry.framebuffer) return false;
-    std::vector<OpaquePacket> packets;
+    xr_vector<OpaquePacket> packets;
     pass.invalidate_geometry_cache();
     OpaqueCapture capture(vk, 0);
     capture.collect(geometry, packets);
@@ -957,8 +958,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                 Msg("! [renderer-vulkan] VSM depth dependency setup failed: %s", error.c_str());
                 context.recorded_ = false;
             }
-            std::vector<FrameImageGraph::QueueGroup> groups;
-            std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+            xr_vector<FrameImageGraph::QueueGroup> groups;
+            xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
             const auto queue_family = [&frame](FrameSubmissionGraph::Queue queue) {
                 return queue == FrameSubmissionGraph::Queue::Graphics ? frame.graphics_queue_family :
                     FrameSubmissionGraph::InvalidQueueFamily;
@@ -1125,8 +1126,8 @@ void DeferredFrame::record_motion(DeferredFrame& context, const FrameRecordingCo
             frame.graphics_queue_family != VK_QUEUE_FAMILY_IGNORED;
         if (context.recorded_ && generated)
         {
-            std::vector<FrameImageGraph::QueueGroup> groups;
-            std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+            xr_vector<FrameImageGraph::QueueGroup> groups;
+            xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
             const auto queue_family = [&frame](FrameSubmissionGraph::Queue queue) {
                 return queue == FrameSubmissionGraph::Queue::Graphics ? frame.graphics_queue_family :
                     FrameSubmissionGraph::InvalidQueueFamily;
@@ -1457,7 +1458,7 @@ bool DeferredFrame::render(FrameContext &frame, GBufferTargets &targets, const G
                            bool clear_target, VkDescriptorSet weather_set, const WeatherLighting *weather,
                            FrameReadbackRecorder readback, void *readback_data, FrameRecorder compositor,
                            void *compositor_data, SunShadowTargets *shadows, const SunShadowUniform *shadow_uniform,
-                           LocalShadowTargets *local_shadows, const std::vector<LocalLightUniform> *local_lights,
+                           LocalShadowTargets *local_shadows, const xr_vector<LocalLightUniform> *local_lights,
                            LocalLightRecorder local_lighting, void *local_data, WaterTargets *water,
                            SunShadowTargets *rain_shadows, const WaterSceneUniform *water_uniform,
                            FrameInterpassRecorder final_capture,

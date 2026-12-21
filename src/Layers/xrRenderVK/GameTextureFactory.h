@@ -6,8 +6,9 @@
 #include "DdsDecodeWorker.h"
 #include "ShaderMaterialLibrary.h"
 #include "ModelTessellation.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 
-#include <unordered_map>
 #include <functional>
 
 namespace xray::render::vulkan
@@ -104,7 +105,7 @@ class GameTextureFactory
                           uint32_t height, std::string &error);
     // Weather textures are leased independently of material/UI descriptor sets.
     // Cubemaps retain their cube image view for sky sampling.
-    bool forward_projection(const std::vector<std::string>& names, VkImageView& view, std::string& error);
+    bool forward_projection(const xr_vector<std::string>& names, VkImageView& view, std::string& error);
     bool projection_texture(const std::string &name, VkImageView &view, std::string &error, bool force_linear = false);
     uint64_t asset_generation() const { return asset_generation_; }
     float sampler_mip_bias() const { return active_mip_bias_; }
@@ -182,14 +183,14 @@ class GameTextureFactory
     bool retirement_safe_{};
     bool retirement_idle() const;
     void rebind_surface_materials();
-    std::unordered_map<std::string, HeightField> height_fields_;
+    xr_unordered_map<std::string, HeightField> height_fields_;
     struct CachedMetadata
     {
         DetailMetadata value;
         uint32_t age{};
         int bytes{};
     };
-    mutable std::unordered_map<std::string, CachedMetadata> detail_metadata_cache_;
+    mutable xr_unordered_map<std::string, CachedMetadata> detail_metadata_cache_;
     struct Asset
     {
         UploadedTexture texture;
@@ -289,17 +290,17 @@ class GameTextureFactory
     VkSampler ui_sampler_{};
     VkSampler lightmap_sampler_{};
     ImageStateTracker states_;
-    std::vector<PendingTextureUpload> pending_;
+    xr_vector<PendingTextureUpload> pending_;
     TextureStagingCache staging_cache_;
     struct MipBinding { Asset* asset; MipRole role; };
-    std::unordered_map<VkDescriptorSet, std::vector<MipBinding>> mip_bindings_;
+    xr_unordered_map<VkDescriptorSet, xr_vector<MipBinding>> mip_bindings_;
     void track_material(const TerrainMaterial& material);
-    std::unordered_map<std::string, Asset> assets_;
-    std::unordered_map<VkDescriptorSet, Asset *> ui_assets_;
-    std::unordered_map<VkDescriptorSet, Asset *> dynamic_ui_assets_;
+    xr_unordered_map<std::string, Asset> assets_;
+    xr_unordered_map<VkDescriptorSet, Asset *> ui_assets_;
+    xr_unordered_map<VkDescriptorSet, Asset *> dynamic_ui_assets_;
     Asset *find_ui_asset(VkDescriptorSet set);
-    std::unordered_map<std::string, LightmappedMaterial> lightmapped_;
-    std::unordered_map<std::string, TerrainMaterial> terrain_;
+    xr_unordered_map<std::string, LightmappedMaterial> lightmapped_;
+    xr_unordered_map<std::string, TerrainMaterial> terrain_;
     uint64_t transient_id_{};
     ShaderMaterialLibrary materials_;
 };

@@ -2,11 +2,11 @@
 #include "BufferResource.h"
 #include "FrameBufferPool.h"
 #include "GpuParticleCompute.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -34,17 +34,17 @@ public:
     void destroy();
     // Shared by native descriptors and NVRHI binding layouts, in SPIR-V order.
     struct Binding { Resource resource; bool writable; };
-    static const std::vector<Binding>& bindings(GpuParticleCompute::Pass pass)
+    static const xr_vector<Binding>& bindings(GpuParticleCompute::Pass pass)
     {
-        static const std::vector<Binding> init{{Emitters,true}, {ParticleAllocation,true},
+        static const xr_vector<Binding> init{{Emitters,true}, {ParticleAllocation,true},
             {StateAllocation,true}, {Errors,true}};
-        static const std::vector<Binding> simulation{{Particles,true}, {Emitters,true}, {ActionState,true},
+        static const xr_vector<Binding> simulation{{Particles,true}, {Emitters,true}, {ActionState,true},
             {Programs,false}, {Actions,false}, {Commands,false}, {RootCommands,false}, {Noise,false},
             {ParticleAllocation,true}, {StateAllocation,true}, {Errors,true}, {Status,true}, {Collision,false}};
-        static const std::vector<Binding> compact{{VisibleRoots,false}, {Particles,false}, {Emitters,false},
+        static const xr_vector<Binding> compact{{VisibleRoots,false}, {Particles,false}, {Emitters,false},
             {Programs,false}, {Indices,true}, {DrawArguments,true}, {BucketOffsets,true}, {BucketCursors,true}};
-        static const std::vector<Binding> motion{{Particles,true}, {Emitters,false}};
-        static const std::vector<Binding> empty;
+        static const xr_vector<Binding> motion{{Particles,true}, {Emitters,false}};
+        static const xr_vector<Binding> empty;
         switch (pass)
         {
         case GpuParticleCompute::Pass::Initialize: return init;
@@ -63,7 +63,7 @@ public:
     // Builds descriptor vectors in the exact order declared by each shader.
     // The caller keeps the supplied uniform buffers alive until completion.
     bool descriptors(GpuParticleCompute::Pass pass, VkDescriptorBufferInfo params,
-        VkDescriptorBufferInfo visibility, std::vector<VkDescriptorBufferInfo>& output, std::string& error) const;
+        VkDescriptorBufferInfo visibility, xr_vector<VkDescriptorBufferInfo>& output, std::string& error) const;
     const BufferResource& get(Resource resource) const
     { return buffers_[resource] ? *buffers_[resource] : empty_buffers_[resource]; }
     uint32_t root_slots() const { return root_slots_; }

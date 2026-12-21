@@ -3,6 +3,7 @@
 #include "FrameSubmissionGraph.h"
 #include "GpuParticleCompute.h"
 #include "GpuParticleUniforms.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <functional>
 #include <memory>
@@ -69,7 +70,7 @@ private:
     std::array<std::unique_ptr<BufferResource>, ResourceCount> owned_buffers_{};
     std::array<BufferResource, ResourceCount> empty_buffers_{};
     std::array<StorageComputePass, 3> passes_;
-    std::vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
+    xr_vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
     PFN_vkCmdFillBuffer fill_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };

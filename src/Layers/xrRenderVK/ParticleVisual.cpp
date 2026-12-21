@@ -7,6 +7,7 @@
 #include "GpuParticleEmitters.h"
 #include "ObjectVelocityPass.h"
 #include "VulkanSettings.h"
+#include "xrCommon/xr_vector.h"
 
 #include "xrParticles/psystem.h"
 #include "xrEngine/device.h"
@@ -170,7 +171,7 @@ bool VulkanParticleEffect::gpu_visible_index(uint32_t& index) const
 {
     return gpu_emitters_ && gpu_emitters_->visible_index(gpu_emitter_, index);
 }
-const std::vector<uint32_t>* VulkanParticleEffect::gpu_draw_programs() const
+const xr_vector<uint32_t>* VulkanParticleEffect::gpu_draw_programs() const
 {
     return gpu_emitters_ ? gpu_emitters_->draw_programs(gpu_emitter_) : nullptr;
 }
@@ -343,7 +344,7 @@ bool VulkanParticleEffect::record_particle_motion(const FrameRecordingContext& f
     return pass.draw_particle_velocity(frame, vertices, history, indices, buffers.particle_motion_index_count,
         mvp, previous_mvp, material_, 0.01f, base_rows, true, slice.base);
 }
-void VulkanParticleEffect::append_gpu_visible(std::vector<uint32_t>& roots) const
+void VulkanParticleEffect::append_gpu_visible(xr_vector<uint32_t>& roots) const
 {
     uint32_t index{};
     if (gpu_visible_index(index) &&
@@ -983,7 +984,7 @@ bool VulkanParticleGroup::attach_gpu_emitters(GpuParticleEmitters& emitters, std
     if (!emitters.can_allocate(effects_.size()))
     { error = "GPU particle root emitter capacity exhausted"; return false; }
     struct Children { uint32_t birth{GPU_PAPI_INVALID}, play{GPU_PAPI_INVALID}, death{GPU_PAPI_INVALID}; };
-    std::vector<Children> children(def_->effects.size());
+    xr_vector<Children> children(def_->effects.size());
     for (size_t i = 0; i < def_->effects.size(); ++i)
     {
         const auto& item = def_->effects[i];
@@ -1011,7 +1012,7 @@ void VulkanParticleGroup::detach_gpu_emitters()
 {
     for (auto& effect : effects_) effect->detach_gpu_emitter();
 }
-void VulkanParticleGroup::append_gpu_visible(std::vector<uint32_t>& roots) const
+void VulkanParticleGroup::append_gpu_visible(xr_vector<uint32_t>& roots) const
 {
     for (const auto& effect : effects_) effect->append_gpu_visible(roots);
 }

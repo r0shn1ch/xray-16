@@ -1,18 +1,18 @@
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace
 {
-std::vector<VkImageMemoryBarrier> barriers;
+xr_vector<VkImageMemoryBarrier> barriers;
 std::pair<VkPipelineStageFlags, VkPipelineStageFlags> last_image_stages;
-std::vector<VkBufferMemoryBarrier> buffer_barriers;
-std::vector<std::pair<VkPipelineStageFlags, VkPipelineStageFlags>> buffer_stages;
+xr_vector<VkBufferMemoryBarrier> buffer_barriers;
+xr_vector<std::pair<VkPipelineStageFlags, VkPipelineStageFlags>> buffer_stages;
 void VKAPI_CALL capture(VkCommandBuffer, VkPipelineStageFlags source, VkPipelineStageFlags target,
     VkDependencyFlags, uint32_t, const VkMemoryBarrier*, uint32_t buffer_count,
     const VkBufferMemoryBarrier* buffers, uint32_t count, const VkImageMemoryBarrier* images)
@@ -478,8 +478,8 @@ int main()
             assert((bound.images[a.index].slot == bound.images[b.index].slot) == (scenario == 2));
             assert((bound.buffers[x.index].slot == bound.buffers[y.index].slot) == (scenario == 2));
             FrameSubmissionGraph submissions;
-            std::vector<FrameImageGraph::QueueGroup> groups;
-            std::vector<FrameSubmissionGraph::Pass> mapping;
+            xr_vector<FrameImageGraph::QueueGroup> groups;
+            xr_vector<FrameSubmissionGraph::Pass> mapping;
             assert(g.generate_submission_groups(submissions, [](Queue q) { return uint32_t(q); },
                 groups, mapping, error));
             assert(groups.front().ownership_releases.size() == (scenario == 2 ? 2u : 0u));
@@ -512,7 +512,7 @@ int main()
         assert(lifetimes.images[used.index].imported && lifetimes.images[used.index].history);
         assert(lifetimes.images[used.index].queues == 3 && lifetimes.images[used.index].first_write == 0 &&
             lifetimes.images[used.index].last_read == 1);
-        assert((lifetimes.pass_order == std::vector<FrameImageGraph::Pass>{write, read}));
+        assert((lifetimes.pass_order == xr_vector<FrameImageGraph::Pass>{write, read}));
         assert(lifetimes.images[used.index].first_use == 0 && lifetimes.images[used.index].last_use == 1);
         assert(lifetimes.images[unused.index].first_use == xray::render::framegraph::INVALID_INDEX);
     }
@@ -535,7 +535,7 @@ int main()
     assert(graph.import_image(image, next_layer, rejected_import, error));
     const VkImageSubresourceRange next_mip{VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, 0, 1};
     assert(graph.import_image(image, next_mip, rejected_import, error));
-    std::vector<int> order;
+    xr_vector<int> order;
     const auto final_reader = graph.add_pass("final reader", [&] { order.push_back(4); });
     const auto consumer = graph.add_pass("consumer", [&] { order.push_back(3); });
     const auto reader = graph.add_pass("reader", [&] { order.push_back(2); });
@@ -550,7 +550,7 @@ int main()
     assert(graph.write(consumer, written, ImageUse::TransferDestination, final, error));
     assert(graph.read(final_reader, final, ImageUse::Sampled, error));
     assert(graph.execute(command, states, {capture}, error));
-    assert((order == std::vector<int>{1, 2, 3, 4}));
+    assert((order == xr_vector<int>{1, 2, 3, 4}));
     assert(barriers.size() == 4);
     assert(barriers[0].newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     assert(barriers[1].newLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -558,7 +558,7 @@ int main()
     // Explicit ordering edges cover pass pairs whose dependency is an
     // execution contract rather than a tracked image or buffer access.
     FrameImageGraph explicit_dependencies;
-    std::vector<int> explicit_order;
+    xr_vector<int> explicit_order;
     const auto explicit_after = explicit_dependencies.add_checked_command_pass(
         "compute consumer", FrameSubmissionGraph::Queue::Compute,
         [&explicit_order](VkCommandBuffer, std::string& pass_error) {
@@ -578,8 +578,8 @@ int main()
     assert(explicit_dependencies.depends_on(explicit_after, explicit_before, error));
     assert(explicit_dependencies.depends_on(explicit_after, explicit_before, error));
     FrameSubmissionGraph explicit_submissions;
-    std::vector<FrameImageGraph::QueueGroup> explicit_groups;
-    std::vector<FrameSubmissionGraph::Pass> explicit_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> explicit_groups;
+    xr_vector<FrameSubmissionGraph::Pass> explicit_mapping;
     assert(explicit_dependencies.generate_submission_groups(explicit_submissions,
         [](FrameSubmissionGraph::Queue queue) {
             return queue == FrameSubmissionGraph::Queue::Graphics ? 2u :
@@ -597,9 +597,9 @@ int main()
         assert(explicit_dependencies.execute_group(group, command, explicit_states,
             explicit_execution, {}, error, group.queue == FrameSubmissionGraph::Queue::Graphics ?
                 VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT : VK_QUEUE_COMPUTE_BIT));
-    assert((explicit_order == std::vector<int>{1, 2}));
+    assert((explicit_order == xr_vector<int>{1, 2}));
     assert(explicit_dependencies.depends_on(explicit_before, explicit_after, error));
-    std::vector<FrameImageGraph::QueueGroup> cyclic_explicit_groups;
+    xr_vector<FrameImageGraph::QueueGroup> cyclic_explicit_groups;
     assert(!explicit_dependencies.build_queue_groups(cyclic_explicit_groups, error));
     assert(error.find("cyclic") != std::string::npos);
 
@@ -621,8 +621,8 @@ int main()
         });
     assert(vsm_ray_dependency.depends_on(vsm_resolve, ray_visibility, error));
     FrameSubmissionGraph vsm_ray_submissions;
-    std::vector<FrameImageGraph::QueueGroup> vsm_ray_groups;
-    std::vector<FrameSubmissionGraph::Pass> vsm_ray_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> vsm_ray_groups;
+    xr_vector<FrameSubmissionGraph::Pass> vsm_ray_mapping;
     assert(vsm_ray_dependency.generate_submission_groups(vsm_ray_submissions,
         [](FrameSubmissionGraph::Queue queue) {
             return queue == FrameSubmissionGraph::Queue::Graphics ? 2u :
@@ -633,9 +633,9 @@ int main()
     assert(vsm_ray_groups[1].queue == FrameSubmissionGraph::Queue::Graphics);
     assert(vsm_ray_submissions.depends_on(vsm_ray_mapping[vsm_resolve],
         vsm_ray_mapping[ray_visibility], error));
-    std::vector<FrameSubmissionGraph::Pass> vsm_ray_order;
+    xr_vector<FrameSubmissionGraph::Pass> vsm_ray_order;
     assert(vsm_ray_submissions.execution_order(vsm_ray_order, error));
-    assert((vsm_ray_order == std::vector<FrameSubmissionGraph::Pass>{
+    assert((vsm_ray_order == xr_vector<FrameSubmissionGraph::Pass>{
         vsm_ray_mapping[ray_visibility], vsm_ray_mapping[vsm_resolve]}));
     uint32_t ray_to_vsm_waits = 0;
     for (const auto submission : vsm_ray_order)
@@ -676,8 +676,8 @@ int main()
     const auto motion_depth_copy = vsm_depth_submissions.add_pass("motion and depth copy",
         FrameSubmissionGraph::Queue::Graphics, 2);
     assert(vsm_depth_submissions.depends_on(motion_depth_copy, vsm_prepass, error));
-    std::vector<FrameImageGraph::QueueGroup> vsm_depth_groups;
-    std::vector<FrameSubmissionGraph::Pass> vsm_depth_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> vsm_depth_groups;
+    xr_vector<FrameSubmissionGraph::Pass> vsm_depth_mapping;
     assert(vsm_depth_graph.generate_submission_groups(vsm_depth_submissions,
         [](FrameSubmissionGraph::Queue queue) {
             return queue == FrameSubmissionGraph::Queue::Graphics ? 2u :
@@ -687,7 +687,7 @@ int main()
     const auto vsm_depth_submission = vsm_depth_mapping[vsm_depth_pass];
     assert(vsm_depth_submissions.depends_on(vsm_depth_submission, vsm_prepass, error));
     assert(vsm_depth_submissions.depends_on(vsm_depth_submission, motion_depth_copy, error));
-    std::vector<FrameSubmissionGraph::Pass> vsm_depth_order;
+    xr_vector<FrameSubmissionGraph::Pass> vsm_depth_order;
     assert(vsm_depth_submissions.execution_order(vsm_depth_order, error));
     const auto vsm_position = std::find(vsm_depth_order.begin(), vsm_depth_order.end(),
         vsm_depth_submission);
@@ -752,7 +752,7 @@ int main()
     FrameImageGraph storage;
     FrameImageGraph::Resource storage_start;
     assert(storage.import_image(storage_image, range, storage_start, error));
-    std::vector<int> storage_order;
+    xr_vector<int> storage_order;
     const auto second_update = storage.add_pass("second update", [&] { storage_order.push_back(2); });
     const auto first_update = storage.add_pass("first update", [&] { storage_order.push_back(1); });
     FrameImageGraph::Resource storage_first, storage_second;
@@ -760,7 +760,7 @@ int main()
     assert(storage.read_write(second_update, storage_first, storage_second, error));
     const size_t barriers_before_storage = barriers.size();
     assert(storage.execute(command, states, {capture}, error));
-    assert((storage_order == std::vector<int>{1, 2}));
+    assert((storage_order == xr_vector<int>{1, 2}));
     assert(barriers.size() == barriers_before_storage + 2);
     assert(barriers.back().oldLayout == VK_IMAGE_LAYOUT_GENERAL);
     assert(barriers.back().newLayout == VK_IMAGE_LAYOUT_GENERAL);
@@ -864,7 +864,7 @@ int main()
     assert(overlapping_buffer_imports.import_buffer(tiles, 128, 128,
         BufferUse::FragmentRead, overlapping_tail, error));
     assert(overlapping_tail.index != overlapping_full.index);
-    std::vector<int> buffer_order;
+    xr_vector<int> buffer_order;
     const auto shade_tiles = buffer_graph.add_pass("shade tiles", [&] { buffer_order.push_back(2); });
     const auto cull_tiles = buffer_graph.add_pass("cull tiles", [&] { buffer_order.push_back(1); });
     assert(buffer_graph.read_buffer(cull_tiles, input, BufferUse::ComputeRead, error));
@@ -873,7 +873,7 @@ int main()
     assert(!buffer_graph.read_buffer(shade_tiles, tile_new, BufferUse::ComputeWrite, error));
     const size_t before_buffers = buffer_barriers.size();
     assert(buffer_graph.execute(command, states, {capture}, error));
-    assert((buffer_order == std::vector<int>{1, 2}));
+    assert((buffer_order == xr_vector<int>{1, 2}));
     assert(buffer_barriers.size() == before_buffers + 3);
     assert(buffer_barriers[before_buffers].srcAccessMask == VK_ACCESS_HOST_WRITE_BIT);
     const auto shader_read_access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT;
@@ -942,7 +942,7 @@ int main()
     assert(ownership_graph.import_image(owned_image, range, owned_image_initial, error));
     assert(ownership_graph.import_buffer(owned_buffer, 0, 128, BufferUse::Undefined,
         owned_buffer_initial, error));
-    std::vector<int> ownership_order;
+    xr_vector<int> ownership_order;
     const auto graphics_producer = ownership_graph.add_pass("graphics ownership producer",
         FrameSubmissionGraph::Queue::Graphics,
         [&] { ownership_order.push_back(1); });
@@ -959,8 +959,8 @@ int main()
         BufferUse::ComputeRead, error));
 
     FrameSubmissionGraph ownership_submissions;
-    std::vector<FrameImageGraph::QueueGroup> ownership_groups;
-    std::vector<FrameSubmissionGraph::Pass> ownership_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> ownership_groups;
+    xr_vector<FrameSubmissionGraph::Pass> ownership_mapping;
     const auto family_for_queue = [](FrameSubmissionGraph::Queue queue) {
         switch (queue)
         {
@@ -1003,7 +1003,7 @@ int main()
     for (const auto& group : ownership_groups)
         assert(ownership_graph.execute_group(group, command, states, ownership_execution,
             {capture}, error, queue_flags_for(group.queue), true));
-    assert((ownership_order == std::vector<int>{1, 2}));
+    assert((ownership_order == xr_vector<int>{1, 2}));
     assert(barriers.size() == ownership_image_barrier_start + 3);
     assert(barriers[ownership_image_barrier_start + 1].srcQueueFamilyIndex == 2);
     assert(barriers[ownership_image_barrier_start + 1].dstQueueFamilyIndex == 5);
@@ -1042,8 +1042,8 @@ int main()
     FrameSubmissionGraph concurrent_submissions;
     const auto concurrent_scene = concurrent_submissions.add_pass("postprocess scene producer",
         FrameSubmissionGraph::Queue::Graphics, 2);
-    std::vector<FrameImageGraph::QueueGroup> concurrent_groups;
-    std::vector<FrameSubmissionGraph::Pass> concurrent_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> concurrent_groups;
+    xr_vector<FrameSubmissionGraph::Pass> concurrent_mapping;
     assert(concurrent_graph.generate_submission_groups(concurrent_submissions,
         family_for_queue, concurrent_groups, concurrent_mapping, error));
     assert(concurrent_groups.size() == 3 &&
@@ -1062,7 +1062,7 @@ int main()
         concurrent_mapping[concurrent_producer], error));
     assert(concurrent_submissions.depends_on(concurrent_mapping[concurrent_final],
         concurrent_mapping[concurrent_consumer], error));
-    std::vector<FrameSubmissionGraph::Pass> concurrent_order;
+    xr_vector<FrameSubmissionGraph::Pass> concurrent_order;
     assert(concurrent_submissions.execution_order(concurrent_order, error));
     const auto rank = [&concurrent_order](FrameSubmissionGraph::Pass pass) {
         const auto it = std::find(concurrent_order.begin(), concurrent_order.end(), pass);
@@ -1073,7 +1073,7 @@ int main()
         rank(concurrent_groups[0].submission) < rank(concurrent_groups[1].submission) &&
         rank(concurrent_groups[1].submission) < rank(concurrent_groups[2].submission) &&
         rank(concurrent_groups[2].submission) < rank(concurrent_presentation));
-    std::vector<std::pair<FrameSubmissionGraph::Queue, FrameSubmissionGraph::Queue>> concurrent_waits;
+    xr_vector<std::pair<FrameSubmissionGraph::Queue, FrameSubmissionGraph::Queue>> concurrent_waits;
     uint64_t concurrent_token = 800;
     const auto record_concurrent_wait = [&concurrent_waits](FrameSubmissionGraph::Queue destination,
         FrameSubmissionGraph::Queue source, uint64_t) {
@@ -1143,8 +1143,8 @@ int main()
         BufferUse::TransferDestination, shared_buffer_written, error));
 
     FrameSubmissionGraph partial_alias_submissions;
-    std::vector<FrameImageGraph::QueueGroup> partial_alias_groups;
-    std::vector<FrameSubmissionGraph::Pass> partial_alias_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> partial_alias_groups;
+    xr_vector<FrameSubmissionGraph::Pass> partial_alias_mapping;
     assert(partial_alias_graph.generate_submission_groups(partial_alias_submissions,
         family_for_queue, partial_alias_groups, partial_alias_mapping, error));
     assert(partial_alias_groups.size() == 3);
@@ -1179,7 +1179,7 @@ int main()
     for (const auto& group : partial_alias_groups)
         assert(partial_alias_graph.execute_group(group, command, states, partial_alias_execution,
             {capture}, error, queue_flags_for(group.queue), true));
-    std::vector<VkImageMemoryBarrier> partial_image_ownership_barriers;
+    xr_vector<VkImageMemoryBarrier> partial_image_ownership_barriers;
     for (size_t index = partial_image_barrier_start; index < barriers.size(); ++index)
         if ((barriers[index].srcQueueFamilyIndex == 2 && barriers[index].dstQueueFamilyIndex == 5) ||
             (barriers[index].srcQueueFamilyIndex == 5 && barriers[index].dstQueueFamilyIndex == 2))
@@ -1193,7 +1193,7 @@ int main()
         assert(barrier.subresourceRange.baseArrayLayer == shared_cell.baseArrayLayer);
         assert(barrier.subresourceRange.layerCount == shared_cell.layerCount);
     }
-    std::vector<VkBufferMemoryBarrier> partial_buffer_ownership_barriers;
+    xr_vector<VkBufferMemoryBarrier> partial_buffer_ownership_barriers;
     for (size_t index = partial_buffer_barrier_start; index < buffer_barriers.size(); ++index)
         if ((buffer_barriers[index].srcQueueFamilyIndex == 2 &&
                 buffer_barriers[index].dstQueueFamilyIndex == 5) ||
@@ -1240,8 +1240,8 @@ int main()
         BufferUse::ComputeRead, error));
 
     FrameSubmissionGraph external_alias_submissions;
-    std::vector<FrameImageGraph::QueueGroup> external_alias_groups;
-    std::vector<FrameSubmissionGraph::Pass> external_alias_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> external_alias_groups;
+    xr_vector<FrameSubmissionGraph::Pass> external_alias_mapping;
     assert(external_alias_graph.generate_submission_groups(external_alias_submissions,
         family_for_queue, external_alias_groups, external_alias_mapping, error));
     assert(external_alias_groups.size() == 3);
@@ -1268,7 +1268,7 @@ int main()
     assert(external_alias_submissions.depends_on(external_alias_mapping[external_alias_compute],
         external_alias_mapping[external_alias_graphics], error));
     uint32_t external_alias_token_waits = 0, external_alias_release_waits = 0;
-    std::vector<FrameSubmissionGraph::Pass> external_alias_order;
+    xr_vector<FrameSubmissionGraph::Pass> external_alias_order;
     assert(external_alias_submissions.execution_order(external_alias_order, error));
     for (FrameSubmissionGraph::Pass submission : external_alias_order)
         assert(external_alias_submissions.submit(submission,
@@ -1313,7 +1313,7 @@ int main()
     assert(external_ownership_graph.import_buffer(external_owned_buffer, 0, 96,
         BufferUse::ComputeWrite, external_owned_buffer_resource, error,
         FrameSubmissionGraph::Queue::Compute, 404));
-    std::vector<int> external_ownership_order;
+    xr_vector<int> external_ownership_order;
     const auto external_graphics_consumer = external_ownership_graph.add_pass(
         "external ownership graphics consumer", FrameSubmissionGraph::Queue::Graphics,
         [&] { external_ownership_order.push_back(1); });
@@ -1323,8 +1323,8 @@ int main()
         external_owned_buffer_resource, BufferUse::VertexRead, error));
 
     FrameSubmissionGraph external_ownership_submissions;
-    std::vector<FrameImageGraph::QueueGroup> external_ownership_groups;
-    std::vector<FrameSubmissionGraph::Pass> external_ownership_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> external_ownership_groups;
+    xr_vector<FrameSubmissionGraph::Pass> external_ownership_mapping;
     assert(external_ownership_graph.generate_submission_groups(external_ownership_submissions,
         family_for_queue, external_ownership_groups, external_ownership_mapping, error));
     assert(external_ownership_groups.size() == 2);
@@ -1341,7 +1341,7 @@ int main()
         external_ownership_mapping[external_graphics_consumer],
         external_release_group.submission, error));
 
-    std::vector<std::pair<FrameSubmissionGraph::Queue, uint64_t>> external_waits;
+    xr_vector<std::pair<FrameSubmissionGraph::Queue, uint64_t>> external_waits;
     for (const auto& group : external_ownership_groups)
     {
         const uint64_t token = group.queue == FrameSubmissionGraph::Queue::Compute ? 505 : 606;
@@ -1365,7 +1365,7 @@ int main()
     for (const auto& group : external_ownership_groups)
         assert(external_ownership_graph.execute_group(group, command, states,
             external_ownership_execution, {capture}, error, queue_flags_for(group.queue), true));
-    assert((external_ownership_order == std::vector<int>{1}));
+    assert((external_ownership_order == xr_vector<int>{1}));
     assert(barriers.size() == external_image_barrier_start + 2);
     assert(barriers[external_image_barrier_start].srcQueueFamilyIndex == 5);
     assert(barriers[external_image_barrier_start].dstQueueFamilyIndex == 2);
@@ -1398,11 +1398,11 @@ int main()
         ImageUse::ComputeSampled, error));
 
     FrameSubmissionGraph first_frame_submissions;
-    std::vector<FrameImageGraph::QueueGroup> first_frame_groups;
-    std::vector<FrameSubmissionGraph::Pass> first_frame_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> first_frame_groups;
+    xr_vector<FrameSubmissionGraph::Pass> first_frame_mapping;
     assert(first_frame_graph.generate_submission_groups(first_frame_submissions,
         family_for_queue, first_frame_groups, first_frame_mapping, error));
-    std::vector<FrameSubmissionGraph::Pass> first_frame_order;
+    xr_vector<FrameSubmissionGraph::Pass> first_frame_order;
     assert(first_frame_submissions.execution_order(first_frame_order, error));
     for (const auto submission : first_frame_order)
         assert(first_frame_submissions.submit(submission,
@@ -1441,16 +1441,16 @@ int main()
     assert(second_frame_graph.read(second_frame_graphics, second_frame_input,
         ImageUse::Sampled, error));
     FrameSubmissionGraph second_frame_submissions;
-    std::vector<FrameImageGraph::QueueGroup> second_frame_groups;
-    std::vector<FrameSubmissionGraph::Pass> second_frame_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> second_frame_groups;
+    xr_vector<FrameSubmissionGraph::Pass> second_frame_mapping;
     assert(second_frame_graph.generate_submission_groups(second_frame_submissions,
         family_for_queue, second_frame_groups, second_frame_mapping, error));
     const auto second_frame_release = std::find_if(second_frame_groups.begin(), second_frame_groups.end(),
         [](const FrameImageGraph::QueueGroup& group) { return group.passes.empty(); });
     assert(second_frame_release != second_frame_groups.end());
     assert(second_frame_release->external_submission == frame_one_compute_token);
-    std::vector<std::pair<FrameSubmissionGraph::Queue, uint64_t>> multi_frame_waits;
-    std::vector<FrameSubmissionGraph::Pass> second_frame_order;
+    xr_vector<std::pair<FrameSubmissionGraph::Queue, uint64_t>> multi_frame_waits;
+    xr_vector<FrameSubmissionGraph::Pass> second_frame_order;
     assert(second_frame_submissions.execution_order(second_frame_order, error));
     for (const auto submission : second_frame_order)
         assert(second_frame_submissions.submit(submission,
@@ -1498,14 +1498,14 @@ int main()
     assert(buffer_frame_one.read_buffer(buffer_frame_one_compute, buffer_frame_one_output,
         BufferUse::ComputeRead, error));
     FrameSubmissionGraph buffer_frame_one_submissions;
-    std::vector<FrameImageGraph::QueueGroup> buffer_frame_one_groups;
-    std::vector<FrameSubmissionGraph::Pass> buffer_frame_one_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> buffer_frame_one_groups;
+    xr_vector<FrameSubmissionGraph::Pass> buffer_frame_one_mapping;
     assert(buffer_frame_one.generate_submission_groups(buffer_frame_one_submissions,
         family_for_queue, buffer_frame_one_groups, buffer_frame_one_mapping, error));
     assert(buffer_frame_one_groups.size() == 2);
     assert(buffer_frame_one_groups[0].ownership_releases.size() == 1);
     assert(buffer_frame_one_groups[1].ownership_acquires.size() == 1);
-    std::vector<FrameSubmissionGraph::Pass> buffer_frame_one_order;
+    xr_vector<FrameSubmissionGraph::Pass> buffer_frame_one_order;
     assert(buffer_frame_one_submissions.execution_order(buffer_frame_one_order, error));
     for (const auto submission : buffer_frame_one_order)
         assert(buffer_frame_one_submissions.submit(submission,
@@ -1545,8 +1545,8 @@ int main()
     assert(buffer_frame_two.read_buffer(buffer_frame_two_graphics, buffer_frame_two_input,
         BufferUse::VertexRead, error));
     FrameSubmissionGraph buffer_frame_two_submissions;
-    std::vector<FrameImageGraph::QueueGroup> buffer_frame_two_groups;
-    std::vector<FrameSubmissionGraph::Pass> buffer_frame_two_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> buffer_frame_two_groups;
+    xr_vector<FrameSubmissionGraph::Pass> buffer_frame_two_mapping;
     assert(buffer_frame_two.generate_submission_groups(buffer_frame_two_submissions,
         family_for_queue, buffer_frame_two_groups, buffer_frame_two_mapping, error));
     const auto buffer_frame_two_release = std::find_if(buffer_frame_two_groups.begin(),
@@ -1559,8 +1559,8 @@ int main()
     assert(buffer_frame_two_release->ownership_releases.size() == 1);
     assert(buffer_frame_two_release->ownership_releases[0].buffer_offset == 16);
     assert(buffer_frame_two_release->ownership_releases[0].buffer_size == 96);
-    std::vector<std::pair<FrameSubmissionGraph::Queue, uint64_t>> buffer_frame_two_waits;
-    std::vector<FrameSubmissionGraph::Pass> buffer_frame_two_order;
+    xr_vector<std::pair<FrameSubmissionGraph::Queue, uint64_t>> buffer_frame_two_waits;
+    xr_vector<FrameSubmissionGraph::Pass> buffer_frame_two_order;
     assert(buffer_frame_two_submissions.execution_order(buffer_frame_two_order, error));
     for (const auto submission : buffer_frame_two_order)
         assert(buffer_frame_two_submissions.submit(submission,
@@ -1608,7 +1608,7 @@ int main()
         BufferUse::HostWrite, staging_resource, error, FrameSubmissionGraph::Queue::Copy));
     assert(copy_upload_graph.import_buffer(reinterpret_cast<VkBuffer>(uintptr_t(31)), 0, 64,
         BufferUse::Undefined, copy_target_initial, error, FrameSubmissionGraph::Queue::Copy));
-    std::vector<int> copy_upload_order;
+    xr_vector<int> copy_upload_order;
     const auto copy_upload = copy_upload_graph.add_checked_command_pass("copy staged particle inputs",
         FrameSubmissionGraph::Queue::Copy,
         [&copy_upload_order](VkCommandBuffer, std::string&) {
@@ -1628,8 +1628,8 @@ int main()
     assert(copy_upload_graph.read_buffer(copy_consumer, copy_target_written,
         BufferUse::ComputeRead, error));
     FrameSubmissionGraph copy_upload_submissions;
-    std::vector<FrameImageGraph::QueueGroup> copy_upload_groups;
-    std::vector<FrameSubmissionGraph::Pass> copy_upload_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> copy_upload_groups;
+    xr_vector<FrameSubmissionGraph::Pass> copy_upload_mapping;
     assert(copy_upload_graph.generate_submission_groups(copy_upload_submissions,
         family_for_queue, copy_upload_groups, copy_upload_mapping, error));
     assert(copy_upload_groups.size() == 2);
@@ -1637,9 +1637,9 @@ int main()
     assert(copy_upload_groups[1].queue == FrameSubmissionGraph::Queue::Compute);
     assert(copy_upload_submissions.depends_on(copy_upload_mapping[copy_consumer],
         copy_upload_mapping[copy_upload], error));
-    std::vector<FrameSubmissionGraph::Pass> copy_upload_order_submissions;
+    xr_vector<FrameSubmissionGraph::Pass> copy_upload_order_submissions;
     assert(copy_upload_submissions.execution_order(copy_upload_order_submissions, error));
-    assert((copy_upload_order_submissions == std::vector<FrameSubmissionGraph::Pass>{
+    assert((copy_upload_order_submissions == xr_vector<FrameSubmissionGraph::Pass>{
         copy_upload_mapping[copy_upload], copy_upload_mapping[copy_consumer]}));
     uint32_t copy_to_compute_waits = 0;
     for (const auto submission : copy_upload_order_submissions)
@@ -1671,7 +1671,7 @@ int main()
         assert(copy_upload_graph.execute_group(*group, command, states, copy_upload_execution,
             {capture}, error, queue_flags, true));
     }
-    assert((copy_upload_order == std::vector<int>{1, 2}));
+    assert((copy_upload_order == xr_vector<int>{1, 2}));
     assert(buffer_barriers.size() >= copy_upload_barrier_start + 3);
     const auto copy_release = std::find_if(buffer_barriers.begin() + copy_upload_barrier_start,
         buffer_barriers.end(), [](const VkBufferMemoryBarrier& barrier) {
@@ -1698,8 +1698,8 @@ int main()
     assert(unknown_external_image_graph.read(unknown_external_consumer,
         unknown_external_image, ImageUse::Sampled, error));
     FrameSubmissionGraph unknown_external_submissions;
-    std::vector<FrameImageGraph::QueueGroup> unknown_external_groups;
-    std::vector<FrameSubmissionGraph::Pass> unknown_external_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> unknown_external_groups;
+    xr_vector<FrameSubmissionGraph::Pass> unknown_external_mapping;
     assert(!unknown_external_image_graph.generate_submission_groups(
         unknown_external_submissions, family_for_queue,
         unknown_external_groups, unknown_external_mapping, error));
@@ -1719,8 +1719,8 @@ int main()
     assert(missing_image_release_graph.read(missing_image_consumer,
         missing_image_release, ImageUse::ComputeSampled, error));
     FrameSubmissionGraph missing_image_submissions;
-    std::vector<FrameImageGraph::QueueGroup> missing_image_groups;
-    std::vector<FrameSubmissionGraph::Pass> missing_image_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> missing_image_groups;
+    xr_vector<FrameSubmissionGraph::Pass> missing_image_mapping;
     assert(!missing_image_release_graph.generate_submission_groups(
         missing_image_submissions, family_for_queue,
         missing_image_groups, missing_image_mapping, error));
@@ -1737,8 +1737,8 @@ int main()
     assert(missing_buffer_release_graph.read_buffer(missing_buffer_consumer,
         missing_buffer_release, BufferUse::ComputeRead, error));
     FrameSubmissionGraph missing_buffer_submissions;
-    std::vector<FrameImageGraph::QueueGroup> missing_buffer_groups;
-    std::vector<FrameSubmissionGraph::Pass> missing_buffer_mapping;
+    xr_vector<FrameImageGraph::QueueGroup> missing_buffer_groups;
+    xr_vector<FrameSubmissionGraph::Pass> missing_buffer_mapping;
     assert(!missing_buffer_release_graph.generate_submission_groups(
         missing_buffer_submissions, family_for_queue,
         missing_buffer_groups, missing_buffer_mapping, error));
@@ -1754,7 +1754,7 @@ int main()
     FrameImageGraph::BufferResource buffer_initial, buffer_final;
     assert(mixed.import_image(mixed_image, range, image_initial, error));
     assert(mixed.import_buffer(mixed_buffer, 0, 64, BufferUse::Undefined, buffer_initial, error));
-    std::vector<int> mixed_order;
+    xr_vector<int> mixed_order;
     const auto output = mixed.add_pass("image output", [&] { mixed_order.push_back(3); });
     const auto convert = mixed.add_pass("buffer to image", [&] { mixed_order.push_back(2); });
     const auto fill = mixed.add_pass("buffer fill", [&] { mixed_order.push_back(1); });
@@ -1763,5 +1763,5 @@ int main()
     assert(mixed.write(convert, image_initial, ImageUse::TransferDestination, image_final, error));
     assert(mixed.read(output, image_final, ImageUse::Sampled, error));
     assert(mixed.execute(command, states, {capture}, error));
-    assert((mixed_order == std::vector<int>{1, 2, 3}));
+    assert((mixed_order == xr_vector<int>{1, 2, 3}));
 }

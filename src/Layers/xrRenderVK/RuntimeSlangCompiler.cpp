@@ -1,4 +1,5 @@
 #include "RuntimeSlangCompiler.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <atomic>
@@ -21,7 +22,7 @@ bool normalize_shader_path(const std::string &path, std::string &normalized)
     if (path.empty() || path.find('\0') != std::string::npos || path.find(':') != std::string::npos)
         return false;
 
-    std::vector<std::string> components;
+    xr_vector<std::string> components;
     std::string component;
     for (char ch : path)
     {
@@ -122,7 +123,7 @@ class GameShaderFileSystem final : public ISlangFileSystem
         if (!normalize_shader_path(path, requested))
             return SLANG_E_NOT_FOUND;
 
-        std::vector<uint8_t> bytes;
+        xr_vector<uint8_t> bytes;
         std::string reason;
         const bool already_parented = !parent_.empty() &&
             (requested == parent_ || requested.compare(0, parent_.size() + 1, parent_ + "/") == 0);
@@ -213,7 +214,7 @@ RuntimeSlangCompiler::~RuntimeSlangCompiler() = default;
 
 bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stage, const char *entry, uint32_t flags,
     const GameShaderResources::Source &source, const uint8_t *source_override, size_t source_override_size,
-    const std::vector<std::string> &defines, std::vector<uint8_t> &spirv, std::string &error)
+    const xr_vector<std::string> &defines, xr_vector<uint8_t> &spirv, std::string &error)
 {
     spirv.clear();
 #if !defined(XRAY_HAS_SLANG)
@@ -245,7 +246,7 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
         error = "invalid game shader source path: " + path;
         return false;
     }
-    std::vector<uint8_t> source_bytes;
+    xr_vector<uint8_t> source_bytes;
     if (source_override && source_override_size)
         source_bytes.assign(source_override, source_override + source_override_size);
     else if (!source(normalized_path, source_bytes, error))
@@ -299,7 +300,7 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
         return false;
     }
 
-    std::vector<slang::CompilerOptionEntry> session_options;
+    xr_vector<slang::CompilerOptionEntry> session_options;
     session_options.reserve(3 + defines.size());
     const uint32_t optimization_flag = flags & optimization_mask;
     const int32_t optimization_level = (flags & skip_optimization_flag) || optimization_flag == 0x00004000u
@@ -314,8 +315,8 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
         session_options.push_back(int_option(
             slang::CompilerOptionName::EnableExtendedHLSLBackwardsCompatibility, 1));
 
-    std::vector<std::string> macro_names;
-    std::vector<std::string> macro_values;
+    xr_vector<std::string> macro_names;
+    xr_vector<std::string> macro_values;
     macro_names.reserve(defines.size());
     macro_values.reserve(defines.size());
     for (const auto& define : defines)

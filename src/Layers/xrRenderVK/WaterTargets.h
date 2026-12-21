@@ -3,6 +3,7 @@
 #include "FrameContext.h"
 #include "BufferResource.h"
 #include "WaterWaveUpload.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -29,7 +30,7 @@ public:
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& dispatch,
         const BufferResourceDispatch& buffers, std::string& error, bool refraction_only = false,
         FrameImagePool* image_pool = nullptr, VkRenderPass mask_pass = VK_NULL_HANDLE,
-        const std::vector<VkImageView>& depth_views = {});
+        const xr_vector<VkImageView>& depth_views = {});
     bool write_uniform(uint32_t index, const WaterSceneUniform& value, std::string& error);
     bool capture(VkCommandBuffer command, VkImage source, uint32_t index);
     bool capture_distortion(VkCommandBuffer command, VkImage source, uint32_t index);
@@ -64,6 +65,6 @@ private:
     VkPhysicalDeviceMemoryProperties memory_{};
     FrameDispatch vk_{};
     FrameImagePool* image_pool_{};
-    std::vector<Target> targets_;
+    xr_vector<Target> targets_;
 };
 }

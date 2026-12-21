@@ -34,6 +34,7 @@
 #include "xrCore/Media/Image.hpp"
 #include "xrCore/PostProcess/PPInfo.hpp"
 #include "xrMaterialSystem/GameMtlLib.h"
+#include "xrCommon/xr_vector.h"
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
@@ -45,7 +46,6 @@
 #include <cstring>
 #include <functional>
 #include <type_traits>
-#include <vector>
 
 extern ENGINE_API float psHUD_FOV;
 
@@ -97,10 +97,10 @@ float screen_threshold(float pixel_radius, float divisor, float detail_scale)
     return normalized * normalized / detail_scale;
 }
 
-std::vector<std::string> engine_shader_defines(const VulkanWindowDevice& window,
+xr_vector<std::string> engine_shader_defines(const VulkanWindowDevice& window,
     s32 skinning, s32 msaa_sample, uint32_t msaa_samples)
 {
-    std::vector<std::string> defines;
+    xr_vector<std::string> defines;
     const auto add = [&defines](bool enabled, const char* name, const std::string& value = "1") {
         if (enabled)
             defines.emplace_back(std::string(name) + "=" + value);
@@ -446,7 +446,7 @@ void VulkanLevelRender::save_screenshot()
 {
     if (!screenshot_)
         return;
-    std::vector<u8> pixels;
+    xr_vector<u8> pixels;
     VkExtent2D extent{};
     VkFormat format{};
     if (!game_device_->take_screenshot(pixels, extent, format))
@@ -483,7 +483,7 @@ void VulkanLevelRender::save_screenshot()
 
     if (request->mode == SM_NORMAL)
     {
-        std::vector<u8> rgb(size_t(extent.width) * extent.height * 3);
+        xr_vector<u8> rgb(size_t(extent.width) * extent.height * 3);
         for (size_t i = 0, j = 0; i < pixels.size(); i += 4, j += 3)
             std::copy_n(pixels.data() + i, 3, rgb.data() + j);
         XRay::Media::Image img(extent.width, extent.height, rgb.data(), XRay::Media::ImageDataFormat::RGB8);
@@ -572,7 +572,7 @@ void VulkanLevelRender::save_screenshot()
         // Match the other renderers' square TGA capture used by level-map
         // fragments and cubemap faces.
         const u32 side = extent.height;
-        std::vector<u32> square(size_t(side) * side);
+        xr_vector<u32> square(size_t(side) * side);
         imf_Process(square.data(), side, side, reinterpret_cast<u32*>(pixels.data()),
             extent.width, extent.height, imf_lanczos3);
         XRay::Media::Image img(side, side, square.data(), XRay::Media::ImageDataFormat::RGBA8);
@@ -581,7 +581,7 @@ void VulkanLevelRender::save_screenshot()
     else
     {
         const u32 side = extent.height;
-        std::vector<u8> square(size_t(side) * side * 4);
+        xr_vector<u8> square(size_t(side) * side * 4);
         for (u32 y = 0; y < side; ++y)
             for (u32 x = 0; x < side; ++x)
             {
@@ -1446,8 +1446,8 @@ void VulkanLevelRender::Calculate()
             Device.dwFrame, initial_ray_budget - ray_budget, reused_rays);
     finish_section(scene_preparation_.object_lighting_ms);
 
-    std::vector<uint32_t> visible_roots;
-    std::vector<std::array<float, 4>> portal_openings;
+    xr_vector<uint32_t> visible_roots;
+    xr_vector<std::array<float, 4>> portal_openings;
     IGameObject *view_entity = g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
     size_t camera_sector = view_entity ? view_entity->Sector() : IRender_Sector::INVALID_SECTOR_ID;
     const Fmatrix view_projection_matrix = current_view_projection();
@@ -2084,7 +2084,7 @@ void VulkanLevelRender::level_Load(IReader *reader)
                         {
                             game_device_->set_model_ray_preparer([this](GpuModel& model, IKinematics* skeleton,
                                 const ModelRayKey& key, VkCommandBuffer command, const VkTransformMatrixKHR& transform,
-                                RayGeometryBatch& batch, std::vector<TextureMatrixSet>& matrices,
+                                RayGeometryBatch& batch, xr_vector<TextureMatrixSet>& matrices,
                                 bool& updated, std::string& reason) {
                                 return prepare_model_ray_batch(model, skeleton, key, command, transform, batch, matrices, updated, reason);
                             });
@@ -2304,7 +2304,7 @@ void VulkanLevelRender::release_ray_materials()
 
 bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* skeleton, const ModelRayKey& key,
     VkCommandBuffer command, const VkTransformMatrixKHR& transform, RayGeometryBatch& batch,
-    std::vector<TextureMatrixSet>& matrices, bool& recorded_update, std::string& error)
+    xr_vector<TextureMatrixSet>& matrices, bool& recorded_update, std::string& error)
 {
     recorded_update = false;
     if (!model.ray_geometry_enabled()) { error.clear(); return true; }
@@ -2314,7 +2314,7 @@ bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* sk
     const auto& dispatch = ray.dispatch;
     const auto& acceleration = ray.acceleration;
     VkDeviceAddress address = 0;
-    const std::vector<RayModelGeometry>* geometry = nullptr;
+    const xr_vector<RayModelGeometry>* geometry = nullptr;
     if (skeleton)
     {
         if (!model.prepare_skinned_ray_blas(key.slot, command, *skeleton, dispatch, acceleration,
@@ -2327,7 +2327,7 @@ bool VulkanLevelRender::prepare_model_ray_batch(GpuModel& model, IKinematics* sk
         geometry = &model.static_ray_geometry();
     }
     if (!geometry || geometry->empty()) { error.clear(); return true; }
-    std::vector<RayModelTextureSlots> slots;
+    xr_vector<RayModelTextureSlots> slots;
     if (!acquire_model_ray_materials(*geometry, slots, error) ||
         !make_model_ray_batch(address, transform, *geometry, slots, batch, error))
         return false;
@@ -2351,8 +2351,8 @@ void VulkanLevelRender::release_ray_diffuse_materials()
     ray_diffuse_material_linear_.clear();
 }
 
-bool VulkanLevelRender::acquire_model_ray_materials(const std::vector<RayModelGeometry>& geometry,
-    std::vector<RayModelTextureSlots>& slots, std::string& error)
+bool VulkanLevelRender::acquire_model_ray_materials(const xr_vector<RayModelGeometry>& geometry,
+    xr_vector<RayModelTextureSlots>& slots, std::string& error)
 {
     if (!textures_ || !ray_materials_.set() || !ray_diffuse_materials_.set())
     { error = "model ray material tables are unavailable"; return false; }
@@ -2384,7 +2384,7 @@ bool VulkanLevelRender::acquire_model_ray_materials(const std::vector<RayModelGe
         result = index;
         return true;
     };
-    std::vector<RayModelTextureSlots> collected;
+    xr_vector<RayModelTextureSlots> collected;
     collected.reserve(geometry.size());
     for (const auto& material : geometry)
     {
@@ -2429,8 +2429,8 @@ HRESULT VulkanLevelRender::shader_compile(pcstr name, IReader *source, pcstr ent
     const std::string relative = std::string(getShaderPath()) + name;
     const auto *source_bytes = static_cast<const uint8_t *>(source->pointer());
     const size_t source_size = source->length();
-    const std::vector<std::string> defines = GameShaderResources::has_manifest_variant(relative, stage, entry)
-        ? std::vector<std::string>{}
+    const xr_vector<std::string> defines = GameShaderResources::has_manifest_variant(relative, stage, entry)
+        ? xr_vector<std::string>{}
         : engine_shader_defines(game_device_->window(), m_skinning, m_MSAASample,
               static_cast<uint32_t>(game_device_->window().frame().scene_samples()));
     const bool compiled = game_device_->shader_resources().shader(relative, stage, entry, flags,
@@ -2774,7 +2774,7 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
         SkeletonBones bones;
         if (!parse_skeleton_bones({record.source.data(), record.source.size()}, bones, error))
             return nullptr;
-        std::vector<std::string> bone_names;
+        xr_vector<std::string> bone_names;
         std::string motion_key;
         std::shared_ptr<VulkanMotionSet> shared;
         if (record.type == 3)
@@ -2791,7 +2791,7 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
             return nullptr;
         if (record.type == 3 && !shared)
         {
-            std::vector<MotionSlot> motions;
+            xr_vector<MotionSlot> motions;
             if (!parse_skeleton_motions({record.source.data(), record.source.size()}, bone_names, cache_name,
                                         load_engine_motion_files, motions, error))
                 return nullptr;

@@ -8,6 +8,7 @@
 #include "ObjectVelocityShaders.h"
 #include "ShaderModule.h"
 #include "DetailInstance.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -21,8 +22,8 @@ template <typename T> T velocity_procedure(VkDevice device, PFN_vkGetDeviceProcA
 }
 
 bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-    VkFormat depth_format, const std::vector<VkImageView>& velocity_views,
-    const std::vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
+    VkFormat depth_format, const xr_vector<VkImageView>& velocity_views,
+    const xr_vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
     VkDescriptorSetLayout material_layout, VkDescriptorSetLayout pose_layout,
     uint32_t max_draw_indirect_count, const DrawUniformBinding* draw_uniforms, bool store_none,
     std::shared_ptr<rhi_commands::DeferredPipelines> pipelines, [[maybe_unused]] uint32_t vendor_id, bool resolved_depth)

@@ -2,13 +2,14 @@
 
 #include "../xrRenderGraph/SkyProbeLayout.h"
 #include "SkyProbeReducePass.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
 inline constexpr uint32_t SkyProbeRaysPerFace = 8;
 
 inline bool sample_sky_probes(const framegraph::SkyProbeLayout& layout,
-    const std::vector<SkyProbeVisibility>& probes, const std::array<float, 3>& position,
+    const xr_vector<SkyProbeVisibility>& probes, const std::array<float, 3>& position,
     std::array<float, 6>& faces)
 {
     if (!layout.count || probes.empty() || probes.size() > layout.count)
@@ -59,7 +60,7 @@ inline bool sample_sky_probes(const framegraph::SkyProbeLayout& layout,
 }
 
 inline bool generate_sky_probe_rays(const framegraph::SkyProbeLayout& layout, uint32_t first,
-    uint32_t count, float distance, std::vector<RayQueryInput>& rays)
+    uint32_t count, float distance, xr_vector<RayQueryInput>& rays)
 {
     if (!count || uint64_t(first) + count > layout.count || !std::isfinite(distance) || distance <= .05f)
         return false;
@@ -155,7 +156,7 @@ private:
     struct Slot { BufferResource rays, hits; };
     RayQueryBatch query_;
     SkyProbeReducePass reduce_;
-    std::vector<Slot> slots_;
-    std::vector<RayQueryInput> scratch_;
+    xr_vector<Slot> slots_;
+    xr_vector<RayQueryInput> scratch_;
 };
 }

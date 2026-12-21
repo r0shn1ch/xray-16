@@ -1,6 +1,6 @@
 #pragma once
 #include <cstdint>
-#include <vector>
+#include "xrCommon/xr_vector.h"
 
 namespace xray::grass
 {
@@ -25,6 +25,6 @@ struct Frame
 {
     uint32_t frame{}, time_ms{};
     uint64_t revision{};
-    std::vector<Entity> entities;
+    xr_vector<Entity> entities;
 };
 }

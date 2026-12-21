@@ -2,25 +2,26 @@
 #include "src/Layers/xrRenderVK/ForwardProjection.h"
 #include "src/Layers/xrRenderVK/TextureMip.h"
 #include "src/Layers/xrRenderVK/DdsDecodeWorker.h"
+#include "xrCommon/xr_vector.h"
 #include <gli/texture.hpp>
 #include <gli/save_dds.hpp>
+#include <vector>
 #include <gli/convert.hpp>
 #include <array>
 #include <cassert>
 #include <cstring>
 #include <cstdio>
-#include <vector>
 using namespace xray::render::vulkan;
 namespace
 {
-void set32(std::vector<char>& bytes, size_t offset, uint32_t value)
+void set32(xr_vector<char>& bytes, size_t offset, uint32_t value)
 {
     for (unsigned i = 0; i < 4; ++i) bytes[offset + i] = static_cast<char>(value >> (8 * i));
 }
-std::vector<char> legacy_dds(uint32_t flags, uint32_t bits, uint32_t red,
-    uint32_t green, uint32_t blue, uint32_t alpha, const std::vector<uint8_t>& pixels)
+xr_vector<char> legacy_dds(uint32_t flags, uint32_t bits, uint32_t red,
+    uint32_t green, uint32_t blue, uint32_t alpha, const xr_vector<uint8_t>& pixels)
 {
-    std::vector<char> bytes(128 + pixels.size());
+    xr_vector<char> bytes(128 + pixels.size());
     std::memcpy(bytes.data(), "DDS ", 4);
     set32(bytes, 4, 124);
     set32(bytes, 8, 0x100fu);
@@ -386,10 +387,10 @@ int main()
     DdsTexture decoded;
     std::string error;
     assert(decode_dds(font.data(), font.size(), true, decoded, error));
-    assert((decoded.pixels == std::vector<uint8_t>{255, 255, 255, 128}));
+    assert((decoded.pixels == xr_vector<uint8_t>{255, 255, 255, 128}));
     auto rgb565 = legacy_dds(0x40, 16, 0xf800, 0x07e0, 0x001f, 0, {0x00, 0xf8});
     assert(decode_dds(rgb565.data(), rgb565.size(), true, decoded, error));
-    assert((decoded.pixels == std::vector<uint8_t>{255, 0, 0, 255}));
+    assert((decoded.pixels == xr_vector<uint8_t>{255, 0, 0, 255}));
     auto padded = legacy_dds(0x20000, 8, 0xff, 0, 0, 0, {10, 20, 30, 0});
     set32(padded, 16, 3);
     assert(decode_dds(padded.data(), padded.size(), true, decoded, error));

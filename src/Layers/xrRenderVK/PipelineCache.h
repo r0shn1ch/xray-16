@@ -1,8 +1,8 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <cstdint>
 #include <cstring>
 #include <string_view>
-#include <vector>
 #include <vulkan/vulkan.h>
 
 namespace xray::render::vulkan
@@ -61,7 +61,7 @@ class PipelineCache
     PipelineCache &operator=(const PipelineCache &) = delete;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceProperties &properties,
-                    const std::vector<uint8_t> &disk, uint64_t shader_fingerprint)
+                    const xr_vector<uint8_t> &disk, uint64_t shader_fingerprint)
     {
         destroy();
         auto create = reinterpret_cast<PFN_vkCreatePipelineCache>(get(device, "vkCreatePipelineCache"));
@@ -102,14 +102,14 @@ class PipelineCache
     {
         return loaded_bytes_;
     }
-    std::vector<uint8_t> snapshot(uint64_t shader_fingerprint) const
+    xr_vector<uint8_t> snapshot(uint64_t shader_fingerprint) const
     {
         if (!handle_)
             return {};
         size_t size = 0;
         if (data_(device_, handle_, &size, nullptr) != VK_SUCCESS || size > MaximumBytes || size < 32)
             return {};
-        std::vector<uint8_t> result(size + WrapperBytes);
+        xr_vector<uint8_t> result(size + WrapperBytes);
         if (data_(device_, handle_, &size, result.data() + WrapperBytes) != VK_SUCCESS || size > MaximumBytes ||
             size < 32)
             return {};
@@ -121,7 +121,7 @@ class PipelineCache
         store(result.data() + 32, shader_fingerprint);
         return result;
     }
-    static bool compatible(const std::vector<uint8_t> &disk, const VkPhysicalDeviceProperties &p,
+    static bool compatible(const xr_vector<uint8_t> &disk, const VkPhysicalDeviceProperties &p,
                            uint64_t shader_fingerprint)
     {
         if (disk.size() < WrapperBytes + 32 || disk.size() > MaximumDiskBytes ||

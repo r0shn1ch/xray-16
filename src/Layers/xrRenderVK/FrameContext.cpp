@@ -5,6 +5,7 @@
 #include "FrameImageGraph.h"
 #include "FrameSubmissionGraph.h"
 #include "Layers/xrRenderGraph/NvrhiQueue.h"
+#include "xrCommon/xr_vector.h"
 #if defined(XR_PLATFORM_ANDROID)
 extern void android_set_load_context(const char* context);
 extern void android_set_vulkan_stage(const char* stage);
@@ -17,7 +18,6 @@ extern void android_set_vulkan_stage(const char* stage);
 #include <limits>
 #include <stdexcept>
 #include <utility>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -37,7 +37,7 @@ struct FrameSubmissionGuard
     bool command_list_open{};
     nvrhi::ICommandList* compute_command_list{};
     bool compute_command_list_open{};
-    std::vector<nvrhi::ICommandList*> generated_command_lists_open;
+    xr_vector<nvrhi::ICommandList*> generated_command_lists_open;
     bool submitted{};
 
     void track_generated(nvrhi::ICommandList* list)
@@ -113,7 +113,7 @@ bool complete(const FrameDispatch& vk)
 }
 
 template <typename T, typename Query>
-bool enumerate(Query query, std::vector<T>& values)
+bool enumerate(Query query, xr_vector<T>& values)
 {
     for (unsigned attempt = 0; attempt != 3; ++attempt)
     {
@@ -473,7 +473,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
         error = "Vulkan surface does not support color attachments";
         return false;
     }
-    std::vector<VkSurfaceFormatKHR> formats;
+    xr_vector<VkSurfaceFormatKHR> formats;
     VkResult formats_result = VK_SUCCESS;
     if (!enumerate<VkSurfaceFormatKHR>([&](uint32_t* count, VkSurfaceFormatKHR* values)
         { return formats_result = m_vk.get_surface_formats(physical_device, surface, count, values); }, formats))
@@ -629,7 +629,7 @@ bool FrameContext::create_swapchain(VkPhysicalDevice physical_device, VkSurfaceK
     info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     if (!limitedAddressSpace && m_vsync_preference && !m_vsync_preference() && m_vk.get_surface_present_modes)
     {
-        std::vector<VkPresentModeKHR> modes;
+        xr_vector<VkPresentModeKHR> modes;
         if (enumerate<VkPresentModeKHR>([&](uint32_t* count, VkPresentModeKHR* values) {
                 return m_vk.get_surface_present_modes(physical_device, surface, count, values);
             }, modes))
@@ -1636,8 +1636,8 @@ bool FrameContext::create_postprocess_targets(std::string& error, VkFormat compo
     return true;
 }
 
-bool FrameContext::attach_scene_depth(const std::vector<VkImageView>& views,
-    const std::vector<VkImage>& images, std::string& error)
+bool FrameContext::attach_scene_depth(const xr_vector<VkImageView>& views,
+    const xr_vector<VkImage>& images, std::string& error)
 {
     if (!m_preserve_prepass_depth || !m_render_pass ||
         (views.empty() != images.empty()) ||
@@ -1648,7 +1648,7 @@ bool FrameContext::attach_scene_depth(const std::vector<VkImageView>& views,
         error = "invalid borrowed Vulkan scene depth views";
         return false;
     }
-    std::vector<VkFramebuffer> replacements;
+    xr_vector<VkFramebuffer> replacements;
     replacements.reserve(m_image_views.size());
     for (size_t i = 0; i < m_image_views.size(); ++i)
     {
@@ -1710,7 +1710,7 @@ bool FrameContext::attach_temporal_exposure(VkImage image, FrameCheckedRecorder 
 }
 
 bool FrameContext::attach_temporal_resolve(const std::array<VkImage, 2>& history_images,
-    const std::vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
+    const xr_vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
     FrameHistoryValid active, FrameOutputSlot output_slot, void* data,
     std::string& error, VkExtent2D history_extent)
 {
@@ -1774,8 +1774,8 @@ bool FrameContext::attach_fsr_masks(FsrMask reactive, FsrMask composition, std::
     return true;
 }
 
-bool FrameContext::attach_fsr3_upscale(const std::vector<VkImage>& output_images,
-    const std::vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
+bool FrameContext::attach_fsr3_upscale(const xr_vector<VkImage>& output_images,
+    const xr_vector<VkImage>& motion_images, FrameCheckedRecorder recorder,
     FrameHistoryValid active, void* data, std::string& error)
 {
     if (!m_postprocess || m_post_depth_images.empty() || !m_fsr3_output_images.empty() ||
@@ -1804,7 +1804,7 @@ bool FrameContext::attach_fsr3_upscale(const std::vector<VkImage>& output_images
     return true;
 }
 
-bool FrameContext::attach_postprocess_depth(const std::vector<VkImage>& images, std::string& error)
+bool FrameContext::attach_postprocess_depth(const xr_vector<VkImage>& images, std::string& error)
 {
     if (!m_postprocess || !m_post_depth_images.empty() || images.size() != m_images.size() ||
         images.empty())
@@ -1826,7 +1826,7 @@ bool FrameContext::attach_postprocess_depth(const std::vector<VkImage>& images, 
     return true;
 }
 
-bool FrameContext::attach_postprocess_motion(const std::vector<VkImage>& images, std::string& error)
+bool FrameContext::attach_postprocess_motion(const xr_vector<VkImage>& images, std::string& error)
 {
     if (!m_postprocess || !m_post_motion_images.empty() || images.size() != m_images.size() || images.empty() ||
         std::any_of(images.begin(), images.end(), [](VkImage image) { return !image; }))
@@ -2453,13 +2453,13 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     FrameSubmissionGraph::Pass graphics_prepass_pass = FrameSubmissionGraph::InvalidPass;
     FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::InvalidPass;
     FrameSubmissionGraph::Pass final_graphics_pass = FrameSubmissionGraph::InvalidPass;
-    std::vector<FrameSubmissionGraph::Pass> submission_order;
-    std::vector<std::pair<FrameSubmissionGraph::Pass, FrameSubmissionGraph::Execute>> group_executors;
-    std::vector<FrameSubmissionGraph::Pass> generated_group_passes;
+    xr_vector<FrameSubmissionGraph::Pass> submission_order;
+    xr_vector<std::pair<FrameSubmissionGraph::Pass, FrameSubmissionGraph::Execute>> group_executors;
+    xr_vector<FrameSubmissionGraph::Pass> generated_group_passes;
     std::array<size_t, 3> generated_group_cursors{};
     bool generated_frame_graph_groups = false;
     bool acquire_wait_queued = false;
-    std::vector<std::pair<VkCommandBuffer, nvrhi::ICommandList*>> nvrhi_recordings;
+    xr_vector<std::pair<VkCommandBuffer, nvrhi::ICommandList*>> nvrhi_recordings;
     rhi_commands::Frame recording(m_command_cache, m_nvrhi_device.Get());
     const auto register_nvrhi_recording = [&](VkCommandBuffer command_buffer, nvrhi::ICommandList* list) {
         const auto found = std::find_if(nvrhi_recordings.begin(), nvrhi_recordings.end(),
@@ -2765,7 +2765,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     callback_context.semaphore_handoff = split_async_frame;
     if (split_async_frame)
     {
-        std::vector<FrameSubmissionGraph::Pass> deferred_groups{graphics_continuation_pass};
+        xr_vector<FrameSubmissionGraph::Pass> deferred_groups{graphics_continuation_pass};
         if (compute_submission_pass != FrameSubmissionGraph::InvalidPass)
             group_executors.emplace_back(compute_submission_pass,
                 [this, &submission_guard](FrameSubmissionGraph::Queue queue) {
@@ -2978,7 +2978,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             scene_pass_recorded = scene_graph.import_image(scene_depth_image, scene_depth_range,
                 scene_depth, scene_graph_error, FrameSubmissionGraph::Queue::Graphics, 0,
                 borrowed_scene_depth ? m_frame_image_sharing.mode : VK_SHARING_MODE_EXCLUSIVE,
-                borrowed_scene_depth ? m_frame_image_sharing.queue_families : std::vector<uint32_t>{},
+                borrowed_scene_depth ? m_frame_image_sharing.queue_families : xr_vector<uint32_t>{},
                 initial_scene_depth_use);
         if (scene_pass_recorded && !m_multisampled_scene_images.empty())
             scene_pass_recorded = scene_graph.import_image(m_multisampled_scene_images[image_index],
@@ -3062,8 +3062,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         };
         if (scene_requires_generated_ownership_transfer)
         {
-            std::vector<FrameImageGraph::QueueGroup> scene_groups;
-            std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+            xr_vector<FrameImageGraph::QueueGroup> scene_groups;
+            xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
             FrameImageGraph::ExecutionState execution;
             if (!scene_graph.generate_submission_groups(async_submissions, queue_family_for_queue,
                     scene_groups, submission_for_pass, scene_graph_error) ||
@@ -3160,7 +3160,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 overlay_graph.import_image(scene_depth_image, scene_depth_range, overlay_depth,
                     overlay_error, FrameSubmissionGraph::Queue::Graphics, 0,
                     borrowed_scene_depth ? m_frame_image_sharing.mode : VK_SHARING_MODE_EXCLUSIVE,
-                    borrowed_scene_depth ? m_frame_image_sharing.queue_families : std::vector<uint32_t>{},
+                    borrowed_scene_depth ? m_frame_image_sharing.queue_families : xr_vector<uint32_t>{},
                     color_only_lighting ? ImageUse::DepthStencilProduced : ImageUse::DepthStencilAttachment);
         if (overlay_graph_ready && !m_multisampled_scene_images.empty())
             overlay_graph_ready = overlay_graph.import_image(
@@ -3303,8 +3303,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         if (composite_image != scene_image &&
             !graph.import_image(composite_image, scene_range, presentation_color, error))
             return false;
-        std::vector<FrameImageGraph::Resource> mips;
-        std::vector<FrameImageGraph::Resource> bloom_mips;
+        xr_vector<FrameImageGraph::Resource> mips;
+        xr_vector<FrameImageGraph::Resource> bloom_mips;
         const uint32_t source_mips = direct_scene_color ? 0u : m_scene_average_fallback ? m_post_mip_levels : 1u;
         mips.reserve(source_mips);
         bloom_mips.reserve(m_bloom_mip_levels);
@@ -3717,7 +3717,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         if (has_postprocess_motion &&
             !graph.read(composite_pass, postprocess_motion, ImageUse::Sampled, error))
             return false;
-        std::vector<FrameImageGraph::QueueGroup> postprocess_groups;
+        xr_vector<FrameImageGraph::QueueGroup> postprocess_groups;
         FrameImageGraph::ExecutionState graph_execution;
         if (!graph.build_queue_groups(postprocess_groups, error) ||
             !graph.begin_execution(graph_execution, error))
@@ -3745,7 +3745,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 }
                 return FrameSubmissionGraph::InvalidQueueFamily;
             };
-            std::vector<FrameSubmissionGraph::Pass> postprocess_passes;
+            xr_vector<FrameSubmissionGraph::Pass> postprocess_passes;
             if (!graph.generate_submission_groups(async_submissions, queue_family_for_queue,
                     postprocess_groups, postprocess_passes, error))
                 return false;

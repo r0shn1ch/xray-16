@@ -1,4 +1,5 @@
 #include "BufferResource.h"
+#include "xrCommon/xr_vector.h"
 
 #include <nvrhi/vulkan.h>
 
@@ -9,7 +10,6 @@
 #include <limits>
 #include <mutex>
 #include <utility>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -20,7 +20,7 @@ struct BufferMemoryBlock
     uint32_t memory_type{};
     bool device_address{};
     VkDeviceSize size{};
-    std::vector<std::pair<VkDeviceSize, VkDeviceSize>> ranges;
+    xr_vector<std::pair<VkDeviceSize, VkDeviceSize>> ranges;
     PFN_vkFreeMemory free_memory{};
     PFN_vkUnmapMemory unmap_memory{};
     void* mapped{};
@@ -37,9 +37,9 @@ namespace
 std::atomic<uint64_t> next_buffer_allocation_id{1};
 std::atomic<uint64_t> preferred_cached_allocation_count{};
 std::mutex& pool_mutex() { static auto* mutex = new std::mutex; return *mutex; }
-std::vector<std::weak_ptr<BufferMemoryBlock>>& pool_blocks()
+xr_vector<std::weak_ptr<BufferMemoryBlock>>& pool_blocks()
 {
-    static auto* blocks = new std::vector<std::weak_ptr<BufferMemoryBlock>>;
+    static auto* blocks = new xr_vector<std::weak_ptr<BufferMemoryBlock>>;
     return *blocks;
 }
 

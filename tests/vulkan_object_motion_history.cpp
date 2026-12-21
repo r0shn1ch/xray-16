@@ -1,7 +1,8 @@
 #include "src/Layers/xrRenderVK/ObjectMotionHistory.h"
 #include "src/Layers/xrRenderVK/ModelRayKey.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <cassert>
-#include <unordered_map>
 #include <limits>
 
 using xray::render::vulkan::ObjectMotionHistory;
@@ -11,8 +12,8 @@ int main()
     {
         using xray::render::vulkan::ModelRayKey;
         int model{}, skeleton{}, geometry{}, other{};
-        ModelRayKey key{&model, &skeleton, &geometry, 1, 0, std::vector<float>(16, 0.f)};
-        std::unordered_map<ModelRayKey, unsigned, ModelRayKey::Hash> prepared;
+        ModelRayKey key{&model, &skeleton, &geometry, 1, 0, xr_vector<float>(16, 0.f)};
+        xr_unordered_map<ModelRayKey, unsigned, ModelRayKey::Hash> prepared;
         prepared.emplace(key, 1);
         auto copy = key;
         assert(prepared.at(copy) == 1);
@@ -31,13 +32,13 @@ int main()
         copy.model = &other;
         assert(!prepared.count(copy));
 
-        struct Batch { int transform{}; std::vector<int> geometries; };
+        struct Batch { int transform{}; xr_vector<int> geometries; };
         xray::render::vulkan::ModelRayRecording recording;
-        std::vector<Batch> batches;
-        std::vector<int> matrices;
+        xr_vector<Batch> batches;
+        xr_vector<int> matrices;
         bool refit = false;
         unsigned calls = 0;
-        const auto build = [&](Batch& batch, std::vector<int>& material, bool& updated) {
+        const auto build = [&](Batch& batch, xr_vector<int>& material, bool& updated) {
             batch.geometries.push_back(++calls);
             material = {3, 5};
             updated = true;
@@ -49,7 +50,7 @@ int main()
             assert(recording.append(copy, world, batches, matrices, refit, build));
             assert(batches.back().transform == world && batches.back().geometries[0] == 1);
         }
-        assert(calls == 1 && refit && batches.size() == 3 && matrices == std::vector<int>({3,5,3,5,3,5}));
+        assert(calls == 1 && refit && batches.size() == 3 && matrices == xr_vector<int>({3,5,3,5,3,5}));
         copy = key;
         copy.pose[0] = 2.f;
         assert(recording.append(copy, 40, batches, matrices, refit, build));

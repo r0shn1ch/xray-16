@@ -1,5 +1,6 @@
 #include "tests/vulkan_ao_gpu_shader.h"
 #include "src/Layers/xrRenderVK/AmbientOcclusionTaps.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 
 #include <array>
@@ -7,7 +8,6 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace
 {
@@ -152,7 +152,7 @@ int main(int argc, char** argv)
     uint32_t count{};
     check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
     if (!count) return 77;
-    std::vector<VkPhysicalDevice> devices(count);
+    xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : -1;
     uint32_t family = UINT32_MAX;
@@ -166,7 +166,7 @@ int main(int argc, char** argv)
             (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) continue;
         uint32_t families{};
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, nullptr);
-        std::vector<VkQueueFamilyProperties> queues(families);
+        xr_vector<VkQueueFamilyProperties> queues(families);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, queues.data());
         for (uint32_t i = 0; i < families; ++i)
             if (queues[i].queueFlags & VK_QUEUE_COMPUTE_BIT)
@@ -279,7 +279,7 @@ int main(int argc, char** argv)
     float edge_occlusion = 1.f;
     for (uint32_t iteration = 0; iteration < result.size(); ++iteration)
     {
-        std::vector<float> input(Side * Side, iteration == 0 ? .5f : .8f);
+        xr_vector<float> input(Side * Side, iteration == 0 ? .5f : .8f);
         for (uint32_t y = 31; y <= 33; ++y)
             for (uint32_t x = 31; x <= 33; ++x)
                 input[y * Side + x] = .5f;

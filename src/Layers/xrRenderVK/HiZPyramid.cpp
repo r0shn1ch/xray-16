@@ -4,6 +4,7 @@
 #include "ComputePipeline.h"
 #include "FrameImageGraph.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
@@ -55,9 +56,9 @@ uint32_t half(uint32_t size) { return std::max(1u, size / 2); }
 }
 
 bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-    VkExtent2D scene_extent, const std::vector<VkImageView>& depth_views,
-    const std::vector<VkImage>& depth_images,
-    const std::vector<VkImageView>& motion_views, const std::vector<VkImage>& motion_images,
+    VkExtent2D scene_extent, const xr_vector<VkImageView>& depth_views,
+    const xr_vector<VkImage>& depth_images,
+    const xr_vector<VkImageView>& motion_views, const xr_vector<VkImage>& motion_images,
     const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images,
     VkPipelineCache cache, std::string& error, FrameImagePool* image_pool,
     const FrameImageSharing* sharing)
@@ -309,7 +310,7 @@ bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_
     // target is reused. A zero cross-frame token is therefore valid here: the
     // fence has already completed the previous graphics continuation, which
     // itself waits for this target's compute producer.
-    std::vector<FrameImageGraph::Resource> mips;
+    xr_vector<FrameImageGraph::Resource> mips;
     mips.reserve(levels_);
     for (uint32_t mip = 0; mip < levels_; ++mip)
     {
@@ -357,8 +358,8 @@ bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_
             return false;
     if (use_generated_compute)
     {
-        std::vector<FrameImageGraph::QueueGroup> groups;
-        std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+        xr_vector<FrameImageGraph::QueueGroup> groups;
+        xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
         const auto queue_family = [&frame](FrameSubmissionGraph::Queue queue) {
             if (queue == FrameSubmissionGraph::Queue::Compute) return frame.compute_queue_family;
             if (queue == FrameSubmissionGraph::Queue::Graphics) return frame.graphics_queue_family;

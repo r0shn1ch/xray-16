@@ -1,8 +1,8 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <cstdint>
-#include <vector>
 
 namespace xray::render::framegraph
 {
@@ -16,7 +16,7 @@ struct LocalAtlasAllocator {
     uint8_t nodeLevel[kLocalAtlasNodes] = {};
     uint8_t nodeState[kLocalAtlasNodes] = {};
     uint16_t nodeSlot[kLocalAtlasNodes] = {};
-    std::vector<uint32_t> freeList[kLocalAtlasLevels];
+    xr_vector<uint32_t> freeList[kLocalAtlasLevels];
     uint32_t usedTexels = 0;
     bool built = false;
 
@@ -76,14 +76,14 @@ inline void LocalAtlasAllocator::Build()
 
 inline void LocalAtlasAllocator::ListPush(uint32_t node)
 {
-    std::vector<uint32_t>& list = freeList[nodeLevel[node]];
+    xr_vector<uint32_t>& list = freeList[nodeLevel[node]];
     nodeSlot[node] = uint16_t(list.size());
     list.push_back(node);
 }
 
 inline void LocalAtlasAllocator::ListRemove(uint32_t node)
 {
-    std::vector<uint32_t>& list = freeList[nodeLevel[node]];
+    xr_vector<uint32_t>& list = freeList[nodeLevel[node]];
     const uint32_t pos = nodeSlot[node];
     const uint32_t last = list.back();
     list[pos] = last;

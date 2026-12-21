@@ -1,9 +1,9 @@
 #pragma once
 #include "BufferResource.h"
 #include "FrameKernel.h"
+#include "xrCommon/xr_vector.h"
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -25,20 +25,20 @@ public:
     // Descriptor sets are per frame slot; the caller must wait for the slot
     // before updating it. Bindings and buffers use matching vector order.
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots,
-        const std::vector<Binding>& bindings, uint32_t push_size, VkDeviceSize max_storage_range,
+        const xr_vector<Binding>& bindings, uint32_t push_size, VkDeviceSize max_storage_range,
         VkDeviceSize max_uniform_range, VkPipelineCache cache, const uint32_t* code,
         size_t code_size, std::string& error, VkDescriptorSetLayout external_layout = VK_NULL_HANDLE,
         nvrhi::IDevice* rhi = nullptr);
-    bool record(VkCommandBuffer command, uint32_t slot, const std::vector<VkDescriptorBufferInfo>& buffers,
+    bool record(VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers,
         const void* constants, uint32_t groups_x, uint32_t groups_y, std::string& error,
         TableBinding external_set = VK_NULL_HANDLE, OutputBarrier output = OutputBarrier::Immediate) const;
     bool record_indirect(VkCommandBuffer command, uint32_t slot,
-        const std::vector<VkDescriptorBufferInfo>& buffers, const void* constants,
+        const xr_vector<VkDescriptorBufferInfo>& buffers, const void* constants,
         const BufferResource& arguments, VkDeviceSize offset, std::string& error,
         OutputBarrier output = OutputBarrier::Immediate) const;
     bool record_mixed(VkCommandBuffer command, uint32_t slot,
-        const std::vector<VkDescriptorBufferInfo>& buffers,
-        const std::vector<VkDescriptorImageInfo>& images, const void* constants,
+        const xr_vector<VkDescriptorBufferInfo>& buffers,
+        const xr_vector<VkDescriptorImageInfo>& images, const void* constants,
         uint32_t groups_x, uint32_t groups_y, std::string& error,
         TableBinding external_set = VK_NULL_HANDLE, VkBufferView uniform_texels = VK_NULL_HANDLE,
         VkBuffer indirect_arguments = VK_NULL_HANDLE, VkDeviceSize indirect_offset = 0,
@@ -57,7 +57,7 @@ private:
     VkDeviceSize max_uniform_range_{};
     uint32_t push_size_{};
     bool external_layout_{};
-    std::vector<Binding> bindings_;
+    xr_vector<Binding> bindings_;
     size_t buffer_count_{}, image_count_{};
     bool expects_texels_{};
     StreamingBindings sets_;

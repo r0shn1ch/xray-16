@@ -1,4 +1,5 @@
 #include "SkeletonBones.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cctype>
@@ -84,7 +85,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
     }
     SkeletonBones parsed;
     parsed.bones.resize(count);
-    std::vector<std::string> parents(count);
+    xr_vector<std::string> parents(count);
     size_t offset = 4;
     for (uint32_t i = 0; i < count; ++i)
     {

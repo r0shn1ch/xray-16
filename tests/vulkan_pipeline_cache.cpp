@@ -1,11 +1,12 @@
 #include "src/Layers/xrRenderVK/PipelineCache.h"
 #include "src/Layers/xrRenderVK/EmbeddedShaderFingerprint.h"
+#include "xrCommon/xr_vector.h"
 #include <cassert>
 #include <string>
 using namespace xray::render::vulkan;
 namespace
 {
-std::vector<uint8_t> driver;
+xr_vector<uint8_t> driver;
 size_t seed_size;
 bool reject_seed;
 unsigned destroyed;

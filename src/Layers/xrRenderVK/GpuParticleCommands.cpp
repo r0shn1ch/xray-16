@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GpuParticleCommands.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
@@ -60,7 +61,7 @@ bool GpuParticleCommands::acknowledge(uint32_t root, uint32_t generation, uint32
     }
     error.clear(); return true;
 }
-bool GpuParticleCommands::acknowledge(const std::vector<fg::GpuPapiStatus>& statuses, std::string& error)
+bool GpuParticleCommands::acknowledge(const xr_vector<fg::GpuPapiStatus>& statuses, std::string& error)
 {
     if (statuses.size() != roots_.size()) { error = "GPU particle status root count mismatch"; return false; }
     for (size_t i = 0; i < statuses.size(); ++i)

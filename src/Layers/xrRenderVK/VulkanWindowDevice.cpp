@@ -3,6 +3,7 @@
 #include "NvrhiDeviceLost.h"
 #include "VulkanSettings.h"
 #include "xrCore/log.h"
+#include "xrCommon/xr_vector.h"
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
@@ -12,7 +13,6 @@
 #include <cstring>
 #include <exception>
 #include <stdexcept>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -53,7 +53,7 @@ template <typename T> T load_instance_proc(VkInstance instance, PFN_vkGetInstanc
 {
     return reinterpret_cast<T>(get(instance, name));
 }
-template <typename T> bool contains_name(const char* expected, const std::vector<T>& items)
+template <typename T> bool contains_name(const char* expected, const xr_vector<T>& items)
 {
     return std::any_of(items.begin(), items.end(), [&](const auto& item)
         { return std::strcmp(expected, item.extensionName) == 0; });
@@ -111,7 +111,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         error = "SDL returned no Vulkan instance extensions";
         return fail();
     }
-    std::vector<const char*> extensions(extension_count);
+    xr_vector<const char*> extensions(extension_count);
     if (!SDL_Vulkan_GetInstanceExtensions(window, &extension_count, extensions.data()))
     {
         error = "SDL could not enumerate Vulkan instance extensions";
@@ -124,7 +124,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         error = "SDL Vulkan extensions do not include VK_KHR_surface";
         return fail();
     }
-    std::vector<const char*> layers_enabled;
+    xr_vector<const char*> layers_enabled;
     VkValidationFeatureEnableEXT sync_feature = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
     VkValidationFeaturesEXT validation_features{VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT};
     const auto enumerate_extensions = load_instance_proc<PFN_vkEnumerateInstanceExtensionProperties>(
@@ -133,8 +133,8 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
     {
         uint32_t count = 0;
         if (!enumerate_extensions || enumerate_extensions(layer, &count, nullptr) != VK_SUCCESS)
-            return std::vector<VkExtensionProperties>{};
-        std::vector<VkExtensionProperties> result(count);
+            return xr_vector<VkExtensionProperties>{};
+        xr_vector<VkExtensionProperties> result(count);
         if (enumerate_extensions(layer, &count, result.data()) != VK_SUCCESS)
             result.clear();
         return result;
@@ -174,7 +174,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         uint32_t count = 0;
         if (enumerate_layers && enumerate_layers(&count, nullptr) == VK_SUCCESS)
         {
-            std::vector<VkLayerProperties> available(count);
+            xr_vector<VkLayerProperties> available(count);
             if (enumerate_layers(&count, available.data()) == VK_SUCCESS &&
                 std::any_of(available.begin(), available.end(), [](const auto& layer)
                 { return std::strcmp(layer.layerName, "VK_LAYER_KHRONOS_validation") == 0; }))
@@ -489,7 +489,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
     {
         uint32_t count = 0;
         queue_properties(m_physical.handle, &count, nullptr);
-        std::vector<VkQueueFamilyProperties> families(count);
+        xr_vector<VkQueueFamilyProperties> families(count);
         if (count) queue_properties(m_physical.handle, &count, families.data());
         if (m_physical.graphics_present_family < count)
             timestamp_bits = families[m_physical.graphics_present_family].timestampValidBits;
@@ -638,7 +638,7 @@ void VulkanWindowDevice::log_device_loss_checkpoints() const
         Msg("[renderer-vulkan] device-loss.queue %s markers=%u", name, count);
         if (!count)
             return;
-        std::vector<VkCheckpointDataNV> checkpoints(count, {VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV});
+        xr_vector<VkCheckpointDataNV> checkpoints(count, {VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV});
         m_get_queue_checkpoints(queue, &count, checkpoints.data());
         constexpr auto bits = FrameRecordingContext::CheckpointPassBits;
         for (uint32_t i = 0; i < count; ++i)

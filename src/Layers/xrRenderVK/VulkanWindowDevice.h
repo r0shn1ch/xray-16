@@ -2,11 +2,11 @@
 
 #include "FrameContext.h"
 #include "VulkanHardware.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <nvrhi/vulkan.h>
 #include <cstdio>
 #include <mutex>
 #include <string>
-#include <unordered_map>
 
 struct SDL_Window;
 
@@ -97,6 +97,6 @@ private:
     PFN_vkDestroyDebugUtilsMessengerEXT m_destroy_debug_messenger{};
     std::FILE* m_validation_log{};
     std::mutex m_validation_mutex;
-    std::unordered_map<std::string, unsigned> m_validation_repeats;
+    xr_unordered_map<std::string, unsigned> m_validation_repeats;
 };
 }

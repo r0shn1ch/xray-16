@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/BufferResource.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <cassert>
@@ -6,7 +7,6 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace
 {
@@ -20,8 +20,8 @@ T fake_handle(uintptr_t value)
 }
 
 std::array<unsigned char, 32> mapped_bytes{};
-std::vector<unsigned char> pooled_mapped_bytes(8u * 1024u * 1024u);
-std::vector<int> cleanup_order;
+xr_vector<unsigned char> pooled_mapped_bytes(8u * 1024u * 1024u);
+xr_vector<int> cleanup_order;
 VkResult create_result = VK_SUCCESS;
 VkResult allocate_result = VK_SUCCESS;
 VkResult bind_result = VK_SUCCESS;
@@ -134,7 +134,7 @@ int main()
     BufferResource moved(std::move(buffer));
     assert(!buffer.handle() && moved.handle());
     moved.destroy();
-    assert(cleanup_order == std::vector<int>({0, 1, 2}));
+    assert(cleanup_order == xr_vector<int>({0, 1, 2}));
     assert(unmapped_memories == 1 && destroyed_buffers == 1 && freed_memories == 1);
 
     auto unavailable_memory = memory;
@@ -161,7 +161,7 @@ int main()
     allow_pooled_offsets = true;
     const auto allocations_before = allocated_memories;
     const auto frees_before = freed_memories;
-    std::vector<BufferResource> pooled(100);
+    xr_vector<BufferResource> pooled(100);
     for (auto& resource : pooled)
         assert(resource.initialize(device, 16, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, unavailable_memory, dispatch, error, true));

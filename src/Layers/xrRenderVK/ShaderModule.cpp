@@ -1,9 +1,9 @@
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cstring>
 #include <utility>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -28,7 +28,7 @@ bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char*
 {
     if (!bytes || !entry || !*entry || size < 20 || size % sizeof(uint32_t))
         return false;
-    std::vector<uint32_t> words(size / sizeof(uint32_t));
+    xr_vector<uint32_t> words(size / sizeof(uint32_t));
     std::memcpy(words.data(), bytes, size);
     if (words[0] != SpirvMagic || !words[3] || words[4])
         return false;
@@ -56,13 +56,13 @@ bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char*
     return found;
 }
 
-bool strip_vertex_output(std::vector<uint32_t>& code, uint32_t location)
+bool strip_vertex_output(xr_vector<uint32_t>& code, uint32_t location)
 {
     if (code.size() < 5 || code[0] != SpirvMagic)
         return false;
     // Only handle the single-entry, flat interface emitted by the game
     // compiler. Inputs may share the same location as outputs.
-    std::vector<uint32_t> candidates;
+    xr_vector<uint32_t> candidates;
     uint32_t id = 0;
     size_t entry = 0, first_interface = 0;
     for (size_t i = 5; i < code.size();)
@@ -91,7 +91,7 @@ bool strip_vertex_output(std::vector<uint32_t>& code, uint32_t location)
     }
     if (!entry || !id)
         return false;
-    std::vector<uint32_t> result(code.begin(), code.begin() + 5);
+    xr_vector<uint32_t> result(code.begin(), code.begin() + 5);
     result.reserve(code.size());
     for (size_t i = 5; i < code.size();)
     {
@@ -126,7 +126,7 @@ bool strip_vertex_output(std::vector<uint32_t>& code, uint32_t location)
 // The engine's draw blocks use explicit offsets and std140-compatible rows.
 // Keep the original module for reflection and disk caching. Adapt only the
 // copy handed to Vulkan, including pointers used by OpAccessChain.
-bool move_draw_constants_to_uniform(std::vector<uint32_t>& code, uint32_t set)
+bool move_draw_constants_to_uniform(xr_vector<uint32_t>& code, uint32_t set)
 {
     if (code.size() < 5 || code[0] != SpirvMagic || !set)
         return false;
@@ -201,7 +201,7 @@ bool ShaderModule::initialize(VkDevice device, const ShaderModuleDispatch& dispa
         return false;
     }
 
-    std::vector<uint32_t> adapted;
+    xr_vector<uint32_t> adapted;
     if (dispatch.draw_uniform_set)
     {
         adapted.assign(code, code + size / sizeof(uint32_t));
@@ -241,7 +241,7 @@ bool ShaderModule::initialize_bytes(VkDevice device, const ShaderModuleDispatch&
         error = "invalid SPIR-V shader module input";
         return false;
     }
-    std::vector<uint32_t> words(size / sizeof(uint32_t));
+    xr_vector<uint32_t> words(size / sizeof(uint32_t));
     std::memcpy(words.data(), bytes, size);
     return initialize(device, dispatch, words.data(), size, error);
 }

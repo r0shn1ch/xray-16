@@ -1,9 +1,9 @@
 #pragma once
 #include "UploadTimeline.h"
+#include "xrCommon/xr_vector.h"
 
 #include "BufferResource.h"
 
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -51,10 +51,10 @@ enum class BufferUploadPath
 bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferUploadDispatch& dispatch,
     const void* data, size_t size, VkBufferUsageFlags usage, BufferResource& result,
-    std::vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination = false,
+    xr_vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination = false,
     BufferUploadPath path = BufferUploadPath::Staging);
 void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool,
-    const BufferUploadDispatch& dispatch, std::vector<PendingBufferUpload>& pending_uploads);
+    const BufferUploadDispatch& dispatch, xr_vector<PendingBufferUpload>& pending_uploads);
 bool wait_for_buffer_uploads(VkDevice device, VkCommandPool pool,
-    const BufferUploadDispatch& dispatch, std::vector<PendingBufferUpload>& pending_uploads);
+    const BufferUploadDispatch& dispatch, xr_vector<PendingBufferUpload>& pending_uploads);
 }

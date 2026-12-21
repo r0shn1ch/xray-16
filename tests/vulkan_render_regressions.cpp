@@ -16,6 +16,7 @@
 #include "src/Layers/xrRenderVK/TextureQuality.h"
 #include "src/Layers/xrRenderVK/VulkanSettings.h"
 #include "src/Include/xrRender/WaterContactEffect.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -140,7 +141,7 @@ int main()
         assert(!sky.initialize({0.f, 0.f, 1.f}, {0.f, 0.f, 0.f}, 2.f, 64));
         assert(sky.initialize({1000000.f, 0.f, 0.f}, {1000001.f, 0.f, 0.f}, .3f, 64));
         assert(sky.position(1, position));
-        std::vector<xray::render::vulkan::SkyProbeVisibility> prefix(2);
+        xr_vector<xray::render::vulkan::SkyProbeVisibility> prefix(2);
         prefix[1].faces.fill(.75f);
         std::array<float, 6> sampled{};
         assert(xray::render::vulkan::sample_sky_probes(sky, prefix, position, sampled));
@@ -279,7 +280,7 @@ int main()
     assert(calls == 55 && reused == 27 && budget == 1);
     assert(static_visibility.light(3, moved_target, 26, budget, unoccluded, &reused) == 1 && budget == 0);
 
-    std::vector<LevelVertex> frame_vertices(3);
+    xr_vector<LevelVertex> frame_vertices(3);
     frame_vertices[1].position[0] = 1;
     frame_vertices[2].position[1] = 1;
     frame_vertices[1].uv[0] = 1;

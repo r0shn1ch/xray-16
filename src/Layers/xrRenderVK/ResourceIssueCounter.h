@@ -1,8 +1,8 @@
 #pragma once
 
+#include "xrCommon/xr_unordered_map.h"
 #include <cstdint>
 #include <string>
-#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -26,6 +26,6 @@ public:
     void clear() { counts_.clear(); }
 
 private:
-    std::unordered_map<std::string, uint64_t> counts_;
+    xr_unordered_map<std::string, uint64_t> counts_;
 };
 }

@@ -2,12 +2,12 @@
 
 #include "FrameMemoryUsage.h"
 #include "MemoryBudget.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <nvrhi/vulkan.h>
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -27,7 +27,7 @@ struct FrameImagePoolDispatch
 struct FrameImageSharing
 {
     VkSharingMode mode = VK_SHARING_MODE_EXCLUSIVE;
-    std::vector<uint32_t> queue_families;
+    xr_vector<uint32_t> queue_families;
 
     void apply(VkImageCreateInfo& info) const
     {
@@ -84,7 +84,7 @@ private:
         VkImageTiling tiling{};
         VkImageUsageFlags usage{};
         VkSharingMode sharing{};
-        std::vector<uint32_t> sharing_queue_families;
+        xr_vector<uint32_t> sharing_queue_families;
         VkImageLayout initial_layout{};
         bool operator==(const Descriptor& other) const
         {
@@ -120,7 +120,7 @@ private:
     VkPhysicalDeviceMemoryProperties memory_{};
     FrameImagePoolDispatch vk_{};
     nvrhi::vulkan::DeviceHandle nvrhi_device_;
-    std::vector<Entry> entries_;
+    xr_vector<Entry> entries_;
     mutable FrameMemoryUsage usage_{};
     mutable bool usage_dirty_{true};
     uint64_t frame_{};

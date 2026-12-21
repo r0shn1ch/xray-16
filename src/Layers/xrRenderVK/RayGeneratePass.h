@@ -2,6 +2,7 @@
 #include "FrameKernel.h"
 #include "RayQueryBatch.h"
 #include "FrameContext.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -16,10 +17,10 @@ public:
     RayGeneratePass(const RayGeneratePass&) = delete;
     RayGeneratePass& operator=(const RayGeneratePass&) = delete;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        const std::vector<VkImageView>& depth, const std::vector<VkImageView>& normal,
-        VkSampler sampler, const std::vector<BufferResource*>& outputs,
+        const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal,
+        VkSampler sampler, const xr_vector<BufferResource*>& outputs,
         VkPipelineCache cache, std::string& error, Mode mode = Mode::Sun,
-        const std::vector<BufferResource*>& primary_surface_outputs = {}, nvrhi::IDevice* rhi = nullptr,
+        const xr_vector<BufferResource*>& primary_surface_outputs = {}, nvrhi::IDevice* rhi = nullptr,
         bool reconstruct_normals = false);
     // In Indirect mode .x carries a bit-cast frame seed, .yz the output extent and .w the maximum distance.
     bool record(const FrameRecordingContext& frame, const float* inverse_view_projection,

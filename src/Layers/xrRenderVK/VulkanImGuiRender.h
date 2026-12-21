@@ -3,8 +3,8 @@
 #include "Include/xrRender/ImGuiRender.h"
 #include "GameTextureFactory.h"
 #include "imgui.h"
+#include "xrCommon/xr_unordered_map.h"
 
-#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -27,6 +27,6 @@ private:
     void update_textures(ImDrawData* data);
     VulkanGameDevice& device_;
     ImGuiContext* context_{};
-    std::unordered_map<ImTextureData*, VkDescriptorSet> atlas_;
+    xr_unordered_map<ImTextureData*, VkDescriptorSet> atlas_;
 };
 }

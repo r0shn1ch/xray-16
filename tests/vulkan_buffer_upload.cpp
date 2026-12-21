@@ -1,12 +1,12 @@
 #include "src/Layers/xrRenderVK/BufferUpload.h"
 #include "src/Layers/xrRenderVK/FrameBufferPool.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
-#include <vector>
 
 namespace
 {
@@ -41,7 +41,7 @@ bool fail_next_allocation{};
 bool test_suballocation{};
 uint32_t staging_memory_types = 1u;
 uint32_t last_allocated_memory_type{};
-std::vector<VkDeviceSize> bound_offsets;
+xr_vector<VkDeviceSize> bound_offsets;
 
 VkResult VKAPI_CALL create_buffer(VkDevice, const VkBufferCreateInfo* info,
     const VkAllocationCallbacks*, VkBuffer* buffer)
@@ -222,7 +222,7 @@ int main()
     const auto dispatch = make_dispatch();
     const auto memory = memory_properties();
     const unsigned char source[] = {1, 2, 3, 4, 5, 6, 7, 8};
-    std::vector<PendingBufferUpload> pending;
+    xr_vector<PendingBufferUpload> pending;
     BufferResource result;
     std::string error;
 
@@ -261,7 +261,7 @@ int main()
     padded_result.destroy();
 
     fence_status = VK_NOT_READY;
-    std::vector<BufferResource> bounded_results(MaxPendingBufferUploads + 1);
+    xr_vector<BufferResource> bounded_results(MaxPendingBufferUploads + 1);
     const auto retired_before_bound = destroyed_fences;
     for (auto& buffer : bounded_results)
         assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source),
@@ -328,7 +328,7 @@ int main()
     suballocations[1].destroy();
     assert(suballocations[1].initialize(device, 8, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory,
         dispatch.buffer, error, true));
-    assert((bound_offsets == std::vector<VkDeviceSize>{0, 16, 32, 16}));
+    assert((bound_offsets == xr_vector<VkDeviceSize>{0, 16, 32, 16}));
 
     test_suballocation = false;
     auto unified_memory = memory;

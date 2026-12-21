@@ -4,10 +4,10 @@
 #include "xrEngine/Render.h"
 #include "VulkanGameLightingMath.h"
 #include "ObjectVisibility.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -172,6 +172,6 @@ class VulkanObjectSpecific final : public IRender_ObjectSpecific
     float luminocity_{};
     float hemi_luminocity_{};
     std::array<float, 6> hemi_cube_{};
-    std::vector<VulkanLightSnapshot> lighting_sources_;
+    xr_vector<VulkanLightSnapshot> lighting_sources_;
 };
 } // namespace xray::render::vulkan

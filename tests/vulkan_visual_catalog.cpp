@@ -1,20 +1,21 @@
 #include "src/Layers/xrRenderVK/VisualCatalog.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstring>
 
 using namespace xray::render::vulkan;
-using Bytes = std::vector<uint8_t>;
+using Bytes = xr_vector<uint8_t>;
 
-static void u32(Bytes& data, uint32_t value)
+static void writeU32(Bytes& data, uint32_t value)
 {
     for (unsigned i = 0; i < 4; ++i) data.push_back(uint8_t(value >> (8 * i)));
 }
 
 static void chunk(Bytes& data, uint32_t id, const Bytes& body)
 {
-    u32(data, id);
-    u32(data, static_cast<uint32_t>(body.size()));
+    writeU32(data, id);
+    writeU32(data, static_cast<uint32_t>(body.size()));
     data.insert(data.end(), body.begin(), body.end());
 }
 
@@ -44,8 +45,8 @@ int main()
         if (type == 1)
         {
             Bytes links;
-            u32(links, 1);
-            u32(links, 0);
+            writeU32(links, 1);
+            writeU32(links, 0);
             chunk(record, 10, links);
         }
         if (type == 3)
@@ -57,7 +58,7 @@ int main()
         chunk(table, type, record);
     }
     auto bytes = [](const Bytes& data) { return LevelBytes{data.data(), data.size()}; };
-    std::vector<VisualRecord> records;
+    xr_vector<VisualRecord> records;
     std::string error;
     assert(parse_level_visuals(bytes(table), records, error));
     assert(error.empty() && records.size() == 13);
@@ -100,7 +101,7 @@ int main()
     assert(skinnedRecord.type == 10 && skinnedRecord.skeleton_lod.empty());
 
     Bytes cyclic = visual(1), links;
-    u32(links, 1); u32(links, 0);
+    writeU32(links, 1); writeU32(links, 0);
     chunk(cyclic, 10, links);
     Bytes bad_table;
     chunk(bad_table, 0, cyclic);

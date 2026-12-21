@@ -20,6 +20,8 @@
 #include "ShadowStability.h"
 #include "DetailShadowCells.h"
 #include "xrEngine/device.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
 #endif
@@ -319,10 +321,10 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                              error, true);
     };
     PackedLevelGeometry packing;
-    std::vector<Mesh *> awaiting_batch;
-    std::unordered_map<std::string, uint32_t> ray_texture_slots;
-    std::unordered_map<std::string, uint32_t> ray_diffuse_texture_slots;
-    std::unordered_map<uint32_t, const Mesh *> material_cache;
+    xr_vector<Mesh *> awaiting_batch;
+    xr_unordered_map<std::string, uint32_t> ray_texture_slots;
+    xr_unordered_map<std::string, uint32_t> ray_diffuse_texture_slots;
+    xr_unordered_map<uint32_t, const Mesh *> material_cache;
     const auto flush_geometry = [&]() -> bool {
         if (awaiting_batch.empty())
             return true;
@@ -348,7 +350,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 return false;
         }
         RayGeometryBatch ray_batch;
-        std::vector<TextureMatrixSet> ray_matrices;
+        xr_vector<TextureMatrixSet> ray_matrices;
         if (get_buffer_address)
         {
             VkBufferDeviceAddressInfo info{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
@@ -558,7 +560,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         bool clamp{}, atlas{};
     };
     MaterialTextureRequests requests;
-    std::unordered_map<uint32_t, MaterialPlan> plans;
+    xr_unordered_map<uint32_t, MaterialPlan> plans;
     const auto variant_key = [](const LevelModel& model) {
         return uint32_t(model.material) | (uint32_t(model.lod_pairs) << 16) | (uint32_t(model.tree) << 17);
     };
@@ -1214,10 +1216,10 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         // batch is assembled, before allocating its Vulkan buffers.
         released_cpu_bytes +=
             model.vertices.capacity() * sizeof(LevelVertex) + model.indices.capacity() * sizeof(uint32_t);
-        std::vector<LevelVertex>().swap(model.vertices);
-        std::vector<uint32_t>().swap(model.indices);
-        std::vector<SlideWindow>().swap(model.windows);
-        std::vector<float>().swap(model.tree_wind_weights);
+        xr_vector<LevelVertex>().swap(model.vertices);
+        xr_vector<uint32_t>().swap(model.indices);
+        xr_vector<SlideWindow>().swap(model.windows);
+        xr_vector<float>().swap(model.tree_wind_weights);
         ++uploaded_models;
     }
     if (!flush_geometry())
@@ -1229,8 +1231,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     {
         // Visibility IDs encode a bounded primitive number. Split the original
         // index range at that boundary, without simplifying or copying triangles.
-        std::vector<ClusterCullRecord> cull_clusters;
-        std::vector<ClusterCullSpan> cull_spans;
+        xr_vector<ClusterCullRecord> cull_clusters;
+        xr_vector<ClusterCullSpan> cull_spans;
         constexpr uint32_t indices_per_entry = visibility::TrianglesPerEntry * 3;
         for (const auto& visual : prepared.visuals_)
         {
@@ -1280,11 +1282,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         if (prepared.cluster_visibility_.ready() && cluster_draw_count <= visibility::EntryCountLimit &&
             entry_bytes <= max_storage_buffer_range)
         {
-            std::vector<visibility::DrawEntry> entries(static_cast<size_t>(cluster_draw_count));
+            xr_vector<visibility::DrawEntry> entries(static_cast<size_t>(cluster_draw_count));
             prepared.visibility_draw_ranges_.resize(prepared.geometry_batches_.size());
-            std::unordered_map<std::string, uint32_t> texture_slots;
-            std::unordered_map<std::string, uint32_t> cube_slots;
-            std::unordered_map<uint32_t, uint32_t> terrain_rows;
+            xr_unordered_map<std::string, uint32_t> texture_slots;
+            xr_unordered_map<std::string, uint32_t> cube_slots;
+            xr_unordered_map<uint32_t, uint32_t> terrain_rows;
             const auto texture_slot = [&](std::string name, bool lightmap, bool linear = false, bool clamp = false) {
                 const auto [slot, inserted] = texture_slots.try_emplace(
                     (lightmap ? "L:" : linear ? "P:" : "B:") + std::string(clamp ? "C:" : "W:") + name,
@@ -1702,7 +1704,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             bytes += mesh.fast->vertex_bytes + mesh.fast->index_bytes;
         return bytes;
     };
-    std::vector<float> wind_extents;
+    xr_vector<float> wind_extents;
     wind_extents.reserve(meshes_.size());
     for (const auto& mesh : meshes_)
     {
@@ -1714,7 +1716,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     cull_wind_extents_ = level_hierarchy_wind_extents(visuals_, wind_extents);
     visual_phases_.assign(visuals_.size(), 0);
     visual_priorities_.assign(visuals_.size(), 0);
-    std::vector<uint8_t> phase_state(visuals_.size(), 0);
+    xr_vector<uint8_t> phase_state(visuals_.size(), 0);
     const auto phases = [&](const auto &self, size_t index) -> uint8_t {
         if (index >= visuals_.size())
             return 3 | TreeVelocityPhase | LodVelocityPhase | IncompleteOccluderMask;
@@ -1873,7 +1875,7 @@ std::shared_ptr<const VsmCasterScene> GpuLevel::vsm_caster_scene() const
 bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const DeferredPass &pass,
                                  const float (&sun_mvp)[16], bool include_static, bool include_trees,
                                  bool use_cluster_visibility, const SunShadowReceivers* receivers,
-                                 const std::vector<uint32_t>* prepared_casters) const
+                                 const xr_vector<uint32_t>* prepared_casters) const
 {
     auto command_batch = pass.geometry_batch();
     const auto lod_view = shadow_lod_view(frame);
@@ -1965,7 +1967,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext &frame, const Defer
     }
     else
     {
-        std::vector<uint8_t> visited(visuals_.size(), 0);
+        xr_vector<uint8_t> visited(visuals_.size(), 0);
         const auto opening = frame.geometry_clip_bounds();
         const LevelSphereFrustum frustum(sun_mvp, opening ? &*opening : nullptr);
         const auto visit = [&](const auto &self, uint32_t index) -> bool {
@@ -2101,7 +2103,7 @@ static void generate_detail_slot(const DetailAssets& details, size_t index, unsi
 }
 
 void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
-    const std::vector<LocalLightUniform>* lights, std::vector<DetailCasterCell>& indices) const
+    const xr_vector<LocalLightUniform>* lights, xr_vector<DetailCasterCell>& indices) const
 {
     indices.clear();
     auto range = detail_generation_camera_;
@@ -2121,7 +2123,7 @@ void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const Sun
         std::array<float, 4> sphere;
         LevelSphereFrustum frustum;
     };
-    std::vector<Face> faces;
+    xr_vector<Face> faces;
     if (lights)
     {
         for (const auto& light : *lights)
@@ -2159,13 +2161,13 @@ void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const Sun
 }
 
 bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float wind,
-    const SunShadowReceivers* receivers, const std::vector<LocalLightUniform>* lights, std::string& error) const
+    const SunShadowReceivers* receivers, const xr_vector<LocalLightUniform>* lights, std::string& error) const
 {
     auto& batch = detail_shadow_batches_[frame.frame_index];
     batch.count = 0;
     for (auto& ranges : batch.ranges) ranges.clear();
     if (detail_shadow_radius <= 0) return true;
-    std::vector<DetailCasterCell> cells;
+    xr_vector<DetailCasterCell> cells;
     collect_detail_shadow_cells(float(detail_shadow_radius), wind, receivers, lights, cells);
     if (cells.empty()) return true;
 
@@ -2173,12 +2175,12 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
     const float radius = std::min(camera[3], float(detail_shadow_radius));
     std::bitset<DetailSun + 1> active;
     for (const auto& cell : cells) active |= cell.faces;
-    std::vector<uint32_t> active_faces;
+    xr_vector<uint32_t> active_faces;
     for (uint32_t face = 0; face <= DetailSun; ++face)
         if (active.test(face)) active_faces.push_back(face);
     struct Span { size_t cell; uint32_t count; };
-    std::vector<std::vector<Span>> spans(detail_meshes_.size());
-    std::vector<std::vector<DetailInstance>> groups(detail_meshes_.size());
+    xr_vector<xr_vector<Span>> spans(detail_meshes_.size());
+    xr_vector<xr_vector<DetailInstance>> groups(detail_meshes_.size());
     for (size_t n = 0; n < cells.size(); ++n)
     {
         const size_t index = cells[n].index;
@@ -2230,7 +2232,7 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
         }
         for (const auto& p : it->second) append(p);
     }
-    std::vector<DetailInstance> instances;
+    xr_vector<DetailInstance> instances;
     for (uint32_t i = 0; i < groups.size(); ++i)
     {
         const auto& group = groups[i];
@@ -2328,8 +2330,8 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
         size_t index;
         float distance_squared;
     };
-    std::vector<size_t> cells;
-    std::vector<NearbyCell> updates;
+    xr_vector<size_t> cells;
+    xr_vector<NearbyCell> updates;
     const float max_distance_squared = max_distance * max_distance;
     const float inverse_radius_squared = 1.f / max_distance_squared;
     for (int z = std::max(0, sz - stream_radius); z <= std::min(int(details_.height) - 1, sz + stream_radius); ++z)
@@ -2416,7 +2418,7 @@ void GpuLevel::prepare_details(const Fvector &camera, float max_distance)
                 break;
 #endif
             ++updated;
-            std::vector<DetailPlacement> placements;
+            xr_vector<DetailPlacement> placements;
             // Query the slot once, then test its triangles for every
             // placement. A ray query per blade causes long frame stalls
             // whenever a new group of cells enters the camera radius.
@@ -2729,7 +2731,7 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
     const uint32_t per_cell = grid * grid;
     if (!detail_generation_prototypes_.handle())
     {
-        std::vector<std::array<float, 2>> scales;
+        xr_vector<std::array<float, 2>> scales;
         scales.reserve(details_.prototypes.size());
         for (const auto& prototype : details_.prototypes)
             scales.push_back(prototype.placement_scale_range());
@@ -2786,7 +2788,7 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
             return false;
     }
 
-    std::vector<DetailCullPass::Batch> dispatches;
+    xr_vector<DetailCullPass::Batch> dispatches;
     dispatches.reserve(batches.size());
     for (size_t model = 0; model < batches.size(); ++model)
     {
@@ -2863,7 +2865,7 @@ bool GpuLevel::record_detail_cull(const FrameRecordingContext& frame, const floa
         return true;
     }
 
-    std::vector<std::vector<DetailCullInput>> grouped(detail_meshes_.size());
+    xr_vector<xr_vector<DetailCullInput>> grouped(detail_meshes_.size());
     for (const auto& placement : visible_details_)
     {
         if (placement.model >= detail_meshes_.size())
@@ -2874,7 +2876,7 @@ bool GpuLevel::record_detail_cull(const FrameRecordingContext& frame, const floa
     }
     auto& batches = gpu_detail_batches_[slot];
     batches.resize(grouped.size());
-    std::vector<DetailCullPass::Batch> dispatches;
+    xr_vector<DetailCullPass::Batch> dispatches;
     dispatches.reserve(batches.size());
     constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     constexpr auto local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
@@ -2937,7 +2939,7 @@ bool GpuLevel::record_details(const FrameRecordingContext &frame, const Deferred
     if (buffers.size() != detail_meshes_.size())
         buffers.resize(detail_meshes_.size());
     uint64_t signature = 14695981039346656037ull;
-    std::vector<std::vector<DetailInstance>> grouped(detail_meshes_.size());
+    xr_vector<xr_vector<DetailInstance>> grouped(detail_meshes_.size());
     const LevelSphereFrustum frustum(mvp);
     for (const auto &p : visible_details_)
     {
@@ -3006,7 +3008,7 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
         return false;
     auto &draws = transparent_detail_draws_[frame.frame_index];
     draws.clear();
-    std::vector<const DetailPlacement *> visible;
+    xr_vector<const DetailPlacement *> visible;
     visible.reserve(visible_details_.size());
     const LevelSphereFrustum frustum(mvp);
     for (const DetailPlacement &placement : visible_details_)
@@ -3027,7 +3029,7 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
     if (visible.empty())
         return true;
 
-    std::vector<DetailInstance> instances;
+    xr_vector<DetailInstance> instances;
     instances.reserve(visible.size());
     // A direct draw selects firstInstance in global transparency order.
     // No per-instance stream rebind or indirect feature is required.
@@ -3408,7 +3410,7 @@ bool GpuLevel::record_tree_velocity(const FrameRecordingContext& frame, const Ob
 {
     if (!pass.ready()) return false;
     auto geometry = pass.geometry_batch();
-    std::vector<uint8_t> visited(visuals_.size(), 0);
+    xr_vector<uint8_t> visited(visuals_.size(), 0);
     const LevelSphereFrustum frustum(current_mvp);
     const float amplitude = std::max(std::hypot(current_wind.direction[0], current_wind.direction[1]),
         std::hypot(previous_wind.direction[0], previous_wind.direction[1]));
@@ -3690,8 +3692,8 @@ size_t GpuLevel::camera_sector(const Fvector &position, const Fvector &direction
 }
 
 bool GpuLevel::visible_sector_roots(size_t camera_sector, const Fmatrix &view_projection,
-                                    const Fvector &camera_position, std::vector<uint32_t> &roots,
-                                    std::vector<std::array<float, 4>>& openings) const
+                                    const Fvector &camera_position, xr_vector<uint32_t> &roots,
+                                    xr_vector<std::array<float, 4>>& openings) const
 {
     if (!select_visible_sector_roots(sectors_, portals_, visuals_.size(), camera_sector, view_projection,
                                      camera_position, roots, &openings))
@@ -3701,10 +3703,10 @@ bool GpuLevel::visible_sector_roots(size_t camera_sector, const Fmatrix &view_pr
     return true;
 }
 
-void GpuLevel::all_level_roots(std::vector<uint32_t> &roots) const
+void GpuLevel::all_level_roots(xr_vector<uint32_t> &roots) const
 {
     roots.clear();
-    std::vector<uint8_t> added(visuals_.size(), 0);
+    xr_vector<uint8_t> added(visuals_.size(), 0);
     const auto add = [&](uint32_t root) {
         if (root < visuals_.size() && !added[root])
         {

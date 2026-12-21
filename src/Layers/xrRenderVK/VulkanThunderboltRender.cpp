@@ -4,6 +4,7 @@
 #include "VulkanLensFlareRender.h"
 #include "xrEngine/thunderbolt.h"
 #include "xrEngine/device.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,8 +109,8 @@ void VulkanThunderboltDescRender::CreateModel(LPCSTR name)
         cursor.read(&count_indices, 4) && count_vertices > 0 && count_vertices <= 65535 &&
         count_indices > 0 && count_indices <= 196605 && count_indices % 3 == 0 &&
         cursor.length - cursor.position == size_t(count_vertices) * 20 + size_t(count_indices) * 2;
-    std::vector<LevelVertex> vertices;
-    std::vector<uint32_t> indices;
+    xr_vector<LevelVertex> vertices;
+    xr_vector<uint32_t> indices;
     if (valid)
     {
         vertices.resize(count_vertices);

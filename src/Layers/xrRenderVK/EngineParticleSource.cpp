@@ -1,11 +1,12 @@
 #include "xrEngine/stdafx.h"
 #include "EngineParticleSource.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
 namespace
 {
-void particle_chunk(std::vector<uint8_t>& out, uint32_t id, const void* data, size_t size)
+void particle_chunk(xr_vector<uint8_t>& out, uint32_t id, const void* data, size_t size)
 {
     for (unsigned shift = 0; shift < 32; shift += 8) out.push_back(uint8_t(id >> shift));
     for (unsigned shift = 0; shift < 32; shift += 8) out.push_back(uint8_t(size >> shift));
@@ -17,7 +18,7 @@ void particle_chunk(std::vector<uint8_t>& out, uint32_t id, const void* data, si
 }
 
 
-bool copy_editor_chunks(IReader& source, unsigned depth, std::vector<uint8_t>& result)
+bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<uint8_t>& result)
 {
     if (source.length() > editor_library_limit)
         return false;
@@ -48,7 +49,7 @@ bool copy_editor_chunks(IReader& source, unsigned depth, std::vector<uint8_t>& r
          child = source.open_chunk_iterator(tagged_id, child))
     {
         const uint32_t id = tagged_id & ~CFS_CompressMark;
-        std::vector<uint8_t> descendants;
+        xr_vector<uint8_t> descendants;
         const bool container = (depth == 0 && (id == 3 || id == 4)) || depth == 1;
         if (container && !copy_editor_chunks(*child, depth + 1, descendants))
         {
@@ -67,9 +68,9 @@ bool copy_editor_chunks(IReader& source, unsigned depth, std::vector<uint8_t>& r
 }
 }
 
-bool editable_particle_library_bytes(IReader& source, std::vector<uint8_t>& bytes, std::string& error)
+bool editable_particle_library_bytes(IReader& source, xr_vector<uint8_t>& bytes, std::string& error)
 {
-    std::vector<uint8_t> expanded;
+    xr_vector<uint8_t> expanded;
     if (!copy_editor_chunks(source, 0, expanded))
     {
         error = "invalid or oversized particle library";
@@ -82,9 +83,9 @@ bool editable_particle_library_bytes(IReader& source, std::vector<uint8_t>& byte
 
 // IReader::open_chunk transparently decompresses CFS_CompressMark chunks.
 // Reassemble only the particle library fields used by the portable decoder.
-std::vector<uint8_t> particle_library_bytes(IReader& source)
+xr_vector<uint8_t> particle_library_bytes(IReader& source)
 {
-    std::vector<uint8_t> library;
+    xr_vector<uint8_t> library;
     if (IReader* version = source.open_chunk(1))
     {
         particle_chunk(library, 1, version->pointer(), version->length());
@@ -94,7 +95,7 @@ std::vector<uint8_t> particle_library_bytes(IReader& source)
     {
         IReader* container = source.open_chunk(kind);
         if (!container) continue;
-        std::vector<uint8_t> definitions;
+        xr_vector<uint8_t> definitions;
         // Particle effect records store optional fields above the small
         // sequential range too: collision, velocity scale and path alignment
         // use their PED_CHUNK_* ids (0x21, 0x22 and 0x25). Preserve those
@@ -103,7 +104,7 @@ std::vector<uint8_t> particle_library_bytes(IReader& source)
         {
             IReader* definition = container->open_chunk(index);
             if (!definition) break;
-            std::vector<uint8_t> fields;
+            xr_vector<uint8_t> fields;
             const auto append_field = [&](uint32_t field) {
                 if (IReader* value = definition->open_chunk(field))
                 {

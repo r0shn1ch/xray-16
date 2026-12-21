@@ -2,12 +2,12 @@
 #include "DeferredPass.h"
 #include "VertexInputLocations.h"
 #include "GameShaderInterface.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <tuple>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -31,7 +31,7 @@ bool GameShaderResources::linked_vertex(GameShaderResource* vs, const GameShader
             module = variant.module.handle();
             return true;
         }
-    std::vector<uint32_t> words(vs->draw_code.size() / sizeof(uint32_t));
+    xr_vector<uint32_t> words(vs->draw_code.size() / sizeof(uint32_t));
     std::memcpy(words.data(), vs->draw_code.data(), vs->draw_code.size());
     bool changed = false;
     for (uint32_t loc = 0; loc < 32; ++loc)
@@ -50,7 +50,7 @@ bool GameShaderResources::linked_vertex(GameShaderResource* vs, const GameShader
 namespace
 {
 bool specialization_values(const VkSpecializationInfo* info,
-    std::vector<ShaderSpecializationValue>& values, std::string& error)
+    xr_vector<ShaderSpecializationValue>& values, std::string& error)
 {
     values.clear();
     if (!info)
@@ -109,7 +109,7 @@ uint64_t hash_specializations(const std::array<const VkSpecializationInfo*, 5>& 
             continue;
         any = true;
         append(&stage, sizeof(stage));
-        std::vector<Entry> entries;
+        xr_vector<Entry> entries;
         entries.reserve(info->mapEntryCount);
         for (uint32_t i = 0; i < info->mapEntryCount; ++i)
         {
@@ -156,7 +156,7 @@ uint64_t hash_shader_resources(const std::array<const GameShaderResource*, 6>& r
     return hash;
 }
 
-uint64_t hash_shader_defines(const std::vector<std::string>& defines)
+uint64_t hash_shader_defines(const xr_vector<std::string>& defines)
 {
     if (defines.empty())
         return 0;
@@ -203,7 +203,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
     const VkSpecializationInfo* domain_specialization,
     const VkSpecializationInfo* geometry_specialization,
     const VkSpecializationInfo* pixel_specialization,
-    const std::vector<std::string>& defines, uint64_t* variant_hash)
+    const xr_vector<std::string>& defines, uint64_t* variant_hash)
 {
     std::string vertex, pixel;
     if (!canonical_name(svs, GameShaderStage::Vertex, vertex, error) ||
@@ -236,7 +236,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
         error = "game shader pipeline requests unsupported Vulkan tessellation/geometry features";
         return false;
     }
-    std::vector<ShaderSpecializationValue> vertex_values, hull_values, domain_values,
+    xr_vector<ShaderSpecializationValue> vertex_values, hull_values, domain_values,
         geometry_values, pixel_values;
     if (!specialization_values(vertex_specialization, vertex_values, error) ||
         !specialization_values(hull_specialization, hull_values, error) ||
@@ -245,10 +245,10 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
         !specialization_values(pixel_specialization, pixel_values, error))
         return false;
     const auto resolve_defines = [this, &defines, &error](const std::string& name,
-        GameShaderStage stage, std::vector<std::string>& effective) {
+        GameShaderStage stage, xr_vector<std::string>& effective) {
         return pipeline_defines(name, stage, "main", defines, effective, error);
     };
-    std::vector<std::string> vertex_defines, pixel_defines, hull_defines, domain_defines,
+    xr_vector<std::string> vertex_defines, pixel_defines, hull_defines, domain_defines,
         geometry_defines;
     if (!resolve_defines(vertex, GameShaderStage::Vertex, vertex_defines) ||
         !resolve_defines(pixel, GameShaderStage::Pixel, pixel_defines) ||
@@ -258,9 +258,9 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
         (!stages.geometry_name.empty() &&
             !resolve_defines(stages.geometry_name, GameShaderStage::Geometry, geometry_defines)))
         return false;
-    std::vector<std::string> variant_defines;
+    xr_vector<std::string> variant_defines;
     const auto add_stage_defines = [&variant_defines](const char* stage,
-        const std::vector<std::string>& stage_defines) {
+        const xr_vector<std::string>& stage_defines) {
         for (const std::string& define : stage_defines)
             variant_defines.emplace_back(std::string(stage) + ":" + define);
     };
@@ -342,7 +342,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
     struct StageInterface
     {
         GameShaderResource** resource;
-        const std::vector<ShaderSpecializationValue>* specialization_values;
+        const xr_vector<ShaderSpecializationValue>* specialization_values;
     };
     const std::array<StageInterface, 6> interfaces{{
         {&vs, &vertex_values}, {&hs, &hull_values}, {&ds, &domain_values},
@@ -396,7 +396,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
         const GameShaderResource* resource = *stage_interface.resource;
         if (!resource)
             continue;
-        std::vector<uint32_t> descriptor_counts;
+        xr_vector<uint32_t> descriptor_counts;
         if (!resolve_shader_descriptor_counts(resource->reflection,
                 *stage_interface.specialization_values, descriptor_counts, error))
             return false;

@@ -5,10 +5,10 @@
 #include "Include/xrRender/ObjectSpaceRender.h"
 #include "xrCore/_matrix.h"
 #include "xrCore/_sphere.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 
 #include <array>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -37,7 +37,7 @@ public:
 private:
     struct Line { Fvector a, b; u32 color; };
     VulkanGameDevice& device_;
-    std::vector<Line> lines_;
+    xr_vector<Line> lines_;
     Fmatrix world_{};
     CullMode cull_{cmNONE};
     bool depth_enabled_{true};
@@ -56,7 +56,7 @@ public:
     void dbgReserveSphere(size_t count) override { spheres_.reserve(count); }
     void SetShader() override;
 private:
-    std::vector<std::pair<Fsphere, u32>> spheres_;
+    xr_vector<std::pair<Fsphere, u32>> spheres_;
 };
 }
 #endif

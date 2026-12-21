@@ -2,7 +2,7 @@
 #include "FrameKernel.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
-#include <vector>
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -29,8 +29,8 @@ public:
     VsmDemandPass(const VsmDemandPass&) = delete;
     VsmDemandPass& operator=(const VsmDemandPass&) = delete;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        const std::vector<VkImageView>& depths, VkSampler sampler,
-        const std::vector<BufferResource*>& parameters, const std::vector<BufferResource*>& needed,
+        const xr_vector<VkImageView>& depths, VkSampler sampler,
+        const xr_vector<BufferResource*>& parameters, const xr_vector<BufferResource*>& needed,
         VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(const FrameRecordingContext& frame, const VsmDemandParameters& parameters, std::string& error) const;
     void destroy();
@@ -39,7 +39,7 @@ private:
     VkExtent2D extent_{};
     FrameKernel kernel_;
     FrameBindings sets_;
-    std::vector<BufferResource*> parameters_, needed_;
+    xr_vector<BufferResource*> parameters_, needed_;
     PFN_vkCmdFillBuffer fill_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };

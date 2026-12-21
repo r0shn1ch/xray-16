@@ -2,6 +2,7 @@
 #include "CommandBarriers.h"
 #include "RayVisibilityShaders.h"
 #include "IndirectResolveShaders.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -10,8 +11,8 @@ template<class T> T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, const char* n)
 { return reinterpret_cast<T>(get(d, n)); }
 }
 bool RayVisibilityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-    const std::vector<VkImage>& images, const std::vector<VkImageView>& views,
-    const std::vector<BufferResource*>& hits, VkPipelineCache cache, std::string& error, Mode mode, nvrhi::IDevice* rhi)
+    const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
+    const xr_vector<BufferResource*>& hits, VkPipelineCache cache, std::string& error, Mode mode, nvrhi::IDevice* rhi)
 {
     destroy();
     const uint64_t pixels = uint64_t(extent.width) * extent.height;

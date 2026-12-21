@@ -7,8 +7,8 @@
 #include "WeatherTextures.h"
 #include "VulkanEnvDescriptorRender.h"
 #include "Layers/xrRender/ParticleGroupDef.h"
+#include "xrCommon/xr_vector.h"
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -47,8 +47,8 @@ public:
     private:
         ParticleCatalog catalog_;
         xr_vector<shared_str> ids_;
-        std::vector<std::unique_ptr<particles_systems::PS::CPGDef>> definitions_;
-        std::vector<particles_systems::PS::CPGDef const*> pointers_;
+        xr_vector<std::unique_ptr<particles_systems::PS::CPGDef>> definitions_;
+        xr_vector<particles_systems::PS::CPGDef const*> pointers_;
     };
 private:
     Library particles_;

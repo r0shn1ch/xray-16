@@ -4,6 +4,7 @@
 #include "DeferredShaders.h"
 #include "NvrhiDeferred.h"
 #include "FrameImageGraph.h"
+#include "xrCommon/xr_vector.h"
 #include <cstring>
 #include <algorithm>
 
@@ -153,8 +154,8 @@ bool LightGrid::read_counters(uint32_t slot, uint32_t index, Counters& counters,
     return image.counters.read(0, &counters, sizeof(counters), error);
 }
 
-bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<LocalLightUniform> &lights,
-                        const std::vector<VkRect2D> &scissors, std::string &error, bool sample, LightGridDepth depth,
+bool LightGrid::prepare(const FrameRecordingContext &frame, const xr_vector<LocalLightUniform> &lights,
+                        const xr_vector<VkRect2D> &scissors, std::string &error, bool sample, LightGridDepth depth,
                         uint32_t max_storage_range)
 {
     if (frame.image_index >= images_.size() || lights.size() != scissors.size())
@@ -319,8 +320,8 @@ bool LightGrid::prepare(const FrameRecordingContext &frame, const std::vector<Lo
     ImageStateTracker image_states;
     if (use_async_compute && frame.submission_graph && frame.request_submission_command_buffer)
     {
-        std::vector<FrameImageGraph::QueueGroup> groups;
-        std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+        xr_vector<FrameImageGraph::QueueGroup> groups;
+        xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
         if (!graph.generate_submission_groups(*frame.submission_graph,
                 [&frame](FrameSubmissionGraph::Queue queue) {
                     if (queue == FrameSubmissionGraph::Queue::Compute) return frame.compute_queue_family;

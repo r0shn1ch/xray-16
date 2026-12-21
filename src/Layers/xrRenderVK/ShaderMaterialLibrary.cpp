@@ -1,12 +1,13 @@
 #include "xrEngine/stdafx.h"
 #include "ShaderMaterialLibrary.h"
 #include "xrCore/stream_reader.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <memory>
-#include <unordered_map>
 #include <cmath>
 
 namespace xray::render::vulkan
@@ -167,7 +168,7 @@ bool shader_script_is_emissive(const std::string& shader)
 bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
     SurfaceMode& mode, bool& supported, std::string& cls_name,
     uint16_t& version, int& alpha_ref, int& blending, uint32_t& screen_flags,
-    TerrainMaterialTextures& terrain, std::vector<BlenderProperty>& properties, std::string& error)
+    TerrainMaterialTextures& terrain, xr_vector<BlenderProperty>& properties, std::string& error)
 {
     // CBlender_DESC is pack(4): CLASS_ID[8], cName[128], cComputer[32],
     // cTime[4], version[2], trailing padding[2]. All fields are little endian.
@@ -215,7 +216,7 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name,
         if (!cursor.skip(length)) { error = "truncated blender property in '" + name + "'"; return false; }
         if (type == 0) scope = property;
         properties.push_back({scope, property, type,
-            std::vector<uint8_t>(bytes + start, bytes + start + length)});
+            xr_vector<uint8_t>(bytes + start, bytes + start + length)});
         if (cls_name == "BmmDold " || cls_name == "BmmD    " || cls_name == "LmBmmD  ")
         {
             constexpr const char* channels[]{"R2-R", "R2-G", "R2-B", "R2-A"};
@@ -313,7 +314,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
 {
     clear();
     error.clear();
-    std::unordered_map<std::string, std::array<WaveForm, 4>> constants;
+    xr_unordered_map<std::string, std::array<WaveForm, 4>> constants;
     std::unique_ptr<IReader, void(*)(IReader*)> constants_chunk(file.open_chunk(0),
         [](IReader* p) { if (p) p->close(); });
     if (constants_chunk)
@@ -338,7 +339,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             { error = "shaders.xr duplicate constant='" + name + "'"; return false; }
         }
     }
-    std::unordered_map<std::string, TextureMatrix> matrices;
+    xr_unordered_map<std::string, TextureMatrix> matrices;
     std::unique_ptr<IReader, void(*)(IReader*)> matrices_chunk(file.open_chunk(1),
         [](IReader* p) { if (p) p->close(); });
     if (matrices_chunk)
@@ -388,7 +389,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
         int alpha_ref = -1, blending = -1;
         uint32_t screen_flags = 0;
         TerrainMaterialTextures terrain;
-        std::vector<BlenderProperty> properties;
+        xr_vector<BlenderProperty> properties;
         if (!parse_record(static_cast<const uint8_t*>(record->pointer()), record->length(),
                 name, mode, supported, cls, version, alpha_ref, blending, screen_flags,
                 terrain, properties, error) || name.empty() ||

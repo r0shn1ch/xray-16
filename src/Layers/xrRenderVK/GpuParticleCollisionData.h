@@ -1,4 +1,5 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -7,7 +8,6 @@
 #include <limits>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -33,16 +33,16 @@ static_assert(sizeof(GpuParticleCollisionShape) == 96 && sizeof(GpuParticleColli
 
 struct GpuParticleCollisionInput
 {
-    std::vector<GpuParticleCollisionNode> nodes, blocks;
-    std::vector<GpuParticleCollisionTriangle> static_triangles, dynamic_triangles;
-    std::vector<GpuParticleCollisionShape> shapes;
-    std::vector<GpuParticleCollisionObject> objects;
+    xr_vector<GpuParticleCollisionNode> nodes, blocks;
+    xr_vector<GpuParticleCollisionTriangle> static_triangles, dynamic_triangles;
+    xr_vector<GpuParticleCollisionShape> shapes;
+    xr_vector<GpuParticleCollisionObject> objects;
 };
 
 // Layout matches gpu_particle_collision.h: four counts, six byte offsets,
 // padding to 48 bytes, then six contiguous 16-byte-aligned sections.
 inline bool pack_gpu_particle_collision(const GpuParticleCollisionInput& input, uint64_t max_bytes,
-    std::vector<uint8_t>& output, std::string& error)
+    xr_vector<uint8_t>& output, std::string& error)
 {
     const auto fits = [](uint32_t first, uint32_t count, size_t size) {
         return first <= size && count <= size - first;
@@ -92,7 +92,7 @@ inline bool pack_gpu_particle_collision(const GpuParticleCollisionInput& input, 
     }
     if (bytes > max_bytes || bytes > std::numeric_limits<size_t>::max())
         return fail("GPU particle collision buffer exceeds device limits");
-    std::vector<uint8_t> packed(static_cast<size_t>(bytes), 0);
+    xr_vector<uint8_t> packed(static_cast<size_t>(bytes), 0);
     const uint32_t counts[]{static_cast<uint32_t>(input.nodes.size()), static_cast<uint32_t>(input.objects.size()),
         static_cast<uint32_t>(input.static_triangles.size()), static_cast<uint32_t>(input.dynamic_triangles.size())};
     std::memcpy(packed.data(), counts, sizeof(counts));

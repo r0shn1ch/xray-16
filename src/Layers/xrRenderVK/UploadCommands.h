@@ -1,8 +1,8 @@
 #pragma once
 #include "UploadTimeline.h"
 #include "NvrhiDeviceLost.h"
+#include "xrCommon/xr_vector.h"
 #include <nvrhi/vulkan.h>
-#include <vector>
 #include <mutex>
 
 namespace xray::render::vulkan
@@ -144,10 +144,10 @@ VkResult wait_upload(VkDevice device, const Dispatch& vk, const Pending& upload)
 }
 
 template<class Dispatch, class Pending, class Predicate>
-VkResult wait_upload_batch(VkDevice device, const Dispatch& vk, const std::vector<Pending>& pending, Predicate required)
+VkResult wait_upload_batch(VkDevice device, const Dispatch& vk, const xr_vector<Pending>& pending, Predicate required)
 {
     uint64_t last = 0;
-    std::vector<VkFence> fences;
+    xr_vector<VkFence> fences;
     for (const auto& upload : pending)
     {
         if (!required(upload)) continue;

@@ -2,6 +2,7 @@
 #include "Light_DB.h"
 #include "VulkanSettings.h"
 #include "Common/LevelStructure.hpp"
+#include "xrCommon/xr_vector.h"
 namespace xray::render::vulkan
 {
 void CLight_DB::Load(IReader& level)
@@ -20,7 +21,7 @@ void CLight_DB::Load(IReader& level)
         {
             if(IReader* chunk=file->open_chunk(fsL_HEADER))
             {
-                std::vector<VulkanLightSnapshot> hemi;
+                xr_vector<VulkanLightSnapshot> hemi;
                 if(decode_level_lights({static_cast<const uint8_t*>(chunk->pointer()),chunk->length()},true,hemi,error))
                     hemi_.reset(std::move(hemi));
                 else Msg("! [renderer-vulkan] level.hemi build.lights rejected: %s",error.c_str());
@@ -35,7 +36,7 @@ void CLight_DB::Unload()
 {
     static_.clear(); dynamic_.clear(); scene_.clear(); hemi_.reset();
 }
-void CLight_DB::Update(const std::vector<VulkanLight*>& dynamic)
+void CLight_DB::Update(const xr_vector<VulkanLight*>& dynamic)
 {
     dynamic_.clear();
     for (const VulkanLight* light : dynamic)

@@ -1,12 +1,13 @@
 #include "ShaderReflection.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 
 #include <algorithm>
 #include <cstring>
 #include <functional>
 #include <limits>
 #include <optional>
-#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -17,7 +18,7 @@ struct Type
 {
     uint32_t opcode{}, element{}, sampled{}, length_id{}, width{}, signedness{}, count{}, stride{Missing};
     uint32_t image_dimension{Missing}, image_arrayed{}, image_multisampled{};
-    std::vector<uint32_t> members;
+    xr_vector<uint32_t> members;
     bool buffer_block{};
 };
 struct Variable
@@ -29,7 +30,7 @@ struct ConstantRecord
 {
     uint32_t type{}, operation{}, specialization_id{Missing};
     uint64_t value{};
-    std::vector<uint32_t> operands;
+    xr_vector<uint32_t> operands;
     bool present{};
 };
 
@@ -49,11 +50,11 @@ int64_t signed_value(uint64_t value, uint32_t width)
 }
 
 bool resolve_shader_descriptor_counts(const ShaderReflection& reflection,
-    const std::vector<ShaderSpecializationValue>& values,
-    std::vector<uint32_t>& counts, std::string& error)
+    const xr_vector<ShaderSpecializationValue>& values,
+    xr_vector<uint32_t>& counts, std::string& error)
 {
-    std::unordered_map<uint32_t, const ShaderConstantExpression*> expressions;
-    std::unordered_map<uint32_t, const ShaderConstantExpression*> specialization_ids;
+    xr_unordered_map<uint32_t, const ShaderConstantExpression*> expressions;
+    xr_unordered_map<uint32_t, const ShaderConstantExpression*> specialization_ids;
     expressions.reserve(reflection.constants.size());
     specialization_ids.reserve(reflection.constants.size());
     for (const ShaderConstantExpression& expression : reflection.constants)
@@ -71,7 +72,7 @@ bool resolve_shader_descriptor_counts(const ShaderReflection& reflection,
         }
     }
 
-    std::unordered_map<uint32_t, uint64_t> overrides;
+    xr_unordered_map<uint32_t, uint64_t> overrides;
     overrides.reserve(values.size());
     for (const ShaderSpecializationValue& value : values)
     {
@@ -92,8 +93,8 @@ bool resolve_shader_descriptor_counts(const ShaderReflection& reflection,
         }
     }
 
-    std::unordered_map<uint32_t, uint64_t> evaluated;
-    std::unordered_map<uint32_t, bool> visiting;
+    xr_unordered_map<uint32_t, uint64_t> evaluated;
+    xr_unordered_map<uint32_t, bool> visiting;
     std::function<std::optional<uint64_t>(uint32_t, uint32_t)> evaluate;
     evaluate = [&](uint32_t id, uint32_t depth) -> std::optional<uint64_t> {
         if (depth >= 1024)
@@ -125,7 +126,7 @@ bool resolve_shader_descriptor_counts(const ShaderReflection& reflection,
         }
 
         visiting[id] = true;
-        std::vector<uint64_t> operands;
+        xr_vector<uint64_t> operands;
         operands.reserve(expression.operands.size());
         for (uint32_t operand : expression.operands)
         {
@@ -281,7 +282,7 @@ bool resolve_shader_descriptor_counts(const ShaderReflection& reflection,
         return masked;
     };
 
-    std::vector<uint32_t> resolved(reflection.descriptors.size(), 1);
+    xr_vector<uint32_t> resolved(reflection.descriptors.size(), 1);
     for (size_t descriptor_index = 0; descriptor_index < reflection.descriptors.size(); ++descriptor_index)
     {
         const ShaderDescriptor& descriptor = reflection.descriptors[descriptor_index];
@@ -317,7 +318,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage,
         error = "SPIR-V reflection: missing or malformed entry point";
         return false;
     }
-    std::vector<uint32_t> words(size / sizeof(uint32_t));
+    xr_vector<uint32_t> words(size / sizeof(uint32_t));
     std::memcpy(words.data(), bytes, size);
     const uint32_t bound = words[3];
     if (bound > (1u << 20))
@@ -325,18 +326,18 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage,
         error = "SPIR-V reflection: excessive ID bound";
         return false;
     }
-    std::vector<Type> types(bound);
-    std::vector<Variable> variables(bound);
-    std::vector<uint32_t> sets(bound, Missing), bindings(bound, Missing);
-    std::vector<uint32_t> locations(bound, Missing), components(bound);
-    std::vector<bool> entry_interfaces(bound), builtins(bound);
-    std::vector<uint32_t> constants(bound, Missing);
-    std::vector<std::vector<uint32_t>> member_offsets(bound), member_matrix_strides(bound);
-    std::vector<std::vector<uint32_t>> member_locations(bound), member_components(bound);
-    std::vector<std::vector<bool>> member_builtins(bound);
+    xr_vector<Type> types(bound);
+    xr_vector<Variable> variables(bound);
+    xr_vector<uint32_t> sets(bound, Missing), bindings(bound, Missing);
+    xr_vector<uint32_t> locations(bound, Missing), components(bound);
+    xr_vector<bool> entry_interfaces(bound), builtins(bound);
+    xr_vector<uint32_t> constants(bound, Missing);
+    xr_vector<xr_vector<uint32_t>> member_offsets(bound), member_matrix_strides(bound);
+    xr_vector<xr_vector<uint32_t>> member_locations(bound), member_components(bound);
+    xr_vector<xr_vector<bool>> member_builtins(bound);
     const auto id_valid = [bound](uint32_t id) { return id && id < bound; };
-    std::vector<uint32_t> specialization_ids(bound, Missing);
-    std::vector<ConstantRecord> constant_records(bound);
+    xr_vector<uint32_t> specialization_ids(bound, Missing);
+    xr_vector<ConstantRecord> constant_records(bound);
     for (size_t offset = 5; offset < words.size();)
     {
         const uint32_t count = words[offset] >> 16;
@@ -886,7 +887,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage,
         [](const ShaderDescriptor& a, const ShaderDescriptor& b) {
             return a.set < b.set || (a.set == b.set && a.binding < b.binding);
         });
-    std::vector<uint32_t> specialization_counts;
+    xr_vector<uint32_t> specialization_counts;
     std::string specialization_error;
     if (resolve_shader_descriptor_counts(result, {}, specialization_counts, specialization_error))
         for (size_t i = 0; i < result.descriptors.size(); ++i)
@@ -896,7 +897,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage,
         result.push_constant_extent_known = false;
         result.push_constant_bytes = 0;
     }
-    const auto sort_io = [](std::vector<ShaderInterfaceVariable>& values) {
+    const auto sort_io = [](xr_vector<ShaderInterfaceVariable>& values) {
         std::sort(values.begin(), values.end(),
             [](const ShaderInterfaceVariable& a, const ShaderInterfaceVariable& b) {
                 return a.location < b.location ||
@@ -905,7 +906,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage,
     };
     sort_io(result.inputs);
     sort_io(result.outputs);
-    const auto duplicates = [](const std::vector<ShaderInterfaceVariable>& values) {
+    const auto duplicates = [](const xr_vector<ShaderInterfaceVariable>& values) {
         for (size_t left = 0; left < values.size(); ++left)
         {
             const ShaderInterfaceVariable& a = values[left];

@@ -1,8 +1,8 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <cstring>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -41,8 +41,8 @@ struct GBufferCounters
         if (!perf.performanceCounterQueryPools) return {};
         uint32_t count{};
         if (enumerate(physical, family, &count, nullptr, nullptr) != VK_SUCCESS || count < 2) return {};
-        std::vector<VkPerformanceCounterKHR> counters(count, {VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_KHR});
-        std::vector<VkPerformanceCounterDescriptionKHR> names(count,
+        xr_vector<VkPerformanceCounterKHR> counters(count, {VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_KHR});
+        xr_vector<VkPerformanceCounterDescriptionKHR> names(count,
             {VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_DESCRIPTION_KHR});
         if (enumerate(physical, family, &count, counters.data(), names.data()) != VK_SUCCESS) return {};
         GBufferCounters result{};

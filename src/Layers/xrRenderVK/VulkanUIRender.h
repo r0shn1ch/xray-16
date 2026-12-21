@@ -3,10 +3,10 @@
 #include "Include/xrRender/UIRender.h"
 #include "BufferResource.h"
 #include "ScenePass.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <memory>
-#include <vector>
 #include <functional>
 struct ImDrawData;
 
@@ -95,11 +95,11 @@ class VulkanUIRender final : public IUIRender
     const ScenePass *pass_{};
     UiDescriptorLeases leases_;
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
-    std::vector<UiVertex> vertices_;
-    std::vector<Fvector> world_positions_;
-    std::vector<uint8_t> visible_;
-    std::vector<uint32_t> indices_;
-    std::vector<Batch> batches_;
+    xr_vector<UiVertex> vertices_;
+    xr_vector<Fvector> world_positions_;
+    xr_vector<uint8_t> visible_;
+    xr_vector<uint32_t> indices_;
+    xr_vector<Batch> batches_;
     uint64_t revision_{};
     VkDescriptorSet texture_{};
     VulkanUIShader *shader_{};

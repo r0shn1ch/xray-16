@@ -6,6 +6,7 @@
 #include "src/Layers/xrRenderVK/GBufferInputShaders.h"
 #include "src/Layers/xrRenderVK/DeferredShaders.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
+#include "xrCommon/xr_vector.h"
 
 #include <vulkan/vulkan.h>
 
@@ -17,7 +18,6 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -805,7 +805,7 @@ int main(int argc, char** argv) try
     uint32_t count{};
     check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
     if (!count) return 77;
-    std::vector<VkPhysicalDevice> devices(count);
+    xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : -1;
     uint32_t family = UINT32_MAX;
@@ -824,7 +824,7 @@ int main(int argc, char** argv) try
             continue;
         uint32_t families{};
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, nullptr);
-        std::vector<VkQueueFamilyProperties> queues(families);
+        xr_vector<VkQueueFamilyProperties> queues(families);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[index], &families, queues.data());
         for (uint32_t i = 0; i < families; ++i)
             if (queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)

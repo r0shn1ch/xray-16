@@ -1,4 +1,5 @@
 #include "VisualCatalog.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cstring>
 #include <cmath>
@@ -229,7 +230,7 @@ bool parse_ogf_visual(LevelBytes bytes, VisualRecord& result, std::string& error
     return parse_standalone_visual(bytes, result, error, true);
 }
 
-bool parse_owned_ogf_visual(std::vector<uint8_t>&& bytes, VisualRecord& result, std::string& error)
+bool parse_owned_ogf_visual(xr_vector<uint8_t>&& bytes, VisualRecord& result, std::string& error)
 {
     VisualRecord parsed;
     if (!parse_standalone_visual({bytes.data(), bytes.size()}, parsed, error, false))
@@ -239,9 +240,9 @@ bool parse_owned_ogf_visual(std::vector<uint8_t>&& bytes, VisualRecord& result, 
     return true;
 }
 
-bool parse_level_visuals(LevelBytes bytes, std::vector<VisualRecord>& result, std::string& error)
+bool parse_level_visuals(LevelBytes bytes, xr_vector<VisualRecord>& result, std::string& error)
 {
-    std::vector<VisualRecord> records;
+    xr_vector<VisualRecord> records;
     uint32_t expected = 0;
     std::string parse_error;
     if (!each_chunk(bytes, [&](uint32_t id, LevelBytes body) {
@@ -262,7 +263,7 @@ bool parse_level_visuals(LevelBytes bytes, std::vector<VisualRecord>& result, st
         error = "invalid level visual table / " + parse_error;
         return false;
     }
-    std::vector<uint8_t> visiting(records.size());
+    xr_vector<uint8_t> visiting(records.size());
     std::function<bool(size_t)> validate = [&](size_t index)
     {
         if (visiting[index] == 1) return false;

@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/TemporalResolve.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <array>
 #include <cmath>
@@ -6,7 +7,6 @@
 #include <stdexcept>
 #include <iostream>
 #include <string>
-#include <vector>
 
 #include "VulkanKernelQueue.h"
 
@@ -146,7 +146,7 @@ int main(int argc, char** argv) try
     uint32_t count{};
     check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
     if (!count) return 77;
-    std::vector<VkPhysicalDevice> devices(count);
+    xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : 0;
     if (selected < 0 || uint32_t(selected) >= count) return 77;
@@ -164,7 +164,7 @@ int main(int argc, char** argv) try
     if (!(presentation_support.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) return 77;
     uint32_t family_count{};
     vkGetPhysicalDeviceQueueFamilyProperties(vk.physical, &family_count, nullptr);
-    std::vector<VkQueueFamilyProperties> families(family_count);
+    xr_vector<VkQueueFamilyProperties> families(family_count);
     vkGetPhysicalDeviceQueueFamilyProperties(vk.physical, &family_count, families.data());
     uint32_t family = UINT32_MAX;
     for (uint32_t i = 0; i < family_count; ++i)

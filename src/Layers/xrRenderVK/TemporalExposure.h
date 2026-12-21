@@ -2,8 +2,8 @@
 
 #include "FrameContext.h"
 #include "FrameKernel.h"
+#include "xrCommon/xr_vector.h"
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -18,7 +18,7 @@ public:
     TemporalExposure& operator=(const TemporalExposure&) = delete;
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-        const std::vector<VkImageView>& scene_views, const VkPhysicalDeviceMemoryProperties& memory,
+        const xr_vector<VkImageView>& scene_views, const VkPhysicalDeviceMemoryProperties& memory,
         const FrameDispatch& images, VkPipelineCache cache, std::string& error,
         FrameImagePool* image_pool = nullptr, FrameImageSharing sharing = {});
     void set_parameters(float middle_gray, float low_luminance, float delta_seconds, float adaptation_speed,
@@ -45,7 +45,7 @@ private:
     VkDeviceMemory histogram_memory_{};
     FrameBindings sets_;
     FrameKernel pipeline_{};
-    std::vector<VkImageView> bound_scene_views_;
+    xr_vector<VkImageView> bound_scene_views_;
     FrameDispatch images_{};
     FrameImagePool* image_pool_{};
     FrameImageSharing sharing_{};

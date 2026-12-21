@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/VulkanHardware.h"
+#include "xrCommon/xr_vector.h"
 
 #include "src/Layers/xrRenderVK/LevelBindlessLimits.h"
 #include "src/Layers/xrRenderVK/FsrMaskCapabilities.h"
@@ -7,7 +8,6 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -20,7 +20,7 @@ bool enabled_rt_address{}, enabled_rt_acceleration{}, enabled_rt_query{}, enable
 bool enabled_bindless{};
 bool enabled_count{}, enabled_timeline{}, expose_count{};
 std::string count_entry;
-std::vector<std::string> enabled_extensions;
+xr_vector<std::string> enabled_extensions;
 bool rt_address = true, rt_acceleration = true, rt_query = true, rt_pipeline = true;
 bool bindless_features = true;
 
@@ -285,7 +285,7 @@ int main()
         gpu.memory.memoryHeapCount = 3;
         assert(!gpu.memory_budget()[0].known());
     }
-    std::vector<VkExtensionProperties> rt_extensions{
+    xr_vector<VkExtensionProperties> rt_extensions{
         extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME),
         extension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME),
         extension(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME),
@@ -303,9 +303,9 @@ int main()
         VK_API_VERSION_1_1, ray_features));
     bindless_features = true;
     assert(!probe_bindless_texture_availability(fake_gpu,
-        std::vector<VkExtensionProperties>{}, VK_API_VERSION_1_1, ray_features));
+        xr_vector<VkExtensionProperties>{}, VK_API_VERSION_1_1, ray_features));
     assert(probe_bindless_texture_availability(fake_gpu,
-        std::vector<VkExtensionProperties>{}, VK_API_VERSION_1_2, ray_features));
+        xr_vector<VkExtensionProperties>{}, VK_API_VERSION_1_2, ray_features));
     rt = probe_ray_tracing_availability(fake_gpu, rt_extensions, VK_API_VERSION_1_0, ray_features);
     assert(!rt.acceleration_structure && !rt.ray_query && !rt.ray_tracing_pipeline);
     const auto without = [&](const char* name)

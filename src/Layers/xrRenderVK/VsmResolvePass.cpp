@@ -1,6 +1,7 @@
 #include "VsmResolvePass.h"
 #include "CommandBarriers.h"
 #include "VsmResolveShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 
@@ -11,10 +12,10 @@ template<class T> T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, const char* n)
 { return reinterpret_cast<T>(get(d, n)); }
 }
 bool VsmResolvePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-    const std::vector<VkImageView>& depths, VkImageView static_atlas, VkImageView dynamic_atlas,
-    VkSampler sampler, const std::vector<BufferResource*>& static_tables,
-    const std::vector<BufferResource*>& dynamic_tables, const std::vector<BufferResource*>& parameters,
-    const std::vector<VkImage>& images, const std::vector<VkImageView>& views,
+    const xr_vector<VkImageView>& depths, VkImageView static_atlas, VkImageView dynamic_atlas,
+    VkSampler sampler, const xr_vector<BufferResource*>& static_tables,
+    const xr_vector<BufferResource*>& dynamic_tables, const xr_vector<BufferResource*>& parameters,
+    const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
     VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi)
 {
     destroy();

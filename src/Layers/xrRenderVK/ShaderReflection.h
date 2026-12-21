@@ -1,9 +1,9 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -40,7 +40,7 @@ struct ShaderDescriptor
     // arrays, count reflects the module defaults; resolve it again when a
     // pipeline supplies specialization values.
     uint32_t count{1};
-    std::vector<uint32_t> array_length_ids;
+    xr_vector<uint32_t> array_length_ids;
     bool runtime_sized{};
     ShaderImageShape image{};
 };
@@ -53,7 +53,7 @@ struct ShaderConstantExpression
     uint32_t bit_width{};
     uint32_t signedness{};
     uint64_t default_value{};
-    std::vector<uint32_t> operands;
+    xr_vector<uint32_t> operands;
 };
 
 struct ShaderSpecializationValue
@@ -77,9 +77,9 @@ struct ShaderInterfaceVariable
 struct ShaderReflection
 {
     uint32_t stage{};
-    std::vector<ShaderDescriptor> descriptors;
-    std::vector<ShaderConstantExpression> constants;
-    std::vector<ShaderInterfaceVariable> inputs, outputs;
+    xr_vector<ShaderDescriptor> descriptors;
+    xr_vector<ShaderConstantExpression> constants;
+    xr_vector<ShaderInterfaceVariable> inputs, outputs;
     bool interface_complete{true};
     bool push_constants{};
     bool push_constant_extent_known{};
@@ -98,8 +98,8 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage,
 // Runtime descriptor arrays resolve to zero. Values must match the scalar
 // widths declared by their specialization constants.
 bool resolve_shader_descriptor_counts(const ShaderReflection& reflection,
-    const std::vector<ShaderSpecializationValue>& values,
-    std::vector<uint32_t>& counts, std::string& error);
+    const xr_vector<ShaderSpecializationValue>& values,
+    xr_vector<uint32_t>& counts, std::string& error);
 bool validate_shader_stage_link(const ShaderReflection& producer,
     const ShaderReflection& consumer, std::string& error);
 }

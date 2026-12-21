@@ -3,8 +3,8 @@
 #include "FrameContext.h"
 #include "FrameKernel.h"
 #include "HiZExclusions.h"
+#include "xrCommon/xr_vector.h"
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -34,9 +34,9 @@ public:
     HiZPyramid() = default;
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-        VkExtent2D scene_extent, const std::vector<VkImageView>& depth_views,
-        const std::vector<VkImage>& depth_images,
-        const std::vector<VkImageView>& motion_views, const std::vector<VkImage>& motion_images,
+        VkExtent2D scene_extent, const xr_vector<VkImageView>& depth_views,
+        const xr_vector<VkImage>& depth_images,
+        const xr_vector<VkImageView>& motion_views, const xr_vector<VkImage>& motion_images,
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images,
         VkPipelineCache cache, std::string& error, FrameImagePool* image_pool = nullptr,
         const FrameImageSharing* sharing = nullptr);
@@ -76,7 +76,7 @@ private:
         VkImage image{};
         VkDeviceMemory memory{};
         VkImageView view{};
-        std::vector<VkImageView> mips;
+        xr_vector<VkImageView> mips;
         bool initialized{};
     };
     bool create_target(Target& target, std::string& error);
@@ -93,9 +93,9 @@ private:
     FrameImagePool* image_pool_{};
     FrameImageSharing sharing_{};
     PFN_vkDestroySampler destroy_sampler_{};
-    std::vector<Target> targets_;
-    std::vector<VkImage> depth_images_;
-    std::vector<VkImage> motion_images_;
+    xr_vector<Target> targets_;
+    xr_vector<VkImage> depth_images_;
+    xr_vector<VkImage> motion_images_;
     uint32_t last_image_index_{UINT32_MAX};
     uint32_t pending_image_index_{UINT32_MAX};
     bool pending_dynamic_safe_{};

@@ -1,12 +1,12 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 
 #include "MemoryBudget.h"
 #include "GBufferCounters.h"
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -97,7 +97,7 @@ struct DeviceDispatch
 
 struct EnabledDeviceInfo
 {
-    std::vector<const char*> extensions;
+    xr_vector<const char*> extensions;
     bool buffer_device_address{};
     bool descriptor_binding_uniform_buffer_update_after_bind{};
     bool timeline_semaphore{};
@@ -119,10 +119,10 @@ bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDi
 bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get,
     const VkPhysicalDeviceProperties& properties, std::string& error);
 RayTracingAvailability probe_ray_tracing_availability(VkPhysicalDevice device,
-    const std::vector<VkExtensionProperties>& extensions, uint32_t api_version,
+    const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2);
 bool probe_bindless_texture_availability(VkPhysicalDevice device,
-    const std::vector<VkExtensionProperties>& extensions, uint32_t api_version,
+    const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2);
 // Upper bound for material slots in the current ray-query pipeline; zero
 // means required buffer or acceleration-structure descriptors are unavailable.

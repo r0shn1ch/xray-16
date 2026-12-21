@@ -1,7 +1,7 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <array>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -26,9 +26,9 @@ struct FogVolume
     std::array<float, 3> center{};
     float radius{}, hemi{}, decay{}, buoyancy{}, confinement{};
     bool fire{};
-    std::vector<Emitter> emitters;
-    std::vector<std::array<float, 12>> obstacles;
+    xr_vector<Emitter> emitters;
+    xr_vector<std::array<float, 12>> obstacles;
 };
 
-std::vector<FogVolume> load_fog_volumes();
+xr_vector<FogVolume> load_fog_volumes();
 } // namespace xray::render::vulkan

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GBufferCounters.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -124,7 +125,7 @@ private:
     VkDevice device_{};
     uint32_t slots_{};
     uint64_t mask_{};
-    std::vector<VkQueryPool> traffic_;
+    xr_vector<VkQueryPool> traffic_;
     VkQueryPool times_{};
     PFN_vkReleaseProfilingLockKHR release_{};
     PFN_vkDestroyQueryPool destroy_{};

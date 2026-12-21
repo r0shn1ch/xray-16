@@ -1,4 +1,5 @@
 #include "ModelTessellation.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <array>
@@ -177,8 +178,8 @@ bool subdivide(G& geometry, uint8_t mode, const HeightField* height,
     constexpr std::array<std::array<float, 3>, 6> bary{{
         {{1,0,0}}, {{0,1,0}}, {{0,0,1}}, {{.5f,.5f,0}}, {{0,.5f,.5f}}, {{.5f,0,.5f}}}};
     constexpr uint32_t patch[]{0,3,5, 3,1,4, 5,4,2, 3,4,5};
-    std::vector<V> vertices;
-    std::vector<uint32_t> indices;
+    xr_vector<V> vertices;
+    xr_vector<uint32_t> indices;
     const size_t triangles = geometry.indices.size() / 3;
     vertices.reserve(triangles * 6);
     indices.reserve(triangles * 12);

@@ -3,6 +3,7 @@
 #include "src/Layers/xrRenderVK/HiZExclusions.h"
 #include "src/Layers/xrRenderVK/ShadowStability.h"
 #include "src/Layers/xrRenderVK/DetailShadowCells.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 
@@ -274,7 +275,7 @@ int main()
 
     // The exported parent sphere is deliberately wrong; the rebuilt bounds
     // must still contain the distant child, including shared subtrees.
-    std::vector<LevelVisual> nodes(4);
+    xr_vector<LevelVisual> nodes(4);
     for (auto &node : nodes)
         node.bounds = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
     nodes[0].children = {1, 2};
@@ -307,29 +308,29 @@ int main()
 
     // The camera sector and a neighboring sector behind an in-frustum portal
     // are visited; the chain stops at a portal outside the view frustum.
-    const std::vector<LevelSector> sectors{{0, {0}}, {1, {0, 1}}, {2, {1}}};
-    const std::vector<LevelPortal> portals{portal(0, 1, 0.5f), portal(1, 2, 5.f)};
-    std::vector<uint32_t> roots;
+    const xr_vector<LevelSector> sectors{{0, {0}}, {1, {0, 1}}, {2, {1}}};
+    const xr_vector<LevelPortal> portals{portal(0, 1, 0.5f), portal(1, 2, 5.f)};
+    xr_vector<uint32_t> roots;
     assert(select_visible_sector_roots(sectors, portals, 3, 0, view_projection, camera, roots));
-    assert((roots == std::vector<uint32_t>{0, 1}));
+    assert((roots == xr_vector<uint32_t>{0, 1}));
     append_unsectored_level_roots({0, 1, 2, 3, 3}, sectors, 4, roots);
-    assert((roots == std::vector<uint32_t>{0, 1, 3}));
+    assert((roots == xr_vector<uint32_t>{0, 1, 3}));
 
     // Both doors are on screen. The player cannot see the right door through
     // the left one, so the second sector is hidden around the corner.
-    std::vector<LevelPortal> corridor{facing_portal(0, 1, -.6f, .25f), facing_portal(1, 2, .6f, .5f)};
+    xr_vector<LevelPortal> corridor{facing_portal(0, 1, -.6f, .25f), facing_portal(1, 2, .6f, .5f)};
     assert(select_visible_sector_roots(sectors, corridor, 3, 0, view_projection, camera, roots));
-    assert((roots == std::vector<uint32_t>{0, 1}));
+    assert((roots == xr_vector<uint32_t>{0, 1}));
     corridor[0] = facing_portal(0, 1, -.6f, -.01f);
     assert(select_visible_sector_roots(sectors, corridor, 3, 0, view_projection, camera, roots));
-    assert((roots == std::vector<uint32_t>{0, 1, 2})); // a near-plane opening fails open
+    assert((roots == xr_vector<uint32_t>{0, 1, 2})); // a near-plane opening fails open
 
-    const std::vector<LevelSector> branches{{0, {2, 0}}, {1, {0, 1, 3}}, {2, {2, 3}}, {3, {1}}};
-    const std::vector<LevelPortal> entrances{facing_portal(0, 1, -.6f, .25f), facing_portal(1, 3, .6f, .6f),
+    const xr_vector<LevelSector> branches{{0, {2, 0}}, {1, {0, 1, 3}}, {2, {2, 3}}, {3, {1}}};
+    const xr_vector<LevelPortal> entrances{facing_portal(0, 1, -.6f, .25f), facing_portal(1, 3, .6f, .6f),
         facing_portal(0, 2, .6f, .25f), facing_portal(2, 1, .6f, .4f)};
-    std::vector<std::array<float, 4>> openings;
+    xr_vector<std::array<float, 4>> openings;
     assert(select_visible_sector_roots(branches, entrances, 4, 0, view_projection, camera, roots, &openings));
-    assert((roots == std::vector<uint32_t>{0, 1, 2, 3}));
+    assert((roots == xr_vector<uint32_t>{0, 1, 2, 3}));
     assert(openings.size() == roots.size());
     assert(openings[1][0] < -.8f && openings[1][2] > .8f); // both routes into sector one
     assert(openings[3][0] > .39f && openings[3][2] < .81f); // exit only through the right half

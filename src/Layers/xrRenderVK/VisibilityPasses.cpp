@@ -3,6 +3,7 @@
 #include "FrameImageGraph.h"
 #include "GpuLevel.h"
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,8 +35,8 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
         return false;
     }
     const auto load = [&](StorageComputePass& pass, const char* path, uint32_t set_count, uint32_t push_size,
-                          const std::vector<StorageComputePass::Binding>& bindings, VkDescriptorSetLayout external) {
-        std::vector<uint8_t> bytes;
+                          const xr_vector<StorageComputePass::Binding>& bindings, VkDescriptorSetLayout external) {
+        xr_vector<uint8_t> bytes;
         if (!source(path, bytes, error))
             return false;
         if (bytes.size() < 20 || bytes.size() % sizeof(uint32_t))
@@ -43,7 +44,7 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
             error = std::string("invalid visibility shader: ") + path;
             return false;
         }
-        std::vector<uint32_t> words(bytes.size() / sizeof(uint32_t));
+        xr_vector<uint32_t> words(bytes.size() / sizeof(uint32_t));
         std::memcpy(words.data(), bytes.data(), bytes.size());
         return pass.initialize(device, get, set_count, bindings, push_size, limits.maxStorageBufferRange,
             limits.maxUniformBufferRange, cache, words.data(), bytes.size(), error, external, rhi);
@@ -114,7 +115,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
             return false;
         }
     }
-    std::vector<Geometry> geometry(batches.size());
+    xr_vector<Geometry> geometry(batches.size());
     for (size_t i = 0; i < batches.size(); ++i)
     {
         auto& buffers = geometry[i];
@@ -137,7 +138,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         !import_buffer(commands, BufferUse::IndirectAndComputeRead, draw_commands) ||
         !import_buffer({draw_mask.handle(), 0, draw_mask.size()}, BufferUse::HostWrite, mask))
         return false;
-    std::vector<GraphBuffer> geometry_resources{draw_entries};
+    xr_vector<GraphBuffer> geometry_resources{draw_entries};
     for (const auto& batch : geometry)
         for (const auto& buffer : {batch.vertices, batch.indices})
         {
@@ -310,8 +311,8 @@ bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_
         error = "visibility raster dispatch exceeds device limits";
         return false;
     }
-    const std::vector<VkDescriptorBufferInfo> buffers{geometry.entries, geometry.indices, geometry.vertices, draw_commands};
-    const std::vector<VkDescriptorImageInfo> images{{VK_NULL_HANDLE, ids, VK_IMAGE_LAYOUT_GENERAL},
+    const xr_vector<VkDescriptorBufferInfo> buffers{geometry.entries, geometry.indices, geometry.vertices, draw_commands};
+    const xr_vector<VkDescriptorImageInfo> images{{VK_NULL_HANDLE, ids, VK_IMAGE_LAYOUT_GENERAL},
         {VK_NULL_HANDLE, depth, VK_IMAGE_LAYOUT_GENERAL}};
     parameters.write_ids = phase == RasterPhase::Id ? 1u : 0u;
     const uint32_t descriptor_index = (slot * batch_count_ + batch) * 2 + parameters.write_ids;

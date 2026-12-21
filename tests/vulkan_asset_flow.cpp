@@ -10,6 +10,7 @@
 #include "src/Layers/xrRenderVK/VulkanUIRender.h"
 #include "xrEngine/device.h"
 #include "src/xrEngine/defines.h"
+#include "xrCommon/xr_vector.h"
 #ifdef NDEBUG
 #undef NDEBUG // Production headers use Release ABI; mock assertions retain side effects.
 #endif
@@ -19,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gli/save_dds.hpp>
+#include <vector>
 #include <gli/texture.hpp>
 #include <limits>
 using namespace xray::render::vulkan;
@@ -88,23 +90,23 @@ VkDeviceAddress VKAPI_PTR model_ray_address(VkDevice, const VkBufferDeviceAddres
     assert((vk_mock::buffer_usages.at(info->buffer) & required) == required);
     return static_cast<VkDeviceAddress>((uintptr_t)info->buffer) * 4096u;
 }
-void put32(std::vector<uint8_t> &bytes, uint32_t n)
+void put32(xr_vector<uint8_t> &bytes, uint32_t n)
 {
     for (unsigned i = 0; i < 4; ++i)
         bytes.push_back(static_cast<uint8_t>(n >> (i * 8)));
 }
-void put16(std::vector<uint8_t> &bytes, uint16_t n)
+void put16(xr_vector<uint8_t> &bytes, uint16_t n)
 {
     bytes.push_back(static_cast<uint8_t>(n));
     bytes.push_back(static_cast<uint8_t>(n >> 8));
 }
-void putfloat(std::vector<uint8_t> &bytes, float value)
+void putfloat(xr_vector<uint8_t> &bytes, float value)
 {
     uint32_t bits;
     std::memcpy(&bits, &value, 4);
     put32(bytes, bits);
 }
-void chunk(std::vector<uint8_t> &dst, uint32_t id, const std::vector<uint8_t> &body)
+void chunk(xr_vector<uint8_t> &dst, uint32_t id, const xr_vector<uint8_t> &body)
 {
     put32(dst, id);
     put32(dst, static_cast<uint32_t>(body.size()));
@@ -114,7 +116,7 @@ VisualRecord record(unsigned links)
 {
     VisualRecord child;
     child.type = 5;
-    std::vector<uint8_t> vertices, indices;
+    xr_vector<uint8_t> vertices, indices;
     constexpr uint32_t formats[]{0, 0x12071980, 0x240e3300, 0x481c6600, 0x5a238f80};
     put32(vertices, formats[links]);
     put32(vertices, 3);
@@ -147,7 +149,7 @@ VisualRecord record(unsigned links)
 } // namespace
 namespace
 {
-using Bytes = std::vector<uint8_t>;
+using Bytes = xr_vector<uint8_t>;
 void save(const std::filesystem::path &name, const Bytes &bytes)
 {
     std::ofstream file(name, std::ios::binary);
@@ -645,7 +647,7 @@ int main()
         IReader reader(level.data(), level.size());
         LevelModelData data;
         assert(load_engine_level_models(reader, data, error) && data.models.size() == 1);
-        std::vector<VisualRecord> catalog;
+        xr_vector<VisualRecord> catalog;
         assert(load_engine_visual_catalog(reader, catalog, error) && catalog.size() == 1);
         if(profile==LevelGameProfile::CoP)
             assert(pass.create_game_pipeline("vk\\level_lightmap.vs","vk\\level_lightmap.ps",
@@ -720,7 +722,7 @@ int main()
             const auto prepared = prepare_vsm_far_casters(
                 *scene, projection, {{0, 0, 0, 0}, far_page}, 2, pass.tree_wind_amplitude());
             assert(prepared.pages == 1 && prepared.casters == 1 && !prepared.slots[0] &&
-                prepared.slots[1] && *prepared.slots[1] == std::vector<uint32_t>{0});
+                prepared.slots[1] && *prepared.slots[1] == xr_vector<uint32_t>{0});
             const auto before_baseline_page = draws;
             assert(record_vsm_level_page(vsm_frame, page_matrix.data(), far_page, &vsm_context, error));
             const auto baseline_page_draws = draws - before_baseline_page;
@@ -925,7 +927,7 @@ int main()
                 assert(raster_gpu->load_record(parsed, "fixture", device, queue, pool_handle, memory,
                     upload_dispatch(), textures, pass, error));
             }
-            std::vector<RayModelGeometry> ray_geometry;
+            xr_vector<RayModelGeometry> ray_geometry;
             assert(gpu->collect_static_ray_geometry(ray_geometry, error));
             if (type <= 2)
             {
@@ -1009,7 +1011,7 @@ int main()
                 properties.minAccelerationStructureScratchOffsetAlignment = 16;
                 const auto builds_before = model_ray_builds, updates_before = model_ray_updates;
                 VkDeviceAddress addresses[2]{};
-                const std::vector<RayModelGeometry>* skin_geometry = nullptr;
+                const xr_vector<RayModelGeometry>* skin_geometry = nullptr;
                 bool updated = false;
                 for (uint32_t slot = 0; slot < 2; ++slot)
                 {

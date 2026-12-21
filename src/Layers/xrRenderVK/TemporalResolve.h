@@ -2,9 +2,9 @@
 
 #include "FrameContext.h"
 #include "FrameKernel.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -19,9 +19,9 @@ public:
     TemporalResolve& operator=(const TemporalResolve&) = delete;
 
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-        VkExtent2D extent, const std::vector<VkImageView>& scene_views,
-        const std::vector<VkImageView>& motion_views,
-        const std::vector<VkImageView>& depth_views,
+        VkExtent2D extent, const xr_vector<VkImageView>& scene_views,
+        const xr_vector<VkImageView>& motion_views,
+        const xr_vector<VkImageView>& depth_views,
         const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images,
         VkPipelineCache cache, std::string& error, FrameImagePool* image_pool = nullptr,
         bool reprojected_depth = false, bool indirect = false, bool upscale = false,

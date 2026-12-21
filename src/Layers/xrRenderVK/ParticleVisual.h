@@ -8,6 +8,7 @@
 #include "Include/xrRender/ParticleCustom.h"
 #include "Include/xrRender/RenderVisual.h"
 #include "xrEngine/vis_common.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <functional>
@@ -63,15 +64,15 @@ private:
     struct VertexPage
     {
         BufferResource buffer, history;
-        std::vector<ParticleSpriteVertex> scratch;
+        xr_vector<ParticleSpriteVertex> scratch;
         ParticleSpriteVertex* mapped{};
         size_t used{};
         size_t capacity() const { return buffer.size() / sizeof(ParticleSpriteVertex); }
         ParticleSpriteVertex* data() { return mapped ? mapped : scratch.data(); }
     };
-    std::vector<VertexPage> pages_;
-    std::vector<Packet> packets_;
-    std::vector<size_t> draw_ends_;
+    xr_vector<VertexPage> pages_;
+    xr_vector<Packet> packets_;
+    xr_vector<size_t> draw_ends_;
     BufferResource indices_;
     size_t page_index_{}, motion_count_{};
     uint32_t max_quads_{};
@@ -128,11 +129,11 @@ public:
     void detach_gpu_emitter();
     uint64_t gpu_emitter_handle() const { return gpu_emitter_; }
     bool gpu_visible_index(uint32_t& index) const;
-    const std::vector<uint32_t>* gpu_draw_programs() const;
+    const xr_vector<uint32_t>* gpu_draw_programs() const;
     bool gpu_draw_compatible() const;
     bool gpu_water_contact() const { return water_contact_; }
     const Fmatrix& gpu_water_plane() const { return water_plane_; }
-    void append_gpu_visible(std::vector<uint32_t>& roots) const;
+    void append_gpu_visible(xr_vector<uint32_t>& roots) const;
     u32 getType() const override { return 8; }
     vis_data& getVisData() override { return visibility_; }
     IParticleCustom* dcast_ParticleCustom() override { return this; }
@@ -210,14 +211,14 @@ private:
         uint64_t prepared_revision{};
         GeometryPhase prepared_phase{};
         Fvector prepared_right{}, prepared_up{};
-        std::vector<ParticleSpriteVertex> scratch;
+        xr_vector<ParticleSpriteVertex> scratch;
         const ParticleSpriteVertex* shared_vertices{};
         ParticleForwardUpload::MotionSlice motion;
-        std::vector<ParticleHistoryVertex> previous_scratch;
-        std::vector<uint64_t> rendered_particle_ids;
+        xr_vector<ParticleHistoryVertex> previous_scratch;
+        xr_vector<uint64_t> rendered_particle_ids;
         uint64_t largest_rendered_id{};
         // Build the lookup only when a surviving particle changes index.
-        mutable std::vector<std::pair<uint64_t, uint32_t>> particle_indices;
+        mutable xr_vector<std::pair<uint64_t, uint32_t>> particle_indices;
         const ParticleSpriteVertex* vertex_data() const;
         const ParticleSpriteVertex* history_quad(uint64_t id, size_t index) const;
         void build_previous_vertices(const Buffers* previous);
@@ -228,7 +229,7 @@ private:
         VkBuffer vertices, VkBuffer indices, uint32_t index_count, int32_t vertex_base) const;
     std::array<Buffers, FrameContext::FramesInFlight> buffers_;
     uint64_t geometry_revision_{};
-    std::vector<uint64_t> particle_ids_;
+    xr_vector<uint64_t> particle_ids_;
     uint64_t next_particle_id_{1};
 };
 
@@ -242,7 +243,7 @@ public:
         std::string& error);
     bool attach_gpu_emitters(GpuParticleEmitters& emitters, std::string& error);
     void detach_gpu_emitters();
-    void append_gpu_visible(std::vector<uint32_t>& roots) const;
+    void append_gpu_visible(xr_vector<uint32_t>& roots) const;
     const auto& effects() const { return effects_; }
     void visit_effects(const std::function<void(const VulkanParticleEffect&)>& visit) const;
     bool has_priority(uint8_t priority) const;
@@ -294,8 +295,8 @@ private:
     void on_particle(size_t index, bool birth, PAPI::Particle& particle, u32 particle_index);
     std::shared_ptr<const ParticleCatalog> catalog_;
     const ParticleGroupDef* def_{};
-    std::vector<std::unique_ptr<VulkanParticleEffect>> effects_;
-    std::vector<ParticleGroupEntryPhase> entry_phases_;
+    xr_vector<std::unique_ptr<VulkanParticleEffect>> effects_;
+    xr_vector<ParticleGroupEntryPhase> entry_phases_;
     struct Triggered
     {
         std::string name;
@@ -311,9 +312,9 @@ private:
         u32 particle_index{};
         enum class Kind { Free, RelatedBirth, RelatedDeath } kind{Kind::Free};
     };
-    std::vector<Triggered> triggered_;
-    std::vector<Pending> pending_;
-    std::vector<std::vector<size_t>> related_;
+    xr_vector<Triggered> triggered_;
+    xr_vector<Pending> pending_;
+    xr_vector<xr_vector<size_t>> related_;
     Fmatrix parent_;
     bool transform_parent_{};
     VkDevice device_{};

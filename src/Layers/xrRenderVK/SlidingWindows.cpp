@@ -1,4 +1,5 @@
 #include "SlidingWindows.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,8 +17,8 @@ uint32_t u32(const uint8_t* p)
 }
 
 bool decode_slide_windows(const uint8_t* data, size_t size,
-    const std::vector<uint32_t>& indices, size_t vertex_count,
-    std::vector<SlideWindow>& result, std::string& error)
+    const xr_vector<uint32_t>& indices, size_t vertex_count,
+    xr_vector<SlideWindow>& result, std::string& error)
 {
     if (!data || size < 28 || indices.size() > UINT32_MAX)
     {
@@ -30,7 +31,7 @@ bool decode_slide_windows(const uint8_t* data, size_t size,
         error = "invalid OGF sliding window table size";
         return false;
     }
-    std::vector<SlideWindow> windows;
+    xr_vector<SlideWindow> windows;
     windows.reserve(count);
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -58,14 +59,14 @@ bool decode_slide_windows(const uint8_t* data, size_t size,
     return true;
 }
 
-SlideWindow select_slide_window(const std::vector<SlideWindow>& windows, float lod,
+SlideWindow select_slide_window(const xr_vector<SlideWindow>& windows, float lod,
     size_t full_index_count)
 {
     if (windows.empty()) return {0, static_cast<uint32_t>(full_index_count), 0};
     return windows[select_slide_window_index(windows, lod)];
 }
 
-size_t select_slide_window_index(const std::vector<SlideWindow>& windows, float lod)
+size_t select_slide_window_index(const xr_vector<SlideWindow>& windows, float lod)
 {
     if (windows.empty()) return 0;
     const float clamped = std::isfinite(lod) ? std::clamp(lod, 0.f, 1.f) : 1.f;

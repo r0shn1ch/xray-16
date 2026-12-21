@@ -52,6 +52,7 @@
 #include "src/Layers/xrRenderVK/ParticleCatalog.h"
 #include "src/Layers/xrRenderVK/GpuParticleUniforms.h"
 #include "src/Layers/xrRenderVK/GpuParticleUpload.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <nvrhi/vulkan.h>
 #include <algorithm>
@@ -61,7 +62,6 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -147,7 +147,7 @@ static void exercise_queue_uploads(VkDevice device, VkQueue queue, VkCommandPool
     BufferUploadDispatch buffers{vk, vkAllocateCommandBuffers, vkFreeCommandBuffers, vkBeginCommandBuffer,
         vkEndCommandBuffer, vkCmdCopyBuffer, vkCmdPipelineBarrier, vkQueueSubmit, vkCreateFence,
         vkDestroyFence, vkGetFenceStatus, vkWaitForFences, timeline};
-    std::vector<PendingBufferUpload> pending;
+    xr_vector<PendingBufferUpload> pending;
     std::string error;
     BufferResource first, second, readback;
     const uint8_t bytes[]{11, 12, 13, 14, 15, 16, 17, 18};
@@ -204,7 +204,7 @@ static void exercise_queue_uploads(VkDevice device, VkQueue queue, VkCommandPool
     textures.fence_after_copy = true;
     textures.defer_fence_wait = true;
     ImageStateTracker states;
-    std::vector<PendingTextureUpload> copies;
+    xr_vector<PendingTextureUpload> copies;
     DdsTexture data;
     data.format = VK_FORMAT_R8G8B8A8_UNORM;
     data.extent = {2, 1, 1};
@@ -314,10 +314,10 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     VisibilityTerrain::Variant terrain = VisibilityTerrain::Variant::Unsupported, bool force_fallback = false)
 {
     std::string error;
-    std::vector<uint8_t> shader;
+    xr_vector<uint8_t> shader;
     require(source("vk/visibility_software_raster.cs.spv", shader, error), error);
     require(shader.size() % sizeof(uint32_t) == 0, "invalid raster shader size");
-    std::vector<uint32_t> code(shader.size() / sizeof(uint32_t));
+    xr_vector<uint32_t> code(shader.size() / sizeof(uint32_t));
     std::memcpy(code.data(), shader.data(), shader.size());
     StorageComputePass raster;
     constexpr auto image = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -329,7 +329,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         code.data(), shader.size(), error, {}, vk.nvrhi_device), error);
 
     require(raster.uses_update_template() == (vk.nvrhi_device && !force_fallback), "mixed descriptor update path");
-    std::vector<visibility::DrawEntry> entries{{0, 3, 0, 1, 0, UINT32_MAX, 1.f / 3.f, 0, UINT32_MAX, 0,
+    xr_vector<visibility::DrawEntry> entries{{0, 3, 0, 1, 0, UINT32_MAX, 1.f / 3.f, 0, UINT32_MAX, 0,
             UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, 0.3f, 0},
         {3, 3, 0, 0, 1, 0, 0.625f, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, 0, UINT32_MAX, 0.05f},
         {6, 3, 0, 0, 1},
@@ -578,10 +578,10 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     if (bindless)
         require(graph.write(clear, cube_resource, ImageUse::TransferDestination, cube_resource, error), error);
 
-    std::vector<VkDescriptorBufferInfo> buffers;
+    xr_vector<VkDescriptorBufferInfo> buffers;
     for (const auto& buffer : geometry)
         buffers.push_back({buffer.handle(), 0, buffer.size()});
-    const std::vector<VkDescriptorImageInfo> descriptors{{VK_NULL_HANDLE, views.images[0], VK_IMAGE_LAYOUT_GENERAL},
+    const xr_vector<VkDescriptorImageInfo> descriptors{{VK_NULL_HANDLE, views.images[0], VK_IMAGE_LAYOUT_GENERAL},
         {VK_NULL_HANDLE, views.images[1], VK_IMAGE_LAYOUT_GENERAL}};
     for (uint32_t phase = 0; phase < 2; ++phase)
     {
@@ -750,7 +750,7 @@ static void exercise_collision_shader(VkPhysicalDevice physical, VkDevice device
 {
     std::ifstream file(shader_path, std::ios::binary | std::ios::ate);
     const auto size = file.tellg(); require(file && size > 0 && size % 4 == 0, "collision test shader");
-    std::vector<uint32_t> code(size_t(size) / 4); file.seekg(0); file.read(reinterpret_cast<char*>(code.data()), size);
+    xr_vector<uint32_t> code(size_t(size) / 4); file.seekg(0); file.read(reinterpret_cast<char*>(code.data()), size);
     require(bool(file), "collision shader read");
     GpuParticleCollisionInput input;
     input.nodes.resize(1); auto& node = input.nodes[0];
@@ -779,7 +779,7 @@ static void exercise_collision_shader(VkPhysicalDevice physical, VkDevice device
     auto& block = input.blocks[0]; block.first = 0; block.count = 2;
     block.minimum[0] = -1.f; block.minimum[1] = -1.f; block.minimum[2] = 0.f;
     block.maximum[0] = 3.f; block.maximum[1] = 1.f; block.maximum[2] = 3.f;
-    std::vector<uint8_t> packed; std::string error;
+    xr_vector<uint8_t> packed; std::string error;
     require(pack_gpu_particle_collision(input, limits.maxStorageBufferRange, packed, error), error);
     BufferResource collision, output;
     require(collision.initialize(device, packed.size(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -788,14 +788,14 @@ static void exercise_collision_shader(VkPhysicalDevice physical, VkDevice device
     require(output.initialize(device, 8 * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error), error);
     StorageComputePass pass;
-    const std::vector<StorageComputePass::Binding> layout{{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
+    const xr_vector<StorageComputePass::Binding> layout{{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
         {13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}};
     require(pass.initialize(device, vkGetDeviceProcAddr, 1, layout, 0, limits.maxStorageBufferRange,
         limits.maxUniformBufferRange, VK_NULL_HANDLE, code.data(), size_t(size), error, {}, vk.nvrhi_device), error);
     require(pass.uses_update_template() == (vk.nvrhi_device != nullptr), "collision descriptor update path");
     ComputeSubmission submission{device, queue, pool, VulkanKernelQueue(vk.nvrhi_device)};
     auto cb = submission.begin();
-    const std::vector<VkDescriptorBufferInfo> descriptors{{output.handle(), 0, output.size()},
+    const xr_vector<VkDescriptorBufferInfo> descriptors{{output.handle(), 0, output.size()},
         {collision.handle(), 0, collision.size()}};
     require(pass.record(cb, 0, descriptors, nullptr, 1, 1, error), error);
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -913,11 +913,11 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     SkyProbeReducePass sky;
     require(sky.initialize(device, vkGetDeviceProcAddr, limits, 1, VK_NULL_HANDLE, source, error, vk.nvrhi_device), error);
     xray::render::framegraph::SkyProbeLayout layout;
-    std::vector<RayQueryInput> generated_rays;
+    xr_vector<RayQueryInput> generated_rays;
     require(layout.initialize({0, 2, 4}, {2, 4, 6}, 2, 8) &&
         generate_sky_probe_rays(layout, 1, 1, 100, generated_rays) &&
         generated_rays.size() == 6 * SkyProbeRaysPerFace, "sky probe ray layout");
-    std::vector<SkyProbeVisibility> grid(layout.count);
+    xr_vector<SkyProbeVisibility> grid(layout.count);
     for (size_t i = 0; i < grid.size(); ++i)
         grid[i].faces.fill((i & 1) ? 1.f : 0.f);
     std::array<float, 6> sampled{};
@@ -929,7 +929,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     require(translated_grid.initialize({1000000.f, 2.f, 4.f}, {1000000.f, 2.f, 4.f}, .3f, 8) &&
         translated_grid.position(7, endpoint) && sample_sky_probes(translated_grid, grid, endpoint, sampled) &&
         sampled == grid.back().faces, "sky probe interpolation at a rounded grid endpoint");
-    const std::vector<SkyProbeVisibility> baked_prefix(grid.begin(), grid.begin() + 2);
+    const xr_vector<SkyProbeVisibility> baked_prefix(grid.begin(), grid.begin() + 2);
     require(sample_sky_probes(layout, baked_prefix, {1.f, 2.f, 4.f}, sampled) &&
         sampled == std::array<float, 6>{.5f, .5f, .5f, .5f, .5f, .5f} &&
         !sample_sky_probes(layout, baked_prefix, {1.f, 3.f, 5.f}, sampled) &&
@@ -1116,7 +1116,7 @@ static void exercise_native_grass(VkDevice device, VkQueue queue, VkCommandPool 
             DetailGeneratePass::Parameters params{4, grid, 2.f / grid, 1.f, 1};
             // Keep stale, drawable placements in the tail. The GPU cull must
             // use the current visible count, not rely on clearing capacity.
-            std::vector<GeneratedDetail> stale(candidate_count);
+            xr_vector<GeneratedDetail> stale(candidate_count);
             for (auto& placement : stale)
             {
                 placement.position_scale[2]=.5f; placement.position_scale[3]=1.f;
@@ -1175,7 +1175,7 @@ static void exercise_native_grass(VkDevice device, VkQueue queue, VkCommandPool 
                 vkQueueWaitIdle(queue) == VK_SUCCESS, "detail cell cull submit");
             std::array<uint32_t, 5> selected{};
             VkDispatchIndirectCommand dispatch{};
-            std::vector<GeneratedDetail> compacted(candidate_count);
+            xr_vector<GeneratedDetail> compacted(candidate_count);
             require(visible_cells.read(0, selected.data(), sizeof(selected), error) &&
                 generation_dispatch.read(0, &dispatch, sizeof(dispatch), error) &&
                 generated.read(0, compacted.data(), compacted.size() * sizeof(GeneratedDetail), error) &&
@@ -1540,7 +1540,7 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
             cells.write(0,&ground_slot,sizeof(ground_slot),error) &&
             triangles.write(0,ground_triangles,sizeof(ground_triangles),error),error);
         DetailInteractionField::Ground ground{&cells,&triangles,1,4,4,0,0,1};
-        std::vector<DetailInteractionEntity> contacts{{{.5f,0.f,.5f},1.f,{1.f,0.f,0.f},1.f}};
+        xr_vector<DetailInteractionEntity> contacts{{{.5f,0.f,.5f},1.f,{1.f,0.f,0.f},1.f}};
         float field_camera[]{4.f,4.f};
         float last_bend=0.f;
         uint32_t field_slot=0;
@@ -1556,7 +1556,7 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
             frame.command_queue_flags=VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT;
             DetailInteractionField::Output output{};
             const DetailInteractionField::Ground no_ground{};
-            const std::vector<DetailInteractionEntity> no_contacts;
+            const xr_vector<DetailInteractionEntity> no_contacts;
             require(field.record(frame,empty_ground ? no_ground : ground,contact ? contacts : no_contacts,
                 field_camera,.04f,1.f,.5f,output,error),error);
             if (discard)
@@ -1668,12 +1668,12 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
     std::cout << "GPU detail interaction contact, spring recovery, pause, scrolling and history reset passed\n";
 }
 
-std::vector<uint8_t> exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
+xr_vector<uint8_t> exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferResourceDispatch& vk, VkDevice device, const VkPhysicalDeviceLimits& limits, const std::string& shader_directory,
     float shadow_coverage, nvrhi::IDevice* rhi = nullptr)
 {
     if (limits.maxPushConstantsSize < 256) return {};
-    std::vector<uint8_t> readback;
+    xr_vector<uint8_t> readback;
     std::string error;
     ScenePassDispatch dispatch;
     require(load_scene_pass_dispatch(device, vkGetDeviceProcAddr, dispatch, error), error);
@@ -1757,7 +1757,7 @@ std::vector<uint8_t> exercise_deferred_startup(VkQueue queue, VkCommandPool pool
             require(bool(file), std::string("missing game shader: ") + name);
             const auto bytes = file.tellg();
             require(bytes > 0 && bytes % 4 == 0, std::string("invalid SPIR-V size: ") + name);
-            std::vector<uint32_t> words(static_cast<size_t>(bytes) / 4);
+            xr_vector<uint32_t> words(static_cast<size_t>(bytes) / 4);
             file.seekg(0);
             file.read(reinterpret_cast<char*>(words.data()), bytes);
             require(bool(file) && shader.initialize(device, modules, words.data(),
@@ -2009,7 +2009,7 @@ int main(int argc, char** argv)
         require(vkCreateInstance(&instance_info, nullptr, &f.instance) == VK_SUCCESS, "instance");
         uint32_t count = 0; vkEnumeratePhysicalDevices(f.instance, &count, nullptr);
         require(count != 0, "no Vulkan devices");
-        std::vector<VkPhysicalDevice> devices(count); vkEnumeratePhysicalDevices(f.instance, &count, devices.data());
+        xr_vector<VkPhysicalDevice> devices(count); vkEnumeratePhysicalDevices(f.instance, &count, devices.data());
         require(requested_device < 0 || static_cast<uint32_t>(requested_device) < count,
             "selected Vulkan physical device index is out of range");
         VkPhysicalDevice physical{}; uint32_t family = UINT32_MAX; VkPhysicalDeviceProperties props{};
@@ -2020,7 +2020,7 @@ int main(int argc, char** argv)
             VkPhysicalDeviceProperties p{}; vkGetPhysicalDeviceProperties(candidate, &p);
             if (p.limits.maxPerStageDescriptorStorageBuffers < 13 || p.limits.maxDescriptorSetStorageBuffers < 13) continue;
             uint32_t n = 0; vkGetPhysicalDeviceQueueFamilyProperties(candidate, &n, nullptr);
-            std::vector<VkQueueFamilyProperties> queues(n); vkGetPhysicalDeviceQueueFamilyProperties(candidate, &n, queues.data());
+            xr_vector<VkQueueFamilyProperties> queues(n); vkGetPhysicalDeviceQueueFamilyProperties(candidate, &n, queues.data());
             for (uint32_t i = 0; i < n; ++i) if (queues[i].queueCount && (queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
                 (queues[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) { physical = candidate; family = i; props = p; break; }
             if (physical) break;
@@ -2040,7 +2040,7 @@ int main(int argc, char** argv)
         bool sync2_available = false;
         uint32_t extension_count = 0;
         vkEnumerateDeviceExtensionProperties(physical, nullptr, &extension_count, nullptr);
-        std::vector<VkExtensionProperties> extensions(extension_count);
+        xr_vector<VkExtensionProperties> extensions(extension_count);
         vkEnumerateDeviceExtensionProperties(physical, nullptr, &extension_count, extensions.data());
         const bool sync2_extension = std::any_of(extensions.begin(), extensions.end(), [](const auto& extension) {
             return std::strcmp(extension.extensionName, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME) == 0;
@@ -2080,7 +2080,7 @@ int main(int argc, char** argv)
         VkPhysicalDeviceMemoryProperties memory{}; vkGetPhysicalDeviceMemoryProperties(physical, &memory);
         BufferResourceDispatch vk{vkCreateBuffer, vkDestroyBuffer, vkGetBufferMemoryRequirements, vkAllocateMemory,
             vkFreeMemory, vkBindBufferMemory, vkMapMemory, vkUnmapMemory};
-        std::vector<std::vector<uint8_t>> referenceShadows;
+        xr_vector<xr_vector<uint8_t>> referenceShadows;
         for (float coverage : {1.f, .5f, 0.f})
             referenceShadows.push_back(exercise_deferred_startup(queue, f.pool, memory, vk, f.device,
                 props.limits, shader_directory, coverage));
@@ -2115,7 +2115,7 @@ int main(int argc, char** argv)
             std::cout << "Shared particle color and motion pages passed\n";
         }
         GpuParticleCompute compute;
-        const auto source = [&](const std::string& name, std::vector<uint8_t>& bytes, std::string& why) {
+        const auto source = [&](const std::string& name, xr_vector<uint8_t>& bytes, std::string& why) {
             std::ifstream file(shader_directory + "/" + name, std::ios::binary | std::ios::ate);
             const auto size = file.tellg();
             if (!file || size <= 0) { why = "shader file unavailable: " + name; return false; }
@@ -2174,7 +2174,7 @@ int main(int argc, char** argv)
         GpuParticleCommands commands(2); GpuParticleCommands::Batch batch;
         require(commands.begin_generation(0, error) && commands.enqueue(0, fg::GpuPapiCommand{}, error) &&
             commands.snapshot(batch, error), error);
-        const std::vector<uint32_t> visible_roots{0};
+        const xr_vector<uint32_t> visible_roots{0};
         GpuParticleCollisionInput collision;
         VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         ai.commandPool = f.pool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = 1;
@@ -2262,8 +2262,8 @@ int main(int argc, char** argv)
                         uint64_t(frames[2]), "owned frame descriptor slots");
                 require(!frames.initialize(device.Get(), f.device, vkGetDeviceProcAddr, info, 0, 16) &&
                     !frames.size() && !frames.nativeLayout() && !frames.ownedLayout(), "failed frame slot rebuild");
-                std::vector<VkDescriptorSet> slots(3);
-                std::vector<nvrhi::BindingSetHandle> handles;
+                xr_vector<VkDescriptorSet> slots(3);
+                xr_vector<nvrhi::BindingSetHandle> handles;
                 auto layout = rhi_commands::createFrameBindings(*device, info, 16, slots, handles);
                 require(layout && handles.size() == slots.size() && slots[0] != slots[2] &&
                     handles[0]->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorPool).integer &&
@@ -2310,7 +2310,7 @@ int main(int argc, char** argv)
             std::cout << "NVRHI visibility raster passed, bindless=" << bindless << '\n';
             uint32_t family_count{};
             vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, nullptr);
-            std::vector<VkQueueFamilyProperties> families(family_count);
+            xr_vector<VkQueueFamilyProperties> families(family_count);
             vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, families.data());
             for (uint32_t i = 0; i < family_count; ++i)
                 if (i != family && families[i].queueCount && (families[i].queueFlags & VK_QUEUE_TRANSFER_BIT))
@@ -2338,7 +2338,7 @@ int main(int argc, char** argv)
                     nvrhi_upload.nvrhi_staging_buffer(), "NVRHI particle staging wrapper");
                 fg::GpuPapiProgram uploaded_program{};
                 uploaded_program.maxParticles = 0x12345678u;
-                const std::vector<GpuParticleUpload::Update> nvrhi_updates{{
+                const xr_vector<GpuParticleUpload::Update> nvrhi_updates{{
                     &nvrhi_buffers.get(GpuParticleBuffers::Programs), 0, &uploaded_program, sizeof(uploaded_program)}};
                 require(nvrhi_upload.prepare(nvrhi_updates, error), error);
                 BufferResource program_copy;
@@ -2464,7 +2464,7 @@ int main(int argc, char** argv)
                 visible_program.materialID = visible_program.blendMode = visible_program.shaderVariant = 0;
                 visible_program.flags = 1;
                 const uint32_t root = 0;
-                const std::vector<GpuParticleUpload::Update> live{
+                const xr_vector<GpuParticleUpload::Update> live{
                     {&nvrhi_buffers.get(GpuParticleBuffers::Programs), 0, &visible_program, sizeof(visible_program)},
                     {&nvrhi_buffers.get(GpuParticleBuffers::Emitters), 0, &emitter, sizeof(emitter)},
                     {&nvrhi_buffers.get(GpuParticleBuffers::Particles), 0, &particle, sizeof(particle)},
@@ -2532,7 +2532,7 @@ int main(int argc, char** argv)
                 const bool velocity_sink = sink && ((scenario - 2) % 4 >= 2);
                 const bool translated = scenario >= 6;
                 const float domain_offset = translated && !velocity_sink ? 10.f : 0.f;
-                std::vector<fg::GpuPapiParticle> particles(count);
+                xr_vector<fg::GpuPapiParticle> particles(count);
                 for (uint32_t i = 0; i < count; ++i)
                 {
                     particles[i].age = float(i % 3);
@@ -2563,7 +2563,7 @@ int main(int argc, char** argv)
                 action.domains[0].p2.set(100.f, 1.f, 1.f, 0.f);
                 fg::GpuPapiCommand tick{}; tick.type = 6; tick.generation = 1; tick.serial = 2; tick.p0 = 33;
                 const uint32_t range[]{0, 1};
-                const std::vector<GpuParticleUpload::Update> updates{
+                const xr_vector<GpuParticleUpload::Update> updates{
                     {&age_buffers.get(GpuParticleBuffers::Programs), 0, &age_program, sizeof(age_program)},
                     {&age_buffers.get(GpuParticleBuffers::Actions), 0, &action, sizeof(action)},
                     {&age_buffers.get(GpuParticleBuffers::Emitters), 0, &root, sizeof(root)},
@@ -2627,7 +2627,7 @@ int main(int argc, char** argv)
             tick.serial = 2;
             tick.p0 = 33;
             const uint32_t tick_range[]{0, 1};
-            const std::vector<GpuParticleUpload::Update> tick_updates{
+            const xr_vector<GpuParticleUpload::Update> tick_updates{
                 {&buffers.get(GpuParticleBuffers::Programs), 0, &source_program, sizeof(source_program)},
                 {&buffers.get(GpuParticleBuffers::Actions), 0, &source_action, sizeof(source_action)},
                 {&buffers.get(GpuParticleBuffers::Emitters), 0, full_emitters, sizeof(full_emitters)},
@@ -2666,7 +2666,7 @@ int main(int argc, char** argv)
             create.generation = exhausted ? 2 : 3;
             create.serial = 1;
             const uint32_t create_range[]{0, 1};
-            std::vector<GpuParticleUpload::Update> create_updates{
+            xr_vector<GpuParticleUpload::Update> create_updates{
                 {&buffers.get(GpuParticleBuffers::Programs), 0, &program, sizeof(program)},
                 {&buffers.get(GpuParticleBuffers::ParticleAllocation), 0, allocation_stamps, sizeof(allocation_stamps)},
                 {&buffers.get(GpuParticleBuffers::Commands), 0, &create, sizeof(create)},
@@ -2705,7 +2705,7 @@ int main(int argc, char** argv)
             create.generation = exhausted ? 4 : 5;
             create.serial = 1;
             const uint32_t range[]{0, 1};
-            std::vector<GpuParticleUpload::Update> updates{
+            xr_vector<GpuParticleUpload::Update> updates{
                 {&buffers.get(GpuParticleBuffers::Programs), 0, &state_program, sizeof(state_program)},
                 {&buffers.get(GpuParticleBuffers::StateAllocation), 0, state_stamps, sizeof(state_stamps)},
                 {&buffers.get(GpuParticleBuffers::Commands), 0, &create, sizeof(create)},
@@ -2754,7 +2754,7 @@ int main(int argc, char** argv)
         particles[2] = particles[0]; particles[2].emitter = 1;
         particles[2].position.set(0.f, .6f, .5f); particles[2].color = 0xff0000ffu;
         const uint32_t two_visible_roots[]{0, 2};
-        const std::vector<GpuParticleUpload::Update> compact_updates{
+        const xr_vector<GpuParticleUpload::Update> compact_updates{
             {&buffers.get(GpuParticleBuffers::Programs), 0, draw_programs, sizeof(draw_programs)},
             {&buffers.get(GpuParticleBuffers::Emitters), 0, emitters, sizeof(emitters)},
             {&buffers.get(GpuParticleBuffers::Particles), 0, particles, sizeof(particles)},
@@ -2794,14 +2794,14 @@ int main(int argc, char** argv)
             fg::GpuPapiConstants prefix = constants;
             prefix.phase = 1; prefix.rootCapacity = 2; prefix.programCount = 2;
             VkDescriptorBufferInfo prefix_params{}, visibility_params{};
-            std::vector<VkDescriptorBufferInfo> prefix_descriptors;
+            xr_vector<VkDescriptorBufferInfo> prefix_descriptors;
             require(uniforms.append(&prefix, sizeof(prefix), prefix_params, error) &&
                 uniforms.append(planes, sizeof(planes), visibility_params, error) &&
                 buffers.descriptors(GpuParticleCompute::Pass::Compact, prefix_params, visibility_params,
                     prefix_descriptors, error), error);
             require(vkAllocateCommandBuffers(f.device, &ai, &cb) == VK_SUCCESS &&
                 vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "prefix command begin");
-            const std::vector<GpuParticleUpload::Update> count_update{
+            const xr_vector<GpuParticleUpload::Update> count_update{
                 {&buffers.get(GpuParticleBuffers::DrawArguments), 0, counts, sizeof(counts)}};
             require(upload.record(cb, count_update, VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT |
                 VK_QUEUE_TRANSFER_BIT, error), error);
@@ -2962,7 +2962,7 @@ int main(int argc, char** argv)
             FrameSubmissionGraph::Queue queue{};
             VkCommandBuffer command{};
         };
-        std::vector<GeneratedCommandList> runtime_command_lists;
+        xr_vector<GeneratedCommandList> runtime_command_lists;
         const GpuParticleFrame::RequestSubmissionCommandBuffer request_generated =
             [&](FrameSubmissionGraph::Pass pass, FrameSubmissionGraph::Queue command_queue,
                 VkCommandBuffer& command_buffer, std::string& request_error) {
@@ -3002,8 +3002,8 @@ int main(int argc, char** argv)
             !runtime.draw_bucket(0, 0, 1, 0, 0, false, recorded_bucket), "frame program table must remain stable");
         require(runtime.programs().set_material(0, 0, 0, 0, error), error);
         require(vkEndCommandBuffer(cb) == VK_SUCCESS, "runtime end");
-        std::vector<VkCommandBuffer> runtime_submit_commands;
-        std::vector<FrameSubmissionGraph::Pass> runtime_submission_order;
+        xr_vector<VkCommandBuffer> runtime_submit_commands;
+        xr_vector<FrameSubmissionGraph::Pass> runtime_submission_order;
         require(runtime_submission_graph.execution_order(runtime_submission_order, error), error);
         for (FrameSubmissionGraph::Pass submission : runtime_submission_order)
         {
@@ -3126,8 +3126,8 @@ int main(int argc, char** argv)
                     VK_NULL_HANDLE, source, error), error);
             struct Images
             {
-                VkDevice device{}; std::vector<VkImage> images; std::vector<VkDeviceMemory> memory;
-                std::vector<VkImageView> views; VkSampler sampler{}; VkDescriptorPool pool{}; VkFramebuffer framebuffer{};
+                VkDevice device{}; xr_vector<VkImage> images; xr_vector<VkDeviceMemory> memory;
+                xr_vector<VkImageView> views; VkSampler sampler{}; VkDescriptorPool pool{}; VkFramebuffer framebuffer{};
                 ~Images() { if (framebuffer) vkDestroyFramebuffer(device, framebuffer, nullptr);
                     if (pool) vkDestroyDescriptorPool(device, pool, nullptr);
                     if (sampler) vkDestroySampler(device, sampler, nullptr);
@@ -3199,7 +3199,7 @@ int main(int argc, char** argv)
             require(mask_pool.initialize(f.device, memory, {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
                 vkAllocateMemory, vkFreeMemory, vkBindImageMemory}, particleDevice.Get()), "particle mask pool");
             ShaderModule mask_vertex;
-            std::vector<uint8_t> vertex_code;
+            xr_vector<uint8_t> vertex_code;
             require(source("vk/gpu_particle_draw.vs.spv", vertex_code, error) &&
                 mask_vertex.initialize_bytes(f.device, {vkCreateShaderModule, vkDestroyShaderModule},
                     vertex_code.data(), vertex_code.size(), error), error);
@@ -3266,7 +3266,7 @@ int main(int argc, char** argv)
             smoke_params.sphere_radius = 3.f; smoke_params.turbulence = .00001f; smoke_params.frequency = 2.f;
             const float smoke_mvp[]{100,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
             require(smoke_draw.record(draw_frame, smoke_graph, noise_graph.view(), noise_graph.sampler(), smoke_params, smoke_mvp, error), error);
-            std::vector<TrailState::Group> trail_groups(2);
+            xr_vector<TrailState::Group> trail_groups(2);
             const auto make_point = [](float x, float y, float distance) {
                 TrailControlPoint point{}; point.position[0] = x; point.position[1] = y; point.position[2] = .5f;
                 point.direction[1] = .15f; point.age = .5f; point.distance = distance; return point;
@@ -3322,7 +3322,7 @@ int main(int argc, char** argv)
             }
             require(particleQueue.submit(cb, queue, false) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
                 "particle draw submit");
-            std::vector<uint8_t> pixels(32 * 32 * 4); require(image_readback.read(0, pixels.data(), pixels.size(), error), error);
+            xr_vector<uint8_t> pixels(32 * 32 * 4); require(image_readback.read(0, pixels.data(), pixels.size(), error), error);
             const auto pixel_a = (16 * 32 + 7) * 4, pixel_b = (16 * 32 + 24) * 4;
             const auto pixel_child = (6 * 32 + 15) * 4;
             std::array<uint8_t, 32 * 32> reactive{};
@@ -3456,7 +3456,7 @@ int main(int argc, char** argv)
                         require(recycled == retained, "retired NVRHI UI slot was not recycled");
                         pass.release_ui_texture_set(recycled);
                     }
-                    std::vector<uint8_t> result(pixels.size());
+                    xr_vector<uint8_t> result(pixels.size());
                     require(image_readback.read(0, result.data(), result.size(), error), error);
                     pass.release_ui_texture_set(texture_set);
                     return result;
@@ -3540,7 +3540,7 @@ int main(int argc, char** argv)
                 {
                     nvrhi::GraphicsPipelineDesc desc;
                     const auto shader = [&](const auto& words, nvrhi::ShaderType type) {
-                        std::vector<uint32_t> code(std::begin(words), std::end(words));
+                        xr_vector<uint32_t> code(std::begin(words), std::end(words));
                         require(move_draw_constants_to_uniform(code, 1), "adapt scene uniform");
                         nvrhi::ShaderDesc stage;
                         stage.shaderType = type;
@@ -3664,7 +3664,7 @@ int main(int argc, char** argv)
                     ScenePassDispatch replay{};
                     require(load_scene_pass_dispatch(f.device, vkGetDeviceProcAddr, replay, error), error);
                     replay.deferred_pipelines = pages.deferred_pipelines;
-                    std::vector<OpaquePacket> packets;
+                    xr_vector<OpaquePacket> packets;
                     for (uint32_t offset : {0u, stride})
                     {
                         OpaqueCapture capture(replay, uint32_t(packets.size()));

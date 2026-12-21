@@ -1,6 +1,7 @@
 #pragma once
 #include "GpuParticlePrograms.h"
 #include "ShaderMaterialLibrary.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 
 namespace xray::render::vulkan
@@ -31,6 +32,6 @@ public:
         std::array<float, 64>& output, std::string& error) const;
     void clear(GameTextureFactory& textures, DeferredPass& pass);
 private:
-    std::vector<Entry> entries_;
+    xr_vector<Entry> entries_;
 };
 }

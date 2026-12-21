@@ -1,6 +1,7 @@
 #include "NvrhiCommands.h"
 #include "GpuParticleUpload.h"
 #include "FrameImageGraph.h"
+#include "xrCommon/xr_vector.h"
 #include <nvrhi/vulkan.h>
 #include <cstring>
 
@@ -49,7 +50,7 @@ bool GpuParticleUpload::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     }
     error.clear(); return true;
 }
-bool GpuParticleUpload::prepare(const std::vector<Update>& updates, std::string& error)
+bool GpuParticleUpload::prepare(const xr_vector<Update>& updates, std::string& error)
 {
     if (!staging_.handle() || !copy_ || !barrier_ || updates.empty())
     { error = "invalid GPU particle upload"; return false; }
@@ -78,7 +79,7 @@ bool GpuParticleUpload::prepare(const std::vector<Update>& updates, std::string&
 }
 
 bool GpuParticleUpload::record_copy(VkCommandBuffer command,
-    const std::vector<Update>& updates, std::string& error, nvrhi::ICommandList* nvrhi_command) const
+    const xr_vector<Update>& updates, std::string& error, nvrhi::ICommandList* nvrhi_command) const
 {
     if (!command || !staging_.handle() || !copy_ || updates.empty())
     { error = "invalid GPU particle copy recording"; return false; }
@@ -112,7 +113,7 @@ bool GpuParticleUpload::record_copy(VkCommandBuffer command,
     error.clear(); return true;
 }
 
-bool GpuParticleUpload::record(VkCommandBuffer command, const std::vector<Update>& updates,
+bool GpuParticleUpload::record(VkCommandBuffer command, const xr_vector<Update>& updates,
     VkQueueFlags queue_flags, std::string& error,
     FrameSubmissionGraph::Queue recording_queue)
 {
@@ -124,8 +125,8 @@ bool GpuParticleUpload::record(VkCommandBuffer command, const std::vector<Update
     FrameImageGraph::BufferResource staging_resource;
     if (!graph.import_buffer(staging_.handle(), 0, total, BufferUse::HostWrite,
             staging_resource, error)) return false;
-    std::vector<FrameImageGraph::BufferResource> destinations(updates.size());
-    std::vector<FrameImageGraph::BufferResource> uploaded(updates.size());
+    xr_vector<FrameImageGraph::BufferResource> destinations(updates.size());
+    xr_vector<FrameImageGraph::BufferResource> uploaded(updates.size());
     for (size_t i = 0; i < updates.size(); ++i)
     {
         const auto& item = updates[i];

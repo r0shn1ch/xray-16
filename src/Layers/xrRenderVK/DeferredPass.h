@@ -13,15 +13,15 @@
 #include "ShaderPairCache.h"
 #include "ShaderReflection.h"
 #include "DetailWind.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_unordered_set.h"
 #include <string>
 #include <string_view>
 #include <optional>
-#include <unordered_map>
-#include <unordered_set>
 #include <functional>
 #include <array>
 #include <cmath>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -154,9 +154,9 @@ class DeferredPass
         };
         std::array<uint32_t, 16> indices;
         uint64_t revision;
-        std::vector<Record> records;
+        xr_vector<Record> records;
     };
-    using LevelBindlessSlots = std::unordered_map<VkDescriptorSet, LevelBindlessSlot>;
+    using LevelBindlessSlots = xr_unordered_map<VkDescriptorSet, LevelBindlessSlot>;
     enum class LevelBindlessRecordUse : uint8_t { Unused, Retained, Dirty };
     struct LevelBindlessFrame
     {
@@ -164,7 +164,7 @@ class DeferredPass
         VkDescriptorSet records{};
         LevelBindlessMaterial* cpu_records{};
         void* gpu_records{};
-        std::vector<LevelBindlessMaterial>* uploaded_records{};
+        xr_vector<LevelBindlessMaterial>* uploaded_records{};
         LevelBindlessSlots* texture_slots{};
         uint32_t capacity{}, count{};
         uint32_t unsupported_vertex{}, unsupported_fragment{}, missing_material{};
@@ -334,7 +334,7 @@ class DeferredPass
     bool has_game_pipeline(const std::string &vertex_name, const std::string &fragment_name,
         uint64_t variant_hash = 0) const;
     using GamePipelineRequest = std::function<bool(const std::string &, const std::string &, SurfaceMode, bool, bool,
-        const std::vector<std::string> &, const VkSpecializationInfo *, const VkSpecializationInfo *,
+        const xr_vector<std::string> &, const VkSpecializationInfo *, const VkSpecializationInfo *,
         const VkSpecializationInfo *, const VkSpecializationInfo *, const VkSpecializationInfo *,
         uint64_t &, std::string &)>;
     using LegacyGamePipelineRequest =
@@ -347,7 +347,7 @@ class DeferredPass
     {
         game_pipeline_request_ = [request = std::move(request)](const std::string &vertex,
             const std::string &fragment, SurfaceMode mode, bool hud, bool skinned,
-            const std::vector<std::string> &defines, const VkSpecializationInfo *vertex_specialization,
+            const xr_vector<std::string> &defines, const VkSpecializationInfo *vertex_specialization,
             const VkSpecializationInfo *hull_specialization, const VkSpecializationInfo *domain_specialization,
             const VkSpecializationInfo *geometry_specialization, const VkSpecializationInfo *pixel_specialization,
             uint64_t &variant_hash, std::string &error) {
@@ -371,7 +371,7 @@ class DeferredPass
     }
     bool request_game_pipeline(const std::string &vertex_name, const std::string &fragment_name, SurfaceMode mode,
                                bool hud, bool skinned, std::string &error,
-                               const std::vector<std::string> &defines = {}, uint64_t *variant_hash = nullptr,
+                               const xr_vector<std::string> &defines = {}, uint64_t *variant_hash = nullptr,
                                const VkSpecializationInfo *vertex_specialization = nullptr,
                                const VkSpecializationInfo *hull_specialization = nullptr,
                                const VkSpecializationInfo *domain_specialization = nullptr,
@@ -439,7 +439,7 @@ class DeferredPass
     void bind_rain_shadow(VkDescriptorSet set, VkImageView view, VkSampler sampler);
     void bind_ray_visibility(VkDescriptorSet set, VkImageView view, VkSampler sampler);
     void bind_indirect_light(VkDescriptorSet set, VkImageView view, VkSampler sampler);
-    void track_uploads(std::vector<PendingTextureUpload>* uploads) { uploads_ = uploads; }
+    void track_uploads(xr_vector<PendingTextureUpload>* uploads) { uploads_ = uploads; }
     void require_material(VkDescriptorSet material, bool bindless = false) const;
     void set_frame_ready(std::function<void(uint32_t)> callback)
     {
@@ -527,7 +527,7 @@ class DeferredPass
         if (rain_shadow_pass)
             rain_shadow_pass_ = rain_shadow_pass;
     }
-    bool prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler, const std::vector<VkImageView>& views,
+    bool prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler, const xr_vector<VkImageView>& views,
         VkShaderModule rigid, VkShaderModule skin, VkShaderModule fragment, std::string& error);
     void release_hud_shadow();
     void set_hud_receiver(const float* matrix) { hud_receiver_ = matrix; }
@@ -608,7 +608,7 @@ class DeferredPass
     // Called at scene setup or GPU-idle rebuild. The views and shadow resources
     // must remain valid for the lifetime of the corresponding framebuffers.
     bool prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpass next, VkShaderModule vertex,
-        VkShaderModule plain, VkShaderModule weather, const std::vector<InputLightingResources>& frames,
+        VkShaderModule plain, VkShaderModule weather, const xr_vector<InputLightingResources>& frames,
         std::string& error);
     bool prepare_input_geometry(VkShaderModule vertex, VkShaderModule opaque, VkShaderModule cutout,
         std::string& error);
@@ -697,7 +697,7 @@ class DeferredPass
         bool attempted{};
     } direct_level_;
     uint64_t level_material_change_{};
-    std::unordered_map<VkDescriptorSet, uint64_t> level_material_revisions_;
+    xr_unordered_map<VkDescriptorSet, uint64_t> level_material_revisions_;
     std::function<void(uint32_t)> frame_ready_;
     mutable GeometryCommandCache command_cache_;
     void push_texture_matrices(const FrameRecordingContext &frame, VkPipelineLayout layout,
@@ -723,7 +723,7 @@ class DeferredPass
         bool particle_depth{}, direct_transparent{};
         std::string hull_name, domain_name, geometry_name;
         uint64_t specialization_hash{}, shader_fingerprint{}, shader_variant_hash{};
-        std::vector<MaterialImageRequirement> material_images;
+        xr_vector<MaterialImageRequirement> material_images;
         bool material_image_layout_valid{true};
         std::array<uint32_t, SurfaceMaterialTextureCount> material_descriptor_counts{};
         std::array<ShaderImageShape, 6> weather_image_shapes{};
@@ -810,40 +810,40 @@ class DeferredPass
         VkPipeline geometry[2]{};
         bool materials_ready{};
     } input_lighting_;
-    std::unordered_set<VkDescriptorSet> multisampled_gbuffer_sets_;
-    std::unordered_map<VkDescriptorSet, VkDescriptorSet> gbuffer_msaa_pairs_;
-    std::unordered_map<std::string, GamePipeline> game_pipelines_;
-    std::unordered_map<VkDescriptorSet, SurfaceParameters> surface_parameters_;
-    std::unordered_map<std::string, GamePipeline> pending_game_pipelines_;
+    xr_unordered_set<VkDescriptorSet> multisampled_gbuffer_sets_;
+    xr_unordered_map<VkDescriptorSet, VkDescriptorSet> gbuffer_msaa_pairs_;
+    xr_unordered_map<std::string, GamePipeline> game_pipelines_;
+    xr_unordered_map<VkDescriptorSet, SurfaceParameters> surface_parameters_;
+    xr_unordered_map<std::string, GamePipeline> pending_game_pipelines_;
     bool reloading_game_pipelines_{};
-    std::unordered_map<VkDescriptorSet,
+    xr_unordered_map<VkDescriptorSet,
         std::array<ShaderImageShape, SurfaceMaterialTextureCount>> material_image_shapes_;
-    std::unordered_map<VkDescriptorSet,
+    xr_unordered_map<VkDescriptorSet,
         std::array<VkDescriptorImageInfo, SurfaceMaterialTextureCount>> material_image_descriptors_;
     struct MaterialDescriptorVariant
     {
         VkDescriptorSet set{};
         std::array<uint32_t, SurfaceMaterialTextureCount> counts{};
     };
-    mutable std::unordered_map<VkDescriptorSet,
-        std::unordered_map<VkDescriptorSetLayout, MaterialDescriptorVariant>> material_descriptor_variants_;
-    std::unordered_map<VkDescriptorSet, std::array<VkDescriptorImageInfo, 6>> weather_image_descriptors_;
-    std::unordered_map<VkDescriptorSet, std::array<ShaderImageShape, 6>> weather_image_shapes_;
-    mutable std::unordered_map<VkDescriptorSet,
-        std::unordered_map<VkDescriptorSetLayout, VkDescriptorSet>> weather_descriptor_variants_;
+    mutable xr_unordered_map<VkDescriptorSet,
+        xr_unordered_map<VkDescriptorSetLayout, MaterialDescriptorVariant>> material_descriptor_variants_;
+    xr_unordered_map<VkDescriptorSet, std::array<VkDescriptorImageInfo, 6>> weather_image_descriptors_;
+    xr_unordered_map<VkDescriptorSet, std::array<ShaderImageShape, 6>> weather_image_shapes_;
+    mutable xr_unordered_map<VkDescriptorSet,
+        xr_unordered_map<VkDescriptorSetLayout, VkDescriptorSet>> weather_descriptor_variants_;
     VkPipelineLayout geometry_layout_{}, skinned_layout_{}, light_layout_{}, weather_layout_{}, local_light_layout_{},
         forward_volume_layout_{},
         water_layout_{};
     std::array<uint32_t, SurfaceMaterialTextureCount> base_material_counts_{};
     VkDescriptorSetLayout material_layout_{}, storage_layout_{}, gbuffer_layout_{}, weather_set_layout_{},
         direct_set_layout_{}, local_set_layout_{}, water_set_layout_{}, forward_layout_{};
-    std::vector<VkDescriptorSet> water_sets_;
-    std::vector<VkDescriptorSet> forward_sets_;
+    xr_vector<VkDescriptorSet> water_sets_;
+    xr_vector<VkDescriptorSet> forward_sets_;
     struct DrawPage { BufferResource buffer; VkDescriptorSet set{}; };
     struct DrawImage
     {
         VkBuffer lights{};
-        std::vector<DrawPage> pages;
+        xr_vector<DrawPage> pages;
         size_t used{};
     };
     static constexpr size_t DrawStride = 256; // Multiple of every legal minUniformBufferOffsetAlignment.
@@ -851,7 +851,7 @@ class DeferredPass
     DrawUniformBinding draw_binding_;
     VkPhysicalDeviceMemoryProperties draw_memory_{};
     BufferResourceDispatch draw_buffers_{};
-    mutable std::vector<DrawImage> draw_images_;
+    mutable xr_vector<DrawImage> draw_images_;
     bool add_draw_page(DrawImage& image, std::string& error);
     std::array<float, 2> particle_projection_{};
     VkDescriptorSet forward_weather_{};
@@ -872,7 +872,7 @@ class DeferredPass
         const std::array<uint32_t, SurfaceMaterialTextureCount>& counts, VkDescriptorSet& set) const;
     void free_set(VkDescriptorSet set) const;
     ScenePassDispatch vk_{};
-    std::vector<PendingTextureUpload>* uploads_{};
+    xr_vector<PendingTextureUpload>* uploads_{};
     VkShaderStageFlags game_stage_flags_{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT};
     GamePipelineRequest game_pipeline_request_;
     OpaquePolicy opaque_policy_{};

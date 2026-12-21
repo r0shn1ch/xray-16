@@ -7,11 +7,11 @@
 #include "src/Layers/xrRenderVK/WaterShaders.h"
 #include "src/Layers/xrRenderVK/FogVolumes.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 int main()
 {
@@ -73,7 +73,7 @@ int main()
     };
     check_water(water_shaders::Fragment, false);
     check_water(water_shaders::EnvironmentFragment, true);
-    const std::vector<uint32_t> words{
+    const xr_vector<uint32_t> words{
         0x07230203, 0x00010000, 0, 16, 0,
         0x0005000f, 4, 1, 0x6e69616d, 0, // fragment main
         0x00030016, 2, 32, // float
@@ -134,7 +134,7 @@ int main()
     assert(reflect_spirv_resources(specialized_array.data(), specialized_array.size() * 4,
         4, "main", reflection, error));
     assert(reflection.descriptors[0].count == 3);
-    std::vector<uint32_t> descriptor_counts;
+    xr_vector<uint32_t> descriptor_counts;
     assert(resolve_shader_descriptor_counts(reflection, {}, descriptor_counts, error));
     assert(descriptor_counts.size() == 2 && descriptor_counts[0] == 3);
     assert(resolve_shader_descriptor_counts(reflection, {{7, 4, 4}}, descriptor_counts, error));
@@ -189,7 +189,7 @@ int main()
 
     const auto io_module = [](uint32_t stage, uint32_t storage_class,
         uint32_t components, uint32_t location) {
-        return std::vector<uint32_t>{
+        return xr_vector<uint32_t>{
             0x07230203, 0x00010000, 0, 6, 0,
             0x0006000f, stage, 1, 0x6e69616d, 0, 5, // main interface variable 5
             0x00030016, 2, 32, // float
@@ -229,7 +229,7 @@ int main()
 
     const auto block_io_module = [](uint32_t stage, uint32_t storage_class,
         uint32_t location, uint32_t component) {
-        return std::vector<uint32_t>{
+        return xr_vector<uint32_t>{
             0x07230203, 0x00010000, 0, 7, 0,
             0x0006000f, stage, 1, 0x6e69616d, 0, 6, // main interface block 6
             0x00030016, 2, 32, // float

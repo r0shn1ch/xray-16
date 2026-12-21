@@ -2,6 +2,7 @@
 
 #include "WaterWaveField.h"
 #include "WaterWaveUpload.h"
+#include "xrCommon/xr_vector.h"
 #include <atomic>
 #include <mutex>
 
@@ -18,8 +19,8 @@ class WaterWaves
     };
     std::mutex guard_;
     std::atomic<bool> enabled_{false};
-    std::vector<Contact> pending_, incoming_;
-    std::vector<Plane> planes_;
+    xr_vector<Contact> pending_, incoming_;
+    xr_vector<Plane> planes_;
 
 public:
     bool enabled() const { return enabled_.load(std::memory_order_relaxed); }

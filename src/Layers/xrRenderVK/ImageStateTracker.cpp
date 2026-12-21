@@ -1,5 +1,6 @@
 #include "ImageStateTracker.h"
 #include "CommandBarriers.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <limits>
@@ -434,9 +435,9 @@ bool ImageStateTracker::transition_range(VkCommandBuffer command, VkImage image,
 
     try
     {
-        std::vector<ImageBarrier> barriers;
-        std::vector<size_t> previous_row;
-        std::vector<size_t> current_row;
+        xr_vector<ImageBarrier> barriers;
+        xr_vector<size_t> previous_row;
+        xr_vector<size_t> current_row;
         VkPipelineStageFlags source_stages = 0;
         const ImageUseInfo after = describe(next_use);
         bool has_transition = false;
@@ -523,7 +524,7 @@ bool ImageStateTracker::transition_range(VkCommandBuffer command, VkImage image,
             return false;
         }
 
-        std::vector<VkImageMemoryBarrier> vk_barriers;
+        xr_vector<VkImageMemoryBarrier> vk_barriers;
         vk_barriers.reserve(barriers.size());
         for (const ImageBarrier& barrier : barriers)
             vk_barriers.push_back(barrier.barrier);

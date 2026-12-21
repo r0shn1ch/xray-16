@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstdint>
@@ -40,14 +41,14 @@ int main()
     using xray::render::vulkan::move_draw_constants_to_uniform;
     using xray::render::vulkan::strip_vertex_output;
     // The lightmap input and the unused hemi output share location 5.
-    const std::vector<uint32_t> vertex{0x07230203, 0x00010000, 0, 100, 0,
+    const xr_vector<uint32_t> vertex{0x07230203, 0x00010000, 0, 100, 0,
         0x0007000f, 0, 1, 0x6e69616d, 0, 20, 42,
         0x00040047, 20, 30, 5, 0x00040047, 42, 30, 5,
         0x0004003b, 2, 20, 1, 0x0004003b, 3, 42, 3,
         0x0003003e, 42, 7};
     auto linked = vertex;
     assert(strip_vertex_output(linked, 5));
-    const std::vector<uint32_t> expected{0x07230203, 0x00010000, 0, 100, 0,
+    const xr_vector<uint32_t> expected{0x07230203, 0x00010000, 0, 100, 0,
         0x0006000f, 0, 1, 0x6e69616d, 0, 20,
         0x00040047, 20, 30, 5, 0x0004003b, 2, 20, 1};
     assert(linked == expected);
@@ -56,7 +57,7 @@ int main()
     const auto original = read_back;
     assert(!strip_vertex_output(read_back, 5) && read_back == original);
 
-    const std::vector<uint32_t> draws{0x07230203, 0x00010000, 0, 7, 0,
+    const xr_vector<uint32_t> draws{0x07230203, 0x00010000, 0, 7, 0,
         0x00030047, 1, 2, // OpDecorate Block
         0x00040020, 2, 9, 1, // pointer to the push block
         0x0004003b, 2, 3, 9, // OpVariable

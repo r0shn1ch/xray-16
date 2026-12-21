@@ -1,10 +1,10 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <string>
-#include <vector>
 namespace xray::render::vulkan {
 inline std::string select_level_lightmap(const std::string& textures, bool color_lightmap = false)
 {
-    std::vector<std::string> slots;
+    xr_vector<std::string> slots;
     for(size_t start=0;start<=textures.size();) {
         const auto comma=textures.find(',',start);
         std::string slot=textures.substr(start,comma==std::string::npos?comma:comma-start);

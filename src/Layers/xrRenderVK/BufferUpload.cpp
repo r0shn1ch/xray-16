@@ -3,6 +3,7 @@
 #include "UploadCommands.h"
 #include "NvrhiCommands.h"
 #include "Common/Platform.hpp"
+#include "xrCommon/xr_vector.h"
 #if defined(XR_PLATFORM_ANDROID)
 extern void android_set_load_context(const char* context);
 #endif
@@ -64,7 +65,7 @@ bool has_coherent_unified_memory(const VkPhysicalDeviceMemoryProperties& memory)
 bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_properties, const BufferUploadDispatch& vk,
     const void* data, size_t size, VkBufferUsageFlags usage, BufferResource& result,
-    std::vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination,
+    xr_vector<PendingBufferUpload>& pending_uploads, std::string& error, bool pooled_destination,
     BufferUploadPath path)
 {
     if (!device || !queue || !pool || !data || !size || !usage || result.handle() || !complete(vk))
@@ -225,7 +226,7 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool,
 }
 
 void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool,
-    const BufferUploadDispatch& vk, std::vector<PendingBufferUpload>& pending_uploads)
+    const BufferUploadDispatch& vk, xr_vector<PendingBufferUpload>& pending_uploads)
 {
     UploadPoll poll;
     auto it = pending_uploads.begin();
@@ -242,7 +243,7 @@ void collect_completed_buffer_uploads(VkDevice device, VkCommandPool pool,
 }
 
 bool wait_for_buffer_uploads(VkDevice device, VkCommandPool pool,
-    const BufferUploadDispatch& vk, std::vector<PendingBufferUpload>& pending_uploads)
+    const BufferUploadDispatch& vk, xr_vector<PendingBufferUpload>& pending_uploads)
 {
     uint64_t last = 0;
     VkResult result = VK_SUCCESS;

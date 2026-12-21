@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/SlidingWindows.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cmath>
@@ -8,35 +9,35 @@
 
 using namespace xray::render::vulkan;
 
-static void u16(std::vector<uint8_t>& bytes, uint16_t value)
+static void writeU16(xr_vector<uint8_t>& bytes, uint16_t value)
 {
     bytes.push_back(uint8_t(value)); bytes.push_back(uint8_t(value >> 8));
 }
-static void u32(std::vector<uint8_t>& bytes, uint32_t value)
+static void writeU32(xr_vector<uint8_t>& bytes, uint32_t value)
 {
     for (unsigned i = 0; i < 4; ++i) bytes.push_back(uint8_t(value >> (8 * i)));
 }
-static void chunk(std::vector<uint8_t>& bytes, uint32_t id, const std::vector<uint8_t>& body)
+static void chunk(xr_vector<uint8_t>& bytes, uint32_t id, const xr_vector<uint8_t>& body)
 {
-    u32(bytes, id); u32(bytes, static_cast<uint32_t>(body.size()));
+    writeU32(bytes, id); writeU32(bytes, static_cast<uint32_t>(body.size()));
     bytes.insert(bytes.end(), body.begin(), body.end());
 }
-static void f32(std::vector<uint8_t>& bytes, float value)
+static void writeF32(xr_vector<uint8_t>& bytes, float value)
 {
     uint32_t bits;
     std::memcpy(&bits, &value, sizeof(bits));
-    u32(bytes, bits);
+    writeU32(bytes, bits);
 }
 
 int main()
 {
-    const std::vector<uint32_t> indices{0, 1, 2, 0, 2, 3, 0, 1, 2};
-    std::vector<uint8_t> source;
-    for (unsigned i = 0; i < 4; ++i) u32(source, 0);
-    u32(source, 2);
-    u32(source, 0); u16(source, 2); u16(source, 4);
-    u32(source, 6); u16(source, 1); u16(source, 3);
-    std::vector<SlideWindow> windows;
+    const xr_vector<uint32_t> indices{0, 1, 2, 0, 2, 3, 0, 1, 2};
+    xr_vector<uint8_t> source;
+    for (unsigned i = 0; i < 4; ++i) writeU32(source, 0);
+    writeU32(source, 2);
+    writeU32(source, 0); writeU16(source, 2); writeU16(source, 4);
+    writeU32(source, 6); writeU16(source, 1); writeU16(source, 3);
+    xr_vector<SlideWindow> windows;
     std::string error;
     assert(decode_slide_windows(source.data(), source.size(), indices, 4, windows, error));
     assert(windows.size() == 2 && windows[0].index_count == 6 && windows[1].offset == 6);
@@ -75,18 +76,18 @@ int main()
     assert(windows.back().vertex_count == 2 && select_slide_window(windows, 0.f, indices.size()).index_count == 0);
 
     // A progressive child in an OGF hierarchy keeps every index and window.
-    std::vector<uint8_t> vertices, serialized_indices;
-    u32(vertices, 0x112); u32(vertices, 3);
+    xr_vector<uint8_t> vertices, serialized_indices;
+    writeU32(vertices, 0x112); writeU32(vertices, 3);
     for (unsigned vertex = 0; vertex < 3; ++vertex)
         for (unsigned component = 0; component < 8; ++component)
-            f32(vertices, component == 0 ? float(vertex) : 0.f);
-    u32(serialized_indices, 6);
-    for (uint16_t index : {0, 1, 2, 0, 1, 2}) u16(serialized_indices, index);
-    std::vector<uint8_t> serialized_windows;
-    for (unsigned i = 0; i < 4; ++i) u32(serialized_windows, 0);
-    u32(serialized_windows, 2);
-    u32(serialized_windows, 0); u16(serialized_windows, 2); u16(serialized_windows, 3);
-    u32(serialized_windows, 3); u16(serialized_windows, 1); u16(serialized_windows, 3);
+            writeF32(vertices, component == 0 ? float(vertex) : 0.f);
+    writeU32(serialized_indices, 6);
+    for (uint16_t index : {0, 1, 2, 0, 1, 2}) writeU16(serialized_indices, index);
+    xr_vector<uint8_t> serialized_windows;
+    for (unsigned i = 0; i < 4; ++i) writeU32(serialized_windows, 0);
+    writeU32(serialized_windows, 2);
+    writeU32(serialized_windows, 0); writeU16(serialized_windows, 2); writeU16(serialized_windows, 3);
+    writeU32(serialized_windows, 3); writeU16(serialized_windows, 1); writeU16(serialized_windows, 3);
     VisualRecord child;
     child.type = 2;
     chunk(child.source, 3, vertices);

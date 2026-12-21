@@ -2,6 +2,7 @@
 #include "RayGeneratePass.h"
 #include "RayVisibilityPass.h"
 #include "FrameImagePool.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -15,7 +16,7 @@ public:
     RayFrameResources(const RayFrameResources&) = delete;
     RayFrameResources& operator=(const RayFrameResources&) = delete;
     bool initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        const std::vector<VkImageView>& depth, const std::vector<VkImageView>& normal,
+        const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal,
         VkSampler sampler, const VkPhysicalDeviceProperties& properties,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
         const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache cache, std::string& error, bool reconstruct_normals = false);
@@ -33,10 +34,10 @@ private:
     VkDevice device_{};
     FrameDispatch image_dispatch_{};
     FrameImagePool* pool_{};
-    std::vector<BufferResource> rays_, hits_;
-    std::vector<VkImage> images_;
-    std::vector<VkImageView> views_;
-    std::vector<VkImageLayout> layouts_;
+    xr_vector<BufferResource> rays_, hits_;
+    xr_vector<VkImage> images_;
+    xr_vector<VkImageView> views_;
+    xr_vector<VkImageLayout> layouts_;
     RayGeneratePass generator_;
     RayVisibilityPass visibility_;
 };

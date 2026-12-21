@@ -1,12 +1,12 @@
 #include "src/Layers/xrRenderVK/GeometryCommandCache.h"
 #include "src/Layers/xrRenderVK/OpaqueSecondary.h"
 #include "src/Layers/xrRenderVK/OpaquePolicy.h"
+#include "xrCommon/xr_vector.h"
 #include <thread>
 #include <cassert>
 #include <chrono>
 #include <iostream>
 #include <type_traits>
-#include <vector>
 using namespace xray::render::vulkan;
 namespace {
 template<class T> T h(uintptr_t n) { if constexpr(std::is_pointer_v<T>) return reinterpret_cast<T>(n); else return T(n); }
@@ -28,8 +28,8 @@ unsigned level_table_binds{};
 VkBuffer previous_vertex{};
 VkIndexType index_type{};
 std::array<VkDrawIndexedIndirectCommand, 3> indirect_memory{};
-std::vector<std::pair<uint32_t, uint8_t>> recorded_indices;
-std::vector<uint32_t> recorded_instances;
+xr_vector<std::pair<uint32_t, uint8_t>> recorded_indices;
+xr_vector<uint32_t> recorded_instances;
 unsigned indirect_calls{};
 void VKAPI_PTR direct_draw(VkCommandBuffer, uint32_t, uint32_t, uint32_t first_index, int32_t, uint32_t first_instance)
 {
@@ -81,7 +81,7 @@ int main() {
     vk.cmd_set_scissor=scissor;vk.cmd_bind_vertex_buffers=vertices;vk.cmd_bind_index_buffer=indices;
     vk.cmd_bind_descriptor_sets=descriptor;vk.cmd_push_constants=push;
     FrameRecordingContext frame{h<VkCommandBuffer>(1),h<VkRenderPass>(2),h<VkFramebuffer>(3),{640,480}};
-    std::vector<State> reference;
+    xr_vector<State> reference;
     unsigned baseline{};
     for(bool cached:{false,true}) {
         GeometryCommandCache cache;
@@ -170,10 +170,10 @@ int main() {
         draw(18, 19);
         draw(21, 0, false);
         const auto saved = scope.finish_indirect();
-        const std::vector<std::pair<uint32_t, uint8_t>> expected{
+        const xr_vector<std::pair<uint32_t, uint8_t>> expected{
             {3, 1}, {6, 1}, {9, 2}, {12, 2}, {15, 2}, {18, 2}, {21, 2}};
         assert(indirect_calls == 1 && saved == 1 && recorded_indices == expected);
-        assert((recorded_instances == std::vector<uint32_t>{14, 8, 6, 3, 2, 19, 0}));
+        assert((recorded_instances == xr_vector<uint32_t>{14, 8, 6, 3, 2, 19, 0}));
     }
     GeometryCommandCache cache;
     GeometryCommandCache::Batch scope(cache);
@@ -301,8 +301,8 @@ int main() {
     worker.join();
     assert(current.pipeline == rain && current.material == material && current.vertices == vertex);
     assert(current.scissor_offset.x == 5 && current.scissor.height == 80);
-    assert((recorded_indices == std::vector<std::pair<uint32_t, uint8_t>>{{45, 17}, {51, 23}}));
-    assert((recorded_instances == std::vector<uint32_t>{9, 11}));
+    assert((recorded_indices == xr_vector<std::pair<uint32_t, uint8_t>>{{45, 17}, {51, 23}}));
+    assert((recorded_instances == xr_vector<uint32_t>{9, 11}));
     ScenePassDispatch extended = vk;
     extended.cmd_bind_descriptor_sets = [](VkCommandBuffer command, VkPipelineBindPoint, VkPipelineLayout,
         uint32_t first, uint32_t count, const VkDescriptorSet* values, uint32_t dynamic_count, const uint32_t* offsets) {
@@ -375,7 +375,7 @@ int main() {
     draws_api.cmd_draw = [](VkCommandBuffer cmd, uint32_t, uint32_t, uint32_t first, uint32_t) {
         assert(cmd == h<VkCommandBuffer>(201 + first));
     };
-    std::vector<OpaquePacket> packets;
+    xr_vector<OpaquePacket> packets;
     OpaqueCapture group(draws_api, 0);
     group.collect(geometry, packets);
     for (unsigned i = 0; i < 2; ++i)

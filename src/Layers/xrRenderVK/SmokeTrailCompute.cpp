@@ -3,6 +3,7 @@
 #include "SmokeTrailCompute.h"
 #include "FrameImageGraph.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 #include <cmath>
 #include <cstring>
 
@@ -53,11 +54,11 @@ bool SmokeTrailCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     const uint32_t binding_counts[]{3, 2, 5};
     for (uint32_t i = 0; i < 3; ++i)
     {
-        std::vector<uint8_t> bytes;
+        xr_vector<uint8_t> bytes;
         if (!source(names[i], bytes, error) || !has_spirv_entry(bytes.data(), bytes.size(), 5, "main"))
         { if (error.empty()) error = "invalid smoke trail shader"; destroy(); return false; }
-        std::vector<uint32_t> words(bytes.size() / 4); std::memcpy(words.data(), bytes.data(), bytes.size());
-        std::vector<StorageComputePass::Binding> bindings;
+        xr_vector<uint32_t> words(bytes.size() / 4); std::memcpy(words.data(), bytes.data(), bytes.size());
+        xr_vector<StorageComputePass::Binding> bindings;
         for (uint32_t n = 0; n < binding_counts[i]; ++n)
             bindings.push_back({n, n ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER});
         if (!passes_[i].initialize(device, get, frames, bindings, 0, limits.maxStorageBufferRange,
@@ -170,8 +171,8 @@ bool SmokeTrailCompute::record(VkCommandBuffer command, uint32_t slot, const Smo
         graphics_continuation_pass != FrameSubmissionGraph::InvalidPass &&
         request_submission_command_buffer)
     {
-        std::vector<FrameImageGraph::QueueGroup> groups;
-        std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+        xr_vector<FrameImageGraph::QueueGroup> groups;
+        xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
         if (!resource_graph.generate_submission_groups(*submission_graph,
                 [graphics_queue_family, compute_queue_family, copy_queue_family](FrameSubmissionGraph::Queue queue) {
                     if (queue == FrameSubmissionGraph::Queue::Compute) return compute_queue_family;

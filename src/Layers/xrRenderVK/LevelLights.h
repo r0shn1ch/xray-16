@@ -14,7 +14,7 @@ namespace xray::render::vulkan
 // Flight in level chunk 6: controller:u32 + Flight:104. R_Light in
 // build.lights chunk 1:104, with different field offsets. Decode fixed-width
 // fields rather than depending on host struct packing.
-inline bool decode_level_lights(LevelBytes bytes, bool hemi, std::vector<VulkanLightSnapshot> &result,
+inline bool decode_level_lights(LevelBytes bytes, bool hemi, xr_vector<VulkanLightSnapshot> &result,
                                 std::string &error)
 {
     const size_t stride = hemi ? 104 : 108;
@@ -32,7 +32,7 @@ inline bool decode_level_lights(LevelBytes bytes, bool hemi, std::vector<VulkanL
         std::memcpy(&f, &bits, 4);
         return f;
     };
-    std::vector<VulkanLightSnapshot> prepared;
+    xr_vector<VulkanLightSnapshot> prepared;
     for (size_t at = 0; at < bytes.size; at += stride)
     {
         const auto *p = bytes.data + at + (hemi ? 0 : 4);
@@ -85,8 +85,8 @@ inline bool decode_level_lights(LevelBytes bytes, bool hemi, std::vector<VulkanL
 
 // Match CLight_DB::add_light in the desktop dynamic renderer. The
 // level-chunk lights are the legacy R1 set; they are opt-in for R2/GL.
-inline void collect_scene_lights(std::vector<VulkanLightSnapshot>& scene,
-    const std::vector<VulkanLightSnapshot>& runtime, const std::vector<VulkanLightSnapshot>& legacy,
+inline void collect_scene_lights(xr_vector<VulkanLightSnapshot>& scene,
+    const xr_vector<VulkanLightSnapshot>& runtime, const xr_vector<VulkanLightSnapshot>& legacy,
     bool allow_legacy)
 {
     scene.assign(runtime.begin(), runtime.end());
@@ -99,7 +99,7 @@ inline void collect_scene_lights(std::vector<VulkanLightSnapshot>& scene,
 class VulkanHemiLightGrid
 {
     static constexpr float cell_size = 32.f;
-    std::vector<VulkanLightSnapshot> sources_;
+    xr_vector<VulkanLightSnapshot> sources_;
     xr_unordered_map<uint64_t, xr_vector<size_t>> cells_;
     xr_vector<size_t> broad_;
     static int cell(float value)
@@ -142,13 +142,13 @@ class VulkanHemiLightGrid
     }
 
   public:
-    void reset(std::vector<VulkanLightSnapshot> sources = {})
+    void reset(xr_vector<VulkanLightSnapshot> sources = {})
     {
         sources_ = std::move(sources);
         rebuild_cells();
     }
 
-    bool refresh(const std::vector<VulkanLightSnapshot>& sources, std::optional<uint64_t> excluded = {})
+    bool refresh(const xr_vector<VulkanLightSnapshot>& sources, std::optional<uint64_t> excluded = {})
     {
         const size_t old_size = sources_.size();
         size_t index = 0;
@@ -180,7 +180,7 @@ class VulkanHemiLightGrid
     {
         return sources_.size();
     }
-    void append(const std::array<float, 3> &position, std::vector<VulkanLightSnapshot> &out) const
+    void append(const std::array<float, 3> &position, xr_vector<VulkanLightSnapshot> &out) const
     {
         for (float f : position)
             if (!std::isfinite(f) || std::abs(f) > 1e7f)

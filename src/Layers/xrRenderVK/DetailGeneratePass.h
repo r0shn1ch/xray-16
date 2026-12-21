@@ -1,4 +1,5 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <cstring>
 
 #include "DetailCullPass.h"
@@ -20,7 +21,7 @@ static_assert(sizeof(DetailGenerateSlot) == 48 && sizeof(DetailGroundTriangle) =
 class DetailGeneratePass
 {
 public:
-    using Source = std::function<bool(const char*, std::vector<uint8_t>&, std::string&)>;
+    using Source = std::function<bool(const char*, xr_vector<uint8_t>&, std::string&)>;
 
     struct Parameters
     {
@@ -36,7 +37,7 @@ public:
     {
         if (limits.maxPerStageDescriptorStorageBuffers < 5 || limits.maxDescriptorSetStorageBuffers < 5)
         { error = "GPU detail generation needs five storage bindings"; return false; }
-        std::vector<uint8_t> binary;
+        xr_vector<uint8_t> binary;
         if (!source("vk/detail_generate.cs.spv", binary, error))
             return false;
         if (binary.size() < 20 || binary.size() % sizeof(uint32_t))
@@ -44,7 +45,7 @@ public:
             error = "invalid GPU detail generation shader";
             return false;
         }
-        std::vector<uint32_t> words(binary.size() / sizeof(uint32_t));
+        xr_vector<uint32_t> words(binary.size() / sizeof(uint32_t));
         std::memcpy(words.data(), binary.data(), binary.size());
         max_groups_x_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
         max_groups_y_ = std::min(limits.maxComputeWorkGroupCount[1], 65535u);
@@ -90,7 +91,7 @@ public:
             return false;
         }
         const auto& selection = visible ? *visible : slots;
-        const std::vector<VkDescriptorBufferInfo> descriptors{{slots.handle(), 0, slots.size()},
+        const xr_vector<VkDescriptorBufferInfo> descriptors{{slots.handle(), 0, slots.size()},
             {ground.handle(), 0, ground.size()}, {prototypes.handle(), 0, prototypes.size()},
             {output.handle(), 0, count * sizeof(GeneratedDetail)},
             {selection.handle(), 0, selection.size()}};

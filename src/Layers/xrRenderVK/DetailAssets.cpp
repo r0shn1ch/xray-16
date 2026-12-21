@@ -1,5 +1,6 @@
 #include "DetailAssets.h"
 #include "DetailWind.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -90,7 +91,7 @@ bool decode_detail_prototype(LevelBytes source, DetailPrototype& output)
     return true;
 }
 
-bool decode_detail_assets(LevelBytes header, const std::vector<LevelBytes>& objects,
+bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects,
     LevelBytes slots, DetailAssets& result, std::string& error)
 {
     DetailAssets loaded;

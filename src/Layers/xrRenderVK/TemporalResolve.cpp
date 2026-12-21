@@ -4,6 +4,7 @@
 #include "TemporalResolveShaders.h"
 #include "ComputePipeline.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -65,9 +66,9 @@ bool TemporalResolve::create_target(Target& target,
 }
 
 bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get,
-    VkExtent2D extent, const std::vector<VkImageView>& scene_views,
-    const std::vector<VkImageView>& motion_views,
-    const std::vector<VkImageView>& depth_views,
+    VkExtent2D extent, const xr_vector<VkImageView>& scene_views,
+    const xr_vector<VkImageView>& motion_views,
+    const xr_vector<VkImageView>& depth_views,
     const VkPhysicalDeviceMemoryProperties& memory, const FrameDispatch& images,
     VkPipelineCache cache, std::string& error, FrameImagePool* image_pool, bool reprojected_depth,
     bool indirect, bool upscale, FrameImageSharing sharing)

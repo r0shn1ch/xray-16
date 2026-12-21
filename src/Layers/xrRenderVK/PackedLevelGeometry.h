@@ -1,13 +1,13 @@
 #pragma once
 
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <cstddef>
 #include <limits>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -17,9 +17,9 @@ namespace xray::render::vulkan
 struct PackedLevelGeometry
 {
     static constexpr size_t TargetBytes = (sizeof(void*) == 4 ? 2u : 16u) * 1024u * 1024u;
-    std::vector<LevelVertex> vertices;
-    std::vector<uint32_t> indices;
-    std::vector<uint16_t> compact_indices;
+    xr_vector<LevelVertex> vertices;
+    xr_vector<uint32_t> indices;
+    xr_vector<uint16_t> compact_indices;
 
     static bool fits_compact_indices(const LevelModel& model)
     {
@@ -65,9 +65,9 @@ struct PackedLevelGeometry
     }
     void reset()
     {
-        std::vector<LevelVertex>().swap(vertices);
-        std::vector<uint32_t>().swap(indices);
-        std::vector<uint16_t>().swap(compact_indices);
+        xr_vector<LevelVertex>().swap(vertices);
+        xr_vector<uint32_t>().swap(indices);
+        xr_vector<uint16_t>().swap(compact_indices);
     }
 };
 }

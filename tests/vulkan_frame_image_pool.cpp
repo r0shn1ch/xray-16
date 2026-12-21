@@ -1,11 +1,11 @@
 #include "src/Layers/xrRenderVK/FrameImagePool.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <algorithm>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -20,10 +20,10 @@ uintptr_t next_image = 10, next_memory = 100;
 unsigned created{}, destroyed{}, allocated{}, freed{};
 bool fail_next_allocation{};
 uint32_t selected_memory_type{};
-std::vector<std::pair<VkSharingMode, std::vector<uint32_t>>> image_sharing;
+xr_vector<std::pair<VkSharingMode, xr_vector<uint32_t>>> image_sharing;
 VkResult VKAPI_CALL create_image(VkDevice, const VkImageCreateInfo* info, const VkAllocationCallbacks*, VkImage* image)
 {
-    std::vector<uint32_t> families;
+    xr_vector<uint32_t> families;
     if (info->pQueueFamilyIndices)
         families.assign(info->pQueueFamilyIndices, info->pQueueFamilyIndices + info->queueFamilyIndexCount);
     image_sharing.emplace_back(info->sharingMode, std::move(families));
@@ -114,7 +114,7 @@ int main()
 
     FrameImageSharing sharing = frame_image_sharing(5, 2);
     assert(sharing.mode == VK_SHARING_MODE_CONCURRENT &&
-        sharing.queue_families == std::vector<uint32_t>({2, 5}));
+        sharing.queue_families == xr_vector<uint32_t>({2, 5}));
     VkImageCreateInfo concurrent = description;
     sharing.apply(concurrent);
     // Vulkan accepts any ordering, while the pool canonicalizes it for reuse.
@@ -124,7 +124,7 @@ int main()
     VkImage concurrent_image{}, concurrent_reused{};
     assert(pool.acquire(concurrent, concurrent_image, error));
     assert(image_sharing.back().first == VK_SHARING_MODE_CONCURRENT &&
-        image_sharing.back().second == std::vector<uint32_t>({5, 2}));
+        image_sharing.back().second == xr_vector<uint32_t>({5, 2}));
     assert(pool.release(concurrent_image));
     concurrent.queueFamilyIndexCount = 2;
     concurrent.pQueueFamilyIndices = sharing.queue_families.data();

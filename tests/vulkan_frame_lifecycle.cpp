@@ -1,13 +1,13 @@
 #include "src/Layers/xrRenderVK/FrameContext.h"
 #include "src/Layers/xrRenderVK/ViewHistory.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_map.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstdint>
 #include <type_traits>
-#include <vector>
-#include <map>
 #include <thread>
 
 using namespace xray::render::vulkan;
@@ -20,10 +20,10 @@ template <class T> T handle(uintptr_t id)
     else return static_cast<T>(id);
 }
 uintptr_t next_handle = 100;
-std::map<VkImage, VkExtent3D> allocated_images;
-std::map<VkImage, VkFormat> allocated_formats;
-std::map<VkImageView, VkImage> viewed_images;
-std::map<VkRenderPass, std::vector<VkSubpassDependency>> render_pass_dependencies;
+xr_map<VkImage, VkExtent3D> allocated_images;
+xr_map<VkImage, VkFormat> allocated_formats;
+xr_map<VkImageView, VkImage> viewed_images;
+xr_map<VkRenderPass, xr_vector<VkSubpassDependency>> render_pass_dependencies;
 unsigned allocated_memory{}, freed_memory{};
 unsigned created_frame_color_images{};
 bool fail_multisample_image{};
@@ -38,8 +38,8 @@ bool float_bloom_supported = true;
 VkImage last_copy_source{};
 VkImage last_copy_target{};
 VkExtent3D last_copy_extent{};
-std::vector<VkImageMemoryBarrier> image_barriers;
-std::vector<VkExtent2D> framebuffer_extents;
+xr_vector<VkImageMemoryBarrier> image_barriers;
+xr_vector<VkExtent2D> framebuffer_extents;
 unsigned idle_calls{}, swapchain_creates{}, swapchain_destroys{}, submissions{}, presents{},
     fences_created{}, fences_destroyed{}, semaphores_created{}, semaphores_destroyed{},
     query_creates{}, query_destroys{}, timestamp_writes{}, fence_waits{};
@@ -86,7 +86,7 @@ VkResult VKAPI_PTR formats(VkPhysicalDevice, VkSurfaceKHR, uint32_t* count, VkSu
     if (out) *out = advertised_format;
     return VK_SUCCESS;
 }
-std::vector<VkPresentModeKHR> advertised_present_modes{VK_PRESENT_MODE_FIFO_KHR};
+xr_vector<VkPresentModeKHR> advertised_present_modes{VK_PRESENT_MODE_FIFO_KHR};
 VkPresentModeKHR selected_present_mode{};
 bool prefer_vsync = true;
 VkResult VKAPI_PTR present_modes(VkPhysicalDevice, VkSurfaceKHR, uint32_t* count, VkPresentModeKHR* out)
@@ -320,7 +320,7 @@ VkResult VKAPI_PTR depth_allocate(VkDevice, const VkMemoryAllocateInfo *, const 
 { *out = handle<VkDeviceMemory>(++next_handle); ++allocated_memory; return VK_SUCCESS; }
 void VKAPI_PTR depth_free(VkDevice, VkDeviceMemory, const VkAllocationCallbacks *) { ++freed_memory; }
 VkResult VKAPI_PTR depth_bind(VkDevice, VkImage, VkDeviceMemory, VkDeviceSize) { return VK_SUCCESS; }
-std::vector<int> pass_order;
+xr_vector<int> pass_order;
 struct TemporalTestState { int stage; bool active; uint32_t output; };
 bool temporal_record(const FrameRecordingContext&, void* data, std::string& error)
 { pass_order.push_back(static_cast<TemporalTestState*>(data)->stage); error.clear(); return true; }
@@ -389,7 +389,7 @@ void scaled_scene(const FrameRecordingContext& context, void*)
 VkExtent2D expected_presentation;
 VkRenderPass expected_bloom_pass = VK_NULL_HANDLE;
 VkRenderPass expected_upsample_pass = VK_NULL_HANDLE;
-std::vector<uint32_t> upsample_levels;
+xr_vector<uint32_t> upsample_levels;
 void scaled_output(const FrameRecordingContext& context, void*)
 {
   if (context.render_pass == expected_bloom_pass)
@@ -696,12 +696,12 @@ int main()
         nullptr, nullptr, false, nullptr, nullptr, capture_stage, &opaque_copy, record_stage, &transparent,
         capture_stage, &ui_copy, record_stage, &ui_distortion,
         capture_stage, &world_copy, record_stage, &distortion_and_hud));
-    assert((pass_order == std::vector<int>{1, 2, 3, 4, 5, 6, 7}));
+    assert((pass_order == xr_vector<int>{1, 2, 3, 4, 5, 6, 7}));
     pass_order.clear();
     // Frames without refractive particles retain the original two passes.
     assert(frame.render_frame(clear, status, error, record_stage, &opaque, nullptr, nullptr,
         nullptr, nullptr, false, nullptr, nullptr, capture_stage, &opaque_copy, record_stage, &transparent));
-    assert((pass_order == std::vector<int>{1, 2, 3}));
+    assert((pass_order == xr_vector<int>{1, 2, 3}));
     frame.destroy();
     // A scene-sized color target must not shrink the presentation or screenshots.
     world_dispatch.cmd_copy_image=copy_image;
@@ -839,7 +839,7 @@ int main()
     assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
         true, false, false, true, 0.f, 0, {320, 180}, {}, false,
         VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, VK_QUEUE_COMPUTE_BIT));
-    std::vector<VkImage> sampled_depth;
+    xr_vector<VkImage> sampled_depth;
     for (size_t i = 0; i < frame.image_count(); ++i)
         sampled_depth.push_back(handle<VkImage>(900 + i));
     assert(!frame.attach_postprocess_depth({}, error));
@@ -860,8 +860,8 @@ int main()
         scaled_readback,nullptr,nullptr,nullptr,false,scaled_output);
     if (!scaled_frame_rendered) std::fprintf(stderr, "scaled postprocess frame failed: %s\n", error.c_str());
     assert(scaled_frame_rendered);
-    assert((pass_order==std::vector<int>{1,15,10,50}));
-    assert((upsample_levels==std::vector<uint32_t>{2,1,0}));
+    assert((pass_order==xr_vector<int>{1,15,10,50}));
+    assert((upsample_levels==xr_vector<uint32_t>{2,1,0}));
     assert(allocated_images.count(last_copy_source) && last_copy_extent.width==320 && last_copy_extent.height==180);
     assert(std::none_of(image_barriers.begin(), image_barriers.end(), [&](const VkImageMemoryBarrier& barrier) {
         return (barrier.image == last_copy_source || barrier.image == handle<VkImage>(10 + acquired_image)) &&
@@ -910,7 +910,7 @@ int main()
     image_barriers.clear();
     TemporalTestState temporal{25, true, 0};
     const std::array<VkImage, 2> histories{handle<VkImage>(11000), handle<VkImage>(11001)};
-    const std::vector<VkImage> motion_images{handle<VkImage>(11002), handle<VkImage>(11003)};
+    const xr_vector<VkImage> motion_images{handle<VkImage>(11002), handle<VkImage>(11003)};
     assert(frame.attach_temporal_resolve(histories, motion_images, temporal_record,
         temporal_active, temporal_output, &temporal, error, {640, 360}));
     assert(!frame.attach_temporal_resolve(histories, motion_images, temporal_record,
@@ -923,7 +923,7 @@ int main()
     assert(temporal_frame_rendered);
     assert(frame.temporal_scene_view(0) != frame.postprocess_base_view(0));
     assert(copy_count == 0);
-    assert((pass_order==std::vector<int>{1,25,15,10,50}));
+    assert((pass_order==xr_vector<int>{1,25,15,10,50}));
     bool history_written = false, history_copied = false, output_sampled = false;
     for (const auto& entry : image_barriers)
     {
@@ -942,7 +942,7 @@ int main()
     image_barriers.clear();
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output));
-    assert((pass_order==std::vector<int>{1,25,15,10,50}));
+    assert((pass_order==xr_vector<int>{1,25,15,10,50}));
     bool prior_history_sampled = false;
     for (const auto& entry : image_barriers)
         if (entry.image == histories[0] && entry.newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
@@ -953,7 +953,7 @@ int main()
     copy_count = 0;
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output));
-    assert((pass_order==std::vector<int>{1,15,10,50}));
+    assert((pass_order==xr_vector<int>{1,15,10,50}));
     assert(copy_count == 1);
     assert(frame.recreate(physical,surface,{1280,720},error));
     sampled_depth.clear();
@@ -975,7 +975,7 @@ int main()
         nullptr,nullptr, nullptr,nullptr, // particle refraction capture/overlay
         native_ui,nullptr, native_ui_capture,nullptr, native_ui_distortion,nullptr,
         display_capture,nullptr, display_grade,nullptr));
-    assert((pass_order==std::vector<int>{1,15,10,20,30,40,60,70,50}));
+    assert((pass_order==xr_vector<int>{1,15,10,20,30,40,60,70,50}));
     assert(frame.cpu_timing().combined_presentation_ui);
     // Display correction also works without any UI distortion batches.
     pass_order.clear();
@@ -984,14 +984,14 @@ int main()
         nullptr,nullptr, nullptr,nullptr, nullptr,nullptr, nullptr,nullptr,
         nullptr,nullptr, nullptr,nullptr, native_ui,nullptr,
         nullptr,nullptr, nullptr,nullptr, display_capture,nullptr, display_grade,nullptr));
-    assert((pass_order==std::vector<int>{1,15,10,20,60,70,50}));
+    assert((pass_order==xr_vector<int>{1,15,10,20,60,70,50}));
     // A regular UI draw shares the composite pass and retains readback order.
     pass_order.clear();
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output,nullptr,
         nullptr,nullptr, nullptr,nullptr, nullptr,nullptr, nullptr,nullptr,
         nullptr,nullptr, nullptr,nullptr, native_ui,nullptr));
-    assert((pass_order==std::vector<int>{1,15,10,20,50}));
+    assert((pass_order==xr_vector<int>{1,15,10,20,50}));
     assert(frame.cpu_timing().combined_presentation_ui);
     // A capture without its distortion draw must fail before submitting a frame.
     const auto submitted_before=submissions;
@@ -1060,7 +1060,7 @@ int main()
             nullptr,nullptr, nullptr,nullptr, native_ui,nullptr,
             native_ui_capture,nullptr, native_ui_distortion,nullptr,
             display_capture,nullptr, display_grade,nullptr));
-        assert((pass_order==std::vector<int>{1,15,10,20,30,40,60,70,50}));
+        assert((pass_order==xr_vector<int>{1,15,10,20,30,40,60,70,50}));
         if (cycle == 0)
         {
             const auto submitted_before_validation = submissions;
@@ -1179,7 +1179,7 @@ int main()
     assert(frame_interpolation_rendered);
     assert(!interpolation_frame.cpu_timing().combined_presentation_ui);
     assert(frame_generation_ui_registrations==1 && frame_generation_ui_registered_after_overlay);
-    assert((pass_order==std::vector<int>{1,15,10,20,50}));
+    assert((pass_order==xr_vector<int>{1,15,10,20,50}));
     interpolation_frame.destroy();
     assert(allocated_images.empty() && viewed_images.empty() && allocated_memory==freed_memory);
     // Failure after the first scene image must release all partially built resources.
@@ -1241,7 +1241,7 @@ int main()
     copy_count = 0;
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output));
-    assert((pass_order==std::vector<int>{1,17,10,50}));
+    assert((pass_order==xr_vector<int>{1,17,10,50}));
     assert(blit_count == 0);
     assert(copy_count == 0);
     const VkImage sampled_scene = viewed_images.at(frame.temporal_scene_view(0));
@@ -1276,7 +1276,7 @@ int main()
         nullptr,nullptr,false,scaled_output);
     if (!effects_resumed) std::fprintf(stderr, "could not resume postprocess effects: %s\n", error.c_str());
     assert(effects_resumed);
-    assert((pass_order==std::vector<int>{1,16,15,17,10,50}));
+    assert((pass_order==xr_vector<int>{1,16,15,17,10,50}));
     assert(copy_count == 0);
     bool exposure_written = false;
     for (const auto& entry : image_barriers)
@@ -1288,7 +1288,7 @@ int main()
     pass_order.clear();
     assert(frame.render_frame(clear,status,error,scaled_scene,nullptr,scaled_readback,nullptr,
         nullptr,nullptr,false,scaled_output));
-    assert((pass_order==std::vector<int>{1,16,15,10,50}));
+    assert((pass_order==xr_vector<int>{1,16,15,10,50}));
     assert(copy_count == 1);
     frame.destroy();
     assert(allocated_images.empty() && viewed_images.empty() && allocated_memory==freed_memory);
@@ -1317,7 +1317,7 @@ int main()
         pass_order.clear();
         assert(frame.render_frame(clear, status, error, scaled_scene, nullptr,
             i == 1 ? nullptr : offscreen_readback, nullptr, nullptr, nullptr, false, scaled_output));
-        assert(pass_order == (i == 1 ? std::vector<int>{1,15,10,60} : std::vector<int>{1,15,10,50,60}));
+        assert(pass_order == (i == 1 ? xr_vector<int>{1,15,10,60} : xr_vector<int>{1,15,10,50,60}));
     }
     frame.destroy();
     // At native resolution the usual renderer uses the swapchain as the

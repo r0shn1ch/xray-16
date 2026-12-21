@@ -1,5 +1,6 @@
 #include "VsmPageRender.h"
 #include "BufferResource.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 
@@ -16,7 +17,7 @@ bool valid_projection(const VsmPageProjection& projection)
 }
 }
 bool read_vsm_static_jobs(const BufferResource& work, uint32_t axis, uint32_t levels,
-    uint32_t budget, uint32_t atlas_slots, std::vector<VsmPageJob>& jobs, std::string& error)
+    uint32_t budget, uint32_t atlas_slots, xr_vector<VsmPageJob>& jobs, std::string& error)
 {
     jobs.clear();
     const uint64_t page_count = uint64_t(axis) * axis * levels;
@@ -28,9 +29,9 @@ bool read_vsm_static_jobs(const BufferResource& work, uint32_t axis, uint32_t le
     // Publication skips this batch as well. The caller can still use cached pages.
     if (header[1]) { error.clear(); return true; }
     const uint32_t count = std::min(header[0], budget);
-    std::vector<std::array<uint32_t, 4>> entries(count);
+    xr_vector<std::array<uint32_t, 4>> entries(count);
     if (count && !work.read(16, entries.data(), entries.size() * sizeof(entries[0]), error)) return false;
-    std::vector<uint8_t> seen(atlas_slots, 0);
+    xr_vector<uint8_t> seen(atlas_slots, 0);
     const uint32_t per_level = axis * axis;
     for (const auto& entry : entries)
     {
@@ -45,14 +46,14 @@ bool read_vsm_static_jobs(const BufferResource& work, uint32_t axis, uint32_t le
 }
 
 bool read_vsm_dynamic_jobs(const BufferResource& counters, const BufferResource& pages,
-    uint32_t axis, uint32_t levels, uint32_t atlas_slots, std::vector<VsmPageJob>& jobs, std::string& error)
+    uint32_t axis, uint32_t levels, uint32_t atlas_slots, xr_vector<VsmPageJob>& jobs, std::string& error)
 {
     jobs.clear();
     const uint64_t count = uint64_t(axis) * axis * levels;
     if (!axis || axis > 65535 || !levels || levels > 65535 || count > UINT32_MAX ||
         counters.size() < (uint64_t(levels) + 1) * 4 || pages.size() < uint64_t(atlas_slots) * 16)
     { error = "invalid VSM dynamic job buffer dimensions"; return false; }
-    std::vector<uint32_t> counts(size_t(levels) + 1);
+    xr_vector<uint32_t> counts(size_t(levels) + 1);
     if (!counters.read(0, counts.data(), counts.size() * sizeof(counts[0]), error)) return false;
     const uint32_t accepted = std::min(counts[0], atlas_slots);
     uint64_t counted = 0;
@@ -60,9 +61,9 @@ bool read_vsm_dynamic_jobs(const BufferResource& counters, const BufferResource&
         counted += counts[level + 1];
     if (counts[0] > count || counted != accepted)
     { error = "inconsistent VSM dynamic page counters"; return false; }
-    std::vector<std::array<uint32_t, 4>> entries(accepted);
+    xr_vector<std::array<uint32_t, 4>> entries(accepted);
     if (accepted && !pages.read(0, entries.data(), entries.size() * sizeof(entries[0]), error)) return false;
-    std::vector<uint32_t> virtual_pages;
+    xr_vector<uint32_t> virtual_pages;
     virtual_pages.reserve(accepted);
     for (uint32_t slot = 0; slot < accepted; ++slot)
     {
@@ -110,12 +111,12 @@ bool build_vsm_page_matrix(const VsmPageProjection& projection, const VsmPageJob
 }
 
 bool record_vsm_pages(const VsmAtlas& atlas, const FrameRecordingContext& frame,
-    const VsmPageProjection& projection, const std::vector<VsmPageJob>& jobs,
+    const VsmPageProjection& projection, const xr_vector<VsmPageJob>& jobs,
     VsmPageDraw draw, void* user, std::string& error, VsmPagePrepare prepare)
 {
     if (!frame.command_buffer || !atlas.render_pass() || !draw || !valid_projection(projection))
     { error = "invalid VSM page render request"; return false; }
-    std::vector<VsmPageMatrix> matrices(jobs.size());
+    xr_vector<VsmPageMatrix> matrices(jobs.size());
     for (size_t i = 0; i < jobs.size(); ++i)
     {
         if (jobs[i].slot >= atlas.page_count())

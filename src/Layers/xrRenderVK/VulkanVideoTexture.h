@@ -3,13 +3,13 @@
 #include "FrameContext.h"
 #include "GameTextureFactory.h"
 #include "xrEngine/xrTheora_Surface.h"
+#include "xrCommon/xr_vector.h"
 #if defined(ANDROID)
 #include "AndroidMediaVideoDecoder.h"
 #endif
 
 #include <array>
 #include <memory>
-#include <vector>
 
 #if defined(XR_PLATFORM_WINDOWS)
 #include "xrEngine/tntQAVI.h"
@@ -46,7 +46,7 @@ private:
 #endif
     std::array<VkDescriptorSet, FrameContext::FramesInFlight> descriptors_{};
     std::array<uint32_t, FrameContext::FramesInFlight> slot_images_{};
-    std::vector<u32> decoded_pixels_;
+    xr_vector<u32> decoded_pixels_;
     VkExtent2D extent_{};
     u32 sync_time_{0xFFFFFFFF};
     u32 last_update_frame_{UINT32_MAX};

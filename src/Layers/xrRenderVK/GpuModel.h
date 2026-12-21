@@ -1,5 +1,7 @@
 #pragma once
 #include "HudDrawList.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 
 #include "BufferUpload.h"
 #include "DeferredPass.h"
@@ -12,7 +14,6 @@
 #include "ModelRayKey.h"
 
 #include <array>
-#include <unordered_map>
 
 class IKinematics;
 namespace xray::render::vulkan
@@ -39,7 +40,7 @@ struct RayModelTextureSlots
 };
 // The caller supplies leased slots from the same tables used by ray queries.
 bool make_model_ray_batch(VkDeviceAddress blas, const VkTransformMatrixKHR& transform,
-    const std::vector<RayModelGeometry>& geometries, const std::vector<RayModelTextureSlots>& slots,
+    const xr_vector<RayModelGeometry>& geometries, const xr_vector<RayModelTextureSlots>& slots,
     RayGeometryBatch& result, std::string& error);
 // A standalone OGF model. Vertex buffers are per-flight-slot because an
 // animated pose may change while an earlier frame still reads its vertices.
@@ -76,8 +77,8 @@ class GpuModel
     };
     struct OpaqueDraws
     {
-        std::vector<OpaquePart> parts;
-        std::vector<size_t> ends;
+        xr_vector<OpaquePart> parts;
+        xr_vector<size_t> ends;
         size_t begin{}, end{};
     };
     // Call from the acquired frame's geometry recorder. Pose matrices have
@@ -96,10 +97,10 @@ class GpuModel
         const float* current_mvp, const float* previous_mvp, const IKinematics* instance,
         float lod, std::string& error,
         bool previous_pose_valid = true) const;
-    void collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const;
+    void collect_hud_receivers(size_t index, float lod, xr_vector<HudDrawList::Receiver>& output) const;
     bool has_secondary_priority() const;
     // The caller retains this model until builds and queries using these addresses retire.
-    bool collect_static_ray_geometry(std::vector<RayModelGeometry>& output, std::string& error);
+    bool collect_static_ray_geometry(xr_vector<RayModelGeometry>& output, std::string& error);
     bool ray_geometry_enabled() const { return ray_address_ != nullptr; }
     bool prepare_static_ray_blas(const AccelerationStructureDispatch& dispatch,
         const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error);
@@ -107,7 +108,7 @@ class GpuModel
     bool prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, IKinematics& skeleton,
         const AccelerationStructureDispatch& dispatch,
         const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
-        VkDeviceAddress& address, const std::vector<RayModelGeometry>*& geometry,
+        VkDeviceAddress& address, const xr_vector<RayModelGeometry>*& geometry,
         bool& recorded_update, std::string& error, const ModelRayKey* captured = nullptr);
     std::shared_ptr<void> ray_owner(const IKinematics* skeleton, uint32_t slot) const
     {
@@ -117,7 +118,7 @@ class GpuModel
         return found->second[slot];
     }
     VkDeviceAddress static_ray_blas_address() const { return ray_blas_ ? ray_blas_->address() : 0; }
-    const std::vector<RayModelGeometry>& static_ray_geometry() const { return ray_geometry_; }
+    const xr_vector<RayModelGeometry>& static_ray_geometry() const { return ray_geometry_; }
     bool has_transparent_priority(uint8_t priority) const;
     void destroy(); // Caller waits for all submitted frames first.
     bool retire_completed_uploads();
@@ -162,9 +163,9 @@ class GpuModel
         std::array<float, 4> mip_bounds{};
         BufferResource skinned_vertices;
         std::array<BufferResource, FrameContext::FramesInFlight> vertices;
-        std::unordered_map<const IKinematics *, std::array<BufferResource, FrameContext::FramesInFlight>>
+        xr_unordered_map<const IKinematics *, std::array<BufferResource, FrameContext::FramesInFlight>>
             instance_vertices;
-        std::unordered_map<const IKinematics *, PoseInstance> poses;
+        xr_unordered_map<const IKinematics *, PoseInstance> poses;
         BufferResource indices;
         uint32_t full_index_count{};
         SkinnedLodWindows generated_lod{};
@@ -209,18 +210,18 @@ class GpuModel
     BufferUploadDispatch upload_{};
     GameTextureFactory *textures_{};
     DeferredPass *pass_{};
-    std::vector<PendingBufferUpload> pending_;
-    std::vector<Mesh> meshes_;
+    xr_vector<PendingBufferUpload> pending_;
+    xr_vector<Mesh> meshes_;
     uint8_t transparentPriorities_{};
     PFN_vkGetBufferDeviceAddress ray_address_{};
     std::shared_ptr<AccelerationStructure> ray_blas_;
-    std::vector<RayModelGeometry> ray_geometry_;
+    xr_vector<RayModelGeometry> ray_geometry_;
     struct RaySkinSlot
     {
-        std::vector<BufferResource> vertices;
-        std::vector<RayModelGeometry> geometry;
+        xr_vector<BufferResource> vertices;
+        xr_vector<RayModelGeometry> geometry;
         std::unique_ptr<AccelerationStructure> blas;
     };
-    std::unordered_map<const IKinematics*, std::array<std::shared_ptr<RaySkinSlot>, FrameContext::FramesInFlight>> ray_skin_;
+    xr_unordered_map<const IKinematics*, std::array<std::shared_ptr<RaySkinSlot>, FrameContext::FramesInFlight>> ray_skin_;
 };
 } // namespace xray::render::vulkan

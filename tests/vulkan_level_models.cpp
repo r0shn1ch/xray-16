@@ -2,31 +2,31 @@
 #include "src/Layers/xrRenderVK/VisualCatalog.h"
 #include "src/Layers/xrRenderVK/SpecialVisuals.h"
 #include "src/Layers/xrRenderVK/PackedLevelGeometry.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstring>
 #include <limits>
-#include <vector>
 
 using namespace xray::render::vulkan;
-using Bytes = std::vector<uint8_t>;
+using Bytes = xr_vector<uint8_t>;
 
-static void u32(Bytes& data, uint32_t value)
+static void writeU32(Bytes& data, uint32_t value)
 {
     for (unsigned i = 0; i < 4; ++i) data.push_back(uint8_t(value >> (8 * i)));
 }
 
-static void u16(Bytes& data, uint16_t value)
+static void writeU16(Bytes& data, uint16_t value)
 {
     data.push_back(uint8_t(value));
     data.push_back(uint8_t(value >> 8));
 }
 
-static void f32(Bytes& data, float value)
+static void writeF32(Bytes& data, float value)
 {
     uint32_t bits;
     std::memcpy(&bits, &value, sizeof(bits));
-    u32(data, bits);
+    writeU32(data, bits);
 }
 
 static void decl(Bytes& data, uint16_t offset, uint8_t type, uint8_t usage, uint8_t index = 0)
@@ -36,8 +36,8 @@ static void decl(Bytes& data, uint16_t offset, uint8_t type, uint8_t usage, uint
 
 static void part(Bytes& data, uint32_t id, const Bytes& value)
 {
-    u32(data, id);
-    u32(data, static_cast<uint32_t>(value.size()));
+    writeU32(data, id);
+    writeU32(data, static_cast<uint32_t>(value.size()));
     data.insert(data.end(), value.begin(), value.end());
 }
 
@@ -85,12 +85,12 @@ int main()
     const char material[] = "def_shaders\\default/concrete";
     shaders.insert(shaders.end(), material, material + sizeof(material));
     Bytes vb;
-    u32(vb, 1);
+    writeU32(vb, 1);
     decl(vb, 0, 2, 0);
     decl(vb, 12, 2, 3);
     decl(vb, 24, 1, 5);
     vb.insert(vb.end(), {0xff, 0, 0, 0, 17, 0, 0, 0});
-    u32(vb, 3);
+    writeU32(vb, 3);
     for (int i = 0; i < 3; ++i)
     {
         float vertex[]{float(i), 0, 0, 0, 0, 1, float(i) / 2, 0};
@@ -98,14 +98,14 @@ int main()
         vb.insert(vb.end(), bytes, bytes + sizeof(vertex));
     }
     Bytes ib;
-    u32(ib, 1);
-    u32(ib, 3);
+    writeU32(ib, 1);
+    writeU32(ib, 3);
     ib.insert(ib.end(), {0, 0, 1, 0, 2, 0});
     Bytes visual, header(44, 0), container;
     header[0] = 4; // xrOGF_FormatVersion, MT_NORMAL, shader index zero
     part(visual, 1, header);
-    u32(container, 0); u32(container, 0); u32(container, 3);
-    u32(container, 0); u32(container, 0); u32(container, 3);
+    writeU32(container, 0); writeU32(container, 0); writeU32(container, 3);
+    writeU32(container, 0); writeU32(container, 0); writeU32(container, 3);
     part(visual, 21, container);
     Bytes visuals;
     part(visuals, 0, visual);
@@ -123,24 +123,24 @@ int main()
         if (use_packed)
         {
             profile_vb.clear();
-            u32(profile_vb, 1);
+            writeU32(profile_vb, 1);
             decl(profile_vb, 0, 2, 0);
             decl(profile_vb, 12, 4, 3);
             decl(profile_vb, 16, 4, 6);
             decl(profile_vb, 20, 4, 7);
             decl(profile_vb, 24, 6, 5);
             profile_vb.insert(profile_vb.end(), {0xff, 0, 0, 0, 17, 0, 0, 0});
-            u32(profile_vb, 3);
+            writeU32(profile_vb, 3);
             for (unsigned v = 0; v < 3; ++v)
             {
-                f32(profile_vb, float(v));
-                f32(profile_vb, 0);
-                f32(profile_vb, 0);
-                u32(profile_vb, 0x008080ff);
-                u32(profile_vb, 0x7f000000);
-                u32(profile_vb, 0x3f000000);
-                u16(profile_vb, 1024);
-                u16(profile_vb, uint16_t(-1024));
+                writeF32(profile_vb, float(v));
+                writeF32(profile_vb, 0);
+                writeF32(profile_vb, 0);
+                writeU32(profile_vb, 0x008080ff);
+                writeU32(profile_vb, 0x7f000000);
+                writeU32(profile_vb, 0x3f000000);
+                writeU16(profile_vb, 1024);
+                writeU16(profile_vb, uint16_t(-1024));
             }
         }
         assert(load_game_level_models(profile, input(level_header), input(shaders), input(profile_vb), input(ib), input(visuals), result, error));
@@ -179,11 +179,11 @@ int main()
     // A repeated TEXCOORD0 would silently replace the first UV declaration;
     // a sparse/invalid material ID must identify its visual and shader table.
     Bytes duplicate_uv;
-    u32(duplicate_uv, 1);
+    writeU32(duplicate_uv, 1);
     decl(duplicate_uv, 0, 2, 0); decl(duplicate_uv, 12, 2, 3);
     decl(duplicate_uv, 24, 1, 5); decl(duplicate_uv, 24, 1, 5);
     duplicate_uv.insert(duplicate_uv.end(), {0xff, 0, 0, 0, 17, 0, 0, 0});
-    u32(duplicate_uv, 3);
+    writeU32(duplicate_uv, 3);
     duplicate_uv.insert(duplicate_uv.end(), vb.end() - 3 * 32, vb.end());
     assert(!load_level_models(input(shaders), input(duplicate_uv), input(ib), input(visuals), result, error));
     assert(error.find("duplicate vertex semantic=TEXCOORD0 buffer=0") != std::string::npos);
@@ -195,7 +195,7 @@ int main()
     assert(error.find("visual id=0 type=0 material_id=7") != std::string::npos &&
         error.find("invalid material ID") != std::string::npos);
     Bytes sparse_shaders;
-    u32(sparse_shaders, 8);
+    writeU32(sparse_shaders, 8);
     sparse_shaders.insert(sparse_shaders.end(), 7, 0);
     const char sparse_name[] = "mod\\arbitrary_shader/mod\\arbitrary_texture";
     sparse_shaders.insert(sparse_shaders.end(), sparse_name, sparse_name + sizeof(sparse_name));
@@ -216,50 +216,50 @@ int main()
     for (uint8_t type : {uint8_t(10), uint8_t(11)})
     {
         Bytes extended_vb;
-        u32(extended_vb, 1);
+        writeU32(extended_vb, 1);
         decl(extended_vb, 0, 2, 0);
         decl(extended_vb, 12, 2, 3);
         decl(extended_vb, 24, 1, 5);
         decl(extended_vb, 32, type, 5, 4);
         extended_vb.insert(extended_vb.end(), {0xff, 0, 0, 0, 17, 0, 0, 0});
-        u32(extended_vb, 3);
+        writeU32(extended_vb, 3);
         for (int i = 0; i < 3; ++i)
         {
             for (float value : {float(i), 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f})
-                f32(extended_vb, value);
+                writeF32(extended_vb, value);
             extended_vb.insert(extended_vb.end(), type == 10 ? 8 : 4, 0);
         }
         assert(load_level_models(input(shaders), input(extended_vb), input(ib), input(visuals), result, error));
         assert(result.models[0].vertices[2].position[0] == 2.f);
     }
     Bytes lit_vb;
-    u32(lit_vb, 1);
+    writeU32(lit_vb, 1);
     decl(lit_vb, 0, 2, 0); decl(lit_vb, 12, 2, 3);
     decl(lit_vb, 24, 1, 5); decl(lit_vb, 32, 1, 5, 1);
     decl(lit_vb, 40, 4, 10);
     lit_vb.insert(lit_vb.end(), {0xff, 0, 0, 0, 17, 0, 0, 0});
-    u32(lit_vb, 3);
+    writeU32(lit_vb, 3);
     for (int i = 0; i < 3; ++i)
     {
         for (float value : {float(i), 0.f, 0.f, 0.f, 1.f, 0.f,
-                0.f, 0.f, .25f, .75f}) f32(lit_vb, value);
-        u32(lit_vb, 0xff4080c0u);
+                0.f, 0.f, .25f, .75f}) writeF32(lit_vb, value);
+        writeU32(lit_vb, 0xff4080c0u);
     }
     assert(load_level_models(input(shaders), input(lit_vb), input(ib), input(visuals), result, error));
     assert(result.models[0].lightmap_uv && result.models[0].vertices[1].lightmap_uv[1] == .75f);
     assert(result.models[0].vertices[0].baked[0] > .24f && result.models[0].vertices[0].baked[2] > .74f);
     Bytes packed_lit_vb;
-    u32(packed_lit_vb, 1);
+    writeU32(packed_lit_vb, 1);
     decl(packed_lit_vb, 0, 2, 0); decl(packed_lit_vb, 12, 2, 3);
     decl(packed_lit_vb, 24, 1, 5); decl(packed_lit_vb, 32, 6, 5, 1);
     packed_lit_vb.insert(packed_lit_vb.end(), {0xff, 0, 0, 0, 17, 0, 0, 0});
-    u32(packed_lit_vb, 3);
+    writeU32(packed_lit_vb, 3);
     for (int i = 0; i < 3; ++i)
     {
         for (float value : {float(i), 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f})
-            f32(packed_lit_vb, value);
-        u16(packed_lit_vb, 16384);
-        u16(packed_lit_vb, 8192);
+            writeF32(packed_lit_vb, value);
+        writeU16(packed_lit_vb, 16384);
+        writeU16(packed_lit_vb, 8192);
     }
     assert(load_level_models(input(shaders), input(packed_lit_vb), input(ib), input(visuals), result, error));
     assert(result.models[0].vertices[0].lightmap_uv[0] == .5f);
@@ -275,20 +275,20 @@ int main()
     assert(!load_container_model(input(vb), input(corrupt_ib), standalone, container_model, error));
     assert(container_model.indices[2] == 2);
     Bytes packed_vb;
-    u32(packed_vb, 1);
+    writeU32(packed_vb, 1);
     decl(packed_vb, 0, 2, 0);
     decl(packed_vb, 12, 4, 3);
     decl(packed_vb, 16, 6, 5);
     packed_vb.insert(packed_vb.end(), { 0xff, 0, 0, 0, 17, 0, 0, 0 });
-    u32(packed_vb, 3);
+    writeU32(packed_vb, 3);
     for (int i = 0; i < 3; ++i)
     {
-        f32(packed_vb, float(i));
-        f32(packed_vb, 0.f);
-        f32(packed_vb, 0.f);
-        u32(packed_vb, 0xff808080);
-        u16(packed_vb, 512);
-        u16(packed_vb, 1024);
+        writeF32(packed_vb, float(i));
+        writeF32(packed_vb, 0.f);
+        writeF32(packed_vb, 0.f);
+        writeU32(packed_vb, 0xff808080);
+        writeU16(packed_vb, 512);
+        writeU16(packed_vb, 1024);
     }
     assert(load_container_model(input(packed_vb), input(ib), standalone, container_model, error));
     assert(container_model.vertices[1].uv[0] == 0.5f && container_model.vertices[1].normal[0] > 0.f);
@@ -297,21 +297,21 @@ int main()
     // triangle or quad is active; unused point slots need not be initialized.
     result.visuals.push_back(result.visuals[0]);
     Bytes portal_data;
-    u16(portal_data, 0); u16(portal_data, 1);
+    writeU16(portal_data, 0); writeU16(portal_data, 1);
     const float portal_vertices[6][3] = {
         {-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0},
         {std::numeric_limits<float>::quiet_NaN(), 0, 0},
         {std::numeric_limits<float>::quiet_NaN(), 0, 0}};
     for (const auto& vertex : portal_vertices)
         for (float coordinate : vertex)
-            f32(portal_data, coordinate);
-    u32(portal_data, 4);
+            writeF32(portal_data, coordinate);
+    writeU32(portal_data, 4);
     Bytes sector0_links, sector1_links, sector0, sector1, sector_data;
-    u16(sector0_links, 0); u16(sector1_links, 0);
+    writeU16(sector0_links, 0); writeU16(sector1_links, 0);
     part(sector0, 1, sector0_links);
     part(sector0, 2, Bytes(4));
     part(sector1, 1, sector1_links);
-    Bytes sector1_root; u32(sector1_root, 1);
+    Bytes sector1_root; writeU32(sector1_root, 1);
     part(sector1, 2, sector1_root);
     part(sector_data, 0, sector0);
     part(sector_data, 1, sector1);
@@ -323,7 +323,7 @@ int main()
     // Reject one-sided portal links atomically so the runtime can fail open.
     Bytes invalid_sector_data, invalid_sector1;
     part(invalid_sector1, 1, Bytes{});
-    Bytes invalid_root; u32(invalid_root, 1);
+    Bytes invalid_root; writeU32(invalid_root, 1);
     part(invalid_sector1, 2, invalid_root);
     part(invalid_sector_data, 0, sector0);
     part(invalid_sector_data, 1, invalid_sector1);
@@ -334,14 +334,14 @@ int main()
     Bytes hierarchy, links;
     header[1] = 1;
     part(hierarchy, 1, header);
-    u32(links, 1); u32(links, 1);
+    writeU32(links, 1); writeU32(links, 1);
     part(hierarchy, 10, links);
     header[1] = 2;
     visual.clear();
     part(visual, 1, header); part(visual, 21, container);
     Bytes swi;
-    for (int n = 0; n < 4; ++n) u32(swi, 0);
-    u32(swi, 1); u32(swi, 0);
+    for (int n = 0; n < 4; ++n) writeU32(swi, 0);
+    writeU32(swi, 1); writeU32(swi, 0);
     swi.insert(swi.end(), {1, 0, 3, 0});
     part(visual, 6, swi);
     visuals.clear();
@@ -352,14 +352,14 @@ int main()
         result.visuals[0].children.size() == 1 && result.visuals[0].children[0] == 1 &&
         result.visuals[1].mesh == 0);
     Bytes progressive_ib, progressive_container, progressive_swi, progressive_visual, progressive_visuals;
-    u32(progressive_ib, 1); u32(progressive_ib, 6);
-    for (uint16_t index : {0, 1, 2, 0, 1, 2}) u16(progressive_ib, index);
-    u32(progressive_container, 0); u32(progressive_container, 0); u32(progressive_container, 3);
-    u32(progressive_container, 0); u32(progressive_container, 0); u32(progressive_container, 6);
-    for (unsigned n = 0; n < 4; ++n) u32(progressive_swi, 0);
-    u32(progressive_swi, 2);
-    u32(progressive_swi, 0); u16(progressive_swi, 2); u16(progressive_swi, 3);
-    u32(progressive_swi, 3); u16(progressive_swi, 1); u16(progressive_swi, 3);
+    writeU32(progressive_ib, 1); writeU32(progressive_ib, 6);
+    for (uint16_t index : {0, 1, 2, 0, 1, 2}) writeU16(progressive_ib, index);
+    writeU32(progressive_container, 0); writeU32(progressive_container, 0); writeU32(progressive_container, 3);
+    writeU32(progressive_container, 0); writeU32(progressive_container, 0); writeU32(progressive_container, 6);
+    for (unsigned n = 0; n < 4; ++n) writeU32(progressive_swi, 0);
+    writeU32(progressive_swi, 2);
+    writeU32(progressive_swi, 0); writeU16(progressive_swi, 2); writeU16(progressive_swi, 3);
+    writeU32(progressive_swi, 3); writeU16(progressive_swi, 1); writeU16(progressive_swi, 3);
     part(progressive_visual, 1, header);
     part(progressive_visual, 21, progressive_container);
     part(progressive_visual, 6, progressive_swi);
@@ -382,7 +382,7 @@ int main()
         // Decode the nested chunks without dropping geomX or changing the
         // primary geometry's nonempty terminal LOD.
         Bytes empty_swi(progressive_swi.begin(), progressive_swi.begin() + 28);
-        u32(empty_swi, 0); u16(empty_swi, 0); u16(empty_swi, 2);
+        writeU32(empty_swi, 0); writeU16(empty_swi, 0); writeU16(empty_swi, 2);
         Bytes empty_fast_chunks, empty_fast_visual = progressive_visual, empty_fast_visuals;
         part(empty_fast_chunks, 21, progressive_container);
         part(empty_fast_chunks, 6, empty_swi);
@@ -414,11 +414,11 @@ int main()
     }
     Bytes incompatible_fast_vb = vb;
     Bytes positions_only;
-    u32(positions_only,1);decl(positions_only,0,2,0);
+    writeU32(positions_only,1);decl(positions_only,0,2,0);
     positions_only.insert(positions_only.end(),{0xff,0,0,0,17,0,0,0});
-    u32(positions_only,3);
+    writeU32(positions_only,3);
     for(unsigned vertex=0;vertex<3;++vertex) {
-        f32(positions_only,float(vertex));f32(positions_only,0);f32(positions_only,0);
+        writeF32(positions_only,float(vertex));writeF32(positions_only,0);writeF32(positions_only,0);
     }
     // Shipping geomX needs POSITION0 only. Never relax the primary geometry.
     assert(load_level_models(input(shaders),input(vb),input(progressive_ib),input(fast_visuals),
@@ -531,7 +531,7 @@ int main()
         result.roots.size() == 1 && result.models.size() == 1);
     // Reject a linked cycle without replacing the last good scene graph.
     hierarchy.clear(); links.clear();
-    u32(links, 1); u32(links, 0);
+    writeU32(links, 1); writeU32(links, 0);
     part(hierarchy, 1, header); part(hierarchy, 10, links);
     visuals.clear(); part(visuals, 0, hierarchy);
     assert(!load_level_models(input(shaders), input(vb), input(ib), input(visuals), result, error));
@@ -572,11 +572,11 @@ int main()
     for (int face = 0; face < 8; ++face)
         for (int vertex = 0; vertex < 4; ++vertex)
         {
-            f32(facets, vertex == 1 || vertex == 2 ? 1.f : 0.f);
-            f32(facets, vertex >= 2 ? 1.f : 0.f);
-            f32(facets, float(face));
-            f32(facets, float(vertex & 1)); f32(facets, float(vertex >> 1));
-            u32(facets, 0); u32(facets, 0);
+            writeF32(facets, vertex == 1 || vertex == 2 ? 1.f : 0.f);
+            writeF32(facets, vertex >= 2 ? 1.f : 0.f);
+            writeF32(facets, float(face));
+            writeF32(facets, float(vertex & 1)); writeF32(facets, float(vertex >> 1));
+            writeU32(facets, 0); writeU32(facets, 0);
         }
     Bytes child, children, lod, lod_visuals;
     part(child, 1, header); part(child, 21, container);
@@ -619,10 +619,10 @@ int main()
     // selects windows from level.geom's fsL_SWIS table.
     Bytes tree_def, tree_visual, tree_visuals, tree_table, tree_ref;
     for (int i = 0; i < 16; ++i)
-        f32(tree_def, i == 0 || i == 5 || i == 10 || i == 15 ? 1.f :
+        writeF32(tree_def, i == 0 || i == 5 || i == 10 || i == 15 ? 1.f :
             i == 12 ? 3.f : i == 13 ? 2.f : 0.f);
     for (int i = 0; i < 10; ++i)
-        f32(tree_def, i == 3 ? .6f : i == 8 ? .1f : 0.f);
+        writeF32(tree_def, i == 3 ? .6f : i == 8 ? .1f : 0.f);
     header[1] = 7;
     part(tree_visual, 1, header); part(tree_visual, 21, container);
     part(tree_visual, 12, tree_def); part(tree_visuals, 0, tree_visual);
@@ -636,24 +636,24 @@ int main()
     for (uint8_t uv_type : {6, 7})
     {
         Bytes packed_tree_vb;
-        u32(packed_tree_vb, 1);
+        writeU32(packed_tree_vb, 1);
         decl(packed_tree_vb, 0, 2, 0);
         decl(packed_tree_vb, 12, 4, 3);
         decl(packed_tree_vb, 16, 4, 6);
         decl(packed_tree_vb, 20, 4, 7);
         decl(packed_tree_vb, 24, uv_type, 5);
         packed_tree_vb.insert(packed_tree_vb.end(), {0xff, 0, 0, 0, 17, 0, 0, 0});
-        u32(packed_tree_vb, 4);
+        writeU32(packed_tree_vb, 4);
         for (unsigned v = 0; v < 4; ++v)
         {
-            f32(packed_tree_vb, float(v));
-            f32(packed_tree_vb, 0); f32(packed_tree_vb, 0);
-            u32(packed_tree_vb, 0x008080ff);
-            u32(packed_tree_vb, 0x7f0080ff);
-            u32(packed_tree_vb, 0x3f80ff80);
-            u16(packed_tree_vb, uint16_t(v * 1024));
-            u16(packed_tree_vb, uint16_t(-int(v) * 1024));
-            if (uv_type == 7) { u16(packed_tree_vb, 321); u16(packed_tree_vb, 0); }
+            writeF32(packed_tree_vb, float(v));
+            writeF32(packed_tree_vb, 0); writeF32(packed_tree_vb, 0);
+            writeU32(packed_tree_vb, 0x008080ff);
+            writeU32(packed_tree_vb, 0x7f0080ff);
+            writeU32(packed_tree_vb, 0x3f80ff80);
+            writeU16(packed_tree_vb, uint16_t(v * 1024));
+            writeU16(packed_tree_vb, uint16_t(-int(v) * 1024));
+            if (uv_type == 7) { writeU16(packed_tree_vb, 321); writeU16(packed_tree_vb, 0); }
         }
         Bytes shared_container = container;
         shared_container[4] = 1; // vbase: skip the first shared-buffer vertex
@@ -664,9 +664,9 @@ int main()
             part(packed_visual, 1, header); part(packed_visual, 21, shared_container);
             if (type != 0) part(packed_visual, 12, tree_def);
             Bytes windows, reference;
-            u32(windows, 1); windows.insert(windows.end(), 16, 0);
-            u32(windows, 1); u32(windows, 0); u16(windows, 1); u16(windows, 3);
-            if (type == 11) { u32(reference, 0); part(packed_visual, 20, reference); }
+            writeU32(windows, 1); windows.insert(windows.end(), 16, 0);
+            writeU32(windows, 1); writeU32(windows, 0); writeU16(windows, 1); writeU16(windows, 3);
+            if (type == 11) { writeU32(reference, 0); part(packed_visual, 20, reference); }
             part(packed_visuals, 0, packed_visual);
             assert(load_level_models(input(shaders), input(packed_tree_vb), input(ib), input(packed_visuals),
                                      result, error, {}, {}, input(windows)));
@@ -695,11 +695,11 @@ int main()
     tree_visual.clear(); tree_visuals.clear();
     part(tree_visual, 1, header); part(tree_visual, 21, container);
     part(tree_visual, 12, tree_def);
-    u32(tree_ref, 0); part(tree_visual, 20, tree_ref);
+    writeU32(tree_ref, 0); part(tree_visual, 20, tree_ref);
     part(tree_visuals, 0, tree_visual);
-    u32(tree_table, 1);
+    writeU32(tree_table, 1);
     tree_table.insert(tree_table.end(), 16, 0);
-    u32(tree_table, 1); u32(tree_table, 0); u16(tree_table, 1); u16(tree_table, 3);
+    writeU32(tree_table, 1); writeU32(tree_table, 0); writeU16(tree_table, 1); writeU16(tree_table, 3);
     assert(load_level_models(input(shaders), input(vb), input(ib), input(tree_visuals),
         result, error, {}, {}, input(tree_table)));
     assert(result.models[0].windows.size() == 1 && result.models[0].indices.size() == 3);

@@ -1,9 +1,9 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -13,7 +13,7 @@ class WaterSurfaceMask
 {
     struct Point { float x, y, z; };
     struct Triangle { Point a, b, c; };
-    std::vector<Triangle> triangles_;
+    xr_vector<Triangle> triangles_;
 
 public:
     bool empty() const { return triangles_.empty(); }
@@ -26,7 +26,7 @@ public:
         triangles_.push_back({{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, {c[0], c[1], c[2]}});
     }
 
-    void rasterize(std::vector<uint8_t>& wet, int side, float spacing, float x, float z, float elevation) const
+    void rasterize(xr_vector<uint8_t>& wet, int side, float spacing, float x, float z, float elevation) const
     {
         wet.assign(side * side, 0);
         const auto boundary = [=](float v) {

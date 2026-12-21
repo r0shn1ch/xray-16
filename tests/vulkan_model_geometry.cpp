@@ -4,6 +4,7 @@
 #include "src/Layers/xrRenderVK/SkinnedLod.h"
 #include "src/Layers/xrRenderVK/VulkanModelVisual.h"
 #include "src/Layers/xrRenderVK/VulkanVisual.h"
+#include "xrCommon/xr_vector.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -14,19 +15,19 @@
 using namespace xray::render::vulkan;
 namespace
 {
-void put32(std::vector<uint8_t>& bytes, uint32_t n)
+void put32(xr_vector<uint8_t>& bytes, uint32_t n)
 {
     for (unsigned i = 0; i < 4; ++i) bytes.push_back(static_cast<uint8_t>(n >> (i * 8)));
 }
-void put16(std::vector<uint8_t>& bytes, uint16_t n)
+void put16(xr_vector<uint8_t>& bytes, uint16_t n)
 {
     bytes.push_back(static_cast<uint8_t>(n)); bytes.push_back(static_cast<uint8_t>(n >> 8));
 }
-void putfloat(std::vector<uint8_t>& bytes, float value)
+void putfloat(xr_vector<uint8_t>& bytes, float value)
 {
     uint32_t bits; std::memcpy(&bits, &value, 4); put32(bytes, bits);
 }
-void chunk(std::vector<uint8_t>& dst, uint32_t id, const std::vector<uint8_t>& body)
+void chunk(xr_vector<uint8_t>& dst, uint32_t id, const xr_vector<uint8_t>& body)
 {
     put32(dst, id); put32(dst, static_cast<uint32_t>(body.size()));
     dst.insert(dst.end(), body.begin(), body.end());
@@ -68,7 +69,7 @@ void check_generated_skinned_lod()
     assert(select_skinned_lod_window(windows, 0.f).offset == windows[1].offset);
     for (const auto& window : windows)
     {
-        std::vector<bool> used(grid.vertices.size());
+        xr_vector<bool> used(grid.vertices.size());
         for (uint32_t index = window.offset; index < window.offset + window.index_count; ++index)
         {
             assert(grid.indices[index] < grid.vertices.size());
@@ -85,7 +86,7 @@ VisualRecord record(unsigned links)
 {
     VisualRecord child;
     child.type = 5;
-    std::vector<uint8_t> vertices, indices;
+    xr_vector<uint8_t> vertices, indices;
     constexpr uint32_t formats[]{0, 0x12071980, 0x240e3300, 0x481c6600, 0x5a238f80};
     put32(vertices, formats[links]); put32(vertices, 3);
     for (unsigned v = 0; v < 3; ++v)
@@ -195,7 +196,7 @@ int main()
             pose[bone][0] = pose[bone][5] = pose[bone][10] = pose[bone][15] = 1;
             pose[bone][12] = float(bone);
         }
-        std::vector<LevelVertex> skinned;
+        xr_vector<LevelVertex> skinned;
         assert(skin_model_mesh(child, &pose[0][0], 4, skinned, error));
         assert(skinned.size() == 3);
         if (links == 2) assert(std::abs(skinned[0].position[0] - 0.25f) < 0.0001f);
@@ -254,7 +255,7 @@ int main()
     auto& source = progressive_child.source;
     const size_t vertex_chunk = 8 + 8 + 3 * 60;
     source.resize(vertex_chunk);
-    std::vector<uint8_t> skinned_indices, skinned_windows;
+    xr_vector<uint8_t> skinned_indices, skinned_windows;
     put32(skinned_indices, 6);
     for (uint16_t index : {0, 1, 2, 0, 1, 2}) put16(skinned_indices, index);
     chunk(source, 4, skinned_indices);
@@ -275,13 +276,13 @@ int main()
         second_pose[bone][0] = second_pose[bone][5] = second_pose[bone][10] = second_pose[bone][15] = 1.f;
         second_pose[bone][12] = 4.f;
     }
-    std::vector<LevelVertex> first_vertices, second_vertices;
+    xr_vector<LevelVertex> first_vertices, second_vertices;
     assert(skin_model_mesh(skinned_geometry.children[0], &first_pose[0][0], 4, first_vertices, skinned_error));
     assert(skin_model_mesh(skinned_geometry.children[0], &second_pose[0][0], 4, second_vertices, skinned_error));
     assert(second_vertices[0].position[0] == first_vertices[0].position[0] + 4.f);
     VisualRecord plain;
     plain.type = 0;
-    std::vector<uint8_t> vertices, indices;
+    xr_vector<uint8_t> vertices, indices;
     put32(vertices, 0x112); put32(vertices, 3);
     for (unsigned i = 0; i < 3; ++i)
     {
@@ -306,7 +307,7 @@ int main()
     put32(indices, 6);
     for (uint16_t index : {0, 1, 2, 0, 1, 2}) put16(indices, index);
     chunk(progressive.source, 3, vertices); chunk(progressive.source, 4, indices);
-    std::vector<uint8_t> windows;
+    xr_vector<uint8_t> windows;
     for (unsigned i = 0; i < 4; ++i) put32(windows, 0);
     put32(windows, 2);
     put32(windows, 0); put16(windows, 2); put16(windows, 3);

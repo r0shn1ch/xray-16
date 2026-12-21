@@ -1,4 +1,5 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <memory>
 #include <vulkan-backend.h>
 #include "NvrhiSubpass.h"
@@ -31,7 +32,7 @@ nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std:
     const VkDescriptorSetLayoutCreateInfo& info, uint32_t pushBytes, bool readOnlyBuffers);
 
 bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindingLayout* layout,
-    std::vector<VkDescriptorSet>& slots, std::vector<nvrhi::BindingSetHandle>& handles, bool recyclable);
+    xr_vector<VkDescriptorSet>& slots, xr_vector<nvrhi::BindingSetHandle>& handles, bool recyclable);
 
 struct Lifetime
 {

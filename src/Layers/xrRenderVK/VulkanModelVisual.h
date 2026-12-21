@@ -5,12 +5,12 @@
 #include "VulkanKinematics.h"
 #include "Include/xrRender/RenderVisual.h"
 #include "xrEngine/vis_common.h"
+#include "xrCommon/xr_vector.h"
 
 #include <memory>
 #include <array>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -219,8 +219,8 @@ class VulkanModelVisual final : public IRenderVisual
     std::unique_ptr<VulkanModelVisual> skeleton_lod_;
     std::string cache_name_;
     u32 type_{};
-    std::vector<std::unique_ptr<VulkanModelVisual>> children_;
-    std::vector<uint32_t> linked_;
+    xr_vector<std::unique_ptr<VulkanModelVisual>> children_;
+    xr_vector<uint32_t> linked_;
     GpuLevel *level_{};
     uint64_t level_revision_{};
 };

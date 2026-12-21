@@ -1,9 +1,9 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -105,9 +105,9 @@ private:
     {
         VkImage image = VK_NULL_HANDLE;
         VkImageSubresourceRange range{};
-        std::vector<VkImageAspectFlagBits> aspects;
-        std::vector<ImageUse> uses;
-        std::vector<uint64_t> pending_ownership;
+        xr_vector<VkImageAspectFlagBits> aspects;
+        xr_vector<ImageUse> uses;
+        xr_vector<uint64_t> pending_ownership;
     };
 
     bool transition_range(VkCommandBuffer command, VkImage image, const VkImageSubresourceRange* range,
@@ -119,6 +119,6 @@ private:
         const ImageStateDispatch& vk, std::string& error, VkQueueFlags queue_flags,
         bool acquire);
 
-    std::vector<ImageState> m_images;
+    xr_vector<ImageState> m_images;
 };
 }

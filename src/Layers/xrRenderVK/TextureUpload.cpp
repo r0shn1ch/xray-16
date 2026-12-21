@@ -3,6 +3,7 @@
 #include "UploadCommands.h"
 #include "NvrhiSubpass.h"
 #include "Common/Platform.hpp"
+#include "xrCommon/xr_vector.h"
 #if defined(XR_PLATFORM_ANDROID)
 // This translation unit does not include the engine precompiled header.
 // Keep the crash breadcrumbs available without pulling in engine globals.
@@ -208,7 +209,7 @@ void release_upload(VkDevice device, VkCommandPool pool, const TextureUploadDisp
 }
 
 void lose_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending)
+    xr_vector<PendingTextureUpload>& pending)
 {
     vk.device_lost = true;
     for (auto& upload : pending)
@@ -244,7 +245,7 @@ void destroy_texture(VkDevice device, const TextureUploadDispatch& vk, UploadedT
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
     const DdsTexture& source, UploadedTexture& result,
-    std::vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states,
+    xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states,
     std::string& error, TextureUploadTimings* timings)
 {
     using Clock = std::chrono::steady_clock;
@@ -847,7 +848,7 @@ void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool,
 }
 
 VkResult retire_texture_copy(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending, const UploadedTexture& texture)
+    xr_vector<PendingTextureUpload>& pending, const UploadedTexture& texture)
 {
     if (vk.device_lost)
         return VK_ERROR_DEVICE_LOST;
@@ -869,7 +870,7 @@ VkResult retire_texture_copy(VkDevice device, VkCommandPool pool, const TextureU
 }
 
 void collect_completed_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending_uploads)
+    xr_vector<PendingTextureUpload>& pending_uploads)
 {
     UploadPoll poll;
     auto it = pending_uploads.begin();
@@ -892,7 +893,7 @@ void collect_completed_uploads(VkDevice device, VkCommandPool pool, const Textur
 }
 
 VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending, VkQueue graphics, VkQueue compute)
+    xr_vector<PendingTextureUpload>& pending, VkQueue graphics, VkQueue compute)
 {
     if (vk.device_lost)
         return VK_ERROR_DEVICE_LOST;
@@ -916,7 +917,7 @@ VkResult prepare_texture_reads(VkDevice device, VkCommandPool pool, const Textur
 }
 
 bool wait_for_uploads(VkDevice device, VkCommandPool pool, const TextureUploadDispatch& vk,
-    std::vector<PendingTextureUpload>& pending_uploads)
+    xr_vector<PendingTextureUpload>& pending_uploads)
 {
     if (pending_uploads.empty()) return !vk.device_lost;
     const VkResult waited = wait_upload_batch(device, vk, pending_uploads,

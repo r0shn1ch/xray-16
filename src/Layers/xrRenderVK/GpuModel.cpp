@@ -9,6 +9,7 @@
 #include "VulkanSettings.h"
 #include "Include/xrRender/Kinematics.h"
 #include "xrCore/Animation/Bone.hpp"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <chrono>
@@ -28,7 +29,7 @@ SlideWindow GpuModel::Mesh::raster_window(float lod, bool allow_generated) const
 }
 
 bool make_model_ray_batch(VkDeviceAddress blas, const VkTransformMatrixKHR& transform,
-    const std::vector<RayModelGeometry>& geometries, const std::vector<RayModelTextureSlots>& slots,
+    const xr_vector<RayModelGeometry>& geometries, const xr_vector<RayModelTextureSlots>& slots,
     RayGeometryBatch& result, std::string& error)
 {
     if (!blas || geometries.empty() || geometries.size() != slots.size())
@@ -379,7 +380,7 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
         }
         if (!animated)
         {
-            std::vector<LevelVertex> vertices;
+            xr_vector<LevelVertex> vertices;
             vertices.reserve(mesh.geometry.vertices.size());
             for (const auto &source : mesh.geometry.vertices)
             {
@@ -405,11 +406,11 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             }
             // Static OGF vertices never change. Keep one GPU buffer instead
             // of three host-visible copies plus the decoded CPU array.
-            std::vector<ModelVertex>().swap(mesh.geometry.vertices);
+            xr_vector<ModelVertex>().swap(mesh.geometry.vertices);
         }
         else if (mesh.gpu_skinning && !ray_address_)
-            std::vector<ModelVertex>().swap(mesh.geometry.vertices);
-        std::vector<uint32_t>().swap(mesh.geometry.indices);
+            xr_vector<ModelVertex>().swap(mesh.geometry.vertices);
+        xr_vector<uint32_t>().swap(mesh.geometry.indices);
         if (profile_game_stalls)
         {
             const auto uploaded = Clock::now();
@@ -649,7 +650,7 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             BufferResource *vertex_buffer = &mesh.vertices[0];
             if (skinned)
             {
-                std::vector<LevelVertex> vertices;
+                xr_vector<LevelVertex> vertices;
                 if (!skin_model_mesh(mesh.geometry, pose, bones, vertices, error))
                     return false;
                 vertex_buffer = &(*buffers)[frame.frame_index];
@@ -691,7 +692,7 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             vertex_buffer = &(*buffers)[frame.frame_index];
             if (!replay)
             {
-                std::vector<LevelVertex> vertices;
+                xr_vector<LevelVertex> vertices;
                 if (!skin_model_mesh(mesh.geometry, pose, bones, vertices, error) ||
                     !vertex_buffer->write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error))
                     return false;
@@ -785,7 +786,7 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
 {
     if (frame.frame_index >= FrameContext::FramesInFlight)
         return false;
-    std::vector<float> pose;
+    xr_vector<float> pose;
     for (auto &mesh : meshes_)
     {
         if (mesh.geometry.mode == SurfaceMode::Transparent || (hud_depth && !mesh.hud_receiver()))
@@ -877,7 +878,7 @@ bool GpuModel::record_animated(const FrameRecordingContext &frame, const Deferre
         error = "animated OGF model has an invalid bone count";
         return false;
     }
-    std::vector<float> pose(count * 16);
+    xr_vector<float> pose(count * 16);
     for (size_t bone = 0; bone < count; ++bone)
         std::memcpy(pose.data() + bone * 16, &skeleton.LL_GetBoneInstance(static_cast<u16>(bone)).mRenderTransform,
                     16 * sizeof(float));
@@ -885,7 +886,7 @@ bool GpuModel::record_animated(const FrameRecordingContext &frame, const Deferre
                   opacity, draws);
 }
 
-void GpuModel::collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const
+void GpuModel::collect_hud_receivers(size_t index, float lod, xr_vector<HudDrawList::Receiver>& output) const
 {
     for (size_t i = 0; i < meshes_.size(); ++i)
     {
@@ -905,13 +906,13 @@ bool GpuModel::has_transparent_priority(uint8_t priority) const
     return priority < 8 && (transparentPriorities_ & (1u << priority)) != 0;
 }
 
-bool GpuModel::collect_static_ray_geometry(std::vector<RayModelGeometry>& output, std::string& error)
+bool GpuModel::collect_static_ray_geometry(xr_vector<RayModelGeometry>& output, std::string& error)
 {
     if (!device_ || !ray_address_)
     { error = "model was not loaded with ray geometry support"; return false; }
     if (!wait_for_buffer_uploads(device_, pool_, upload_, pending_))
     { error = "model ray geometry uploads did not complete"; return false; }
-    std::vector<RayModelGeometry> result;
+    xr_vector<RayModelGeometry> result;
     for (const auto& mesh : meshes_)
     {
         if (mesh.geometry.type == 4 || mesh.geometry.type == 5 || mesh.tree_surface || mesh.secondary_opaque ||
@@ -952,13 +953,13 @@ bool GpuModel::prepare_static_ray_blas(const AccelerationStructureDispatch& disp
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, std::string& error)
 {
     if (ray_blas_) { error.clear(); return true; }
-    std::vector<RayModelGeometry> metadata;
+    xr_vector<RayModelGeometry> metadata;
     if (!collect_static_ray_geometry(metadata, error)) return false;
     if (metadata.empty()) { error.clear(); return true; }
     if (metadata.size() > properties.maxGeometryCount)
     { error = "model ray geometry exceeds device geometry limit"; return false; }
-    std::vector<VkAccelerationStructureGeometryKHR> geometries;
-    std::vector<uint32_t> counts;
+    xr_vector<VkAccelerationStructureGeometryKHR> geometries;
+    xr_vector<uint32_t> counts;
     uint64_t primitive_total = 0;
     for (const auto& mesh : metadata)
     {
@@ -1000,7 +1001,7 @@ bool GpuModel::capture_ray_key(IKinematics* skeleton, uint32_t slot, ModelRayKey
 bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, IKinematics& skeleton,
     const AccelerationStructureDispatch& dispatch,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
-    VkDeviceAddress& address, const std::vector<RayModelGeometry>*& geometry,
+    VkDeviceAddress& address, const xr_vector<RayModelGeometry>*& geometry,
     bool& recorded_update, std::string& error, const ModelRayKey* captured)
 {
     address = 0; geometry = nullptr; recorded_update = false;
@@ -1021,7 +1022,7 @@ bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, 
     { error = "ray pose does not belong to this model and frame"; return false; }
     if (!wait_for_buffer_uploads(device_, pool_, upload_, pending_))
     { error = "skinned ray geometry uploads did not complete"; return false; }
-    std::vector<const Mesh*> eligible;
+    xr_vector<const Mesh*> eligible;
     uint64_t primitive_total = 0;
     for (const auto& mesh : meshes_)
         if ((mesh.geometry.type == 4 || mesh.geometry.type == 5) && !mesh.tree_surface && !mesh.secondary_opaque &&
@@ -1044,12 +1045,12 @@ bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, 
     }
     const auto usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
         VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-    std::vector<VkAccelerationStructureGeometryKHR> geometries;
-    std::vector<uint32_t> counts;
+    xr_vector<VkAccelerationStructureGeometryKHR> geometries;
+    xr_vector<uint32_t> counts;
     for (size_t i = 0; i < eligible.size(); ++i)
     {
         const Mesh& mesh = *eligible[i];
-        std::vector<LevelVertex> vertices;
+        xr_vector<LevelVertex> vertices;
         if (!skin_model_mesh(mesh.geometry, pose.data(), bones, vertices, error)) return false;
         auto& buffer = state.vertices[i];
         if (!buffer.handle() && !buffer.initialize(device_, vertices.size() * sizeof(LevelVertex), usage,

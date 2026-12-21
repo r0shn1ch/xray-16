@@ -1,5 +1,6 @@
 #include "StorageComputePass.h"
 #include "CommandBarriers.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -13,12 +14,12 @@ bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     const uint32_t* code, size_t code_size, std::string& error, nvrhi::IDevice* rhi)
 {
     if (!bindings || bindings > 8) { destroy(); error = "invalid storage compute configuration"; return false; }
-    std::vector<Binding> layout;
+    xr_vector<Binding> layout;
     for (uint32_t i = 0; i < bindings; ++i) layout.push_back({i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER});
     return initialize(device, get, slots, layout, push_size, max_storage_range, 0, cache, code, code_size, error, {}, rhi);
 }
 bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots,
-    const std::vector<Binding>& bindings, uint32_t push_size, VkDeviceSize max_storage_range,
+    const xr_vector<Binding>& bindings, uint32_t push_size, VkDeviceSize max_storage_range,
     VkDeviceSize max_uniform_range, VkPipelineCache cache, const uint32_t* code, size_t code_size,
     std::string& error, VkDescriptorSetLayout external_layout, nvrhi::IDevice* rhi)
 {
@@ -49,7 +50,7 @@ bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     auto fail = [&](const char* why) { error = why; destroy(); return false; };
     if (!barrier_)
         return fail("storage compute Vulkan procedures unavailable");
-    std::vector<VkDescriptorSetLayoutBinding> set_bindings(bindings.size());
+    xr_vector<VkDescriptorSetLayoutBinding> set_bindings(bindings.size());
     for (size_t i = 0; i < bindings.size(); ++i)
         set_bindings[i] = {bindings[i].number, bindings[i].type, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -64,7 +65,7 @@ bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     error.clear(); return true;
 }
 bool StorageComputePass::record(VkCommandBuffer command, uint32_t slot,
-    const std::vector<VkDescriptorBufferInfo>& buffers, const void* constants,
+    const xr_vector<VkDescriptorBufferInfo>& buffers, const void* constants,
     uint32_t groups_x, uint32_t groups_y, std::string& error, TableBinding external_set,
     OutputBarrier output) const
 {
@@ -73,7 +74,7 @@ bool StorageComputePass::record(VkCommandBuffer command, uint32_t slot,
 }
 
 bool StorageComputePass::record_mixed(VkCommandBuffer command, uint32_t slot,
-    const std::vector<VkDescriptorBufferInfo>& buffers, const std::vector<VkDescriptorImageInfo>& images,
+    const xr_vector<VkDescriptorBufferInfo>& buffers, const xr_vector<VkDescriptorImageInfo>& images,
     const void* constants, uint32_t groups_x, uint32_t groups_y, std::string& error,
     TableBinding external_set, VkBufferView uniform_texels,
     VkBuffer indirect_arguments, VkDeviceSize indirect_offset, OutputBarrier output) const
@@ -142,7 +143,7 @@ bool StorageComputePass::record_dispatch(VkCommandBuffer command, uint32_t slot,
     error.clear(); return true;
 }
 bool StorageComputePass::record_indirect(VkCommandBuffer command, uint32_t slot,
-    const std::vector<VkDescriptorBufferInfo>& buffers, const void* constants,
+    const xr_vector<VkDescriptorBufferInfo>& buffers, const void* constants,
     const BufferResource& arguments, VkDeviceSize offset, std::string& error, OutputBarrier output) const
 {
     if (!arguments.handle() || offset > arguments.size() ||

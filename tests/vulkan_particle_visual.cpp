@@ -14,6 +14,7 @@
 #include "xrParticles/noise.h"
 #include "xrParticles/psystem.h"
 #include "xrParticles/particle_actions_collection.h"
+#include "xrCommon/xr_vector.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -152,7 +153,7 @@ int main()
         batch.commands[0].generation == 2 && batch.commands[0].serial == 1);
     assert(command_queue.begin_generation(0, queue_error) && command_queue.enqueue(0, queued, queue_error) &&
         command_queue.snapshot(batch, queue_error));
-    std::vector<xray::render::fg::GpuPapiStatus> statuses(2);
+    xr_vector<xray::render::fg::GpuPapiStatus> statuses(2);
     statuses[0].generation = 1; statuses[0].serial = 1;
     statuses[1].generation = 2; statuses[1].serial = 2;
     assert(!command_queue.acknowledge(statuses, queue_error));
@@ -174,7 +175,7 @@ int main()
         assert(bounded_queue.acknowledge(1, 1, 1, queue_error));
         assert(bounded_queue.snapshot(batch, queue_error, 4) && batch.commands.size() == 4);
         assert(batch.commands.back().serial == 4);
-        std::vector<xray::render::fg::GpuPapiStatus> rejected(2);
+        xr_vector<xray::render::fg::GpuPapiStatus> rejected(2);
         rejected[0].generation = 1;
         rejected[0].serial = 4;
         rejected[0].error = rejected[0].retired = 1;
@@ -245,7 +246,7 @@ int main()
     assert(emitter_commands.snapshot(emitter_batch, program_error) && emitter_batch.commands.size() == 5);
     assert(emitter_batch.commands[0].type == 0 && emitter_batch.commands[1].type == 2 &&
         emitter_batch.commands[2].type == 7 && emitter_batch.commands[3].type == 5 && emitter_batch.commands[4].type == 6);
-    std::vector<xray::render::fg::GpuPapiStatus> emitter_status(1);
+    xr_vector<xray::render::fg::GpuPapiStatus> emitter_status(1);
     emitter_status[0].generation = 1; emitter_status[0].serial = 1;
     xray::render::fg::GpuPapiStatus read_status{};
     assert(emitter_manager.apply(emitter_status, program_error) && !emitter_manager.snapshot(emitter_handle, read_status));
@@ -287,10 +288,10 @@ int main()
         GpuParticleEmitters draw_emitters(programs, draw_commands, 1);
         GpuParticleEmitters::Handle root{};
         assert(draw_emitters.create(translated_def, root, program_error));
-        assert(draw_emitters.draw_programs(root) && *draw_emitters.draw_programs(root) == std::vector<uint32_t>{0});
+        assert(draw_emitters.draw_programs(root) && *draw_emitters.draw_programs(root) == xr_vector<uint32_t>{0});
         assert(draw_emitters.children(root, GPU_PAPI_INVALID, 1, GPU_PAPI_INVALID, 2, program_error));
         assert(draw_emitters.children(root, GPU_PAPI_INVALID, 0, GPU_PAPI_INVALID, 2, program_error));
-        assert(draw_emitters.draw_programs(root) && *draw_emitters.draw_programs(root) == (std::vector<uint32_t>{0, 1}));
+        assert(draw_emitters.draw_programs(root) && *draw_emitters.draw_programs(root) == (xr_vector<uint32_t>{0, 1}));
         assert(!draw_emitters.children(root, GPU_PAPI_INVALID, 99, GPU_PAPI_INVALID, 2, program_error));
         assert(draw_emitters.draw_programs(root)->size() == 2);
         assert(draw_emitters.destroy(root, program_error) && !draw_emitters.draw_programs(root));
@@ -319,7 +320,7 @@ int main()
         failed.Play();
         GpuParticleCommands::Batch submitted;
         assert(failed_commands.snapshot(submitted, program_error) && submitted.commands.size() == 2);
-        std::vector<xray::render::fg::GpuPapiStatus> rejected(1);
+        xr_vector<xray::render::fg::GpuPapiStatus> rejected(1);
         rejected[0].generation = 1; rejected[0].serial = 2;
         rejected[0].error = rejected[0].retired = 1;
         assert(failed_commands.acknowledge(rejected, program_error) && failed_emitters.apply(rejected, program_error));
@@ -378,7 +379,7 @@ int main()
         assert(group_batch.commands[0].type == 0 && group_batch.commands[1].type == 7 &&
             group_batch.commands[1].p1 == 0 && group_batch.commands[2].type == 0 && group_batch.commands[3].type == 7);
         assert(!instance.effects()[0]->gpu_draw_compatible() && !instance.effects()[1]->gpu_draw_compatible());
-        std::vector<xray::render::fg::GpuPapiStatus> group_statuses(4);
+        xr_vector<xray::render::fg::GpuPapiStatus> group_statuses(4);
         group_statuses[0].generation = group_statuses[1].generation = 1;
         group_statuses[0].serial = group_statuses[1].serial = 2;
         assert(group_gpu_commands.acknowledge(group_statuses, program_error));
@@ -387,7 +388,7 @@ int main()
         FrameRecordingContext empty_frame{}; DeferredPass empty_pass;
         const float identity[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
         Fvector right{1.f, 0.f, 0.f}, up{0.f, 1.f, 0.f};
-        std::vector<VulkanParticleEffect*> visited;
+        xr_vector<VulkanParticleEffect*> visited;
         const auto try_gpu = [&](VulkanParticleEffect& effect) {
             visited.push_back(&effect); return effect.gpu_draw_compatible();
         };
@@ -404,7 +405,7 @@ int main()
         assert(instance.triggered_count() == 0 && instance.related_count(0) == 0);
         instance.OnFrame(80);
         assert(instance.effects()[0]->IsPlaying());
-        std::vector<xray::render::fg::GpuPapiStatus> group_status(4);
+        xr_vector<xray::render::fg::GpuPapiStatus> group_status(4);
         assert(group_gpu_commands.state(0, group_status[0].generation, group_status[0].serial));
         assert(group_gpu_emitters.apply(group_status, program_error));
         instance.OnFrame(0);

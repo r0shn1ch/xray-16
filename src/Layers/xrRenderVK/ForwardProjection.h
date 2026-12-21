@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DdsTexture.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -9,7 +10,7 @@ namespace xray::render::vulkan
 {
 // Spot lighting samples only red. All projectors share one array descriptor,
 // including on devices without non-uniform sampled image indexing.
-inline bool make_forward_projection(const std::vector<DdsTexture>& sources, DdsTexture& result)
+inline bool make_forward_projection(const xr_vector<DdsTexture>& sources, DdsTexture& result)
 {
     if (sources.empty() || sources.size() > UINT32_MAX) return false;
     DdsTexture array;

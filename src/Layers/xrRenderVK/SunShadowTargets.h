@@ -3,6 +3,7 @@
 #include "AmbientOcclusionTaps.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -91,6 +92,6 @@ private:
     FrameDispatch vk_{};
     PFN_vkDestroySampler destroy_sampler_{};
     FrameImagePool* image_pool_{};
-    std::vector<Target> targets_;
+    xr_vector<Target> targets_;
 };
 }

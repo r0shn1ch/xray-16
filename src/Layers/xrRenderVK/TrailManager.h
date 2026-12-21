@@ -1,6 +1,7 @@
 #pragma once
 #include "TrailState.h"
-#include <unordered_map>
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 
 namespace xray::render::vulkan
 {
@@ -44,12 +45,12 @@ public:
         found->second.color = color;
         return found->second.state.update(0.f, end, half_width);
     }
-    std::vector<TrailState::Group> groups() const
+    xr_vector<TrailState::Group> groups() const
     {
-        std::vector<const Entry*> ordered;
+        xr_vector<const Entry*> ordered;
         for (const auto& item : trails_) ordered.push_back(&item.second);
         std::sort(ordered.begin(), ordered.end(), [](const Entry* a, const Entry* b) { return a->last_frame > b->last_frame; });
-        std::vector<TrailState::Group> result;
+        xr_vector<TrailState::Group> result;
         size_t remaining = TrailState::MaxPoints;
         for (const auto* entry : ordered)
             for (auto& group : entry->state.groups())
@@ -66,7 +67,7 @@ public:
     void clear() { trails_.clear(); has_frame_ = false; }
 private:
     struct Entry { TrailState state; uint32_t last_frame{}, color{0xffffffffu}; };
-    std::unordered_map<uint64_t, Entry> trails_;
+    xr_unordered_map<uint64_t, Entry> trails_;
     uint32_t frame_{}; bool has_frame_{};
 };
 }

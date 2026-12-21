@@ -23,6 +23,7 @@
 #include "src/Layers/xrRenderVK/GpuParticleCompute.h"
 #include "src/Layers/xrRenderVK/GpuParticleUpload.h"
 #include "src/Layers/xrRenderVK/GpuParticleUniforms.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include "VulkanKernelQueue.h"
 #include <algorithm>
@@ -32,7 +33,6 @@
 #include <fstream>
 #include <string>
 #include <stdexcept>
-#include <vector>
 
 static VKAPI_ATTR VkResult VKAPI_CALL reject_native_build(VkQueue, uint32_t, const VkSubmitInfo*, VkFence)
 {
@@ -65,7 +65,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
 {
     const char* names[]{"vk/gpu_particle_init.cs.spv", "vk/gpu_particle_simulate.cs.spv",
         "vk/gpu_particle_compact.cs.spv", "vk/gpu_particle_motion_capture.cs.spv"};
-    std::array<std::vector<uint32_t>, 4> code;
+    std::array<xr_vector<uint32_t>, 4> code;
     std::array<GpuParticleCompute::Shader, 4> shaders{};
     for (size_t i = 0; i < code.size(); ++i)
     {
@@ -88,13 +88,13 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
     BufferResource buffers[5];
     const VkDeviceSize sizes[]{32, 272 * 2, 4 * 8, 4 * 8, 4};
     const uint32_t constants[]{8, 2, 8, 2, 0, 0, 0, 0};
-    std::vector<VkDescriptorBufferInfo> descriptors;
+    xr_vector<VkDescriptorBufferInfo> descriptors;
     for (size_t i = 0; i < 5; ++i)
     {
         if (!buffers[i].initialize(device, sizes[i], i == 0 ? VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT : VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error))
         { std::cerr << error << '\n'; return false; }
-        std::vector<uint8_t> initial(static_cast<size_t>(sizes[i]), 0xff);
+        xr_vector<uint8_t> initial(static_cast<size_t>(sizes[i]), 0xff);
         if (i == 0) std::memcpy(initial.data(), constants, sizeof(constants));
         if (!buffers[i].write(0, initial.data(), initial.size(), error)) return false;
         descriptors.push_back({buffers[i].handle(), 0, sizes[i]});
@@ -123,7 +123,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
         ok = true;
         for (size_t i = 1; i < 5; ++i)
         {
-            std::vector<uint8_t> result(static_cast<size_t>(sizes[i]));
+            xr_vector<uint8_t> result(static_cast<size_t>(sizes[i]));
             if (!buffers[i].read(0, result.data(), result.size(), error) ||
                 std::any_of(result.begin(), result.end(), [](uint8_t value) { return value != 0; }))
             { ok = false; error = "GPU particle initialization produced unexpected data"; break; }
@@ -136,7 +136,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
         // initialization, then inspect the status and allocation buffers.
         BufferResource extra[9];
         const VkDeviceSize extra_sizes[]{112 * 8, 16, 96, 560, 112, 8, 514 * 16, 48, 48};
-        std::vector<VkDescriptorBufferInfo> sim(14);
+        xr_vector<VkDescriptorBufferInfo> sim(14);
         sim[0] = descriptors[0]; sim[2] = descriptors[1]; sim[9] = descriptors[2];
         sim[10] = descriptors[3]; sim[11] = descriptors[4];
         const uint32_t bindings[]{1, 3, 4, 5, 6, 7, 8, 12, 13};
@@ -145,7 +145,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
             ok = extra[i].initialize(device, extra_sizes[i], VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, vk, error);
             if (!ok) break;
-            std::vector<uint8_t> initial(static_cast<size_t>(extra_sizes[i]), 0);
+            xr_vector<uint8_t> initial(static_cast<size_t>(extra_sizes[i]), 0);
             ok = extra[i].write(0, initial.data(), initial.size(), error);
             sim[bindings[i]] = {extra[i].handle(), 0, extra_sizes[i]};
         }
@@ -170,7 +170,7 @@ static bool exercise_particle_pipelines(VkPhysicalDevice physical, VkDevice devi
             ok = vkAllocateCommandBuffers(device, &allocate, &command) == VK_SUCCESS;
             VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             const uint32_t capacity = 2, header[]{0, 0, 1, 1}, range[]{0, 1};
-            const std::vector<GpuParticleUpload::Update> updates{
+            const xr_vector<GpuParticleUpload::Update> updates{
                 {&extra[2], 60, &capacity, sizeof(capacity)}, {&extra[4], 0, header, sizeof(header)},
                 {&extra[5], 0, range, sizeof(range)}};
             if (ok) ok = vkBeginCommandBuffer(command, &begin) == VK_SUCCESS;
@@ -355,12 +355,12 @@ static bool check_staging_copy(VkDevice device, VkQueue queue, VkCommandPool poo
     upload.get_fence_status = vkGetFenceStatus;
     upload.buffer.nvrhi_device = upload.timeline.owner;
     // Force staging and exercise the zero padding past a non-aligned source.
-    std::vector<uint8_t> expected(65540), actual(expected.size());
+    xr_vector<uint8_t> expected(65540), actual(expected.size());
     for (size_t i = 0; i < expected.size() - 3; ++i) expected[i] = uint8_t(i * 37 + 11);
     for (bool pooled : {false, true})
     {
         BufferResource target, readback;
-        std::vector<PendingBufferUpload> pending;
+        xr_vector<PendingBufferUpload> pending;
         native_upload_copies = 0;
         if (!upload_buffer(device, queue, pool, memory, upload, expected.data(), expected.size() - 3,
                 VK_BUFFER_USAGE_TRANSFER_SRC_BIT, target, pending, error, pooled) ||
@@ -520,8 +520,8 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         if (make_ray_triangle_geometry(unaligned, rejected, rejected_count, error))
         { error = "unaligned index address was accepted"; break; }
         error.clear();
-        std::vector<VkAccelerationStructureGeometryKHR> blas_geometry(2);
-        std::vector<uint32_t> blas_counts(2);
+        xr_vector<VkAccelerationStructureGeometryKHR> blas_geometry(2);
+        xr_vector<uint32_t> blas_counts(2);
         bool geometry_ready = true;
         for (uint32_t mesh = 0; mesh < 2; ++mesh)
         {
@@ -640,7 +640,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         upload.destroy_fence = vkDestroyFence;
         upload.wait_for_fences = vkWaitForFences;
         if (!check_staging_copy(device, queue, pool, command, memory, upload, error)) break;
-        std::vector<RayGeometryBatch> level_batches(3);
+        xr_vector<RayGeometryBatch> level_batches(3);
         level_batches[0].geometries = {blas_geometry[0]};
         level_batches[0].primitive_counts = {1};
         level_batches[0].material_ids = {11};
@@ -665,7 +665,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         level_batches[2].ao_texture_slots = {UINT32_MAX};
         level_batches[2].normal_texture_slots = {0};
         level_batches[2].normal_aux_texture_slots = {UINT32_MAX};
-        std::vector<PendingBufferUpload> pending;
+        xr_vector<PendingBufferUpload> pending;
         LevelRayScene level_scene;
         if (!level_scene.build(device, queue, pool, memory, upload, pending, level_batches,
                 vk, as_properties, error)) break;
@@ -689,7 +689,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         RayHitGeometryInfo hit_geometries[2]{};
         const bool metadata_ok = tlas.address() != 0 && level_scene.address() != 0 &&
             level_scene.blas_count() == 2 && pending.empty() &&
-            level_scene.instance_batch_indices() == std::vector<uint32_t>({0, 2}) &&
+            level_scene.instance_batch_indices() == xr_vector<uint32_t>({0, 2}) &&
             level_scene.hit_batch_count() == 3 && level_scene.hit_geometry_count() == 2 &&
             level_scene.hit_batch_buffer().read(0, hit_batches, sizeof(hit_batches), error) &&
             level_scene.hit_geometry_buffer().read(0, hit_geometries, sizeof(hit_geometries), error) &&
@@ -1045,7 +1045,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         if (!local_test_surfaces.write(0, local_test_surface_data, sizeof(local_test_surface_data), error) ||
             !local_test_lights.write(0, &local_test_light, sizeof(local_test_light), error)) break;
         const uint32_t local_test_constants[]{2, 1, 1, 0};
-        const std::vector<VkDescriptorBufferInfo> local_test_buffers{
+        const xr_vector<VkDescriptorBufferInfo> local_test_buffers{
             {local_test_surfaces.handle(), 0, local_test_surfaces.size()},
             {local_test_lights.handle(), 0, local_test_lights.size()},
             {local_test_rays.handle(), 0, local_test_rays.size()}};
@@ -1357,7 +1357,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         }
         if (!error.empty() || !seen[0] || !seen[1] || !seen[2])
         { if (error.empty()) error = "VSM physical allocation incomplete"; break; }
-        std::vector<VsmPageJob> overflow_jobs;
+        xr_vector<VsmPageJob> overflow_jobs;
         if (!read_vsm_dynamic_jobs(vsm_counters, vsm_pages, 2, 2, 3, overflow_jobs, error) ||
             overflow_jobs.size() != 3)
         { if (error.empty()) error = "VSM overflow did not produce three renderable jobs"; break; }
@@ -1569,7 +1569,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             { error = "VSM demand marking mismatch"; break; }
         if (!error.empty() || page_counts[0] != 2 || page_counts[1] != 1 || page_counts[2] != 1)
         { if (error.empty()) error = "VSM demand allocation counters mismatch"; break; }
-        std::vector<VsmPageJob> decoded_jobs;
+        xr_vector<VsmPageJob> decoded_jobs;
         if (!read_vsm_dynamic_jobs(vsm_counters, vsm_pages, 2, 2, 3, decoded_jobs, error) ||
             decoded_jobs.size() != 2 || decoded_jobs[0].slot != 0 || decoded_jobs[1].slot != 1 ||
             decoded_jobs[0].x != 1 || decoded_jobs[0].y != 1 || decoded_jobs[1].x != 1 ||
@@ -1591,7 +1591,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             if (page_table[i] != (i == 7 ? 1u : i >= 4 ? 2u : 0u))
             { error = "VSM filter demand omitted a neighbor or escaped its clipmap level"; break; }
         if (!error.empty()) break;
-        std::vector<VsmPageJob> filter_jobs;
+        xr_vector<VsmPageJob> filter_jobs;
         if (!read_vsm_static_jobs(vsm_cache_work, 2, 2, 1, 8, filter_jobs, error) ||
             filter_jobs.size() != 1 || filter_jobs[0].level != 1 ||
             filter_jobs[0].x != 1 || filter_jobs[0].y != 1)
@@ -1771,7 +1771,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
             !vsm_table.read(0, page_table, sizeof(uint32_t), error) || page_table[0] != 0)
         { if (error.empty()) error = "VSM static update rendering or publication failed"; break; }
-        std::vector<RayTextureTransform> shifted(2);
+        xr_vector<RayTextureTransform> shifted(2);
         shifted[0].row0[3] = .5f;
         if (!level_scene.write_texture_transforms(0, shifted, error) ||
             vkResetFences(device, 1, &fence) != VK_SUCCESS ||
@@ -1819,7 +1819,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
             { error = "ray dispatch did not cover both sides of the row boundary"; break; }
             std::cout << properties.properties.deviceName << ": two-row ray dispatch passed\n";
         }
-        std::vector<VkTransformMatrixKHR> moved;
+        xr_vector<VkTransformMatrixKHR> moved;
         for (const auto& batch : bump_batches) moved.push_back(batch.transform);
         moved[2].matrix[2][3] = .5f;
         if (vkResetFences(device, 1, &fence) != VK_SUCCESS ||
@@ -1905,7 +1905,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device,
         deform_batch.ao_texture_slots = {UINT32_MAX, UINT32_MAX};
         deform_batch.normal_texture_slots = {UINT32_MAX, UINT32_MAX};
         deform_batch.normal_aux_texture_slots = {UINT32_MAX, UINT32_MAX};
-        std::vector<RayGeometryBatch> deform_batches{deform_batch};
+        xr_vector<RayGeometryBatch> deform_batches{deform_batch};
         if (vkResetFences(device, 1, &fence) != VK_SUCCESS ||
             vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
             vkBeginCommandBuffer(command, &query_begin) != VK_SUCCESS ||
@@ -2061,7 +2061,7 @@ int main(int argc, char** argv)
     uint32_t instance_count = 0;
     if (vkEnumerateInstanceExtensionProperties(nullptr, &instance_count, nullptr) != VK_SUCCESS)
         return 77;
-    std::vector<VkExtensionProperties> instance_extensions(instance_count);
+    xr_vector<VkExtensionProperties> instance_extensions(instance_count);
     if (vkEnumerateInstanceExtensionProperties(nullptr, &instance_count, instance_extensions.data()) != VK_SUCCESS)
         return 77;
     const auto has_properties2 = std::any_of(instance_extensions.begin(), instance_extensions.end(),
@@ -2101,7 +2101,7 @@ int main(int argc, char** argv)
         vkDestroyInstance(instance, nullptr);
         return 77;
     }
-    std::vector<VkPhysicalDevice> devices(count);
+    xr_vector<VkPhysicalDevice> devices(count);
     status = vkEnumeratePhysicalDevices(instance, &count, devices.data());
     if (status != VK_SUCCESS && status != VK_INCOMPLETE)
     {
@@ -2125,7 +2125,7 @@ int main(int argc, char** argv)
             vkDestroyInstance(instance, nullptr);
             return 1;
         }
-        std::vector<VkExtensionProperties> extensions(extension_count);
+        xr_vector<VkExtensionProperties> extensions(extension_count);
         if (vkEnumerateDeviceExtensionProperties(devices[i], nullptr, &extension_count,
                 extensions.data()) != VK_SUCCESS)
         {
@@ -2149,7 +2149,7 @@ int main(int argc, char** argv)
         if (!rt.ray_query || !bindless) continue;
         uint32_t family_count = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &family_count, nullptr);
-        std::vector<VkQueueFamilyProperties> families(family_count);
+        xr_vector<VkQueueFamilyProperties> families(family_count);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &family_count, families.data());
         uint32_t graphics_family = UINT32_MAX;
         for (uint32_t family = 0; family < family_count; ++family)

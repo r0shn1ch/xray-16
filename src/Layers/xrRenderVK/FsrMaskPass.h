@@ -4,6 +4,7 @@
 #include "NvrhiTargets.h"
 #include "ScenePassDispatch.h"
 #include "FsrMaskSources.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -19,7 +20,7 @@ public:
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
         FrameImagePool& pool, const FrameImageSharing& sharing, VkFormat depth_format,
-        const std::vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache,
+        const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache,
         std::string& error, VkDescriptorSetLayout particles = {}, VkShaderModule particle_vertex = {},
         VkDescriptorSetLayout water = {}, std::shared_ptr<rhi_commands::DeferredPipelines> pipelines = {});
     void destroy();
@@ -37,7 +38,7 @@ private:
     PFN_vkGetDeviceProcAddr get_{};
     VkExtent2D extent_{};
     FrameImagePool* pool_{};
-    std::vector<Target> targets_;
+    xr_vector<Target> targets_;
     bool composition_{};
     rhi_commands::Targets owners_;
     ScenePassDispatch geometry_{};

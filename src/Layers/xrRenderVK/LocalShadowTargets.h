@@ -4,10 +4,10 @@
 #include "FrameContext.h"
 #include "VulkanGameLightingMath.h"
 #include "LightingLimits.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <cmath>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -179,6 +179,6 @@ class LocalShadowTargets
     BufferResourceDispatch buffers_{};
     FrameImagePool* image_pool_{};
     VkDeviceSize uniform_stride_{sizeof(LocalLightUniform)};
-    std::vector<Target> targets_;
+    xr_vector<Target> targets_;
 };
 } // namespace xray::render::vulkan

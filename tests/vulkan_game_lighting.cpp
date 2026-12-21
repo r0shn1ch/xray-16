@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/VulkanGameLightingMath.h"
 #include "src/Layers/xrRenderVK/LevelLights.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cmath>
@@ -88,15 +89,15 @@ int main()
     assert(degenerate == vertical);
 
     check_light_screen_bounds();
-    std::vector<uint8_t> flight(108),baked(104);
+    xr_vector<uint8_t> flight(108),baked(104);
     const auto integer=[](auto& b,size_t at,uint32_t v) { for(unsigned i=0;i<4;++i)b[at+i]=uint8_t(v>>(8*i)); };
     const auto real=[&](auto& b,size_t at,float value) { uint32_t bits;std::memcpy(&bits,&value,4);integer(b,at,bits); };
     integer(flight,4,1);real(flight,8,.5f);real(flight,12,.4f);real(flight,16,.3f);
     real(flight,56,10);real(flight,80,20);
-    std::vector<VulkanLightSnapshot> decoded;std::string error;
+    xr_vector<VulkanLightSnapshot> decoded;std::string error;
     assert(decode_level_lights({flight.data(),flight.size()},false,decoded,error));
     assert(decoded.size()==1 && decoded[0].active && decoded[0].position[0]==10 && decoded[0].range==20 && decoded[0].color[1]==.4f);
-    std::vector<VulkanLightSnapshot> runtime(1), scene;
+    xr_vector<VulkanLightSnapshot> runtime(1), scene;
     runtime[0].id = 17;
     runtime[0].shadow = true;
     collect_scene_lights(scene, runtime, decoded, false);
@@ -114,9 +115,9 @@ int main()
     real(baked,24,5);real(baked,40,10);real(baked,48,.01f);real(baked,52,2);real(baked,56,.1f);
     assert(decode_level_lights({baked.data(),baked.size()},true,decoded,error));
     assert(decoded.size()==1 && decoded[0].hemi_only && decoded[0].position[2]==5);
-    VulkanHemiLightGrid grid;std::vector<VulkanLightSnapshot> many=decoded;
+    VulkanHemiLightGrid grid;xr_vector<VulkanLightSnapshot> many=decoded;
     for(unsigned i=0;i<1000;++i) {auto light=decoded[0];light.position={float(i+10)*64,0,0};many.push_back(light);}
-    grid.reset(std::move(many));std::vector<VulkanLightSnapshot> nearby;
+    grid.reset(std::move(many));xr_vector<VulkanLightSnapshot> nearby;
     grid.append({0,0,0},nearby);assert(nearby.size()==1);
     nearby.clear();grid.append({0,100,0},nearby);assert(nearby.empty());
     nearby.clear();grid.append({-1,0,0},nearby);assert(nearby.size()==1);
@@ -160,7 +161,7 @@ int main()
     point.position = {0.f, 0.f, 5.f};
     point.color = {0.5f, 0.5f, 0.5f};
     point.range = 10.f;
-    const std::vector<VulkanLightSnapshot> point_lights{point};
+    const xr_vector<VulkanLightSnapshot> point_lights{point};
     const VulkanObjectLighting lit = evaluate_object_lighting(origin, ambient, hemi, sun,
         VulkanTraceAll, point_lights);
     // The original local-light attenuation is 1 - (distance / range)^2.

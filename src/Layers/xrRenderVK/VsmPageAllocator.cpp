@@ -2,6 +2,7 @@
 #include "VsmPageAllocator.h"
 #include "CommandBarriers.h"
 #include "VsmAllocateShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <limits>
 
@@ -48,7 +49,7 @@ bool VsmPageAllocator::record(VkCommandBuffer command, uint32_t frame_slot, uint
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
     rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 1, &barrier, 0, nullptr, 0, nullptr);
-    const std::vector<VkDescriptorBufferInfo> buffers{
+    const xr_vector<VkDescriptorBufferInfo> buffers{
         {needed.handle(), 0, needed.size()}, {table.handle(), 0, table.size()},
         {pages.handle(), 0, pages.size()}, {counters.handle(), 0, counters.size()}};
     const uint32_t groups_y = (groups + groups_x - 1) / groups_x;

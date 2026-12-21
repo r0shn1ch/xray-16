@@ -6,6 +6,7 @@
 #include "xrEngine/Environment.h"
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/device.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -238,7 +239,7 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& erro
     BufferResource index_buffer;
     const auto upload = [&](auto index_sample) {
         using Index = decltype(index_sample);
-        std::vector<Index> indices;
+        xr_vector<Index> indices;
         indices.reserve(StreakIndices + impact_capacity * splash_.indices.size());
         for (uint32_t base = 0; base < StreakVertices; base += 4)
             indices.insert(indices.end(), {Index(base), Index(base + 1), Index(base + 2),
@@ -253,7 +254,7 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& erro
     };
     if (!(wide ? upload(uint32_t{}) : upload(uint16_t{})))
         return false;
-    std::vector<RainTexcoord> texcoords;
+    xr_vector<RainTexcoord> texcoords;
     texcoords.reserve(StreakVertices + impact_capacity * impact_vertices);
     for (uint32_t i = 0; i < MaximumStreaks; ++i)
         texcoords.insert(texcoords.end(), std::begin(StreakTexcoords), std::end(StreakTexcoords));

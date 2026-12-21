@@ -2,10 +2,10 @@
 
 #if defined(ANDROID)
 
+#include "xrCommon/xr_vector.h"
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -22,7 +22,7 @@ public:
     void play(bool looped, uint32_t time);
     void stop();
     bool playing() const;
-    bool update(uint32_t time, std::vector<uint32_t>& pixels);
+    bool update(uint32_t time, xr_vector<uint32_t>& pixels);
 
 private:
     struct Impl;

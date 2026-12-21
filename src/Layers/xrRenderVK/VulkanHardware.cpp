@@ -1,16 +1,16 @@
 #include "VulkanHardware.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_map.h"
 
 #include <algorithm>
 #include <cstring>
 #include <limits>
-#include <map>
-#include <vector>
 
 namespace xray::render::vulkan
 {
 namespace
 {
-bool supports_extension(const std::vector<VkExtensionProperties> &extensions, const char *name)
+bool supports_extension(const xr_vector<VkExtensionProperties> &extensions, const char *name)
 {
     return std::any_of(extensions.begin(), extensions.end(), [name](const VkExtensionProperties &extension) {
         return std::strcmp(extension.extensionName, name) == 0;
@@ -18,7 +18,7 @@ bool supports_extension(const std::vector<VkExtensionProperties> &extensions, co
 }
 
 bool has_swapchain_extension(VkPhysicalDevice device, PFN_vkEnumerateDeviceExtensionProperties enumerate,
-                             std::vector<VkExtensionProperties> &extensions)
+                             xr_vector<VkExtensionProperties> &extensions)
 {
     uint32_t count = 0;
     if (enumerate(device, nullptr, &count, nullptr) != VK_SUCCESS || count == 0)
@@ -113,7 +113,7 @@ bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceForma
 }
 
 RayTracingAvailability probe_ray_tracing_availability(VkPhysicalDevice device,
-    const std::vector<VkExtensionProperties>& extensions,
+    const xr_vector<VkExtensionProperties>& extensions,
     uint32_t api_version, PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
 {
     RayTracingAvailability result;
@@ -159,7 +159,7 @@ RayTracingAvailability probe_ray_tracing_availability(VkPhysicalDevice device,
 }
 
 bool probe_bindless_texture_availability(VkPhysicalDevice device,
-    const std::vector<VkExtensionProperties>& extensions, uint32_t api_version,
+    const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
 {
     if (!device || !get_features2 || api_version < VK_API_VERSION_1_1 ||
@@ -177,7 +177,7 @@ bool probe_bindless_texture_availability(VkPhysicalDevice device,
 }
 
 bool probe_timeline_semaphore_availability(VkPhysicalDevice device,
-    const std::vector<VkExtensionProperties>& extensions, uint32_t api_version,
+    const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
 {
     if (!device || !get_features2 || api_version < VK_API_VERSION_1_1 ||
@@ -193,7 +193,7 @@ bool probe_timeline_semaphore_availability(VkPhysicalDevice device,
 }
 
 bool probe_synchronization2_availability(VkPhysicalDevice device,
-    const std::vector<VkExtensionProperties>& extensions, uint32_t api_version,
+    const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2)
 {
     if (!device || !get_features2 || api_version < VK_API_VERSION_1_1 ||
@@ -277,7 +277,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
         return false;
     }
 
-    std::vector<VkPhysicalDevice> devices(physical_count);
+    xr_vector<VkPhysicalDevice> devices(physical_count);
     result = vk.enumerate_physical_devices(instance, &physical_count, devices.data());
     if (result != VK_SUCCESS && result != VK_INCOMPLETE)
     {
@@ -287,7 +287,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
 
     std::string rejected;
     int64_t best_score = std::numeric_limits<int64_t>::min();
-    std::vector<VkExtensionProperties> extensions;
+    xr_vector<VkExtensionProperties> extensions;
     for (VkPhysicalDevice device : devices)
     {
         if (!has_swapchain_extension(device, vk.enumerate_device_extensions, extensions))
@@ -295,7 +295,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
 
         uint32_t family_count = 0;
         vk.get_queue_families(device, &family_count, nullptr);
-        std::vector<VkQueueFamilyProperties> families(family_count);
+        xr_vector<VkQueueFamilyProperties> families(family_count);
         vk.get_queue_families(device, &family_count, families.data());
         for (uint32_t family = 0; family < family_count; ++family)
         {
@@ -371,7 +371,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 uint32_t family = UINT32_MAX;
                 uint32_t index = UINT32_MAX;
             };
-            std::vector<std::vector<bool>> occupied(family_count);
+            xr_vector<xr_vector<bool>> occupied(family_count);
             for (uint32_t family_index = 0; family_index < family_count; ++family_index)
                 occupied[family_index].resize(families[family_index].queueCount, false);
             occupied[family][0] = true;
@@ -603,7 +603,7 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         physical_device.transfer_queue_family != UINT32_MAX;
     const bool request_frame_generation_queues = frame_generation_queues &&
         physical_device.frame_generation_queues;
-    std::map<uint32_t, uint32_t> requested_queue_counts;
+    xr_map<uint32_t, uint32_t> requested_queue_counts;
     auto request_queue = [&](uint32_t family, uint32_t index)
     {
         requested_queue_counts[family] = std::max(requested_queue_counts[family], index + 1);
@@ -622,8 +622,8 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         request_queue(physical_device.frame_generation_acquire_family,
             physical_device.frame_generation_acquire_index);
     }
-    std::vector<std::vector<float>> queue_priorities(requested_queue_counts.size());
-    std::vector<VkDeviceQueueCreateInfo> queue_infos(requested_queue_counts.size());
+    xr_vector<xr_vector<float>> queue_priorities(requested_queue_counts.size());
+    xr_vector<VkDeviceQueueCreateInfo> queue_infos(requested_queue_counts.size());
     size_t queue_info_index = 0;
     for (const auto& [family, count] : requested_queue_counts)
     {
@@ -635,7 +635,7 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         queue_info.queueCount = count;
         queue_info.pQueuePriorities = priorities.data();
     }
-    std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    xr_vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     if (effective_api_version < VK_API_VERSION_1_3 && physical_device.store_none_extension)
         extensions.push_back(physical_device.store_none_extension);
     if (vk.enable_diagnostic_checkpoints && physical_device.diagnostic_checkpoints)

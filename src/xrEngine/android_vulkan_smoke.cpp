@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "xrCommon/xr_vector.h"
 
 #if defined(XR_PLATFORM_ANDROID)
 
@@ -30,7 +31,6 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <vector>
 
 #ifndef SDL_WINDOW_VULKAN
 #define SDL_WINDOW_VULKAN 0x10000000u
@@ -193,7 +193,7 @@ bool Run(std::string& reason)
     xray::render::vulkan::UploadedTexture engine_texture{};
     xray::render::vulkan::UploadedTexture ui_texture{};
     xray::render::vulkan::ImageStateTracker image_states;
-    std::vector<xray::render::vulkan::PendingTextureUpload> texture_uploads;
+    xr_vector<xray::render::vulkan::PendingTextureUpload> texture_uploads;
     xray::render::vulkan::ShaderModule copy_vertex;
     xray::render::vulkan::ShaderModule copy_fragment;
     xray::render::vulkan::ScreenCopyPass screen_copy;

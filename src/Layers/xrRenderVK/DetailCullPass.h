@@ -3,6 +3,7 @@
 #include "DetailInstance.h"
 #include "DetailCullShaders.h"
 #include "StorageComputePass.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -71,7 +72,7 @@ public:
 
 
     // Each prototype has a distinct descriptor slot, instance and draw argument buffer.
-    bool record(VkCommandBuffer command, const std::vector<Batch>& batches, const float (&mvp)[16],
+    bool record(VkCommandBuffer command, const xr_vector<Batch>& batches, const float (&mvp)[16],
         std::string& error, const CellSelection* selection = nullptr) const
     {
         if (batches.empty())
@@ -202,7 +203,7 @@ private:
         return true;
     }
     StorageComputePass compute_;
-    mutable std::vector<std::array<BufferBinding, 4>> cached_bindings_;
+    mutable xr_vector<std::array<BufferBinding, 4>> cached_bindings_;
     PFN_vkCmdUpdateBuffer update_{};
     PFN_vkCmdPipelineBarrier barrier_{};
     uint32_t max_groups_x_{}, max_groups_y_{};

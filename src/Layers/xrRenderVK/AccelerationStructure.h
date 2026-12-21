@@ -2,7 +2,7 @@
 
 #include "BufferResource.h"
 #include "BufferUpload.h"
-#include <vector>
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -55,8 +55,8 @@ public:
         const VkPhysicalDeviceMemoryProperties& memory,
         const AccelerationStructureDispatch& dispatch, std::string& error);
     bool initialize(VkDevice device, VkAccelerationStructureTypeKHR type,
-        const std::vector<VkAccelerationStructureGeometryKHR>& geometries,
-        const std::vector<uint32_t>& primitive_counts,
+        const xr_vector<VkAccelerationStructureGeometryKHR>& geometries,
+        const xr_vector<uint32_t>& primitive_counts,
         VkBuildAccelerationStructureFlagsKHR flags, VkDeviceSize scratch_alignment,
         const VkPhysicalDeviceMemoryProperties& memory,
         const AccelerationStructureDispatch& dispatch, std::string& error);
@@ -64,8 +64,8 @@ public:
         const VkAccelerationStructureGeometryKHR& geometry, uint32_t primitive_count,
         bool update, std::string& error) const;
     bool record_build(VkCommandBuffer command_buffer,
-        const std::vector<VkAccelerationStructureGeometryKHR>& geometries,
-        const std::vector<uint32_t>& primitive_counts,
+        const xr_vector<VkAccelerationStructureGeometryKHR>& geometries,
+        const xr_vector<uint32_t>& primitive_counts,
         bool update, std::string& error) const;
     void destroy();
     // Static structures can discard build scratch after their build fence completes.
@@ -81,7 +81,7 @@ private:
     VkDeviceAddress scratch_address_ = 0;
     VkAccelerationStructureTypeKHR type_ = VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR;
     VkBuildAccelerationStructureFlagsKHR flags_ = 0;
-    std::vector<uint32_t> max_primitives_;
+    xr_vector<uint32_t> max_primitives_;
     BufferResource storage_;
     BufferResource scratch_;
     AccelerationStructureDispatch vk_{};
@@ -91,6 +91,6 @@ private:
 // for asset preparation, not frame recording; the caller owns geometry buffers.
 bool build_ray_blas_sync(VkDevice device, VkQueue queue, VkCommandPool pool,
     const BufferUploadDispatch& upload, AccelerationStructure& structure,
-    const std::vector<VkAccelerationStructureGeometryKHR>& geometries,
-    const std::vector<uint32_t>& primitive_counts, std::string& error);
+    const xr_vector<VkAccelerationStructureGeometryKHR>& geometries,
+    const xr_vector<uint32_t>& primitive_counts, std::string& error);
 }

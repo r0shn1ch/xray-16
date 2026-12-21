@@ -5,6 +5,7 @@
 #include "VulkanSettings.h"
 #include "xrEngine/device.h"
 #include "xrCore/xr_ini.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 
@@ -91,9 +92,9 @@ void parse_profile(FogVolume& volume, pcstr path)
 }
 } // namespace
 
-std::vector<FogVolume> load_fog_volumes()
+xr_vector<FogVolume> load_fog_volumes()
 {
-    std::vector<FogVolume> volumes;
+    xr_vector<FogVolume> volumes;
     string_path filename;
     if (!FS.exist(filename, "$level$", "level.fog_vol"))
         return volumes;

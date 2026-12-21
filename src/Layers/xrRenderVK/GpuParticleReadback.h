@@ -2,7 +2,7 @@
 #include "FrameSubmissionGraph.h"
 #include "GpuParticleBuffers.h"
 #include "gpu_particles/gpu_particle_types.h"
-#include <vector>
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -10,7 +10,7 @@ namespace xray::render::vulkan
 class GpuParticleReadback
 {
 public:
-    struct Result { std::vector<fg::GpuPapiStatus> statuses; uint32_t errors{}; };
+    struct Result { xr_vector<fg::GpuPapiStatus> statuses; uint32_t errors{}; };
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t roots,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, std::string& error);
     bool record(VkCommandBuffer command, const GpuParticleBuffers& buffers,

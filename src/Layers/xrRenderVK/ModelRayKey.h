@@ -1,11 +1,11 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <vector>
-#include <unordered_map>
 #include <utility>
 
 namespace xray::render::vulkan
@@ -20,7 +20,7 @@ struct ModelRayKey
     const void* geometry{};
     size_t meshes{};
     uint32_t slot{};
-    std::vector<float> pose;
+    xr_vector<float> pose;
 
     bool operator==(const ModelRayKey& other) const
     {
@@ -55,12 +55,12 @@ struct ModelRayKey
 class ModelRayRecording
 {
     struct Prepared { size_t batch, matrix, count; };
-    std::unordered_map<ModelRayKey, Prepared, ModelRayKey::Hash> prepared_;
+    xr_unordered_map<ModelRayKey, Prepared, ModelRayKey::Hash> prepared_;
 
 public:
     template<class Transform, class Batch, class Matrix, class Prepare>
-    bool append(ModelRayKey& key, const Transform& world, std::vector<Batch>& batches,
-        std::vector<Matrix>& matrices, bool& refit, Prepare prepare)
+    bool append(ModelRayKey& key, const Transform& world, xr_vector<Batch>& batches,
+        xr_vector<Matrix>& matrices, bool& refit, Prepare prepare)
     {
         const auto found = prepared_.find(key);
         if (found != prepared_.end())
@@ -75,7 +75,7 @@ public:
         }
 
         Batch batch;
-        std::vector<Matrix> material;
+        xr_vector<Matrix> material;
         bool updated = false;
         if (!prepare(batch, material, updated)) return false;
         if (batch.geometries.empty()) return true;

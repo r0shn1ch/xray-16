@@ -1,13 +1,13 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <vulkan/vulkan.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -24,8 +24,8 @@ struct ShaderModuleDispatch
 // Reject malformed binaries before creating a Vulkan shader module. SPIR-V
 // execution models 0..5 cover vertex, tessellation, geometry, fragment and compute.
 // Drop only standalone outputs written exclusively by direct OpStore.
-bool strip_vertex_output(std::vector<uint32_t>& code, uint32_t location);
-bool move_draw_constants_to_uniform(std::vector<uint32_t>& code, uint32_t set);
+bool strip_vertex_output(xr_vector<uint32_t>& code, uint32_t location);
+bool move_draw_constants_to_uniform(xr_vector<uint32_t>& code, uint32_t set);
 bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry,
     uint32_t api_version = VK_API_VERSION_1_1);
 
@@ -73,7 +73,7 @@ private:
         uint64_t fingerprint{};
         VkDevice device{};
     };
-    std::unordered_map<std::string, Entry> modules_;
+    xr_unordered_map<std::string, Entry> modules_;
 };
 
 uint64_t shader_bytes_fingerprint(const void* bytes, size_t size);

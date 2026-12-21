@@ -4,6 +4,7 @@
 #include "xrEngine/EnnumerateVertices.h"
 #include "xrServerEntities/smart_cast.h"
 #include "xrCore/FMesh.hpp"
+#include "xrCommon/xr_vector.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -45,7 +46,7 @@ static void completed_motion(CBlend* blend)
     assert(blend->blend_state() != CBlend::eFREE_SLOT);
 }
 
-static std::vector<uint8_t> legacy_motion_file()
+static xr_vector<uint8_t> legacy_motion_file()
 {
     CMemoryWriter file;
     file.open_chunk(OGF_S_SMPARAMS);
@@ -184,7 +185,7 @@ int main()
     for (auto& vertex : child.vertices)
         vertex.bones[0] = 1;
     assert(static_cast<VulkanKinematics*>(pose)->attach_geometry(geometry, error));
-    std::vector<std::vector<GpuParticleCollisionTriangle>> collision_triangles;
+    xr_vector<xr_vector<GpuParticleCollisionTriangle>> collision_triangles;
     assert(static_cast<VulkanKinematics*>(pose)->export_collision_triangles(collision_triangles, error));
     assert(collision_triangles.size() == 2 && collision_triangles[1].size() == 1 &&
         collision_triangles[1][0].b[0] == 1.f);

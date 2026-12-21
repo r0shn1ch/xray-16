@@ -1,10 +1,10 @@
 #pragma once
 
 #include "WaterSurfaceMask.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -58,7 +58,7 @@ public:
 
     float origin_x() const { return left_ * spacing; }
     float origin_z() const { return top_ * spacing; }
-    const std::vector<Cell>& cells() const { return cells_; }
+    const xr_vector<Cell>& cells() const { return cells_; }
 
     const Cell* sample(float x, float z) const
     {
@@ -135,8 +135,8 @@ private:
     }
 
     static int index(float position) { return static_cast<int>(std::floor(position / spacing)); }
-    std::vector<Cell> cells_, scratch_;
-    std::vector<uint8_t> wet_;
+    xr_vector<Cell> cells_, scratch_;
+    xr_vector<uint8_t> wet_;
     int left_{}, top_{};
     uint64_t body_{};
     float elevation_{};

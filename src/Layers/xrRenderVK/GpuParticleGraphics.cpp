@@ -2,6 +2,7 @@
 #include "GpuParticleGraphics.h"
 #include "NvrhiDeferred.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 #include <cstring>
 
 namespace xray::render::vulkan
@@ -35,7 +36,7 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     ShaderModuleDispatch shader_dispatch{
         reinterpret_cast<PFN_vkCreateShaderModule>(get_(device_, "vkCreateShaderModule")),
         reinterpret_cast<PFN_vkDestroyShaderModule>(get_(device_, "vkDestroyShaderModule"))};
-    std::vector<uint8_t> bytes;
+    xr_vector<uint8_t> bytes;
     if (!source_("vk/gpu_particle_draw.vs.spv", bytes, error) ||
         !has_spirv_entry(bytes.data(), bytes.size(), 0, "main") ||
         !velocity_vertex.initialize_bytes(device_, shader_dispatch, bytes.data(), bytes.size(), error))
@@ -117,7 +118,7 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
         ShaderModuleDispatch shader_dispatch{
             reinterpret_cast<PFN_vkCreateShaderModule>(get_(device_, "vkCreateShaderModule")),
             reinterpret_cast<PFN_vkDestroyShaderModule>(get_(device_, "vkDestroyShaderModule"))};
-        ShaderModule modules[2]; std::vector<uint8_t> bytes;
+        ShaderModule modules[2]; xr_vector<uint8_t> bytes;
         const std::string names[]{"vk/gpu_particle_draw.vs.spv", fragment + ".spv"};
         for (uint32_t i = 0; i < 2; ++i)
         {

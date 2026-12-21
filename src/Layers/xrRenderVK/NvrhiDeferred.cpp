@@ -1,13 +1,13 @@
 #include "ScenePassDispatch.h"
 #include "NvrhiDeferred.h"
 #include "NvrhiCommands.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
 #include "NvrhiImports.h"
 #include <algorithm>
 #include <cstring>
-#include <unordered_map>
-#include <vector>
 #endif
 
 namespace xray::render::vulkan::rhi_commands
@@ -43,14 +43,14 @@ public:
         VkDevice device{};
         PFN_vkDestroyDescriptorUpdateTemplate destroy{};
         VkDescriptorUpdateTemplate handle{};
-        std::vector<VkDescriptorUpdateTemplateEntry> entries;
+        xr_vector<VkDescriptorUpdateTemplateEntry> entries;
         ~UpdatePlan() { if (handle) destroy(device, handle, nullptr); }
     };
     struct Layout
     {
         nvrhi::BindingLayoutVector bindings;
-        std::vector<VkDescriptorSetLayout> sets;
-        std::vector<VkPushConstantRange> ranges;
+        xr_vector<VkDescriptorSetLayout> sets;
+        xr_vector<VkPushConstantRange> ranges;
     };
     nvrhi::IDevice& device;
     std::shared_ptr<Imports> imports;
@@ -65,17 +65,17 @@ public:
     struct SetLayout
     {
         nvrhi::BindingLayoutHandle handle;
-        std::vector<VkDescriptorSet> allocated;
-        std::vector<Slot*> available;
-        std::vector<std::unique_ptr<UpdatePlan>> updates;
+        xr_vector<VkDescriptorSet> allocated;
+        xr_vector<Slot*> available;
+        xr_vector<std::unique_ptr<UpdatePlan>> updates;
         size_t users{};
     };
     // References to map elements survive rehash. Only the render thread
     // allocates and recycles slots, after the owning resources are retired.
-    std::unordered_map<VkDescriptorSetLayout, SetLayout> setLayouts;
-    std::unordered_map<VkDescriptorSet, Slot> slots;
-    std::unordered_map<VkPipelineLayout, Layout> layouts;
-    std::unordered_map<VkPipeline, nvrhi::GraphicsPipelineHandle> pipelines;
+    xr_unordered_map<VkDescriptorSetLayout, SetLayout> setLayouts;
+    xr_unordered_map<VkDescriptorSet, Slot> slots;
+    xr_unordered_map<VkPipelineLayout, Layout> layouts;
+    xr_unordered_map<VkPipeline, nvrhi::GraphicsPipelineHandle> pipelines;
 };
 
 namespace
@@ -132,7 +132,7 @@ bool setInputs(nvrhi::IDevice& device, nvrhi::GraphicsPipelineDesc& desc,
     const VkPipelineVertexInputStateCreateInfo& inputs)
 {
     if (!inputs.vertexAttributeDescriptionCount) return true;
-    std::vector<nvrhi::VertexAttributeDesc> attrs(inputs.vertexAttributeDescriptionCount);
+    xr_vector<nvrhi::VertexAttributeDesc> attrs(inputs.vertexAttributeDescriptionCount);
     for (uint32_t i = 0; i < attrs.size(); ++i)
     {
         const auto& src = inputs.pVertexAttributeDescriptions[i];
@@ -274,8 +274,8 @@ bool allocateDeferredSet(DeferredPipelines& owner, VkDescriptorSetLayout layout,
     // Sparse shader variants often need only a single set. Grow with demand,
     // reducing the batch if a mobile driver cannot allocate the full page.
     size_t count = std::clamp<size_t>(group.allocated.size(), 1, 256);
-    std::vector<VkDescriptorSet> sets(count);
-    std::vector<nvrhi::BindingSetHandle> bindings;
+    xr_vector<VkDescriptorSet> sets(count);
+    xr_vector<nvrhi::BindingSetHandle> bindings;
     while (!allocateBindingPage(owner.imports, group.handle.Get(), sets, bindings, true))
     {
         count /= 2;

@@ -1,6 +1,7 @@
 #include "../src/Layers/xrRenderVK/LocalShadowTargets.h"
 #include "../src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "../src/Layers/xrRenderVK/ShadowShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <cstddef>
 #include <array>
 #include <cassert>
@@ -95,7 +96,7 @@ static void verify_sun_regions(VkDevice device, VkQueue queue, VkCommandPool poo
         check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
         check(vkQueueWaitIdle(queue));
 
-        std::vector<float> pixels(size * size);
+        xr_vector<float> pixels(size * size);
         if (!readback.read(0, pixels.data(), bytes, error))
             throw std::runtime_error(error);
         for (uint32_t y = 0; y < size; ++y)
@@ -128,14 +129,14 @@ int main(int argc, char** argv)
     check(vkEnumeratePhysicalDevices(instance, &count, nullptr));
     if (!count)
         throw std::runtime_error("no Vulkan physical device");
-    std::vector<VkPhysicalDevice> devices(count);
+    xr_vector<VkPhysicalDevice> devices(count);
     check(vkEnumeratePhysicalDevices(instance, &count, devices.data()));
     const int selected = argc > 1 ? std::stoi(argv[1]) : 0;
     if (selected < 0 || size_t(selected) >= devices.size()) return 77;
     VkPhysicalDevice gpu = devices[size_t(selected)];
     uint32_t families = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(gpu, &families, nullptr);
-    std::vector<VkQueueFamilyProperties> properties(families);
+    xr_vector<VkQueueFamilyProperties> properties(families);
     vkGetPhysicalDeviceQueueFamilyProperties(gpu, &families, properties.data());
     uint32_t family = 0;
     while (family < families && !(properties[family].queueFlags & VK_QUEUE_GRAPHICS_BIT))

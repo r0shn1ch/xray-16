@@ -2,8 +2,8 @@
 
 #include "ShaderMaterialLibrary.h"
 #include "Layers/xrRenderGraph/VisibilityId.h"
+#include "xrCommon/xr_vector.h"
 #include <cmath>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -13,8 +13,8 @@ struct VisibilityMatrixRange
     TextureMatrixSet matrices;
 };
 
-inline bool update_visibility_material_matrices(std::vector<visibility::DrawEntry>& entries,
-    const std::vector<VisibilityMatrixRange>& ranges, float time, const float* view)
+inline bool update_visibility_material_matrices(xr_vector<visibility::DrawEntry>& entries,
+    const xr_vector<VisibilityMatrixRange>& ranges, float time, const float* view)
 {
     if (!std::isfinite(time)) return false;
     for (const auto& range : ranges)

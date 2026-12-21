@@ -6,6 +6,7 @@
 #include "FrameBufferPool.h"
 #include "FrameImagePool.h"
 #include "ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 #include <cmath>
 #include <cstring>
 
@@ -91,11 +92,11 @@ bool SmokeTrailNoise::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, c
         !buffer_.initialize(device, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, dispatch, error, true))
     { if (error.empty()) error = "smoke noise sampler or buffer failed"; destroy(); return false; }
-    std::vector<uint8_t> shader;
+    xr_vector<uint8_t> shader;
     if (!source("vk/smoke_noise.cs.spv", shader, error) || !has_spirv_entry(shader.data(), shader.size(), 5, "main"))
     { if (error.empty()) error = "invalid smoke noise shader"; destroy(); return false; }
-    std::vector<uint32_t> words(shader.size() / 4); std::memcpy(words.data(), shader.data(), shader.size());
-    const std::vector<StorageComputePass::Binding> bindings{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}};
+    xr_vector<uint32_t> words(shader.size() / 4); std::memcpy(words.data(), shader.data(), shader.size());
+    const xr_vector<StorageComputePass::Binding> bindings{{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}};
     if (!compute_.initialize(device, get, frames, bindings, 0, limits.maxStorageBufferRange,
             limits.maxUniformBufferRange, cache, words.data(), shader.size(), error, {}, dispatch.nvrhi_device)) { destroy(); return false; }
     for (uint32_t i = 0; i < frames; ++i)
@@ -192,8 +193,8 @@ bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time,
                 graph.retire_allocations(*retirement, 1u << slot);
             return recorded;
         }
-        std::vector<FrameImageGraph::QueueGroup> queue_groups;
-        std::vector<FrameSubmissionGraph::Pass> submission_for_pass;
+        xr_vector<FrameImageGraph::QueueGroup> queue_groups;
+        xr_vector<FrameSubmissionGraph::Pass> submission_for_pass;
         if (!graph.generate_submission_groups(*submission_graph,
                 [this](FrameSubmissionGraph::Queue queue) {
                     if (queue == FrameSubmissionGraph::Queue::Compute) return compute_queue_family_;

@@ -2,12 +2,12 @@
 
 #include "FrameContext.h"
 #include "FsrMaskPass.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
-#include <vector>
 
 #if defined(XRAY_HAS_FSR3)
 #include <FidelityFX/host/ffx_fsr3.h>
@@ -29,8 +29,8 @@ public:
         uint32_t api_version, PFN_vkGetPhysicalDeviceFormatProperties get_format_properties,
         VkExtent2D render_extent, VkExtent2D display_extent, VkFormat scene_format,
         VkFormat display_format, VkFormat depth_format, VkFormat motion_format, uint32_t scene_mip_levels,
-        const std::vector<VkImage>& color_images, const std::vector<VkImage>& depth_images,
-        const std::vector<VkImage>& motion_images, FrameImagePool& image_pool,
+        const xr_vector<VkImage>& color_images, const xr_vector<VkImage>& depth_images,
+        const xr_vector<VkImage>& motion_images, FrameImagePool& image_pool,
         std::string& error, FrameImageSharing sharing = {});
     void request_frame_generation(bool requested)
     {
@@ -52,7 +52,7 @@ public:
     FsrMaskSources* mask_sources() { return active_ ? &mask_sources_ : nullptr; }
     void begin_mask_sources() { mask_sources_.begin(active_, masks_ready_); }
     bool needs_mask_setup() const { return active_ && !mask_setup_attempted_; }
-    bool setup_masks(FrameContext& frame, const std::vector<VkImageView>& depth,
+    bool setup_masks(FrameContext& frame, const xr_vector<VkImageView>& depth,
         VkDescriptorSetLayout material, VkDescriptorSetLayout water, VkDescriptorSetLayout particles,
         VkPipelineCache cache, std::string& error, const std::shared_ptr<rhi_commands::DeferredPipelines>& pipelines);
     bool active() const { return active_; }
@@ -103,7 +103,7 @@ private:
         VkImageUsageFlags usage, std::string& error);
     void release_output_resources();
 #if defined(XRAY_HAS_FSR3)
-    bool create_backend_interface(FfxInterface& iface, std::vector<uint8_t>& scratch,
+    bool create_backend_interface(FfxInterface& iface, xr_vector<uint8_t>& scratch,
         size_t max_contexts, std::string& error);
     bool initialize_backend_interfaces(std::string& error);
     bool create_context(VkExtent2D render_extent, VkExtent2D display_extent,
@@ -135,18 +135,18 @@ private:
     uint32_t scene_mip_levels_{1};
     PFN_vkCreateImageView create_image_view_{};
     PFN_vkDestroyImageView destroy_image_view_{};
-    std::vector<VkImage> color_images_;
-    std::vector<VkImage> depth_images_;
-    std::vector<VkImage> motion_images_;
-    std::vector<VkImage> output_images_;
+    xr_vector<VkImage> color_images_;
+    xr_vector<VkImage> depth_images_;
+    xr_vector<VkImage> motion_images_;
+    xr_vector<VkImage> output_images_;
 #if defined(XRAY_HAS_FSR3) && defined(XR_PLATFORM_ANDROID)
-    std::vector<std::pair<VkImageViewCreateInfo, VkImageView>> sdk_image_views_;
+    xr_vector<std::pair<VkImageViewCreateInfo, VkImageView>> sdk_image_views_;
 #endif
-    std::vector<VkImageView> output_views_;
+    xr_vector<VkImageView> output_views_;
 #if defined(XRAY_HAS_FSR3)
-    std::vector<uint8_t> scratch_shared_;
-    std::vector<uint8_t> scratch_upscaling_;
-    std::vector<uint8_t> scratch_frame_interpolation_;
+    xr_vector<uint8_t> scratch_shared_;
+    xr_vector<uint8_t> scratch_upscaling_;
+    xr_vector<uint8_t> scratch_frame_interpolation_;
     FfxInterface backend_shared_{};
     FfxInterface backend_upscaling_{};
     FfxInterface backend_frame_interpolation_{};

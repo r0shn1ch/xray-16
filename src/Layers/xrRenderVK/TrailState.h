@@ -1,9 +1,9 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -20,7 +20,7 @@ class TrailState
 {
 public:
     static constexpr size_t MaxPoints = 256;
-    struct Group { uint32_t id{}; std::vector<TrailControlPoint> points; uint32_t color{0xffffffffu}; };
+    struct Group { uint32_t id{}; xr_vector<TrailControlPoint> points; uint32_t color{0xffffffffu}; };
     void break_group() { ++group_; }
     bool update(float dt, const float* position, float half_width, float max_age = 3.f)
     {
@@ -51,9 +51,9 @@ public:
         points_.insert(points_.begin(), point);
         return true;
     }
-    std::vector<Group> groups() const
+    xr_vector<Group> groups() const
     {
-        std::vector<Group> result;
+        xr_vector<Group> result;
         for (const auto& point : points_)
         {
             if (result.empty() || result.back().id != point.group) result.push_back({point.group, {}});
@@ -77,7 +77,7 @@ public:
     void clear() { points_.clear(); group_ = 0; max_age_ = 3.f; }
 private:
     struct Point { std::array<float, 3> position{}, direction{}; float age{}; uint32_t group{}; };
-    std::vector<Point> points_;
+    xr_vector<Point> points_;
     uint32_t group_{}; float max_age_{3.f};
 };
 }

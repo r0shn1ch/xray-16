@@ -8,13 +8,14 @@
 #include "WaterShaders.h"
 #include "DistortionShaders.h"
 #include "VulkanGameShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
 {
 namespace
 {
-bool read_shader_file(pcstr path, std::vector<uint8_t>& bytes)
+bool read_shader_file(pcstr path, xr_vector<uint8_t>& bytes)
 {
     IReader* reader = FS.r_open(path);
     if (!reader)
@@ -29,7 +30,7 @@ bool read_shader_file(pcstr path, std::vector<uint8_t>& bytes)
 
 } // namespace
 
-bool read_engine_shader(const std::string& name, std::vector<uint8_t>& bytes, std::string& error)
+bool read_engine_shader(const std::string& name, xr_vector<uint8_t>& bytes, std::string& error)
 {
     std::string relative = name;
     std::replace(relative.begin(), relative.end(), '/', '\\');
@@ -58,7 +59,7 @@ void configure_engine_shader_resources(VkDevice device, const ShaderModuleDispat
     {
         const std::string overlay_root = shader_path->m_Overlay;
         bundled_source = [overlay_root](const std::string &name,
-            std::vector<uint8_t> &bytes, std::string &reason) {
+            xr_vector<uint8_t> &bytes, std::string &reason) {
             std::string relative = name;
             std::replace(relative.begin(), relative.end(), '/', '\\');
             if (relative.empty() || relative.front() == '\\' || relative.find(':') != std::string::npos ||

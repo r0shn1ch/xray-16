@@ -1,4 +1,5 @@
 #include "VulkanGameLightingMath.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -122,7 +123,7 @@ LightScreenBounds LightScreenProjection::bounds(
 
 VulkanObjectLighting evaluate_object_lighting(const std::array<float, 3> &position, const float *ambient,
                                               const float *hemi, const float *sun, uint32_t mode,
-                                              const std::vector<VulkanLightSnapshot> &lights,
+                                              const xr_vector<VulkanLightSnapshot> &lights,
                                               const std::array<float, 6> *sky_faces, float light_scale,
                                               float light_flow)
 {

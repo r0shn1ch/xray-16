@@ -2,10 +2,10 @@
 
 #include "FrameContext.h"
 #include "GeometryCommandCache.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <functional>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -22,8 +22,8 @@ public:
     ObjectVelocityPass& operator=(const ObjectVelocityPass&) = delete;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        VkFormat depth_format, const std::vector<VkImageView>& velocity_views,
-        const std::vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
+        VkFormat depth_format, const xr_vector<VkImageView>& velocity_views,
+        const xr_vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
         VkDescriptorSetLayout material_layout = VK_NULL_HANDLE,
         VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1,
         const DrawUniformBinding* draw_uniforms = nullptr, bool store_none = false,
@@ -81,7 +81,7 @@ private:
     VkPipeline particle_transparent_velocity_pipeline_{};
     VkPipeline skinned_pipeline_{};
     VkPipeline skinned_cutout_pipeline_{};
-    std::vector<VkFramebuffer> framebuffers_;
+    xr_vector<VkFramebuffer> framebuffers_;
     rhi_commands::Targets owners_;
     PFN_vkDestroyRenderPass destroy_pass_{};
     PFN_vkDestroyFramebuffer destroy_framebuffer_{};

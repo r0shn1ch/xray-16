@@ -1,5 +1,6 @@
 #pragma once
 #include "WaterSurfaceMask.h"
+#include "xrCommon/xr_unordered_map.h"
 
 #include "BufferUpload.h"
 #include "LevelRayScene.h"
@@ -28,7 +29,6 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
-#include <unordered_map>
 
 class IRenderVisual;
 
@@ -51,10 +51,10 @@ class GpuLevel
         uint32_t first_draw;
         uint32_t draw_count;
     };
-    const std::vector<VisibilityDrawRange>& visibility_draw_ranges() const { return visibility_draw_ranges_; }
+    const xr_vector<VisibilityDrawRange>& visibility_draw_ranges() const { return visibility_draw_ranges_; }
     struct VisibilityTexture { std::string name; bool lightmap; bool linear; bool clamp; };
-    const std::vector<VisibilityTexture>& visibility_textures() const { return visibility_textures_; }
-    const std::vector<std::string>& visibility_cubemaps() const { return visibility_cubemaps_; }
+    const xr_vector<VisibilityTexture>& visibility_textures() const { return visibility_textures_; }
+    const xr_vector<std::string>& visibility_cubemaps() const { return visibility_cubemaps_; }
     bool visibility_draw_entries(uint32_t frame, VkDescriptorBufferInfo& entries,
         bool& host_written, std::string& error) const;
     VkDescriptorBufferInfo visibility_camera_commands(uint32_t frame) const
@@ -72,12 +72,12 @@ class GpuLevel
               PFN_vkGetBufferDeviceAddress get_buffer_address = nullptr,
               PFN_vkGetDeviceProcAddr get_device_proc = nullptr,
               VkDeviceSize max_storage_buffer_range = 0);
-    const std::vector<RayGeometryBatch>& ray_geometry_batches() const { return ray_batches_; }
+    const xr_vector<RayGeometryBatch>& ray_geometry_batches() const { return ray_batches_; }
     // Entries follow the same batch/geometry ordering as the RT metadata.
-    const std::vector<std::vector<TextureMatrixSet>>& ray_texture_matrices() const { return ray_texture_matrices_; }
-    const std::vector<std::string>& ray_texture_names() const { return ray_texture_names_; }
-    const std::vector<std::string>& ray_diffuse_texture_names() const { return ray_diffuse_texture_names_; }
-    const std::vector<uint8_t>& ray_diffuse_texture_linear() const { return ray_diffuse_texture_linear_; }
+    const xr_vector<xr_vector<TextureMatrixSet>>& ray_texture_matrices() const { return ray_texture_matrices_; }
+    const xr_vector<std::string>& ray_texture_names() const { return ray_texture_names_; }
+    const xr_vector<std::string>& ray_diffuse_texture_names() const { return ray_diffuse_texture_names_; }
+    const xr_vector<uint8_t>& ray_diffuse_texture_linear() const { return ray_diffuse_texture_linear_; }
     // Call after load, while the graphics queue is idle with respect to this level.
     // A failed optional RT build leaves the raster level intact.
     bool build_ray_scene(VkQueue queue, const AccelerationStructureDispatch& dispatch,
@@ -113,7 +113,7 @@ class GpuLevel
     };
     struct ForwardDraws
     {
-        std::vector<ForwardDraw> entries;
+        xr_vector<ForwardDraw> entries;
         VkBuffer filtered{};
     };
     bool record_forward_color(const FrameRecordingContext& frame, const DeferredPass& pass,
@@ -174,8 +174,8 @@ class GpuLevel
     size_t camera_sector(const Fvector &position, const Fvector &direction, float geometry_distance,
                          size_t geometry_sector) const;
     bool visible_sector_roots(size_t camera_sector, const Fmatrix &view_projection, const Fvector &camera_position,
-                              std::vector<uint32_t> &roots, std::vector<std::array<float, 4>>& openings) const;
-    void all_level_roots(std::vector<uint32_t> &roots) const;
+                              xr_vector<uint32_t> &roots, xr_vector<std::array<float, 4>>& openings) const;
+    void all_level_roots(xr_vector<uint32_t> &roots) const;
     bool enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, std::string& error);
     bool enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDeviceProcAddr get,
         const VkPhysicalDeviceLimits& limits, const FrameDispatch& dispatch, std::string& error);
@@ -201,7 +201,7 @@ class GpuLevel
     bool record_detail_cull(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error,
         float wind_amplitude = 0.f) const;
     bool prepare_detail_shadows(const FrameRecordingContext& frame, float wind, const SunShadowReceivers* receivers,
-        const std::vector<LocalLightUniform>* lights, std::string& error) const;
+        const xr_vector<LocalLightUniform>* lights, std::string& error) const;
     bool record_detail_shadows(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&projection)[16], uint32_t face = LocalShadowSlots * LocalShadowFaces) const;
     bool has_detail_shadow_face(uint32_t frame, uint32_t face) const;
@@ -218,7 +218,7 @@ class GpuLevel
     bool record_sun_shadow(const FrameRecordingContext &frame, const DeferredPass &pass,
                            const float (&sun_mvp)[16], bool include_static = true, bool include_trees = true,
                            bool use_cluster_visibility = false, const SunShadowReceivers* receivers = nullptr,
-                           const std::vector<uint32_t>* prepared_casters = nullptr) const;
+                           const xr_vector<uint32_t>* prepared_casters = nullptr) const;
     std::shared_ptr<const VsmCasterScene> vsm_caster_scene() const;
     void destroy();
 
@@ -263,8 +263,8 @@ class GpuLevel
         }
         uint32_t index_count{};
         uint32_t visibility_first{}, visibility_count{};
-        std::vector<SlideWindow> windows;
-        std::vector<LevelCullBox> sun_shadow_bounds;
+        xr_vector<SlideWindow> windows;
+        xr_vector<LevelCullBox> sun_shadow_bounds;
         VkDescriptorSet material{};
         bool owns_material{};
         uint32_t material_id{};
@@ -329,37 +329,37 @@ class GpuLevel
     BufferUploadDispatch upload_{};
     GameTextureFactory *textures_{};
     DeferredPass *pass_{};
-    std::vector<PendingBufferUpload> pending_;
+    xr_vector<PendingBufferUpload> pending_;
     struct GeometryBatch
     {
         BufferResource vertices, indices, compact_indices;
     };
-    mutable std::vector<GeometryBatch> geometry_batches_;
+    mutable xr_vector<GeometryBatch> geometry_batches_;
     struct ShadowDrawGroup
     {
-        std::vector<VkDrawIndexedIndirectCommand> commands;
+        xr_vector<VkDrawIndexedIndirectCommand> commands;
         uint32_t triangles{};
     };
     mutable std::array<BufferResource, FrameContext::FramesInFlight> shadow_commands_;
     // Two groups per packed batch, one for each of its index streams.
-    mutable std::vector<ShadowDrawGroup> shadow_groups_;
+    mutable xr_vector<ShadowDrawGroup> shadow_groups_;
     BufferResource visibility_draw_entries_;
-    std::vector<VisibilityMatrixRange> visibility_matrix_ranges_;
-    mutable std::vector<visibility::DrawEntry> visibility_dynamic_entries_;
+    xr_vector<VisibilityMatrixRange> visibility_matrix_ranges_;
+    mutable xr_vector<visibility::DrawEntry> visibility_dynamic_entries_;
     mutable std::array<BufferResource, FrameContext::FramesInFlight> visibility_frame_entries_;
-    std::vector<VisibilityDrawRange> visibility_draw_ranges_;
-    std::vector<VisibilityTexture> visibility_textures_;
-    std::vector<std::string> visibility_cubemaps_;
+    xr_vector<VisibilityDrawRange> visibility_draw_ranges_;
+    xr_vector<VisibilityTexture> visibility_textures_;
+    xr_vector<std::string> visibility_cubemaps_;
     // CPU-authored indirect arguments use one fenced buffer per frame slot.
     // The command array is also storage-capable for the planned GPU culler.
     ClusterVisibility cluster_visibility_;
-    std::vector<RayGeometryBatch> ray_batches_;
-    std::vector<std::vector<TextureMatrixSet>> ray_texture_matrices_;
-    std::vector<std::string> ray_texture_names_;
-    std::vector<std::string> ray_diffuse_texture_names_;
-    std::vector<uint8_t> ray_diffuse_texture_linear_;
+    xr_vector<RayGeometryBatch> ray_batches_;
+    xr_vector<xr_vector<TextureMatrixSet>> ray_texture_matrices_;
+    xr_vector<std::string> ray_texture_names_;
+    xr_vector<std::string> ray_diffuse_texture_names_;
+    xr_vector<uint8_t> ray_diffuse_texture_linear_;
     LevelRayScene ray_scene_;
-    std::vector<Mesh> meshes_;
+    xr_vector<Mesh> meshes_;
     uint64_t mesh_geometry_bytes_{};
     struct DetailPlacement
     {
@@ -370,8 +370,8 @@ class GpuLevel
         float hemisphere() const { return float(baked_hemisphere) / 15.f; }
     };
     DetailAssets details_;
-    std::vector<Mesh> detail_meshes_;
-    std::unordered_map<size_t, std::vector<DetailPlacement>> detail_cache_;
+    xr_vector<Mesh> detail_meshes_;
+    xr_unordered_map<size_t, xr_vector<DetailPlacement>> detail_cache_;
     static constexpr uint32_t DetailSun = LocalShadowSlots * LocalShadowFaces;
     struct DetailCasterCell
     {
@@ -379,20 +379,20 @@ class GpuLevel
         std::bitset<DetailSun + 1> faces;
     };
     void collect_detail_shadow_cells(float distance, float wind, const SunShadowReceivers* receivers,
-        const std::vector<LocalLightUniform>* lights, std::vector<DetailCasterCell>& indices) const;
+        const xr_vector<LocalLightUniform>* lights, xr_vector<DetailCasterCell>& indices) const;
     struct DetailShadowBatch
     {
         struct Range { uint32_t model, first, count; };
         BufferResource instances;
-        std::array<std::vector<Range>, DetailSun + 1> ranges;
+        std::array<xr_vector<Range>, DetailSun + 1> ranges;
         uint32_t count{};
     };
     mutable std::array<DetailShadowBatch, FrameContext::FramesInFlight> detail_shadow_batches_;
-    mutable std::unordered_map<size_t, std::vector<DetailPlacement>> detail_shadow_cache_;
+    mutable xr_unordered_map<size_t, xr_vector<DetailPlacement>> detail_shadow_cache_;
     float detail_spacing_{};
-    std::vector<DetailPlacement> visible_details_;
+    xr_vector<DetailPlacement> visible_details_;
     // Each frame slot is reused only after FrameContext has waited on its fence.
-    mutable std::array<std::vector<DetailBatch>, FrameContext::FramesInFlight> detail_batches_;
+    mutable std::array<xr_vector<DetailBatch>, FrameContext::FramesInFlight> detail_batches_;
     struct GpuDetailBatch { BufferResource placements, instances, arguments; uint32_t count{}; };
     std::unique_ptr<DetailCullPass> detail_cull_;
     std::unique_ptr<DetailGeneratePass> detail_generate_;
@@ -420,8 +420,8 @@ class GpuLevel
     struct DetailGenerationFrame
     {
         BufferResource cells, triangles, placed, visible_cells, dispatch;
-        std::vector<uint32_t> uploaded_cell_ids;
-        std::vector<uint32_t> model_capacities;
+        xr_vector<uint32_t> uploaded_cell_ids;
+        xr_vector<uint32_t> model_capacities;
         uint64_t ground_generation{};
         uint64_t source_revision{}, model_revision{};
         uint32_t model_grid{};
@@ -430,15 +430,15 @@ class GpuLevel
     mutable std::array<DetailGenerationFrame, FrameContext::FramesInFlight> detail_generation_frames_;
     mutable BufferResource detail_generation_prototypes_;
     uint64_t detail_ground_generation_{};
-    std::unordered_map<size_t, std::vector<DetailGroundTriangle>> detail_ground_cache_;
-    std::vector<DetailGenerateSlot> detail_generation_cells_;
-    std::vector<DetailGroundTriangle> detail_generation_triangles_;
+    xr_unordered_map<size_t, xr_vector<DetailGroundTriangle>> detail_ground_cache_;
+    xr_vector<DetailGenerateSlot> detail_generation_cells_;
+    xr_vector<DetailGroundTriangle> detail_generation_triangles_;
     DetailGeneratePass::Parameters detail_generation_params_;
     uint32_t detail_ground_cell_count_{};
     bool record_generated_details(const FrameRecordingContext& frame, const float (&mvp)[16], std::string& error,
         float wind_amplitude) const;
 
-    mutable std::array<std::vector<GpuDetailBatch>, FrameContext::FramesInFlight> gpu_detail_batches_;
+    mutable std::array<xr_vector<GpuDetailBatch>, FrameContext::FramesInFlight> gpu_detail_batches_;
     mutable std::array<bool, FrameContext::FramesInFlight> gpu_detail_recorded_{};
 
     mutable std::array<uint64_t, FrameContext::FramesInFlight> detail_signatures_{};
@@ -449,19 +449,19 @@ class GpuLevel
         uint32_t instance;
         float distance;
     };
-    mutable std::array<std::vector<TransparentDetailDraw>, FrameContext::FramesInFlight> transparent_detail_draws_;
-    std::vector<LevelVisual> visuals_;
-    std::vector<LevelCullSphere> cull_bounds_;
-    std::vector<float> cull_wind_extents_;
+    mutable std::array<xr_vector<TransparentDetailDraw>, FrameContext::FramesInFlight> transparent_detail_draws_;
+    xr_vector<LevelVisual> visuals_;
+    xr_vector<LevelCullSphere> cull_bounds_;
+    xr_vector<float> cull_wind_extents_;
     enum : uint8_t { TreeVelocityPhase = 8, LodVelocityPhase = 16, IncompleteOccluderMask = 32 };
-    std::vector<uint8_t> visual_phases_;     // opaque 1, forward 2, secondary opaque 4, flags above
-    std::vector<uint8_t> visual_priorities_; // ordinary transparent priority bits 1..3
-    std::vector<uint32_t> roots_;
+    xr_vector<uint8_t> visual_phases_;     // opaque 1, forward 2, secondary opaque 4, flags above
+    xr_vector<uint8_t> visual_priorities_; // ordinary transparent priority bits 1..3
+    xr_vector<uint32_t> roots_;
     mutable std::shared_ptr<const VsmCasterScene> vsm_caster_scene_;
-    std::vector<LevelSector> sectors_;
-    std::vector<LevelPortal> portals_;
-    std::vector<std::unique_ptr<VulkanVisual>> visual_objects_;
-    std::unordered_map<const IRenderVisual *, uint32_t> visual_indices_;
+    xr_vector<LevelSector> sectors_;
+    xr_vector<LevelPortal> portals_;
+    xr_vector<std::unique_ptr<VulkanVisual>> visual_objects_;
+    xr_unordered_map<const IRenderVisual *, uint32_t> visual_indices_;
     uint64_t revision_{};
     WaterSurfaceMask water_surface_;
     bool has_water_{};

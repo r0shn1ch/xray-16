@@ -4,6 +4,7 @@
 #include "FrameContext.h"
 #include "ScenePassDispatch.h"
 #include "TrailState.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -31,7 +32,7 @@ public:
         VkSampleCountFlagBits scene_samples = VK_SAMPLE_COUNT_1_BIT);
     bool record(const FrameRecordingContext& frame, const SmokeTrailCompute& smoke, VkImageView noise,
         VkSampler sampler, const SmokeTrailDrawParams& params, const float* mvp, std::string& error);
-    bool record_trail(const FrameRecordingContext& frame, const std::vector<TrailState::Group>& groups,
+    bool record_trail(const FrameRecordingContext& frame, const xr_vector<TrailState::Group>& groups,
         const SmokeTrailDrawParams& params, const float* mvp, VkImageView texture, VkSampler sampler, std::string& error);
     void destroy();
     ~SmokeTrailDrawPass() { destroy(); }
@@ -39,8 +40,8 @@ private:
     VkDevice device_{}; VkRenderPass render_pass_{};
     VkPipelineLayout layout_{}; VkPipeline pipeline_{};
     StreamingBindings sets_;
-    std::vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
-    std::vector<std::unique_ptr<BufferResource>> trail_buffers_;
+    xr_vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
+    xr_vector<std::unique_ptr<BufferResource>> trail_buffers_;
     VkDeviceSize trail_alignment_{};
     bool trail_mode_{};
     static constexpr uint32_t MaxTrailGroups = 128;

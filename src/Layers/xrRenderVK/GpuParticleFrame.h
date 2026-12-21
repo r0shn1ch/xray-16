@@ -4,6 +4,7 @@
 #include "GpuParticleUpload.h"
 #include "GpuParticleUniforms.h"
 #include "gpu_particles/gpu_particle_types.h"
+#include "xrCommon/xr_vector.h"
 #include <functional>
 
 namespace nvrhi { class ICommandList; }
@@ -39,7 +40,7 @@ public:
         RequestSubmissionCommandBuffer request_submission_command_buffer = {},
         ReadbackRecord readback_record = {},
         GpuParticleUpload* upload = nullptr,
-        const std::vector<GpuParticleUpload::Update>* upload_updates = nullptr,
+        const xr_vector<GpuParticleUpload::Update>* upload_updates = nullptr,
         bool use_copy_queue = false,
         ResolveNvrhiCommandList resolve_nvrhi_command_list = {}) const;
 private:

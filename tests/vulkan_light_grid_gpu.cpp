@@ -2,6 +2,7 @@
 #include "src/Layers/xrRenderVK/PipelineCache.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "VulkanKernelQueue.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -9,7 +10,6 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-#include <vector>
 #include <vulkan/vulkan.h>
 using namespace xray::render::vulkan;
 static unsigned grid_updates, counter_updates;
@@ -37,7 +37,7 @@ int main(int argc, char** argv)
     check(vkCreateInstance(&ii, nullptr, &instance));
     uint32_t n = 0;
     check(vkEnumeratePhysicalDevices(instance, &n, nullptr));
-    std::vector<VkPhysicalDevice> physical(n);
+    xr_vector<VkPhysicalDevice> physical(n);
     check(vkEnumeratePhysicalDevices(instance, &n, physical.data()));
     if (!n)
         return 77;
@@ -51,7 +51,7 @@ int main(int argc, char** argv)
         if (selected >= 0 && size_t(selected) != device_index) continue;
         const VkPhysicalDevice candidate = physical[device_index];
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &n, nullptr);
-        std::vector<VkQueueFamilyProperties> queues(n);
+        xr_vector<VkQueueFamilyProperties> queues(n);
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &n, queues.data());
         for (uint32_t i = 0; i < n; ++i)
             if ((queues[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) ==
@@ -110,7 +110,7 @@ int main(int argc, char** argv)
         VkImageView view;
         VkDeviceMemory memory;
     };
-    std::vector<Image> images;
+    xr_vector<Image> images;
     for (unsigned i = 0; i < 5; ++i)
     {
         VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -285,8 +285,8 @@ int main(int argc, char** argv)
     cai.commandBufferCount = 1;
     VkCommandBuffer command{};
     check(vkAllocateCommandBuffers(device, &cai, &command));
-    std::vector<LocalLightUniform> lights(3);
-    std::vector<VkRect2D> rectangles{{{0, 0}, {16, 1}}, {{16, 0}, {16, 1}}, {{0, 0}, {32, 1}}};
+    xr_vector<LocalLightUniform> lights(3);
+    xr_vector<VkRect2D> rectangles{{{0, 0}, {16, 1}}, {{16, 0}, {16, 1}}, {{0, 0}, {32, 1}}};
     for (unsigned j = 0; j < 3; ++j)
     {
         for (unsigned i = 0; i < 16; i += 5)

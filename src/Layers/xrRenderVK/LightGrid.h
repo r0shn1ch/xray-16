@@ -5,6 +5,7 @@
 #include "ScenePass.h"
 #include "ShaderModule.h"
 #include "LocalShadowTargets.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 
 namespace xray::render::vulkan
@@ -30,8 +31,8 @@ class LightGrid
                     const ScenePassDispatch &graphics, const ShaderModuleDispatch &shaders,
                     PFN_vkCmdPipelineBarrier barrier, std::string &error,
                     VkRenderPass color_lighting_pass = VK_NULL_HANDLE, bool profile = false);
-    bool prepare(const FrameRecordingContext &frame, const std::vector<LocalLightUniform> &lights,
-                 const std::vector<VkRect2D> &scissors, std::string &error, bool sample = false,
+    bool prepare(const FrameRecordingContext &frame, const xr_vector<LocalLightUniform> &lights,
+                 const xr_vector<VkRect2D> &scissors, std::string &error, bool sample = false,
                  LightGridDepth depth = {}, uint32_t max_storage_range = UINT32_MAX);
     bool record(const FrameRecordingContext &frame, VkDescriptorSet gbuffer) const;
     bool contains(uint32_t image, uint32_t light) const;

@@ -2,8 +2,8 @@
 
 #include "DeferredPass.h"
 #include "GBufferInput.h"
+#include "xrCommon/xr_vector.h"
 #include <tuple>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -114,6 +114,6 @@ private:
     VkDevice device_{};
     PFN_vkDestroyRenderPass destroy_{};
     rhi_commands::Targets owners_;
-    std::vector<std::pair<GBufferPassKey, VkRenderPass>> entries_;
+    xr_vector<std::pair<GBufferPassKey, VkRenderPass>> entries_;
 };
 }

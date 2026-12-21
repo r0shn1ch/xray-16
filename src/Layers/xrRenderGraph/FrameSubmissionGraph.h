@@ -1,14 +1,14 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_set.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <exception>
 #include <functional>
-#include <set>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace xray::render::framegraph
 {
@@ -140,10 +140,10 @@ public:
     }
 
     // Returns a stable topological order without submitting any command lists.
-    bool execution_order(std::vector<Pass>& order, std::string& error) const
+    bool execution_order(xr_vector<Pass>& order, std::string& error) const
     {
-        std::vector<std::vector<Pass>> outgoing(passes_.size());
-        std::vector<uint32_t> indegree(passes_.size());
+        xr_vector<xr_vector<Pass>> outgoing(passes_.size());
+        xr_vector<uint32_t> indegree(passes_.size());
         for (Pass consumer = 0; consumer < passes_.size(); ++consumer)
         {
             for (const Dependency& dependency : passes_[consumer].dependencies)
@@ -160,11 +160,11 @@ public:
             }
         }
 
-        std::set<Pass> ready;
+        xr_set<Pass> ready;
         for (Pass pass = 0; pass < passes_.size(); ++pass)
             if (!indegree[pass])
                 ready.insert(pass);
-        std::vector<Pass> result;
+        xr_vector<Pass> result;
         result.reserve(passes_.size());
         while (!ready.empty())
         {
@@ -304,8 +304,8 @@ public:
 private:
     bool has_path(Pass from, Pass to) const
     {
-        std::vector<Pass> pending{from};
-        std::vector<bool> visited(passes_.size());
+        xr_vector<Pass> pending{from};
+        xr_vector<bool> visited(passes_.size());
         visited[from] = true;
         while (!pending.empty())
         {
@@ -342,12 +342,12 @@ private:
         std::string name;
         Queue queue = Queue::Graphics;
         QueueFamily queue_family = InvalidQueueFamily;
-        std::vector<Dependency> dependencies;
+        xr_vector<Dependency> dependencies;
         uint64_t submission{};
         std::array<uint64_t, 3> queued_waits{};
     };
 
     bool valid(Pass pass) const { return pass < passes_.size(); }
-    std::vector<PassInfo> passes_;
+    xr_vector<PassInfo> passes_;
 };
 }

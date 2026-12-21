@@ -1,4 +1,5 @@
 #include "vulkan_mock_device.h"
+#include "xrCommon/xr_vector.h"
 #include <iostream>
 namespace {
 unsigned waits{},waited_fences{};
@@ -42,7 +43,7 @@ int main() {
         vk.defer_fence_wait = false;
         vk.get_fence_status = poll_copy;
         vk.wait_for_fences = fail_wait;
-        std::vector<PendingTextureUpload> pending;
+        xr_vector<PendingTextureUpload> pending;
         ImageStateTracker states;
         UploadedTexture texture{};
         std::string error;
@@ -65,7 +66,7 @@ int main() {
     for(bool deferred:{false,true}) {
         waits=waited_fences=0;auto vk=vk_mock::texture_dispatch();
         vk.fence_after_copy=true;vk.defer_fence_wait=deferred;vk.get_fence_status=pending_fence;vk.wait_for_fences=wait_batch;
-        std::vector<PendingTextureUpload> pending;ImageStateTracker states;std::string error;
+        xr_vector<PendingTextureUpload> pending;ImageStateTracker states;std::string error;
         std::array<UploadedTexture,4> textures;
         for(auto& texture:textures)
             assert(upload_texture(device,queue,pool,memory,vk,data,texture,pending,states,error));
@@ -113,7 +114,7 @@ int main() {
         vk.defer_fence_wait = true;
         vk.get_fence_status = pending_fence;
         vk.wait_for_fences = wait_batch;
-        std::vector<PendingTextureUpload> pending;
+        xr_vector<PendingTextureUpload> pending;
         std::array<UploadedTexture, 3> textures;
         ImageStateTracker states;
         std::string error;
@@ -147,7 +148,7 @@ int main() {
         vk.wait_for_fences = wait_batch;
         waits = 0;
         ImageStateTracker states;
-        std::vector<PendingTextureUpload> pending;
+        xr_vector<PendingTextureUpload> pending;
         UploadedTexture live, replacement;
         std::string error;
         fence_status = VK_SUCCESS;
@@ -195,7 +196,7 @@ int main() {
         vk.get_buffer_memory_requirements = staging_requirements;
         vk.allocate_memory = allocate_staging;
         ImageStateTracker states;
-        std::vector<PendingTextureUpload> pending;
+        xr_vector<PendingTextureUpload> pending;
         std::array<UploadedTexture, 3> textures;
         TextureUploadTimings timings;
         timings.detailed = true;

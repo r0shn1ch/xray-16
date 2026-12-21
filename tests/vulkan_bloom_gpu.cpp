@@ -5,6 +5,7 @@
 #include "VulkanKernelQueue.h"
 #include "src/Layers/xrRenderVK/DepthOfField.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
+#include "xrCommon/xr_vector.h"
 
 #include <vulkan/vulkan.h>
 
@@ -15,7 +16,6 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 using namespace xray::render::vulkan;
 
@@ -43,12 +43,12 @@ struct Fixture
     VkQueue queue{};
     VkCommandPool command_pool{};
     VkPhysicalDeviceMemoryProperties memory{};
-    std::vector<VkFramebuffer> framebuffers;
-    std::vector<VkRenderPass> passes;
-    std::vector<VkImageView> views;
-    std::vector<VkImage> images;
-    std::vector<VkBuffer> buffers;
-    std::vector<VkDeviceMemory> allocations;
+    xr_vector<VkFramebuffer> framebuffers;
+    xr_vector<VkRenderPass> passes;
+    xr_vector<VkImageView> views;
+    xr_vector<VkImage> images;
+    xr_vector<VkBuffer> buffers;
+    xr_vector<VkDeviceMemory> allocations;
     VkSampler sampler{};
 
     ~Fixture()
@@ -190,7 +190,7 @@ int main(int argc, char** argv) try
     uint32_t count = 0;
     check(vkEnumeratePhysicalDevices(vk.instance, &count, nullptr));
     if (!count) return 77;
-    std::vector<VkPhysicalDevice> physical(count);
+    xr_vector<VkPhysicalDevice> physical(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, physical.data()));
     uint32_t family = UINT32_MAX;
     const auto resolve = [](bool active) {
@@ -211,7 +211,7 @@ int main(int argc, char** argv) try
         auto gpu = physical[index];
         uint32_t queue_count = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(gpu, &queue_count, nullptr);
-        std::vector<VkQueueFamilyProperties> families(queue_count);
+        xr_vector<VkQueueFamilyProperties> families(queue_count);
         vkGetPhysicalDeviceQueueFamilyProperties(gpu, &queue_count, families.data());
         VkFormatProperties properties{};
         vkGetPhysicalDeviceFormatProperties(gpu, VK_FORMAT_R16G16B16A16_SFLOAT, &properties);

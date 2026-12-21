@@ -1,5 +1,6 @@
 #include "VsmInvalidation.h"
 #include "VsmInvalidateShaders.h"
+#include "xrCommon/xr_vector.h"
 #include <cmath>
 
 namespace xray::render::vulkan
@@ -29,7 +30,7 @@ bool VsmInvalidation::record(VkCommandBuffer command, uint32_t frame_slot, uint3
     if (!change_count) { error.clear(); return true; }
     if (!params_buffer.write(0, &params, sizeof(params), error)) return false;
     const uint32_t limits[]{static_cast<uint32_t>(count), change_count, 0, 0};
-    const std::vector<VkDescriptorBufferInfo> buffers{{changes.handle(), 0, changes.size()},
+    const xr_vector<VkDescriptorBufferInfo> buffers{{changes.handle(), 0, changes.size()},
         {params_buffer.handle(), 0, sizeof(params)}, {slots.handle(), 0, slots.size()}};
     return pass_.record(command, frame_slot, buffers, limits, static_cast<uint32_t>((count + 63) / 64), change_count, error);
 }

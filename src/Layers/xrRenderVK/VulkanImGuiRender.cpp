@@ -1,9 +1,9 @@
 #include "xrEngine/stdafx.h"
 #include "VulkanImGuiRender.h"
 #include "VulkanGameDevice.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cstring>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -86,7 +86,7 @@ void VulkanImGuiRender::update_textures(ImDrawData* data)
         if (!texture->Pixels || texture->Width <= 0 || texture->Height <= 0) continue;
         const auto width = static_cast<uint32_t>(texture->Width);
         const auto height = static_cast<uint32_t>(texture->Height);
-        std::vector<uint8_t> rgba;
+        xr_vector<uint8_t> rgba;
         const uint8_t* pixels = texture->Pixels;
         if (texture->Format == ImTextureFormat_Alpha8)
         {

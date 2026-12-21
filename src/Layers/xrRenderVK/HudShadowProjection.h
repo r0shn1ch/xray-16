@@ -1,11 +1,11 @@
 #pragma once
 
 #include "VulkanGameLightingMath.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -131,7 +131,7 @@ struct HudShadowProjection
 struct HudShadowHistory
 {
     using Receiver = std::array<const void*, 3>;
-    std::vector<Receiver> receivers;
+    xr_vector<Receiver> receivers;
     std::optional<uint64_t> source;
     HudShadowProjection::Vec up{};
 

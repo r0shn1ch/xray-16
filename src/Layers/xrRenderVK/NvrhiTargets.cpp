@@ -1,7 +1,7 @@
 #include "NvrhiTargets.h"
+#include "xrCommon/xr_unordered_map.h"
 #if defined(XRAY_HAS_NVRHI_VULKAN)
 #include "NvrhiImports.h"
-#include <unordered_map>
 #endif
 
 namespace xray::render::vulkan::rhi_commands
@@ -77,8 +77,8 @@ public:
         : device(VkDevice(owner.getNativeObject(nvrhi::ObjectTypes::VK_Device).pointer)) {}
 
     vk::Device device;
-    std::unordered_map<VkRenderPass, nvrhi::ResourceHandle> passes;
-    std::unordered_map<VkFramebuffer, nvrhi::FramebufferHandle> frames;
+    xr_unordered_map<VkRenderPass, nvrhi::ResourceHandle> passes;
+    xr_unordered_map<VkFramebuffer, nvrhi::FramebufferHandle> frames;
 
     template<class Info, class Create>
     VkResult makePass(VkDevice native, const Info& info, VkRenderPass* out, Create create)

@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "GpuParticleRuntime.h"
 #include "GpuParticleDrawBuckets.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <utility>
 
@@ -34,7 +35,7 @@ bool GpuParticleRuntime::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     programs_ = GpuParticlePrograms({capacity.particles, capacity.action_states, capacity.programs, capacity.actions});
     capacity_ = capacity; error.clear(); return true;
 }
-bool GpuParticleRuntime::record(uint32_t index, VkCommandBuffer command, const std::vector<uint32_t>& visible,
+bool GpuParticleRuntime::record(uint32_t index, VkCommandBuffer command, const xr_vector<uint32_t>& visible,
     const GpuParticleCollisionInput* collision, const float* planes, std::string& error,
     VkQueueFlags queue_flags, bool semaphore_handoff, FrameSubmissionGraph* submission_graph,
     FrameSubmissionGraph::Pass compute_submission_pass,

@@ -3,6 +3,7 @@
 #include "VulkanGameDevice.h"
 #include "VulkanModelVisual.h"
 #include "ParticleVisual.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <functional>
 namespace xray::render::vulkan
@@ -65,7 +66,7 @@ void VulkanLevelRender::model_Delete(IRenderVisual *&visual, bool discard)
     if (game_device_)
         game_device_->discard_model_draws(visual);
     const bool pooled = !discard && !found->second->cache_name().empty();
-    std::vector<IKinematics *> doomed_skeletons;
+    xr_vector<IKinematics *> doomed_skeletons;
     std::function<void(const VulkanModelVisual &)> collect_skeletons = [&](const VulkanModelVisual &node) {
         if (node.skeleton())
             doomed_skeletons.push_back(node.skeleton());

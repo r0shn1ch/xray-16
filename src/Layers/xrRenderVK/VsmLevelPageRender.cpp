@@ -3,6 +3,7 @@
 #include "GpuLevel.h"
 #include "DeferredPass.h"
 #include "LevelVisibility.h"
+#include "xrCommon/xr_vector.h"
 #include <algorithm>
 #include <chrono>
 #include <iterator>
@@ -11,13 +12,13 @@
 namespace xray::render::vulkan
 {
 VsmPreparedCasters prepare_vsm_far_casters(const VsmCasterScene& scene, const VsmPageProjection& projection,
-    const std::vector<VsmPageJob>& jobs, uint32_t slots, float wind_amplitude)
+    const xr_vector<VsmPageJob>& jobs, uint32_t slots, float wind_amplitude)
 {
     const auto begin = std::chrono::steady_clock::now();
     VsmPreparedCasters result;
     result.slots.resize(slots);
-    std::vector<uint8_t> visited(scene.nodes.size());
-    std::vector<uint32_t> todo;
+    xr_vector<uint8_t> visited(scene.nodes.size());
+    xr_vector<uint32_t> todo;
     for (const auto& job : jobs)
     {
         // The finest clipmap stays on the immediate recording path.
@@ -96,7 +97,7 @@ bool record_vsm_level_page(const FrameRecordingContext& frame, const float* ligh
     { error = "VSM level page needs level geometry and a shadow pipeline"; return false; }
     float matrix[16];
     std::copy_n(light_view_projection, 16, matrix);
-    const std::vector<uint32_t>* casters = nullptr;
+    const xr_vector<uint32_t>* casters = nullptr;
     if (context->prepared && !context->use_cluster_visibility && !frame.geometry_scissor &&
         job.slot < context->prepared->slots.size())
         if (const auto& slot = context->prepared->slots[job.slot])

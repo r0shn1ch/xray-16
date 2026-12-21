@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/GpuParticleCollisionData.h"
 #include "src/Layers/xrRenderVK/GpuParticleStaticCollision.h"
 #include "src/Layers/xrRenderVK/GpuParticleDiagnostics.h"
+#include "xrCommon/xr_vector.h"
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -25,7 +26,7 @@ int main()
     input.shapes.resize(1); input.shapes[0].triangle_first = 1; input.shapes[0].triangle_count = 1;
     input.objects.resize(1); input.objects[0].count = 1;
     input.blocks.resize(1); input.blocks[0].count = 1;
-    std::vector<uint8_t> bytes;
+    xr_vector<uint8_t> bytes;
     std::string error;
     assert(pack_gpu_particle_collision(input, 4096, bytes, error));
     uint32_t counts[4]{}, offsets[6]{};
@@ -47,7 +48,7 @@ int main()
     assert(!pack_gpu_particle_collision(input, 479, bytes, error) && bytes == original);
     input.blocks[0].count = 0;
     assert(!pack_gpu_particle_collision(input, 4096, bytes, error) && bytes == original);
-    std::vector<GpuParticleCollisionTriangle> geometry(37);
+    xr_vector<GpuParticleCollisionTriangle> geometry(37);
     for (size_t i = 0; i < geometry.size(); ++i)
     {
         geometry[i].a[0] = geometry[i].b[0] = geometry[i].c[0] = static_cast<float>(i);
@@ -58,7 +59,7 @@ int main()
     assert(build_gpu_particle_static_collision(geometry, tree, error));
     assert(tree.static_triangles.size() == 37 && tree.nodes.size() > 1 && tree.nodes[0].escape == tree.nodes.size() &&
         tree.dynamic_triangles.size() == 1);
-    std::vector<unsigned> seen(37);
+    xr_vector<unsigned> seen(37);
     for (size_t n = 0; n < tree.nodes.size(); ++n)
     {
         const auto& node = tree.nodes[n];

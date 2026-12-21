@@ -1,9 +1,9 @@
 #pragma once
 
 #include "ScenePass.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 
-#include <unordered_map>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -17,8 +17,8 @@ class MaterialDescriptorPools
         VkDescriptorPool pool{};
         uint32_t descriptors{}, capacity{}, used{};
     };
-    std::vector<Page> pages_;
-    std::unordered_map<VkDescriptorSet, size_t> owners_;
+    xr_vector<Page> pages_;
+    xr_unordered_map<VkDescriptorSet, size_t> owners_;
 
 public:
     VkResult allocate(VkDevice device, const ScenePassDispatch& vk, VkDescriptorSetLayout layout,

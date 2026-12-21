@@ -1,12 +1,12 @@
 #pragma once
 
+#include "xrCommon/xr_unordered_map.h"
 #include <vulkan/vulkan.h>
 #include "NvrhiCommands.h"
 #include <cstdint>
 #include <string>
 #include <array>
 #include <optional>
-#include <unordered_map>
 
 namespace xray::render::vulkan
 {
@@ -57,8 +57,8 @@ private:
     uint32_t capacity_{};
     uint32_t secondary_capacity_{};
     bool separate_{};
-    std::array<std::unordered_map<VkImageView, uint32_t>, 2> images_;
-    std::unordered_map<VkSampler, uint32_t> samplers_;
+    std::array<xr_unordered_map<VkImageView, uint32_t>, 2> images_;
+    xr_unordered_map<VkSampler, uint32_t> samplers_;
     bool initialize_layout(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity,
         uint32_t secondary_capacity, bool separate, std::string& error, nvrhi::IDevice* rhi);
     void update(const VkWriteDescriptorSet* writes, uint32_t count);

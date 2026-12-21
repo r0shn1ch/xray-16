@@ -17,6 +17,7 @@
 #include "DetailInstance.h"
 #include "VulkanSettings.h"
 #include "xrEngine/device.h"
+#include "xrCommon/xr_vector.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
 #endif
@@ -3208,7 +3209,7 @@ void DeferredPass::release_hud_shadow()
 }
 
 bool DeferredPass::prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler,
-    const std::vector<VkImageView>& views, VkShaderModule rigid, VkShaderModule skin,
+    const xr_vector<VkImageView>& views, VkShaderModule rigid, VkShaderModule skin,
     VkShaderModule fragment, std::string& error)
 {
     auto& h = hud_shadow_;
@@ -3365,7 +3366,7 @@ void DeferredPass::release_input_lighting()
 }
 
 bool DeferredPass::prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpass next, VkShaderModule vertex,
-    VkShaderModule plain, VkShaderModule weather, const std::vector<InputLightingResources>& frames,
+    VkShaderModule plain, VkShaderModule weather, const xr_vector<InputLightingResources>& frames,
     std::string& error)
 {
     release_input_lighting();

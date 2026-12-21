@@ -1,8 +1,8 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <cstdint>
-#include <vector>
 #include <string>
 
 namespace xray::render::vulkan
@@ -83,7 +83,7 @@ enum VulkanObjectLightingMode : uint32_t
 
 VulkanObjectLighting evaluate_object_lighting(const std::array<float, 3> &position, const float *ambient,
                                               const float *hemi, const float *sun, uint32_t mode,
-                                              const std::vector<VulkanLightSnapshot> &lights,
+                                              const xr_vector<VulkanLightSnapshot> &lights,
                                               const std::array<float, 6> *sky_faces = nullptr, float light_scale = .2f,
                                               float light_flow = .1f);
 } // namespace xray::render::vulkan

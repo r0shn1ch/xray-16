@@ -1,16 +1,16 @@
 #include "src/Layers/xrRenderVK/ImageStateTracker.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace
 {
 uint32_t barrier_calls = 0;
 VkPipelineStageFlags source_stage{};
 VkPipelineStageFlags destination_stage{};
-std::vector<VkImageMemoryBarrier> last_barriers;
+xr_vector<VkImageMemoryBarrier> last_barriers;
 
 void VKAPI_CALL capture_barrier(VkCommandBuffer, VkPipelineStageFlags source, VkPipelineStageFlags destination,
     VkDependencyFlags, uint32_t, const VkMemoryBarrier*, uint32_t, const VkBufferMemoryBarrier*,

@@ -1,11 +1,11 @@
 #pragma once
 
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -24,7 +24,7 @@ struct LevelPassNode
 {
     std::string vertex, fragment;
     uint64_t shader_variant_hash{};
-    std::vector<std::string> shader_defines;
+    xr_vector<std::string> shader_defines;
     LevelPassTarget target{LevelPassTarget::GBuffer};
     LevelPassBlend blend{LevelPassBlend::Replace};
     uint16_t textures{BaseRole};

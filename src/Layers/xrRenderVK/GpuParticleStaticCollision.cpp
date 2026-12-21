@@ -1,12 +1,13 @@
 #include "GpuParticleStaticCollision.h"
+#include "xrCommon/xr_vector.h"
 #include <cmath>
 
 namespace xray::render::vulkan
 {
 namespace
 {
-uint32_t build(std::vector<GpuParticleCollisionNode>& nodes,
-    std::vector<GpuParticleCollisionTriangle>& triangles, uint32_t first, uint32_t count)
+uint32_t build(xr_vector<GpuParticleCollisionNode>& nodes,
+    xr_vector<GpuParticleCollisionTriangle>& triangles, uint32_t first, uint32_t count)
 {
     GpuParticleCollisionNode node{};
     for (unsigned axis = 0; axis < 3; ++axis)
@@ -36,7 +37,7 @@ uint32_t build(std::vector<GpuParticleCollisionNode>& nodes,
     return index;
 }
 }
-bool build_gpu_particle_static_collision(const std::vector<GpuParticleCollisionTriangle>& triangles,
+bool build_gpu_particle_static_collision(const xr_vector<GpuParticleCollisionTriangle>& triangles,
     GpuParticleCollisionInput& output, std::string& error)
 {
     if (triangles.size() > UINT32_MAX / 2)
@@ -46,8 +47,8 @@ bool build_gpu_particle_static_collision(const std::vector<GpuParticleCollisionT
             for (unsigned axis = 0; axis < 3; ++axis)
                 if (!std::isfinite(point[axis]))
                 { error = "nonfinite GPU particle collision vertex"; return false; }
-    std::vector<GpuParticleCollisionTriangle> sorted = triangles;
-    std::vector<GpuParticleCollisionNode> nodes;
+    xr_vector<GpuParticleCollisionTriangle> sorted = triangles;
+    xr_vector<GpuParticleCollisionNode> nodes;
     if (!sorted.empty())
     {
         nodes.reserve(sorted.size() / 2 + 1);

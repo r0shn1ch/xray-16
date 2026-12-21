@@ -3,10 +3,10 @@
 #include "DetailGroundHeightPass.h"
 #include "DetailInteractionPass.h"
 #include "FrameContext.h"
+#include "xrCommon/xr_vector.h"
 
 #include <array>
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -116,7 +116,7 @@ public:
     }
 
     bool record(const FrameRecordingContext& frame, const Ground& source,
-        const std::vector<DetailInteractionEntity>& entities, const float camera[2],
+        const xr_vector<DetailInteractionEntity>& entities, const float camera[2],
         float delta, float frequency, float damping, Output& output, std::string& error)
     {
         output = {};
@@ -231,7 +231,7 @@ private:
     std::array<VkImage, 3> images_{};
     std::array<VkImageView, 3> views_{};
     VkSampler sampler_{};
-    std::vector<BufferResource> entities_;
+    xr_vector<BufferResource> entities_;
     std::unique_ptr<DetailGroundHeightPass> ground_;
     std::unique_ptr<DetailInteractionPass> interaction_;
     ImageStateTracker states_, pending_states_;

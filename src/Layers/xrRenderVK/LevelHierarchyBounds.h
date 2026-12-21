@@ -1,5 +1,6 @@
 #pragma once
 #include "LevelModels.h"
+#include "xrCommon/xr_vector.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -15,11 +16,11 @@ struct LevelCullBox
 };
 inline constexpr uint32_t SunShadowRangeIndices = 128 * 3;
 
-inline std::vector<LevelCullBox> sun_shadow_index_bounds(const LevelModel& model)
+inline xr_vector<LevelCullBox> sun_shadow_index_bounds(const LevelModel& model)
 {
     if (model.indices.size() <= SunShadowRangeIndices || model.indices.size() % 3)
         return {};
-    std::vector<LevelCullBox> bounds;
+    xr_vector<LevelCullBox> bounds;
     bounds.reserve(1 + (model.indices.size() - 1) / SunShadowRangeIndices);
     for (size_t first = 0; first < model.indices.size(); first += SunShadowRangeIndices)
     {
@@ -51,7 +52,7 @@ inline std::vector<LevelCullBox> sun_shadow_index_bounds(const LevelModel& model
 }
 
 template<class Visible>
-SlideWindow trim_sun_shadow_indices(SlideWindow window, const std::vector<LevelCullBox>& bounds, Visible visible)
+SlideWindow trim_sun_shadow_indices(SlideWindow window, const xr_vector<LevelCullBox>& bounds, Visible visible)
 {
     if (bounds.empty() || !window.index_count || window.offset % 3 || window.index_count % 3)
         return window;
@@ -78,12 +79,12 @@ inline float wind_expanded_radius(float radius, float extent, float amplitude)
 
 // Largest wind displacement coefficient in each subtree, before multiplying
 // by the current wind amplitude. Invalid hierarchies fail open for culling.
-inline std::vector<float> level_hierarchy_wind_extents(const std::vector<LevelVisual>& visuals,
-    const std::vector<float>& mesh_extents)
+inline xr_vector<float> level_hierarchy_wind_extents(const xr_vector<LevelVisual>& visuals,
+    const xr_vector<float>& mesh_extents)
 {
     const float unbounded = std::numeric_limits<float>::infinity();
-    std::vector<float> result(visuals.size(), 0.f);
-    std::vector<uint8_t> state(visuals.size());
+    xr_vector<float> result(visuals.size(), 0.f);
+    xr_vector<uint8_t> state(visuals.size());
     const auto visit = [&](const auto& self, size_t index, unsigned depth) -> float {
         if (index >= visuals.size() || state[index] == 1 || depth > 512) return unbounded;
         if (state[index] == 2) return result[index];
@@ -103,10 +104,10 @@ inline std::vector<float> level_hierarchy_wind_extents(const std::vector<LevelVi
     return result;
 }
 
-inline std::vector<LevelCullSphere> level_hierarchy_bounds(const std::vector<LevelVisual>& visuals)
+inline xr_vector<LevelCullSphere> level_hierarchy_bounds(const xr_vector<LevelVisual>& visuals)
 {
-    std::vector<LevelCullSphere> result(visuals.size(), {0, 0, 0, -1});
-    std::vector<uint8_t> state(visuals.size());
+    xr_vector<LevelCullSphere> result(visuals.size(), {0, 0, 0, -1});
+    xr_vector<uint8_t> state(visuals.size());
     const auto valid = [](const LevelCullSphere& s)
     { return s[3] > 0 && std::all_of(s.begin(), s.end(), [](float f) { return std::isfinite(f); }); };
     const auto visit = [&](const auto& self, size_t i, unsigned depth) -> bool

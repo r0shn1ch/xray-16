@@ -1,5 +1,6 @@
 // Offscreen execution of the shipped fragment SPIR-V with 20 distinguishable
 // sampled slots. Run with a software Vulkan ICD when no physical GPU exists.
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include "../src/Layers/xrRenderVK/DistortionShaders.h"
 #include "../src/Layers/xrRenderVK/ParticleSprite.h"
@@ -33,7 +34,6 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #ifdef near
 #undef near
@@ -44,12 +44,12 @@ static void check(VkResult r)
     if (r != VK_SUCCESS)
         throw std::runtime_error("Vulkan result " + std::to_string(r));
 }
-static std::vector<uint32_t> shader(const std::string &name)
+static xr_vector<uint32_t> shader(const std::string &name)
 {
     std::ifstream input(name, std::ios::binary | std::ios::ate);
     if (!input || input.tellg() < 20 || input.tellg() % 4)
         throw std::runtime_error("SPIR-V: " + name);
-    std::vector<uint32_t> code(size_t(input.tellg()) / 4);
+    xr_vector<uint32_t> code(size_t(input.tellg()) / 4);
     input.seekg(0);
     input.read(reinterpret_cast<char *>(code.data()), std::streamsize(code.size() * 4));
     return code;
@@ -143,8 +143,8 @@ static void fill(GpuMemory &memory, const Image &image, const std::array<float, 
 }
 static void upload_optimal_image(GpuMemory &memory, VkQueue queue, VkCommandPool commands,
                                  VkCommandBuffer command, VkImage image, uint32_t levels, uint32_t layers,
-                                 const std::vector<uint8_t> &pixels,
-                                 const std::vector<VkBufferImageCopy> &regions,
+                                 const xr_vector<uint8_t> &pixels,
+                                 const xr_vector<VkBufferImageCopy> &regions,
                                  VkImageLayout previous_layout)
 {
     VkBufferCreateInfo buffer_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -204,10 +204,10 @@ static void upload_solid_cube(GpuMemory &memory, VkQueue queue, VkCommandPool co
                               const std::array<float, 4> &rgba, VkImageLayout previous_layout)
 {
     const size_t texels = size_t(image.width) * image.height;
-    std::vector<uint8_t> pixels(texels * sizeof(float) * 4);
+    xr_vector<uint8_t> pixels(texels * sizeof(float) * 4);
     for (size_t texel = 0; texel < texels; ++texel)
         std::memcpy(pixels.data() + texel * sizeof(float) * 4, rgba.data(), sizeof(float) * 4);
-    std::vector<VkBufferImageCopy> regions(6);
+    xr_vector<VkBufferImageCopy> regions(6);
     for (uint32_t face = 0; face < 6; ++face)
     {
         VkBufferImageCopy &region = regions[face];
@@ -280,7 +280,7 @@ int main(int argc, char **argv)
         if (argc < 2)
             throw std::runtime_error(
                 "usage: vulkan_surface_channels <vk shader directory> [menu-preview.ppm] [weather-preview.ppm] [--device-index N]");
-        std::vector<std::string> preview_paths;
+        xr_vector<std::string> preview_paths;
         int selected_device = 0;
         for (int argument = 2; argument < argc; ++argument)
         {
@@ -306,14 +306,14 @@ int main(int argc, char **argv)
         check(vkEnumeratePhysicalDevices(instance, &count, nullptr));
         if (!count)
             throw std::runtime_error("no Vulkan physical device");
-        std::vector<VkPhysicalDevice> devices(count);
+        xr_vector<VkPhysicalDevice> devices(count);
         check(vkEnumeratePhysicalDevices(instance, &count, devices.data()));
         if (selected_device < 0 || uint32_t(selected_device) >= count)
             throw std::runtime_error("selected Vulkan physical device index is out of range");
         VkPhysicalDevice physical = devices[size_t(selected_device)];
         uint32_t families{};
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &families, nullptr);
-        std::vector<VkQueueFamilyProperties> properties(families);
+        xr_vector<VkQueueFamilyProperties> properties(families);
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &families, properties.data());
         uint32_t family = 0;
         while (family < families && !(properties[family].queueFlags & VK_QUEUE_GRAPHICS_BIT))
@@ -388,8 +388,8 @@ int main(int argc, char **argv)
         const Image material_mips = image(memory, format, VK_IMAGE_TILING_OPTIMAL,
             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 1, 4, 3, 4);
-        std::vector<uint8_t> material_pixels((16 + 4 + 1) * sizeof(float) * 4);
-        std::vector<VkBufferImageCopy> material_regions(3);
+        xr_vector<uint8_t> material_pixels((16 + 4 + 1) * sizeof(float) * 4);
+        xr_vector<VkBufferImageCopy> material_regions(3);
         size_t material_offset = 0;
         for (unsigned mip = 0, dimension = 4; mip < 3; ++mip, dimension = std::max(1u, dimension / 2))
         {
@@ -740,8 +740,8 @@ int main(int argc, char **argv)
         constexpr uint32_t weather_mip_count = 7;
         constexpr uint32_t weather_face_count = 6;
         constexpr size_t weather_mip_texels = 64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1;
-        std::vector<uint8_t> weather_pixels(weather_mip_texels * weather_face_count * sizeof(float) * 4);
-        std::vector<VkBufferImageCopy> weather_regions(weather_mip_count * weather_face_count);
+        xr_vector<uint8_t> weather_pixels(weather_mip_texels * weather_face_count * sizeof(float) * 4);
+        xr_vector<VkBufferImageCopy> weather_regions(weather_mip_count * weather_face_count);
         size_t weather_offset = 0;
         size_t region_index = 0;
         for (uint32_t face = 0; face < weather_face_count; ++face)
@@ -912,7 +912,7 @@ int main(int argc, char **argv)
             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 6, 8);
         upload_solid_cube(memory, queue, commands, cmd, static_atlas, {1, 0, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED);
         array_view_info.image = static_atlas.image;
-        std::vector<uint8_t> tent_pixels(size_t(local_atlas.width) * local_atlas.height * sizeof(float) * 4);
+        xr_vector<uint8_t> tent_pixels(size_t(local_atlas.width) * local_atlas.height * sizeof(float) * 4);
         for (uint32_t y = 0; y < local_atlas.height; ++y)
             for (uint32_t x = 0; x < local_atlas.width; ++x)
             {
@@ -1844,7 +1844,7 @@ int main(int argc, char **argv)
         put_float(48, .01f);
         put_float(52, 2);
         put_float(56, .1f);
-        std::vector<xray::render::vulkan::VulkanLightSnapshot> baked_sources;
+        xr_vector<xray::render::vulkan::VulkanLightSnapshot> baked_sources;
         std::string baked_error;
         if (!xray::render::vulkan::decode_level_lights({baked_light.data(), baked_light.size()}, true, baked_sources,
                                                        baked_error))
@@ -3050,7 +3050,7 @@ int main(int argc, char **argv)
         scene_test = true;
         // Compare coverage from both shipped tree variants. The same quad
         // supplies a wind weight and pivot in the lightmap UV channel.
-        std::vector<bool> first_tree;
+        xr_vector<bool> first_tree;
         unsigned changed = 0;
         for (const float phase : {.03f, .43f})
         {
@@ -3064,7 +3064,7 @@ int main(int argc, char **argv)
             ordinary.matrices[2] = .55f;
             ordinary.matrices[6] = .1f;
             execute(flat, ordinary, false, tree_vertex, true);
-            std::vector<bool> reference;
+            xr_vector<bool> reference;
             for (const auto& pixel : scene_pixels)
                 reference.push_back(pixel[0] > .1f);
             Push table = grass_push;

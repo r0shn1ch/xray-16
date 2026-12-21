@@ -427,7 +427,8 @@ target_link_libraries(xrRenderVK
 # Pass tests link this same command recorder independently of the game.
 add_library(xrVulkanCommands STATIC NvrhiCommands.cpp NvrhiDeferred.cpp NvrhiTargets.cpp)
 target_include_directories(xrVulkanCommands PRIVATE "${CMAKE_SOURCE_DIR}/Externals/Vulkan-Headers/include")
-target_link_libraries(xrVulkanCommands PRIVATE ${XRAY_NVRHI_LIBRARIES})
+target_include_directories(xrVulkanCommands PUBLIC "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(xrVulkanCommands PUBLIC xrCore PRIVATE ${XRAY_NVRHI_LIBRARIES})
 target_compile_definitions(xrVulkanCommands PRIVATE NOMINMAX PUBLIC XRAY_VK_COMMAND_LISTS)
 if (TARGET nvrhi_vk)
     target_sources(xrVulkanCommands PRIVATE NvrhiVulkanDispatch.cpp)

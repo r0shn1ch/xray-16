@@ -2,10 +2,10 @@
 
 #include "LevelModels.h"
 #include "xrEngine/WaveForm.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <array>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 class IReader;
 
@@ -23,7 +23,7 @@ struct BlenderProperty
 {
     std::string scope, name;
     uint32_t type{};
-    std::vector<uint8_t> data;
+    xr_vector<uint8_t> data;
 };
 struct MaterialPassState
 {
@@ -75,7 +75,7 @@ struct MaterialDefinition
     // Mirrors CBlender_Compile::emissive(true) in the shader's Lua program.
     // shaders.xr stores blender properties but not this ShaderElement flag.
     bool emissive{};
-    std::vector<BlenderProperty> properties;
+    xr_vector<BlenderProperty> properties;
     uint8_t priority{1};
     bool object_lod{}; // D_TREE's static tree_s vertex path.
     uint8_t tessellation{}; // Serialized 0=none, 1=PN, 2=HM, 3=PN+HM.
@@ -98,6 +98,6 @@ public:
     void clear() { entries_.clear(); }
 
 private:
-    std::unordered_map<std::string, MaterialDefinition> entries_;
+    xr_unordered_map<std::string, MaterialDefinition> entries_;
 };
 }
