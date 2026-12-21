@@ -1082,8 +1082,10 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
             lp_def = cnt >= 5 ? def : 0;
             lp_capt = cnt >= 6 ? capt : 0;
 
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
             const bool is_game_data = 0 == xr_strcmp(id, "$game_data$");
+#endif
+#if defined(XR_PLATFORM_ANDROID)
             const bool is_app_data = 0 == xr_strcmp(id, "$app_data_root$");
 #endif
 
@@ -1110,21 +1112,35 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
                     Msg("* Android engine data overlay: %s", overlay_root.c_str());
                 }
             }
+#elif defined(XR_PLATFORM_WINDOWS)
+            if (is_game_data)
+            {
+                string_path packaged_data;
+                strconcat(sizeof(packaged_data), packaged_data, Core.ApplicationPath, "gamedata\\");
+                const DWORD attributes = GetFileAttributesA(packaged_data);
+                if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                    xr_stricmp(packaged_data, P->m_Path) != 0)
+                    P->_set_overlay(packaged_data);
+            }
+#endif
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
             else if (p_it != m_paths.end() && p_it->second->m_Overlay)
             {
                 P->_set_overlay(p_it->second->m_Overlay, lp_add);
             }
 #endif
             bNoRecurse = !(fl & FS_Path::flRecurse);
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
             if (P->m_Overlay)
             {
                 // Register the engine fallback first.  Register() replaces an
                 // existing entry, so scanning the game/mod directory second
                 // gives user resources the same precedence they have on PC.
                 Recurse(P->m_Overlay);
+#if defined(XR_PLATFORM_ANDROID)
                 if (0 == xr_strcmp(id, "$game_shaders$"))
                     Msg("* Android shader fallback indexed: %s", P->m_Overlay);
+#endif
             }
 #endif
             Recurse(P->m_Path);

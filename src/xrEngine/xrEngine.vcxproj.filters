@@ -422,6 +422,9 @@
     <ClCompile Include="xr_object_list.cpp">
       <Filter>Game API\Objects</Filter>
     </ClCompile>
+    <ClCompile Include="GrassInteractionCollector.cpp">
+      <Filter>Game API\Objects</Filter>
+    </ClCompile>
     <ClCompile Include="CustomHUD.cpp">
       <Filter>Game API\HUD</Filter>
     </ClCompile>
