@@ -19,6 +19,7 @@
 #include "xrEngine/IGame_Level.h"
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/Rain.h"
+#include "xrEngine/xr_efflensflare.h"
 #include "xrEngine/xrImage_Resampler.h"
 #include "xrEngine/thunderbolt.h"
 #include "xrEngine/device.h"
@@ -1598,6 +1599,8 @@ void VulkanLevelRender::Render()
     {
         auto& environment = g_pGamePersistent->Environment();
         environment.RenderSky();
+        if (environment.eff_LensFlare)
+            environment.eff_LensFlare->Render(true, false, false);
         environment.RenderClouds();
         if (environment.eff_Rain)
             environment.eff_Rain->Render();
@@ -2572,6 +2575,18 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
         if (m_resource_failures.record(context))
             Msg("! [renderer-vulkan] %s", context.c_str());
     };
+    // Ambient effects are selected from either of the two weather descriptors.
+    // Identify them by their authored references, including particle groups.
+    const auto weather_effect = [name]()
+    {
+        if (g_pGamePersistent)
+            for (const auto* descriptor : g_pGamePersistent->Environment().Current)
+                if (descriptor && descriptor->env_ambient)
+                    for (const auto* effect : descriptor->env_ambient->effects())
+                        if (effect && effect->particles.size() && xr_stricmp(effect->particles.c_str(), name) == 0)
+                            return true;
+        return false;
+    };
     if (const auto* def = m_particle_catalog->effect(name))
     {
         auto visual = xr_make_unique<VulkanParticleEffect>(m_particle_catalog, *def);
@@ -2579,7 +2594,9 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
         {
             return unavailable_particle(error.c_str());
         }
-        if (m_gpu_particle_emitters && !visual->attach_gpu_emitter(*m_gpu_particle_emitters, error))
+        if (weather_effect())
+            visual->enable_weather_lighting();
+        else if (m_gpu_particle_emitters && !visual->attach_gpu_emitter(*m_gpu_particle_emitters, error))
             report_cpu_fallback();
         IRenderVisual* result = visual.get();
         m_particle_effects.emplace(result, std::move(visual));
@@ -2592,7 +2609,13 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
         {
             return unavailable_particle(error.c_str());
         }
-        if (m_gpu_particle_emitters && !visual->attach_gpu_emitters(*m_gpu_particle_emitters, error))
+        if (weather_effect())
+        {
+            for (const auto& effect : visual->effects())
+                if (effect)
+                    effect->enable_weather_lighting();
+        }
+        else if (m_gpu_particle_emitters && !visual->attach_gpu_emitters(*m_gpu_particle_emitters, error))
             report_cpu_fallback();
         IRenderVisual* result = visual.get();
         m_particle_groups.emplace(result, std::move(visual));

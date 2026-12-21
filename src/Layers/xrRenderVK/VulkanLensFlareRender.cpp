@@ -58,7 +58,7 @@ void VulkanFlareRender::DestroyShader()
 
 void VulkanLensFlareRender::draw(const Fvector& center, const Fvector& axis_x,
     const Fvector& axis_y, float radius, float opacity, const Fcolor& tint,
-    VkDescriptorSet texture)
+    VkDescriptorSet texture, bool source)
 {
     if (!texture || radius <= 0.f || opacity <= EPS_L) return;
     Fcolor color = tint;
@@ -73,7 +73,10 @@ void VulkanLensFlareRender::draw(const Fvector& center, const Fvector& axis_x,
     corners[2].sub(center, x).sub(y);
     corners[3].sub(center, x).add(y);
     auto& ui = m_device.ui();
-    ui.SetTextureDescriptor(texture);
+    if (source)
+        ui.SetWorldGlow(texture);
+    else
+        ui.SetTextureDescriptor(texture);
     ui.CacheSetXformWorld(Fidentity);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     ui.StartPrimitive(4, IUIRender::ptTriStrip, IUIRender::pttLIT);
@@ -97,7 +100,7 @@ void VulkanLensFlareRender::Render(CLensFlare& owner, BOOL sun, BOOL flares, BOO
         auto& source = owner.m_Current->m_Source;
         const Fcolor tint = source.ignore_color ? Fcolor().set(1.f, 1.f, 1.f, 1.f) : owner.LightColor;
         draw(owner.vecLight, owner.vecX, owner.vecY, source.fRadius * distance,
-            owner.m_StateBlend, tint, descriptor(source));
+            owner.m_StateBlend, tint, descriptor(source), true);
     }
     if (owner.fBlend > EPS_L && flares &&
         owner.m_Current->m_Flags.is(CLensFlareDescriptor::flFlare))

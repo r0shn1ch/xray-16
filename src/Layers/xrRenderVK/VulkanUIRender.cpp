@@ -336,8 +336,11 @@ void VulkanUIRender::FlushPrimitive()
         {
             Fvector position;
             m_world.transform_tiny(position, m_world_positions[i]);
-            Fvector4 clip;
-            (m_has_world_view_projection ? m_world_view_projection : Device.mFullTransform).transform(clip, position);
+            // The Fvector overload divides by W. Keep clip coordinates until
+            // the GPU or the screen-space path below performs that division.
+            Fvector4 clip, point;
+            point.set(position.x, position.y, position.z, 1.f);
+            (m_has_world_view_projection ? m_world_view_projection : Device.mFullTransform).transform(clip, point);
             if (world_depth)
             {
                 // Keep homogeneous coordinates: the GPU clips crossing

@@ -13,6 +13,8 @@
 
 #include "xrParticles/psystem.h"
 #include "xrEngine/device.h"
+#include "xrEngine/IGame_Persistent.h"
+#include "xrEngine/Environment.h"
 
 #include <algorithm>
 #include <cctype>
@@ -723,6 +725,15 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
             return false;
         buffers.shared_vertices = vertices;
     }
+    Fvector lighting{ 1.f, 1.f, 1.f };
+    if (m_weather_lighting && !hud && !deferred_set && !m_distortion && g_pGamePersistent)
+    {
+        const auto& env = g_pGamePersistent->Environment().CurrentEnv;
+        lighting.mul(env.ambient, 2.f * g_ambient_scale);
+        lighting.mad(Fvector{ env.hemi_color.x, env.hemi_color.y, env.hemi_color.z }, g_hemisphere_scale);
+        lighting.mad(env.sun_color, g_sun_scale * std::max(-env.sun_dir.y, 0.f));
+        lighting.clamp(Fvector{ 0.f, 0.f, 0.f }, Fvector{ 1.f, 1.f, 1.f });
+    }
     const bool align_to_water = m_water_contact && !hud;
     const bool align_to_velocity = !align_to_water && (m_def->flags & (1u << 15));
     const bool scale_with_velocity = m_def->flags & (1u << 18);
@@ -780,7 +791,10 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
         const auto [u0, v0] = particle_sprite_uv_origin(p.frame, m_def->frame_count, m_def->frame_columns, m_def->frame_size);
         const float sine = std::sin(p.rot.x), cosine = std::cos(p.rot.x);
         // FVF::LIT sends the simulation's ARGB tint to the particle shader.
-        const std::array<u8, 4> tint{ u8(p.color >> 16), u8(p.color >> 8), u8(p.color), u8(p.color >> 24) };
+        std::array<u8, 4> tint{ u8(p.color >> 16), u8(p.color >> 8), u8(p.color), u8(p.color >> 24) };
+        if (m_weather_lighting)
+            for (size_t channel = 0; channel < 3; ++channel)
+                tint[channel] = u8(tint[channel] * lighting[channel] + .5f);
 
         for (u32 corner = 0; corner < 4; ++corner)
         {

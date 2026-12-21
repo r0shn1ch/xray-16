@@ -124,6 +124,7 @@ class VulkanParticleEffect final : public IRenderVisual,
 public:
     VulkanParticleEffect(xr_shared_ptr<const ParticleCatalog> catalog, const ParticleEffectDef& def);
     ~VulkanParticleEffect() override;
+    void enable_weather_lighting() { m_weather_lighting = true; }
     VulkanParticleEffect(const VulkanParticleEffect&) = delete;
     bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, GameTextureFactory& textures,
         DeferredPass& pass, xr_string& error);
@@ -295,7 +296,7 @@ private:
     mutable DeferredPass::GeometryPipelineRef m_transparent_pipeline;
     int m_blend_mode{ -1 };
     int m_alpha_ref{ 128 };
-    bool m_screen_set{}, m_distortion{};
+    bool m_screen_set{}, m_distortion{}, m_weather_lighting{};
     u8 m_priority{ 1 };
     TextureMatrixSet m_matrices;
     std::function<void(bool, PAPI::Particle&, u32)> m_events;

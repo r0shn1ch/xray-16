@@ -32,7 +32,7 @@ public:
     void OnDeviceDestroy() override;
 private:
     void draw(const Fvector& center, const Fvector& axis_x, const Fvector& axis_y,
-        float radius, float opacity, const Fcolor& color, VkDescriptorSet texture);
+        float radius, float opacity, const Fcolor& color, VkDescriptorSet texture, bool source = false);
     VulkanGameDevice& m_device;
 };
 }
