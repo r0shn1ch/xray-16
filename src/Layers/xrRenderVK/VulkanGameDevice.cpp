@@ -2206,7 +2206,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     window_.frame().set_postprocess_effects(temporal_exposure, frame_postprocess.bloom[0] > 0.f);
     window_.frame().set_scene_average_fallback(
         frame_postprocess.grade[3] > 0.f && frame_postprocess.gray_weights[3] <= .5f);
-    window_.frame().set_direct_composite(effective_direct_composite() && !sun_shafts_active_);
+    window_.frame().set_direct_composite(!sun_shafts_active_);
     exposure_.set_parameters(tonemap_middlegray, tonemap_low_luminance,
         Device.fTimeDelta, tonemap_adaptation_speed);
     // The final compositor only uses bloom intensity. Its remaining bloom
@@ -3520,10 +3520,7 @@ bool VulkanGameDevice::record_vsm_requests(const FrameRecordingContext& frame, v
     owner.vsm_pending_frame_ = frame.frame_index;
     owner.vsm_pending_image_ = frame.image_index;
     owner.vsm_pending_level_ = owner.current_level_;
-    const bool async_casters = (vsm_async_casters ||
-        (Core.Params && std::strstr(Core.Params, "-vk-vsm-async-casters"))) &&
-        (!Core.Params || !std::strstr(Core.Params, "-vk-no-vsm-async-casters"));
-    if (async_casters && owner.current_level_ && !owner.current_level_->has_cluster_visibility())
+    if (owner.current_level_ && !owner.current_level_->has_cluster_visibility())
         owner.vsm_pending_caster_scene_ = owner.current_level_->vsm_caster_scene();
     owner.vsm_pending_clipmap_ = owner.vsm_clipmap_;
     owner.vsm_pending_cache_ = params;

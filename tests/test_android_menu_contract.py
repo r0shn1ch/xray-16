@@ -13,6 +13,18 @@ ENGINE = ROOT / "src/Layers/xrRenderVK"
 
 
 class AndroidMenuContractTest(unittest.TestCase):
+    def test_internal_render_paths_are_not_persisted_options(self):
+        names = ("direct_composite", "composite_lean", "level_indirect_batch",
+                 "level_bindless_materials", "hiz_pair_reduction", "skinned_lod", "vsm_async_casters")
+        configs = ROOT / "res/gamedata/configs/ui"
+        layouts = list(configs.rglob("ui_mm_opt*.xml"))
+        self.assertGreaterEqual(len(layouts), 4)
+        for path in [*layouts, JAVA / "VulkanQualityOption.java", ENGINE / "VulkanRendererModule.cpp"]:
+            with self.subTest(path=path):
+                source = path.read_bytes()
+                for name in names:
+                    self.assertNotIn(f'"r_vk_{name}"'.encode(), source)
+
     def test_vulkan_fxaa_menu_has_live_persisted_token_in_all_shipped_layouts(self):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
         device = (ENGINE / "VulkanGameDevice.cpp").read_text()

@@ -2917,7 +2917,7 @@ bool DeferredPass::record_geometry(const FrameRecordingContext &frame, VkBuffer 
     }
     else
         command_cache_.draw_indexed(vk_, frame.command_buffer, index_count, instance_count,
-            first_index, vertex_base, effective_level_indirect_batch() && !instances);
+            first_index, vertex_base, !instances);
     ++draw_calls_;
     if (!indirect_commands)
         triangles_ += index_count / 3 * instance_count;

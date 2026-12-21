@@ -16,9 +16,6 @@ enum VulkanQualityOption {
     ANTIALIASING("antialiasing", "r_vk_aa", R.string.antialiasing, R.string.antialiasing_help, Impact.VARIABLE, range(0, 2, 1)),
     ANISOTROPY("anisotropy", "r__tf_aniso", R.string.anisotropy, R.string.anisotropy_help, Impact.LOW, range(1, 16, 1)),
     VOLUMETRIC("volumetric", "r2_volumetric_lights", R.string.volumetric, R.string.volumetric_help, Impact.MEDIUM, range(0, 1, 1)),
-    DIRECT_COMPOSITE("direct-composite", "r_vk_direct_composite", R.string.direct_composite, R.string.direct_composite_help, Impact.VARIABLE, range(0, 1, 1)),
-    LEAN_COMPOSITE("lean-composite", "r_vk_composite_lean", R.string.lean_composite, R.string.lean_composite_help, Impact.VARIABLE, range(0, 1, 1)),
-    LEVEL_INDIRECT_BATCH("level-indirect-batch", "r_vk_level_indirect_batch", R.string.indirect_batch, R.string.indirect_batch_help, Impact.VARIABLE, range(0, 1, 1)),
     FRAME_GENERATION("frame-generation", "r_vk_frame_generation", R.string.frame_generation, R.string.frame_generation_help, Impact.VARIABLE, range(0, 1, 1));
 
     static final int PRESET = -1;
