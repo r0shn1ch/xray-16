@@ -77,7 +77,7 @@ void gradient(VulkanGameDevice& device, const Fvector& center, const SThunderbol
     points[2].mad(center, right, -x).mad(up, -y);
     points[3].mad(center, right, -x).mad(up, y);
     auto& ui = device.ui();
-    ui.SetTextureDescriptor(texture->descriptor());
+    ui.SetGlow(texture->descriptor(), false);
     ui.CacheSetXformWorld(Fidentity);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     ui.StartPrimitive(4, IUIRender::ptTriStrip, IUIRender::pttLIT);

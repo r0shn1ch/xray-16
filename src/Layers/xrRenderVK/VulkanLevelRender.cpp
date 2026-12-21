@@ -1644,7 +1644,7 @@ void VulkanLevelRender::Render()
         const auto& tint = glow->color();
         const u32 packed = color_rgba_f(tint[0] * facing, tint[1] * facing, tint[2] * facing, tint[3] * facing);
         auto& ui = m_game_device->ui();
-        ui.SetWorldGlow(texture);
+        ui.SetGlow(texture, true);
         ui.CacheSetXformWorld(Fidentity);
         ui.CacheSetCullMode(IUIRender::cmNONE);
         ui.StartPrimitive(4, IUIRender::ptTriStrip, IUIRender::pttLIT);

@@ -73,10 +73,9 @@ void VulkanLensFlareRender::draw(const Fvector& center, const Fvector& axis_x,
     corners[2].sub(center, x).sub(y);
     corners[3].sub(center, x).add(y);
     auto& ui = m_device.ui();
-    if (source)
-        ui.SetWorldGlow(texture);
-    else
-        ui.SetTextureDescriptor(texture);
+    // Only the disc is depth tested. The gradient and lens ghosts use
+    // the visibility computed by CLensFlare and must not darken the sky.
+    ui.SetGlow(texture, source);
     ui.CacheSetXformWorld(Fidentity);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     ui.StartPrimitive(4, IUIRender::ptTriStrip, IUIRender::pttLIT);

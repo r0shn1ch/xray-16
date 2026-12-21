@@ -201,10 +201,10 @@ void VulkanUIRender::SetAlphaRef(int aref)
     m_alpha_ref = std::clamp(aref, 0, 255);
 }
 
-void VulkanUIRender::SetWorldGlow(VkDescriptorSet descriptor)
+void VulkanUIRender::SetGlow(VkDescriptorSet descriptor, bool world_depth)
 {
     SetTextureDescriptor(descriptor);
-    m_world_depth_override = true;
+    m_world_depth_override = world_depth;
     m_blend_mode = 5;
     m_alpha_ref = 0;
     m_material_alpha_ref = 0;

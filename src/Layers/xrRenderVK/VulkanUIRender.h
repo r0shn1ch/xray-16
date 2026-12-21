@@ -62,7 +62,7 @@ public:
     void DestroyUIGeom() override;
     void SetShader(IUIShader& shader) override;
     void SetTextureDescriptor(VkDescriptorSet descriptor);
-    void SetWorldGlow(VkDescriptorSet descriptor);
+    void SetGlow(VkDescriptorSet descriptor, bool world_depth);
     // Temporarily use a HUD projection for queued world-space UI such as
     // detector screens. The transform is consumed when FlushPrimitive runs.
     void set_world_view_projection(const Fmatrix* projection);
