@@ -2,6 +2,7 @@
 #include "VulkanHardware.h"
 
 #include <SDL_vulkan.h>
+#include <SDL_error.h>
 
 #include <algorithm>
 #include <cstring>
@@ -38,9 +39,17 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     bool loaded_here = false;
     if (!get_instance_proc)
     {
-        if (!dispatch.load_library || !dispatch.unload_library || dispatch.load_library(nullptr) != 0)
+        if (!dispatch.load_library || !dispatch.unload_library)
+        {
+            error = "Vulkan loader load or unload function is unavailable";
+            return false;
+        }
+        if (dispatch.load_library(nullptr) != 0)
         {
             error = "SDL could not load the platform Vulkan loader";
+            const char* detail = dispatch.get_error ? dispatch.get_error() : nullptr;
+            if (detail && *detail)
+                error += ": " + std::string(detail);
             return false;
         }
         loaded_here = true;
@@ -160,7 +169,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
 bool probe_vulkan_loader(std::string& error)
 {
     static const VulkanLoaderDispatch sdl_dispatch{
-        load_sdl_vulkan, unload_sdl_vulkan, get_sdl_instance_proc_addr};
+        load_sdl_vulkan, unload_sdl_vulkan, get_sdl_instance_proc_addr, SDL_GetError};
     return probe_vulkan_loader(error, sdl_dispatch);
 }
 }
