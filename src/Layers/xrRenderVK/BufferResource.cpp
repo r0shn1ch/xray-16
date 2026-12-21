@@ -44,14 +44,8 @@ std::atomic<uint64_t> preferred_cached_allocation_count{};
 
 std::mutex& pool_mutex()
 {
-    static auto* mutex = new std::mutex;
-    return *mutex;
-}
-
-xr_vector<std::weak_ptr<BufferMemoryBlock>>& pool_blocks()
-{
-    static auto* blocks = new xr_vector<std::weak_ptr<BufferMemoryBlock>>;
-    return *blocks;
+    static std::mutex mutex;
+    return mutex;
 }
 
 void release_pooled(xr_shared_ptr<BufferMemoryBlock>& block, VkDeviceSize offset)
@@ -74,7 +68,7 @@ bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequir
     const BufferResourceDispatch& vk, xr_shared_ptr<BufferMemoryBlock>& block, VkDeviceSize& offset, xr_string& error, VkResult* allocation_result)
 {
     std::lock_guard lock(pool_mutex());
-    auto& blocks = pool_blocks();
+    static xr_vector<std::weak_ptr<BufferMemoryBlock>> blocks;
     const VkDeviceSize alignment = std::max<VkDeviceSize>(requirements.alignment, 1);
     for (auto it = blocks.begin(); it != blocks.end();)
     {
