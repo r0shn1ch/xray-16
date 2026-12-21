@@ -420,6 +420,7 @@ public final class LauncherActivity extends Activity {
                 VulkanQualityOption.WATER_WAVES,
                 VulkanQualityOption.ANTIALIASING, VulkanQualityOption.ANISOTROPY);
         addVulkanSettings(content, R.string.optimization_settings,
+                VulkanQualityOption.RENDER_PATH,
                 VulkanQualityOption.FRAME_GENERATION);
 
         addSectionTitle(content, getResources().getStringArray(R.array.settings_sections)[3]);

@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Locale;
 
 enum VulkanQualityOption {
+    RENDER_PATH("render-path", "r_vk_forward_plus", R.string.render_path, R.string.render_path_help, Impact.VARIABLE, range(0, 1, 1)),
     POINT_SHADOWS("point-shadows", "r_vk_point_shadows", R.string.point_shadows, R.string.point_shadows_help, Impact.HIGH, range(0, 2, 1)),
     SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.HIGH, range(0, 4, 1)),
     VIEW_DISTANCE("view-distance", "rs_vis_distance", R.string.view_distance, R.string.view_distance_help, Impact.VARIABLE, range(40, 150, 10)),
@@ -68,9 +69,11 @@ enum VulkanQualityOption {
 
     String preference() { return "vulkan_quality_" + key; }
 
-    boolean supportsInheritedValues() { return this != WATER_WAVES; }
+    boolean supportsInheritedValues() { return this != WATER_WAVES && this != RENDER_PATH; }
 
     int selection(int value) {
+        if (this == RENDER_PATH)
+            return value == 1 ? 1 : 0;
         if (!supportsInheritedValues())
             return value == 0 ? 0 : 1;
         if (value == GAME)
@@ -144,6 +147,8 @@ enum VulkanQualityOption {
 
     private String label(Context context, int value) {
         switch (this) {
+            case RENDER_PATH:
+                return value == 0 ? "Deferred" : "Forward+";
             case GRASS:
                 return value == 0 ? context.getString(R.string.option_off) : context.getString(R.string.metres, value);
             case OCCLUSION:
@@ -170,6 +175,7 @@ enum VulkanQualityOption {
             case VIEW_DISTANCE: return Float.toString(value / 100f);
             case AO_QUALITY: return AO_LEVELS[value];
             case ANTIALIASING: return value == 0 ? "off" : value == 1 ? "FXAA" : "TAA";
+            case RENDER_PATH:
             case GRASS:
             case ANISOTROPY:
             case POINT_SHADOWS:

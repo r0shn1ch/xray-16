@@ -94,7 +94,7 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertNotIn("r_vk_water_reflections", module)
         # setGameValue replaces the first choice, which is a real mode for water.
         refresh = launcher.split("void refreshSavedGraphics()", 1)[1].split("private void", 1)[0]
-        self.assertIn('return this != WATER_WAVES;', options)
+        self.assertIn('return this != WATER_WAVES && this != RENDER_PATH;', options)
         self.assertIn('VulkanQualityOption.WATER_WAVES', launcher)
         self.assertIn('WATER_WAVES("water-waves", "r_vk_water_waves"', options)
         self.assertIn('CCC_Token water_waves("r_vk_water_waves", &water_waves_enabled, off_on_tokens)', module)

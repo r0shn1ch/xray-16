@@ -47,6 +47,10 @@ class AndroidLauncherConfigTest(unittest.TestCase):
                         Files.writeString(data.resolve("custom.ltx"), source);
                         Map<VulkanQualityOption,Integer> choices = new EnumMap<>(VulkanQualityOption.class);
                         assert LauncherGameConfig.prepare(root.toFile(), 3, "", "", choices, base) == base;
+                        assert RENDER_PATH.selection(GAME) == 0;
+                        assert RENDER_PATH.selection(PRESET) == 0;
+                        assert Arrays.equals(RENDER_PATH.labels(new android.content.Context()),
+                                new String[]{"Deferred", "Forward+"});
                         for (VulkanQualityOption option : values()) {
                             int first = option.supportsInheritedValues() ? 2 : 0;
                             int count = option.labels(new android.content.Context()).length;
@@ -61,6 +65,8 @@ class AndroidLauncherConfigTest(unittest.TestCase):
                                 assert lines.get(0).equals("cfg_load custom");
                                 assert lines.get(1).equals("_preset High");
                                 assert lines.get(lines.size()-1).equals(option.command+" "+option.consoleValue(value));
+                                if (option == RENDER_PATH)
+                                    assert lines.get(lines.size()-1).equals("r_vk_forward_plus " + i);
                                 assert lines.contains("r_vk_upscaler FSR 3.1") == (option == FRAME_GENERATION && value == 1);
                             }
                         }

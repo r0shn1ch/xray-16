@@ -126,6 +126,8 @@
     <string name="spot_shadows_help">"Sets how many spotlights can use larger shadow maps. Other visible spotlights use smaller maps. Zero turns off spotlight shadows."</string>
     <string name="grass">"Grass distance"</string>
     <string name="view_distance">Draw distance</string>
+    <string name="render_path">Rendering mode</string>
+    <string name="render_path_help">Deferred calculates lighting after drawing geometry. Forward+ calculates lighting as it draws objects. Performance depends on the scene and GPU. Deferred is the default.</string>
     <string name="water_waves">Footstep and rain ripples</string>
     <string name="water_waves_help">Adds ripples where characters step in water and raindrops hit the surface.</string>
     <string name="view_distance_help">A shorter distance draws fewer distant objects. This can noticeably raise FPS outdoors when rendering is the bottleneck. Indoors the difference is usually small.</string>
