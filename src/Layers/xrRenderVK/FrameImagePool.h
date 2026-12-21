@@ -60,6 +60,12 @@ public:
         VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const;
     // Borrowed while the image remains acquired; some native images cannot be wrapped.
     nvrhi::ITexture* nvrhi_texture(VkImage image) const;
+    VkDeviceSize allocation_bytes(VkImage image) const
+    {
+        for (const auto& entry : entries_)
+            if (entry.in_use && entry.image == image) return entry.allocation;
+        return 0;
+    }
     bool release(VkImage image);
     VkDeviceSize trim(const MemoryForecast& forecast, const MemoryBudget& budget);
     void tick();
