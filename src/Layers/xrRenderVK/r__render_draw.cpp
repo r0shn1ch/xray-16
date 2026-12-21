@@ -185,8 +185,11 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
         gpu_particle_graphics_failed_ = true;
         return false;
     }
-    if (phase == GeometryPhase::OpaqueAndAlphaTest && effect.needs_dynamic_occluder_mask(draw.hud, true))
+    if (gbuffer && !draw.hud)
+    {
+        hiz_exclusions_.pending_particles.push_back({&draw, bucket});
         effect.invalidate_dynamic_occluder_history(frame.frame_index);
+    }
     return true;
 }
 
@@ -249,6 +252,8 @@ bool VulkanGameDevice::record_gpu_particle_motion(const FrameRecordingContext& f
         Msg("! [renderer-vulkan] GPU particle motion vectors skipped: %s", error.c_str());
         return true;
     }
+    if (!gpu_transparent && !draw.hud)
+        hiz_exclusions_.cover_particle(&draw, bucket);
     return true;
 }
 
@@ -1182,11 +1187,11 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
             if (draw.visual->getType() == 8)
                 ok = static_cast<VulkanParticleEffect *>(draw.visual)->record_dynamic_occluder_mask(
                     frame, owner.object_velocity_, particle_mvp, previous_particle_mvp, particle_history_valid, false,
-                    owner.gpu_particle_graphics_ && !owner.gpu_particle_graphics_failed_);
+                    owner.hiz_exclusions_);
             else if (draw.visual->getType() == 9)
                 ok = static_cast<VulkanParticleGroup *>(draw.visual)->record_dynamic_occluder_mask(
                     frame, owner.object_velocity_, particle_mvp, previous_particle_mvp, particle_history_valid, false,
-                    owner.gpu_particle_graphics_ && !owner.gpu_particle_graphics_failed_);
+                    owner.hiz_exclusions_);
             if (!ok)
             {
                 owner.hiz_dynamic_mask_recorded_ = false;
@@ -1221,6 +1226,12 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
                             false, &root);
                     });
         }
+    }
+    if (owner.hiz_dynamic_mask_recorded_ && (!owner.hiz_exclusions_.pending_particles.empty() ||
+        owner.hiz_exclusions_.unknown))
+    {
+        owner.hiz_dynamic_mask_recorded_ = false;
+        owner.frame_.set_hiz_dynamic_mask_enabled(false);
     }
     timing.checkpoint("velocity-particle-opaque");
     if (owner.models_recorded_ && owner.level_recorded_ && owner.current_level_)

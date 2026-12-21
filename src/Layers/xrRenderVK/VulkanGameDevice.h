@@ -9,6 +9,7 @@
 #include "GpuModel.h"
 #include "LightGrid.h"
 #include "HiZPyramid.h"
+#include "HiZExclusions.h"
 #include "MotionVectors.h"
 #include "RayFrameResources.h"
 #include "VsmFrameResources.h"
@@ -416,6 +417,7 @@ class VulkanGameDevice
     static bool record_ray_visibility(const FrameRecordingContext& frame, const GpuLevel& level,
         const SunShadowUniform& shadow, const DeferredLight& light, void* user);
     HiZPyramid hiz_;
+    HiZExclusions hiz_exclusions_;
     MotionVectors motion_;
     ObjectMotionHistory object_motion_;
     ObjectVelocityPass object_velocity_;

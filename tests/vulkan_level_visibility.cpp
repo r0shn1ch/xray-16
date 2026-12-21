@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/LevelVisibility.h"
 #include "src/Layers/xrRenderVK/LevelHierarchyBounds.h"
+#include "src/Layers/xrRenderVK/HiZExclusions.h"
 #include "src/Layers/xrRenderVK/ShadowStability.h"
 
 #include <cassert>
@@ -33,6 +34,44 @@ LevelPortal facing_portal(uint16_t front, uint16_t back, float x, float z)
 
 int main()
 {
+    {
+        HiZExclusions mask;
+        mask.reset(100, 50);
+        float current[]{1,0,0,0, 0,1,0,0, 0,0,1,0, .5f,0,0,1};
+        float previous[]{1,0,0,0, 0,1,0,0, 0,0,1,0, -.5f,0,0,1};
+        float center[]{0,0,.5f};
+        struct Sprite { float position[3]; };
+        const Sprite quad[]{{{-.25f, -.25f, .5f}}, {{.25f, -.25f, .5f}},
+            {{.25f, .25f, .5f}}, {{-.25f, .25f, .5f}}};
+        mask.include_billboards(quad, 4, current);
+        assert((mask.rectangles.front() == HiZExclusions::Rect{61, 17, 89, 33}));
+        mask.pending_particles.push_back({current, 2});
+        mask.pending_particles.push_back({current, 3});
+        mask.cover_particle(previous, 3);
+        mask.cover_particle(current, 2);
+        assert(mask.pending_particles.size() == 1 && mask.pending_particles.front().bucket == 3);
+        mask.reset(100, 50);
+        assert(mask.pending_particles.empty() && mask.rectangles.empty());
+        mask.include(center, .25f, current, previous);
+        assert(!mask.unknown && mask.rectangles.size() == 1);
+        assert((mask.rectangles[0] == HiZExclusions::Rect{11, 17, 89, 33}));
+        current[12] = 2;
+        mask.include(center, .25f, current);
+        assert(mask.rectangles.size() == 1);
+        current[12] = 1;
+        mask.include(center, .25f, current);
+        assert(mask.rectangles.size() == 2 && mask.rectangles.back()[2] == 100);
+        current[15] = 0;
+        mask.include(center, .25f, current);
+        assert(mask.unknown);
+        mask.reset(100, 50);
+        mask.include(center, -1.f, previous);
+        assert(mask.unknown && mask.rectangles.empty());
+        mask.reset(100, 50);
+        previous[0] = std::numeric_limits<float>::quiet_NaN();
+        mask.include(center, .25f, previous);
+        assert(mask.unknown);
+    }
     const float scaled_projection[16]{
         2.f, 0.f, 0.f, 0.f,
         0.f, 3.f, 0.f, 0.f,

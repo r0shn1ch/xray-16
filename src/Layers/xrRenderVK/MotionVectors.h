@@ -31,6 +31,7 @@ public:
     void set_view(const float* view_projection, const float* inverse_view_projection);
     void commit_view();
     void reset_history();
+    bool current_view_valid() const { return current_view_valid_; }
     bool history_valid() const { return history_valid_; }
     const float* previous_view_projection() const { return previous_vp_.data(); }
     bool record(const FrameRecordingContext& frame, std::string* error = nullptr) const;

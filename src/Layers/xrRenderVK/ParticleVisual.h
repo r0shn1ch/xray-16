@@ -18,6 +18,7 @@ namespace PAPI { struct Particle; }
 
 namespace xray::render::vulkan
 {
+struct HiZExclusions;
 class GpuParticleEmitters;
 class ObjectVelocityPass;
 class VulkanParticleEffect;
@@ -98,7 +99,7 @@ public:
     void invalidate_dynamic_occluder_history(uint32_t frame_index);
     bool record_dynamic_occluder_mask(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&mvp)[16], const float (&previous_mvp)[16], bool history_valid,
-        bool hud, bool gpu_draw_active);
+        bool hud, HiZExclusions& exclusions);
     void release_gpu(); // The owner waits for all submitted frames first.
     uint8_t priority() const { return priority_; }
     bool has_active_distortion() const;
@@ -188,6 +189,7 @@ private:
         uint32_t dynamic_occluder_index_count{};
         uint32_t particle_frame{};
         bool dynamic_occluder_ready{};
+        bool gpu_depth{};
         bool particle_motion_ready{};
         uint32_t particle_motion_index_count{};
         bool prepared_for_color{};
@@ -249,7 +251,7 @@ public:
     bool supports_dynamic_occluder_mask(bool hud, bool gpu_draw_active) const;
     bool record_dynamic_occluder_mask(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&mvp)[16], const float (&previous_mvp)[16], bool history_valid,
-        bool hud, bool gpu_draw_active);
+        bool hud, HiZExclusions& exclusions);
     void invalidate_dynamic_occluder_history(uint32_t frame_index);
     u32 getType() const override { return 9; }
     vis_data& getVisData() override { return visibility_; }

@@ -96,7 +96,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         // compute-to-indirect barrier orders the producer before that draw;
         // the independent light-grid and particle work remains asynchronous.
         const bool hiz_history_valid = context.hiz_dynamic_mask_enabled_ && context.hiz_ &&
-            context.hiz_->previous_view_is_dynamic_safe() && context.motion_ && context.motion_->history_valid();
+            context.hiz_->previous_view_is_dynamic_safe() && context.motion_ &&
+            context.motion_->current_view_valid() && context.motion_->history_valid();
         const uint32_t shadow_size = context.shadows_ ? context.shadows_->size() : SunShadowTargets::Size;
         if (!context.level_->record_cluster_visibility(frame, camera_mvp,
                 context.shadow_uniform_.sun_view_projection, shadow_size, error,
@@ -755,7 +756,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     // Cluster visibility only consumes the pyramid with a valid dynamic mask.
     if (context.recorded_ && context.hiz_dynamic_mask_enabled_)
     {
-        context.recorded_ &= context.hiz_->record(geometry_consumers, true, hiz_pair_reduction);
+        context.recorded_ &= context.hiz_->record(geometry_consumers, true, hiz_pair_reduction,
+            context.hiz_exclusions_);
         if (context.recorded_ && vulkan_diagnostic_sample(Device.dwFrame))
             Msg("[renderer-vulkan] hiz.reduction frame=%u mips=%u dispatches=%u",
                 Device.dwFrame, context.hiz_->levels(), context.hiz_->recorded_dispatches());

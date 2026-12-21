@@ -8,6 +8,7 @@
 #include "TransparentDrawOrder.h"
 #include "LevelPassGraph.h"
 #include "LevelHierarchyBounds.h"
+#include "HiZExclusions.h"
 #include "ClusterLodBuilder.h"
 #include "ClusterVisibility.h"
 #include "Layers/xrRenderGraph/VisibilityId.h"
@@ -102,6 +103,8 @@ class GpuLevel
         const float (&previous_mvp)[16], float lod = 1.f, bool mark_base_geometry = true,
         const LevelSphereFrustum* shared_frustum = nullptr) const;
     bool supports_dynamic_occluder_mask(size_t visual) const;
+    void collect_hiz_exclusions(size_t visual, const float* current, const float* previous,
+        float wind, HiZExclusions& exclusions) const;
     bool record_tree_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&current_mvp)[16], const float (&previous_mvp)[16],
         const TreeWindParameters& current_wind, const TreeWindParameters& previous_wind) const;
