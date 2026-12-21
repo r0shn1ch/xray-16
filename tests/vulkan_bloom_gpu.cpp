@@ -427,6 +427,8 @@ try
     VkDeviceMemory lean_memory{};
     const auto lean_readback = vk.buffer(scaled_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, lean_memory);
     const auto cubic_readback = vk.buffer(scaled_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, cubic_memory);
+    VkDeviceMemory noise_memory{};
+    const auto noise_readback = vk.buffer(scaled_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, noise_memory);
     VkDeviceMemory lean_cubic_memory{};
     const auto lean_cubic_readback = vk.buffer(scaled_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, lean_cubic_memory);
     std::array<uint8_t, scene_bytes> pixels{};
@@ -678,10 +680,10 @@ try
         !graph.read(focused_pass, depth, ImageUse::Sampled, error) ||
         !graph.write(focused_pass, focused_resource, ImageUse::ColorAttachment, focused_resource, error))
         throw std::runtime_error(error.c_str());
-    const auto scaled_pass = [&](const char* name, ScreenCopyPass& pass, VkFramebuffer framebuffer, FrameImageGraph::Resource& target, bool lean = false)
+    const auto scaled_pass = [&](const char* name, ScreenCopyPass& pass, VkFramebuffer framebuffer, FrameImageGraph::Resource& target, bool lean = false, bool noise = false)
     {
         const auto index = graph.add_pass(name,
-            [&, framebuffer, pass_ptr = &pass, lean]
+            [&, framebuffer, pass_ptr = &pass, lean, noise]
             {
                 VkClearValue clear{};
                 VkRenderPassBeginInfo info{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
@@ -691,6 +693,16 @@ try
                 info.clearValueCount = 1;
                 info.pClearValues = &clear;
                 vkCmdBeginRenderPass(command, &info, VK_SUBPASS_CONTENTS_INLINE);
+                if (noise)
+                {
+                    PostProcessConstants zone;
+                    zone.bloom[0] = 0.f;
+                    zone.noise[0] = 1.f;
+                    zone.noise[1] = 1.f;
+                    zone.noise[2] = 100.f;
+                    zone.noise[3] = 3600.f;
+                    pass_ptr->set_constants(zone);
+                }
                 if (pass_ptr->record({ command, composite_render_pass, framebuffer, scaled_extent, 0, 0 }, lean) != lean)
                     throw std::runtime_error("unexpected screen-copy shader specialization");
                 vkCmdEndRenderPass(command);
@@ -715,6 +727,8 @@ try
     if (!read_scaled("read bilinear", linear_image, linear_readback, linear_resource) ||
         !scaled_pass("lean bilinear scale", linear_scale, linear_framebuffer, linear_resource, true) ||
         !read_scaled("read lean bilinear", linear_image, lean_readback, linear_resource) ||
+        !scaled_pass("zone noise", linear_scale, linear_framebuffer, linear_resource, false, true) ||
+        !read_scaled("read zone noise", linear_image, noise_readback, linear_resource) ||
         !read_scaled("read cubic", cubic_image, cubic_readback, cubic_resource) ||
         !scaled_pass("lean cubic scale", cubic_scale, cubic_framebuffer, cubic_resource, true) ||
         !read_scaled("read lean cubic", cubic_image, lean_cubic_readback, cubic_resource))
@@ -780,6 +794,19 @@ try
     vkUnmapMemory(vk.device, lean_cubic_memory);
     if (cubic_pixels != lean_pixels)
         throw std::runtime_error("lean composite changed cubic output");
+    check(vkMapMemory(vk.device, noise_memory, 0, scaled_bytes, 0, &mapped));
+    const auto* noisy = static_cast<const uint8_t*>(mapped);
+    unsigned total = 0;
+    bool varied = false;
+    for (unsigned x = 0; x < 16; ++x)
+    {
+        total += noisy[x * 4];
+        varied |= noisy[x * 4] != noisy[0];
+    }
+    vkUnmapMemory(vk.device, noise_memory);
+    // The top row is uniformly 20 before the full-strength anomaly effect.
+    if (!varied || total < 10 * 16 || total > 30 * 16)
+        throw std::runtime_error("zone noise lost spatial variation or changed mean brightness");
     const auto edge = (7 * 16 + 3) * 4;
     if (cubic_pixels[edge] >= linear_pixels[edge] || cubic_pixels[edge] < 20 || cubic_pixels[(7 * 16 + 4) * 4] <= linear_pixels[(7 * 16 + 4) * 4])
         throw std::runtime_error("cubic upscale did not preserve the edge without overshoot");

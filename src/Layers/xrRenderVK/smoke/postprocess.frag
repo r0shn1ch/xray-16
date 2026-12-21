@@ -25,9 +25,16 @@ layout(location = 0) out vec4 pixel_color;
 layout(constant_id = 0) const bool full_reconstruction = true;
 layout(constant_id = 1) const bool legacy_effects = true;
 
-float random_noise(vec2 p)
+float random_noise(uvec2 cell, uint tick)
 {
-    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    // Mix time separately so a large animation tick cannot erase pixel coordinates.
+    uint seed = cell.x + 65537u * cell.y + 2654435769u * tick;
+    seed ^= seed >> 16;
+    seed *= 0x7feb352du;
+    seed ^= seed >> 15;
+    seed *= 0x846ca68bu;
+    seed ^= seed >> 16;
+    return float(seed >> 8) * (1.0 / 16777216.0);
 }
 
 vec3 sample_source(vec2 uv)
@@ -265,7 +272,7 @@ void main()
         float tick = floor(settings.noise.w * max(settings.noise.z, 0.01));
         vec2 cell = floor(texcoord * vec2(textureSize(sampler2D(frame_image, frame_sampler), 0)) /
                           max(settings.noise.y, 1.0));
-        float n = random_noise(cell + tick * vec2(13.0, 37.0));
+        float n = random_noise(uvec2(cell), uint(mod(tick, 65536.0)));
         image *= mix(1.0, n * 2.0, settings.noise.x);
     }
     image = finish_color_grade(image, settings.tint.rgb, settings.add.rgb, settings.grade);
