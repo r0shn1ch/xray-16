@@ -48,9 +48,9 @@ namespace xray::render::vulkan
 {
 namespace
 {
-const char* legacy_surface_fragment(std::string_view fragment)
+pcstr legacy_surface_fragment(std::string_view fragment)
 {
-    static constexpr std::pair<std::string_view, const char*> variants[]{
+    static constexpr std::pair<std::string_view, pcstr> variants[]{
         {              "vk\\level_opaque.ps",              "vk\\level_opaque_legacy_maps.ps" },
         {            "vk\\level_lightmap.ps",            "vk\\level_lightmap_legacy_maps.ps" },
         {              "vk\\level_detail.ps",              "vk\\level_detail_legacy_maps.ps" },
@@ -66,9 +66,9 @@ const char* legacy_surface_fragment(std::string_view fragment)
     return nullptr;
 }
 
-bool matches_surface_fragment(std::string_view actual, const char* original)
+bool matches_surface_fragment(std::string_view actual, pcstr original)
 {
-    const char* legacy = legacy_surface_fragment(original);
+    pcstr legacy = legacy_surface_fragment(original);
     return actual == original || (legacy && actual == legacy);
 }
 } // namespace
@@ -202,7 +202,7 @@ bool GpuLevel::build_ray_scene(VkQueue queue, const AccelerationStructureDispatc
     return ray_scene_.build(device_, queue, pool_, memory_, upload_, pending_, ray_batches_, dispatch, properties, error);
 }
 
-void GpuLevel::report_visual_record_failure(size_t visual, int32_t mesh, GeometryPhase phase, bool water, uint32_t indices, float lod, const char* reason) const
+void GpuLevel::report_visual_record_failure(size_t visual, int32_t mesh, GeometryPhase phase, bool water, uint32_t indices, float lod, pcstr reason) const
 {
     const std::string cause = reason ? reason : "unknown";
     const Mesh* resource = mesh >= 0 && size_t(mesh) < meshes_.size() ? &meshes_[mesh] : nullptr;
@@ -579,9 +579,9 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     {
         return uint32_t(model.material) | (uint32_t(model.lod_pairs) << 16) | (uint32_t(model.tree) << 17);
     };
-    constexpr const char* terrain_fragment = "vk\\level_terrain.ps";
-    constexpr const char* legacy_terrain_fragment = "vk\\level_terrain_legacy.ps";
-    constexpr const char* flat_base_terrain = "vk\\level_terrain_no_base_bump.ps";
+    constexpr pcstr terrain_fragment = "vk\\level_terrain.ps";
+    constexpr pcstr legacy_terrain_fragment = "vk\\level_terrain_legacy.ps";
+    constexpr pcstr flat_base_terrain = "vk\\level_terrain_no_base_bump.ps";
     const auto describe_material = [&](const LevelModel& model, Mesh& mesh, MaterialPlan& plan) -> bool
     {
         const auto& material = models.materials[model.material];
@@ -1105,7 +1105,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             const auto pipeline_start = std::chrono::steady_clock::now();
             bool pipeline_ready = false;
             if (specialize_level_materials && index == 0 && !surface_map_flags && !mesh.terrain && (mode == SurfaceMode::Opaque || mode == SurfaceMode::AlphaTest))
-                if (const char* legacy = legacy_surface_fragment(node.fragment);
+                if (pcstr legacy = legacy_surface_fragment(node.fragment);
                     legacy && pass.request_game_pipeline(node.vertex, legacy, mode, false, false, error, node.shader_defines, &node.shader_variant_hash))
                 {
                     node.fragment = legacy;
@@ -1165,7 +1165,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         return true;
     };
     size_t released_cpu_bytes = 0;
-    const auto describe_upload_failure = [&](const LevelModel& model, size_t mesh_id, const char* geometry)
+    const auto describe_upload_failure = [&](const LevelModel& model, size_t mesh_id, pcstr geometry)
     {
         std::string context = "profile=" +
             std::string(level_profile_name(models.profile)) +
@@ -3219,7 +3219,7 @@ bool GpuLevel::record_transparent_detail(size_t draw_index, const FrameRecording
     const Mesh& mesh = detail_meshes_[draw.model];
     const auto& node = mesh.pass_graph.passes[0];
     {
-        const char* failure = nullptr;
+        pcstr failure = nullptr;
         if (!pass.record_transparent(frame, mesh.vertex_buffer(), mesh.index_buffer(), mesh.index_count, mvp, mesh.material, 0, node.vertex.c_str(),
                 node.fragment.c_str(), &failure, float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale, 0, &mesh.matrices, node.shader_variant_hash,
                 instances.handle(), VkDeviceSize(draw.instance) * sizeof(DetailInstance)))
@@ -3293,8 +3293,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame, c
             return true;
         if (textures_)
             textures_->visible_material(mesh.material, Device.dwFrame, UINT32_MAX, true);
-        const char* vertex = "vk\\level_lod.vs";
-        const char* fragment = "vk\\level_lod.ps";
+        pcstr vertex = "vk\\level_lod.vs";
+        pcstr fragment = "vk\\level_lod.ps";
 #if defined(XR_PLATFORM_ANDROID)
         if (Device.dwPrecacheFrame)
         {
@@ -3304,7 +3304,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame, c
             android_set_load_context(context);
         }
 #endif
-        const char* failure = nullptr;
+        pcstr failure = nullptr;
         Fmatrix view_projection, offset, shifted;
         std::memcpy(&view_projection, mvp, sizeof(mvp));
         direction.normalize_safe().mul(-.5f * visual.bounds[9]);
@@ -3378,10 +3378,10 @@ bool GpuLevel::record_mesh(size_t index, const FrameRecordingContext& frame, con
     const auto& visual = visuals_[index];
     const Mesh& mesh = meshes_[visual.mesh];
     const bool transparent = mesh.mode == SurfaceMode::Transparent;
-    const char* failure = nullptr;
+    pcstr failure = nullptr;
     const auto& first = mesh.pass_graph.passes[0];
-    const char* vertex = first.vertex_for_visual(false, visual.type);
-    const char* fragment = first.fragment.c_str();
+    pcstr vertex = first.vertex_for_visual(false, visual.type);
+    pcstr fragment = first.fragment.c_str();
     auto* pipeline_ref = vertex == first.vertex.c_str() ? &mesh.geometry_pipeline_refs[0] : nullptr;
     const float camera[4]{ Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 0.f };
     float factor[4]{ 1.f, 1.f, 1.f, 1.f };

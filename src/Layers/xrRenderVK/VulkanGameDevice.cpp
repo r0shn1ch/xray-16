@@ -86,9 +86,8 @@ constexpr uint32_t pass_begin_probe_interval = 30;
 constexpr std::array pass_begin_probe_modes{ PassBeginProbeMode::Drain, PassBeginProbeMode::ExplicitGBufferClear, PassBeginProbeMode::LightingColorClear,
     PassBeginProbeMode::LightingDepth, PassBeginProbeMode::GBufferClearOnly, PassBeginProbeMode::GBufferNoDetails, PassBeginProbeMode::GBufferNoModels,
     PassBeginProbeMode::LightingNoLocal, PassBeginProbeMode::LightingNoCombine, PassBeginProbeMode::LightingClearOnly, PassBeginProbeMode::LightingNoAo };
-constexpr const char* pass_begin_probe_name[]{ "off", "reference", "drain", "gbuffer-explicit-clear", "lighting-color-clear", "lighting-depth",
-    "gbuffer-clear-only", "gbuffer-no-details", "gbuffer-no-models", "lighting-no-local", "lighting-no-combine", "lighting-clear-only", "lighting-no-ao",
-    "gbuffer-simple-materials" };
+constexpr pcstr pass_begin_probe_name[]{ "off", "reference", "drain", "gbuffer-explicit-clear", "lighting-color-clear", "lighting-depth", "gbuffer-clear-only",
+    "gbuffer-no-details", "gbuffer-no-models", "lighting-no-local", "lighting-no-combine", "lighting-clear-only", "lighting-no-ao", "gbuffer-simple-materials" };
 
 PassBeginProbeMode pass_begin_probe_mode(uint32_t frame)
 {
@@ -177,7 +176,7 @@ bool shader_asset_fingerprint(uint64_t& result, std::string& error)
 namespace
 {
 template <typename T>
-T proc(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
+T proc(VkDevice device, PFN_vkGetDeviceProcAddr get, pcstr name)
 {
     return reinterpret_cast<T>(get(device, name));
 }
@@ -2436,9 +2435,9 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
     current_tree_wind_ = tree_wind;
     if (!detail_wind_animation_.configured && pSettings && pSettings->section_exist("details"))
     {
-        const auto load = [](const char* prefix, DetailWindSettings& settings)
+        const auto load = [](pcstr prefix, DetailWindSettings& settings)
         {
-            const auto value = [prefix](const char* suffix)
+            const auto value = [prefix](pcstr suffix)
             {
                 const std::string key = std::string(prefix) + suffix;
                 return pSettings->line_exist("details", key.c_str()) ? pSettings->r_float("details", key.c_str()) : 0.f;
@@ -2479,10 +2478,10 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
     if (render_world && Core.Params)
     {
         // The old argument remains accepted for existing custom launchers.
-        const char* mode = strstr(Core.Params, "-vk-light-debug=");
+        pcstr mode = strstr(Core.Params, "-vk-light-debug=");
         if (mode)
         {
-            const char* value = mode + sizeof("-vk-light-debug=") - 1;
+            pcstr value = mode + sizeof("-vk-light-debug=") - 1;
             char* end = nullptr;
             const long parsed = std::strtol(value, &end, 10);
             if (end != value && parsed >= 1 && parsed <= 9 && (*end == '\0' || std::isspace(static_cast<unsigned char>(*end))))
@@ -2744,7 +2743,7 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
     }
     if (trail_enabled_ && !trail_failed_ && !trail_texture_ && pSettings)
     {
-        const char* name =
+        pcstr name =
             pSettings->line_exist("bullet_manager", "tracer_texture") ? pSettings->r_string("bullet_manager", "tracer_texture") : "fx\\fx_tracer_weapons";
         if (!textures_.projection_texture(name, trail_texture_, error))
         {
@@ -3855,7 +3854,7 @@ bool VulkanGameDevice::initialize_hud_shadow(std::string& error)
     const auto get = window_.device_proc();
     const ShaderModuleDispatch modules{ proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
         proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule") };
-    const auto load = [&](const char* name, ShaderModule& shader)
+    const auto load = [&](pcstr name, ShaderModule& shader)
     {
         xr_vector<uint8_t> bytes;
         return read_engine_shader(name, bytes, error) && shader.initialize_bytes(device, modules, bytes.data(), bytes.size(), error);
@@ -4601,7 +4600,7 @@ bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
     const auto get = window_.device_proc();
     auto& vk = visibility_graphics_;
     vk = deferred_.scene_dispatch();
-    const auto fail = [&](const char* message)
+    const auto fail = [&](pcstr message)
     {
         if (error.empty())
             error = message;
@@ -4627,7 +4626,7 @@ bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
 
     const ShaderModuleDispatch modules{ proc<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
         proc<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule") };
-    const auto load = [&](const char* name, ShaderModule& shader)
+    const auto load = [&](pcstr name, ShaderModule& shader)
     {
         xr_vector<uint8_t> bytes;
         return read_engine_shader(name, bytes, error) && shader.initialize_bytes(device, modules, bytes.data(), bytes.size(), error);

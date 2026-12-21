@@ -18,12 +18,12 @@ public:
     RuntimeSlangCompiler(const RuntimeSlangCompiler&) = delete;
     RuntimeSlangCompiler& operator=(const RuntimeSlangCompiler&) = delete;
 
-    bool compile(const std::string& path, GameShaderStage stage, const char* entry, uint32_t flags, const GameShaderResources::Source& source,
+    bool compile(const std::string& path, GameShaderStage stage, pcstr entry, uint32_t flags, const GameShaderResources::Source& source,
         const uint8_t* source_override, size_t source_override_size, const xr_vector<std::string>& defines, xr_vector<uint8_t>& spirv, std::string& error);
 
 private:
     struct Impl;
     xr_unique_ptr<Impl> impl_;
-    const char* const profile_;
+    cpcstr profile_;
 };
 } // namespace xray::render::vulkan

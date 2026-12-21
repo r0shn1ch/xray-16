@@ -27,7 +27,7 @@ struct ShaderModuleDispatch
 // Drop only standalone outputs written exclusively by direct OpStore.
 bool strip_vertex_output(xr_vector<uint32_t>& code, uint32_t location);
 bool move_draw_constants_to_uniform(xr_vector<uint32_t>& code, uint32_t set);
-bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry, uint32_t api_version = VK_API_VERSION_1_1);
+bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, pcstr entry, uint32_t api_version = VK_API_VERSION_1_1);
 
 class ShaderModule
 {
@@ -61,7 +61,7 @@ class ShaderModuleCache
 {
 public:
     ShaderModule* find(const std::string& key) const;
-    bool load(const std::string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage, const char* entry,
+    bool load(const std::string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage, pcstr entry,
         ShaderModule*& result, std::string& error);
 
     void clear()

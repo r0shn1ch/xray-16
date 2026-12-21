@@ -12,7 +12,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-int load_sdl_vulkan(const char* path)
+int load_sdl_vulkan(pcstr path)
 {
     return SDL_Vulkan_LoadLibrary(path);
 }
@@ -47,7 +47,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
         if (dispatch.load_library(nullptr) != 0)
         {
             error = "SDL could not load the platform Vulkan loader";
-            const char* detail = dispatch.get_error ? dispatch.get_error() : nullptr;
+            pcstr detail = dispatch.get_error ? dispatch.get_error() : nullptr;
             if (detail && *detail)
                 error += ": " + std::string(detail);
             return false;

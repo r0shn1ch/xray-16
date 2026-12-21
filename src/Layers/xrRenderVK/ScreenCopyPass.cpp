@@ -35,7 +35,7 @@ bool screen_copy_complete(const ScreenCopyDispatch& vk)
 }
 
 template <typename T>
-T load_screen_copy_device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, const char* name)
+T load_screen_copy_device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, pcstr name)
 {
     return reinterpret_cast<T>(get_proc(device, name));
 }

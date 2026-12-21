@@ -7,8 +7,8 @@
 #if defined(XR_PLATFORM_ANDROID)
 // This translation unit does not include the engine precompiled header.
 // Keep the crash breadcrumbs available without pulling in engine globals.
-extern void android_set_load_context(const char* context);
-extern void android_set_vulkan_stage(const char* stage);
+extern void android_set_load_context(pcstr context);
+extern void android_set_vulkan_stage(pcstr stage);
 #endif
 
 #include <algorithm>
@@ -78,7 +78,7 @@ bool nvrhi_buffer_is_host_coherent(VkBuffer buffer, VkDevice device, const VkPhy
 }
 
 bool create_nvrhi_staging_buffer(nvrhi::IDevice* nvrhi_device, VkDevice device, const VkPhysicalDeviceMemoryProperties& memory_types,
-    const TextureUploadDispatch& vk, VkDeviceSize size, const char* debug_name, nvrhi::BufferHandle& handle, VkBuffer& buffer, void*& mapped)
+    const TextureUploadDispatch& vk, VkDeviceSize size, pcstr debug_name, nvrhi::BufferHandle& handle, VkBuffer& buffer, void*& mapped)
 {
     handle = nullptr;
     buffer = VK_NULL_HANDLE;
@@ -155,7 +155,7 @@ void release_staging(VkDevice device, const TextureUploadDispatch& vk, TextureSt
 constexpr VkMemoryPropertyFlags coherent_staging = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 constexpr VkMemoryPropertyFlags cached_staging = coherent_staging | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 
-const char* allocate_native_staging(VkDevice device, const TextureUploadDispatch& vk, const VkPhysicalDeviceMemoryProperties& memory_types, VkDeviceSize bytes,
+pcstr allocate_native_staging(VkDevice device, const TextureUploadDispatch& vk, const VkPhysicalDeviceMemoryProperties& memory_types, VkDeviceSize bytes,
     VkMemoryPropertyFlags properties, TextureStagingBuffer& staging)
 {
     VkBufferCreateInfo buffer_info{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
@@ -304,7 +304,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
     {
         release_upload(device, pool, vk, upload);
     };
-    auto fail = [&](const char* why)
+    auto fail = [&](pcstr why)
     {
         error = why;
         cleanup();
@@ -332,7 +332,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
             !create_nvrhi_staging_buffer(vk.nvrhi_device, device, memory_types, vk, next_bytes, "xrRenderVK DDS upload staging", staging.nvrhi_buffer,
                 staging.buffer, staging.mapped))
         {
-            if (const char* reason = allocate_native_staging(device, vk, memory_types, next_bytes, coherent_staging, staging))
+            if (pcstr reason = allocate_native_staging(device, vk, memory_types, next_bytes, coherent_staging, staging))
                 return fail(reason);
         }
     }

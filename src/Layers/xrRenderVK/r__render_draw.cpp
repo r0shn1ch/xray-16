@@ -34,7 +34,7 @@ namespace
 {
 struct PassCpuSample
 {
-    const char* name;
+    pcstr name;
     const DeferredPass* pass;
 
     static bool enabled()
@@ -109,7 +109,7 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
     {
         const auto& names = gpu_particles_->programs().names();
         const auto effect_name = effect.Name();
-        const char* name = effect_name.c_str();
+        pcstr name = effect_name.c_str();
         const auto found = std::find_if(programs->begin(), programs->end(),
             [&](uint32_t id)
             {
@@ -223,7 +223,7 @@ bool VulkanGameDevice::record_gpu_particle_motion(const FrameRecordingContext& f
     {
         const auto& names = gpu_particles_->programs().names();
         const auto effect_name = effect.Name();
-        const char* name = effect_name.c_str();
+        pcstr name = effect_name.c_str();
         const auto found = std::find_if(programs->begin(), programs->end(),
             [&](uint32_t id)
             {

@@ -19,7 +19,7 @@ namespace xray::render::vulkan
 namespace
 {
 template <typename T>
-T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
+T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, pcstr name)
 {
     return reinterpret_cast<T>(get(device, name));
 }
@@ -122,7 +122,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     clear_color_image_ = procedure<PFN_vkCmdClearColorImage>(device, get, "vkCmdClearColorImage");
     update_sets_ = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
     barrier_ = procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
-    const auto fail = [&](const char* reason)
+    const auto fail = [&](pcstr reason)
     {
         error = reason;
         destroy();

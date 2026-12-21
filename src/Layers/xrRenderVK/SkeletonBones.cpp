@@ -45,7 +45,7 @@ bool string(LevelBytes bytes, size_t& offset, std::string& value)
         ++offset;
     if (offset == bytes.size || offset - start >= 256)
         return false;
-    value.assign(reinterpret_cast<const char*>(bytes.data + start), offset - start);
+    value.assign(reinterpret_cast<pcstr>(bytes.data + start), offset - start);
     ++offset;
     std::transform(value.begin(), value.end(), value.begin(),
         [](unsigned char c)

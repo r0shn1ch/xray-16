@@ -5,7 +5,7 @@
 #include "Common/Platform.hpp"
 #include "xrCommon/xr_vector.h"
 #if defined(XR_PLATFORM_ANDROID)
-extern void android_set_load_context(const char* context);
+extern void android_set_load_context(pcstr context);
 #endif
 
 #include <limits>
@@ -129,7 +129,7 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool, const VkP
     {
         release_upload(device, pool, vk, upload);
     };
-    auto fail = [&](const char* why)
+    auto fail = [&](pcstr why)
     {
         error = why;
         cleanup();

@@ -18,14 +18,14 @@ VulkanVideoTexture::~VulkanVideoTexture()
             textures_.release_ui(descriptor, pass_);
 }
 
-bool VulkanVideoTexture::load(const char* path, u32 time, std::string& error)
+bool VulkanVideoTexture::load(pcstr path, u32 time, std::string& error)
 {
     bool avi = false;
 #if defined(ANDROID)
     bool android_media = false;
     string_path android_path;
     xr_strcpy(android_path, path);
-    const char* android_extension = strext(android_path);
+    pcstr android_extension = strext(android_path);
     if (android_extension &&
         (xr_stricmp(android_extension, ".mp4") == 0 ||
             xr_stricmp(android_extension, ".m4v") == 0 ||
@@ -45,7 +45,7 @@ bool VulkanVideoTexture::load(const char* path, u32 time, std::string& error)
 #if defined(XR_PLATFORM_WINDOWS)
     string_path mutable_path;
     xr_strcpy(mutable_path, path);
-    const char* extension = strext(mutable_path);
+    pcstr extension = strext(mutable_path);
     avi = extension && xr_stricmp(extension, ".avi") == 0;
     if (avi)
     {
@@ -78,7 +78,7 @@ bool VulkanVideoTexture::load(const char* path, u32 time, std::string& error)
         error = "video dimensions are invalid";
         return false;
     }
-    if (uint64_t(extent_.width) * extent_.height * 4 > 32ull * 1024 * 1024)
+    if (u64(extent_.width) * extent_.height * 4 > 32ull * 1024 * 1024)
     {
         error = "video frame exceeds the persistent UI texture budget";
         return false;
@@ -86,7 +86,7 @@ bool VulkanVideoTexture::load(const char* path, u32 time, std::string& error)
     const size_t pixel_count = size_t(extent_.width) * extent_.height;
     decoded_pixels_.resize(pixel_count);
     static_assert(sizeof(u32) == 4);
-    const auto* blank = reinterpret_cast<const uint8_t*>(decoded_pixels_.data());
+    const auto* blank = reinterpret_cast<const u8*>(decoded_pixels_.data());
     for (VkDescriptorSet& descriptor : descriptors_)
         if (!textures_.ui_pixels(blank, extent_.width, extent_.height, pass_, descriptor, error, clamp_))
         {
@@ -166,7 +166,7 @@ bool VulkanVideoTexture::playing()
     return surface_.IsPlaying();
 }
 
-void VulkanVideoTexture::update(u32 time, uint32_t frame_slot)
+void VulkanVideoTexture::update(u32 time, u32 frame_slot)
 {
     if (frame_slot >= slot_images_.size() || !descriptor() || (last_update_frame_ == Device.dwFrame && last_update_slot_ == frame_slot))
         return;
@@ -185,8 +185,8 @@ void VulkanVideoTexture::update(u32 time, uint32_t frame_slot)
         {
             // VFW returns 32-bit BI_RGB pixels (B,G,R,X in memory). Convert
             // them to the RGBA layout used by the Vulkan UI upload path.
-            auto* rgba = reinterpret_cast<uint8_t*>(decoded_pixels_.data());
-            const auto* bgra = reinterpret_cast<const uint8_t*>(frame);
+            auto* rgba = reinterpret_cast<u8*>(decoded_pixels_.data());
+            const auto* bgra = reinterpret_cast<const u8*>(frame);
             for (size_t i = 0; i < decoded_pixels_.size(); ++i)
             {
                 rgba[i * 4] = bgra[i * 4 + 2];
@@ -212,14 +212,14 @@ void VulkanVideoTexture::update(u32 time, uint32_t frame_slot)
             // Convert the decoder's packed 0xAARRGGBB words in place to RGBA
             // bytes. This keeps one decoded-frame cache instead of retaining a
             // second full-size CPU copy for the Vulkan upload path.
-            auto* rgba = reinterpret_cast<uint8_t*>(decoded_pixels_.data());
+            auto* rgba = reinterpret_cast<u8*>(decoded_pixels_.data());
             for (size_t i = 0; i < decoded_pixels_.size(); ++i)
             {
                 const u32 pixel = decoded_pixels_[i];
-                rgba[i * 4] = uint8_t(pixel >> 16);
-                rgba[i * 4 + 1] = uint8_t(pixel >> 8);
-                rgba[i * 4 + 2] = uint8_t(pixel);
-                rgba[i * 4 + 3] = uint8_t(pixel >> 24);
+                rgba[i * 4] = u8(pixel >> 16);
+                rgba[i * 4 + 1] = u8(pixel >> 8);
+                rgba[i * 4 + 2] = u8(pixel);
+                rgba[i * 4 + 3] = u8(pixel >> 24);
             }
             decoded_new_frame = true;
         }
@@ -230,14 +230,14 @@ void VulkanVideoTexture::update(u32 time, uint32_t frame_slot)
         // The current frame slot has completed before the UI recorder runs.
         // Keep the images referenced by the other slots available to the GPU.
         std::array<bool, FrameContext::FramesInFlight> in_use{};
-        for (uint32_t slot = 0; slot < slot_images_.size(); ++slot)
+        for (u32 slot = 0; slot < slot_images_.size(); ++slot)
             if (slot != frame_slot)
                 in_use[slot_images_[slot]] = true;
-        uint32_t image = 0;
+        u32 image = 0;
         while (in_use[image])
             ++image;
         std::string error;
-        if (textures_.update_ui_pixels(descriptors_[image], reinterpret_cast<const uint8_t*>(decoded_pixels_.data()), extent_.width, extent_.height, error))
+        if (textures_.update_ui_pixels(descriptors_[image], reinterpret_cast<const u8*>(decoded_pixels_.data()), extent_.width, extent_.height, error))
         {
             latest_image_ = image;
             upload_pending_ = false;

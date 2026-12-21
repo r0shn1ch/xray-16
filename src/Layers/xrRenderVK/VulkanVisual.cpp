@@ -4,8 +4,7 @@
 
 namespace xray::render::vulkan
 {
-VulkanVisual::VulkanVisual(GpuLevel& owner, uint32_t index, const LevelVisual& visual)
-    : owner_(owner), index_(index), type_(visual.type)
+VulkanVisual::VulkanVisual(GpuLevel& owner, u32 index, const LevelVisual& visual) : owner_(owner), index_(index), type_(visual.type)
 {
     visibility_.clear();
     const auto& b = visual.bounds;
@@ -22,7 +21,6 @@ VulkanVisual::VulkanVisual(GpuLevel& owner, uint32_t index, const LevelVisual& v
 IRenderVisual* VulkanVisual::getSubModel(u8 child)
 {
     const LevelVisual* visual = owner_.visual_node(index_);
-    return visual && child < visual->children.size() ?
-        owner_.get_visual(visual->children[child]) : nullptr;
+    return visual && child < visual->children.size() ? owner_.get_visual(visual->children[child]) : nullptr;
 }
-}
+} // namespace xray::render::vulkan

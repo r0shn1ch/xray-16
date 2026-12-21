@@ -56,7 +56,7 @@ inline bool pack_gpu_particle_collision(const GpuParticleCollisionInput& input, 
     {
         return first <= size && count <= size - first;
     };
-    const auto fail = [&](const char* message)
+    const auto fail = [&](pcstr message)
     {
         error = message;
         return false;

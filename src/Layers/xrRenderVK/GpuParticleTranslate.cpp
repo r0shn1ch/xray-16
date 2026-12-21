@@ -32,17 +32,13 @@ GpuPapiDomain Domain(const pDomain& source)
     {
     case PDPoint: break;
     case PDLine:
-    case PDBox: result.p2 = Vector(source.p2); break;
+    case PDBox:   result.p2 = Vector(source.p2); break;
     case PDPlane:
         result.p2 = Vector(source.p2);
         result.radii.x = source.radius1;
         break;
-    case PDSphere:
-        result.radii.set(source.radius1, source.radius2, source.radius1Sqr, source.radius2Sqr);
-        break;
-    case PDBlob:
-        result.radii.set(source.radius1, source.radius2, 0.f, source.radius2Sqr);
-        break;
+    case PDSphere: result.radii.set(source.radius1, source.radius2, source.radius1Sqr, source.radius2Sqr); break;
+    case PDBlob:   result.radii.set(source.radius1, source.radius2, 0.f, source.radius2Sqr); break;
     case PDTriangle:
     case PDRectangle:
         result.p2 = Vector(source.p2);
@@ -67,7 +63,7 @@ GpuPapiDomain Domain(const pDomain& source)
     return result;
 }
 
-bool Fail(xr_string& error, const ParticleEffectDef& definition, size_t index, const char* reason)
+bool Fail(xr_string& error, const ParticleEffectDef& definition, size_t index, pcstr reason)
 {
     char message[512];
     xr_sprintf(message, "GPU PAPI definition '%s', action %zu: %s", definition.name.c_str(), index, reason);
@@ -93,10 +89,9 @@ bool CheckStream(const ParticleEffectDef& definition, xr_string& error)
         u32 type, storedType;
         std::memcpy(&type, bytes + offset, sizeof(type));
         std::memcpy(&storedType, bytes + offset + 2 * sizeof(u32), sizeof(storedType));
-        const bool rotateAlias = (type == PATargetRotateID || type == PATargetRotateDID) &&
-            (storedType == PATargetRotateID || storedType == PATargetRotateDID);
-        const bool velocityAlias = (type == PATargetVelocityID || type == PATargetVelocityDID) &&
-            (storedType == PATargetVelocityID || storedType == PATargetVelocityDID);
+        const bool rotateAlias = (type == PATargetRotateID || type == PATargetRotateDID) && (storedType == PATargetRotateID || storedType == PATargetRotateDID);
+        const bool velocityAlias =
+            (type == PATargetVelocityID || type == PATargetVelocityDID) && (storedType == PATargetVelocityID || storedType == PATargetVelocityDID);
         if (type != storedType && !rotateAlias && !velocityAlias)
             return Fail(error, definition, index, "action allocation and payload type disagree");
         offset += 3 * sizeof(u32);
@@ -104,39 +99,38 @@ bool CheckStream(const ParticleEffectDef& definition, xr_string& error)
         switch (type)
         {
         case PAAvoidID:
-        case PABounceID: payload = sizeof(pDomain) + 12; break;
+        case PABounceID:                   payload = sizeof(pDomain) + 12; break;
         case PACopyVertexBID:
-        case PARestoreID: payload = 4; break;
-        case PADampingID: payload = 20; break;
-        case PAExplosionID: payload = 32; break;
+        case PARestoreID:                  payload = 4; break;
+        case PADampingID:                  payload = 20; break;
+        case PAExplosionID:                payload = 32; break;
         case PAFollowID:
         case PAGravitateID:
         case PAGravityID:
-        case PAMatchVelocityID: payload = 12; break;
-        case PAJetID: payload = sizeof(pDomain) + 24; break;
+        case PAMatchVelocityID:            payload = 12; break;
+        case PAJetID:                      payload = sizeof(pDomain) + 24; break;
         case PAKillOldID:
-        case PASpeedLimitID: payload = 8; break;
-        case PAMoveID: break;
+        case PASpeedLimitID:               payload = 8; break;
+        case PAMoveID:                     break;
         case PAOrbitLineID:
-        case PAVortexID: payload = 36; break;
+        case PAVortexID:                   payload = 36; break;
         case PAOrbitPointID:
         case PAScatterID:
-        case PATargetSizeID: payload = 24; break;
+        case PATargetSizeID:               payload = 24; break;
         case PARandomAccelID:
         case PARandomDisplaceID:
-        case PARandomVelocityID: payload = sizeof(pDomain); break;
+        case PARandomVelocityID:           payload = sizeof(pDomain); break;
         case PASinkID:
-        case PASinkVelocityID: payload = sizeof(pDomain) + 4; break;
-        case PASourceID: payload = 5 * sizeof(pDomain) + 32; break;
-        case PATargetColorID: payload = ShadowOfChernobylMode ? 20 : 28; break;
+        case PASinkVelocityID:             payload = sizeof(pDomain) + 4; break;
+        case PASourceID:                   payload = 5 * sizeof(pDomain) + 32; break;
+        case PATargetColorID:              payload = ShadowOfChernobylMode ? 20 : 28; break;
         case PATargetRotateID:
         case PATargetRotateDID:
         case PATargetVelocityID:
-        case PATargetVelocityDID: payload = 16; break;
-        case PATurbulenceID: payload = 28; break;
-        case PACallActionListID_obsolette:
-            return Fail(error, definition, index, "obsolete CallActionList is not executable by the CPU loader");
-        default: return Fail(error, definition, index, "unknown action type");
+        case PATargetVelocityDID:          payload = 16; break;
+        case PATurbulenceID:               payload = 28; break;
+        case PACallActionListID_obsolette: return Fail(error, definition, index, "obsolete CallActionList is not executable by the CPU loader");
+        default:                           return Fail(error, definition, index, "unknown action type");
         }
         if (payload > length - offset)
             return Fail(error, definition, index, "truncated action payload");
@@ -165,20 +159,17 @@ bool ValidDomain(const GpuPapiDomain& domain, bool generate)
     switch (domain.type)
     {
     case PDPoint:
-    case PDPlane: return true;
+    case PDPlane:     return true;
     case PDLine:
-    case PDBox: return Finite(domain.p2);
+    case PDBox:       return Finite(domain.p2);
     case PDTriangle:
     case PDRectangle: return Finite(domain.u) && Finite(domain.v);
-    case PDSphere: return std::isfinite(domain.radii.x) && std::isfinite(domain.radii.y);
-    case PDBlob: return std::isfinite(domain.radii.x);
+    case PDSphere:    return std::isfinite(domain.radii.x) && std::isfinite(domain.radii.y);
+    case PDBlob:      return std::isfinite(domain.radii.x);
     case PDCylinder:
-    case PDCone:
-        return Finite(domain.p2) && Finite(domain.u) && Finite(domain.v) &&
-            std::isfinite(domain.radii.x) && std::isfinite(domain.radii.y);
-    case PDDisc:
-        return Finite(domain.u) && Finite(domain.v) && std::isfinite(domain.radii.x) && std::isfinite(domain.radii.y);
-    default: return false;
+    case PDCone:      return Finite(domain.p2) && Finite(domain.u) && Finite(domain.v) && std::isfinite(domain.radii.x) && std::isfinite(domain.radii.y);
+    case PDDisc:      return Finite(domain.u) && Finite(domain.v) && std::isfinite(domain.radii.x) && std::isfinite(domain.radii.y);
+    default:          return false;
     }
 }
 
@@ -268,10 +259,10 @@ bool Encode(const ParticleAction& base, GpuPapiAction& result)
         result.p1.set(a.epsilon, a.max_radius, 0.f, 0.f);
         break;
     }
-    case PARandomAccelID: result.domains[0] = Domain(static_cast<const PARandomAccel&>(base).gen_accL); break;
+    case PARandomAccelID:    result.domains[0] = Domain(static_cast<const PARandomAccel&>(base).gen_accL); break;
     case PARandomDisplaceID: result.domains[0] = Domain(static_cast<const PARandomDisplace&>(base).gen_dispL); break;
     case PARandomVelocityID: result.domains[0] = Domain(static_cast<const PARandomVelocity&>(base).gen_velL); break;
-    case PARestoreID: result.p3.x = static_cast<const PARestore&>(base).time_left; break;
+    case PARestoreID:        result.p3.x = static_cast<const PARestore&>(base).time_left; break;
     case PASinkID:
     {
         const auto& a = static_cast<const PASink&>(base);
@@ -365,17 +356,16 @@ bool Encode(const ParticleAction& base, GpuPapiAction& result)
     }
     if (!Finite(result.p0) || !Finite(result.p1) || !Finite(result.p2) || !Finite(result.p3))
         return false;
-    const bool generate = base.type == PASourceID || base.type == PAJetID || base.type == PARandomAccelID ||
-        base.type == PARandomDisplaceID || base.type == PARandomVelocityID;
+    const bool generate =
+        base.type == PASourceID || base.type == PAJetID || base.type == PARandomAccelID || base.type == PARandomDisplaceID || base.type == PARandomVelocityID;
     for (const auto& domain : result.domains)
         if (!ValidDomain(domain, generate))
             return false;
     return true;
 }
-}
+} // namespace
 
-bool TranslateGpuParticleDefinition(const ParticleEffectDef& definition, fg::GpuPapiProgram& program,
-    xr_vector<fg::GpuPapiAction>& actions, xr_string& error)
+bool TranslateGpuParticleDefinition(const ParticleEffectDef& definition, fg::GpuPapiProgram& program, xr_vector<fg::GpuPapiAction>& actions, xr_string& error)
 {
     error.clear();
     if (!CheckStream(definition, error))
@@ -394,13 +384,22 @@ bool TranslateGpuParticleDefinition(const ParticleEffectDef& definition, fg::Gpu
         PAPI::ParticleAction* action = manager->CreateAction(type);
         if (!action)
             return Fail(error, definition, index, "action allocation failed");
-        struct ActionGuard { PAPI::ParticleAction* action; ~ActionGuard() { xr_delete(action); } } guard{action};
+
+        struct ActionGuard
+        {
+            PAPI::ParticleAction* action;
+
+            ~ActionGuard()
+            {
+                xr_delete(action);
+            }
+        } guard{ action };
+
         action->Load(reader);
         fg::GpuPapiAction encoded{};
         if (!Encode(*action, encoded))
             return Fail(error, definition, index, "invalid action parameters or domain data");
-        encoded.stateIndex = action->type == PAExplosionID || action->type == PARestoreID ||
-            action->type == PATurbulenceID ? stateCount++ : GPU_PAPI_INVALID;
+        encoded.stateIndex = action->type == PAExplosionID || action->type == PARestoreID || action->type == PATurbulenceID ? stateCount++ : GPU_PAPI_INVALID;
         translated.push_back(encoded);
     }
     fg::GpuPapiProgram output{};
@@ -424,4 +423,4 @@ bool TranslateGpuParticleDefinition(const ParticleEffectDef& definition, fg::Gpu
     actions = std::move(translated);
     return true;
 }
-}
+} // namespace xray::render::vulkan

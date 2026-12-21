@@ -74,7 +74,7 @@ struct PhysicalDevice
     bool fsr_subgroup_size_control_extension{};
     bool hdr_metadata{};
     bool diagnostic_checkpoints{};
-    const char* store_none_extension{};
+    pcstr store_none_extension{};
     PFN_vkGetPhysicalDeviceMemoryProperties2KHR query_budget{};
     GBufferCounters gbuffer_counters{};
     MemoryBudget memory_budget() const;
@@ -97,7 +97,7 @@ struct DeviceDispatch
 
 struct EnabledDeviceInfo
 {
-    xr_vector<const char*> extensions;
+    xr_vector<pcstr> extensions;
     bool buffer_device_address{};
     bool descriptor_binding_uniform_buffer_update_after_bind{};
     bool timeline_semaphore{};

@@ -109,7 +109,7 @@ public:
             nullptr;
     }
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL loadFile(const char* path, ISlangBlob** outBlob) override
+    SLANG_NO_THROW SlangResult SLANG_MCALL loadFile(pcstr path, ISlangBlob** outBlob) override
     {
         if (!path || !outBlob)
             return SLANG_E_INVALID_ARG;
@@ -181,7 +181,7 @@ void append_diagnostics(slang::IBlob* diagnostics, std::string& error)
 {
     if (!diagnostics || !diagnostics->getBufferPointer() || !diagnostics->getBufferSize())
         return;
-    const auto* text = static_cast<const char*>(diagnostics->getBufferPointer());
+    const auto* text = static_cast<pcstr>(diagnostics->getBufferPointer());
     if (!error.empty())
         error += ": ";
     error.append(text, diagnostics->getBufferSize());
@@ -205,7 +205,7 @@ RuntimeSlangCompiler::RuntimeSlangCompiler(uint32_t api_version)
 
 RuntimeSlangCompiler::~RuntimeSlangCompiler() = default;
 
-bool RuntimeSlangCompiler::compile(const std::string& path, GameShaderStage stage, const char* entry, uint32_t flags, const GameShaderResources::Source& source,
+bool RuntimeSlangCompiler::compile(const std::string& path, GameShaderStage stage, pcstr entry, uint32_t flags, const GameShaderResources::Source& source,
     const uint8_t* source_override, size_t source_override_size, const xr_vector<std::string>& defines, xr_vector<uint8_t>& spirv, std::string& error)
 {
     spirv.clear();

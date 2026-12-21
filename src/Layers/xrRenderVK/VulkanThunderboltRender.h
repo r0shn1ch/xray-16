@@ -33,7 +33,7 @@ public:
         return vertices_;
     }
 
-    const xr_vector<uint32_t>& indices() const
+    const xr_vector<u32>& indices() const
     {
         return indices_;
     }
@@ -47,7 +47,7 @@ private:
     VulkanGameDevice& device_;
     std::string name_;
     xr_vector<LevelVertex> vertices_;
-    xr_vector<uint32_t> indices_;
+    xr_vector<u32> indices_;
     VkDescriptorSet material_{};
 };
 
@@ -71,7 +71,7 @@ private:
     VulkanGameDevice& device_;
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
     xr_vector<LevelVertex> vertices_;
-    xr_vector<uint32_t> indices_;
+    xr_vector<u32> indices_;
     VkDescriptorSet material_{};
     float mvp_[16]{};
 };

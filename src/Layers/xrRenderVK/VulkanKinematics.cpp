@@ -52,7 +52,7 @@ struct VulkanKinematics::Data
     xr_vector<ModelGeometry> meshes;
     // OGF meshes can contain more than 65535 faces. The legacy CBoneData
     // index is u16; Vulkan picking and enumeration need the full face index.
-    xr_vector<xr_vector<xr_vector<uint32_t>>> child_faces;
+    xr_vector<xr_vector<xr_vector<u32>>> child_faces;
 };
 
 #ifdef DEBUG
@@ -101,7 +101,7 @@ void VulkanKinematics::initialize_partitions()
     for (size_t part = 0; part < first.partitions.size(); ++part)
     {
         partitions_[static_cast<u16>(part)].Name = first.partition_names[part].c_str();
-        for (uint16_t bone : first.partitions[part])
+        for (u16 bone : first.partitions[part])
             partitions_[static_cast<u16>(part)].bones.push_back(bone);
     }
 }
@@ -124,7 +124,7 @@ void VulkanKinematics::set_motions(xr_vector<MotionSlot> motions)
             data_->animation->legacy_motions.emplace_back();
             continue;
         }
-        IReader reader(const_cast<uint8_t*>(slot.raw.data()), slot.raw.size());
+        IReader reader(const_cast<u8*>(slot.raw.data()), slot.raw.size());
         shared_motions legacy;
         const bool loaded = legacy.create(*data_->animation->motion_container, slot.source.c_str(), &reader, &data_->bones);
         R_ASSERT2(loaded, "validated Vulkan motion source failed legacy interface loading");
@@ -132,7 +132,7 @@ void VulkanKinematics::set_motions(xr_vector<MotionSlot> motions)
         // motions_value::load copies track keys into its own storage. Keeping
         // the source OMF as well as both decoded representations multiplied
         // memory usage by every model referencing the same animation set.
-        xr_vector<uint8_t>().swap(slot.raw);
+        xr_vector<u8>().swap(slot.raw);
     }
 }
 
@@ -158,7 +158,7 @@ void VulkanKinematics::advance_motions(float seconds)
     dirty_ = true;
 }
 
-void VulkanKinematics::stop_motions(uint16_t part)
+void VulkanKinematics::stop_motions(u16 part)
 {
     playback_.stop_cycles(part);
     dirty_ = true;
@@ -169,7 +169,7 @@ VulkanKinematics::VulkanKinematics(xr_shared_ptr<Data> data, IRenderVisual* owne
       playback_(xr_shared_ptr<const xr_vector<MotionSlot>>(data_, &data_->animation->motions),
           [&]
           {
-              xr_vector<uint16_t> parents;
+              xr_vector<u16> parents;
               parents.reserve(data_->bones.size());
               for (const auto* bone : data_->bones)
                   parents.push_back(bone->GetParentID());
@@ -215,7 +215,7 @@ xr_unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& so
     data->root = source.root;
     if (!source.user_data.empty())
     {
-        IReader reader(const_cast<uint8_t*>(source.user_data.data()), source.user_data.size());
+        IReader reader(const_cast<u8*>(source.user_data.data()), source.user_data.size());
         data->user_data = xr_make_unique<CInifile>(&reader, FS.get_path("$game_config$") ? FS.get_path("$game_config$")->m_Path : nullptr);
     }
     data->owned.reserve(source.bones.size());
@@ -238,7 +238,7 @@ xr_unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& so
         bone->center_of_mass.set(0.f, 0.f, 0.f);
         if (!source_bone.ik_data.empty())
         {
-            IReader reader(const_cast<uint8_t*>(source_bone.ik_data.data()), source_bone.ik_data.size());
+            IReader reader(const_cast<u8*>(source_bone.ik_data.data()), source_bone.ik_data.size());
             const u16 version = static_cast<u16>(reader.r_u32());
             reader.r_stringZ(bone->game_mtl_name);
             reader.r(&bone->shape, sizeof(SBoneShape));
@@ -341,7 +341,7 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, std::strin
             for (size_t i = 0; i < face_bone_count; ++i)
             {
                 const size_t bone = face_bones[i];
-                data_->child_faces[bone][child].push_back(static_cast<uint32_t>(face));
+                data_->child_faces[bone][child].push_back(static_cast<u32>(face));
                 if (face <= UINT16_MAX)
                     data_->bones[bone]->child_faces[child].push_back(static_cast<u16>(face));
             }
@@ -363,7 +363,7 @@ void VulkanKinematics::reset_instance_state()
     last_bones_frame_ = UINT32_MAX;
     root_ = data_->root;
     visible_ = low_bone_visibility_mask(instances_.size());
-    std::fill(extended_visibility_.begin(), extended_visibility_.end(), uint8_t(1));
+    std::fill(extended_visibility_.begin(), extended_visibility_.end(), u8(1));
     update_ = nullptr;
     update_param_ = nullptr;
     // Pooled NPC/HUD instances must never call listeners owned by the
@@ -490,9 +490,9 @@ bool VulkanKinematics::export_collision_triangles(xr_vector<xr_vector<GpuParticl
         {
             if (!LL_GetBoneVisible(static_cast<u16>(bone)))
                 continue;
-            for (uint32_t face : data_->child_faces[bone][child])
+            for (u32 face : data_->child_faces[bone][child])
             {
-                if (uint64_t(face) * 3 + 2 >= mesh.indices.size())
+                if (u64(face) * 3 + 2 >= mesh.indices.size())
                 {
                     error = "invalid GPU particle dynamic collision face";
                     return false;
@@ -542,7 +542,7 @@ bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, floa
         std::string error;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error))
             continue;
-        for (uint32_t face : data_->child_faces[id][child])
+        for (u32 face : data_->child_faces[id][child])
         {
             Fvector tri[3];
             for (size_t corner = 0; corner < 3; ++corner)
@@ -597,7 +597,7 @@ void VulkanKinematics::EnumBoneVertices(SEnumVerticesCallback& callback, u16 id)
         std::string error;
         if (!skin_model_mesh(mesh, pose.data(), instances_.size(), vertices, error))
             continue;
-        for (uint32_t face : data_->child_faces[id][child])
+        for (u32 face : data_->child_faces[id][child])
             for (size_t corner = 0; corner < 3; ++corner)
             {
                 const auto& vertex = vertices[mesh.indices[size_t(face) * 3 + corner]];
@@ -666,7 +666,7 @@ u16 VulkanKinematics::LL_VisibleBoneCount()
     for (u64 bits = visible_; bits; bits &= bits - 1)
         ++count;
     count += static_cast<u16>(std::count_if(extended_visibility_.begin(), extended_visibility_.end(),
-        [](uint8_t visible)
+        [](u8 visible)
         {
             return visible != 0;
         }));
@@ -778,9 +778,9 @@ void VulkanKinematics::LL_SetBonesVisible(u64 mask)
     // The legacy bulk API carries only 64 bits. Preserve upper-bone visibility
     // for partial masks, while all-ones and zero retain their usual reset uses.
     if (mask == ~u64(0))
-        std::fill(extended_visibility_.begin(), extended_visibility_.end(), uint8_t(1));
+        std::fill(extended_visibility_.begin(), extended_visibility_.end(), u8(1));
     else if (!mask)
-        std::fill(extended_visibility_.begin(), extended_visibility_.end(), uint8_t(0));
+        std::fill(extended_visibility_.begin(), extended_visibility_.end(), u8(0));
     dirty_ = true;
 }
 

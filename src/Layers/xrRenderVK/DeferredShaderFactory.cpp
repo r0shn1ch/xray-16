@@ -191,8 +191,8 @@ bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderM
 
     struct Pair
     {
-        const char* vertex;
-        const char* fragment;
+        pcstr vertex;
+        pcstr fragment;
         SurfaceMode mode;
     };
 
@@ -218,7 +218,7 @@ bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderM
             return false;
         }
     }
-    for (const char* mode : { "set", "blended", "additive", "alpha_add", "multiply", "multiply_2x" })
+    for (pcstr mode : { "set", "blended", "additive", "alpha_add", "multiply", "multiply_2x" })
         for (bool hud : { false, true })
         {
             const std::string vertex_name = "vk\\level_opaque.vs";
@@ -232,7 +232,7 @@ bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderM
 
     struct SkinnedFragment
     {
-        const char* name;
+        pcstr name;
         SurfaceMode mode;
     };
 

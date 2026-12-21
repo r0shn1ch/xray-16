@@ -24,8 +24,8 @@ public:
     VulkanVideoTexture(GameTextureFactory& textures, ScenePass& pass, bool clamp = true) : textures_(textures), pass_(pass), clamp_(clamp) {}
 
     ~VulkanVideoTexture();
-    bool load(const char* path, u32 time, std::string& error);
-    void update(u32 time, uint32_t frame_slot);
+    bool load(pcstr path, u32 time, std::string& error);
+    void update(u32 time, u32 frame_slot);
 
     void sync(u32 time)
     {
@@ -37,7 +37,7 @@ public:
     void stop();
     bool playing();
 
-    VkDescriptorSet descriptor(uint32_t frame_slot) const
+    VkDescriptorSet descriptor(u32 frame_slot) const
     {
         return frame_slot < slot_images_.size() ? descriptors_[slot_images_[frame_slot]] : VK_NULL_HANDLE;
     }
@@ -63,13 +63,13 @@ private:
     xr_unique_ptr<CAviPlayerCustom> avi_surface_;
 #endif
     std::array<VkDescriptorSet, FrameContext::FramesInFlight> descriptors_{};
-    std::array<uint32_t, FrameContext::FramesInFlight> slot_images_{};
+    std::array<u32, FrameContext::FramesInFlight> slot_images_{};
     xr_vector<u32> decoded_pixels_;
     VkExtent2D extent_{};
     u32 sync_time_{ 0xFFFFFFFF };
     u32 last_update_frame_{ UINT32_MAX };
-    uint32_t last_update_slot_{ UINT32_MAX };
-    uint32_t latest_image_{};
+    u32 last_update_slot_{ UINT32_MAX };
+    u32 latest_image_{};
     bool upload_pending_{};
     bool clamp_{ true };
 };

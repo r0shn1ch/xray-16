@@ -22,7 +22,7 @@ namespace
 class NvrhiMessageCallback final : public nvrhi::IMessageCallback
 {
 public:
-    void message(nvrhi::MessageSeverity severity, const char* text) override
+    void message(nvrhi::MessageSeverity severity, pcstr text) override
     {
         // NVRHI catches VkDeviceLostError in Queue::submit and reports it
         // through this callback. Unwind into the frame's device-loss path
@@ -36,7 +36,7 @@ public:
 
 bool requested_hdr10()
 {
-    const char* override_value = SDL_getenv("XRAY_VK_HDR10");
+    pcstr override_value = SDL_getenv("XRAY_VK_HDR10");
     if (override_value && std::strcmp(override_value, "1") == 0)
         return true;
     return hdr10_enabled != 0;
@@ -49,13 +49,13 @@ nvrhi::vulkan::DeviceHandle create_nvrhi_vulkan_device(const nvrhi::vulkan::Devi
 namespace
 {
 template <typename T>
-T load_instance_proc(VkInstance instance, PFN_vkGetInstanceProcAddr get, const char* name)
+T load_instance_proc(VkInstance instance, PFN_vkGetInstanceProcAddr get, pcstr name)
 {
     return reinterpret_cast<T>(get(instance, name));
 }
 
 template <typename T>
-bool contains_name(const char* expected, const xr_vector<T>& items)
+bool contains_name(pcstr expected, const xr_vector<T>& items)
 {
     return std::any_of(items.begin(), items.end(),
         [&](const auto& item)
@@ -69,8 +69,8 @@ VKAPI_ATTR VkBool32 VKAPI_CALL VulkanWindowDevice::validation_callback(VkDebugUt
     const VkDebugUtilsMessengerCallbackDataEXT* data, void* user)
 {
     auto* owner = static_cast<VulkanWindowDevice*>(user);
-    const char* id = data && data->pMessageIdName ? data->pMessageIdName : "Vulkan";
-    const char* message = data && data->pMessage ? data->pMessage : "(no message)";
+    pcstr id = data && data->pMessageIdName ? data->pMessageIdName : "Vulkan";
+    pcstr message = data && data->pMessage ? data->pMessage : "(no message)";
     std::lock_guard<std::mutex> lock(owner->m_validation_mutex);
     const std::string key = std::string(id) + ": " + message;
     const unsigned repeats = ++owner->m_validation_repeats[key];
@@ -117,7 +117,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
         error = "SDL returned no Vulkan instance extensions";
         return fail();
     }
-    xr_vector<const char*> extensions(extension_count);
+    xr_vector<pcstr> extensions(extension_count);
     if (!SDL_Vulkan_GetInstanceExtensions(window, &extension_count, extensions.data()))
     {
         error = "SDL could not enumerate Vulkan instance extensions";
@@ -125,7 +125,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     }
     extensions.resize(extension_count);
     if (std::none_of(extensions.begin(), extensions.end(),
-            [](const char* name)
+            [](pcstr name)
             {
                 return std::strcmp(name, VK_KHR_SURFACE_EXTENSION_NAME) == 0;
             }))
@@ -133,12 +133,12 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
         error = "SDL Vulkan extensions do not include VK_KHR_surface";
         return fail();
     }
-    xr_vector<const char*> layers_enabled;
+    xr_vector<pcstr> layers_enabled;
     VkValidationFeatureEnableEXT sync_feature = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
     VkValidationFeaturesEXT validation_features{ VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT };
     const auto enumerate_extensions =
         load_instance_proc<PFN_vkEnumerateInstanceExtensionProperties>(VK_NULL_HANDLE, m_instance_proc, "vkEnumerateInstanceExtensionProperties");
-    const auto collect_extensions = [&](const char* layer)
+    const auto collect_extensions = [&](pcstr layer)
     {
         uint32_t count = 0;
         if (!enumerate_extensions || enumerate_extensions(layer, &count, nullptr) != VK_SUCCESS)
@@ -151,12 +151,12 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     const auto global_extensions = collect_extensions(nullptr);
     if (contains_name(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, global_extensions) &&
         std::none_of(extensions.begin(), extensions.end(),
-            [](const char* name)
+            [](pcstr name)
             {
                 return std::strcmp(name, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) == 0;
             }))
         extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
-    const char* rt_requested_env = SDL_getenv("XRAY_VK_RAY_TRACING");
+    pcstr rt_requested_env = SDL_getenv("XRAY_VK_RAY_TRACING");
 #if defined(XR_PLATFORM_ANDROID)
     // Mobile Vulkan requests RT features when available; devices without them
     // continue through the raster path. The environment setting can opt out.
@@ -172,14 +172,14 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     const bool features2_enabled = contains_name(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME, global_extensions);
     if (features2_enabled &&
         std::none_of(extensions.begin(), extensions.end(),
-            [](const char* name)
+            [](pcstr name)
             {
                 return std::strcmp(name, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME) == 0;
             }))
         extensions.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
     // Android's debug-signed APK uses ReleaseMasterGold native code. Keep the
     // explicit opt-in available there; without a packaged layer it is inert.
-    const char* requested = SDL_getenv("XRAY_VK_VALIDATION");
+    pcstr requested = SDL_getenv("XRAY_VK_VALIDATION");
     if (requested && std::strcmp(requested, "0") != 0)
     {
         const auto enumerate_layers =
@@ -197,7 +197,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
             {
                 layers_enabled.push_back("VK_LAYER_KHRONOS_validation");
                 const auto layer_extensions = collect_extensions("VK_LAYER_KHRONOS_validation");
-                const auto available = [&](const char* name)
+                const auto available = [&](pcstr name)
                 {
                     return contains_name(name, global_extensions) || contains_name(name, layer_extensions);
                 };
@@ -241,7 +241,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     }
     if (!layers_enabled.empty() &&
         std::any_of(extensions.begin(), extensions.end(),
-            [](const char* name)
+            [](pcstr name)
             {
                 return std::strcmp(name, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0;
             }))
@@ -286,7 +286,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
             (features2_enabled ?
                     load_instance_proc<PFN_vkGetPhysicalDeviceMemoryProperties2KHR>(m_instance, m_instance_proc, "vkGetPhysicalDeviceMemoryProperties2KHR") :
                     nullptr) };
-    const char* profile = SDL_getenv("XRAY_VK_GBUFFER_PROFILE");
+    pcstr profile = SDL_getenv("XRAY_VK_GBUFFER_PROFILE");
     if (profile && std::strcmp(profile, "1") == 0 && app.apiVersion >= VK_API_VERSION_1_1)
     {
         hardware.enumerate_counters = load_instance_proc<PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR>(m_instance, m_instance_proc,
@@ -307,7 +307,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
         m_api_version >= VK_API_VERSION_1_1 && m_physical.create_render_pass2_extension && m_physical.depth_stencil_resolve_extension;
     if (core_msaa_resolve || extension_msaa_resolve)
     {
-        const char* properties2_name = app.apiVersion >= VK_API_VERSION_1_1 ? "vkGetPhysicalDeviceProperties2" : "vkGetPhysicalDeviceProperties2KHR";
+        pcstr properties2_name = app.apiVersion >= VK_API_VERSION_1_1 ? "vkGetPhysicalDeviceProperties2" : "vkGetPhysicalDeviceProperties2KHR";
         const auto get_properties2 = load_instance_proc<PFN_vkGetPhysicalDeviceProperties2KHR>(m_instance, m_instance_proc, properties2_name);
         if (get_properties2)
         {
@@ -316,7 +316,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
             get_properties2(m_physical.handle, &properties2);
         }
     }
-    const char* trace = SDL_getenv("XRAY_VK_DEVICE_LOSS_TRACE");
+    pcstr trace = SDL_getenv("XRAY_VK_DEVICE_LOSS_TRACE");
     const bool trace_device_loss = trace && std::strcmp(trace, "1") == 0;
     DeviceDispatch devices{ load_instance_proc<PFN_vkCreateDevice>(m_instance, m_instance_proc, "vkCreateDevice"), m_device_proc, trace_device_loss };
     EnabledDeviceInfo enabled_device_info;
@@ -375,7 +375,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     // Keep the instance validation messenger. NVRHI uses debug utils for
     // optional object names and labels, which can crash the Android guest driver.
     extensions.erase(std::remove_if(extensions.begin(), extensions.end(),
-                         [](const char* name)
+                         [](pcstr name)
                          {
                              return std::strcmp(name, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0;
                          }),
@@ -434,7 +434,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     m_destroy_device = reinterpret_cast<PFN_vkDestroyDevice>(m_device_proc(m_device, "vkDestroyDevice"));
     m_image_format_properties =
         load_instance_proc<PFN_vkGetPhysicalDeviceImageFormatProperties>(m_instance, m_instance_proc, "vkGetPhysicalDeviceImageFormatProperties");
-    const char* render_pass2_name = m_api_version >= VK_API_VERSION_1_2 ? "vkCreateRenderPass2" : "vkCreateRenderPass2KHR";
+    pcstr render_pass2_name = m_api_version >= VK_API_VERSION_1_2 ? "vkCreateRenderPass2" : "vkCreateRenderPass2KHR";
     m_create_render_pass2 = reinterpret_cast<PFN_vkCreateRenderPass2>(m_device_proc(m_device, render_pass2_name));
     m_gbuffer_msaa_resolve_available = (core_msaa_resolve || extension_msaa_resolve) &&
         m_image_format_properties &&
@@ -497,7 +497,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
         swapchain_context.api_version = m_api_version;
         swapchain_context.scene_extent = scene_extent.width ? scene_extent : extent;
     }
-    const char* linear_scene = SDL_getenv("XRAY_VK_HDR_LINEAR_SCENE");
+    pcstr linear_scene = SDL_getenv("XRAY_VK_HDR_LINEAR_SCENE");
     if (!m_frame.initialize(m_physical.handle, m_device, m_surface, m_queue, m_physical.graphics_present_family, extent, frame_dispatch, error, allow_readback,
             use_depth, preserve_prepass_depth, postprocess, m_physical.properties.limits.timestampPeriod, timestamp_bits, scene_extent, m_nvrhi_device,
             separate_compute, m_physical.graphics_queue_flags, m_physical.compute_queue_flags, swapchain_context.physical_device ? &swapchain_context : nullptr,
@@ -597,7 +597,7 @@ void VulkanWindowDevice::log_device_loss_checkpoints() const
     if (!m_get_queue_checkpoints)
         return;
 
-    const auto read_queue = [&](const char* name, VkQueue queue)
+    const auto read_queue = [&](pcstr name, VkQueue queue)
     {
         if (!queue)
             return;

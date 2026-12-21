@@ -49,14 +49,14 @@ std::array<std::array<float, 4>, 3> TextureMatrix::evaluate(float time, const fl
 
 namespace
 {
-uint32_t le32(const uint8_t* p)
+u32 le32(const u8* p)
 {
-    return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+    return u32(p[0]) | u32(p[1]) << 8 | u32(p[2]) << 16 | u32(p[3]) << 24;
 }
 
 struct Cursor
 {
-    const uint8_t* bytes{};
+    const u8* bytes{};
     size_t size{}, offset{};
 
     bool skip(size_t n)
@@ -71,15 +71,15 @@ struct Cursor
     {
         if (offset == size)
             return false;
-        const auto* end = static_cast<const uint8_t*>(std::memchr(bytes + offset, 0, size - offset));
+        const auto* end = static_cast<const u8*>(std::memchr(bytes + offset, 0, size - offset));
         if (!end)
             return false;
-        out.assign(reinterpret_cast<const char*>(bytes + offset), end - (bytes + offset));
+        out.assign(reinterpret_cast<pcstr>(bytes + offset), end - (bytes + offset));
         offset += out.size() + 1;
         return true;
     }
 
-    bool u32(uint32_t& n)
+    bool u32(u32& n)
     {
         if (size - offset < 4)
             return false;
@@ -111,7 +111,7 @@ bool shader_script_is_emissive(const std::string& shader)
     IReader* reader = FS.r_open("$game_shaders$", filename.c_str());
     if (!reader)
         return false;
-    std::string source(static_cast<const char*>(reader->pointer()), reader->length());
+    std::string source(static_cast<pcstr>(reader->pointer()), reader->length());
     FS.r_close(reader);
     source = lower(std::move(source));
 
@@ -227,8 +227,8 @@ bool shader_script_is_emissive(const std::string& shader)
     return false;
 }
 
-bool parse_record(const uint8_t* bytes, size_t size, std::string& name, SurfaceMode& mode, bool& supported, std::string& cls_name, uint16_t& version,
-    int& alpha_ref, int& blending, uint32_t& screen_flags, TerrainMaterialTextures& terrain, xr_vector<BlenderProperty>& properties, std::string& error)
+bool parse_record(const u8* bytes, size_t size, std::string& name, SurfaceMode& mode, bool& supported, std::string& cls_name, u16& version, int& alpha_ref,
+    int& blending, u32& screen_flags, TerrainMaterialTextures& terrain, xr_vector<BlenderProperty>& properties, std::string& error)
 {
     // CBlender_DESC is pack(4): CLASS_ID[8], cName[128], cComputer[32],
     // cTime[4], version[2], trailing padding[2]. All fields are little endian.
@@ -237,10 +237,10 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name, SurfaceM
         error = "invalid shaders.xr blender description";
         return false;
     }
-    name = lower(std::string(reinterpret_cast<const char*>(bytes + 8)));
-    cls_name.assign(reinterpret_cast<const char*>(bytes), 8);
+    name = lower(std::string(reinterpret_cast<pcstr>(bytes + 8)));
+    cls_name.assign(reinterpret_cast<pcstr>(bytes), 8);
     std::reverse(cls_name.begin(), cls_name.end());
-    version = uint16_t(bytes[172]) | uint16_t(bytes[173]) << 8;
+    version = u16(bytes[172]) | u16(bytes[173]) << 8;
     Cursor cursor{ bytes, size, 176 };
     bool blend = false, strict = false;
     bool has_blending = false;
@@ -252,7 +252,7 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name, SurfaceM
     std::string scope;
     while (cursor.offset < cursor.size)
     {
-        uint32_t type;
+        u32 type;
         std::string property;
         if (!cursor.u32(type) || !cursor.string(property))
         {
@@ -284,7 +284,7 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name, SurfaceM
                 error = "truncated blender token";
                 return false;
             }
-            const uint32_t count = le32(bytes + start + 4);
+            const u32 count = le32(bytes + start + 4);
             if (count > 4096)
             {
                 error = "oversized blender token";
@@ -302,10 +302,10 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name, SurfaceM
         }
         if (type == 0)
             scope = property;
-        properties.push_back({ scope, property, type, xr_vector<uint8_t>(bytes + start, bytes + start + length) });
+        properties.push_back({ scope, property, type, xr_vector<u8>(bytes + start, bytes + start + length) });
         if (cls_name == "BmmDold " || cls_name == "BmmD    " || cls_name == "LmBmmD  ")
         {
-            constexpr const char* channels[]{ "R2-R", "R2-G", "R2-B", "R2-A" };
+            constexpr pcstr channels[]{ "R2-R", "R2-G", "R2-B", "R2-A" };
             for (size_t channel = 0; channel < 4; ++channel)
                 if (property == channels[channel])
                 {
@@ -314,21 +314,21 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name, SurfaceM
                         error = "invalid terrain texture property='" + property + "'";
                         return false;
                     }
-                    terrain.detail[channel] = lower(reinterpret_cast<const char*>(bytes + start));
+                    terrain.detail[channel] = lower(reinterpret_cast<pcstr>(bytes + start));
                 }
         }
         if ((type == 7 || type == 8) && property == "Blending")
         {
             blending = static_cast<int>(le32(bytes + start));
             has_blending = true;
-            const uint32_t count = le32(bytes + start + 4);
+            const u32 count = le32(bytes + start + 4);
             if (count)
             {
                 bool selected = false;
                 const size_t item_size = type == 7 ? 68 : 8;
                 const size_t header_size = type == 7 ? 8 : 12;
-                for (uint32_t i = 0; i < count; ++i)
-                    selected |= le32(bytes + start + header_size + size_t(i) * item_size) == static_cast<uint32_t>(blending);
+                for (u32 i = 0; i < count; ++i)
+                    selected |= le32(bytes + start + header_size + size_t(i) * item_size) == static_cast<u32>(blending);
                 if (!selected)
                 {
                     error = "invalid Blending token selection in '" + name + "'";
@@ -356,7 +356,7 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name, SurfaceM
             blend = le32(bytes + start) != 0;
         if (type == 4 && property == "Alpha ref")
         {
-            alpha_ref = static_cast<int32_t>(le32(bytes + start));
+            alpha_ref = static_cast<s32>(le32(bytes + start));
             if (alpha_ref < 0 || alpha_ref > 255)
             {
                 error = "invalid Alpha ref in '" + name + "'";
@@ -382,7 +382,7 @@ bool parse_record(const uint8_t* bytes, size_t size, std::string& name, SurfaceM
         cls == "S_SET   ";
     // A known class with a newer serialized layout is just as unsafe as an
     // unknown class: its properties may have different pass semantics.
-    const uint16_t max_version = cls == "S_SET   "                  ? 4 :
+    const u16 max_version = cls == "S_SET   "                       ? 4 :
         cls == "BmmD    " || cls == "BmmDold "                      ? 3 :
         cls == "MODEL   "                                           ? 2 :
         cls == "PARTICLE" || cls == "D_STILL " || cls == "LaEmB   " ? 0 :
@@ -448,7 +448,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
     Chunk constants_chunk(file.open_chunk(0), closeChunk);
     if (constants_chunk)
     {
-        Cursor cursor{ static_cast<const uint8_t*>(constants_chunk->pointer()), constants_chunk->length(), 0 };
+        Cursor cursor{ static_cast<const u8*>(constants_chunk->pointer()), constants_chunk->length(), 0 };
         while (cursor.offset < cursor.size)
         {
             std::string name;
@@ -484,7 +484,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
     Chunk matrices_chunk(file.open_chunk(1), closeChunk);
     if (matrices_chunk)
     {
-        Cursor cursor{ static_cast<const uint8_t*>(matrices_chunk->pointer()), matrices_chunk->length(), 0 };
+        Cursor cursor{ static_cast<const u8*>(matrices_chunk->pointer()), matrices_chunk->length(), 0 };
         while (cursor.offset < cursor.size)
         {
             std::string name;
@@ -530,29 +530,29 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
     }
     // open_chunk_iterator trusts chunk lengths. Validate the entire table first
     // so a damaged mod archive cannot make the iterator step beyond the buffer.
-    Cursor table{ static_cast<const uint8_t*>(blenders->pointer()), blenders->length(), 0 };
+    Cursor table{ static_cast<const u8*>(blenders->pointer()), blenders->length(), 0 };
     while (table.offset < table.size)
     {
-        uint32_t id, length;
+        u32 id, length;
         if (!table.u32(id) || !table.u32(length) || !table.skip(length))
         {
             error = "shaders.xr blender table has a truncated chunk";
             return false;
         }
     }
-    uint32_t id = 0;
+    u32 id = 0;
     for (IReader* record = blenders->open_chunk_iterator(id); record; record = blenders->open_chunk_iterator(id, record))
     {
         std::string name, cls;
         SurfaceMode mode{};
         bool supported = false;
-        uint16_t version = 0;
+        u16 version = 0;
         int alpha_ref = -1, blending = -1;
-        uint32_t screen_flags = 0;
+        u32 screen_flags = 0;
         TerrainMaterialTextures terrain;
         xr_vector<BlenderProperty> properties;
-        if (!parse_record(static_cast<const uint8_t*>(record->pointer()), record->length(), name, mode, supported, cls, version, alpha_ref, blending,
-                screen_flags, terrain, properties, error) ||
+        if (!parse_record(static_cast<const u8*>(record->pointer()), record->length(), name, mode, supported, cls, version, alpha_ref, blending, screen_flags,
+                terrain, properties, error) ||
             name.empty() ||
             ![&]()
             {
@@ -583,7 +583,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
         auto& definition = entries_.at(name);
         for (const BlenderProperty& property : definition.properties)
             if (property.scope == "General" && property.name == "Priority" && property.type == 4 && property.data.size() == 12)
-                definition.priority = static_cast<uint8_t>(std::min(le32(property.data.data()), 255u));
+                definition.priority = static_cast<u8>(std::min(le32(property.data.data()), 255u));
         for (const BlenderProperty& property : definition.properties)
             if (cls == "D_TREE  " && property.scope == "Base Texture" && property.name == "Object LOD" && property.type == 6 && property.data.size() == 4)
                 definition.object_lod = le32(property.data.data()) != 0;
@@ -593,7 +593,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
                 (property.type == 7 || property.type == 8) &&
                 property.data.size() >= 8 &&
                 le32(property.data.data()) <= 3)
-                definition.tessellation = static_cast<uint8_t>(le32(property.data.data()));
+                definition.tessellation = static_cast<u8>(le32(property.data.data()));
         const bool strict_sorting = std::any_of(definition.properties.begin(), definition.properties.end(),
             [](const BlenderProperty& property)
             {
@@ -645,14 +645,14 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             {
                 if (property.scope != "Environment map" || (property.name != "Name" && property.name != "Transform" && property.name != "Constant"))
                     continue;
-                const uint32_t expected_type = property.name == "Transform" ? 1u : property.name == "Constant" ? 2u : 3u;
+                const u32 expected_type = property.name == "Transform" ? 1u : property.name == "Constant" ? 2u : 3u;
                 if (property.type != expected_type || property.data.empty() || !std::memchr(property.data.data(), 0, property.data.size()))
                 {
                     definition.pipeline_supported = false;
                     definition.unsupported_reason = "Environment map / " + property.name + " (invalid property)";
                     break;
                 }
-                const std::string value = lower(reinterpret_cast<const char*>(property.data.data()));
+                const std::string value = lower(reinterpret_cast<pcstr>(property.data.data()));
                 if (property.name == "Name")
                     definition.environment_texture = value;
                 if (property.name == "Transform")
@@ -702,7 +702,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
                     definition.unsupported_reason = "Detail map / Name (invalid texture slot)";
                     break;
                 }
-                const std::string detail(reinterpret_cast<const char*>(property.data.data()));
+                const std::string detail(reinterpret_cast<pcstr>(property.data.data()));
                 if (!detail.empty() && lower(detail) != "$null")
                 {
                     definition.detail_texture = lower(detail);
@@ -765,7 +765,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
                         (name == "Constant" && cls == "LaEmB   ") ||
                         (name == "Alpha-Blend" && cls != "LaEmB   " && version >= 1)));
             const std::string path = scope + " / " + name;
-            const auto reject = [&](const char* reason)
+            const auto reject = [&](pcstr reason)
             {
                 definition.pipeline_supported = false;
                 definition.unsupported_reason = path + " (" + reason + ")";
@@ -810,12 +810,12 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
                 reject("invalid render priority (expected 0..3 within saved bounds)");
             if (name == "Tessellation" && (property.type == 7 || property.type == 8))
             {
-                const uint32_t selected = le32(property.data.data());
-                const uint32_t count = le32(property.data.data() + 4);
+                const u32 selected = le32(property.data.data());
+                const u32 count = le32(property.data.data() + 4);
                 const size_t first = property.type == 7 ? 8 : 12;
                 const size_t stride = property.type == 7 ? 68 : 8;
                 bool listed = count == 0;
-                for (uint32_t item = 0; item < count; ++item)
+                for (u32 item = 0; item < count; ++item)
                     listed |= le32(property.data.data() + first + size_t(item) * stride) == selected;
                 if (selected > 3 || !listed)
                     reject("invalid Tessellation token (expected NO_TESS/PN/HM/PN+HM)");
@@ -830,7 +830,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             // S_SET uses those fields, but Vulkan never runs that path.
             if (name == "Transform" && property.type == 1 && property.data[0])
             {
-                const std::string matrix_name = lower(reinterpret_cast<const char*>(property.data.data()));
+                const std::string matrix_name = lower(reinterpret_cast<pcstr>(property.data.data()));
                 const bool consumed = (scope == "Base Texture" && cls != "S_SET   ") ||
                     (scope == "Detail map" && !terrain.enabled) ||
                     (scope == "Environment map" && (cls != "MODELEbB" || mode == SurfaceMode::Transparent));
@@ -864,7 +864,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
 }
 
 bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode, std::string& error, int* alpha_ref, int* blend_mode, bool particle_pipeline,
-    bool screen_pipeline, bool level_pipeline, bool water_pipeline, uint32_t* material_flags, TerrainMaterialTextures* terrain, MaterialDefinition* definition,
+    bool screen_pipeline, bool level_pipeline, bool water_pipeline, u32* material_flags, TerrainMaterialTextures* terrain, MaterialDefinition* definition,
     bool model_pipeline) const
 {
     const auto it = entries_.find(lower(shader));
@@ -933,20 +933,20 @@ bool ShaderMaterialLibrary::resolve(const std::string& shader, SurfaceMode& mode
     const bool particle_screen_set = particle_pipeline && material.class_name == "S_SET   ";
     const bool scene_depth_test = !screen_pipeline && (material.mode == SurfaceMode::Transparent || world_set || particle_screen_set);
     // UI has no depth attachment, but wrap addressing is a valid sampler state.
-    const uint32_t supported_flags = screen_pipeline ? 1u :
-                                                       1u |
+    const u32 supported_flags = screen_pipeline ? 1u :
+                                                  1u |
             (scene_depth_test ? 2u : 0u) |
             (level_pipeline && material.blending == 1 ? 16u : 0u) |
             ((water_pipeline || (level_pipeline && material.role == MaterialDefinition::Role::Water)) ? 12u : 0u) |
             (world_set || (particle_screen_set && material.blending == 0) ? 4u : 0u);
-    const uint32_t unsupported_flags = material.screen_flags & ~supported_flags;
+    const u32 unsupported_flags = material.screen_flags & ~supported_flags;
     if (material.class_name == "S_SET   " && unsupported_flags)
     {
-        const char* property = unsupported_flags & 1 ? "Texture clamp" :
-            unsupported_flags & 2                    ? "Z-test" :
-            unsupported_flags & 4                    ? "Z-write" :
-            unsupported_flags & 8                    ? "Lighting" :
-                                                       "Fog";
+        pcstr property = unsupported_flags & 1 ? "Texture clamp" :
+            unsupported_flags & 2              ? "Z-test" :
+            unsupported_flags & 4              ? "Z-write" :
+            unsupported_flags & 8              ? "Lighting" :
+                                                 "Fog";
         error = "unsupported screen property='" + std::string(property) + "' in " + context;
         return false;
     }

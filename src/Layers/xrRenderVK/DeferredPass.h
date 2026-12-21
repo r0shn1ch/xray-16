@@ -143,8 +143,8 @@ public:
 
     struct LevelBindlessVariant
     {
-        const char* original;
-        const char* bindless;
+        pcstr original;
+        pcstr bindless;
         bool alpha_test;
     };
 
@@ -453,7 +453,7 @@ public:
         return require_game_pipeline(vertex_name.c_str(), fragment_name.c_str(), mode, hud, skinned, error, variant_hash);
     }
 
-    bool require_game_pipeline(const char* vertex_name, const char* fragment_name, SurfaceMode mode, bool hud, bool skinned, std::string& error,
+    bool require_game_pipeline(pcstr vertex_name, pcstr fragment_name, SurfaceMode mode, bool hud, bool skinned, std::string& error,
         uint64_t variant_hash = 0) const;
     void begin_game_pipeline_reload();
     void commit_game_pipeline_reload();
@@ -461,8 +461,8 @@ public:
     bool storage_descriptor(VkBuffer buffer, VkDeviceSize bytes, VkDescriptorSet& result, std::string& error);
     void release_storage_descriptor(VkDescriptorSet& set);
     bool record_skinned(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices, uint32_t index_count, const float (&mvp)[16],
-        VkDescriptorSet material_set, VkDescriptorSet pose_set, uint32_t object_pose_index, SurfaceMode mode, bool hud, uint32_t first_index,
-        const char* vertex_name, const char* fragment_name, float alpha_ref = 128.f / 255.f, const float* normal_rows = nullptr, float detail_scale = 1.f,
+        VkDescriptorSet material_set, VkDescriptorSet pose_set, uint32_t object_pose_index, SurfaceMode mode, bool hud, uint32_t first_index, pcstr vertex_name,
+        pcstr fragment_name, float alpha_ref = 128.f / 255.f, const float* normal_rows = nullptr, float detail_scale = 1.f,
         const float* environment_camera = nullptr, const TextureMatrixSet* matrices = nullptr, uint64_t variant_hash = 0) const;
     void replace_material_view(VkImageView previous, VkImageView next);
     void update_material(VkDescriptorSet set, VkImageView view, VkSampler sampler);
@@ -674,8 +674,8 @@ public:
     }
 
     bool record_geometry(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, const float (&mvp)[16],
-        VkDescriptorSet material_set, SurfaceMode mode = SurfaceMode::Opaque, uint32_t first_index = 0, const char* vertex_name = nullptr,
-        const char* fragment_name = nullptr, float alpha_ref = 128.f / 255.f, const float* normal_rows = nullptr, float terrain_scale = 1.f,
+        VkDescriptorSet material_set, SurfaceMode mode = SurfaceMode::Opaque, uint32_t first_index = 0, pcstr vertex_name = nullptr,
+        pcstr fragment_name = nullptr, float alpha_ref = 128.f / 255.f, const float* normal_rows = nullptr, float terrain_scale = 1.f,
         const float* environment_camera = nullptr, const float* environment_factor = nullptr, int32_t vertex_base = 0,
         const TextureMatrixSet* matrices = nullptr, VkBuffer instances = VK_NULL_HANDLE, uint32_t instance_count = 1,
         VkBuffer indirect_commands = VK_NULL_HANDLE, VkDeviceSize indirect_offset = 0, uint32_t indirect_draw_count = 0, uint64_t variant_hash = 0,
@@ -716,13 +716,12 @@ public:
         VkPipeline& pipeline, std::string& error) const;
     void draw_visibility_gbuffer(const FrameRecordingContext& frame, VkPipeline pipeline, VkPipelineLayout layout, FrameBinding sources) const;
     bool record_hud(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, const float (&mvp)[16],
-        VkDescriptorSet material_set, uint32_t first_index = 0, const char* vertex_name = nullptr, const char* fragment_name = nullptr, float alpha_ref = 0.f,
+        VkDescriptorSet material_set, uint32_t first_index = 0, pcstr vertex_name = nullptr, pcstr fragment_name = nullptr, float alpha_ref = 0.f,
         const float* normal_rows = nullptr, int32_t vertex_base = 0, const TextureMatrixSet* matrices = nullptr, uint64_t variant_hash = 0) const;
     bool record_transparent(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, const float (&mvp)[16],
-        VkDescriptorSet material_set, uint32_t first_index = 0, const char* vertex_name = nullptr, const char* fragment_name = nullptr,
-        const char** failure = nullptr, float alpha_ref = 0.f, const float* normal_rows = nullptr, float detail_scale = 1.f, int32_t vertex_base = 0,
-        const TextureMatrixSet* matrices = nullptr, uint64_t variant_hash = 0, VkBuffer instances = VK_NULL_HANDLE, VkDeviceSize instance_offset = 0,
-        GeometryPipelineRef* pipeline_ref = nullptr) const;
+        VkDescriptorSet material_set, uint32_t first_index = 0, pcstr vertex_name = nullptr, pcstr fragment_name = nullptr, pcstr* failure = nullptr,
+        float alpha_ref = 0.f, const float* normal_rows = nullptr, float detail_scale = 1.f, int32_t vertex_base = 0, const TextureMatrixSet* matrices = nullptr,
+        uint64_t variant_hash = 0, VkBuffer instances = VK_NULL_HANDLE, VkDeviceSize instance_offset = 0, GeometryPipelineRef* pipeline_ref = nullptr) const;
 
     struct InputLightingResources
     {
@@ -805,7 +804,7 @@ public:
 
 private:
     bool try_level_bindless(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, uint32_t first_index,
-        int32_t vertex_base, const float (&mvp)[16], const char* vertex_name, const char* fragment_name, VkDescriptorSet material, float alpha_ref, float scale,
+        int32_t vertex_base, const float (&mvp)[16], pcstr vertex_name, pcstr fragment_name, VkDescriptorSet material, float alpha_ref, float scale,
         const TextureMatrixSet* matrices, bool retry = true) const;
     LevelBindlessFrame* level_bindless_frame_{};
 
@@ -881,9 +880,9 @@ private:
     uint64_t pipeline_generation_{};
     uint64_t material_generation_{};
     void invalidate_game_pipeline_refs();
-    const GamePipeline* game_pipeline(const char* vertex_name, const char* fragment_name, uint64_t variant_hash = 0) const;
-    const GamePipeline* geometry_pipeline(const char* vertex_name, const char* fragment_name, uint64_t variant_hash, GeometryPipelineRef* pipeline_ref) const;
-    VkDescriptorSet geometry_material(VkDescriptorSet material, const GamePipeline* pair, GeometryPipelineRef* pipeline_ref, const char** failure = nullptr) const;
+    const GamePipeline* game_pipeline(pcstr vertex_name, pcstr fragment_name, uint64_t variant_hash = 0) const;
+    const GamePipeline* geometry_pipeline(pcstr vertex_name, pcstr fragment_name, uint64_t variant_hash, GeometryPipelineRef* pipeline_ref) const;
+    VkDescriptorSet geometry_material(VkDescriptorSet material, const GamePipeline* pair, GeometryPipelineRef* pipeline_ref, pcstr* failure = nullptr) const;
     bool allocate_set(VkDescriptorSetLayout layout, VkDescriptorSet& set, std::string& error);
     bool allocate(VkDescriptorSetLayout layout, VkImageView first, VkImageView second, VkSampler sampler, VkDescriptorSet& set, std::string& error);
     bool material_image_shapes_match(VkDescriptorSet set, const GamePipeline& pipeline) const;

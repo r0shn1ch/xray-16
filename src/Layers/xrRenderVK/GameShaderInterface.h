@@ -8,7 +8,7 @@
 
 namespace xray::render::vulkan
 {
-inline const char* shader_resource_kind_name(ShaderResourceKind kind)
+inline pcstr shader_resource_kind_name(ShaderResourceKind kind)
 {
     switch (kind)
     {

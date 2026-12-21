@@ -24,7 +24,7 @@ uint64_t shader_bytes_fingerprint(const void* bytes, size_t size)
     return value;
 }
 
-bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char* entry, uint32_t api_version)
+bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, pcstr entry, uint32_t api_version)
 {
     if (!bytes || !entry || !*entry || size < 20 || size % sizeof(uint32_t))
         return false;
@@ -43,12 +43,10 @@ bool has_spirv_entry(const void* bytes, size_t size, uint32_t stage, const char*
             return false;
         if (opcode == 15 && count >= 4 && words[offset + 1] == stage)
         {
-            const char* name = reinterpret_cast<const char*>(words.data() + offset + 3);
+            pcstr name = reinterpret_cast<pcstr>(words.data() + offset + 3);
             const size_t capacity = (count - 3) * sizeof(uint32_t);
             const void* terminator = std::memchr(name, 0, capacity);
-            if (terminator &&
-                std::strlen(entry) == static_cast<size_t>(static_cast<const char*>(terminator) - name) &&
-                std::memcmp(name, entry, std::strlen(entry)) == 0)
+            if (terminator && std::strlen(entry) == static_cast<size_t>(static_cast<pcstr>(terminator) - name) && std::memcmp(name, entry, std::strlen(entry)) == 0)
                 found = true;
         }
         offset += count;
@@ -259,7 +257,7 @@ ShaderModule* ShaderModuleCache::find(const std::string& key) const
 }
 
 bool ShaderModuleCache::load(const std::string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage,
-    const char* entry, ShaderModule*& result, std::string& error)
+    pcstr entry, ShaderModule*& result, std::string& error)
 {
     result = nullptr;
     if (key.empty() || !has_spirv_entry(bytes, size, stage, entry, dispatch.api_version))

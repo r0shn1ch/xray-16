@@ -35,7 +35,7 @@ namespace
 {
 struct Cursor
 {
-    const uint8_t* bytes{};
+    const u8* bytes{};
     size_t length{}, position{};
 
     bool read(void* destination, size_t count)
@@ -54,7 +54,7 @@ struct Cursor
             ++position;
         if (position == length || position - start == 255)
             return false;
-        result.assign(reinterpret_cast<const char*>(bytes + start), position++ - start);
+        result.assign(reinterpret_cast<pcstr>(bytes + start), position++ - start);
         return true;
     }
 };
@@ -114,9 +114,9 @@ void VulkanThunderboltDescRender::CreateModel(LPCSTR name)
         Msg("! [renderer-vulkan] lightning model not found: %s", name);
         return;
     }
-    Cursor cursor{ static_cast<const uint8_t*>(reader->pointer()), reader->length() };
+    Cursor cursor{ static_cast<const u8*>(reader->pointer()), reader->length() };
     std::string shader, texture;
-    uint32_t flags{}, count_vertices{}, count_indices{};
+    u32 flags{}, count_vertices{}, count_indices{};
     float min_scale{}, max_scale{};
     bool valid = cursor.name(shader) &&
         cursor.name(texture) &&
@@ -132,7 +132,7 @@ void VulkanThunderboltDescRender::CreateModel(LPCSTR name)
         count_indices % 3 == 0 &&
         cursor.length - cursor.position == size_t(count_vertices) * 20 + size_t(count_indices) * 2;
     xr_vector<LevelVertex> vertices;
-    xr_vector<uint32_t> indices;
+    xr_vector<u32> indices;
     if (valid)
     {
         vertices.resize(count_vertices);
@@ -146,7 +146,7 @@ void VulkanThunderboltDescRender::CreateModel(LPCSTR name)
         }
         for (auto& index : indices)
         {
-            uint16_t index_value{};
+            u16 index_value{};
             if (!(valid = valid && cursor.read(&index_value, 2) && index_value < count_vertices))
                 break;
             index = index_value;
@@ -221,10 +221,9 @@ bool VulkanThunderboltRender::record(const FrameRecordingContext& frame, std::st
         return true;
     auto& buffers = frames_[frame.frame_index % frames_.size()];
     return ensure(buffers.vertices, vertices_.size() * sizeof(LevelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) &&
-        ensure(buffers.indices, indices_.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, error) &&
+        ensure(buffers.indices, indices_.size() * sizeof(u32), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, error) &&
         buffers.vertices.write(0, vertices_.data(), vertices_.size() * sizeof(LevelVertex), error) &&
-        buffers.indices.write(0, indices_.data(), indices_.size() * sizeof(uint32_t), error) &&
-        device_.deferred()
-            .record_transparent(frame, buffers.vertices.handle(), buffers.indices.handle(), static_cast<uint32_t>(indices_.size()), mvp_, material_);
+        buffers.indices.write(0, indices_.data(), indices_.size() * sizeof(u32), error) &&
+        device_.deferred().record_transparent(frame, buffers.vertices.handle(), buffers.indices.handle(), static_cast<u32>(indices_.size()), mvp_, material_);
 }
 } // namespace xray::render::vulkan

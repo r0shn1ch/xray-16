@@ -92,10 +92,10 @@ void VulkanImGuiRender::update_textures(ImDrawData* data)
             continue;
         if (!texture->Pixels || texture->Width <= 0 || texture->Height <= 0)
             continue;
-        const auto width = static_cast<uint32_t>(texture->Width);
-        const auto height = static_cast<uint32_t>(texture->Height);
-        xr_vector<uint8_t> rgba;
-        const uint8_t* pixels = texture->Pixels;
+        const auto width = static_cast<u32>(texture->Width);
+        const auto height = static_cast<u32>(texture->Height);
+        xr_vector<u8> rgba;
+        const u8* pixels = texture->Pixels;
         if (texture->Format == ImTextureFormat_Alpha8)
         {
             rgba.resize(size_t(width) * height * 4);

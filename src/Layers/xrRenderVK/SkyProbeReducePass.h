@@ -20,7 +20,7 @@ static_assert(sizeof(SkyProbeVisibility) == 32);
 class SkyProbeReducePass
 {
 public:
-    using ShaderSource = std::function<bool(const char*, xr_vector<uint8_t>&, std::string&)>;
+    using ShaderSource = std::function<bool(pcstr, xr_vector<uint8_t>&, std::string&)>;
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t frame_slots, VkPipelineCache cache,
         const ShaderSource& source, std::string& error, nvrhi::IDevice* rhi = nullptr)

@@ -31,7 +31,7 @@ bool name(LevelBytes bytes, size_t& offset, std::string& value)
         ++offset;
     if (offset == bytes.size || offset - begin > 255)
         return false;
-    value.assign(reinterpret_cast<const char*>(bytes.data + begin), offset - begin);
+    value.assign(reinterpret_cast<pcstr>(bytes.data + begin), offset - begin);
     ++offset;
     return !value.empty();
 }

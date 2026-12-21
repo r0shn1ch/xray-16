@@ -23,8 +23,8 @@ struct TerrainMaterialTextures
 struct BlenderProperty
 {
     std::string scope, name;
-    uint32_t type{};
-    xr_vector<uint8_t> data;
+    u32 type{};
+    xr_vector<u8> data;
 };
 
 struct MaterialPassState
@@ -40,7 +40,7 @@ struct MaterialPassState
 // Serialized shaders.xr matrix: mode, TCM flags, then five WaveForms.
 struct TextureMatrix
 {
-    uint32_t mode{}, tcm{};
+    u32 mode{}, tcm{};
     std::array<WaveForm, 5> waves{};
     // Two UV rows and a third direction row, for cube reflection.
     std::array<std::array<float, 4>, 3> evaluate(float time, const float* view) const;
@@ -61,14 +61,14 @@ struct MaterialDefinition
         WallmarkBlend,
         Lod
     };
-    uint32_t id{};
+    u32 id{};
     std::string shader, class_name;
-    uint16_t version{};
+    u16 version{};
     SurfaceMode mode{ SurfaceMode::Unresolved };
     bool pipeline_supported{};
     std::string unsupported_reason;
     int alpha_ref{ -1 }, blending{ -1 };
-    uint32_t screen_flags{};
+    u32 screen_flags{};
     MaterialPassState pass;
     Role role{ Role::Standard };
     TerrainMaterialTextures terrain;
@@ -81,9 +81,9 @@ struct MaterialDefinition
     // shaders.xr stores blender properties but not this ShaderElement flag.
     bool emissive{};
     xr_vector<BlenderProperty> properties;
-    uint8_t priority{ 1 };
-    bool object_lod{};      // D_TREE's static tree_s vertex path.
-    uint8_t tessellation{}; // Serialized 0=none, 1=PN, 2=HM, 3=PN+HM.
+    u8 priority{ 1 };
+    bool object_lod{}; // D_TREE's static tree_s vertex path.
+    u8 tessellation{}; // Serialized 0=none, 1=PN, 2=HM, 3=PN+HM.
 };
 
 // Reads the blender class and saved properties from the engine's shaders.xr.
@@ -93,9 +93,8 @@ class ShaderMaterialLibrary
 public:
     bool load(IReader& file, std::string& error);
     bool resolve(const std::string& shader, SurfaceMode& mode, std::string& error, int* alpha_ref = nullptr, int* blend_mode = nullptr,
-        bool particle_pipeline = false, bool screen_pipeline = false, bool level_pipeline = false, bool water_pipeline = false,
-        uint32_t* material_flags = nullptr, TerrainMaterialTextures* terrain = nullptr, MaterialDefinition* definition = nullptr,
-        bool model_pipeline = false) const;
+        bool particle_pipeline = false, bool screen_pipeline = false, bool level_pipeline = false, bool water_pipeline = false, u32* material_flags = nullptr,
+        TerrainMaterialTextures* terrain = nullptr, MaterialDefinition* definition = nullptr, bool model_pipeline = false) const;
     const MaterialDefinition* find(const std::string& shader) const;
     bool contains(const std::string& shader) const;
 

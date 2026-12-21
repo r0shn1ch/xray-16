@@ -72,9 +72,9 @@ public:
     void models_Clear(bool complete) override;
     void Create(SDL_Window* window, u32& width, u32& height, float& half_width, float& half_height) override;
     void Destroy() override;
-    bool start_benchmark(uint32_t frames);
+    bool start_benchmark(u32 frames);
     VkExtent2D scene_extent() const;
-    void interrupt_benchmark(const char* reason);
+    void interrupt_benchmark(pcstr reason);
     void request_graphics_settings_reset();
 
     void OnAppDeactivate() override
@@ -235,7 +235,7 @@ private:
     xr_unique_ptr<VulkanModelVisual> load_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error, bool skeletal_child = false);
     VulkanModelVisual* get_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error, bool skeletal_child = false);
     void destroy_all_models();
-    uint64_t model_geometry_bytes();
+    u64 model_geometry_bytes();
     void create_wallmark(ModelGeometry&& geometry, const Fvector& center, IKinematics* skeleton = nullptr, const Fmatrix* transform = nullptr);
     Fmatrix current_view_projection() const;
     void update_view_frustum();
@@ -251,9 +251,9 @@ private:
     xr_vector<VkImageView> ray_material_views_;
     xr_vector<VkImageView> ray_diffuse_material_views_;
     xr_vector<std::string> ray_material_names_, ray_diffuse_material_names_;
-    xr_vector<uint8_t> ray_diffuse_material_linear_;
+    xr_vector<u8> ray_diffuse_material_linear_;
     std::string last_render_error_;
-    uint32_t repeated_render_errors_{};
+    u32 repeated_render_errors_{};
     ResourceIssueCounter resource_failures_;
     xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanModelVisual>> models_;
     xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanParticleEffect>> particle_effects_;

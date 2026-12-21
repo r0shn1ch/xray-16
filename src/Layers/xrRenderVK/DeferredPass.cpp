@@ -80,7 +80,7 @@ bool instanced_game_vertex(std::string_view name)
 }
 
 bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment, PipelineFlag options,
-    const ScenePassDispatch& vk, VkPipeline& pipeline, std::string& error, const char* label, uint32_t vertex_locations = vertex_inputs::GBuffer,
+    const ScenePassDispatch& vk, VkPipeline& pipeline, std::string& error, pcstr label, uint32_t vertex_locations = vertex_inputs::GBuffer,
     const DeferredPass::GamePipelineStages& game_stages = {}, uint32_t subpass = 0)
 {
     const bool geometry_input = has(options, PipelineFlag::Geometry);
@@ -798,8 +798,8 @@ bool DeferredPass::level_bindless_slots_changed(const LevelBindlessSlots& slots)
 }
 
 bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count,
-    uint32_t first_index, int32_t vertex_base, const float (&mvp)[16], const char* vertex_name, const char* fragment_name, VkDescriptorSet material,
-    float alpha_ref, float scale, const TextureMatrixSet* matrices, bool retry) const
+    uint32_t first_index, int32_t vertex_base, const float (&mvp)[16], pcstr vertex_name, pcstr fragment_name, VkDescriptorSet material, float alpha_ref,
+    float scale, const TextureMatrixSet* matrices, bool retry) const
 {
     auto* batch = level_bindless_frame_;
     if (!batch || !level_bindless_layout_ || !vertex_name || !fragment_name)
@@ -1877,7 +1877,7 @@ void DeferredPass::push_surface(const FrameRecordingContext& frame, VkPipelineLa
     command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, offset, sizeof(parameters), &parameters);
 }
 
-const DeferredPass::GamePipeline* DeferredPass::game_pipeline(const char* vertex_name, const char* fragment_name, uint64_t variant_hash) const
+const DeferredPass::GamePipeline* DeferredPass::game_pipeline(pcstr vertex_name, pcstr fragment_name, uint64_t variant_hash) const
 {
     if (!vertex_name || !fragment_name || !*vertex_name || !*fragment_name)
         return nullptr;
@@ -1895,7 +1895,7 @@ const DeferredPass::GamePipeline* DeferredPass::game_pipeline(const char* vertex
     return &found->second;
 }
 
-const DeferredPass::GamePipeline* DeferredPass::geometry_pipeline(const char* vertex_name, const char* fragment_name, uint64_t variant_hash,
+const DeferredPass::GamePipeline* DeferredPass::geometry_pipeline(pcstr vertex_name, pcstr fragment_name, uint64_t variant_hash,
     GeometryPipelineRef* pipeline_ref) const
 {
     if (!vertex_name && !fragment_name)
@@ -1912,7 +1912,7 @@ const DeferredPass::GamePipeline* DeferredPass::geometry_pipeline(const char* ve
     return pair;
 }
 
-VkDescriptorSet DeferredPass::geometry_material(VkDescriptorSet material, const GamePipeline* pair, GeometryPipelineRef* pipeline_ref, const char** failure) const
+VkDescriptorSet DeferredPass::geometry_material(VkDescriptorSet material, const GamePipeline* pair, GeometryPipelineRef* pipeline_ref, pcstr* failure) const
 {
     if (pair && pipeline_ref && pipeline_ref->material_ == material && pipeline_ref->material_generation_ == material_generation_)
     {
@@ -1946,7 +1946,7 @@ bool DeferredPass::has_game_pipeline(const std::string& vertex_name, const std::
     return game_pipeline(vertex_name.c_str(), fragment_name.c_str(), variant_hash) != nullptr;
 }
 
-bool DeferredPass::require_game_pipeline(const char* vertex_name, const char* fragment_name, SurfaceMode mode, bool hud, bool skinned, std::string& error,
+bool DeferredPass::require_game_pipeline(pcstr vertex_name, pcstr fragment_name, SurfaceMode mode, bool hud, bool skinned, std::string& error,
     uint64_t variant_hash) const
 {
     const auto* pair = game_pipeline(vertex_name, fragment_name, variant_hash);
@@ -2012,7 +2012,7 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
 bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const std::string& fragment_name, VkShaderModule vertex, VkShaderModule fragment,
     SurfaceMode mode, bool hud, std::string& error, bool skinned, const GamePipelineStages& stages)
 {
-    const auto has_suffix = [](const std::string& name, const char* suffix)
+    const auto has_suffix = [](const std::string& name, pcstr suffix)
     {
         const size_t length = std::strlen(suffix);
         return name.size() > length && name.compare(name.size() - length, length, suffix) == 0;
@@ -2289,7 +2289,7 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
     game_pipeline.skinned = skinned;
     game_pipeline.instanced = instanced;
     game_pipeline.tree_wind = vertex_name.find("level_tree_w.vs") != std::string::npos;
-    const auto fragment_contains = [&fragment_name](const char* name)
+    const auto fragment_contains = [&fragment_name](pcstr name)
     {
         return fragment_name.find(name) != std::string::npos;
     };
@@ -2425,9 +2425,9 @@ void DeferredPass::push_texture_matrices(const FrameRecordingContext& frame, VkP
 }
 
 bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices, uint32_t index_count, const float (&mvp)[16],
-    VkDescriptorSet material_set, VkDescriptorSet pose_set, uint32_t object_pose_index, SurfaceMode mode, bool hud, uint32_t first_index,
-    const char* vertex_name, const char* fragment_name, float alpha_ref, const float* normal_rows, float detail_scale, const float* environment_camera,
-    const TextureMatrixSet* matrices, uint64_t variant_hash) const
+    VkDescriptorSet material_set, VkDescriptorSet pose_set, uint32_t object_pose_index, SurfaceMode mode, bool hud, uint32_t first_index, pcstr vertex_name,
+    pcstr fragment_name, float alpha_ref, const float* normal_rows, float detail_scale, const float* environment_camera, const TextureMatrixSet* matrices,
+    uint64_t variant_hash) const
 {
     command_cache_.invalidate();
     const auto* pair = game_pipeline(vertex_name, fragment_name, variant_hash);
@@ -2962,8 +2962,8 @@ uint32_t DeferredPass::cluster_count_limit() const
 }
 
 bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count,
-    const float (&mvp)[16], VkDescriptorSet material_set, SurfaceMode mode, uint32_t first_index, const char* vertex_name, const char* fragment_name,
-    float alpha_ref, const float* normal_rows, float terrain_scale, const float* environment_camera, const float* environment_factor, int32_t vertex_base,
+    const float (&mvp)[16], VkDescriptorSet material_set, SurfaceMode mode, uint32_t first_index, pcstr vertex_name, pcstr fragment_name, float alpha_ref,
+    const float* normal_rows, float terrain_scale, const float* environment_camera, const float* environment_factor, int32_t vertex_base,
     const TextureMatrixSet* matrices, VkBuffer instances, uint32_t instance_count, VkBuffer indirect_commands, VkDeviceSize indirect_offset,
     uint32_t indirect_draw_count, uint64_t variant_hash, GeometryPipelineRef* pipeline_ref, VkDeviceSize compact_offset) const
 {
@@ -3195,11 +3195,11 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext& frame, VkBuffe
 }
 
 bool DeferredPass::record_transparent(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count,
-    const float (&mvp)[16], VkDescriptorSet material_set, uint32_t first_index, const char* vertex_name, const char* fragment_name, const char** failure,
-    float alpha_ref, const float* normal_rows, float detail_scale, int32_t vertex_base, const TextureMatrixSet* matrices, uint64_t variant_hash,
-    VkBuffer instances, VkDeviceSize instance_offset, GeometryPipelineRef* pipeline_ref) const
+    const float (&mvp)[16], VkDescriptorSet material_set, uint32_t first_index, pcstr vertex_name, pcstr fragment_name, pcstr* failure, float alpha_ref,
+    const float* normal_rows, float detail_scale, int32_t vertex_base, const TextureMatrixSet* matrices, uint64_t variant_hash, VkBuffer instances,
+    VkDeviceSize instance_offset, GeometryPipelineRef* pipeline_ref) const
 {
-    const auto reject = [failure](const char* reason)
+    const auto reject = [failure](pcstr reason)
     {
         if (failure)
             *failure = reason;
@@ -3296,7 +3296,7 @@ bool DeferredPass::prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler
     VkShaderModule skin, VkShaderModule fragment, std::string& error)
 {
     auto& h = hud_shadow_;
-    const auto fail = [&](const char* reason)
+    const auto fail = [&](pcstr reason)
     {
         release_hud_shadow();
         error = reason;
@@ -3363,8 +3363,8 @@ void DeferredPass::shade_hud_receiver(const FrameRecordingContext& frame, VkBuff
 }
 
 bool DeferredPass::record_hud(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, const float (&mvp)[16],
-    VkDescriptorSet material_set, uint32_t first_index, const char* vertex_name, const char* fragment_name, float alpha_ref, const float* normal_rows,
-    int32_t vertex_base, const TextureMatrixSet* matrices, uint64_t variant_hash) const
+    VkDescriptorSet material_set, uint32_t first_index, pcstr vertex_name, pcstr fragment_name, float alpha_ref, const float* normal_rows, int32_t vertex_base,
+    const TextureMatrixSet* matrices, uint64_t variant_hash) const
 {
     command_cache_.invalidate();
     VkPipeline pipeline = hud_;
@@ -3477,7 +3477,7 @@ bool DeferredPass::prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpas
             return false;
         }
     auto& state = input_lighting_;
-    const auto fail = [&](const char* reason)
+    const auto fail = [&](pcstr reason)
     {
         if (reason)
             error = reason;

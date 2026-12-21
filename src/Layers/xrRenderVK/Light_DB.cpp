@@ -12,7 +12,7 @@ void CLight_DB::Load(IReader& level)
     std::string error;
     if (IReader* chunk = level.open_chunk(fsL_LIGHT_DYNAMIC))
     {
-        if (!decode_level_lights({ static_cast<const uint8_t*>(chunk->pointer()), chunk->length() }, false, static_, error))
+        if (!decode_level_lights({ static_cast<const u8*>(chunk->pointer()), chunk->length() }, false, static_, error))
             Msg("! [renderer-vulkan] level.lights chunk=6 rejected: %s", error.c_str());
         chunk->close();
     }
@@ -23,7 +23,7 @@ void CLight_DB::Load(IReader& level)
             if (IReader* chunk = file->open_chunk(fsL_HEADER))
             {
                 xr_vector<VulkanLightSnapshot> hemi;
-                if (decode_level_lights({ static_cast<const uint8_t*>(chunk->pointer()), chunk->length() }, true, hemi, error))
+                if (decode_level_lights({ static_cast<const u8*>(chunk->pointer()), chunk->length() }, true, hemi, error))
                     hemi_.reset(std::move(hemi));
                 else
                     Msg("! [renderer-vulkan] level.hemi build.lights rejected: %s", error.c_str());

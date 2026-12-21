@@ -19,7 +19,7 @@ namespace xray::render::vulkan
 namespace
 {
 template <typename T>
-T velocity_procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
+T velocity_procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, pcstr name)
 {
     return reinterpret_cast<T>(get(device, name));
 }
@@ -81,7 +81,7 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     push_constants_ = velocity_procedure<PFN_vkCmdPushConstants>(device, get, "vkCmdPushConstants");
     draw_indexed_ = velocity_procedure<PFN_vkCmdDrawIndexed>(device, get, "vkCmdDrawIndexed");
     draw_indexed_indirect_ = velocity_procedure<PFN_vkCmdDrawIndexedIndirect>(device, get, "vkCmdDrawIndexedIndirect");
-    const auto fail = [&](const char* reason)
+    const auto fail = [&](pcstr reason)
     {
         error = reason;
         destroy();

@@ -80,7 +80,7 @@ bool SmokeTrailCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
             return false;
         }
     }
-    const char* names[]{ "vk/smoke_trail_emit.cs.spv", "vk/smoke_trail_simulate.cs.spv", "vk/smoke_trail_compact.cs.spv" };
+    pcstr names[]{ "vk/smoke_trail_emit.cs.spv", "vk/smoke_trail_simulate.cs.spv", "vk/smoke_trail_compact.cs.spv" };
     const uint32_t binding_counts[]{ 3, 2, 5 };
     for (uint32_t i = 0; i < 3; ++i)
     {

@@ -39,8 +39,8 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
         error = "visibility image commands unavailable";
         return false;
     }
-    const auto load = [&](StorageComputePass& pass, const char* path, uint32_t set_count, uint32_t push_size,
-                          const xr_vector<StorageComputePass::Binding>& bindings, VkDescriptorSetLayout external)
+    const auto load = [&](StorageComputePass& pass, pcstr path, uint32_t set_count, uint32_t push_size, const xr_vector<StorageComputePass::Binding>& bindings,
+                          VkDescriptorSetLayout external)
     {
         xr_vector<uint8_t> bytes;
         if (!source(path, bytes, error))

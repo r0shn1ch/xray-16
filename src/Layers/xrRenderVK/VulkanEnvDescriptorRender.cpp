@@ -17,11 +17,11 @@ void VulkanEnvDescriptorRender::OnDeviceCreate(CEnvDescriptor& owner)
 {
     OnDeviceDestroy();
     // Weather effects include synthetic boundary descriptors without textures.
-    if (const char* name = owner.sky_texture_name.c_str())
+    if (pcstr name = owner.sky_texture_name.c_str())
         sky_name_ = name;
-    if (const char* name = owner.sky_texture_env_name.c_str())
+    if (pcstr name = owner.sky_texture_env_name.c_str())
         sky_environment_name_ = name;
-    if (const char* name = owner.clouds_texture_name.c_str())
+    if (pcstr name = owner.clouds_texture_name.c_str())
         clouds_name_ = name;
     acquire(sky_name_, sky_);
     acquire(sky_environment_name_, sky_environment_);

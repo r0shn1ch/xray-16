@@ -41,7 +41,7 @@ bool LightGrid::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkRende
     memory_ = memory;
     buffers_ = buffers;
     barrier_ = barrier;
-    const auto fail = [&](const char* reason)
+    const auto fail = [&](pcstr reason)
     {
         error = reason;
         destroy();

@@ -415,7 +415,7 @@ public:
             renderer_.interrupt_benchmark("cancelled by user");
             return;
         }
-        uint32_t frames = 0;
+        u32 frames = 0;
         if (!VulkanFrameBenchmark::parse_frame_count(args, frames))
         {
             InvalidSyntax();
@@ -443,7 +443,7 @@ public:
 
     void Execute(pcstr args) override
     {
-        const uint32_t previous = sun_shadows_enabled;
+        const u32 previous = sun_shadows_enabled;
         CCC_Token::Execute(args);
         if (previous != sun_shadows_enabled)
         {
@@ -476,7 +476,7 @@ bool particle_copy_filename(pcstr stem, std::string& filename, std::string& erro
     return true;
 }
 
-bool load_particle_document(xr_vector<uint8_t>& library, std::string& error, pcstr copy_stem = nullptr)
+bool load_particle_document(xr_vector<u8>& library, std::string& error, pcstr copy_stem = nullptr)
 {
     std::string filename = "particles.xr";
     if (copy_stem && !particle_copy_filename(copy_stem, filename, error))
@@ -495,7 +495,7 @@ bool load_particle_document(xr_vector<uint8_t>& library, std::string& error, pcs
             error = std::string("Could not open particle copy or its size is invalid: ") + path;
             return false;
         }
-        xr_vector<uint8_t> bytes(static_cast<size_t>(length));
+        xr_vector<u8> bytes(static_cast<size_t>(length));
         file.seekg(0);
         if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
         {
@@ -516,7 +516,7 @@ bool load_particle_document(xr_vector<uint8_t>& library, std::string& error, pcs
     return loaded;
 }
 
-bool export_particle_document(const xr_vector<uint8_t>& library, std::string& message, pcstr copy_stem = particle_export_name, bool replace_copy = false)
+bool export_particle_document(const xr_vector<u8>& library, std::string& message, pcstr copy_stem = particle_export_name, bool replace_copy = false)
 {
     std::string filename;
     if (!particle_copy_filename(copy_stem, filename, message))
@@ -647,14 +647,14 @@ public:
                         limit_ > 65535 ||
                         (sprite && !texture_[0]) ||
                         (duration_enabled_ && (!std::isfinite(duration_) || duration_ < 0.f)) ||
-                        (!material_changed && uint32_t(limit_) == effect.max_particles && duration == effect.time_limit));
+                        (!material_changed && u32(limit_) == effect.max_particles && duration == effect.time_limit));
                     if (ImGui::Button("Apply to draft"))
                     {
                         ParticleSpriteMaterial material{ shader_, texture_ };
-                        if (edit_particle_effect_limit(library_, effect.name, static_cast<uint32_t>(limit_), message_,
+                        if (edit_particle_effect_limit(library_, effect.name, static_cast<u32>(limit_), message_,
                                 duration == effect.time_limit ? std::nullopt : std::optional<float>{ duration }, material_changed ? &material : nullptr))
                         {
-                            effect.max_particles = static_cast<uint32_t>(limit_);
+                            effect.max_particles = static_cast<u32>(limit_);
                             effect.time_limit = duration;
                             if (material_changed)
                             {
@@ -817,7 +817,7 @@ private:
             group_end_ = 1.f;
         }
         ImGui::EndDisabled();
-        const char* selection = group_item_ < group.effects.size() ? group.effects[group_item_].effect.c_str() : "Select an effect";
+        pcstr selection = group_item_ < group.effects.size() ? group.effects[group_item_].effect.c_str() : "Select an effect";
         if (ImGui::BeginCombo("Group effect", selection))
         {
             for (size_t i = 0; i < group.effects.size(); ++i)
@@ -1042,7 +1042,7 @@ private:
 
     void open(pcstr copy_stem = nullptr)
     {
-        xr_vector<uint8_t> bytes;
+        xr_vector<u8> bytes;
         if (load_particle_document(bytes, message_, copy_stem) && load_draft(bytes))
         {
             saved_library_ = std::move(bytes);
@@ -1052,7 +1052,7 @@ private:
 
     void save_copy()
     {
-        xr_vector<uint8_t> current;
+        xr_vector<u8> current;
         if (!load_particle_document(current, message_, saved_copy_name_.c_str()))
             return;
         if (current != saved_library_)
@@ -1067,7 +1067,7 @@ private:
         }
     }
 
-    bool load_draft(const xr_vector<uint8_t>& bytes)
+    bool load_draft(const xr_vector<u8>& bytes)
     {
         ParticleCatalog catalog;
         if (!parse_particle_catalog({ bytes.data(), bytes.size() }, catalog, message_))
@@ -1085,8 +1085,8 @@ private:
     }
 
     VulkanLevelRender& renderer_;
-    xr_vector<uint8_t> library_;
-    xr_vector<uint8_t> saved_library_;
+    xr_vector<u8> library_;
+    xr_vector<u8> saved_library_;
     std::string saved_copy_name_;
     std::string removed_effect_;
     ParticleCatalog catalog_;
@@ -1129,7 +1129,7 @@ public:
             return;
         }
         const auto name_end = separator ? input.find_last_not_of(" \t", separator - 1) : std::string::npos;
-        uint32_t limit{};
+        u32 limit{};
         const auto parsed = std::from_chars(input.data() + separator + 1, input.data() + end + 1, limit);
         if (name_end == std::string::npos || parsed.ec != std::errc{} || parsed.ptr != input.data() + end + 1)
         {
@@ -1137,7 +1137,7 @@ public:
             return;
         }
 
-        xr_vector<uint8_t> library;
+        xr_vector<u8> library;
         std::string error;
         if (!load_particle_document(library, error) ||
             !edit_particle_effect_limit(library, input.substr(0, name_end + 1), limit, error) ||
@@ -1428,7 +1428,7 @@ public:
             }
             IReader* reader = FS.r_open(path);
             const size_t length = xr_strlen(name);
-            const uint32_t stage = length >= 3 && name[length - 2] == 'v' ? 0u : 4u;
+            const u32 stage = length >= 3 && name[length - 2] == 'v' ? 0u : 4u;
             const bool valid = reader && has_spirv_entry(reader->pointer(), reader->length(), stage, "main");
             if (reader)
                 FS.r_close(reader);

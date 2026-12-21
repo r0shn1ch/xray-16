@@ -347,7 +347,7 @@ bool resolve_shader_descriptor_counts(const ShaderReflection& reflection, const 
     return true;
 }
 
-bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, const char* entry, ShaderReflection& result, std::string& error)
+bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcstr entry, ShaderReflection& result, std::string& error)
 {
     result = {};
     if (!has_spirv_entry(bytes, size, stage, entry))
@@ -393,9 +393,9 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, con
         };
         if (opcode == 15 && count >= 4 && word(1) == stage) // OpEntryPoint
         {
-            const char* name = reinterpret_cast<const char*>(words.data() + offset + 3);
+            pcstr name = reinterpret_cast<pcstr>(words.data() + offset + 3);
             const size_t capacity = (count - 3) * sizeof(uint32_t);
-            const auto* end = static_cast<const char*>(std::memchr(name, 0, capacity));
+            const auto* end = static_cast<pcstr>(std::memchr(name, 0, capacity));
             if (end && size_t(end - name) == std::strlen(entry) && std::memcmp(name, entry, std::strlen(entry)) == 0)
             {
                 const size_t name_words = (size_t(end - name) + 4) / 4;

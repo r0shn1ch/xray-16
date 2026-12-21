@@ -62,7 +62,7 @@ bool read_string(LevelBytes bytes, size_t& offset, std::string& output)
         ++offset;
     if (offset == bytes.size)
         return false;
-    output.assign(reinterpret_cast<const char*>(bytes.data + begin), offset - begin);
+    output.assign(reinterpret_cast<pcstr>(bytes.data + begin), offset - begin);
     ++offset;
     return true;
 }
@@ -82,7 +82,7 @@ void read_ogf_line_string(LevelBytes bytes, size_t& offset, std::string& output)
     while (offset < bytes.size && bytes.data[offset] != '\r' && bytes.data[offset] != '\n' && bytes.data[offset] != 0)
         ++offset;
 
-    output.assign(reinterpret_cast<const char*>(bytes.data + begin), offset - begin);
+    output.assign(reinterpret_cast<pcstr>(bytes.data + begin), offset - begin);
 }
 
 bool valid_optional_skeleton_lod(const std::string& name)

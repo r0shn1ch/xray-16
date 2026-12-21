@@ -16,7 +16,7 @@ class GpuLevel;
 class VisibilityPasses
 {
 public:
-    using Source = std::function<bool(const char*, xr_vector<uint8_t>&, std::string&)>;
+    using Source = std::function<bool(pcstr, xr_vector<uint8_t>&, std::string&)>;
 
     struct Geometry
     {

@@ -190,14 +190,14 @@ public:
     nvrhi::ITexture* nvrhi_texture(Resource resource) const;
     // Call after recording the last use. The slots must cover every submitted use.
     void retire_allocations(framegraph::ResourceRetirement& retirement, uint32_t slots);
-    Pass add_pass(const char* name, Record record);
-    Pass add_checked_pass(const char* name, CheckedRecord record);
-    Pass add_pass(const char* name, FrameSubmissionGraph::Queue queue, Record record);
-    Pass add_checked_pass(const char* name, FrameSubmissionGraph::Queue queue, CheckedRecord record);
-    Pass add_command_pass(const char* name, CommandRecord record);
-    Pass add_checked_command_pass(const char* name, CheckedCommandRecord record);
-    Pass add_command_pass(const char* name, FrameSubmissionGraph::Queue queue, CommandRecord record);
-    Pass add_checked_command_pass(const char* name, FrameSubmissionGraph::Queue queue, CheckedCommandRecord record);
+    Pass add_pass(pcstr name, Record record);
+    Pass add_checked_pass(pcstr name, CheckedRecord record);
+    Pass add_pass(pcstr name, FrameSubmissionGraph::Queue queue, Record record);
+    Pass add_checked_pass(pcstr name, FrameSubmissionGraph::Queue queue, CheckedRecord record);
+    Pass add_command_pass(pcstr name, CommandRecord record);
+    Pass add_checked_command_pass(pcstr name, CheckedCommandRecord record);
+    Pass add_command_pass(pcstr name, FrameSubmissionGraph::Queue queue, CommandRecord record);
+    Pass add_checked_command_pass(pcstr name, FrameSubmissionGraph::Queue queue, CheckedCommandRecord record);
     // Orders passes whose dependency is outside the declared resources.
     bool depends_on(Pass after, Pass before, std::string& error);
     bool read(Pass pass, Resource resource, ImageUse use, std::string& error);

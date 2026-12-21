@@ -119,7 +119,7 @@ public:
         return false;
     }
 
-    bool interrupt(const char* reason)
+    bool interrupt(pcstr reason)
     {
         if (!active())
             return false;

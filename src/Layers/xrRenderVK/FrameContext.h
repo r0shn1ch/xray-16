@@ -279,7 +279,7 @@ struct FrameRecordingContext
         Count
     };
     static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);
-    static constexpr std::array<const char*, SampledPassCount> PassNames{ "sun-shadow", "detail-preparation", "gbuffer", "gbuffer-load", "gbuffer-drain",
+    static constexpr std::array<pcstr, SampledPassCount> PassNames{ "sun-shadow", "detail-preparation", "gbuffer", "gbuffer-load", "gbuffer-drain",
         "gbuffer-clear-albedo", "gbuffer-clear-normal", "gbuffer-clear-surface", "gbuffer-clear-depth", "gbuffer-level", "gbuffer-details",
         "gbuffer-visibility-resolve", "gbuffer-models", "gbuffer-store", "shadow-maps", "rain-shadow", "depth-copy", "camera-motion", "object-motion",
         "individual-lights", "lighting-combine", "light-grid-shade", "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store",
@@ -579,7 +579,7 @@ public:
     {
         uint32_t frame{};
         double elapsed_ms{};
-        const char* stage{};
+        pcstr stage{};
         std::optional<double> stage_ms;
         bool compute_queue{};
     };

@@ -99,7 +99,7 @@ struct ShaderReflection
 // retain their SPIR-V constant expressions and can be resolved with pipeline
 // specialization values. Unsupported interface types remain explicitly
 // incomplete and fail stage-link validation.
-bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, const char* entry, ShaderReflection& result, std::string& error);
+bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcstr entry, ShaderReflection& result, std::string& error);
 // Resolves fixed descriptor-array extents using Vulkan specialization IDs.
 // Runtime descriptor arrays resolve to zero. Values must match the scalar
 // widths declared by their specialization constants.

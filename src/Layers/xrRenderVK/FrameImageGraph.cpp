@@ -850,48 +850,48 @@ bool FrameImageGraph::materialize_resources(const AllocateBuffer& allocate_buffe
     return true;
 }
 
-FrameImageGraph::Pass FrameImageGraph::add_pass(const char* name, Record record)
+FrameImageGraph::Pass FrameImageGraph::add_pass(pcstr name, Record record)
 {
     return add_pass(name, default_queue_, std::move(record));
 }
 
-FrameImageGraph::Pass FrameImageGraph::add_pass(const char* name, FrameSubmissionGraph::Queue queue, Record record)
+FrameImageGraph::Pass FrameImageGraph::add_pass(pcstr name, FrameSubmissionGraph::Queue queue, Record record)
 {
     const Pass result = Pass(m_passes.size());
     m_passes.push_back({ name ? name : "", queue, std::move(record), {}, {}, {}, {}, {}, {}, {} });
     return result;
 }
 
-FrameImageGraph::Pass FrameImageGraph::add_checked_pass(const char* name, CheckedRecord record)
+FrameImageGraph::Pass FrameImageGraph::add_checked_pass(pcstr name, CheckedRecord record)
 {
     return add_checked_pass(name, default_queue_, std::move(record));
 }
 
-FrameImageGraph::Pass FrameImageGraph::add_checked_pass(const char* name, FrameSubmissionGraph::Queue queue, CheckedRecord record)
+FrameImageGraph::Pass FrameImageGraph::add_checked_pass(pcstr name, FrameSubmissionGraph::Queue queue, CheckedRecord record)
 {
     const Pass result = Pass(m_passes.size());
     m_passes.push_back({ name ? name : "", queue, {}, std::move(record), {}, {}, {}, {}, {}, {} });
     return result;
 }
 
-FrameImageGraph::Pass FrameImageGraph::add_command_pass(const char* name, CommandRecord record)
+FrameImageGraph::Pass FrameImageGraph::add_command_pass(pcstr name, CommandRecord record)
 {
     return add_command_pass(name, default_queue_, std::move(record));
 }
 
-FrameImageGraph::Pass FrameImageGraph::add_command_pass(const char* name, FrameSubmissionGraph::Queue queue, CommandRecord record)
+FrameImageGraph::Pass FrameImageGraph::add_command_pass(pcstr name, FrameSubmissionGraph::Queue queue, CommandRecord record)
 {
     const Pass result = Pass(m_passes.size());
     m_passes.push_back({ name ? name : "", queue, {}, {}, std::move(record), {}, {}, {}, {}, {} });
     return result;
 }
 
-FrameImageGraph::Pass FrameImageGraph::add_checked_command_pass(const char* name, CheckedCommandRecord record)
+FrameImageGraph::Pass FrameImageGraph::add_checked_command_pass(pcstr name, CheckedCommandRecord record)
 {
     return add_checked_command_pass(name, default_queue_, std::move(record));
 }
 
-FrameImageGraph::Pass FrameImageGraph::add_checked_command_pass(const char* name, FrameSubmissionGraph::Queue queue, CheckedCommandRecord record)
+FrameImageGraph::Pass FrameImageGraph::add_checked_command_pass(pcstr name, FrameSubmissionGraph::Queue queue, CheckedCommandRecord record)
 {
     const Pass result = Pass(m_passes.size());
     m_passes.push_back({ name ? name : "", queue, {}, {}, {}, std::move(record), {}, {}, {}, {} });
@@ -1581,7 +1581,7 @@ bool FrameImageGraph::build_queue_groups(xr_vector<QueueGroup>& groups, std::str
         }
         if (candidate.empty() || candidate.back().queue != queue)
         {
-            const char* queue_name = "graphics";
+            pcstr queue_name = "graphics";
             const size_t queue_index = static_cast<size_t>(queue);
             if (queue == FrameSubmissionGraph::Queue::Compute)
                 queue_name = "compute";
@@ -1708,8 +1708,8 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
     {
         return pass < group_for_pass.size() ? groups[group_for_pass[pass]].queue_family : FrameSubmissionGraph::InvalidQueueFamily;
     };
-    const auto validate_concurrent_families = [&](VkSharingMode sharing_mode, const xr_vector<uint32_t>& sharing_queue_families,
-                                                  const xr_set<uint32_t>& families, const char* kind, size_t resource_index)
+    const auto validate_concurrent_families =
+        [&](VkSharingMode sharing_mode, const xr_vector<uint32_t>& sharing_queue_families, const xr_set<uint32_t>& families, pcstr kind, size_t resource_index)
     {
         if (sharing_mode != VK_SHARING_MODE_CONCURRENT)
             return true;
@@ -1759,9 +1759,9 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             });
         if (release == initial_release_groups.end())
         {
-            const char* queue_name = source_queue == FrameSubmissionGraph::Queue::Graphics ? "graphics" :
-                source_queue == FrameSubmissionGraph::Queue::Compute                       ? "compute" :
-                                                                                             "copy";
+            pcstr queue_name = source_queue == FrameSubmissionGraph::Queue::Graphics ? "graphics" :
+                source_queue == FrameSubmissionGraph::Queue::Compute                 ? "compute" :
+                                                                                       "copy";
             QueueGroup group;
             group.queue = source_queue;
             group.name = std::string("frame graph initial ownership release ") + queue_name;
@@ -2371,7 +2371,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
 
     const auto validate_resource_families = [&](VkSharingMode sharing_mode, const xr_vector<uint32_t>& sharing_queue_families,
                                                 FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission,
-                                                FrameSubmissionGraph::Pass initial_producer_pass, const xr_vector<Version>& versions, const char* resource_kind,
+                                                FrameSubmissionGraph::Pass initial_producer_pass, const xr_vector<Version>& versions, pcstr resource_kind,
                                                 size_t resource_index)
     {
         xr_set<uint32_t> families;

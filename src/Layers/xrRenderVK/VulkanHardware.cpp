@@ -10,7 +10,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-bool supports_extension(const xr_vector<VkExtensionProperties>& extensions, const char* name)
+bool supports_extension(const xr_vector<VkExtensionProperties>& extensions, pcstr name)
 {
     return std::any_of(extensions.begin(), extensions.end(),
         [name](const VkExtensionProperties& extension)
@@ -461,8 +461,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             candidate.synchronization2_extension = supports_extension(extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
             candidate.synchronization2 = probe_synchronization2_availability(device, extensions, candidate.properties.apiVersion, vk.get_physical_features2);
             candidate.diagnostic_checkpoints = supports_extension(extensions, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
-            for (const char* name :
-                { VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME })
+            for (pcstr name : { VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME })
                 if (supports_extension(extensions, name))
                 {
                     candidate.store_none_extension = name;
@@ -586,7 +585,7 @@ bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDi
         queue_info.queueCount = count;
         queue_info.pQueuePriorities = priorities.data();
     }
-    xr_vector<const char*> extensions{ VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+    xr_vector<pcstr> extensions{ VK_KHR_SWAPCHAIN_EXTENSION_NAME };
     if (effective_api_version < VK_API_VERSION_1_3 && physical_device.store_none_extension)
         extensions.push_back(physical_device.store_none_extension);
     if (vk.enable_diagnostic_checkpoints && physical_device.diagnostic_checkpoints)

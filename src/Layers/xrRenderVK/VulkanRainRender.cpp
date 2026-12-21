@@ -18,10 +18,10 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t MaximumStreaks = 2500;
-constexpr uint32_t StreakVertices = MaximumStreaks * 4;
-constexpr uint32_t StreakIndices = MaximumStreaks * 6;
-constexpr size_t Indices16VertexCapacity = size_t(std::numeric_limits<uint16_t>::max()) + 1;
+constexpr u32 MaximumStreaks = 2500;
+constexpr u32 StreakVertices = MaximumStreaks * 4;
+constexpr u32 StreakIndices = MaximumStreaks * 6;
+constexpr size_t Indices16VertexCapacity = size_t(std::numeric_limits<u16>::max()) + 1;
 static_assert(StreakVertices <= Indices16VertexCapacity);
 // Match the engine's FVF::LIT texture coordinates. U runs along the drop.
 constexpr RainTexcoord StreakTexcoords[]{
@@ -65,7 +65,7 @@ void VulkanRainRender::load_splash()
     splash_loaded_ = true;
     IReader* reader = FS.r_open("$game_meshes$", "dm" DELIMITER "rain.dm");
     DetailPrototype mesh;
-    const bool decoded = reader && decode_detail_prototype({ static_cast<const uint8_t*>(reader->pointer()), reader->length() }, mesh);
+    const bool decoded = reader && decode_detail_prototype({ static_cast<const u8*>(reader->pointer()), reader->length() }, mesh);
     if (reader)
         FS.r_close(reader);
     if (!decoded)
@@ -241,7 +241,7 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& erro
     // Both draw ranges have fixed index and UV patterns. Build both before
     // replacing the cached buffers so a failed growth leaves the old pair usable.
     const size_t impact_capacity = std::max<size_t>(impact_count_, buffers.impact_capacity * 2);
-    const auto impact_vertices = static_cast<uint32_t>(splash_.vertices.size());
+    const auto impact_vertices = static_cast<u32>(splash_.vertices.size());
     const bool wide = impact_vertices && impact_capacity > Indices16VertexCapacity / impact_vertices;
     BufferResource index_buffer;
     const auto upload = [&](auto index_sample)
@@ -249,20 +249,20 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, std::string& erro
         using Index = decltype(index_sample);
         xr_vector<Index> indices;
         indices.reserve(StreakIndices + impact_capacity * splash_.indices.size());
-        for (uint32_t base = 0; base < StreakVertices; base += 4)
+        for (u32 base = 0; base < StreakVertices; base += 4)
             indices.insert(indices.end(), { Index(base), Index(base + 1), Index(base + 2), Index(base + 2), Index(base + 1), Index(base + 3) });
         for (size_t impact = 0; impact < impact_capacity; ++impact)
-            for (const uint32_t index : splash_.indices)
+            for (const u32 index : splash_.indices)
                 indices.push_back(Index(impact * impact_vertices + index));
 
         const size_t bytes = indices.size() * sizeof(Index);
         return ensure(index_buffer, bytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, error) && index_buffer.write(0, indices.data(), bytes, error);
     };
-    if (!(wide ? upload(uint32_t{}) : upload(uint16_t{})))
+    if (!(wide ? upload(u32{}) : upload(u16{})))
         return false;
     xr_vector<RainTexcoord> texcoords;
     texcoords.reserve(StreakVertices + impact_capacity * impact_vertices);
-    for (uint32_t i = 0; i < MaximumStreaks; ++i)
+    for (u32 i = 0; i < MaximumStreaks; ++i)
         texcoords.insert(texcoords.end(), std::begin(StreakTexcoords), std::end(StreakTexcoords));
     for (size_t impact = 0; impact < impact_capacity; ++impact)
         for (const auto& vertex : splash_.vertices)
@@ -295,13 +295,13 @@ bool VulkanRainRender::record(const FrameRecordingContext& frame, std::string& e
     auto& pass = device_.deferred();
     if (streak_count_ && !pass.record_rain(frame, vertices, tint_, texcoords, indices, streak_count_ * 6, mvp_, material_))
         return false;
-    const auto impact_indices = static_cast<uint32_t>(impact_count_ * splash_.indices.size());
+    const auto impact_indices = static_cast<u32>(impact_count_ * splash_.indices.size());
     // The dynamic buffer packs impacts after visible streaks. Offset the UV
     // binding to land after the fixed-capacity streak UV region with the same base vertex.
-    const uint32_t impact_base = streak_count_ * 4;
+    const u32 impact_base = streak_count_ * 4;
     const VkDeviceSize impact_texcoord_offset = VkDeviceSize(StreakVertices - impact_base) * sizeof(RainTexcoord);
     return !impact_indices ||
-        pass.record_rain(frame, vertices, tint_, texcoords, indices, impact_indices, mvp_, splash_material_, StreakIndices, static_cast<int32_t>(impact_base),
+        pass.record_rain(frame, vertices, tint_, texcoords, indices, impact_indices, mvp_, splash_material_, StreakIndices, static_cast<s32>(impact_base),
             impact_texcoord_offset);
 }
 } // namespace xray::render::vulkan

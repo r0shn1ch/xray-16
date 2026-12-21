@@ -420,7 +420,7 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
     return true;
 }
 
-bool GpuModel::load(const char* name, IReader* source, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
+bool GpuModel::load(pcstr name, IReader* source, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
     const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error, PFN_vkGetBufferDeviceAddress ray_address)
 {
     ModelGeometry decoded;
@@ -588,7 +588,7 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
             if (hud)
                 node.shader_variant_hash = mesh.hud_variant_hash;
             const std::string& vertex_name = node.vertex;
-            const char* fragment_name = node.fragment.c_str();
+            pcstr fragment_name = node.fragment.c_str();
             if (!pass.record_skinned(frame, mesh.skinned_vertices.handle(), mesh.indices.handle(), window.index_count, mvp, mesh.material, descriptor,
                     static_cast<uint32_t>(bones), hud ? SurfaceMode::Opaque : draw_mode, hud, window.offset, vertex_name.c_str(), fragment_name,
                     mesh.wallmark ? std::clamp(opacity, 0.f, 1.f) : float(mesh.alpha_ref) / 255.f, normal_rows, mesh.detail_scale,
@@ -636,8 +636,8 @@ bool GpuModel::record(const FrameRecordingContext& frame, const DeferredPass& pa
             continue;
         }
         const bool transparent = mesh.geometry.mode == SurfaceMode::Transparent || mesh.secondary_opaque;
-        const char* vertex = mesh.pass_graph.passes[0].vertex.c_str();
-        const char* fragment = mesh.pass_graph.passes[0].fragment.c_str();
+        pcstr vertex = mesh.pass_graph.passes[0].vertex.c_str();
+        pcstr fragment = mesh.pass_graph.passes[0].fragment.c_str();
         const uint64_t variant_hash = mesh.pass_graph.passes[0].shader_variant_hash;
         // Both the immutable static buffer and CPU-skinned frame buffers use
         // LevelVertex; pose-buffer variants use a separate GPU layout.

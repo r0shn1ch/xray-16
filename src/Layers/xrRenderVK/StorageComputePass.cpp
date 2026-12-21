@@ -9,7 +9,7 @@ namespace
 constexpr size_t MaxStorageBindings = rhi_commands::StorageWriter::Capacity;
 
 template <class T>
-T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, const char* name)
+T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, pcstr name)
 {
     return reinterpret_cast<T>(get(d, name));
 }
@@ -85,7 +85,7 @@ bool StorageComputePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     image_count_ = sampled_image_count + storage_image_count;
     expects_texels_ = texel_count != 0;
     barrier_ = proc<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
-    auto fail = [&](const char* why)
+    auto fail = [&](pcstr why)
     {
         error = why;
         destroy();

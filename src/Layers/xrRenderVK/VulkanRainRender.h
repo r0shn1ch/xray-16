@@ -50,7 +50,7 @@ private:
     VkDescriptorSet material_{};
     DetailPrototype splash_;
     VkDescriptorSet splash_material_{};
-    uint32_t streak_count_{}, impact_count_{};
+    u32 streak_count_{}, impact_count_{};
     float tint_[4]{};
     bool splash_loaded_{};
     float mvp_[16]{};

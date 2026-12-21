@@ -111,7 +111,7 @@ struct Cursor
             ++at;
         if (at == bytes.size || at - start >= 256)
             return false;
-        value.assign(reinterpret_cast<const char*>(bytes.data + start), at - start);
+        value.assign(reinterpret_cast<pcstr>(bytes.data + start), at - start);
         ++at;
         return true;
     }
@@ -123,7 +123,7 @@ struct Cursor
             ++at;
         if (at == bytes.size || at - start >= 256)
             return false;
-        value.assign(reinterpret_cast<const char*>(bytes.data + start), at - start);
+        value.assign(reinterpret_cast<pcstr>(bytes.data + start), at - start);
         while (at < bytes.size && (bytes.data[at] == '\r' || bytes.data[at] == '\n'))
             ++at;
         return true;
@@ -354,7 +354,7 @@ std::string motion_reference_key(LevelBytes ogf, const xr_vector<std::string>& b
     }
     key.push_back('\0');
     const auto source = refs.data ? refs : refs2;
-    key.append(reinterpret_cast<const char*>(source.data), source.size);
+    key.append(reinterpret_cast<pcstr>(source.data), source.size);
     return key;
 }
 

@@ -266,12 +266,12 @@ static bool resolve_dds(const std::string& name, bool preserve_resolution, bool 
         !FS.exist(path, "$game_saves$", normalized.c_str(), ".dds") &&
         !FS.exist(path, "$game_textures$", normalized.c_str(), ".dds"))
     {
-        const auto ends_with = [&normalized](const char* suffix)
+        const auto ends_with = [&normalized](pcstr suffix)
         {
             const size_t length = std::strlen(suffix);
             return normalized.size() >= length && normalized.compare(normalized.size() - length, length, suffix) == 0;
         };
-        const char* fallback = ends_with("_bump#") ? "ed\\ed_dummy_bump#" : ends_with("_bump") ? "ed\\ed_dummy_bump" : nullptr;
+        pcstr fallback = ends_with("_bump#") ? "ed\\ed_dummy_bump#" : ends_with("_bump") ? "ed\\ed_dummy_bump" : nullptr;
         if (!fallback || !FS.exist(path, "$game_textures$", fallback, ".dds"))
         {
             error = "game DDS not found: " + normalized;
@@ -902,7 +902,7 @@ bool GameTextureFactory::terrain_material(const std::string& diffuse_name, const
             return false;
         if (item.assets[i]->volume || item.assets[i]->cube || item.assets[i]->layers != 1)
         {
-            constexpr const char* roles[]{ "base", "lightmap", "mask", "R2-R", "R2-G", "R2-B", "R2-A" };
+            constexpr pcstr roles[]{ "base", "lightmap", "mask", "R2-R", "R2-G", "R2-B", "R2-A" };
             error = "terrain texture slot " + std::to_string(i) + " (" + roles[i] + ") requires 2D DDS: " + names[i];
             return false;
         }
@@ -1133,7 +1133,7 @@ bool GameTextureFactory::surface_material(const std::array<std::string, SurfaceM
         key.push_back('\0');
     }
     // Surface data belongs to a descriptor and may differ for the same DDS.
-    key.append(reinterpret_cast<const char*>(&parameters), sizeof(parameters));
+    key.append(reinterpret_cast<pcstr>(&parameters), sizeof(parameters));
     auto found = terrain_.find(key);
     if (found == terrain_.end())
     {
@@ -1178,12 +1178,12 @@ float GameTextureFactory::terrain_detail_scale(const std::string& diffuse) const
     const size_t chunk_size = std::min(reader->find_chunk(0x0815), static_cast<size_t>(std::max<intptr_t>(0, reader->elapsed())));
     if (chunk_size)
     {
-        const auto* bytes = static_cast<const char*>(reader->pointer());
+        const auto* bytes = static_cast<pcstr>(reader->pointer());
         const auto* end = std::memchr(bytes, 0, chunk_size);
-        if (end && static_cast<size_t>(static_cast<const char*>(end) - bytes) + 1 + sizeof(float) <= chunk_size)
+        if (end && static_cast<size_t>(static_cast<pcstr>(end) - bytes) + 1 + sizeof(float) <= chunk_size)
         {
             float value;
-            std::memcpy(&value, static_cast<const char*>(end) + 1, sizeof(value));
+            std::memcpy(&value, static_cast<pcstr>(end) + 1, sizeof(value));
             if (std::isfinite(value) && value > 0.f)
                 scale = value;
         }
@@ -1266,7 +1266,7 @@ bool GameTextureFactory::texture_detail_metadata(const std::string& diffuse, Det
         std::string base = name;
         if (base.size() > 2 && base.compare(base.size() - 2, 2, "_d") == 0)
             base.resize(base.size() - 2);
-        const auto find = [&](std::string& texture, const char* suffix)
+        const auto find = [&](std::string& texture, pcstr suffix)
         {
             if (!texture.empty())
                 return;
@@ -1354,8 +1354,8 @@ bool GameTextureFactory::decode_detail_metadata(const uint8_t* params, size_t pa
     detail.normal = (flags & bump_detail) != 0;
     if (extension && extension_size)
     {
-        const auto* bytes = reinterpret_cast<const char*>(extension);
-        const auto* end = static_cast<const char*>(std::memchr(bytes, 0, extension_size));
+        const auto* bytes = reinterpret_cast<pcstr>(extension);
+        const auto* end = static_cast<pcstr>(std::memchr(bytes, 0, extension_size));
         if (!end || extension_size - (end - bytes) - 1 < sizeof(float))
         {
             error = "THM_CHUNK_DETAIL_EXT is truncated";
@@ -1376,7 +1376,7 @@ bool GameTextureFactory::decode_detail_metadata(const uint8_t* params, size_t pa
     // DDS that the original renderer would never bind.
     if (detail.texture.empty())
         detail.diffuse = detail.normal = false;
-    const auto bounded_name = [&error](const uint8_t* bytes, size_t length, std::string& out, const char* chunk) -> bool
+    const auto bounded_name = [&error](const uint8_t* bytes, size_t length, std::string& out, pcstr chunk) -> bool
     {
         const auto* end = bytes ? static_cast<const uint8_t*>(std::memchr(bytes, 0, length)) : nullptr;
         if (!end)
@@ -1384,7 +1384,7 @@ bool GameTextureFactory::decode_detail_metadata(const uint8_t* params, size_t pa
             error = std::string(chunk) + " has an unterminated texture name";
             return false;
         }
-        out.assign(reinterpret_cast<const char*>(bytes), reinterpret_cast<const char*>(end));
+        out.assign(reinterpret_cast<pcstr>(bytes), reinterpret_cast<pcstr>(end));
         return true;
     };
     const auto read32 = [](const uint8_t* bytes) -> uint32_t

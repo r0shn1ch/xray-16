@@ -57,7 +57,7 @@ struct LevelPassNode
     // render pass. This edge is ordered before the next visual is recorded.
     int8_t previous_color_pass{ -1 };
 
-    const char* vertex_for_visual(bool fast, uint8_t visual_type) const
+    pcstr vertex_for_visual(bool fast, uint8_t visual_type) const
     {
         if (vertex != "vk\\level_opaque.vs" || fragment != "vk\\level_opaque.ps")
             return vertex.c_str();
@@ -187,7 +187,7 @@ struct RenderPassSelection
 inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPassGraph& graph, std::string& error)
 {
     graph = {};
-    const auto reject = [&](const char* reason)
+    const auto reject = [&](pcstr reason)
     {
         error = std::string("render pass graph: incompatible ") + reason;
         return false;
@@ -235,7 +235,7 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
         world.textures = BaseRole | (input.screen_blend == 5 ? EmissiveRole : 0);
         world.vertex = input.animated ? std::string(input.hud ? "vk\\hud_skinned_" : "vk\\skinned_") + std::to_string(input.skin_weights) + ".vs" :
                                         std::string("vk\\object_blended.vs");
-        const char* fragments[]{ "set", "blended", "additive", "multiply", "multiply_2x", "alpha_add", "wallmark_multiply_2x", "set_2r", "blend_2r", "blend_4r" };
+        pcstr fragments[]{ "set", "blended", "additive", "multiply", "multiply_2x", "alpha_add", "wallmark_multiply_2x", "set_2r", "blend_2r", "blend_4r" };
         world.fragment = input.fog && !input.hud ? std::string(input.animated ? "vk\\skinned_model_set_fog_blended.ps" : "vk\\model_set_fog_blended.ps") :
                                                    std::string(input.hud ? "vk\\hud_model_set_" : "vk\\model_set_") + fragments[input.screen_blend] + ".ps";
         graph.count = 1;
@@ -270,12 +270,12 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
                                                          LevelPassBlend::Alpha;
     if (input.consumer == RenderConsumer::Particle)
     {
-        const char* mode = input.blend_mode == 0 ? "set" :
-            input.blend_mode == 5                ? "alpha_add" :
-            input.blend_mode == 4                ? "multiply_2x" :
-            input.blend_mode == 3                ? "multiply" :
-            input.blend_mode == 2                ? "additive" :
-                                                   "blended";
+        pcstr mode = input.blend_mode == 0 ? "set" :
+            input.blend_mode == 5          ? "alpha_add" :
+            input.blend_mode == 4          ? "multiply_2x" :
+            input.blend_mode == 3          ? "multiply" :
+            input.blend_mode == 2          ? "additive" :
+                                             "blended";
         node.vertex = "vk\\particle_sprite.vs";
         node.fragment = deferred_particle_set                  ? "vk\\particle_world_deferred.ps" :
             input.particle_screen_set && input.hud             ? std::string("vk\\hud_particle_screen_") + mode + ".ps" :
@@ -297,7 +297,7 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
     }
     else
     {
-        const char* family = input.environment     ? "object_environment" :
+        pcstr family = input.environment           ? "object_environment" :
             input.mode == SurfaceMode::Transparent ? "object_blended" :
             input.mode == SurfaceMode::AlphaTest   ? "object_cutout" :
             input.double_sided && !input.animated  ? "object_double_sided" :
@@ -315,7 +315,7 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
                                                                        std::string("vk\\") + family + ".ps";
         if (input.detail && !input.hud && !input.environment)
         {
-            const char* suffix = input.mode == SurfaceMode::Transparent ? "blended" : input.mode == SurfaceMode::AlphaTest ? "cutout" : "opaque";
+            pcstr suffix = input.mode == SurfaceMode::Transparent ? "blended" : input.mode == SurfaceMode::AlphaTest ? "cutout" : "opaque";
             node.fragment = std::string("vk\\") +
                 (input.animated            ? "skinned_detail_" :
                         input.double_sided ? "object_detail_double_sided_" :
@@ -347,7 +347,7 @@ struct LevelPassSelection
 inline bool build_level_pass_graph(const LevelPassSelection& input, LevelPassGraph& graph, std::string& error)
 {
     graph = {};
-    const auto reject = [&](const char* reason)
+    const auto reject = [&](pcstr reason)
     {
         error = std::string("level pass graph: incompatible ") + reason;
         return false;
@@ -396,16 +396,16 @@ inline bool build_level_pass_graph(const LevelPassSelection& input, LevelPassGra
     if (input.terrain)
         first.textures |= MaskRole | TerrainRRole | TerrainGRole | TerrainBRole | TerrainARole;
     first.textures |= input.surface_roles;
-    const char* family = input.wallmark_multiply || input.glow_alpha_add || input.fog ? "level_opaque" :
-        transparent                                                                   ? input.detail ? "level_detail_blended" :
-                                                                              input.environment      ? "level_environment_blended" :
-                                                                                                       "object_blended" :
-        input.terrain                                                                 ? "level_terrain" :
-        input.detail                                                                  ? input.mode == SurfaceMode::AlphaTest ? "level_detail_cutout" :
-                                                                             input.lightmapped                               ? "level_detail" :
-                                                                                                                               "level_detail_unlit" :
-        input.laemb                                                                   ? "level_laemb_base" :
-        input.environment                                                             ? "level_environment" :
+    pcstr family = input.wallmark_multiply || input.glow_alpha_add || input.fog ? "level_opaque" :
+        transparent                                                             ? input.detail ? "level_detail_blended" :
+                                                                        input.environment      ? "level_environment_blended" :
+                                                                                                 "object_blended" :
+        input.terrain                                                           ? "level_terrain" :
+        input.detail                                                            ? input.mode == SurfaceMode::AlphaTest ? "level_detail_cutout" :
+                                                                       input.lightmapped                               ? "level_detail" :
+                                                                                                                         "level_detail_unlit" :
+        input.laemb                                                             ? "level_laemb_base" :
+        input.environment                                                       ? "level_environment" :
         input.lightmapped                    ? input.mode == SurfaceMode::AlphaTest ? "level_lightmap_cutout" : "level_lightmap" :
         input.mode == SurfaceMode::AlphaTest ? "level_cutout" :
                                                "level_opaque";

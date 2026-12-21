@@ -82,7 +82,7 @@ struct Cursor
             ++end;
         if (end >= bytes.size || end - at >= 256)
             return false;
-        value.assign(reinterpret_cast<const char*>(bytes.data + at), end - at);
+        value.assign(reinterpret_cast<pcstr>(bytes.data + at), end - at);
         at = end + 1;
         return true;
     }
@@ -126,7 +126,7 @@ bool unique_chunks(const xr_vector<std::pair<uint32_t, LevelBytes>>& chunks)
 
 bool effect(LevelBytes bytes, ParticleEffectDef& def, std::string& reason)
 {
-    const auto reject = [&](const char* message)
+    const auto reject = [&](pcstr message)
     {
         reason = message;
         return false;

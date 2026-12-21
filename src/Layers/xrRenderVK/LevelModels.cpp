@@ -12,7 +12,7 @@
 
 namespace xray::render::vulkan
 {
-const char* level_profile_name(LevelGameProfile profile)
+pcstr level_profile_name(LevelGameProfile profile)
 {
     switch (profile)
     {
@@ -56,7 +56,7 @@ bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBy
         result.profile = profile;
         return true;
     }
-    const char* file = error.find("vertex") != std::string::npos || error.find("index") != std::string::npos ? "level.geom" : "level";
+    pcstr file = error.find("vertex") != std::string::npos || error.find("index") != std::string::npos ? "level.geom" : "level";
     if (error.find("geomX") != std::string::npos)
         file = "level.geomX";
     error = std::string(level_profile_name(profile)) + " " + file + " / decode: " + error;
@@ -206,7 +206,7 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer>& buffers, std::stri
                 error = "invalid vertex stride buffer=" + std::to_string(i);
                 return false;
             }
-            const auto duplicate = [&](const char* semantic)
+            const auto duplicate = [&](pcstr semantic)
             {
                 error = "duplicate vertex semantic=" + std::string(semantic) + " buffer=" + std::to_string(i);
                 return false;
@@ -448,7 +448,7 @@ bool read_materials(LevelBytes bytes, xr_vector<LevelMaterial>& materials)
             ++c.offset;
         if (c.offset == c.bytes.size)
             return false;
-        std::string name(reinterpret_cast<const char*>(c.bytes.data + begin), c.offset - begin);
+        std::string name(reinterpret_cast<pcstr>(c.bytes.data + begin), c.offset - begin);
         ++c.offset;
         const size_t slash = name.find('/');
         if (!name.empty() && (slash == std::string::npos || slash == 0 || slash == name.size() - 1))

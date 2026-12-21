@@ -73,7 +73,7 @@ bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExt
     extent_ = extent;
     pool_ = &pool;
     owners_.initialize(pool.nvrhi_device());
-    const auto fail = [&](const char* reason)
+    const auto fail = [&](pcstr reason)
     {
         error = reason;
         destroy();

@@ -36,7 +36,7 @@ public:
     explicit DeferredPipelines(nvrhi::IDevice& d) : device(d), imports(std::allocate_shared<Imports>(xr_allocator<Imports>{}, d))
     {
         load(
-            [&](const char* name)
+            [&](pcstr name)
             {
                 return imports->context.device.getProcAddr(name);
             });
@@ -371,7 +371,7 @@ xr_shared_ptr<FrameUpdates> makeFrameUpdates(nvrhi::IBindingLayout* layout, VkDe
         result->group.handle = layout;
         if (get)
             result->procedures.load(
-                [&](const char* name)
+                [&](pcstr name)
                 {
                     return get(device, name);
                 });
@@ -631,7 +631,7 @@ VkResult createDeferred(const ScenePassDispatch& vk, VkDevice device, const VkGr
                     uint32_t word;
                     if (entry.size != sizeof(word) || entry.offset + entry.size > spec->dataSize)
                         return VK_ERROR_INITIALIZATION_FAILED;
-                    std::memcpy(&word, static_cast<const char*>(spec->pData) + entry.offset, sizeof(word));
+                    std::memcpy(&word, static_cast<pcstr>(spec->pData) + entry.offset, sizeof(word));
                     module->specializationConstants.push_back(nvrhi::ShaderSpecialization::UInt32(entry.constantID, word));
                 }
             }

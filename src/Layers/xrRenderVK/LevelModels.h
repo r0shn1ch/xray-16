@@ -40,7 +40,7 @@ enum class LevelGameProfile : uint8_t
     CoP,
     Unknown
 };
-const char* level_profile_name(LevelGameProfile profile);
+pcstr level_profile_name(LevelGameProfile profile);
 bool validate_level_header(LevelGameProfile profile, LevelBytes header, std::string& error);
 
 struct LevelMaterial

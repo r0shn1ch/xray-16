@@ -98,7 +98,7 @@ bool VulkanUIRender::record(const FrameRecordingContext& frame, std::string& err
         return true;
     FrameBuffers& buffers = frames_[frame.frame_index];
     const VkDeviceSize vertex_bytes = vertices_.size() * sizeof(UiVertex);
-    const VkDeviceSize index_bytes = indices_.size() * sizeof(uint32_t);
+    const VkDeviceSize index_bytes = indices_.size() * sizeof(u32);
     if (buffers.revision != revision_)
     {
         if (!ensure(buffers.vertices, vertex_bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) ||
@@ -133,7 +133,7 @@ bool VulkanUIRender::record(const FrameRecordingContext& frame, std::string& err
             return false;
         if (graph.passes[0].target != LevelPassTarget::Ui ||
             !pass_->record_ui(frame, buffers.vertices.handle(), buffers.indices.handle(), VK_INDEX_TYPE_UINT32, batch.count, texture,
-                batch.has_scissor ? &batch.scissor : nullptr, 0, VkDeviceSize(batch.first_index) * sizeof(uint32_t), batch.alpha_ref,
+                batch.has_scissor ? &batch.scissor : nullptr, 0, VkDeviceSize(batch.first_index) * sizeof(u32), batch.alpha_ref,
                 { Device.dwWidth, Device.dwHeight }, batch.distortion ? 1 : batch.blend_mode,
                 batch.distortion      ? scene :
                     batch.world_depth ? world_depth :
@@ -217,7 +217,7 @@ void VulkanUIRender::SetScissor(Irect* rect)
         const int x = std::max(rect->x1, 0), y = std::max(rect->y1, 0);
         scissor_ = {
             { x, y },
-            { static_cast<uint32_t>(std::max(rect->x2 - x, 0)), static_cast<uint32_t>(std::max(rect->y2 - y, 0)) }
+            { static_cast<u32>(std::max(rect->x2 - x, 0)), static_cast<u32>(std::max(rect->y2 - y, 0)) }
         };
     }
 }
@@ -232,7 +232,7 @@ void VulkanUIRender::StartPrimitive(u32 max_vertices, ePrimitiveType type, ePoin
     R_ASSERT2(vertices_.size() <= UINT32_MAX - max_vertices, "Vulkan UI vertex limit exceeded");
     primitive_ = type;
     point_type_ = point_type;
-    first_vertex_ = static_cast<uint32_t>(vertices_.size());
+    first_vertex_ = static_cast<u32>(vertices_.size());
     limit_ = max_vertices;
     vertices_.reserve(vertices_.size() + max_vertices);
 }
@@ -256,7 +256,7 @@ void VulkanUIRender::PushPoint(float x, float y, float z, u32 color, float u, fl
     ++revision_;
 }
 
-void VulkanUIRender::add_line(uint32_t a, uint32_t b)
+void VulkanUIRender::add_line(u32 a, u32 b)
 {
     if (!visible_[a] || !visible_[b])
         return;
@@ -277,7 +277,7 @@ void VulkanUIRender::add_line(uint32_t a, uint32_t b)
     if (length < 0.0001f)
         return;
     const float nx = -dy / (2 * length), ny = dx / (2 * length);
-    const uint32_t base = static_cast<uint32_t>(vertices_.size());
+    const u32 base = static_cast<u32>(vertices_.size());
     UiVertex a0 = va, a1 = va, b0 = vb, b1 = vb;
     a0.position[0] += nx;
     a0.position[1] += ny;
@@ -297,7 +297,7 @@ void VulkanUIRender::add_line(uint32_t a, uint32_t b)
     indices_.insert(indices_.end(), { base, base + 1, base + 2, base + 2, base + 1, base + 3 });
 }
 
-void VulkanUIRender::add_triangle(uint32_t a, uint32_t b, uint32_t c)
+void VulkanUIRender::add_triangle(u32 a, u32 b, u32 c)
 {
     if (!visible_[a] || !visible_[b] || !visible_[c])
         return;
@@ -327,11 +327,11 @@ void VulkanUIRender::FlushPrimitive()
 {
     ++revision_;
     R_ASSERT2(primitive_ != ptNone && texture_, "Vulkan UI primitive has no texture");
-    const uint32_t count = static_cast<uint32_t>(vertices_.size()) - first_vertex_;
+    const u32 count = static_cast<u32>(vertices_.size()) - first_vertex_;
     const bool world_depth = world_depth_override_ || (shader_ && shader_->world_depth());
     R_ASSERT2(!world_depth || (point_type_ == pttLIT && !distortion_), "depth-tested UI materials require world-space primitives");
     if (point_type_ == pttLIT)
-        for (uint32_t i = first_vertex_; i < first_vertex_ + count; ++i)
+        for (u32 i = first_vertex_; i < first_vertex_ + count; ++i)
         {
             Fvector position;
             world_.transform_tiny(position, world_positions_[i]);
@@ -361,27 +361,27 @@ void VulkanUIRender::FlushPrimitive()
             else
                 visible_[i] = 0;
         }
-    const uint32_t first_index = static_cast<uint32_t>(indices_.size());
+    const u32 first_index = static_cast<u32>(indices_.size());
     if (primitive_ == ptTriList)
-        for (uint32_t i = 0; i + 2 < count; i += 3)
+        for (u32 i = 0; i + 2 < count; i += 3)
             add_triangle(first_vertex_ + i, first_vertex_ + i + 1, first_vertex_ + i + 2);
     else if (primitive_ == ptTriStrip)
-        for (uint32_t i = 0; i + 2 < count; ++i)
+        for (u32 i = 0; i + 2 < count; ++i)
             if (i & 1)
                 add_triangle(first_vertex_ + i + 1, first_vertex_ + i, first_vertex_ + i + 2);
             else
                 add_triangle(first_vertex_ + i, first_vertex_ + i + 1, first_vertex_ + i + 2);
     else if (primitive_ == ptLineStrip)
-        for (uint32_t i = 0; i + 1 < count; ++i)
+        for (u32 i = 0; i + 1 < count; ++i)
             add_line(first_vertex_ + i, first_vertex_ + i + 1);
     else
-        for (uint32_t i = 0; i + 1 < count; i += 2)
+        for (u32 i = 0; i + 1 < count; i += 2)
             add_line(first_vertex_ + i, first_vertex_ + i + 1);
     if (indices_.size() != first_index)
     {
         R_ASSERT2(!leases_.retain || leases_.retain(texture_), "Vulkan UI batch references an unleased texture");
         const bool alpha_test = blend_mode_ == 1 || blend_mode_ == 5 || blend_mode_ == 7 || blend_mode_ == 8 || blend_mode_ == 9;
-        batches_.push_back({ first_index, static_cast<uint32_t>(indices_.size()) - first_index, texture_,
+        batches_.push_back({ first_index, static_cast<u32>(indices_.size()) - first_index, texture_,
             shader_ ? shader_->video() : xr_shared_ptr<VulkanVideoTexture>{}, scissor_, has_scissor_,
             alpha_test ? float(std::max(alpha_ref_, blend_mode_ == 7 ? 0 : material_alpha_ref_)) / 255.0f : 0.f, blend_mode_, distortion_, world_depth });
     }
@@ -424,10 +424,10 @@ void VulkanUIRender::append_imgui(ImDrawData* data)
             const float y1 = (command.ClipRect.y - origin.y) * scale.y;
             const float x2 = (command.ClipRect.z - origin.x) * scale.x;
             const float y2 = (command.ClipRect.w - origin.y) * scale.y;
-            const int32_t x = std::max(0, static_cast<int32_t>(std::floor(x1)));
-            const int32_t y = std::max(0, static_cast<int32_t>(std::floor(y1)));
-            const int32_t right = std::min<int32_t>(Device.dwWidth, static_cast<int32_t>(std::ceil(x2)));
-            const int32_t bottom = std::min<int32_t>(Device.dwHeight, static_cast<int32_t>(std::ceil(y2)));
+            const s32 x = std::max(0, static_cast<s32>(std::floor(x1)));
+            const s32 y = std::max(0, static_cast<s32>(std::floor(y1)));
+            const s32 right = std::min<s32>(Device.dwWidth, static_cast<s32>(std::ceil(x2)));
+            const s32 bottom = std::min<s32>(Device.dwHeight, static_cast<s32>(std::ceil(y2)));
             if (right <= x || bottom <= y || !command.ElemCount)
                 continue;
             VkDescriptorSet descriptor{};
@@ -436,19 +436,19 @@ void VulkanUIRender::append_imgui(ImDrawData* data)
             std::memcpy(&descriptor, &id, sizeof(descriptor));
             if (!descriptor)
                 continue;
-            const uint32_t begin = static_cast<uint32_t>(indices_.size());
+            const u32 begin = static_cast<u32>(indices_.size());
             for (unsigned i = 0; i < command.ElemCount; ++i)
             {
                 const size_t index = size_t(command.IdxOffset) + i;
                 R_ASSERT2(index < size_t(list->IdxBuffer.Size), "invalid ImGui index offset");
                 const size_t vertex = first_vertex + command.VtxOffset + list->IdxBuffer[index];
                 R_ASSERT2(vertex < first_vertex + size_t(list->VtxBuffer.Size), "invalid ImGui vertex offset");
-                indices_.push_back(static_cast<uint32_t>(vertex));
+                indices_.push_back(static_cast<u32>(vertex));
             }
             R_ASSERT2(!leases_.retain || leases_.retain(descriptor), "Vulkan ImGui references an unleased texture");
             batches_.push_back({
                 begin, command.ElemCount, descriptor, {},
-                   { { x, y }, { static_cast<uint32_t>(right - x), static_cast<uint32_t>(bottom - y) } },
+                   { { x, y }, { static_cast<u32>(right - x), static_cast<u32>(bottom - y) } },
                    true, 0.f, 1
             });
         }

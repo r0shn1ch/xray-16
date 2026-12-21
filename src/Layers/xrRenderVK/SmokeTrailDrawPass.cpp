@@ -101,7 +101,7 @@ bool SmokeTrailDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         destroy();
         return false;
     }
-    const char* names[]{ trail_mode ? "vk/trail.vs.spv" : "vk/smoke_trail.vs.spv", trail_mode ? "vk/trail.ps.spv" : "vk/smoke_trail.ps.spv" };
+    pcstr names[]{ trail_mode ? "vk/trail.vs.spv" : "vk/smoke_trail.vs.spv", trail_mode ? "vk/trail.ps.spv" : "vk/smoke_trail.ps.spv" };
     ShaderModule modules[2];
     for (uint32_t i = 0; i < 2; ++i)
     {

@@ -61,7 +61,7 @@ public:
     GpuModel& operator=(const GpuModel&) = delete;
     GpuModel() = default;
 
-    bool load(const char* name, IReader* source, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
+    bool load(pcstr name, IReader* source, VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, std::string& error,
         PFN_vkGetBufferDeviceAddress ray_address = nullptr);
     bool load_record(const VisualRecord& record, const std::string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,

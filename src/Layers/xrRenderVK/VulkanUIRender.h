@@ -47,14 +47,14 @@ public:
         return shader_;
     }
 
-    uint32_t draw_calls() const
+    u32 draw_calls() const
     {
-        return static_cast<uint32_t>(batches_.size());
+        return static_cast<u32>(batches_.size());
     }
 
-    uint32_t triangles() const
+    u32 triangles() const
     {
-        return static_cast<uint32_t>(indices_.size() / 3);
+        return static_cast<u32>(indices_.size() / 3);
     }
 
     void CreateUIGeom() override;
@@ -77,7 +77,7 @@ public:
 private:
     struct Batch
     {
-        uint32_t first_index{}, count{};
+        u32 first_index{}, count{};
         VkDescriptorSet texture{};
         xr_shared_ptr<VulkanVideoTexture> video;
         VkRect2D scissor{};
@@ -91,12 +91,12 @@ private:
     struct FrameBuffers
     {
         BufferResource vertices, indices;
-        uint64_t revision{};
+        u64 revision{};
     };
 
     bool ensure(BufferResource& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, std::string& error);
-    void add_line(uint32_t a, uint32_t b);
-    void add_triangle(uint32_t a, uint32_t b, uint32_t c);
+    void add_line(u32 a, u32 b);
+    void add_triangle(u32 a, u32 b, u32 c);
 
     VkDevice device_{};
     VkPhysicalDeviceMemoryProperties memory_{};
@@ -106,17 +106,17 @@ private:
     std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
     xr_vector<UiVertex> vertices_;
     xr_vector<Fvector> world_positions_;
-    xr_vector<uint8_t> visible_;
-    xr_vector<uint32_t> indices_;
+    xr_vector<u8> visible_;
+    xr_vector<u32> indices_;
     xr_vector<Batch> batches_;
-    uint64_t revision_{};
+    u64 revision_{};
     VkDescriptorSet texture_{};
     VulkanUIShader* shader_{};
     VkRect2D scissor_{};
     bool has_scissor_{};
     ePrimitiveType primitive_{ ptNone };
     ePointType point_type_{ pttNone };
-    uint32_t first_vertex_{}, limit_{};
+    u32 first_vertex_{}, limit_{};
     int alpha_ref_{};
     int blend_mode_{ 1 };
     bool world_depth_override_{};

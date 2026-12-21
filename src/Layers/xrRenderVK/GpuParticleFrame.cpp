@@ -124,7 +124,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
             return false;
         if (compute.record(pass, recording_command, slot, descriptors, count, dispatch_error))
             return true;
-        const char* pass_name = pass == P::Initialize ? "initialize" : pass == P::Simulate ? "simulate" : pass == P::Compact ? "compact" : "motion capture";
+        pcstr pass_name = pass == P::Initialize ? "initialize" : pass == P::Simulate ? "simulate" : pass == P::Compact ? "compact" : "motion capture";
         dispatch_error = std::string("GPU particle ") + pass_name + " dispatch: " + dispatch_error;
         return false;
     };

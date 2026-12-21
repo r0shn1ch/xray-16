@@ -27,8 +27,7 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
         error = "GPU particle shader source unavailable";
         return false;
     }
-    const char* names[]{ "vk/gpu_particle_init.cs.spv", "vk/gpu_particle_simulate.cs.spv", "vk/gpu_particle_compact.cs.spv",
-        "vk/gpu_particle_motion_capture.cs.spv" };
+    pcstr names[]{ "vk/gpu_particle_init.cs.spv", "vk/gpu_particle_simulate.cs.spv", "vk/gpu_particle_compact.cs.spv", "vk/gpu_particle_motion_capture.cs.spv" };
     std::array<xr_vector<uint32_t>, 4> words;
     std::array<Shader, 4> shaders{};
     for (size_t i = 0; i < words.size(); ++i)
@@ -59,7 +58,7 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
     }
     try
     {
-        const auto uniform = [&](size_t bytes, const char* name)
+        const auto uniform = [&](size_t bytes, pcstr name)
         {
             nvrhi::BufferDesc desc;
             desc.byteSize = bytes;

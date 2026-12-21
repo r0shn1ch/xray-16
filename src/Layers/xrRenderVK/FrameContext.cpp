@@ -7,8 +7,8 @@
 #include "Layers/xrRenderGraph/NvrhiQueue.h"
 #include "xrCommon/xr_vector.h"
 #if defined(XR_PLATFORM_ANDROID)
-extern void android_set_load_context(const char* context);
-extern void android_set_vulkan_stage(const char* stage);
+extern void android_set_load_context(pcstr context);
+extern void android_set_vulkan_stage(pcstr stage);
 #endif
 
 #include <algorithm>
@@ -88,7 +88,7 @@ struct FrameSubmissionGuard
     }
 };
 
-void crash_stage(const char* stage)
+void crash_stage(pcstr stage)
 {
 #if defined(XR_PLATFORM_ANDROID)
     android_set_load_context(stage);
@@ -178,13 +178,13 @@ bool enumerate(Query query, xr_vector<T>& values)
 }
 
 template <typename T>
-T load_instance_proc(VkInstance instance, PFN_vkGetInstanceProcAddr get_proc, const char* name)
+T load_instance_proc(VkInstance instance, PFN_vkGetInstanceProcAddr get_proc, pcstr name)
 {
     return reinterpret_cast<T>(get_proc(instance, name));
 }
 
 template <typename T>
-T load_device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, const char* name)
+T load_device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, pcstr name)
 {
     return reinterpret_cast<T>(get_proc(device, name));
 }
@@ -2451,7 +2451,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                             sampled_pass >= SampledPass::WaterCapture     ? 2u :
                             sampled_pass >= SampledPass::IndividualLights ? 1u :
                                                                             0u;
-                        static constexpr const char* stage_names[] = { "prepass", "lighting", "forward", "postprocess" };
+                        static constexpr pcstr stage_names[] = { "prepass", "lighting", "forward", "postprocess" };
                         const uint64_t stage_begin = (ticks[stage] - ticks[0]) & mask;
                         const uint64_t stage_end = (ticks[stage + 1] - ticks[0]) & mask;
                         const bool within_stage = m_last_gpu_timing && begin >= stage_begin && begin + duration <= stage_end;
@@ -3239,7 +3239,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             overlay_graph_ready = overlay_graph.import_image(m_multisampled_scene_images[image_index], scene_range, overlay_multisampled_scene, overlay_error,
                 FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {}, ImageUse::ColorAttachment);
 
-        const auto add_capture_pass = [&](const char* name, FrameInterpassRecorder capture, void* capture_data, bool sample_water)
+        const auto add_capture_pass = [&](pcstr name, FrameInterpassRecorder capture, void* capture_data, bool sample_water)
         {
             const auto pass = overlay_graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
                 [&, capture, capture_data, sample_water](VkCommandBuffer recording_command, std::string& pass_error)
@@ -3253,7 +3253,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 });
             return overlay_graph_ready && overlay_graph.read(pass, overlay_scene, ImageUse::TransferSource, overlay_error);
         };
-        const auto add_overlay_pass = [&](const char* name, FrameInterpassRecorder capture, void* capture_data, FrameRecorder draw, void* draw_data)
+        const auto add_overlay_pass = [&](pcstr name, FrameInterpassRecorder capture, void* capture_data, FrameRecorder draw, void* draw_data)
         {
             const auto pass = overlay_graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
                 [&, capture, capture_data, draw, draw_data](VkCommandBuffer recording_command, std::string& pass_error)
@@ -3449,7 +3449,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             const bool reactive = m_reactive_mask.needed && m_reactive_mask.needed(m_fsr3_data);
             const bool composition = m_composition_mask.needed && m_composition_mask.needed(m_fsr3_data);
             FrameImageGraph::Resource reactive_output{}, composition_output{};
-            const auto add_mask = [&](const FsrMask& mask, const char* name, bool surface, FrameImageGraph::Resource& result)
+            const auto add_mask = [&](const FsrMask& mask, pcstr name, bool surface, FrameImageGraph::Resource& result)
             {
                 FrameImageGraph::Resource target{}, depth = sampled_depth;
                 if (!import_compute_shared_image(mask.images[image_index], scene_range, target))
@@ -4015,7 +4015,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     display_graph.import_image(ui_image, display_range, ui_output, display_error, FrameSubmissionGraph::Queue::Graphics, 0,
                         VK_SHARING_MODE_EXCLUSIVE, {}, display_initial_use);
             }
-            const auto add_capture = [&](const char* name, FrameInterpassRecorder capture, void* capture_data, VkImage source, FrameImageGraph::Resource image)
+            const auto add_capture = [&](pcstr name, FrameInterpassRecorder capture, void* capture_data, VkImage source, FrameImageGraph::Resource image)
             {
                 const auto pass = display_graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
                     [&, capture, capture_data, source](VkCommandBuffer recording_command, std::string& pass_error)
@@ -4024,7 +4024,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     });
                 return display_graph_ready && display_graph.read(pass, image, ImageUse::TransferSource, display_error);
             };
-            const auto add_grade = [&](const char* name, FrameRecorder grade, void* grade_data, VkFramebuffer framebuffer, FrameImageGraph::Resource& image)
+            const auto add_grade = [&](pcstr name, FrameRecorder grade, void* grade_data, VkFramebuffer framebuffer, FrameImageGraph::Resource& image)
             {
                 const auto pass = display_graph.add_checked_command_pass(name, FrameSubmissionGraph::Queue::Graphics,
                     [&, grade, grade_data, framebuffer](VkCommandBuffer recording_command, std::string& pass_error)

@@ -55,7 +55,7 @@ class GameShaderResources
 {
 public:
     using Source = std::function<bool(const std::string&, xr_vector<uint8_t>&, std::string&)>;
-    using RuntimeCompile = std::function<bool(const std::string&, GameShaderStage, const char*, uint32_t, const Source&, const uint8_t*, size_t,
+    using RuntimeCompile = std::function<bool(const std::string&, GameShaderStage, pcstr, uint32_t, const Source&, const uint8_t*, size_t,
         const xr_vector<std::string>&, xr_vector<uint8_t>&, std::string&)>;
     bool linked_vertex(GameShaderResource* vs, const GameShaderResource* pixel, uint32_t uniform_set, VkShaderModule& module, std::string& error);
     GameShaderResources();
@@ -69,9 +69,9 @@ public:
     }
 
     static bool merge_defines(const xr_vector<std::string>& base, const xr_vector<std::string>& overrides, xr_vector<std::string>& result, std::string& error);
-    bool pipeline_defines(const std::string& name, GameShaderStage stage, const char* entry, const xr_vector<std::string>& overrides,
-        xr_vector<std::string>& result, std::string& error) const;
-    bool shader(const std::string& name, GameShaderStage stage, const char* entry, uint32_t flags, GameShaderResource*& result, std::string& error,
+    bool pipeline_defines(const std::string& name, GameShaderStage stage, pcstr entry, const xr_vector<std::string>& overrides, xr_vector<std::string>& result,
+        std::string& error) const;
+    bool shader(const std::string& name, GameShaderStage stage, pcstr entry, uint32_t flags, GameShaderResource*& result, std::string& error,
         const uint8_t* source_override = nullptr, size_t source_override_size = 0, bool force_runtime_compile = false,
         const xr_vector<std::string>& defines = {});
     bool compute_pipeline(const std::string& name, VkPipelineCache cache, VkPipelineLayout layout, PFN_vkCreateComputePipelines create,
@@ -97,8 +97,8 @@ public:
     }
 
     static bool canonical_name(const std::string& name, GameShaderStage stage, std::string& result, std::string& error);
-    static bool has_manifest_variant(const std::string& name, GameShaderStage stage, const char* entry);
-    static bool stage_from_target(const char* target, GameShaderStage& stage);
+    static bool has_manifest_variant(const std::string& name, GameShaderStage stage, pcstr entry);
+    static bool stage_from_target(pcstr target, GameShaderStage& stage);
 
 private:
     struct PipelineRecipe

@@ -256,7 +256,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const std::string& svs, c
         (!stages.geometry_name.empty() && !resolve_defines(stages.geometry_name, GameShaderStage::Geometry, geometry_defines)))
         return false;
     xr_vector<std::string> variant_defines;
-    const auto add_stage_defines = [&variant_defines](const char* stage, const xr_vector<std::string>& stage_defines)
+    const auto add_stage_defines = [&variant_defines](pcstr stage, const xr_vector<std::string>& stage_defines)
     {
         for (const std::string& define : stage_defines)
             variant_defines.emplace_back(std::string(stage) + ":" + define);

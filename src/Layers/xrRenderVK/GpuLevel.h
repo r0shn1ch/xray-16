@@ -308,7 +308,7 @@ private:
         SlideWindow window, bool allow_indirect, ForwardDraws* capture, VkBuffer filtered) const;
     bool record_object_velocity_visual(size_t index, const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float (&current_mvp)[16],
         const float (&previous_mvp)[16], float lod, bool mark_base_geometry, const LevelSphereFrustum& frustum) const;
-    void report_visual_record_failure(size_t visual, int32_t mesh, GeometryPhase phase, bool water, uint32_t indices, float lod, const char* reason) const;
+    void report_visual_record_failure(size_t visual, int32_t mesh, GeometryPhase phase, bool water, uint32_t indices, float lod, pcstr reason) const;
 
     struct Mesh
     {

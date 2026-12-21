@@ -55,7 +55,7 @@ namespace xray::render::vulkan
 namespace
 {
 template <typename T>
-T device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
+T device_proc(VkDevice device, PFN_vkGetDeviceProcAddr get, pcstr name)
 {
     return reinterpret_cast<T>(get ? get(device, name) : nullptr);
 }
@@ -193,7 +193,7 @@ VKAPI_ATTR VkResult VKAPI_CALL fsr_create_descriptor_pool(VkDevice device, const
     return create(device, &complete, allocator, pool);
 }
 
-VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL fsr_get_device_proc(VkDevice device, const char* name)
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL fsr_get_device_proc(VkDevice device, pcstr name)
 {
     if (std::strcmp(name, "vkCreateDescriptorPool") == 0)
         return reinterpret_cast<PFN_vkVoidFunction>(fsr_create_descriptor_pool);

@@ -152,7 +152,7 @@ public:
         return skeleton_lod_.get();
     }
 
-    GpuModel& lod_gpu(uint8_t facet) const
+    GpuModel& lod_gpu(u8 facet) const
     {
         return *lod_gpu_[facet];
     }
@@ -238,8 +238,8 @@ private:
     std::string cache_name_;
     u32 type_{};
     xr_vector<xr_unique_ptr<VulkanModelVisual>> children_;
-    xr_vector<uint32_t> linked_;
+    xr_vector<u32> linked_;
     GpuLevel* level_{};
-    uint64_t level_revision_{};
+    u64 level_revision_{};
 };
 } // namespace xray::render::vulkan

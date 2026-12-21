@@ -26,7 +26,7 @@ namespace
 constexpr size_t MaxVideoFileSize = 256ull * 1024 * 1024;
 constexpr size_t MaxDecodedFrameBytes = 32ull * 1024 * 1024;
 
-bool ReadVideoFile(const char* path, xr_vector<uint8_t>& contents, std::string& error)
+bool ReadVideoFile(pcstr path, xr_vector<uint8_t>& contents, std::string& error)
 {
     IReader* reader = FS.r_open(path);
     if (!reader)
@@ -112,7 +112,7 @@ struct ActivityAccess
     }
 };
 
-jmethodID method(ActivityAccess& access, const char* name, const char* signature, std::string& error)
+jmethodID method(ActivityAccess& access, pcstr name, pcstr signature, std::string& error)
 {
     jmethodID result = access.env->GetMethodID(access.activity_class, name, signature);
     if (!result || access.env->ExceptionCheck())
@@ -125,7 +125,7 @@ jmethodID method(ActivityAccess& access, const char* name, const char* signature
     return result;
 }
 
-void clear_exception(ActivityAccess& access, const char* operation)
+void clear_exception(ActivityAccess& access, pcstr operation)
 {
     if (!access.env->ExceptionCheck())
         return;
@@ -206,7 +206,7 @@ struct AndroidMediaVideoDecoder::Impl
         return true;
     }
 
-    bool load(const char* path, std::string& error)
+    bool load(pcstr path, std::string& error)
     {
         shutdown();
         xr_vector<uint8_t> contents;
@@ -385,7 +385,7 @@ AndroidMediaVideoDecoder::AndroidMediaVideoDecoder() : impl_(xr_make_unique<Impl
 
 AndroidMediaVideoDecoder::~AndroidMediaVideoDecoder() = default;
 
-bool AndroidMediaVideoDecoder::load(const char* path, uint32_t& width, uint32_t& height, std::string& error)
+bool AndroidMediaVideoDecoder::load(pcstr path, uint32_t& width, uint32_t& height, std::string& error)
 {
     if (!path || !impl_->load(path, error))
         return false;

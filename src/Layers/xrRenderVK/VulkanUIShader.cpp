@@ -102,7 +102,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         // Named shaders can draw with vertex color alone, as the HUD crosshair does.
         if (!shader_.empty())
         {
-            static constexpr uint8_t white[]{ 255, 255, 255, 255 };
+            static constexpr u8 white[]{ 255, 255, 255, 255 };
             std::string error;
             if (textures_->ui_pixels(white, 1, 1, *pass_, descriptor_, error, clamp_))
             {
@@ -204,7 +204,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
 
 void VulkanUIShader::use_transparent_fallback()
 {
-    static constexpr uint8_t transparent[]{ 0, 0, 0, 0 };
+    static constexpr u8 transparent[]{ 0, 0, 0, 0 };
     std::string error;
     if (!textures_->ui_pixels(transparent, 1, 1, *pass_, descriptor_, error))
         Msg("! [renderer-vulkan] UI transparent fallback '%s': %s", texture_.c_str(), error.c_str());

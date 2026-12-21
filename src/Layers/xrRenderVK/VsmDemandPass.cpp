@@ -11,7 +11,7 @@ namespace xray::render::vulkan
 namespace
 {
 template <class T>
-T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, const char* n)
+T proc(VkDevice d, PFN_vkGetDeviceProcAddr get, pcstr n)
 {
     return reinterpret_cast<T>(get(d, n));
 }
@@ -48,7 +48,7 @@ bool VsmDemandPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkE
     LOAD(fill_, PFN_vkCmdFillBuffer, "vkCmdFillBuffer");
     LOAD(barrier_, PFN_vkCmdPipelineBarrier, "vkCmdPipelineBarrier");
 #undef LOAD
-    const auto fail = [&](const char* why)
+    const auto fail = [&](pcstr why)
     {
         error = why;
         destroy();

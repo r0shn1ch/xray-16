@@ -31,7 +31,7 @@ public:
     const xr_vector<MotionSlot>& motions() const;
     bool play_motion(const std::string& name, bool fx = false, bool mixing = true, float power = 1.f, MotionPlayback::Finished finished = {});
     void advance_motions(float seconds);
-    void stop_motions(uint16_t part = UINT16_MAX);
+    void stop_motions(u16 part = UINT16_MAX);
     void reset_instance_state();
 
     void Bone_Calculate(CBoneData* bone, Fmatrix* parent) override;
@@ -219,7 +219,7 @@ private:
     float channel_factors_[4]{ 1.f, 1.f, 1.f, 1.f };
     u16 root_ = BI_NONE;
     u64 visible_{};
-    xr_vector<uint8_t> extended_visibility_;
+    xr_vector<u8> extended_visibility_;
     bool dirty_{ true };
     UpdateCallback update_{};
     void* update_param_{};
