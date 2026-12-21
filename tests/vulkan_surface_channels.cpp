@@ -2641,24 +2641,29 @@ int main(int argc, char** argv)
         }
         // All taps are nearby and on the positive side of the shading normal.
         // Subtract the matte control to isolate the environment reflection.
-        const auto measure_environment_reflection = [&](float strength)
+        const auto measure_environment_reflection = [&](float strength, float gloss)
         {
             constants[35] = strength;
             write_weather_constants();
             fill(memory, input[2], { 0.f, 1.f / 6.f, 0.f, 0.f });
             execute(weather_ps, weather_push, false, weather_vs);
             const float diffuse = last_ui_pixels[64][0];
-            fill(memory, input[2], { .5f, 1.f / 6.f, 0.f, 0.f });
+            fill(memory, input[2], { gloss, 1.f / 6.f, 0.f, 0.f });
             execute(weather_ps, weather_push, false, weather_vs);
             return last_ui_pixels[64][0] - diffuse;
         };
         for (const VkSpecializationInfo* variant : { static_cast<const VkSpecializationInfo*>(nullptr), &sunless_weather })
         {
             weather_specialization = variant;
-            const float clear = measure_environment_reflection(0.f);
+            const float clear = measure_environment_reflection(0.f, 1.f);
             if (clear < .1f)
                 throw std::runtime_error("legacy environment fixture needs visible reflection");
-            near(measure_environment_reflection(.75f), .25f * clear, "legacy environment reflection follows ambient occlusion");
+            // The coarse mip is black. A rough legacy surface should lose
+            // more than just the linear gloss multiplier.
+            const float rough = measure_environment_reflection(0.f, .25f);
+            if (!(rough >= -.001f && rough < clear * .25f))
+                throw std::runtime_error("rough legacy reflection still samples the sharp mip");
+            near(measure_environment_reflection(.75f, 1.f), .25f * clear, "legacy environment reflection follows ambient occlusion");
         }
         weather_specialization = nullptr;
         constants[67] = 1.f;

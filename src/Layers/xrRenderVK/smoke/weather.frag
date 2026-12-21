@@ -178,7 +178,7 @@ float material_specular(float hemi, float reflection, float material)
     float metal = max(max(abs(1.0 - abs(0.05 * sin(33.0 * h) + h - ls)),
         abs(1.0 - abs(0.05 * cos(33.0 * h * ls) + h - ls))),
         abs(1.0 - abs(h - ls)));
-    metal = pow(clamp(metal, 0.0, 1.0), 24.0) * pow(h, 1.0 / 7.0);
+    metal = pow(clamp(metal, 0.0, 1.0), 24.0) * h;
     float category = clamp(material * 3.0, 0.0, 3.0);
     return category < 1.0 ? mix(oren, blinn, category) :
         category < 2.0 ? mix(blinn, phong, category - 1.0) :
@@ -308,11 +308,12 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
             vec3 reflection = reflect(incident, normal);
             float angle = 0.5 + 0.5 * dot(reflection, incident);
             reflection.y = reflection.y * 2.0 - 1.0;
-            vec3 environment = sample_environment(reflection, 0.0);
+            float gloss = clamp(surface.r + wetness * 0.35, 0.0, 1.0);
+            vec3 environment = sample_environment(reflection, 1.0 - gloss);
             vec3 tinted = environment * shadow.hemi_color.rgb * 4.0;
             // Legacy combine applies ambient occlusion to both environment terms.
             lit += tinted * tinted * material_specular(tested_hemi, angle, surface.g) *
-                (clamp(surface.r + wetness * 0.35, 0.0, 1.0) * ao);
+                (gloss * ao);
         }
         if (!is_pbr && surface.r > 0.0 && sun_scale > 0.0 && diffuse > 0.0)
         {

@@ -3,11 +3,11 @@ source=vk/opaque.ps
 stage=ps
 entry=main
 defines=OBJECT_GEOMETRY=1|VK_DETAIL=1|VK_ALPHA_TEST=1
-source-fingerprint=a3afd5e3e817ece9
+source-fingerprint=cf28fd133a4c571f
 dependency=vk/LightingLimits.h=d02d91257c95a631
 dependency=vk/forward_local_shadow.h=22b2c80726bbf428
-dependency=vk/forward_opaque.h=fde837054aa9ac83
+dependency=vk/forward_opaque.h=7cd41c11b73b00c8
 dependency=vk/forward_projector.h=b5667852432b7f7d
-dependency=vk/forward_visibility.h=7ea554f8ec3d9ddd
+dependency=vk/forward_visibility.h=1d1e0f94ce15dbe2
 dependency=vk/level_bindless_material.h=60aaa7372c5486f7
 spirv-fingerprint=5eea9a08750c0f0b

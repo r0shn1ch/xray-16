@@ -431,7 +431,7 @@ float environment_specular_factor(float hemi, float reflection, float material)
     float metal = max(max(abs(1.0 - abs(0.05 * sin(33.0 * h) + h - ls)),
         abs(1.0 - abs(0.05 * cos(33.0 * h * ls) + h - ls))),
         abs(1.0 - abs(h - ls)));
-    metal = pow(saturate(metal), 24.0) * pow(h, 1.0 / 7.0);
+    metal = pow(saturate(metal), 24.0) * h;
     float category = saturate(material) * 3.0;
     if (category < 1.0) return lerp(oren, blinn, category);
     if (category < 2.0) return lerp(blinn, phong, category - 1.0);
@@ -705,27 +705,24 @@ float4 main(Fragment fragment) : SV_Target0
             float3 reflection = reflect(incident, env_normal);
             float angle = 0.5 + 0.5 * dot(reflection, incident);
             reflection.y = reflection.y * 2.0 - 1.0;
+            uint env_width, env_height, env_levels_a;
+            uint env_levels_b;
+            weather_environment_a.GetDimensions(0, env_width, env_height, env_levels_a);
+            weather_environment_b.GetDimensions(0, env_width, env_height, env_levels_b);
+            float roughness = use_pbr ? clamp(pbr.g, 0.04, 1.0) : 1.0 - saturate(gloss);
+            float lod_a = roughness * float(max(env_levels_a, 1u) - 1u);
+            float lod_b = roughness * float(max(env_levels_b, 1u) - 1u);
+            float3 spec_env = lerp(
+                weather_environment_a.SampleLevel(diffuse_sampler, reflection, lod_a).rgb,
+                weather_environment_b.SampleLevel(diffuse_sampler, reflection, lod_b).rgb, blend);
             if (use_pbr)
             {
-                uint env_width, env_height, env_levels_a;
-                uint env_levels_b;
-                weather_environment_a.GetDimensions(0, env_width, env_height, env_levels_a);
-                weather_environment_b.GetDimensions(0, env_width, env_height, env_levels_b);
-                float roughness = clamp(pbr.g, 0.04, 1.0);
-                float lod_a = roughness * float(max(env_levels_a, 1u) - 1u);
-                float lod_b = roughness * float(max(env_levels_b, 1u) - 1u);
-                float3 spec_env = lerp(
-                    weather_environment_a.SampleLevel(diffuse_sampler, reflection, lod_a).rgb,
-                    weather_environment_b.SampleLevel(diffuse_sampler, reflection, lod_b).rgb, blend);
                 environment_specular = spec_env * hemi_color.rgb * hemisphere * pbr.b *
                     pbr_environment_brdf(texel.rgb, pbr.r, roughness,
                         max(dot(env_normal, -incident), 0.0));
             }
             else
             {
-                float3 spec_env = lerp(
-                    weather_environment_a.SampleLevel(diffuse_sampler, reflection, 0.0).rgb,
-                    weather_environment_b.SampleLevel(diffuse_sampler, reflection, 0.0).rgb, blend);
                 tinted = spec_env * hemi_color.rgb * 4.0;
                 environment_specular = tinted * tinted *
                     environment_specular_factor(hemisphere, angle, material) * gloss;

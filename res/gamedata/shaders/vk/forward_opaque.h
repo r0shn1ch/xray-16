@@ -216,7 +216,7 @@ OpaqueLighting shade_opaque(Fragment fragment, GBuffer data, bool pbr, float hem
             float3 r = reflect(-v, n);
             float angle = 0.5 - 0.5 * dot(r, v);
             r.y = r.y * 2.0 - 1.0;
-            float roughness = pbr ? max(data.surface.r, 0.04) : 0.0;
+            float roughness = pbr ? max(data.surface.r, 0.04) : 1.0 - saturate(data.surface.r + 0.35 * wetness);
             float3 env = opaque_environment(r, roughness) * hemi_color.rgb;
             if (pbr)
                 specular = env * hemi * pbr_environment_brdf(data.albedo.rgb, data.surface.g, roughness,
