@@ -99,7 +99,7 @@ public:
     {
         const uint32_t count = --m_references;
         if (!count)
-            delete this;
+            xr_custom_deleter<GameShaderFileSystem>{}(this);
         return count;
     }
 
@@ -147,8 +147,9 @@ public:
         return *outBlob ? SLANG_OK : SLANG_E_OUT_OF_MEMORY;
     }
 
-private:
     ~GameShaderFileSystem() = default;
+
+private:
     std::atomic<uint32_t> m_references{ 1 };
     GameShaderResources::Source m_source;
     xr_string m_parent;
@@ -270,7 +271,7 @@ bool RuntimeSlangCompiler::compile(const xr_string& path, GameShaderStage stage,
 
     const auto slash = normalized_path.find_last_of('/');
     const xr_string parent = slash == xr_string::npos ? xr_string() : normalized_path.substr(0, slash);
-    Slang::ComPtr<ISlangFileSystem> file_system(Slang::INIT_ATTACH, new GameShaderFileSystem(source, parent));
+    Slang::ComPtr<ISlangFileSystem> file_system(Slang::INIT_ATTACH, xr_new<GameShaderFileSystem>(source, parent));
 
     constexpr uint32_t debug_flag = 1u << 0;
     constexpr uint32_t skip_optimization_flag = 1u << 2;
