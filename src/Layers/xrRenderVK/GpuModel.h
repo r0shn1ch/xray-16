@@ -211,6 +211,7 @@ class GpuModel
     DeferredPass *pass_{};
     std::vector<PendingBufferUpload> pending_;
     std::vector<Mesh> meshes_;
+    uint8_t transparentPriorities_{};
     PFN_vkGetBufferDeviceAddress ray_address_{};
     std::shared_ptr<AccelerationStructure> ray_blas_;
     std::vector<RayModelGeometry> ray_geometry_;

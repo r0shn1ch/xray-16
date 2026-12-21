@@ -2,6 +2,8 @@
 
 #include "VisibilityPasses.h"
 #include "HudDrawList.h"
+#include "TransparentDrawOrder.h"
+#include "xrCommon/xr_vector.h"
 #include "HudShadowProjection.h"
 #include "VisibilitySelection.h"
 #include "BindlessTextureTable.h"
@@ -582,11 +584,14 @@ class VulkanGameDevice
     HudDrawList hud_draws_;
     HudShadowHistory hud_history_;
     std::optional<HudShadowProjection> hud_projection_;
-    std::vector<ModelDraw> model_draws_;
-    std::vector<ModelDraw> shadow_model_draws_;
+    xr_vector<ModelDraw> model_draws_;
+    xr_vector<ModelDraw> shadow_model_draws_;
     std::vector<Fsphere> shadow_caster_bounds_;
     std::unordered_multimap<const GpuModel *, size_t> shadow_draw_lookup_;
-    std::vector<ParticleDraw> particle_draws_;
+    xr_vector<ParticleDraw> particle_draws_;
+    xr_vector<const ParticleDraw*> distortionDraws_;
+    xr_vector<TransparentDrawRef> transparentDraws_;
+    xr_vector<TransparentDrawRef> transparentMotionDraws_;
     std::array<ParticleForwardUpload, FrameContext::FramesInFlight> particle_forward_uploads_;
     std::vector<VulkanRainRender *> rain_draws_;
     std::vector<FogVolume> fog_volumes_;
@@ -594,7 +599,7 @@ class VulkanGameDevice
     float fog_mvp_[16]{}, fog_illumination_[3]{};
     void record_fog_volumes(const FrameRecordingContext& frame);
     std::vector<VulkanThunderboltRender *> thunderbolt_draws_;
-    std::vector<LevelDraw> level_draws_;
+    xr_vector<LevelDraw> level_draws_;
     GpuLevel::ForwardDraws forward_level_draws_;
     GpuModel::OpaqueDraws forward_model_draws_;
     // A visual can be submitted through several sector roots. Look up only

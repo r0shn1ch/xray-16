@@ -3054,7 +3054,7 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
     return true;
 }
 
-bool GpuLevel::append_transparent_details(uint32_t frame_index, std::vector<TransparentDrawRef>& draws) const
+bool GpuLevel::append_transparent_details(uint32_t frame_index, xr_vector<TransparentDrawRef>& draws) const
 {
     if (frame_index >= transparent_detail_draws_.size()) return false;
     const auto& prepared = transparent_detail_draws_[frame_index];

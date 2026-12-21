@@ -7,6 +7,7 @@
 #include "EngineLevelModels.h"
 #include "GameTextureFactory.h"
 #include "TransparentDrawOrder.h"
+#include "xrCommon/xr_vector.h"
 #include "LevelPassGraph.h"
 #include "LevelHierarchyBounds.h"
 #include "HiZExclusions.h"
@@ -208,7 +209,7 @@ class GpuLevel
     bool record_details(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16]) const;
     bool prepare_transparent_details(const FrameRecordingContext &frame, const float (&mvp)[16],
                                      float wind_amplitude = 0.f) const;
-    bool append_transparent_details(uint32_t frame_index, std::vector<TransparentDrawRef>& draws) const;
+    bool append_transparent_details(uint32_t frame_index, xr_vector<TransparentDrawRef>& draws) const;
     bool record_transparent_detail_velocity(size_t draw_index, const FrameRecordingContext& frame,
         const ObjectVelocityPass& pass, const float (&current_mvp)[16], const float (&previous_mvp)[16],
         const DetailWindParameters& current_wind, const DetailWindParameters& previous_wind) const;

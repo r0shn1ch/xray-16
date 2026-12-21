@@ -126,6 +126,8 @@ bool GpuModel::add_meshes(ModelGeometry &&geometry, const std::string &inherited
             return false;
         }
         mesh.priority = definition.priority;
+        if (mesh.geometry.mode == SurfaceMode::Transparent && mesh.priority < 8)
+            transparentPriorities_ |= static_cast<uint8_t>(1u << mesh.priority);
         mesh.emissive = definition.emissive;
         mesh.secondary_opaque = mesh.priority >= 2 && mesh.geometry.mode == SurfaceMode::Opaque;
         mesh.matrices = definition.matrices;
@@ -900,9 +902,7 @@ bool GpuModel::has_secondary_priority() const
 
 bool GpuModel::has_transparent_priority(uint8_t priority) const
 {
-    return std::any_of(meshes_.begin(), meshes_.end(), [priority](const Mesh &mesh) {
-        return mesh.geometry.mode == SurfaceMode::Transparent && mesh.priority == priority;
-    });
+    return priority < 8 && (transparentPriorities_ & (1u << priority)) != 0;
 }
 
 bool GpuModel::collect_static_ray_geometry(std::vector<RayModelGeometry>& output, std::string& error)
@@ -1154,6 +1154,7 @@ void GpuModel::destroy()
     ray_geometry_.clear();
     ray_skin_.clear();
     meshes_.clear();
+    transparentPriorities_ = 0;
     pending_.clear();
     device_ = VK_NULL_HANDLE;
     queue_ = VK_NULL_HANDLE;

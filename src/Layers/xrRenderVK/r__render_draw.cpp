@@ -255,7 +255,8 @@ void VulkanGameDevice::record_distortion(const FrameRecordingContext &input, voi
     auto frame = input;
     frame.fsr_mask_sources = owner.fsr3_upscaler_.mask_sources();
     auto command_batch = owner.deferred_.geometry_batch();
-    std::vector<const ParticleDraw *> sorted;
+    auto& sorted = owner.distortionDraws_;
+    sorted.clear();
     for (const auto &draw : owner.particle_draws_)
         if (!draw.hud && (draw.visual->getType() == 8
                 ? static_cast<VulkanParticleEffect *>(draw.visual)->has_active_distortion()
@@ -579,7 +580,8 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext &input, vo
             return;
         }
     }
-    std::vector<TransparentDrawRef> draws;
+    auto& draws = owner.transparentDraws_;
+    draws.clear();
     for (size_t i = 0; i < owner.level_draws_.size(); ++i)
         if (!owner.level_draws_[i].hud && owner.current_level_)
             for (uint8_t priority = 1; priority <= 3; ++priority)
@@ -1521,7 +1523,8 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
     if (owner.object_motion_vectors_needed_ && owner.models_recorded_ && owner.level_recorded_)
     {
         const auto batch = owner.object_velocity_.geometry_batch();
-        std::vector<TransparentDrawRef> transparent_motion_draws;
+        auto& transparent_motion_draws = owner.transparentMotionDraws_;
+        transparent_motion_draws.clear();
         for (size_t i = 0; i < owner.particle_draws_.size(); ++i)
         {
             const ParticleDraw& particle = owner.particle_draws_[i];
