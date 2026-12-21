@@ -32,13 +32,13 @@
     <string name="saved_settings">"Параметры сохранены."</string>
     <string name="reset_settings">"Сбросить настройки лаунчера"</string>
     <string name="updates">"Обновления"</string>
-    <string name="updates_help">"Проверяет, вышла ли новая версия OpenXRay для Android. "</string>
+    <string name="updates_help">"Проверяет последнюю ночную сборку (latest-nightly) для вашей архитектуры. "</string>
     <string name="updates_integrity">"Перед установкой APK проверяется по SHA-256."</string>
     <string name="installed_version">"Установлена версия "</string>
     <string name="check_updates">"Проверить обновления"</string>
     <string name="checking_updates">"Проверяю опубликованные релизы…"</string>
     <string name="check_updates_failed">"Не удалось проверить обновления: "</string>
-    <string name="no_update">"Обновлений нет. Установлена последняя опубликованная версия."</string>
+    <string name="no_update">"Более новой ночной сборки нет."</string>
     <string name="available_version">"Доступна версия "</string>
     <string name="package_verification">"APK будет проверен по SHA-256 перед установкой."</string>
     <string name="update_available">"Доступно обновление"</string>
@@ -226,4 +226,5 @@
     <string name="as_in_game_with_value">"Как в игре (%1$s)"</string>
     <string name="game_value_default">по умолчанию</string>
     <string name="game_config_unavailable">файл настроек недоступен</string>
+    <string name="nightly_unavailable">Для этой архитектуры пока нет ночной сборки Android.</string>
 </resources>

@@ -1,0 +1,57 @@
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+collect = runpy.run_path(str(ROOT / ".github/scripts/nightly.py"))["collect"]
+
+
+def archive(path, files):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as out:
+        for name in files:
+            out.writestr(name, name)
+
+
+def desktop_packages(root):
+    for arch in ("amd64", "arm64"):
+        directory = root / f"AppImage ReleaseMasterGold {arch} (gcc)"
+        directory.mkdir()
+        (directory / "openxray.AppImage").write_bytes(b"ELF")
+    for platform in ("macOS arm64", "macOS Intel x86_64"):
+        name, arch = platform.rsplit(" ", 1)
+        archive(root / f"{name} ReleaseMasterGold {arch} (clang)/app.zip", ["game"])
+    for config in ("Debug", "Mixed", "Release", "Release Master Gold"):
+        for arch in ("x64", "x86"):
+            archive(root / f"OpenXRay.{config} {arch} (github-1).zip/{config}-{arch}.zip",
+                    ["bin/xr_3da.exe", "fsgame.ltx", "patches/x.db"])
+
+
+class AndroidNightly(unittest.TestCase):
+    def test_release_assets_match_both_architectures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            desktop_packages(root)
+            for arch, abi in (("arm64", "arm64-v8a"), ("armv7", "armeabi-v7a")):
+                apk = root / f"nightly-{arch}/openxray-{arch}-launcher-v1.2.3-release.apk"
+                archive(apk, ["AndroidManifest.xml", f"lib/{abi}/libmain.so"])
+                manifest = apk.parent / "android-update.json"
+                metadata = dict(schema_version=1, application_id="org.openxray.stalker", version_code=1000001,
+                                version_name="1.2.3", min_sdk=26, apk_file=apk.name, apk_size_bytes=apk.stat().st_size,
+                                apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest())
+                manifest.write_text(json.dumps(metadata))
+            out = root / "release"
+            collect(root, out)
+            for arch in ("arm64", "armv7"):
+                data = json.loads((out / f"android-update-{arch}.json").read_bytes())
+                self.assertEqual(data["apk_file"], f"OpenXRay-Android-{arch}.apk")
+                self.assertEqual(data["apk_sha256"], hashlib.sha256((out / data["apk_file"]).read_bytes()).hexdigest())
+            for key, value in (("apk_sha256", "0" * 64), ("version_code", 1000002), ("apk_size_bytes", 1)):
+                manifest.write_text(json.dumps({**metadata, key: value}))
+                with self.assertRaises(ValueError):
+                    collect(root, root / key)

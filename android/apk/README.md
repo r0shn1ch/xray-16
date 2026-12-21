@@ -92,19 +92,12 @@ the unstripped `libmain.so` from the same build.
 
 ## Update mechanism
 
-The launcher checks published, non-prerelease GitHub releases. A release is an
-Android update only when it contains both:
+The launcher checks the `latest-nightly` prerelease in the fork. It selects
+`android-update-arm64.json` or `android-update-armv7.json` for the installed
+process ABI and verifies the matching APK name, size and SHA-256 digest.
+The workflow assigns a monotonically increasing version code to both APKs
+even when the human-readable version stays the same.
 
-- `android-update.json`;
-- the APK named by that manifest.
-
-`android/build-apk-armv7.sh` writes the manifest to
-`build/android-apk-armv7/android-update.json`. It records the application ID,
-version, minimum SDK, APK size and SHA-256 digest. The launcher verifies those
-fields before handing the APK to Android's installer.
-
-The repository workflow currently publishes Windows nightly files, not Android
-updates. To publish Android builds, attach the manifest and its APK to a normal
-published release. Do not use a draft or prerelease. Every update must be
-signed with the same certificate as the installed APK; a newly generated debug
-key is not a release-signing strategy.
+Configure `ANDROID_NIGHTLY_KEYSTORE_BASE64` in Actions secrets with a dedicated
+base64-encoded signing keystore using the build script's alias and passwords.
+Android requires a matching signing certificate for in-place updates.

@@ -32,13 +32,13 @@
     <string name="saved_settings">"Settings saved."</string>
     <string name="reset_settings">"Reset launcher settings"</string>
     <string name="updates">"Updates"</string>
-    <string name="updates_help">"Check whether a new version of OpenXRay for Android is available. "</string>
+    <string name="updates_help">"Check the latest nightly build for your architecture. "</string>
     <string name="updates_integrity">"The APK is verified using SHA-256 before installation."</string>
     <string name="installed_version">"Installed version "</string>
     <string name="check_updates">"Check for updates"</string>
     <string name="checking_updates">"Checking published releases…"</string>
     <string name="check_updates_failed">"Could not check for updates: "</string>
-    <string name="no_update">"You have the latest published version."</string>
+    <string name="no_update">"No newer nightly build is available."</string>
     <string name="available_version">"Available version "</string>
     <string name="package_verification">"The APK will be verified using SHA-256 before installation."</string>
     <string name="update_available">"Update available"</string>
@@ -226,4 +226,5 @@
     <string name="as_in_game_with_value">"In-game setting (%1$s)"</string>
     <string name="game_value_default">default</string>
     <string name="game_config_unavailable">settings file unavailable</string>
+    <string name="nightly_unavailable">No Android nightly is available for this architecture yet.</string>
 </resources>

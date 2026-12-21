@@ -20,9 +20,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 
 final class AppUpdater {
-    private static final String RELEASES_API =
-            "https://api.github.com/repos/r0shn1ch/xray-16/releases?per_page=20";
-    private static final String MANIFEST_ASSET = "android-update.json";
+    private static final String NIGHTLY_API =
+            "https://api.github.com/repos/r0shn1ch/xray-16/releases/tags/latest-nightly";
     private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
     private static final long MAX_APK_BYTES = 512L * 1024L * 1024L;
 
@@ -51,52 +50,45 @@ final class AppUpdater {
 
     static Update checkForUpdate(Context context, int installedVersionCode) throws IOException {
         try {
-            JSONArray releases = new JSONArray(new String(readUrl(context, RELEASES_API, MAX_RESPONSE_BYTES),
+            String arch = android.os.Process.is64Bit() ? "arm64" : "armv7";
+            JSONObject release = new JSONObject(new String(readUrl(context, NIGHTLY_API, MAX_RESPONSE_BYTES),
                     StandardCharsets.UTF_8));
-            for (int index = 0; index < releases.length(); ++index) {
-                JSONObject release = releases.getJSONObject(index);
-                if (release.optBoolean("draft") || release.optBoolean("prerelease"))
-                    continue;
+            if (release.optBoolean("draft") || !"latest-nightly".equals(release.getString("tag_name")))
+                throw new IOException(context.getString(R.string.update_invalid_manifest));
+            String manifestName = "android-update-" + arch + ".json";
+            JSONObject manifestAsset = findAsset(release.optJSONArray("assets"), manifestName);
+            if (manifestAsset == null)
+                throw new IOException(context.getString(R.string.nightly_unavailable));
 
-                JSONObject manifestAsset = findAsset(release.optJSONArray("assets"), MANIFEST_ASSET);
-                if (manifestAsset == null)
-                    continue;
-
-                JSONObject manifest = new JSONObject(new String(readUrl(context,
-                        requireHttpsUrl(context, manifestAsset.getString("browser_download_url")), MAX_RESPONSE_BYTES),
-                        StandardCharsets.UTF_8));
-                if (manifest.optInt("schema_version") != 1
-                        || !"org.openxray.stalker".equals(manifest.getString("application_id")))
-                    continue;
-                if (manifest.getInt("min_sdk") > Build.VERSION.SDK_INT)
-                    throw new IOException(context.getString(R.string.update_newer_android));
-
-                int versionCode = manifest.getInt("version_code");
-                if (versionCode <= installedVersionCode)
-                    return null;
-
-                String versionName = manifest.getString("version_name");
-                String apkName = manifest.getString("apk_file");
-                String digest = manifest.getString("apk_sha256").toLowerCase(Locale.ROOT);
-                long apkSize = manifest.getLong("apk_size_bytes");
-                if (!versionName.matches("\\d+\\.\\d+\\.\\d+")
-                        || !isSafeAssetName(apkName)
-                        || !digest.matches("[0-9a-f]{64}")
-                        || apkSize <= 0 || apkSize > MAX_APK_BYTES) {
-                    throw new IOException(context.getString(R.string.update_invalid_manifest));
-                }
-
-                JSONObject apkAsset = findAsset(release.optJSONArray("assets"), apkName);
-                if (apkAsset == null)
-                    throw new IOException(context.getString(R.string.update_missing_apk) + apkName + ".");
-
-                String notes = release.optString("body", "").trim();
-                if (notes.length() > 1200)
-                    notes = notes.substring(0, 1200) + "…";
-                return new Update(versionName, versionCode, notes,
-                        requireHttpsUrl(context, apkAsset.getString("browser_download_url")), apkName, digest, apkSize);
+            JSONObject manifest = new JSONObject(new String(readUrl(context,
+                    requireHttpsUrl(context, manifestAsset.getString("browser_download_url")), MAX_RESPONSE_BYTES),
+                    StandardCharsets.UTF_8));
+            if (manifest.optInt("schema_version") != 1
+                    || !"org.openxray.stalker".equals(manifest.getString("application_id")))
+                throw new IOException(context.getString(R.string.update_invalid_manifest));
+            if (manifest.getInt("min_sdk") > Build.VERSION.SDK_INT)
+                throw new IOException(context.getString(R.string.update_newer_android));
+            int versionCode = manifest.getInt("version_code");
+            if (versionCode <= installedVersionCode)
+                return null;
+            String versionName = manifest.getString("version_name");
+            String apkName = manifest.getString("apk_file");
+            String digest = manifest.getString("apk_sha256").toLowerCase(Locale.ROOT);
+            long apkSize = manifest.getLong("apk_size_bytes");
+            if (!versionName.matches("\\d+\\.\\d+\\.\\d+")
+                    || !("OpenXRay-Android-" + arch + ".apk").equals(apkName)
+                    || !digest.matches("[0-9a-f]{64}")
+                    || apkSize <= 0 || apkSize > MAX_APK_BYTES) {
+                throw new IOException(context.getString(R.string.update_invalid_manifest));
             }
-            return null;
+            JSONObject apkAsset = findAsset(release.optJSONArray("assets"), apkName);
+            if (apkAsset == null || apkAsset.getLong("size") != apkSize)
+                throw new IOException(context.getString(R.string.update_missing_apk) + apkName + ".");
+            String notes = release.optString("body", "").trim();
+            if (notes.length() > 1200)
+                notes = notes.substring(0, 1200) + "…";
+            return new Update(versionName, versionCode, notes,
+                    requireHttpsUrl(context, apkAsset.getString("browser_download_url")), apkName, digest, apkSize);
         } catch (JSONException error) {
             throw new IOException(context.getString(R.string.update_read_release_failed), error);
         }
@@ -166,11 +158,6 @@ final class AppUpdater {
         return null;
     }
 
-    private static boolean isSafeAssetName(String name) {
-        return name != null && name.endsWith(".apk") && name.equals(new File(name).getName())
-                && !name.contains("\\");
-    }
-
     private static byte[] readUrl(Context context, String url, int maximumBytes) throws IOException {
         HttpURLConnection connection = openConnection(context, url);
         try {
@@ -201,6 +188,8 @@ final class AppUpdater {
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
         connection.setInstanceFollowRedirects(true);
+        connection.setUseCaches(false);
+        connection.setRequestProperty("Cache-Control", "no-cache");
         connection.setRequestProperty("User-Agent", "OpenXRay-Android/" + BuildConfig.VERSION_NAME);
         if (parsed.getHost().equals("api.github.com"))
             connection.setRequestProperty("Accept", "application/vnd.github+json");
