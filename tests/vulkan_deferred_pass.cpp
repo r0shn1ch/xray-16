@@ -1,3 +1,7 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "src/Layers/xrRenderVK/WeatherTextures.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
 #include "src/Layers/xrRenderVK/TextureUpload.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
@@ -1086,6 +1090,66 @@ int main()
     assert(deferred.weather_set(handle<VkImageView>(60), handle<VkImageView>(61), handle<VkImageView>(62),
                                 handle<VkImageView>(63), handle<VkImageView>(64), handle<VkImageView>(65), sampler,
                                 weather_set, weather_shapes, error));
+    {
+        WeatherTextures selection;
+        std::array<VkImageView, 6> views{handle<VkImageView>(60), handle<VkImageView>(61),
+            handle<VkImageView>(62), handle<VkImageView>(63)};
+        assert(selection.select(views, 0.f, 1));
+        const auto recorded = selection.views;
+        assert(!selection.select(views, 0.5f, 1) && selection.blend == 0.5f);
+        views[4] = views[0];
+        assert(!selection.select(views, 1.f, 1) && selection.blend == 1.f);
+        for (size_t i = 0; i < views.size(); ++i)
+        {
+            views[i] = handle<VkImageView>(70 + i);
+            assert(selection.select(views, 0.f, 1));
+            assert(!selection.select(views, 0.25f, 1));
+        }
+        WeatherTextures active{recorded, 0.75f};
+        unsigned attempts = 0;
+        auto unavailable = [&](const auto&) { ++attempts; return false; };
+        assert(!active.activate(selection, 1, unavailable));
+        assert(active.views == recorded && active.blend == 0.75f);
+        assert(active.activate(selection, 1, [](const auto&) { return true; }));
+        selection.blend = 0.8f;
+        assert(active.activate(selection, 1, unavailable));
+        assert(active.views == selection.views && active.blend == 0.8f && attempts == 1);
+        ResourceRetirement retired(2);
+        unsigned releases = 0;
+        const auto leased = active.views;
+        active.retire(retired, weather_set, [&](VkDescriptorSet old, const auto& images)
+        {
+            assert(old == weather_set && images == leased);
+            ++releases;
+        });
+        active = {};
+        retired.complete(1);
+        retired.complete(1);
+        assert(!releases && retired.size() == 1);
+        retired.complete(0);
+        assert(releases == 1 && retired.size() == 0);
+        // Several requests race a surface reset. No old request may allocate
+        // a descriptor, even when the new surface reuses the same images.
+        for (unsigned i = 0; i < 4; ++i)
+        {
+            views[1] = handle<VkImageView>(80 + i);
+            assert(selection.select(views, 0.3f, 1));
+            assert(!active.activate(selection, 2, unavailable));
+        }
+        assert(attempts == 1);
+        assert(!selection.select(views, 0.4f, 2));
+        assert(active.activate(selection, 2, [](const auto&) { return true; }));
+        for (unsigned i = 0; i < 4; ++i)
+        {
+            active.retire(retired, weather_set, [&](VkDescriptorSet, const auto&) { ++releases; });
+            views[0] = handle<VkImageView>(90 + i);
+            assert(selection.select(views, 0.5f, 2));
+            assert(active.activate(selection, 2, [](const auto&) { return true; }));
+        }
+        retired.drain();
+        assert(releases == 5 && !retired.size() && active.views == views);
+        assert(recorded[0] == handle<VkImageView>(60) && recorded[4] == recorded[0]);
+    }
     WeatherLighting weather{};
     assert(deferred.record_lighting(hud_frame, gbuffer, environment_light, weather_set, &weather));
     assert(bound_pipeline == handle<VkPipeline>(105) && weather_bind && weather_push);
