@@ -1,13 +1,13 @@
 // Included at the start of the pinned Vulkan Device::createTexture.
 // The backend owns both handles. The pool supplies its checked allocation
 // policy and can reclaim idle allocations before retrying under pressure.
-const auto* request = FrameTextureRequest::s_current;
+auto* request = FrameTextureRequest::s_current;
 if (request && &request->desc == &desc)
 {
     struct FrameTexture final : Texture
     {
         using Texture::Texture;
-        std::vector<uint32_t> families;
+        FrameTextureRequest::QueueFamilies families{ nullptr, nullptr };
     };
     auto* frame = new FrameTexture(m_Context, m_Allocator);
     auto owner = TextureHandle::Create(frame);
@@ -16,8 +16,10 @@ if (request && &request->desc == &desc)
     frame->imageInfo.usage = vk::ImageUsageFlags(info.usage);
     if (info.sharingMode == VK_SHARING_MODE_CONCURRENT)
     {
-        frame->families.assign(info.pQueueFamilyIndices, info.pQueueFamilyIndices + info.queueFamilyIndexCount);
-        frame->imageInfo.setSharingMode(vk::SharingMode::eConcurrent).setQueueFamilyIndices(frame->families);
+        frame->families = std::move(request->families);
+        frame->imageInfo.setSharingMode(vk::SharingMode::eConcurrent)
+            .setQueueFamilyIndexCount(info.queueFamilyIndexCount)
+            .setPQueueFamilyIndices(frame->families.get());
     }
     vk::Image image;
     const auto result = m_Context.device.createImage(&frame->imageInfo, m_Context.allocationCallbacks, &image);

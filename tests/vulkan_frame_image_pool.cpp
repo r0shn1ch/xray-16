@@ -152,6 +152,10 @@ int main()
     uint32_t invalid_families[]{ 2, 2 };
     concurrent.pQueueFamilyIndices = invalid_families;
     assert(!pool.acquire(concurrent, concurrent_reused, error));
+    invalid_families[0] = VK_QUEUE_FAMILY_IGNORED;
+    assert(!pool.acquire(concurrent, concurrent_reused, error));
+    std::swap(invalid_families[0], invalid_families[1]);
+    assert(!pool.acquire(concurrent, concurrent_reused, error));
 
     auto sampled = description;
     sampled.usage = VK_IMAGE_USAGE_SAMPLED_BIT;

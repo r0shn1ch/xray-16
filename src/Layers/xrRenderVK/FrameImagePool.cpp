@@ -8,6 +8,7 @@
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
 #    include "NvrhiFrameTexture.h"
+#    include "xrCore/xrMemory.h"
 
 namespace
 {
@@ -150,17 +151,14 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, xr_s
         error = "frame image pool needs a valid image shape and sharing description";
         return false;
     }
-    if (info.sharingMode == VK_SHARING_MODE_CONCURRENT)
+    Descriptor descriptor = describe(info);
+    const auto& families = descriptor.sharing_queue_families;
+    if (!families.empty() &&
+        (families.back() == VK_QUEUE_FAMILY_IGNORED || std::adjacent_find(families.begin(), families.end()) != families.end()))
     {
-        xr_vector<uint32_t> families(info.pQueueFamilyIndices, info.pQueueFamilyIndices + info.queueFamilyIndexCount);
-        std::sort(families.begin(), families.end());
-        if (families.front() == VK_QUEUE_FAMILY_IGNORED || std::adjacent_find(families.begin(), families.end()) != families.end())
-        {
-            error = "frame image pool needs distinct concurrent queue families";
-            return false;
-        }
+        error = "frame image pool needs distinct concurrent queue families";
+        return false;
     }
-    const Descriptor descriptor = describe(info);
     constexpr VkImageUsageFlags reusable_usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
         VK_IMAGE_USAGE_TRANSFER_DST_BIT |
         VK_IMAGE_USAGE_SAMPLED_BIT |
@@ -289,6 +287,11 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, xr_s
             texture_desc.debugName = "Vulkan frame image pool";
 
             nvrhi::vulkan::FrameTextureRequest request(texture_desc, info, allocate);
+            if (!families.empty())
+            {
+                request.families = { xr_alloc<uint32_t>(families.size()), [](uint32_t* data) { xr_free(data); } };
+                std::copy_n(info.pQueueFamilyIndices, families.size(), request.families.get());
+            }
             error.clear();
             texture = m_nvrhi_device->createTexture(texture_desc);
             if (!texture)
@@ -319,7 +322,7 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, xr_s
             return false;
         }
     }
-    m_entries.push_back({ descriptor, created, memory, std::move(texture), m_frame, true, owner, allocation.allocationSize,
+    m_entries.push_back({ std::move(descriptor), created, memory, std::move(texture), m_frame, true, owner, allocation.allocationSize,
         m_memory.memoryTypes[allocation.memoryTypeIndex].heapIndex, requirements.alignment });
     image = created;
     error.clear();

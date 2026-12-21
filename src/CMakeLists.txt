@@ -42,7 +42,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_SOURCE_DIR}"
             "${XRAY_SOURCE_DIR}/src"
             "${XRAY_NVRHI_INCLUDE_DIRS}")
-        target_compile_definitions(${target} PRIVATE DEBUG)
+        target_compile_definitions(${target} PRIVATE DEBUG $<$<PLATFORM_ID:Windows>:NOMINMAX>)
         target_compile_options(${target} PRIVATE
             $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
             $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
@@ -85,7 +85,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
         "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
         "${XRAY_NVRHI_INCLUDE_DIRS}")
     target_link_libraries(vulkan_texture_upload_test PRIVATE ${XRAY_NVRHI_LIBRARIES})
-    target_compile_definitions(vulkan_texture_upload_test PRIVATE NOMINMAX)
     xray_add_vulkan_state_test(vulkan_dds_test tests/vulkan_dds.cpp)
     target_sources(vulkan_dds_test PRIVATE
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BcDecoder.cpp"
@@ -154,7 +153,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_include_directories(vulkan_frame_lifecycle_test PRIVATE
         "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
         "${XRAY_NVRHI_INCLUDE_DIRS}")
-    target_compile_definitions(vulkan_frame_lifecycle_test PRIVATE NOMINMAX)
     target_link_libraries(vulkan_frame_lifecycle_test PRIVATE ${XRAY_NVRHI_LIBRARIES})
     xray_add_vulkan_state_test(vulkan_frame_image_graph_test tests/vulkan_frame_image_graph.cpp)
     target_sources(vulkan_frame_image_graph_test PRIVATE
