@@ -101,10 +101,7 @@ void VulkanKinematics::set_motions(std::vector<MotionSlot> motions)
         }
         IReader reader(const_cast<uint8_t*>(slot.raw.data()), slot.raw.size());
         shared_motions legacy;
-        auto* previous = g_pMotionsContainer;
-        g_pMotionsContainer = data_->motion_container.get();
-        const bool loaded = legacy.create(slot.source.c_str(), &reader, &data_->bones);
-        g_pMotionsContainer = previous;
+        const bool loaded = legacy.create(*data_->motion_container, slot.source.c_str(), &reader, &data_->bones);
         R_ASSERT2(loaded, "validated Vulkan motion source failed legacy interface loading");
         data_->legacy_motions.push_back(std::move(legacy));
         // motions_value::load copies track keys into its own storage. Keeping
@@ -171,6 +168,7 @@ VulkanKinematics::VulkanKinematics(const VulkanKinematics& source, IRenderVisual
             auto blend = std::make_unique<CBlend>(*old);
             blend->Callback = nullptr;
             blend->CallbackParam = nullptr;
+            playback_.rebind_track(old.get(), blend.get());
             blends_.push_back(std::move(blend));
         }
 }
@@ -714,6 +712,9 @@ void VulkanKinematics::CalculateBones(BOOL force)
     // Bone callbacks also animate doors and other rigid objects without a
     // playing motion. As in CKinematics, run them once each rendered frame.
     if (!dirty_ && !force && last_bones_frame_ == Device.dwFrame) return;
+    for (const auto& blend : blends_)
+        if (blend->blend_state() != CBlend::eFREE_SLOT)
+            playback_.sync_track(blend.get(), blend->timeCurrent, blend->blendAmount);
     Fmatrix identity = Fidentity;
     Bone_Calculate(data_->bones[root_], &identity);
     dirty_ = false;
@@ -915,16 +916,18 @@ CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixi
     result->timeTotal = get_animation_length(id);
     result->blendAmount = mixing ? 0.f : result->blendPower;
     result->playing = true;
-    result->stop_at_end = fx || noloop;
+    result->stop_at_end = fx || noloop || (definition.flags & 2);
     result->stop_at_end_callback = true;
-    result->fall_at_end = fx;
+    result->fall_at_end = fx || (result->stop_at_end && channel > 1);
     result->Callback = callback;
     result->CallbackParam = param;
     result->dwFrame = UINT32_MAX;
     result->set_accrue_state();
     MotionPlayback::Handle handle{id.slot, id.idx};
     if (!playback_.play(handle, fx, mixing, power,
-            [callback, result] { if (callback) callback(result); }, accrue, falloff, speed, noloop, channel, part))
+            fx ? MotionPlayback::Finished([callback, result] { if (callback) callback(result); }) :
+                MotionPlayback::Finished{},
+            accrue, falloff, speed, noloop, channel, part, fx ? nullptr : result))
     { result->set_free_state(); return nullptr; }
     // Match CKinematicsAnimated::LL_PlayCycle: each replacement fades the
     // previous cycles in this part/channel, or closes them immediately.
@@ -939,6 +942,7 @@ CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixi
                 if (!mixing || falloff <= 0.f)
                 {
                     if (blend_destroy_) blend_destroy_->BlendDestroy(*old);
+                    playback_.remove_track(old.get());
                     old->set_free_state();
                 }
                 else
@@ -1037,12 +1041,28 @@ void VulkanKinematics::LL_SetChannelFactor(u16 channel, float factor)
     }
 }
 
-void VulkanKinematics::LL_UpdateTracks(float dt, bool, bool leave_blends)
+void VulkanKinematics::LL_UpdateTracks(float dt, bool force, bool leave_blends)
 {
-    if (tracks_update_ && tracks_update_->operator()(dt, *this)) return;
+    std::vector<std::pair<CBlend*, PlayCallback>> completed_cycles;
     for (auto& blend : blends_)
     {
         if (blend->blend_state() == CBlend::eFREE_SLOT) continue;
+        const bool fx = (data_->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1) != 0;
+        if (!fx)
+        {
+            // Game scripts can pause, reverse or seek this CBlend. Use the
+            // same cursor and completion rules for both gameplay and the pose.
+            if (force || blend->dwFrame != Device.dwFrame)
+            {
+                blend->dwFrame = Device.dwFrame;
+                const bool callback_pending = blend->stop_at_end_callback;
+                blend->update(dt, nullptr);
+                if (callback_pending && !blend->stop_at_end_callback && blend->Callback)
+                    completed_cycles.emplace_back(blend.get(), blend->Callback);
+            }
+            playback_.sync_track(blend.get(), blend->timeCurrent, blend->blendAmount);
+            continue;
+        }
         const float next = blend->timeCurrent + dt * blend->speed;
         if (!blend->stop_at_end && blend->timeTotal > 0.f)
             blend->timeCurrent = std::fmod(next, blend->timeTotal);
@@ -1053,19 +1073,29 @@ void VulkanKinematics::LL_UpdateTracks(float dt, bool, bool leave_blends)
                 dt * blend->blendFalloff * blend->blendPower * blend->speed);
         else
             blend->blendAmount = std::min(blend->blendPower, blend->blendAmount + dt * blend->blendAccrue * blend->blendPower);
-        if (blend->timeCurrent >= blend->timeTotal && blend->stop_at_end)
+        if (blend->timeCurrent >= blend->timeTotal && blend->fall_at_end &&
+            blend->blend_state() != CBlend::eFalloff)
+        {
+            if (blend->channel > 1)
+                blend->blendFalloff = 2.f;
             blend->set_falloff_state();
+        }
     }
     // Completion callbacks inspect CBlend's clock (doors distinguish the
     // beginning from the end). Publish the new time before dispatch, and
     // keep completed blends alive until their callbacks have returned.
     playback_.advance(dt);
+    for (const auto& [blend, callback] : completed_cycles)
+        if (blend->blend_state() != CBlend::eFREE_SLOT && blend->Callback == callback &&
+            !blend->stop_at_end_callback)
+            callback(blend);
     for (auto& blend : blends_)
     {
         if (blend->blend_state() == CBlend::eFREE_SLOT) continue;
         if (!leave_blends && blend->blendAmount <= 0.f && blend->blend_state() == CBlend::eFalloff)
         {
             if (blend_destroy_) blend_destroy_->BlendDestroy(*blend);
+            playback_.remove_track(blend.get());
             blend->set_free_state();
         }
     }
@@ -1076,6 +1106,13 @@ void VulkanKinematics::UpdateTracks()
 {
     if (last_motion_frame_ == Device.dwFrame) return;
     last_motion_frame_ = Device.dwFrame;
+    // Interactive motions drive LL_UpdateTracks themselves, including when
+    // stepping a death animation against physics.
+    if (tracks_update_)
+    {
+        (*tracks_update_)(Device.fTimeDelta, *this);
+        return;
+    }
     LL_UpdateTracks(Device.fTimeDelta, false, false);
 }
 
