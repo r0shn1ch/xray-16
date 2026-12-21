@@ -1,5 +1,8 @@
 #include "xrEngine/stdafx.h"
 #include "DeferredFrame.h"
+#include "OpaqueSecondary.h"
+#include "xrCore/Threading/ParallelFor.hpp"
+#include <cstdlib>
 #include "FrameImageGraph.h"
 #include "ShadowStability.h"
 #include "LevelVisibility.h"
@@ -17,6 +20,79 @@ namespace xray::render::vulkan
 {
 namespace
 {
+enum class OpaqueMode { Direct, Automatic, Forced };
+
+OpaqueMode read_opaque_mode()
+{
+    const char* value = std::getenv("XRAY_VK_OPAQUE_PACKETS");
+    if (value && std::strcmp(value, "1") == 0) return OpaqueMode::Forced;
+    if (value && std::strcmp(value, "0") == 0) return OpaqueMode::Direct;
+    return OpaqueMode::Automatic;
+}
+
+OpaqueMode opaque_mode()
+{
+    static const auto mode = read_opaque_mode();
+    return mode;
+}
+
+using OpaqueClock = std::chrono::steady_clock;
+double elapsed_us(OpaqueClock::time_point start)
+{
+    return std::chrono::duration<double, std::micro>(OpaqueClock::now() - start).count();
+}
+
+bool record_opaque_packets(DeferredPass& pass, ScenePassDispatch& vk, GBufferTargets& targets,
+    const FrameRecordingContext& frame, FrameRecordingContext& geometry,
+    const std::function<void()>& produce, bool& secondary, OpaqueCost& cost, bool forced)
+{
+    geometry = frame;
+    geometry.render_pass = targets.render_pass();
+    geometry.framebuffer = targets.framebuffer(frame.image_index);
+    if (!geometry.render_pass || !geometry.framebuffer) return false;
+    std::vector<OpaquePacket> packets;
+    pass.invalidate_geometry_cache();
+    OpaqueCapture capture(vk, 0);
+    capture.collect(geometry, packets);
+    produce();
+    pass.invalidate_geometry_cache();
+    packets.push_back(capture.finish());
+    geometry.opaque_boundary = nullptr;
+    geometry.opaque_marker = nullptr;
+
+    OpaqueSecondary batch(packets, geometry);
+    for (const auto& packet : packets)
+        if (packet.draws()) cost.packet(packet.command_count());
+    const auto count = TaskScheduler && (forced || cost.jobs > 1) ? batch.prepare() : 0u;
+    if (count)
+    {
+        auto& task = xr_parallel_for(TaskRange<uint32_t>(0, count, 1), false, [&batch](const TaskRange<uint32_t>& range) {
+            for (auto index = range.begin(); index < range.end(); ++index)
+                batch.record(index);
+        });
+        const auto wait = OpaqueClock::now();
+        TaskScheduler->Wait(task);
+        cost.wait = elapsed_us(wait);
+    }
+    const auto assembly = OpaqueClock::now();
+    secondary = batch.ready();
+    // Decide the subpass contents only after all jobs have joined. Failed
+    // allocations or recording errors can still use the same frozen draws.
+    if (!targets.begin(frame, geometry, true, secondary)) return false;
+    if (secondary)
+        batch.execute(frame.command_buffer);
+    else
+        for (const auto& packet : packets) packet.replay(frame.command_buffer);
+    cost.assembly = elapsed_us(assembly);
+    if (forced && vulkan_diagnostic_sample(Device.dwFrame))
+    {
+        Msg("[renderer-vulkan] opaque.secondary jobs=%u executed=%d", count, int(secondary));
+        for (const auto& packet : packets)
+            Msg("[renderer-vulkan] opaque.packet order=%u draws=%u", packet.order(), packet.draws());
+    }
+    return true;
+}
+
 FrameRecordingContext::ShadowLodView local_shadow_lod_view(const LocalLightUniform& light, uint32_t face)
 {
     const auto& matrix = light.shadow_matrices[face];
@@ -701,44 +777,90 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             const bool combined = plan.workload && context.pass_->input_geometry_ready(
                 targets->combined_pass(plan.input, plan.workload), frame.image_index) &&
                 targets->begin_combined(recording_frame, geometry_frame, plan.input, plan.workload, true);
-            if (!combined && !targets->begin(recording_frame, geometry_frame, context.render_world_))
-            {
-                pass_error = "G-buffer geometry render pass could not begin";
-                return false;
-            }
             bool recorded = true;
             const auto first_draw = context.pass_->draw_calls();
             const auto first_triangle = context.pass_->triangles();
-            if (context.render_world_ && !frame.probe_mode(PassBeginProbeMode::GBufferClearOnly))
-            {
-                if (context.level_visuals_)
-                    context.level_visuals_(geometry_frame, context.level_data_);
-                else
+            bool secondary = false;
+            const bool draw_world = context.render_world_ && !frame.probe_mode(PassBeginProbeMode::GBufferClearOnly);
+            const auto produce_geometry = [&] {
+                const auto record_packet = [&](auto&& produce) {
+                    if (geometry_frame.opaque_boundary)
+                    {
+                        context.pass_->invalidate_geometry_cache();
+                        geometry_frame.opaque_boundary();
+                    }
+                    produce();
+                };
                 {
-                    geometry_frame.mark_pass(SampledPass::GBufferLevel, 0);
-                    recorded = context.level_->record(geometry_frame, *context.pass_, transform,
-                        GeometryPhase::OpaqueAndAlphaTest);
-                    geometry_frame.mark_pass(SampledPass::GBufferLevel, 1);
+                    if (context.level_visuals_)
+                        context.level_visuals_(geometry_frame, context.level_data_);
+                    else
+                    {
+                        geometry_frame.mark_pass(SampledPass::GBufferLevel, 0);
+                        recorded = context.level_->record(geometry_frame, *context.pass_, transform,
+                            GeometryPhase::OpaqueAndAlphaTest);
+                        geometry_frame.mark_pass(SampledPass::GBufferLevel, 1);
+                    }
                 }
                 if (context.visibility_gbuffer_)
                 {
                     geometry_frame.mark_pass(SampledPass::GBufferVisibilityResolve, 0);
-                    context.visibility_gbuffer_(geometry_frame, context.visibility_data_);
+                    record_packet([&] { context.visibility_gbuffer_(geometry_frame, context.visibility_data_); });
                     geometry_frame.mark_pass(SampledPass::GBufferVisibilityResolve, 1);
                 }
                 if (context.models_ && !frame.probe_mode(PassBeginProbeMode::GBufferNoModels))
                 {
                     geometry_frame.mark_pass(SampledPass::GBufferModels, 0);
-                    context.models_(geometry_frame, context.models_data_);
+                    record_packet([&] { context.models_(geometry_frame, context.models_data_); });
                     geometry_frame.mark_pass(SampledPass::GBufferModels, 1);
                 }
+            };
+            const auto mode = opaque_mode();
+            auto& policy = context.pass_->opaque_policy_;
+            const bool eligible = !combined && draw_world && !frame.pass_begin_probe &&
+                !frame.gbuffer_query_started && frame.opaque_pools && TaskScheduler && mode != OpaqueMode::Direct;
+            const bool automatic = eligible && mode == OpaqueMode::Automatic;
+            const bool attempt = eligible && (!automatic ||
+                policy.choose(context.level_->revision(), TaskScheduler->GetWorkersCount()));
+            OpaqueCost cost{};
+            const auto recording_start = automatic ? OpaqueClock::now() : OpaqueClock::time_point{};
+            if (attempt)
+            {
+                if (!record_opaque_packets(*context.pass_, context.pass_->vk_, *targets,
+                        recording_frame, geometry_frame, produce_geometry, secondary, cost, !automatic))
+                {
+                    pass_error = "G-buffer packet render pass could not begin";
+                    return false;
+                }
+            }
+            else
+            {
+                if (!combined && !targets->begin(recording_frame, geometry_frame, context.render_world_))
+                {
+                    pass_error = "G-buffer geometry render pass could not begin";
+                    return false;
+                }
+                if (draw_world) produce_geometry();
+            }
+            if (automatic && recorded)
+            {
+                cost.total = elapsed_us(recording_start);
+                const auto draws = context.pass_->draw_calls() - first_draw;
+                const bool calibrated = policy.calibrated();
+                policy.observe(draws, attempt, secondary, cost);
+                if ((!calibrated && policy.calibrated()) || vulkan_diagnostic_sample(Device.dwFrame))
+                    Msg("[renderer-vulkan] opaque.auto draws=%u attempted=%d secondary=%d jobs=%u "
+                        "commands=%llu largest=%llu total-us=%.2f wait-us=%.2f assembly-us=%.2f calibrated=%d",
+                        draws, int(attempt), int(secondary), cost.jobs,
+                        static_cast<unsigned long long>(cost.commands), static_cast<unsigned long long>(cost.largest),
+                        cost.total, cost.wait, cost.assembly, int(policy.calibrated()));
             }
             if (frame.pass_begin_probe)
             {
                 frame.pass_begin_probe->geometry_draws = context.pass_->draw_calls() - first_draw;
                 frame.pass_begin_probe->geometry_triangles = context.pass_->triangles() - first_triangle;
             }
-            if (context.render_world_)
+            if (context.render_world_ && !secondary)
                 geometry_frame.mark_pass(SampledPass::GBufferStore, 0);
             const auto start = frame.pass_begin_probe ? std::chrono::steady_clock::now() :
                 std::chrono::steady_clock::time_point{};
@@ -1323,7 +1445,7 @@ void DeferredFrame::foreground(const FrameRecordingContext &frame, void *user_da
 }
 
 bool DeferredFrame::render(FrameContext &frame, GBufferTargets &targets, const GpuLevel &level,
-                           const DeferredPass &pass, const float (&mvp)[16], const DeferredLight &light,
+                           DeferredPass &pass, const float (&mvp)[16], const DeferredLight &light,
                            FrameStatus &status, std::string &error, FrameRecorder ui, void *ui_data, FrameRecorder hud,
                            void *hud_data, FrameRecorder models, void *models_data, FrameRecorder transparent,
                            void *transparent_data, FrameRecorder level_visuals, void *level_data, bool render_world,

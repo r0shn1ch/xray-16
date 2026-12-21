@@ -1,4 +1,7 @@
 #include "src/Layers/xrRenderVK/GeometryCommandCache.h"
+#include "src/Layers/xrRenderVK/OpaqueSecondary.h"
+#include "src/Layers/xrRenderVK/OpaquePolicy.h"
+#include <thread>
 #include <cassert>
 #include <chrono>
 #include <iostream>
@@ -233,4 +236,179 @@ int main() {
     assert(cache.bind_draw(&stream, clipped, layout, 1));
     assert(bindless(clipped) && level_table_binds == 5);
     assert(!bindless(clipped) && level_table_binds == 5);
+
+    // Destroy the producer's stack and change its dispatch before replay.
+    // The consumer gets only a const packet and a different command buffer.
+    ScenePassDispatch source = vk;
+    source.cmd_draw_indexed = direct_draw;
+    source.cmd_draw_indexed_indirect = indirect_draw;
+    const auto produce = [&] {
+        GeometryCommandCache local;
+        OpaqueCapture capture(source, 7);
+        {
+            GeometryCommandCache::Batch batch(local);
+            auto view = frame;
+            view.geometry_scissor = VkRect2D{{5, 6}, {70, 80}};
+            local.bind(source, view, rain, layout, vertex, index, material);
+            uint32_t constant = 17;
+            local.push(source, view.command_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &constant);
+            local.draw_indexed(source, view.command_buffer, 6, 2, 45, -2, false, 9);
+            constant = 23;
+            local.push(source, view.command_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &constant);
+            local.draw_indexed(source, view.command_buffer, 12, 1, 51, 0, false, 11);
+        }
+        return capture.finish();
+    };
+    recorded_indices.clear();
+    recorded_instances.clear();
+    const auto packet = produce();
+    assert(recorded_indices.empty() && packet.order() == 7 && packet.draws() == 2);
+    assert(source.cmd_draw_indexed == direct_draw);
+    source = {};
+    current = {};
+    std::thread worker([&] { packet.replay(h<VkCommandBuffer>(88)); });
+    worker.join();
+    assert(current.pipeline == rain && current.material == material && current.vertices == vertex);
+    assert(current.scissor_offset.x == 5 && current.scissor.height == 80);
+    assert((recorded_indices == std::vector<std::pair<uint32_t, uint8_t>>{{45, 17}, {51, 23}}));
+    assert((recorded_instances == std::vector<uint32_t>{9, 11}));
+    ScenePassDispatch extended = vk;
+    extended.cmd_bind_descriptor_sets = [](VkCommandBuffer command, VkPipelineBindPoint, VkPipelineLayout,
+        uint32_t first, uint32_t count, const VkDescriptorSet* values, uint32_t dynamic_count, const uint32_t* offsets) {
+        assert(command == h<VkCommandBuffer>(89) && first == 1 && count == 2);
+        assert(values[0] == h<VkDescriptorSet>(70) && values[1] == h<VkDescriptorSet>(71));
+        assert(dynamic_count == 1 && offsets[0] == 256);
+        ++commands;
+    };
+    extended.cmd_draw_indexed_indirect_count = [](VkCommandBuffer command, VkBuffer buffer, VkDeviceSize offset,
+        VkBuffer counter, VkDeviceSize counter_offset, uint32_t count, uint32_t stride) {
+        assert(command == h<VkCommandBuffer>(89) && buffer == h<VkBuffer>(60) && offset == 24);
+        assert(counter == h<VkBuffer>(61) && counter_offset == 48 && count == 3 && stride == 20);
+        ++commands;
+    };
+    const auto before_extended = commands;
+    OpaqueCapture capture(extended, 8);
+    VkDescriptorSet sets[]{h<VkDescriptorSet>(70), h<VkDescriptorSet>(71)};
+    uint32_t dynamic = 256;
+    extended.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        layout, 1, 2, sets, 1, &dynamic);
+    extended.cmd_draw_indexed_indirect_count(frame.command_buffer, h<VkBuffer>(60), 24, h<VkBuffer>(61), 48, 3, 20);
+    const auto counted = capture.finish();
+    sets[0] = sets[1] = VK_NULL_HANDLE;
+    dynamic = 0;
+    assert(commands == before_extended);
+    counted.replay(h<VkCommandBuffer>(89));
+    assert(commands == before_extended + 2);
+    const auto before_empty = commands;
+    OpaqueCapture empty(vk, 8);
+    vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, rain);
+    const auto no_draws = empty.finish();
+    no_draws.replay(frame.command_buffer);
+    assert(!no_draws.draws() && commands == before_empty);
+
+    // Finish recording in reverse order. The primary must still execute the
+    // original draw order, skipping empty leading and trailing packets.
+    OpaquePoolDispatch api{};
+    api.create = [](VkDevice, const VkCommandPoolCreateInfo*, const VkAllocationCallbacks*, VkCommandPool* out) {
+        static uintptr_t next = 100;
+        *out = h<VkCommandPool>(++next);
+        return VK_SUCCESS;
+    };
+    api.destroy = [](VkDevice, VkCommandPool, const VkAllocationCallbacks*) {};
+    api.reset = [](VkDevice, VkCommandPool, VkCommandPoolResetFlags) { return VK_SUCCESS; };
+    api.allocate = [](VkDevice, const VkCommandBufferAllocateInfo* info, VkCommandBuffer* out) {
+        assert(info->level == VK_COMMAND_BUFFER_LEVEL_SECONDARY);
+        *out = info->commandPool == h<VkCommandPool>(101) ? h<VkCommandBuffer>(201) : h<VkCommandBuffer>(202);
+        return VK_SUCCESS;
+    };
+    api.begin = [](VkCommandBuffer, const VkCommandBufferBeginInfo* begin) {
+        assert(begin->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT);
+        const auto& parent = *begin->pInheritanceInfo;
+        assert(parent.renderPass == h<VkRenderPass>(301) && parent.subpass == 0 &&
+            parent.framebuffer == h<VkFramebuffer>(302));
+        return VK_SUCCESS;
+    };
+    static bool fail_end{};
+    api.end = [](VkCommandBuffer) { return fail_end ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_SUCCESS; };
+    static unsigned executions{};
+    api.execute = [](VkCommandBuffer, uint32_t count, const VkCommandBuffer* cmds) {
+        assert(count == 2 && cmds[0] == h<VkCommandBuffer>(201) && cmds[1] == h<VkCommandBuffer>(202));
+        ++executions;
+    };
+    OpaqueFramePools pools;
+    FrameRecordingContext geometry{};
+    geometry.render_pass = h<VkRenderPass>(301);
+    geometry.framebuffer = h<VkFramebuffer>(302);
+    geometry.opaque_pools = &pools;
+    ScenePassDispatch draws_api{};
+    draws_api.cmd_draw = [](VkCommandBuffer cmd, uint32_t, uint32_t, uint32_t first, uint32_t) {
+        assert(cmd == h<VkCommandBuffer>(201 + first));
+    };
+    std::vector<OpaquePacket> packets;
+    OpaqueCapture group(draws_api, 0);
+    group.collect(geometry, packets);
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        geometry.opaque_boundary();
+        draws_api.cmd_draw(frame.command_buffer, 3, 1, i, 0);
+        geometry.opaque_boundary();
+    }
+    packets.push_back(group.finish());
+    geometry.opaque_boundary = nullptr;
+    geometry.opaque_marker = nullptr;
+    for (bool fail : {false, true})
+    {
+        pools.retire(h<VkDevice>(1), 0, api);
+        OpaqueSecondary batch(packets, geometry);
+        assert(batch.prepare() == 2);
+        fail_end = fail;
+        batch.record(1);
+        assert(!batch.ready());
+        batch.record(0);
+        assert(batch.ready() == !fail);
+        if (batch.ready()) batch.execute(frame.command_buffer);
+        pools.seal();
+    }
+    assert(executions == 1);
+
+    // Inputs are relative CPU costs, independent of clock frequency.
+    const auto select = [](OpaqueCost parallel, bool executed) {
+        OpaquePolicy policy;
+        for (unsigned i = 0; i < 5; ++i)
+        {
+            assert(!policy.choose(42, 4));
+            policy.observe(100, false, false, {100.});
+            assert(policy.split() == 50 && policy.choose(42, 4));
+            auto sample = parallel;
+            if (i == 1) sample.total *= 10.; // one scheduling outlier
+            policy.observe(101, true, executed, sample);
+        }
+        assert(policy.calibrated());
+        return policy;
+    };
+    OpaqueCost balanced{70., 30., 10.};
+    balanced.packet(0);
+    balanced.packet(150);
+    balanced.packet(150);
+    assert(balanced.jobs == 2 && balanced.commands == 300 && balanced.largest == 150);
+    auto policy = select(balanced, true);
+    assert(policy.choose(42, 4) && !policy.choose(42, 1));
+    policy.observe(3, false, false, {1.});
+    assert(!policy.choose(42, 4));
+    policy.observe(100, false, false, {100.});
+    assert(policy.choose(42, 4));
+    assert(!policy.choose(43, 4) && !policy.calibrated());
+    assert(!select(balanced, false).choose(42, 4));
+    auto skewed = balanced;
+    skewed.largest = 295;
+    assert(!select(skewed, true).choose(42, 4));
+    auto expensive = balanced;
+    expensive.total = 120.;
+    assert(!select(expensive, true).choose(42, 4));
+    OpaquePolicy changing;
+    assert(!changing.choose(42, 4));
+    changing.observe(100, false, false, {100.});
+    assert(changing.choose(42, 4));
+    changing.observe(400, true, true, balanced);
+    assert(!changing.choose(42, 4) && !changing.calibrated());
 }

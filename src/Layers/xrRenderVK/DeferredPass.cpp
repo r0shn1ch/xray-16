@@ -3510,6 +3510,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
 
 void DeferredPass::destroy()
 {
+    opaque_policy_ = {};
     uploads_ = nullptr;
     release_input_lighting();
     release_level_bindless();

@@ -59,7 +59,7 @@ class DeferredFrame
     void set_ray_recorder(RayRecorder recorder, void* user) { ray_ = recorder; ray_data_ = user; }
     using VsmRecorder = bool (*)(const FrameRecordingContext&, void*);
     void set_vsm_recorder(VsmRecorder recorder, void* user) { vsm_ = recorder; vsm_data_ = user; }
-    bool render(FrameContext &frame, GBufferTargets &targets, const GpuLevel &level, const DeferredPass &pass,
+    bool render(FrameContext &frame, GBufferTargets &targets, const GpuLevel &level, DeferredPass &pass,
                 const float (&mvp)[16], const DeferredLight &light, FrameStatus &status, std::string &error,
                 FrameRecorder ui = nullptr, void *ui_data = nullptr, FrameRecorder hud = nullptr,
                 void *hud_data = nullptr, FrameRecorder models = nullptr, void *models_data = nullptr,
@@ -131,7 +131,7 @@ class DeferredFrame
     WaterSceneUniform water_uniform_{};
     FrameContext *frame_{};
     const GpuLevel *level_{};
-    const DeferredPass *pass_{};
+    DeferredPass *pass_{};
     const float *mvp_{};
     DeferredLight light_{};
     VkDescriptorSet weather_set_{};

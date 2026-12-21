@@ -5,6 +5,7 @@
 #include "FrameImagePool.h"
 #include "FsrMaskSources.h"
 #include "GBufferQueries.h"
+#include "OpaqueWorkerPools.h"
 
 #include <vulkan/vulkan.h>
 
@@ -72,6 +73,7 @@ struct FrameDispatch
     PFN_vkGetQueryPoolResults get_query_pool_results{};
     PFN_vkSetHdrMetadataEXT set_hdr_metadata{};
     bool store_none{};
+    OpaquePoolDispatch opaque_pools{};
 };
 
 // Optional replacement-swapchain provider used by frame interpolation. The
@@ -173,6 +175,7 @@ struct FrameRecordingContext
     VkImageView prepass_color_view{};
     mutable bool prepass_color_written{};
     mutable bool gbuffer_query_started{};
+    OpaqueFramePools* opaque_pools{};
     VkBuffer* lighting_readback = nullptr;
     // Valid only while this frame is being recorded. Native-only recording
     // returns null; generated and asynchronous submissions resolve by buffer.
@@ -272,6 +275,9 @@ struct FrameRecordingContext
             (top + float(rect.extent.height)) * scale_y - 1.f};
     }
 
+    void (*opaque_boundary)(){};
+    void (*opaque_marker)(const FrameRecordingContext&, SampledPass, uint32_t, VkPipelineStageFlagBits){};
+
     void mark_checkpoint(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE) const
     {
         if (!cmd_set_checkpoint)
@@ -285,6 +291,8 @@ struct FrameRecordingContext
     void mark_pass(SampledPass pass, uint32_t boundary, VkCommandBuffer commands = VK_NULL_HANDLE,
         VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) const
     {
+        if (opaque_marker && !commands)
+            return opaque_marker(*this, pass, boundary, stage);
         mark_checkpoint(pass, boundary, commands);
         pass_timestamps[static_cast<size_t>(pass)].mark(commands ? commands : command_buffer, boundary, stage);
     }
@@ -660,6 +668,7 @@ private:
     VkRenderPass m_distortion_pass = VK_NULL_HANDLE;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
     GBufferQueries m_gbuffer_queries;
+    std::array<OpaqueFramePools, FramesInFlight> m_opaque_pools;
     VkQueryPool m_timestamp_pool = VK_NULL_HANDLE;
     static constexpr uint32_t TimestampCount = 6;
     static constexpr uint32_t TimestampStride = TimestampCount + 2 * FrameRecordingContext::SampledPassCount;

@@ -418,8 +418,16 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     float scene_mvp[16];
     std::copy(owner.scene_mvp_.begin(), owner.scene_mvp_.end(), scene_mvp);
     const LevelSphereFrustum scene_frustum(scene_mvp);
+    const auto first_draw = owner.deferred_.draw_calls();
+    auto split_at = owner.deferred_.opaque_split();
     for (const auto &draw : owner.level_draws_)
     {
+        if (frame.opaque_boundary && split_at && owner.deferred_.draw_calls() - first_draw >= split_at)
+        {
+            split_at = 0;
+            owner.deferred_.invalidate_geometry_cache();
+            frame.opaque_boundary();
+        }
         if (draw.hud)
             continue;
         float mvp[16];
@@ -494,6 +502,11 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
         Msg("[renderer-vulkan] opaque.level-indirect frame=%u saved-commands=%u", Device.dwFrame, merged_draws);
     if (frame.probe_mode(PassBeginProbeMode::GBufferNoDetails))
         return;
+    if (frame.opaque_boundary)
+    {
+        owner.deferred_.invalidate_geometry_cache();
+        frame.opaque_boundary();
+    }
     frame.mark_pass(SampledPass::GBufferDetails, 0);
     if (!owner.current_level_->record_details(frame, owner.deferred_, scene_mvp))
     {
