@@ -582,6 +582,21 @@ int main()
     assert(select_level_lightmap("base, legacy_lmap") == "legacy_lmap");
     assert(select_level_lightmap("base, legacy_lmap, $null") == "legacy_lmap");
     assert(select_level_lightmap("base").empty());
+    {
+        constexpr float near_plane = .2f;
+        constexpr float leaf = .1f;
+        assert(weather_particle_opacity(near_plane, leaf, near_plane) == 0.f);
+        assert(weather_particle_opacity(.42f, leaf, near_plane) < .05f);
+        assert(weather_particle_opacity(2.f, leaf, near_plane) == 1.f);
+        assert(weather_particle_opacity(near_plane, 6.f, near_plane) == 1.f);
+        float previous = 0.f;
+        for (int step = 0; step <= 200; ++step)
+        {
+            const float opacity = weather_particle_opacity(step * .01f, leaf, near_plane);
+            assert(opacity >= previous && opacity <= 1.f);
+            previous = opacity;
+        }
+    }
     for (unsigned corner = 0; corner < 4; ++corner)
     {
         auto p = particle_sprite_corner(corner, 2, 3, 0);

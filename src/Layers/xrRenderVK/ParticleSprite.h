@@ -1,8 +1,23 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 namespace xray::render::vulkan {
+// Soften small windblown sprites crossing the camera. Large dust volumes
+// must remain visible around the viewer even when their centers pass nearby.
+inline float weather_particle_opacity(float depth, float diameter, float near_plane)
+{
+    if (diameter >= 2.f * near_plane)
+        return 1.f;
+    const float weight = std::clamp(2.f - diameter / near_plane, 0.f, 1.f);
+    // Use the world soft-particle contrast curve from opaque.ps, allowing
+    // the whole sprite to clear the near plane before fading in.
+    const float t = std::clamp((depth - near_plane - diameter) * 1.3f, 0.f, 1.f);
+    const float fade = t < .5f ? 2.f * t * t : 1.f - 2.f * (1.f - t) * (1.f - t);
+    return 1.f - weight * (1.f - fade);
+}
+
 struct ParticleSpriteCorner { float right, up, u, v; };
 inline std::array<float, 2> particle_sprite_uv_origin(uint16_t frame, uint32_t frames,
     uint32_t columns, const std::array<float, 2>& size)

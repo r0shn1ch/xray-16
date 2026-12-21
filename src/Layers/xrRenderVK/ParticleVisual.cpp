@@ -793,8 +793,18 @@ bool VulkanParticleEffect::record(const FrameRecordingContext& frame, const Defe
         // FVF::LIT sends the simulation's ARGB tint to the particle shader.
         std::array<u8, 4> tint{ u8(p.color >> 16), u8(p.color >> 8), u8(p.color), u8(p.color >> 24) };
         if (m_weather_lighting)
+        {
             for (size_t channel = 0; channel < 3; ++channel)
                 tint[channel] = u8(tint[channel] * lighting[channel] + .5f);
+            if (!hud && !m_screen_set && !m_distortion && m_blend_mode == 1)
+            {
+                Fvector relative;
+                relative.sub(center, Device.vCameraPosition);
+                const float depth = relative.dotproduct(Device.vCameraDirection);
+                const float fade = weather_particle_opacity(depth, 2.f * std::max(sx, sy), VIEWPORT_NEAR);
+                tint[3] = u8(tint[3] * fade + .5f);
+            }
+        }
 
         for (u32 corner = 0; corner < 4; ++corner)
         {
