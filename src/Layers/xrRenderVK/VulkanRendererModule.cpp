@@ -124,6 +124,30 @@ class VulkanSamplerMipBias final : public CCC_Float
     VulkanLevelRender& renderer_;
 };
 
+class VulkanDofValue final : public CCC_Float
+{
+    OptionalDofValue& setting_;
+public:
+    VulkanDofValue(pcstr name, OptionalDofValue& setting, float low, float high)
+        : CCC_Float(name, &setting.value, low, high), setting_(setting) {}
+
+    void Execute(pcstr args) override
+    {
+        char* end = nullptr;
+        const float parsed = std::strtof(args, &end);
+        if (end == args || !std::isfinite(parsed) || parsed < min || parsed > max)
+            return InvalidSyntax();
+        while (*end == ' ' || *end == '\t') ++end;
+        if (*end) return InvalidSyntax();
+        setting_ = {parsed, true};
+    }
+
+    void Save(IWriter* writer) override
+    {
+        if (setting_.specified) CCC_Float::Save(writer);
+    }
+};
+
 class VulkanLegacyBloomKernel final : public CCC_Float
 {
 public:
@@ -1096,6 +1120,10 @@ void register_vulkan_options(VulkanLevelRender& renderer)
         Console->AddCommand(&lighting_depth_io);
     }
     Console->AddCommand(&ao_quality);
+    static VulkanDofValue kernel("r2_dof_kernel", dof_kernel, 0.f, 10.f);
+    static VulkanDofValue sky_distance("r2_dof_sky", dof_sky, -10000.f, 10000.f);
+    Console->AddCommand(&kernel);
+    Console->AddCommand(&sky_distance);
     Console->AddCommand(&dof);
     Console->AddCommand(&motion_blur);
     Console->AddCommand(&sun_shafts);

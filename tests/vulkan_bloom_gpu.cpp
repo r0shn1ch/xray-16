@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
 #include "src/Layers/xrRenderVK/ScreenCopyPass.h"
+#include "src/Layers/xrRenderVK/DepthOfField.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
 
 #include <vulkan/vulkan.h>
@@ -181,6 +182,17 @@ int main(int argc, char** argv) try
     std::vector<VkPhysicalDevice> physical(count);
     check(vkEnumeratePhysicalDevices(vk.instance, &count, physical.data()));
     uint32_t family = UINT32_MAX;
+    const auto resolve = [](bool active) {
+        return resolve_dof(3.f, active, 1.f, 4.f, 12.f, true, 6.f, true, 4.f,
+            [](float z) { return 1.f - .1f / z; });
+    };
+    const auto base = resolve(false);
+    const auto gameplay = resolve(true);
+    const auto restored = resolve(false);
+    if (base.focus != restored.focus || base.focus == gameplay.focus || gameplay.range[2] != -dof_control(false, true, 6.f, 0.f) ||
+        base.range[2] <= 0.f || restored.range[0] || restored.range[1] || base.range[2] != restored.range[2] ||
+        gameplay.range[2] != resolve(true).range[2])
+        throw std::runtime_error("gameplay focus changed persistent DOF parameters");
     const int requested_gpu = argc > 1 ? std::stoi(argv[1]) : -1;
     for (size_t index = 0; index < physical.size(); ++index)
     {
@@ -345,11 +357,16 @@ int main(int argc, char** argv) try
     constants.bloom[0] = 0.f;
     constants.tint[3] = .998f;
     constants.add[3] = 1.f;
+    const std::string mode = argc > 2 ? argv[2] : "";
+    if (mode == "kernel" || mode == "zero")
+        constants.bloom[3] = dof_control(false, true, mode == "kernel" ? 10.f : 0.f);
+    if (mode == "sky" || mode == "far" || mode == "edge")
+        constants.bloom[3] = dof_control(false, false, 0.f, 0.f);
     dof.set_constants(constants);
-    constants.tint[3] = .9998f;
+    constants.tint[3] = (mode == "sky" || mode == "edge") ? 1.f : .9998f;
     constants.bloom[1] = .95f;
     constants.bloom[2] = 1.f;
-    constants.bloom[3] = 1.f;
+    constants.bloom[3] = mode == "kernel" ? gameplay.range[2] : 1.f;
     constants.grade[3] = 1.f;
     constants.gray_weights[3] = 1.f;
     focused.set_constants(constants);
@@ -392,6 +409,11 @@ int main(int argc, char** argv) try
     vkUnmapMemory(vk.device, upload_memory);
     std::array<float, 64> depth_pixels{};
     depth_pixels.fill(.9998f);
+    if (mode == "sky" || mode == "edge")
+    {
+        depth_pixels.fill(1.f);
+        if (mode == "edge") depth_pixels[3 * 8 + 4] = .9998f;
+    }
     check(vkMapMemory(vk.device, depth_upload_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(mapped, depth_pixels.data(), scene_bytes);
     vkUnmapMemory(vk.device, depth_upload_memory);
@@ -719,7 +741,16 @@ int main(int argc, char** argv) try
     check(vkMapMemory(vk.device, dof_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(dof_pixels.data(), mapped, scene_bytes);
     vkUnmapMemory(vk.device, dof_memory);
-    if (dof_pixels[(1 * 8 + 1) * 4] <= 20 || dof_pixels[(3 * 8 + 3) * 4] >= 250)
+    if (mode == "zero" || mode == "sky")
+    {
+        if (dof_pixels != pixels) throw std::runtime_error("zero defocus modified scene color");
+    }
+    else if (mode == "edge")
+    {
+        if (dof_pixels[(3 * 8 + 3) * 4] >= 250 || dof_pixels[(1 * 8 + 1) * 4] != 20)
+            throw std::runtime_error("sky focus crossed a depth silhouette");
+    }
+    else if (dof_pixels[(1 * 8 + 1) * 4] <= 20 || dof_pixels[(3 * 8 + 3) * 4] >= 250)
         throw std::runtime_error("depth of field did not spread a bright scene region");
     std::array<uint8_t, scene_bytes> focused_pixels{};
     check(vkMapMemory(vk.device, focused_memory, 0, scene_bytes, 0, &mapped));
