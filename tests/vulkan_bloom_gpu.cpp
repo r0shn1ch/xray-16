@@ -1,6 +1,8 @@
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
 #include "src/Layers/xrRenderVK/ScreenCopyPass.h"
+#include "src/Layers/xrRenderVK/NvrhiDeferred.h"
+#include "VulkanKernelQueue.h"
 #include "src/Layers/xrRenderVK/DepthOfField.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
 
@@ -19,6 +21,14 @@ using namespace xray::render::vulkan;
 
 namespace
 {
+unsigned direct_updates{};
+void VKAPI_CALL count_updates(VkDevice device, uint32_t count, const VkWriteDescriptorSet* writes,
+    uint32_t copies, const VkCopyDescriptorSet* copy)
+{
+    ++direct_updates;
+    vkUpdateDescriptorSets(device, count, writes, copies, copy);
+}
+
 void check(VkResult result)
 {
     if (result != VK_SUCCESS)
@@ -171,8 +181,9 @@ struct Fixture
 int main(int argc, char** argv) try
 {
     Fixture vk;
+    VulkanKernelQueue graphics;
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    application.apiVersion = VK_API_VERSION_1_0;
+    application.apiVersion = graphics.enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &application;
     check(vkCreateInstance(&instance_info, nullptr, &vk.instance));
@@ -228,6 +239,7 @@ int main(int argc, char** argv) try
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
+    if (!graphics.configure(vk.physical, device_info)) return 77;
     check(vkCreateDevice(vk.physical, &device_info, nullptr, &vk.device));
     vkGetDeviceQueue(vk.device, family, 0, &vk.queue);
     vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
@@ -315,11 +327,20 @@ int main(int argc, char** argv) try
     ScreenCopyDispatch dispatch;
     if (!load_screen_copy_dispatch(vk.device, vkGetDeviceProcAddr, dispatch, error))
         throw std::runtime_error(error);
+    if (auto* rhi = graphics.initialize(vk.instance, vk.physical, vk.device, vk.queue, family))
+        dispatch.deferred_pipelines = rhi_commands::makeDeferredPipelines(*rhi);
+    dispatch.update_descriptor_sets = count_updates;
+    direct_updates = 0;
+    dispatch.scene_color = VK_FORMAT_R8G8B8A8_UNORM;
+    if (!dispatch.reserve(vk.device, 8, error))
+        throw std::runtime_error(error);
+    auto hdr = dispatch;
+    hdr.scene_color = VK_FORMAT_R16G16B16A16_SFLOAT;
     ScreenCopyPass bright, upsample, composite, dof, focused, shafts, linear_scale, cubic_scale;
     if (!bright.initialize(vk.device, bright_render_pass, scene_view, vk.sampler,
-            vertex.handle(), bright_shader.handle(), dispatch, error) ||
+            vertex.handle(), bright_shader.handle(), hdr, error) ||
         !upsample.initialize(vk.device, upsample_render_pass, bloom_view1, vk.sampler,
-            vertex.handle(), upsample_shader.handle(), dispatch, error, true) ||
+            vertex.handle(), upsample_shader.handle(), hdr, error, true) ||
         !composite.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
             composite_vertex.handle(), composite_shader.handle(), dispatch, error) ||
         !dof.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
@@ -333,11 +354,22 @@ int main(int argc, char** argv) try
         !shafts.initialize(vk.device, composite_render_pass, scene_view, vk.sampler,
             vertex.handle(), shafts_shader.handle(), dispatch, error, true))
         throw std::runtime_error(error);
+    if (dispatch.remaining() || hdr.remaining())
+        throw std::runtime_error("screen passes did not share the reserved descriptor page");
+    // All eight sets must stay valid through submission without the allocator.
+    dispatch.page.reset();
+    hdr.page.reset();
+    if (!composite.set_source_view(full_bloom_view) || !composite.set_source_view(scene_view))
+        throw std::runtime_error("screen source was not rebound");
+    composite.set_color_maps(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    composite.set_motion_view(scene_view);
     composite.set_bloom_view(full_bloom_view);
     dof.set_depth_view(depth_view, vk.sampler);
     focused.set_depth_view(depth_view, vk.sampler);
     focused.set_exposure_view(exposure_view, vk.sampler);
     shafts.set_depth_view(shaft_depth_view, vk.sampler);
+    if (direct_updates != (dispatch.deferred_pipelines ? 0u : 17u))
+        throw std::runtime_error("unexpected screen binding update path");
     PostProcessConstants shaft_constants;
     shaft_constants.tint[0] = .25f;
     shaft_constants.tint[1] = -.05f;
@@ -425,7 +457,7 @@ int main(int argc, char** argv) try
     vkUnmapMemory(vk.device, shaft_depth_upload_memory);
 
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    check(vkBeginCommandBuffer(command, &begin));
+    check(graphics.begin(command, begin));
     ImageStateTracker states;
     const VkImageSubresourceRange scene_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     const VkImageSubresourceRange bloom_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 0, 1};
@@ -688,11 +720,11 @@ int main(int argc, char** argv) try
         }, error) ||
         !graph.execute(command, states, {vkCmdPipelineBarrier}, error))
         throw std::runtime_error(error);
-    check(vkEndCommandBuffer(command));
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &command;
-    check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+    const auto recorded = graphics.stats();
+    check(graphics.submit(command, vk.queue, false));
+    // Bright, upsample, two composites, shafts, two DOF draws and four scale variants.
+    if (graphics.enabled && recorded.direct != 11)
+        throw std::runtime_error("postprocessing NVRHI draw count: " + std::to_string(recorded.direct));
     check(vkQueueWaitIdle(vk.queue));
 
     std::array<uint8_t, scaled_bytes> linear_pixels{}, lean_pixels{}, cubic_pixels{};

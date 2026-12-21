@@ -1,4 +1,5 @@
 #include "SmokeTrianglePass.h"
+#include "NvrhiCommands.h"
 
 namespace xray::render::vulkan
 {
@@ -121,10 +122,9 @@ void SmokeTrianglePass::record(const FrameRecordingContext& frame) const
     const VkViewport viewport{0, 0, static_cast<float>(frame.extent.width),
         static_cast<float>(frame.extent.height), 0, 1};
     const VkRect2D scissor{{0, 0}, frame.extent};
-    m_vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
-    m_vk.cmd_set_viewport(frame.command_buffer, 0, 1, &viewport);
-    m_vk.cmd_set_scissor(frame.command_buffer, 0, 1, &scissor);
-    m_vk.cmd_draw(frame.command_buffer, 3, 1, 0, 0);
+    rhi_commands::pipeline(m_vk.cmd_bind_pipeline, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+    rhi_commands::rasterRegion(m_vk.cmd_set_viewport, m_vk.cmd_set_scissor, frame.command_buffer, &viewport, &scissor);
+    rhi_commands::draw(m_vk.cmd_draw, frame.command_buffer, 3, 1, 0, 0);
 }
 
 void SmokeTrianglePass::destroy()

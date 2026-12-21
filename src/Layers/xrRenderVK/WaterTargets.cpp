@@ -1,4 +1,6 @@
 #include "WaterTargets.h"
+#include "CommandBarriers.h"
+#include "NvrhiCommands.h"
 
 #include <algorithm>
 #include <cstring>
@@ -114,7 +116,7 @@ bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkForm
             framebuffer.width = extent.width;
             framebuffer.height = extent.height;
             framebuffer.layers = 1;
-            if (vk_.create_framebuffer(device_, &framebuffer, nullptr, &target.mask_framebuffer) != VK_SUCCESS)
+            if (vk_.targets.create(vk_.create_framebuffer, device_, framebuffer, &target.mask_framebuffer) != VK_SUCCESS)
             { error = "cannot create the Vulkan distortion field framebuffer"; destroy(); return false; }
         }
     }
@@ -161,7 +163,7 @@ void WaterTargets::finish_distortion_field(VkCommandBuffer command, uint32_t ind
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = targets_[index].field.image;
     barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vk_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
@@ -180,20 +182,16 @@ bool WaterTargets::capture_images(VkCommandBuffer command, VkImage source, uint3
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = destination;
     barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vk_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 
-    VkImageCopy region{};
-    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.extent = {extent_.width, extent_.height, 1};
-    vk_.cmd_copy_image(command, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    rhi_commands::copyColor(vk_.cmd_copy_image, command, source, destination, format_, extent_);
 
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    vk_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
     return true;
 }
@@ -223,7 +221,7 @@ void WaterTargets::destroy()
         for (auto& target : targets_)
         {
             if (target.mask_framebuffer)
-                vk_.destroy_framebuffer(device_, target.mask_framebuffer, nullptr);
+                vk_.targets.destroy(vk_.destroy_framebuffer, device_, target.mask_framebuffer);
             target.constants.destroy();
             release_image(target.refraction);
             release_image(target.field);

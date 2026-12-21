@@ -125,7 +125,9 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
         !light_fragment.initialize(device, shader_dispatch, deferred_shaders::LightFragment, sizeof(deferred_shaders::LightFragment), error) ||
         !multisampled_light_fragment.initialize(device, shader_dispatch, deferred_shaders::LightFragmentMsaa,
             sizeof(deferred_shaders::LightFragmentMsaa), error) ||
-        !weather_fragment.initialize(device, shader_dispatch, weather_shaders::Fragment, sizeof(weather_shaders::Fragment), error) ||
+        !weather_fragment.initialize(device, shader_dispatch,
+            pass.forward_only() ? weather_shaders::ForwardSky : weather_shaders::Fragment,
+            pass.forward_only() ? sizeof(weather_shaders::ForwardSky) : sizeof(weather_shaders::Fragment), error) ||
         !multisampled_weather_fragment.initialize(device, shader_dispatch, weather_shaders::FragmentMsaa,
             sizeof(weather_shaders::FragmentMsaa), error) ||
         (shadow_pass && (!shadow_vertex.initialize(device, shader_dispatch, shadow_shaders::Vertex, sizeof(shadow_shaders::Vertex), error) ||
@@ -138,8 +140,9 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
         (shadow_pass && !shadow_skin.initialize(device, shader_dispatch, shadow_shaders::SkinVertex,
             sizeof(shadow_shaders::SkinVertex), error)) ||
         (local_shadow_pass && !local_light.initialize(device, shader_dispatch,
-            local_light_shaders::Fragment, sizeof(local_light_shaders::Fragment), error)) ||
-        (local_shadow_pass && !multisampled_local_light.initialize(device, shader_dispatch,
+            pass.forward_only() ? local_light_shaders::ForwardVolume : local_light_shaders::Fragment,
+            pass.forward_only() ? sizeof(local_light_shaders::ForwardVolume) : sizeof(local_light_shaders::Fragment), error)) ||
+        (!pass.forward_only() && local_shadow_pass && !multisampled_local_light.initialize(device, shader_dispatch,
             local_light_shaders::FragmentMsaa, sizeof(local_light_shaders::FragmentMsaa), error)) ||
         !water.initialize(device, shader_dispatch, water_shaders::Fragment,
             sizeof(water_shaders::Fragment), error) ||
@@ -162,6 +165,17 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
         weather_fragment.handle(), local_light.handle(), water.handle(), multisampled_light_fragment.handle(),
         multisampled_weather_fragment.handle(), multisampled_local_light.handle(), error, color_lighting_pass, water_environment.handle()))
         return false;
+    if (!pass.forward_only())
+    {
+        ShaderModule points;
+        std::string failure;
+        const bool msaa = samples != VK_SAMPLE_COUNT_1_BIT;
+        const auto* code = msaa ? weather_shaders::FragmentTilesMsaa : weather_shaders::FragmentTiles;
+        const auto bytes = msaa ? sizeof(weather_shaders::FragmentTilesMsaa) : sizeof(weather_shaders::FragmentTiles);
+        if (!points.initialize(device, shader_dispatch, code, bytes, failure) ||
+            !pass.initialize_forward_points(light_vertex.handle(), points.handle(), color_lighting_pass, msaa, failure))
+            Msg("! [renderer-vulkan] forward points unavailable: %s", failure.c_str());
+    }
     ShaderModule rain_vertex, rain_fragment;
     if (!rain_vertex.initialize(device, shader_dispatch, deferred_shaders::RainVertex,
             sizeof(deferred_shaders::RainVertex), error) ||

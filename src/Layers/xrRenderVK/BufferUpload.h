@@ -1,4 +1,5 @@
 #pragma once
+#include "UploadTimeline.h"
 
 #include "BufferResource.h"
 
@@ -23,6 +24,7 @@ struct BufferUploadDispatch
     PFN_vkDestroyFence destroy_fence{};
     PFN_vkGetFenceStatus get_fence_status{};
     PFN_vkWaitForFences wait_for_fences{};
+    UploadTimeline timeline{};
 };
 
 struct PendingBufferUpload
@@ -30,6 +32,7 @@ struct PendingBufferUpload
     BufferResource staging;
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
+    uint64_t serial{};
 };
 
 enum class BufferUploadPath

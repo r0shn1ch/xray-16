@@ -2,6 +2,7 @@
 #include "src/Layers/xrRenderVK/GBufferQueries.h"
 #include "tests/vulkan_gbuffer_msaa_shaders.h"
 #include "src/Layers/xrRenderVK/GBufferInput.h"
+#include "VulkanKernelQueue.h"
 #include "src/Layers/xrRenderVK/GBufferInputShaders.h"
 #include "src/Layers/xrRenderVK/DeferredShaders.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
@@ -113,7 +114,8 @@ struct Device
     }
 };
 
-std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& dispatch, bool combined, uint32_t readers)
+std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& dispatch, bool combined,
+    uint32_t readers, nvrhi::IDevice* rhi = nullptr)
 {
     std::string error;
     struct InputResources
@@ -124,8 +126,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         std::array<VkDeviceMemory, 8> memory{};
         VkRenderPass separate{};
         VkFramebuffer separate_framebuffer{};
-        VkDescriptorSetLayout set_layout{};
-        VkDescriptorPool pool{};
+        FrameBindings bindings;
         VkSampler sampler{};
         VkBuffer constants{};
         VkDeviceMemory uniform_memory{};
@@ -137,8 +138,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
             for (auto pipeline : pipelines) if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
             for (auto module : shaders) if (module) vkDestroyShaderModule(device, module, nullptr);
             if (layout) vkDestroyPipelineLayout(device, layout, nullptr);
-            if (pool) vkDestroyDescriptorPool(device, pool, nullptr);
-            if (set_layout) vkDestroyDescriptorSetLayout(device, set_layout, nullptr);
+            bindings.clear();
             if (sampler) vkDestroySampler(device, sampler, nullptr);
             if (constants) vkDestroyBuffer(device, constants, nullptr);
             if (uniform_memory) vkFreeMemory(device, uniform_memory, nullptr);
@@ -220,7 +220,9 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     }
     if (vk.traffic) vk.reset_profile();
     check(vkResetCommandBuffer(vk.command, 0));
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; check(vkBeginCommandBuffer(vk.command, &begin));
+    VulkanKernelQueue graphics(rhi);
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    check(graphics.begin(vk.command, begin));
     VkClearValue clear[4]{}; clear[0].color = {{.25f, .5f, .75f, 1.f}}; clear[1].color = {{.5f, .5f, 1.f, 1.f}}; clear[3].depthStencil = {.375f, 0};
     VkRenderPassBeginInfo render{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     render.renderPass = resources.pass; render.framebuffer = resources.framebuffer; render.renderArea.extent = extent;
@@ -249,20 +251,12 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     set_info.bindingCount = combined ? uint32_t(bindings.size()) : 11;
     set_info.pBindings = combined ? bindings.data() : sampled;
-    check(vkCreateDescriptorSetLayout(vk.device, &set_info, nullptr, &resources.set_layout));
-    VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 4}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10}};
-    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets = 1;
-    pool.poolSizeCount = 3;
-    pool.pPoolSizes = sizes;
-    check(vkCreateDescriptorPool(vk.device, &pool, nullptr, &resources.pool));
-    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    alloc.descriptorPool = resources.pool;
-    alloc.descriptorSetCount = 1;
-    alloc.pSetLayouts = &resources.set_layout;
-    VkDescriptorSet set{};
-    check(vkAllocateDescriptorSets(vk.device, &alloc, &set));
+    if (!resources.bindings.initialize(rhi, vk.device, vkGetDeviceProcAddr, set_info, 1, 0))
+        throw std::runtime_error("input descriptor allocation failed");
+    const auto descriptor = resources.bindings.binding(0);
+    const auto set = descriptor.set;
+    const auto setLayout = resources.bindings.pipelineLayoutBinding();
+    if (rhi && !descriptor.owner) throw std::runtime_error("input descriptor has no NVRHI owner");
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     check(vkCreateSampler(vk.device, &sampler, nullptr, &resources.sampler));
     const VkDescriptorBufferInfo uniform{resources.constants, 0, sizeof(shadow)};
@@ -288,7 +282,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     VkPushConstantRange range{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(DeferredLight)};
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     layout.setLayoutCount = layout.pushConstantRangeCount = 1;
-    layout.pSetLayouts = &resources.set_layout;
+    layout.pSetLayouts = &setLayout;
     layout.pPushConstantRanges = &range;
     check(vkCreatePipelineLayout(vk.device, &layout, nullptr, &resources.layout));
     const auto shader = [&](uint32_t i, const auto& words) {
@@ -350,7 +344,7 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         0, 0, nullptr, 0, nullptr, 1, &barrier);
     if (vk.traffic && !vk.traffic.begin(vk.command, vk.slot))
         throw std::runtime_error("cannot begin performance query");
-    vkCmdBeginRenderPass(vk.command, &render, VK_SUBPASS_CONTENTS_INLINE);
+    rhi_commands::beginPass(vkCmdBeginRenderPass, vk.command, &render, VK_SUBPASS_CONTENTS_INLINE, combined ? 2 : 1);
     vkCmdBindPipeline(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, resources.pipelines[0]);
     vkCmdDraw(vk.command, 6, 1, 0, 0);
     ScenePassDispatch commands{};
@@ -362,20 +356,20 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     commands.cmd_draw = vkCmdDraw;
     if (!combined)
     {
-        vkCmdEndRenderPass(vk.command);
+        rhi_commands::endPass(vkCmdEndRenderPass, vk.command);
         render.renderPass = resources.separate;
         render.framebuffer = resources.separate_framebuffer;
         render.clearValueCount = 0;
-        vkCmdBeginRenderPass(vk.command, &render, VK_SUBPASS_CONTENTS_INLINE);
+        rhi_commands::beginPass(vkCmdBeginRenderPass, vk.command, &render, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, resources.pipelines[1]);
         vkCmdBindDescriptorSets(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, resources.layout, 0, 1, &set, 0, nullptr);
         vkCmdPushConstants(vk.command, resources.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(light), &light);
         vkCmdDraw(vk.command, 3, 1, 0, 0);
     }
     else if (!GBufferInput::record(commands, vkCmdNextSubpass, vk.command, extent, resources.pipelines[1],
-            resources.layout, set, VK_NULL_HANDLE, &light, sizeof(light)))
+            resources.layout, descriptor, VK_NULL_HANDLE, &light, sizeof(light)))
         throw std::runtime_error("input attachment recording failed");
-    vkCmdEndRenderPass(vk.command);
+    rhi_commands::endPass(vkCmdEndRenderPass, vk.command);
     if (vk.traffic && !vk.traffic.end(vk.command, vk.slot))
         throw std::runtime_error("cannot end performance query");
     barrier.image = resources.images[4];
@@ -409,13 +403,26 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
     host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     vkCmdPipelineBarrier(vk.command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
         0, 1, &host, 0, nullptr, 0, nullptr);
-    check(vkEndCommandBuffer(vk.command));
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    VkPerformanceQuerySubmitInfoKHR perf{VK_STRUCTURE_TYPE_PERFORMANCE_QUERY_SUBMIT_INFO_KHR};
-    if (vk.traffic) submit.pNext = &perf;
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &vk.command;
-    check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+    const auto submit = [&]() {
+        if (vk.traffic)
+        {
+            check(vkEndCommandBuffer(vk.command));
+            VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            VkPerformanceQuerySubmitInfoKHR perf{VK_STRUCTURE_TYPE_PERFORMANCE_QUERY_SUBMIT_INFO_KHR};
+            info.pNext = &perf;
+            info.commandBufferCount = 1;
+            info.pCommandBuffers = &vk.command;
+            check(vkQueueSubmit(vk.queue, 1, &info, VK_NULL_HANDLE));
+            return;
+        }
+        const auto counts = graphics.stats();
+        if (rhi && (counts.passes != 1 || counts.passEnds != 1 || counts.subpassChanges != 1))
+            throw std::runtime_error("NVRHI did not own the complete input attachment pass");
+        if (rhi && counts.direct != 1)
+            throw std::runtime_error("input lighting was not recorded by NVRHI");
+        check(graphics.submit(vk.command, vk.queue, false));
+    };
+    submit();
     check(vkQueueWaitIdle(vk.queue));
     if (vk.traffic) vk.report_profile(combined, readers);
     check(vkMapMemory(vk.device, vk.readback_memory, 0, 80, 0, &data));
@@ -458,20 +465,46 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
         GBufferInput::update(vk.device, vkUpdateDescriptorSets, set, views, uniform,
             {resources.sampler, resources.views[5], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
         check(vkResetCommandBuffer(vk.command, 0));
-        check(vkBeginCommandBuffer(vk.command, &begin));
+        check(graphics.begin(vk.command, begin));
         FrameRecordingContext frame{vk.command, VK_NULL_HANDLE, VK_NULL_HANDLE, extent, 0, 0}, geometry;
         frame.prepass_color_view = resources.views[4];
         if (!targets.begin_combined(frame, geometry, input, request.workload))
             throw std::runtime_error("combined runtime target unavailable");
+        auto* target = dispatch.targets.framebuffer(geometry.framebuffer);
+        if (rhi)
+        {
+            auto* pass = dispatch.targets.pass(geometry.render_pass);
+            if (!target || !pass || graphics.stats().ownedTargets != 1 || target->GetRefCount() < 2 ||
+                target->getNativeObject(nvrhi::ObjectTypes::VK_Framebuffer).integer != uint64_t(geometry.framebuffer) ||
+                pass->getNativeObject(nvrhi::ObjectTypes::VK_RenderPass).integer != uint64_t(geometry.render_pass))
+                throw std::runtime_error("NVRHI did not retain the runtime framebuffer");
+            const auto& info = target->getFramebufferInfo();
+            if (info.width != extent.width || info.height != extent.height || info.colorFormats.size() != 3 ||
+                info.depthFormat != nvrhi::Format::D32 || info.sampleCount != 1)
+                throw std::runtime_error("NVRHI geometry attachment metadata mismatch");
+        }
         vkCmdBindPipeline(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, resources.pipelines[0]);
         vkCmdDraw(vk.command, 6, 1, 0, 0);
         if (!GBufferInput::record(commands, vkCmdNextSubpass, vk.command, extent, resources.pipelines[1],
-                resources.layout, set, VK_NULL_HANDLE, &light, sizeof(light)))
+                resources.layout, descriptor, VK_NULL_HANDLE, &light, sizeof(light)))
             throw std::runtime_error("runtime input attachment recording failed");
         targets.end(vk.command);
-        check(vkEndCommandBuffer(vk.command));
-        check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+        submit();
         check(vkQueueWaitIdle(vk.queue));
+        if (rhi)
+        {
+            if (target->GetRefCount() != 1)
+                throw std::runtime_error("retired command list retained the framebuffer");
+            // Simulate cancellation before the lighting callback. Closing the
+            // list must advance and end the pass before ending the buffer.
+            check(graphics.begin(vk.command, begin));
+            frame.command_buffer = vk.command;
+            if (!targets.begin_combined(frame, geometry, input, request.workload) ||
+                graphics.stats().passes != 1 || graphics.stats().subpassChanges != 0)
+                throw std::runtime_error("cancelled pass setup failed");
+            check(graphics.submit(vk.command, vk.queue, false));
+            std::cout << "NVRHI closed an interrupted input attachment pass\n";
+        }
     }
     return pixels;
 }
@@ -688,57 +721,70 @@ void test_msaa_resolve(Device& vk, uint32_t instance_version, const FrameDispatc
         if (!partial) throw std::runtime_error("MSAA geometry coverage or depth resolve mismatch");
     }
     GBufferTargets targets;
-    if (!targets.initialize(vk.physical, vk.device, {2, 2}, 1, VK_FORMAT_D32_SFLOAT, vk.memory,
-            dispatch, vkCreateSampler, vkDestroySampler, error, nullptr, true, &config)) throw std::runtime_error(error);
-    if (targets.samples() != samples) throw std::runtime_error("G-buffer multisample count mismatch");
-    check(vkResetCommandBuffer(vk.command, 0)); check(vkBeginCommandBuffer(vk.command, &begin));
-    FrameRecordingContext frame{vk.command, VK_NULL_HANDLE, VK_NULL_HANDLE, {2, 2}, 0, 0}, geometry;
-    if (!targets.begin(frame, geometry)) throw std::runtime_error("multisample G-buffer did not begin");
-    VkClearAttachment clear_depth{}; clear_depth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-    clear_depth.clearValue.depthStencil = {.625f, 0};
-    VkClearRect rectangle{}; rectangle.rect.extent = {1, 2}; rectangle.layerCount = 1;
-    vkCmdClearAttachments(vk.command, 1, &clear_depth, 1, &rectangle);
-    targets.end(vk.command);
-    if (targets.depth_copy_needed(frame.image_index, false) || targets.sampled_depth_image(0) != targets.depth_image(0))
-        throw std::runtime_error("multisample depth resolve is not directly sampleable");
-    VkImageMemoryBarrier read{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-    read.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; read.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    read.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; read.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    read.srcQueueFamilyIndex = read.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    read.image = targets.sampled_depth_image(0); read.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
-    vkCmdPipelineBarrier(vk.command, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        0, 0, nullptr, 0, nullptr, 1, &read);
-    VkBufferImageCopy depth_copy{}; depth_copy.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-    depth_copy.imageExtent = {2, 2, 1};
-    vkCmdCopyImageToBuffer(vk.command, targets.sampled_depth_image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        vk.readback, 1, &depth_copy);
-    vkCmdPipelineBarrier(vk.command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, nullptr, 0, nullptr);
-    check(vkEndCommandBuffer(vk.command)); check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE)); check(vkQueueWaitIdle(vk.queue));
-    check(vkMapMemory(vk.device, vk.readback_memory, 0, 4 * sizeof(float), 0, &data));
-    const auto* depths = static_cast<const float*>(data); bool correct_depth = true;
-    for (uint32_t i = 0; i < 4; ++i) correct_depth &= std::abs(depths[i] - (i % 2 ? 1.f : .625f)) < 1e-5f;
-    vkUnmapMemory(vk.device, vk.readback_memory);
-    if (!correct_depth) throw std::runtime_error("multisample G-buffer depth preservation mismatch");
-    targets.destroy();
-    if (!targets.initialize(vk.physical, vk.device, {2, 2}, 1, VK_FORMAT_D32_SFLOAT,
-            vk.memory, dispatch, vkCreateSampler, vkDestroySampler, error,
-            nullptr, false, &config))
-        throw std::runtime_error("multisample scene depth targets: " + error);
-    if (targets.scene_depth_image(0) == targets.graph_attachment_image(0, 3))
-        throw std::runtime_error("scene depth aliases sampled G-buffer depth");
-    check(vkResetCommandBuffer(vk.command, 0));
-    check(vkBeginCommandBuffer(vk.command, &begin));
-    frame.graphics_queue_flags = VK_QUEUE_GRAPHICS_BIT;
-    if (!targets.begin(frame, geometry))
-        throw std::runtime_error("multisample scene depth prepass failed to begin");
-    targets.end(vk.command);
-    if (!targets.copy_scene_depth(frame))
-        throw std::runtime_error("multisample scene depth copy failed");
-    check(vkEndCommandBuffer(vk.command));
-    check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
-    check(vkQueueWaitIdle(vk.queue));
-    targets.destroy();
+    for (bool forward : {false, true})
+    {
+        const auto initialize = [&](bool readback) {
+            if (forward)
+                return targets.initialize_forward_depth(vk.physical, vk.device, {2, 2}, 1, VK_FORMAT_D32_SFLOAT, vk.memory,
+                    dispatch, vkCreateSampler, vkDestroySampler, error, nullptr, readback, &config, nullptr);
+            return targets.initialize(vk.physical, vk.device, {2, 2}, 1, VK_FORMAT_D32_SFLOAT, vk.memory,
+                dispatch, vkCreateSampler, vkDestroySampler, error, nullptr, readback, &config);
+        };
+        if (!initialize(true)) throw std::runtime_error(error);
+        if (targets.samples() != samples) throw std::runtime_error("G-buffer multisample count mismatch");
+        check(vkResetCommandBuffer(vk.command, 0)); check(vkBeginCommandBuffer(vk.command, &begin));
+        FrameRecordingContext frame{vk.command, VK_NULL_HANDLE, VK_NULL_HANDLE, {2, 2}, 0, 0}, geometry;
+        if (!targets.begin(frame, geometry)) throw std::runtime_error("multisample G-buffer did not begin");
+        if (dispatch.compute_device)
+        {
+            auto* target = dispatch.targets.framebuffer(geometry.framebuffer);
+            if (!target || target->getFramebufferInfo().sampleCount != uint32_t(samples))
+                throw std::runtime_error("NVRHI multisample metadata mismatch");
+        }
+        VkClearAttachment clear_depth{}; clear_depth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        clear_depth.clearValue.depthStencil = {.625f, 0};
+        VkClearRect rectangle{}; rectangle.rect.extent = {1, 2}; rectangle.layerCount = 1;
+        vkCmdClearAttachments(vk.command, 1, &clear_depth, 1, &rectangle);
+        targets.end(vk.command);
+        if (targets.depth_copy_needed(frame.image_index, false) || targets.sampled_depth_image(0) != targets.depth_image(0))
+            throw std::runtime_error("multisample depth resolve is not directly sampleable");
+        VkImageMemoryBarrier read{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        read.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; read.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        read.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; read.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        read.srcQueueFamilyIndex = read.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        read.image = targets.sampled_depth_image(0); read.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(vk.command, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &read);
+        VkBufferImageCopy depth_copy{}; depth_copy.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+        depth_copy.imageExtent = {2, 2, 1};
+        vkCmdCopyImageToBuffer(vk.command, targets.sampled_depth_image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            vk.readback, 1, &depth_copy);
+        vkCmdPipelineBarrier(vk.command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, nullptr, 0, nullptr);
+        check(vkEndCommandBuffer(vk.command)); check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE)); check(vkQueueWaitIdle(vk.queue));
+        check(vkMapMemory(vk.device, vk.readback_memory, 0, 4 * sizeof(float), 0, &data));
+        const auto* depths = static_cast<const float*>(data); bool correct_depth = true;
+        for (uint32_t i = 0; i < 4; ++i) correct_depth &= std::abs(depths[i] - (i % 2 ? 1.f : .625f)) < 1e-5f;
+        vkUnmapMemory(vk.device, vk.readback_memory);
+        if (!correct_depth) throw std::runtime_error("multisample G-buffer depth preservation mismatch");
+        targets.destroy();
+        if (!initialize(false))
+            throw std::runtime_error("multisample scene depth targets: " + error);
+        if (targets.scene_depth_image(0) == targets.graph_attachment_image(0, forward ? 0 : 3))
+            throw std::runtime_error("scene depth aliases sampled G-buffer depth");
+        check(vkResetCommandBuffer(vk.command, 0));
+        check(vkBeginCommandBuffer(vk.command, &begin));
+        frame.graphics_queue_flags = VK_QUEUE_GRAPHICS_BIT;
+        if (!targets.begin(frame, geometry))
+            throw std::runtime_error("multisample scene depth prepass failed to begin");
+        targets.end(vk.command);
+        if (!targets.copy_scene_depth(frame))
+            throw std::runtime_error("multisample scene depth copy failed");
+        check(vkEndCommandBuffer(vk.command));
+        check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+        check(vkQueueWaitIdle(vk.queue));
+        targets.destroy();
+    }
     std::cout << physical.deviceName << ": multisampled G-buffer color and depth resolve passed\n";
 }
 }
@@ -747,6 +793,7 @@ int main(int argc, char** argv) try
 {
     test_msaa_policy();
     Device vk;
+    VulkanKernelQueue graphics;
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     uint32_t loader_version = VK_API_VERSION_1_0;
     auto enumerate_version = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(vkGetInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceVersion"));
@@ -799,6 +846,7 @@ int main(int argc, char** argv) try
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
     const bool profile = argc > 2 && !std::strcmp(argv[2], "--profile");
+    if (!profile && !graphics.configure(vk.physical, device_info)) return 77;
     const char* extension = VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME;
     VkPhysicalDevicePerformanceQueryFeaturesKHR features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR};
     if (profile)
@@ -896,9 +944,16 @@ int main(int argc, char** argv) try
     dispatch.cmd_end_render_pass = vkCmdEndRenderPass;
     dispatch.cmd_pipeline_barrier = vkCmdPipelineBarrier;
     dispatch.cmd_copy_image = vkCmdCopyImage;
+    auto* rhi = profile ? nullptr : graphics.initialize(vk.instance, vk.physical, vk.device, vk.queue, family);
     const auto reference = check_input_lighting(vk, dispatch, false, 0);
+    dispatch.targets.initialize(rhi);
+    dispatch.compute_device = rhi;
+    const auto checkRetired = [&] {
+        if (dispatch.targets.framebufferCount() || dispatch.targets.passCount())
+            throw std::runtime_error("NVRHI still owns destroyed G-buffer targets");
+    };
     for (uint32_t readers : {0u, uint32_t(GBufferReads::Water), uint32_t(GBufferReads::LocalLights)})
-        if (check_input_lighting(vk, dispatch, true, readers) != reference)
+        if (check_input_lighting(vk, dispatch, true, readers, rhi) != reference)
             throw std::runtime_error("input attachments changed sampled lighting");
     if (profile)
     {
@@ -921,8 +976,7 @@ int main(int argc, char** argv) try
             throw std::runtime_error(error);
     };
     rebuild();
-    for (float depth : {0.25f, 0.75f})
-    {
+    const auto verify_depth = [&](float depth) {
         check(vkResetCommandBuffer(vk.command, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         check(vkBeginCommandBuffer(vk.command, &begin));
@@ -972,15 +1026,27 @@ int main(int argc, char** argv) try
                     std::to_string(pixel) + ": got " + std::to_string(values[pixel]));
         }
         vkUnmapMemory(vk.device, vk.readback_memory);
-    }
+    };
+    for (float depth : {0.25f, 0.75f}) verify_depth(depth);
     const VkImage reused = targets.sampled_depth_image(0);
     targets.destroy();
+    checkRetired();
     rebuild();
     if (targets.sampled_depth_image(0) != reused)
         throw std::runtime_error("G-buffer depth image was not reused after GPU-idle rebuild");
     targets.destroy();
+    if (!targets.initialize_forward_depth(vk.physical, vk.device, {2, 2}, 1, VK_FORMAT_D32_SFLOAT,
+            vk.memory, dispatch, vkCreateSampler, vkDestroySampler, error, &image_pool, true))
+        throw std::runtime_error(error);
+    if (targets.normal_image(0) || targets.surface_image(0) || targets.albedo_image(0))
+        throw std::runtime_error("Forward+ allocated a material attachment");
+    for (float depth : {0.375f, 0.875f}) verify_depth(depth);
+    targets.destroy();
+    std::cout << "Forward+ depth-only readback passed\n";
     image_pool.reset();
+    checkRetired();
     test_msaa_resolve(vk, application.apiVersion, dispatch);
+    checkRetired();
     return 0;
 }
 catch (const std::exception& e)

@@ -1,6 +1,8 @@
 #pragma once
+#include "FrameBindings.h"
 #include "SmokeTrailCompute.h"
 #include "FrameContext.h"
+#include "ScenePassDispatch.h"
 #include "TrailState.h"
 
 namespace xray::render::vulkan
@@ -24,7 +26,7 @@ class SmokeTrailDrawPass
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-        VkRenderPass render_pass, VkPipelineCache cache, uint32_t frames,
+        VkRenderPass render_pass, const ScenePassDispatch& scene_api, uint32_t frames,
         const GpuParticleCompute::Source& source, std::string& error, bool trail_mode = false,
         VkSampleCountFlagBits scene_samples = VK_SAMPLE_COUNT_1_BIT);
     bool record(const FrameRecordingContext& frame, const SmokeTrailCompute& smoke, VkImageView noise,
@@ -35,17 +37,15 @@ public:
     ~SmokeTrailDrawPass() { destroy(); }
 private:
     VkDevice device_{}; VkRenderPass render_pass_{};
-    VkDescriptorSetLayout set_layout_{}; VkDescriptorPool pool_{};
     VkPipelineLayout layout_{}; VkPipeline pipeline_{};
-    std::vector<VkDescriptorSet> sets_;
+    StreamingBindings sets_;
     std::vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
     std::vector<std::unique_ptr<BufferResource>> trail_buffers_;
     VkDeviceSize trail_alignment_{};
     bool trail_mode_{};
     static constexpr uint32_t MaxTrailGroups = 128;
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{}; PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{}; PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkUpdateDescriptorSets update_{}; PFN_vkCmdBindPipeline bind_pipeline_{};
+    ScenePassDispatch api_{};
+    PFN_vkCmdBindPipeline bind_pipeline_{};
     PFN_vkCmdBindDescriptorSets bind_sets_{}; PFN_vkCmdSetViewport viewport_{}; PFN_vkCmdSetScissor scissor_{};
     PFN_vkCmdPushConstants push_{}; PFN_vkCmdDrawIndirect draw_{};
     PFN_vkCmdDraw draw_direct_{};

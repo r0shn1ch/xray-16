@@ -80,6 +80,13 @@ public:
         const GBufferMsaaConfig* msaa = nullptr,
         const FrameImageSharing* sharing = nullptr, bool enable_pass_begin_probe = false,
         const GBufferCombineRequest* combine = nullptr);
+    // Forward+ produces only depth and its shader-readable snapshot.
+    bool initialize_forward_depth(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent,
+        uint32_t image_count, VkFormat depth_format, const VkPhysicalDeviceMemoryProperties& memory,
+        const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler, PFN_vkDestroySampler destroy_sampler,
+        std::string& error, FrameImagePool* image_pool = nullptr, bool enable_depth_readback = false,
+        const GBufferMsaaConfig* msaa = nullptr, const FrameImageSharing* sharing = nullptr);
+    bool depth_only() const { return depth_only_; }
     // Recheck the live consumers before selecting geometry and lighting pipelines.
     VkRenderPass trial_pass(const GBufferScenePlan& plan) const;
     bool profile(const FrameRecordingContext& frame, const GBufferScenePlan& plan, const float* matrix,
@@ -146,7 +153,7 @@ private:
         PFN_vkDestroySampler destroy_sampler, std::string& error,
         FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa,
         const FrameImageSharing* sharing, bool enable_pass_begin_probe,
-        const GBufferCombineRequest* combine);
+        const GBufferCombineRequest* combine, bool depth_only = false);
     bool begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
         bool sample_load, bool combined, bool secondary = false) const;
     static constexpr size_t MultisampledDepthAttachment = 3;
@@ -171,10 +178,12 @@ private:
 
     VkDevice device_{};
     VkExtent2D extent_{};
+    VkFormat depth_format_{VK_FORMAT_UNDEFINED};
     VkSampleCountFlagBits samples_{VK_SAMPLE_COUNT_1_BIT};
     GBufferPassCache passes_;
     VkRenderPass pass_{}, combined_pass_{};
     GBufferPassKey base_key_{};
+    bool depth_only_{};
     GBufferPassMeasurement measurement_{};
     GBufferQueries* queries_{};
     GBufferTrial trial_{};

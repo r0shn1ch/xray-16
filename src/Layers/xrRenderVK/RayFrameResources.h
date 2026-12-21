@@ -18,7 +18,7 @@ public:
         const std::vector<VkImageView>& depth, const std::vector<VkImageView>& normal,
         VkSampler sampler, const VkPhysicalDeviceProperties& properties,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-        const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache cache, std::string& error);
+        const FrameDispatch& images, FrameImagePool& pool, VkPipelineCache cache, std::string& error, bool reconstruct_normals = false);
     void destroy();
     RayGeneratePass& generator() { return generator_; }
     RayVisibilityPass& visibility() { return visibility_; }

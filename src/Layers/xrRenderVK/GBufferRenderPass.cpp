@@ -6,7 +6,8 @@ namespace xray::render::vulkan
 bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkFormat normal_format,
     VkFormat surface_format, VkFormat depth_format, VkSampleCountFlagBits samples,
     VkResolveModeFlagBits depth_resolve, VkResolveModeFlagBits stencil_resolve,
-    PFN_vkCreateRenderPass2 create_render_pass, VkRenderPass& result, std::string& error)
+    PFN_vkCreateRenderPass2 create_render_pass, VkRenderPass& result, std::string& error,
+    const rhi_commands::Targets& owners, bool depth_only)
 {
     result = VK_NULL_HANDLE;
     const VkSampleCountFlags valid_samples = VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT |
@@ -44,9 +45,9 @@ bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, Vk
         colors[i] = {VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT};
         resolves[i] = {VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, i + 4, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT};
     }
-    const VkAttachmentReference2 depth{VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, 3,
+    const VkAttachmentReference2 depth{VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, depth_only ? 0u : 3u,
         VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT};
-    const VkAttachmentReference2 resolved_depth{VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, 7,
+    const VkAttachmentReference2 resolved_depth{VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, depth_only ? 1u : 7u,
         VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT};
     VkSubpassDescriptionDepthStencilResolve depth_info{VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE};
     depth_info.depthResolveMode = depth_resolve; depth_info.stencilResolveMode = stencil_resolve;
@@ -71,14 +72,26 @@ bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, Vk
     VkRenderPassCreateInfo2 info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2};
     info.attachmentCount = 8; info.pAttachments = attachments;
     info.subpassCount = 1; info.pSubpasses = &subpass; info.dependencyCount = 2; info.pDependencies = dependencies;
-    if (create_render_pass(device, &info, nullptr, &result) != VK_SUCCESS)
+    if (depth_only)
+    {
+        attachments[0] = attachments[3];
+        attachments[1] = attachments[7];
+        info.attachmentCount = 2;
+        subpass.colorAttachmentCount = 0;
+        subpass.pColorAttachments = subpass.pResolveAttachments = nullptr;
+        // The implicit transition from UNDEFINED discards both depths.
+        info.dependencyCount = 1;
+        info.pDependencies = &dependencies[1];
+    }
+    if (owners.create(create_render_pass, device, info, &result) != VK_SUCCESS)
     { error = "could not create multisample G-buffer render pass"; return false; }
     error.clear(); return true;
 }
 
 bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkFormat normal_format,
                                 VkFormat surface_format, VkFormat depth_format, const FrameDispatch &vk,
-                                VkRenderPass &result, std::string &error, VkAttachmentLoadOp load_op, const GBufferInput* input)
+                                VkRenderPass &result, std::string &error, VkAttachmentLoadOp load_op, const GBufferInput* input,
+                                bool depth_only)
 {
     result = VK_NULL_HANDLE;
     if (!device || !vk.create_render_pass || albedo_format == VK_FORMAT_UNDEFINED ||
@@ -88,7 +101,7 @@ bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkForma
         error = "G-buffer requires color and depth formats and vkCreateRenderPass";
         return false;
     }
-    if (input && !input->compatible())
+    if (input && (depth_only || !input->compatible()))
     {
         error = "G-buffer input attachments require single-sample pixel-local lighting";
         return false;
@@ -114,7 +127,7 @@ bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkForma
     const VkAttachmentReference color[]{{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
                                         {1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
                                         {2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}};
-    const VkAttachmentReference depth{3, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    const VkAttachmentReference depth{depth_only ? 0u : 3u, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 3;
@@ -138,6 +151,13 @@ bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkForma
     info.pSubpasses = &subpass;
     info.dependencyCount = 2;
     info.pDependencies = dependencies;
+    if (depth_only)
+    {
+        info.attachmentCount = 1;
+        info.pAttachments = attachments + 3;
+        subpass.colorAttachmentCount = 0;
+        subpass.pColorAttachments = nullptr;
+    }
     VkSubpassDescription combined[2]{subpass, {}};
     VkAttachmentReference inputs[4]{};
     const VkAttachmentReference output{4, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
@@ -175,7 +195,7 @@ bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkForma
         info.dependencyCount = 4;
         info.pDependencies = local;
     }
-    if (vk.create_render_pass(device, &info, nullptr, &result) != VK_SUCCESS)
+    if (vk.targets.create(vk.create_render_pass, device, info, &result) != VK_SUCCESS)
     {
         error = "could not create Vulkan G-buffer render pass";
         return false;

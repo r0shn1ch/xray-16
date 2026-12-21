@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GameTextureFactory.h"
+#include "ForwardProjection.h"
 #include "MaterialTextureRequests.h"
 
 #include "ScenePass.h"
@@ -136,6 +137,24 @@ bool GameTextureFactory::initialize(VkDevice device, VkQueue queue, VkCommandPoo
     return true;
 }
 
+void GameTextureFactory::rebind_surface_materials()
+{
+    for (auto& [name, pair] : lightmapped_)
+        pair.pass->update_lightmapped_material(pair.set, pair.diffuse->texture.view,
+            pair.lightmap->texture.view, sampler_, lightmap_sampler_);
+    for (auto& [name, item] : terrain_)
+    {
+        const bool complete = item.count == SurfaceMaterialTextureCount;
+        const auto material_sampler = item.clamp ? ui_sampler_ : sampler_;
+        std::array<VkImageView, SurfaceMaterialTextureCount> views;
+        if (!complete) views.fill(item.assets[0]->texture.view);
+        for (size_t i = 0; i < (complete ? views.size() : SurfaceMaterialBaseTextureCount); ++i)
+            views[i] = item.assets[i]->texture.view;
+        item.pass->update_surface_material(item.set, views, material_sampler, lightmap_sampler_,
+            complete ? material_sampler : sampler_);
+    }
+}
+
 bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, float requested_mip_bias,
                                                  std::string &error,
                                                  const std::function<void()> &before_rebind,
@@ -195,29 +214,7 @@ bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, flo
         if (asset.wrap_ui_set && asset.ui_pass)
             asset.ui_pass->update_ui_texture_set(asset.wrap_ui_set, asset.texture.view, sampler_);
     }
-    for (auto &[name, pair] : lightmapped_)
-        pair.pass->update_lightmapped_material(pair.set, pair.diffuse->texture.view,
-            pair.lightmap->texture.view, sampler_, lightmap_sampler_);
-    for (auto &[name, item] : terrain_)
-    {
-        std::array<VkImageView, SurfaceMaterialBaseTextureCount> views{};
-        for (size_t i = 0; i < views.size(); ++i)
-            views[i] = item.assets[i]->texture.view;
-        const VkSampler material_sampler = item.clamp ? ui_sampler_ : sampler_;
-        item.pass->update_terrain_material(item.set, views, material_sampler, lightmap_sampler_);
-        std::array<VkImageView, SurfaceMaterialExtraTextureCount> extra{};
-        if (item.count == SurfaceMaterialTextureCount)
-        {
-            for (size_t i = 0; i < extra.size(); ++i)
-                extra[i] = item.assets[i + 7]->texture.view;
-            item.pass->update_surface_textures(item.set, extra, material_sampler);
-        }
-        else
-        {
-            extra.fill(item.assets[0]->texture.view);
-            item.pass->update_surface_textures(item.set, extra, sampler_);
-        }
-    }
+    rebind_surface_materials();
 
     if (after_rebind)
         after_rebind();
@@ -1528,7 +1525,7 @@ bool GameTextureFactory::update_ui_pixels(VkDescriptorSet set, const uint8_t *rg
             return false;
         }
         return xray::render::vulkan::update_texture_pixels(device_, queue_, pool_, memory_, dispatch_,
-            asset.texture.image, width, height, rgba, found->second->ui_upload, error);
+            asset.texture, width, height, rgba, found->second->ui_upload, error);
     }
     error = "persistent dynamic UI texture descriptor is not owned by this factory";
     return false;
@@ -1560,6 +1557,50 @@ void GameTextureFactory::evict_if_unused(const std::string &name)
     states_.forget_image(it->second.texture.image);
     destroy_texture(device_, dispatch_, it->second.texture);
     assets_.erase(it);
+}
+
+bool GameTextureFactory::forward_projection(const std::vector<std::string>& names, VkImageView& view, std::string& error)
+{
+    std::string key = "$vulkan/forward-projection";
+    for (const auto& name : names) key += "|" + name;
+    auto found = assets_.find(key);
+    if (found == assets_.end())
+    {
+        std::vector<DdsTexture> sources;
+        sources.reserve(names.size());
+        for (const auto& name : names)
+        {
+            DdsSource source;
+            if (!resolve_dds(name, false, false, source, error)) return false;
+            auto* reader = FS.r_open(source.path.c_str());
+            if (!reader)
+            {
+                error = "cannot read spot projection " + name;
+                return false;
+            }
+            sources.emplace_back();
+            const bool ok = decode_dds(reader->pointer(), reader->length(), false, sources.back(), error,
+                source.limit, source.skip);
+            FS.r_close(reader);
+            if (!ok) return false;
+        }
+        DdsTexture array;
+        if (!make_forward_projection(sources, array))
+        {
+            error = "invalid spot projection array";
+            return false;
+        }
+        Asset asset;
+        if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, array, asset.texture, pending_, states_, error))
+            return false;
+        asset.extent = {array.extent.width, array.extent.height};
+        asset.layers = array.layers;
+        found = assets_.emplace(key, std::move(asset)).first;
+    }
+    ++found->second.environment_refs;
+    request(found->second.texture, TextureConsumer::Environment, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    view = found->second.texture.view;
+    return true;
 }
 
 bool GameTextureFactory::projection_texture(const std::string &name, VkImageView &view, std::string &error,
@@ -2042,30 +2083,7 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
         asset.maximum_dimension = item.maximum_dimension;
         asset.mip_skip = item.mip_skip;
     }
-    for (auto &[name, pair] : lightmapped_)
-        pair.pass->update_lightmapped_material(pair.set, pair.diffuse->texture.view, pair.lightmap->texture.view,
-                                               sampler_, lightmap_sampler_);
-    for (auto &[name, item] : terrain_)
-    {
-        std::array<VkImageView, SurfaceMaterialBaseTextureCount> views{};
-        for (size_t i = 0; i < views.size(); ++i)
-            views[i] = item.assets[i]->texture.view;
-        const VkSampler material_sampler = item.clamp ? ui_sampler_ : sampler_;
-        item.pass->update_terrain_material(item.set, views, material_sampler, lightmap_sampler_);
-        if (item.count == SurfaceMaterialTextureCount)
-        {
-            std::array<VkImageView, SurfaceMaterialExtraTextureCount> extra{};
-            for (size_t i = 0; i < extra.size(); ++i)
-                extra[i] = item.assets[i + 7]->texture.view;
-            item.pass->update_surface_textures(item.set, extra, material_sampler);
-        }
-        else
-        {
-            std::array<VkImageView, SurfaceMaterialExtraTextureCount> fallback{};
-            fallback.fill(item.assets[0]->texture.view);
-            item.pass->update_surface_textures(item.set, fallback, sampler_);
-        }
-    }
+    rebind_surface_materials();
     if (after_rebind)
         after_rebind();
     for (auto& item : staged)

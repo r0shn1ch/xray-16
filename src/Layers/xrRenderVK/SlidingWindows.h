@@ -22,5 +22,6 @@ bool decode_slide_windows(const uint8_t* data, size_t size,
 SlideWindow select_slide_window(const std::vector<SlideWindow>& windows, float lod,
     size_t full_index_count);
 size_t select_slide_window_index(const std::vector<SlideWindow>& windows, float lod);
-float lod_for_distance(float radius, float distance_squared);
+inline constexpr float DefaultGeometryLod = 0.75f;
+float lod_for_distance(float radius, float distance_squared, float geometry_lod = DefaultGeometryLod);
 }

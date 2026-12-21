@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/Layers/xrRenderVK/smoke"
 OUTPUT = ROOT / "res/gamedata/shaders/vk"
 VARIANTS = (
+    ("visibility_forward.comp", "visibility_forward.cs.spv", ()),
     ("visibility_software_raster.comp", "visibility_software_raster.cs.spv", ()),
     ("visibility_software_raster.comp", "visibility_software_raster_alpha.cs.spv", ("VISIBILITY_ALPHA_TEST=1",)),
     ("visibility_material_resolve.comp", "visibility_material_resolve.cs.spv", ()),

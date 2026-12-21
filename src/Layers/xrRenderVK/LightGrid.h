@@ -1,6 +1,7 @@
 #pragma once
 #include "BufferResource.h"
 #include "LightGridDepth.h"
+#include "FrameKernel.h"
 #include "ScenePass.h"
 #include "ShaderModule.h"
 #include "LocalShadowTargets.h"
@@ -50,19 +51,17 @@ class LightGrid
     {
         BufferResource lights, tiles, counters;
         uint32_t profile_slot{UINT32_MAX};
-        VkDescriptorSet set{};
         VkExtent2D extent{};
         uint64_t mask{};
         uint32_t count{};
-        bool tiles_ready{};
+        bool tiles_ready{}, counters_bound{};
     };
     VkDevice device_{};
-    VkDescriptorSetLayout set_layout_{};
+    FrameBindings sets_;
     VkPipelineLayout layout_{};
-    VkDescriptorPool pool_{};
     VkPipeline profile_{}, color_profile_{};
-    VkPipeline cull_{}, shade_{}, color_shade_{};
-    PFN_vkCmdDispatch dispatch_{};
+    VkPipeline shade_{}, color_shade_{};
+    FrameKernel cull_;
     PFN_vkCmdPipelineBarrier barrier_{};
     ScenePassDispatch vk_{};
     VkPhysicalDeviceMemoryProperties memory_{};

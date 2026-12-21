@@ -1,4 +1,5 @@
 #pragma once
+#include "FrameKernel.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
 #include <vector>
@@ -30,25 +31,15 @@ public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
         const std::vector<VkImageView>& depths, VkSampler sampler,
         const std::vector<BufferResource*>& parameters, const std::vector<BufferResource*>& needed,
-        VkPipelineCache cache, std::string& error);
+        VkPipelineCache cache, std::string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(const FrameRecordingContext& frame, const VsmDemandParameters& parameters, std::string& error) const;
     void destroy();
 private:
     VkDevice device_{};
     VkExtent2D extent_{};
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    std::vector<VkDescriptorSet> sets_;
+    FrameKernel kernel_;
+    FrameBindings sets_;
     std::vector<BufferResource*> parameters_, needed_;
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdDispatch dispatch_{};
     PFN_vkCmdFillBuffer fill_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };

@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "VulkanKernelQueue.h"
+
 using namespace xray::render::vulkan;
 
 namespace
@@ -145,8 +147,9 @@ int run_test(int argc, char** argv)
     constexpr size_t mip_pixels = 81 + 16 + 4 + 1;
     constexpr size_t masked_pixel = source_pixels / 2;
     Fixture vk;
+    VulkanKernelQueue kernelQueue;
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    application.apiVersion = VK_API_VERSION_1_0;
+    application.apiVersion = kernelQueue.enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &application;
     check(vkCreateInstance(&instance_info, nullptr, &vk.instance));
@@ -198,6 +201,7 @@ int run_test(int argc, char** argv)
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
+    if (!kernelQueue.configure(vk.physical, device_info)) return 77;
     check(vkCreateDevice(vk.physical, &device_info, nullptr, &vk.device));
     vkGetDeviceQueue(vk.device, family, 0, &vk.queue);
     vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
@@ -258,6 +262,7 @@ int run_test(int argc, char** argv)
     vkUnmapMemory(vk.device, vk.motion_upload_memory);
 
     FrameDispatch image_dispatch{};
+    image_dispatch.compute_device = kernelQueue.initialize(vk.instance, vk.physical, vk.device, vk.queue, family);
     image_dispatch.get_format_properties = vkGetPhysicalDeviceFormatProperties;
     image_dispatch.create_image = vkCreateImage;
     image_dispatch.destroy_image = vkDestroyImage;
@@ -352,7 +357,7 @@ int run_test(int argc, char** argv)
         vkUnmapMemory(vk.device, vk.upload_memory);
         check(vkResetCommandBuffer(vk.command, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        check(vkBeginCommandBuffer(vk.command, &begin));
+        check(kernelQueue.begin(vk.command, begin));
         barrier(vk.command, vk.source, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -394,11 +399,7 @@ int run_test(int argc, char** argv)
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
             VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, pyramid.levels());
-        check(vkEndCommandBuffer(vk.command));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &vk.command;
-        check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+        check(kernelQueue.submit(vk.command, vk.queue));
         pyramid.commit_history();
         if (!pyramid.previous_view_is_dynamic_safe())
             throw std::runtime_error("valid partial history not published");

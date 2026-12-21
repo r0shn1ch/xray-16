@@ -1,5 +1,5 @@
 #include "Layers/xrRenderVK/ClusterVisibility.h"
-
+#include "VulkanKernelQueue.h"
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
@@ -107,7 +107,8 @@ int main(int argc, char** argv)
 
     Fixture fixture;
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    application.apiVersion = VK_API_VERSION_1_1;
+    VulkanKernelQueue kernels;
+    application.apiVersion = kernels.enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_1;
     VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &application;
     if (vkCreateInstance(&instance_info, nullptr, &fixture.instance) != VK_SUCCESS)
@@ -179,6 +180,7 @@ int main(int argc, char** argv)
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
+    if (!kernels.configure(physical, device_info)) return 77;
     if (vkCreateDevice(physical, &device_info, nullptr, &fixture.device) != VK_SUCCESS)
     {
         std::cerr << "Vulkan logical-device creation failed\n";
@@ -186,6 +188,7 @@ int main(int argc, char** argv)
     }
     VkQueue queue{};
     vkGetDeviceQueue(fixture.device, selected_family, 0, &queue);
+    auto* rhi = kernels.initialize(fixture.instance, physical, fixture.device, queue, selected_family);
     VkCommandPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pool_info.queueFamilyIndex = selected_family;
     pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -206,10 +209,12 @@ int main(int argc, char** argv)
         {2, 2, 2, 42, true}};
     const uint32_t command_count = 4;
     std::string error;
-    ClusterVisibility visibility;
-    require(visibility.initialize(fixture.device, device_proc, VK_NULL_HANDLE, memory,
+    ClusterVisibility initial;
+    require(initial.initialize(fixture.device, device_proc, VK_NULL_HANDLE, memory,
             buffers, clusters, spans, command_count,
-            properties.limits.maxStorageBufferRange, error, 2), error);
+            properties.limits.maxStorageBufferRange, error, 2, rhi), error);
+    ClusterVisibility visibility(std::move(initial));
+    require(visibility.ready() && !initial.ready(), "visibility bindings did not follow kernel move");
     require(ClusterVisibility::prefer_compact(128, 8, 64) &&
             !ClusterVisibility::prefer_compact(128, 120, 64) &&
             !ClusterVisibility::prefer_compact(128, 8, 1) &&
@@ -217,7 +222,7 @@ int main(int argc, char** argv)
     const auto first_packet = visibility.compact_offset(0, 0);
     const auto second_packet = visibility.compact_offset(0, 2);
     require(first_packet == visibility.command_offset(visibility.shadow_capacity(0) + 1, 0) &&
-            second_packet == first_packet + sizeof(uint32_t) + 2 * ClusterVisibility::CompactStride &&
+            second_packet == first_packet + sizeof(uint32_t) + 2 * ClusterVisibility::CompactEntryBytes &&
             visibility.compact_offset(0, 1) == VK_WHOLE_SIZE &&
             visibility.command_buffer(0) != visibility.command_buffer(1) &&
             visibility.compact_offset(1, 0) != VK_WHOLE_SIZE, "overlapping frame or packet ranges");
@@ -226,7 +231,7 @@ int main(int argc, char** argv)
     BufferResource depth_upload;
     FrameImagePool hiz_pool;
     HiZSampling hiz_sampling{fixture.device};
-    const VkDeviceSize readback_bytes = second_packet + sizeof(uint32_t) + 2 * ClusterVisibility::CompactStride;
+    const VkDeviceSize readback_bytes = second_packet + sizeof(uint32_t) + 2 * ClusterVisibility::CompactEntryBytes;
     require(readback.initialize(fixture.device, readback_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             memory, buffers, error), error);
@@ -245,7 +250,7 @@ int main(int argc, char** argv)
     require(vkAllocateCommandBuffers(fixture.device, &command_allocation, &command) == VK_SUCCESS,
         "Vulkan command-buffer allocation failed");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    require(vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "Vulkan command-buffer begin failed");
+    require(kernels.begin(command, begin) == VK_SUCCESS, "Vulkan command-buffer begin failed");
 
     constexpr float identity[16]{
         1.f, 0.f, 0.f, 0.f,
@@ -256,6 +261,12 @@ int main(int argc, char** argv)
     std::copy(std::begin(identity), std::end(identity), std::begin(sun_mvp));
     sun_mvp[12] = -4.f;
     FrameRecordingContext frame{command, VK_NULL_HANDLE, VK_NULL_HANDLE, {64, 64}, 0, 0};
+    const auto restart = [&]() {
+        if (vkResetCommandBuffer(command, 0) != VK_SUCCESS || kernels.begin(command, begin) != VK_SUCCESS)
+            return false;
+        frame.command_buffer = command;
+        return true;
+    };
     frame.command_queue_flags = selected_queue.queueFlags;
     frame.graphics_queue_flags = selected_queue.queueFlags;
     frame.compute_queue_flags = selected_queue.queueFlags;
@@ -263,7 +274,9 @@ int main(int argc, char** argv)
     require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "unexpected initial sample");
     dispatches = 0;
     require(visibility.record(frame, identity, sun_mvp, error), error);
-    require(dispatches == 3, "expected two independent compact packets and one combined sun dispatch");
+    require((rhi ? kernels.stats().kernels : dispatches) == 2,
+        "expected one camera dispatch for both packets and one sun dispatch");
+    require(!rhi || kernels.stats().computeStates == 2, "compact packets rebound the same visibility state");
     visibility.sample_camera_commands(frame, 123);
 
     VkBufferMemoryBarrier command_read{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -282,19 +295,8 @@ int main(int argc, char** argv)
     host_read.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
         0, 1, &host_read, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(command) == VK_SUCCESS, "Vulkan command-buffer end failed");
-
-    VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    VkFence fence{};
-    require(vkCreateFence(fixture.device, &fence_info, nullptr, &fence) == VK_SUCCESS,
-        "Vulkan fence creation failed");
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &command;
-    const bool completed = vkQueueSubmit(queue, 1, &submit, fence) == VK_SUCCESS &&
-        vkWaitForFences(fixture.device, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
-    vkDestroyFence(fixture.device, fence, nullptr);
-    require(completed, "compute dispatch did not complete");
+    require(kernels.submit(command, queue) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
+        "compute dispatch did not complete");
 
     std::vector<uint8_t> camera_selection;
     const auto stats = visibility.consume_camera_sample(frame.frame_index, serial, true, false, &camera_selection);
@@ -305,8 +307,8 @@ int main(int argc, char** argv)
     require(visibility.consume_camera_sample(frame.frame_index, serial).empty(), "repeated camera sample");
     std::array<VkDrawIndexedIndirectCommand, 8> commands{};
     require(readback.read(0, commands.data(), sizeof(commands), error), error);
-    const auto check_packets = [&] {
-        for (uint32_t i = 0; i < 2; ++i)
+    const auto check_packets = [&](uint32_t packet_count = 2) {
+        for (uint32_t i = 0; i < packet_count; ++i)
         {
             const auto offset = i ? second_packet : first_packet;
             uint32_t count{};
@@ -319,9 +321,11 @@ int main(int argc, char** argv)
             {
                 VkDrawIndexedIndirectCommand draw{};
                 uint32_t source{};
-                const auto entry = offset + sizeof(count) + j * ClusterVisibility::CompactStride;
+                static_assert(ClusterVisibility::CompactStride == sizeof(draw));
+                const auto entry = offset + sizeof(count) + j * sizeof(draw);
+                const auto ids = offset + sizeof(count) + 2 * sizeof(draw);
                 require(readback.read(entry, &draw, sizeof(draw), error) &&
-                    readback.read(entry + sizeof(draw), &source, sizeof(source), error), error);
+                    readback.read(ids + j * sizeof(source), &source, sizeof(source), error), error);
                 require(source / 2 == i && !(seen & (1u << source)) &&
                     draw.indexCount && std::memcmp(&draw, &commands[source], sizeof(draw)) == 0,
                     "compact draw lost its source cluster or changed material ranges");
@@ -341,12 +345,11 @@ int main(int argc, char** argv)
             same_command(commands[7], 6, 1, 220, 7),
         "sun culling did not preserve mesh ranges in its independent shadow view");
 
-    require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
-            vkBeginCommandBuffer(command, &begin) == VK_SUCCESS,
+    require(restart(),
         "local-shadow command-buffer reset failed");
     dispatches = 0;
     require(visibility.record_shadow_view(frame, identity, error), error);
-    require(dispatches == 1, "adjacent mesh ranges must share a local shadow dispatch");
+    require((rhi ? kernels.stats().kernels : dispatches) == 1, "adjacent mesh ranges must share a local shadow dispatch");
     frame.shadow_command_view = 0;
     require(!visibility.record_shadow_view(frame, identity, error), "camera range overwritten");
     frame.shadow_command_view = visibility.shadow_capacity(frame.frame_index) + 1;
@@ -366,15 +369,8 @@ int main(int argc, char** argv)
         1, &local_shadow_copy);
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
         0, 1, &host_read, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(command) == VK_SUCCESS, "local-shadow command-buffer end failed");
-    VkFence local_shadow_fence{};
-    require(vkCreateFence(fixture.device, &fence_info, nullptr, &local_shadow_fence) == VK_SUCCESS,
-        "local-shadow fence creation failed");
-    submit.pCommandBuffers = &command;
-    const bool local_shadow_completed = vkQueueSubmit(queue, 1, &submit, local_shadow_fence) == VK_SUCCESS &&
-        vkWaitForFences(fixture.device, 1, &local_shadow_fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
-    vkDestroyFence(fixture.device, local_shadow_fence, nullptr);
-    require(local_shadow_completed, "local-shadow dispatch did not complete");
+    require(kernels.submit(command, queue) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
+        "local-shadow dispatch did not complete");
     require(readback.read(0, commands.data(), sizeof(commands), error), error);
     require(!commands[4].indexCount && !commands[5].indexCount &&
             !commands[6].indexCount && !commands[7].indexCount, "second shadow face reused first face commands");
@@ -387,8 +383,7 @@ int main(int argc, char** argv)
     float wide[16];
     std::memcpy(wide, identity, sizeof(wide));
     wide[0] = .125f;
-    require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
-            vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "full packet reset failed");
+    require(restart(), "full packet reset failed");
     require(visibility.record(frame, wide, sun_mvp, error), error);
     command_read.offset = 0;
     command_read.size = readback_bytes;
@@ -397,7 +392,7 @@ int main(int argc, char** argv)
     vkCmdCopyBuffer(command, visibility.command_buffer(frame.frame_index), readback.handle(), 1, &command_copy);
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
         0, 1, &host_read, 0, nullptr, 0, nullptr);
-    require(vkEndCommandBuffer(command) == VK_SUCCESS && vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+    require(kernels.submit(command, queue) == VK_SUCCESS &&
         vkQueueWaitIdle(queue) == VK_SUCCESS, "full packet dispatch failed");
     require(readback.read(0, commands.data(), sizeof(commands), error), error);
     require(commands[0].indexCount && commands[1].indexCount && commands[2].indexCount && commands[3].indexCount,
@@ -450,8 +445,7 @@ int main(int argc, char** argv)
     {
         const bool first_frame = scenario == DepthCase::Blocked;
         const bool truncated = scenario == DepthCase::Truncated;
-        require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
-                vkBeginCommandBuffer(command, &begin) == VK_SUCCESS,
+        require(restart(),
             "Hi-Z command-buffer reset failed");
         VkImageMemoryBarrier hiz_barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         hiz_barrier.srcAccessMask = first_frame ? 0 : VK_ACCESS_SHADER_READ_BIT;
@@ -495,8 +489,7 @@ int main(int argc, char** argv)
         vkCmdCopyBuffer(command, visibility.command_buffer(frame.frame_index), readback.handle(), 1, &command_copy);
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
             0, 1, &host_read, 0, nullptr, 0, nullptr);
-        require(vkEndCommandBuffer(command) == VK_SUCCESS &&
-                vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+        require(kernels.submit(command, queue) == VK_SUCCESS &&
                 vkQueueWaitIdle(queue) == VK_SUCCESS, "Hi-Z dispatch did not complete");
         require(readback.read(0, commands.data(), sizeof(commands), error), error);
         check_packets();
@@ -509,20 +502,53 @@ int main(int argc, char** argv)
     // Policy updates from a completed slot may only affect later recordings.
     for (uint32_t iteration = 0; iteration < 3; ++iteration)
     {
-        require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
-            vkBeginCommandBuffer(command, &begin) == VK_SUCCESS, "policy reset failed");
+        require(restart(), "policy reset failed");
         const auto& view = iteration == 1 ? outside : wide;
         require(visibility.record(frame, view, sun_mvp, error), error);
         const auto offset = visibility.compact_offset(frame.frame_index, 0);
         require(offset == (iteration == 1 ? VK_WHOLE_SIZE : first_packet) &&
                 visibility.compact_offset(1, 0) != VK_WHOLE_SIZE, "packet choice leaked across frames");
         visibility.sample_camera_commands(frame, iteration);
-        require(vkEndCommandBuffer(command) == VK_SUCCESS &&
-            vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+        require(kernels.submit(command, queue) == VK_SUCCESS &&
             vkQueueWaitIdle(queue) == VK_SUCCESS, "packet policy dispatch failed");
         require(visibility.consume_camera_sample(frame.frame_index, serial, false, true).empty() &&
             serial == iteration && visibility.compact_offset(frame.frame_index, 0) == offset &&
             !visibility.needs_policy_sample(), "policy change affected a recorded frame or enabled diagnostics");
+    }
+    // Compare the packet fallback, a single mesh split at the draw limit,
+    // and a packed view with both compact and ordinary commands.
+    enum class Layout { Limited, Split, Mixed };
+    for (auto layout : {Layout::Limited, Layout::Split, Layout::Mixed})
+    {
+        auto ranges = spans;
+        if (layout == Layout::Split)
+            ranges = {{0, 4, 0, 42, true}};
+        if (layout == Layout::Mixed)
+            ranges[1].opaque = false;
+        ClusterVisibility alternate;
+        const auto limit = layout == Layout::Limited ? readback_bytes : properties.limits.maxStorageBufferRange;
+        require(alternate.initialize(fixture.device, device_proc, VK_NULL_HANDLE, memory,
+            buffers, clusters, ranges, command_count, limit, error, 2, rhi), error);
+        require(alternate.compact_offset(0, 0) == first_packet, "packet fallback lost compact storage");
+        require(restart(), "alternate packet reset failed");
+        dispatches = 0;
+        require(alternate.record(frame, identity, sun_mvp, error), error);
+        require((rhi ? kernels.stats().kernels : dispatches) == (layout == Layout::Limited ? 3u : 2u),
+            "unexpected dispatch count for packet layout");
+        command_read.buffer = alternate.command_buffer(frame.frame_index);
+        command_read.size = layout == Layout::Mixed ? second_packet : readback_bytes;
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 0, nullptr, 1, &command_read, 0, nullptr);
+        const VkBufferCopy region{0, 0, command_read.size};
+        vkCmdCopyBuffer(command, command_read.buffer, readback.handle(), 1, &region);
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+            0, 1, &host_read, 0, nullptr, 0, nullptr);
+        require(kernels.submit(command, queue) == VK_SUCCESS && vkQueueWaitIdle(queue) == VK_SUCCESS,
+            "alternate packet dispatch failed");
+        require(readback.read(0, commands.data(), sizeof(commands), error), error);
+        require(same_command(commands[0], 3, 1, 104, 3) && same_command(commands[2], 3, 1, 204, 7) &&
+            !commands[1].indexCount && !commands[3].indexCount, "packet layout changed camera visibility");
+        check_packets(layout == Layout::Mixed ? 1u : 2u);
     }
     vkDestroyImageView(fixture.device, hiz_sampling.view, nullptr);
     hiz_sampling.view = VK_NULL_HANDLE;

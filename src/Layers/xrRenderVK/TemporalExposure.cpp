@@ -1,4 +1,6 @@
 #include "TemporalExposure.h"
+#include "CommandBarriers.h"
+#include "NvrhiCommands.h"
 #include "TemporalExposureShaders.h"
 #include "ComputePipeline.h"
 #include "ShaderModule.h"
@@ -62,20 +64,7 @@ bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PF
     auto get_buffer_requirements = procedure<PFN_vkGetBufferMemoryRequirements>(device, get,
         "vkGetBufferMemoryRequirements");
     auto bind_buffer_memory = procedure<PFN_vkBindBufferMemory>(device, get, "vkBindBufferMemory");
-    auto create_set_layout = procedure<PFN_vkCreateDescriptorSetLayout>(device, get, "vkCreateDescriptorSetLayout");
-    destroy_set_layout_ = procedure<PFN_vkDestroyDescriptorSetLayout>(device, get, "vkDestroyDescriptorSetLayout");
-    auto create_pool = procedure<PFN_vkCreateDescriptorPool>(device, get, "vkCreateDescriptorPool");
-    destroy_pool_ = procedure<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool");
-    auto allocate_sets = procedure<PFN_vkAllocateDescriptorSets>(device, get, "vkAllocateDescriptorSets");
     update_sets_ = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
-    auto create_layout = procedure<PFN_vkCreatePipelineLayout>(device, get, "vkCreatePipelineLayout");
-    destroy_layout_ = procedure<PFN_vkDestroyPipelineLayout>(device, get, "vkDestroyPipelineLayout");
-    auto create_pipeline = procedure<PFN_vkCreateComputePipelines>(device, get, "vkCreateComputePipelines");
-    destroy_pipeline_ = procedure<PFN_vkDestroyPipeline>(device, get, "vkDestroyPipeline");
-    bind_pipeline_ = procedure<PFN_vkCmdBindPipeline>(device, get, "vkCmdBindPipeline");
-    bind_sets_ = procedure<PFN_vkCmdBindDescriptorSets>(device, get, "vkCmdBindDescriptorSets");
-    push_constants_ = procedure<PFN_vkCmdPushConstants>(device, get, "vkCmdPushConstants");
-    dispatch_ = procedure<PFN_vkCmdDispatch>(device, get, "vkCmdDispatch");
     fill_buffer_ = procedure<PFN_vkCmdFillBuffer>(device, get, "vkCmdFillBuffer");
     barrier_ = procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
     const auto fail = [&](const char* message) {
@@ -85,10 +74,7 @@ bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PF
     };
     if (!create_sampler || !destroy_sampler_ || !create_buffer || !destroy_buffer_ ||
         !get_buffer_requirements || !bind_buffer_memory || !fill_buffer_ || !barrier_ ||
-        !create_set_layout || !destroy_set_layout_ ||
-        !create_pool || !destroy_pool_ || !allocate_sets || !update_sets_ || !create_layout ||
-        !destroy_layout_ || !create_pipeline || !destroy_pipeline_ || !bind_pipeline_ ||
-        !bind_sets_ || !push_constants_ || !dispatch_)
+        !update_sets_)
         return fail("temporal exposure compute procedures unavailable");
 
     VkBufferCreateInfo histogram_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -177,79 +163,21 @@ bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PF
     VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     set_info.bindingCount = 3;
     set_info.pBindings = bindings;
-    if (create_set_layout(device_, &set_info, nullptr, &set_layout_) != VK_SUCCESS)
-        return fail("temporal exposure descriptor layout creation failed");
-    const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Parameters)};
-    VkPipelineLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layout_info.setLayoutCount = 1;
-    layout_info.pSetLayouts = &set_layout_;
-    layout_info.pushConstantRangeCount = 1;
-    layout_info.pPushConstantRanges = &range;
-    if (create_layout(device_, &layout_info, nullptr, &layout_) != VK_SUCCESS)
-        return fail("temporal exposure pipeline layout creation failed");
     const uint32_t count = static_cast<uint32_t>(scene_views.size());
-    const VkDescriptorPoolSize sizes[]{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count},
-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, count},
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, count}};
-    VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool_info.maxSets = count;
-    pool_info.poolSizeCount = 3;
-    pool_info.pPoolSizes = sizes;
-    if (create_pool(device_, &pool_info, nullptr, &pool_) != VK_SUCCESS)
-        return fail("temporal exposure descriptor pool creation failed");
-    const ShaderModuleDispatch shader_dispatch{
-        procedure<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
-        procedure<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
-    ShaderModule histogram_shader, adapt_shader;
-    if (!histogram_shader.initialize(device_, shader_dispatch,
-            temporal_exposure_shaders::Histogram,
-            sizeof(temporal_exposure_shaders::Histogram), error) ||
-        !adapt_shader.initialize(device_, shader_dispatch,
-            temporal_exposure_shaders::Adapt,
-            sizeof(temporal_exposure_shaders::Adapt), error))
-    {
-        destroy();
-        return false;
-    }
-    if (!create_compute_pipeline(device_, cache, layout_, histogram_shader.handle(), "main",
-            create_pipeline, destroy_pipeline_, histogram_pipeline_, error) ||
-        !create_compute_pipeline(device_, cache, layout_, adapt_shader.handle(), "main",
-            create_pipeline, destroy_pipeline_, pipeline_, error))
-    {
-        destroy();
-        return false;
-    }
-    sets_.resize(count);
-    std::vector<VkDescriptorSetLayout> layouts(count, set_layout_);
-    VkDescriptorSetAllocateInfo sets_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    sets_info.descriptorPool = pool_;
-    sets_info.descriptorSetCount = count;
-    sets_info.pSetLayouts = layouts.data();
-    if (allocate_sets(device_, &sets_info, sets_.data()) != VK_SUCCESS)
-        return fail("temporal exposure descriptor allocation failed");
+    if (!sets_.initialize(images.compute_device, device_, get, set_info, count, sizeof(Parameters)))
+        return fail("TemporalExposure descriptor allocation failed");
+    if (!histogram_pipeline_.initialize(images.compute_device, device_, get, cache, sets_, sizeof(Parameters),
+            temporal_exposure_shaders::Histogram, sizeof(temporal_exposure_shaders::Histogram), error) ||
+        !pipeline_.initialize(images.compute_device, device_, get, cache, sets_, sizeof(Parameters),
+            temporal_exposure_shaders::Adapt, sizeof(temporal_exposure_shaders::Adapt), error))
+    { destroy(); return false; }
     for (uint32_t i = 0; i < count; ++i)
     {
         const VkDescriptorImageInfo input{sampler_, scene_views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkDescriptorImageInfo output{VK_NULL_HANDLE, view_, VK_IMAGE_LAYOUT_GENERAL};
         const VkDescriptorBufferInfo histogram_buffer{histogram_, 0, HistogramBytes};
-        VkWriteDescriptorSet writes[3]{};
-        for (VkWriteDescriptorSet& write : writes)
-        {
-            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            write.dstSet = sets_[i];
-            write.descriptorCount = 1;
-        }
-        writes[0].dstBinding = 0;
-        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[0].pImageInfo = &input;
-        writes[1].dstBinding = 1;
-        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        writes[1].pImageInfo = &output;
-        writes[2].dstBinding = 2;
-        writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        writes[2].pBufferInfo = &histogram_buffer;
-        update_sets_(device_, 3, writes, 0, nullptr);
+        sets_.write(update_sets_, i, {{0, input}, {1, output, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE},
+            {2, histogram_buffer, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}});
     }
     bound_scene_views_ = scene_views;
     error.clear();
@@ -280,13 +208,7 @@ bool TemporalExposure::record(const FrameRecordingContext& frame)
     {
         // FrameContext has waited for the acquired image before recording.
         const VkDescriptorImageInfo input{sampler_, frame.postprocess_input, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        write.dstSet = sets_[frame.image_index];
-        write.dstBinding = 0;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        write.pImageInfo = &input;
-        update_sets_(device_, 1, &write, 0, nullptr);
+        sets_.write(update_sets_, frame.image_index, {{0, input}});
         bound_scene_view = frame.postprocess_input;
     }
 
@@ -297,9 +219,9 @@ bool TemporalExposure::record(const FrameRecordingContext& frame)
     before_clear.buffer = histogram_;
     before_clear.offset = 0;
     before_clear.size = HistogramBytes;
-    barrier_(frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
         0, 0, nullptr, 1, &before_clear, 0, nullptr);
-    fill_buffer_(frame.command_buffer, histogram_, 0, HistogramBytes, 0);
+    rhi_commands::clearBuffer(fill_buffer_, frame.command_buffer, histogram_, HistogramBytes);
     VkBufferMemoryBarrier clear_to_histogram{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
     clear_to_histogram.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     clear_to_histogram.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
@@ -307,14 +229,12 @@ bool TemporalExposure::record(const FrameRecordingContext& frame)
     clear_to_histogram.buffer = histogram_;
     clear_to_histogram.offset = 0;
     clear_to_histogram.size = HistogramBytes;
-    barrier_(frame.command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 0, nullptr, 1, &clear_to_histogram, 0, nullptr);
 
-    bind_pipeline_(frame.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, histogram_pipeline_);
-    bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1,
-        &sets_[frame.image_index], 0, nullptr);
-    dispatch_(frame.command_buffer, (extent.width + HistogramTileExtent - 1) / HistogramTileExtent,
-        (extent.height + HistogramTileExtent - 1) / HistogramTileExtent, 1);
+    histogram_pipeline_.record(frame.command_buffer, sets_.binding(frame.image_index), nullptr,
+        (extent.width + HistogramTileExtent - 1) / HistogramTileExtent,
+        (extent.height + HistogramTileExtent - 1) / HistogramTileExtent);
 
     VkBufferMemoryBarrier histogram_to_adapt{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
     histogram_to_adapt.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -323,15 +243,11 @@ bool TemporalExposure::record(const FrameRecordingContext& frame)
     histogram_to_adapt.buffer = histogram_;
     histogram_to_adapt.offset = 0;
     histogram_to_adapt.size = HistogramBytes;
-    barrier_(frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 0, nullptr, 1, &histogram_to_adapt, 0, nullptr);
 
     const Parameters params{middle_gray_, blend_, low_luminance_, history_valid_ ? 1u : 0u};
-    bind_pipeline_(frame.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
-    bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1,
-        &sets_[frame.image_index], 0, nullptr);
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
-    dispatch_(frame.command_buffer, 1, 1, 1);
+    pipeline_.record(frame.command_buffer, sets_.binding(frame.image_index), &params, 1, 1);
     recorded_ = true;
     return true;
 }
@@ -356,11 +272,9 @@ void TemporalExposure::destroy()
 {
     if (device_)
     {
-        if (histogram_pipeline_ && destroy_pipeline_) destroy_pipeline_(device_, histogram_pipeline_, nullptr);
-        if (pipeline_ && destroy_pipeline_) destroy_pipeline_(device_, pipeline_, nullptr);
-        if (pool_ && destroy_pool_) destroy_pool_(device_, pool_, nullptr);
-        if (layout_ && destroy_layout_) destroy_layout_(device_, layout_, nullptr);
-        if (set_layout_ && destroy_set_layout_) destroy_set_layout_(device_, set_layout_, nullptr);
+        histogram_pipeline_.destroy();
+        pipeline_.destroy();
+        sets_.clear();
         if (sampler_ && destroy_sampler_) destroy_sampler_(device_, sampler_, nullptr);
         if (view_ && images_.destroy_image_view) images_.destroy_image_view(device_, view_, nullptr);
         if (image_)
@@ -373,7 +287,6 @@ void TemporalExposure::destroy()
         if (histogram_memory_ && images_.free_memory)
             images_.free_memory(device_, histogram_memory_, nullptr);
     }
-    sets_.clear();
     bound_scene_views_.clear();
     device_ = VK_NULL_HANDLE;
     image_ = VK_NULL_HANDLE;
@@ -384,11 +297,6 @@ void TemporalExposure::destroy()
     histogram_memory_ = VK_NULL_HANDLE;
     view_ = VK_NULL_HANDLE;
     sampler_ = VK_NULL_HANDLE;
-    set_layout_ = VK_NULL_HANDLE;
-    pool_ = VK_NULL_HANDLE;
-    layout_ = VK_NULL_HANDLE;
-    pipeline_ = VK_NULL_HANDLE;
-    histogram_pipeline_ = VK_NULL_HANDLE;
     fill_buffer_ = nullptr;
     update_sets_ = nullptr;
     barrier_ = nullptr;

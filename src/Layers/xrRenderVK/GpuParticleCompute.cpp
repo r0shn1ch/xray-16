@@ -1,9 +1,18 @@
 #include "GpuParticleCompute.h"
+#include "GpuParticleBuffers.h"
 #include <algorithm>
 #include <cstring>
 
 namespace xray::render::vulkan
 {
+static bool supports_particles(const VkPhysicalDeviceLimits& limits)
+{
+    return !(limits.maxPerStageDescriptorStorageBuffers < 13 || limits.maxDescriptorSetStorageBuffers < 13 ||
+        limits.maxPerStageDescriptorUniformBuffers < 2 || limits.maxDescriptorSetUniformBuffers < 2 ||
+        limits.maxPerStageResources < 14 || limits.maxComputeWorkGroupInvocations < 64 ||
+        limits.maxComputeWorkGroupSize[0] < 64 || !limits.maxComputeWorkGroupCount[0]);
+}
+
 bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDeviceProcAddr get,
     const VkPhysicalDeviceLimits& limits, uint32_t slots, VkPipelineCache cache,
     const Source& source, std::string& error, nvrhi::IDevice* nvrhi_device)
@@ -26,52 +35,61 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
         { error = "invalid GPU particle SPIR-V magic: " + std::string(names[i]); return false; }
         shaders[i] = {words[i].data(), bytes.size()};
     }
-    if (!initialize(device, get, limits, slots, cache, shaders, error)) return false;
-    if (nvrhi_device)
+    if (!nvrhi_device)
+        return initialize(device, get, limits, slots, cache, shaders, error);
+    if (!slots || slots > UINT32_MAX / 2 || !supports_particles(limits))
+    { error = "invalid NVRHI particle dispatch limits"; return false; }
+    try
     {
-        try
+        const auto uniform = [&](size_t bytes, const char* name) {
+            nvrhi::BufferDesc desc;
+            desc.byteSize = bytes;
+            desc.isConstantBuffer = true;
+            desc.isVolatile = true;
+            // Each frame reserves three compaction slots and at most
+            // three more writes for initialization, motion and simulation.
+            desc.maxVersions = slots * 2;
+            desc.debugName = name;
+            return nvrhi_device->createBuffer(desc);
+        };
+        constants_ = uniform(32, "Particle parameters");
+        planes_ = uniform(96, "Particle visibility");
+        if (!constants_ || !planes_)
+        { error = "NVRHI particle constants unavailable"; destroy(); return false; }
+        for (size_t i = 0; i < kernels_.size(); ++i)
         {
-            nvrhi::ShaderDesc shader_desc;
-            shader_desc.shaderType = nvrhi::ShaderType::Compute;
-            shader_desc.debugName = "GPU particle pool initialization";
-            auto shader = nvrhi_device->createShader(shader_desc, shaders[0].code, shaders[0].bytes);
-            nvrhi::BindingLayoutDesc bindings;
-            bindings.visibility = nvrhi::ShaderType::Compute;
-            // These SPIR-V modules use explicit vk::binding numbers rather
-            // than NVRHI's default HLSL register-class offsets.
-            bindings.bindingOffsets = nvrhi::VulkanBindingOffsets{}
-                .setShaderResourceOffset(0).setSamplerOffset(0)
-                .setConstantBufferOffset(0).setUnorderedAccessViewOffset(0);
-            bindings.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0));
-            for (uint32_t i = 1; i <= 4; ++i)
-                bindings.addItem(nvrhi::BindingLayoutItem::RawBuffer_UAV(i));
-            auto layout = nvrhi_device->createBindingLayout(bindings);
-            nvrhi::BufferDesc constants;
-            constants.byteSize = 32;
-            constants.isConstantBuffer = true;
-            constants.isVolatile = true;
-            constants.maxVersions = std::max(slots, 1u) * 2;
-            constants.debugName = "GPU particle initialization constants";
-            auto uniform = nvrhi_device->createBuffer(constants);
-            nvrhi::ComputePipelineHandle pipeline;
-            if (shader && layout && uniform)
-                pipeline = nvrhi_device->createComputePipeline(
-                    nvrhi::ComputePipelineDesc().setComputeShader(shader).addBindingLayout(layout));
-            if (pipeline)
+            const auto pass = static_cast<Pass>(i);
+            auto& kernel = kernels_[i];
+            nvrhi::ShaderDesc desc;
+            desc.shaderType = nvrhi::ShaderType::Compute;
+            desc.debugName = names[i];
+            auto shader = nvrhi_device->createShader(desc, shaders[i].code, shaders[i].bytes);
+            nvrhi::BindingLayoutDesc layout;
+            layout.visibility = nvrhi::ShaderType::Compute;
+            layout.bindingOffsets = nvrhi::VulkanBindingOffsets{}.setShaderResourceOffset(0)
+                .setSamplerOffset(0).setConstantBufferOffset(0).setUnorderedAccessViewOffset(0);
+            layout.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0));
+            uint32_t slot = 1;
+            if (pass == Pass::Compact)
+                layout.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(slot++));
+            for (const auto& item : GpuParticleBuffers::bindings(pass))
             {
-                nvrhi_device_ = nvrhi_device;
-                nvrhi_init_shader_ = std::move(shader);
-                nvrhi_init_layout_ = std::move(layout);
-                nvrhi_init_constants_ = std::move(uniform);
-                nvrhi_init_pipeline_ = std::move(pipeline);
+                layout.addItem(item.writable ? nvrhi::BindingLayoutItem::RawBuffer_UAV(slot) :
+                    nvrhi::BindingLayoutItem::RawBuffer_SRV(slot));
+                ++slot;
             }
+            kernel.layout = nvrhi_device->createBindingLayout(layout);
+            if (shader && kernel.layout)
+                kernel.pipeline = nvrhi_device->createComputePipeline(
+                    nvrhi::ComputePipelineDesc().setComputeShader(shader).addBindingLayout(kernel.layout));
+            if (!kernel.pipeline)
+            { error = std::string("NVRHI pipeline failed for ") + names[i]; destroy(); return false; }
         }
-        catch (const std::exception&)
-        {
-            // The Vulkan implementation remains available if NVRHI cannot
-            // create this optional pipeline on the current device.
-        }
+        nvrhi_device_ = nvrhi_device;
+        max_groups_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
     }
+    catch (const std::exception& exception)
+    { error = exception.what(); destroy(); return false; }
     error.clear(); return true;
 }
 bool GpuParticleCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
@@ -79,10 +97,7 @@ bool GpuParticleCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     const std::array<Shader, 4>& shaders, std::string& error)
 {
     destroy();
-    if (limits.maxPerStageDescriptorStorageBuffers < 13 || limits.maxDescriptorSetStorageBuffers < 13 ||
-        limits.maxPerStageDescriptorUniformBuffers < 2 || limits.maxDescriptorSetUniformBuffers < 2 ||
-        limits.maxPerStageResources < 14 || limits.maxComputeWorkGroupInvocations < 64 ||
-        limits.maxComputeWorkGroupSize[0] < 64 || !limits.maxComputeWorkGroupCount[0])
+    if (!supports_particles(limits))
     { error = "device limits do not support GPU particle compute shaders"; return false; }
     using Binding = StorageComputePass::Binding;
     const auto layout = [](uint32_t count, uint32_t uniforms) {
@@ -118,37 +133,55 @@ bool GpuParticleCompute::record(Pass pass, VkCommandBuffer command, uint32_t slo
     error = "invalid GPU particle compute pass"; return false;
 }
 
-bool GpuParticleCompute::record_nvrhi_initialize(nvrhi::ICommandList& command,
-    const void* constants, size_t constant_bytes, const std::array<nvrhi::IBuffer*, 4>& buffers,
-    uint32_t groups, std::string& error) const
+bool GpuParticleCompute::record_nvrhi(Pass pass, nvrhi::ICommandList& command,
+    const void* constants, size_t constant_bytes, const float* planes, const GpuParticleBuffers& buffers,
+    uint32_t groups, std::string& error)
 {
-    if (!nvrhi_device_ || !nvrhi_init_pipeline_ || !constants || constant_bytes != 32 ||
-        !groups || groups > max_groups_ || std::any_of(buffers.begin(), buffers.end(), [](auto* b) { return !b; }))
-    { error = "invalid NVRHI particle initialization"; return false; }
+    const auto& items = GpuParticleBuffers::bindings(pass);
+    if (!uses_nvrhi() || items.empty() || !constants || constant_bytes != 32 ||
+        !groups || groups > max_groups_ || (pass == Pass::Compact && !planes))
+    { error = "invalid NVRHI particle dispatch"; return false; }
+    auto& kernel = kernels_[static_cast<size_t>(pass)];
+    std::array<nvrhi::IBuffer*, 13> handles{};
     try
     {
-        nvrhi::BindingSetDesc descriptor;
-        descriptor.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, nvrhi_init_constants_));
-        for (uint32_t i = 0; i < buffers.size(); ++i)
+        for (size_t i = 0; i < items.size(); ++i)
         {
-            descriptor.addItem(nvrhi::BindingSetItem::RawBuffer_UAV(i + 1, buffers[i]));
-            // The Vulkan graph has already transitioned each resource to UAV.
-            command.beginTrackingBufferState(buffers[i], nvrhi::ResourceStates::UnorderedAccess);
+            auto* buffer = buffers.get(items[i].resource).nvrhi_buffer();
+            if (!buffer) { error = "missing NVRHI particle buffer"; return false; }
+            handles[i] = buffer;
+            // FrameImageGraph already emitted transitions for this dispatch.
+            command.beginTrackingBufferState(buffer, items[i].writable ?
+                nvrhi::ResourceStates::UnorderedAccess : nvrhi::ResourceStates::ShaderResource);
         }
-        auto binding = nvrhi_device_->createBindingSet(descriptor, nvrhi_init_layout_);
-        if (!binding) { error = "NVRHI particle initialization binding creation failed"; return false; }
-        command.writeBuffer(nvrhi_init_constants_, constants, constant_bytes);
-        command.setComputeState(nvrhi::ComputeState().setPipeline(nvrhi_init_pipeline_).addBindingSet(binding));
+        if (!kernel.bindings || handles != kernel.bound)
+        {
+            nvrhi::BindingSetDesc descriptor;
+            descriptor.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, constants_));
+            uint32_t slot = 1;
+            if (pass == Pass::Compact)
+                descriptor.addItem(nvrhi::BindingSetItem::ConstantBuffer(slot++, planes_));
+            for (size_t i = 0; i < items.size(); ++i, ++slot)
+                descriptor.addItem(items[i].writable ? nvrhi::BindingSetItem::RawBuffer_UAV(slot, handles[i]) :
+                    nvrhi::BindingSetItem::RawBuffer_SRV(slot, handles[i]));
+            kernel.bindings = nvrhi_device_->createBindingSet(descriptor, kernel.layout);
+            if (!kernel.bindings) { error = "NVRHI particle binding creation failed"; return false; }
+            kernel.bound = handles;
+        }
+        command.writeBuffer(constants_, constants, constant_bytes);
+        if (pass == Pass::Compact)
+            command.writeBuffer(planes_, planes, 96);
+        command.setComputeState(nvrhi::ComputeState().setPipeline(kernel.pipeline).addBindingSet(kernel.bindings));
         command.dispatch(groups);
     }
     catch (const std::exception& exception)
-    { error = std::string("NVRHI particle initialization failed: ") + exception.what(); return false; }
+    { error = std::string("NVRHI particle dispatch failed: ") + exception.what(); return false; }
     error.clear(); return true;
 }
 void GpuParticleCompute::destroy()
 {
-    nvrhi_init_pipeline_ = nullptr; nvrhi_init_layout_ = nullptr;
-    nvrhi_init_shader_ = nullptr; nvrhi_init_constants_ = nullptr; nvrhi_device_ = nullptr;
+    kernels_ = {};
+    constants_ = nullptr; planes_ = nullptr; nvrhi_device_ = nullptr;
     capture_motion_.destroy(); compact_.destroy(); simulate_.destroy(); init_.destroy(); max_groups_ = 0;
 }
 }

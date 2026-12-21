@@ -10,6 +10,7 @@
 
 namespace xray::render::vulkan
 {
+using LocalLightRecorder = void (*)(const FrameRecordingContext&, const LocalShadowTargets::FaceMasks&, void*);
 using ShadowRecorder = void (*)(const FrameRecordingContext &, const float (&)[16], const SunShadowReceivers*, void *);
 using ShadowCasterQuery = bool (*)(const float (&)[16], VkRect2D, VkExtent2D, void*);
 // Connects the offscreen G-buffer, level draws, fullscreen lighting, and an
@@ -34,6 +35,7 @@ class DeferredFrame
         has_shadow_models_ = has_casters;
         shadow_models_data_ = user;
     }
+    const LocalShadowTargets::FaceMasks& dynamic_shadow_faces() const { return dynamic_shadow_faces_; }
     void set_light_grid_recorder(FrameRecorder recorder, void *user)
     {
         light_grid_ = recorder;
@@ -71,7 +73,7 @@ class DeferredFrame
                 void *readback_data = nullptr, FrameRecorder compositor = nullptr, void *compositor_data = nullptr,
                 SunShadowTargets *shadows = nullptr, const SunShadowUniform *shadow_uniform = nullptr,
                 LocalShadowTargets *local_shadows = nullptr,
-                const std::vector<LocalLightUniform> *local_lights = nullptr, FrameRecorder local_lighting = nullptr,
+                const std::vector<LocalLightUniform> *local_lights = nullptr, LocalLightRecorder local_lighting = nullptr,
                 void *local_data = nullptr, WaterTargets *water = nullptr,
                 SunShadowTargets *rain_shadows = nullptr,
                 const WaterSceneUniform *water_uniform = nullptr, FrameInterpassRecorder final_capture = nullptr,
@@ -127,7 +129,8 @@ class DeferredFrame
     FrameSubmissionGraph::Pass depth_input_producer_pass_ = FrameSubmissionGraph::InvalidPass;
     LocalShadowTargets *local_shadows_{};
     const std::vector<LocalLightUniform> *local_lights_{};
-    FrameRecorder local_lighting_{};
+    LocalLightRecorder local_lighting_{};
+    LocalShadowTargets::FaceMasks dynamic_shadow_faces_{};
     void *local_data_{};
     WaterTargets *water_{};
     WaterSceneUniform water_uniform_{};

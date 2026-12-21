@@ -1,7 +1,10 @@
 // Level and object geometry share the Vulkan G-buffer vertex layout.
 [[vk::push_constant]] cbuffer Camera {
     float4x4 mvp;
-#if !defined(VK_BINDLESS_LEVEL)
+#if defined(VK_BINDLESS_LEVEL) && defined(VK_TREE_WAVE)
+    float4 object_rotation;
+    float2 wind_direction;
+#elif !defined(VK_BINDLESS_LEVEL)
     float4 material_padding[4]; // bytes 64..127 belong to fragment material data
     float4 base_matrix_u;
     float4 base_matrix_v;
@@ -94,7 +97,11 @@ Fragment main(Vertex vertex)
     float phase = frac(object_rotation.w + dot(vertex.position, object_rotation.xyz));
     float cyclic = 2.8284271 * phase - 1.4142136;
     float bend = (vertex.position.y - vertex.tree_wind.y) * (cyclic * cyclic - 1.0) * vertex.tree_wind.x;
+#if defined(VK_BINDLESS_LEVEL)
+    vertex.position.xz += wind_direction * bend;
+#else
     vertex.position.xz += float2(base_matrix_u.z, base_matrix_v.z) * bend;
+#endif
 #endif
     fragment.position = mul(mvp, float4(vertex.position, 1.0));
     // X-Ray's projection is Y-up; a positive-height Vulkan viewport is Y-down.

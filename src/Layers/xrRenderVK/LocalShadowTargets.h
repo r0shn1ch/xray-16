@@ -6,6 +6,7 @@
 #include "LightingLimits.h"
 
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace xray::render::vulkan
@@ -44,6 +45,17 @@ struct alignas(16) LocalLightUniform
     float spot_right[4]{};    // right.xyz, tan(cone/2)
     float debug_mode[4]{};    // debug pane, volumetric intensity, quality, range multiplier
     int32_t shadow_tiles[LocalShadowFaces][4]{}; // x, y, size, layer (~layer for static-only)
+    bool can_tile_surface() const
+    {
+        // Point and cone attenuation need only ForwardLightUniform. Projectors,
+        // shadow receivers and volume integration still need the per-light set.
+        if (shadow_params[2] >= .5f || shadow_params[3] > .5f || debug_mode[0] > .5f || volumetric())
+            return false;
+        if (color_type[3] < .5f) return true;
+        const float length2 = direction_cone[0] * direction_cone[0] + direction_cone[1] * direction_cone[1] +
+            direction_cone[2] * direction_cone[2];
+        return length2 > 0.f && std::isfinite(length2) && direction_cone[3] < 1.f;
+    }
     bool volumetric() const { return debug_mode[1] > 0.f && debug_mode[2] > 0.f && debug_mode[3] > 0.f; }
 };
 static_assert(sizeof(LocalLightUniform) % 16 == 0);

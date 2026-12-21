@@ -85,7 +85,7 @@ class GameShaderResources
         pipeline_recipes_.clear();
         resources_.clear();
     }
-    bool rebuild_pipelines(DeferredPass& pass, std::string& error) const;
+    bool rebuild_pipelines(DeferredPass& pass, std::string& error);
     void destroy();
     size_t size() const
     {
@@ -109,6 +109,8 @@ class GameShaderResources
             std::vector<uint8_t> bytes;
         };
         std::array<Specialization, 5> specialization;
+        std::vector<std::string> defines;
+        bool direct{};
     };
     VkDevice device_{};
     ShaderModuleDispatch dispatch_{};

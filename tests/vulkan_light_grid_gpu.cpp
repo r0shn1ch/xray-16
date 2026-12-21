@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/LightGrid.h"
 #include "src/Layers/xrRenderVK/PipelineCache.h"
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
+#include "VulkanKernelQueue.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -11,6 +12,15 @@
 #include <vector>
 #include <vulkan/vulkan.h>
 using namespace xray::render::vulkan;
+static unsigned grid_updates, counter_updates;
+static void VKAPI_CALL count_grid_updates(VkDevice device, uint32_t count, const VkWriteDescriptorSet* writes,
+    uint32_t copies, const VkCopyDescriptorSet* copy)
+{
+    if (writes[0].dstBinding == 2) ++counter_updates;
+    else ++grid_updates;
+    vkUpdateDescriptorSets(device, count, writes, copies, copy);
+}
+
 static void check(VkResult value)
 {
     if (value != VK_SUCCESS)
@@ -19,7 +29,8 @@ static void check(VkResult value)
 int main(int argc, char** argv)
 {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.apiVersion = VK_API_VERSION_1_0;
+    auto kernels = std::make_unique<VulkanKernelQueue>();
+    app.apiVersion = kernels->enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo ii{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ii.pApplicationInfo = &app;
     VkInstance instance{};
@@ -70,6 +81,11 @@ int main(int argc, char** argv)
     di.queueCreateInfoCount = 1;
     di.pQueueCreateInfos = &qi;
     VkDevice device{};
+    if (!kernels->configure(gpu, di))
+    {
+        vkDestroyInstance(instance, nullptr);
+        return 77;
+    }
     check(vkCreateDevice(gpu, &di, nullptr, &device));
     VkQueue queue{};
     vkGetDeviceQueue(device, family, 0, &queue);
@@ -233,6 +249,9 @@ int main(int argc, char** argv)
     environment_write.pBufferInfo = &environment_info;
     vkUpdateDescriptorSets(device, 1, &environment_write, 0, nullptr);
     assert(load_scene_pass_dispatch(device, vkGetDeviceProcAddr, graphics, error));
+    graphics.scene_device = kernels->initialize(instance, gpu, device, queue, family);
+    graphics.scene_color = attachment.format;
+    graphics.update_descriptor_sets = count_grid_updates;
     ShaderModuleDispatch shaders{vkCreateShaderModule, vkDestroyShaderModule};
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(gpu, &properties);
@@ -305,7 +324,7 @@ int main(int argc, char** argv)
         assert(environment.write(0, &weather, sizeof(weather), error));
         check(vkResetCommandPool(device, commands, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        check(vkBeginCommandBuffer(command, &begin));
+        check(kernels->begin(command, begin));
         if (frame == 0)
         {
             VkImageMemoryBarrier b[4]{};
@@ -363,6 +382,10 @@ int main(int argc, char** argv)
                 lights[i].position_range[2] = 100.f;
         }
         FrameRecordingContext context{command, pass, framebuffer, {32, 1}, 0, 0};
+        // Alternate the pool endpoints, including the fragment-only
+        // diagnostics and repeated updates to a previously used slot.
+        const uint32_t imageIndex = (frame & 1) ? 15u : 0u;
+        context.image_index = imageIndex;
         context.command_queue_flags = queue_flags;
         context.graphics_queue_flags = queue_flags;
         const bool profile = enabled.fragmentStoresAndAtomics && frame >= 4;
@@ -386,8 +409,8 @@ int main(int argc, char** argv)
         }
         const bool full_grid = frame >= 3;
         const bool split_grid = frame >= 5;
-        assert(grid.count(0) == (frame == 2 ? 0 : full_grid ? 64 : 2));
-        assert(grid.contains(0, 2) == full_grid);
+        assert(grid.count(imageIndex) == (frame == 2 ? 0 : full_grid ? 64 : 2));
+        assert(grid.contains(imageIndex, 2) == full_grid);
         VkClearValue clear{};
         VkRenderPassBeginInfo rbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         rbi.renderPass = pass;
@@ -420,15 +443,16 @@ int main(int argc, char** argv)
         rb.size = VK_WHOLE_SIZE;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &rb,
                              0, nullptr);
-        check(vkEndCommandBuffer(command));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &command;
-        check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+        if (kernels->enabled)
+        {
+            const unsigned active = frame == 2 ? 0u : 1u;
+            assert(kernels->stats().kernels == active && kernels->stats().direct == active);
+        }
+        check(kernels->submit(command, queue, frame != 2));
         check(vkQueueWaitIdle(queue));
         LightGrid::Counters counts{};
-        assert(!grid.read_counters(1, 0, counts, error));
-        assert(grid.read_counters(0, 0, counts, error) == profile);
+        assert(!grid.read_counters(1, imageIndex, counts, error));
+        assert(grid.read_counters(0, imageIndex, counts, error) == profile);
         if (profile)
         {
             if (frame < 7 || frame == 9)
@@ -441,7 +465,7 @@ int main(int argc, char** argv)
                 assert(counts.occupied == 6 && counts.entries == 96);
                 assert(counts.tested == 512 && counts.contributing == 512);
             }
-            assert(!grid.read_counters(0, 0, counts, error));
+            assert(!grid.read_counters(0, imageIndex, counts, error));
         }
         float pixels[32][4]{};
         assert(readback.read(0, pixels, sizeof(pixels), error));
@@ -478,6 +502,15 @@ int main(int argc, char** argv)
             }
         }
     }
+    // Two alternating images each need a single profiling buffer binding,
+    // independent of the number of frames or tile-buffer resizes.
+    if (graphics.scene_device)
+        assert(!grid_updates && !counter_updates);
+    else
+    {
+        assert(grid_updates >= 2);
+        assert(counter_updates == (enabled.fragmentStoresAndAtomics ? 2u : 0u));
+    }
     const auto persisted = pipeline_cache.snapshot(42);
     assert(PipelineCache::compatible(persisted, properties, 42));
     grid.destroy();
@@ -502,6 +535,7 @@ int main(int argc, char** argv)
         vkDestroyImage(device, image.image, nullptr);
         vkFreeMemory(device, image.memory, nullptr);
     }
+    kernels.reset();
     vkDestroyDevice(device, nullptr);
     vkDestroyInstance(instance, nullptr);
     std::cout << "light grid GPU: tile boundaries, summed color, exclusion and frame reuse OK\n";

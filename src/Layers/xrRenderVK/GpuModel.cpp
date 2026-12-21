@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "CommandBarriers.h"
 #include "GpuModel.h"
 #include "ObjectVelocityPass.h"
 #include "TangentBasis.h"
@@ -515,6 +516,9 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
         return false;
     }
     const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 1.f};
+    // Forward color replays the same opaque draws in the same frame slot.
+    // The prepass has already prepared the instance vertices and pose descriptors.
+    const bool replay = phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame);
     for (size_t index = 0; index < meshes_.size(); ++index)
     {
         auto &base = meshes_[index];
@@ -540,6 +544,11 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             if (!gpu_skinning)
             {
                 buffers = &mesh.instance_vertices[instance];
+                if (replay && !(*buffers)[frame.frame_index].handle())
+                {
+                    error = "Forward color requires skinned vertices from the depth pass";
+                    return false;
+                }
                 if (!(*buffers)[frame.frame_index].handle())
                     if (!(*buffers)[frame.frame_index].initialize(
                             device_, mesh.geometry.vertices.size() * sizeof(LevelVertex),
@@ -552,7 +561,7 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
         const SlideWindow window = mesh.raster_window(lod, phase != GeometryPhase::Hud);
         if (!window.index_count)
             continue;
-        if (textures_)
+        if (textures_ && !replay)
         {
             const bool fixed = skinned || phase == GeometryPhase::Hud || mesh.geometry.mode == SurfaceMode::AlphaTest;
             textures_->visible_material(mesh.material, Device.dwFrame, fixed ? UINT32_MAX :
@@ -565,7 +574,7 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
         {
             const bool hud = phase == GeometryPhase::Hud;
             const SurfaceMode draw_mode = mesh.secondary_opaque ? SurfaceMode::Transparent : mesh.geometry.mode;
-            if (!pose || !bones || bones > MaxVulkanSkeletonBones || mesh.max_bone_index >= bones)
+            if ((!replay && !pose) || !bones || bones > MaxVulkanSkeletonBones || mesh.max_bone_index >= bones)
             {
                 error = "Vulkan GPU skinning references a bone outside its pose";
                 return false;
@@ -574,6 +583,11 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
             auto &pose_buffer = per_instance.buffers[frame.frame_index];
             auto &descriptor = per_instance.descriptors[frame.frame_index];
             const size_t pose_bytes = (bones + 1) * 16 * sizeof(float);
+            if (replay && (!pose_buffer.handle() || !descriptor))
+            {
+                error = "Forward color requires a skinning pose from the depth pass";
+                return false;
+            }
             if (!pose_buffer.handle())
                 if (!pose_buffer.initialize(device_, pose_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -584,13 +598,16 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                 error = "Vulkan skeletal pose grew after its descriptor was allocated";
                 return false;
             }
-            if (!descriptor && !pass_->pose_descriptor(pose_buffer.handle(), pose_buffer.size(), descriptor, error))
+            if (!descriptor && !pass_->storage_descriptor(pose_buffer.handle(), pose_buffer.size(), descriptor, error))
                 return false;
             const size_t bone_bytes = bones * 16 * sizeof(float);
-            const auto object_constants = model_pose_constants(normal_rows, pass.model_hemi_negative());
-            if (!pose_buffer.write(0, pose, bone_bytes, error) ||
-                !pose_buffer.write(bone_bytes, object_constants.data(), sizeof(object_constants), error))
-                return false;
+            if (!replay)
+            {
+                const auto object_constants = model_pose_constants(normal_rows, pass.model_hemi_negative());
+                if (!pose_buffer.write(0, pose, bone_bytes, error) ||
+                    !pose_buffer.write(bone_bytes, object_constants.data(), sizeof(object_constants), error))
+                    return false;
+            }
             RenderPassGraph hud_graph;
             if (hud && !build_render_pass_graph({RenderConsumer::Model, mesh.geometry.mode, true, true,
                                                  mesh.environment, mesh.tree_surface, mesh.geometry.skin_weights, 1, 0,
@@ -674,12 +691,14 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
         BufferResource *vertex_buffer = &mesh.vertices[0];
         if (skinned)
         {
-            std::vector<LevelVertex> vertices;
-            if (!skin_model_mesh(mesh.geometry, pose, bones, vertices, error))
-                return false;
             vertex_buffer = &(*buffers)[frame.frame_index];
-            if (!vertex_buffer->write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error))
-                return false;
+            if (!replay)
+            {
+                std::vector<LevelVertex> vertices;
+                if (!skin_model_mesh(mesh.geometry, pose, bones, vertices, error) ||
+                    !vertex_buffer->write(0, vertices.data(), vertices.size() * sizeof(LevelVertex), error))
+                    return false;
+            }
         }
         if (!(transparent
                   ? pass.record_transparent(frame, vertex_buffer->handle(), mesh.indices.handle(), window.index_count,
@@ -814,7 +833,7 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
                                        memory_, upload_.buffer, error))
                     return false;
                 if (!state.descriptors[frame.frame_index] &&
-                    !pass_->pose_descriptor(buffer.handle(), bytes, state.descriptors[frame.frame_index], error))
+                    !pass_->storage_descriptor(buffer.handle(), bytes, state.descriptors[frame.frame_index], error))
                     return false;
                 if (buffer.size() < bytes)
                 {
@@ -851,6 +870,9 @@ bool GpuModel::record_animated(const FrameRecordingContext &frame, const Deferre
                                const float *normal_rows, int priority_filter, float opacity)
 {
     static_assert(sizeof(Fmatrix) == 16 * sizeof(float));
+    if (phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame))
+        return record(frame, pass, mvp, nullptr, skeleton.LL_BoneCount(), error, phase, lod, &skeleton,
+            normal_rows, priority_filter, opacity);
     skeleton.CalculateBones();
     const size_t count = skeleton.LL_BoneCount();
     if (!count || count > MaxVulkanSkeletonBones)
@@ -1083,14 +1105,14 @@ bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, 
             VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         before.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
             VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-        upload_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+        rhi_commands::barriers(upload_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
         if (!state.blas->record_build(command, geometries, counts, true, error)) return false;
         VkMemoryBarrier after{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         after.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         after.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-        upload_.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        rhi_commands::barriers(upload_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 1, &after, 0, nullptr, 0, nullptr);
         recorded_update = true;
@@ -1111,7 +1133,7 @@ void GpuModel::release_instance(const IKinematics *skeleton)
         {
             for (auto &descriptor : it->second.descriptors)
                 if (pass_)
-                    pass_->release_pose_descriptor(descriptor);
+                    pass_->release_storage_descriptor(descriptor);
             mesh.poses.erase(it);
         }
         mesh.instance_vertices.erase(skeleton);
@@ -1127,7 +1149,7 @@ void GpuModel::destroy()
         {
             for (auto &[instance, pose] : mesh.poses)
                 for (auto &descriptor : pose.descriptors)
-                    pass_->release_pose_descriptor(descriptor);
+                    pass_->release_storage_descriptor(descriptor);
             if (mesh.environment || mesh.surface)
                 textures_->release_terrain_material(mesh.material, *pass_);
             else

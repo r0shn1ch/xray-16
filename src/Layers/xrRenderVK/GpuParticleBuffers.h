@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace xray::render::vulkan
 {
@@ -31,6 +32,34 @@ public:
     bool resize_draw_buckets(VkDevice device, uint32_t buckets, VkDeviceSize max_range,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, std::string& error);
     void destroy();
+    // Shared by native descriptors and NVRHI binding layouts, in SPIR-V order.
+    struct Binding { Resource resource; bool writable; };
+    static const std::vector<Binding>& bindings(GpuParticleCompute::Pass pass)
+    {
+        static const std::vector<Binding> init{{Emitters,true}, {ParticleAllocation,true},
+            {StateAllocation,true}, {Errors,true}};
+        static const std::vector<Binding> simulation{{Particles,true}, {Emitters,true}, {ActionState,true},
+            {Programs,false}, {Actions,false}, {Commands,false}, {RootCommands,false}, {Noise,false},
+            {ParticleAllocation,true}, {StateAllocation,true}, {Errors,true}, {Status,true}, {Collision,false}};
+        static const std::vector<Binding> compact{{VisibleRoots,false}, {Particles,false}, {Emitters,false},
+            {Programs,false}, {Indices,true}, {DrawArguments,true}, {BucketOffsets,true}, {BucketCursors,true}};
+        static const std::vector<Binding> motion{{Particles,true}, {Emitters,false}};
+        static const std::vector<Binding> empty;
+        switch (pass)
+        {
+        case GpuParticleCompute::Pass::Initialize: return init;
+        case GpuParticleCompute::Pass::Simulate: return simulation;
+        case GpuParticleCompute::Pass::Compact: return compact;
+        case GpuParticleCompute::Pass::CaptureMotion: return motion;
+        default: return empty;
+        }
+    }
+    bool supports_nvrhi() const
+    {
+        for (auto* buffer : buffers_)
+            if (!buffer || !buffer->nvrhi_buffer()) return false;
+        return true;
+    }
     // Builds descriptor vectors in the exact order declared by each shader.
     // The caller keeps the supplied uniform buffers alive until completion.
     bool descriptors(GpuParticleCompute::Pass pass, VkDescriptorBufferInfo params,

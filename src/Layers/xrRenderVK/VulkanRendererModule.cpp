@@ -1071,6 +1071,8 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&detail_time);
     static CCC_Integer light_grid("r_vk_light_grid", &use_light_grid, 0, 1);
     Console->AddCommand(&light_grid);
+    static CCC_Integer forward_plus("r_vk_forward_plus", &use_forward_plus, 0, 1);
+    Console->AddCommand(&forward_plus);
     static VulkanSwitch steep_parallax_switch("r2_steep_parallax", &steep_parallax);
     static VulkanSwitchAlias old_steep_parallax("r_vk_steep_parallax", &steep_parallax);
     static VulkanSwitch detail_bump_switch("r2_detail_bump", &detail_bump);

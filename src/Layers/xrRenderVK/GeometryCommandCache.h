@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ScenePass.h"
+#include "NvrhiCommands.h"
 #include <array>
 #include <functional>
 #include <chrono>
@@ -94,7 +95,7 @@ public:
             vk.max_draw_indirect_count < 2 || (first_instance && !vk.draw_indirect_first_instance))
         {
             flush_draws();
-            vk.cmd_draw_indexed(command, index_count, instance_count, first_index, vertex_base, first_instance);
+            rhi_commands::indexed(vk.cmd_draw_indexed, command, index_count, instance_count, first_index, vertex_base, first_instance);
             return;
         }
         if (pending_count_ == pending_.size() || pending_count_ == vk.max_draw_indirect_count)
@@ -111,7 +112,7 @@ public:
         {
             std::memcpy(indirect_.mapped + indirect_used_, pending_.data(),
                 pending_count_ * sizeof(pending_[0]));
-            draw_dispatch_->cmd_draw_indexed_indirect(command_, indirect_.handle,
+            rhi_commands::indexedIndirect(draw_dispatch_->cmd_draw_indexed_indirect, command_, indirect_.handle,
                 indirect_used_ * sizeof(pending_[0]), pending_count_, sizeof(pending_[0]));
             indirect_used_ += pending_count_;
             merged_draws_ += pending_count_ - 1;
@@ -121,7 +122,7 @@ public:
             for (uint32_t i = 0; i < pending_count_; ++i)
             {
                 const auto& draw = pending_[i];
-                draw_dispatch_->cmd_draw_indexed(command_, draw.indexCount, draw.instanceCount,
+                rhi_commands::indexed(draw_dispatch_->cmd_draw_indexed, command_, draw.indexCount, draw.instanceCount,
                     draw.firstIndex, draw.vertexOffset, draw.firstInstance);
             }
         }
@@ -148,8 +149,7 @@ public:
                 float(frame.extent.width), float(frame.extent.height), 0, 1};
             const auto scissor = clip.value_or(VkRect2D{frame.viewport_offset, frame.extent});
             record_binding(timings, &BindingTimings::viewport_ms, [&] {
-                vk.cmd_set_viewport(frame.command_buffer, 0, 1, &viewport);
-                vk.cmd_set_scissor(frame.command_buffer, 0, 1, &scissor);
+                rhi_commands::rasterRegion(vk.cmd_set_viewport, vk.cmd_set_scissor, frame.command_buffer, &viewport, &scissor);
             });
             extent_ = frame.extent;
             offset_ = frame.viewport_offset;
@@ -174,7 +174,8 @@ public:
             if (timings)
                 ++timings->pipelines;
             record_binding(timings, &BindingTimings::pipeline_ms, [&] {
-                vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                rhi_commands::pipeline(vk.cmd_bind_pipeline, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline,
+                    vk.deferred_pipelines.get());
             });
         }
         if (fresh || vertices_ != vertices || previous_vertices_ != previous_vertices)
@@ -182,18 +183,18 @@ public:
             const VkBuffer buffers[]{vertices, previous_vertices};
             const VkDeviceSize offsets[]{0, 0};
             record_binding(timings, &BindingTimings::vertex_ms, [&] {
-                vk.cmd_bind_vertex_buffers(frame.command_buffer, 0, previous_vertices ? 2u : 1u, buffers, offsets);
+                rhi_commands::vertices(vk.cmd_bind_vertex_buffers, frame.command_buffer, 0, previous_vertices ? 2u : 1u, buffers, offsets);
             });
         }
         if (fresh || indices_ != indices)
             record_binding(timings, &BindingTimings::index_ms, [&] {
-                vk.cmd_bind_index_buffer(frame.command_buffer, indices.buffer, 0, indices.type);
+                rhi_commands::indices(vk.cmd_bind_index_buffer, frame.command_buffer, indices.buffer, 0, indices.type);
             });
         if (material && (fresh || material_ != material))
         {
             if (layout != auxiliary_layout_ && layout != auxiliary_compatible_prefix_)
                 auxiliary_sets_ = {};
-            vk.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            rhi_commands::sets(vk.cmd_bind_descriptor_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                 layout, 0, 1, &material, 0, nullptr);
         }
         if (enabled_)
@@ -228,8 +229,9 @@ public:
             return false;
         }
         flush_draws();
-        // The dynamic draw set overwrites the level record or texture set.
-        auxiliary_sets_ = {};
+        // Set 3 in the velocity pass leaves both skeletal poses intact.
+        if (set <= 2 || layout != auxiliary_layout_)
+            auxiliary_sets_ = {};
         return stream->bind(frame, layout, set, draw_constants_.data());
     }
 
@@ -241,7 +243,7 @@ public:
             (stages & ~VkShaderStageFlags(VK_SHADER_STAGE_ALL_GRAPHICS)))
         {
             flush_draws();
-            vk.cmd_push_constants(command, layout, stages, offset, size, data);
+            rhi_commands::constantRange(vk.cmd_push_constants, command, layout, stages, offset, size, data);
             // A different layout may invalidate compatibility of previously pushed values.
             valid_ = {};
             return;
@@ -257,22 +259,23 @@ public:
         if (valid && std::memcmp(values_.data() + offset, data, size) == 0)
             return;
         flush_draws();
-        vk.cmd_push_constants(command, layout, stages, offset, size, data);
+        rhi_commands::constantRange(vk.cmd_push_constants, command, layout, stages, offset, size, data);
         std::memcpy(values_.data() + offset, data, size);
         for (size_t stage = 0; stage < valid_.size(); ++stage)
             valid_[stage] = (stages & (1u << stage)) ? valid_[stage] | words : valid_[stage] & ~words;
     }
 
-    bool bind_level_materials(const ScenePassDispatch& vk, VkCommandBuffer command,
-        VkPipelineLayout layout, VkPipelineLayout compatible_prefix, VkDescriptorSet records,
-        VkDescriptorSet textures)
+    bool bind_auxiliary_sets(const ScenePassDispatch& vk, VkCommandBuffer command,
+        VkPipelineLayout layout, VkPipelineLayout compatible_prefix, VkDescriptorSet first,
+        VkDescriptorSet second, nvrhi::IBindingSet* table = nullptr)
     {
-        const std::array<VkDescriptorSet, 2> sets{records, textures};
-        if (auxiliary_command_ == command && auxiliary_layout_ == layout && auxiliary_sets_ == sets)
+        const std::array<VkDescriptorSet, 2> sets{first, second};
+        if (enabled_ && auxiliary_command_ == command && auxiliary_layout_ == layout && auxiliary_sets_ == sets)
             return false;
         flush_draws();
-        vk.cmd_bind_descriptor_sets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1,
-            static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);
+        nvrhi::IBindingSet* owners[]{nullptr, table};
+        rhi_commands::sets(vk.cmd_bind_descriptor_sets, command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1,
+            second ? 2u : 1u, sets.data(), 0, nullptr, owners);
         auxiliary_command_ = command;
         auxiliary_sets_ = sets;
         auxiliary_layout_ = layout;

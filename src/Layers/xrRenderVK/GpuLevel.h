@@ -97,10 +97,31 @@ class GpuLevel
     bool has_cluster_visibility() const { return cluster_visibility_.ready(); }
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                 GeometryPhase phase) const;
+    // Frame-local opaque draws, in depth order. Copy the transform because portal
+    // and billboard transforms are temporary and can differ for the same visual.
+    struct ForwardDraw
+    {
+        float mvp[16];
+        size_t visual;
+        SlideWindow window;
+        float lod;
+        bool indirect;
+        VkBuffer filtered{};
+        int32_t billboard_mesh{-1};
+        float alpha_ref{}, weight{};
+    };
+    struct ForwardDraws
+    {
+        std::vector<ForwardDraw> entries;
+        VkBuffer filtered{};
+    };
+    bool record_forward_color(const FrameRecordingContext& frame, const DeferredPass& pass,
+        const ForwardDraws& draws) const;
     bool record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                        const float (&mvp)[16], GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest, float lod = 1.f,
                        bool cull_static = true, bool secondary_only = false, int priority_filter = -1,
-                       const VisibilitySelection* visibility_selection = nullptr, const LevelSphereFrustum* shared_frustum = nullptr) const;
+                       const VisibilitySelection* visibility_selection = nullptr, const LevelSphereFrustum* shared_frustum = nullptr,
+                       ForwardDraws* capture = nullptr) const;
     bool record_hud_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                            const float (&mvp)[16], float lod = 1.f) const;
     bool record_object_velocity_visual(size_t index, const FrameRecordingContext& frame,
@@ -203,7 +224,11 @@ class GpuLevel
   private:
     bool record_visual(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&mvp)[16], GeometryPhase phase, float lod, const LevelSphereFrustum* frustum,
-        bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection) const;
+        bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
+        ForwardDraws* capture = nullptr) const;
+    bool record_mesh(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass,
+        const float (&mvp)[16], GeometryPhase phase, float lod, SlideWindow window, bool allow_indirect,
+        ForwardDraws* capture, VkBuffer filtered) const;
     bool record_object_velocity_visual(size_t index, const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&current_mvp)[16], const float (&previous_mvp)[16], float lod, bool mark_base_geometry,
         const LevelSphereFrustum& frustum) const;

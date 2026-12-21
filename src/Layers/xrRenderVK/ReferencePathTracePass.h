@@ -1,4 +1,5 @@
 #pragma once
+#include "FrameKernel.h"
 
 #include "RaySurface.h"
 #include "BindlessTextureTable.h"
@@ -35,12 +36,12 @@ public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots,
         VkDeviceSize max_storage_range, VkPipelineCache cache,
         const BindlessTextureTable& textures, VkDescriptorSetLayout projection_layout,
-        std::string& error);
+        std::string& error, nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene,
         const BufferResource& primary_rays, const BufferResource& primary_surfaces,
         const BufferResource& previous_history, const BufferResource& next_history,
         const BufferResource& local_lights,
-        VkDescriptorSet projection_set,
+        TableBinding projection_set,
         VkImageView motion_view, VkSampler motion_sampler, const BufferResource& radiance,
         const ReferencePathTraceParameters& parameters,
         std::string& error) const;
@@ -49,22 +50,11 @@ public:
 private:
     VkDevice device_{};
     VkDeviceSize max_storage_range_{};
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    VkDescriptorSet texture_set_{};
+    FrameKernel kernel_;
+    TableBinding texture_set_{};
     BindlessTextureTable projection_fallback_;
     uint32_t texture_capacity_{};
-    std::vector<VkDescriptorSet> sets_;
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
+    FrameBindings sets_;
     PFN_vkUpdateDescriptorSets update_sets_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDispatch dispatch_{};
 };
 }

@@ -56,6 +56,9 @@ layout(location = 0) out vec4 pixel_color;
 #include "pbr_material.glsl"
 #include "legacy_direct_specular.glsl"
 #include "rain_wetness.glsl"
+#ifdef FORWARD_TILES
+#include "forward_points.glsl"
+#endif
 #ifndef GBUFFER_INPUT
 #include "sun_shadow.glsl"
 #endif
@@ -240,7 +243,9 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
             return;
         }
 #ifndef GBUFFER_INPUT
-        if (has_sun)
+        // The wet normal controls incidence. Both direct BRDFs vanish on
+        // back faces. Keep the receiver derivatives above the pixel branches.
+        if (has_sun && diffuse > 0.0)
         {
             sun_scale = (comparison_mode == 2 || comparison_mode == 3) ? 1.0 :
                 sun_visibility(sun_receiver, screen_uv);
@@ -301,6 +306,11 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
         lit += albedo.rgb * (is_pbr ? surface.a : surface.b);
         float fog_visibility = clamp(dot(vec4(world_position, 1.0), shadow.fog_plane), 0.0, 1.0);
         lit = mix(shadow.fog_color.rgb, lit, fog_visibility);
+#ifdef FORWARD_TILES
+        if (fog_visibility > 0.0)
+            lit += fog_visibility * opaque_point_lighting(screen_uv, world_position, normal,
+                wet_albedo, surface, is_pbr, wetness);
+#endif
         // Display gamma and grading are applied after lighting.
         output_color = vec4(max(lit, 0.0), albedo.a);
         return;
@@ -316,6 +326,9 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
 
 void main()
 {
+#ifdef FORWARD_TILES
+    select_opaque_tile();
+#endif
 #ifdef GBUFFER_MSAA
     int samples = textureSamples(albedo_buffer);
     vec4 resolved = vec4(0.0);

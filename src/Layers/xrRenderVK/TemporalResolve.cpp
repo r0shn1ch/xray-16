@@ -1,4 +1,6 @@
 #include "TemporalResolve.h"
+#include "CommandBarriers.h"
+#include "NvrhiCommands.h"
 #include "TemporalResolveShaders.h"
 #include "ComputePipeline.h"
 #include "ShaderModule.h"
@@ -97,26 +99,10 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
     image_pool_ = image_pool;
     auto create_sampler = procedure<PFN_vkCreateSampler>(device, get, "vkCreateSampler");
     destroy_sampler_ = procedure<PFN_vkDestroySampler>(device, get, "vkDestroySampler");
-    auto create_set_layout = procedure<PFN_vkCreateDescriptorSetLayout>(device, get, "vkCreateDescriptorSetLayout");
-    destroy_set_layout_ = procedure<PFN_vkDestroyDescriptorSetLayout>(device, get, "vkDestroyDescriptorSetLayout");
-    auto create_pool = procedure<PFN_vkCreateDescriptorPool>(device, get, "vkCreateDescriptorPool");
-    destroy_pool_ = procedure<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool");
-    auto allocate_sets = procedure<PFN_vkAllocateDescriptorSets>(device, get, "vkAllocateDescriptorSets");
     auto update_sets = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
-    auto create_layout = procedure<PFN_vkCreatePipelineLayout>(device, get, "vkCreatePipelineLayout");
-    destroy_layout_ = procedure<PFN_vkDestroyPipelineLayout>(device, get, "vkDestroyPipelineLayout");
-    auto create_pipeline = procedure<PFN_vkCreateComputePipelines>(device, get, "vkCreateComputePipelines");
-    destroy_pipeline_ = procedure<PFN_vkDestroyPipeline>(device, get, "vkDestroyPipeline");
-    bind_pipeline_ = procedure<PFN_vkCmdBindPipeline>(device, get, "vkCmdBindPipeline");
-    bind_sets_ = procedure<PFN_vkCmdBindDescriptorSets>(device, get, "vkCmdBindDescriptorSets");
-    push_constants_ = procedure<PFN_vkCmdPushConstants>(device, get, "vkCmdPushConstants");
-    dispatch_ = procedure<PFN_vkCmdDispatch>(device, get, "vkCmdDispatch");
     barrier_ = procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
     const auto fail = [&](const char* message) { error = message; destroy(); return false; };
-    if (!create_sampler || !destroy_sampler_ || !create_set_layout || !destroy_set_layout_ ||
-        !create_pool || !destroy_pool_ || !allocate_sets || !update_sets || !create_layout ||
-        !destroy_layout_ || !create_pipeline || !destroy_pipeline_ || !bind_pipeline_ ||
-        !bind_sets_ || !push_constants_ || !dispatch_ || !barrier_)
+    if (!create_sampler || !destroy_sampler_ || !update_sets || !barrier_)
         return fail("temporal resolve compute procedures unavailable");
     for (Target& target : targets_)
         if (!create_target(target, memory, error)) { destroy(); return false; }
@@ -136,42 +122,12 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
     VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     set_info.bindingCount = 5;
     set_info.pBindings = bindings;
-    if (create_set_layout(device_, &set_info, nullptr, &set_layout_) != VK_SUCCESS)
-        return fail("temporal resolve descriptor layout creation failed");
-    const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Parameters)};
-    VkPipelineLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layout_info.setLayoutCount = 1;
-    layout_info.pSetLayouts = &set_layout_;
-    layout_info.pushConstantRangeCount = 1;
-    layout_info.pPushConstantRanges = &range;
-    if (create_layout(device_, &layout_info, nullptr, &layout_) != VK_SUCCESS)
-        return fail("temporal resolve pipeline layout creation failed");
     const uint32_t count = uint32_t(scene_views.size() * 2);
-    const VkDescriptorPoolSize sizes[]{
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count * 4},
-        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, count}};
-    VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool_info.maxSets = count;
-    pool_info.poolSizeCount = 2;
-    pool_info.pPoolSizes = sizes;
-    if (create_pool(device_, &pool_info, nullptr, &pool_) != VK_SUCCESS)
-        return fail("temporal resolve descriptor pool creation failed");
-    ShaderModule shader;
-    if (!shader.initialize(device_, {procedure<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
-            procedure<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")},
+    if (!sets_.initialize(images.compute_device, device_, get, set_info, count, sizeof(Parameters)))
+        return fail("TemporalResolve descriptor allocation failed");
+    if (!pipeline_.initialize(images.compute_device, device_, get, cache, sets_, sizeof(Parameters),
             temporal_resolve_shaders::Resolve, sizeof(temporal_resolve_shaders::Resolve), error))
     { destroy(); return false; }
-    if (!create_compute_pipeline(device_, cache, layout_, shader.handle(), "main", create_pipeline,
-            destroy_pipeline_, pipeline_, error))
-    { destroy(); return false; }
-    sets_.resize(count);
-    std::vector<VkDescriptorSetLayout> layouts(count, set_layout_);
-    VkDescriptorSetAllocateInfo sets_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    sets_info.descriptorPool = pool_;
-    sets_info.descriptorSetCount = count;
-    sets_info.pSetLayouts = layouts.data();
-    if (allocate_sets(device_, &sets_info, sets_.data()) != VK_SUCCESS)
-        return fail("temporal resolve descriptor allocation failed");
     for (uint32_t image = 0; image < scene_views.size(); ++image)
         for (uint32_t output = 0; output < 2; ++output)
         {
@@ -181,18 +137,8 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
                 {sampler_, targets_[output ^ 1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                 {VK_NULL_HANDLE, targets_[output].view, VK_IMAGE_LAYOUT_GENERAL},
                 {sampler_, depth_views[image], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-            VkWriteDescriptorSet writes[5]{};
-            for (uint32_t binding = 0; binding < 5; ++binding)
-            {
-                writes[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                writes[binding].dstSet = sets_[image * 2 + output];
-                writes[binding].dstBinding = binding;
-                writes[binding].descriptorCount = 1;
-                writes[binding].descriptorType = binding == 3 ?
-                    VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                writes[binding].pImageInfo = &infos[binding];
-            }
-            update_sets(device_, 5, writes, 0, nullptr);
+            sets_.write(update_sets, image * 2 + output, {{0, infos[0]}, {1, infos[1]}, {2, infos[2]},
+                {3, infos[3], VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, infos[4]}});
         }
     reset_history();
     output_slot_ = 0;
@@ -212,11 +158,8 @@ bool TemporalResolve::record(const FrameRecordingContext& frame)
     const Parameters params{history_weight_, history_valid_ ? 1u : 0u,
         (reprojected_depth_ ? 1u : 0u) | (indirect_ ? 2u : 0u) | (upscale_ ? 4u : 0u),
         current_jitter_[0], current_jitter_[1], previous_jitter_[0], previous_jitter_[1]};
-    bind_pipeline_(frame.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
-    const VkDescriptorSet set = sets_[frame.image_index * 2 + output_slot_];
-    bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &set, 0, nullptr);
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
-    dispatch_(frame.command_buffer, (extent_.width + 7) / 8, (extent_.height + 7) / 8, 1);
+    pipeline_.record(frame.command_buffer, sets_.binding(frame.image_index * 2 + output_slot_), &params,
+        (extent_.width + 7) / 8, (extent_.height + 7) / 8);
     recorded_ = true;
     return true;
 }
@@ -238,7 +181,7 @@ bool TemporalResolve::record_standalone(const FrameRecordingContext& frame)
         image.image = targets_[slot].image;
         image.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     }
-    barrier_(frame.command_buffer, layouts_initialized_ ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+    rhi_commands::barriers(barrier_, frame.command_buffer, layouts_initialized_ ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 2, images);
     if (!record(frame)) return false;
     auto& output = images[output_slot_];
@@ -246,7 +189,7 @@ bool TemporalResolve::record_standalone(const FrameRecordingContext& frame)
     output.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     output.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
     output.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    barrier_(frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         0, 0, nullptr, 0, nullptr, 1, &output);
     return true;
@@ -273,10 +216,8 @@ void TemporalResolve::destroy()
 {
     if (device_)
     {
-        if (pipeline_ && destroy_pipeline_) destroy_pipeline_(device_, pipeline_, nullptr);
-        if (pool_ && destroy_pool_) destroy_pool_(device_, pool_, nullptr);
-        if (layout_ && destroy_layout_) destroy_layout_(device_, layout_, nullptr);
-        if (set_layout_ && destroy_set_layout_) destroy_set_layout_(device_, set_layout_, nullptr);
+        pipeline_.destroy();
+        sets_.clear();
         if (sampler_ && destroy_sampler_) destroy_sampler_(device_, sampler_, nullptr);
         for (Target& target : targets_)
         {
@@ -292,17 +233,12 @@ void TemporalResolve::destroy()
         }
     }
     targets_ = {};
-    sets_.clear();
     device_ = VK_NULL_HANDLE;
     extent_ = {};
     images_ = {};
     image_pool_ = nullptr;
     sharing_ = {};
     sampler_ = VK_NULL_HANDLE;
-    set_layout_ = VK_NULL_HANDLE;
-    pool_ = VK_NULL_HANDLE;
-    layout_ = VK_NULL_HANDLE;
-    pipeline_ = VK_NULL_HANDLE;
     output_slot_ = 0;
     active_ = false;
     reprojected_depth_ = false;

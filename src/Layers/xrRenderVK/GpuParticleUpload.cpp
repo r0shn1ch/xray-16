@@ -1,3 +1,4 @@
+#include "NvrhiCommands.h"
 #include "GpuParticleUpload.h"
 #include "FrameImageGraph.h"
 #include <nvrhi/vulkan.h>
@@ -103,8 +104,8 @@ bool GpuParticleUpload::record_copy(VkCommandBuffer command,
         }
         else
         {
-            const VkBufferCopy region{total, item.offset, item.size};
-            copy_(command, staging_.handle(), item.destination->handle(), 1, &region);
+            rhi_commands::copyBuffer(copy_, command, staging_.handle(), item.destination->handle(),
+                item.size, total, item.offset);
         }
         total += item.size;
     }

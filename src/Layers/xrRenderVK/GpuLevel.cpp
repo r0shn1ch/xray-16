@@ -1278,7 +1278,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         if (!cull_spans.empty() &&
             !prepared.cluster_visibility_.initialize(device, get_device_proc, pass.pipeline_cache(), memory,
                 upload.buffer, cull_clusters, cull_spans,
-                static_cast<uint32_t>(cluster_draw_count), max_storage_buffer_range, error, pass.cluster_count_limit()))
+                static_cast<uint32_t>(cluster_draw_count), max_storage_buffer_range, error, pass.cluster_count_limit(),
+                pass.scene_device()))
         {
             Msg("! [renderer-vulkan] GPU cluster visibility unavailable; retaining CPU selection: %s", error.c_str());
             error.clear();
@@ -1823,7 +1824,7 @@ bool GpuLevel::record_cluster_visibility(const FrameRecordingContext& frame,
         error, previous_mvp, previous_hiz_image, previous_hiz, hiz_sampler,
         previous_hiz_sharing, previous_hiz_levels, hiz_valid);
     if (recorded && (cluster_visibility_.needs_policy_sample() ||
-            ((report || tune) && vulkan_diagnostic_sample(Device.dwFrame))))
+            (tune && Device.dwFrame % 300u == 0) || (report && vulkan_diagnostic_sample(Device.dwFrame))))
         cluster_visibility_.sample_camera_commands(frame, Device.dwFrame);
     return recorded;
 }
@@ -2583,7 +2584,7 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
     auto cull = std::make_unique<DetailCullPass>();
     const auto slots = detail_meshes_.size() * FrameContext::FramesInFlight;
     if (slots > 1024 || !cull->initialize(device_, get, limits, static_cast<uint32_t>(slots),
-            pass_->pipeline_cache(), error))
+            pass_->pipeline_cache(), error, pass_->scene_device()))
     {
         if (error.empty()) error = "too many GPU detail prototypes";
         return false;
@@ -2591,9 +2592,9 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
     auto generate = std::make_unique<DetailGeneratePass>();
     auto cell_cull = std::make_unique<DetailCellCullPass>();
     if (generate->initialize(device_, get, limits, FrameContext::FramesInFlight,
-            pass_->pipeline_cache(), read_engine_shader, error) &&
+            pass_->pipeline_cache(), read_engine_shader, error, pass_->scene_device()) &&
         cell_cull->initialize(device_, get, limits, FrameContext::FramesInFlight,
-            pass_->pipeline_cache(), error))
+            pass_->pipeline_cache(), error, pass_->scene_device()))
     {
         detail_generate_ = std::move(generate);
         detail_cell_cull_ = std::move(cell_cull);
@@ -2663,7 +2664,7 @@ bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDev
     if (!field->initialize(physical,device_,get,limits,memory_,upload_.buffer,vk,*pool,
             FrameContext::FramesInFlight,pass_->pipeline_cache(),error,field_size,field_texel)) return false;
     auto bend=std::make_unique<DetailBendPass>();
-    if (!bend->initialize(device_,get,limits,static_cast<uint32_t>(slots),pass_->pipeline_cache(),error)) return false;
+    if (!bend->initialize(device_,get,limits,static_cast<uint32_t>(slots),pass_->pipeline_cache(),error,pass_->scene_device())) return false;
     detail_interaction_pool_=std::move(pool);
     detail_interaction_=std::move(field);
     detail_bend_=std::move(bend);
@@ -3037,9 +3038,8 @@ bool GpuLevel::prepare_transparent_details(const FrameRecordingContext &frame, c
 
     std::vector<DetailInstance> instances;
     instances.reserve(visible.size());
-    // Keep one instance per global transparent-sort entry. The draw binds its
-    // byte offset, so interleaving details with other transparent surfaces does
-    // not require transformed vertex/index copies or drawIndirectFirstInstance.
+    // A direct draw selects firstInstance in global transparency order.
+    // No per-instance stream rebind or indirect feature is required.
     for (const DetailPlacement *placement : visible)
     {
         if (instances.size() >= UINT32_MAX)
@@ -3125,19 +3125,20 @@ bool GpuLevel::record_transparent_detail(size_t draw_index, const FrameRecording
 bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                              const float (&mvp)[16], GeometryPhase phase, float lod, bool cull_static,
                              bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
-                             const LevelSphereFrustum* shared_frustum) const
+                             const LevelSphereFrustum* shared_frustum, ForwardDraws* capture) const
 {
     if (!cull_static || shared_frustum)
         return record_visual(index, frame, pass, mvp, phase, lod, cull_static ? shared_frustum : nullptr,
-            secondary_only, priority_filter, visibility_selection);
+            secondary_only, priority_filter, visibility_selection, capture);
     const LevelSphereFrustum frustum(mvp);
     return record_visual(index, frame, pass, mvp, phase, lod, &frustum,
-        secondary_only, priority_filter, visibility_selection);
+        secondary_only, priority_filter, visibility_selection, capture);
 }
 
 bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, const DeferredPass &pass,
                              const float (&mvp)[16], GeometryPhase phase, float lod, const LevelSphereFrustum* frustum,
-                             bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection) const
+                             bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
+                             ForwardDraws* capture) const
 {
     if (index >= visuals_.size())
         return false;
@@ -3213,10 +3214,21 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         shifted.mul(view_projection, offset);
         float billboard_mvp[16];
         std::memcpy(billboard_mvp, &shifted, sizeof(billboard_mvp));
+        const uint32_t first_index = mesh.first_index + (views.second - views.first) * 6;
+        const float alpha_ref = (mesh.lod_atlas ? 1.f : -1.f) * (96.f/255.f) / billboard_alpha;
         const bool completed = pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), 6, billboard_mvp,
-            mesh.material, SurfaceMode::AlphaTest, mesh.first_index + (views.second - views.first) * 6,
-            vertex, fragment, (mesh.lod_atlas ? 1.f : -1.f) * (96.f/255.f) / billboard_alpha,
+            mesh.material, SurfaceMode::AlphaTest, first_index, vertex, fragment, alpha_ref,
             nullptr, views.weight, nullptr, nullptr, mesh.first_vertex);
+        if (completed && capture)
+        {
+            ForwardDraw& draw = capture->entries.emplace_back();
+            std::copy_n(billboard_mvp, 16, draw.mvp);
+            draw.visual = index;
+            draw.billboard_mesh = mesh_index;
+            draw.window = {first_index, 6};
+            draw.alpha_ref = alpha_ref;
+            draw.weight = views.weight;
+        }
         if (!completed)
             report_visual_record_failure(index, mesh_index, phase, mesh.water, mesh.index_count, lod, failure);
         if (!completed || billboard_alpha >= 1.f)
@@ -3228,119 +3240,24 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
     {
         if (static_cast<size_t>(visual.mesh) >= meshes_.size())
             return false;
-        const Mesh &base = meshes_[visual.mesh];
-        const Mesh &mesh = base;
+        const Mesh& mesh = meshes_[visual.mesh];
         const bool transparent = mesh.mode == SurfaceMode::Transparent;
         const bool selected = phase == GeometryPhase::Transparent
                                   ? transparent && mesh.secondary_opaque == secondary_only &&
                                         (secondary_only || priority_filter < 0 || mesh.priority == priority_filter)
                                   : phase == GeometryPhase::OpaqueAndAlphaTest && !transparent;
-        const char *failure = nullptr;
         const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-        const auto &first = mesh.pass_graph.passes[0];
-        const char *vertex = first.vertex_for_visual(&mesh != &base, visual.type);
-        const char *fragment = first.fragment.c_str();
-        auto* pipeline_ref = vertex == first.vertex.c_str() ? &mesh.geometry_pipeline_refs[0] : nullptr;
         const bool visibility_owns_geometry = visibility_selection && phase == GeometryPhase::OpaqueAndAlphaTest &&
             mesh.visibility_rasterizable && visibility_selection->owns(mesh.visibility_first, mesh.visibility_count);
-        if (selected && window.index_count && textures_)
+        if (selected && window.index_count && textures_ &&
+            !(phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame)))
             textures_->visible_material(mesh.material, Device.dwFrame,
                 mip_screen_span(sphere.data(), radius, mvp, frame.extent.width, frame.extent.height),
                 mesh.mode == SurfaceMode::AlphaTest);
-        if (selected && window.index_count && !visibility_owns_geometry)
-        {
-            const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 0.f};
-            float factor[4]{1.f, 1.f, 1.f, 1.f};
-            if (mesh.environment_constant)
-                for (unsigned channel = 0; channel < 4; ++channel)
-                {
-                    WaveForm waveform = mesh.constant_waveforms[channel];
-                    factor[channel] = waveform.Calculate(Device.fTimeGlobal);
-                }
-#if defined(XR_PLATFORM_ANDROID)
-            if (Device.dwPrecacheFrame)
-            {
-                char context[192];
-                std::snprintf(context, sizeof(context),
-                              "vulkan level visual=%zu mesh=%d phase=%d water=%d first=%u count=%u set=%llu", index,
-                              visual.mesh, static_cast<int>(phase), mesh.water ? 1 : 0, window.offset,
-                              window.index_count, descriptor_number(mesh.material));
-                android_set_load_context(context);
-            }
-#endif
-            const auto record_followup_material_pass = [&](IndexBufferBinding indices, uint32_t index_count,
-                uint32_t first_index, VkBuffer indirect_commands, VkDeviceSize indirect_offset,
-                uint32_t indirect_draw_count) {
-                if (mesh.pass_graph.count == 1)
-                    return true;
-                if (!supports_shared_geometry_passes(mesh.pass_graph))
-                    return false;
-                const LevelPassNode& node = mesh.pass_graph.passes[1];
-                return pass.record_geometry(frame, mesh.vertex_buffer(), indices, index_count, mvp,
-                    mesh.material, mesh.mode, first_index, node.vertex.c_str(), node.fragment.c_str(),
-                    128.f / 255.f, nullptr, 1.f, nullptr, nullptr, mesh.first_vertex, &mesh.matrices,
-                    VK_NULL_HANDLE, 1, indirect_commands, indirect_offset, indirect_draw_count,
-                    node.shader_variant_hash, &mesh.geometry_pipeline_refs[1]);
-            };
-            bool indirect_rendered = false;
-            if (mesh.visibility_count && frustum && !transparent && cluster_visibility_.ready())
-            {
-                const VkBuffer commands = cluster_visibility_.command_buffer(frame.frame_index);
-                const VkDeviceSize command_offset = cluster_visibility_.command_offset(
-                    0, mesh.visibility_first);
-                if (commands &&
-                    pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(),
-                        0, mvp, mesh.material, mesh.mode, 0, vertex,
-                        fragment, float(mesh.alpha_ref) / 255.f, nullptr,
-                        mesh.terrain_scale, mesh.environment ? camera : nullptr,
-                        mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
-                        VK_NULL_HANDLE, 1, commands, command_offset,
-                        mesh.visibility_count, first.shader_variant_hash, pipeline_ref,
-                        cluster_visibility_.compact_offset(frame.frame_index, mesh.visibility_first)))
-                {
-                    if (!record_followup_material_pass(mesh.index_buffer(), 0, 0, commands,
-                            command_offset, mesh.visibility_count))
-                    {
-                        report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
-                            "indirect material pass 1 recording failed");
-                        return false;
-                    }
-                    indirect_rendered = true;
-                }
-                // GPU visibility is an optional draw optimization. Keep the
-                // authored mesh visible if per-frame indirect data or its
-                // metadata is unavailable on a device or frame.
-            }
-            if (!indirect_rendered && !(transparent
-                      ? mesh.water
-                            ? pass.record_water(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count,
-                                                mvp, mesh.material, mesh.first_index + window.offset,
-                                                Device.fTimeGlobal, mesh.glass ? -.35f : .72f, mesh.first_vertex)
-                            : pass.record_transparent(
-                                  frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
-                                  mesh.material, mesh.first_index + window.offset, vertex,
-                                  fragment, &failure, float(mesh.alpha_ref) / 255.f, nullptr,
-                                  mesh.terrain_scale, mesh.first_vertex, &mesh.matrices, first.shader_variant_hash)
-                      : pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
-                                             mesh.material, mesh.mode, mesh.first_index + window.offset,
-                                             vertex, fragment,
-                                             float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
-                                             mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
-                                             mesh.first_vertex, &mesh.matrices, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0,
-                                             0, first.shader_variant_hash, pipeline_ref)))
-            {
-                report_visual_record_failure(index, visual.mesh, phase, mesh.water, window.index_count, lod, failure);
-                return false;
-            }
-            if (!indirect_rendered && mesh.pass_graph.count > 1 &&
-                !record_followup_material_pass(mesh.index_buffer(), window.index_count,
-                    mesh.first_index + window.offset, VK_NULL_HANDLE, 0, 0))
-            {
-                report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
-                                             "material pass 1 multiply failed");
-                return false;
-            }
-        }
+        if (selected && window.index_count && (!visibility_owns_geometry || capture) &&
+            !record_mesh(index, frame, pass, mvp, phase, lod, window, frustum != nullptr, capture,
+                visibility_owns_geometry && capture ? capture->filtered : VK_NULL_HANDLE))
+            return false;
     }
     for (uint32_t child : visual.children)
     {
@@ -3350,9 +3267,145 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext &frame, c
         const float dx = bounds[6] - Device.vCameraPosition.x;
         const float dy = bounds[7] - Device.vCameraPosition.y;
         const float dz = bounds[8] - Device.vCameraPosition.z;
-        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz);
+        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz, geometry_lod_scale);
         if (!record_visual(child, frame, pass, mvp, phase, child_lod, frustum, secondary_only, priority_filter,
-                visibility_selection))
+                visibility_selection, capture))
+            return false;
+    }
+    return true;
+}
+
+bool GpuLevel::record_mesh(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass,
+    const float (&mvp)[16], GeometryPhase phase, float lod, SlideWindow window, bool allow_indirect,
+    ForwardDraws* capture, VkBuffer filtered) const
+{
+    const auto& visual = visuals_[index];
+    const Mesh& mesh = meshes_[visual.mesh];
+    const bool transparent = mesh.mode == SurfaceMode::Transparent;
+    const char *failure = nullptr;
+    const auto &first = mesh.pass_graph.passes[0];
+    const char *vertex = first.vertex_for_visual(false, visual.type);
+    const char *fragment = first.fragment.c_str();
+    auto* pipeline_ref = vertex == first.vertex.c_str() ? &mesh.geometry_pipeline_refs[0] : nullptr;
+    const float camera[4]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 0.f};
+    float factor[4]{1.f, 1.f, 1.f, 1.f};
+    if (mesh.environment_constant)
+        for (unsigned channel = 0; channel < 4; ++channel)
+        {
+            WaveForm waveform = mesh.constant_waveforms[channel];
+            factor[channel] = waveform.Calculate(Device.fTimeGlobal);
+        }
+#if defined(XR_PLATFORM_ANDROID)
+    if (Device.dwPrecacheFrame)
+    {
+        char context[192];
+        std::snprintf(context, sizeof(context),
+                      "vulkan level visual=%zu mesh=%d phase=%d water=%d first=%u count=%u set=%llu", index,
+                      visual.mesh, static_cast<int>(phase), mesh.water ? 1 : 0, window.offset,
+                      window.index_count, descriptor_number(mesh.material));
+        android_set_load_context(context);
+    }
+#endif
+    const auto record_followup_material_pass = [&](IndexBufferBinding indices, uint32_t index_count,
+        uint32_t first_index, VkBuffer indirect_commands, VkDeviceSize indirect_offset,
+        uint32_t indirect_draw_count) {
+        if (mesh.pass_graph.count == 1)
+            return true;
+        if (!supports_shared_geometry_passes(mesh.pass_graph))
+            return false;
+        const LevelPassNode& node = mesh.pass_graph.passes[1];
+        return pass.record_geometry(frame, mesh.vertex_buffer(), indices, index_count, mvp,
+            mesh.material, mesh.mode, first_index, node.vertex.c_str(), node.fragment.c_str(),
+            128.f / 255.f, nullptr, 1.f, nullptr, nullptr, mesh.first_vertex, &mesh.matrices,
+            VK_NULL_HANDLE, 1, indirect_commands, indirect_offset, indirect_draw_count,
+            node.shader_variant_hash, &mesh.geometry_pipeline_refs[1]);
+    };
+    bool indirect_rendered = false;
+    if (mesh.visibility_count && allow_indirect && !transparent && cluster_visibility_.ready())
+    {
+        const VkBuffer commands = filtered ? filtered : cluster_visibility_.command_buffer(frame.frame_index);
+        const VkDeviceSize command_offset = cluster_visibility_.command_offset(
+            0, mesh.visibility_first);
+        if (commands &&
+            pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(),
+                0, mvp, mesh.material, mesh.mode, 0, vertex,
+                fragment, float(mesh.alpha_ref) / 255.f, nullptr,
+                mesh.terrain_scale, mesh.environment ? camera : nullptr,
+                mesh.laemb ? factor : nullptr, mesh.first_vertex, &mesh.matrices,
+                VK_NULL_HANDLE, 1, commands, command_offset,
+                mesh.visibility_count, first.shader_variant_hash, pipeline_ref,
+                filtered ? VK_WHOLE_SIZE : cluster_visibility_.compact_offset(frame.frame_index, mesh.visibility_first)))
+        {
+            if (!record_followup_material_pass(mesh.index_buffer(), 0, 0, commands,
+                    command_offset, mesh.visibility_count))
+            {
+                report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
+                    "indirect material pass 1 recording failed");
+                return false;
+            }
+            indirect_rendered = true;
+        }
+        // GPU visibility is an optional draw optimization. Keep the
+        // authored mesh visible if per-frame indirect data or its
+        // metadata is unavailable on a device or frame.
+    }
+    if (!indirect_rendered && !(transparent
+              ? mesh.water
+                    ? pass.record_water(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count,
+                                        mvp, mesh.material, mesh.first_index + window.offset,
+                                        Device.fTimeGlobal, mesh.glass ? -.35f : .72f, mesh.first_vertex)
+                    : pass.record_transparent(
+                          frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
+                          mesh.material, mesh.first_index + window.offset, vertex,
+                          fragment, &failure, float(mesh.alpha_ref) / 255.f, nullptr,
+                          mesh.terrain_scale, mesh.first_vertex, &mesh.matrices, first.shader_variant_hash)
+              : pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), window.index_count, mvp,
+                                     mesh.material, mesh.mode, mesh.first_index + window.offset,
+                                     vertex, fragment,
+                                     float(mesh.alpha_ref) / 255.f, nullptr, mesh.terrain_scale,
+                                     mesh.environment ? camera : nullptr, mesh.laemb ? factor : nullptr,
+                                     mesh.first_vertex, &mesh.matrices, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0,
+                                     0, first.shader_variant_hash, pipeline_ref)))
+    {
+        report_visual_record_failure(index, visual.mesh, phase, mesh.water, window.index_count, lod, failure);
+        return false;
+    }
+    if (!indirect_rendered && mesh.pass_graph.count > 1 &&
+        !record_followup_material_pass(mesh.index_buffer(), window.index_count,
+            mesh.first_index + window.offset, VK_NULL_HANDLE, 0, 0))
+    {
+        report_visual_record_failure(index, visual.mesh, phase, false, window.index_count, lod,
+                                     "material pass 1 multiply failed");
+        return false;
+    }
+    if (capture)
+    {
+        ForwardDraw& draw = capture->entries.emplace_back();
+        std::copy_n(mvp, 16, draw.mvp);
+        draw.visual = index;
+        draw.window = window;
+        draw.lod = lod;
+        draw.indirect = indirect_rendered;
+        draw.filtered = filtered;
+    }
+    return true;
+}
+
+bool GpuLevel::record_forward_color(const FrameRecordingContext& frame, const DeferredPass& pass,
+    const ForwardDraws& draws) const
+{
+    for (const auto& draw : draws.entries)
+    {
+        if (draw.billboard_mesh >= 0)
+        {
+            const Mesh& mesh = meshes_[draw.billboard_mesh];
+            if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), draw.window.index_count,
+                    draw.mvp, mesh.material, SurfaceMode::AlphaTest, draw.window.offset, "vk\\level_lod.vs",
+                    "vk\\level_lod.ps", draw.alpha_ref, nullptr, draw.weight, nullptr, nullptr, mesh.first_vertex))
+                return false;
+        }
+        else if (!record_mesh(draw.visual, frame, pass, draw.mvp, GeometryPhase::OpaqueAndAlphaTest,
+                     draw.lod, draw.window, draw.indirect, nullptr, draw.filtered))
             return false;
     }
     return true;
@@ -3389,7 +3442,7 @@ bool GpuLevel::record_tree_velocity(const FrameRecordingContext& frame, const Ob
                 const float dy = visual.bounds[7] - Device.vCameraPosition.y;
                 const float dz = visual.bounds[8] - Device.vCameraPosition.z;
                 const auto window = select_slide_window(mesh.windows,
-                    lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz), mesh.index_count);
+                    lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz, geometry_lod_scale), mesh.index_count);
                 float rows[8]{1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f};
                 if (mesh.matrices.enabled[0])
                 {
@@ -3417,6 +3470,7 @@ bool GpuLevel::record_detail_velocity(const FrameRecordingContext& frame, const 
     const DetailWindParameters& current_wind, const DetailWindParameters& previous_wind) const
 {
     if (!pass.ready() || frame.frame_index >= detail_batches_.size()) return false;
+    auto geometry = pass.geometry_batch();
     const auto slot = frame.frame_index;
     for (size_t model = 0; model < detail_meshes_.size(); ++model)
     {
@@ -3590,7 +3644,7 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
         const float dx = bounds[6] - Device.vCameraPosition.x;
         const float dy = bounds[7] - Device.vCameraPosition.y;
         const float dz = bounds[8] - Device.vCameraPosition.z;
-        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz);
+        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz, geometry_lod_scale);
         if (!record_object_velocity_visual(child, frame, pass, current_mvp, previous_mvp,
                 child_lod, mark_base_geometry, frustum))
             return false;

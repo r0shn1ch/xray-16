@@ -9,6 +9,7 @@
 #include "ReferencePathTracePass.h"
 #include "xrCore/xrCore.h"
 #include "xrCommon/xr_vector.h"
+#include <functional>
 #include <memory>
 
 namespace xray::render::vulkan
@@ -54,7 +55,7 @@ public:
         const std::vector<VkImage>& depth_images = {}, const std::vector<VkImage>& normal_images = {},
         const std::vector<VkImageView>& albedo_views = {}, const std::vector<VkImageView>& surface_views = {},
         const std::vector<VkImage>& albedo_images = {}, const std::vector<VkImage>& surface_images = {},
-        const FrameImageSharing* sharing = nullptr);
+        const FrameImageSharing* sharing = nullptr, bool reconstruct_normals = false);
     // Images must be RGBA16F with storage and sampled usage and outlive this object.
     bool attach_output(VkDevice device, PFN_vkGetDeviceProcAddr get, const std::vector<VkImage>& images,
         const std::vector<VkImageView>& views, VkPipelineCache cache, std::string& error);
@@ -67,7 +68,8 @@ public:
         const std::vector<VkImageView>& projections = {}, VkSampler projection_sampler = VK_NULL_HANDLE,
         VkImageView motion_view = VK_NULL_HANDLE, bool motion_history_valid = false,
         bool temporal_history_valid = false,
-        VkImage motion_image = VK_NULL_HANDLE, bool motion_has_previous_depth = false);
+        VkImage motion_image = VK_NULL_HANDLE, bool motion_has_previous_depth = false,
+        const std::function<bool(const FrameRecordingContext&)>& temporal_resolve = {});
     void reset_reservoir_history()
     {
         reservoir_history_valid_ = false;
@@ -128,6 +130,7 @@ private:
     xr_vector<std::unique_ptr<BindlessTextureTable>> projection_tables_;
     RayVisibilityPass image_resolve_;
     xr_vector<VkImageLayout> output_layouts_;
+    nvrhi::IDevice* compute_device_{};
     VkDevice output_device_{};
     PFN_vkDestroyImageView destroy_output_view_{};
     FrameImagePool* output_pool_{};

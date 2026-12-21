@@ -1,6 +1,9 @@
 #pragma once
 
 #include "FrameSubmissionGraph.h"
+#include "NvrhiCommands.h"
+#include "CommandBarriers.h"
+#include "NvrhiTargets.h"
 #include "ImageStateTracker.h"
 #include "FrameImagePool.h"
 #include "FsrMaskSources.h"
@@ -74,6 +77,8 @@ struct FrameDispatch
     PFN_vkSetHdrMetadataEXT set_hdr_metadata{};
     bool store_none{};
     OpaquePoolDispatch opaque_pools{};
+    nvrhi::IDevice* compute_device{};
+    rhi_commands::Targets targets;
 };
 
 // Optional replacement-swapchain provider used by frame interpolation. The
@@ -174,6 +179,7 @@ struct FrameRecordingContext
     // when the continuation can load it without touching geometry depth.
     VkImageView prepass_color_view{};
     mutable bool prepass_color_written{};
+    mutable bool forward_points_written{};
     mutable bool gbuffer_query_started{};
     OpaqueFramePools* opaque_pools{};
     VkBuffer* lighting_readback = nullptr;
@@ -303,7 +309,7 @@ struct FrameRecordingContext
             return;
         commands = commands ? commands : command_buffer;
         mark_pass(pass, 0, commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-        cmd_pipeline_barrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        rhi_commands::barriers(cmd_pipeline_barrier, commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
             0, 0, nullptr, 0, nullptr, 0, nullptr);
         mark_pass(pass, 1, commands);
     }
@@ -540,11 +546,13 @@ public:
     bool hdr10_surface_available() const { return m_hdr10_surface_available; }
     bool hdr10_active() const { return m_color_space == VK_COLOR_SPACE_HDR10_ST2084_EXT; }
     void update_hdr_metadata(float paper_white, float peak, float black);
+    VkFormat bloom_format() const { return m_bloom_format; }
     VkFormat composite_format() const { return m_composite_format; }
     VkImageView composite_view(uint32_t index) const;
     VkRenderPass display_output_pass() const { return m_display_output_pass; }
     void set_display_output_recorder(FrameRecorder recorder, void* data)
     { m_display_output_recorder = recorder; m_display_output_data = data; }
+    const rhi_commands::Targets& targetOwners() const { return m_vk.targets; }
     VkRenderPass render_pass() const { return m_render_pass; }
     bool prepare_prepass_color();
     GBufferQueries* prepare_gbuffer_queries(PFN_vkGetDeviceProcAddr get, const GBufferCounters& counters)
@@ -625,6 +633,7 @@ private:
 
     VkDevice m_device = VK_NULL_HANDLE;
     nvrhi::vulkan::DeviceHandle m_nvrhi_device;
+    std::shared_ptr<rhi_commands::Cache> m_command_cache;
     std::array<std::array<nvrhi::CommandListHandle, 3>, FramesInFlight> m_nvrhi_command_lists{};
     std::array<nvrhi::CommandListHandle, FramesInFlight> m_nvrhi_compute_command_lists{};
     std::array<std::array<std::vector<nvrhi::CommandListHandle>, 3>, FramesInFlight>

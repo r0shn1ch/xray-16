@@ -1,4 +1,5 @@
 #pragma once
+#include "UploadTimeline.h"
 
 #include "DdsTexture.h"
 #include "TextureMip.h"
@@ -50,6 +51,7 @@ struct TextureUploadDispatch
     bool defer_fence_wait = false;
     TextureStagingCache* staging_cache{};
     mutable bool device_lost{};
+    UploadTimeline timeline{};
 };
 
 struct UploadedTexture
@@ -102,6 +104,7 @@ struct PendingTextureUpload
     UploadedTexture cancelled{};
     VkQueue copy_queue{};
     bool fence_after_copy{};
+    uint64_t serial{};
 
     bool needs_host_wait(VkQueue graphics, VkQueue compute) const
     {
@@ -154,6 +157,7 @@ struct PersistentTextureUpload
     VkDeviceSize capacity = 0;
     bool command_recorded = false;
     bool submitted = false;
+    uint64_t serial{};
 };
 
 struct TextureUploadTimings
@@ -181,7 +185,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
 // must only update an image whose previous frame-slot fence has completed.
 bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool,
     const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
-    VkImage image, uint32_t width, uint32_t height, const uint8_t* rgba,
+    const UploadedTexture& texture, uint32_t width, uint32_t height, const uint8_t* rgba,
     PersistentTextureUpload& upload, std::string& error);
 void destroy_persistent_texture_upload(VkDevice device, VkCommandPool pool,
     const TextureUploadDispatch& vk, PersistentTextureUpload& upload);

@@ -53,6 +53,16 @@ int main()
         {{7, 4, SurfaceMaterialTextureCount + 1u}}, error));
     assert(error.find("count=") != std::string::npos);
 
+    for (bool skinned : {false, true})
+    {
+        ShaderReflection overflow;
+        overflow.descriptors.push_back({skinned ? 3u : 2u, 6, ShaderResourceKind::StorageBuffer});
+        assert(!validate_game_shader_interface(overflow, skinned, {}, error));
+        assert(validate_game_shader_interface(overflow, skinned, {}, error, false, true));
+        overflow.descriptors[0].kind = ShaderResourceKind::UniformBuffer;
+        assert(!validate_game_shader_interface(overflow, skinned, {}, error, false, true));
+    }
+
     ShaderReflection specialized_weather_array;
     specialized_weather_array.descriptors.push_back({2, 1,
         ShaderResourceKind::CombinedImageSampler, 2, {201}, false, {}});

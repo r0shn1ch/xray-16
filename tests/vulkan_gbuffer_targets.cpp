@@ -82,7 +82,7 @@ VkResult VKAPI_PTR create_framebuffer(VkDevice, const VkFramebufferCreateInfo* i
         assert(info->pAttachments[4]);
         if (++combined_attempts == reject_attempt) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     }
-    else assert((info->attachmentCount == 1 || info->attachmentCount == 4 || info->attachmentCount == 8) &&
+    else assert((info->attachmentCount == 1 || info->attachmentCount == 2 || info->attachmentCount == 4 || info->attachmentCount == 8) &&
         info->width == 640);
     *output = reinterpret_cast<VkFramebuffer>(uintptr_t(++framebuffers));
     return VK_SUCCESS;
@@ -139,6 +139,7 @@ void VKAPI_PTR destroy_sampler(VkDevice, VkSampler, const VkAllocationCallbacks*
 void VKAPI_PTR begin(VkCommandBuffer, const VkRenderPassBeginInfo* info, VkSubpassContents)
 {
     assert((info->clearValueCount == 4 || info->clearValueCount == 1) && info->framebuffer);
+    if (info->clearValueCount == 1) assert(info->pClearValues[0].depthStencil.depth == 1.f);
     ++begun;
 }
 unsigned probed_clears{};
@@ -412,6 +413,35 @@ int main()
         depth_copy_barriers[3].newLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
     targets.destroy();
     assert(!images && !image_views && !framebuffers && !passes && !samplers);
+
+    for (bool multisampled : {false, true})
+    {
+        depth_images = 0;
+        assert(targets.initialize_forward_depth(reinterpret_cast<VkPhysicalDevice>(uintptr_t(1)), device,
+            {640, 480}, 2, VK_FORMAT_D24_UNORM_S8_UINT, memory, dispatch,
+            create_sampler, destroy_sampler, error, nullptr, false, multisampled ? &msaa : nullptr));
+        assert(targets.depth_only() && images == (multisampled ? 6u : 4u) && depth_images == images);
+        assert(!targets.albedo_view(1) && !targets.normal_view(1) && !targets.surface_view(1));
+        assert(!targets.albedo_image(1) && !targets.normal_image(1) && !targets.surface_image(1));
+        const auto count = targets.graph_attachment_count();
+        assert(count == (multisampled ? 2u : 1u));
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            assert(targets.graph_attachment_image(1, i));
+            assert(targets.graph_attachment_aspect(i) == VK_IMAGE_ASPECT_DEPTH_BIT);
+            assert(targets.lighting_samples_attachment(i) == (multisampled && !i));
+        }
+        assert(!targets.graph_attachment_image(1, count) && !targets.graph_attachment_aspect(count));
+        assert(targets.depth_image(1) == targets.graph_attachment_image(1, count - 1));
+        assert(targets.begin(frame, geometry));
+        targets.end(frame.command_buffer);
+        copied_source = copied_destination = VK_NULL_HANDLE;
+        assert(multisampled ? targets.copy_scene_depth(frame) : targets.copy_depth(frame));
+        assert(copied_source == targets.graph_attachment_image(1, 0));
+        assert(copied_destination == (multisampled ? targets.scene_depth_image(1) : targets.sampled_depth_image(1)));
+        targets.destroy();
+        assert(!targets.depth_only() && !images && !image_views && !framebuffers && !passes && !samplers);
+    }
 
     constexpr auto color = VK_FORMAT_R8G8B8A8_UNORM;
     const GBufferPassKey base{{color, color, color, VK_FORMAT_D24_UNORM_S8_UINT}};

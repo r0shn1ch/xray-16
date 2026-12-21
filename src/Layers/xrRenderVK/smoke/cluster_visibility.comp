@@ -38,7 +38,7 @@ layout(push_constant) uniform PushConstants
     mat4 mvp;
     // Hi-Z source dimensions, first range, range count
     uvec4 ranges;
-    // Output first, reserved, reserved, compact packet word offset (zero for ordinary commands).
+    // Output first, packet table word offset, reserved, direct packet word offset (zero for ordinary commands).
     uvec4 draw;
 } pc;
 
@@ -195,16 +195,29 @@ void main()
 
     // Keep the original camera range intact for visibility and velocity consumers.
     uint packet = pc.draw.w;
-    if (packet <= 1u || command.indexCount == 0u)
+    uint limit = pc.ranges.w;
+    if (command.indexCount == 0u)
         return;
     uint capacity = uint(commands.words.length());
-    if (packet >= capacity || pc.ranges.w > (capacity - packet - 1u) / 6u)
+    if (pc.draw.y != 0u)
+    {
+        uint source = pc.ranges.z + localIndex;
+        if (pc.draw.y >= capacity || source >= (capacity - pc.draw.y) / 2u)
+            return;
+        uint entry = pc.draw.y + source * 2u;
+        packet = commands.words[entry];
+        limit = commands.words[entry + 1u];
+        capacity = pc.draw.y;
+    }
+    if (packet <= 1u || packet >= capacity || limit > (capacity - packet - 1u) / 6u)
         return;
     uint destination = atomicAdd(commands.words[packet], 1u);
-    if (destination < pc.ranges.w)
+    if (destination < limit)
     {
-        uint offset = packet + 1u + 6u * destination;
-        storeCommand(offset, command);
-        commands.words[offset + 5u] = pc.ranges.z + localIndex;
+        // NVRHI draws a contiguous array of five-word indexed commands.
+        // Keep the source mapping beyond the maximum command range.
+        uint first = packet + 1u;
+        storeCommand(first + 5u * destination, command);
+        commands.words[first + 5u * limit + destination] = pc.ranges.z + localIndex;
     }
 }

@@ -2,6 +2,7 @@
 #include "src/Layers/xrRenderVK/FsrMaskPass.h"
 #include "src/Layers/xrRenderVK/WaterTargets.h"
 #include "src/Layers/xrRenderVK/ObjectVelocityPass.h"
+#include "src/Layers/xrRenderVK/NvrhiDeferred.h"
 #include "src/Layers/xrRenderVK/LevelModels.h"
 #include "src/Layers/xrRenderVK/ModelGeometry.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
@@ -16,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "VulkanKernelQueue.h"
+
 using namespace xray::render::vulkan;
 
 namespace
@@ -23,6 +26,17 @@ namespace
 void check(VkResult result)
 {
     if (result != VK_SUCCESS) throw std::runtime_error("Vulkan motion result " + std::to_string(result));
+}
+
+bool fail_next_bind{};
+VkResult VKAPI_CALL bind_frame_image(VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize offset)
+{
+    if (fail_next_bind)
+    {
+        fail_next_bind = false;
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    return vkBindImageMemory(device, image, memory, offset);
 }
 
 struct Fixture
@@ -192,8 +206,9 @@ void image_barrier(VkCommandBuffer command, VkImage image, VkImageAspectFlags as
 int run_test(int argc, char** argv)
 {
     Fixture vk;
+    VulkanKernelQueue kernelQueue;
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.apiVersion = VK_API_VERSION_1_0;
+    app.apiVersion = kernelQueue.enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &app;
     check(vkCreateInstance(&instance_info, nullptr, &vk.instance));
@@ -207,6 +222,7 @@ int run_test(int argc, char** argv)
     const bool deform_velocity = argc > 2 && std::string(argv[2]) == "deform";
     const bool wind_velocity = argc > 2 && std::string(argv[2]) == "wind";
     const std::string mode = argc > 2 ? argv[2] : "";
+    const bool particle_velocity = mode == "particle_offset" || mode == "particle_new";
     const bool detail_velocity = mode.find("detail") == 0;
     const bool detail_transparent = mode.find("detail_transparent") == 0;
     const bool detail_occluded = mode == "detail_transparent_occluded";
@@ -232,7 +248,7 @@ int run_test(int argc, char** argv)
         (std::string(argv[2]) == "skinned" || blended_skinning || skinned_cutout);
     const bool object_velocity = argc > 2 &&
         (std::string(argv[2]) == "object" || deform_velocity || wind_velocity || offset_velocity ||
-         cutout_velocity || indirect_velocity || skinned_velocity || detail_velocity);
+         cutout_velocity || indirect_velocity || skinned_velocity || detail_velocity || particle_velocity);
     const bool prefer_reprojected_depth = argc > 2 &&
         (std::string(argv[2]) == "reprojected" || object_velocity);
     const bool rgba = fallback || prefer_reprojected_depth;
@@ -287,6 +303,7 @@ int run_test(int argc, char** argv)
     enabled_features.shaderStorageImageExtendedFormats = fallback ? VK_FALSE : VK_TRUE;
     enabled_features.multiDrawIndirect = physical_features.multiDrawIndirect;
     device_info.pEnabledFeatures = &enabled_features;
+    if (!kernelQueue.configure(vk.physical, device_info)) return 77;
     check(vkCreateDevice(vk.physical, &device_info, nullptr, &vk.device));
     vkGetDeviceQueue(vk.device, family, 0, &vk.queue);
     vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
@@ -329,6 +346,7 @@ int run_test(int argc, char** argv)
     vkUnmapMemory(vk.device, vk.upload_memory);
 
     FrameDispatch dispatch{};
+    dispatch.compute_device = kernelQueue.initialize(vk.instance, vk.physical, vk.device, vk.queue, family);
     dispatch.get_format_properties = vkGetPhysicalDeviceFormatProperties;
     dispatch.create_image = vkCreateImage;
     dispatch.destroy_image = vkDestroyImage;
@@ -342,7 +360,8 @@ int run_test(int argc, char** argv)
     FrameImagePool image_pool;
     if (!image_pool.initialize(vk.device, vk.memory,
             {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
-             vkAllocateMemory, vkFreeMemory, vkBindImageMemory}))
+             vkAllocateMemory, vkFreeMemory, bind_frame_image},
+            static_cast<nvrhi::vulkan::IDevice*>(dispatch.compute_device)))
         throw std::runtime_error("motion image pool initialization failed");
     MotionVectors motion;
     std::string error;
@@ -350,9 +369,67 @@ int run_test(int argc, char** argv)
             vk.memory, dispatch, VK_NULL_HANDLE, !fallback, error, &image_pool,
             prefer_reprojected_depth))
         throw std::runtime_error(error);
+    auto* original_texture = image_pool.nvrhi_texture(motion.image(0));
+#if defined(XRAY_HAS_NVRHI_VULKAN)
+    if (kernelQueue.enabled)
+    {
+        const auto verify = [&](VkImage image, VkImageUsageFlags usage) {
+            auto* texture = image_pool.nvrhi_texture(image);
+            if (!texture || texture->getNativeObject(nvrhi::ObjectTypes::VK_Image).pointer != image ||
+                !texture->getNativeObject(nvrhi::ObjectTypes::VK_DeviceMemory).pointer ||
+                !image_pool.allocation_bytes(image))
+                throw std::runtime_error("frame texture ownership mismatch");
+            const auto* info = static_cast<const VkImageCreateInfo*>(
+                texture->getNativeObject(nvrhi::ObjectTypes::VK_ImageCreateInfo).pointer);
+            if (!info || info->usage != usage)
+                throw std::runtime_error("frame texture usage mismatch");
+            return info;
+        };
+        verify(motion.image(0), VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+            VK_IMAGE_USAGE_TRANSFER_SRC_BIT | (motion.color_attachment_ready() ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0));
+        if (argc <= 2)
+        {
+            VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            info.imageType = VK_IMAGE_TYPE_2D;
+            info.format = VK_FORMAT_R8G8B8A8_UNORM;
+            info.extent = {8, 8, 1};
+            info.mipLevels = 1;
+            info.arrayLayers = 2;
+            info.samples = VK_SAMPLE_COUNT_1_BIT;
+            info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+                VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+            uint32_t count{};
+            vkGetPhysicalDeviceQueueFamilyProperties(vk.physical, &count, nullptr);
+            auto sharing = frame_image_sharing(0, count > 1 ? 1 : 0);
+            sharing.apply(info);
+            VkImage image{};
+            const auto used = image_pool.usage().frame;
+            fail_next_bind = true;
+            if (image_pool.acquire(info, image, error) || image || fail_next_bind ||
+                image_pool.usage().frame != used || error.find("bind memory") == std::string::npos)
+                throw std::runtime_error("failed frame texture binding leaked a pool entry");
+            if (!image_pool.acquire(info, image, error)) throw std::runtime_error(error);
+            const auto* created = verify(image, info.usage);
+            if (count > 1) sharing.queue_families[0] = 1;
+            if (created->arrayLayers != 2 || created->sharingMode != info.sharingMode ||
+                (count > 1 && (created->queueFamilyIndexCount != 2 || created->pQueueFamilyIndices[0] != 0 ||
+                    created->pQueueFamilyIndices[1] != 1)))
+                throw std::runtime_error("transient array sharing mismatch");
+            nvrhi::TextureHandle retained = image_pool.nvrhi_texture(image);
+            const auto bytes = image_pool.allocation_bytes(image);
+            if (!image_pool.release(image) || image_pool.nvrhi_texture(image) || image_pool.usage().idle_images != bytes)
+                throw std::runtime_error("transient array release mismatch");
+            for (int i = 0; i < 8; ++i) image_pool.tick();
+            VkMemoryRequirements requirements{};
+            vkGetImageMemoryRequirements(vk.device, image, &requirements);
+            if (image_pool.usage().idle_images || requirements.size != bytes)
+                throw std::runtime_error("retained frame texture lost its allocation");
+        }
+    }
+#endif
     if (motion.format() != (rgba ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R16G16_SFLOAT))
         throw std::runtime_error("motion GPU format selection mismatch");
-    if (cutout_velocity || skinned_velocity)
+    if (cutout_velocity || skinned_velocity || particle_velocity)
     {
         VkDescriptorSetLayoutBinding binding{};
         binding.binding = 0;
@@ -486,7 +563,9 @@ int run_test(int argc, char** argv)
             !object_pass.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, VK_FORMAT_D32_SFLOAT,
                 {motion.view(0)}, {vk.depth_view}, VK_NULL_HANDLE, error,
                 vk.cutout_layout, vk.pose_layout,
-                enabled_features.multiDrawIndirect ? physical_properties.limits.maxDrawIndirectCount : 1u))
+                enabled_features.multiDrawIndirect ? physical_properties.limits.maxDrawIndirectCount : 1u,
+                nullptr, false, dispatch.compute_device ?
+                    rhi_commands::makeDeferredPipelines(*dispatch.compute_device) : nullptr, physical_properties.vendorID))
             throw std::runtime_error("object velocity initialization failed: " + error);
         std::array<LevelVertex, 6> triangle{};
         const uint32_t base = offset_velocity ? 3 : 0;
@@ -513,15 +592,38 @@ int run_test(int argc, char** argv)
                 }
             }
         const uint32_t triangle_indices[]{0, 1, 2};
-        vk.buffer(skinned_velocity ? sizeof(skin_triangle) : sizeof(triangle),
-            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vk.vertices, vk.vertex_memory);
+        // A preceding billboard occupies the first four vertices on both streams.
+        // Its degenerate positions and invalid history must not affect the next draw.
+        std::array<ParticleSpriteVertex, 8> sprites{};
+        std::array<ParticleHistoryVertex, 8> history{};
+        if (particle_velocity)
+            for (size_t i = 0; i < 3; ++i)
+            {
+                auto& v = sprites[4 + i];
+                auto& old = history[4 + i];
+                std::copy_n(triangle[i].position, 3, v.position);
+                v.uv[0] = 1.f;
+                std::copy_n(v.position, 3, old.position);
+                old.position[0] += .5f;
+                old.history_valid = mode == "particle_new" ? -1.f : 1.f;
+            }
+        const auto vertex_bytes = particle_velocity ? sizeof(sprites) : skinned_velocity ? sizeof(skin_triangle) : sizeof(triangle);
+        vk.buffer(vertex_bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vk.vertices, vk.vertex_memory);
         vk.buffer(sizeof(triangle_indices), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, vk.indices, vk.index_memory);
         void* mapped{};
-        check(vkMapMemory(vk.device, vk.vertex_memory, 0,
-            skinned_velocity ? sizeof(skin_triangle) : sizeof(triangle), 0, &mapped));
-        if (skinned_velocity) std::memcpy(mapped, skin_triangle.data(), sizeof(skin_triangle));
+        check(vkMapMemory(vk.device, vk.vertex_memory, 0, vertex_bytes, 0, &mapped));
+        if (particle_velocity) std::memcpy(mapped, sprites.data(), sizeof(sprites));
+        else if (skinned_velocity) std::memcpy(mapped, skin_triangle.data(), sizeof(skin_triangle));
         else std::memcpy(mapped, triangle.data(), sizeof(triangle));
         vkUnmapMemory(vk.device, vk.vertex_memory);
+        if (particle_velocity)
+        {
+            vk.buffer(sizeof(history), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                vk.previous_vertices, vk.previous_vertex_memory);
+            check(vkMapMemory(vk.device, vk.previous_vertex_memory, 0, sizeof(history), 0, &mapped));
+            std::memcpy(mapped, history.data(), sizeof(history));
+            vkUnmapMemory(vk.device, vk.previous_vertex_memory);
+        }
         if (deform_velocity)
         {
             for (uint32_t i = base; i < base + 3; ++i) triangle[i].position[0] += .5f;
@@ -581,7 +683,7 @@ int run_test(int argc, char** argv)
             throw std::runtime_error("camera cut did not clear motion history");
         check(vkResetCommandBuffer(vk.command, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        check(vkBeginCommandBuffer(vk.command, &begin));
+        check(kernelQueue.begin(vk.command, begin));
         image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -617,8 +719,15 @@ int run_test(int argc, char** argv)
             const float shifted_uv[8]{1.f, 0.f, 0.f, 1.f, 0.f, 1.f, 0.f, 0.f};
             TreeWindParameters current_wind{}, previous_wind{};
             previous_wind.direction[0] = .5f;
-            if (detail_velocity)
+            if (particle_velocity)
             {
+                if (!object_pass.draw_particle_velocity(frame, vk.vertices, vk.previous_vertices, vk.indices, 3,
+                        current.data(), current.data(), vk.cutout_set, .01f, nullptr, true, 4))
+                    throw std::runtime_error("shared particle draw rejected");
+            }
+            else if (detail_velocity)
+            {
+                const auto batch = object_pass.geometry_batch();
                 const auto draw_detail = [&](VkDeviceSize offset) {
                     return object_pass.draw_details(frame, vk.vertices, vk.indices, 3, vk.previous_vertices, 1,
                         current.data(), previous.data(), detail_current, detail_previous, vk.cutout_set,
@@ -639,10 +748,25 @@ int run_test(int argc, char** argv)
                     throw std::runtime_error("detail velocity draw rejected");
             }
             else if (skinned_velocity)
+            {
+                const auto batch = object_pass.geometry_batch();
+                // The second pose must overwrite equal-depth velocity. Cover both
+                // columns first, then replace one column or the full image.
+                const bool full = blended_skinning;
+                object_pass.draw_skinned(frame, vk.vertices, vk.indices, 3, 0,
+                    current.data(), previous.data(), vk.pose_sets[0], vk.pose_sets[0],
+                    skinned_cutout ? vk.cutout_set : VK_NULL_HANDLE, .5f,
+                    skinned_cutout ? shifted_uv : nullptr);
+                if (!full)
+                {
+                    const VkRect2D column{{1, 0}, {1, 2}};
+                    vkCmdSetScissor(vk.command, 0, 1, &column);
+                }
                 object_pass.draw_skinned(frame, vk.vertices, vk.indices, 3, 0,
                     current.data(), previous.data(), vk.pose_sets[0], vk.pose_sets[1],
                     skinned_cutout ? vk.cutout_set : VK_NULL_HANDLE, .5f,
                     skinned_cutout ? shifted_uv : nullptr);
+            }
             else
                 object_pass.draw(frame, vk.vertices,
                     deform_velocity ? vk.previous_vertices : vk.vertices, vk.indices, 3, 0,
@@ -653,21 +777,25 @@ int run_test(int argc, char** argv)
                     indirect_velocity ? vk.indirect_commands : VK_NULL_HANDLE, 0,
                     indirect_velocity ? 2 : 0);
             object_pass.end(frame);
+            if (kernelQueue.enabled)
+            {
+                const auto stats = kernelQueue.stats();
+                if (!stats.graphicsStates || !(indirect_velocity ? stats.indirect : stats.direct))
+                    throw std::runtime_error("object velocity draw bypassed NVRHI");
+            }
         }
         image_barrier(vk.command, motion.image(0), VK_IMAGE_ASPECT_COLOR_BIT,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VK_ACCESS_SHADER_WRITE_BIT | (object_velocity ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : 0),
+            VK_ACCESS_TRANSFER_READ_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | (object_velocity ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : 0),
+            VK_PIPELINE_STAGE_TRANSFER_BIT);
         VkBufferImageCopy output{};
         output.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         output.imageExtent = {2, 2, 1};
         vkCmdCopyImageToBuffer(vk.command, motion.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             vk.readback, 1, &output);
-        check(vkEndCommandBuffer(vk.command));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &vk.command;
-        check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+        check(kernelQueue.submit(vk.command, vk.queue));
         check(vkQueueWaitIdle(vk.queue));
         check(vkMapMemory(vk.device, vk.readback_memory, 0,
             (rgba ? 16 : 8) * sizeof(uint16_t), 0, &mapped));
@@ -715,7 +843,17 @@ int run_test(int argc, char** argv)
                     throw std::runtime_error("detail wind velocity differs from CPU barycentric reference");
                 continue;
             }
-            const uint16_t expected_x = iteration == 1 && pixel != 2 ?
+            if (particle_velocity && iteration == 1)
+            {
+                // Transparent particles also cover the background pixel at depth 1.
+                const bool newborn = mode == "particle_new";
+                if (values[pixel * stride] != (newborn ? 0 : 0x3400) || values[pixel * stride + 1] ||
+                    values[pixel * stride + 2] != (newborn ? 0xbc00 : 0x3800) || values[pixel * stride + 3] != 0x4100)
+                    throw std::runtime_error("wrong particle velocity, history depth or transparency marker");
+                continue;
+            }
+            const bool stationary = skinned_velocity && !blended_skinning && pixel == 0;
+            const uint16_t expected_x = iteration == 1 && pixel != 2 && !stationary ?
                 (object_pixel ? 0x3400 : 0x3000) : 0;
             const uint16_t actual_x = values[pixel * stride];
             const bool x_matches = object_pixel &&
@@ -745,9 +883,10 @@ int run_test(int argc, char** argv)
         // This logical device did not enable independent blend.
         if (enabled_features.independentBlend)
             throw std::runtime_error("FSR mask compatibility test requires independent blend disabled");
+        auto pipelines = dispatch.compute_device ? rhi_commands::makeDeferredPipelines(*dispatch.compute_device) : nullptr;
         FsrMaskPass mask;
         if (!mask.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, image_pool, {}, VK_FORMAT_D32_SFLOAT,
-                {vk.depth_view}, vk.cutout_layout, {}, error))
+                {vk.depth_view}, vk.cutout_layout, {}, error, {}, {}, {}, pipelines))
             throw std::runtime_error(error);
         std::array<ParticleSpriteVertex, 6> sprites{};
         for (size_t i = 0; i < sprites.size(); ++i)
@@ -771,7 +910,7 @@ int run_test(int argc, char** argv)
             if (test == 3)
             {
                 if (!mask.initialize(vk.device, vkGetDeviceProcAddr, {2, 2}, image_pool, {}, VK_FORMAT_D32_SFLOAT,
-                        {vk.depth_view}, vk.cutout_layout, {}, error, {}, {}, vk.surface_layout))
+                        {vk.depth_view}, vk.cutout_layout, {}, error, {}, {}, vk.surface_layout, pipelines))
                     throw std::runtime_error(error);
                 std::array<LevelVertex, 3> surface{};
                 for (size_t i = 0; i < surface.size(); ++i)
@@ -804,7 +943,7 @@ int run_test(int argc, char** argv)
             sources.seal();
             check(vkResetCommandBuffer(vk.command, 0));
             VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-            check(vkBeginCommandBuffer(vk.command, &begin));
+            check(kernelQueue.begin(vk.command, begin));
             if (!test)
                 image_barrier(vk.command, vk.depth, VK_IMAGE_ASPECT_DEPTH_BIT,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
@@ -831,11 +970,14 @@ int run_test(int argc, char** argv)
             copy.imageExtent = {2, 2, 1};
             vkCmdCopyImageToBuffer(vk.command, mask.image(0), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 vk.readback, 1, &copy);
-            check(vkEndCommandBuffer(vk.command));
-            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-            submit.commandBufferCount = 1;
-            submit.pCommandBuffers = &vk.command;
-            check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+            if (kernelQueue.enabled)
+            {
+                const auto stats = kernelQueue.stats();
+                const unsigned draws = test < 2 ? 2 : test >= 3 && test <= 6 ? 1 : 0;
+                if (stats.ownedTargets != 1 || stats.passEnds != 1 || stats.direct != draws)
+                    throw std::runtime_error("incomplete NVRHI mask replay");
+            }
+            check(kernelQueue.submit(vk.command, vk.queue, false));
             check(vkQueueWaitIdle(vk.queue));
             check(vkMapMemory(vk.device, vk.readback_memory, 0, 4, 0, &mapped));
             const auto* pixels = static_cast<const uint8_t*>(mapped);
@@ -877,7 +1019,7 @@ int run_test(int argc, char** argv)
     if (!motion.initialize(vk.physical, vk.device, vkGetDeviceProcAddr, {2, 2}, {vk.depth_view}, {vk.depth},
             vk.memory, dispatch, VK_NULL_HANDLE, !fallback, error, &image_pool,
             prefer_reprojected_depth) ||
-        motion.image(0) != reused_image)
+        motion.image(0) != reused_image || image_pool.nvrhi_texture(motion.image(0)) != original_texture)
         throw std::runtime_error("motion image was not reused after GPU-idle rebuild: " + error);
     motion.destroy();
     image_pool.reset();

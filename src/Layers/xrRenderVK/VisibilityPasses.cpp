@@ -14,7 +14,7 @@ static_assert(sizeof(LevelVertex) == 64 && offsetof(LevelVertex, normal) == 12 &
 
 bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
     uint32_t slots, uint32_t batch_count, VkPipelineCache cache, const BindlessTextureTable& materials, const Source& source,
-    std::string& error)
+    std::string& error, nvrhi::IDevice* rhi)
 {
     slots_ = 0;
     if (!device || !get || !slots || !batch_count || batch_count > 512 / slots || !materials.layout() ||
@@ -46,7 +46,7 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
         std::vector<uint32_t> words(bytes.size() / sizeof(uint32_t));
         std::memcpy(words.data(), bytes.data(), bytes.size());
         return pass.initialize(device, get, set_count, bindings, push_size, limits.maxStorageBufferRange,
-            limits.maxUniformBufferRange, cache, words.data(), bytes.size(), error, external);
+            limits.maxUniformBufferRange, cache, words.data(), bytes.size(), error, external, rhi);
     };
     constexpr auto buffer = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     constexpr auto sampled = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -55,12 +55,15 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
     if (!load(raster_, "vk/visibility_software_raster_alpha.cs.spv", batch_slots * 2,
             sizeof(visibility::SoftwareRasterParameters), {{0, image}, {1, buffer}, {2, buffer},
                 {3, buffer}, {4, image}, {5, buffer}, {6, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER}}, materials.layout()) ||
+        !load(filter_, "vk/visibility_forward.cs.spv", slots * 2, sizeof(uint32_t),
+            {{0, sampled}, {1, buffer}, {2, buffer}}, VK_NULL_HANDLE) ||
         !load(resolve_, materials.cube_capacity() ? "vk/visibility_material_resolve_cube.cs.spv" :
                 "vk/visibility_material_resolve.cs.spv", batch_slots, sizeof(visibility::MaterialResolveParameters),
             {{0, sampled}, {1, buffer}, {2, buffer}, {3, buffer}, {5, image}, {6, image}, {7, image}}, materials.layout()))
     {
         raster_.destroy();
         resolve_.destroy();
+        filter_.destroy();
         return false;
     }
     max_dispatch_ = {std::min(limits.maxComputeWorkGroupCount[0], 65535u),
@@ -164,10 +167,17 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         return target.view && states.register_image(target.image, full_color, ImageUse::Undefined, error) &&
             graph.import_image(target.image, full_color, resource, error);
     };
+    const bool direct = targets.filtered.buffer != VK_NULL_HANDLE;
+    GraphBuffer filtered;
+    if (direct && (targets.filtered.range != commands.range ||
+        (commands.range / sizeof(VkDrawIndexedIndirectCommand) + 63) / 64 > max_dispatch_.width ||
+        (targets.extent.width + 7) / 8 > max_dispatch_.width ||
+        (targets.extent.height + 7) / 8 > max_dispatch_.height ||
+        !import_buffer(targets.filtered, BufferUse::Undefined, filtered))) return false;
     // The full ID image is cleared before the first raster dispatch.
     if (!graph.declare_image(id_info, VK_IMAGE_ASPECT_COLOR_BIT, ids, error) || !graph.allow_reuse(ids) ||
-        !import(targets.depth, depth) || !import(targets.base_color, base) ||
-        !import(targets.normals, normals) || !import(targets.surface, surface))
+        !import(targets.depth, depth) || (!direct && (!import(targets.base_color, base) ||
+        !import(targets.normals, normals) || !import(targets.surface, surface))))
         return false;
 
     const auto clear_pass = graph.add_command_pass("visibility buffer clear", [&](VkCommandBuffer command) {
@@ -176,14 +186,14 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         far_depth.uint32[0] = 0x3f800000u;
         clear_(command, graph.image_handle(ids), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
         for (const auto target : {targets.base_color, targets.normals, targets.surface})
-            clear_(command, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
+            if (target.image) clear_(command, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
         clear_(command, targets.depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &far_depth, 1, &full_color);
     });
     const auto clear_resource = [&](FrameImageGraph::Resource& resource) {
         return graph.write(clear_pass, resource, ImageUse::TransferDestination, resource, error);
     };
-    if (!clear_resource(ids) || !clear_resource(depth) || !clear_resource(base) || !clear_resource(normals) ||
-        !clear_resource(surface))
+    if (!clear_resource(ids) || !clear_resource(depth) || (!direct && (!clear_resource(base) ||
+        !clear_resource(normals) || !clear_resource(surface))))
         return false;
 
     for (const auto phase : {RasterPhase::Depth, RasterPhase::Id})
@@ -210,30 +220,59 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
             return false;
     }
 
-    const auto resolve_pass = graph.add_checked_command_pass("visibility material resolve",
-        [&](VkCommandBuffer command, std::string& reason) {
-            const VkDescriptorImageInfo id_texture{targets.id_sampler, graph.image_view(ids),
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            for (uint32_t batch = 0; batch < batches.size(); ++batch)
+    if (direct)
+    {
+        for (uint32_t phase = 0; phase < 2; ++phase)
+        {
+            const auto pass = graph.add_checked_command_pass(phase ? "visibility enable draws" : "visibility copy draws",
+                [&, phase](VkCommandBuffer cmd, std::string& reason) {
+                    const uint32_t initialize = 1 - phase;
+                    const uint32_t count = static_cast<uint32_t>(commands.range / sizeof(VkDrawIndexedIndirectCommand));
+                    return filter_.record_mixed(cmd, frame.frame_index * 2 + phase, {commands, targets.filtered},
+                        {{targets.id_sampler, graph.image_view(ids), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}},
+                        &initialize, phase ? (targets.extent.width + 7) / 8 : (count + 63) / 64,
+                        phase ? (targets.extent.height + 7) / 8 : 1, reason, VK_NULL_HANDLE, VK_NULL_HANDLE,
+                        VK_NULL_HANDLE, 0, StorageComputePass::OutputBarrier::Caller);
+                });
+            if (!graph.read(pass, ids, ImageUse::ComputeSampled, error) ||
+                !graph.read_buffer(pass, draw_commands, BufferUse::ComputeRead, error)) return false;
+            if (phase == 0)
             {
-                const auto& range = batches[batch];
-                visibility::MaterialResolveParameters params{camera, range.first_draw, range.draw_count,
-                    static_cast<uint32_t>(level.visibility_textures().size()), range.geometry_batch};
-                std::copy_n(eye_and_steep, 4, params.eye_and_steep);
-                if (!resolve(command, frame.frame_index, batch, geometry[batch], id_texture, materials,
-                        targets.base_color.view, targets.normals.view, targets.surface.view, targets.extent, params, reason))
-                    return false;
+                if (!graph.write_buffer(pass, filtered, BufferUse::ComputeWrite, filtered, error)) return false;
             }
-            return true;
-        });
-    if (!read_geometry(resolve_pass) || !graph.read(resolve_pass, ids, ImageUse::ComputeSampled, error) ||
-        !graph.read_write(resolve_pass, base, base, error) || !graph.read_write(resolve_pass, normals, normals, error) ||
-        !graph.read_write(resolve_pass, surface, surface, error))
-        return false;
-    const auto export_pass = graph.add_pass("visibility outputs ready", [] {});
-    for (const auto resource : {depth, base, normals, surface})
-        if (!graph.read(export_pass, resource, ImageUse::SampledGraphicsCompute, error))
+            else if (!graph.read_write_buffer(pass, filtered, BufferUse::ComputeReadWrite, filtered, error))
+                return false;
+        }
+        const auto ready = graph.add_pass("visibility indirect draws ready", [] {});
+        if (!graph.read_buffer(ready, filtered, BufferUse::IndirectRead, error)) return false;
+    }
+    else
+    {
+        const auto resolve_pass = graph.add_checked_command_pass("visibility material resolve",
+            [&](VkCommandBuffer command, std::string& reason) {
+                const VkDescriptorImageInfo id_texture{targets.id_sampler, graph.image_view(ids),
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                for (uint32_t batch = 0; batch < batches.size(); ++batch)
+                {
+                    const auto& range = batches[batch];
+                    visibility::MaterialResolveParameters params{camera, range.first_draw, range.draw_count,
+                        static_cast<uint32_t>(level.visibility_textures().size()), range.geometry_batch};
+                    std::copy_n(eye_and_steep, 4, params.eye_and_steep);
+                    if (!resolve(command, frame.frame_index, batch, geometry[batch], id_texture, materials,
+                            targets.base_color.view, targets.normals.view, targets.surface.view, targets.extent, params, reason))
+                        return false;
+                }
+                return true;
+            });
+        if (!read_geometry(resolve_pass) || !graph.read(resolve_pass, ids, ImageUse::ComputeSampled, error) ||
+            !graph.read_write(resolve_pass, base, base, error) || !graph.read_write(resolve_pass, normals, normals, error) ||
+            !graph.read_write(resolve_pass, surface, surface, error))
             return false;
+        const auto export_pass = graph.add_pass("visibility outputs ready", [] {});
+        for (const auto resource : {depth, base, normals, surface})
+            if (!graph.read(export_pass, resource, ImageUse::SampledGraphicsCompute, error))
+                return false;
+    }
     if (!graph.materialize_2d_image_views(pool, device_, create_view_, destroy_view_, error))
         return false;
     const bool recorded = graph.execute(frame.command_buffer, states, {barrier_}, error, frame.command_queue_flags,
@@ -277,7 +316,7 @@ bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_
     parameters.write_ids = phase == RasterPhase::Id ? 1u : 0u;
     const uint32_t descriptor_index = (slot * batch_count_ + batch) * 2 + parameters.write_ids;
     return raster_.record_mixed(command, descriptor_index, buffers, images, &parameters, groups_x, groups_y, error,
-        materials.set(), draw_mask);
+        materials.binding(), draw_mask);
 }
 
 bool VisibilityPasses::resolve(VkCommandBuffer command, uint32_t slot, uint32_t batch, const Geometry& geometry,
@@ -304,6 +343,6 @@ bool VisibilityPasses::resolve(VkCommandBuffer command, uint32_t slot, uint32_t 
     return resolve_.record_mixed(command, slot * batch_count_ + batch, {geometry.entries, geometry.indices, geometry.vertices},
         {ids, {VK_NULL_HANDLE, base_color, VK_IMAGE_LAYOUT_GENERAL},
             {VK_NULL_HANDLE, normals, VK_IMAGE_LAYOUT_GENERAL}, {VK_NULL_HANDLE, surface, VK_IMAGE_LAYOUT_GENERAL}},
-        &parameters, groups_x, groups_y, error, materials.set());
+        &parameters, groups_x, groups_y, error, materials.binding());
 }
 }

@@ -18,6 +18,7 @@ struct BufferMemoryBlock
     VkDevice device{};
     VkDeviceMemory memory{};
     uint32_t memory_type{};
+    bool device_address{};
     VkDeviceSize size{};
     std::vector<std::pair<VkDeviceSize, VkDeviceSize>> ranges;
     PFN_vkFreeMemory free_memory{};
@@ -56,7 +57,7 @@ void release_pooled(std::shared_ptr<BufferMemoryBlock>& block, VkDeviceSize offs
 }
 
 bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequirements& requirements,
-    bool host_visible, const BufferResourceDispatch& vk, std::shared_ptr<BufferMemoryBlock>& block,
+    bool host_visible, bool device_address, const BufferResourceDispatch& vk, std::shared_ptr<BufferMemoryBlock>& block,
     VkDeviceSize& offset, std::string& error, VkResult* allocation_result)
 {
     std::lock_guard lock(pool_mutex());
@@ -67,7 +68,7 @@ bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequir
         auto candidate = it->lock();
         if (!candidate) { it = blocks.erase(it); continue; }
         ++it;
-        if (candidate->device != device || candidate->memory_type != memory_type ||
+        if (candidate->device_address != device_address || candidate->device != device || candidate->memory_type != memory_type ||
             static_cast<bool>(candidate->mapped) != host_visible) continue;
         VkDeviceSize free_start = 0;
         auto& ranges = candidate->ranges;
@@ -92,6 +93,9 @@ bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequir
     constexpr VkDeviceSize block_size = 8u * 1024u * 1024u;
     const VkDeviceSize capacity = std::max(block_size, requirements.size);
     VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    VkMemoryAllocateFlagsInfo flags{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
+    flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    if (device_address) info.pNext = &flags;
     info.allocationSize = capacity;
     info.memoryTypeIndex = memory_type;
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -120,6 +124,7 @@ bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequir
     block->device = device;
     block->memory = memory;
     block->memory_type = memory_type;
+    block->device_address = device_address;
     block->size = info.allocationSize;
     block->free_memory = vk.free_memory;
     block->unmap_memory = vk.unmap_memory;
@@ -164,10 +169,10 @@ uint32_t collect_queue_families(const BufferResourceDispatch& dispatch, VkQueueF
 }
 
 bool nvrhi_buffer_compatible(VkDeviceSize size, VkBufferUsageFlags usage,
-    VkMemoryPropertyFlags required_memory_properties, bool pooled, bool shared_across_queue_families,
+    VkMemoryPropertyFlags required_memory_properties, bool pooled,
     const BufferResourceDispatch& dispatch)
 {
-    if (!dispatch.nvrhi_device || !size || pooled || shared_across_queue_families ||
+    if (!dispatch.nvrhi_device || !size || pooled ||
         required_memory_properties != VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
         return false;
 
@@ -282,20 +287,36 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
         queue_families);
     const bool needs_concurrent_sharing = shared_queue_flags && queue_family_count > 1;
     const bool use_pooled_memory = pooled || needs_concurrent_sharing;
-    if (nvrhi_buffer_compatible(size, usage, required_memory_properties, pooled,
-            needs_concurrent_sharing, dispatch))
+    const bool compatible = nvrhi_buffer_compatible(size, usage, required_memory_properties, pooled, dispatch);
+    // NVRHI creates exclusive buffers. Keep concurrent storage native and import
+    // it after binding memory, so a transfer queue can still upload into it.
+    const bool addressable = (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0;
+    const bool shared_storage = compatible && needs_concurrent_sharing &&
+        dispatch.nvrhi_synchronization2_enabled && (usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    // Keep the pool's offset, memory type and address flags. A native import
+    // queries BDA when enabled, so never import a non-addressable allocation
+    // on those devices unless the shared storage path requests BDA below.
+    const bool import_native = shared_storage || (dispatch.nvrhi_device &&
+        required_memory_properties == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT &&
+        (addressable ? dispatch.buffer_device_address_enabled :
+            (use_pooled_memory && !dispatch.buffer_device_address_enabled)));
+    nvrhi::BufferDesc desc;
+    if (compatible || import_native)
     {
-        nvrhi::BufferDesc desc;
         desc.byteSize = size;
         desc.isVertexBuffer = (usage & VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) != 0;
         desc.isIndexBuffer = (usage & VK_BUFFER_USAGE_INDEX_BUFFER_BIT) != 0;
         desc.isConstantBuffer = (usage & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) != 0;
         desc.canHaveUAVs = (usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) != 0;
         desc.canHaveRawViews = (usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) != 0;
+        desc.isAccelStructBuildInput = (usage & VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR) != 0;
+        desc.isAccelStructStorage = (usage & VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR) != 0;
         desc.isDrawIndirectArgs = (usage & VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT) != 0;
         desc.initialState = nvrhi::ResourceStates::Common;
         desc.debugName = "xrRenderVK BufferResource";
-
+    }
+    if (compatible && !needs_concurrent_sharing)
+    {
         try
         {
             nvrhi::BufferHandle nvrhi_buffer = dispatch.nvrhi_device->createBuffer(desc);
@@ -340,6 +361,9 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
     VkBufferCreateInfo buffer_info{};
     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     buffer_info.size = size;
+    // createHandleForNativeBuffer queries the address whenever BDA is enabled.
+    if (shared_storage && dispatch.buffer_device_address_enabled)
+        usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     buffer_info.usage = usage;
     if (queue_family_count > 1)
     {
@@ -373,14 +397,12 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
     std::shared_ptr<BufferMemoryBlock> pool_block;
     VkDeviceSize binding_offset = 0;
     VkDeviceMemory memory = VK_NULL_HANDLE;
-    // Device-address allocations need a memory allocation flag. The general
-    // buffer pool does not partition blocks by allocation flags yet.
     const bool device_address = (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0;
-    if (use_pooled_memory && !device_address)
+    if (use_pooled_memory)
     {
         if (!allocate_pooled(device, memory_type, requirements,
                 (required_memory_properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0,
-                dispatch, pool_block, binding_offset, error, allocation_result))
+                device_address, dispatch, pool_block, binding_offset, error, allocation_result))
         {
             dispatch.destroy_buffer(device, buffer, nullptr);
             if (!nvrhi_error.empty())
@@ -446,6 +468,26 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
     m_pool_block = std::move(pool_block);
     m_pool_offset = binding_offset;
     m_vk = dispatch;
+    if (import_native)
+    {
+        uint64_t native{};
+        static_assert(sizeof(buffer) <= sizeof(native));
+        std::memcpy(&native, &buffer, sizeof(buffer));
+        try
+        {
+            auto imported = dispatch.nvrhi_device->createHandleForNativeBuffer(
+                nvrhi::ObjectTypes::VK_Buffer, nvrhi::Object(native), desc);
+            if (imported)
+            {
+                imported->AddRef();
+                m_nvrhi_buffer = imported.Get();
+            }
+        }
+        catch (const std::exception&)
+        {
+            // The native allocation remains usable by the Vulkan fallback.
+        }
+    }
     error.clear();
     return true;
 }
@@ -483,13 +525,13 @@ bool BufferResource::read(VkDeviceSize offset, void* data, size_t size, std::str
 
 void BufferResource::destroy()
 {
-    const bool nvrhi_owned = m_nvrhi_buffer != nullptr;
-    if (nvrhi_owned)
+    const bool nvrhi_owned = m_nvrhi_buffer && !m_memory;
+    if (m_nvrhi_buffer)
     {
         m_nvrhi_buffer->Release();
         m_nvrhi_buffer = nullptr;
     }
-    else
+    if (!nvrhi_owned)
     {
         if (m_device && m_memory && m_mapped && !m_pool_block && m_vk.unmap_memory)
             m_vk.unmap_memory(m_device, m_memory);

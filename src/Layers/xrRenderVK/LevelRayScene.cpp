@@ -1,4 +1,6 @@
 #include "LevelRayScene.h"
+#include "CommandBarriers.h"
+#include "RayBuildSubmission.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -62,65 +64,7 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool,
     // alive until the TLAS completes can exhaust memory during level loading.
     const auto submit_build = [&](auto&& record) -> bool
     {
-        VkCommandBuffer command = VK_NULL_HANDLE;
-        VkFence fence = VK_NULL_HANDLE;
-        bool submitted = false;
-        bool completed = false;
-        do
-        {
-            VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-            allocate.commandPool = pool;
-            allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            allocate.commandBufferCount = 1;
-            if (upload.allocate_command_buffers(device, &allocate, &command) != VK_SUCCESS)
-            {
-                error = "level ray build command allocation failed";
-                break;
-            }
-            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-            begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-            if (upload.begin_command_buffer(command, &begin) != VK_SUCCESS)
-            {
-                error = "level ray build command begin failed";
-                break;
-            }
-            if (!record(command))
-            {
-                if (error.empty()) error = "level ray build recording failed";
-                break;
-            }
-            if (upload.end_command_buffer(command) != VK_SUCCESS)
-            {
-                error = "level ray build command end failed";
-                break;
-            }
-            VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-            if (upload.create_fence(device, &fence_info, nullptr, &fence) != VK_SUCCESS)
-            {
-                error = "level ray build fence creation failed";
-                break;
-            }
-            VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-            submit.commandBufferCount = 1;
-            submit.pCommandBuffers = &command;
-            if (upload.queue_submit(queue, 1, &submit, fence) != VK_SUCCESS)
-            {
-                error = "level ray build submission failed";
-                break;
-            }
-            submitted = true;
-            if (upload.wait_for_fences(device, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
-            {
-                error = "level ray build did not complete";
-                break;
-            }
-            completed = true;
-        } while (false);
-        if (submitted && !completed)
-            upload.wait_for_fences(device, 1, &fence, VK_TRUE, UINT64_MAX);
-        if (fence) upload.destroy_fence(device, fence, nullptr);
-        if (command) upload.free_command_buffers(device, pool, 1, &command);
-        return completed;
+        return submit_ray_build(device, queue, pool, upload, record, error);
     };
 
     std::vector<std::unique_ptr<AccelerationStructure>> blas;
@@ -222,7 +166,7 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool,
                 VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
                 barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
                 barrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-                upload.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                rhi_commands::barriers(upload.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1,
                     &barrier, 0, nullptr, 0, nullptr);
                 return structure->record_build(command, batch.geometries,
@@ -300,7 +244,7 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool,
             build_barrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR |
                 VK_ACCESS_HOST_WRITE_BIT;
             build_barrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-            upload.cmd_pipeline_barrier(command,
+            rhi_commands::barriers(upload.cmd_pipeline_barrier, command,
                 VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_HOST_BIT,
                 VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1,
                 &build_barrier, 0, nullptr, 0, nullptr);
@@ -310,7 +254,7 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool,
             VkMemoryBarrier ray_read_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             ray_read_barrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
             ray_read_barrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-            upload.cmd_pipeline_barrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+            rhi_commands::barriers(upload.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &ray_read_barrier, 0, nullptr, 0, nullptr);
             return true;
         }))
@@ -379,7 +323,7 @@ bool LevelRayScene::record_transform_update(VkCommandBuffer command,
         VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
     before.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR |
         VK_ACCESS_SHADER_READ_BIT;
-    update_barrier_(command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+    rhi_commands::barriers(update_barrier_, command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
         VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
         VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 1, &before, 0, nullptr, 0, nullptr);
@@ -391,7 +335,7 @@ bool LevelRayScene::record_transform_update(VkCommandBuffer command,
     VkMemoryBarrier after{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     after.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
     after.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-    update_barrier_(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+    rhi_commands::barriers(update_barrier_, command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &after, 0, nullptr, 0, nullptr);
     batch_data_ = std::move(updated_batches);
     instance_data_ = std::move(updated_instances);

@@ -12,6 +12,8 @@ class OpaqueSecondary
     const FrameRecordingContext& frame_;
     std::vector<uint32_t> starts_;
     std::vector<VkCommandBuffer> commands_;
+    nvrhi::IDevice* device_{};
+    std::vector<uint32_t> recordedDraws_;
 
 public:
     OpaqueSecondary(const std::vector<OpaquePacket>& packets, const FrameRecordingContext& frame)
@@ -28,6 +30,8 @@ public:
         const auto count = uint32_t(starts_.size());
         if (!count || !pools->prepare(count)) return 0;
         starts_.push_back(uint32_t(packets_.size()));
+        device_ = rhi_commands::Frame::recordingDevice(frame_.command_buffer);
+        if (device_) recordedDraws_.resize(count);
         commands_.resize(count);
         return count;
     }
@@ -46,12 +50,29 @@ public:
         begin.pInheritanceInfo = &inheritance;
         const auto command = worker->command();
         if (vk.begin(command, &begin) != VK_SUCCESS) return;
+        // A job can also run inline on the primary recording thread.
+        // Frame restores that thread's previous cache on every exit path.
+        rhi_commands::Frame recording(worker->cache(), device_);
+        if (device_ && !recording.attachSecondary(command, worker->recording())) return;
         using Pass = FrameRecordingContext::SampledPass;
         if (!index) frame_.mark_pass(Pass::GBufferLoad, 1, command);
         for (uint32_t i = starts_[index]; i < starts_[index + 1]; ++i)
             packets_[i].replay(command, worker->state());
         if (index + 1 == commands_.size()) frame_.mark_pass(Pass::GBufferStore, 0, command);
-        if (vk.end(command) == VK_SUCCESS) commands_[index] = command;
+        if (vk.end(command) != VK_SUCCESS) return;
+        if (device_)
+        {
+            const auto stats = recording.stats();
+            recordedDraws_[index] = stats.direct + stats.indirect;
+        }
+        commands_[index] = command;
+    }
+
+    uint32_t recordedDraws() const
+    {
+        uint32_t total = 0;
+        for (auto count : recordedDraws_) total += count;
+        return total;
     }
 
     bool ready() const
@@ -63,7 +84,8 @@ public:
 
     void execute(VkCommandBuffer primary) const
     {
-        frame_.opaque_pools->dispatch().execute(primary, uint32_t(commands_.size()), commands_.data());
+        rhi_commands::executeSecondary(frame_.opaque_pools->dispatch().execute, primary,
+            uint32_t(commands_.size()), commands_.data());
     }
 };
 }

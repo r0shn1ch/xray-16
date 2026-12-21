@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "VulkanKernelQueue.h"
+
 using namespace xray::render::vulkan;
 
 namespace
@@ -135,8 +137,9 @@ float half_to_float(uint16_t bits)
 int main(int argc, char** argv) try
 {
     Fixture vk;
+    VulkanKernelQueue kernelQueue;
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.apiVersion = VK_API_VERSION_1_0;
+    app.apiVersion = kernelQueue.enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo instance_info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &app;
     check(vkCreateInstance(&instance_info, nullptr, &vk.instance));
@@ -176,6 +179,7 @@ int main(int argc, char** argv) try
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
+    if (!kernelQueue.configure(vk.physical, device_info)) return 77;
     check(vkCreateDevice(vk.physical, &device_info, nullptr, &vk.device));
     vkGetDeviceQueue(vk.device, family, 0, &vk.queue);
     vkGetPhysicalDeviceMemoryProperties(vk.physical, &vk.memory);
@@ -199,6 +203,7 @@ int main(int argc, char** argv) try
     command_info.commandBufferCount = 1;
     check(vkAllocateCommandBuffers(vk.device, &command_info, &vk.command));
     FrameDispatch dispatch{};
+    dispatch.compute_device = kernelQueue.initialize(vk.instance, vk.physical, vk.device, vk.queue, family);
     dispatch.get_format_properties = vkGetPhysicalDeviceFormatProperties;
     dispatch.create_image = vkCreateImage;
     dispatch.destroy_image = vkDestroyImage;
@@ -277,7 +282,7 @@ int main(int argc, char** argv) try
         std::memcpy(words + 32, depths.data(), sizeof(depths));
         vkUnmapMemory(vk.device, vk.upload_memory);
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        check(vkBeginCommandBuffer(vk.command, &begin));
+        check(kernelQueue.begin(vk.command, begin));
         transition(vk.command, vk.input[0], iteration ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL :
             VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             iteration ? VK_ACCESS_SHADER_READ_BIT : 0, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -396,11 +401,7 @@ int main(int argc, char** argv) try
         transition(vk.command, upscaled_temporal.image(upscale_output), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-        check(vkEndCommandBuffer(vk.command));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &vk.command;
-        check(vkQueueSubmit(vk.queue, 1, &submit, VK_NULL_HANDLE));
+        check(kernelQueue.submit(vk.command, vk.queue));
         check(vkQueueWaitIdle(vk.queue));
         check(vkMapMemory(vk.device, vk.readback_memory, 0, readback_size, 0, &mapped));
         const auto* values = static_cast<const uint16_t*>(mapped);

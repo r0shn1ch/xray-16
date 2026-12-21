@@ -1,6 +1,6 @@
 #pragma once
 
-#include <vulkan/vulkan.h>
+#include "NvrhiCommands.h"
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -38,6 +38,8 @@ class OpaqueWorker
     VkCommandBuffer command_{};
     VkDescriptorPool descriptors_{};
     OpaqueReplayState state_{};
+    std::shared_ptr<rhi_commands::Cache> cache_;
+    nvrhi::CommandListHandle recording_;
     std::vector<VkDescriptorPoolSize> sizes_;
     uint32_t capacity_{};
     bool allocated_{};
@@ -66,6 +68,8 @@ class OpaqueWorker
         if (vk_.reset(device_, pool_, 0) != VK_SUCCESS ||
             (descriptors_ && vk_.reset_sets(device_, descriptors_, 0) != VK_SUCCESS))
             return false;
+        // References captured by the secondary retire with its primary.
+        recording_ = nullptr;
         allocated_ = false;
         state_ = {};
         claimed_ = false;
@@ -80,6 +84,8 @@ public:
     }
 
     VkCommandBuffer command() const { return command_; }
+    std::shared_ptr<rhi_commands::Cache>& cache() { return cache_; }
+    nvrhi::CommandListHandle& recording() { return recording_; }
     OpaqueReplayState& state() { return state_; }
 
     // Existing material sets are read-only and require no pool. Allocate

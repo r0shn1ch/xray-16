@@ -21,7 +21,8 @@ class VsmStaticCache
 {
 public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots,
-        VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error);
+        VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error,
+        nvrhi::IDevice* rhi = nullptr);
     bool reset(VkCommandBuffer command, const BufferResource& slots, std::string& error) const;
     bool prepare(VkCommandBuffer command, uint32_t frame_slot, VsmStaticCacheParameters params,
         const BufferResource& needed, const BufferResource& table, const BufferResource& slots,

@@ -28,16 +28,30 @@ class VulkanParticleEffect;
 class ParticleForwardUpload
 {
 public:
+    // Geometry and history use the same vertex base. The index allocation
+    // is finalized after all emitters have supplied their quad counts.
+    struct MotionSlice
+    {
+        VkBuffer vertices{}, history{};
+        const BufferResource* indices{};
+        int32_t base{};
+        void* history_data{};
+    };
     void begin();
+    ParticleSpriteVertex* append_motion(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, uint32_t count, MotionSlice& slice, std::string& error);
     ParticleSpriteVertex* append(const VulkanParticleEffect& effect, const float (&mvp)[16],
         uint32_t count, std::string& error);
     void finish_draw() { draw_ends_.push_back(packets_.size()); }
     bool finish_upload(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferResourceDispatch& dispatch, std::string& error);
     bool record(const FrameRecordingContext& frame, const DeferredPass& pass, size_t draw) const;
-    size_t pages_used() const { return packets_.empty() ? 0 : page_index_ + 1; }
+    size_t motion_count() const { return motion_count_; }
+    size_t pages_used() const { return max_quads_ ? page_index_ + 1 : 0; }
 
 private:
+    ParticleSpriteVertex* allocate(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, uint32_t count, MotionSlice* slice, std::string& error);
     struct Packet
     {
         const VulkanParticleEffect* effect{};
@@ -48,7 +62,7 @@ private:
     };
     struct VertexPage
     {
-        BufferResource buffer;
+        BufferResource buffer, history;
         std::vector<ParticleSpriteVertex> scratch;
         ParticleSpriteVertex* mapped{};
         size_t used{};
@@ -59,7 +73,7 @@ private:
     std::vector<Packet> packets_;
     std::vector<size_t> draw_ends_;
     BufferResource indices_;
-    size_t page_index_{};
+    size_t page_index_{}, motion_count_{};
     uint32_t max_quads_{};
 };
 // particles_xadd.s replaces the serialized S_SET program with particle.ps.
@@ -90,7 +104,7 @@ public:
         ParticleForwardUpload* upload = nullptr);
     bool prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud,
-        bool gpu_draw_active, std::string& error);
+        bool gpu_draw_active, std::string& error, ParticleForwardUpload* upload = nullptr);
     bool record_particle_motion(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&mvp)[16], const float (&previous_mvp)[16], bool history_valid,
         bool hud, bool gpu_draw_active);
@@ -198,6 +212,7 @@ private:
         Fvector prepared_right{}, prepared_up{};
         std::vector<ParticleSpriteVertex> scratch;
         const ParticleSpriteVertex* shared_vertices{};
+        ParticleForwardUpload::MotionSlice motion;
         std::vector<ParticleHistoryVertex> previous_scratch;
         std::vector<uint64_t> rendered_particle_ids;
         uint64_t largest_rendered_id{};
@@ -242,7 +257,7 @@ public:
         ParticleForwardUpload* upload = nullptr);
     bool prepare_motion_geometry(const FrameRecordingContext& frame, const DeferredPass& pass,
         const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud,
-        bool gpu_draw_active, std::string& error);
+        bool gpu_draw_active, std::string& error, ParticleForwardUpload* upload = nullptr);
     bool record_particle_motion(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float (&mvp)[16], const float (&previous_mvp)[16], bool history_valid,
         bool hud, bool gpu_draw_active, bool transparent_only, int priority_filter = -1,

@@ -17,7 +17,9 @@ args = parser.parse_args()
 lines = ["#pragma once", "#include <cstdint>",
          "namespace xray::render::vulkan::ray_generate_shaders", "{"]
 with tempfile.TemporaryDirectory() as directory:
-    for name, defines in (("Generate", []), ("Indirect", ["-DINDIRECT=1"])):
+    for name, defines in (("Generate", []), ("Indirect", ["-DINDIRECT=1"]),
+                          ("Forward", ["-DFORWARD_DEPTH=1"]),
+                          ("ForwardIndirect", ["-DFORWARD_DEPTH=1", "-DINDIRECT=1"])):
         binary = Path(directory) / (name + ".spv")
         if args.glslc:
             command = [args.glslc, "--target-env=vulkan1.0", "-fshader-stage=compute",

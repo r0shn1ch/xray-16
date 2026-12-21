@@ -1,5 +1,6 @@
 #include "xrCore/stdafx.h"
 #include "VulkanWindowDevice.h"
+#include "NvrhiDeviceLost.h"
 #include "VulkanSettings.h"
 #include "xrCore/log.h"
 
@@ -27,7 +28,7 @@ public:
         // through this callback. Unwind into the frame's device-loss path
         // before any further work waits for that failed submission.
         if (severity == nvrhi::MessageSeverity::Error && std::strcmp(text, "Device Removed!") == 0)
-            throw std::runtime_error(text);
+            throw NvrhiDeviceLost(text);
         SDL_Log("[renderer-vulkan] NVRHI message severity=%d: %s", static_cast<int>(severity), text);
     }
 };

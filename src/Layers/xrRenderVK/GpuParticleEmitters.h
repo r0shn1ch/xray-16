@@ -15,6 +15,7 @@ class GpuParticleEmitters
 public:
     using Handle = uint64_t;
     GpuParticleEmitters(GpuParticlePrograms& programs, GpuParticleCommands& commands, uint32_t roots);
+    bool can_allocate(size_t count) const;
     bool register_program(const ParticleEffectDef& definition, uint32_t& id, std::string& error)
     { return programs_.intern(definition, id, error); }
     bool create(const ParticleEffectDef& definition, Handle& handle, std::string& error);
@@ -40,6 +41,7 @@ private:
     bool enqueue(Handle handle, fg::GpuPapiCommand command, bool lifecycle, std::string& error);
     GpuParticlePrograms& programs_; GpuParticleCommands& commands_;
     std::vector<Root> roots_;
+    size_t first_free_{};
     bool enabled_{true};
 };
 }
