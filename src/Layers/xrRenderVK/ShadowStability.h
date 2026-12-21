@@ -49,6 +49,41 @@ inline void stabilize_shadow_projection(float* matrix, uint32_t size, uint32_t d
         matrix[14] = float(std::round(double(matrix[14]) * depth_levels) / depth_levels);
 }
 
+// Keep the shadow texel grid stationary near the viewer as the sun moves.
+// Snapping the world origin alone magnifies small rotations by the distance
+// from the level origin. Transport the phase at the camera, retaining
+// whole-texel translation for ordinary camera motion.
+class SunShadowGrid
+{
+public:
+    void stabilize(float* matrix, uint32_t size, uint32_t depthLevels, const float (&camera)[3])
+    {
+        if (!size)
+            return;
+        const double scale = double(size) * .5;
+        for (unsigned axis = 0; axis < 2; ++axis)
+        {
+            double delta = 0;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                const float value = matrix[i * 4 + axis];
+                delta += (double(m_basis[axis][i]) - value) * camera[i];
+                m_basis[axis][i] = value;
+            }
+            m_phase[axis] = m_size == size ? std::remainder(m_phase[axis] + delta * scale, 1.0) : 0.0;
+        }
+        m_size = size;
+        stabilize_shadow_projection(matrix, size, depthLevels);
+        for (unsigned axis = 0; axis < 2; ++axis)
+            matrix[12 + axis] = float(matrix[12 + axis] + m_phase[axis] / scale);
+    }
+
+private:
+    uint32_t m_size{};
+    float m_basis[2][3]{};
+    double m_phase[2]{};
+};
+
 inline float rain_shadow_span(float requested_span, float wetness_far, uint32_t size)
 {
     const float reciprocal_size = 1.f / float(std::max(size, 64u));

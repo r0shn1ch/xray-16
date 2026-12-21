@@ -599,6 +599,22 @@ int main()
     b[12] += .002f;
     stabilize_shadow_projection(b.data(), 1024);
     assert(std::abs(b[12] - a[12] - 2.f / 1024.f) < 1e-6f);
+    {
+        SunShadowGrid grid;
+        const float camera[]{ 512.f, 0.f, 0.f };
+        auto projection = a;
+        grid.stabilize(projection.data(), 1024, 65535, camera);
+        projection[1] = .00001f;
+        projection[13] = -projection[1] * camera[0];
+        grid.stabilize(projection.data(), 1024, 65535, camera);
+        const float offset = (projection[1] * camera[0] + projection[13]) * 512.f;
+        assert(std::abs(offset - std::round(offset)) < 1e-5f);
+        const float moved[]{ 513.f, 0.f, 0.f };
+        projection[13] = -projection[1] * moved[0];
+        grid.stabilize(projection.data(), 1024, 65535, moved);
+        const float next = (projection[1] * camera[0] + projection[13]) * 512.f;
+        assert(std::abs(next - offset) < 1e-5f);
+    }
     for (const auto& direction : {
              std::array<float, 3>{ 0, 1, 0 },
               std::array<float, 3>{ 0, 0, 0 }

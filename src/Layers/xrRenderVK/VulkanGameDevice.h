@@ -6,6 +6,7 @@
 #include "TransparentDrawOrder.h"
 #include "xrCommon/xr_vector.h"
 #include "HudShadowProjection.h"
+#include "ShadowStability.h"
 #include "VisibilitySelection.h"
 #include "BindlessTextureTable.h"
 #include "xrCommon/xr_unordered_set.h"
@@ -541,6 +542,7 @@ private:
     WaterTargets m_water_targets;
     WaterTargets m_ui_snapshot_targets;
     SunShadowTargets m_sun_shadows;
+    SunShadowGrid m_sun_grid;
     SunShadowTargets m_rain_shadows;
     LocalShadowTargets m_local_shadows;
     LightGrid m_light_grid;

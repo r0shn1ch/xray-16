@@ -2610,7 +2610,8 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
 #endif
         sun_vp.mul(sun_projection, sun_view);
         const uint32_t depth_levels = m_sun_shadows.format() == VK_FORMAT_D16_UNORM ? UINT16_MAX : 0u;
-        stabilize_shadow_projection(reinterpret_cast<float*>(&sun_vp), m_sun_shadows.size(), depth_levels);
+        const float shadow_camera[]{ Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z };
+        m_sun_grid.stabilize(reinterpret_cast<float*>(&sun_vp), m_sun_shadows.size(), depth_levels, shadow_camera);
         std::memcpy(sun_uniform.sun_view_projection, &sun_vp, sizeof(sun_vp));
 
         // Rain falls vertically. A world-aligned orthographic map plus texel
