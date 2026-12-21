@@ -2,7 +2,11 @@
 #include "src/Layers/xrRenderVK/VulkanGameDevice.h"
 #include "src/Layers/xrRenderVK/VulkanFramePhaseState.h"
 #include "src/Layers/xrRenderVK/VulkanUIRender.h"
+#ifdef NDEBUG
+#undef NDEBUG // Keep assertions active after including production headers.
+#endif
 #include <cassert>
+#include <memory>
 #include <type_traits>
 #include <unordered_map>
 
@@ -162,13 +166,13 @@ void quad(VulkanUIRender &ui, VkDescriptorSet texture, float x)
 }
 } // namespace
 
-int main()
+static void check_ui_flow()
 {
     {
-        VulkanGameDevice empty;
-        assert(empty.wait_idle());
-        empty.destroy();
-        empty.destroy();
+        auto empty = std::make_unique<VulkanGameDevice>();
+        assert(empty->wait_idle());
+        empty->destroy();
+        empty->destroy();
     }
     ScenePassDispatch scene{};
     scene.create_pipeline_layout = layout;
@@ -275,4 +279,11 @@ int main()
     assert(ui.record(frame, error) && ui.draw_calls() == 0);
     ui.DestroyUIGeom();
     pass.destroy();
+}
+
+int main()
+{
+    Core.Initialize("vulkan_ui_flow_test", nullptr, false);
+    check_ui_flow();
+    Core._destroy();
 }

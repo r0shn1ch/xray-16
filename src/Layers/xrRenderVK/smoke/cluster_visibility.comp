@@ -2,19 +2,10 @@
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
-struct ClusterGroup
-{
-    vec4 bounds;
-    float error;
-    float padding0;
-    float padding1;
-    float padding2;
-};
-
 struct Cluster
 {
     vec4 bounds;
-    // refined group, owning group, first index, index count
+    // Padding, first index and index count.
     ivec4 data;
 };
 
@@ -26,11 +17,6 @@ struct DrawIndexedIndirectCommand
     int vertexOffset;
     uint firstInstance;
 };
-
-layout(set = 0, binding = 0, std430) readonly buffer Groups
-{
-    ClusterGroup values[];
-} groups;
 
 layout(set = 0, binding = 1, std430) readonly buffer Clusters
 {
@@ -50,28 +36,11 @@ layout(set = 0, binding = 4, std140) uniform PreviousViewProjection
 layout(push_constant) uniform PushConstants
 {
     mat4 mvp;
-    vec4 cameraProjectionScale;
-    // group first/count, cluster first/count
+    // Hi-Z source dimensions, first range, range count
     uvec4 ranges;
     // output first, first index base, vertex base, 0 perspective / 1 orthographic / >1 packet word offset
     uvec4 draw;
-    // target error bit pattern, chunk base, reserved
-    uvec4 quality;
 } pc;
-
-float projectedError(ClusterGroup group)
-{
-    float error = group.error;
-    if (isnan(error) || isinf(error) || error < 0.0)
-        return 3.402823e+38;
-
-    if (pc.draw.w == 1u)
-        return error * pc.cameraProjectionScale.w;
-
-    vec3 delta = group.bounds.xyz - pc.cameraProjectionScale.xyz;
-    float distanceToBounds = max(length(delta) - max(group.bounds.w, 0.0), 0.05);
-    return error * pc.cameraProjectionScale.w / distanceToBounds;
-}
 
 bool outsidePlane(float distance, vec3 normal, float radius)
 {
@@ -139,7 +108,7 @@ bool projected_bounds(mat4 matrix, vec4 sphere, out vec2 minimum, out vec2 maxim
 
 bool occludedByPreviousDepth(vec4 sphere)
 {
-    ivec2 source_size = ivec2(pc.quality.zw);
+    ivec2 source_size = ivec2(pc.ranges.xy);
     if (any(lessThanEqual(source_size, ivec2(0))) || sphere.w <= 0.0) return false;
     ivec2 base_size = textureSize(previous_hiz, 0);
     if (any(notEqual(base_size, max(source_size / 2, ivec2(1))))) return false;
@@ -201,9 +170,9 @@ void storeCommand(uint offset, DrawIndexedIndirectCommand command)
 
 void main()
 {
-    if (pc.quality.y >= pc.ranges.w || gl_GlobalInvocationID.x >= pc.ranges.w - pc.quality.y)
+    if (gl_GlobalInvocationID.x >= pc.ranges.w)
         return;
-    uint localIndex = gl_GlobalInvocationID.x + pc.quality.y;
+    uint localIndex = gl_GlobalInvocationID.x;
     uint outputCapacity = uint(commands.words.length()) / 5u;
     if (pc.draw.x >= outputCapacity || localIndex >= outputCapacity - pc.draw.x)
         return;
@@ -215,28 +184,8 @@ void main()
         storeCommand(5u * (pc.draw.x + localIndex), command);
         return;
     }
-    float targetErrorPixels = uintBitsToFloat(pc.quality.x);
     Cluster cluster = clusters.values[pc.ranges.z + localIndex];
-    uint groupCapacity = uint(groups.values.length());
-    uint groupCount = min(pc.ranges.y, groupCapacity - min(pc.ranges.x, groupCapacity));
     bool selected = visible(cluster.bounds);
-    if (selected && cluster.data.y >= 0 && uint(cluster.data.y) < groupCount)
-    {
-        ClusterGroup owner = groups.values[pc.ranges.x + uint(cluster.data.y)];
-        selected = projectedError(owner) > targetErrorPixels;
-    }
-
-    if (selected && cluster.data.x >= 0)
-    {
-        if (uint(cluster.data.x) >= groupCount)
-            selected = true; // Malformed refinement metadata must not hide geometry.
-        else
-        {
-            ClusterGroup refined = groups.values[pc.ranges.x + uint(cluster.data.x)];
-            selected = projectedError(refined) <= targetErrorPixels;
-        }
-    }
-
     selected = selected && !occludedByPreviousDepth(cluster.bounds);
     command.indexCount = selected ? uint(max(cluster.data.w, 0)) : 0u;
     command.instanceCount = selected ? 1u : 0u;

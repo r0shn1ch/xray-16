@@ -12,19 +12,10 @@
 
 namespace xray::render::vulkan
 {
-struct ClusterCullGroup
-{
-    float bounds[4]{};
-    float error{};
-    float padding[3]{};
-};
-static_assert(sizeof(ClusterCullGroup) == 32);
-
 struct ClusterCullRecord
 {
     float bounds[4]{};
-    int32_t refined_group{-1};
-    int32_t owner_group{-1};
+    uint32_t padding[2]{};
     uint32_t first_index{};
     uint32_t index_count{};
 };
@@ -32,8 +23,6 @@ static_assert(sizeof(ClusterCullRecord) == 32);
 
 struct ClusterCullSpan
 {
-    uint32_t group_first{};
-    uint32_t group_count{};
     uint32_t cluster_first{};
     uint32_t cluster_count{};
     uint32_t command_first{};
@@ -60,11 +49,11 @@ public:
 
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-        const std::vector<ClusterCullGroup>& groups, const std::vector<ClusterCullRecord>& clusters,
+        const std::vector<ClusterCullRecord>& clusters,
         const std::vector<ClusterCullSpan>& spans, uint32_t command_count,
         VkDeviceSize max_storage_buffer_range, std::string& error, uint32_t count_limit = 0);
     bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
-        const float (&sun_mvp)[16], const float (&camera)[3], float fov_degrees, uint32_t shadow_height,
+        const float (&sun_mvp)[16],
         std::string& error, const float* previous_mvp = nullptr,
         VkImage previous_hiz_image = VK_NULL_HANDLE, VkImageView previous_hiz = VK_NULL_HANDLE,
         VkSampler hiz_sampler = VK_NULL_HANDLE, const FrameImageSharing* previous_hiz_sharing = nullptr,
@@ -79,12 +68,12 @@ public:
     void sample_camera_commands(const FrameRecordingContext& frame, uint32_t serial) const;
     // The caller has waited for this frame slot before recording its next use.
     std::vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial,
-        bool report = true, bool tune = false) const;
+        bool report = true, bool tune = false, std::vector<uint8_t>* selected_commands = nullptr) const;
     bool needs_policy_sample() const { return !compact_spans_.empty() && !policy_sampled_; }
     bool has_packets() const { return !compact_spans_.empty(); }
     static bool prefer_compact(uint32_t total, uint32_t selected, uint32_t limit);
     bool record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16],
-        const float (&camera)[3], float fov_degrees, std::string& error) const;
+        std::string& error) const;
     VkBuffer command_buffer(uint32_t frame_index) const
     { return frame_index < commands_.size() ? commands_[frame_index].handle() : VK_NULL_HANDLE; }
     VkDescriptorBufferInfo camera_commands(uint32_t frame_index) const
@@ -104,7 +93,7 @@ public:
     bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
     uint64_t bytes() const
     {
-        uint64_t result = groups_.size() + clusters_.size();
+        uint64_t result = clusters_.size();
         for (const BufferResource& output : commands_) result += output.size();
         return result;
     }
@@ -114,19 +103,16 @@ private:
     struct PushConstants
     {
         float mvp[16]{};
-        float camera_projection_scale[4]{};
         uint32_t ranges[4]{};
         uint32_t draw[4]{};
-        uint32_t quality[4]{};
     };
-    static_assert(sizeof(PushConstants) == 128);
+    static_assert(sizeof(PushConstants) == 96);
     bool record_view(VkCommandBuffer command, VkDescriptorSet set, const float (&mvp)[16],
-        const float (&camera)[3], float projection_scale, uint32_t output_view,
-        std::string& error, VkExtent2D hiz_source_extent = {}, bool orthographic = false,
+        uint32_t output_view, std::string& error, VkExtent2D hiz_source_extent = {},
         VkDeviceSize compact_base = 0, uint32_t slot = 0) const;
 
     VkDevice device_{};
-    BufferResource groups_, clusters_;
+    BufferResource clusters_;
     mutable std::array<BufferResource, FrameContext::FramesInFlight> commands_;
     mutable std::array<BufferResource, FrameContext::FramesInFlight> previous_mvp_;
     VkDescriptorSetLayout set_layout_{};
@@ -162,7 +148,6 @@ private:
     uint32_t count_limit_{};
     mutable bool policy_sampled_{};
     mutable std::array<std::optional<uint32_t>, FrameContext::FramesInFlight> sampled_{};
-    uint32_t group_count_{};
     uint32_t cluster_count_{};
 };
 } // namespace xray::render::vulkan

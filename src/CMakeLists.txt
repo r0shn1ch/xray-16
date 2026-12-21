@@ -203,6 +203,8 @@ if (XRAY_BUILD_VULKAN_TESTS)
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/SkeletonBones.cpp")
     target_include_directories(vulkan_skeleton_bones_test PRIVATE
         "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+    # The independent level and model decoders use file-local helpers with the same names.
+    set_target_properties(vulkan_slide_windows_test PROPERTIES UNITY_BUILD OFF)
     target_sources(vulkan_slide_windows_test PRIVATE
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/SlidingWindows.cpp"
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ModelGeometry.cpp"
@@ -548,23 +550,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_link_libraries(vulkan_level_models_test PRIVATE xrRenderVK xrCDB xrCore)
     add_test(NAME vulkan_level_models COMMAND vulkan_level_models_test)
 
-    add_executable(vulkan_cluster_lod_test
-        "${XRAY_SOURCE_DIR}/tests/vulkan_cluster_lod.cpp"
-    )
-    target_include_directories(vulkan_cluster_lod_test PRIVATE
-        "${XRAY_SOURCE_DIR}"
-        "${XRAY_SOURCE_DIR}/src"
-        "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
-        $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>
-    )
-    target_compile_definitions(vulkan_cluster_lod_test PRIVATE DEBUG NOMINMAX)
-    target_compile_options(vulkan_cluster_lod_test PRIVATE
-        $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
-        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
-    )
-    target_link_libraries(vulkan_cluster_lod_test PRIVATE xrRenderVK xrCDB xrCore)
-    add_test(NAME vulkan_cluster_lod COMMAND vulkan_cluster_lod_test)
-
     add_executable(vulkan_cluster_visibility_gpu_test
         "${XRAY_SOURCE_DIR}/tests/vulkan_cluster_visibility_gpu.cpp")
     target_include_directories(vulkan_cluster_visibility_gpu_test PRIVATE
@@ -761,10 +746,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
     add_executable(vulkan_ui_flow_test "${XRAY_SOURCE_DIR}/tests/vulkan_ui_flow.cpp")
     target_include_directories(vulkan_ui_flow_test PRIVATE "${XRAY_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/src"
         $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
-    target_compile_definitions(vulkan_ui_flow_test PRIVATE DEBUG SDL_MAIN_HANDLED)
-    target_compile_options(vulkan_ui_flow_test PRIVATE
-        $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
-        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+    target_compile_definitions(vulkan_ui_flow_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(vulkan_ui_flow_test PRIVATE xrRenderVK xrParticles xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
     add_test(NAME vulkan_ui_flow COMMAND vulkan_ui_flow_test)
     add_executable(vulkan_asset_flow_test "${XRAY_SOURCE_DIR}/tests/vulkan_asset_flow.cpp")

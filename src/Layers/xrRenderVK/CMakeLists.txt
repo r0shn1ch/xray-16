@@ -287,14 +287,6 @@ target_sources(xrRenderVK PRIVATE
     ShadowShaders.h
     GpuLevel.cpp
     GpuLevel.h
-    ClusterLodImplementation.cpp
-    ClusterLodBuilder.cpp
-    ClusterLodBuilder.h
-    clusterlod.h
-    ClusterBasis.cpp
-    ClusterBasis.h
-    ClusterDeviation.cpp
-    ClusterDeviation.h
     SkinnedLod.cpp
     GpuModel.cpp
     GpuModel.h
@@ -449,10 +441,12 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
         ffx_frameinterpolation_android_arm64
         ffx_opticalflow_android_arm64
     )
-    target_compile_definitions(xrRenderVK PRIVATE XRAY_HAS_FSR3=1)
+    target_compile_definitions(xrRenderVK PUBLIC XRAY_HAS_FSR3=1)
+    target_include_directories(xrRenderVK INTERFACE "$<TARGET_PROPERTY:ffx_backend_vk_android_arm64,INTERFACE_INCLUDE_DIRECTORIES>")
 elseif (TARGET ffx_backend_vk_x64)
     target_link_libraries(xrRenderVK PRIVATE ffx_backend_vk_x64 ffx_fsr3_x64)
-    target_compile_definitions(xrRenderVK PRIVATE XRAY_HAS_FSR3=1)
+    target_compile_definitions(xrRenderVK PUBLIC XRAY_HAS_FSR3=1)
+    target_include_directories(xrRenderVK INTERFACE "$<TARGET_PROPERTY:ffx_backend_vk_x64,INTERFACE_INCLUDE_DIRECTORIES>")
 endif()
 
 # Slang provides runtime HLSL compilation for 64-bit Android Vulkan builds.

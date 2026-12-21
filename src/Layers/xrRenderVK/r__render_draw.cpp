@@ -411,8 +411,8 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
     bindless.profile = sample_bindless && vulkan_detailed_diagnostics();
     DeferredPass::LevelBindlessScope materials(owner.deferred_, bindless.gpu_records ? &bindless : nullptr);
     auto command_batch = owner.deferred_.geometry_batch(indirect);
-    const bool visibility_ready = frame.frame_index < owner.visibility_recorded_.size() &&
-        owner.visibility_recorded_[frame.frame_index] &&
+    const bool visibility_ready = frame.frame_index < owner.visibility_selection_.size() &&
+        owner.visibility_selection_[frame.frame_index].ready() &&
         owner.visibility_targets_[frame.frame_index].extent.width == frame.extent.width &&
         owner.visibility_targets_[frame.frame_index].extent.height == frame.extent.height;
     float scene_mvp[16];
@@ -449,7 +449,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext &frame, 
             scene_static ? &scene_frustum : nullptr;
         if (!owner.current_level_->record_visual(draw.index, frame, owner.deferred_, mvp,
                 GeometryPhase::OpaqueAndAlphaTest, draw.lod, !draw.instance, false, -1,
-                visibility_ready && scene_static, frustum))
+                visibility_ready && scene_static ? &owner.visibility_selection_[frame.frame_index] : nullptr, frustum))
         {
             owner.level_recorded_ = false;
             owner.level_error_ = "Vulkan opaque level visual " + std::to_string(draw.index) +
@@ -915,7 +915,7 @@ void VulkanGameDevice::record_hud_depth(const FrameRecordingContext& frame, void
             float matrix[16];
             std::memcpy(matrix, &combined, sizeof(matrix));
             if (!draw.model->record_shadow(shadow, owner.deferred_, matrix, draw.skeleton,
-                    issue, draw.lod, nullptr, true))
+                    issue, draw.lod, true))
             {
                 complete = false;
                 break;
@@ -1117,7 +1117,7 @@ void VulkanGameDevice::record_shadow_models(const FrameRecordingContext &frame, 
         float transform[16];
         std::memcpy(transform, &mvp, sizeof(mvp));
         if (!draw.model->record_shadow(frame, owner.deferred_, transform, draw.skeleton, owner.model_error_,
-                lod, draw.world.data()))
+                lod))
         {
             owner.models_recorded_ = false;
             return;
@@ -1167,10 +1167,10 @@ void VulkanGameDevice::record_models(const FrameRecordingContext &frame, void *u
         if (draw.skeleton
                 ? !draw.model->record_animated(frame, owner.deferred_, mvp, *draw.skeleton, owner.model_error_,
                                                GeometryPhase::OpaqueAndAlphaTest, draw.lod, draw.normal_rows.data(),
-                                               -1, 1.f, draw.world.data())
+                                               -1, 1.f)
                 : !draw.model->record(frame, owner.deferred_, mvp, nullptr, 0, owner.model_error_,
                                       GeometryPhase::OpaqueAndAlphaTest, draw.lod, nullptr, draw.normal_rows.data(),
-                                      -1, 1.f, draw.world.data()))
+                                      -1, 1.f))
         {
             owner.models_recorded_ = false;
             return;
@@ -1240,7 +1240,7 @@ bool VulkanGameDevice::record_object_velocity(const FrameRecordingContext &frame
         const bool previous_valid = owner.motion_.history_valid() && draw.has_previous_mvp;
         const float* previous_mvp = previous_valid ? draw.previous_mvp.data() : draw.mvp.data();
         if (!draw.model->record_object_velocity(frame, owner.object_velocity_, draw.mvp.data(),
-                previous_mvp, draw.skeleton, draw.lod, owner.model_error_, draw.world.data(), previous_valid))
+                previous_mvp, draw.skeleton, draw.lod, owner.model_error_, previous_valid))
         {
             owner.models_recorded_ = false;
             break;

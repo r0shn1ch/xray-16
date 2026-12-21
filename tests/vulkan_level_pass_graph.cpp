@@ -1,6 +1,8 @@
 #include "src/Layers/xrRenderVK/LevelPassGraph.h"
 #include "src/Layers/xrRenderVK/TransparentDrawOrder.h"
 
+#include "src/Layers/xrRenderVK/VisibilityTerrain.h"
+#include "src/Layers/xrRenderVK/VisibilitySelection.h"
 #include "src/Layers/xrRenderVK/HudDrawList.h"
 #include "src/Layers/xrRenderVK/HudShadowProjection.h"
 #include <cassert>
@@ -11,6 +13,23 @@ using namespace xray::render::vulkan;
 
 int main()
 {
+    {
+        VisibilitySelection frame;
+        frame.reset(101);
+        frame.select(28, 68);
+        assert(!frame.owns(28, 68)); // no completed resolve
+        frame.publish();
+        assert(frame.owns(28, 68) && frame.owns(32, 32));
+        assert(!frame.owns(27, 68) && !frame.owns(28, 69));
+        assert(!frame.owns(0, 0) && !frame.owns(UINT32_MAX, 2));
+        frame.reset(101); // different progressive window in this slot
+        frame.select(96, 5);
+        frame.select(20, UINT32_MAX);
+        frame.publish();
+        assert(!frame.owns(28, 68) && frame.owns(96, 5));
+        frame.reset();
+        assert(!frame.owns(96, 5) && !frame.ready());
+    }
     {
         struct Model
         {
@@ -223,15 +242,15 @@ int main()
     assert(graph.passes[1].blend == LevelPassBlend::Multiply2x);
     assert(graph.passes[1].previous_color_pass == 0);
     assert(graph.passes[1].depth_test && !graph.passes[1].depth_write);
-    assert(supports_cluster_lod_pass_graph(graph));
+    assert(supports_shared_geometry_passes(graph));
     LevelPassGraph single_pass;
     assert(build_level_pass_graph(LevelPassSelection{SurfaceMode::Opaque}, single_pass, error));
-    assert(supports_cluster_lod_pass_graph(single_pass));
+    assert(supports_shared_geometry_passes(single_pass));
     LevelPassGraph invalid = graph;
     invalid.passes[1].previous_color_pass = -1;
     assert(!validate_level_pass_graph(invalid, error) &&
         error.find("pass 1 missing ordered previous-color") != std::string::npos);
-    assert(!supports_cluster_lod_pass_graph(invalid));
+    assert(!supports_shared_geometry_passes(invalid));
     invalid = graph;
     invalid.passes[1].target = LevelPassTarget::Forward;
     assert(!validate_level_pass_graph(invalid, error) &&
@@ -256,6 +275,71 @@ int main()
     assert(graph.count == 1);
     assert(graph.passes[0].textures ==
         (BaseRole | LightmapRole | MaskRole | TerrainRRole | TerrainGRole | TerrainBRole | TerrainARole));
+    {
+        using T = VisibilityTerrain;
+        namespace ids = xray::render::visibility;
+        std::vector<ids::DrawEntry> entries(4);
+        VisibilityTerrainRow row{};
+        row.slots.fill(UINT32_MAX);
+        row.slots[T::Mask] = 17;
+        row.flags = 0x800000;
+        row.store(entries[3]);
+        for (uint32_t lod = 0; lod < 2; ++lod)
+        {
+            auto& draw = entries[1 + lod];
+            draw.first_index = 9 + 12 * lod;
+            draw.index_count = 12;
+            VisibilityTerrainRow::link(draw, 3);
+            const auto id = ids::pack_id(1 + lod, 3);
+            assert(ids::entry_index(id) == 1 + lod && ids::triangle_index(id) == 3);
+            assert(entries[ids::entry_index(id)].detail_slot == 3);
+            assert(visibility_cluster_range(9, 12 * lod, draw.index_count, 33));
+            assert(draw.first_index + ids::triangle_index(id) * 3 == 18 + 12 * lod);
+        }
+        assert(entries[0].detail_mode != VisibilityTerrainRow::Tag);
+        VisibilityTerrainRow decoded{};
+        std::memcpy(static_cast<void*>(&decoded), &entries[3], sizeof(decoded));
+        assert(decoded.tag == VisibilityTerrainRow::Tag && decoded.flags == row.flags && decoded.slots == row.slots);
+        assert(!visibility_cluster_range(9, 12, 12, 32));
+        assert(!visibility_cluster_range(UINT32_MAX, 1, 3, UINT32_MAX));
+        assert(!visibility_cluster_range(0, 0, 387, 400));
+        assert(!visibility_cluster_range(0, 0, 4, 400));
+        auto terrain = graph;
+        std::array<std::string, T::Slots> names{};
+        for (unsigned i = 0; i < 7; ++i) names[i] = "texture";
+        const auto full = visibility_terrain(terrain, 0xffffffu, true, true, 4.f);
+        assert(full.variant == T::Variant::Full && !full.complete(names));
+        assert(T::uv(T::Mask) == T::UV::Base && T::uv(T::Lightmap) == T::UV::Base);
+        assert(T::clamp(T::Lightmap) && !T::clamp(T::Mask));
+        assert(T::linear(T::Normal) && T::linear(T::Height) && !T::linear(T::Diffuse));
+        for (unsigned i = 0; i < T::Slots; ++i)
+        {
+            assert(full.needs(i) == (i != 9 && i != 10 && i != 36));
+            if (full.needs(i)) names[i] = "texture";
+        }
+        assert(full.complete(names));
+        for (unsigned layer = 0; layer < 4; ++layer)
+        {
+            const auto one = visibility_terrain(terrain, (1u | 1u << 20) << layer, false, false, 1.f);
+            assert(one.needs(T::Bump + layer) && one.needs(T::Aux + layer) && one.needs(T::Height + layer));
+            assert(!one.needs(T::Pbr + layer) && !one.needs(T::BaseBump));
+            assert(T::uv(T::Diffuse + layer) == T::UV::ScaledDetail);
+            names[T::Aux + layer].clear();
+            assert(!one.complete(names));
+            names[T::Aux + layer] = "texture";
+        }
+        terrain.passes[0].fragment = "vk\\level_terrain_legacy.ps";
+        assert(visibility_terrain(terrain, 15, true, false, 1.f).variant == T::Variant::Legacy);
+        assert(!visibility_terrain(terrain, 16, false, false, 1.f).complete(names));
+        terrain.passes[0].fragment = "vk\\level_terrain_no_base_bump.ps";
+        assert(visibility_terrain(terrain, 0, false, false, 1.f).variant == T::Variant::FlatBase);
+        assert(!visibility_terrain(terrain, 0, true, false, 1.f).complete(names));
+        terrain.passes[0].textures |= DetailRole;
+        assert(!visibility_terrain(terrain, 0, false, false, 1.f).complete(names));
+        terrain = graph;
+        terrain.count = 2;
+        assert(!visibility_terrain(terrain, 0, false, false, 1.f).complete(names));
+    }
     base.lightmapped = false;
     assert(!build_level_pass_graph(base, graph, error));
     base.lightmapped = true;

@@ -2080,7 +2080,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         }, error))
         return false;
     // A prior frame can abort before its visibility output is consumed.
-    visibility_recorded_ = {};
+    for (auto& selection : visibility_selection_) selection.reset();
     float render_mvp[16];
     std::copy_n(mvp, 16, render_mvp);
     if (render_world && temporal_jitter_active_)
@@ -4312,8 +4312,9 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     auto& self = *static_cast<VulkanGameDevice*>(user);
     if (frame.frame_index >= self.visibility_targets_.size())
         return;
-    self.visibility_recorded_[frame.frame_index] = false;
-    if (!self.scene_visibility_ || self.targets_.samples() != VK_SAMPLE_COUNT_1_BIT || !frame.extent.width || !frame.extent.height ||
+    auto& selection = self.visibility_selection_[frame.frame_index];
+    selection.reset();
+    if (!std::equal(self.scene_mvp_.begin(), self.scene_mvp_.end(), mvp) || !self.scene_visibility_ || self.targets_.samples() != VK_SAMPLE_COUNT_1_BIT || !frame.extent.width || !frame.extent.height ||
         frame.viewport_offset.x || frame.viewport_offset.y)
         return;
     std::string error;
@@ -4321,12 +4322,13 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     const auto draw_count = commands.range / sizeof(VkDrawIndexedIndirectCommand);
     const auto words = (draw_count + 31) / 32;
     const auto& physical = self.window_.physical();
-    if (!words || words > physical.properties.limits.maxTexelBufferElements)
+    if (!words || draw_count > UINT32_MAX || words > physical.properties.limits.maxTexelBufferElements)
         return;
-    std::vector<uint32_t> selected(static_cast<size_t>(words));
+    selection.reset(static_cast<uint32_t>(draw_count));
+    const auto& selected = selection.words();
     for (const auto& draw : self.level_draws_)
         if (!draw.hud && !draw.instance && std::equal(draw.mvp.begin(), draw.mvp.end(), mvp))
-            level.mark_visibility_draws(draw.index, draw.lod, selected.data(), selected.size());
+            level.mark_visibility_draws(draw.index, selection);
     if (std::none_of(selected.begin(), selected.end(), [](uint32_t word) { return word != 0; }))
         return;
     auto& mask = self.visibility_draw_masks_[frame.frame_index];
@@ -4388,7 +4390,7 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
         Msg("! [renderer-vulkan] using conventional G-buffer for this frame: %s", error.c_str());
         return;
     }
-    self.visibility_recorded_[frame.frame_index] = true;
+    selection.publish();
 }
 
 bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
@@ -4459,9 +4461,9 @@ bool VulkanGameDevice::initialize_visibility_gbuffer(std::string& error)
 void VulkanGameDevice::draw_level_visibility(const FrameRecordingContext& frame, void* user)
 {
     auto& self = *static_cast<VulkanGameDevice*>(user);
-    if (frame.frame_index >= self.visibility_recorded_.size() || !self.visibility_recorded_[frame.frame_index])
+    if (frame.frame_index >= self.visibility_selection_.size() || !self.visibility_selection_[frame.frame_index].ready())
         return;
-    self.visibility_recorded_[frame.frame_index] = false;
+    self.visibility_selection_[frame.frame_index].reset();
     const auto& targets = self.visibility_targets_[frame.frame_index];
     if (targets.extent.width != frame.extent.width || targets.extent.height != frame.extent.height)
         return;
@@ -4505,7 +4507,7 @@ void VulkanGameDevice::release_visibility_gbuffer()
     visibility_descriptor_pool_ = VK_NULL_HANDLE;
     visibility_descriptor_layout_ = VK_NULL_HANDLE;
     visibility_descriptors_ = {};
-    visibility_recorded_ = {};
+    for (auto& selection : visibility_selection_) selection.reset();
 }
 
 bool VulkanGameDevice::prepare_for_reset(std::string &error)

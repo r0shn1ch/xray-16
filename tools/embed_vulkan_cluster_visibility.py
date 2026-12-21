@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Embed the Vulkan Cluster DAG visibility compute shader."""
+"""Embed the Vulkan flat draw visibility compute shader."""
 import argparse
 from pathlib import Path
 import struct
@@ -21,7 +21,7 @@ def generate(glslc):
         subprocess.run(command, check=True)
         data = output.read_bytes()
     if len(data) < 20 or len(data) % 4 or data[:4] != b'\x03\x02\x23\x07':
-        raise ValueError('invalid Cluster DAG SPIR-V')
+        raise ValueError('invalid flat draw SPIR-V')
     words = struct.unpack('<' + 'I' * (len(data) // 4), data)
     lines = ['#pragma once', '#include <cstdint>',
              'namespace xray::render::vulkan::cluster_visibility_shaders', '{',

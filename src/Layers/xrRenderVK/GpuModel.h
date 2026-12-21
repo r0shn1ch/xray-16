@@ -6,7 +6,6 @@
 #include "EngineLevelModels.h"
 #include "GameTextureFactory.h"
 #include "LevelPassGraph.h"
-#include "ClusterLodBuilder.h"
 #include "AccelerationStructure.h"
 #include "LevelRayScene.h"
 #include "SkinnedLod.h"
@@ -75,18 +74,16 @@ class GpuModel
     bool record(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16], const float *pose,
                 size_t bones, std::string &error, GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest,
                 float lod = 1.f, const IKinematics *instance = nullptr, const float *normal_rows = nullptr,
-                int priority_filter = -1, float opacity = 1.f, const float *world_transform = nullptr);
+                int priority_filter = -1, float opacity = 1.f);
     bool record_animated(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                          IKinematics &skeleton, std::string &error,
                          GeometryPhase phase = GeometryPhase::OpaqueAndAlphaTest, float lod = 1.f,
-                         const float *normal_rows = nullptr, int priority_filter = -1, float opacity = 1.f,
-                         const float *world_transform = nullptr);
+                         const float *normal_rows = nullptr, int priority_filter = -1, float opacity = 1.f);
     bool record_shadow(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
-                       IKinematics *skeleton, std::string &error, float lod = 1.f,
-                       const float *world_transform = nullptr, bool hud_depth = false);
+                       IKinematics *skeleton, std::string &error, float lod = 1.f, bool hud_depth = false);
     bool record_object_velocity(const FrameRecordingContext& frame, const ObjectVelocityPass& pass,
         const float* current_mvp, const float* previous_mvp, const IKinematics* instance,
-        float lod, std::string& error, const float* world_transform = nullptr,
+        float lod, std::string& error,
         bool previous_pose_valid = true) const;
     void collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const;
     bool has_secondary_priority() const;
@@ -119,7 +116,6 @@ class GpuModel
         for (const auto &mesh : meshes_)
         {
             bytes += mesh.skinned_vertices.size() + mesh.indices.size();
-            bytes += mesh.cluster_indices.size();
             for (const auto &buffer : mesh.vertices)
                 bytes += buffer.size();
             for (const auto &[instance, buffers] : mesh.instance_vertices)
@@ -168,13 +164,6 @@ class GpuModel
             return (geometry.mode == SurfaceMode::Opaque || geometry.mode == SurfaceMode::AlphaTest) &&
                 !wallmark && !secondary_opaque && !tree_surface && screen_blend < 0 && material;
         }
-        BufferResource cluster_indices;
-        struct ClusterWindow
-        {
-            ClusterLodData data;
-            uint32_t first_index{};
-        };
-        std::vector<ClusterWindow> cluster_lod_windows;
         VkDescriptorSet material{};
         int alpha_ref{128};
         int screen_blend{-1};

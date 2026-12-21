@@ -112,6 +112,9 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     context.pass_->notify_frame_ready(frame.frame_index, frame.image_index);
     if (context.hud_depth_ && context.hud_ && context.render_world_ && !frame.pass_begin_probe)
         context.hud_depth_(frame, context.hud_data_);
+    const bool draw_sun_shadows = context.render_world_ && context.shadow_uniform_.options[2] >= 0.f &&
+        (context.light_.color[0] > 1e-4f || context.light_.color[1] > 1e-4f || context.light_.color[2] > 1e-4f);
+    const bool draw_rain_shadows = context.render_world_ && context.shadow_uniform_.rain_params[0] > 1e-4f;
     FrameRecordingContext compute_frame = frame;
     if (frame.compute_command_buffer)
     {
@@ -190,9 +193,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         const bool hiz_history_valid = context.hiz_dynamic_mask_enabled_ && context.hiz_ &&
             context.hiz_->previous_view_is_dynamic_safe() && context.motion_ &&
             context.motion_->current_view_valid() && context.motion_->history_valid();
-        const uint32_t shadow_size = context.shadows_ ? context.shadows_->size() : SunShadowTargets::Size;
         if (!context.level_->record_cluster_visibility(frame, camera_mvp,
-                context.shadow_uniform_.sun_view_projection, shadow_size, error,
+                context.shadow_uniform_.sun_view_projection, error,
                 hiz_history_valid ? context.motion_->previous_view_projection() : nullptr,
                 hiz_history_valid ? context.hiz_->previous_image() : VK_NULL_HANDLE,
                 hiz_history_valid ? context.hiz_->previous_view() : VK_NULL_HANDLE,
@@ -200,7 +202,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                 hiz_history_valid ? &context.hiz_->sharing() : nullptr,
                 hiz_history_valid ? context.hiz_->levels() : 0, hiz_history_valid))
         {
-            Msg("! [renderer-vulkan] Cluster DAG visibility compute failed: %s", error.c_str());
+            Msg("! [renderer-vulkan] GPU visibility compute failed: %s", error.c_str());
             context.recorded_ = false;
             return;
         }
@@ -231,15 +233,6 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         }
         return true;
     };
-    const bool draw_sun_shadows = context.render_world_ && context.shadow_uniform_.options[2] >= 0.f &&
-        (context.light_.color[0] > 1e-4f || context.light_.color[1] > 1e-4f || context.light_.color[2] > 1e-4f);
-    const bool draw_rain_shadows = context.render_world_ && context.shadow_uniform_.rain_params[0] > 1e-4f;
-    const bool update_sun_map = context.shadows_ && context.shadows_->needs_pass(frame.image_index, draw_sun_shadows);
-    const bool update_rain_map = context.rain_shadows_ &&
-        context.rain_shadows_->needs_pass(frame.image_index, draw_rain_shadows);
-    const float* receiver_projection = update_sun_map && draw_sun_shadows ? context.mvp_ : nullptr;
-    const uint32_t sun_size = context.shadows_ ? context.shadows_->size() : 0;
-    const SunShadowReceivers receivers(receiver_projection, context.shadow_uniform_.sun_view_projection, sun_size);
     std::optional<VkRect2D> caster_scissor;
     if (receiver_projection && !frame.viewport_offset.x && !frame.viewport_offset.y)
     {
@@ -445,7 +438,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             if (gpu_cluster_visibility && !context.level_->record_cluster_shadow_visibility(
                     visibility, shadow_matrix, pass_error))
             {
-                Msg("! [renderer-vulkan] Local shadow Cluster DAG visibility failed: %s", pass_error.c_str());
+                Msg("! [renderer-vulkan] Local shadow GPU visibility failed: %s", pass_error.c_str());
                 return false;
             }
             FrameRecordingContext shadow_frame;
