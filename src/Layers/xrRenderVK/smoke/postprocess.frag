@@ -273,7 +273,6 @@ void main()
     if (legacy_effects && settings.noise.x > 0.0)
     {
         float tick = floor(settings.noise.w * max(settings.noise.z, 0.01));
-        vec2 extent = vec2(textureSize(sampler2D(frame_image, frame_sampler), 0));
         uint phase = uint(mod(tick, 65536.0));
         vec3 grain;
         if (settings.noise.y < 0.0)
@@ -283,12 +282,15 @@ void main()
             vec2 tile = floor(size * -settings.noise.y) + 1.0;
             uint shift = phase * 2654435769u;
             vec2 offset = floor(unpackUnorm2x16(shift) * tile) + 0.5;
+            // The fullscreen triangle maps pixel centers to normalized output UVs.
+            // Keep grain in display pixels even when the scene is upscaled.
+            vec2 extent = round(gl_FragCoord.xy / texcoord);
             vec2 uv = texcoord * (floor(extent / tile) + 1.0) + offset / tile;
             grain = texture(sampler2D(noise_image, frame_sampler), fract(uv)).rgb;
         }
         else
         {
-            vec2 cell = floor(texcoord * extent / max(settings.noise.y, 1.0));
+            vec2 cell = floor(gl_FragCoord.xy / max(settings.noise.y, 1.0));
             grain = vec3(random_noise(uvec2(cell), phase));
         }
         image *= mix(vec3(1.0), grain * 2.0, settings.noise.x);

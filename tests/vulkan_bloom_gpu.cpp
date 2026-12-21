@@ -772,10 +772,13 @@ try
         throw std::runtime_error(error.c_str());
     const auto recorded = graphics.stats();
     check(graphics.submit(command, vk.queue, false));
-    // Bright, upsample, two composites, shafts, two DOF draws and four scale variants.
-    if (graphics.enabled && recorded.direct != 11)
-        throw std::runtime_error("postprocessing NVRHI draw count: " + std::to_string(recorded.direct));
     check(vkQueueWaitIdle(vk.queue));
+    // Bright, upsample, two composites, shafts, two DOF draws, four scale variants and zone noise.
+    if (graphics.enabled && recorded.direct != 12)
+    {
+        std::fprintf(stderr, "Unexpected NVRHI postprocessing draw count: %llu\n", static_cast<unsigned long long>(recorded.direct));
+        return 1;
+    }
 
     std::array<uint8_t, scaled_bytes> linear_pixels{}, lean_pixels{}, cubic_pixels{};
     check(vkMapMemory(vk.device, linear_memory, 0, scaled_bytes, 0, &mapped));
@@ -798,12 +801,18 @@ try
     const auto* noisy = static_cast<const uint8_t*>(mapped);
     unsigned total = 0;
     bool varied = false;
+    bool within_pair_variation = false;
     for (unsigned x = 0; x < 16; ++x)
     {
         total += noisy[x * 4];
         varied |= noisy[x * 4] != noisy[0];
+        if (x % 2)
+            within_pair_variation |= noisy[x * 4] != noisy[(x - 1) * 4];
     }
     vkUnmapMemory(vk.device, noise_memory);
+    // A one-pixel grain must not duplicate each source texel across a pair of display pixels.
+    if (!within_pair_variation)
+        throw std::runtime_error("zone noise scaled with the scene instead of the display");
     // The top row is uniformly 20 before the full-strength anomaly effect.
     if (!varied || total < 10 * 16 || total > 30 * 16)
         throw std::runtime_error("zone noise lost spatial variation or changed mean brightness");
