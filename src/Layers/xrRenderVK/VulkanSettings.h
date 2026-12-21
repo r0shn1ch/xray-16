@@ -275,6 +275,14 @@ inline void set_vulkan_quality(unsigned preset)
     preset = std::min<unsigned>(preset, std::size(PRESET_ANISOTROPY) - 1);
     g_quality_preset = preset;
     const auto& quality = render_quality(g_quality_preset);
+    const bool minimum = g_quality_preset == 0;
+    g_sun_shadows_enabled = !minimum;
+    g_shaft_quality_id = minimum ? 0u : AUTO_QUALITY;
+    g_detail_shadow_radius = quality.detail_distance;
+    g_dynamic_wet_surfaces = !minimum;
+    g_volumetric_lights_enabled = !minimum;
+    g_ao_strength = minimum ? 0.f : .75f;
+    g_antialiasing = minimum ? 0u : 1u;
     g_detail_radius = quality.detail_distance;
     g_detail_spacing = PRESET_DETAIL_SPACING[g_quality_preset];
     g_detail_update_cells = quality.detail_updates;

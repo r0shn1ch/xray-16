@@ -7,6 +7,7 @@ import java.util.Locale;
 
 enum VulkanQualityOption {
     RENDER_PATH("render-path", "r_vk_forward_plus", R.string.render_path, R.string.render_path_help, Impact.HIGH, range(0, 1, 1)),
+    SUN_SHADOWS("sun-shadows", "r_vk_sun_shadows", R.string.sun_shadows, R.string.sun_shadows_help, Impact.HIGH, range(0, 1, 1)),
     POINT_SHADOWS("point-shadows", "r_vk_point_shadows", R.string.point_shadows, R.string.point_shadows_help, Impact.VARIABLE, range(0, 2, 1)),
     SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.VARIABLE, range(0, 4, 1)),
     VIEW_DISTANCE("view-distance", "rs_vis_distance", R.string.view_distance, R.string.view_distance_help, Impact.HIGH, range(40, 150, 10)),
@@ -188,6 +189,12 @@ enum VulkanQualityOption {
     boolean canRestoreAfterPreset(String saved) {
         if (saved == null)
             return false;
+        if (this == ANTIALIASING)
+            return "off".equalsIgnoreCase(saved) || "FXAA".equalsIgnoreCase(saved) || "TAA".equalsIgnoreCase(saved);
+        if (this == OCCLUSION)
+            return saved.matches("[0-9]+(?:[.][0-9]*)?");
+        if (this == SUN_SHADOWS || this == VOLUMETRIC)
+            return "on".equalsIgnoreCase(saved) || "off".equalsIgnoreCase(saved);
         if (this == VIEW_DISTANCE)
             return saved.matches("[0-9]+(?:\\.[0-9]*)?");
         return (this == GRASS || this == ANISOTROPY || this == POINT_SHADOWS || this == SPOT_SHADOWS)

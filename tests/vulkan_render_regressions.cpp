@@ -445,6 +445,7 @@ int main()
     }
     assert(render_quality(0).texture_limit < render_quality(2).texture_limit);
     assert(render_quality(1).texture_limit == 512 && render_quality(2).texture_limit == 1024);
+    assert(render_quality(0).spot_shadows == 0 && render_quality(0).detail_distance == 0);
     assert(render_quality(4).point_shadows == 2 && render_quality(0).point_shadows == 0);
 
     for (float pitch : { 0.f, .5f, 1.4f, 1.57079632679f })
@@ -478,12 +479,17 @@ int main()
         g_texture_anisotropy == 2 &&
         g_detail_update_cells == 8 &&
         g_point_shadow_budget == 0 &&
-        g_spot_shadow_budget == 1 &&
+        g_spot_shadow_budget == 0 &&
+        !g_sun_shadows_enabled && !g_detail_shadow_radius && effective_sun_shafts_strength() == 0.f &&
+        !g_volumetric_lights_enabled && !g_dynamic_wet_surfaces &&
+        !g_antialiasing && g_ao_strength == 0.f &&
         g_ambient_scale == 1 &&
         g_hemisphere_scale == 1);
     g_quality_preset = 0;
     apply_vulkan_launch_settings("-android-mobile-preset Default");
     assert(g_quality_preset == 2);
+    assert(g_sun_shadows_enabled && g_detail_shadow_radius == g_detail_radius && effective_sun_shafts_strength() > 0.f);
+    assert(g_volumetric_lights_enabled && g_dynamic_wet_surfaces && g_antialiasing && g_ao_strength > 0.f);
     apply_vulkan_launch_settings("-android-mobile-preset Extreme -vk-detail-distance 20");
     assert(g_quality_preset == 4 &&
         g_detail_radius == 20 &&

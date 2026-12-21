@@ -118,6 +118,8 @@
     <string name="impact_medium">"Среднее влияние на FPS"</string>
     <string name="impact_high">"Высокое влияние на FPS"</string>
     <string name="impact_variable">"Влияние на FPS зависит от устройства и сцены"</string>
+    <string name="sun_shadows">Тени от солнца</string>
+    <string name="sun_shadows_help">Включает динамические тени от солнца. На минимальном качестве они отключены. На тени от фонарей настройка не влияет.</string>
     <string name="point_shadows">"Тени от точечных источников"</string>
     <string name="point_shadows_help" formatted="false">"Включает тени от точечных источников и задаёт число карт высокого разрешения. Остальные видимые источники могут использовать карты меньшего размера.\n\nВыкл. → 0% · 1 → −16% · 2 → −16%\nОсновные затраты возникли при включении теней."</string>
     <string name="spot_shadows">"Тени от направленных источников"</string>
@@ -237,16 +239,16 @@
     <string name="touch_opacity">Видимость · %1$d%% (0 скрывает кнопку)</string>
     <string-array name="control_names">
         <item>Движение</item>
-        <item>Рюкзак</item>
+        <item>Инвентарь</item>
         <item>Взять</item>
-        <item>Огонь</item>
+        <item>Выстрел</item>
         <item>Меню</item>
         <item>Фонарь</item>
         <item>Прицел</item>
         <item>Перезар.</item>
         <item>Прыжок</item>
         <item>Присесть</item>
-        <item>Бег</item>
+        <item>Спринт</item>
         <item>Детектор</item>
         <item>Нож</item>
         <item>Оруж. 1</item>
@@ -261,9 +263,9 @@
         <item>КПК</item>
         <item>ПНВ</item>
         <item>Подств.</item>
-        <item>Режим</item>
-        <item>Влево</item>
-        <item>Вправо</item>
+        <item>Режим огня</item>
+        <item>Наклон Л</item>
+        <item>Наклон П</item>
         <item>Скрыть</item>
         <item>Ещё</item>
     </string-array>

@@ -22,6 +22,7 @@ final class TouchControlsView extends View {
     static final int CONTROL_RIGHT = 3;
     static final int CONTROL_INVENTORY = 4;
     static final int CONTROL_FIRE = 6;
+    private static final int CONTROL_AIM = 9;
     private static final int CONTROL_ESCAPE = 7;
 
     private static final int NO_POINTER = -1;
@@ -34,8 +35,8 @@ final class TouchControlsView extends View {
     // Indices 0..3 are the directions of the same stick. Other indices match TouchUpdate.
     static final int STICK = CONTROL_RIGHT;
     private static final float[][] DEFAULTS = {
-        {}, {}, {}, {15, 73, 15}, {27, 10, 6}, {76, 61, 7}, {88, 56, 10},
-        {19, 10, 5}, {35, 10, 5}, {91, 34, 8}, {72, 79, 6}, {94, 74, 6},
+        {}, {}, {}, {15, 73, 15}, {27, 10, 7}, {76, 61, 7}, {14, 29, 10},
+        {19, 10, 5}, {35, 10, 5}, {89, 49, 9}, {72, 79, 6}, {94, 74, 6},
         {81, 76, 6}, {15, 47, 6}, {42, 10, 5}, {31, 91, 5}, {38, 91, 6},
         {45, 91, 6}, {52, 91, 6}, {59, 91, 5}, {66, 91, 5}, {70, 10, 5},
         {77, 10, 5}, {84, 10, 5}, {91, 10, 5}, {49, 10, 5}, {56, 10, 5},
@@ -52,7 +53,7 @@ final class TouchControlsView extends View {
     private final String[] labels;
     private final android.content.SharedPreferences prefs;
     private int mousePointer = NO_POINTER;
-    private float joystickX, joystickY, mouseX, mouseY, mouseDownX, mouseDownY, fireX, fireY;
+    private float joystickX, joystickY, mouseX, mouseY, mouseDownX, mouseDownY, aimX, aimY;
     private long mouseDownTime;
     private int activeMask;
     int selected = CONTROL_FIRE;
@@ -277,9 +278,9 @@ final class TouchControlsView extends View {
                 updateJoystick(x, y);
                 return;
             }
-            if (id == CONTROL_FIRE) {
-                fireX = x;
-                fireY = y;
+            if (id == CONTROL_AIM) {
+                aimX = x;
+                aimY = y;
             }
             setControl(id, true);
             if (!primary[id])
@@ -303,13 +304,13 @@ final class TouchControlsView extends View {
                 XRayActivity.moveTouchMouse(x - mouseX, y - mouseY);
                 mouseX = x;
                 mouseY = y;
-            } else if (pointerId == pointers[CONTROL_FIRE]) {
-                // A thumb can keep firing while dragging to aim. When another
+            } else if (pointerId == pointers[CONTROL_AIM]) {
+                // Dragging the aim button adjusts the view. When another
                 // finger already controls the camera, let that finger aim.
                 if (mousePointer == NO_POINTER)
-                    XRayActivity.moveTouchMouse(x - fireX, y - fireY);
-                fireX = x;
-                fireY = y;
+                    XRayActivity.moveTouchMouse(x - aimX, y - aimY);
+                aimX = x;
+                aimY = y;
             }
         }
     }

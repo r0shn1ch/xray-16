@@ -404,6 +404,16 @@ public final class LauncherActivity extends Activity {
         rendererMode = new SettingChoice(R.string.renderer, R.array.renderer_labels);
         addSetting(content, rendererMode, R.string.renderer_help, null);
         graphicsPreset = new SettingChoice(R.string.graphics_preset, R.array.graphics_labels);
+        graphicsPreset.onChoice = position -> {
+            if (position == 0)
+                return;
+            for (VulkanQualityOption option : VulkanQualityOption.values()) {
+                SettingChoice choice = vulkanQuality[option.ordinal()];
+                if (option.supportsInheritedValues()
+                        && option.value(choice.getSelectedItemPosition()) == VulkanQualityOption.GAME)
+                    choice.setSelection(option.selection(VulkanQualityOption.PRESET));
+            }
+        };
         addSetting(content, graphicsPreset, R.string.graphics_preset_help, VulkanQualityOption.Impact.HIGH);
 
         buildRenderResolutionList();
@@ -416,7 +426,7 @@ public final class LauncherActivity extends Activity {
         content.addView(bodyText(getString(R.string.override_modes_help)), matchWrap());
 
         addVulkanSettings(content, R.string.lighting_settings,
-                VulkanQualityOption.POINT_SHADOWS, VulkanQualityOption.SPOT_SHADOWS,
+                VulkanQualityOption.SUN_SHADOWS, VulkanQualityOption.POINT_SHADOWS, VulkanQualityOption.SPOT_SHADOWS,
                 VulkanQualityOption.OCCLUSION, VulkanQualityOption.AO_QUALITY, VulkanQualityOption.VOLUMETRIC);
         addVulkanSettings(content, R.string.image_settings,
                 VulkanQualityOption.VIEW_DISTANCE, VulkanQualityOption.GRASS,
@@ -872,7 +882,8 @@ public final class LauncherActivity extends Activity {
         graphicsPreset.setSelection(preset >= 0 && preset < OptionCatalog.GRAPHICS_PRESETS.length ? preset : 0);
         for (VulkanQualityOption option : VulkanQualityOption.values()) {
             int fallback = option == VulkanQualityOption.FRAME_GENERATION
-                    && preferences.getBoolean(LEGACY_FSR3_FRAME_GENERATION, false) ? 1 : VulkanQualityOption.GAME;
+                    && preferences.getBoolean(LEGACY_FSR3_FRAME_GENERATION, false) ? 1
+                    : option.supportsInheritedValues() ? VulkanQualityOption.PRESET : VulkanQualityOption.GAME;
             if (option == VulkanQualityOption.POINT_SHADOWS || option == VulkanQualityOption.SPOT_SHADOWS)
                 fallback = preferences.getInt("vulkan_quality_local-shadows", fallback);
             vulkanQuality[option.ordinal()].setSelection(option.selection(preferences.getInt(option.preference(), fallback)));

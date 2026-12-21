@@ -118,6 +118,8 @@
     <string name="impact_medium">"Moderate FPS impact"</string>
     <string name="impact_high">"High FPS impact"</string>
     <string name="impact_variable">"FPS impact varies by device and scene"</string>
+    <string name="sun_shadows">Sun shadows</string>
+    <string name="sun_shadows_help">Cast dynamic shadows from the sun. Disabled on Minimum. Flashlight shadows are controlled separately.</string>
     <string name="point_shadows">"Point-light shadows"</string>
     <string name="point_shadows_help" formatted="false">"Enables point light shadows and sets the number of high-resolution maps. Other visible lights may use smaller maps.\n\nOff → 0% · 1 → −16% · 2 → −16%\nMost of the cost came from enabling shadows."</string>
     <string name="spot_shadows">"Spotlight shadows"</string>
@@ -237,7 +239,7 @@
     <string name="touch_opacity">Opacity · %1$d%% (0 hides control)</string>
     <string-array name="control_names">
         <item>Move</item>
-        <item>Bag</item>
+        <item>Inventory</item>
         <item>Use</item>
         <item>Fire</item>
         <item>Menu</item>
