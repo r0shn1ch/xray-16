@@ -482,17 +482,20 @@ class VulkanGameDevice
         std::vector<DeferredPass::LevelBindlessMaterial> uploaded_records;
         DeferredPass::LevelBindlessSlots texture_slots;
         VkDescriptorSet set{};
+        VkDescriptorPool pool{};
         uint64_t material_revision{};
         bool stable_records{};
     };
-    std::array<LevelBindlessStorage, FrameContext::FramesInFlight> level_bindless_storage_;
+    using LevelPages = std::vector<std::unique_ptr<LevelBindlessStorage>>;
+    std::array<LevelPages, FrameContext::FramesInFlight> level_bindless_storage_;
     std::vector<DeferredPass::LevelBindlessMaterial> level_bindless_cpu_records_;
     std::vector<DeferredPass::LevelBindlessRecordUse> level_bindless_record_use_;
     VkDescriptorSetLayout level_bindless_records_layout_{};
-    VkDescriptorPool level_bindless_records_pool_{};
+    uint32_t level_bindless_page_limit_{};
     uint32_t level_bindless_image_capacity_{}, level_bindless_sampler_capacity_{};
     bool level_bindless_failed_{};
-    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, std::string& error);
+    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, std::string& error,
+        uint32_t page = 0);
     void release_level_bindless();
     ForwardLightUniform forward_lighting_{};
     bool local_lights_recorded_{true};

@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/VulkanHardware.h"
 
+#include "src/Layers/xrRenderVK/LevelBindlessLimits.h"
 #include <cassert>
 #include <algorithm>
 #include <cstdint>
@@ -152,6 +153,32 @@ static void VKAPI_PTR query_heaps(VkPhysicalDevice, VkPhysicalDeviceMemoryProper
 
 int main()
 {
+    {
+        VkPhysicalDeviceLimits l{};
+        l.maxPushConstantsSize = 128;
+        l.maxDrawIndirectCount = 2;
+        l.maxBoundDescriptorSets = 3;
+        l.maxStorageBufferRange = 8192 * 176;
+        l.maxDescriptorSetStorageBuffers = l.maxPerStageDescriptorStorageBuffers = 1;
+        VkPhysicalDeviceFeatures f{};
+        f.multiDrawIndirect = f.drawIndirectFirstInstance = true;
+        assert(supports_level_batch(l, f, true, 8192 * 176));
+        assert(!supports_level_batch(l, f, false, 8192 * 176));
+        assert(!supports_level_batch(l, f, true, 8192 * 176 + 1));
+        f.drawIndirectFirstInstance = false;
+        assert(!supports_level_batch(l, f, true, 8192 * 176));
+        VkPhysicalDeviceDescriptorIndexingProperties p{};
+        p.maxDescriptorSetUpdateAfterBindSampledImages = p.maxPerStageDescriptorUpdateAfterBindSampledImages = 128;
+        p.maxDescriptorSetUpdateAfterBindSamplers = p.maxPerStageDescriptorUpdateAfterBindSamplers = 16;
+        p.maxDescriptorSetUpdateAfterBindStorageBuffers = p.maxPerStageDescriptorUpdateAfterBindStorageBuffers = 1;
+        p.maxPerStageUpdateAfterBindResources = 64;
+        p.maxUpdateAfterBindDescriptorsInAllPools = 96;
+        const auto compact = level_bindless_limits(p, 6, 2);
+        assert(compact.images == 38 && compact.samplers == 10);
+        assert(!level_bindless_limits(p, 21, 2).images);
+        p.maxPerStageDescriptorUpdateAfterBindStorageBuffers = 0;
+        assert(!level_bindless_limits(p, 6, 2).images);
+    }
     VkPhysicalDeviceProperties properties{};
     properties.limits.maxPushConstantsSize = 256;
     properties.limits.maxColorAttachments = 3;

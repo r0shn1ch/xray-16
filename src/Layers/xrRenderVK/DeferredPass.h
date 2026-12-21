@@ -169,6 +169,11 @@ class DeferredPass
         double selection_ms{}, material_ms{}, state_ms{}, draw_ms{};
         double auxiliary_ms{}, push_ms{};
         GeometryCommandCache::BindingTimings bindings;
+        uint32_t page{}, completed_draws{};
+        bool allocation_failed{};
+        std::function<bool(LevelBindlessFrame&)> next_page;
+        void upload_page();
+        bool advance_page();
         std::optional<uint32_t> store_record(LevelBindlessSlot& material, const LevelBindlessMaterial& record,
             const TextureMatrixSet* matrices, float alpha, float scale);
     };
@@ -188,8 +193,8 @@ class DeferredPass
     };
     bool initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records,
         VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
-        uint32_t vertex_locations = UINT32_MAX);
-    bool level_bindless_ready() const { return level_bindless_layout_ != VK_NULL_HANDLE; }
+        uint32_t vertex_locations, uint32_t images, uint32_t samplers);
+    bool level_bindless_ready(VkDescriptorSetLayout records, uint32_t images, uint32_t samplers) const;
     void release_level_bindless();
     uint64_t level_material_change() const { return level_material_change_; }
     bool level_bindless_slots_changed(const LevelBindlessSlots& slots) const;
@@ -442,6 +447,13 @@ class DeferredPass
     }
     const DrawUniformBinding* draw_uniforms() const { return vk_.buffered_draws ? &draw_binding_ : nullptr; }
     void configure_draw_uniforms(const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers);
+    uint32_t shared_material_descriptors() const
+    {
+        uint32_t count = 0;
+        for (auto n : base_material_counts_)
+            count += n;
+        return count;
+    }
     bool compact_materials() const { return base_material_counts_.back() == 0; }
     inline static constexpr uint32_t ParticleGbufferBindings[]{0, 2, 7, 8, 9, 10, 15, 16, 17, 18, 19, 36};
     bool prepare_particle_gbuffer();
@@ -578,8 +590,21 @@ class DeferredPass
     bool try_level_bindless(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices,
         uint32_t index_count, uint32_t first_index, int32_t vertex_base, const float (&mvp)[16],
         const char* vertex_name, const char* fragment_name, VkDescriptorSet material, float alpha_ref,
-        float scale, const TextureMatrixSet* matrices) const;
+        float scale, const TextureMatrixSet* matrices, bool retry = true) const;
     LevelBindlessFrame* level_bindless_frame_{};
+    // Texture sets are recreated per page with identical bindings. Their
+    // handles can differ while the pipeline layout remains compatible.
+    struct LevelPipelineKey
+    {
+        VkDescriptorSetLayout records{};
+        uint32_t images{}, samplers{};
+        bool buffered{};
+        VkSampleCountFlagBits samples{};
+        VkShaderModule vertex{};
+        uint32_t locations{};
+        std::array<VkShaderModule, 16> fragments{};
+    };
+    LevelPipelineKey level_pipeline_key_{};
     VkPipelineLayout level_bindless_layout_{};
     std::array<VkPipeline, 16> level_bindless_pipelines_{};
     uint64_t level_material_change_{};
@@ -616,7 +641,7 @@ class DeferredPass
         std::array<ShaderImageShape, 6> weather_image_shapes{};
         std::array<uint32_t, 6> weather_descriptor_counts{};
         VkDescriptorSetLayout weather_layout{};
-        bool omit_weather{};
+        bool omit_weather{}, level_table_compatible{};
     };
     GamePipeline particle_gbuffer_{};
     mutable ShaderPairCache<GamePipeline> pipeline_lookup_cache_;

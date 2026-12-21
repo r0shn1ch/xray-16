@@ -251,12 +251,13 @@ static bool exercise_bindless_table(VkPhysicalDevice physical, VkDevice device)
             const VkDescriptorImageInfo general{sampler, view, VK_IMAGE_LAYOUT_GENERAL};
             const VkDescriptorImageInfo read_only{sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             const VkDescriptorImageInfo clamp_general{clamp, view, VK_IMAGE_LAYOUT_GENERAL};
-            ok = table.intern(general, error) == 0 && !table.intern(clamp_general, error) &&
+            bool full{};
+            ok = table.intern(general, error) == 0 && !table.intern(clamp_general, error, &full) && full &&
                  table.intern(read_only, error) == 1 &&
                  table.intern(general, error) == 0 && table.intern(read_only, error) == 1 &&
-                 !table.intern({sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL}, error) &&
+                 !table.intern({sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL}, error, &full) && !full &&
                  table.initialize_separate(device, vkGetDeviceProcAddr, 1, 2, error) &&
-                 table.intern(general, error) == 0 && !table.intern(read_only, error) &&
+                 table.intern(general, error) == 0 && !table.intern(read_only, error, &full) && full &&
                  table.intern(clamp_general, error) == (1u << 16) && table.intern(general, error) == 0;
         }
     } while (false);

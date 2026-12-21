@@ -228,6 +228,8 @@ public:
             return false;
         }
         flush_draws();
+        // The dynamic draw set overwrites the level record or texture set.
+        auxiliary_sets_ = {};
         return stream->bind(frame, layout, set, draw_constants_.data());
     }
 

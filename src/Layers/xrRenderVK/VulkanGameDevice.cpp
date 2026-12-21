@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "VulkanGameDevice.h"
+#include "LevelBindlessLimits.h"
 #include "WeatherTextures.h"
 #include "VertexInputLocations.h"
 #include "xrEngine/AndroidRenderSize.h"
@@ -937,16 +938,15 @@ failed:
 }
 
 bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame,
-    std::string& error)
+    std::string& error, uint32_t page)
 {
     const auto device = window_.device();
     const auto get = window_.device_proc();
     const auto& physical = window_.physical();
     constexpr uint32_t max_records = 8192;
     constexpr VkDeviceSize record_bytes = sizeof(DeferredPass::LevelBindlessMaterial) * max_records;
-    if (deferred_.draw_uniforms() || !window_.bindless_textures_enabled() || !physical.features.multiDrawIndirect ||
-        !physical.features.drawIndirectFirstInstance || slot >= level_bindless_storage_.size() ||
-        physical.properties.limits.maxStorageBufferRange < record_bytes)
+    if (slot >= level_bindless_storage_.size() || !supports_level_batch(physical.properties.limits,
+            physical.features, window_.bindless_textures_enabled(), record_bytes))
     {
         error = "device cannot record level bindless draws";
         return false;
@@ -966,27 +966,10 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
         properties.pNext = &limits;
         properties2(physical.handle, &properties);
-        const auto pool_budget = limits.maxUpdateAfterBindDescriptorsInAllPools / FrameContext::FramesInFlight;
-        constexpr auto legacy_descriptors = SurfaceMaterialTextureCount;
-        const auto sampler_limit = std::min(limits.maxDescriptorSetUpdateAfterBindSamplers,
-            limits.maxPerStageDescriptorUpdateAfterBindSamplers);
-        const auto image_limit = std::min(limits.maxDescriptorSetUpdateAfterBindSampledImages,
-            limits.maxPerStageDescriptorUpdateAfterBindSampledImages);
-        if (sampler_limit <= legacy_descriptors || image_limit <= legacy_descriptors)
-        {
-            error = "descriptor indexing limits cannot hold both material layouts";
-            return false;
-        }
-        level_bindless_sampler_capacity_ = std::min(16u, sampler_limit - legacy_descriptors);
-        const auto reserved = level_bindless_sampler_capacity_ + legacy_descriptors + 1u;
-        if (!level_bindless_sampler_capacity_ ||
-            std::min(pool_budget, limits.maxPerStageUpdateAfterBindResources) <= reserved)
-        {
-            error = "descriptor indexing limits cannot hold level resources";
-            return false;
-        }
-        level_bindless_image_capacity_ = std::min({8192u, pool_budget - reserved,
-            limits.maxPerStageUpdateAfterBindResources - reserved, image_limit - legacy_descriptors});
+        const auto capacity = level_bindless_limits(limits, deferred_.shared_material_descriptors(),
+            FrameContext::FramesInFlight);
+        level_bindless_sampler_capacity_ = capacity.samplers;
+        level_bindless_image_capacity_ = capacity.images;
         if (!level_bindless_image_capacity_)
         {
             error = "descriptor indexing limits cannot hold level images";
@@ -997,30 +980,43 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         layout.bindingCount = 1;
         layout.pBindings = &records;
-        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, FrameContext::FramesInFlight};
-        VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool.maxSets = FrameContext::FramesInFlight;
-        pool.poolSizeCount = 1;
-        pool.pPoolSizes = &size;
+        level_bindless_page_limit_ = limits.maxUpdateAfterBindDescriptorsInAllPools /
+            FrameContext::FramesInFlight / (capacity.images + capacity.samplers);
         if (proc<PFN_vkCreateDescriptorSetLayout>(device, get, "vkCreateDescriptorSetLayout")
-                (device, &layout, nullptr, &level_bindless_records_layout_) != VK_SUCCESS ||
-            proc<PFN_vkCreateDescriptorPool>(device, get, "vkCreateDescriptorPool")
-                (device, &pool, nullptr, &level_bindless_records_pool_) != VK_SUCCESS)
+                (device, &layout, nullptr, &level_bindless_records_layout_) != VK_SUCCESS)
         {
             error = "level bindless record descriptors unavailable";
             return false;
         }
     }
-    auto& storage = level_bindless_storage_[slot];
-    if (!storage.records.handle())
+    auto& pages = level_bindless_storage_[slot];
+    if (page >= level_bindless_page_limit_ || page > pages.size())
+        return false;
+    if (page == pages.size())
+        pages.emplace_back(std::make_unique<LevelBindlessStorage>());
+    auto& storage = *pages[page];
+    if (!storage.pool)
+    {
+        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+        VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        pool.maxSets = pool.poolSizeCount = 1;
+        pool.pPoolSizes = &size;
+        if (proc<PFN_vkCreateDescriptorPool>(device, get, "vkCreateDescriptorPool")
+                (device, &pool, nullptr, &storage.pool) != VK_SUCCESS)
+        {
+            error = "level bindless record pool unavailable";
+            return false;
+        }
+    }
+    if (!storage.set)
     {
         storage.uploaded_records.reserve(max_records);
-        if (!storage.records.initialize(device, record_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        if (!storage.records.handle() && !storage.records.initialize(device, record_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 physical.memory, buffer_upload_.buffer, error))
             return false;
         VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        alloc.descriptorPool = level_bindless_records_pool_;
+        alloc.descriptorPool = storage.pool;
         alloc.descriptorSetCount = 1;
         alloc.pSetLayouts = &level_bindless_records_layout_;
         if (proc<PFN_vkAllocateDescriptorSets>(device, get, "vkAllocateDescriptorSets")
@@ -1057,7 +1053,8 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
         storage.stable_records = stable_records;
     }
     storage.material_revision = revision;
-    if (!deferred_.level_bindless_ready())
+    if (!deferred_.level_bindless_ready(level_bindless_records_layout_, storage.textures.capacity(),
+            storage.textures.sampler_capacity()))
     {
         GameShaderResource* vertex{};
         if (!shader_resources_.shader("vk\\level_bindless.vs", GameShaderStage::Vertex, "main", 0, vertex, error))
@@ -1072,19 +1069,34 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
             fragments[i] = fragment->module.handle();
         }
         if (!deferred_.initialize_level_bindless(storage.textures.layout(), level_bindless_records_layout_,
-                vertex->module.handle(), fragments, error, vertex_inputs::declared(vertex->reflection)))
+                vertex->module.handle(), fragments, error, vertex_inputs::declared(vertex->reflection),
+                storage.textures.capacity(), storage.textures.sampler_capacity()))
             return false;
     }
     if (level_bindless_cpu_records_.empty())
         level_bindless_cpu_records_.resize(max_records);
-    frame = {&storage.textures, storage.set, level_bindless_cpu_records_.data(), storage.records.mapped_data(),
-        &storage.uploaded_records, &storage.texture_slots, max_records, 0};
+    if (!page)
+    {
+        frame = {};
+        frame.next_page = [this, slot](DeferredPass::LevelBindlessFrame& current) {
+            std::string page_error;
+            return prepare_level_bindless(slot, current, page_error, current.page + 1);
+        };
+    }
+    frame.textures = &storage.textures;
+    frame.records = storage.set;
+    frame.cpu_records = level_bindless_cpu_records_.data();
+    frame.gpu_records = storage.records.mapped_data();
+    frame.uploaded_records = &storage.uploaded_records;
+    frame.texture_slots = &storage.texture_slots;
+    frame.capacity = max_records;
+    frame.record_use = nullptr;
     if (stable_records)
     {
         level_bindless_record_use_.assign(max_records, DeferredPass::LevelBindlessRecordUse::Unused);
         frame.record_use = level_bindless_record_use_.data();
     }
-    frame.rebuilt_texture_table = rebuild_table;
+    frame.rebuilt_texture_table |= rebuild_table;
     return true;
 }
 
@@ -1093,25 +1105,22 @@ void VulkanGameDevice::release_level_bindless()
     deferred_.release_level_bindless();
     const auto device = window_.device();
     const auto get = window_.device_proc();
-    if (level_bindless_records_pool_)
-        proc<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool")
-            (device, level_bindless_records_pool_, nullptr);
+    for (auto& pages : level_bindless_storage_)
+    {
+        for (auto& storage : pages)
+            if (storage->pool)
+                proc<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool")
+                    (device, storage->pool, nullptr);
+        pages.clear();
+    }
     if (level_bindless_records_layout_)
         proc<PFN_vkDestroyDescriptorSetLayout>(device, get, "vkDestroyDescriptorSetLayout")
             (device, level_bindless_records_layout_, nullptr);
     level_bindless_records_layout_ = {};
-    level_bindless_records_pool_ = {};
+    level_bindless_page_limit_ = 0;
     level_bindless_failed_ = false;
     level_bindless_cpu_records_.clear();
     level_bindless_record_use_.clear();
-    for (auto& storage : level_bindless_storage_)
-    {
-        storage.records.destroy();
-        storage.uploaded_records.clear();
-        storage.textures.destroy();
-        storage.texture_slots.clear();
-        storage.set = {};
-    }
 }
 
 bool VulkanGameDevice::reload_game_shaders(std::string &error)
@@ -3956,6 +3965,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
                 buffer_upload_.buffer, error, false, image_pool, frame.distortion_render_pass(), depth_views))
             return false;
     }
+    // A previous optional pipeline failure belongs to the old surface.
+    level_bindless_failed_ = false;
     deferred_.rebind_compatible_render_passes(targets_.render_pass(), frame.render_pass(), sun_shadows_.render_pass(),
                                               local_shadows_.render_pass(), frame.overlay_render_pass(),
                                               rain_shadows_.render_pass());
