@@ -88,8 +88,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_compile_definitions(vulkan_texture_upload_test PRIVATE NOMINMAX)
     xray_add_vulkan_state_test(vulkan_dds_test tests/vulkan_dds.cpp)
     target_sources(vulkan_dds_test PRIVATE
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/Bc6Decoder.cpp"
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/Bc7Decoder.cpp"
+        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BcDecoder.cpp"
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/DdsTexture.cpp")
     target_include_directories(vulkan_dds_test PRIVATE "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
         "${XRAY_SOURCE_DIR}/Externals/gli" "${XRAY_SOURCE_DIR}/Externals/gli/external"
@@ -477,8 +476,8 @@ if (XRAY_BUILD_VULKAN_TESTS)
         add_test(NAME vulkan_ao_gpu COMMAND vulkan_ao_gpu_test ${_xray_vk_gpu_device_args})
         set_tests_properties(vulkan_ao_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_executable(vulkan_bc7_gpu_test "${XRAY_SOURCE_DIR}/tests/vulkan_bc7_gpu.cpp"
-            "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/Bc7Decoder.cpp")
-        target_include_directories(vulkan_bc7_gpu_test PRIVATE "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+            "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BcDecoder.cpp")
+        target_include_directories(vulkan_bc7_gpu_test PRIVATE "${xray_bcdec_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
         target_link_libraries(vulkan_bc7_gpu_test PRIVATE Vulkan::Vulkan)
         target_compile_options(vulkan_bc7_gpu_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         add_test(NAME vulkan_bc7_gpu COMMAND vulkan_bc7_gpu_test ${_xray_vk_gpu_device_args})

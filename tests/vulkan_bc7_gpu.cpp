@@ -1,7 +1,7 @@
 // Compare the production BC7 fallback with Vulkan's independent BC7 decoder.
 // No shader compiler or pre-generated reference images are needed: native
 // compressed and software-expanded textures are blitted into RGBA8 readback.
-#include "../src/Layers/xrRenderVK/Bc7Decoder.h"
+#include "../src/Layers/xrRenderVK/BcDecoder.h"
 #include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <algorithm>

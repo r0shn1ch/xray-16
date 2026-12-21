@@ -177,10 +177,8 @@ target_sources(xrRenderVK PRIVATE
     BindlessTextureTable.h
     BufferUpload.cpp
     BufferUpload.h
-    Bc7Decoder.cpp
-    Bc7Decoder.h
-    Bc6Decoder.cpp
-    Bc6Decoder.h
+    BcDecoder.cpp
+    BcDecoder.h
     DdsTexture.cpp
     DdsTexture.h
     DetailAssets.cpp

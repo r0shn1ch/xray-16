@@ -1,6 +1,5 @@
 #include "DdsTexture.h"
-#include "Bc6Decoder.h"
-#include "Bc7Decoder.h"
+#include "BcDecoder.h"
 
 #include <gli/convert.hpp>
 #include <gli/load_dds.hpp>
