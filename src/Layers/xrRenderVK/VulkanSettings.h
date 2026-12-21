@@ -45,10 +45,15 @@ inline float ssa_discard = 3.5f;
 inline float geometry_lod_scale = .75f;
 inline float skeleton_lod_threshold = 64.f;
 inline int steep_parallax = 0;
+inline int soft_water = 1;
+inline int soft_particles = 1;
+inline int detail_bump = 1;
 inline int dynamic_wet_surfaces = 1;
 inline float dynamic_wet_surfaces_near = 5.f;
 inline float dynamic_wet_surfaces_far = 20.f;
 inline int dynamic_wet_surfaces_resolution = 256;
+inline float light_fade = .5f;
+inline float local_shadow_quality = 1.f;
 inline int point_shadow_budget = RenderQualities[DefaultVulkanQuality].point_shadows;
 inline int spot_shadow_budget = RenderQualities[DefaultVulkanQuality].spot_shadows;
 inline uint32_t water_waves_enabled = 1;
@@ -116,7 +121,7 @@ inline MobileVulkanQuality parse_mobile_vulkan_quality(const char* parameters)
 inline bool sun_shadow_draws_enabled(const char* command_line)
 {
     const auto setting = mobile_vulkan_quality.sun_shadows;
-    return (setting < 0 ? sun_shadows_enabled : setting != 0) &&
+    return sun_enabled && (setting < 0 ? sun_shadows_enabled : setting != 0) &&
         (!command_line || !std::strstr(command_line, "-vk-no-sun-shadows"));
 }
 inline int tonemap_enabled = 1;
@@ -146,7 +151,14 @@ inline float legacy_bloom_kernel_scale = .7f;
 inline float legacy_bloom_speed = 100.f;
 inline float ao_strength = 0.75f;
 inline int skip_unused_lighting_depth_io = 1;
-inline uint32_t ao_directions_override = 0;
+// Quality ids match the original menu. Auto follows the current preset.
+inline constexpr uint32_t AutoQuality = 5;
+inline uint32_t ao_quality_id = AutoQuality;
+inline uint32_t ao_mode = 1;
+inline uint32_t sun_quality = 1;
+inline uint32_t sun_map_size = 0;
+inline uint32_t ao_directions_override() { return ao_quality_id == AutoQuality ? 0u : ao_quality_id * 4u; }
+inline int dof_enabled = 0;
 inline float dof_strength = 0.f;
 inline float dof_focus = 2.5f;
 struct OptionalDofValue
@@ -157,7 +169,9 @@ struct OptionalDofValue
 inline OptionalDofValue dof_kernel{5.f}, dof_sky{30.f};
 inline float motion_blur_strength = 0.f;
 inline float sun_shafts_strength = 1.f;
-inline uint32_t sun_shaft_samples_override = 0;
+inline uint32_t shaft_quality_id = AutoQuality;
+inline uint32_t sun_shaft_samples_override() { return shaft_quality_id == AutoQuality ? 0u : shaft_quality_id * 8u; }
+inline float effective_sun_shafts_strength() { return shaft_quality_id ? sun_shafts_strength : 0.f; }
 inline int volumetric_lights_enabled = 1;
 inline int effective_detail_radius()
 {
@@ -169,7 +183,7 @@ inline int effective_local_shadow_budget(int preset_budget)
     const int setting = mobile_vulkan_quality.local_shadows;
     return setting < 0 ? preset_budget : setting;
 }
-inline float effective_ao_strength() { return mobile_vulkan_quality.disable_ao ? 0.f : ao_strength; }
+inline float effective_ao_strength() { return mobile_vulkan_quality.disable_ao || !ao_mode || !ao_quality_id ? 0.f : ao_strength; }
 inline bool effective_local_lights() { return !mobile_vulkan_quality.disable_local_lights; }
 inline int effective_texture_anisotropy()
 {
@@ -261,7 +275,7 @@ inline void apply_vulkan_launch_settings(const char *parameters)
         {
             char *end = nullptr;
             const long samples = std::strtol(value.c_str(), &end, 10);
-            if (end != value.c_str() && !*end && (samples == 0 || samples == 1 || samples == 2 || samples == 4))
+            if (end != value.c_str() && !*end && (samples == 0 || samples == 1 || samples == 2 || samples == 4 || samples == 8))
                 gbuffer_msaa_samples = samples == 0 ? 1u : static_cast<uint32_t>(samples);
         }
         else if (token == "-vk-ambient-scale" || token == "-vk-hemi-scale" || token == "-vk-sun-scale")

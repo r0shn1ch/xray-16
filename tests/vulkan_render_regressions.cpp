@@ -383,6 +383,10 @@ int main()
     assert(quality_preset == 4 && detail_radius == 37 && texture_anisotropy == 3);
 
     LocalShadowBudget slots{2, 1, 1};
+    assert(local_shadow_resolution(1.f, 2.f, 1.f, 1080, 512, .2f, .5f) == 256);
+    assert(local_shadow_resolution(100.f, 2.f, 1.f, 1080, 512, .2f, 1.f) == 128);
+    assert(local_shadow_resolution(100.f, 2.f, 1.f, 1080, 512, .5f, .75f) == 192);
+    assert(local_shadow_resolution(100.f, 2.f, 1.f, 1080, 512, 1.f, 1.f) == 256);
     assert(local_shadow_resolution(1.f, 2.f, 1.f, 1080, 512) == 512); // inside the light
     assert(local_shadow_resolution(100.f * 100.f, 2.f, 1.f, 1080, 512) == 128);
     assert(local_shadow_resolution(10.f * 10.f, 2.f, 1.f, 1080, 512) == 256);

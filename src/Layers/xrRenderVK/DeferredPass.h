@@ -466,6 +466,8 @@ class DeferredPass
     VkDescriptorSetLayout particle_gbuffer_layout() const { return particle_gbuffer_.material_layout; }
     VkDescriptorSet particle_gbuffer_set(VkDescriptorSet material) const;
     VkDescriptorSetLayout material_layout() const { return material_layout_; }
+    void set_particle_projection(float scale, float offset) { particle_projection_ = {scale, offset}; }
+    const std::array<float, 2>& particle_projection() const { return particle_projection_; }
     VkDescriptorSetLayout water_scene_layout() const { return water_set_layout_; }
     VkDescriptorSet water_scene_set(uint32_t image) const
     { return image < water_sets_.size() ? water_sets_[image] : VK_NULL_HANDLE; }
@@ -666,6 +668,7 @@ class DeferredPass
         SurfaceMode mode{};
         bool hud{}, skinned{};
         bool instanced{}, tree_wind{}, geometry_environment{}, skinned_environment{}, forward_alpha_ref{};
+        bool particle_depth{};
         std::string hull_name, domain_name, geometry_name;
         uint64_t specialization_hash{}, shader_fingerprint{}, shader_variant_hash{};
         std::vector<MaterialImageRequirement> material_images;
@@ -792,6 +795,7 @@ class DeferredPass
     BufferResourceDispatch draw_buffers_{};
     mutable std::vector<DrawImage> draw_images_;
     bool add_draw_page(DrawImage& image, std::string& error);
+    std::array<float, 2> particle_projection_{};
     VkDescriptorSet forward_weather_{};
     float model_hemi_negative_[3]{};
     VkDescriptorPool pool_{};

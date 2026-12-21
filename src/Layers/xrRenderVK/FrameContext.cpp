@@ -810,9 +810,9 @@ bool FrameContext::create_multisampled_scene_colors(std::string& error)
 bool FrameContext::request_scene_samples(VkSampleCountFlagBits samples, std::string& error)
 {
     if (samples != VK_SAMPLE_COUNT_1_BIT && samples != VK_SAMPLE_COUNT_2_BIT &&
-        samples != VK_SAMPLE_COUNT_4_BIT)
+        samples != VK_SAMPLE_COUNT_4_BIT && samples != VK_SAMPLE_COUNT_8_BIT)
     {
-        error = "scene sample count must be 1x, 2x or 4x";
+        error = "scene sample count must be 1x, 2x, 4x or 8x";
         return false;
     }
     if (samples != VK_SAMPLE_COUNT_1_BIT && (!m_postprocess || m_depth_format == VK_FORMAT_UNDEFINED))

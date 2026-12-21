@@ -148,7 +148,8 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
         return false;
     std::string fragment, error; bool gbuffer{};
     std::array<float, 64> constants{};
-    if (!gpu_particle_materials_.fragment(program, draw.hud, fragment, gbuffer, error) ||
+    const bool soften = soft_particles && !draw.hud && !material->screen && !material->distortion && material->blend != 0;
+    if (!gpu_particle_materials_.fragment(program, draw.hud, fragment, gbuffer, error, soften) ||
         !gpu_particle_materials_.constants(program, Device.fTimeGlobal, &Device.mView.m[0][0], deferred_, constants, error))
         return false;
     GpuParticleDrawParams camera{};
@@ -160,7 +161,12 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
     camera.bucket = bucket;
     VkDescriptorSetLayout scene_layout{};
     VkDescriptorSet scene{};
-    if (draw.hud && material->distortion)
+    if (soften)
+    {
+        const auto& projection = deferred_.particle_projection();
+        std::copy(projection.begin(), projection.end(), constants.begin() + 20);
+    }
+    if (soften || (draw.hud && material->distortion))
     {
         scene_layout = deferred_.water_scene_layout();
         scene = deferred_.water_scene_set(frame.image_index);

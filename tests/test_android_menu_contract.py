@@ -25,7 +25,7 @@ class AndroidMenuContractTest(unittest.TestCase):
                 for name in names:
                     self.assertNotIn(f'"r_vk_{name}"'.encode(), source)
 
-    def test_vulkan_fxaa_menu_has_live_persisted_token_in_all_shipped_layouts(self):
+    def test_vulkan_uses_shared_game_controls_and_preserves_launcher_commands(self):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
         device = (ENGINE / "VulkanGameDevice.cpp").read_text()
         settings = (ENGINE / "VulkanSettings.h").read_text()
@@ -37,77 +37,24 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertIn('effective_spatial_upscaler() == 3', device)
         self.assertIn('return setting < 0 ? antialiasing : uint32_t(setting);', settings)
         self.assertIn('pass->set_constants(frame_postprocess)', device)
-        self.assertIn('xml:HasNode("video_adv:combo_vk_aa")', script)
+        self.assertNotIn("video_adv:combo_vk_", script)
+        self.assertNotIn("video_adv:track_vk_", script)
         layouts = list((ROOT / "res/gamedata/configs/ui").rglob("ui_mm_opt*.xml"))
         found = 0
         for path in layouts:
-            # Some legacy style files contain comments that strict XML parsers
-            # reject. Check the added control as its own XML fragment.
+            # Legacy layouts have comments rejected by strict XML parsers.
             text = path.read_bytes().decode("latin1")
             if '<combo_ssample ' not in text:
                 continue
-            start = text.index('<combo_vk_aa ')
-            end = text.index('</combo_vk_aa>', start) + len('</combo_vk_aa>')
-            control = ET.fromstring(text[start:end])
-            option = control.find("options_item")
-            self.assertEqual(option.get("entry"), "r_vk_aa")
-            self.assertIsNone(option.get("depend"))
-            self.assertEqual(control.get("list_length"), "3")
-            start = text.index('<combo_vk_upscale ')
-            end = text.index('</combo_vk_upscale>', start) + len('</combo_vk_upscale>')
-            upscaler = ET.fromstring(text[start:end])
-            self.assertEqual(upscaler.find('options_item').get('entry'), 'r_vk_upscaler')
-            self.assertEqual(upscaler.get('list_length'), '4')
-            self.assertEqual(upscaler.find('options_item').get('depend'), 'vid')
-            start = text.index('<combo_vk_msaa ')
-            end = text.index('</combo_vk_msaa>', start) + len('</combo_vk_msaa>')
-            msaa = ET.fromstring(text[start:end])
-            self.assertEqual(msaa.get('list_length'), '3')
-            self.assertEqual(msaa.find('options_item').attrib,
-                             {'entry': 'r_vk_msaa', 'group': 'mm_opt_video_adv', 'depend': 'vid'})
-            for setting, entry, dependency, choices in (
-                ('render_scale', 'r_vk_render_scale', 'vid', '6'),
-                ('framegen', 'r_vk_frame_generation', 'restart', '2'),
-            ):
-                tag = f'combo_vk_{setting}'
-                start = text.index(f'<{tag} ')
-                closing = f'</{tag}>'
-                end = text.index(closing, start) + len(closing)
-                control = ET.fromstring(text[start:end])
-                self.assertEqual(control.get('list_length'), choices)
-                self.assertEqual(control.find('options_item').attrib,
-                                 {'entry': entry, 'group': 'mm_opt_video_adv', 'depend': dependency})
-            start = text.index('<combo_vk_ao_quality ')
-            end = text.index('</combo_vk_ao_quality>', start) + len('</combo_vk_ao_quality>')
-            ao_quality = ET.fromstring(text[start:end])
-            self.assertEqual(ao_quality.get('list_length'), '5')
-            self.assertEqual(ao_quality.find('options_item').attrib,
-                             {'entry': 'r_vk_ao_quality', 'group': 'mm_opt_video_adv'})
-            start = text.index('<combo_vk_sun_shafts_quality ')
-            end = text.index('</combo_vk_sun_shafts_quality>', start) + len('</combo_vk_sun_shafts_quality>')
-            shaft_quality = ET.fromstring(text[start:end])
-            self.assertEqual(shaft_quality.get('list_length'), '5')
-            self.assertEqual(shaft_quality.find('options_item').attrib,
-                             {'entry': 'r_vk_sun_shafts_quality', 'group': 'mm_opt_video_adv'})
-            for setting, entry in {
-                'hdr10': 'r_vk_hdr10',
-                'hdr_white': 'r_vk_hdr_paper_white',
-                'hdr_peak': 'r_vk_hdr_peak',
-                'hdr_black': 'r_vk_hdr_black',
-                'hdr_pattern': 'r_vk_hdr_calibration_pattern',
-            }.items():
-                tag = f'track_vk_{setting}'
-                start = text.index(f'<{tag} ')
-                closing = f'</{tag}>'
-                end = text.index(closing, start) + len(closing)
-                control = ET.fromstring(text[start:end])
-                self.assertEqual(control.find('options_item').get('entry'), entry)
-                self.assertEqual(control.find('options_item').get('depend'),
-                                 'restart' if setting == 'hdr10' else None)
+            self.assertNotIn('entry="r_vk_', text)
+            for tag in re.findall(r'^[^\n-]*xml:Init\w+\s*\("video_adv:(\w+)"', script, re.MULTILINE):
+                self.assertRegex(text, rf"<{tag}\s", f"{path} lacks {tag}")
+            for name in ("r2_smap_size", "r2_ssao", "r2_ssao_mode", "r2_sun_quality",
+                         "r2_sun_shafts", "r3_msaa", "r2_dof_enable", "r2_soft_water", "r2_steep_parallax"):
+                self.assertIn(f'entry="{name}"', text)
+                self.assertIn(f'"{name}"', module)
             found += 1
         self.assertGreaterEqual(found, 4)
-        self.assertIn('get_integer("r_vk_hdr10_available")==1', script)
-        self.assertIn('get_integer("r_vk_frame_generation_available")==1', script)
 
     def test_launcher_restores_display_and_optional_quality_controls(self):
         launcher = (JAVA / "LauncherActivity.java").read_text()
@@ -184,8 +131,6 @@ class AndroidMenuContractTest(unittest.TestCase):
             "track_vis_dist": "all_modes",
             "track_texture_lod": "all_modes",
             "track_aniso": "all_modes",
-            "combo_vk_aa": "vulkan_mode",
-            "combo_vk_upscale": "vulkan_mode",
             "track_detail_density": "all_modes",
             "track_detail_radius": "all_modes",
             "check_npc_torch": "all_modes",
@@ -197,28 +142,28 @@ class AndroidMenuContractTest(unittest.TestCase):
         for control, expected in visible.items():
             self.assertEqual(precondition(control), expected, control)
 
-        hidden = {
-            "track_geometry_lod": "desktop_modes",
+        shared_and_legacy = {
+            "track_geometry_lod": "all_modes",
             "track_ssample": "mode_less_3",
-            "combo_ssample": "mode_ge_3",
-            "track_light_distance": "mode_ge_2a",
-            "track_particles_distance": "desktop_modes",
-            "list_r2_smap_size": "desktop_modes",
-            "check_r2_detail_bump": "mode_ge_2",
-            "check_r2_steep_parallax": "mode_ge_25",
-            "list_r2_sun_quality": "mode_ge_25",
-            "combo_sun_shafts": "mode_ge_25",
-            "radio_tab_ao_options": "mode_ge_25",
-            "combo_ssao": "mode_ge_25",
-            "check_soft_water": "mode_ge_25",
-            "check_soft_particles": "mode_ge_25",
-            "check_dof": "mode_ge_25",
+            "combo_ssample": "mode_ge_3_or_vulkan",
+            "track_light_distance": "mode_ge_2a_or_vulkan",
+            "track_particles_distance": "all_modes",
+            "list_r2_smap_size": "all_modes",
+            "check_r2_detail_bump": "mode_ge_2_or_vulkan",
+            "check_r2_steep_parallax": "mode_ge_25_or_vulkan",
+            "list_r2_sun_quality": "mode_ge_25_or_vulkan",
+            "combo_sun_shafts": "mode_ge_25_or_vulkan",
+            "radio_tab_ao_options": "mode_ge_25_or_vulkan",
+            "combo_ssao": "mode_ge_25_or_vulkan",
+            "check_soft_water": "mode_ge_25_or_vulkan",
+            "check_soft_particles": "mode_ge_25_or_vulkan",
+            "check_dof": "mode_ge_25_or_vulkan",
             "check_r3_dynamic_wet_surfaces": "mode_ge_3_or_vulkan",
             "check_r3_volumetric_smoke": "mode_ge_3",
             "check_r3_msaa_opt": "mode_3",
-            "check_vsync": "desktop_modes",
+            "check_vsync": "all_modes",
         }
-        for control, expected in hidden.items():
+        for control, expected in shared_and_legacy.items():
             self.assertEqual(precondition(control), expected, control)
 
         self.assertRegex(

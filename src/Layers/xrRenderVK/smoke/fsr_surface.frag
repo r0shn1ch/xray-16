@@ -8,6 +8,7 @@ layout(set = 1, binding = 3, std140) uniform Scene {
 layout(push_constant) uniform Surface {
     layout(offset = 64) float opacity;
     float environment;
+    float soft_water;
 };
 layout(location = 0) out float composition;
 void main()
@@ -25,7 +26,7 @@ void main()
     float delta = behind - gl_FragCoord.z;
     if (environment == 0.0)
     {
-        float shore = clamp(delta * 48.0, 0.0, 1.0);
+        float shore = soft_water > 0.0 ? clamp(delta * 48.0, 0.0, 1.0) : 1.0;
         composition = clamp(opacity * (0.25 + 0.75 * shore), 0.06, 0.88);
         return;
     }
@@ -36,5 +37,6 @@ void main()
     float thickness = max(1.0 / max(bottom_w, 1e-5) - 1.0 / max(clip.w, 1e-5), 0.0);
     vec3 surface = clip.xyz / max(abs(clip.w), 1e-5) * sign(clip.w);
     float visibility = clamp(dot(vec4(surface, 1.0), scene.fog_plane), 0.0, 1.0);
-    composition = (1.0 - exp(-3.2 * thickness)) * visibility * visibility;
+    float shore = soft_water > 0.0 ? 1.0 - exp(-3.2 * thickness) : 1.0;
+    composition = shore * visibility * visibility;
 }

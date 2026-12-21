@@ -25,7 +25,8 @@ public:
     bool sync(GpuParticlePrograms& programs, const ParticleCatalog& catalog,
         GameTextureFactory& textures, DeferredPass& pass, std::string& error);
     const Entry* get(uint32_t program) const { return program < entries_.size() ? &entries_[program] : nullptr; }
-    bool fragment(uint32_t program, bool hud, std::string& name, bool& gbuffer, std::string& error) const;
+    bool fragment(uint32_t program, bool hud, std::string& name, bool& gbuffer, std::string& error,
+        bool particle_depth = false) const;
     bool constants(uint32_t program, float time, const float* view, const DeferredPass& pass,
         std::array<float, 64>& output, std::string& error) const;
     void clear(GameTextureFactory& textures, DeferredPass& pass);

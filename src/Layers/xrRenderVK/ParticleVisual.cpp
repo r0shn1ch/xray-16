@@ -391,9 +391,11 @@ bool VulkanParticleEffect::initialize(VkDevice device, const VkPhysicalDeviceMem
         const bool deferred_set = !hud && !screen_set_ && blend_mode_ == 0;
         const SurfaceMode mode = hud ? SurfaceMode::Opaque :
             deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent;
-        const bool built = build_render_pass_graph({RenderConsumer::Particle,
-                deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
-                hud, false, false, false, 0, blend_mode_, 0, false, -1, screen_set_}, graph, error);
+        RenderPassSelection selection{RenderConsumer::Particle,
+            deferred_set ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
+            hud, false, false, false, 0, blend_mode_, 0, false, -1, screen_set_};
+        selection.particle_depth = pass.water_scene_layout() != VK_NULL_HANDLE;
+        const bool built = build_render_pass_graph(selection, graph, error);
         auto& node = graph.passes[0];
         if (!built ||
             (!pass.require_game_pipeline(node.vertex.c_str(), node.fragment.c_str(), mode, hud, false, error) &&

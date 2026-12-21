@@ -66,19 +66,23 @@ inline bool detail_streaming_cell(float distance_squared, float vertical_distanc
 }
 
 inline uint32_t local_shadow_resolution(float distance_squared, float range, float projection_y,
-    uint32_t viewport_height, uint32_t maximum)
+    uint32_t viewport_height, uint32_t maximum, float fade = .5f, float quality = 1.f)
 {
     // Use the angular diameter of the entire influence sphere. A scissor is
     // clipped to the viewport and shrinks near the edge as the camera rotates;
     // it is suitable for shading bounds, not for selecting shadow resolution.
+    // Scale LOD with the original squared-distance fade. Never reject a
+    // partially visible light or drop its shadow when quality decreases.
+    const auto limit = std::min(maximum, std::max(128u, uint32_t(std::round(maximum * quality))));
     const double radius_squared = double(range) * range;
     if (!std::isfinite(distance_squared) || !std::isfinite(range) || range <= 0.f ||
         !std::isfinite(projection_y) || projection_y <= 0.f || !viewport_height ||
         distance_squared <= radius_squared)
-        return maximum;
-    const double diameter = double(viewport_height) * projection_y * range /
-        std::sqrt(double(distance_squared) - radius_squared);
-    return std::min(maximum, diameter <= 160. ? 128u : diameter <= 320. ? 256u : maximum);
+        return limit;
+    const double diameter = double(viewport_height) * projection_y * range *
+        std::sqrt(double(fade) / .5 / (double(distance_squared) - radius_squared));
+    const auto base = diameter <= 160. ? 128u : diameter <= 320. ? 256u : maximum;
+    return std::min(limit, std::max(128u, uint32_t(std::round(base * quality))));
 }
 
 inline float local_shadow_rank_distance(float distance_squared, bool retained)

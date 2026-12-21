@@ -10,6 +10,7 @@
 #include "../src/Layers/xrRenderVK/WeatherShaders.h"
 #include "../src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "../src/Layers/xrRenderVK/WaterShaders.h"
+#include "../src/Layers/xrRenderVK/WaterTargets.h"
 #include "../src/Layers/xrRenderVK/RenderPolicy.h"
 #include "../src/Layers/xrRenderVK/DeferredShaders.h"
 #include "../src/Layers/xrRenderVK/DeferredPass.h"
@@ -2841,12 +2842,14 @@ int main(int argc, char **argv)
         check(vkEndCommandBuffer(cmd));
         check(vkQueueSubmit(queue, 1, &scene_submit, VK_NULL_HANDLE));
         check(vkQueueWaitIdle(queue));
-        float scene_constants[44]{};
-        for (unsigned i = 0; i < 16; i += 5) scene_constants[16+i] = 1;
-        scene_constants[37] = -1.f;
-        scene_constants[39] = 1.f;
+        struct alignas(16) {
+            WaterSceneUniform scene;
+            uint32_t wave_count[4]{};
+        } scene_constants{};
+        for (unsigned i = 0; i < 16; i += 5) scene_constants.scene.inverse_view_projection[i] = 1;
+        scene_constants.scene.fog_plane[1] = -1.f;
         check(vkMapMemory(device, weather_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
-        std::memcpy(mapped, scene_constants, sizeof(scene_constants));
+        std::memcpy(mapped, &scene_constants, sizeof(scene_constants));
         vkUnmapMemory(device, weather_memory);
         const VkDescriptorBufferInfo scene_info{weather_uniform, 0, sizeof(scene_constants)};
         const VkDescriptorImageInfo composite_images[]{{sampler, scene_image.view, VK_IMAGE_LAYOUT_GENERAL},
@@ -2876,13 +2879,10 @@ int main(int argc, char **argv)
         near(scene_pixels[48 * 128 + 16][2], 0.f, "direct mask leaves the destination at neutral pixels");
         near(scene_pixels[48 * 128 + 64][0], (64.f + (1.f - 127.f / 255) * .05f * 128) / 127,
             "direct mask still displaces a nonneutral pixel");
-        // A ray that exits the screen above a flat water surface must not
-        // import a landmark from the vertically mirrored opaque frame.
-        for (unsigned i = 0; i < 16; i += 5)
-            scene_constants[i] = 1.f;
-        scene_constants[33] = 1.5f;
+        // A moving surface must not import a landmark from the mirrored opaque frame.
+        scene_constants.scene.camera_position[1] = 1.5f;
         check(vkMapMemory(device, weather_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
-        std::memcpy(mapped, scene_constants, sizeof(scene_constants));
+        std::memcpy(mapped, &scene_constants, sizeof(scene_constants));
         vkUnmapMemory(device, weather_memory);
         for (auto& vertex : triangle)
         {
@@ -2899,7 +2899,7 @@ int main(int argc, char **argv)
             scene_push.threshold = time;
             execute(water_ps, scene_push, false, water_vs);
             near(scene_pixels[80 * 128 + 64][1], .82f * (80.f / 95.f) + .18f * .16f,
-                 "moving water ray miss samples only the submerged scene");
+                 "moving water samples only the submerged scene");
         }
         scene_push.threshold = 0.f;
         {
@@ -2945,11 +2945,10 @@ int main(int argc, char **argv)
             const auto lake_camera = Camera({0, 1.55f, 0}, 0, .21f, .48f);
             const auto lake_projection = lake_camera.projection();
             const auto lake_inverse = lake_camera.inverse_projection();
-            std::copy(lake_projection.begin(), lake_projection.end(), scene_constants);
-            std::copy(lake_inverse.begin(), lake_inverse.end(), scene_constants + 16);
-            std::copy(lake_camera.eye.begin(), lake_camera.eye.end(), scene_constants + 32);
+            std::copy(lake_inverse.begin(), lake_inverse.end(), scene_constants.scene.inverse_view_projection);
+            std::copy(lake_camera.eye.begin(), lake_camera.eye.end(), scene_constants.scene.camera_position);
             check(vkMapMemory(device, weather_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
-            std::memcpy(mapped, scene_constants, sizeof(scene_constants));
+            std::memcpy(mapped, &scene_constants, sizeof(scene_constants));
             vkUnmapMemory(device, weather_memory);
 
             Frame lake{}, ring{};

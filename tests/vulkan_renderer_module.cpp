@@ -178,7 +178,7 @@ static void check_module()
             const char* selected[]{"r2_dof_kernel 0", "r2_dof_sky -3.25", "r_vk_aa TAA", "r_vk_msaa 4x", "r_vk_render_scale 67%",
                 "r_vk_upscaler FSR 3.1", "r_vk_ao_strength 0.35", "r_vk_dof_strength 0.45",
                 "r_vk_sun_shafts_strength 0.55", "r2_volumetric_lights off"};
-            const char* names[]{"r2_dof_kernel", "r2_dof_sky", "r_vk_aa", "r_vk_msaa", "r_vk_render_scale", "r_vk_upscaler",
+            const char* names[]{"r2_dof_kernel", "r2_dof_sky", "r_vk_aa", "r3_msaa", "r_vk_render_scale", "r_vk_upscaler",
                 "r_vk_ao_strength", "r_vk_dof_strength", "r_vk_sun_shafts_strength", "r2_volumetric_lights"};
             for (const auto* value : selected) console.Execute(value);
             CMemoryWriter config;
@@ -210,6 +210,23 @@ static void check_module()
             assert(std::abs(console.GetFloat("r_vk_dof_strength", lo, hi) - .45f) < .001f);
             assert(std::abs(console.GetFloat("r_vk_sun_shafts_strength", lo, hi) - .55f) < .001f);
             assert(!console.GetBool("r2_volumetric_lights"));
+            assert(console.GetBool("r2_dof_enable"));
+            console.Execute("r2_dof_enable off");
+            assert(console.GetFloat("r_vk_dof_strength", lo, hi) == 0.f);
+            console.Execute("r2_dof_enable on");
+            assert(console.GetFloat("r_vk_dof_strength", lo, hi) > 0.f);
+            console.Execute("r3_msaa 8x");
+            assert(std::strcmp(console.GetToken("r_vk_msaa"), "8x") == 0);
+            console.Execute("r3_msaa st_opt_off");
+            assert(std::strcmp(console.GetToken("r_vk_msaa"), "1x") == 0);
+            console.Execute("r2_smap_size 1536");
+            assert(std::strcmp(console.GetToken("r2_smap_size"), "1536") == 0);
+            console.Execute("r2_ssao st_opt_high");
+            assert(std::strcmp(console.GetToken("r_vk_ao_quality"), "High") == 0);
+            console.Execute("r_vk_ao_quality Ultra");
+            assert(std::strcmp(console.GetToken("r2_ssao"), "st_opt_ultra") == 0);
+            console.Execute("r2_sun_shafts st_opt_off");
+            assert(std::strcmp(console.GetToken("r_vk_sun_shafts_quality"), "off") == 0);
         }
         console.Execute("r_vk_upscaler Cubic");
         assert(std::strcmp(console.GetToken("r_vk_upscaler"), "Cubic") == 0);

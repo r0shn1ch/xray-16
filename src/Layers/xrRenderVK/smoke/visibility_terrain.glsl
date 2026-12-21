@@ -44,7 +44,7 @@ vec2 terrainParallax(DrawEntry entry, uint flags, vec4 weights, vec2 uv, vec2 dx
     vec3 view = finiteDirection(delta, geometric);
     vec3 local = vec3(dot(view, tangent), dot(view, bitangent), dot(view, geometric));
     float scale = max(entry.bumpHeight, 0.0) * (1.0 - smoothstep(32.0, 96.0, length(delta)));
-    if (parameters.eyeAndSteep.w < 0.5)
+    if ((uint(parameters.eyeAndSteep.w) & 1u) == 0u)
         return uv + finiteDirection(local, vec3(0,0,1)).xy *
             (terrainHeight(row, flags, weights, uv, dx, dy, false) - 0.5) * scale;
     if (scale <= 1e-5) return uv;

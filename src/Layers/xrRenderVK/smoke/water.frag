@@ -47,7 +47,11 @@ vec2 local_wave(vec3 surface)
     }
     return vec2(0.0);
 }
-layout(push_constant) uniform Water { layout(offset = 64) vec4 params; float has_normal_map; } water;
+layout(push_constant) uniform Water {
+    layout(offset = 64) vec4 params;
+    float has_normal_map;
+    float soft_water;
+} water;
 layout(location = 0) in vec3 world_normal;
 layout(location = 1) in vec2 texcoord;
 layout(location = 0) out vec4 pixel_color;
@@ -96,9 +100,9 @@ void main()
     // Raw depth differences compress at distance and expose the lake bed.
     float bottom_w = surface_clip.w + scene.inverse_view_projection[2].w * (behind - gl_FragCoord.z);
     float thickness = max(1.0 / max(bottom_w, 1e-5) - 1.0 / max(surface_clip.w, 1e-5), 0.0);
-    float shore = 1.0 - exp(-3.2 * thickness);
+    float shore = water.soft_water > 0.0 ? 1.0 - exp(-3.2 * thickness) : 1.0;
 #else
-    float shore = clamp((behind - gl_FragCoord.z) * 48.0, 0.0, 1.0);
+    float shore = glass || water.soft_water > 0.0 ? clamp((behind - gl_FragCoord.z) * 48.0, 0.0, 1.0) : 1.0;
 #endif
     vec3 surface = surface_clip.xyz / max(abs(surface_clip.w), 1e-5) * sign(surface_clip.w);
     if (!glass && scene.wave_count.x != 0u)

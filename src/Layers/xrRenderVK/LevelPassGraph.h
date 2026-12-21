@@ -132,6 +132,7 @@ struct RenderPassSelection
     bool particle_screen_set{};
     bool object_lod{};
     bool fog{}; // World S_SET fog for forward model blending.
+    bool particle_depth{};
 };
 
 inline bool build_render_pass_graph(const RenderPassSelection& input,
@@ -233,7 +234,8 @@ inline bool build_render_pass_graph(const RenderPassSelection& input,
             input.particle_screen_set && input.blend_mode == 0 ? "vk\\world_set_set.ps" :
             input.particle_screen_set && input.blend_mode == 1 ? "vk\\world_set_blended.ps" :
             input.particle_screen_set && input.blend_mode == 5 ? "vk\\glow_alpha_add.ps" :
-            std::string("vk\\particle_") + (input.hud ? "hud_" : "world_") + mode + ".ps";
+            std::string("vk\\particle_") + (input.hud ? "hud_" :
+                input.particle_depth && !input.particle_screen_set ? "world_soft_" : "world_") + mode + ".ps";
     }
     else if (input.consumer == RenderConsumer::Ui)
     {

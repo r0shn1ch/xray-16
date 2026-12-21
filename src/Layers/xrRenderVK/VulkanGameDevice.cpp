@@ -498,7 +498,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     fsr3_upscaler_.request_frame_generation(frame_generation_requested());
     VkExtent2D scene_extent{};
     FrameSceneExtentResolver scene_extent_resolver = nullptr;
-    FrameVSyncPreference vsync_preference = nullptr;
+    FrameVSyncPreference vsync_preference = []() -> bool { return psDeviceFlags.test(rsVSync); };
 #if defined(XR_PLATFORM_ANDROID)
     if (!extent.width || !extent.height)
         return false;
@@ -511,7 +511,6 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
 #elif defined(XR_PLATFORM_WINDOWS)
     scene_extent = windows_scene_extent(extent);
     scene_extent_resolver = windows_scene_extent;
-    vsync_preference = []() -> bool { return psDeviceFlags.test(rsVSync); };
 #endif
     readback_enabled_ = window_.initialize(window, extent, true, error, true, true, true, scene_extent,
 #if defined(XRAY_HAS_FSR3)
@@ -2167,7 +2166,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     constexpr float minimum_sun_shafts_intensity = 0.0001f;
     const float environment_sun_shafts_intensity = g_pGamePersistent ?
         std::clamp(g_pGamePersistent->Environment().CurrentEnv.m_fSunShaftsIntensity, 0.f, 1.f) : 0.f;
-    const float sun_shaft_intensity = std::clamp(sun_shafts_strength, 0.f, 1.f) *
+    const float sun_shaft_intensity = std::clamp(effective_sun_shafts_strength(), 0.f, 1.f) *
         environment_sun_shafts_intensity;
     if (render_world && sun_shaft_intensity >= minimum_sun_shafts_intensity &&
         std::max({light.color[0], light.color[1], light.color[2]}) > 0.001f)
@@ -2191,8 +2190,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             shafts.tint[2] = sun_shaft_intensity;
             const uint32_t shaft_quality = std::min<uint32_t>(quality_preset,
                 static_cast<uint32_t>(std::size(PresetSunShaftSamples) - 1));
-            shafts.effect[0] = static_cast<float>(sun_shaft_samples_override ?
-                sun_shaft_samples_override : PresetSunShaftSamples[shaft_quality]);
+            shafts.effect[0] = static_cast<float>(sun_shaft_samples_override() ?
+                sun_shaft_samples_override() : PresetSunShaftSamples[shaft_quality]);
             for (int channel = 0; channel < 3; ++channel)
                 shafts.add[channel] = std::clamp(light.color[channel], 0.f, 2.f);
             sun_shafts_active_ = shafts.tint[0] >= -.5f && shafts.tint[0] <= 1.5f &&
@@ -2370,8 +2369,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         effective_ao_strength() : 0.f;
     const uint32_t ao_quality = std::min<uint32_t>(quality_preset,
         static_cast<uint32_t>(std::size(PresetAODirections) - 1));
-    sun_uniform.ao_settings[0] = static_cast<float>(ao_directions_override ?
-        ao_directions_override : PresetAODirections[ao_quality]);
+    sun_uniform.ao_settings[0] = static_cast<float>(ao_directions_override() ?
+        ao_directions_override() : PresetAODirections[ao_quality]);
+    sun_uniform.ao_settings[1] = static_cast<float>(ao_mode);
+    sun_uniform.ao_settings[2] = static_cast<float>(sun_quality) - 1.f;
     if (sun_uniform.options[3] > 0.f)
     {
         const auto ao_scene_extent = window_.frame().extent();
@@ -2424,6 +2425,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (render_world && vulkan_diagnostic_sample(Device.dwFrame))
         Msg("[renderer-vulkan] water.waves enabled=%u active=%u layers=%u", water_waves_enabled,
             unsigned(waves_.enabled()), unsigned(water_targets_.wave_upload_.count));
+    deferred_.set_particle_projection(Device.mProject._33, soft_particles ? Device.mProject._43 : 0.f);
     WaterSceneUniform water_uniform{};
     bool vsm_ready = false;
     {
@@ -3676,13 +3678,13 @@ void VulkanGameDevice::release_screen_ray_frames()
 
 GBufferMsaaConfig VulkanGameDevice::negotiate_requested_msaa()
 {
-    if (gbuffer_msaa_samples != 2 && gbuffer_msaa_samples != 4)
+    if (gbuffer_msaa_samples != 2 && gbuffer_msaa_samples != 4 && gbuffer_msaa_samples != 8)
         return {};
     const auto& physical = window_.physical();
     const auto& frame = window_.frame();
     GBufferMsaaConfig negotiated{};
     std::string error;
-    const auto requested = gbuffer_msaa_samples == 4 ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_2_BIT;
+    const auto requested = static_cast<VkSampleCountFlagBits>(gbuffer_msaa_samples);
     if (window_.gbuffer_msaa_resolve_available() &&
         negotiate_gbuffer_msaa(physical.handle, physical.properties, VK_FORMAT_R8G8B8A8_UNORM,
             frame.depth_format(), requested, window_.image_format_properties(),
@@ -3735,10 +3737,11 @@ bool VulkanGameDevice::initialize_sun_shadow_targets(std::string& error)
     VkFormat format = previous_format != VK_FORMAT_UNDEFINED ? previous_format : frame.depth_format();
     uint32_t size = SunShadowTargets::Size;
 #if defined(XR_PLATFORM_ANDROID)
-    constexpr uint32_t preferred_size = 1536;
+    constexpr uint32_t preset_size = 1536;
 #else
-    const uint32_t preferred_size = quality_preset >= DefaultVulkanQuality ? 2048u : size;
+    const uint32_t preset_size = quality_preset >= DefaultVulkanQuality ? 2048u : size;
 #endif
+    const uint32_t preferred_size = sun_map_size ? sun_map_size : preset_size;
     const auto& limits = physical.properties.limits;
     if (std::min({limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxFramebufferHeight}) >= preferred_size)
         size = preferred_size;
@@ -4372,7 +4375,7 @@ void VulkanGameDevice::record_level_visibility(const FrameRecordingContext& fram
     camera.viewport.extent[0] = static_cast<float>(frame.extent.width);
     camera.viewport.extent[1] = static_cast<float>(frame.extent.height);
     const float eye_and_steep[]{Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z,
-        steep_parallax ? 1.f : 0.f};
+        (steep_parallax ? 1.f : 0.f) + (detail_bump ? 0.f : 2.f)};
     if (!self.initialize_visibility_gbuffer(error))
     {
         Msg("! [renderer-vulkan] visibility G-buffer pipeline unavailable: %s", error.c_str());

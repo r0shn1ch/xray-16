@@ -102,6 +102,16 @@ int main()
     xadd.particle_screen_set = particle_uses_screen_program("particles\\xadd", "S_SET   ");
     assert(build_render_pass_graph(xadd, graph, error));
     assert(graph.passes[0].fragment == "vk\\particle_world_additive.ps");
+    xadd.particle_depth = true;
+    assert(build_render_pass_graph(xadd, graph, error));
+    assert(graph.passes[0].fragment == "vk\\particle_world_soft_additive.ps");
+    xadd.hud = true;
+    assert(build_render_pass_graph(xadd, graph, error));
+    assert(graph.passes[0].fragment == "vk\\particle_hud_additive.ps");
+    xadd.hud = false;
+    xadd.particle_screen_set = true;
+    assert(build_render_pass_graph(xadd, graph, error));
+    assert(graph.passes[0].fragment == "vk\\particle_world_additive.ps");
     xrDebug::Initialize(nullptr);
     Core.Initialize("vulkan_particle_visual_test", nullptr, false);
     SetLogCB({ [](void*, const char* line) { std::fprintf(stderr, "%s\n", line); }, nullptr });

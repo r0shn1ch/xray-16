@@ -135,8 +135,12 @@ std::vector<std::string> engine_shader_defines(const VulkanWindowDevice& window,
     add(motion_blur_strength > 0.f, "USE_MBLUR");
     add(dof_strength > 0.f, "USE_DOF");
     const std::string quality = std::to_string(quality_preset + 1);
-    add(sun_shafts_strength > 0.f, "SUN_SHAFTS_QUALITY", quality);
-    add(effective_ao_strength() > 0.f, "SSAO_QUALITY", quality);
+    add(effective_sun_shafts_strength() > 0.f, "SUN_SHAFTS_QUALITY",
+        shaft_quality_id == AutoQuality ? quality : std::to_string(shaft_quality_id));
+    add(effective_ao_strength() > 0.f, "SSAO_QUALITY",
+        ao_quality_id == AutoQuality ? quality : std::to_string(ao_quality_id));
+    add(detail_bump != 0, "USE_DETAIL_BUMP");
+    add(soft_particles != 0, "USE_SOFT_PARTICLES");
     add(steep_parallax != 0, "ALLOW_STEEPPARALLAX");
     if (msaa_samples > 1)
     {
@@ -839,9 +843,9 @@ bool VulkanLevelRender::start_benchmark(uint32_t frames)
             << ", \"scene_samples\": " << static_cast<uint32_t>(window.frame().scene_samples())
             << ", \"upscaler\": " << effective_spatial_upscaler()
             << ", \"render_scale_percent\": " << render_scale_percent
-            << ", \"ao_strength\": " << effective_ao_strength() << ", \"ao_directions_override\": " << ao_directions_override
-            << ", \"sun_shafts_strength\": " << sun_shafts_strength
-            << ", \"sun_shaft_samples_override\": " << sun_shaft_samples_override
+            << ", \"ao_strength\": " << effective_ao_strength() << ", \"ao_directions_override\": " << ao_directions_override()
+            << ", \"sun_shafts_strength\": " << effective_sun_shafts_strength()
+            << ", \"sun_shaft_samples_override\": " << sun_shaft_samples_override()
             << ", \"sun_shadow_draws\": " << sun_shadow_draws_enabled(Core.Params)
             << ", \"volumetric_lights\": " << effective_volumetric_lights()
             << ", \"motion_blur_strength\": " << motion_blur_strength << ", \"dof_strength\": " << dof_strength

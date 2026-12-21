@@ -34,16 +34,40 @@ namespace
 {
 const xr_token quality_tokens[]{{"Minimum", 0}, {"Low", 1}, {"Default", 2}, {"High", 3}, {"Extreme", 4}, {nullptr, 0}};
 const xr_token aa_tokens[]{{"off", 0}, {"FXAA", 1}, {"TAA", 2}, {nullptr, 0}};
-const xr_token msaa_tokens[]{{"1x", 1}, {"2x", 2}, {"4x", 4}, {nullptr, 0}};
-const xr_token ao_quality_tokens[]{{"Auto", 0}, {"Low", 4}, {"Medium", 8}, {"High", 12},
-    {"Ultra", 16}, {nullptr, 0}};
-const xr_token sun_shafts_quality_tokens[]{{"Auto", 0}, {"Low", 8}, {"Medium", 16},
-    {"High", 24}, {"Ultra", 32}, {nullptr, 0}};
+const xr_token msaa_tokens[]{{"1x", 1}, {"2x", 2}, {"4x", 4}, {"8x", 8}, {nullptr, 0}};
+const xr_token original_msaa_tokens[]{{"st_opt_off", 1}, {"2x", 2}, {"4x", 4}, {"8x", 8}, {nullptr, 0}};
+const xr_token ao_modes[]{{"disabled", 0}, {"default", 1}, {"hdao", 2}, {"hbao", 3}, {nullptr, 0}};
+const xr_token ao_quality_tokens[]{{"Auto", AutoQuality}, {"off", 0}, {"Low", 1}, {"Medium", 2}, {"High", 3},
+    {"Ultra", 4}, {nullptr, 0}};
+const xr_token effect_quality_tokens[]{{"st_opt_off", 0}, {"st_opt_low", 1}, {"st_opt_medium", 2},
+    {"st_opt_high", 3}, {"st_opt_ultra", 4}, {"Auto", AutoQuality}, {nullptr, 0}};
+const xr_token sun_quality_tokens[]{{"st_opt_low", 0}, {"st_opt_medium", 1}, {"st_opt_high", 2},
+    {nullptr, 0}};
+const xr_token shadow_sizes[]{{"Auto", 0}, {"1024", 1024}, {"1032", 1032}, {"1536", 1536},
+    {"2048", 2048}, {"2560", 2560}, {"3072", 3072}, {"3584", 3584}, {"4096", 4096}, {nullptr, 0}};
 
-class VulkanMsaaOption final : public CCC_Token
+class VulkanTokenAlias : public CCC_Token
 {
 public:
-    VulkanMsaaOption() : CCC_Token("r_vk_msaa", &gbuffer_msaa_samples, msaa_tokens) {}
+    using CCC_Token::CCC_Token;
+    void Save(IWriter*) override {}
+};
+
+class VulkanDofStrength final : public CCC_Float
+{
+public:
+    VulkanDofStrength() : CCC_Float("r_vk_dof_strength", &dof_strength, 0.f, 1.f) {}
+    void Execute(pcstr args) override
+    {
+        CCC_Float::Execute(args);
+        dof_enabled = dof_strength > 0.f;
+    }
+};
+
+class VulkanMsaaOption final : public VulkanTokenAlias
+{
+public:
+    VulkanMsaaOption() : VulkanTokenAlias("r_vk_msaa", &gbuffer_msaa_samples, msaa_tokens) {}
 
     void Execute(pcstr args) override
     {
@@ -179,7 +203,7 @@ private:
     Parameter parameter_;
 };
 
-class VulkanSwitch final : public CCC_Integer
+class VulkanSwitch : public CCC_Integer
 {
 public:
     VulkanSwitch(pcstr name, int* state) : CCC_Integer(name, state, 0, 1) {}
@@ -193,6 +217,27 @@ public:
         else
             InvalidSyntax();
     }
+};
+
+class VulkanDofSwitch final : public VulkanSwitch
+{
+public:
+    VulkanDofSwitch() : VulkanSwitch("r2_dof_enable", &dof_enabled) {}
+    void Execute(pcstr args) override
+    {
+        VulkanSwitch::Execute(args);
+        if (!dof_enabled)
+            dof_strength = 0.f;
+        else if (dof_strength <= 0.f)
+            dof_strength = 1.f;
+    }
+};
+
+class VulkanSwitchAlias final : public VulkanSwitch
+{
+public:
+    using VulkanSwitch::VulkanSwitch;
+    void Save(IWriter*) override {}
 };
 
 class VulkanReadonlyState final : public CCC_Integer
@@ -995,6 +1040,20 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static VulkanPreset preset(renderer);
     static CCC_Token aa("r_vk_aa", &antialiasing, aa_tokens);
     static VulkanMsaaOption msaa;
+    static CCC_Token game_msaa("r3_msaa", &gbuffer_msaa_samples, original_msaa_tokens);
+    static CCC_Token map_size("r2_smap_size", &sun_map_size, shadow_sizes);
+    static CCC_Token sun_filter("r2_sun_quality", &sun_quality, sun_quality_tokens);
+    static CCC_Token ssao_mode("r2_ssao_mode", &ao_mode, ao_modes);
+    static CCC_Token ssao("r2_ssao", &ao_quality_id, effect_quality_tokens);
+    static CCC_Token shafts("r2_sun_shafts", &shaft_quality_id, effect_quality_tokens);
+    static VulkanDofSwitch dof_switch;
+    Console->AddCommand(&game_msaa);
+    Console->AddCommand(&map_size);
+    Console->AddCommand(&sun_filter);
+    Console->AddCommand(&ssao_mode);
+    Console->AddCommand(&ssao);
+    Console->AddCommand(&shafts);
+    Console->AddCommand(&dof_switch);
     static CCC_Token upscaler("r_vk_upscaler", &spatial_upscaler, upscale_tokens);
     static CCC_Token render_scale("r_vk_render_scale", &render_scale_percent, render_scale_tokens);
     static VulkanSceneResolution scene_resolution(renderer);
@@ -1012,8 +1071,16 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&detail_time);
     static CCC_Integer light_grid("r_vk_light_grid", &use_light_grid, 0, 1);
     Console->AddCommand(&light_grid);
-    static VulkanSwitch steep_parallax_switch("r_vk_steep_parallax", &steep_parallax);
+    static VulkanSwitch steep_parallax_switch("r2_steep_parallax", &steep_parallax);
+    static VulkanSwitchAlias old_steep_parallax("r_vk_steep_parallax", &steep_parallax);
+    static VulkanSwitch detail_bump_switch("r2_detail_bump", &detail_bump);
+    static VulkanSwitch soft_particles_switch("r2_soft_particles", &soft_particles);
+    Console->AddCommand(&detail_bump_switch);
+    Console->AddCommand(&soft_particles_switch);
+    static VulkanSwitch soft_water_switch("r2_soft_water", &soft_water);
     Console->AddCommand(&steep_parallax_switch);
+    Console->AddCommand(&old_steep_parallax);
+    Console->AddCommand(&soft_water_switch);
     static VulkanSwitch wet_surfaces_switch("r3_dynamic_wet_surfaces", &dynamic_wet_surfaces);
     static CCC_Float wet_surfaces_near("r3_dynamic_wet_surfaces_near", &dynamic_wet_surfaces_near, 5.f, 70.f);
     static CCC_Float wet_surfaces_far("r3_dynamic_wet_surfaces_far", &dynamic_wet_surfaces_far, 20.f, 100.f);
@@ -1046,6 +1113,10 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static CCC_Float ambient("r2_sun_lumscale_amb", &ambient_scale, 0.f, 3.f);
     static CCC_Float hemisphere("r2_sun_lumscale_hemi", &hemisphere_scale, 0.f, 3.f);
     static CCC_Float sun("r2_sun_lumscale", &sun_scale, 0.f, 3.f);
+    static CCC_Float light_distance("r2_slight_fade", &light_fade, .2f, 1.f);
+    static CCC_Float shadow_quality("r2_ls_squality", &local_shadow_quality, .5f, 1.f);
+    Console->AddCommand(&light_distance);
+    Console->AddCommand(&shadow_quality);
     static VulkanSwitch sun_switch("r2_sun", &sun_enabled);
     static VulkanSwitch volumetric_switch("r2_volumetric_lights", &volumetric_lights_enabled);
     static VulkanSwitch tone_switch("r2_tonemap", &tonemap_enabled);
@@ -1076,13 +1147,12 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static CCC_Float legacy_bloom_speed_command("r2_ls_bloom_speed", &legacy_bloom_speed, 0.f, 100.f);
     static VulkanSwitch legacy_bloom_fast("r2_ls_bloom_fast", &bloom_fast);
     static CCC_Float ao("r_vk_ao_strength", &ao_strength, 0.f, 2.f);
-    static CCC_Token ao_quality("r_vk_ao_quality", &ao_directions_override, ao_quality_tokens);
-    static CCC_Float dof("r_vk_dof_strength", &dof_strength, 0.f, 1.f);
+    static VulkanTokenAlias ao_quality("r_vk_ao_quality", &ao_quality_id, ao_quality_tokens);
+    static VulkanDofStrength dof;
     static CCC_Float focus("r_vk_dof_focus", &dof_focus, .2f, 100.f);
     static CCC_Float motion_blur("r_vk_motion_blur", &motion_blur_strength, 0.f, 1.f);
     static CCC_Float sun_shafts("r_vk_sun_shafts_strength", &sun_shafts_strength, 0.f, 1.f);
-    static CCC_Token sun_shafts_quality("r_vk_sun_shafts_quality", &sun_shaft_samples_override,
-        sun_shafts_quality_tokens);
+    static VulkanTokenAlias sun_shafts_quality("r_vk_sun_shafts_quality", &shaft_quality_id, ao_quality_tokens);
     static CCC_Float rtgi("r_vk_rtgi_strength", &rtgi_strength, 0.f, 2.f);
     static VulkanReadonlyState rtgi_support("r_vk_rtgi_available", &rtgi_available);
     static VulkanReadonlyState frame_generation_support("r_vk_frame_generation_available",

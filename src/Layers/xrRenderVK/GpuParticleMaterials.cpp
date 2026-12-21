@@ -54,7 +54,7 @@ void GpuParticleMaterials::clear(GameTextureFactory& textures, DeferredPass& pas
     entries_.clear();
 }
 bool GpuParticleMaterials::fragment(uint32_t program, bool hud, std::string& name, bool& gbuffer,
-    std::string& error) const
+    std::string& error, bool particle_depth) const
 {
     const auto* entry = get(program);
     if (!entry || !entry->resolved || !entry->set)
@@ -66,9 +66,11 @@ bool GpuParticleMaterials::fragment(uint32_t program, bool hud, std::string& nam
     }
     const bool deferred = !hud && !entry->screen && entry->blend == 0;
     RenderPassGraph graph;
-    if (!build_render_pass_graph({RenderConsumer::Particle,
-            deferred ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
-            hud, false, false, false, 0, entry->blend, 0, false, -1, entry->screen}, graph, error))
+    RenderPassSelection selection{RenderConsumer::Particle,
+        deferred ? SurfaceMode::AlphaTest : SurfaceMode::Transparent,
+        hud, false, false, false, 0, entry->blend, 0, false, -1, entry->screen};
+    selection.particle_depth = particle_depth;
+    if (!build_render_pass_graph(selection, graph, error))
         return false;
     const std::string& source = graph.passes[0].fragment;
     if (source.compare(0, 3, "vk\\") != 0)
