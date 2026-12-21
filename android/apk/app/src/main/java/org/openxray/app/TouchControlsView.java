@@ -34,15 +34,18 @@ final class TouchControlsView extends View {
     // Indices 0..3 are the directions of the same stick. Other indices match TouchUpdate.
     static final int STICK = CONTROL_RIGHT;
     private static final float[][] DEFAULTS = {
-        {}, {}, {}, {15, 73, 15}, {12, 10, 6}, {76, 61, 7}, {88, 63, 10},
-        {5, 10, 5}, {19, 10, 5}, {91, 39, 8}, {77, 80, 6}, {95, 83, 6},
-        {86, 88, 6}, {15, 47, 6}, {26, 10, 5}, {31, 91, 5}, {38, 91, 6},
+        {}, {}, {}, {15, 73, 15}, {27, 10, 6}, {76, 61, 7}, {88, 56, 10},
+        {19, 10, 5}, {35, 10, 5}, {91, 34, 8}, {72, 79, 6}, {94, 74, 6},
+        {81, 76, 6}, {15, 47, 6}, {42, 10, 5}, {31, 91, 5}, {38, 91, 6},
         {45, 91, 6}, {52, 91, 6}, {59, 91, 5}, {66, 91, 5}, {70, 10, 5},
-        {77, 10, 5}, {84, 10, 5}, {91, 10, 5}, {33, 10, 5}, {40, 10, 5},
-        {64, 74, 5}, {57, 74, 5}, {71, 37, 5}, {79, 37, 5}, {5, 28, 5}
+        {77, 10, 5}, {84, 10, 5}, {91, 10, 5}, {49, 10, 5}, {56, 10, 5},
+        {63, 74, 5}, {57, 74, 5}, {71, 37, 5}, {79, 37, 5}, {5, 39, 5}, {24, 47, 6}
     };
     private static final int COUNT = DEFAULTS.length;
-    static final int COLLAPSE = COUNT - 1;
+    static final int COLLAPSE = COUNT - 2;
+    private static final int MORE = COUNT - 1;
+    private boolean expanded;
+    private final boolean[] primary = new boolean[COUNT];
     private boolean collapsed;
     private final int[] pointers = new int[COUNT];
     private final float[][] layout = new float[COUNT][4];
@@ -66,6 +69,8 @@ final class TouchControlsView extends View {
         for (int i = STICK; i < COUNT; i++)
             for (int k = 0; k < 4; k++)
                 layout[i][k] = prefs.getFloat(i + "_" + k, layout[i][k]);
+        for (int i = STICK; i < COLLAPSE; i++)
+            primary[i] = prefs.getBoolean("primary_" + i, primary[i]);
         setBackgroundColor(Color.TRANSPARENT);
         setFocusable(false);
         setClickable(true);
@@ -82,7 +87,13 @@ final class TouchControlsView extends View {
     void resetLayout() {
         for (int i = STICK; i < COUNT; i++) {
             System.arraycopy(DEFAULTS[i], 0, layout[i], 0, 3);
-            layout[i][3] = 80;
+            layout[i][3] = 65;
+            // Keep movement, inventory, use, fire, menu and aiming through sprint in reach.
+            primary[i] = i <= CONTROL_ESCAPE || (i >= 9 && i <= 13);
+        }
+        expanded = false;
+        if (selected < COLLAPSE && !primary[selected]) {
+            selected = CONTROL_FIRE;
         }
         invalidate();
     }
@@ -92,6 +103,8 @@ final class TouchControlsView extends View {
         for (int i = STICK; i < COUNT; i++)
             for (int k = 0; k < 4; k++)
                 editor.putFloat(i + "_" + k, layout[i][k]);
+        for (int i = STICK; i < COLLAPSE; i++)
+            editor.putBoolean("primary_" + i, primary[i]);
         editor.apply();
     }
 
@@ -113,9 +126,31 @@ final class TouchControlsView extends View {
         return Math.max(radius(i), Math.min(length - radius(i), layout[i][axis] * length / 100));
     }
 
+    boolean pinned() {
+        return primary[selected];
+    }
+
+    void pin(boolean value) {
+        primary[selected] = value;
+        expanded = !value;
+        invalidate();
+    }
+
+    void select(int id) {
+        selected = id;
+        expanded = id < COLLAPSE && !primary[id];
+        onSelection.run();
+        invalidate();
+    }
+
     private boolean visible(int id) {
-        return onSelection != null || id == COLLAPSE ||
-            (layout[id][3] > 0 && (!collapsed || id == CONTROL_ESCAPE));
+        if (id == COLLAPSE)
+            return true;
+        if (onSelection == null && layout[id][3] == 0)
+            return false;
+        if (collapsed)
+            return id == CONTROL_ESCAPE;
+        return id == MORE || expanded || primary[id];
     }
 
     private int hit(float x, float y) {
@@ -142,8 +177,7 @@ final class TouchControlsView extends View {
             float alpha = layout[i][3] / 100;
             if (onSelection != null)
                 alpha = Math.max(.35f, alpha);
-            if (alpha == 0)
-                continue;
+
             boolean highlight = pointers[i] != NO_POINTER || (onSelection != null && selected == i);
             strokePaint.setColor(highlight ? 0xffffc45c : Color.WHITE);
             strokePaint.setAlpha((int)(220 * alpha));
@@ -157,7 +191,8 @@ final class TouchControlsView extends View {
                 float scale = Math.max(1, (float)Math.hypot(dx, dy) / (.65f * r));
                 canvas.drawCircle(x + dx / scale, y + dy / scale, r * .34f, strokePaint);
             } else {
-                String label = i == COLLAPSE && collapsed ? "+" : labels[i - STICK];
+                String label = i == COLLAPSE && collapsed ? "+" :
+                    i == MORE && expanded ? "−" : labels[i - STICK];
                 textPaint.setTextSize(r * .7f);
                 if (textPaint.measureText(label) > r * 1.7f)
                     textPaint.setTextSize(textPaint.getTextSize() * r * 1.7f / textPaint.measureText(label));
@@ -225,6 +260,10 @@ final class TouchControlsView extends View {
 
     private void capturePointer(int pointerId, float x, float y) {
         int id = hit(x, y);
+        if (id == MORE) {
+            expanded = !expanded;
+            return;
+        }
         if (id == COLLAPSE) {
             releaseAllControls();
             collapsed = !collapsed;
@@ -243,6 +282,8 @@ final class TouchControlsView extends View {
                 fireY = y;
             }
             setControl(id, true);
+            if (!primary[id])
+                expanded = false;
         } else if (mousePointer == NO_POINTER) {
             mousePointer = pointerId;
             mouseX = mouseDownX = x;

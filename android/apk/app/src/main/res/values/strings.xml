@@ -15,7 +15,8 @@
     <string name="gamepad">"Включить поддержку геймпада"</string>
     <string name="gamepad_help">"Включает управление подключённым контроллером."</string>
     <string name="touch">"Показывать сенсорное управление"</string>
-    <string name="touch_help">"Перетащите кнопки в редакторе и нажмите ⚙ для изменения размера и видимости. В игре «Скрыть» освобождает экран, «+» возвращает кнопки. "</string>
+    <string name="touch_help">"В игре «Ещё» открывает дополнительные действия. В редакторе нажмите «Все», выберите действие и закрепите его на экране. «Скрыть» убирает кнопки, «+» возвращает их. "</string>
+    <string name="touch_pin">Всегда на экране</string>
     <string name="touch_look">"Чтобы повернуть камеру, проведите пальцем по свободной части экрана."</string>
     <string name="splash">"Показывать заставку OpenXRay"</string>
     <string name="splash_help">"Показывает заставку OpenXRay перед входом в игру."</string>
@@ -235,34 +236,35 @@
     <string name="touch_size">Радиус · %1$d%% высоты экрана</string>
     <string name="touch_opacity">Видимость · %1$d%% (0 скрывает кнопку)</string>
     <string-array name="control_names">
-        <item>Стик</item>
-        <item>Инв</item>
+        <item>Движение</item>
+        <item>Рюкзак</item>
         <item>Взять</item>
         <item>Огонь</item>
-        <item>Esc</item>
-        <item>Свет</item>
-        <item>Цель</item>
-        <item>Заряд</item>
-        <item>Прыг</item>
-        <item>Сесть</item>
+        <item>Меню</item>
+        <item>Фонарь</item>
+        <item>Прицел</item>
+        <item>Перезар.</item>
+        <item>Прыжок</item>
+        <item>Присесть</item>
         <item>Бег</item>
-        <item>Датч</item>
+        <item>Детектор</item>
         <item>Нож</item>
-        <item>2</item>
-        <item>3</item>
-        <item>Гран</item>
-        <item>Бинок</item>
+        <item>Оруж. 1</item>
+        <item>Оруж. 2</item>
+        <item>Граната</item>
+        <item>Бинокль</item>
         <item>Болт</item>
-        <item>F1</item>
-        <item>F2</item>
-        <item>F3</item>
-        <item>F4</item>
+        <item>Слот 1</item>
+        <item>Слот 2</item>
+        <item>Слот 3</item>
+        <item>Слот 4</item>
         <item>КПК</item>
         <item>ПНВ</item>
-        <item>Подств</item>
+        <item>Подств.</item>
         <item>Режим</item>
-        <item>↶</item>
-        <item>↷</item>
+        <item>Влево</item>
+        <item>Вправо</item>
         <item>Скрыть</item>
+        <item>Ещё</item>
     </string-array>
 </resources>

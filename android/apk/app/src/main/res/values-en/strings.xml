@@ -15,7 +15,8 @@
     <string name="gamepad">"Enable gamepad"</string>
     <string name="gamepad_help">"Play with a connected controller."</string>
     <string name="touch">"Show touch controls"</string>
-    <string name="touch_help">"Drag buttons in the editor and tap ⚙ to adjust size and opacity. In game, tap Hide to clear the screen and + to restore controls. "</string>
+    <string name="touch_help">"Tap More for extra actions. In the editor, tap All to select and pin an action. Hide clears the screen and + restores controls. "</string>
+    <string name="touch_pin">Keep on screen</string>
     <string name="touch_look">"Drag anywhere away from the controls to look around."</string>
     <string name="splash">"Show OpenXRay splash screen"</string>
     <string name="splash_help">"Show the OpenXRay logo at startup."</string>
@@ -235,34 +236,35 @@
     <string name="touch_size">Radius · %1$d%% of screen height</string>
     <string name="touch_opacity">Opacity · %1$d%% (0 hides control)</string>
     <string-array name="control_names">
-        <item>Stick</item>
+        <item>Move</item>
         <item>Bag</item>
         <item>Use</item>
         <item>Fire</item>
-        <item>Esc</item>
+        <item>Menu</item>
         <item>Light</item>
         <item>Aim</item>
         <item>Reload</item>
         <item>Jump</item>
-        <item>Duck</item>
-        <item>Run</item>
-        <item>Detect</item>
+        <item>Crouch</item>
+        <item>Sprint</item>
+        <item>Detector</item>
         <item>Knife</item>
-        <item>2</item>
-        <item>3</item>
-        <item>Gren</item>
-        <item>Binoc</item>
+        <item>Gun 1</item>
+        <item>Gun 2</item>
+        <item>Grenade</item>
+        <item>Binocs</item>
         <item>Bolt</item>
-        <item>F1</item>
-        <item>F2</item>
-        <item>F3</item>
-        <item>F4</item>
+        <item>Slot 1</item>
+        <item>Slot 2</item>
+        <item>Slot 3</item>
+        <item>Slot 4</item>
         <item>PDA</item>
         <item>NV</item>
-        <item>GL</item>
+        <item>Launcher</item>
         <item>Mode</item>
-        <item>↶</item>
-        <item>↷</item>
+        <item>Lean L</item>
+        <item>Lean R</item>
         <item>Hide</item>
+        <item>More</item>
     </string-array>
 </resources>

@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -39,7 +40,7 @@ public final class TouchLayoutActivity extends Activity {
         button(bar, R.string.touch_list, v -> choose());
         controls.onSelection = () -> selected.setText(names[controls.selected - TouchControlsView.STICK] + " ⚙");
         controls.onSelection.run();
-        button(bar, R.string.touch_reset, v -> controls.resetLayout());
+        button(bar, R.string.touch_reset, v -> { controls.resetLayout(); controls.onSelection.run(); });
         button(bar, android.R.string.cancel, v -> finish());
         button(bar, R.string.touch_save, v -> {
             controls.saveLayout();
@@ -67,8 +68,7 @@ public final class TouchLayoutActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(R.string.touch_edit)
             .setSingleChoiceItems(names, controls.selected - TouchControlsView.STICK, (dialog, index) -> {
                 dialog.dismiss();
-                controls.selected = index + TouchControlsView.STICK;
-                controls.onSelection.run();
+                controls.select(index + TouchControlsView.STICK);
                 adjust(index);
             }).show();
     }
@@ -77,8 +77,14 @@ public final class TouchLayoutActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         slider(panel, R.string.touch_size, 2, 3, 24);
-        if (controls.selected != TouchControlsView.COLLAPSE)
+        if (controls.selected < TouchControlsView.COLLAPSE) {
             slider(panel, R.string.touch_opacity, 3, 0, 100);
+            CheckBox pinned = new CheckBox(this);
+            pinned.setText(R.string.touch_pin);
+            pinned.setChecked(controls.pinned());
+            pinned.setOnCheckedChangeListener((button, checked) -> controls.pin(checked));
+            panel.addView(pinned);
+        }
         new AlertDialog.Builder(this).setTitle(names[index]).setView(panel)
             .setPositiveButton(android.R.string.ok, null).show();
     }
