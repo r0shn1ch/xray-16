@@ -863,6 +863,7 @@ private:
         SurfaceMode mode{};
         bool hud{}, skinned{};
         bool instanced{}, tree_wind{}, geometry_environment{}, skinned_environment{}, forward_alpha_ref{};
+        bool skinned_alpha_ref{}, hud_alpha_ref{}, hud_environment{};
         bool particle_depth{}, direct_transparent{};
         std::string hull_name, domain_name, geometry_name;
         uint64_t specialization_hash{}, shader_fingerprint{}, shader_variant_hash{};

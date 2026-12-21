@@ -2296,21 +2296,24 @@ bool DeferredPass::create_game_pipeline(const std::string& vertex_name, const st
     game_pipeline.geometry_environment =
         fragment_contains("level_environment.ps") || fragment_contains("object_environment_opaque.ps") || fragment_contains("level_laemb_base.ps");
     game_pipeline.skinned_environment = fragment_contains("skinned_environment_opaque.ps");
-    game_pipeline.forward_alpha_ref = (fragment_contains("particle_") && fragment_contains("_set.ps") && !fragment_contains("particle_screen_set.ps")) ||
-        fragment_contains("world_set_blended.ps") ||
+    game_pipeline.hud_environment = hud && fragment_contains("hud_model_environment.ps");
+    const bool particleAlpha = fragment_contains("particle_") && fragment_contains("_set.ps") && !fragment_contains("particle_screen_set.ps");
+    const bool materialAlpha = fragment_contains("world_set_blended.ps") ||
         fragment_contains("model_set_blended.ps") ||
-        fragment_contains("world_set_set_2r.ps") ||
         fragment_contains("model_set_set_2r.ps") ||
-        fragment_contains("world_set_blend_2r.ps") ||
         fragment_contains("model_set_blend_2r.ps") ||
-        fragment_contains("world_set_blend_4r.ps") ||
         fragment_contains("model_set_blend_4r.ps") ||
         fragment_contains("model_set_alpha_add.ps") ||
-        fragment_contains("model_set_fog_blended.ps") ||
-        fragment_contains("skinned_model_set_fog_blended.ps") ||
-        fragment_contains("object_wallmark_blended.ps") ||
-        fragment_contains("level_fog.ps") ||
         fragment_contains("glow_alpha_add.ps");
+    game_pipeline.skinned_alpha_ref = materialAlpha ||
+        fragment_contains("world_set_set_2r.ps") ||
+        fragment_contains("world_set_blend_2r.ps") ||
+        fragment_contains("world_set_blend_4r.ps") ||
+        fragment_contains("model_set_fog_blended.ps") ||
+        fragment_contains("object_wallmark_blended.ps");
+    game_pipeline.forward_alpha_ref = game_pipeline.skinned_alpha_ref || particleAlpha || fragment_contains("level_fog.ps");
+    game_pipeline.hud_alpha_ref =
+        materialAlpha || particleAlpha || fragment_contains("hud_particle_screen_blended.ps") || fragment_contains("hud_particle_screen_alpha_add.ps");
     game_pipeline.hull_name = stages.hull_name;
     game_pipeline.domain_name = stages.domain_name;
     game_pipeline.geometry_name = stages.geometry_name;
@@ -2484,21 +2487,7 @@ bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer v
     }
     else
         command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, 68, sizeof(detail_scale), &detail_scale);
-    if (mode == SurfaceMode::AlphaTest ||
-        (fragment_name &&
-            (std::strstr(fragment_name, "world_set_blended.ps") ||
-                std::strstr(fragment_name, "model_set_blended.ps") ||
-                std::strstr(fragment_name, "world_set_set_2r.ps") ||
-                std::strstr(fragment_name, "model_set_set_2r.ps") ||
-                std::strstr(fragment_name, "world_set_blend_2r.ps") ||
-                std::strstr(fragment_name, "model_set_blend_2r.ps") ||
-                std::strstr(fragment_name, "world_set_blend_4r.ps") ||
-                std::strstr(fragment_name, "model_set_blend_4r.ps") ||
-                std::strstr(fragment_name, "model_set_alpha_add.ps") ||
-                std::strstr(fragment_name, "model_set_fog_blended.ps") ||
-                std::strstr(fragment_name, "skinned_model_set_fog_blended.ps") ||
-                std::strstr(fragment_name, "object_wallmark_blended.ps") ||
-                std::strstr(fragment_name, "glow_alpha_add.ps"))))
+    if (mode == SurfaceMode::AlphaTest || pair->skinned_alpha_ref)
         command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, sizeof(mvp), sizeof(alpha_ref), &alpha_ref);
     if (use_forward_lighting && vk_.buffered_draws && draw_weather_set)
         rhi_commands::sets(vk_.cmd_bind_descriptor_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 3, 1, &draw_weather_set, 0, nullptr);
@@ -2508,7 +2497,7 @@ bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer v
         .push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, skinned_object_pose_index_offset, sizeof(object_pose_index), &object_pose_index);
     if (mode != SurfaceMode::Transparent && !opaque_environment)
     {
-        const bool hud_environment = hud && fragment_name && std::strstr(fragment_name, "hud_model_environment.ps");
+        const bool hud_environment = pair->hud_environment;
         const Fvector& source = hud_environment ? Device.vCameraDirection : Device.vCameraPosition;
         const float camera[4]{ source.x, source.y, source.z, hud_environment ? 0.f : 1.f };
         command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(camera), camera);
@@ -3410,19 +3399,9 @@ bool DeferredPass::record_hud(const FrameRecordingContext& frame, VkBuffer verti
     rhi_commands::indices(vk_.cmd_bind_index_buffer, frame.command_buffer, indices.buffer, 0, indices.type);
     rhi_commands::sets(vk_.cmd_bind_descriptor_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &draw_material_set, 0, nullptr);
     command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, 0, sizeof(mvp), mvp);
-    if (fragment_name &&
-        ((std::strstr(fragment_name, "particle_") && std::strstr(fragment_name, "_set.ps") && !std::strstr(fragment_name, "particle_screen_set.ps")) ||
-            std::strstr(fragment_name, "model_set_blended.ps") ||
-            std::strstr(fragment_name, "model_set_set_2r.ps") ||
-            std::strstr(fragment_name, "model_set_blend_2r.ps") ||
-            std::strstr(fragment_name, "model_set_blend_4r.ps") ||
-            std::strstr(fragment_name, "model_set_alpha_add.ps") ||
-            std::strstr(fragment_name, "world_set_blended.ps") ||
-            std::strstr(fragment_name, "glow_alpha_add.ps") ||
-            std::strstr(fragment_name, "hud_particle_screen_blended.ps") ||
-            std::strstr(fragment_name, "hud_particle_screen_alpha_add.ps")))
+    if (pair && pair->hud_alpha_ref)
         command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, sizeof(mvp), sizeof(alpha_ref), &alpha_ref);
-    if (fragment_name && std::strstr(fragment_name, "hud_model_environment.ps"))
+    if (pair && pair->hud_environment)
     {
         const float camera[4]{ Device.vCameraDirection.x, Device.vCameraDirection.y, Device.vCameraDirection.z, 0.f };
         command_cache_.push_draw(vk_, frame.command_buffer, layout, game_stage_flags_, 112, sizeof(camera), camera);
