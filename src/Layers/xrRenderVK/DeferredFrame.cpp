@@ -110,6 +110,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
     context.gbuffer_input_producer_pass_ = frame.graphics_prepass_pass;
     context.depth_input_producer_pass_ = frame.graphics_prepass_pass;
     context.pass_->notify_frame_ready(frame.frame_index, frame.image_index);
+    if (context.hud_depth_ && context.hud_ && context.render_world_ && !frame.pass_begin_probe)
+        context.hud_depth_(frame, context.hud_data_);
     FrameRecordingContext compute_frame = frame;
     if (frame.compute_command_buffer)
     {

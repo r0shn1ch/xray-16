@@ -671,6 +671,9 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                     "Vulkan skeletal shader pair or render pass is unavailable: " + vertex_name + " / " + fragment_name;
                 return false;
             }
+            if (hud && mesh.hud_receiver())
+                pass.shade_hud_receiver(frame, mesh.skinned_vertices.handle(), mesh.indices.handle(),
+                    window.index_count, window.offset, mvp, descriptor);
             continue;
         }
         if (phase == GeometryPhase::Hud)
@@ -706,6 +709,9 @@ bool GpuModel::record(const FrameRecordingContext &frame, const DeferredPass &pa
                     error = "Vulkan HUD model geometry recording failed";
                 return false;
             }
+            if (mesh.hud_receiver())
+                pass.shade_hud_receiver(frame, vertex_buffer->handle(), mesh.indices.handle(),
+                    window.index_count, window.offset, mvp, VK_NULL_HANDLE);
             continue;
         }
         const bool transparent = mesh.geometry.mode == SurfaceMode::Transparent || mesh.secondary_opaque;
@@ -908,14 +914,14 @@ bool GpuModel::record_object_velocity(const FrameRecordingContext& frame, const 
 
 bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredPass &pass, const float (&mvp)[16],
                              IKinematics *skeleton, std::string &error, float lod,
-                             const float *world_transform)
+                             const float *world_transform, bool hud_depth)
 {
     if (frame.frame_index >= FrameContext::FramesInFlight)
         return false;
     std::vector<float> pose;
     for (auto &mesh : meshes_)
     {
-        if (mesh.geometry.mode == SurfaceMode::Transparent)
+        if (mesh.geometry.mode == SurfaceMode::Transparent || (hud_depth && !mesh.hud_receiver()))
             continue;
         const bool skinned = mesh.geometry.type == 4 || mesh.geometry.type == 5;
         VkDescriptorSet descriptor = VK_NULL_HANDLE;
@@ -974,7 +980,7 @@ bool GpuModel::record_shadow(const FrameRecordingContext &frame, const DeferredP
             vertices = mesh.skinned_vertices.handle();
         }
         const size_t window_index = select_slide_window_index(mesh.geometry.windows, lod);
-        const auto window = mesh.raster_window(lod);
+        const auto window = mesh.raster_window(lod, !hud_depth);
         if (!window.index_count)
             continue;
         const Mesh::ClusterWindow* cluster_window = window_index < mesh.cluster_lod_windows.size()
@@ -1056,6 +1062,16 @@ bool GpuModel::record_animated(const FrameRecordingContext &frame, const Deferre
                     16 * sizeof(float));
     return record(frame, pass, mvp, pose.data(), count, error, phase, lod, &skeleton, normal_rows, priority_filter,
                   opacity, world_transform);
+}
+
+void GpuModel::collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& output) const
+{
+    for (size_t i = 0; i < meshes_.size(); ++i)
+    {
+        const auto& mesh = meshes_[i];
+        if (mesh.hud_receiver() && mesh.raster_window(lod, false).index_count)
+            output.push_back({index, i});
+    }
 }
 
 bool GpuModel::has_secondary_priority() const

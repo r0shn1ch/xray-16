@@ -19,8 +19,8 @@ VARIANTS = (
 )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(variants=VARIANTS, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--glslc", default="glslc")
     parser.add_argument("--output-dir", type=Path, default=OUTPUT)
     parser.add_argument("--check", action="store_true", help="report stale assets without replacing them")
@@ -28,7 +28,7 @@ def main():
     args.output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output_dir) as directory:
         staged = []
-        for source, output, defines in VARIANTS:
+        for source, output, defines in variants:
             temporary = Path(directory) / output
             command = [args.glslc, "--target-env=vulkan1.0", "-O"]
             command.extend("-D" + define for define in defines)

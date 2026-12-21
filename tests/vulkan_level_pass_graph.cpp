@@ -1,6 +1,8 @@
 #include "src/Layers/xrRenderVK/LevelPassGraph.h"
 #include "src/Layers/xrRenderVK/TransparentDrawOrder.h"
 
+#include "src/Layers/xrRenderVK/HudDrawList.h"
+#include "src/Layers/xrRenderVK/HudShadowProjection.h"
 #include <cassert>
 #include <string>
 #include <vector>
@@ -9,6 +11,110 @@ using namespace xray::render::vulkan;
 
 int main()
 {
+    {
+        struct Model
+        {
+            void collect_hud_receivers(size_t index, float lod, std::vector<HudDrawList::Receiver>& out) const
+            {
+                if (lod > 0) out.push_back({index, 2});
+            }
+        } model;
+        struct Draw
+        {
+            bool hud, first_person_geometry;
+            Model* model;
+            float sort_distance, opacity{1.f}, lod{1.f};
+        };
+        HudDrawList hud;
+        using Kind = HudDrawList::Kind;
+        hud.add(Kind::Level, 0, 4.f, false);
+        hud.add(Kind::Level, 1, 2.f, true);
+        hud.add_model(0, Draw{false, true, &model, 5.f});
+        hud.add_model(1, Draw{true, false, &model, 2.f});
+        hud.add_model(2, Draw{true, true, &model, 3.f});
+        hud.add_model(3, Draw{true, true, &model, 1.f, 0.f});
+        hud.add_model(4, Draw{true, true, &model, 1.f, 1.f, 0.f});
+        hud.add(Kind::Particle, 0, 2.f, true);
+        hud.sort();
+        assert(hud.draws.size() == 6 && hud.draws.front().index == 2);
+        assert(hud.draws[1].kind == Kind::Level && hud.draws[2].kind == Kind::Model &&
+            hud.draws[3].kind == Kind::Particle);
+        assert(hud.receivers.size() == 1 && hud.receivers[0].model == 2 && hud.receivers[0].mesh == 2);
+        hud.clear();
+        assert(hud.receivers.empty() && hud.draws.empty());
+    }
+    {
+        using Projection = HudShadowProjection;
+        using Point = std::array<float, 4>;
+        const auto transform = [](const Projection::Matrix& m, const Point& p) {
+            Point out{};
+            for (size_t j = 0; j < 4; ++j)
+                for (size_t i = 0; i < 4; ++i)
+                    out[j] += m[4 * i + j] * p[i];
+            return out;
+        };
+        VulkanLightSnapshot light;
+        light.active = light.shadow = true;
+        light.range = 8.f;
+        light.position = {1, 0, -2};
+        Projection a{}, b{};
+        a.light_id = 1;
+        b.light_id = 2;
+        a.influence = b.influence = 1.f;
+        assert(a.preferred_to(b, std::nullopt) && !b.preferred_to(a, std::nullopt));
+        HudShadowHistory history;
+        history.observe(0, {&a, &b, nullptr});
+        history.finish(1);
+        history.source = b.light_id;
+        for (int i = 0; i < 16; ++i)
+        {
+            history.observe(0, {&a, &b, nullptr});
+            history.finish(1);
+            a.influence = i % 2 ? 1.05f : .95f;
+            assert(b.preferred_to(a, history.source) && !a.preferred_to(b, history.source));
+        }
+        a.influence = 1.25f;
+        assert(a.preferred_to(b, history.source));
+        history.observe(0, {&a, &a, nullptr});
+        history.finish(1);
+        assert(!history.source);
+        history.source = a.light_id;
+        history.finish(0);
+        assert(!history.source);
+        assert(a.fit(light, {1, 2, -1.70f}, .25f));
+        assert(b.fit(light, {1, 2, -1.74f}, .25f, &a.up_axis));
+        assert(Projection::dot(a.up_axis, b.up_axis) > .99f);
+        Projection projection;
+        assert(projection.fit(light, {1, 0, 2}, 1.f));
+        for (const float z : {1.f, 3.f})
+        {
+            const auto v = transform(projection.world_to_light, {1, 0, z, 1});
+            assert(std::abs(v[2] / v[3] - (z - 1.f) * .5f) < 1e-5f);
+        }
+        for (float scale : {1.f, 2.5f})
+        {
+            Projection::Matrix world{1,0,0,0, 0,1,0,0, 0,0,1,0, 1,0,2,1};
+            Projection::Matrix hud{scale,0,0,0, 0,scale,0,0, 0,0,1,1, scale,0,1.9f,2};
+            assert(projection.map_camera(hud, world));
+            for (float pose : {-.3f, 0.f, .3f})
+            {
+                const Point point{pose, .1f, pose * .5f, 1};
+                const auto a = transform(projection.world_to_light, transform(world, point));
+                const auto b = transform(projection.clip_to_light, transform(hud, point));
+                for (unsigned j = 0; j < 4; ++j) assert(std::abs(a[j] - b[j]) < 1e-4f);
+            }
+            assert(!projection.map_camera({}, world));
+        }
+        light.type = VulkanLightType::Spot;
+        light.direction = {0, 0, -1};
+        assert(!projection.fit(light, {1,0,2}, 1.f));
+        light.direction = {0, 0, 1};
+        assert(projection.fit(light, {1,0,2}, 1.f));
+        assert(!projection.fit(light, {1,0,10}, 1.f));
+        assert(!projection.fit(light, light.position, 1.f));
+        light.active = false;
+        assert(!projection.fit(light, {1,0,2}, 1.f));
+    }
     LevelPassGraph graph;
     std::string error;
     LevelPassSelection base;

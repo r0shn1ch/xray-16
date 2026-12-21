@@ -889,32 +889,50 @@ void VulkanGameDevice::record_local_lights(const FrameRecordingContext &frame, v
     frame.mark_pass(sampled_pass, 1);
 }
 
+void VulkanGameDevice::record_hud_depth(const FrameRecordingContext& frame, void* user)
+{
+    auto& owner = *static_cast<VulkanGameDevice*>(user);
+    if (!owner.hud_projection_) return;
+    auto& depth = owner.hud_depth_;
+    FrameRecordingContext shadow;
+    std::string issue;
+    if (!depth.begin(frame, depth.region(frame.image_index, std::nullopt), shadow, issue)) return;
+    shadow.viewport_offset = {};
+    Fmatrix light;
+    std::memcpy(&light, owner.hud_projection_->world_to_light.data(), sizeof(light));
+    size_t previous = SIZE_MAX;
+    bool complete = true;
+    {
+        const auto batch = owner.deferred_.geometry_batch();
+        for (const auto& receiver : owner.hud_draws_.receivers)
+        {
+            if (receiver.model == previous) continue;
+            previous = receiver.model;
+            auto& draw = owner.model_draws_[receiver.model];
+            Fmatrix world, combined;
+            std::memcpy(&world, draw.world.data(), sizeof(world));
+            combined.mul(light, world);
+            float matrix[16];
+            std::memcpy(matrix, &combined, sizeof(matrix));
+            if (!draw.model->record_shadow(shadow, owner.deferred_, matrix, draw.skeleton,
+                    issue, draw.lod, nullptr, true))
+            {
+                complete = false;
+                break;
+            }
+        }
+    }
+    depth.end(shadow, true);
+    owner.hud_depth_ready_ = complete;
+}
+
 void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user)
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
-    struct DrawRef
-    {
-        float distance{};
-        bool model{};
-        size_t index{};
-        bool particle{};
-    };
-    std::vector<DrawRef> hud;
-    for (size_t i = 0; i < owner.level_draws_.size(); ++i)
-        if (owner.level_draws_[i].hud)
-            hud.push_back({owner.level_draws_[i].sort_distance, false, i});
-    for (size_t i = 0; i < owner.model_draws_.size(); ++i)
-        if (owner.model_draws_[i].hud)
-            hud.push_back({owner.model_draws_[i].sort_distance, true, i});
-    for (size_t i = 0; i < owner.particle_draws_.size(); ++i)
-        if (owner.particle_draws_[i].hud)
-            hud.push_back({owner.particle_draws_[i].sort_distance, false, i, true});
-    std::stable_sort(hud.begin(), hud.end(),
-                     [](const DrawRef &left, const DrawRef &right) { return left.distance > right.distance; });
-    for (const DrawRef &draw : hud)
+    for (const auto& draw : owner.hud_draws_.draws)
     {
         float mvp[16];
-        if (draw.particle)
+        if (draw.kind == HudDrawList::Kind::Particle)
         {
             auto &particle = owner.particle_draws_[draw.index];
             if (!owner.record_particle_draw(frame, particle, GeometryPhase::Transparent, true))
@@ -923,9 +941,12 @@ void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user
                 return;
             }
         }
-        else if (draw.model)
+        else if (draw.kind == HudDrawList::Kind::Model)
         {
             ModelDraw &model = owner.model_draws_[draw.index];
+            const bool receive = owner.hud_depth_ready_ && owner.hud_projection_ &&
+                model.first_person_geometry && model.opacity > 0.f;
+            owner.deferred_.set_hud_receiver(receive ? owner.hud_projection_->clip_to_light.data() : nullptr);
             owner.deferred_.set_model_hemi_negative(model.hemi_negative.data());
             std::copy(model.mvp.begin(), model.mvp.end(), mvp);
             const bool recorded =
@@ -934,6 +955,7 @@ void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user
                                                    GeometryPhase::Hud, model.lod, model.normal_rows.data())
                     : model.model->record(frame, owner.deferred_, mvp, nullptr, 0, owner.model_error_,
                                           GeometryPhase::Hud, model.lod, nullptr, model.normal_rows.data());
+            owner.deferred_.set_hud_receiver(nullptr);
             if (!recorded)
             {
                 owner.models_recorded_ = false;
@@ -955,6 +977,77 @@ void VulkanGameDevice::record_hud(const FrameRecordingContext &frame, void *user
     }
 }
 
+Fsphere VulkanGameDevice::ModelDraw::shadow_bounds() const
+{
+    Fsphere sphere{};
+    if (skeleton)
+    {
+        skeleton->CalculateBones();
+        sphere = skeleton->dcast_RenderVisual()->getVisData().sphere;
+    }
+    else if (has_shadow_sphere)
+    {
+        sphere.P.set(shadow_sphere[0], shadow_sphere[1], shadow_sphere[2]);
+        sphere.R = shadow_sphere[3];
+    }
+    Fmatrix transform;
+    std::memcpy(&transform, world.data(), sizeof(transform));
+    Fsphere bounds{};
+    transform.transform_tiny(bounds.P, sphere.P);
+    // Bound the squared maximum scale, including a sheared basis.
+    const float ij = std::abs(transform.i.dotproduct(transform.j));
+    const float ik = std::abs(transform.i.dotproduct(transform.k));
+    const float jk = std::abs(transform.j.dotproduct(transform.k));
+    bounds.R = sphere.R * std::sqrt(std::max({transform.i.square_magnitude() + ij + ik,
+        transform.j.square_magnitude() + ij + jk, transform.k.square_magnitude() + ik + jk}));
+    return bounds;
+}
+
+void VulkanGameDevice::prepare_hud_shadow_projection()
+{
+    if (light_snapshots_.empty()) return;
+    Fsphere combined{};
+    size_t count = 0;
+    size_t previous = SIZE_MAX;
+    for (const auto& receiver : hud_draws_.receivers)
+    {
+        if (previous == receiver.model) continue;
+        previous = receiver.model;
+        const auto& draw = model_draws_[receiver.model];
+        hud_history_.observe(count++, {draw.model, draw.instance, draw.skeleton});
+        const auto bounds = draw.shadow_bounds();
+        if (!(bounds.R > 0.f) || !std::isfinite(bounds.R)) return;
+        if (combined.R == 0.f)
+        {
+            combined = bounds;
+            continue;
+        }
+        Fvector delta;
+        delta.sub(bounds.P, combined.P);
+        const float distance = delta.magnitude();
+        if (distance + bounds.R <= combined.R) continue;
+        if (distance + combined.R <= bounds.R)
+            combined = bounds;
+        else
+        {
+            const float radius = .5f * (combined.R + bounds.R + distance);
+            combined.P.mad(delta, (radius - combined.R) / distance);
+            combined.R = radius;
+        }
+    }
+    hud_history_.finish(count);
+    const auto& camera = model_draws_[hud_draws_.receivers.front().model];
+    for (const auto& light : light_snapshots_)
+    {
+        HudShadowProjection candidate;
+        if (candidate.fit(light, {combined.P.x, combined.P.y, combined.P.z}, combined.R,
+                hud_history_.source == light.id ? &hud_history_.up : nullptr) &&
+            (!hud_projection_ || candidate.preferred_to(*hud_projection_, hud_history_.source)) &&
+            candidate.map_camera(camera.mvp, camera.world))
+            hud_projection_ = candidate;
+    }
+}
+
 void VulkanGameDevice::prepare_shadow_caster_bounds()
 {
     if (shadow_caster_bounds_.size() == shadow_model_draws_.size())
@@ -964,29 +1057,7 @@ void VulkanGameDevice::prepare_shadow_caster_bounds()
     shadow_caster_bounds_.clear();
     shadow_caster_bounds_.reserve(shadow_model_draws_.size());
     for (const auto& draw : shadow_model_draws_)
-    {
-        Fsphere sphere{};
-        if (draw.skeleton)
-        {
-            draw.skeleton->CalculateBones();
-            sphere = draw.skeleton->dcast_RenderVisual()->getVisData().sphere;
-        }
-        else if (draw.has_shadow_sphere)
-        {
-            sphere.P.set(draw.shadow_sphere[0], draw.shadow_sphere[1], draw.shadow_sphere[2]);
-            sphere.R = draw.shadow_sphere[3];
-        }
-        Fmatrix world;
-        std::memcpy(&world, draw.world.data(), sizeof(world));
-        auto& bounds = shadow_caster_bounds_.emplace_back();
-        world.transform_tiny(bounds.P, sphere.P);
-        // Bound the squared maximum scale, including a sheared basis.
-        const float ij = std::abs(world.i.dotproduct(world.j));
-        const float ik = std::abs(world.i.dotproduct(world.k));
-        const float jk = std::abs(world.j.dotproduct(world.k));
-        bounds.R = sphere.R * std::sqrt(std::max({world.i.square_magnitude() + ij + ik,
-            world.j.square_magnitude() + ij + jk, world.k.square_magnitude() + ik + jk}));
-    }
+        shadow_caster_bounds_.push_back(draw.shadow_bounds());
 }
 
 bool VulkanGameDevice::has_shadow_models(const float (&vp)[16], VkRect2D rect, VkExtent2D size, void* user)

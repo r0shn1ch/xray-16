@@ -3,6 +3,7 @@
 #include "src/Layers/xrRenderVK/FrameImagePool.h"
 #include "src/Layers/xrRenderVK/DeferredShaders.h"
 #include "src/Layers/xrRenderVK/DeferredPass.h"
+#include "src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
 #include "src/Layers/xrRenderVK/DeferredAlphaTestShaders.h"
 #include "src/Layers/xrRenderVK/VulkanGameShaders.h"
@@ -1402,7 +1403,8 @@ static void exercise_detail_interaction(VkPhysicalDevice physical, VkDevice devi
     std::cout << "GPU detail interaction contact, spring recovery, pause, scrolling and history reset passed\n";
 }
 
-void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& limits, const std::string& shader_directory)
+void exercise_deferred_startup(VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
+    const BufferResourceDispatch& vk, VkDevice device, const VkPhysicalDeviceLimits& limits, const std::string& shader_directory)
 {
     if (limits.maxPushConstantsSize < 256) return;
     std::string error;
@@ -1432,6 +1434,7 @@ void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& li
     VkRenderPass geometry{}, forward{};
     require(vkCreateRenderPass(device, &info, nullptr, &geometry) == VK_SUCCESS, "startup G-buffer pass");
     attachments[1] = attachments[3];
+    attachments[0].loadOp = attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depth.attachment = 1; subpass.colorAttachmentCount = 1; info.attachmentCount = 2;
     require(vkCreateRenderPass(device, &info, nullptr, &forward) == VK_SUCCESS, "startup forward pass");
     {
@@ -1470,6 +1473,141 @@ void exercise_deferred_startup(VkDevice device, const VkPhysicalDeviceLimits& li
                 i == 1 ? "vk\\level_vegetation_blended.ps" : "vk\\level_vegetation_detail_blended.ps",
                 detail_shaders[0].handle(), detail_shaders[i].handle(), SurfaceMode::Transparent, false, error), error);
 
+        ShaderModule rigid, skin, fragment;
+        load_game_shader(rigid, "vk/hud_shadow.vs.spv");
+        load_game_shader(skin, "vk/hud_shadow_skin.vs.spv");
+        load_game_shader(fragment, "vk/hud_shadow.ps.spv");
+        FrameDispatch fd{};
+        fd.allocate_memory = vkAllocateMemory;
+        fd.bind_image_memory = vkBindImageMemory;
+        fd.cmd_begin_render_pass = vkCmdBeginRenderPass;
+        fd.cmd_end_render_pass = vkCmdEndRenderPass;
+        fd.create_framebuffer = vkCreateFramebuffer;
+        fd.create_image = vkCreateImage;
+        fd.create_image_view = vkCreateImageView;
+        fd.create_render_pass = vkCreateRenderPass;
+        fd.destroy_framebuffer = vkDestroyFramebuffer;
+        fd.destroy_image = vkDestroyImage;
+        fd.destroy_image_view = vkDestroyImageView;
+        fd.destroy_render_pass = vkDestroyRenderPass;
+        fd.free_memory = vkFreeMemory;
+        fd.get_image_memory_requirements = vkGetImageMemoryRequirements;
+
+        SunShadowTargets caster;
+        require(caster.initialize(device, VK_FORMAT_D32_SFLOAT, 1, memory, fd, vk, vkCreateSampler,
+            vkDestroySampler, error, nullptr, 8), error);
+        require(pass.prepare_hud_shadow(caster.render_pass(), caster.sampler(), {caster.view(0)},
+            rigid.handle(), skin.handle(), fragment.handle(), error), error);
+
+        FrameImagePool images;
+        require(images.initialize(device, memory, {vkCreateImage, vkDestroyImage, vkGetImageMemoryRequirements,
+            vkAllocateMemory, vkFreeMemory, vkBindImageMemory}), "HUD image pool");
+        VkImage targets[2]{};
+        VkImageView views[2]{};
+        for (unsigned i = 0; i < 2; ++i)
+        {
+            VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            image.imageType = VK_IMAGE_TYPE_2D;
+            image.format = attachments[i].format;
+            image.extent = {8, 8, 1};
+            image.mipLevels = image.arrayLayers = 1;
+            image.samples = VK_SAMPLE_COUNT_1_BIT;
+            image.usage = i ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT :
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            require(images.acquire(image, targets[i], error), error);
+            VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+            view.image = targets[i];
+            view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            view.format = image.format;
+            view.subresourceRange = {VkImageAspectFlags(i ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, 1, 0, 1};
+            require(vkCreateImageView(device, &view, nullptr, &views[i]) == VK_SUCCESS, "HUD attachment");
+        }
+        VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        fi.renderPass = forward;
+        fi.attachmentCount = 2;
+        fi.pAttachments = views;
+        fi.width = fi.height = 8;
+        fi.layers = 1;
+        VkFramebuffer fb{};
+        require(vkCreateFramebuffer(device, &fi, nullptr, &fb) == VK_SUCCESS, "HUD framebuffer");
+        constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        BufferResource vb, ib, result;
+        LevelVertex vertices[3]{};
+        for (int i = 0; i < 3; ++i)
+        {
+            vertices[i].position[0] = i == 1 ? 3.f : -1.f;
+            vertices[i].position[1] = i == 2 ? 3.f : -1.f;
+            vertices[i].position[2] = .5f;
+        }
+        const uint32_t indices[]{0, 1, 2};
+        uint8_t pixels[8][8][4]{};
+        require(vb.initialize(device, sizeof(vertices), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host, memory, vk, error) &&
+            vb.write(0, vertices, sizeof(vertices), error) &&
+            ib.initialize(device, sizeof(indices), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, host, memory, vk, error) &&
+            ib.write(0, indices, sizeof(indices), error) &&
+            result.initialize(device, sizeof(pixels), VK_BUFFER_USAGE_TRANSFER_DST_BIT, host, memory, vk, error), error);
+        VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        alloc.commandPool = pool;
+        alloc.commandBufferCount = 1;
+        VkCommandBuffer cb{};
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        require(vkAllocateCommandBuffers(device, &alloc, &cb) == VK_SUCCESS &&
+            vkBeginCommandBuffer(cb, &begin) == VK_SUCCESS, "HUD command buffer");
+        FrameRecordingContext frame{cb, forward, fb, {8, 8}, 0, 0}, shadow{};
+        require(caster.begin(frame, caster.region(0, std::nullopt), shadow, error), error);
+        VkClearAttachment clear{};
+        clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        clear.clearValue.depthStencil.depth = .25f;
+        VkClearRect rect{{{0, 0}, {8, 8}}, 0, 1};
+        vkCmdClearAttachments(cb, 1, &clear, 1, &rect);
+        caster.end(shadow, true);
+
+        VkClearValue values[2]{};
+        values[0].color = {{1, 1, 1, 1}};
+        values[1].depthStencil.depth = .5f;
+        VkRenderPassBeginInfo render{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        render.renderPass = forward;
+        render.framebuffer = fb;
+        render.renderArea.extent = {8, 8};
+        render.clearValueCount = 2;
+        render.pClearValues = values;
+        vkCmdBeginRenderPass(cb, &render, VK_SUBPASS_CONTENTS_INLINE);
+        // An unrelated foreground surface occludes the right half of the receiver.
+        clear.clearValue.depthStencil.depth = .125f;
+        rect.rect = {{4, 0}, {4, 8}};
+        vkCmdClearAttachments(cb, 1, &clear, 1, &rect);
+        const float identity[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        pass.set_hud_receiver(identity);
+        pass.shade_hud_receiver(frame, vb.handle(), ib.handle(), 3, 0, identity, VK_NULL_HANDLE);
+        pass.set_hud_receiver(nullptr);
+        vkCmdEndRenderPass(cb);
+        VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = targets[0];
+        barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 0, nullptr, 0, nullptr, 1, &barrier);
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {8, 8, 1};
+        vkCmdCopyImageToBuffer(cb, targets[0], barrier.newLayout, result.handle(), 1, &copy);
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &cb;
+        require(vkEndCommandBuffer(cb) == VK_SUCCESS && vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS &&
+            vkQueueWaitIdle(queue) == VK_SUCCESS, "HUD submit");
+        require(result.read(0, pixels, sizeof(pixels), error), error);
+        vkFreeCommandBuffers(device, pool, 1, &cb);
+        vkDestroyFramebuffer(device, fb, nullptr);
+        for (auto view : views) vkDestroyImageView(device, view, nullptr);
+        pass.release_hud_shadow();
+        require(pixels[3][2][0] >= 139 && pixels[3][2][0] <= 141 && pixels[3][2][3] == 255 &&
+            pixels[3][6][0] == 255, "HUD shadow receiver visibility");
+        std::cout << "HUD shadow receiver depth and alpha passed\n";
     }
     vkDestroyRenderPass(device, forward, nullptr);
     vkDestroyRenderPass(device, geometry, nullptr);
@@ -1591,7 +1729,7 @@ int main(int argc, char** argv)
         VkPhysicalDeviceMemoryProperties memory{}; vkGetPhysicalDeviceMemoryProperties(physical, &memory);
         BufferResourceDispatch vk{vkCreateBuffer, vkDestroyBuffer, vkGetBufferMemoryRequirements, vkAllocateMemory,
             vkFreeMemory, vkBindBufferMemory, vkMapMemory, vkUnmapMemory};
-        exercise_deferred_startup(f.device, props.limits, shader_directory);
+        exercise_deferred_startup(queue, f.pool, memory, vk, f.device, props.limits, shader_directory);
         exercise_detail_interaction(physical,f.device,queue,f.pool,props.limits,memory,vk);
         if (collision_shader) exercise_collision_shader(physical, f.device, queue, f.pool, props.limits, memory, vk, collision_shader);
         std::string error;

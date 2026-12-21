@@ -3030,7 +3030,7 @@ void VulkanLevelRender::queue_visual(IRenderable *root, IRenderVisual *visual, F
             }
             if (node.has_gpu())
                 game_device_->queue_model(node.gpu(), skeleton, transform, hud, sort_distance, model_owner, lod, &world,
-                                          hemi_faces, shadow_only, &node.visibility().sphere, 1.f, casts_shadow);
+                                          hemi_faces, shadow_only, &node.visibility().sphere, 1.f, casts_shadow, hud);
             for (const auto &child : node.children())
                 submit(*child, skeleton);
             if (!shadow_only && !node.linked().empty())

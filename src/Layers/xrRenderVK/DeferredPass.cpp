@@ -55,6 +55,7 @@ enum class PipelineFlag : uint32_t
     Instanced = 1u << 17,
     ParticleSprite = 1u << 18,
     Rain = 1u << 19,
+    HudShadow = 1u << 21,
 };
 constexpr PipelineFlag operator|(PipelineFlag a, PipelineFlag b)
 {
@@ -239,7 +240,8 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     // coplanar pixels and makes papers/wallmarks blink as the view moves.
     // R_Backend uses LESSEQUAL for ordinary geometry, including alpha decals.
     // Equality must survive the forward pass that loads the floor's depth.
-    depth.depthCompareOp = geometry_depth_compare(shadow);
+    depth.depthCompareOp = has(options, PipelineFlag::HudShadow) ?
+        VK_COMPARE_OP_EQUAL : geometry_depth_compare(shadow);
     VkPipelineColorBlendAttachmentState attachments[3]{};
     for (auto &attachment : attachments)
     {
@@ -2931,7 +2933,7 @@ bool DeferredPass::record_sun_shadow(const FrameRecordingContext &frame, VkBuffe
     if (!pipeline || !frame.command_buffer ||
         (frame.render_pass != shadow_pass_ && frame.render_pass != local_shadow_pass_ &&
          frame.render_pass != local_shadow_graph_pass_ && frame.render_pass != local_shadow_cache_pass_ &&
-         frame.render_pass != rain_shadow_pass_ &&
+         frame.render_pass != rain_shadow_pass_ && frame.render_pass != hud_shadow_.depth_pass &&
          frame.render_pass != vsm_shadow_pass_ && frame.render_pass != vsm_dynamic_shadow_pass_) || !vertices || !indices ||
         (alpha_test && !material) || (!index_count && !indirect_commands) ||
         (indirect_commands && (!vk_.cmd_draw_indexed_indirect || !indirect_draw_count)) ||
@@ -3081,6 +3083,107 @@ bool DeferredPass::record_transparent(const FrameRecordingContext &frame, VkBuff
     ++draw_calls_;
     triangles_ += index_count / 3;
     return true;
+}
+
+void DeferredPass::release_hud_shadow()
+{
+    auto& h = hud_shadow_;
+    if (h.rigid) vk_.destroy_pipeline(device_, h.rigid, nullptr);
+    if (h.skin) vk_.destroy_pipeline(device_, h.skin, nullptr);
+    if (h.layout) vk_.destroy_pipeline_layout(device_, h.layout, nullptr);
+    if (h.pool) vk_.destroy_descriptor_pool(device_, h.pool, nullptr);
+    if (h.textures) vk_.destroy_descriptor_set_layout(device_, h.textures, nullptr);
+    h = {};
+    hud_receiver_ = nullptr;
+}
+
+bool DeferredPass::prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler,
+    const std::vector<VkImageView>& views, VkShaderModule rigid, VkShaderModule skin,
+    VkShaderModule fragment, std::string& error)
+{
+    auto& h = hud_shadow_;
+    const auto fail = [&](const char* reason) {
+        release_hud_shadow();
+        error = reason;
+        return false;
+    };
+    if (!device_ || !depth_pass || !sampler || views.empty() || !rigid || !skin || !fragment || !pose_layout_)
+        return fail("HUD shadow resources unavailable");
+    VkDescriptorSetLayoutBinding texture{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+        VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    info.bindingCount = 1;
+    info.pBindings = &texture;
+    if (vk_.create_descriptor_set_layout(device_, &info, nullptr, &h.textures) != VK_SUCCESS)
+        return fail("HUD shadow texture layout failed");
+    const auto count = uint32_t(views.size());
+    VkDescriptorPoolSize size{texture.descriptorType, count};
+    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pool.maxSets = count;
+    pool.poolSizeCount = 1;
+    pool.pPoolSizes = &size;
+    if (vk_.create_descriptor_pool(device_, &pool, nullptr, &h.pool) != VK_SUCCESS)
+        return fail("HUD shadow descriptor pool failed");
+    std::vector<VkDescriptorSetLayout> layouts(count, h.textures);
+    h.sets.resize(count);
+    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    alloc.descriptorPool = h.pool;
+    alloc.pSetLayouts = layouts.data();
+    alloc.descriptorSetCount = count;
+    if (vk_.allocate_descriptor_sets(device_, &alloc, h.sets.data()) != VK_SUCCESS)
+        return fail("HUD shadow descriptor allocation failed");
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        VkDescriptorImageInfo image{sampler, views[i], VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = h.sets[i];
+        write.descriptorCount = 1;
+        write.descriptorType = texture.descriptorType;
+        write.pImageInfo = &image;
+        vk_.update_descriptor_sets(device_, 1, &write, 0, nullptr);
+    }
+    const VkDescriptorSetLayout sets[]{h.textures, pose_layout_};
+    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    const VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT, 0, 128};
+    layout.pushConstantRangeCount = 1;
+    layout.pPushConstantRanges = &range;
+    layout.setLayoutCount = 2;
+    layout.pSetLayouts = sets;
+    if (vk_.create_pipeline_layout(device_, &layout, nullptr, &h.layout) != VK_SUCCESS)
+        return fail("HUD shadow pipeline layout failed");
+    constexpr auto options = PipelineFlag::Geometry | PipelineFlag::Hud | PipelineFlag::Multiply |
+        PipelineFlag::HudSetNoDepthWrite | PipelineFlag::HudShadow;
+    if (!make_pipeline(device_, light_pass_, h.layout, rigid, fragment, options, vk_, h.rigid, error,
+            "HUD shadow receiver", 1u) ||
+        !make_pipeline(device_, light_pass_, h.layout, skin, fragment, options | PipelineFlag::Skinned, vk_, h.skin,
+            error, "animated HUD shadow receiver", 1u | (1u << 3) | (1u << 4)))
+    {
+        release_hud_shadow();
+        return false;
+    }
+    h.depth_pass = depth_pass;
+    return true;
+}
+
+void DeferredPass::shade_hud_receiver(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices,
+    uint32_t count, uint32_t first, const float* mvp, VkDescriptorSet pose) const
+{
+    const auto& h = hud_shadow_;
+    if (!hud_receiver_ || frame.image_index >= h.sets.size() || !lighting_compatible(frame)) return;
+    command_cache_.invalidate();
+    const auto cb = frame.command_buffer;
+    vk_.cmd_bind_pipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pose ? h.skin : h.rigid);
+    viewport_scissor(frame, vk_);
+    const VkDeviceSize offset = 0;
+    vk_.cmd_bind_vertex_buffers(cb, 0, 1, &vertices, &offset);
+    vk_.cmd_bind_index_buffer(cb, indices, 0, VK_INDEX_TYPE_UINT32);
+    const VkDescriptorSet sets[]{h.sets[frame.image_index], pose};
+    vk_.cmd_bind_descriptor_sets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, h.layout, 0, pose ? 2 : 1, sets, 0, nullptr);
+    vk_.cmd_push_constants(cb, h.layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, mvp);
+    vk_.cmd_push_constants(cb, h.layout, VK_SHADER_STAGE_VERTEX_BIT, 64, 64, hud_receiver_);
+    vk_.cmd_draw_indexed(cb, count, 1, first, 0, 0);
+    ++draw_calls_;
+    triangles_ += count / 3;
 }
 
 bool DeferredPass::record_hud(const FrameRecordingContext &frame, VkBuffer vertices, IndexBufferBinding indices,
@@ -3533,6 +3636,7 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
 void DeferredPass::destroy()
 {
     opaque_policy_ = {};
+    release_hud_shadow();
     uploads_ = nullptr;
     release_input_lighting();
     release_level_bindless();

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "VisibilityPasses.h"
+#include "HudDrawList.h"
+#include "HudShadowProjection.h"
 #include "BindlessTextureTable.h"
 
 #include "DeferredFrame.h"
@@ -144,7 +146,8 @@ class VulkanGameDevice
     void queue_model(GpuModel &model, IKinematics *skeleton, const float (&mvp)[16], bool hud = false,
                      float sort_distance = 0.f, const void *instance = nullptr, float lod = 1.f,
                      const Fmatrix *world = nullptr, const float *hemi_faces = nullptr, bool shadow_only = false,
-                     const Fsphere *shadow_bounds = nullptr, float opacity = 1.f, bool casts_shadow = false);
+                     const Fsphere *shadow_bounds = nullptr, float opacity = 1.f, bool casts_shadow = false,
+                     bool first_person_geometry = false);
     void queue_level_visual(uint32_t index, const float (&mvp)[16], bool hud = false, float sort_distance = 0.f,
                             const void *instance = nullptr, float lod = 1.f, const Fmatrix* world = nullptr,
                             const std::array<float, 4>* portal_opening = nullptr);
@@ -253,6 +256,11 @@ class VulkanGameDevice
     static bool validate_frame_recording(void *user, std::string& error);
     static bool has_shadow_models(const float (&vp)[16], VkRect2D rect, VkExtent2D size, void* user);
     void prepare_shadow_caster_bounds();
+    void prepare_hud_shadow_projection();
+    bool initialize_hud_shadow(std::string& error);
+    static void record_hud_depth(const FrameRecordingContext& frame, void* user);
+    SunShadowTargets hud_depth_;
+    bool hud_depth_ready_{};
     static void record_ui(const FrameRecordingContext &frame, void *user);
     static bool capture_ui(VkCommandBuffer command, VkImage image, uint32_t index, void *user,
         std::string& error);
@@ -317,6 +325,8 @@ class VulkanGameDevice
         float lod{1.f};
         float opacity{1.f};
         bool hud{};
+        bool first_person_geometry{};
+        Fsphere shadow_bounds() const;
     };
     struct ParticleDraw
     {
@@ -553,6 +563,9 @@ class VulkanGameDevice
     bool ui_recorded_{true};
     std::string ui_error_;
     PipelineCache pipeline_cache_;
+    HudDrawList hud_draws_;
+    HudShadowHistory hud_history_;
+    std::optional<HudShadowProjection> hud_projection_;
     std::vector<ModelDraw> model_draws_;
     std::vector<ModelDraw> shadow_model_draws_;
     std::vector<Fsphere> shadow_caster_bounds_;
