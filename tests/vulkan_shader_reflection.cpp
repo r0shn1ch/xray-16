@@ -5,6 +5,7 @@
 #include "src/Layers/xrRenderVK/ShadowShaders.h"
 #include "src/Layers/xrRenderVK/DistortionShaders.h"
 #include "src/Layers/xrRenderVK/WaterShaders.h"
+#include "src/Layers/xrRenderVK/FogVolumes.h"
 #include "src/Layers/xrRenderVK/PostProcessShaders.h"
 
 #include <cassert>
@@ -27,6 +28,17 @@ int main()
     check_locations(shadow_shaders::Vertex, vertex_inputs::Shadow);
     check_locations(shadow_shaders::SkinVertex, vertex_inputs::ShadowSkin);
     check_locations(distortion_shaders::Vertex, vertex_inputs::Distortion);
+    {
+        ShaderReflection fog;
+        std::string reason;
+        const auto& module = deferred_shaders::FogVolumeFragment;
+        assert(reflect_spirv_resources(module, sizeof(module), 4, "main", fog, reason));
+        assert(fog.push_constant_extent_known && fog.push_constant_bytes == sizeof(FogVolumeDraw));
+        assert(fog.descriptors.size() == 2);
+        for (const auto& descriptor : fog.descriptors)
+            assert(descriptor.set == 0 && (descriptor.binding == 4 || descriptor.binding == 8));
+        assert(fog.descriptors[0].binding != fog.descriptors[1].binding);
+    }
     const auto check_water = [](const auto& module, bool environment) {
         ShaderReflection fragment;
         std::string reason;

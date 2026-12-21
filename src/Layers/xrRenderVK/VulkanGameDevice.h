@@ -7,6 +7,7 @@
 #include "BindlessTextureTable.h"
 
 #include "DeferredFrame.h"
+#include "FogVolumes.h"
 #include "DeferredShaderFactory.h"
 #include "GameTextureFactory.h"
 #include "GpuModel.h"
@@ -89,6 +90,7 @@ class VulkanGameDevice
     void release_level_glows();
     VkImageView light_projection(const std::string &name);
     void queue_rain(VulkanRainRender &rain);
+    void set_fog_volumes(std::vector<FogVolume> volumes) { fog_volumes_ = std::move(volumes); }
     void queue_thunderbolt(VulkanThunderboltRender &bolt);
     void discard_rain(const VulkanRainRender *rain);
     void discard_thunderbolt(const VulkanThunderboltRender *bolt);
@@ -586,6 +588,10 @@ class VulkanGameDevice
     std::vector<ParticleDraw> particle_draws_;
     std::array<ParticleForwardUpload, FrameContext::FramesInFlight> particle_forward_uploads_;
     std::vector<VulkanRainRender *> rain_draws_;
+    std::vector<FogVolume> fog_volumes_;
+    bool fog_pipeline_failed_{};
+    float fog_mvp_[16]{}, fog_illumination_[3]{};
+    void record_fog_volumes(const FrameRecordingContext& frame);
     std::vector<VulkanThunderboltRender *> thunderbolt_draws_;
     std::vector<LevelDraw> level_draws_;
     // A visual can be submitted through several sector roots. Look up only

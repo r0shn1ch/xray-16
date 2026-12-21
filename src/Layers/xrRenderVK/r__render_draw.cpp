@@ -768,6 +768,7 @@ void VulkanGameDevice::record_rain(const FrameRecordingContext &frame, void *use
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
     auto command_batch = owner.deferred_.geometry_batch();
+    owner.record_fog_volumes(frame);
     for (VulkanRainRender *rain : owner.rain_draws_)
         if (rain && !rain->record(frame, owner.model_error_))
         {

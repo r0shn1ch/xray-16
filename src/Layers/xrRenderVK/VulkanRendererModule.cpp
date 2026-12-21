@@ -1074,6 +1074,8 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static VulkanSwitch steep_parallax_switch("r2_steep_parallax", &steep_parallax);
     static VulkanSwitchAlias old_steep_parallax("r_vk_steep_parallax", &steep_parallax);
     static VulkanSwitch detail_bump_switch("r2_detail_bump", &detail_bump);
+    static VulkanSwitch volume_switch("r3_volumetric_smoke", &volumetric_smoke);
+    Console->AddCommand(&volume_switch);
     static VulkanSwitch soft_particles_switch("r2_soft_particles", &soft_particles);
     Console->AddCommand(&detail_bump_switch);
     Console->AddCommand(&soft_particles_switch);

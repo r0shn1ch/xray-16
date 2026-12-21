@@ -47,6 +47,7 @@ inline float skeleton_lod_threshold = 64.f;
 inline int steep_parallax = 0;
 inline int soft_water = 1;
 inline int soft_particles = 1;
+inline int volumetric_smoke = 1;
 inline int detail_bump = 1;
 inline int dynamic_wet_surfaces = 1;
 inline float dynamic_wet_surfaces_near = 5.f;
