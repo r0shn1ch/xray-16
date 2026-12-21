@@ -23,7 +23,7 @@ int main()
     std::ifstream input("vulkan-frame-metrics-test.json");
     const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
     assert(json.find("\"gpu_unavailable_frames\": 50") != std::string::npos);
-    assert(json.find("\"reflections\": 13") != std::string::npos && summary.pools.history == 14);
+    assert(json.find("\"water\": 13") != std::string::npos && summary.pools.history == 14);
     assert(summary.pools.idle_images == 15 && summary.pools.idle_buffers == 16);
     std::remove("vulkan-frame-metrics-test.json");
 
