@@ -1,4 +1,6 @@
 local sleep_control = nil
+local pending_hours
+local sleep_start
 local wide = false
 class "sleep_dialog" (CUIScriptWnd)
 function sleep_dialog:__init() super()
@@ -113,6 +115,8 @@ function sleep_dialog:OnTrackButton()
 end
 
 function sleep_dialog:OnButtonSleep()
+	if pending_hours or sleep_start then return end
+	pending_hours = self.time_track:GetIValue()
 	self:HideDialog()
 	xr_effects.disable_ui(db.actor, nil)
 	level.add_cam_effector("camera_effects\\sleep.anm", 10, false, "ui_sleep_dialog.dream_callback")
@@ -155,8 +159,11 @@ function sleep_dialog:OnKeyboard(dik, keyboard_action)
 end
 --------------------------------------------------------------------------------
 function dream_callback()
+	if not pending_hours then return end
+	local hours = pending_hours
+	pending_hours = nil
+	sleep_start = game.get_game_time()
 	level.add_cam_effector("camera_effects\\sleep.anm", 10, false, "ui_sleep_dialog.dream_callback2")
-	local hours = sleep_control.time_track:GetIValue()
 	level.change_game_time(0,hours,0)
 	level_weathers.get_weather_manager():forced_weather_change()
 	surge_manager.get_surge_manager().time_forwarded = true
@@ -170,6 +177,21 @@ function dream_callback()
 end
 
 function dream_callback2()
+	if not sleep_start then return end
+	local m = surge_manager.get_surge_manager()
+	-- A skipped surge records its real-time duration in the game clock.
+	-- Correct only that timestamp, preserving the manager's randomized interval.
+	if m.skip_message and not m.started and m.inited_time and m.last_surge_time and m.surge_time
+		and m.inited_time >= sleep_start and m.last_surge_time:diffSec(m.inited_time) == m.surge_time then
+		local elapsed = game.get_game_time():diffSec(m.inited_time)
+		local duration = math.min(elapsed, m.surge_time * level.get_time_factor())
+		if duration > m.surge_time then
+			local adjustment = game.CTime()
+			adjustment:setHMS(0, 0, math.floor(duration - m.surge_time))
+			m.last_surge_time:add(adjustment)
+		end
+	end
+	sleep_start = nil
 	xr_effects.enable_ui(db.actor, nil)
 	get_console():execute("snd_volume_music "..tostring(_G.mus_vol))
 	get_console():execute("snd_volume_eff "..tostring(_G.amb_vol))
@@ -181,6 +203,8 @@ function dream_callback2()
 end
 
 function sleep()
+	pending_hours = nil
+	sleep_start = nil
 	if(sleep_control==nil) then
 		sleep_control = ui_sleep_dialog.sleep_dialog()
 	end
