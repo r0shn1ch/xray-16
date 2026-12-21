@@ -282,6 +282,14 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
             (features2_enabled ? load_instance_proc<PFN_vkGetPhysicalDeviceMemoryProperties2KHR>(m_instance,
                 m_instance_proc, "vkGetPhysicalDeviceMemoryProperties2KHR") : nullptr)
     };
+    const char* profile = SDL_getenv("XRAY_VK_GBUFFER_PROFILE");
+    if (profile && std::strcmp(profile, "1") == 0 && app.apiVersion >= VK_API_VERSION_1_1)
+    {
+        hardware.enumerate_counters = load_instance_proc<PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR>(
+            m_instance, m_instance_proc, "vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR");
+        hardware.counter_passes = load_instance_proc<PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR>(
+            m_instance, m_instance_proc, "vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR");
+    }
     if (!select_physical_device(m_instance, m_surface, hardware, m_physical, error))
         return fail();
     const auto budget = m_physical.memory_budget();
@@ -338,6 +346,10 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
         !create_logical_device(m_physical, devices, m_device, m_queue, error, false, app.apiVersion,
             false, &enabled_device_info, &m_compute_queue, frame_generation_queues,
             &m_transfer_queue)) return fail();
+    if (!enabled_device_info.performance_queries) m_physical.gbuffer_counters = {};
+    if (profile && std::strcmp(profile, "1") == 0)
+        SDL_Log("[renderer-vulkan] G-buffer performance queries %s",
+            enabled_device_info.performance_queries ? "enabled" : "unavailable");
     const bool separate_compute = m_compute_queue && m_compute_queue != m_queue;
     const bool separate_transfer = m_transfer_queue && m_transfer_queue != m_queue &&
         m_transfer_queue != m_compute_queue;

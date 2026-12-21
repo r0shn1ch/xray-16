@@ -648,9 +648,31 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                 geometry_sharing.queue_families, ImageUse::Undefined) &&
             geometry_states.register_image(image, range, ImageUse::Undefined, geometry_error);
     }
+    GBufferScenePlan plan{};
+    if (frame.prepass_color_view && context.render_world_ && context.water_ &&
+        !context.visibility_gbuffer_ && !frame.submission_graph && !frame.pass_begin_probe)
+    {
+        using Reads = GBufferReads;
+        uint32_t consumers = Reads::Combine | Reads::Water;
+        if (context.local_lighting_) consumers |= Reads::LocalLights;
+        if (context.light_grid_) consumers |= Reads::LightGrid;
+        if (context.transparent_) consumers |= Reads::Transparent;
+        if (context.hiz_dynamic_mask_enabled_) consumers |= Reads::HierarchicalDepth;
+        if (context.camera_motion_enabled_ || context.object_velocity_) consumers |= Reads::Motion;
+        if (context.ray_) consumers |= Reads::RayVisibility;
+        if (context.vsm_) consumers |= Reads::VirtualShadows;
+        plan = GBufferScenePlan::describe(context.frame_->scene_format(), context.targets_->samples(),
+            context.level_->revision(), consumers, context.shadow_uniform_, context.light_,
+            context.weather_set_ ? &context.weather_ : nullptr);
+    }
+    if (frame.prepass_color_view && vulkan_diagnostic_sample(Device.dwFrame))
+        Msg("[renderer-vulkan] gbuffer.plan eligible=%d visibility=%d hiz=%d motion=%d ray=%d vsm=%d ao=%g sun=%g indirect=%g",
+            int(plan.workload != 0), int(context.visibility_gbuffer_ != nullptr), int(context.hiz_dynamic_mask_enabled_),
+            int(context.camera_motion_enabled_), int(context.ray_ != nullptr), int(context.vsm_ != nullptr),
+            context.shadow_uniform_.options[3], context.light_.color[0], context.shadow_uniform_.hemi_color[3]);
     const auto geometry_pass = geometry_graph.add_checked_command_pass("G-buffer geometry",
         FrameSubmissionGraph::Queue::Graphics,
-        [&context, &frame, &transform, targets = context.targets_](
+        [&context, &frame, &transform, plan, targets = context.targets_](
             VkCommandBuffer command, std::string& pass_error) {
             FrameRecordingContext recording_frame = frame;
             recording_frame.command_buffer = command;
@@ -659,7 +681,27 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             if (context.render_world_)
                 recording_frame.mark_pass(SampledPass::GBuffer, 0);
             FrameRecordingContext geometry_frame;
-            if (!targets->begin(recording_frame, geometry_frame, context.render_world_))
+            if (plan.workload && context.pass_->input_geometry_ready(targets->trial_pass(plan), frame.image_index))
+            {
+                GBufferPassMeasurement decision{};
+                frame.gbuffer_query_started = targets->profile(recording_frame, plan, transform, decision);
+                if (decision.device)
+                    Msg("[renderer-vulkan] gbuffer.decision pairs=%u sampled-ticks=%llu combined-ticks=%llu "
+                        "sampled-bytes=%llu combined-bytes=%llu selected=%s", GBufferTrial::Pairs,
+                        static_cast<unsigned long long>(decision.sampled.gpu_ticks),
+                        static_cast<unsigned long long>(decision.combined.gpu_ticks),
+                        static_cast<unsigned long long>(decision.sampled.external_bytes),
+                        static_cast<unsigned long long>(decision.combined.external_bytes),
+                        targets->combined_pass(plan.input, plan.workload) ? "combined" : "sampled");
+                if (frame.gbuffer_query_started)
+                    Msg("[renderer-vulkan] gbuffer.profile frame=%u workload=%llu variant=%s", Device.dwFrame,
+                        static_cast<unsigned long long>(plan.workload),
+                        targets->combined_pass(plan.input, plan.workload) ? "combined" : "sampled");
+            }
+            const bool combined = plan.workload && context.pass_->input_geometry_ready(
+                targets->combined_pass(plan.input, plan.workload), frame.image_index) &&
+                targets->begin_combined(recording_frame, geometry_frame, plan.input, plan.workload, true);
+            if (!combined && !targets->begin(recording_frame, geometry_frame, context.render_world_))
             {
                 pass_error = "G-buffer geometry render pass could not begin";
                 return false;
@@ -700,7 +742,15 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                 geometry_frame.mark_pass(SampledPass::GBufferStore, 0);
             const auto start = frame.pass_begin_probe ? std::chrono::steady_clock::now() :
                 std::chrono::steady_clock::time_point{};
+            if (combined)
+            {
+                // Finish the second subpass even on a failed geometry draw so
+                // the command buffer can be discarded in a valid state.
+                recorded &= context.pass_->record_input_lighting(geometry_frame, context.light_,
+                    context.weather_set_, context.weather_set_ ? &context.weather_ : nullptr);
+            }
             targets->end(command);
+            frame.prepass_color_written = combined && recorded;
             if (frame.pass_begin_probe)
                 frame.pass_begin_probe->gbuffer_end_cpu_ms =
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -1071,7 +1121,8 @@ void DeferredFrame::lighting(const FrameRecordingContext &frame, void *user_data
         frame.probe_mode(PassBeginProbeMode::LightingNoCombine) && frame.pass_begin_probe->lighting_color_clear;
     if (clear_only)
         return;
-    if (context.render_world_ && !omit_combine)
+    // Local lights and forward overlays still consume the loaded scene color.
+    if (context.render_world_ && !omit_combine && !frame.prepass_color_written)
     {
         constexpr auto sampled_pass = FrameRecordingContext::SampledPass::LightingCombine;
         frame.mark_pass(sampled_pass, 0);

@@ -809,6 +809,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         }
         targets_.bind_sun_shadow(deferred_, sun_shadows_);
         targets_.bind_rain_shadow(deferred_, rain_shadows_);
+        targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+            sun_shadows_, rain_shadows_);
         if (Core.Params && strstr(Core.Params, "-vk-vsm") &&
             (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) && !prepare_vsm_frames(error))
         {
@@ -1675,6 +1677,8 @@ bool VulkanGameDevice::update_rain_shadow_resolution(std::string& error)
     rain_shadows_.swap(replacement);
     deferred_.set_rain_shadow_pass(rain_shadows_.render_pass());
     targets_.bind_rain_shadow(deferred_, rain_shadows_);
+    targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+        sun_shadows_, rain_shadows_);
     Msg("[renderer-vulkan] rain shadow resolution=%u", rain_shadows_.size());
     error.clear();
     return true;
@@ -3722,10 +3726,25 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error, const GBuf
         physical.compute_queue_family);
     const auto initialize = [&](const GBufferMsaaConfig* config)
     {
+        GBufferCombineRequest trial{};
+        if (!config && !pass_begin_probe_enabled && physical.gbuffer_counters && skip_unused_lighting_depth_io)
+        {
+            trial.queries = frame.prepare_gbuffer_queries(window_.device_proc(), physical.gbuffer_counters);
+            if (trial.queries)
+            {
+                constexpr auto color = VK_FORMAT_R8G8B8A8_UNORM;
+                const GBufferPassKey base{{color, color, color, frame.depth_format()}};
+                const uint32_t readers = GBufferReads::Combine | GBufferReads::Water |
+                    (effective_local_lights() ? GBufferReads::LocalLights : 0u);
+                trial.input = {frame.scene_format(), VK_SAMPLE_COUNT_1_BIT, GBufferReads::for_consumers(readers)};
+                trial.measurement = {window_.device(), base.combined(trial.input), frame.extent()};
+                trial.outputs = frame.scene_color_views();
+            }
+        }
         return targets_.initialize(physical.handle, window_.device(), frame.extent(),
             static_cast<uint32_t>(frame.image_count()), frame.depth_format(), physical.memory,
             frame_dispatch_, create_sampler_, destroy_sampler_, error, &frame.image_pool(), false, config,
-            &sharing, pass_begin_probe_enabled);
+            &sharing, pass_begin_probe_enabled, trial.queries ? &trial : nullptr);
     };
     if (!initialize(msaa))
     {
@@ -3741,6 +3760,9 @@ bool VulkanGameDevice::initialize_gbuffer_targets(std::string& error, const GBuf
         if (!initialize(nullptr))
             return false;
     }
+    if (physical.gbuffer_counters)
+        Msg("[renderer-vulkan] gbuffer.profile setup views=%u msaa=%d probe=%d",
+            unsigned(frame.scene_color_views().size()), int(msaa != nullptr), int(pass_begin_probe_enabled));
     gbuffer_msaa_config_ = msaa ? negotiated : GBufferMsaaConfig{};
     gbuffer_msaa_configured_ = true;
     Msg("[renderer-vulkan] gbuffer.samples=%u", static_cast<uint32_t>(targets_.samples()));
@@ -4058,6 +4080,8 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
         return false;
     targets_.bind_sun_shadow(deferred_, sun_shadows_);
     targets_.bind_rain_shadow(deferred_, rain_shadows_);
+    targets_.prepare_combined_lighting(window_.frame(), deferred_, shader_resources_, window_.device_proc(),
+        sun_shadows_, rain_shadows_);
     if (had_vsm_frames && !prepare_vsm_frames(error))
     {
         Msg("! [renderer-vulkan] VSM resources unavailable after resize: %s", error.c_str());

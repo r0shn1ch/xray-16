@@ -58,9 +58,12 @@ VkExtensionProperties extension(const char* name)
     return result;
 }
 
+bool reject_profiling{}, enabled_profiling{};
+unsigned profiling_attempts{};
 VkResult VKAPI_PTR create_device(VkPhysicalDevice, const VkDeviceCreateInfo* info,
     const VkAllocationCallbacks*, VkDevice* output)
 {
+    enabled_profiling = false;
     enabled_extensions.clear();
     for (uint32_t i = 0; i < info->enabledExtensionCount; ++i)
         enabled_extensions.emplace_back(info->ppEnabledExtensionNames[i]);
@@ -76,6 +79,14 @@ VkResult VKAPI_PTR create_device(VkPhysicalDevice, const VkDeviceCreateInfo* inf
         const VkBaseInStructure* next = static_cast<const VkBaseInStructure*>(features->pNext);
         while (next)
         {
+            if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR)
+            {
+                ++profiling_attempts;
+                enabled_profiling = reinterpret_cast<const VkPhysicalDevicePerformanceQueryFeaturesKHR*>(next)
+                    ->performanceCounterQueryPools;
+                assert(enabled_profiling && enabled_extensions.back() == VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
+                if (reject_profiling) return VK_ERROR_FEATURE_NOT_PRESENT;
+            }
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
             {
                 const auto* core = reinterpret_cast<const VkPhysicalDeviceVulkan12Features*>(next);
@@ -364,6 +375,19 @@ int main()
         enabled_features.shaderStorageImageExtendedFormats);
     EnabledDeviceInfo store;
     selected.properties.apiVersion = VK_API_VERSION_1_1;
+    selected.gbuffer_counters = {{7, 9}, 36};
+    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
+        false, VK_API_VERSION_1_1, false, &store));
+    assert(store.performance_queries && enabled_profiling && profiling_attempts == 1);
+    reject_profiling = true;
+    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
+        false, VK_API_VERSION_1_1, false, &store));
+    assert(!store.performance_queries && !enabled_profiling && profiling_attempts == 2);
+    assert(enabled_features.independentBlend && enabled_features.textureCompressionBC);
+    assert(std::find(enabled_extensions.begin(), enabled_extensions.end(),
+        VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME) == enabled_extensions.end());
+    selected.gbuffer_counters = {};
+    reject_profiling = false;
     selected.features.textureCompressionBC = VK_FALSE;
     selected.features.independentBlend = VK_FALSE;
     for (const char* name : {VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME})

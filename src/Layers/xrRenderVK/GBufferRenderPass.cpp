@@ -1,4 +1,5 @@
 #include "DeferredPass.h"
+#include "GBufferInput.h"
 
 namespace xray::render::vulkan
 {
@@ -77,7 +78,7 @@ bool create_msaa_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, Vk
 
 bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkFormat normal_format,
                                 VkFormat surface_format, VkFormat depth_format, const FrameDispatch &vk,
-                                VkRenderPass &result, std::string &error, VkAttachmentLoadOp load_op)
+                                VkRenderPass &result, std::string &error, VkAttachmentLoadOp load_op, const GBufferInput* input)
 {
     result = VK_NULL_HANDLE;
     if (!device || !vk.create_render_pass || albedo_format == VK_FORMAT_UNDEFINED ||
@@ -87,7 +88,12 @@ bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkForma
         error = "G-buffer requires color and depth formats and vkCreateRenderPass";
         return false;
     }
-    VkAttachmentDescription attachments[4]{};
+    if (input && !input->compatible())
+    {
+        error = "G-buffer input attachments require single-sample pixel-local lighting";
+        return false;
+    }
+    VkAttachmentDescription attachments[5]{};
     for (unsigned i = 0; i < 4; ++i)
     {
         attachments[i].format = i == 0   ? albedo_format
@@ -132,6 +138,43 @@ bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkForma
     info.pSubpasses = &subpass;
     info.dependencyCount = 2;
     info.pDependencies = dependencies;
+    VkSubpassDescription combined[2]{subpass, {}};
+    VkAttachmentReference inputs[4]{};
+    const VkAttachmentReference output{4, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDependency local[4]{dependencies[0], dependencies[1], {}, {}};
+    if (input)
+    {
+        attachments[4] = attachments[0];
+        attachments[4].format = input->output;
+        attachments[4].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[4].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        for (uint32_t i = 0; i < 4; ++i)
+        {
+            inputs[i] = {i, GBufferInput::layout(i)};
+            attachments[i].storeOp = input->store(i);
+        }
+        auto& lighting = combined[1];
+        lighting.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        lighting.inputAttachmentCount = 4;
+        lighting.pInputAttachments = inputs;
+        lighting.colorAttachmentCount = 1;
+        lighting.pColorAttachments = &output;
+        // The layout transition also precedes the final attachment stores,
+        // which execute in the last subpass that references each attachment.
+        local[2] = {0, 1, dependencies[1].srcStageMask,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | dependencies[1].srcStageMask,
+            dependencies[1].srcAccessMask, VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | dependencies[1].srcAccessMask,
+            VK_DEPENDENCY_BY_REGION_BIT};
+        local[3] = {1, VK_SUBPASS_EXTERNAL,
+            dependencies[1].srcStageMask | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, dependencies[1].srcAccessMask | VK_ACCESS_INPUT_ATTACHMENT_READ_BIT,
+            VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, 0};
+        info.attachmentCount = 5;
+        info.subpassCount = 2;
+        info.pSubpasses = combined;
+        info.dependencyCount = 4;
+        info.pDependencies = local;
+    }
     if (vk.create_render_pass(device, &info, nullptr, &result) != VK_SUCCESS)
     {
         error = "could not create Vulkan G-buffer render pass";

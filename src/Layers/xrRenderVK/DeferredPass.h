@@ -95,13 +95,15 @@ enum class GeometryPhase
 
 DeferredLight make_environment_deferred_light(const DeferredEnvironment &environment);
 
-// Framebuffer attachment order: albedo, normal, depth. Color images must
+struct GBufferInput;
+// Framebuffer attachment order: albedo, normal, surface, depth, optional lighting output. Color images must
 // support color attachment and sampling; depth must support attachment and
 // sampling because the render pass preserves it in a read-only layout.
 bool create_gbuffer_render_pass(VkDevice device, VkFormat albedo_format, VkFormat normal_format,
                                 VkFormat surface_format, VkFormat depth_format, const FrameDispatch &vk,
                                 VkRenderPass &result, std::string &error,
-                                VkAttachmentLoadOp load_op = VK_ATTACHMENT_LOAD_OP_CLEAR);
+                                VkAttachmentLoadOp load_op = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                const GBufferInput* input = nullptr);
 
 // Attachment order: multisampled albedo, normal, surface, depth followed by
 // single-sample resolved albedo, normal, surface and depth. The caller checks
@@ -552,6 +554,24 @@ class DeferredPass
                             const TextureMatrixSet *matrices = nullptr, uint64_t variant_hash = 0,
                             VkBuffer instances = VK_NULL_HANDLE, VkDeviceSize instance_offset = 0,
                             GeometryPipelineRef* pipeline_ref = nullptr) const;
+    struct InputLightingResources
+    {
+        std::array<VkImageView, 4> views{};
+        VkDescriptorBufferInfo uniform{};
+        VkDescriptorImageInfo rain{};
+    };
+    // Called at scene setup or GPU-idle rebuild. The views and shadow resources
+    // must remain valid for the lifetime of the corresponding framebuffers.
+    bool prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpass next, VkShaderModule vertex,
+        VkShaderModule plain, VkShaderModule weather, const std::vector<InputLightingResources>& frames,
+        std::string& error);
+    bool prepare_input_geometry(VkShaderModule vertex, VkShaderModule opaque, VkShaderModule cutout,
+        std::string& error);
+    bool input_geometry_ready(VkRenderPass pass, uint32_t image) const;
+    void release_input_lighting();
+    bool input_lighting_ready(VkRenderPass pass, uint32_t image) const;
+    bool record_input_lighting(const FrameRecordingContext& frame, const DeferredLight& light,
+        VkDescriptorSet weather_set, const WeatherLighting* weather) const;
     bool record_lighting(const FrameRecordingContext &frame, VkDescriptorSet gbuffer_set, const DeferredLight &light,
                          VkDescriptorSet weather_set = VK_NULL_HANDLE, const WeatherLighting *weather = nullptr,
                          bool allow_sunless_variant = false) const;
@@ -627,7 +647,7 @@ class DeferredPass
             ShaderImageShape shape;
         };
 
-        VkPipeline handle{};
+        VkPipeline handle{}, input_handle{};
         VkPipelineLayout layout{};
         VkDescriptorSetLayout material_layout{};
         SurfaceMode mode{};
@@ -695,6 +715,18 @@ class DeferredPass
     {
         VkPipeline combine{}, weather{}, sunless_weather{}, local_light{};
     } color_lighting_;
+    struct InputLighting
+    {
+        VkRenderPass pass{};
+        PFN_vkCmdNextSubpass next{};
+        VkDescriptorSetLayout descriptors{};
+        VkDescriptorPool pool{};
+        std::vector<VkDescriptorSet> sets;
+        VkPipelineLayout layouts[2]{};
+        VkPipeline pipelines[2]{};
+        VkPipeline geometry[2]{};
+        bool materials_ready{};
+    } input_lighting_;
     std::unordered_set<VkDescriptorSet> multisampled_gbuffer_sets_;
     std::unordered_map<VkDescriptorSet, VkDescriptorSet> gbuffer_msaa_pairs_;
     std::unordered_map<std::string, GamePipeline> game_pipelines_;

@@ -1,6 +1,8 @@
 #include "GBufferTargets.h"
+#include "GBufferReads.h"
 #include "FrameImageGraph.h"
 
+#include <algorithm>
 #include <chrono>
 
 namespace xray::render::vulkan
@@ -128,7 +130,36 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
     const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler,
     PFN_vkDestroySampler destroy_sampler, std::string& error,
     FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa,
-    const FrameImageSharing* sharing, bool enable_pass_begin_probe)
+    const FrameImageSharing* sharing, bool enable_pass_begin_probe,
+    const GBufferCombineRequest* combine)
+{
+    if (combine && !enable_pass_begin_probe && !enable_depth_readback && !msaa &&
+        image_count && image_count <= 16 && combine->outputs.size() == image_count &&
+        std::all_of(combine->outputs.begin(), combine->outputs.end(), [](VkImageView view) { return view != VK_NULL_HANDLE; }))
+    {
+        constexpr auto color = VK_FORMAT_R8G8B8A8_UNORM;
+        const GBufferPassKey base{{color, color, color, depth_format}};
+        const bool profiling = combine->queries && *combine->queries && combine->input.compatible() &&
+            combine->measurement.candidate == base.combined(combine->input);
+        if ((profiling || combine->measurement.allows(device, base, combine->input, extent, combine->workload)) &&
+            initialize_targets(physical_device, device, extent, image_count, depth_format, memory, dispatch,
+                create_sampler, destroy_sampler, error, image_pool, false, nullptr, sharing, false, combine))
+            return true;
+    }
+    // A driver may reject input usage or the additional framebuffer. Retry
+    // with the original usage flags and release all partial targets first.
+    return initialize_targets(physical_device, device, extent, image_count, depth_format, memory, dispatch,
+        create_sampler, destroy_sampler, error, image_pool, enable_depth_readback, msaa, sharing,
+        enable_pass_begin_probe, nullptr);
+}
+
+bool GBufferTargets::initialize_targets(VkPhysicalDevice physical_device, VkDevice device, VkExtent2D extent, uint32_t image_count,
+    VkFormat depth_format, const VkPhysicalDeviceMemoryProperties& memory,
+    const FrameDispatch& dispatch, PFN_vkCreateSampler create_sampler,
+    PFN_vkDestroySampler destroy_sampler, std::string& error,
+    FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa,
+    const FrameImageSharing* sharing, bool enable_pass_begin_probe,
+    const GBufferCombineRequest* combine)
 {
     destroy();
     if (!physical_device || !device || !extent.width || !extent.height || !image_count ||
@@ -174,16 +205,32 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
     sharing_ = sharing ? *sharing : FrameImageSharing{};
     samples_ = msaa ? msaa->samples : VK_SAMPLE_COUNT_1_BIT;
     const bool multisampled = samples_ != VK_SAMPLE_COUNT_1_BIT;
-    if (!(multisampled ? create_msaa_gbuffer_render_pass(device, color, color, color, depth_format, samples_,
-            msaa->depth_resolve, msaa->stencil_resolve, msaa->create_render_pass, pass_, error) :
-            create_gbuffer_render_pass(device, color, color, color, depth_format, vk_, pass_, error)))
+    GBufferPassKey key{{color, color, color, depth_format}, samples_};
+    if (multisampled)
+    {
+        key.depth = msaa->depth_resolve;
+        key.stencil = msaa->stencil_resolve;
+    }
+    if (!passes_.acquire(device, vk_, multisampled ? msaa->create_render_pass : nullptr,
+            key, nullptr, pass_, error))
     {
         destroy();
         return false;
     }
+    base_key_ = key;
+    if (combine)
+    {
+        measurement_ = combine->measurement;
+        queries_ = combine->queries;
+        if (!passes_.acquire(device, vk_, nullptr, measurement_.candidate, &combine->input, combined_pass_, error))
+        {
+            destroy();
+            return false;
+        }
+    }
+    key.load = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     if (enable_pass_begin_probe && !multisampled && vk_.cmd_clear_attachments &&
-        !create_gbuffer_render_pass(device, color, color, color, depth_format, vk_, explicit_clear_pass_,
-            error, VK_ATTACHMENT_LOAD_OP_DONT_CARE))
+        !passes_.acquire(device, vk_, nullptr, key, nullptr, explicit_clear_pass_, error))
     {
         destroy();
         return false;
@@ -200,9 +247,11 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
         destroy();
         return false;
     }
+    const VkImageUsageFlags input_usage = combine ? VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT : 0;
     targets_.resize(image_count);
-    for (auto& target : targets_)
+    for (uint32_t index = 0; index < image_count; ++index)
     {
+        auto& target = targets_[index];
         if (multisampled &&
             (!create_attachment(color, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
                  target.multisampled[0], error, samples_) ||
@@ -217,13 +266,13 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
                      VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                  VK_IMAGE_ASPECT_DEPTH_BIT, target.scene_depth, error, samples_)))
         { destroy(); return false; }
-        if (!create_attachment(color, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        if (!create_attachment(color, input_usage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, target.albedo, error) ||
-            !create_attachment(color, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+            !create_attachment(color, input_usage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, target.normal, error) ||
-            !create_attachment(color, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+            !create_attachment(color, input_usage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, target.surface, error) ||
-            !create_attachment(depth_format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+            !create_attachment(depth_format, input_usage | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                 (multisampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0),
                 VK_IMAGE_ASPECT_DEPTH_BIT, target.depth, error) ||
             (!multisampled && !create_attachment(depth_format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
@@ -249,13 +298,106 @@ bool GBufferTargets::initialize(VkPhysicalDevice physical_device, VkDevice devic
             destroy();
             return false;
         }
+        if (combine)
+        {
+            target.combined_output = combine->outputs[index];
+            const VkImageView combined_views[]{target.albedo.view, target.normal.view, target.surface.view,
+                target.depth.view, combine->outputs[index]};
+            framebuffer.renderPass = combined_pass_;
+            framebuffer.attachmentCount = 5;
+            framebuffer.pAttachments = combined_views;
+            if (vk_.create_framebuffer(device, &framebuffer, nullptr, &target.combined_framebuffer) != VK_SUCCESS)
+            {
+                destroy();
+                return false;
+            }
+        }
     }
     error.clear();
     return true;
 }
 
+VkRenderPass GBufferTargets::trial_pass(const GBufferScenePlan& plan) const
+{
+    if (!queries_ || !plan.workload || !plan.input.compatible() ||
+        !(measurement_.candidate == base_key_.combined(plan.input))) return VK_NULL_HANDLE;
+    return combined_pass_;
+}
+
+bool GBufferTargets::profile(const FrameRecordingContext& frame, const GBufferScenePlan& plan, const float* matrix,
+    GBufferPassMeasurement& decision)
+{
+    decision = {};
+    trial_candidate_ = false;
+    if (!trial_pass(plan) || !matrix || frame.submission_graph || frame.pass_begin_probe ||
+        frame.image_index >= targets_.size() || frame.prepass_color_view != targets_[frame.image_index].combined_output ||
+        phase_ == QueryPhase::Finished || (query_frame_ != UINT32_MAX && frame.frame_index != query_frame_))
+        return false;
+    // FrameContext has waited for this frame slot. A reset and a performance
+    // query cannot share a submission, so alternate reset and sampled frames.
+    query_frame_ = frame.frame_index;
+    if (phase_ == QueryPhase::Pending)
+    {
+        GBufferQueries::Result result{};
+        if (!queries_->read(0, result))
+        {
+            phase_ = QueryPhase::Finished;
+            return false;
+        }
+        trial_.add({result.ticks, result.read + result.written});
+        if (trial_.done())
+        {
+            phase_ = QueryPhase::Finished;
+            if (!trial_.summarize(measurement_)) measurement_.workload = 0;
+            decision = measurement_;
+            return false;
+        }
+        phase_ = QueryPhase::Reset;
+    }
+    if (phase_ == QueryPhase::Reset)
+    {
+        if (queries_->reset(frame.command_buffer, 0)) phase_ = QueryPhase::Ready;
+        return false;
+    }
+    // A moving camera cannot complete the pair. Keep the reset slot
+    // available until the view settles instead of profiling every turn.
+    if (trial_.workload == plan.workload &&
+        std::memcmp(trial_.view.data(), matrix, sizeof(trial_.view)) != 0)
+    {
+        trial_.second = false;
+        std::memcpy(trial_.view.data(), matrix, sizeof(trial_.view));
+        return false;
+    }
+    if (!queries_->begin(frame.command_buffer, 0)) return false;
+    phase_ = QueryPhase::Pending;
+    trial_candidate_ = trial_.select(plan.workload, matrix);
+    return true;
+}
+
+VkRenderPass GBufferTargets::combined_pass(const GBufferInput& input, uint64_t workload) const
+{
+    const bool trial = trial_candidate_ && workload == trial_.workload && trial_pass({input, workload});
+    return combined_pass_ && (trial || measurement_.allows(device_, base_key_, input, extent_, workload)) ?
+        combined_pass_ : VK_NULL_HANDLE;
+}
+
+bool GBufferTargets::begin_combined(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
+    const GBufferInput& input, uint64_t workload, bool sample_load) const
+{
+    return frame.prepass_color_view && frame.image_index < targets_.size() &&
+        targets_[frame.image_index].combined_output == frame.prepass_color_view &&
+        !frame.pass_begin_probe && !frame.submission_graph && combined_pass(input, workload) &&
+        begin_pass(frame, geometry_frame, sample_load, true);
+}
+
 bool GBufferTargets::begin(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
     bool sample_load) const
+{
+    return begin_pass(frame, geometry_frame, sample_load, false);
+}
+
+bool GBufferTargets::begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame,
+    bool sample_load, bool combined) const
 {
     if (!pass_ || !frame.command_buffer || frame.image_index >= targets_.size() ||
         frame.extent.width != extent_.width || frame.extent.height != extent_.height) return false;
@@ -268,8 +410,9 @@ bool GBufferTargets::begin(const FrameRecordingContext& frame, FrameRecordingCon
     auto* probe = frame.pass_begin_probe;
     const bool explicit_clear = explicit_clear_pass_ && probe &&
         probe->mode == PassBeginProbeMode::ExplicitGBufferClear;
-    info.renderPass = explicit_clear ? explicit_clear_pass_ : pass_;
-    info.framebuffer = targets_[frame.image_index].framebuffer;
+    const auto& target = targets_[frame.image_index];
+    info.renderPass = combined ? combined_pass_ : (explicit_clear ? explicit_clear_pass_ : pass_);
+    info.framebuffer = combined ? target.combined_framebuffer : target.framebuffer;
     info.renderArea.extent = extent_;
     info.clearValueCount = explicit_clear ? 0u : 4u;
     info.pClearValues = explicit_clear ? nullptr : clear;
@@ -308,7 +451,7 @@ bool GBufferTargets::begin(const FrameRecordingContext& frame, FrameRecordingCon
     // render pass is active; reconstructing only the first six fields silently
     // dropped the frame's asynchronous scheduling context.
     geometry_frame = frame;
-    geometry_frame.render_pass = pass_;
+    geometry_frame.render_pass = combined ? combined_pass_ : pass_;
     geometry_frame.framebuffer = info.framebuffer;
     geometry_frame.extent = extent_;
     return true;
@@ -352,10 +495,8 @@ VkImageAspectFlags GBufferTargets::graph_attachment_aspect(uint32_t attachment_i
 
 bool GBufferTargets::lighting_samples_attachment(uint32_t attachment_index) const
 {
-    const VkImageAspectFlags aspect = graph_attachment_aspect(attachment_index);
-    return aspect == VK_IMAGE_ASPECT_COLOR_BIT ||
-        (samples_ != VK_SAMPLE_COUNT_1_BIT &&
-            attachment_index == MultisampledDepthAttachment);
+    constexpr auto reads = GBufferReads::for_consumers(GBufferReads::Combine | GBufferReads::LocalLights);
+    return reads.lighting_attachment(attachment_index, samples_ != VK_SAMPLE_COUNT_1_BIT);
 }
 
 bool GBufferTargets::depth_copy_needed(uint32_t image_index, bool geometry_depth_is_clear) const
@@ -569,6 +710,7 @@ void GBufferTargets::destroy()
     {
         for (auto& target : targets_)
         {
+            if (target.combined_framebuffer) vk_.destroy_framebuffer(device_, target.combined_framebuffer, nullptr);
             if (target.framebuffer) vk_.destroy_framebuffer(device_, target.framebuffer, nullptr);
             for (Attachment* attachment : {&target.albedo, &target.normal, &target.surface,
                     &target.depth, &target.sampled_depth, &target.scene_depth,
@@ -585,14 +727,21 @@ void GBufferTargets::destroy()
             }
         }
         if (sampler_) destroy_sampler_(device_, sampler_, nullptr);
-        if (explicit_clear_pass_) vk_.destroy_render_pass(device_, explicit_clear_pass_, nullptr);
-        if (pass_) vk_.destroy_render_pass(device_, pass_, nullptr);
+        passes_.clear();
     }
     targets_.clear();
     sharing_ = {};
     device_ = VK_NULL_HANDLE;
     samples_ = VK_SAMPLE_COUNT_1_BIT;
     pass_ = VK_NULL_HANDLE;
+    combined_pass_ = VK_NULL_HANDLE;
+    measurement_ = {};
+    queries_ = nullptr;
+    phase_ = QueryPhase::Reset;
+    query_frame_ = UINT32_MAX;
+    trial_ = {};
+    trial_candidate_ = false;
+    base_key_ = {};
     explicit_clear_pass_ = VK_NULL_HANDLE;
     sampler_ = VK_NULL_HANDLE;
     destroy_sampler_ = nullptr;

@@ -3,6 +3,7 @@
 #include <vulkan/vulkan.h>
 
 #include "MemoryBudget.h"
+#include "GBufferCounters.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -21,6 +22,8 @@ struct HardwareDispatch
     PFN_vkGetPhysicalDeviceFormatProperties get_format_properties{};
     PFN_vkGetPhysicalDeviceFeatures2KHR get_physical_features2{};
     PFN_vkGetPhysicalDeviceMemoryProperties2KHR get_memory_properties2{};
+    PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR enumerate_counters{};
+    PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR counter_passes{};
 };
 
 // Advertised support only. Device extensions and features are enabled when a
@@ -73,6 +76,7 @@ struct PhysicalDevice
     bool diagnostic_checkpoints{};
     const char* store_none_extension{};
     PFN_vkGetPhysicalDeviceMemoryProperties2KHR query_budget{};
+    GBufferCounters gbuffer_counters{};
     MemoryBudget memory_budget() const;
 };
 
@@ -99,6 +103,7 @@ struct EnabledDeviceInfo
     bool timeline_semaphore{};
     bool synchronization2{};
     bool store_none{};
+    bool performance_queries{};
     PFN_vkCmdDrawIndexedIndirectCount draw_indexed_indirect_count{};
 };
 
