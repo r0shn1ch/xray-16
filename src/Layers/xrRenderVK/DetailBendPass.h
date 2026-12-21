@@ -28,6 +28,25 @@ public:
             sizeof(detail_bend_shaders::Compute),error);
     }
 
+    void begin(VkCommandBuffer command) const
+    {
+        VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        dependency.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+        dependency.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        barrier_(command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &dependency, 0, nullptr, 0, nullptr);
+    }
+
+    void end(VkCommandBuffer command) const
+    {
+        VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        dependency.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        dependency.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+        barrier_(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+            0, 1, &dependency, 0, nullptr, 0, nullptr);
+    }
+
+    // Record independent instance buffers between one begin/end pair.
     // arguments may be null for a CPU-prepared, directly drawn instance list.
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& instances,
         const BufferResource* arguments, uint32_t capacity, const DetailInteractionField::Output& field,
@@ -51,22 +70,13 @@ public:
         for (unsigned i=0; i<2; ++i)
             if (!std::isfinite(constants.origin[i]) || !std::isfinite(constants.previous_origin[i]))
             { error="invalid detail bend window"; return false; }
-        VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-        dependency.srcAccessMask=VK_ACCESS_HOST_WRITE_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_TRANSFER_WRITE_BIT;
-        dependency.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
-        barrier_(command,VK_PIPELINE_STAGE_HOST_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&dependency,0,nullptr,0,nullptr);
         const BufferResource& count=arguments ? *arguments : instances;
-        if (!pass_.record_mixed(command,slot,{{instances.handle(),0,bytes},
+        return pass_.record_mixed(command,slot,{{instances.handle(),0,bytes},
                 {count.handle(),0,arguments ? sizeof(VkDrawIndexedIndirectCommand) : bytes}},
                 {{field.sampler,field.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                  {field.sampler,field.previous_view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}},
-                &constants,x,static_cast<uint32_t>(y),error)) return false;
-        dependency.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
-        dependency.dstAccessMask=VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
-        barrier_(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
-            0,1,&dependency,0,nullptr,0,nullptr);
-        return true;
+                &constants,x,static_cast<uint32_t>(y),error, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE, 0,
+                StorageComputePass::OutputBarrier::Caller);
     }
 private:
     struct Parameters

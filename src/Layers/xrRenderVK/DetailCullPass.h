@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <functional>
 
 namespace xray::render::vulkan
 {
@@ -30,12 +29,10 @@ static_assert(sizeof(GeneratedDetail) == 32);
 class DetailCullPass
 {
 public:
-    using Source = std::function<bool(const char*, std::vector<uint8_t>&, std::string&)>;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits,
         uint32_t slots, VkPipelineCache cache, std::string& error)
     {
         cached_bindings_.clear();
-        descriptor_reuses_ = 0;
         update_ = reinterpret_cast<PFN_vkCmdUpdateBuffer>(get(device, "vkCmdUpdateBuffer"));
         barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
         max_groups_x_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
@@ -72,7 +69,6 @@ public:
         float camera_x{}, camera_z{}, inverse_radius_squared{};
     };
 
-    uint64_t descriptor_reuses() const { return descriptor_reuses_; }
 
     // Each prototype has a distinct descriptor slot, instance and draw argument buffer.
     bool record(VkCommandBuffer command, const std::vector<Batch>& batches, const float (&mvp)[16],
@@ -203,13 +199,10 @@ private:
             return false;
         if (update_descriptors)
             cached = key;
-        else
-            ++descriptor_reuses_;
         return true;
     }
     StorageComputePass compute_;
     mutable std::vector<std::array<BufferBinding, 4>> cached_bindings_;
-    mutable uint64_t descriptor_reuses_{};
     PFN_vkCmdUpdateBuffer update_{};
     PFN_vkCmdPipelineBarrier barrier_{};
     uint32_t max_groups_x_{}, max_groups_y_{};
