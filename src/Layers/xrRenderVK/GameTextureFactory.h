@@ -112,6 +112,11 @@ class GameTextureFactory
     void release_ui(VkDescriptorSet set, ScenePass &pass);
     bool retain_ui(VkDescriptorSet set, ScenePass &pass);
     bool finish_uploads();
+    VkResult prepare_reads(VkQueue compute)
+    {
+        return prepare_texture_reads(device_, pool_, dispatch_, pending_, queue_, compute);
+    }
+    void track_material_reads(DeferredPass& pass) { pass.track_uploads(&pending_); }
     size_t pending_upload_count() const { return pending_.size(); }
     void retire_completed_uploads();
     void set_retirement_safe(bool value)
@@ -220,6 +225,8 @@ class GameTextureFactory
     };
     bool load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution = false,
               bool force_linear = false);
+    void request(const UploadedTexture& texture, TextureConsumer consumer,
+        VkPipelineStageFlags stages, bool required = true);
     void evict_if_unused(const std::string &name);
     VkDevice device_{};
     VkQueue queue_{};

@@ -568,7 +568,7 @@ int main()
     assert(passes[lighting_load] && passes[lighting_load]->frame == 301);
     assert(passes[lighting_store] && passes[lighting_store]->frame == 301);
     struct Completion { uint32_t count{}, frame{}, image{}; } completion;
-    struct Observer { uint32_t submitted{}, completed{}, slot{}, image{}; } observer;
+    struct Observer { uint32_t submitted{}, completed{}, slot{}, image{}, prepared{}; } observer;
     frame.set_frame_completed_callback([](uint32_t slot, uint32_t image, void* user, std::string&) {
         auto& result = *static_cast<Completion*>(user);
         ++result.count; result.frame = slot; result.image = image; return true;
@@ -578,9 +578,15 @@ int main()
         ++result.submitted; result.slot = slot; result.image = image;
     }, [](uint32_t, uint32_t, void* user, std::string&) {
         ++static_cast<Observer*>(user)->completed; return true;
-    }, &observer);
+    }, &observer, [](void* user) {
+        auto& state = *static_cast<Observer*>(user);
+        assert(state.prepared == state.submitted);
+        ++state.prepared;
+        return VK_SUCCESS;
+    });
     assert(frame.render_frame(clear, status, error));
     assert(frame.render_frame(clear, status, error));
+    assert(observer.prepared == 2);
     assert(completion.count == 0 && observer.submitted == 2 && observer.completed == 0);
     assert(frame.render_frame(clear, status, error));
     assert(completion.count == 1 && completion.frame == 1 && completion.image < frame.image_count() &&

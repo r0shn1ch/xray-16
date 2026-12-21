@@ -172,6 +172,7 @@ bool VulkanGameDevice::record_gpu_particle_effect(const FrameRecordingContext& f
         camera.water_origin = {plane.c.x, plane.c.y, plane.c.z, 1.f};
         camera.water_normal = {plane.k.x, plane.k.y, plane.k.z, 0.f};
     }
+    deferred_.require_material(material->set);
     const auto draw_material = gbuffer ? deferred_.particle_gbuffer_set(material->set) : material->set;
     if (!draw_material)
         return false;
@@ -246,6 +247,7 @@ bool VulkanGameDevice::record_gpu_particle_motion(const FrameRecordingContext& f
     if (!gpu_particle_materials_.constants(program, Device.fTimeGlobal, &Device.mView.m[0][0], deferred_,
             constants, error)) return false;
     if (gpu_transparent) constants[16] = 0.01f;
+    deferred_.require_material(material->set);
     if (!gpu_particle_graphics_->record_velocity(frame, gpu_particles_->buffers(), material->set, camera,
             constants.data(), current_mvp, previous_mvp, gpu_transparent, error))
     {

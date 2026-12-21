@@ -329,6 +329,7 @@ using FrameOutputSlot = uint32_t (*)(void* user_data);
 // per-frame resources are reused. The callback may read coherent GPU output.
 using FrameCompleted = bool (*)(uint32_t frame_index, uint32_t image_index, void* user_data,
     std::string& error);
+using PrepareFrameResources = VkResult (*)(void* user_data);
 using FrameSubmitted = void (*)(uint32_t frame_index, uint32_t image_index, void* user_data);
 using FrameReadbackRecorder = void (*)(VkCommandBuffer command, VkImage image, VkExtent2D extent, void* user_data);
 // Records offscreen work before the swapchain render pass. render_pass and
@@ -418,8 +419,14 @@ public:
     { m_frame_completed = callback; m_frame_completed_data = data; }
     // Independent observer for systems that need submission and fence events
     // without replacing the existing VSM completion callback.
-    void set_frame_observer(FrameSubmitted submitted, FrameCompleted completed, void* data)
-    { m_frame_submitted = submitted; m_observer_completed = completed; m_frame_observer_data = data; }
+    void set_frame_observer(FrameSubmitted submitted, FrameCompleted completed, void* data,
+        PrepareFrameResources prepare = nullptr)
+    {
+        m_frame_submitted = submitted;
+        m_observer_completed = completed;
+        m_frame_observer_data = data;
+        m_prepare_resources = prepare;
+    }
     void set_frame_generation_ui(FrameGenerationUiActive active, FrameGenerationUiRegister register_ui,
         void* data)
     { m_frame_generation_ui_active = active; m_frame_generation_ui_register = register_ui; m_frame_generation_ui_data = data; }
@@ -739,6 +746,7 @@ private:
     std::array<uint32_t, FramesInFlight> m_completion_images{};
     FrameCompleted m_frame_completed{};
     void* m_frame_completed_data{};
+    PrepareFrameResources m_prepare_resources{};
     FrameSubmitted m_frame_submitted{};
     FrameCompleted m_observer_completed{};
     void* m_frame_observer_data{};

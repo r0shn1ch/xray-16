@@ -224,6 +224,17 @@ bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, flo
     return true;
 }
 
+void GameTextureFactory::request(const UploadedTexture& texture, TextureConsumer consumer,
+    VkPipelineStageFlags stages, bool required)
+{
+    for (auto& upload : pending_)
+        if (upload.matches(texture))
+        {
+            upload.request(consumer, stages, required);
+            break;
+        }
+}
+
 bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution,
                               bool force_linear)
 {
@@ -372,6 +383,7 @@ bool GameTextureFactory::material(const std::string &texture_list, DeferredPass 
     }
     R_ASSERT2(!asset->material_pass || asset->material_pass == &pass,
               "Vulkan material descriptor belongs to a different pass");
+    request(asset->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
     asset->material_pass = &pass;
     ++(clamp ? asset->clamp_material_refs : asset->material_refs);
     result = set;
@@ -424,6 +436,8 @@ bool GameTextureFactory::lightmapped_material(const std::string &diffuse_name, c
         if (diffuse != lightmap)
             ++lightmap->lightmap_refs;
     }
+    request(diffuse->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
+    request(lightmap->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
     R_ASSERT2(found->second.pass == &pass, "Vulkan lightmap belongs to another pass");
     ++found->second.refs;
     result = found->second.set;
@@ -507,6 +521,9 @@ bool GameTextureFactory::terrain_material(const std::string &diffuse_name, const
         found = terrain_.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan terrain belongs to another pass");
+    for (size_t i = 0; i < found->second.count; ++i)
+        if (const auto* asset = found->second.assets[i])
+            request(asset->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
     ++found->second.refs;
     result = found->second.set;
     error.clear();
@@ -557,6 +574,9 @@ bool GameTextureFactory::detail_material(const std::string &diffuse_name, const 
         found = terrain_.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan detail belongs to another pass");
+    for (size_t i = 0; i < found->second.count; ++i)
+        if (const auto* asset = found->second.assets[i])
+            request(asset->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
     ++found->second.refs;
     result = found->second.set;
     error.clear();
@@ -617,6 +637,9 @@ bool GameTextureFactory::environment_material(const std::string &diffuse_name, c
         found = terrain_.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan environment material belongs to another pass");
+    for (size_t i = 0; i < found->second.count; ++i)
+        if (const auto* asset = found->second.assets[i])
+            request(asset->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
     ++found->second.refs;
     result = found->second.set;
     error.clear();
@@ -742,6 +765,9 @@ bool GameTextureFactory::surface_material(
         found = terrain_.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan surface belongs to another pass");
+    for (size_t i = 0; i < found->second.count; ++i)
+        if (const auto* asset = found->second.assets[i])
+            request(asset->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
     ++found->second.refs;
     result = found->second.set;
     error.clear();
@@ -1049,6 +1075,7 @@ bool GameTextureFactory::ui(const std::string &texture_name, ScenePass &pass, Vk
         ui_assets_.emplace(set, asset);
     }
     R_ASSERT2(!asset->ui_pass || asset->ui_pass == &pass, "Vulkan UI descriptor belongs to a different pass");
+    request(asset->texture, TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     asset->ui_pass = &pass;
     ++(clamp ? asset->ui_refs : asset->wrap_ui_refs);
     result = set;
@@ -1091,6 +1118,7 @@ bool GameTextureFactory::ui_pixels(const uint8_t *rgba, uint32_t width, uint32_t
     asset.extent = {width, height};
     asset.bytes = asset.texture.required_bytes;
     (clamp ? asset.ui_refs : asset.wrap_ui_refs) = 1;
+    request(asset.texture, TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     asset.ui_pass = &pass;
     result = clamp ? asset.ui_set : asset.wrap_ui_set;
     asset.cache_key = "#dynamic-ui-" + std::to_string(++transient_id_);
@@ -1133,7 +1161,8 @@ void GameTextureFactory::evict_if_unused(const std::string &name)
     if (it == assets_.end() || it->second.material_refs || it->second.clamp_material_refs || it->second.lightmap_refs ||
         it->second.ui_refs || it->second.wrap_ui_refs || it->second.environment_refs)
         return;
-    R_ASSERT2(wait_for_uploads(device_, pool_, dispatch_, pending_),
+    const auto retired = retire_texture_copy(device_, pool_, dispatch_, pending_, it->second.texture);
+    R_ASSERT2(retired == VK_SUCCESS || retired == VK_ERROR_DEVICE_LOST,
               "Vulkan texture upload did not complete before release");
     destroy_persistent_texture_upload(device_, pool_, dispatch_, it->second.ui_upload);
     if (it->second.ui_set)
@@ -1165,6 +1194,8 @@ bool GameTextureFactory::projection_texture(const std::string &name, VkImageView
             return false;
         }
         ++asset->environment_refs;
+        request(asset->texture, TextureConsumer::Compute,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
         view = asset->texture.view;
         return true;
     }
@@ -1188,6 +1219,8 @@ bool GameTextureFactory::projection_texture(const std::string &name, VkImageView
         found = assets_.emplace("$vulkan/white", std::move(asset)).first;
     }
     ++found->second.environment_refs;
+    request(found->second.texture, TextureConsumer::Environment,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     view = found->second.texture.view;
     error.clear();
     return true;
@@ -1222,6 +1255,8 @@ bool GameTextureFactory::neutral_environment(VkImageView& view, std::string& err
         asset.environment_refs = 1;
         found = assets_.emplace("$vulkan/neutral-environment", std::move(asset)).first;
     }
+    request(found->second.texture, TextureConsumer::Environment,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     view = found->second.texture.view;
     return true;
 }
@@ -1238,6 +1273,8 @@ bool GameTextureFactory::environment(const std::string &name, VkImageView &view,
         return false;
     }
     ++asset->environment_refs;
+    request(asset->texture, TextureConsumer::Environment,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     view = asset->texture.view;
     return true;
 }
@@ -1526,9 +1563,12 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
         }
         staged.push_back({&asset, replacement, extent, layers, cube, volume, maximum_dimension, mip_skip});
     }
-    if (!finish_uploads())
+    // Validate the entire replacement batch before touching any live descriptor.
+    if (!finish_uploads() || !std::all_of(staged.begin(), staged.end(), [&](const Staged& item) {
+            return texture_ready_for_publication(item.texture, pending_, item.asset->texture.generation);
+        }))
     {
-        error = "texture reload uploads failed";
+        error = "texture reload has incomplete or stale uploads";
         discard();
         return false;
     }
@@ -1556,14 +1596,14 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
             asset.ui_pass->update_ui_texture_set(asset.ui_set, item.texture.view, ui_sampler_);
         if (asset.wrap_ui_set && asset.ui_pass)
             asset.ui_pass->update_ui_texture_set(asset.wrap_ui_set, item.texture.view, sampler_);
-        states_.forget_image(asset.texture.image);
-        destroy_texture(device_, dispatch_, asset.texture);
-        asset.texture = item.texture;
+        // Old views may still be referenced by multi-texture and bindless sets.
+        // Transfer their ownership to the staged batch until all rebinds finish.
+        std::swap(asset.texture, item.texture);
         asset.extent = {item.extent.width, item.extent.height};
         asset.layers = item.layers;
         asset.cube = item.cube;
         asset.volume = item.volume;
-        asset.bytes = item.texture.required_bytes;
+        asset.bytes = asset.texture.required_bytes;
         asset.maximum_dimension = item.maximum_dimension;
         asset.mip_skip = item.mip_skip;
     }
@@ -1593,6 +1633,11 @@ bool GameTextureFactory::reload_assets(std::string &error, const std::function<v
     }
     if (after_rebind)
         after_rebind();
+    for (auto& item : staged)
+    {
+        states_.forget_image(item.texture.image);
+        destroy_texture(device_, dispatch_, item.texture);
+    }
     for (auto *asset : environment_assets)
     {
         R_ASSERT2(asset->environment_refs, "Vulkan weather reload lost its staging lease");

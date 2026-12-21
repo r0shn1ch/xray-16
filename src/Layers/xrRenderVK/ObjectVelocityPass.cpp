@@ -381,6 +381,7 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
         176, sizeof(wind), wind);
     if (material)
     {
+        if (material_reader_) material_reader_(material);
         struct CutoutParams { float alpha; float padding[3]; float base_u[4]; float base_v[4]; };
         static_assert(sizeof(CutoutParams) == 48);
         CutoutParams params{};
@@ -438,6 +439,7 @@ bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuff
     data[52] = current_wind.phase; data[53] = previous_wind.phase;
     command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(data), data);
+    if (material && material_reader_) material_reader_(material);
     if (material)
         bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &material, 0, nullptr);
     if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
@@ -471,6 +473,7 @@ void ObjectVelocityPass::draw_skinned(const FrameRecordingContext& frame, VkBuff
         0, sizeof(matrices), matrices);
     if (material)
     {
+        if (material_reader_) material_reader_(material);
         struct CutoutParams { float alpha; float padding[3]; float base_u[4]; float base_v[4]; };
         static_assert(sizeof(CutoutParams) == 48);
         CutoutParams params{};
@@ -498,6 +501,7 @@ void ObjectVelocityPass::draw_lod(const FrameRecordingContext& frame, VkBuffer v
     if (!ready() || !lod_pipeline_ || !frame.command_buffer || !vertices || !indices || !index_count ||
         !mvp || !material)
         return;
+    if (material_reader_) material_reader_(material);
     command_cache_.bind_buffers(geometry_dispatch_, frame, lod_pipeline_, layout_, vertices, indices, material);
     float matrices[32]{};
     std::memcpy(matrices, mvp, sizeof(float) * 16);
@@ -523,6 +527,7 @@ bool ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& fra
     if (!ready() || !particle_pipeline || !frame.command_buffer || !vertices || !previous_vertices ||
         !indices || !index_count || !current_mvp || !previous_mvp || !material)
         return false;
+    if (material_reader_) material_reader_(material);
     bind_pipeline_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, particle_pipeline);
     const VkBuffer vertex_buffers[]{vertices, previous_vertices};
     const VkDeviceSize offsets[]{0, 0};

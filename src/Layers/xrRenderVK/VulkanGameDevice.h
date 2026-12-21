@@ -351,6 +351,9 @@ class VulkanGameDevice
     static bool record_gpu_particles(const FrameRecordingContext& frame, void* user, std::string& error);
     static bool record_pre_geometry(const FrameRecordingContext& frame, void* user, std::string& error);
     static void gpu_particles_submitted(uint32_t slot, uint32_t image, void* user);
+    static VkResult prepare_frame_resources(void* user);
+    double upload_wait_ms_{};
+    bool sample_upload_wait_{};
     static bool gpu_particles_completed(uint32_t slot, uint32_t image, void* user, std::string& error);
 #if defined(XR_PLATFORM_ANDROID)
     SDL_Window *scaled_android_window_{};

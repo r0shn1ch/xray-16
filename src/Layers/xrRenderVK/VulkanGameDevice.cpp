@@ -419,6 +419,19 @@ void VulkanGameDevice::disable_gpu_particles()
         gpu_particle_emitters_->disable();
 }
 
+VkResult VulkanGameDevice::prepare_frame_resources(void* user)
+{
+    auto& owner = *static_cast<VulkanGameDevice*>(user);
+    if (!owner.textures_.pending_upload_count())
+        return VK_SUCCESS;
+    using Clock = std::chrono::steady_clock;
+    const auto begin = owner.sample_upload_wait_ ? Clock::now() : Clock::time_point{};
+    const auto result = owner.textures_.prepare_reads(owner.window_.compute_queue());
+    if (owner.sample_upload_wait_)
+        owner.upload_wait_ms_ += std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+    return result;
+}
+
 bool VulkanGameDevice::gpu_particles_completed(uint32_t slot, uint32_t, void* user, std::string& error)
 {
     auto& owner = *static_cast<VulkanGameDevice*>(user);
@@ -837,6 +850,8 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         device, physical.memory, buffer_upload_.buffer, ui_pass_,
         {[this](VkDescriptorSet set) { return textures_.retain_ui(set, ui_pass_); },
          [this](VkDescriptorSet set) { retired_.defer([this, set] { textures_.release_ui(set, ui_pass_); }); }});
+    textures_.track_material_reads(deferred_);
+    object_velocity_.set_material_reader([this](VkDescriptorSet material) { deferred_.require_material(material); });
     deferred_.set_frame_ready([this](uint32_t slot) { collect_retired(slot); });
     if (mobile_vulkan_quality.particle_draw_percent == 100 &&
         Core.Params && strstr(Core.Params, "-vk-gpu-particles-draw") &&
@@ -893,7 +908,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
     if (gpu_particles_ || smoke_compute_)
         frame_.set_compute_recorder(record_pre_geometry, this);
     // Sky-probe slices also advance and become readable through this observer.
-    window_.frame().set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this);
+    window_.frame().set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this, prepare_frame_resources);
     error.clear();
     return true;
 failed:
@@ -2510,20 +2525,10 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
         }
     }
     // All gameplay texture requests for this frame have now been gathered.
-    // The completed copy fences provide the Adreno transfer visibility before
-    // any rendering command can sample a newly loaded image.
     const bool sample_cpu = probe_mode != PassBeginProbeMode::Off || vulkan_diagnostic_sample(Device.dwFrame);
     const size_t pending_uploads = sample_cpu ? textures_.pending_upload_count() : 0;
-    const auto upload_begin = pending_uploads ? std::chrono::steady_clock::now() :
-        std::chrono::steady_clock::time_point{};
-    if (!textures_.finish_uploads())
-    {
-        error = "Vulkan gameplay texture batch did not complete";
-        reset_required_ = true;
-        return false;
-    }
-    const double upload_drain_ms = pending_uploads ? std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - upload_begin).count() : 0.;
+    sample_upload_wait_ = sample_cpu;
+    upload_wait_ms_ = 0.;
     HiZFrameStatus hiz_status;
     hiz_status.invalid_projection = !motion_.current_view_valid();
     hiz_.begin_view(level.revision(), !hiz_status.invalid_projection && render_world);
@@ -2694,13 +2699,13 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 unsigned(hiz_dynamic_mask_enabled && !hiz_dynamic_mask_recorded_),
                 hiz_exclusions_.rectangles.size(), unsigned(hiz_exclusions_.unknown), unsigned(hiz_status.invalid_projection));
         Msg("[renderer-vulkan] frame.cpu frame=%u fence=%.3f acquire=%.3f record=%.3f submit=%.3f present=%.3f "
-            "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-drain=%.3f "
+            "slot-wait=%.3f image-wait=%.3f maintenance=%.3f uploads=%zu upload-wait=%.3f "
             "object-motion=%d motion-vectors=%d hiz-mask=%d aa=%u upscaler=%u shafts=%s camera-motion=%d scene-grade=%d "
             "completion=%s async-compute=%u combined-ui=%u ui-distortion=%u display-grade=%u lighting-depth-io-skipped=%u "
             "composite-direct=%u host-cached-buffers=%llu fsr3-generation-ready=%u fsr3-presents=%llu",
             Device.dwFrame, timing.fence_ms, timing.acquire_ms, timing.record_ms, timing.submit_ms, timing.present_ms,
             timing.fence_ms - timing.image_fence_ms, timing.image_fence_ms, timing.maintenance_ms,
-            pending_uploads, upload_drain_ms, int(object_motion_needed), int(object_motion_vectors_needed_),
+            pending_uploads, upload_wait_ms_, int(object_motion_needed), int(object_motion_vectors_needed_),
             int(hiz_dynamic_mask_recorded_), effective_antialiasing(), effective_spatial_upscaler(),
             sun_shafts_active_ ? (spatial_fxaa ? "scene" : "output") : "off", int(camera_motion_needed), int(spatial_grade),
             window_.frame().uses_completion_timeline() ? "timeline" : "fence", unsigned(timing.asynchronous_compute),
@@ -3770,7 +3775,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     frame.set_frame_generation_ui(Fsr3Upscaler::frame_generation_ui_active_callback,
         Fsr3Upscaler::register_frame_generation_ui_callback, &fsr3_upscaler_);
     FrameImagePool* image_pool = frame.image_pool().initialized() ? &frame.image_pool() : nullptr;
-    frame.set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this);
+    frame.set_frame_observer(gpu_particles_submitted, gpu_particles_completed, this, prepare_frame_resources);
 #if defined(XR_PLATFORM_ANDROID)
     Msg("[renderer-vulkan] resolution reset scene=%ux%u presentation=%ux%u", frame.extent().width,
         frame.extent().height, frame.presentation_extent().width, frame.presentation_extent().height);
