@@ -2,6 +2,7 @@
 #include "xrCommon/xr_to_string.h"
 #include "xrCore/xrCore.h"
 #include "xrCore/FMesh.hpp"
+#include "xrCore/FS.h"
 #include "VisualCatalog.h"
 #include "xrCommon/xr_vector.h"
 
@@ -42,7 +43,7 @@ bool each_chunk(LevelBytes bytes, const std::function<bool(uint32_t, LevelBytes)
         offset += 8;
         // IReader::open_chunk handles engine compression. This parser only
         // accepts the uncompressed payload it receives from that reader.
-        if (id & 0x80000000u)
+        if (id & CFS_CompressMark)
             return fail(error, "compressed chunk was not normalized id=" + xr_to_string(id));
         if (length > bytes.size - offset)
             return fail(error, "chunk payload exceeds table id=" + xr_to_string(id));

@@ -2,6 +2,7 @@
 #include "xrCommon/xr_to_string.h"
 #include "xrCore/xrCore.h"
 #include "xrCore/FMesh.hpp"
+#include "xrCore/FS.h"
 #include "ModelGeometry.h"
 #include "SkeletonBones.h"
 #include "xrCommon/xr_vector.h"
@@ -43,7 +44,7 @@ bool find_chunk(const xr_vector<uint8_t>& source, uint32_t wanted, LevelBytes& c
         const uint32_t id = u32(source.data() + offset);
         const uint32_t size = u32(source.data() + offset + 4);
         offset += 8;
-        if (size > source.size() - offset || id & 0x80000000u)
+        if (size > source.size() - offset || id & CFS_CompressMark)
             return false;
         if (id == wanted)
         {

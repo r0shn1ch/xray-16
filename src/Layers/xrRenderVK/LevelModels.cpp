@@ -2,6 +2,8 @@
 #include "xrCommon/xr_to_string.h"
 #include "xrCore/xrCore.h"
 #include "xrCore/FMesh.hpp"
+#include "xrCore/FS.h"
+#include "Common/LevelStructure.hpp"
 #include "LevelModels.h"
 #include "VisualCatalog.h"
 #include "SpecialVisuals.h"
@@ -32,18 +34,20 @@ bool validate_level_header(LevelGameProfile profile, LevelBytes header, xr_strin
     // All three shipped R2 level formats use hdrLEVEL v14. The profile is
     // selected by the game, never inferred from a vertex declaration.
     const bool known = profile == LevelGameProfile::SoC || profile == LevelGameProfile::CS || profile == LevelGameProfile::CoP;
-    if (!known || !header.data || header.size != 4)
+    if (!known || !header.data || header.size != sizeof(hdrLEVEL))
     {
         error = xr_string(level_profile_name(profile)) + " level / header: invalid or truncated header";
         return false;
     }
-    if (header.data[0] != 14 || header.data[1] != 0 || header.data[2] > 2 || header.data[3] != 0)
+    hdrLEVEL level;
+    std::memcpy(&level, header.data, sizeof(level));
+    if (level.XRLC_version != XRCL_PRODUCTION_VERSION || level.XRLC_quality > ebqCustom)
     {
         error = xr_string(level_profile_name(profile)) +
             " level / header: unsupported version=" +
-            xr_to_string(unsigned(header.data[0]) | unsigned(header.data[1]) << 8) +
+            xr_to_string(level.XRLC_version) +
             " quality=" +
-            xr_to_string(header.data[2]);
+            xr_to_string(level.XRLC_quality);
         return false;
     }
     error.clear();
@@ -699,7 +703,7 @@ bool read_visuals(LevelBytes bytes, const xr_vector<VertexBuffer>& vertices, con
     {
         uint32_t id, size;
         LevelBytes body;
-        if (!c.u32(id) || !c.u32(size) || id != records.size() || (id & 0x80000000u) || !c.take(size, body) || records.size() >= 1'000'000)
+        if (!c.u32(id) || !c.u32(size) || id != records.size() || (id & CFS_CompressMark) || !c.take(size, body) || records.size() >= 1'000'000)
             return false;
         records.push_back(body);
     }
@@ -857,9 +861,8 @@ bool load_container_model(LevelBytes vertex_buffers, LevelBytes index_buffers, c
 
 bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelData& result, xr_string& error)
 {
-    constexpr uint32_t sector_portals_chunk = 1;
-    constexpr uint32_t sector_root_chunk = 2;
-    constexpr size_t serialized_portal_size = 80;
+    using PortalVertices = std::array<std::array<float, 3>, 6>;
+    constexpr size_t serialized_portal_size = 2 * sizeof(u16) + sizeof(PortalVertices) + sizeof(u32);
     if (portals.size % serialized_portal_size || portals.size / serialized_portal_size > 65536)
     {
         error = "invalid level portal table";
@@ -878,7 +881,7 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
             error = "truncated level portal record";
             return false;
         }
-        std::array<std::array<float, 3>, 6> vertices{};
+        PortalVertices vertices{};
         for (auto& vertex : vertices)
         {
             for (float& coordinate : vertex)
@@ -941,9 +944,9 @@ bool parse_level_visibility(LevelBytes portals, LevelBytes sectors, LevelModelDa
         }
 
         LevelBytes portal_ids, root_bytes;
-        if (!chunk(sector_bytes, sector_portals_chunk, portal_ids) ||
+        if (!chunk(sector_bytes, fsP_Portals, portal_ids) ||
             portal_ids.size % 2 ||
-            !chunk(sector_bytes, sector_root_chunk, root_bytes) ||
+            !chunk(sector_bytes, fsP_Root, root_bytes) ||
             root_bytes.size != sizeof(uint32_t))
         {
             error = "sector is missing portal links or its root visual";

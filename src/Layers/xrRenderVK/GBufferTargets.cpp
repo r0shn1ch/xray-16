@@ -531,7 +531,8 @@ bool GBufferTargets::begin_pass(const FrameRecordingContext& frame, FrameRecordi
         };
         for (uint32_t i = 0; i < 4; ++i)
         {
-            const VkClearAttachment attachment{ i == 3 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, i == 3 ? 0u : i, clear[i] };
+            const VkImageAspectFlags aspect = i == 3 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+            const VkClearAttachment attachment{ aspect, i == 3 ? 0u : i, clear[i] };
             frame.mark_pass(clears[i], 0);
             rhi_commands::clearRegion(vk_.cmd_clear_attachments, frame.command_buffer, attachment, rect);
             frame.mark_pass(clears[i], 1);

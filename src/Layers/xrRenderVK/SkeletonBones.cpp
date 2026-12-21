@@ -2,6 +2,7 @@
 #include "xrCommon/xr_string.h"
 #include "xrCore/xrCore.h"
 #include "xrCore/FMesh.hpp"
+#include "xrCore/FS.h"
 #include "SkeletonBones.h"
 #include "xrCommon/xr_vector.h"
 
@@ -30,7 +31,7 @@ bool chunk(LevelBytes ogf, uint32_t wanted, LevelBytes& result)
         const uint32_t id = u32(ogf.data + offset);
         const uint32_t length = u32(ogf.data + offset + 4);
         offset += 8;
-        if ((id & 0x80000000u) || length > ogf.size - offset)
+        if ((id & CFS_CompressMark) || length > ogf.size - offset)
             return false;
         if (id == wanted)
         {
@@ -75,7 +76,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, xr_string& erro
             return false;
         }
         const uint32_t length = u32(ogf.data + cursor + 4);
-        if ((u32(ogf.data + cursor) & 0x80000000u) || length > ogf.size - cursor - 8)
+        if ((u32(ogf.data + cursor) & CFS_CompressMark) || length > ogf.size - cursor - 8)
         {
             error = "OGF skeleton has a truncated or compressed chunk";
             return false;

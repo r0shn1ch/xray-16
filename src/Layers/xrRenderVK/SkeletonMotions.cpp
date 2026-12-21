@@ -2,6 +2,7 @@
 #include "xrCommon/xr_string.h"
 #include "xrCore/xrCore.h"
 #include "xrCore/FMesh.hpp"
+#include "xrCore/FS.h"
 #include "xrCore/Animation/Motion.hpp"
 #include "Layers/xrRender/KinematicAnimatedDefs.h"
 #include "SkeletonMotions.h"
@@ -148,7 +149,7 @@ bool find_chunk(LevelBytes bytes, uint32_t wanted, LevelBytes& found)
     while (!cursor.done())
     {
         uint32_t id, size;
-        if (!cursor.u32(id) || !cursor.u32(size) || (id & 0x80000000u) || size > bytes.size - cursor.at)
+        if (!cursor.u32(id) || !cursor.u32(size) || (id & CFS_CompressMark) || size > bytes.size - cursor.at)
             return false;
         if (id == wanted)
         {
