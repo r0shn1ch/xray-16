@@ -184,7 +184,8 @@ class DeferredPass
         DeferredPass& pass_;
     };
     bool initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records,
-        VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error);
+        VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
+        uint32_t vertex_locations = UINT32_MAX);
     bool level_bindless_ready() const { return level_bindless_layout_ != VK_NULL_HANDLE; }
     void release_level_bindless();
     uint64_t level_material_change() const { return level_material_change_; }
@@ -266,6 +267,7 @@ class DeferredPass
         VkShaderModule hull{}, domain{}, geometry{};
         std::string hull_name, domain_name, geometry_name;
         uint64_t specialization_hash{}, shader_fingerprint{}, shader_variant_hash{};
+        uint32_t vertex_locations{UINT32_MAX};
         const VkSpecializationInfo *vertex_specialization{}, *hull_specialization{},
             *domain_specialization{}, *geometry_specialization{}, *fragment_specialization{};
         std::array<ShaderImageShape, SurfaceMaterialTextureCount> material_image_shapes{};

@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "VulkanGameDevice.h"
+#include "VertexInputLocations.h"
 #include "xrEngine/AndroidRenderSize.h"
 #include "ShadowStability.h"
 #include "ParticleVisual.h"
@@ -1030,7 +1031,7 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
             fragments[i] = fragment->module.handle();
         }
         if (!deferred_.initialize_level_bindless(storage.textures.layout(), level_bindless_records_layout_,
-                vertex->module.handle(), fragments, error))
+                vertex->module.handle(), fragments, error, vertex_inputs::declared(vertex->reflection)))
             return false;
     }
     if (level_bindless_cpu_records_.empty())

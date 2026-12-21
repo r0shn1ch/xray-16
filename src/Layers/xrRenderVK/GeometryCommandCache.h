@@ -210,24 +210,19 @@ public:
         }
         // Vulkan push constant offsets and lengths are multiples of four.
         const uint64_t words = (~uint64_t{0} >> (64 - size / 4)) << (offset / 4);
-        bool same = true;
-        for (size_t stage = 0; stage < values_.size() && same; ++stage)
-        {
-            if (!(stages & (1u << stage)))
-                continue;
-            same = (valid_[stage] & words) == words &&
-                std::memcmp(values_[stage].data() + offset, data, size) == 0;
-        }
-        if (same) return;
+        // The usual draw pushes the same data to all active stages. Keep
+        // one copy, invalidating overlapping words for omitted stages.
+        bool valid = true;
+        for (size_t stage = 0; stage < valid_.size(); ++stage)
+            if (stages & (1u << stage))
+                valid &= (valid_[stage] & words) == words;
+        if (valid && std::memcmp(values_.data() + offset, data, size) == 0)
+            return;
         flush_draws();
         vk.cmd_push_constants(command, layout, stages, offset, size, data);
-        for (size_t stage = 0; stage < values_.size(); ++stage)
-        {
-            if (!(stages & (1u << stage)))
-                continue;
-            std::memcpy(values_[stage].data() + offset, data, size);
-            valid_[stage] |= words;
-        }
+        std::memcpy(values_.data() + offset, data, size);
+        for (size_t stage = 0; stage < valid_.size(); ++stage)
+            valid_[stage] = (stages & (1u << stage)) ? valid_[stage] | words : valid_[stage] & ~words;
     }
 
     bool bind_level_materials(const ScenePassDispatch& vk, VkCommandBuffer command,
@@ -288,7 +283,7 @@ private:
     VkPipelineLayout auxiliary_layout_{}, auxiliary_compatible_prefix_{};
     std::array<VkDescriptorSet, 2> auxiliary_sets_{};
     // The five core graphics stages occupy bits 0 through 4.
-    std::array<std::array<uint8_t, 256>, 5> values_;
+    std::array<uint8_t, 256> values_;
     std::array<uint64_t, 5> valid_{};
 };
 }

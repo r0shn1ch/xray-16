@@ -1,5 +1,6 @@
 #include "GameShaderResources.h"
 #include "DeferredPass.h"
+#include "VertexInputLocations.h"
 #include "GameShaderInterface.h"
 
 #include <algorithm>
@@ -409,6 +410,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
     stages.hull = hs ? hs->module.handle() : VK_NULL_HANDLE;
     stages.domain = ds ? ds->module.handle() : VK_NULL_HANDLE;
     stages.geometry = gs ? gs->module.handle() : VK_NULL_HANDLE;
+    stages.vertex_locations = vertex_inputs::declared(vs->reflection);
     const GameShaderResource* previous = vs;
     for (const GameShaderResource* next : {hs, ds, gs, ps})
     {

@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "DeferredPass.h"
+#include "VertexInputLocations.h"
 #include "BindlessTextureTable.h"
 #include "GraphicsShaderStages.h"
 #include "SunShadowTargets.h"
@@ -69,6 +70,7 @@ bool instanced_game_vertex(std::string_view name)
 bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, VkShaderModule vertex,
                    VkShaderModule fragment, PipelineFlag options, const ScenePassDispatch &vk, VkPipeline &pipeline,
                     std::string &error, const char *label,
+                    uint32_t vertex_locations = vertex_inputs::GBuffer,
                     const DeferredPass::GamePipelineStages &game_stages = {})
 {
     const bool geometry_input = has(options, PipelineFlag::Geometry);
@@ -182,6 +184,21 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     inputs.pVertexAttributeDescriptions = geometry_input ? (instanced ? instance_attributes
         : rain ? rain_attributes : skinned ? skinned_attributes :
         particle_sprite ? particle_attributes : static_attributes) : nullptr;
+    // Filter only the pipeline description. Vertex buffers, binding strides
+    // and offsets (including bones, wind and instance data) stay unchanged.
+    VkVertexInputAttributeDescription used_attributes[std::size(instance_attributes)];
+    if (geometry_input && vertex_locations != UINT32_MAX)
+    {
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < inputs.vertexAttributeDescriptionCount; ++i)
+        {
+            const auto& attribute = inputs.pVertexAttributeDescriptions[i];
+            if (attribute.location >= 32 || (vertex_locations & vertex_inputs::location(attribute.location)))
+                used_attributes[count++] = attribute;
+        }
+        inputs.pVertexAttributeDescriptions = used_attributes;
+        inputs.vertexAttributeDescriptionCount = count;
+    }
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology = shader_stages.tessellation ? VK_PRIMITIVE_TOPOLOGY_PATCH_LIST :
         VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -335,7 +352,8 @@ const std::array<DeferredPass::LevelBindlessVariant, 16> DeferredPass::level_bin
 }};
 
 bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records,
-    VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error)
+    VkShaderModule vertex, const std::array<VkShaderModule, 16>& fragments, std::string& error,
+    uint32_t vertex_locations)
 {
     if (level_bindless_layout_)
         return true;
@@ -357,7 +375,7 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
         const auto cutout = level_bindless_variants[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None;
         if (!make_pipeline(device_, geometry_pass_, level_bindless_layout_, vertex, fragments[i],
                 PipelineFlag::Geometry | PipelineFlag::GBuffer | cutout, vk_, level_bindless_pipelines_[i],
-                error, "bindless level G-buffer"))
+                error, "bindless level G-buffer", vertex_locations))
         {
             release_level_bindless();
             return false;
@@ -863,19 +881,19 @@ bool DeferredPass::initialize(VkDevice device, VkRenderPass geometry_pass, VkRen
         constexpr auto skin_flags = flags | PipelineFlag::Skinned;
         const auto build_shadows = [&](VkRenderPass pass, ShadowPipelines& pipelines) {
             if (!make_pipeline(device, pass, geometry_layout_, shadow_vertex, shadow_opaque,
-                    flags, vk_, pipelines.opaque, error, "shadow opaque", rigid) ||
+                    flags, vk_, pipelines.opaque, error, "shadow opaque", vertex_inputs::Shadow, rigid) ||
                 !make_pipeline(device, pass, geometry_layout_, shadow_vertex, shadow_cutout,
-                    flags, vk_, pipelines.cutout, error, "shadow cutout", rigid) ||
+                    flags, vk_, pipelines.cutout, error, "shadow cutout", vertex_inputs::Shadow, rigid) ||
                 !make_pipeline(device, pass, geometry_layout_, shadow_vertex, shadow_opaque,
-                    flags, vk_, pipelines.wind_opaque, error, "wind shadow opaque") ||
+                    flags, vk_, pipelines.wind_opaque, error, "wind shadow opaque", vertex_inputs::Shadow) ||
                 !make_pipeline(device, pass, geometry_layout_, shadow_vertex, shadow_cutout,
-                    flags, vk_, pipelines.wind_cutout, error, "wind shadow cutout"))
+                    flags, vk_, pipelines.wind_cutout, error, "wind shadow cutout", vertex_inputs::Shadow))
                 return false;
             return !shadow_skin ||
                 (make_pipeline(device, pass, skinned_layout_, shadow_skin, shadow_opaque,
-                    skin_flags, vk_, pipelines.skin_opaque, error, "GPU skinned shadow") &&
+                    skin_flags, vk_, pipelines.skin_opaque, error, "GPU skinned shadow", vertex_inputs::ShadowSkin) &&
                  make_pipeline(device, pass, skinned_layout_, shadow_skin, shadow_cutout,
-                    skin_flags, vk_, pipelines.skin_cutout, error, "GPU skinned cutout shadow"));
+                    skin_flags, vk_, pipelines.skin_cutout, error, "GPU skinned cutout shadow", vertex_inputs::ShadowSkin));
         };
         if (!shadow_vertex || !shadow_opaque || !shadow_cutout ||
             !build_shadows(shadow_pass, shadow_pipelines_) ||
@@ -1001,7 +1019,7 @@ bool DeferredPass::rebuild_scene_pipelines(VkRenderPass geometry_pass, VkRenderP
         {
             std::string variant_error;
             if (make_pipeline(device, pass, weather_layout_, light_vertex, weather_fragment,
-                    PipelineFlag::None, dispatch, pipeline, variant_error, "sunless weather", stages))
+                    PipelineFlag::None, dispatch, pipeline, variant_error, "sunless weather", 0, stages))
                 return;
             if (pipeline)
                 vk_.destroy_pipeline(device_, pipeline, nullptr);
@@ -1779,7 +1797,7 @@ bool DeferredPass::create_game_pipeline(const std::string &vertex_name, const st
                 (hud_set_no_depth_write ? PipelineFlag::HudSetNoDepthWrite : PipelineFlag::None) |
                 (vertex_name == "vk\\particle_sprite.vs" ? PipelineFlag::ParticleSprite : PipelineFlag::None) |
                 (mode == SurfaceMode::AlphaTest ? PipelineFlag::Cutout : PipelineFlag::None),
-            vk_, pipeline, error, "game shader pair", stages))
+            vk_, pipeline, error, "game shader pair", stages.vertex_locations, stages))
     {
         if (custom_pipeline_layout && vk_.destroy_pipeline_layout)
             vk_.destroy_pipeline_layout(device_, custom_pipeline_layout, nullptr);
@@ -2884,7 +2902,7 @@ bool DeferredPass::initialize_distortion(VkShaderModule vertex, VkShaderModule f
     VkPipeline distortion{}, fullscreen{};
     const bool built = make_pipeline(device_, light_pass_, water_layout_, vertex, fragment,
         PipelineFlag::Geometry | PipelineFlag::Transparent | PipelineFlag::ParticleSprite,
-        vk_, distortion, error, "particle distortion") &&
+        vk_, distortion, error, "particle distortion", vertex_inputs::Distortion) &&
         make_pipeline(device_, light_pass_, water_layout_, screen_vertex, composite,
             PipelineFlag::None, vk_, fullscreen, error, "distortion composite");
     if (built)
