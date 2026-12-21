@@ -824,7 +824,7 @@ void VulkanGameDevice::prepare_light_grid(const FrameRecordingContext& frame, vo
             }
             extra = { buffer.handle(), 0, buffer.size() };
         }
-        static_assert(LOCAL_SHADOW_SLOTS == XRAY_VK_FORWARD_SHADOW_SLOTS && LOCAL_SHADOW_FACES == 6);
+        static_assert(LOCAL_SHADOW_FACES == 6);
         if (lights.receiver_effects & XRAY_VK_FORWARD_LOCAL_SHADOW)
         {
             ForwardShadowUniform shadows;

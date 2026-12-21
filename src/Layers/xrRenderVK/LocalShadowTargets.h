@@ -12,7 +12,7 @@
 
 namespace xray::render::vulkan
 {
-constexpr uint32_t LOCAL_SHADOW_SLOTS = 24;
+constexpr uint32_t LOCAL_SHADOW_SLOTS = XRAY_VK_FORWARD_SHADOW_SLOTS;
 constexpr uint32_t LOCAL_SHADOW_LARGE_SLOTS = 4;
 constexpr uint32_t LOCAL_SHADOW_FACES = 6;
 constexpr uint32_t LOCAL_SHADOW_SIZE = 512;

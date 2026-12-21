@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "xrCommon/xr_to_string.h"
 #include "GpuLevel.h"
+#include "xrCommon/xr_array.h"
 #include "Layers/xrRender/DetailConstants.h"
 #include "VisibilityTerrain.h"
 #include "MaterialTextureRequests.h"
@@ -2236,10 +2237,11 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
     std::bitset<DETAIL_SUN + 1> active;
     for (const auto& cell : cells)
         active |= cell.faces;
-    xr_vector<uint32_t> active_faces;
+    xr_array<uint32_t, DETAIL_SUN + 1> active_faces;
+    size_t active_count = 0;
     for (uint32_t face = 0; face <= DETAIL_SUN; ++face)
         if (active.test(face))
-            active_faces.push_back(face);
+            active_faces[active_count++] = face;
 
     struct Span
     {
@@ -2325,8 +2327,9 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
         for (const auto& span : spans[i])
         {
             const auto& mask = cells[span.cell].faces;
-            for (uint32_t face : active_faces)
+            for (size_t j = 0; j < active_count; ++j)
             {
+                const uint32_t face = active_faces[j];
                 if (!mask.test(face))
                     continue;
                 auto& ranges = batch.ranges[face];
