@@ -446,6 +446,16 @@ int main()
             assert(common.count == 1);
             assert(common.passes[0].target == (mode == SurfaceMode::Transparent ? LevelPassTarget::Forward : LevelPassTarget::GBuffer));
             assert(common.passes[0].depth_write == (mode != SurfaceMode::Transparent));
+            assert(build_render_pass_graph({ RenderConsumer::Model, mode, true, animated, false, false, static_cast<uint8_t>(animated ? 1 : 0) }, common, error));
+            const auto& weapon = common.passes[0];
+            assert(weapon.target == LevelPassTarget::Hud && weapon.depth_test);
+            if (mode == SurfaceMode::Opaque)
+            {
+                assert(weapon.blend == LevelPassBlend::Replace && weapon.depth_write);
+                assert(!weapon.vertex.empty() && weapon.fragment == "vk\\hud_model_set_set.ps");
+            }
+            else
+                assert(weapon.blend == LevelPassBlend::Alpha);
         }
     for (int blend = 0; blend <= 5; ++blend)
         for (bool hud : { false, true })

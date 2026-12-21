@@ -326,7 +326,11 @@ int main()
             handle<VkShaderModule>(6), SurfaceMode::Opaque, false, error, true));
         assert(pass.create_game_pipeline("vk\\hud_skinned_" + xr_to_string(weights) + ".vs", "vk\\hud_blended.ps", handle<VkShaderModule>(5),
             handle<VkShaderModule>(6), SurfaceMode::Opaque, true, error, true));
+        assert(pass.create_game_pipeline("vk\\hud_skinned_" + xr_to_string(weights) + ".vs", "vk\\hud_model_set_set.ps", handle<VkShaderModule>(5),
+            handle<VkShaderModule>(6), SurfaceMode::Opaque, true, error, true));
     }
+    assert(pass.create_game_pipeline("vk\\object_blended.vs", "vk\\hud_model_set_set.ps", handle<VkShaderModule>(5),
+        handle<VkShaderModule>(6), SurfaceMode::Opaque, true, error));
     GameTextureFactory textures;
     {
         const auto thm = [](const char* detail, float scale, bool malformed = false)

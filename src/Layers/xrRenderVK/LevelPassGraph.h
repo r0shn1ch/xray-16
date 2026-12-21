@@ -293,6 +293,13 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
         node.vertex.clear();
         node.fragment.clear();
     }
+    else if (input.hud && input.mode == SurfaceMode::Opaque)
+    {
+        // The base texture's alpha is material data, not coverage of the weapon.
+        node.blend = LevelPassBlend::Replace;
+        node.vertex = input.animated ? "vk\\hud_skinned_" + xr_to_string(input.skin_weights) + ".vs" : xr_string("vk\\object_blended.vs");
+        node.fragment = "vk\\hud_model_set_set.ps";
+    }
     else
     {
         pcstr family = input.environment           ? "object_environment" :
