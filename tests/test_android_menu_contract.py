@@ -37,7 +37,10 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertIn('effective_spatial_upscaler() == 3', device)
         self.assertIn('return setting < 0 ? g_antialiasing : uint32_t(setting);', settings)
         self.assertIn('pass->set_constants(frame_postprocess)', device)
-        self.assertNotIn("video_adv:combo_vk_", script)
+        self.assertIn("not (android_launcher_controls_display and android_launcher_controls_display())", script)
+        self.assertIn('xml:HasNode(combo) and get_console():get_string("r_vk_" .. name)', script)
+        display = {"r_vk_upscaler", "r_vk_render_scale"}
+        display_layouts = 0
         self.assertNotIn("video_adv:track_vk_", script)
         layouts = list((ROOT / "res/gamedata/configs/ui").rglob("ui_mm_opt*.xml"))
         found = 0
@@ -46,8 +49,15 @@ class AndroidMenuContractTest(unittest.TestCase):
             text = path.read_bytes().decode("latin1")
             if '<combo_ssample ' not in text:
                 continue
-            self.assertNotIn('entry="r_vk_', text)
-            for tag in re.findall(r'^[^\n-]*xml:Init\w+\s*\("video_adv:(\w+)"', script, re.MULTILINE):
+            entries = set(re.findall(r'entry="(r_vk_\w+)"', text))
+            if entries:
+                self.assertEqual(entries, display)
+                for command in entries:
+                    self.assertIn(f'<combo_{command[2:]} ', text)
+                    self.assertIn(f'<cap_{command[2:]} ', text)
+                    self.assertIn(f'"{command}"', module)
+                display_layouts += 1
+            for tag in re.findall(r'^[^\n-]*xml:Init\w+\s*\("video_adv:(\w+)"\s*,', script, re.MULTILINE):
                 self.assertRegex(text, rf"<{tag}\s", f"{path} lacks {tag}")
             for name in ("r2_smap_size", "r2_ssao", "r2_ssao_mode", "r2_sun_quality",
                          "r2_sun_shafts", "r3_msaa", "r2_dof_enable", "r2_soft_water", "r2_steep_parallax"):
@@ -55,6 +65,7 @@ class AndroidMenuContractTest(unittest.TestCase):
                 self.assertIn(f'"{name}"', module)
             found += 1
         self.assertGreaterEqual(found, 4)
+        self.assertGreaterEqual(display_layouts, 2)
 
     def test_android_window_and_overlay_preferences(self):
         activity = (JAVA / "XRayActivity.java").read_text()
