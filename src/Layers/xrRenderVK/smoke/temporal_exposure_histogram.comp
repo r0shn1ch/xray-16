@@ -23,7 +23,7 @@ void accumulate_pixel(ivec2 pixel, ivec2 extent)
     if (all(lessThan(pixel, extent)))
     {
         vec3 color = texelFetch(scene, pixel, 0).rgb;
-        float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        float luminance = dot(color, vec3(0.30, 0.38, 0.22) / 0.90);
         if (isnan(luminance) || isinf(luminance)) luminance = 0.1;
         float value = log2(clamp(luminance, 0.0001, 1024.0));
         uint bin = luminance_bin(value);

@@ -259,7 +259,7 @@ bool DeferredShaderFactory::reload_game_pipelines(VkDevice device, const ShaderM
     {
         const xr_string vertex_name = "vk\\hud_skinned_" + xr_to_string(weights) + ".vs";
         if (!resources.pipeline(pass, vertex_name, "vk\\hud_blended.ps", SurfaceMode::Opaque, true, true, error) ||
-            !resources.pipeline(pass, vertex_name, "vk\\hud_model_set_set.ps", SurfaceMode::Opaque, true, true, error))
+            !resources.pipeline(pass, vertex_name, "vk\\skinned_priority_opaque.ps", SurfaceMode::Opaque, true, true, error))
         {
             pass.abort_game_pipeline_reload();
             return false;

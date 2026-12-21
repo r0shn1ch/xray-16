@@ -2265,7 +2265,18 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
     const float environment_sun_shafts_intensity =
         g_pGamePersistent ? std::clamp(g_pGamePersistent->Environment().CurrentEnv.m_fSunShaftsIntensity, 0.f, 1.f) : 0.f;
     const float sun_shaft_intensity = std::clamp(effective_sun_shafts_strength(), 0.f, 1.f) * environment_sun_shafts_intensity;
-    if (render_world && sun_shaft_intensity >= minimum_sun_shafts_intensity && std::max({ light.color[0], light.color[1], light.color[2] }) > 0.001f)
+    m_weather_lighting.shaft_intensity = 0.f;
+    m_weather_lighting.shaft_samples = 0;
+    const uint32_t shaft_quality = std::min<uint32_t>(g_quality_preset, std::size(PRESET_SUN_SHAFT_SAMPLES) - 1);
+    const uint32_t shaft_samples = sun_shaft_samples_override() ? sun_shaft_samples_override() : PRESET_SUN_SHAFT_SAMPLES[shaft_quality];
+    const bool shafts_enabled = render_world && sun_shaft_intensity >= minimum_sun_shafts_intensity && std::max({ light.color[0], light.color[1], light.color[2] }) > 0.001f;
+    if (shafts_enabled && m_weather_set && !m_targets.depth_only() && sun_shadow_draws_enabled(Core.Params))
+    {
+        // Deferred lighting can integrate visibility along the actual camera ray.
+        m_weather_lighting.shaft_intensity = sun_shaft_intensity;
+        m_weather_lighting.shaft_samples = shaft_samples;
+    }
+    else if (shafts_enabled)
     {
         Fvector sun_direction;
         sun_direction.set(-light.direction_ambient[0], -light.direction_ambient[1], -light.direction_ambient[2]);
@@ -2282,8 +2293,7 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
             shafts.tint[0] = 0.5f * (projected.x + 1.f);
             shafts.tint[1] = 0.5f * (1.f - projected.y);
             shafts.tint[2] = sun_shaft_intensity;
-            const uint32_t shaft_quality = std::min<uint32_t>(g_quality_preset, static_cast<uint32_t>(std::size(PRESET_SUN_SHAFT_SAMPLES) - 1));
-            shafts.effect[0] = static_cast<float>(sun_shaft_samples_override() ? sun_shaft_samples_override() : PRESET_SUN_SHAFT_SAMPLES[shaft_quality]);
+            shafts.effect[0] = static_cast<float>(shaft_samples);
             for (int channel = 0; channel < 3; ++channel)
                 shafts.add[channel] = std::clamp(light.color[channel], 0.f, 2.f);
             m_sun_shafts_active = shafts.tint[0] >= -.5f && shafts.tint[0] <= 1.5f && shafts.tint[1] >= -.5f && shafts.tint[1] <= 1.5f;

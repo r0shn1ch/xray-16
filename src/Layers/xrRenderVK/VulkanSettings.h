@@ -42,7 +42,7 @@ static_assert(std::size(PRESET_SUN_SHAFT_SAMPLES) == RENDER_QUALITIES.size());
 inline constexpr int MAX_DETAIL_RADIUS = RENDER_QUALITIES.back().detail_distance;
 inline constexpr int MAX_TEXTURE_ANISOTROPY = 16;
 inline uint32_t g_quality_preset = DEFAULT_VULKAN_QUALITY;
-inline int g_detail_shadow_radius = 0;
+inline int g_detail_shadow_radius = RENDER_QUALITIES[DEFAULT_VULKAN_QUALITY].detail_distance;
 inline int g_detail_radius = RENDER_QUALITIES[DEFAULT_VULKAN_QUALITY].detail_distance;
 inline float g_detail_spacing = PRESET_DETAIL_SPACING[DEFAULT_VULKAN_QUALITY];
 inline int g_tessellation_enabled = 0;

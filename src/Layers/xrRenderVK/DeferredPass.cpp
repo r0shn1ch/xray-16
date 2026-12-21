@@ -2440,7 +2440,8 @@ bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer v
     m_command_cache.invalidate();
     const auto* pair = game_pipeline(vertex_name, fragment_name, variant_hash);
     const bool direct = pair && pair->direct_handle && lighting_compatible(frame);
-    const bool use_forward_lighting = (direct || mode == SurfaceMode::Transparent) && !hud;
+    const bool litHud = hud && fragment_name && std::string_view(fragment_name) == "vk\\skinned_priority_opaque.ps";
+    const bool use_forward_lighting = direct || mode == SurfaceMode::Transparent || litHud;
     const bool combined = !hud && mode != SurfaceMode::Transparent && input_geometry_ready(frame.render_pass, frame.image_index);
     if (!pair ||
         !pair->skinned ||
@@ -2503,7 +2504,7 @@ bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer v
     // Skinned shaders use the rotation from the pose instead of the rigid draw's quaternion.
     m_command_cache
         .push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, SKINNED_OBJECT_POSE_INDEX_OFFSET, sizeof(object_pose_index), &object_pose_index);
-    if (mode != SurfaceMode::Transparent && !opaque_environment)
+    if (mode != SurfaceMode::Transparent && !opaque_environment && !litHud)
     {
         const bool hud_environment = pair->hud_environment;
         const Fvector& source = hud_environment ? Device.vCameraDirection : Device.vCameraPosition;

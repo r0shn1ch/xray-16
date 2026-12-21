@@ -298,7 +298,7 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
         // The base texture's alpha is material data, not coverage of the weapon.
         node.blend = LevelPassBlend::Replace;
         node.vertex = input.animated ? "vk\\hud_skinned_" + xr_to_string(input.skin_weights) + ".vs" : xr_string("vk\\object_blended.vs");
-        node.fragment = "vk\\hud_model_set_set.ps";
+        node.fragment = input.animated ? "vk\\skinned_priority_opaque.ps" : "vk\\hud_model_set_set.ps";
     }
     else
     {

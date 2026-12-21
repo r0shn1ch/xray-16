@@ -310,7 +310,7 @@ int run_test(int argc, char** argv)
         check(vkMapMemory(vk.device, vk.readback_memory, 0, sizeof(float), 0, &mapped));
         const float result = *static_cast<const float*>(mapped);
         vkUnmapMemory(vk.device, vk.readback_memory);
-        const float measured = iteration == 6 ? std::exp2(-.3125f) : iteration == 5 ? std::exp2(-88.f / 231.f) : luminance;
+        const float measured = iteration == 6 ? std::exp2(-.3125f) : iteration == 5 ? (88.f * .5f + 143.f) / 231.f : luminance;
         const float target = 1.f / (1.f - amount + amount * (measured + .1f));
         const bool reset = iteration == 0 || iteration == 2 || (iteration >= 5 && iteration <= 7);
         expected = reset ? target : .5f * (target + expected);

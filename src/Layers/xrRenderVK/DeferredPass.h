@@ -54,7 +54,8 @@ struct WeatherLighting
     float ray_base[4]{}, ray_dx[4]{}, ray_dy[4]{};
     float sun_direction[4]{}, sun_color_blend[4]{};
     uint32_t shared_textures{};
-    float cloud_params{}, reserved[2]{};
+    float cloud_params{}, shaft_intensity{};
+    uint32_t shaft_samples{};
     float sky_color[4]{};
     float clouds_color[4]{};
 };

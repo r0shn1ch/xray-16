@@ -452,7 +452,7 @@ int main()
             if (mode == SurfaceMode::Opaque)
             {
                 assert(weapon.blend == LevelPassBlend::Replace && weapon.depth_write);
-                assert(!weapon.vertex.empty() && weapon.fragment == "vk\\hud_model_set_set.ps");
+                assert(!weapon.vertex.empty() && weapon.fragment == (animated ? "vk\\skinned_priority_opaque.ps" : "vk\\hud_model_set_set.ps"));
             }
             else
                 assert(weapon.blend == LevelPassBlend::Alpha);

@@ -61,6 +61,23 @@ layout(location = 0) out vec4 pixel_color;
 #endif
 #ifndef GBUFFER_INPUT
 #include "sun_shadow.glsl"
+
+// The directional map is orthographic, so interpolate directly in map space.
+float sun_scattering(vec3 eye, vec3 receiver, vec3 view_ray, vec3 to_sun)
+{
+    vec3 start = sun_receiver_coord(shadow.sun_view_projection * vec4(eye, 1.0));
+    vec3 stride = (receiver - start) / float(weather.shaft_samples);
+    float visible = 0.0;
+    for (uint i = 0u; i < weather.shaft_samples; ++i)
+    {
+        vec3 p = start + (float(i) + 0.5) * stride;
+        if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0))))
+            break;
+        visible += step(p.z - shadow.options.x, textureLod(sun_shadow, p.xy, 0.0).r);
+    }
+    float saturation = 0.6 + 0.4 * dot(view_ray, to_sun);
+    return weather.shaft_intensity * saturation * visible / float(weather.shaft_samples);
+}
 #endif
 
 layout(constant_id = 0) const bool sunless_lighting = false;
@@ -304,12 +321,30 @@ void shade_weather_sample(int sample_index, out vec4 output_color)
                 weather.sun_color_blend.rgb * sun_scale;
         }
         lit += albedo.rgb * (is_pbr ? surface.a : surface.b);
-        float fog_visibility = clamp(dot(vec4(world_position, 1.0), shadow.fog_plane), 0.0, 1.0);
+        // The deferred combine uses distance to the eye. A view-plane
+        // projection makes the same tree clearer near the screen edges.
+        float fog_near = unpackHalf2x16(floatBitsToUint(weather.ray_dx.w)).y;
+        float fog_far = unpackHalf2x16(floatBitsToUint(weather.ray_dy.w)).x;
+        float fog_visibility = fog_far > fog_near ?
+            clamp((fog_far - distance(world_position, camera_position)) / (fog_far - fog_near), 0.0, 1.0) :
+            clamp(dot(vec4(world_position, 1.0), shadow.fog_plane), 0.0, 1.0);
         lit = mix(shadow.fog_color.rgb, lit, fog_visibility);
 #ifdef FORWARD_TILES
         if (fog_visibility > 0.0)
             lit += fog_visibility * opaque_point_lighting(screen_uv, world_position, normal,
                 wet_albedo, surface, is_pbr, wetness);
+#endif
+        // R2 blends the combine pass over the sky with squared fog opacity.
+        if (fog_visibility < 1.0)
+        {
+            float fog = 1.0 - fog_visibility;
+            vec3 sky = weather_background(weather_sky_direction(screen_uv), clamp(weather.sun_color_blend.a, 0.0, 1.0));
+            lit = mix(lit, sky, fog * fog);
+        }
+#ifndef GBUFFER_INPUT
+        if (has_sun && weather.shaft_samples > 0u && shadow.options.z >= 0.0 && !diagnostic)
+            lit += weather.sun_color_blend.rgb * sun_scattering(camera_position, sun_receiver.coord,
+                normalize(world_position - camera_position), to_sun);
 #endif
         // Display gamma and grading are applied after lighting.
         output_color = vec4(max(lit, 0.0), albedo.a);

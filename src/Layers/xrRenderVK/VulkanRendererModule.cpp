@@ -1211,7 +1211,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&wet_surfaces_near);
     Console->AddCommand(&wet_surfaces_far);
     Console->AddCommand(&wet_surfaces_resolution);
-    static CCC_Integer detail_shadows("r_vk_detail_shadow_radius", &g_detail_shadow_radius, 0, 80);
+    static CCC_Integer detail_shadows("r_vk_detail_shadow_radius", &g_detail_shadow_radius, 0, MAX_DETAIL_RADIUS);
     static CCC_Integer detail_updates("r_vk_detail_update_cells", &g_detail_update_cells, 1, 256);
     static CCC_Integer point_shadows("r_vk_point_shadows", &g_point_shadow_budget, 0, 2);
     static CCC_Integer spot_shadows("r_vk_spot_shadows", &g_spot_shadow_budget, 0, 4);

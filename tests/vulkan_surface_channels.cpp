@@ -2327,6 +2327,21 @@ int main(int argc, char** argv)
         for (unsigned x = 0; x < 128; ++x)
             for (unsigned channel = 0; channel < 3; ++channel)
                 near(last_ui_pixels[x][channel], expected_lighting[channel], "weather diffuse reads cube mip zero across rapidly changing normals");
+        // At fixed view depth the outer pixels are beyond the radial fog limit.
+        w[7] = 0.f;
+        const uint32_t unit_far = 0x3c003c00u;
+        std::memcpy(w + 11, &unit_far, sizeof(unit_far));
+        execute(weather_ps, weather_push, false, weather_vs);
+        near(last_ui_pixels.front()[0], 0.f, "fog at the edge of the view");
+        const float fogAmount = std::sqrt(.25f + 1.f / (128.f * 128.f));
+        near(last_ui_pixels[64][0], expected_lighting[0] * (1.f - fogAmount) * (1.f - fogAmount * fogAmount), "fog at the centre of the view");
+        w[24] = 1.f;
+        execute(weather_ps, weather_push, false, weather_vs);
+        near(last_ui_pixels.front()[0], .8f, "distant geometry fades into the sky");
+        w[24] = 0.f;
+        std::memcpy(w + 7, &near_bits, sizeof(near_bits));
+        std::memcpy(w + 11, &far_bits, sizeof(far_bits));
+        execute(weather_ps, weather_push, false, weather_vs);
         // A red light in the first mask word covers the left half, a green
         // light in the second covers the right. The blue one is excluded
         // because another pass owns its shadow. Test pixels on both edges.
@@ -2421,6 +2436,18 @@ int main(int argc, char** argv)
             for (unsigned c = 0; c < 3; ++c)
                 near(last_ui_pixels[x][c], expected_lighting[c] + pixels[0][c] * .6f * visibility, "shadow checker comparisons use continuous weighted PCF");
         }
+        // A blocker halfway between the camera and the surface leaves half
+        // of the ray illuminated. Direct surface lighting stays blocked.
+        const uint32_t samples = 8;
+        std::memcpy(w + 23, &samples, sizeof(samples));
+        w[22] = .5f;
+        for (float depth : { 0.f, .25f })
+        {
+            fill(memory, weather_shadow, { depth, 0.f, 0.f, 1.f });
+            execute(weather_ps, weather_push, false, weather_vs);
+            near(last_ui_pixels[64][0], expected_lighting[0] + .6f * depth, "sun shafts respect intervening casters");
+        }
+        w[22] = w[23] = 0.f;
         // The depth limits of the primary map must fade just like its lateral limits.
         fill(memory, weather_shadow, { 0.f, 0.f, 0.f, 1.f });
         constants[33] = 3.f;
@@ -2978,6 +3005,7 @@ int main(int argc, char** argv)
             auto& v = grass_quad[i];
             v.position[0] = quad_positions[i][0];
             v.position[1] = quad_positions[i][1];
+            v.position[2] = .25f;
             v.normal[2] = 1;
             v.uv[0] = v.uv[1] = .5f;
             v.lightmap_uv[0] = v.lightmap_uv[1] = .5f;
@@ -2995,12 +3023,14 @@ int main(int argc, char** argv)
         const auto grass_result = execute(flat, grass_push, false, instanced_vertex, true);
         for (const auto& pixel : sprite_pixels)
             near(pixel[0], .7f, "both grass instances retain prototype albedo");
-        near(grass_result[1][2], 1, "first grass normal uses instance yaw");
+        if (grass_result[1][1] <= .5f || grass_result[1][2] <= .5f)
+            throw std::runtime_error("detail normal must point up and away from the root");
         check(vkMapMemory(device, readback_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
         float right_normal[4];
         std::memcpy(right_normal, static_cast<char*>(mapped) + (128 * 96) * 16 + 16, 16);
         vkUnmapMemory(device, readback_memory);
-        near(right_normal[2], 0, "second grass normal rotates independently");
+        near(right_normal[2], 1.f - grass_result[1][2], "detail yaw mirrors the stem-relative normal");
+        near(right_normal[1], grass_result[1][1], "detail yaw preserves vertical lighting");
         const auto grass_opaque = module("level_opaque.ps.spv");
         const auto grass_hemi = execute(grass_opaque, grass_push, false, instanced_vertex, true);
         near(grass_hemi[1][3], .875f + .125f * .4f, "first grass instance keeps baked hemisphere");

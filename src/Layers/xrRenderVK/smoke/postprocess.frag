@@ -226,7 +226,7 @@ void main()
         {
             int last_mip = textureQueryLevels(sampler2D(frame_image, frame_sampler)) - 1;
             vec3 average = texelFetch(sampler2D(frame_image, frame_sampler), ivec2(0), last_mip).rgb;
-            float luminance = dot(average, vec3(0.2126, 0.7152, 0.0722));
+            float luminance = dot(average, vec3(0.30, 0.38, 0.22) / 0.90);
             float floor_luminance = max(-settings.gray_weights.w, 0.0001);
             exposure = mix(1.0, settings.color_map.z, settings.grade.w) /
                 mix(1.0, luminance + floor_luminance, settings.grade.w);

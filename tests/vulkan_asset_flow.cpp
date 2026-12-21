@@ -320,13 +320,15 @@ int main()
         handle<VkShaderModule>(13), handle<VkShaderModule>(14)));
     assert(pass.create_game_pipeline("vk\\object_opaque.vs", "vk\\object_opaque.ps", handle<VkShaderModule>(5), handle<VkShaderModule>(6), SurfaceMode::Opaque,
         false, error));
+    assert(pass.forward_set(0, handle<VkBuffer>(15), error));
+    pass.set_forward_weather(handle<VkDescriptorSet>(16));
     for (unsigned weights = 1; weights <= 4; ++weights)
     {
         assert(pass.create_game_pipeline("vk\\skinned_" + xr_to_string(weights) + ".vs", "vk\\skinned_opaque.ps", handle<VkShaderModule>(5),
             handle<VkShaderModule>(6), SurfaceMode::Opaque, false, error, true));
         assert(pass.create_game_pipeline("vk\\hud_skinned_" + xr_to_string(weights) + ".vs", "vk\\hud_blended.ps", handle<VkShaderModule>(5),
             handle<VkShaderModule>(6), SurfaceMode::Opaque, true, error, true));
-        assert(pass.create_game_pipeline("vk\\hud_skinned_" + xr_to_string(weights) + ".vs", "vk\\hud_model_set_set.ps", handle<VkShaderModule>(5),
+        assert(pass.create_game_pipeline("vk\\hud_skinned_" + xr_to_string(weights) + ".vs", "vk\\skinned_priority_opaque.ps", handle<VkShaderModule>(5),
             handle<VkShaderModule>(6), SurfaceMode::Opaque, true, error, true));
     }
     assert(pass.create_game_pipeline("vk\\object_blended.vs", "vk\\hud_model_set_set.ps", handle<VkShaderModule>(5),
