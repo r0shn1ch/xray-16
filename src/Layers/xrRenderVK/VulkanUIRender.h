@@ -4,6 +4,7 @@
 #include "BufferResource.h"
 #include "ScenePass.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <array>
 #include <memory>
@@ -78,7 +79,7 @@ private:
     {
         uint32_t first_index{}, count{};
         VkDescriptorSet texture{};
-        std::shared_ptr<VulkanVideoTexture> video;
+        xr_shared_ptr<VulkanVideoTexture> video;
         VkRect2D scissor{};
         bool has_scissor{};
         float alpha_ref{};

@@ -8,6 +8,7 @@
 #include "VisibilitySelection.h"
 #include "BindlessTextureTable.h"
 #include "xrCommon/xr_unordered_set.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include "DeferredFrame.h"
 #include "FogVolumes.h"
@@ -149,7 +150,7 @@ public:
 
     void release_trail_texture();
 
-    void set_gpu_particle_catalog(std::shared_ptr<const ParticleCatalog> catalog)
+    void set_gpu_particle_catalog(xr_shared_ptr<const ParticleCatalog> catalog)
     {
         gpu_particle_catalog_ = std::move(catalog);
     }
@@ -187,7 +188,7 @@ public:
     }
 
     template <class T>
-    void retire(std::unique_ptr<T> resource)
+    void retire(xr_unique_ptr<T> resource)
     {
         retired_.retire(std::move(resource));
     }
@@ -254,14 +255,14 @@ public:
         return last_ui_triangles_;
     }
 
-    std::unique_ptr<VulkanUIShader> create_ui_shader()
+    xr_unique_ptr<VulkanUIShader> create_ui_shader()
     {
-        return std::make_unique<VulkanUIShader>(textures_, ui_pass_);
+        return xr_make_unique<VulkanUIShader>(textures_, ui_pass_);
     }
 
-    std::unique_ptr<VulkanFontRender> create_font_render()
+    xr_unique_ptr<VulkanFontRender> create_font_render()
     {
-        return std::make_unique<VulkanFontRender>(*this);
+        return xr_make_unique<VulkanFontRender>(*this);
     }
 
     GameTextureFactory& textures()
@@ -417,16 +418,16 @@ private:
         const float* previous_mvp, bool transparent, VulkanParticleEffect* root_effect = nullptr);
     VulkanWindowDevice window_;
     FrameBufferPool frame_buffer_pool_;
-    std::unique_ptr<GpuParticleRuntime> gpu_particles_;
-    std::unique_ptr<GpuParticleEmitters> gpu_particle_emitters_;
-    std::shared_ptr<const ParticleCatalog> gpu_particle_catalog_;
+    xr_unique_ptr<GpuParticleRuntime> gpu_particles_;
+    xr_unique_ptr<GpuParticleEmitters> gpu_particle_emitters_;
+    xr_shared_ptr<const ParticleCatalog> gpu_particle_catalog_;
     GpuParticleMaterials gpu_particle_materials_;
-    std::unique_ptr<GpuParticleGraphics> gpu_particle_graphics_;
+    xr_unique_ptr<GpuParticleGraphics> gpu_particle_graphics_;
     bool gpu_particle_graphics_failed_{};
-    std::unique_ptr<SmokeTrailCompute> smoke_compute_;
-    std::unique_ptr<SmokeTrailNoise> smoke_noise_;
-    std::unique_ptr<SmokeTrailDrawPass> smoke_draw_;
-    std::unique_ptr<SmokeTrailDrawPass> trail_draw_;
+    xr_unique_ptr<SmokeTrailCompute> smoke_compute_;
+    xr_unique_ptr<SmokeTrailNoise> smoke_noise_;
+    xr_unique_ptr<SmokeTrailDrawPass> smoke_draw_;
+    xr_unique_ptr<SmokeTrailDrawPass> trail_draw_;
     TrailManager trail_manager_;
     VkImageView trail_texture_{};
     bool trail_enabled_{}, trail_failed_{};
@@ -484,7 +485,7 @@ private:
     bool vsm_ray_visibility_{};
     VkImageView forward_visibility_view_{}, forward_indirect_view_{};
     xr_vector<VsmPageJob> vsm_dynamic_jobs_;
-    std::shared_ptr<const VsmCasterScene> vsm_pending_caster_scene_;
+    xr_shared_ptr<const VsmCasterScene> vsm_pending_caster_scene_;
     std::future<VsmPreparedCasters> vsm_caster_job_;
     float vsm_caster_wind_{};
     bool vsm_caster_pending_{}, vsm_caster_waited_{};
@@ -505,7 +506,7 @@ private:
     uint32_t indirect_recorded_image_{ UINT32_MAX };
     RayQueryBatch* ray_queries_{};
     const BindlessTextureTable* sky_probe_textures_{};
-    std::unique_ptr<SkyProbeBakePass> sky_probe_bake_;
+    xr_unique_ptr<SkyProbeBakePass> sky_probe_bake_;
     framegraph::SkyProbeLayout sky_probe_layout_;
     BufferResource sky_probe_results_;
     uint32_t sky_probe_next_{};
@@ -587,7 +588,7 @@ private:
         bool stable_records{};
     };
 
-    using LevelPages = xr_vector<std::unique_ptr<LevelBindlessStorage>>;
+    using LevelPages = xr_vector<xr_unique_ptr<LevelBindlessStorage>>;
     std::array<LevelPages, FrameContext::FramesInFlight * 2> level_bindless_storage_;
     xr_vector<DeferredPass::LevelBindlessMaterial> level_bindless_cpu_records_;
     xr_vector<DeferredPass::LevelBindlessRecordUse> level_bindless_record_use_;
@@ -627,20 +628,20 @@ private:
     std::array<BufferResource, FrameContext::FramesInFlight> visibility_draw_masks_, visibility_filtered_;
     std::array<VkBufferView, FrameContext::FramesInFlight> visibility_mask_views_{};
     PFN_vkDestroyBufferView destroy_visibility_mask_view_{};
-    xr_vector<std::unique_ptr<ScreenCopyPass>> postprocess_passes_;
-    xr_vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_passes_;
-    xr_vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_composite_passes_;
-    xr_vector<std::unique_ptr<ScreenCopyPass>> spatial_fxaa_present_passes_;
-    xr_vector<std::array<std::unique_ptr<ScreenCopyPass>, 2>> temporal_upscale_passes_;
-    xr_vector<std::unique_ptr<ScreenCopyPass>> fsr3_upscale_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> postprocess_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> spatial_fxaa_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> spatial_fxaa_composite_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> spatial_fxaa_present_passes_;
+    xr_vector<std::array<xr_unique_ptr<ScreenCopyPass>, 2>> temporal_upscale_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> fsr3_upscale_passes_;
     bool temporal_upscale_{};
-    xr_vector<std::unique_ptr<ScreenCopyPass>> sun_shaft_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> sun_shaft_passes_;
     bool sun_shafts_active_{};
-    xr_vector<std::unique_ptr<ScreenCopyPass>> bloom_bright_passes_;
-    xr_vector<xr_vector<std::unique_ptr<ScreenCopyPass>>> bloom_upsample_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> bloom_bright_passes_;
+    xr_vector<xr_vector<xr_unique_ptr<ScreenCopyPass>>> bloom_upsample_passes_;
     float legacy_bloom_factor_{ 0.5f };
-    xr_vector<std::unique_ptr<ScreenCopyPass>> display_grade_passes_;
-    xr_vector<std::unique_ptr<ScreenCopyPass>> display_output_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> display_grade_passes_;
+    xr_vector<xr_unique_ptr<ScreenCopyPass>> display_output_passes_;
     PostProcessConstants postprocess_params_{};
     std::string color_map_names_[2];
     std::string active_map_names_[2];

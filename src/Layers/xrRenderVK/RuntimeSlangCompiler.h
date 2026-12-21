@@ -2,6 +2,7 @@
 
 #include "GameShaderResources.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <memory>
 
 namespace xray::render::vulkan
@@ -22,7 +23,7 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    xr_unique_ptr<Impl> impl_;
     const char* const profile_;
 };
 } // namespace xray::render::vulkan

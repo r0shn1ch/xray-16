@@ -1,6 +1,8 @@
 #include "FrameImageGraph.h"
 #include "FrameBufferPool.h"
 #include "FrameImagePool.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 namespace xray::render::vulkan
 {
@@ -31,7 +33,7 @@ bool FrameImageGraph::materialize_images(FrameImagePool& pool, std::string& erro
     return materialize_images(
         [&pool](const VkImageCreateInfo& info, const VkImageSubresourceRange&, TransientImage& output, std::string& failure)
         {
-            auto owner = std::make_shared<PooledImage>(pool);
+            auto owner = std::allocate_shared<PooledImage>(xr_allocator<PooledImage>{}, pool);
             if (!pool.acquire(info, owner->image, failure))
                 return false;
             output.handle = owner->image;
@@ -52,7 +54,7 @@ bool FrameImageGraph::materialize_buffers(FrameBufferPool& pool, std::string& er
             if (!pool.acquire(description.size, description.usage, description.memory_properties, description.pooled_memory, buffer, failure,
                     description.shared_queue_flags))
                 return false;
-            output.owner = std::shared_ptr<void>(buffer,
+            output.owner = xr_shared_ptr<void>(buffer,
                 [&pool](void* resource)
                 {
                     pool.release(static_cast<vulkan::BufferResource*>(resource));
@@ -77,7 +79,7 @@ bool FrameImageGraph::materialize_2d_image_views(FrameImagePool& pool, VkDevice 
                 failure = "Frame image graph: invalid pooled 2D image view configuration";
                 return false;
             }
-            auto owner = std::make_shared<PooledImage>(pool);
+            auto owner = std::allocate_shared<PooledImage>(xr_allocator<PooledImage>{}, pool);
             owner->device = device;
             owner->destroy_view = destroy_view;
             if (!pool.acquire(info, owner->image, failure))

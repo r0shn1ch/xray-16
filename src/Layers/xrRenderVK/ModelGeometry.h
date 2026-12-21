@@ -3,6 +3,7 @@
 #include "VisualCatalog.h"
 #include "LevelModels.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <memory>
 
@@ -34,7 +35,7 @@ struct ModelGeometry
     xr_vector<uint32_t> indices;
     xr_vector<SlideWindow> windows;
     // OGF_FASTPATH has its own index/vertex data and sliding windows.
-    std::shared_ptr<ModelGeometry> fast;
+    xr_shared_ptr<ModelGeometry> fast;
     xr_vector<ModelGeometry> children;
 };
 

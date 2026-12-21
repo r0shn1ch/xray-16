@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DdsTexture.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -31,7 +32,7 @@ public:
     struct Job
     {
         std::string key;
-        std::shared_ptr<const void> bytes;
+        xr_shared_ptr<const void> bytes;
         size_t size{};
         bool bc{};
         uint32_t limit{}, skip{};

@@ -1,4 +1,5 @@
 #pragma once
+#include "xrCommon/xr_smart_pointers.h"
 #include <vulkan/vulkan.h>
 #include <memory>
 
@@ -20,6 +21,6 @@ struct UploadTimeline
     VkSemaphore semaphore{};
     PFN_vkWaitSemaphores wait{};
     PFN_vkGetSemaphoreCounterValue counter{};
-    std::shared_ptr<UploadListCache> lists;
+    xr_shared_ptr<UploadListCache> lists;
 };
 } // namespace xray::render::vulkan

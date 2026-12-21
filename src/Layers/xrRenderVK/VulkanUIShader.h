@@ -5,6 +5,7 @@
 #include "GameTextureFactory.h"
 #include "VulkanVideoTexture.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <optional>
 
@@ -64,7 +65,7 @@ public:
 
     VkDescriptorSet current_descriptor(u32 time);
 
-    std::shared_ptr<VulkanVideoTexture> video() const
+    xr_shared_ptr<VulkanVideoTexture> video() const
     {
         return video_;
     }
@@ -81,7 +82,7 @@ private:
     int alpha_ref_{};
     bool clamp_{ true };
     bool world_depth_{};
-    std::shared_ptr<VulkanVideoTexture> video_;
+    xr_shared_ptr<VulkanVideoTexture> video_;
 
     struct SequenceFrame
     {

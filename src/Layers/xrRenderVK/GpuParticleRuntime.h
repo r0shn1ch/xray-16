@@ -3,6 +3,7 @@
 #include "GpuParticleFrameInput.h"
 #include "GpuParticleReadback.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <memory>
 
 namespace xray::render::vulkan
@@ -73,8 +74,8 @@ private:
     GpuParticleBuffers buffers_;
     GpuParticleFrame frame_;
     GpuParticlePrograms programs_;
-    std::unique_ptr<GpuParticleCommands> commands_;
-    xr_vector<std::unique_ptr<Slot>> slots_;
+    xr_unique_ptr<GpuParticleCommands> commands_;
+    xr_vector<xr_unique_ptr<Slot>> slots_;
     GpuParticleBuffers::Capacity capacity_{};
     bool initialized_{}, initial_recorded_{};
 };

@@ -6,6 +6,7 @@
 #include "FrameImageGraph.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_map.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -284,7 +285,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     VkDescriptorSetLayoutCreateInfo set_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
     set_info.bindingCount = 4;
     set_info.pBindings = bindings;
-    kernel_ = std::make_unique<VisibilityKernel>();
+    kernel_ = xr_make_unique<VisibilityKernel>();
     if (!kernel_->sets.initialize(rhi, device_, get, set_info, FrameContext::FramesInFlight, sizeof(PushConstants)))
         return fail("Draw visibility descriptor-set allocation failed");
 

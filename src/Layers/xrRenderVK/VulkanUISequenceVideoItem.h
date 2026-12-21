@@ -2,6 +2,7 @@
 
 #include "Include/xrRender/UISequenceVideoItem.h"
 #include "VulkanVideoTexture.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 namespace xray::render::vulkan
 {
@@ -11,17 +12,42 @@ class VulkanUISequenceVideoItem final : public IUISequenceVideoItem
 {
 public:
     explicit VulkanUISequenceVideoItem(VulkanGameDevice& device) : device_(device) {}
+
     void Copy(IUISequenceVideoItem& source) override;
-    bool HasTexture() override { return !!video_; }
+
+    bool HasTexture() override
+    {
+        return !!video_;
+    }
+
     void CaptureTexture() override;
-    void ResetTexture() override { video_.reset(); }
-    BOOL video_IsPlaying() override { return video_ && video_->playing(); }
-    void video_Sync(u32 time) override { if (video_) video_->sync(time); }
+
+    void ResetTexture() override
+    {
+        video_.reset();
+    }
+
+    BOOL video_IsPlaying() override
+    {
+        return video_ && video_->playing();
+    }
+
+    void video_Sync(u32 time) override
+    {
+        if (video_)
+            video_->sync(time);
+    }
+
     void video_Play(BOOL looped, u32 time = 0xFFFFFFFF) override;
-    void video_Stop() override { if (video_) video_->stop(); }
+
+    void video_Stop() override
+    {
+        if (video_)
+            video_->stop();
+    }
 
 private:
     VulkanGameDevice& device_;
-    std::shared_ptr<VulkanVideoTexture> video_;
+    xr_shared_ptr<VulkanVideoTexture> video_;
 };
-}
+} // namespace xray::render::vulkan

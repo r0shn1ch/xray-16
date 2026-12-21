@@ -6,6 +6,7 @@
 #include "Include/xrRender/RenderVisual.h"
 #include "xrEngine/vis_common.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <memory>
 #include <array>
@@ -19,7 +20,7 @@ namespace xray::render::vulkan
 class VulkanModelVisual final : public IRenderVisual
 {
 public:
-    VulkanModelVisual(const VisualRecord& record, std::string cache_name, std::shared_ptr<GpuModel> gpu, GpuLevel* level = nullptr)
+    VulkanModelVisual(const VisualRecord& record, std::string cache_name, xr_shared_ptr<GpuModel> gpu, GpuLevel* level = nullptr)
         : gpu_(std::move(gpu)), cache_name_(std::move(cache_name)), type_(record.type), linked_(record.linked_children), level_(level),
           level_revision_(level ? level->revision() : 0)
     {
@@ -44,11 +45,11 @@ public:
         initial_box_ = other.initial_box_;
         initial_sphere_ = other.initial_sphere_;
         if (other.skeleton_)
-            skeleton_ = std::make_unique<VulkanKinematics>(*other.skeleton_, this);
+            skeleton_ = xr_make_unique<VulkanKinematics>(*other.skeleton_, this);
         for (const auto& child : other.children_)
-            children_.push_back(std::make_unique<VulkanModelVisual>(*child));
+            children_.push_back(xr_make_unique<VulkanModelVisual>(*child));
         if (other.skeleton_lod_)
-            skeleton_lod_ = std::make_unique<VulkanModelVisual>(*other.skeleton_lod_);
+            skeleton_lod_ = xr_make_unique<VulkanModelVisual>(*other.skeleton_lod_);
     }
 
     ~VulkanModelVisual() override
@@ -79,7 +80,7 @@ public:
         return linked_valid() && linked_index < linked_.size() ? level_->get_visual(linked_[linked_index]) : nullptr;
     }
 
-    void add_child(std::unique_ptr<VulkanModelVisual> child)
+    void add_child(xr_unique_ptr<VulkanModelVisual> child)
     {
         children_.push_back(std::move(child));
     }
@@ -130,7 +131,7 @@ public:
         return !!gpu_;
     }
 
-    void set_lod(std::array<std::shared_ptr<GpuModel>, 8> gpu, std::array<std::array<float, 3>, 8> normals)
+    void set_lod(std::array<xr_shared_ptr<GpuModel>, 8> gpu, std::array<std::array<float, 3>, 8> normals)
     {
         lod_gpu_ = std::move(gpu);
         lod_normals_ = normals;
@@ -141,7 +142,7 @@ public:
         return !!lod_gpu_[0];
     }
 
-    void set_skeleton_lod(std::unique_ptr<VulkanModelVisual> visual)
+    void set_skeleton_lod(xr_unique_ptr<VulkanModelVisual> visual)
     {
         skeleton_lod_ = std::move(visual);
     }
@@ -166,7 +167,7 @@ public:
         return lod_normals_;
     }
 
-    void set_skeleton(std::unique_ptr<VulkanKinematics> skeleton)
+    void set_skeleton(xr_unique_ptr<VulkanKinematics> skeleton)
     {
         skeleton_ = std::move(skeleton);
     }
@@ -229,14 +230,14 @@ private:
     vis_data visibility_;
     Fbox initial_box_;
     Fsphere initial_sphere_;
-    std::shared_ptr<GpuModel> gpu_;
-    std::array<std::shared_ptr<GpuModel>, 8> lod_gpu_{};
+    xr_shared_ptr<GpuModel> gpu_;
+    std::array<xr_shared_ptr<GpuModel>, 8> lod_gpu_{};
     std::array<std::array<float, 3>, 8> lod_normals_{};
-    std::unique_ptr<VulkanKinematics> skeleton_;
-    std::unique_ptr<VulkanModelVisual> skeleton_lod_;
+    xr_unique_ptr<VulkanKinematics> skeleton_;
+    xr_unique_ptr<VulkanModelVisual> skeleton_lod_;
     std::string cache_name_;
     u32 type_{};
-    xr_vector<std::unique_ptr<VulkanModelVisual>> children_;
+    xr_vector<xr_unique_ptr<VulkanModelVisual>> children_;
     xr_vector<uint32_t> linked_;
     GpuLevel* level_{};
     uint64_t level_revision_{};

@@ -1,14 +1,19 @@
 #include "FrameBufferPool.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 namespace xray::render::vulkan
 {
-bool FrameBufferPool::initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& dispatch)
+bool FrameBufferPool::initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch)
 {
     reset();
-    if (!device || !dispatch.create_buffer || !dispatch.destroy_buffer ||
-        !dispatch.get_buffer_memory_requirements || !dispatch.allocate_memory ||
-        !dispatch.free_memory || !dispatch.bind_buffer_memory || !dispatch.map_memory ||
+    if (!device ||
+        !dispatch.create_buffer ||
+        !dispatch.destroy_buffer ||
+        !dispatch.get_buffer_memory_requirements ||
+        !dispatch.allocate_memory ||
+        !dispatch.free_memory ||
+        !dispatch.bind_buffer_memory ||
+        !dispatch.map_memory ||
         !dispatch.unmap_memory)
         return false;
     device_ = device;
@@ -17,8 +22,7 @@ bool FrameBufferPool::initialize(VkDevice device, const VkPhysicalDeviceMemoryPr
     return true;
 }
 
-bool FrameBufferPool::acquire(VkDeviceSize size, VkBufferUsageFlags usage,
-    VkMemoryPropertyFlags required_memory_properties, bool pooled_memory,
+bool FrameBufferPool::acquire(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags required_memory_properties, bool pooled_memory,
     BufferResource*& buffer, std::string& error, VkQueueFlags shared_queue_flags)
 {
     buffer = nullptr;
@@ -27,16 +31,17 @@ bool FrameBufferPool::acquire(VkDeviceSize size, VkBufferUsageFlags usage,
         error = "frame buffer pool needs an initialized device, size and usage";
         return false;
     }
-    const Descriptor descriptor{size, usage, required_memory_properties, pooled_memory,
-        shared_queue_flags};
+    const Descriptor descriptor{ size, usage, required_memory_properties, pooled_memory, shared_queue_flags };
     VkResult allocation_result{};
-    const auto compatible = [](const Descriptor& existing, const Descriptor& request) {
+    const auto compatible = [](const Descriptor& existing, const Descriptor& request)
+    {
         return existing.supports(request);
     };
-    const auto create = [&]() -> std::unique_ptr<BufferResource> {
-        auto resource = std::make_unique<BufferResource>();
-        if (!resource->initialize(device_, size, usage, required_memory_properties,
-                memory_, dispatch_, error, pooled_memory, shared_queue_flags, &allocation_result))
+    const auto create = [&]() -> xr_unique_ptr<BufferResource>
+    {
+        auto resource = xr_make_unique<BufferResource>();
+        if (!resource
+                ->initialize(device_, size, usage, required_memory_properties, memory_, dispatch_, error, pooled_memory, shared_queue_flags, &allocation_result))
             return {};
         return resource;
     };
@@ -66,4 +71,4 @@ void FrameBufferPool::reset()
     memory_ = {};
     dispatch_ = {};
 }
-}
+} // namespace xray::render::vulkan

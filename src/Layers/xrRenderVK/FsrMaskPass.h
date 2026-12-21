@@ -5,6 +5,7 @@
 #include "ScenePassDispatch.h"
 #include "FsrMaskSources.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 namespace xray::render::vulkan
 {
@@ -26,7 +27,7 @@ public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, FrameImagePool& pool, const FrameImageSharing& sharing,
         VkFormat depth_format, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache, std::string& error,
         VkDescriptorSetLayout particles = {}, VkShaderModule particle_vertex = {}, VkDescriptorSetLayout water = {},
-        std::shared_ptr<rhi_commands::DeferredPipelines> pipelines = {});
+        xr_shared_ptr<rhi_commands::DeferredPipelines> pipelines = {});
     void destroy();
 
     VkImage image(uint32_t index) const

@@ -5,6 +5,8 @@
 #include "src/Layers/xrRenderVK/VulkanModelVisual.h"
 #include "src/Layers/xrRenderVK/VulkanVisual.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -138,10 +140,10 @@ int main()
         VisualRecord static_record;
         static_record.type = 0;
         static_record.bounds = { -1, -2, -3, 1, 2, 3 };
-        auto shared_geometry = std::make_shared<GpuModel>();
+        auto shared_geometry = std::allocate_shared<GpuModel>(xr_allocator<GpuModel>{});
         const std::weak_ptr<GpuModel> lifetime = shared_geometry;
-        auto first = std::make_unique<VulkanModelVisual>(static_record, "test.ogf", shared_geometry);
-        auto second = std::make_unique<VulkanModelVisual>(*first);
+        auto first = xr_make_unique<VulkanModelVisual>(static_record, "test.ogf", shared_geometry);
+        auto second = xr_make_unique<VulkanModelVisual>(*first);
         assert(&first->gpu() == &second->gpu());
         assert(&first->getVisData() != &second->getVisData());
         first->getVisData().box.vMin.x = -9;
@@ -157,11 +159,11 @@ int main()
         VisualRecord hierarchy;
         hierarchy.type = 1;
         hierarchy.bounds = { -2, -2, -2, 2, 2, 2, 0, 0, 0, 3 };
-        auto leaf_gpu = std::make_shared<GpuModel>();
+        auto leaf_gpu = std::allocate_shared<GpuModel>(xr_allocator<GpuModel>{});
         const std::weak_ptr<GpuModel> leaf_lifetime = leaf_gpu;
-        auto parent = std::make_unique<VulkanModelVisual>(hierarchy, "tree.ogf", nullptr);
-        parent->add_child(std::make_unique<VulkanModelVisual>(static_record, "", leaf_gpu));
-        auto parent_copy = std::make_unique<VulkanModelVisual>(*parent);
+        auto parent = xr_make_unique<VulkanModelVisual>(hierarchy, "tree.ogf", nullptr);
+        parent->add_child(xr_make_unique<VulkanModelVisual>(static_record, "", leaf_gpu));
+        auto parent_copy = xr_make_unique<VulkanModelVisual>(*parent);
         auto* child = parent->getSubModel(0);
         auto* child_copy = parent_copy->getSubModel(0);
         assert(parent->getType() == 1 && parent->getSubModel(1) == nullptr);

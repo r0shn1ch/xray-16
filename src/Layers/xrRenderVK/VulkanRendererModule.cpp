@@ -9,6 +9,8 @@
 #include "VulkanSettings.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_set.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 #if defined(XR_PLATFORM_ANDROID)
 #    include "xrEngine/AndroidRenderSize.h"
 #endif
@@ -926,7 +928,7 @@ private:
         const bool group = selected_group_ < catalog_.groups.size();
         if (ImGui::Button("Play preview"))
         {
-            auto catalog = std::make_shared<ParticleCatalog>();
+            auto catalog = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
             if (group)
             {
                 // Read the serialized draft so group children see the same
@@ -935,13 +937,13 @@ private:
                 {
                     const auto* definition = catalog->group(catalog_.groups[selected_group_].name);
                     if (definition)
-                        preview_ = std::make_unique<VulkanParticleGroup>(catalog, *definition);
+                        preview_.reset(xr_new<VulkanParticleGroup>(catalog, *definition));
                 }
             }
             else
             {
                 catalog->effects.push_back(catalog_.effects[selected_]);
-                preview_ = std::make_unique<VulkanParticleEffect>(catalog, catalog->effects.front());
+                preview_.reset(xr_new<VulkanParticleEffect>(catalog, catalog->effects.front()));
             }
             if (preview_)
                 preview_->Play();
@@ -1094,7 +1096,7 @@ private:
     char effect_copy_name_[256]{};
     char shader_[256]{}, texture_[256]{};
     ImGuiTextFilter filter_;
-    std::unique_ptr<IParticleCustom> preview_;
+    xr_unique_ptr<IParticleCustom> preview_;
     xr_unordered_set<std::string> preview_texture_failures_;
     float preview_zoom_{ 32.f };
     size_t selected_{ SIZE_MAX };
@@ -1375,7 +1377,7 @@ class VulkanRendererModule final : public RendererModule
     VulkanLevelRender renderer{ device };
     VulkanRenderFactory factory{ device };
     VulkanDrawUtils draw_utils{ device };
-    std::unique_ptr<VulkanParticleEditor> particle_editor;
+    xr_unique_ptr<VulkanParticleEditor> particle_editor;
 #ifdef DEBUG
     VulkanDebugRender debug_render{ device };
 #endif
@@ -1445,7 +1447,7 @@ public:
         R_ASSERT2(!GEnv.Render || GEnv.Render == &renderer, "Another renderer is still bound to GEnv");
         GEnv.Render = &renderer;
         register_vulkan_options(renderer);
-        particle_editor = std::make_unique<VulkanParticleEditor>(renderer);
+        particle_editor = xr_make_unique<VulkanParticleEditor>(renderer);
         Msg("[renderer-vulkan] module.selected mode=%s", mode);
         GEnv.RenderFactory = &factory;
         GEnv.UIRender = &device.ui();

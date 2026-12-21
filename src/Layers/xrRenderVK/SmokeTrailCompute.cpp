@@ -4,6 +4,7 @@
 #include "FrameImageGraph.h"
 #include "ShaderModule.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <cmath>
 #include <cstring>
 
@@ -62,7 +63,7 @@ bool SmokeTrailCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         }
         else
         {
-            owned_buffers_[i] = std::make_unique<BufferResource>();
+            owned_buffers_[i] = xr_make_unique<BufferResource>();
             if (!owned_buffers_[i]->initialize(device, sizes[i], usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, dispatch, error, !dispatch.nvrhi_device,
                     VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))
             {
@@ -105,7 +106,7 @@ bool SmokeTrailCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     }
     for (uint32_t i = 0; i < frames; ++i)
     {
-        auto slot = std::make_unique<GpuParticleUniforms>();
+        auto slot = xr_make_unique<GpuParticleUniforms>();
         if (!slot->initialize(device, limits, memory, dispatch, 3, error))
         {
             destroy();

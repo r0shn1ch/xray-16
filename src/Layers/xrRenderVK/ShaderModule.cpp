@@ -1,5 +1,6 @@
 #include "ShaderModule.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <cstring>
@@ -278,7 +279,7 @@ bool ShaderModuleCache::load(const std::string& key, VkDevice device, const Shad
         error.clear();
         return true;
     }
-    auto module = std::make_unique<ShaderModule>();
+    auto module = xr_make_unique<ShaderModule>();
     if (!module->initialize_bytes(device, dispatch, bytes, size, error))
         return false;
     result = module.get();

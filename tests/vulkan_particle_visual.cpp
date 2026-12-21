@@ -15,6 +15,7 @@
 #include "xrParticles/psystem.h"
 #include "xrParticles/particle_actions_collection.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -342,7 +343,7 @@ int main()
         translated_def.actions.pop_back();
         assert(!TranslateGpuParticleDefinition(translated_def, program, actions, translate_error));
         assert(program.actionCount == 2 && actions.size() == 2 && !translate_error.empty());
-        auto catalog = std::make_shared<ParticleCatalog>();
+        auto catalog = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
         auto& def = catalog->effects.emplace_back();
         def.name = "smoke";
         def.max_particles = 8;

@@ -1,5 +1,7 @@
 #include "BufferResource.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <nvrhi/vulkan.h>
 
@@ -51,7 +53,7 @@ xr_vector<std::weak_ptr<BufferMemoryBlock>>& pool_blocks()
     return *blocks;
 }
 
-void release_pooled(std::shared_ptr<BufferMemoryBlock>& block, VkDeviceSize offset)
+void release_pooled(xr_shared_ptr<BufferMemoryBlock>& block, VkDeviceSize offset)
 {
     {
         std::lock_guard lock(pool_mutex());
@@ -68,7 +70,7 @@ void release_pooled(std::shared_ptr<BufferMemoryBlock>& block, VkDeviceSize offs
 }
 
 bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequirements& requirements, bool host_visible, bool device_address,
-    const BufferResourceDispatch& vk, std::shared_ptr<BufferMemoryBlock>& block, VkDeviceSize& offset, std::string& error, VkResult* allocation_result)
+    const BufferResourceDispatch& vk, xr_shared_ptr<BufferMemoryBlock>& block, VkDeviceSize& offset, std::string& error, VkResult* allocation_result)
 {
     std::lock_guard lock(pool_mutex());
     auto& blocks = pool_blocks();
@@ -137,7 +139,7 @@ bool allocate_pooled(VkDevice device, uint32_t memory_type, const VkMemoryRequir
         error = "vkMapMemory failed for pooled host-visible buffer block";
         return false;
     }
-    block = std::make_shared<BufferMemoryBlock>();
+    block = std::allocate_shared<BufferMemoryBlock>(xr_allocator<BufferMemoryBlock>{});
     block->device = device;
     block->memory = memory;
     block->memory_type = memory_type;
@@ -406,7 +408,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
         return false;
     }
 
-    std::shared_ptr<BufferMemoryBlock> pool_block;
+    xr_shared_ptr<BufferMemoryBlock> pool_block;
     VkDeviceSize binding_offset = 0;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     const bool device_address = (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0;

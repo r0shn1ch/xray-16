@@ -1,6 +1,7 @@
 #pragma once
 #include "WaterSurfaceMask.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include "BufferUpload.h"
 #include "LevelRayScene.h"
@@ -296,7 +297,7 @@ public:
     bool record_sun_shadow(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&sun_mvp)[16], bool include_static = true,
         bool include_trees = true, bool use_cluster_visibility = false, const SunShadowReceivers* receivers = nullptr,
         const xr_vector<uint32_t>* prepared_casters = nullptr) const;
-    std::shared_ptr<const VsmCasterScene> vsm_caster_scene() const;
+    xr_shared_ptr<const VsmCasterScene> vsm_caster_scene() const;
     void destroy();
 
 private:
@@ -393,7 +394,7 @@ private:
         bool emissive{};
         float tree_wind_extent{};
         bool depth_proxy{};
-        std::unique_ptr<Mesh> fast;
+        xr_unique_ptr<Mesh> fast;
     };
 
     struct DetailBatch
@@ -498,12 +499,12 @@ private:
         uint32_t count{};
     };
 
-    std::unique_ptr<DetailCullPass> detail_cull_;
-    std::unique_ptr<DetailGeneratePass> detail_generate_;
-    std::unique_ptr<DetailCellCullPass> detail_cell_cull_;
-    std::unique_ptr<FrameImagePool> detail_interaction_pool_;
-    mutable std::unique_ptr<DetailInteractionField> detail_interaction_;
-    std::unique_ptr<DetailBendPass> detail_bend_;
+    xr_unique_ptr<DetailCullPass> detail_cull_;
+    xr_unique_ptr<DetailGeneratePass> detail_generate_;
+    xr_unique_ptr<DetailCellCullPass> detail_cell_cull_;
+    xr_unique_ptr<FrameImagePool> detail_interaction_pool_;
+    mutable xr_unique_ptr<DetailInteractionField> detail_interaction_;
+    xr_unique_ptr<DetailBendPass> detail_bend_;
     mutable bool detail_interaction_failed_{};
     std::array<float, 4> detail_generation_camera_{};
     std::optional<Fvector> detail_streaming_origin_;
@@ -571,10 +572,10 @@ private:
     xr_vector<uint8_t> visual_phases_;     // opaque 1, forward 2, secondary opaque 4, flags above
     xr_vector<uint8_t> visual_priorities_; // ordinary transparent priority bits 1..3
     xr_vector<uint32_t> roots_;
-    mutable std::shared_ptr<const VsmCasterScene> vsm_caster_scene_;
+    mutable xr_shared_ptr<const VsmCasterScene> vsm_caster_scene_;
     xr_vector<LevelSector> sectors_;
     xr_vector<LevelPortal> portals_;
-    xr_vector<std::unique_ptr<VulkanVisual>> visual_objects_;
+    xr_vector<xr_unique_ptr<VulkanVisual>> visual_objects_;
     xr_unordered_map<const IRenderVisual*, uint32_t> visual_indices_;
     uint64_t revision_{};
     WaterSurfaceMask water_surface_;

@@ -3,6 +3,7 @@
 #include "AccelerationStructure.h"
 #include "BufferUpload.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <memory>
 #include <array>
@@ -20,7 +21,7 @@ struct RayGeometryBatch
     // must outlive this scene and every submitted query that references it.
     VkDeviceAddress external_blas{};
     // Dynamic models supply an owner. Level geometry is retained by GpuLevel.
-    std::shared_ptr<void> external_owner;
+    xr_shared_ptr<void> external_owner;
     xr_vector<VkAccelerationStructureGeometryKHR> geometries;
     xr_vector<uint32_t> primitive_counts;
     xr_vector<uint32_t> material_ids;
@@ -168,8 +169,8 @@ public:
     bool write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms, std::string& error) const;
 
 private:
-    xr_vector<std::unique_ptr<AccelerationStructure>> ray_blas_;
-    std::unique_ptr<AccelerationStructure> ray_tlas_;
+    xr_vector<xr_unique_ptr<AccelerationStructure>> ray_blas_;
+    xr_unique_ptr<AccelerationStructure> ray_tlas_;
     BufferResource ray_instances_;
     BufferResource hit_batches_;
     BufferResource hit_geometries_;
@@ -208,7 +209,7 @@ private:
     {
         LevelRayScene scene;
         xr_vector<VkTransformMatrixKHR> transforms;
-        xr_vector<std::shared_ptr<void>> leases;
+        xr_vector<xr_shared_ptr<void>> leases;
         xr_vector<std::weak_ptr<void>> owners;
         bool live() const;
         uint64_t revision{};

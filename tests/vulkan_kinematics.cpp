@@ -5,6 +5,7 @@
 #include "xrServerEntities/smart_cast.h"
 #include "xrCore/FMesh.hpp"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -128,7 +129,7 @@ int main()
 
         VisualRecord record;
         record.type = 3;
-        auto visual = std::make_unique<VulkanModelVisual>(record, "", nullptr);
+        auto visual = xr_make_unique<VulkanModelVisual>(record, "", nullptr);
         std::string error;
         auto kinematics = VulkanKinematics::create(bones, visual.get(), error);
         assert(kinematics && error.empty());
@@ -250,7 +251,7 @@ int main()
         assert(pose->LL_VisibleBoneCount() == 1 && !pose->LL_GetBoneVisible(1));
         assert(!pose->PickBone(identity, hit, 5.f, start, direction, 1));
 
-        auto duplicate = std::make_unique<VulkanModelVisual>(*visual);
+        auto duplicate = xr_make_unique<VulkanModelVisual>(*visual);
         auto* copied = duplicate->dcast_PKinematics();
         assert(static_cast<VulkanKinematics*>(copied)->motions()[0].clips[0].name == "idle");
         assert(copied && copied->dcast_RenderVisual() == duplicate.get());

@@ -16,6 +16,7 @@
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
 #include "xrCommon/xr_unordered_set.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <string>
 #include <string_view>
 #include <optional>
@@ -917,7 +918,7 @@ private:
     struct HudShadowState
     {
         VkRenderPass depth_pass{};
-        std::unique_ptr<FrameBindings> sets;
+        xr_unique_ptr<FrameBindings> sets;
         VkPipelineLayout layout{};
         VkPipeline rigid{}, skin{};
     } hud_shadow_;
@@ -945,7 +946,7 @@ private:
     {
         VkRenderPass pass{};
         PFN_vkCmdNextSubpass next{};
-        std::unique_ptr<FrameBindings> sets;
+        xr_unique_ptr<FrameBindings> sets;
         VkPipelineLayout layouts[2]{};
         VkPipeline pipelines[2]{};
         VkPipeline geometry[2]{};

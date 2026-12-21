@@ -8,6 +8,7 @@
 #include "ObjectVelocityPass.h"
 #include "VulkanSettings.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include "xrParticles/psystem.h"
 #include "xrEngine/device.h"
@@ -118,7 +119,7 @@ Fvector VulkanParticleEffect::particle_world_position(const PAPI::Particle& part
     return center;
 }
 
-VulkanParticleEffect::VulkanParticleEffect(std::shared_ptr<const ParticleCatalog> catalog, const ParticleEffectDef& def)
+VulkanParticleEffect::VulkanParticleEffect(xr_shared_ptr<const ParticleCatalog> catalog, const ParticleEffectDef& def)
     : catalog_(std::move(catalog)), def_(&def)
 {
     water_plane_.identity();
@@ -1003,13 +1004,13 @@ bool ParticleForwardUpload::record(const FrameRecordingContext& frame, const Def
     return true;
 }
 
-VulkanParticleGroup::VulkanParticleGroup(std::shared_ptr<const ParticleCatalog> catalog, const ParticleGroupDef& def) : catalog_(std::move(catalog)), def_(&def)
+VulkanParticleGroup::VulkanParticleGroup(xr_shared_ptr<const ParticleCatalog> catalog, const ParticleGroupDef& def) : catalog_(std::move(catalog)), def_(&def)
 {
     initial_position_.set(0, 0, 0);
     parent_.identity();
     bounds(visibility_, initial_position_);
     for (const auto& item : def.effects)
-        effects_.push_back(std::make_unique<VulkanParticleEffect>(catalog_, *catalog_->effect(item.effect)));
+        effects_.push_back(xr_make_unique<VulkanParticleEffect>(catalog_, *catalog_->effect(item.effect)));
     entry_phases_.resize(effects_.size(), ParticleGroupEntryPhase::Waiting);
     related_.resize(effects_.size());
     for (size_t i = 0; i < effects_.size(); ++i)
@@ -1559,7 +1560,7 @@ size_t VulkanParticleGroup::spawn(const std::string& name, const Fvector& positi
         }
     if (!effect)
     {
-        auto child = std::make_unique<VulkanParticleEffect>(catalog_, *def);
+        auto child = xr_make_unique<VulkanParticleEffect>(catalog_, *def);
         if (device_)
         {
             std::string error;

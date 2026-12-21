@@ -3,6 +3,8 @@
 #include "NvrhiCommands.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
 #    include "NvrhiImports.h"
@@ -31,7 +33,7 @@ struct UpdateProcedures
 class DeferredPipelines : public UpdateProcedures
 {
 public:
-    explicit DeferredPipelines(nvrhi::IDevice& d) : device(d), imports(std::make_shared<Imports>(d))
+    explicit DeferredPipelines(nvrhi::IDevice& d) : device(d), imports(std::allocate_shared<Imports>(xr_allocator<Imports>{}, d))
     {
         load(
             [&](const char* name)
@@ -62,7 +64,7 @@ public:
     };
 
     nvrhi::IDevice& device;
-    std::shared_ptr<Imports> imports;
+    xr_shared_ptr<Imports> imports;
     struct SetLayout;
 
     struct Slot
@@ -78,7 +80,7 @@ public:
         nvrhi::BindingLayoutHandle handle;
         xr_vector<VkDescriptorSet> allocated;
         xr_vector<Slot*> available;
-        xr_vector<std::unique_ptr<UpdatePlan>> updates;
+        xr_vector<xr_unique_ptr<UpdatePlan>> updates;
         size_t users{};
     };
 
@@ -96,7 +98,7 @@ namespace
 struct Module final : Lifetime,
                       nv::Shader
 {
-    Module(const std::shared_ptr<Imports>& imports, const VkPipelineShaderStageCreateInfo& stage) : Lifetime{ imports }, nv::Shader(imports->context)
+    Module(const xr_shared_ptr<Imports>& imports, const VkPipelineShaderStageCreateInfo& stage) : Lifetime{ imports }, nv::Shader(imports->context)
     {
         shaderModule = stage.module;
         stageFlagBits = vk::ShaderStageFlagBits(stage.stage);
@@ -210,10 +212,10 @@ void setRenderState(nvrhi::RenderState& state, const VkGraphicsPipelineCreateInf
 } // namespace
 #endif
 
-std::shared_ptr<DeferredPipelines> makeDeferredPipelines(nvrhi::IDevice& device)
+xr_shared_ptr<DeferredPipelines> makeDeferredPipelines(nvrhi::IDevice& device)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    return std::make_shared<DeferredPipelines>(device);
+    return std::allocate_shared<DeferredPipelines>(xr_allocator<DeferredPipelines>{}, device);
 #else
     return {};
 #endif
@@ -360,12 +362,12 @@ BindingDispatch::BindingDispatch(const ScenePassDispatch& api)
     : update_descriptor_sets(api.update_descriptor_sets), deferred_pipelines(api.deferred_pipelines.get())
 {}
 
-std::shared_ptr<FrameUpdates> makeFrameUpdates(nvrhi::IBindingLayout* layout, VkDevice device, PFN_vkGetDeviceProcAddr get)
+xr_shared_ptr<FrameUpdates> makeFrameUpdates(nvrhi::IBindingLayout* layout, VkDevice device, PFN_vkGetDeviceProcAddr get)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (layout)
     {
-        auto result = std::make_shared<FrameUpdates>();
+        auto result = std::allocate_shared<FrameUpdates>(xr_allocator<FrameUpdates>{});
         result->group.handle = layout;
         if (get)
             result->procedures.load(
@@ -430,7 +432,7 @@ void updateBindings(BindingDispatch api, VkDevice device, VkDescriptorSet set, c
             auto it = std::find_if(plans.begin(), plans.end(), matches);
             if (it == plans.end())
             {
-                auto plan = std::make_unique<DeferredPipelines::UpdatePlan>();
+                auto plan = xr_make_unique<DeferredPipelines::UpdatePlan>();
                 plan->entries.reserve(size);
                 for (size_t i = 0; i < size; ++i)
                 {

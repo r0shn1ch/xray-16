@@ -2,6 +2,7 @@
 #include "VulkanUIShader.h"
 #include "ScenePass.h"
 #include "xrEngine/device.h"
+#include "xrCommon/xr_allocator.h"
 
 #include <algorithm>
 #include <cstring>
@@ -123,7 +124,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
 #endif
     if (has_video)
     {
-        video_ = std::make_shared<VulkanVideoTexture>(*textures_, *pass_, clamp_);
+        video_ = std::allocate_shared<VulkanVideoTexture>(xr_allocator<VulkanVideoTexture>{}, *textures_, *pass_, clamp_);
         std::string error;
         if (!video_->load(video_path, Device.dwTimeContinual, error))
         {

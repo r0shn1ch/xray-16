@@ -5,6 +5,7 @@
 #include "DeferredPass.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -124,11 +125,11 @@ private:
     Source source_;
     Source bundled_source_;
     RuntimeCompile runtime_compile_;
-    std::unique_ptr<RuntimeSlangCompiler> runtime_compiler_;
+    xr_unique_ptr<RuntimeSlangCompiler> runtime_compiler_;
     bool geometry_supported_{};
     bool tessellation_supported_{};
     xr_vector<std::string> engine_defines_;
-    xr_unordered_map<std::string, std::unique_ptr<GameShaderResource>> resources_;
+    xr_unordered_map<std::string, xr_unique_ptr<GameShaderResource>> resources_;
     xr_unordered_map<std::string, PipelineRecipe> pipeline_recipes_;
 };
 } // namespace xray::render::vulkan

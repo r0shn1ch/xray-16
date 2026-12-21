@@ -9,6 +9,7 @@
 #include "GpuParticleCollisionData.h"
 #include "xrCore/Animation/Bone.hpp"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <memory>
 
@@ -20,9 +21,9 @@ class VulkanKinematics final : public IKinematics,
                                public IKinematicsAnimated
 {
 public:
-    static std::unique_ptr<VulkanKinematics> create(const SkeletonBones& source, IRenderVisual* owner, std::string& error,
-        std::shared_ptr<VulkanMotionSet> animation = {});
-    std::shared_ptr<VulkanMotionSet> motion_set() const;
+    static xr_unique_ptr<VulkanKinematics> create(const SkeletonBones& source, IRenderVisual* owner, std::string& error,
+        xr_shared_ptr<VulkanMotionSet> animation = {});
+    xr_shared_ptr<VulkanMotionSet> motion_set() const;
     VulkanKinematics(const VulkanKinematics& source, IRenderVisual* owner);
     bool attach_geometry(const ModelGeometry& geometry, std::string& error);
     bool export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result, std::string& error);
@@ -199,16 +200,18 @@ private:
     CBlend* create_blend(u16 part, MotionID id, bool fx, bool mixing, float accrue, float falloff, float speed, float power, bool noloop, PlayCallback callback,
         LPVOID param, u8 channel);
     bool valid_motion(MotionID id) const;
-    VulkanKinematics(std::shared_ptr<Data> data, IRenderVisual* owner);
+    template <class T, class... Args>
+    friend T* ::xr_new(Args&&... args);
+    VulkanKinematics(xr_shared_ptr<Data> data, IRenderVisual* owner);
     void bind_transform(u16 id, const Fmatrix& parent, xr_vector<Fmatrix>& matrices);
     void set_visible(u16 id, BOOL visible, BOOL recursive);
-    std::shared_ptr<Data> data_;
+    xr_shared_ptr<Data> data_;
     IRenderVisual* owner_{};
     xr_vector<CBoneInstance> instances_;
     xr_vector<KinematicsABT::additional_bone_transform> offsets_;
     MotionPlayback playback_;
     CPartition partitions_;
-    xr_vector<std::unique_ptr<CBlend>> blends_;
+    xr_vector<xr_unique_ptr<CBlend>> blends_;
     IBlendDestroyCallback* blend_destroy_{};
     IUpdateTracksCallback* tracks_update_{};
     u32 last_motion_frame_{ UINT32_MAX };

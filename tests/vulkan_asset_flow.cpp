@@ -11,6 +11,8 @@
 #include "xrEngine/device.h"
 #include "src/xrEngine/defines.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 #ifdef NDEBUG
 #    undef NDEBUG // Production headers use Release ABI; mock assertions retain side effects.
 #endif
@@ -1012,12 +1014,12 @@ int main()
                 assert(false);
             }
             assert(parsed.type == type);
-            auto gpu = std::make_shared<GpuModel>();
+            auto gpu = std::allocate_shared<GpuModel>(xr_allocator<GpuModel>{});
             assert(gpu->load_record(parsed, "fixture", device, queue, pool_handle, memory, upload_dispatch(), textures, pass, error, &model_ray_address));
-            std::unique_ptr<GpuModel> raster_gpu;
+            xr_unique_ptr<GpuModel> raster_gpu;
             if (type == 4)
             {
-                raster_gpu = std::make_unique<GpuModel>();
+                raster_gpu = xr_make_unique<GpuModel>();
                 assert(raster_gpu->load_record(parsed, "fixture", device, queue, pool_handle, memory, upload_dispatch(), textures, pass, error));
             }
             xr_vector<RayModelGeometry> ray_geometry;
@@ -1059,7 +1061,7 @@ int main()
             auto instance_record = parsed;
             if (type >= 3)
                 instance_record.type = 3; // skinned leaves are owned by a skeleton
-            auto visual = std::make_unique<VulkanModelVisual>(instance_record, "matrix.ogf", gpu);
+            auto visual = xr_make_unique<VulkanModelVisual>(instance_record, "matrix.ogf", gpu);
             if (type >= 3)
             {
                 Bytes names;
@@ -1137,7 +1139,7 @@ int main()
                     assert(gpu->record(frame, pass, mvp, nullptr, 0, error));
             }
             assert(draws == before + FrameContext::FramesInFlight);
-            auto copy = std::make_unique<VulkanModelVisual>(*visual);
+            auto copy = xr_make_unique<VulkanModelVisual>(*visual);
             if (type >= 3)
             {
                 assert(copy->skeleton() != visual->skeleton());
@@ -1165,7 +1167,7 @@ int main()
                 assert(gpu->record_animated(frame, pass, mvp, *visual->skeleton(), error, GeometryPhase::Hud));
                 for (int spawn = 0; spawn < 3; ++spawn)
                 {
-                    auto replacement = std::make_unique<VulkanModelVisual>(*visual);
+                    auto replacement = xr_make_unique<VulkanModelVisual>(*visual);
                     assert(replacement->skeleton() != visual->skeleton());
                     assert(gpu->record_animated(frame, pass, mvp, *replacement->skeleton(), error, GeometryPhase::Hud));
                     replacement->release_pose_buffers();

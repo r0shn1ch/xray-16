@@ -4,6 +4,7 @@
 #include "GameTextureFactory.h"
 #include "xrEngine/xrTheora_Surface.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #if defined(ANDROID)
 #    include "AndroidMediaVideoDecoder.h"
 #endif
@@ -56,10 +57,10 @@ private:
     ScenePass& pass_;
     CTheoraSurface surface_;
 #if defined(ANDROID)
-    std::unique_ptr<AndroidMediaVideoDecoder> android_surface_;
+    xr_unique_ptr<AndroidMediaVideoDecoder> android_surface_;
 #endif
 #if defined(XR_PLATFORM_WINDOWS)
-    std::unique_ptr<CAviPlayerCustom> avi_surface_;
+    xr_unique_ptr<CAviPlayerCustom> avi_surface_;
 #endif
     std::array<VkDescriptorSet, FrameContext::FramesInFlight> descriptors_{};
     std::array<uint32_t, FrameContext::FramesInFlight> slot_images_{};

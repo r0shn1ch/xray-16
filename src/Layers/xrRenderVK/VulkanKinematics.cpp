@@ -6,6 +6,8 @@
 #include "xrEngine/vis_common.h"
 #include "Include/xrRender/DrawUtils.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,18 +37,18 @@ struct VulkanMotionSet
     xr_vector<MotionSlot> motions;
     // Legacy motion objects back the low-level IKinematicsAnimated queries.
     // Release handles before cleaning unused entries in their private cache.
-    std::unique_ptr<MotionContainer> motion_container;
+    xr_unique_ptr<MotionContainer> motion_container;
     xr_vector<shared_motions> legacy_motions;
 };
 
 struct VulkanKinematics::Data
 {
-    std::shared_ptr<VulkanMotionSet> animation;
-    xr_vector<std::unique_ptr<CBoneData>> owned;
+    xr_shared_ptr<VulkanMotionSet> animation;
+    xr_vector<xr_unique_ptr<CBoneData>> owned;
     vecBones bones;
     accel names;
     u16 root = BI_NONE;
-    std::unique_ptr<CInifile> user_data;
+    xr_unique_ptr<CInifile> user_data;
     xr_vector<ModelGeometry> meshes;
     // OGF meshes can contain more than 65535 faces. The legacy CBoneData
     // index is u16; Vulkan picking and enumeration need the full face index.
@@ -85,7 +87,7 @@ void VulkanKinematics::DebugRender(Fmatrix& world)
 }
 #endif
 
-std::shared_ptr<VulkanMotionSet> VulkanKinematics::motion_set() const
+xr_shared_ptr<VulkanMotionSet> VulkanKinematics::motion_set() const
 {
     return data_->animation;
 }
@@ -113,7 +115,7 @@ void VulkanKinematics::set_motions(xr_vector<MotionSlot> motions)
     initialize_partitions();
     if (data_->animation->motions.empty())
         return;
-    data_->animation->motion_container = std::make_unique<VulkanMotionSet::MotionContainer>();
+    data_->animation->motion_container = xr_make_unique<VulkanMotionSet::MotionContainer>();
     for (size_t index = 0; index < data_->animation->motions.size(); ++index)
     {
         auto& slot = data_->animation->motions[index];
@@ -162,9 +164,9 @@ void VulkanKinematics::stop_motions(uint16_t part)
     dirty_ = true;
 }
 
-VulkanKinematics::VulkanKinematics(std::shared_ptr<Data> data, IRenderVisual* owner)
+VulkanKinematics::VulkanKinematics(xr_shared_ptr<Data> data, IRenderVisual* owner)
     : data_(std::move(data)), owner_(owner), instances_(data_->bones.size()),
-      playback_(std::shared_ptr<const xr_vector<MotionSlot>>(data_, &data_->animation->motions),
+      playback_(xr_shared_ptr<const xr_vector<MotionSlot>>(data_, &data_->animation->motions),
           [&]
           {
               xr_vector<uint16_t> parents;
@@ -192,7 +194,7 @@ VulkanKinematics::VulkanKinematics(const VulkanKinematics& source, IRenderVisual
     for (const auto& old : source.blends_)
         if (old->blend_state() != CBlend::eFREE_SLOT)
         {
-            auto blend = std::make_unique<CBlend>(*old);
+            auto blend = xr_make_unique<CBlend>(*old);
             blend->Callback = nullptr;
             blend->CallbackParam = nullptr;
             playback_.rebind_track(old.get(), blend.get());
@@ -200,28 +202,28 @@ VulkanKinematics::VulkanKinematics(const VulkanKinematics& source, IRenderVisual
         }
 }
 
-std::unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& source, IRenderVisual* owner, std::string& error,
-    std::shared_ptr<VulkanMotionSet> animation)
+xr_unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& source, IRenderVisual* owner, std::string& error,
+    xr_shared_ptr<VulkanMotionSet> animation)
 {
     if (!owner || source.bones.empty() || source.bones.size() > MaxVulkanSkeletonBones || source.root >= source.bones.size())
     {
         error = "Vulkan skeleton needs a visual and a valid bone table";
         return nullptr;
     }
-    auto data = std::make_shared<Data>();
-    data->animation = animation ? std::move(animation) : std::make_shared<VulkanMotionSet>();
+    auto data = std::allocate_shared<Data>(xr_allocator<Data>{});
+    data->animation = animation ? std::move(animation) : std::allocate_shared<VulkanMotionSet>(xr_allocator<VulkanMotionSet>{});
     data->root = source.root;
     if (!source.user_data.empty())
     {
         IReader reader(const_cast<uint8_t*>(source.user_data.data()), source.user_data.size());
-        data->user_data = std::make_unique<CInifile>(&reader, FS.get_path("$game_config$") ? FS.get_path("$game_config$")->m_Path : nullptr);
+        data->user_data = xr_make_unique<CInifile>(&reader, FS.get_path("$game_config$") ? FS.get_path("$game_config$")->m_Path : nullptr);
     }
     data->owned.reserve(source.bones.size());
     data->bones.reserve(source.bones.size());
     for (u16 i = 0; i < source.bones.size(); ++i)
     {
         const auto& source_bone = source.bones[i];
-        auto bone = std::make_unique<CBoneData>(i);
+        auto bone = xr_make_unique<CBoneData>(i);
         bone->name = source_bone.name.c_str();
         bone->SetParentID(source_bone.parent);
         static_assert(sizeof(Fobb) == 60, "OGF bone OBB layout changed");
@@ -262,7 +264,7 @@ std::unique_ptr<VulkanKinematics> VulkanKinematics::create(const SkeletonBones& 
         if (bone->GetParentID() != BI_NONE)
             data->bones[bone->GetParentID()]->children.push_back(bone);
     data->bones[source.root]->CalculateM2B(Fidentity);
-    auto result = std::unique_ptr<VulkanKinematics>(new VulkanKinematics(std::move(data), owner));
+    auto result = xr_make_unique<VulkanKinematics>(std::move(data), owner);
     result->root_ = source.root;
     result->CalculateBones(TRUE);
     error.clear();
@@ -1023,7 +1025,7 @@ CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixi
             return nullptr;
         }
     }
-    auto blend = free == blends_.end() ? std::make_unique<CBlend>() : nullptr;
+    auto blend = free == blends_.end() ? xr_make_unique<CBlend>() : nullptr;
     CBlend* result = free == blends_.end() ? blend.get() : free->get();
     result->motionID = id;
     result->bone_or_part = part;

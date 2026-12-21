@@ -7,6 +7,7 @@
 #include "FrameImagePool.h"
 #include "ShaderModule.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <cmath>
 #include <cstring>
 
@@ -181,7 +182,7 @@ bool SmokeTrailNoise::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, c
     }
     for (uint32_t i = 0; i < frames; ++i)
     {
-        auto uniform = std::make_unique<GpuParticleUniforms>();
+        auto uniform = xr_make_unique<GpuParticleUniforms>();
         if (!uniform->initialize(device, limits, memory, dispatch, 1, error))
         {
             destroy();

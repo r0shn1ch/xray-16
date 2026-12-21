@@ -9,6 +9,7 @@
 #include "ShaderModule.h"
 #include "DetailInstance.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -27,7 +28,7 @@ T velocity_procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* n
 bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, VkFormat depth_format,
     const xr_vector<VkImageView>& velocity_views, const xr_vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
     VkDescriptorSetLayout material_layout, VkDescriptorSetLayout pose_layout, uint32_t max_draw_indirect_count, const DrawUniformBinding* draw_uniforms,
-    bool store_none, std::shared_ptr<rhi_commands::DeferredPipelines> pipelines, [[maybe_unused]] uint32_t vendor_id, bool resolved_depth)
+    bool store_none, xr_shared_ptr<rhi_commands::DeferredPipelines> pipelines, [[maybe_unused]] uint32_t vendor_id, bool resolved_depth)
 {
     destroy();
     if (!device ||

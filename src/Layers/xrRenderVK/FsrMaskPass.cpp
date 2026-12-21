@@ -6,6 +6,7 @@
 #include "ObjectVelocityShaders.h"
 #include "ShaderModule.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 namespace xray::render::vulkan
 {
@@ -44,7 +45,7 @@ void FsrMaskPass::destroy()
 
 bool FsrMaskPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, FrameImagePool& pool, const FrameImageSharing& sharing,
     VkFormat depth_format, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkPipelineCache cache, std::string& error,
-    VkDescriptorSetLayout particles, VkShaderModule particle_vertex, VkDescriptorSetLayout water, std::shared_ptr<rhi_commands::DeferredPipelines> pipelines)
+    VkDescriptorSetLayout particles, VkShaderModule particle_vertex, VkDescriptorSetLayout water, xr_shared_ptr<rhi_commands::DeferredPipelines> pipelines)
 {
     destroy();
     composition_ = water != VK_NULL_HANDLE;

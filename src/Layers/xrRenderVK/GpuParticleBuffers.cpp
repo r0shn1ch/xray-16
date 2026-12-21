@@ -2,6 +2,7 @@
 #include "GpuParticleBuffers.h"
 #include "gpu_particles/gpu_particle_types.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
@@ -48,7 +49,7 @@ bool GpuParticleBuffers::initialize(VkDevice device, const VkPhysicalDeviceLimit
         VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         if (i == DrawArguments)
             usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        std::unique_ptr<BufferResource> owned;
+        xr_unique_ptr<BufferResource> owned;
         BufferResource* buffer = nullptr;
         if (!create_buffer(sizes[i], usage, true, owned, buffer, error))
         {
@@ -63,7 +64,7 @@ bool GpuParticleBuffers::initialize(VkDevice device, const VkPhysicalDeviceLimit
     return true;
 }
 
-bool GpuParticleBuffers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory, std::unique_ptr<BufferResource>& owned,
+bool GpuParticleBuffers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory, xr_unique_ptr<BufferResource>& owned,
     BufferResource*& result, std::string& error)
 {
     result = nullptr;
@@ -73,7 +74,7 @@ bool GpuParticleBuffers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usa
     if (pool_)
         return pool_->acquire(size, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, use_vulkan_memory_pool, result, error,
             VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT);
-    auto resource = std::make_unique<BufferResource>();
+    auto resource = xr_make_unique<BufferResource>();
     if (!resource->initialize(device_, size, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_, dispatch_, error, use_vulkan_memory_pool,
             VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT))
         return false;
@@ -83,7 +84,7 @@ bool GpuParticleBuffers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usa
     return true;
 }
 
-void GpuParticleBuffers::replace_buffer(Resource resource, std::unique_ptr<BufferResource> owned, BufferResource* buffer)
+void GpuParticleBuffers::replace_buffer(Resource resource, xr_unique_ptr<BufferResource> owned, BufferResource* buffer)
 {
     if (pool_ && buffers_[resource] && !owned_buffers_[resource])
         pool_->release(buffers_[resource]);
@@ -124,7 +125,7 @@ bool GpuParticleBuffers::resize_collision(VkDevice device, VkDeviceSize bytes, V
     device_ = device;
     memory_ = memory;
     dispatch_ = dispatch;
-    std::unique_ptr<BufferResource> owned;
+    xr_unique_ptr<BufferResource> owned;
     BufferResource* replacement = nullptr;
     const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if (!create_buffer(bytes, usage, true, owned, replacement, error))
@@ -151,12 +152,12 @@ bool GpuParticleBuffers::resize_draw_buckets(VkDevice device, uint32_t buckets, 
     device_ = device;
     memory_ = memory;
     dispatch_ = dispatch;
-    std::unique_ptr<BufferResource> arguments_owned, offsets_owned, cursors_owned;
+    xr_unique_ptr<BufferResource> arguments_owned, offsets_owned, cursors_owned;
     BufferResource* arguments = nullptr;
     BufferResource* offsets = nullptr;
     BufferResource* cursors = nullptr;
     const auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    const auto discard = [&](BufferResource*& buffer, std::unique_ptr<BufferResource>& owned)
+    const auto discard = [&](BufferResource*& buffer, xr_unique_ptr<BufferResource>& owned)
     {
         if (pool_ && buffer && !owned)
             pool_->release(buffer);

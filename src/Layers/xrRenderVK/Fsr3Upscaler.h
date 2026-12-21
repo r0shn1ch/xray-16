@@ -3,6 +3,7 @@
 #include "FrameContext.h"
 #include "FsrMaskPass.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <array>
 #include <cstdint>
@@ -84,7 +85,7 @@ public:
     }
 
     bool setup_masks(FrameContext& frame, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkDescriptorSetLayout water,
-        VkDescriptorSetLayout particles, VkPipelineCache cache, std::string& error, const std::shared_ptr<rhi_commands::DeferredPipelines>& pipelines);
+        VkDescriptorSetLayout particles, VkPipelineCache cache, std::string& error, const xr_shared_ptr<rhi_commands::DeferredPipelines>& pipelines);
 
     bool active() const
     {

@@ -3,6 +3,7 @@
 #include "FrameContext.h"
 #include "GeometryCommandCache.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <array>
 #include <functional>
 #include <string>
@@ -29,7 +30,7 @@ public:
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, VkFormat depth_format, const xr_vector<VkImageView>& velocity_views,
         const xr_vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error, VkDescriptorSetLayout material_layout = VK_NULL_HANDLE,
         VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1, const DrawUniformBinding* draw_uniforms = nullptr,
-        bool store_none = false, std::shared_ptr<rhi_commands::DeferredPipelines> pipelines = {}, uint32_t vendor_id = 0, bool resolved_depth = false);
+        bool store_none = false, xr_shared_ptr<rhi_commands::DeferredPipelines> pipelines = {}, uint32_t vendor_id = 0, bool resolved_depth = false);
 
     void set_material_reader(std::function<void(VkDescriptorSet)> read)
     {

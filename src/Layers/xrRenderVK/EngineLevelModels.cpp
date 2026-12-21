@@ -2,6 +2,7 @@
 #include "EngineLevelModels.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_set.h"
+#include "xrCommon/xr_allocator.h"
 
 #include "Common/LevelStructure.hpp"
 #include "xrCore/FMesh.hpp"
@@ -383,7 +384,7 @@ bool decode_engine_model_geometry(const VisualRecord& visual, ModelGeometry& res
                 return false;
             variant.texture = visual.texture;
             variant.shader = visual.shader;
-            auto fast_geometry = std::make_shared<ModelGeometry>();
+            auto fast_geometry = std::allocate_shared<ModelGeometry>(xr_allocator<ModelGeometry>{});
             if (!decode_container_geometry(variant, "level.geomX", *fast_geometry, error))
             {
                 Msg("! [renderer-vulkan] OGF visual type=%u shader='%s' file=level.geomX fast geometry unavailable: %s; fallback=embedded/level.geom regular "

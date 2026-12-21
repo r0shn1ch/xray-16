@@ -3,6 +3,7 @@
 #include "FrameContext.h"
 #include "FrameBindings.h"
 #include "ScenePassDispatch.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <vulkan/vulkan.h>
 
@@ -15,7 +16,7 @@ struct ScreenCopyPage;
 struct ScreenCopyDispatch : ScenePassDispatch
 {
     // Dispatch copies for HDR and presentation share the same allocation.
-    std::shared_ptr<ScreenCopyPage> page;
+    xr_shared_ptr<ScreenCopyPage> page;
     bool reserve(VkDevice device, uint32_t count, std::string& error);
     size_t remaining() const;
 };
@@ -73,7 +74,7 @@ private:
     VkDevice m_device = VK_NULL_HANDLE;
     VkRenderPass m_render_pass = VK_NULL_HANDLE;
     ScenePassDispatch m_vk{};
-    std::shared_ptr<ScreenCopyPage> m_page;
+    xr_shared_ptr<ScreenCopyPage> m_page;
     nvrhi::IBindingSet* m_owner{};
     VkDescriptorSet m_descriptor_set = VK_NULL_HANDLE;
     VkImageView m_source_view = VK_NULL_HANDLE;

@@ -4,6 +4,7 @@
 #include "SmokeTrailDrawPass.h"
 #include "ShaderModule.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 namespace xray::render::vulkan
 {
@@ -177,7 +178,7 @@ bool SmokeTrailDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     }
     for (uint32_t i = 0; i < frames; ++i)
     {
-        auto uniform = std::make_unique<GpuParticleUniforms>();
+        auto uniform = xr_make_unique<GpuParticleUniforms>();
         if (!uniform->initialize(device, limits, memory, dispatch, trail_mode ? MaxTrailGroups : 1, error))
         {
             destroy();
@@ -188,7 +189,7 @@ bool SmokeTrailDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         {
             trail_alignment_ = std::max<VkDeviceSize>(limits.minStorageBufferOffsetAlignment, 1);
             const VkDeviceSize capacity = TrailState::MaxPoints * sizeof(TrailControlPoint) + MaxTrailGroups * trail_alignment_;
-            auto buffer = std::make_unique<BufferResource>();
+            auto buffer = xr_make_unique<BufferResource>();
             if (!buffer->initialize(device, capacity, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, dispatch, error))
             {

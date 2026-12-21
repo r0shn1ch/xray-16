@@ -2,6 +2,7 @@
 #include "VisualCatalog.h"
 #include "SpecialVisuals.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
 
 #include <algorithm>
 #include <cctype>
@@ -634,7 +635,7 @@ bool decode_visual(LevelBytes visual, const xr_vector<VertexBuffer>& vertices, c
                     fast_models.clear();
             }
             if (fast_models.size() == 1)
-                model.fast = std::make_shared<LevelModel>(std::move(fast_models.front()));
+                model.fast = std::allocate_shared<LevelModel>(xr_allocator<LevelModel>{}, std::move(fast_models.front()));
             else if (fast_rejection && fast_rejection->empty())
                 *fast_rejection = "optional FASTPATH rejected: level OGF visual id=" + std::to_string(node_index) + " type=" + std::to_string(type);
         }

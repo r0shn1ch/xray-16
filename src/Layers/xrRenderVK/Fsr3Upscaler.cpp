@@ -5,6 +5,7 @@
 #include "DeferredShaderFactory.h"
 #include "ShaderModule.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include "xrCore/log.h"
 
@@ -398,7 +399,7 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
 }
 
 bool Fsr3Upscaler::setup_masks(FrameContext& frame, const xr_vector<VkImageView>& depth, VkDescriptorSetLayout material, VkDescriptorSetLayout water,
-    VkDescriptorSetLayout particles, VkPipelineCache cache, std::string& error, const std::shared_ptr<rhi_commands::DeferredPipelines>& pipelines)
+    VkDescriptorSetLayout particles, VkPipelineCache cache, std::string& error, const xr_shared_ptr<rhi_commands::DeferredPipelines>& pipelines)
 {
     if (!needs_mask_setup())
         return masks_ready_;

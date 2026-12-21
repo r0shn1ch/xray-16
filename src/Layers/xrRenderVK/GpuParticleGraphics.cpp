@@ -3,6 +3,7 @@
 #include "NvrhiDeferred.h"
 #include "ShaderModule.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <cstring>
 
 namespace xray::render::vulkan
@@ -45,7 +46,7 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     source_ = std::move(source);
     for (uint32_t i = 0; i < frames; ++i)
     {
-        auto slot = std::make_unique<Slot>();
+        auto slot = xr_make_unique<Slot>();
         if (!slot->uniforms.initialize(device, limits, memory, dispatch, draws * 2, error))
         {
             destroy();
@@ -117,7 +118,7 @@ bool GpuParticleGraphics::allocate_draw(uint32_t frame, const GpuParticleDrawPar
     {
         if (page > slot.overflow.size())
         {
-            auto next = std::make_unique<Page>();
+            auto next = xr_make_unique<Page>();
             if (!next->bindings.initialize(device_, get_, limits_, draws_per_frame_, error, rhi_commands::deferredDevice(api_)) ||
                 !next->uniforms.initialize(device_, limits_, memory_, dispatch_, draws_per_frame_ * 2, error))
                 return false;
@@ -192,7 +193,7 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
                 return false;
             }
         }
-        auto pipeline = std::make_unique<GpuParticleDrawPass>();
+        auto pipeline = xr_make_unique<GpuParticleDrawPass>();
         if (!pipeline
                 ->initialize(device_, get_, limits_, frame.render_pass, gbuffer ? gbuffer_layout_ : material_layout_, bindings_.layout(), modules[0].handle(),
                     modules[1].handle(), api_, blend, hud, gbuffer, error, scene_layout, gbuffer_samples_, false, false, bindings_.ownedLayout(), target))

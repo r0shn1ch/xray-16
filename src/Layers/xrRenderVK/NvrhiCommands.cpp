@@ -5,6 +5,8 @@
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
 #include "xrCommon/xr_deque.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <cstring>
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
@@ -22,7 +24,7 @@ template <typename Base>
 struct Pipeline final : Lifetime,
                         Base
 {
-    Pipeline(const std::shared_ptr<Imports>& imports, VkPipeline p, VkPipelineLayout layout) : Lifetime{ imports }, Base(imports->context)
+    Pipeline(const xr_shared_ptr<Imports>& imports, VkPipeline p, VkPipelineLayout layout) : Lifetime{ imports }, Base(imports->context)
     {
         this->pipeline = p;
         this->pipelineLayout = layout;
@@ -38,7 +40,7 @@ struct Pipeline final : Lifetime,
 struct Set final : Lifetime,
                    nv::BindingSet
 {
-    Set(const std::shared_ptr<Imports>& imports, VkDescriptorSet value) : Lifetime{ imports }, nv::BindingSet(imports->context)
+    Set(const xr_shared_ptr<Imports>& imports, VkDescriptorSet value) : Lifetime{ imports }, nv::BindingSet(imports->context)
     {
         descriptorSet = value;
         desc.trackLiveness = false;
@@ -50,7 +52,7 @@ struct Set final : Lifetime,
 struct Buffer final : Lifetime,
                       nv::Buffer
 {
-    Buffer(const std::shared_ptr<Imports>& imports, VkBuffer handle) : Lifetime{ imports }, nv::Buffer(imports->context, imports->allocator)
+    Buffer(const xr_shared_ptr<Imports>& imports, VkBuffer handle) : Lifetime{ imports }, nv::Buffer(imports->context, imports->allocator)
     {
         managed = false;
         buffer = handle;
@@ -107,11 +109,11 @@ struct List
 class Cache
 {
 public:
-    explicit Cache(nvrhi::IDevice& owner) : device(&owner), imports(std::make_shared<Imports>(owner)) {}
+    explicit Cache(nvrhi::IDevice& owner) : device(&owner), imports(std::allocate_shared<Imports>(xr_allocator<Imports>{}, owner)) {}
 
     nvrhi::IDevice* device;
 
-    std::shared_ptr<Imports> imports;
+    xr_shared_ptr<Imports> imports;
     xr_unordered_map<VkPipeline, nvrhi::GraphicsPipelineHandle> graphics;
     xr_unordered_map<VkPipeline, nvrhi::ComputePipelineHandle> compute;
 
@@ -353,10 +355,10 @@ void resume(Cache* cache)
     active = cache;
 }
 
-Frame::Frame(std::shared_ptr<Cache>& storage, nvrhi::IDevice* device) : previous_(active)
+Frame::Frame(xr_shared_ptr<Cache>& storage, nvrhi::IDevice* device) : previous_(active)
 {
     if (device && !storage)
-        storage = std::make_shared<Cache>(*device);
+        storage = std::allocate_shared<Cache>(xr_allocator<Cache>{}, *device);
     cache_ = device ? storage.get() : nullptr;
     if (cache_)
         cache_->begin();
@@ -430,7 +432,7 @@ Cache* suspend()
 
 void resume(Cache*) {}
 
-Frame::Frame(std::shared_ptr<Cache>&, nvrhi::IDevice*) {}
+Frame::Frame(xr_shared_ptr<Cache>&, nvrhi::IDevice*) {}
 
 Frame::~Frame() = default;
 
@@ -514,7 +516,7 @@ void endPass(PFN_vkCmdEndRenderPass fallback, VkCommandBuffer cmd)
 struct TextureTable final : Lifetime,
                             nv::DescriptorTable
 {
-    explicit TextureTable(const std::shared_ptr<Imports>& owner) : Lifetime{ owner }, nv::DescriptorTable(owner->context) {}
+    explicit TextureTable(const xr_shared_ptr<Imports>& owner) : Lifetime{ owner }, nv::DescriptorTable(owner->context) {}
 };
 #endif
 
@@ -710,7 +712,7 @@ bool copyUploadBuffer(nvrhi::IDevice& device, nvrhi::ICommandList& list, VkBuffe
     // Upload buffers can share a memory block and lack device-address usage.
     // These views only participate in a transfer. Their native storage stays
     // with PendingBufferUpload and the destination until timeline completion.
-    auto imports = std::make_shared<Imports>(device);
+    auto imports = std::allocate_shared<Imports>(xr_allocator<Imports>{}, device);
     const auto view = [&](VkBuffer handle)
     {
         auto* buffer = new Buffer(imports, handle);
@@ -733,7 +735,7 @@ nvrhi::DescriptorTableHandle createTextureTable(nvrhi::IDevice& device, VkDescri
     struct Layout final : Lifetime,
                           nv::BindingLayout
     {
-        Layout(const std::shared_ptr<Imports>& owner, const nvrhi::BindlessLayoutDesc& desc) : Lifetime{ owner }, nv::BindingLayout(owner->context, desc) {}
+        Layout(const xr_shared_ptr<Imports>& owner, const nvrhi::BindlessLayoutDesc& desc) : Lifetime{ owner }, nv::BindingLayout(owner->context, desc) {}
     };
 
     // Preserve independent sampler limits and the exact enabled indexing flags.
@@ -744,7 +746,7 @@ nvrhi::DescriptorTableHandle createTextureTable(nvrhi::IDevice& device, VkDescri
     desc.registerSpaces.push_back(nvrhi::BindingLayoutItem::Texture_SRV(0));
     if (secondary)
         desc.registerSpaces.push_back(separate ? nvrhi::BindingLayoutItem::Sampler(1) : nvrhi::BindingLayoutItem::Texture_SRV(1));
-    auto imports = std::make_shared<Imports>(device);
+    auto imports = std::allocate_shared<Imports>(xr_allocator<Imports>{}, device);
     auto* native = new Layout(imports, desc);
     auto owner = nvrhi::BindingLayoutHandle::Create(native);
     auto& bindings = native->vulkanLayoutBindings;
@@ -817,7 +819,7 @@ nvrhi::BindingLayoutHandle importLayout(nvrhi::IDevice& device, VkDescriptorSetL
     struct Layout final : Lifetime,
                           nv::BindingLayout
     {
-        Layout(const std::shared_ptr<Imports>& owner, const nvrhi::BindingLayoutDesc& desc, VkDescriptorSetLayout handle)
+        Layout(const xr_shared_ptr<Imports>& owner, const nvrhi::BindingLayoutDesc& desc, VkDescriptorSetLayout handle)
             : Lifetime{ owner }, nv::BindingLayout(owner->context, desc)
         {
             descriptorSetLayout = handle;
@@ -833,7 +835,7 @@ nvrhi::BindingLayoutHandle importLayout(nvrhi::IDevice& device, VkDescriptorSetL
     desc.visibility = visibility;
     if (pushBytes)
         desc.addItem(nvrhi::BindingLayoutItem::PushConstants(0, pushBytes));
-    return nvrhi::BindingLayoutHandle::Create(new Layout(std::make_shared<Imports>(device), desc, layout));
+    return nvrhi::BindingLayoutHandle::Create(new Layout(std::allocate_shared<Imports>(xr_allocator<Imports>{}, device), desc, layout));
 #else
     return {};
 #endif
@@ -1127,7 +1129,7 @@ void indexedCount(PFN_vkCmdDrawIndexedIndirectCount fallback, VkCommandBuffer cm
 }
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std::shared_ptr<Imports>& imports, const VkDescriptorSetLayoutCreateInfo& info,
+nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const xr_shared_ptr<Imports>& imports, const VkDescriptorSetLayoutCreateInfo& info,
     uint32_t pushBytes, bool readOnlyBuffers)
 {
     if (!info.bindingCount || !info.pBindings || info.flags || info.pNext)
@@ -1186,7 +1188,7 @@ nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std:
         struct FrameLayout final : Lifetime,
                                    nv::BindingLayout
         {
-            FrameLayout(const std::shared_ptr<Imports>& owner, const nvrhi::BindingLayoutDesc& d) : Lifetime{ owner }, nv::BindingLayout(owner->context, d) {}
+            FrameLayout(const xr_shared_ptr<Imports>& owner, const nvrhi::BindingLayoutDesc& d) : Lifetime{ owner }, nv::BindingLayout(owner->context, d) {}
         };
 
         auto* native = new FrameLayout(imports, desc);
@@ -1214,7 +1216,7 @@ nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std:
 #endif
 
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindingLayout* layout, xr_vector<VkDescriptorSet>& slots,
+bool allocateBindingPage(const xr_shared_ptr<Imports>& imports, nvrhi::IBindingLayout* layout, xr_vector<VkDescriptorSet>& slots,
     xr_vector<nvrhi::BindingSetHandle>& handles, bool recyclable)
 {
     if (slots.empty() || !handles.empty() || slots.size() > UINT32_MAX)
@@ -1229,7 +1231,7 @@ bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindin
     struct Page final : Lifetime,
                         nv::BindingSet
     {
-        explicit Page(const std::shared_ptr<Imports>& owner) : Lifetime{ owner }, nv::BindingSet(owner->context) {}
+        explicit Page(const xr_shared_ptr<Imports>& owner) : Lifetime{ owner }, nv::BindingSet(owner->context) {}
     };
 
     auto* page = new Page(imports);
@@ -1415,7 +1417,7 @@ nvrhi::BindingLayoutHandle createFrameBindings(nvrhi::IDevice& device, const VkD
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     if (slots.empty() || !handles.empty() || slots.size() > UINT32_MAX)
         return {};
-    auto imports = std::make_shared<Imports>(device);
+    auto imports = std::allocate_shared<Imports>(xr_allocator<Imports>{}, device);
     auto layout = createShaderLayout(device, imports, info, pushBytes, false);
     if (!allocateBindingPage(imports, layout.Get(), slots, handles, false))
         return {};

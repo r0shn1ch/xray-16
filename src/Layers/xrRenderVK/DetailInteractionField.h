@@ -4,6 +4,7 @@
 #include "DetailInteractionPass.h"
 #include "FrameContext.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <array>
 #include <memory>
@@ -152,8 +153,8 @@ public:
             if (!entity.initialize(device_, 64 * sizeof(DetailInteractionEntity), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, buffers, error))
                 return fail();
-        ground_ = std::make_unique<DetailGroundHeightPass>();
-        interaction_ = std::make_unique<DetailInteractionPass>();
+        ground_ = xr_make_unique<DetailGroundHeightPass>();
+        interaction_ = xr_make_unique<DetailInteractionPass>();
         if (!ground_->initialize(device_, get, limits, frame_slots, cache, error, buffers.nvrhi_device) ||
             !interaction_->initialize(device_, get, limits, frame_slots, cache, error, buffers.nvrhi_device))
             return fail();
@@ -347,8 +348,8 @@ private:
     std::array<VkImageView, 3> views_{};
     VkSampler sampler_{};
     xr_vector<BufferResource> entities_;
-    std::unique_ptr<DetailGroundHeightPass> ground_;
-    std::unique_ptr<DetailInteractionPass> interaction_;
+    xr_unique_ptr<DetailGroundHeightPass> ground_;
+    xr_unique_ptr<DetailInteractionPass> interaction_;
     ImageStateTracker states_, pending_states_;
     uint32_t size_{}, height_size_{}, last_{}, pending_last_{};
     float texel_size_{}, height_texel_size_{};

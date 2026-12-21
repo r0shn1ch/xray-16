@@ -29,6 +29,7 @@
 #include "xrEngine/IGame_Level.h"
 #include "xrEngine/XR_IOConsole.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <cctype>
@@ -959,19 +960,19 @@ bool VulkanGameDevice::initialize(SDL_Window* window, VkExtent2D extent, std::st
         (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT) &&
         deferred_.prepare_particle_gbuffer())
     {
-        auto runtime = std::make_unique<GpuParticleRuntime>();
+        auto runtime = xr_make_unique<GpuParticleRuntime>();
         constexpr uint32_t root_slots = 512;
         constexpr uint32_t child_slots = 1024;
         const GpuParticleBuffers::Capacity capacity{ 32768, root_slots + child_slots, 8192, 512, 8192, 8192, root_slots, 514, 48 };
         if (runtime->initialize(device, get, physical.properties.limits, physical.memory, buffer_upload_.buffer, capacity, FrameContext::FramesInFlight,
                 8 * 1024 * 1024, pipeline_cache_.handle(), read_engine_shader, error, frame_buffer_pool_.initialized() ? &frame_buffer_pool_ : nullptr))
         {
-            gpu_particle_emitters_ = std::make_unique<GpuParticleEmitters>(runtime->programs(), runtime->commands(), capacity.roots);
+            gpu_particle_emitters_ = xr_make_unique<GpuParticleEmitters>(runtime->programs(), runtime->commands(), capacity.roots);
             Msg("* [renderer-vulkan] GPU particle simulation backend=%s storage=%s",
                 buffer_upload_.buffer.nvrhi_synchronization2_enabled && runtime->buffers().supports_nvrhi() ? "NVRHI" : "Vulkan",
                 runtime->buffers().get(GpuParticleBuffers::Particles).sharing_mode() == VK_SHARING_MODE_CONCURRENT ? "concurrent" : "exclusive");
             gpu_particles_ = std::move(runtime);
-            auto graphics = std::make_unique<GpuParticleGraphics>();
+            auto graphics = xr_make_unique<GpuParticleGraphics>();
             if (graphics->initialize(device, get, physical.properties.limits, physical.memory, buffer_upload_.buffer, deferred_.material_layout(),
                     deferred_.scene_dispatch(), FrameContext::FramesInFlight, 512, read_engine_shader, error, targets_.samples(),
                     object_velocity_.render_pass(), deferred_.particle_gbuffer_layout()))
@@ -991,8 +992,8 @@ bool VulkanGameDevice::initialize(SDL_Window* window, VkExtent2D extent, std::st
     trail_enabled_ = Core.Params && strstr(Core.Params, "-vk-trails");
     if (Core.Params && strstr(Core.Params, "-vk-smoke-trails") && (physical.graphics_queue_flags & VK_QUEUE_COMPUTE_BIT))
     {
-        auto compute = std::make_unique<SmokeTrailCompute>();
-        auto noise = std::make_unique<SmokeTrailNoise>();
+        auto compute = xr_make_unique<SmokeTrailCompute>();
+        auto noise = xr_make_unique<SmokeTrailNoise>();
         if (compute->initialize(device, get, physical.properties.limits, physical.memory, buffer_upload_.buffer, FrameContext::FramesInFlight,
                 pipeline_cache_.handle(), read_engine_shader, error, frame_buffer_pool_.initialized() ? &frame_buffer_pool_ : nullptr) &&
             noise->initialize(device, get, physical.properties.limits, physical.memory, buffer_upload_.buffer, 32, FrameContext::FramesInFlight,
@@ -1077,7 +1078,7 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
     if (page >= level_bindless_page_limit_ || page > pages.size())
         return false;
     if (page == pages.size())
-        pages.emplace_back(std::make_unique<LevelBindlessStorage>());
+        pages.emplace_back(xr_make_unique<LevelBindlessStorage>());
     auto& storage = *pages[page];
     if (!storage.set)
     {
@@ -1488,7 +1489,7 @@ bool VulkanGameDevice::create_postprocess(std::string& error)
     output_dispatch.scene_color = frame.format();
     for (size_t i = 0; i < frame.image_count(); ++i)
     {
-        auto pass = std::make_unique<ScreenCopyPass>();
+        auto pass = xr_make_unique<ScreenCopyPass>();
         if (!pass->initialize(device, frame.composite_render_pass(), frame.postprocess_view(i), textures_.clamp_sampler(), composite_vertex.handle(),
                 fragment.handle(), dispatch, error, false, true))
         {
@@ -1505,7 +1506,7 @@ bool VulkanGameDevice::create_postprocess(std::string& error)
         postprocess_passes_.push_back(std::move(pass));
         if (fsr3_upscaler_.ready())
         {
-            auto fsr3_pass = std::make_unique<ScreenCopyPass>();
+            auto fsr3_pass = xr_make_unique<ScreenCopyPass>();
             if (!fsr3_pass->initialize(device, frame.composite_render_pass(), fsr3_upscaler_.output_view(static_cast<uint32_t>(i)), textures_.clamp_sampler(),
                     composite_vertex.handle(), fragment.handle(), dispatch, error))
                 return false;
@@ -1523,7 +1524,7 @@ bool VulkanGameDevice::create_postprocess(std::string& error)
             temporal_upscale_passes_.emplace_back();
             for (uint32_t slot = 0; slot < 2; ++slot)
             {
-                auto highres = std::make_unique<ScreenCopyPass>();
+                auto highres = xr_make_unique<ScreenCopyPass>();
                 if (!highres->initialize(device, frame.composite_render_pass(), temporal_.view(slot), textures_.clamp_sampler(), composite_vertex.handle(),
                         fragment.handle(), dispatch, error))
                     return false;
@@ -1537,13 +1538,13 @@ bool VulkanGameDevice::create_postprocess(std::string& error)
                 temporal_upscale_passes_.back()[slot] = std::move(highres);
             }
         }
-        auto sun_shafts = std::make_unique<ScreenCopyPass>();
+        auto sun_shafts = xr_make_unique<ScreenCopyPass>();
         if (!sun_shafts->initialize(device, frame.composite_render_pass(), frame.postprocess_view(i), textures_.sampler(), vertex.handle(),
                 sun_shaft_fragment.handle(), dispatch, error, true))
             return false;
         sun_shafts->set_depth_view(targets_.sampled_depth_view(i), targets_.sampler());
         sun_shaft_passes_.push_back(std::move(sun_shafts));
-        auto bright = std::make_unique<ScreenCopyPass>();
+        auto bright = xr_make_unique<ScreenCopyPass>();
         if (!bright->initialize(device, frame.bloom_render_pass(), frame.postprocess_base_view(i), textures_.sampler(), vertex.handle(),
                 bright_fragment.handle(), bloom_dispatch, error))
         {
@@ -1555,7 +1556,7 @@ bool VulkanGameDevice::create_postprocess(std::string& error)
         bloom_upsample_passes_.emplace_back();
         for (uint32_t mip = 0; mip + 1 < frame.bloom_mip_levels(); ++mip)
         {
-            auto upsample = std::make_unique<ScreenCopyPass>();
+            auto upsample = xr_make_unique<ScreenCopyPass>();
             if (!upsample->initialize(device, frame.bloom_upsample_render_pass(), frame.bloom_level_view(i, mip + 1), textures_.sampler(), vertex.handle(),
                     upsample_fragment.handle(), bloom_dispatch, error, true))
                 return false;
@@ -1563,7 +1564,7 @@ bool VulkanGameDevice::create_postprocess(std::string& error)
         }
         if (frame.presentation_render_pass())
         {
-            auto display = std::make_unique<ScreenCopyPass>();
+            auto display = xr_make_unique<ScreenCopyPass>();
             if (!display->initialize(device, frame.presentation_render_pass(), ui_snapshot_targets_.refraction(i), textures_.clamp_sampler(),
                     composite_vertex.handle(), fragment.handle(), dispatch, error))
                 return false;
@@ -1572,7 +1573,7 @@ bool VulkanGameDevice::create_postprocess(std::string& error)
         }
         if (display_fragment.handle())
         {
-            auto output = std::make_unique<ScreenCopyPass>();
+            auto output = xr_make_unique<ScreenCopyPass>();
             if (!output->initialize(device, frame.display_output_pass(), frame.composite_view(static_cast<uint32_t>(i)), textures_.clamp_sampler(),
                     vertex.handle(), display_fragment.handle(), output_dispatch, error))
                 return false;
@@ -1597,9 +1598,9 @@ bool VulkanGameDevice::create_postprocess(std::string& error)
             bloom_dispatch.page = dispatch.page;
             for (uint32_t i = 0; i < frame.image_count(); ++i)
             {
-                auto filter = std::make_unique<ScreenCopyPass>();
-                auto composite = std::make_unique<ScreenCopyPass>();
-                auto output = std::make_unique<ScreenCopyPass>();
+                auto filter = xr_make_unique<ScreenCopyPass>();
+                auto composite = xr_make_unique<ScreenCopyPass>();
+                auto output = xr_make_unique<ScreenCopyPass>();
                 if (!filter->initialize(device, frame.bloom_render_pass(), frame.postprocess_base_view(i), textures_.clamp_sampler(), composite_vertex.handle(),
                         fxaa.handle(), bloom_dispatch, fxaa_error) ||
                     !composite->initialize(device, frame.composite_render_pass(), frame.spatial_fxaa_view(i), textures_.clamp_sampler(),
@@ -3123,7 +3124,7 @@ void VulkanGameDevice::record_sky_probe_slice(const FrameRecordingContext& frame
     {
         const Fbox& bounds = g_pGameLevel->ObjectSpace.GetBoundingVolume();
         const auto& physical = window_.physical();
-        auto pass = std::make_unique<SkyProbeBakePass>();
+        auto pass = xr_make_unique<SkyProbeBakePass>();
         if (!sky_probe_layout_.initialize({ bounds.vMin.x, bounds.vMin.y, bounds.vMin.z }, { bounds.vMax.x, bounds.vMax.y, bounds.vMax.z }, 4.f, 65536) ||
             !pass->initialize(window_.device(), window_.device_proc(), physical.properties.limits, physical.memory, buffer_upload_.buffer,
                 FrameContext::FramesInFlight, pipeline_cache_.handle(), *sky_probe_textures_, read_engine_shader, error) ||

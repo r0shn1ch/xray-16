@@ -1,4 +1,5 @@
 #pragma once
+#include "xrCommon/xr_smart_pointers.h"
 #include <memory>
 #include <nvrhi/nvrhi.h>
 #include <vulkan/vulkan.h>
@@ -24,6 +25,6 @@ public:
     size_t passCount() const;
 
 private:
-    std::shared_ptr<TargetStore> store_;
+    xr_shared_ptr<TargetStore> store_;
 };
 } // namespace xray::render::vulkan::rhi_commands

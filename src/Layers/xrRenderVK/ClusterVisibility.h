@@ -1,6 +1,7 @@
 #pragma once
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <optional>
 #include <memory>
 #include "FrameKernel.h"
@@ -160,7 +161,7 @@ private:
         FrameKernel pipeline;
     };
 
-    std::unique_ptr<VisibilityKernel> kernel_;
+    xr_unique_ptr<VisibilityKernel> kernel_;
     PFN_vkDestroySampler destroy_sampler_{};
     PFN_vkDestroyImage destroy_image_{};
     PFN_vkFreeMemory free_memory_{};

@@ -2,6 +2,7 @@
 
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <vulkan/vulkan.h>
 
 #include <cstddef>
@@ -76,7 +77,7 @@ public:
 private:
     struct Entry
     {
-        std::unique_ptr<ShaderModule> module;
+        xr_unique_ptr<ShaderModule> module;
         uint64_t fingerprint{};
         VkDevice device{};
     };

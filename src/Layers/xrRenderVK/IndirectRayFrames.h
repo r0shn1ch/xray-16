@@ -9,6 +9,7 @@
 #include "ReferencePathTracePass.h"
 #include "xrCore/xrCore.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <functional>
 #include <memory>
 
@@ -175,7 +176,7 @@ private:
     uint32_t reservoir_output_index_{};
     uint32_t alpha_texture_capacity_{};
     bool reservoir_history_valid_{};
-    xr_vector<std::unique_ptr<BindlessTextureTable>> projection_tables_;
+    xr_vector<xr_unique_ptr<BindlessTextureTable>> projection_tables_;
     RayVisibilityPass image_resolve_;
     xr_vector<VkImageLayout> output_layouts_;
     nvrhi::IDevice* compute_device_{};

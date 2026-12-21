@@ -9,6 +9,7 @@
 #include "Include/xrRender/RenderVisual.h"
 #include "xrEngine/vis_common.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <array>
 #include <functional>
@@ -120,7 +121,7 @@ class VulkanParticleEffect final : public IRenderVisual,
                                    public IParticleCustom
 {
 public:
-    VulkanParticleEffect(std::shared_ptr<const ParticleCatalog> catalog, const ParticleEffectDef& def);
+    VulkanParticleEffect(xr_shared_ptr<const ParticleCatalog> catalog, const ParticleEffectDef& def);
     ~VulkanParticleEffect() override;
     VulkanParticleEffect(const VulkanParticleEffect&) = delete;
     bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, GameTextureFactory& textures,
@@ -258,7 +259,7 @@ private:
     friend class ParticleForwardUpload;
     static void on_birth(void* owner, u32, PAPI::Particle& particle, u32);
     static void on_dead(void* owner, u32, PAPI::Particle& particle, u32);
-    std::shared_ptr<const ParticleCatalog> catalog_;
+    xr_shared_ptr<const ParticleCatalog> catalog_;
     const ParticleEffectDef* def_{};
     vis_data visibility_;
     Fmatrix water_plane_;
@@ -340,7 +341,7 @@ class VulkanParticleGroup final : public IRenderVisual,
                                   public IParticleCustom
 {
 public:
-    VulkanParticleGroup(std::shared_ptr<const ParticleCatalog> catalog, const ParticleGroupDef& def);
+    VulkanParticleGroup(xr_shared_ptr<const ParticleCatalog> catalog, const ParticleGroupDef& def);
     ~VulkanParticleGroup() override;
     bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, GameTextureFactory& textures,
         DeferredPass& pass, std::string& error);
@@ -443,15 +444,15 @@ public:
 private:
     size_t spawn(const std::string& name, const Fvector& position, const Fvector& velocity, bool related, size_t root);
     void on_particle(size_t index, bool birth, PAPI::Particle& particle, u32 particle_index);
-    std::shared_ptr<const ParticleCatalog> catalog_;
+    xr_shared_ptr<const ParticleCatalog> catalog_;
     const ParticleGroupDef* def_{};
-    xr_vector<std::unique_ptr<VulkanParticleEffect>> effects_;
+    xr_vector<xr_unique_ptr<VulkanParticleEffect>> effects_;
     xr_vector<ParticleGroupEntryPhase> entry_phases_;
 
     struct Triggered
     {
         std::string name;
-        std::unique_ptr<VulkanParticleEffect> effect;
+        xr_unique_ptr<VulkanParticleEffect> effect;
         bool related{};
         size_t root{};
     };

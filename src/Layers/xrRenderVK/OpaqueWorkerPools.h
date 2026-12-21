@@ -2,6 +2,7 @@
 
 #include "NvrhiCommands.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <atomic>
 #include <memory>
 
@@ -38,7 +39,7 @@ class OpaqueWorker
     VkCommandBuffer command_{};
     VkDescriptorPool descriptors_{};
     OpaqueReplayState state_{};
-    std::shared_ptr<rhi_commands::Cache> cache_;
+    xr_shared_ptr<rhi_commands::Cache> cache_;
     nvrhi::CommandListHandle recording_;
     xr_vector<VkDescriptorPoolSize> sizes_;
     uint32_t capacity_{};
@@ -91,7 +92,7 @@ public:
         return command_;
     }
 
-    std::shared_ptr<rhi_commands::Cache>& cache()
+    xr_shared_ptr<rhi_commands::Cache>& cache()
     {
         return cache_;
     }
@@ -144,7 +145,7 @@ public:
 
 class OpaqueFramePools
 {
-    xr_vector<std::unique_ptr<OpaqueWorker>> workers_;
+    xr_vector<xr_unique_ptr<OpaqueWorker>> workers_;
     VkDevice device_{};
     uint32_t family_{};
     OpaquePoolDispatch vk_{};
@@ -178,7 +179,7 @@ public:
         {
             if (workers_[i])
                 continue;
-            auto worker = std::make_unique<OpaqueWorker>();
+            auto worker = xr_make_unique<OpaqueWorker>();
             if (!worker->initialize(device_, family_, vk_))
                 return false;
             workers_[i] = std::move(worker);

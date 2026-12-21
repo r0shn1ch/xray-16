@@ -2,6 +2,7 @@
 
 #include "FrameContext.h"
 #include "ScenePassDispatch.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -108,7 +109,7 @@ private:
     VkRenderPass m_composite_pass = VK_NULL_HANDLE;
     VkPipelineLayout m_scene_layout = VK_NULL_HANDLE;
     VkPipelineLayout m_ui_layout = VK_NULL_HANDLE;
-    std::shared_ptr<BuiltinShaders> m_builtin;
+    xr_shared_ptr<BuiltinShaders> m_builtin;
     ScenePipeline m_scene_pipeline;
     ScenePipeline m_ui_pipelines[11]{};
     ScenePipeline m_presentation_ui_pipelines[11]{};

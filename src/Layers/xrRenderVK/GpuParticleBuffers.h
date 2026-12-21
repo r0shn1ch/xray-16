@@ -3,6 +3,7 @@
 #include "FrameBufferPool.h"
 #include "GpuParticleCompute.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -132,16 +133,16 @@ public:
     }
 
 private:
-    bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory, std::unique_ptr<BufferResource>& owned, BufferResource*& result,
+    bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory, xr_unique_ptr<BufferResource>& owned, BufferResource*& result,
         std::string& error);
-    void replace_buffer(Resource resource, std::unique_ptr<BufferResource> owned, BufferResource* buffer);
+    void replace_buffer(Resource resource, xr_unique_ptr<BufferResource> owned, BufferResource* buffer);
     VkDevice device_{};
     VkPhysicalDeviceMemoryProperties memory_{};
     BufferResourceDispatch dispatch_{};
     FrameBufferPool* pool_{};
     uint32_t root_slots_{};
     std::array<BufferResource*, Count> buffers_{};
-    std::array<std::unique_ptr<BufferResource>, Count> owned_buffers_{};
+    std::array<xr_unique_ptr<BufferResource>, Count> owned_buffers_{};
     std::array<BufferResource, Count> empty_buffers_{};
 };
 } // namespace xray::render::vulkan

@@ -1,5 +1,7 @@
 #pragma once
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -14,7 +16,7 @@ class ResourceRetirement
     struct Entry
     {
         uint32_t pending;
-        std::shared_ptr<void> resource;
+        xr_shared_ptr<void> resource;
     };
 
     xr_vector<Entry> entries_;
@@ -27,10 +29,10 @@ public:
     ResourceRetirement& operator=(const ResourceRetirement&) = delete;
 
     template <class T>
-    void retire(std::unique_ptr<T> resource)
+    void retire(xr_unique_ptr<T> resource)
     {
         if (resource && slots_)
-            entries_.push_back({ all_slots(), std::shared_ptr<T>(std::move(resource)) });
+            entries_.push_back({ all_slots(), xr_shared_ptr<T>(std::move(resource)) });
     }
 
     template <class Function>
@@ -61,7 +63,7 @@ public:
             }
         };
 
-        entries_.push_back({ pending, std::make_shared<Action>(std::move(function)) });
+        entries_.push_back({ pending, std::allocate_shared<Action>(xr_allocator<Action>{}, std::move(function)) });
     }
 
     void complete(uint32_t slot)
@@ -69,7 +71,7 @@ public:
         if (slot >= slots_)
             return;
         const uint32_t completed_slot = 1u << slot;
-        xr_vector<std::shared_ptr<void>> completed;
+        xr_vector<xr_shared_ptr<void>> completed;
         // Allocate before changing any pending masks. Release callbacks can
         // schedule new work, so run them after removing the completed entries.
         completed.reserve(std::count_if(entries_.begin(), entries_.end(),

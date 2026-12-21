@@ -1,4 +1,5 @@
 #pragma once
+#include "xrCommon/xr_smart_pointers.h"
 #include <cstdint>
 #include <memory>
 #include <vulkan/vulkan.h>
@@ -53,6 +54,6 @@ struct ScenePassDispatch
     VkFormat scene_color{}, presentation_color{}, scene_depth{};
     VkFormat shadow_depth{}, auxiliary_shadow_depth{};
     VkRenderPass auxiliary_shadow_pass{};
-    std::shared_ptr<rhi_commands::DeferredPipelines> deferred_pipelines;
+    xr_shared_ptr<rhi_commands::DeferredPipelines> deferred_pipelines;
 };
 } // namespace xray::render::vulkan

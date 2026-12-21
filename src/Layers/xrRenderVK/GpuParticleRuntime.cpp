@@ -2,6 +2,7 @@
 #include "GpuParticleRuntime.h"
 #include "GpuParticleDrawBuckets.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 #include <utility>
 
@@ -32,7 +33,7 @@ bool GpuParticleRuntime::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     }
     for (uint32_t i = 0; i < frames; ++i)
     {
-        auto slot = std::make_unique<Slot>();
+        auto slot = xr_make_unique<Slot>();
         if ((!compute_.uses_nvrhi() && !slot->uniforms.initialize(device, limits, memory, dispatch, 8, error)) ||
             !slot->upload.initialize(device, get, staging_bytes, memory, dispatch, error) ||
             !slot->readback.initialize(device, get, capacity.roots, memory, dispatch, error))
@@ -42,7 +43,7 @@ bool GpuParticleRuntime::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         }
         slots_.push_back(std::move(slot));
     }
-    commands_ = std::make_unique<GpuParticleCommands>(capacity.roots);
+    commands_ = xr_make_unique<GpuParticleCommands>(capacity.roots);
     programs_ = GpuParticlePrograms({ capacity.particles, capacity.action_states, capacity.programs, capacity.actions });
     capacity_ = capacity;
     error.clear();

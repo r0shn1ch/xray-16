@@ -3,6 +3,7 @@
 #include "src/Layers/xrRenderVK/SunShadowTargets.h"
 #include "VulkanKernelQueue.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -32,7 +33,7 @@ static void check(VkResult value)
 int main(int argc, char** argv)
 {
     VkApplicationInfo app{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
-    auto kernels = std::make_unique<VulkanKernelQueue>();
+    auto kernels = xr_make_unique<VulkanKernelQueue>();
     app.apiVersion = kernels->enabled ? VK_API_VERSION_1_2 : VK_API_VERSION_1_0;
     VkInstanceCreateInfo ii{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
     ii.pApplicationInfo = &app;

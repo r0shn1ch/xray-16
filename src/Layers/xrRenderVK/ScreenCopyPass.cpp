@@ -1,6 +1,7 @@
 #include "ScreenCopyPass.h"
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
+#include "xrCommon/xr_allocator.h"
 
 namespace xray::render::vulkan
 {
@@ -113,7 +114,7 @@ bool ScreenCopyDispatch::reserve(VkDevice device, uint32_t count, std::string& e
     descriptor_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     descriptor_layout_info.bindingCount = std::size(ScreenCopyPage::bindings);
     descriptor_layout_info.pBindings = ScreenCopyPage::bindings;
-    auto allocation = std::make_shared<ScreenCopyPage>();
+    auto allocation = std::allocate_shared<ScreenCopyPage>(xr_allocator<ScreenCopyPage>{});
     allocation->device = device;
     allocation->rhi = rhi_commands::deferredDevice(*this);
     if (!allocation->sets.initialize(allocation->rhi, device, nullptr, descriptor_layout_info, count, 0, this))

@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
 
 #include <cassert>
 #include <cstdint>
@@ -69,7 +70,7 @@ int main()
             [](const auto&, auto& out, std::string&)
             {
                 out.handle = reinterpret_cast<VkBuffer>(uintptr_t(1));
-                out.owner = std::make_shared<int>(0);
+                out.owner = std::allocate_shared<int>(xr_allocator<int>{}, 0);
                 return true;
             },
             error));
@@ -165,7 +166,7 @@ int main()
                 description.usage == VK_BUFFER_USAGE_STORAGE_BUFFER_BIT &&
                 description.memory_properties == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT &&
                 description.pooled_memory);
-            auto owner = std::make_shared<int>(0);
+            auto owner = std::allocate_shared<int>(xr_allocator<int>{}, 0);
             staged_buffer = owner;
             out.handle = (VkBuffer)(uintptr_t)(++attempts);
             out.nvrhi_buffer = reinterpret_cast<nvrhi::IBuffer*>(uintptr_t(100 + attempts));
@@ -210,7 +211,7 @@ int main()
             {
                 assert(range.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT && range.levelCount == 1 && range.layerCount == 1);
                 out.handle = (VkImage)(uintptr_t)1;
-                out.owner = std::make_shared<int>(0);
+                out.owner = std::allocate_shared<int>(xr_allocator<int>{}, 0);
                 out.view = (VkImageView)(uintptr_t)2;
                 out.nvrhi_texture = reinterpret_cast<nvrhi::ITexture*>(uintptr_t(200));
                 return true;
@@ -411,7 +412,7 @@ int main()
             [&](const auto&, auto& output, auto&)
             {
                 output.handle = reinterpret_cast<VkBuffer>(uintptr_t(400 + ++calls));
-                output.owner = std::make_shared<int>(0);
+                output.owner = std::allocate_shared<int>(xr_allocator<int>{}, 0);
                 return true;
             },
             error));
@@ -454,7 +455,7 @@ int main()
             {
                 output.handle = reinterpret_cast<VkImage>(uintptr_t(500 + ++calls));
                 output.view = reinterpret_cast<VkImageView>(uintptr_t(600 + calls));
-                output.owner = std::make_shared<int>(0);
+                output.owner = std::allocate_shared<int>(xr_allocator<int>{}, 0);
                 return true;
             },
             error));
@@ -512,13 +513,13 @@ int main()
                 [&](const auto&, auto& out, auto&)
                 {
                     out.handle = reinterpret_cast<VkBuffer>(uintptr_t(700 + ++buffers));
-                    out.owner = std::make_shared<int>(0);
+                    out.owner = std::allocate_shared<int>(xr_allocator<int>{}, 0);
                     return true;
                 },
                 [&](const auto&, const auto&, auto& out, auto&)
                 {
                     out.handle = reinterpret_cast<VkImage>(uintptr_t(800 + ++images));
-                    out.owner = std::make_shared<int>(0);
+                    out.owner = std::allocate_shared<int>(xr_allocator<int>{}, 0);
                     return true;
                 },
                 error));

@@ -3,6 +3,7 @@
 #include "src/Layers/xrRenderVK/TextureMip.h"
 #include "src/Layers/xrRenderVK/DdsDecodeWorker.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <gli/texture.hpp>
 #include <gli/save_dds.hpp>
 #include <vector>
@@ -100,7 +101,7 @@ int main()
         unsigned released = 0;
         auto pin = [&]
         {
-            return std::shared_ptr<const void>(file.data(),
+            return xr_shared_ptr<const void>(file.data(),
                 [&](const void*)
                 {
                     assert(std::this_thread::get_id() == owner);
@@ -326,7 +327,7 @@ int main()
         assert(demand.requested.first == 2 && demand.prefetch_first(live) == 1);
         DdsDecodeWorker worker;
         const auto key = std::string("stone|generation=1");
-        auto bytes = std::shared_ptr<const void>(large_bytes.data(), [](const void*) {});
+        auto bytes = xr_shared_ptr<const void>(large_bytes.data(), [](const void*) {});
         const auto job = DdsDecodeWorker::Job{ key, bytes, large_bytes.size(), false, 0, demand.prefetch_first(live) };
         assert(worker.submit(job));
         DdsDecodeWorker::Result ready;

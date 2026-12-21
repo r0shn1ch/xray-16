@@ -1,5 +1,6 @@
 #pragma once
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <memory>
 #include <vulkan-backend.h>
 #include "NvrhiSubpass.h"
@@ -28,14 +29,14 @@ struct Imports
 
 // Build an NVRHI layout while preserving Vulkan's per-binding stage masks,
 // sparse descriptor arrays, subpass inputs and combined samplers.
-nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const std::shared_ptr<Imports>& imports, const VkDescriptorSetLayoutCreateInfo& info,
+nvrhi::BindingLayoutHandle createShaderLayout(nvrhi::IDevice& device, const xr_shared_ptr<Imports>& imports, const VkDescriptorSetLayoutCreateInfo& info,
     uint32_t pushBytes, bool readOnlyBuffers);
 
-bool allocateBindingPage(const std::shared_ptr<Imports>& imports, nvrhi::IBindingLayout* layout, xr_vector<VkDescriptorSet>& slots,
+bool allocateBindingPage(const xr_shared_ptr<Imports>& imports, nvrhi::IBindingLayout* layout, xr_vector<VkDescriptorSet>& slots,
     xr_vector<nvrhi::BindingSetHandle>& handles, bool recyclable);
 
 struct Lifetime
 {
-    std::shared_ptr<Imports> owner;
+    xr_shared_ptr<Imports> owner;
 };
 } // namespace xray::render::vulkan::rhi_commands

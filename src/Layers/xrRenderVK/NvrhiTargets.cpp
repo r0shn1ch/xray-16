@@ -1,5 +1,6 @@
 #include "NvrhiTargets.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_allocator.h"
 #if defined(XRAY_HAS_NVRHI_VULKAN)
 #    include "NvrhiImports.h"
 #endif
@@ -110,7 +111,7 @@ public:
 void Targets::initialize(nvrhi::IDevice* device)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    store_ = device ? std::make_shared<TargetStore>(*device) : nullptr;
+    store_ = device ? std::allocate_shared<TargetStore>(xr_allocator<TargetStore>{}, *device) : nullptr;
 #endif
 }
 

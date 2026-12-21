@@ -4,6 +4,7 @@
 #include "GpuParticleCompute.h"
 #include "GpuParticleUniforms.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <array>
 #include <functional>
 #include <memory>
@@ -77,10 +78,10 @@ public:
 private:
     FrameBufferPool* buffer_pool_{};
     std::array<BufferResource*, ResourceCount> buffers_{};
-    std::array<std::unique_ptr<BufferResource>, ResourceCount> owned_buffers_{};
+    std::array<xr_unique_ptr<BufferResource>, ResourceCount> owned_buffers_{};
     std::array<BufferResource, ResourceCount> empty_buffers_{};
     std::array<StorageComputePass, 3> passes_;
-    xr_vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
+    xr_vector<xr_unique_ptr<GpuParticleUniforms>> uniforms_;
     PFN_vkCmdFillBuffer fill_{};
     PFN_vkCmdPipelineBarrier barrier_{};
 };

@@ -4,6 +4,7 @@
 #include "VulkanModelVisual.h"
 #include "ParticleVisual.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 #include <functional>
 
@@ -27,7 +28,7 @@ IRenderVisual* VulkanLevelRender::model_Duplicate(IRenderVisual* visual)
             if ((source = entry.second->find(visual)))
                 break;
     R_ASSERT2(source, "Vulkan duplication requires a live model instance");
-    auto copy = std::make_unique<VulkanModelVisual>(*source);
+    auto copy = xr_make_unique<VulkanModelVisual>(*source);
     IRenderVisual* result = copy.get();
     models_.emplace(result, std::move(copy));
     geometry_models_dirty_ = true;

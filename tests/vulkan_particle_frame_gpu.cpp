@@ -53,6 +53,7 @@
 #include "src/Layers/xrRenderVK/GpuParticleUniforms.h"
 #include "src/Layers/xrRenderVK/GpuParticleUpload.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <vulkan/vulkan.h>
 #include <nvrhi/vulkan.h>
 #include <algorithm>
@@ -1450,7 +1451,7 @@ static void exercise_owned_grass(VkDevice device, const VkPhysicalDeviceLimits& 
     require(input.write(0, &planted, sizeof(planted), error) && cells.write(0, &visible, sizeof(visible), error), error);
     const float identity[16]{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     const DetailCullPass::CellSelection selection{ cells, dispatch, 1 };
-    std::shared_ptr<rhi_commands::Cache> cache;
+    xr_shared_ptr<rhi_commands::Cache> cache;
     // A zero indirect dispatch resets the draw count without executing the shader.
     for (int groups : { -1, 0, 1, -1 })
     {
@@ -4102,7 +4103,7 @@ int main(int argc, char** argv)
                     require(bool(list), "NVRHI UI list");
                     list->open();
                     auto cmd = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
-                    std::shared_ptr<rhi_commands::Cache> storage;
+                    xr_shared_ptr<rhi_commands::Cache> storage;
                     rhi_commands::Frame recording(storage, owned ? device.Get() : nullptr);
                     recording.attach(cmd, list);
                     auto frame = draw_frame;
@@ -4273,7 +4274,7 @@ int main(int argc, char** argv)
                     auto list = device->createCommandList();
                     list->open();
                     auto cmd = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
-                    std::shared_ptr<rhi_commands::Cache> storage;
+                    xr_shared_ptr<rhi_commands::Cache> storage;
                     rhi_commands::Frame recording(storage, device.Get());
                     recording.attach(cmd, list);
                     vkCmdBeginRenderPass(cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);

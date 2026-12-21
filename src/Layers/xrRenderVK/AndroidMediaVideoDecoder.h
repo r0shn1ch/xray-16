@@ -2,6 +2,7 @@
 
 #if defined(ANDROID)
 
+#    include "xrCommon/xr_smart_pointers.h"
 #    include "xrCommon/xr_vector.h"
 #    include <cstdint>
 #    include <memory>
@@ -26,7 +27,7 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    xr_unique_ptr<Impl> impl_;
 };
 } // namespace xray::render::vulkan
 

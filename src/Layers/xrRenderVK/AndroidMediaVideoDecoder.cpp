@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #if defined(ANDROID)
 
@@ -380,7 +381,7 @@ struct AndroidMediaVideoDecoder::Impl
     }
 };
 
-AndroidMediaVideoDecoder::AndroidMediaVideoDecoder() : impl_(std::make_unique<Impl>()) {}
+AndroidMediaVideoDecoder::AndroidMediaVideoDecoder() : impl_(xr_make_unique<Impl>()) {}
 
 AndroidMediaVideoDecoder::~AndroidMediaVideoDecoder() = default;
 

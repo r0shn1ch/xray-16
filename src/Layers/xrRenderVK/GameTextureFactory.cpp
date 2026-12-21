@@ -3,6 +3,7 @@
 #include "ForwardProjection.h"
 #include "MaterialTextureRequests.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include "ScenePass.h"
 #include "TextureQuality.h"
@@ -308,7 +309,7 @@ void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& req
     {
         try
         {
-            decoder_ = std::make_unique<DdsDecodeWorker>();
+            decoder_ = xr_make_unique<DdsDecodeWorker>();
         }
         catch (const std::system_error&)
         {
@@ -343,7 +344,7 @@ void GameTextureFactory::prefetch_next()
         IReader* reader = FS.r_open(source.path.c_str());
         if (!reader)
             continue;
-        std::shared_ptr<const void> bytes(reader->pointer(),
+        xr_shared_ptr<const void> bytes(reader->pointer(),
             [reader](const void*) mutable
             {
                 FS.r_close(reader);
@@ -696,7 +697,7 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
     {
         try
         {
-            mip_decoder_ = std::make_unique<DdsDecodeWorker>();
+            mip_decoder_ = xr_make_unique<DdsDecodeWorker>();
         }
         catch (const std::system_error&)
         {
@@ -709,7 +710,7 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
         wanted->failed_mip = first;
         return;
     }
-    std::shared_ptr<const void> bytes(reader->pointer(),
+    xr_shared_ptr<const void> bytes(reader->pointer(),
         [reader](const void*) mutable
         {
             FS.r_close(reader);

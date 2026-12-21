@@ -1,5 +1,6 @@
 #pragma once
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <memory>
 #include <nvrhi/nvrhi.h>
 #include <vulkan/vulkan.h>
@@ -72,7 +73,7 @@ struct Stats
 class Frame
 {
 public:
-    explicit Frame(std::shared_ptr<Cache>& storage, nvrhi::IDevice* device);
+    explicit Frame(xr_shared_ptr<Cache>& storage, nvrhi::IDevice* device);
     ~Frame();
     Frame(const Frame&) = delete;
     Frame& operator=(const Frame&) = delete;

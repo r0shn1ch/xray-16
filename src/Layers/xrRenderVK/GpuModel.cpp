@@ -10,6 +10,8 @@
 #include "Include/xrRender/Kinematics.h"
 #include "xrCore/Animation/Bone.hpp"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <chrono>
@@ -963,7 +965,7 @@ bool GpuModel::prepare_static_ray_blas(const AccelerationStructureDispatch& disp
         error = "model ray geometry exceeds device primitive limit";
         return false;
     }
-    auto blas = std::make_unique<AccelerationStructure>();
+    auto blas = xr_make_unique<AccelerationStructure>();
     if (!blas->initialize(device_, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometries, counts,
             VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, properties.minAccelerationStructureScratchOffsetAlignment, memory_, dispatch, error) ||
         !build_ray_blas_sync(device_, queue_, pool_, upload_, *blas, geometries, counts, error))
@@ -1054,7 +1056,7 @@ bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, 
     }
     auto& owner = ray_skin_[&skeleton][slot];
     if (!owner)
-        owner = std::make_shared<RaySkinSlot>();
+        owner = std::allocate_shared<RaySkinSlot>(xr_allocator<RaySkinSlot>{});
     auto& state = *owner;
     if (!state.blas)
     {
@@ -1110,7 +1112,7 @@ bool GpuModel::prepare_skinned_ray_blas(uint32_t slot, VkCommandBuffer command, 
     }
     if (!state.blas)
     {
-        auto blas = std::make_unique<AccelerationStructure>();
+        auto blas = xr_make_unique<AccelerationStructure>();
         if (!blas->initialize(device_, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometries, counts,
                 VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR,
                 properties.minAccelerationStructureScratchOffsetAlignment, memory_, dispatch, error) ||

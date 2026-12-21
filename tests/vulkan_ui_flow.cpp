@@ -4,6 +4,7 @@
 #include "src/Layers/xrRenderVK/VulkanUIRender.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_smart_pointers.h"
 #ifdef NDEBUG
 #    undef NDEBUG // Keep assertions active after including production headers.
 #endif
@@ -179,7 +180,7 @@ void quad(VulkanUIRender& ui, VkDescriptorSet texture, float x)
 static void check_ui_flow()
 {
     {
-        auto empty = std::make_unique<VulkanGameDevice>();
+        auto empty = xr_make_unique<VulkanGameDevice>();
         assert(empty->wait_idle());
         empty->destroy();
         empty->destroy();

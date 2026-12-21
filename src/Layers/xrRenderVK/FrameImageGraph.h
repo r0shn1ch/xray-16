@@ -6,6 +6,7 @@
 #include "../xrRenderGraph/ResourceRetirement.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_set.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <cstdint>
 #include <functional>
@@ -140,7 +141,7 @@ public:
         VkBuffer handle{};
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
         xr_vector<uint32_t> queue_families;
-        std::shared_ptr<void> owner;
+        xr_shared_ptr<void> owner;
         // Optional borrowed handle. Its lifetime must be covered by owner.
         nvrhi::IBuffer* nvrhi_buffer{};
     };
@@ -170,7 +171,7 @@ public:
     struct TransientImage
     {
         VkImage handle{};
-        std::shared_ptr<void> owner;
+        xr_shared_ptr<void> owner;
         VkImageView view{};
         // Optional borrowed handle. Its lifetime must be covered by owner.
         nvrhi::ITexture* nvrhi_texture{};
@@ -292,7 +293,7 @@ private:
         bool shared_slot{};
         VkDeviceSize allocation_bytes{};
         VkImageCreateInfo transient_info{};
-        std::shared_ptr<void> allocation;
+        xr_shared_ptr<void> allocation;
         VkImageView view = VK_NULL_HANDLE;
         nvrhi::ITexture* nvrhi_texture{};
     };
@@ -322,7 +323,7 @@ private:
         uint32_t predecessor = framegraph::INVALID_INDEX;
         bool shared_slot{};
         BufferDescription transient_description{};
-        std::shared_ptr<void> allocation;
+        xr_shared_ptr<void> allocation;
         nvrhi::IBuffer* nvrhi_buffer{};
     };
 

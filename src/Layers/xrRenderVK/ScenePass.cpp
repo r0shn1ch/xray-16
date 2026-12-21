@@ -2,6 +2,7 @@
 #include "NvrhiCommands.h"
 #include "NvrhiDeferred.h"
 #include "SceneShaders.h"
+#include "xrCommon/xr_allocator.h"
 
 #include <algorithm>
 #include <cstring>
@@ -308,7 +309,7 @@ bool ScenePass::initialize(VkDevice device, VkRenderPass render_pass, VkShaderMo
     }
     if (dispatch.scene_device)
     {
-        m_builtin = std::make_shared<BuiltinShaders>();
+        m_builtin = std::allocate_shared<BuiltinShaders>(xr_allocator<BuiltinShaders>{});
         if (!m_builtin->initialize(*dispatch.scene_device, m_ui_descriptor_layout))
         {
             error = "NVRHI scene shader initialization failed";

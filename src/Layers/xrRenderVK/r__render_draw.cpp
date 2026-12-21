@@ -17,6 +17,7 @@
 #include "Include/xrRender/RenderVisual.h"
 #include "xrCDB/Frustum.h"
 #include "xrEngine/x_ray.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -710,7 +711,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& input, vo
         std::string error;
         if (!owner.smoke_draw_)
         {
-            auto pass = std::make_unique<SmokeTrailDrawPass>();
+            auto pass = xr_make_unique<SmokeTrailDrawPass>();
             const auto& physical = owner.window_.physical();
             if (pass->initialize(owner.window_.device(), owner.window_.device_proc(), physical.properties.limits, physical.memory, owner.buffer_upload_.buffer,
                     frame.render_pass, owner.deferred_.scene_dispatch(), FrameContext::FramesInFlight, read_engine_shader, error, false, owner.targets_.samples()))
@@ -734,7 +735,7 @@ void VulkanGameDevice::record_transparent(const FrameRecordingContext& input, vo
             std::string error;
             if (!owner.trail_draw_)
             {
-                auto pass = std::make_unique<SmokeTrailDrawPass>();
+                auto pass = xr_make_unique<SmokeTrailDrawPass>();
                 const auto& physical = owner.window_.physical();
                 if (pass->initialize(owner.window_.device(), owner.window_.device_proc(), physical.properties.limits, physical.memory,
                         owner.buffer_upload_.buffer, frame.render_pass, owner.deferred_.scene_dispatch(), FrameContext::FramesInFlight, read_engine_shader,

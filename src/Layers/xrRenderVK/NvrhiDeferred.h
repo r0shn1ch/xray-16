@@ -1,4 +1,5 @@
 #pragma once
+#include "xrCommon/xr_smart_pointers.h"
 #include <memory>
 #include <initializer_list>
 #include <nvrhi/nvrhi.h>
@@ -12,7 +13,7 @@ namespace rhi_commands
 {
 class DeferredPipelines;
 class FrameUpdates;
-std::shared_ptr<FrameUpdates> makeFrameUpdates(nvrhi::IBindingLayout* layout, VkDevice device, PFN_vkGetDeviceProcAddr get);
+xr_shared_ptr<FrameUpdates> makeFrameUpdates(nvrhi::IBindingLayout* layout, VkDevice device, PFN_vkGetDeviceProcAddr get);
 
 struct BindingDispatch
 {
@@ -64,7 +65,7 @@ void writeDeferredImages(const ScenePassDispatch&, VkDevice, VkDescriptorSet, ui
     const uint32_t* counts = nullptr);
 
 nvrhi::IDevice* deferredDevice(const ScenePassDispatch& vk);
-std::shared_ptr<DeferredPipelines> makeDeferredPipelines(nvrhi::IDevice& device);
+xr_shared_ptr<DeferredPipelines> makeDeferredPipelines(nvrhi::IDevice& device);
 VkResult createSetLayout(const ScenePassDispatch& vk, VkDevice device, const VkDescriptorSetLayoutCreateInfo& info, VkDescriptorSetLayout* output);
 void destroySetLayout(const ScenePassDispatch& vk, VkDevice device, VkDescriptorSetLayout layout);
 bool allocateDeferredSet(DeferredPipelines& owner, VkDescriptorSetLayout layout, VkDescriptorSet& result);

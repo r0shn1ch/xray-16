@@ -1,5 +1,6 @@
 #include "src/Layers/xrRenderVK/FrameImageGraph.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <vulkan/vulkan.h>
 #include <cstdint>
@@ -182,7 +183,7 @@ int main(int argc, char** argv)
             {
                 ++allocations;
                 physical.handle = vk.source;
-                physical.owner = std::shared_ptr<void>(&vk, [](void*) {});
+                physical.owner = xr_shared_ptr<void>(&vk, [](void*) {});
                 return true;
             },
             error))

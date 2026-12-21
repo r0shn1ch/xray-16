@@ -10,6 +10,7 @@
 #include "GBufferQueries.h"
 #include "OpaqueWorkerPools.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <vulkan/vulkan.h>
 
@@ -878,7 +879,7 @@ private:
 
     VkDevice m_device = VK_NULL_HANDLE;
     nvrhi::vulkan::DeviceHandle m_nvrhi_device;
-    std::shared_ptr<rhi_commands::Cache> m_command_cache;
+    xr_shared_ptr<rhi_commands::Cache> m_command_cache;
     std::array<std::array<nvrhi::CommandListHandle, 3>, FramesInFlight> m_nvrhi_command_lists{};
     std::array<nvrhi::CommandListHandle, FramesInFlight> m_nvrhi_compute_command_lists{};
     std::array<std::array<xr_vector<nvrhi::CommandListHandle>, 3>, FramesInFlight> m_nvrhi_frame_graph_command_lists{};

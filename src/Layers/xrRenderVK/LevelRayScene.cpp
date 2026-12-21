@@ -2,6 +2,7 @@
 #include "CommandBarriers.h"
 #include "RayBuildSubmission.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -82,7 +83,7 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool, co
         return submit_ray_build(device, queue, pool, upload, record, error);
     };
 
-    xr_vector<std::unique_ptr<AccelerationStructure>> blas;
+    xr_vector<xr_unique_ptr<AccelerationStructure>> blas;
     blas.reserve(batch_count);
     xr_vector<uint32_t> batch_indices;
     batch_indices.reserve(batch_count);
@@ -176,7 +177,7 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool, co
             batch_indices.push_back(static_cast<uint32_t>(batch_index));
             continue;
         }
-        auto structure = std::make_unique<AccelerationStructure>();
+        auto structure = xr_make_unique<AccelerationStructure>();
         if (!structure->initialize(device, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, batch.geometries, batch.primitive_counts,
                 VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, properties.minAccelerationStructureScratchOffsetAlignment, memory, vk, error))
             return false;
@@ -241,7 +242,7 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool, co
     top_geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
     top_geometry.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
     top_geometry.geometry.instances.data.deviceAddress = instance_address;
-    auto tlas = std::make_unique<AccelerationStructure>();
+    auto tlas = xr_make_unique<AccelerationStructure>();
     if (!tlas->initialize(device, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, top_geometry, static_cast<uint32_t>(batch_count),
             VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | (allow_transform_updates ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR : 0),
             properties.minAccelerationStructureScratchOffsetAlignment, memory, vk, error))

@@ -2,6 +2,7 @@
 #include "UploadTimeline.h"
 #include "NvrhiDeviceLost.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
 #include <nvrhi/vulkan.h>
 #include <mutex>
 
@@ -50,7 +51,7 @@ inline UploadTimeline upload_timeline(nvrhi::IDevice* device, VkDevice native, P
     if (!result.queue || !result.semaphore)
         return {};
     result.owner = device;
-    result.lists = std::make_shared<UploadListCache>();
+    result.lists = std::allocate_shared<UploadListCache>(xr_allocator<UploadListCache>{});
     return result;
 }
 

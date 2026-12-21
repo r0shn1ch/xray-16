@@ -18,6 +18,7 @@
 #include "VulkanSettings.h"
 #include "xrEngine/device.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #if defined(XR_PLATFORM_ANDROID)
 #    include "xrEngine/x_ray.h"
 #endif
@@ -3319,7 +3320,7 @@ bool DeferredPass::prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler
     info.bindingCount = 1;
     info.pBindings = &texture;
     const auto count = uint32_t(views.size());
-    h.sets = std::make_unique<FrameBindings>();
+    h.sets = xr_make_unique<FrameBindings>();
     if (!h.sets->initialize(rhi_commands::deferredDevice(vk_), device_, nullptr, info, count, 0, &vk_))
         return fail("HUD shadow descriptor allocation failed");
     for (uint32_t i = 0; i < count; ++i)
@@ -3509,7 +3510,7 @@ bool DeferredPass::prepare_input_lighting(VkRenderPass pass, PFN_vkCmdNextSubpas
     descriptors.bindingCount = uint32_t(bindings.size());
     descriptors.pBindings = bindings.data();
     const auto count = uint32_t(frames.size());
-    state.sets = std::make_unique<FrameBindings>();
+    state.sets = xr_make_unique<FrameBindings>();
     if (!state.sets->initialize(rhi_commands::deferredDevice(vk_), device_, nullptr, descriptors, count, 0, &vk_))
         return fail("input lighting descriptor allocation failed");
     for (uint32_t i = 0; i < count; ++i)

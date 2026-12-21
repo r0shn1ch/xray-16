@@ -3,6 +3,7 @@
 #include "FrameBufferPool.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_set.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <array>
@@ -339,7 +340,7 @@ nvrhi::IBuffer* FrameImageGraph::nvrhi_buffer(BufferResource resource) const
 
 void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirement, uint32_t slots)
 {
-    xr_vector<std::shared_ptr<void>> owners;
+    xr_vector<xr_shared_ptr<void>> owners;
     xr_vector<VkBuffer> retired_buffers;
     xr_vector<VkImage> retired_images;
     for (const auto& buffer : m_buffers)

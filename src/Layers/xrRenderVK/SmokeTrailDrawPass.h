@@ -5,6 +5,7 @@
 #include "ScenePassDispatch.h"
 #include "TrailState.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 namespace xray::render::vulkan
 {
@@ -51,8 +52,8 @@ private:
     VkPipelineLayout layout_{};
     VkPipeline pipeline_{};
     StreamingBindings sets_;
-    xr_vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
-    xr_vector<std::unique_ptr<BufferResource>> trail_buffers_;
+    xr_vector<xr_unique_ptr<GpuParticleUniforms>> uniforms_;
+    xr_vector<xr_unique_ptr<BufferResource>> trail_buffers_;
     VkDeviceSize trail_alignment_{};
     bool trail_mode_{};
     static constexpr uint32_t MaxTrailGroups = 128;

@@ -6,6 +6,7 @@
 #include "src/Layers/xrRenderVK/DepthOfField.h"
 #include "src/Layers/xrRenderVK/ShaderModule.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <vulkan/vulkan.h>
 
@@ -749,7 +750,7 @@ try
             [&](const auto&, const auto&, auto& output, auto&)
             {
                 output.handle = dof_image;
-                output.owner = std::shared_ptr<void>(&vk, [](void*) {});
+                output.owner = xr_shared_ptr<void>(&vk, [](void*) {});
                 return true;
             },
             error) ||

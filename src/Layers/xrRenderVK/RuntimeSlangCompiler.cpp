@@ -1,5 +1,6 @@
 #include "RuntimeSlangCompiler.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <atomic>
@@ -199,7 +200,7 @@ struct RuntimeSlangCompiler::Impl
 };
 
 RuntimeSlangCompiler::RuntimeSlangCompiler(uint32_t api_version)
-    : impl_(std::make_unique<Impl>()), profile_(api_version < VK_API_VERSION_1_1 ? "spirv_1_0" : "spirv_1_3")
+    : impl_(xr_make_unique<Impl>()), profile_(api_version < VK_API_VERSION_1_1 ? "spirv_1_0" : "spirv_1_3")
 {}
 
 RuntimeSlangCompiler::~RuntimeSlangCompiler() = default;

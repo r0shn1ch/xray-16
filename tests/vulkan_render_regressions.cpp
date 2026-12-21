@@ -17,6 +17,7 @@
 #include "src/Layers/xrRenderVK/VulkanSettings.h"
 #include "src/Include/xrRender/WaterContactEffect.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -161,6 +162,8 @@ int main()
 
     struct Retired
     {
+        explicit Retired(int* value) : count(value) {}
+
         int* count;
 
         ~Retired()
@@ -171,18 +174,18 @@ int main()
 
     int deleted = 0;
     ResourceRetirement retirement(2);
-    retirement.retire(std::unique_ptr<Retired>(new Retired{ &deleted }));
+    retirement.retire(xr_make_unique<Retired>(&deleted));
     retirement.complete(0);
     retirement.complete(0);
     assert(deleted == 0);
-    retirement.retire(std::unique_ptr<Retired>(new Retired{ &deleted }));
+    retirement.retire(xr_make_unique<Retired>(&deleted));
     retirement.complete(1);
     assert(deleted == 1 && retirement.size() == 1);
     retirement.complete(1);
     assert(deleted == 1);
     retirement.complete(0);
     assert(deleted == 2 && retirement.size() == 0);
-    retirement.retire(std::unique_ptr<Retired>(new Retired{ &deleted }));
+    retirement.retire(xr_make_unique<Retired>(&deleted));
     retirement.drain();
     assert(deleted == 3);
     retirement.defer(
@@ -234,7 +237,7 @@ int main()
         {
             ++deleted;
         });
-    full_mask_retirement.retire(std::unique_ptr<Retired>(new Retired{ &deleted }));
+    full_mask_retirement.retire(xr_make_unique<Retired>(&deleted));
     const int before_completion = deleted;
     for (uint32_t slot = 0; slot < 31; ++slot)
         full_mask_retirement.complete(slot);

@@ -35,6 +35,8 @@
 #include "xrCore/PostProcess/PPInfo.hpp"
 #include "xrMaterialSystem/GameMtlLib.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
@@ -459,7 +461,7 @@ void VulkanLevelRender::Screenshot(ScreenshotMode mode, pcstr name)
         Msg("! [renderer-vulkan] screenshot requires a path or postfix");
         return;
     }
-    screenshot_ = std::make_unique<ScreenshotRequest>(ScreenshotRequest{ mode, name ? name : "" });
+    screenshot_ = xr_make_unique<ScreenshotRequest>(ScreenshotRequest{ mode, name ? name : "" });
     game_device_->request_screenshot();
 }
 
@@ -801,7 +803,7 @@ void VulkanLevelRender::Create(SDL_Window* window, u32& width, u32& height, floa
     }
 
     Destroy();
-    auto device = external_game_device_ ? nullptr : std::make_unique<VulkanGameDevice>();
+    auto device = external_game_device_ ? nullptr : xr_make_unique<VulkanGameDevice>();
     auto* resources = external_game_device_ ? external_game_device_ : device.get();
     std::string error;
     if (!resources->initialize(window, { width, height }, error))
@@ -1360,13 +1362,13 @@ void VulkanLevelRender::OnDeviceDestroy(bool)
     R_ASSERT2(device_resource_state_.device_resources_destroyed(), "Vulkan renderer device resources were not active during destruction");
 }
 
-std::unique_ptr<VulkanUIShader> VulkanLevelRender::create_ui_shader()
+xr_unique_ptr<VulkanUIShader> VulkanLevelRender::create_ui_shader()
 {
     R_ASSERT2(game_device_ && device_resource_state_.can_create_factory_objects(), "Vulkan UI shaders require OnDeviceCreate before level loading");
     return game_device_->create_ui_shader();
 }
 
-std::unique_ptr<VulkanFontRender> VulkanLevelRender::create_font_render()
+xr_unique_ptr<VulkanFontRender> VulkanLevelRender::create_font_render()
 {
     R_ASSERT2(game_device_ && device_resource_state_.can_create_factory_objects(), "Vulkan fonts require OnDeviceCreate before level loading");
     return game_device_->create_font_render();
@@ -2172,7 +2174,7 @@ bool VulkanLevelRender::prepare_visibility_materials(const VulkanWindowDevice& w
     const bool ready = refresh_visibility_views(error);
     if (ready)
     {
-        auto passes = std::make_unique<VisibilityPasses>();
+        auto passes = xr_make_unique<VisibilityPasses>();
         if (passes->initialize(device_, window.device_proc(), properties.properties.limits, FrameContext::FramesInFlight,
                 static_cast<uint32_t>(level_.visibility_draw_ranges().size()), pass_->pipeline_cache(), visibility_materials_, read_engine_shader, error,
                 pass_->scene_device()))
@@ -2496,11 +2498,11 @@ IRenderVisual* VulkanLevelRender::model_Create(pcstr name, IReader* data)
         }
     }
     std::string error;
-    std::unique_ptr<VulkanModelVisual> model;
+    xr_unique_ptr<VulkanModelVisual> model;
     if (cache_name.empty())
         model = load_model_base(name, data, "", error);
     else if (VulkanModelVisual* base = get_model_base(name, data, cache_name, error))
-        model = std::make_unique<VulkanModelVisual>(*base);
+        model = xr_make_unique<VulkanModelVisual>(*base);
     if (!model)
     {
         const std::string context = "file=" + std::string(name ? name : "<reader>.ogf") + " stage=model_Create reason=" + error;
@@ -2539,11 +2541,11 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
             "file=$game_data$/particles.xr particle='" + std::string(name) + "' stage=model_CreateParticles reason=" + reason + "; using inert visual";
         if (resource_failures_.record(context))
             Msg("! [renderer-vulkan] %s", context.c_str());
-        auto catalog = std::make_shared<ParticleCatalog>();
+        auto catalog = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
         auto& definition = catalog->groups.emplace_back();
         definition.name = name;
         definition.time_limit = 1.f;
-        auto visual = std::make_unique<VulkanParticleGroup>(catalog, definition);
+        auto visual = xr_make_unique<VulkanParticleGroup>(catalog, definition);
         IRenderVisual* result = visual.get();
         particle_groups_.emplace(result, std::move(visual));
         return result;
@@ -2556,10 +2558,10 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
         if (!source)
         {
             Msg("! [renderer-vulkan] particle library not found: %s", path);
-            particle_catalog_ = std::make_shared<ParticleCatalog>();
+            particle_catalog_ = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
             return unavailable_particle("library not found");
         }
-        auto catalog = std::make_shared<ParticleCatalog>();
+        auto catalog = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
         std::string error;
         const auto normalized = particle_library_bytes(*source);
         const bool parsed = parse_particle_catalog({ normalized.data(), normalized.size() }, *catalog, error);
@@ -2567,7 +2569,7 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
         if (!parsed)
         {
             Msg("! [renderer-vulkan] particle library: %s", error.c_str());
-            particle_catalog_ = std::make_shared<ParticleCatalog>();
+            particle_catalog_ = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
             return unavailable_particle(error.c_str());
         }
         if (!error.empty())
@@ -2585,7 +2587,7 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
     };
     if (const auto* def = particle_catalog_->effect(name))
     {
-        auto visual = std::make_unique<VulkanParticleEffect>(particle_catalog_, *def);
+        auto visual = xr_make_unique<VulkanParticleEffect>(particle_catalog_, *def);
         if (!visual->initialize(device_, memory_, upload_.buffer, *textures_, *pass_, error))
         {
             return unavailable_particle(error.c_str());
@@ -2598,7 +2600,7 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
     }
     if (const auto* def = particle_catalog_->group(name))
     {
-        auto visual = std::make_unique<VulkanParticleGroup>(particle_catalog_, *def);
+        auto visual = xr_make_unique<VulkanParticleGroup>(particle_catalog_, *def);
         if (!visual->initialize(device_, memory_, upload_.buffer, *textures_, *pass_, error))
         {
             return unavailable_particle(error.c_str());
@@ -2612,7 +2614,7 @@ IRenderVisual* VulkanLevelRender::model_CreateParticles(pcstr name)
     return unavailable_particle("effect or group not found");
 }
 
-std::unique_ptr<VulkanModelVisual> VulkanLevelRender::load_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error,
+xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::load_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error,
     bool skeletal_child)
 {
     VisualRecord record;
@@ -2645,7 +2647,7 @@ VulkanModelVisual* VulkanLevelRender::get_model_base(pcstr name, IReader* data, 
     return visual;
 }
 
-std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const VisualRecord& record, const std::string& inherited_texture,
+xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const VisualRecord& record, const std::string& inherited_texture,
     const std::string& cache_name, std::string& error, bool skeletal_child, unsigned skeleton_lod_depth, ModelGeometry* decoded_skinned_mesh)
 {
     const bool skeleton = record.type == 3 || record.type == 10;
@@ -2671,14 +2673,14 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
         error = "OGF hierarchy needs exactly one nonempty child table";
         return nullptr;
     }
-    std::shared_ptr<GpuModel> gpu;
+    xr_shared_ptr<GpuModel> gpu;
     if (record.type == 0 || record.type == 2 || tree || skinned)
     {
         if (!cache_name.empty())
             gpu = model_gpu_cache_[cache_name].lock();
         if (!gpu)
         {
-            gpu = std::make_shared<GpuModel>();
+            gpu = std::allocate_shared<GpuModel>(xr_allocator<GpuModel>{});
             PFN_vkGetBufferDeviceAddress ray_address = nullptr;
             if (game_device_ && game_device_->window().ray_tracing_enabled())
             {
@@ -2716,7 +2718,7 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
                 return nullptr;
             }
     }
-    auto model = std::make_unique<VulkanModelVisual>(record, cache_name, std::move(gpu), record.linked_children.empty() ? nullptr : &level_);
+    auto model = xr_make_unique<VulkanModelVisual>(record, cache_name, std::move(gpu), record.linked_children.empty() ? nullptr : &level_);
     if (skeleton && !skeletal_child && !record.skeleton_lod.empty() && skeleton_lod_depth == 0)
     {
         VisualRecord lod_record;
@@ -2757,7 +2759,7 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
             return nullptr;
         }
         raw->close();
-        std::array<std::shared_ptr<GpuModel>, 8> lod_gpu;
+        std::array<xr_shared_ptr<GpuModel>, 8> lod_gpu;
         const auto& texture = !record.texture.empty() ? record.texture :
             !record.embedded_children.empty()         ? record.embedded_children.front().texture :
                                                         inherited_texture;
@@ -2779,7 +2781,7 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
                 std::copy_n(vertex.uv, 2, converted.uv);
                 geometry.vertices.push_back(converted);
             }
-            lod_gpu[face] = std::make_shared<GpuModel>();
+            lod_gpu[face] = std::allocate_shared<GpuModel>(xr_allocator<GpuModel>{});
             if (!lod_gpu[face]->load_decoded(std::move(geometry), device_, queue_, pool_, memory_, upload_, *textures_, *pass_, error))
                 return nullptr;
             if (!lod_gpu[face]->retire_completed_uploads())
@@ -2799,7 +2801,7 @@ std::unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Vi
             return nullptr;
         xr_vector<std::string> bone_names;
         std::string motion_key;
-        std::shared_ptr<VulkanMotionSet> shared;
+        xr_shared_ptr<VulkanMotionSet> shared;
         if (record.type == 3)
         {
             bone_names.reserve(bones.bones.size());
@@ -2870,12 +2872,12 @@ IRenderVisual* VulkanLevelRender::model_CreateChild(pcstr name, IReader* data)
     const std::string filename = model_cache_name(name);
     const std::string cache_name = filename.empty() ? "" : "child:" + filename;
     std::string error;
-    std::unique_ptr<VulkanModelVisual> child;
+    xr_unique_ptr<VulkanModelVisual> child;
     if (cache_name.empty())
         child = load_model_base(name, data, "", error, true);
     else if (VulkanModelVisual* base = get_model_base(name, data, cache_name, error, true))
     {
-        child = std::make_unique<VulkanModelVisual>(*base);
+        child = xr_make_unique<VulkanModelVisual>(*base);
         // Children belong to their parent; deleting one must not put it in
         // the pool of standalone model instances.
         child->set_cache_name("");
@@ -3091,7 +3093,7 @@ void VulkanLevelRender::create_wallmark(ModelGeometry&& geometry, const Fvector&
         }
     }
     const std::string texture = geometry.texture;
-    auto model = std::make_unique<GpuModel>();
+    auto model = xr_make_unique<GpuModel>();
     std::string error;
     if (!model->load_decoded(std::move(geometry), device_, queue_, pool_, memory_, upload_, *textures_, *pass_, error))
     {

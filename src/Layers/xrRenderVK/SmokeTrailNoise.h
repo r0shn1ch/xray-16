@@ -4,6 +4,7 @@
 #include "GpuParticleCompute.h"
 #include "GpuParticleUniforms.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -66,7 +67,7 @@ private:
     uint32_t compute_queue_family_ = VK_QUEUE_FAMILY_IGNORED;
     BufferResource buffer_;
     StorageComputePass compute_;
-    xr_vector<std::unique_ptr<GpuParticleUniforms>> uniforms_;
+    xr_vector<xr_unique_ptr<GpuParticleUniforms>> uniforms_;
     PFN_vkDestroyImage destroy_image_{};
     PFN_vkFreeMemory free_memory_{};
     PFN_vkDestroyImageView destroy_view_{};

@@ -2,6 +2,7 @@
 #include "HudDrawList.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include "BufferUpload.h"
 #include "DeferredPass.h"
@@ -116,7 +117,7 @@ public:
         const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, VkDeviceAddress& address, const xr_vector<RayModelGeometry>*& geometry,
         bool& recorded_update, std::string& error, const ModelRayKey* captured = nullptr);
 
-    std::shared_ptr<void> ray_owner(const IKinematics* skeleton, uint32_t slot) const
+    xr_shared_ptr<void> ray_owner(const IKinematics* skeleton, uint32_t slot) const
     {
         if (!skeleton)
             return ray_blas_;
@@ -242,16 +243,16 @@ private:
     xr_vector<Mesh> meshes_;
     uint8_t transparentPriorities_{};
     PFN_vkGetBufferDeviceAddress ray_address_{};
-    std::shared_ptr<AccelerationStructure> ray_blas_;
+    xr_shared_ptr<AccelerationStructure> ray_blas_;
     xr_vector<RayModelGeometry> ray_geometry_;
 
     struct RaySkinSlot
     {
         xr_vector<BufferResource> vertices;
         xr_vector<RayModelGeometry> geometry;
-        std::unique_ptr<AccelerationStructure> blas;
+        xr_unique_ptr<AccelerationStructure> blas;
     };
 
-    xr_unordered_map<const IKinematics*, std::array<std::shared_ptr<RaySkinSlot>, FrameContext::FramesInFlight>> ray_skin_;
+    xr_unordered_map<const IKinematics*, std::array<xr_shared_ptr<RaySkinSlot>, FrameContext::FramesInFlight>> ray_skin_;
 };
 } // namespace xray::render::vulkan

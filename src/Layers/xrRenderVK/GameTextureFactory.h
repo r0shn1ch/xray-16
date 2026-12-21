@@ -8,6 +8,7 @@
 #include "ModelTessellation.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <functional>
 
@@ -277,7 +278,7 @@ private:
     };
 
     MipTransfer mip_transfer_;
-    std::unique_ptr<DdsDecodeWorker> mip_decoder_;
+    xr_unique_ptr<DdsDecodeWorker> mip_decoder_;
     Asset* mip_wanted_{};
     uint32_t mip_frame_{};
     Asset* trim_candidate(uint32_t frame, const PhysicalDevice& physical);
@@ -322,7 +323,7 @@ private:
     unsigned active_quality_preset_{};
     void prefetch_next();
     LevelTextureSources level_sources_;
-    std::unique_ptr<DdsDecodeWorker> decoder_;
+    xr_unique_ptr<DdsDecodeWorker> decoder_;
     size_t next_source_{};
     int planned_lod_{};
     unsigned planned_quality_{};

@@ -6,6 +6,7 @@
 #include "xrEngine/Environment.h"
 #include "xrEngine/device.h"
 #include "FogParameters.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <array>
 #include <cmath>
@@ -96,7 +97,7 @@ void VulkanEnvironmentRender::Library::assign(ParticleCatalog catalog)
     pointers_.reserve(catalog_.groups.size());
     for (const auto& group : catalog_.groups)
     {
-        auto def = std::make_unique<particles_systems::PS::CPGDef>();
+        auto def = xr_make_unique<particles_systems::PS::CPGDef>();
         def->m_Name = group.name.c_str();
         def->m_Flags.assign(group.flags);
         def->m_fTimeLimit = group.time_limit;

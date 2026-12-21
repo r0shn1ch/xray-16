@@ -1,5 +1,6 @@
 #pragma once
 #include "ModelRayKey.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include "GpuLevel.h"
 #include "BindlessTextureTable.h"
@@ -53,8 +54,8 @@ public:
     void bind_level_device(VulkanGameDevice& resources);
     // The manager must outlive attached visuals; detach before its teardown.
     void set_gpu_particle_emitters(GpuParticleEmitters* emitters);
-    std::unique_ptr<VulkanUIShader> create_ui_shader();
-    std::unique_ptr<VulkanFontRender> create_font_render();
+    xr_unique_ptr<VulkanUIShader> create_ui_shader();
+    xr_unique_ptr<VulkanFontRender> create_font_render();
     void bind_level_device(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory,
         const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, PFN_vkDeviceWaitIdle wait_idle);
     void level_Load(IReader* reader) override;
@@ -229,9 +230,9 @@ private:
     void flush_render_failures();
     void flush_resource_failures();
     void retire_model_uploads();
-    std::unique_ptr<VulkanModelVisual> create_model_tree(const VisualRecord& record, const std::string& inherited_texture, const std::string& cache_name,
+    xr_unique_ptr<VulkanModelVisual> create_model_tree(const VisualRecord& record, const std::string& inherited_texture, const std::string& cache_name,
         std::string& error, bool skeletal_child = false, unsigned skeleton_lod_depth = 0, ModelGeometry* decoded_skinned_mesh = nullptr);
-    std::unique_ptr<VulkanModelVisual> load_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error, bool skeletal_child = false);
+    xr_unique_ptr<VulkanModelVisual> load_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error, bool skeletal_child = false);
     VulkanModelVisual* get_model_base(pcstr name, IReader* data, const std::string& cache_name, std::string& error, bool skeletal_child = false);
     void destroy_all_models();
     uint64_t model_geometry_bytes();
@@ -243,7 +244,7 @@ private:
     RayQueryBatch ray_queries_;
     BindlessTextureTable ray_diffuse_materials_;
     BindlessTextureTable visibility_materials_;
-    std::unique_ptr<VisibilityPasses> visibility_passes_;
+    xr_unique_ptr<VisibilityPasses> visibility_passes_;
     xr_vector<VkImageView> visibility_material_views_;
     xr_vector<VkImageView> visibility_cube_views_;
     RaySurfacePass ray_surfaces_;
@@ -254,13 +255,13 @@ private:
     std::string last_render_error_;
     uint32_t repeated_render_errors_{};
     ResourceIssueCounter resource_failures_;
-    xr_unordered_map<IRenderVisual*, std::unique_ptr<VulkanModelVisual>> models_;
-    xr_unordered_map<IRenderVisual*, std::unique_ptr<VulkanParticleEffect>> particle_effects_;
-    xr_unordered_map<IRenderVisual*, std::unique_ptr<VulkanParticleGroup>> particle_groups_;
-    std::shared_ptr<const ParticleCatalog> particle_catalog_;
+    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanModelVisual>> models_;
+    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanParticleEffect>> particle_effects_;
+    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanParticleGroup>> particle_groups_;
+    xr_shared_ptr<const ParticleCatalog> particle_catalog_;
     GpuParticleEmitters* gpu_particle_emitters_{};
-    xr_unordered_multimap<std::string, std::unique_ptr<VulkanModelVisual>> model_pool_;
-    xr_unordered_map<std::string, std::unique_ptr<VulkanModelVisual>> model_bases_;
+    xr_unordered_multimap<std::string, xr_unique_ptr<VulkanModelVisual>> model_pool_;
+    xr_unordered_map<std::string, xr_unique_ptr<VulkanModelVisual>> model_bases_;
     xr_unordered_map<std::string, std::weak_ptr<VulkanMotionSet>> motion_sets_;
     xr_vector<const GpuModel*> geometry_models_;
     bool geometry_models_dirty_ = true;
@@ -279,7 +280,7 @@ private:
     VulkanGameDevice* game_device_{};
     SDL_Window* window_{};
     VulkanSurfaceLifecycle surface_state_;
-    std::unique_ptr<VulkanGameDevice> owned_game_device_;
+    xr_unique_ptr<VulkanGameDevice> owned_game_device_;
     VulkanGameDevice* external_game_device_{};
     xr_vector<VulkanLight*> lights_;
     xr_unordered_map<IRenderVisual*, std::pair<const VulkanModelVisual*, const void*>> model_visual_index_;
@@ -294,7 +295,7 @@ private:
 
     struct Wallmark
     {
-        std::unique_ptr<GpuModel> model;
+        xr_unique_ptr<GpuModel> model;
         IKinematics* skeleton{};
         const Fmatrix* transform{};
         Fvector center{};
@@ -337,7 +338,7 @@ private:
         std::string name;
     };
 
-    std::unique_ptr<ScreenshotRequest> screenshot_;
+    xr_unique_ptr<ScreenshotRequest> screenshot_;
     void save_screenshot();
 };
 } // namespace xray::render::vulkan

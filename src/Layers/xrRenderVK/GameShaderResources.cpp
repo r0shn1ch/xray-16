@@ -3,6 +3,7 @@
 #include "RuntimeGameShaderVariants.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_set.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -524,7 +525,7 @@ void GameShaderResources::configure(VkDevice device, const ShaderModuleDispatch&
     source_ = std::move(source);
     bundled_source_ = std::move(bundled_source);
     runtime_compile_ = std::move(runtime_compile);
-    runtime_compiler_ = std::make_unique<RuntimeSlangCompiler>(dispatch.api_version);
+    runtime_compiler_ = xr_make_unique<RuntimeSlangCompiler>(dispatch.api_version);
     geometry_supported_ = geometry_supported;
     tessellation_supported_ = tessellation_supported;
 }
@@ -711,7 +712,7 @@ bool GameShaderResources::shader(const std::string& name, GameShaderStage stage,
         error.clear();
         return true;
     }
-    auto resource = std::make_unique<GameShaderResource>();
+    auto resource = xr_make_unique<GameShaderResource>();
     resource->name = key;
     resource->entry_point = entry;
     resource->stage = stage;

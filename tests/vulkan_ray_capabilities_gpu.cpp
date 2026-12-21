@@ -24,6 +24,8 @@
 #include "src/Layers/xrRenderVK/GpuParticleUpload.h"
 #include "src/Layers/xrRenderVK/GpuParticleUniforms.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <vulkan/vulkan.h>
 #include "VulkanKernelQueue.h"
 #include <algorithm>
@@ -2442,7 +2444,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
         FrameRayScenes frame_scenes;
         auto frame_batches = bump_batches;
         frame_batches[0].external_blas = level_scene.batch_blas_address(0);
-        frame_batches[0].external_owner = std::make_shared<int>(1);
+        frame_batches[0].external_owner = std::allocate_shared<int>(xr_allocator<int>{}, 1);
         std::weak_ptr<void> owner = frame_batches[0].external_owner;
         if (vkResetFences(device, 1, &fence) != VK_SUCCESS ||
             vkResetCommandBuffer(command, 0) != VK_SUCCESS ||
@@ -2845,7 +2847,7 @@ int main(int argc, char** argv)
             selected.draw_indirect_count_core = core.drawIndirectCount;
             selected.timeline_semaphore = core.timelineSemaphore;
         }
-        auto kernels = std::make_unique<VulkanKernelQueue>();
+        auto kernels = xr_make_unique<VulkanKernelQueue>();
         VkDeviceCreateInfo requirements{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
         if (!kernels->configure(devices[i], requirements))
             continue;

@@ -1,5 +1,6 @@
 #include "MotionPlayback.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,7 +87,7 @@ bool sample_motion_key(const MotionClip& clip, uint16_t bone, float seconds, Mot
     return true;
 }
 
-MotionPlayback::MotionPlayback(std::shared_ptr<const xr_vector<MotionSlot>> slots, xr_vector<uint16_t> parents)
+MotionPlayback::MotionPlayback(xr_shared_ptr<const xr_vector<MotionSlot>> slots, xr_vector<uint16_t> parents)
     : slots_(std::move(slots)), parents_(std::move(parents))
 {}
 

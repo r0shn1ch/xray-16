@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -97,7 +98,7 @@ private:
     struct Entry
     {
         Descriptor descriptor;
-        std::unique_ptr<Resource> resource;
+        xr_unique_ptr<Resource> resource;
         uint64_t last_used;
         bool in_use;
     };

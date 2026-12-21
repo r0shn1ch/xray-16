@@ -3,6 +3,7 @@
 #include "NvrhiDeferred.h"
 #include "ScenePassDispatch.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 
 namespace xray::render::vulkan
@@ -173,7 +174,7 @@ private:
     xr_vector<VkDescriptorSet> slots_;
     xr_vector<nvrhi::BindingSetHandle> handles_;
     nvrhi::BindingLayoutHandle layout_;
-    mutable std::shared_ptr<rhi_commands::FrameUpdates> updates_;
+    mutable xr_shared_ptr<rhi_commands::FrameUpdates> updates_;
     PFN_vkGetDeviceProcAddr get_{};
     VkDevice device_{};
     VkDescriptorSetLayout native_{};

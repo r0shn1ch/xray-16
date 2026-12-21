@@ -8,6 +8,7 @@
 #include "VulkanEnvDescriptorRender.h"
 #include "Layers/xrRender/ParticleGroupDef.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <memory>
 
 namespace xray::render::vulkan
@@ -56,7 +57,7 @@ public:
     private:
         ParticleCatalog catalog_;
         xr_vector<shared_str> ids_;
-        xr_vector<std::unique_ptr<particles_systems::PS::CPGDef>> definitions_;
+        xr_vector<xr_unique_ptr<particles_systems::PS::CPGDef>> definitions_;
         xr_vector<particles_systems::PS::CPGDef const*> pointers_;
     };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -106,7 +107,7 @@ struct LevelModel
     // transformed into world space; base height is the tree transform origin.
     xr_vector<float> tree_wind_weights;
     float tree_wind_base_y{};
-    std::shared_ptr<LevelModel> fast;
+    xr_shared_ptr<LevelModel> fast;
 };
 
 // D_TREE wave materials do not use the lightmap UV channel. Pack only after

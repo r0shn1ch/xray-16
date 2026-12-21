@@ -22,6 +22,8 @@
 #include "xrEngine/device.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_allocator.h"
+#include "xrCommon/xr_smart_pointers.h"
 #if defined(XR_PLATFORM_ANDROID)
 #    include "xrEngine/x_ray.h"
 #endif
@@ -1212,7 +1214,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             }
         if (model.fast)
         {
-            mesh.fast = std::make_unique<Mesh>();
+            mesh.fast = xr_make_unique<Mesh>();
             Mesh& fast = *mesh.fast;
             // geomX is a depth proxy. It has no lightmap/normal/UV contract;
             // share the regular material and bypass all shading/tessellation.
@@ -1814,7 +1816,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     visual_objects_.reserve(visuals_.size());
     for (size_t index = 0; index < visuals_.size(); ++index)
     {
-        visual_objects_.emplace_back(std::make_unique<VulkanVisual>(*this, static_cast<uint32_t>(index), visuals_[index]));
+        visual_objects_.emplace_back(xr_make_unique<VulkanVisual>(*this, static_cast<uint32_t>(index), visuals_[index]));
         visual_indices_.emplace(visual_objects_.back().get(), static_cast<uint32_t>(index));
     }
     prepared.device_ = VK_NULL_HANDLE;
@@ -1881,11 +1883,11 @@ bool GpuLevel::record(const FrameRecordingContext& frame, const DeferredPass& pa
     return true;
 }
 
-std::shared_ptr<const VsmCasterScene> GpuLevel::vsm_caster_scene() const
+xr_shared_ptr<const VsmCasterScene> GpuLevel::vsm_caster_scene() const
 {
     if (vsm_caster_scene_)
         return vsm_caster_scene_;
-    auto scene = std::make_shared<VsmCasterScene>();
+    auto scene = std::allocate_shared<VsmCasterScene>(xr_allocator<VsmCasterScene>{});
     scene->roots = roots_;
     scene->nodes.reserve(visuals_.size());
     for (size_t index = 0; index < visuals_.size(); ++index)
@@ -2677,7 +2679,7 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
 {
     if (detail_meshes_.empty())
         return true;
-    auto cull = std::make_unique<DetailCullPass>();
+    auto cull = xr_make_unique<DetailCullPass>();
     const auto slots = detail_meshes_.size() * FrameContext::FramesInFlight;
     if (slots > 1024 || !cull->initialize(device_, get, limits, static_cast<uint32_t>(slots), pass_->pipeline_cache(), error, pass_->scene_device()))
     {
@@ -2685,8 +2687,8 @@ bool GpuLevel::enable_gpu_details(PFN_vkGetDeviceProcAddr get, const VkPhysicalD
             error = "too many GPU detail prototypes";
         return false;
     }
-    auto generate = std::make_unique<DetailGeneratePass>();
-    auto cell_cull = std::make_unique<DetailCellCullPass>();
+    auto generate = xr_make_unique<DetailGeneratePass>();
+    auto cell_cull = xr_make_unique<DetailCellCullPass>();
     if (generate->initialize(device_, get, limits, FrameContext::FramesInFlight, pass_->pipeline_cache(), read_engine_shader, error, pass_->scene_device()) &&
         cell_cull->initialize(device_, get, limits, FrameContext::FramesInFlight, pass_->pipeline_cache(), error, pass_->scene_device()))
     {
@@ -2762,14 +2764,14 @@ bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDev
         error = "too many detail interaction prototypes";
         return false;
     }
-    auto pool = std::make_unique<FrameImagePool>();
+    auto pool = xr_make_unique<FrameImagePool>();
     if (!pool->initialize(device_, memory_,
             { vk.create_image, vk.destroy_image, vk.get_image_memory_requirements, vk.allocate_memory, vk.free_memory, vk.bind_image_memory }))
     {
         error = "cannot initialize detail interaction image pool";
         return false;
     }
-    auto field = std::make_unique<DetailInteractionField>();
+    auto field = xr_make_unique<DetailInteractionField>();
 #if defined(XR_PLATFORM_ANDROID)
     constexpr uint32_t field_size = 512;
     constexpr float field_texel = .125f;
@@ -2780,7 +2782,7 @@ bool GpuLevel::enable_detail_interaction(VkPhysicalDevice physical, PFN_vkGetDev
     if (!field->initialize(physical, device_, get, limits, memory_, upload_.buffer, vk, *pool, FrameContext::FramesInFlight, pass_->pipeline_cache(), error,
             field_size, field_texel))
         return false;
-    auto bend = std::make_unique<DetailBendPass>();
+    auto bend = xr_make_unique<DetailBendPass>();
     if (!bend->initialize(device_, get, limits, static_cast<uint32_t>(slots), pass_->pipeline_cache(), error, pass_->scene_device()))
         return false;
     detail_interaction_pool_ = std::move(pool);

@@ -8,6 +8,7 @@
 #include "LightingLimits.h"
 #include "FrameImageGraph.h"
 #include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -328,7 +329,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     const uint32_t capacity = projection_capacity;
     for (uint32_t slot = 0; slot < FrameContext::FramesInFlight && capacity; ++slot)
     {
-        auto table = std::make_unique<BindlessTextureTable>();
+        auto table = xr_make_unique<BindlessTextureTable>();
         if (!table->initialize(device, get, capacity, error, 0, compute_device_))
         {
             projection_tables_.clear();
