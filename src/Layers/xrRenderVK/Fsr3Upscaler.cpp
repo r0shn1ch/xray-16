@@ -157,18 +157,34 @@ VKAPI_ATTR VkResult VKAPI_CALL fsr_create_descriptor_pool(VkDevice device,
         return create(device, info, allocator, pool);
     const auto* begin = info->pPoolSizes;
     const auto* end = begin + info->poolSizeCount;
-    const auto uniform_buffers = std::find_if(begin, end, [](const VkDescriptorPoolSize& size) {
-        return size.type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    });
-    const bool has_storage_buffers = std::any_of(begin, end, [](const VkDescriptorPoolSize& size) {
-        return size.type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    });
-    // The FSR Vulkan backend's general pool can omit the storage-buffer
-    // entry required by interpolation's counters. Reserve it at the device boundary.
-    if (uniform_buffers == end || has_storage_buffers)
+    // The effect pool budgets every resource in the context for each type
+    // in every set. Only the bindings of one dispatch can occupy a set.
+    // Leave the separate bindless and swapchain pools untouched.
+    if (!info->maxSets || !std::all_of(begin, end, [&](const VkDescriptorPoolSize& size) {
+            return size.descriptorCount == uint64_t(info->maxSets) * FFX_MAX_RESOURCE_COUNT;
+        }))
         return create(device, info, allocator, pool);
+
     std::vector<VkDescriptorPoolSize> sizes(begin, end);
-    sizes.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, uniform_buffers->descriptorCount});
+    bool storage = false;
+    const uint32_t buffers = info->maxSets * (FFX_MAX_NUM_SRVS + FFX_MAX_NUM_UAVS);
+    for (auto& size : sizes)
+    {
+        switch (size.type)
+        {
+        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: size.descriptorCount = info->maxSets * FFX_MAX_NUM_SRVS; break;
+        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: size.descriptorCount = info->maxSets * FFX_MAX_NUM_UAVS; break;
+        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: size.descriptorCount = info->maxSets * FFX_MAX_NUM_CONST_BUFFERS; break;
+        case VK_DESCRIPTOR_TYPE_SAMPLER: size.descriptorCount = info->maxSets * FFX_MAX_SAMPLERS; break;
+        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+            storage = true;
+            size.descriptorCount = buffers;
+            break;
+        default: return create(device, info, allocator, pool);
+        }
+    }
+    if (!storage)
+        sizes.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, buffers});
     VkDescriptorPoolCreateInfo complete = *info;
     complete.poolSizeCount = static_cast<uint32_t>(sizes.size());
     complete.pPoolSizes = sizes.data();
@@ -879,9 +895,11 @@ bool Fsr3Upscaler::initialize_backend_interfaces(std::string& error)
         return false;
     }
 #endif
-    if (!create_backend_interface(backend_shared_, scratch_shared_, 2, error) ||
-        !create_backend_interface(backend_upscaling_, scratch_upscaling_, 2, error) ||
-        !create_backend_interface(backend_frame_interpolation_, scratch_frame_interpolation_, 3, error))
+    // Separate backends own shared resources, upscaling, and the pair of
+    // optical flow and frame interpolation effects, respectively.
+    if (!create_backend_interface(backend_shared_, scratch_shared_, 1, error) ||
+        !create_backend_interface(backend_upscaling_, scratch_upscaling_, 1, error) ||
+        !create_backend_interface(backend_frame_interpolation_, scratch_frame_interpolation_, 2, error))
         return false;
     backend_interfaces_initialized_ = true;
     return true;
