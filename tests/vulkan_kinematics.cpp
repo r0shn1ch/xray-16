@@ -266,7 +266,15 @@ int main()
     copied->CalculateBones(TRUE);
     assert(pose->LL_GetTransform(1).c.x > copied->LL_GetTransform(1).c.x);
     assert(animated->LL_PartBlendsCount(0) == 1);
+    auto* overlay = animated->PlayCycle("idle", FALSE, nullptr, nullptr, 1);
+    assert(overlay && animated->LL_PartBlendsCount(0) == 2);
+    animated->LL_CloseCycle(BI_NONE, 3);
+    assert(animated->LL_PartBlendsCount(0) == 2);
     animated->LL_CloseCycle(0, 1);
+    assert(animated->LL_PartBlendsCount(0) == 1);
+    assert(animated->LL_PartBlend(0, 0) == overlay);
+    animated->LL_CloseCycle(0, 2);
+    assert(animated->LL_PartBlendsCount(0) == 0);
     animated->LL_UpdateTracks(0.2f, true, false);
     assert(animated->LL_PartBlendsCount(0) == 0);
     unsigned completed = 0;

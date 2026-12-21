@@ -1038,13 +1038,24 @@ CBlend* VulkanKinematics::PlayFX_Safe(cpcstr name, float power) { return PlayFX(
 
 void VulkanKinematics::LL_CloseCycle(u16 part, u8 mask)
 {
+    if (part == BI_NONE || part >= MAX_PARTS)
+        return;
+
     playback_.stop_cycles(part, mask);
     for (auto& blend : blends_)
-        if (blend->blend_state() != CBlend::eFREE_SLOT && blend->channel < 4 &&
-            (mask & (1u << blend->channel)) &&
-            (part == BI_NONE || part == blend->bone_or_part) &&
-            !(data_->animation->motions[blend->motionID.slot].definitions[blend->motionID.idx].flags & 1))
-            blend->set_falloff_state();
+    {
+        if (blend->blend_state() == CBlend::eFREE_SLOT || blend->bone_or_part != part ||
+            blend->channel >= 4 || !(mask & (1u << blend->channel)))
+            continue;
+        const auto& slot = data_->animation->motions[blend->motionID.slot];
+        if (slot.definitions[blend->motionID.idx].flags & 1)
+            continue;
+
+        if (blend_destroy_)
+            blend_destroy_->BlendDestroy(*blend);
+        playback_.remove_track(blend.get());
+        blend->set_free_state();
+    }
     dirty_ = true;
 }
 
