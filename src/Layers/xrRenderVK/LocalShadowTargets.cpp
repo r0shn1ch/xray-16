@@ -259,9 +259,9 @@ void LocalShadowTargets::layout_tiles(const std::array<TileRequest, LocalShadowS
             const uint32_t size = face < requests[slot].faces ?
                 std::min(requests[slot].resolution, reserved.extent.width) : 0u;
             auto& current = tiles_[index];
-            if (current.extent.width != size || current.offset.x != reserved.offset.x ||
-                current.offset.y != reserved.offset.y)
-                cache_signatures_[index] = pending_cache_signatures_[index] = 0;
+            // The static layer has fixed tile addresses. Hiding a face only
+            // disables sampling. Its contents survive until overwritten.
+            // Animated casters are drawn separately in the dynamic atlas.
             current = {reserved.offset, {size, size}};
         }
     last_tile_requests_ = requests;
@@ -451,12 +451,13 @@ bool LocalShadowTargets::dynamic_face(const FrameRecordingContext& atlas, uint32
 
 namespace
 {
-uint64_t shadow_signature(const float *matrix)
+uint64_t shadow_signature(const float *matrix, uint32_t size)
 {
     const auto *bytes = reinterpret_cast<const uint8_t *>(matrix);
     uint64_t hash = 14695981039346656037ull;
     for (unsigned i = 0; i < 64; ++i)
         hash = (hash ^ bytes[i]) * 1099511628211ull;
+    hash = (hash ^ size) * 1099511628211ull;
     return hash ? hash : 1;
 }
 
@@ -464,12 +465,12 @@ uint64_t shadow_signature(const float *matrix)
 bool LocalShadowTargets::cached_face(uint32_t slot, uint32_t face, const float *matrix) const
 {
     return caching() && matrix && face_extent(slot, face).width &&
-           cache_signatures_[slot * LocalShadowFaces + face] == shadow_signature(matrix);
+           cache_signatures_[slot * LocalShadowFaces + face] == shadow_signature(matrix, face_extent(slot, face).width);
 }
 void LocalShadowTargets::remember_face(uint32_t slot, uint32_t face, const float *matrix)
 {
     if (matrix && face_extent(slot, face).width)
-        pending_cache_signatures_[slot * LocalShadowFaces + face] = shadow_signature(matrix);
+        pending_cache_signatures_[slot * LocalShadowFaces + face] = shadow_signature(matrix, face_extent(slot, face).width);
 }
 void LocalShadowTargets::commit_cache()
 {
