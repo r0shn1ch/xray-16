@@ -2,6 +2,8 @@
 
 #include "DeferredPass.h"
 #include "EngineTextureSource.h"
+#include "MaterialTextureRequests.h"
+#include "DdsDecodeWorker.h"
 #include "ShaderMaterialLibrary.h"
 #include "ModelTessellation.h"
 
@@ -54,6 +56,8 @@ class GameTextureFactory
                     const VkPhysicalDeviceProperties &properties, float requested_anisotropy,
                     const TextureUploadDispatch &dispatch, PFN_vkCreateSampler create_sampler,
                     PFN_vkDestroySampler destroy_sampler, PFN_vkDeviceWaitIdle wait_idle, std::string &error);
+    void begin_level_requests(const MaterialTextureRequests& requests);
+    void end_level_requests();
     bool material(const std::string &texture_list, DeferredPass &pass, VkDescriptorSet &result, std::string &error,
                   bool clamp = false, bool preserve_resolution = false);
     bool lightmapped_material(const std::string &diffuse, const std::string &lightmap, DeferredPass &pass,
@@ -243,6 +247,12 @@ class GameTextureFactory
     uint64_t asset_generation_{};
     int active_texture_lod_{};
     unsigned active_quality_preset_{};
+    void prefetch_next();
+    LevelTextureSources level_sources_;
+    std::unique_ptr<DdsDecodeWorker> decoder_;
+    size_t next_source_{};
+    int planned_lod_{};
+    unsigned planned_quality_{};
     TextureUploadDispatch dispatch_{};
     PFN_vkCreateSampler create_sampler_{};
     PFN_vkDestroySampler destroy_sampler_{};

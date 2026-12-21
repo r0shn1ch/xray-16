@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GameTextureFactory.h"
+#include "MaterialTextureRequests.h"
 
 #include "ScenePass.h"
 #include "TextureQuality.h"
@@ -235,18 +236,9 @@ void GameTextureFactory::request(const UploadedTexture& texture, TextureConsumer
         }
 }
 
-bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution,
-                              bool force_linear)
+static bool resolve_dds(const std::string& name, bool preserve_resolution, bool force_linear,
+    DdsSource& source, std::string& error)
 {
-    using Clock = std::chrono::steady_clock;
-    static const bool profile_game_stalls = std::strstr(Core.Params, "-profile-game-stalls") != nullptr;
-    const auto lookup_begin = profile_game_stalls ? Clock::now() : Clock::time_point{};
-    asset = nullptr;
-    if (!device_ || !sampler_ || name.empty())
-    {
-        error = "game texture factory or name is invalid";
-        return false;
-    }
     std::string normalized = name;
     // Particle and UI definitions commonly retain the source extension while
     // the mounted game texture was converted to DDS.
@@ -278,10 +270,95 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
             fallback, normalized.c_str());
         normalized = fallback;
     }
-    // A new level may have a different $level$ texture with the same name.
-    // Cache by the resolved VFS path, not the material's local texture name.
-    const std::string key = std::string(path) + (preserve_resolution ? "|atlas-native" : "") +
-        (force_linear ? "|linear" : "");
+    // An atlas limit applies to the entire sheet, not one tree facet. Keep
+    // authored LOD texel density while still selecting mip levels on the GPU.
+    const bool quality_managed = !preserve_resolution && world_texture_uses_quality(normalized);
+    uint32_t maximum_dimension = 0;
+    unsigned mip_skip = 0;
+    resolve_texture_quality(normalized, quality_managed, maximum_dimension, mip_skip);
+    source = {path, normalized, maximum_dimension, mip_skip, preserve_resolution, force_linear, quality_managed};
+    return true;
+}
+
+void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& requests)
+{
+    end_level_requests();
+    planned_lod_ = psTextureLOD;
+    planned_quality_ = quality_preset;
+    for (const auto& request : requests.items())
+    {
+        DdsSource source;
+        std::string ignored;
+        // An optional LOD atlas can be absent. Its ordinary material fallback
+        // is also in the plan. Required failures are reported by load().
+        if (resolve_dds(request.name, request.atlas, request.linear, source, ignored))
+            level_sources_.add(request.name, std::move(source));
+    }
+    if (!level_sources_.sources().empty())
+    {
+        try { decoder_ = std::make_unique<DdsDecodeWorker>(); }
+        catch (const std::system_error&) { return; }
+        prefetch_next();
+    }
+}
+
+void GameTextureFactory::end_level_requests()
+{
+    // Invalidate all aliases before joining the worker. Its pinned input
+    // stays owned until the last byte has been read, including on failure.
+    level_sources_.reset();
+    decoder_.reset();
+    next_source_ = 0;
+}
+
+void GameTextureFactory::prefetch_next()
+{
+    const auto& sources = level_sources_.sources();
+    while (decoder_ && next_source_ < sources.size())
+    {
+        const auto& source = sources[next_source_++];
+        if (assets_.find(source.asset_key()) != assets_.end()) continue;
+        // Large textures stay on the demand path. Check before opening an
+        // archive entry, since opening can itself decompress the whole file.
+        const int length = FS.file_length(source.path.c_str());
+        if (length <= 0 || !DdsDecodeWorker::fits(size_t(length))) continue;
+        IReader* reader = FS.r_open(source.path.c_str());
+        if (!reader) continue;
+        std::shared_ptr<const void> bytes(reader->pointer(), [reader](const void*) mutable { FS.r_close(reader); });
+        if (decoder_->submit({source.job_key(level_sources_.generation()), std::move(bytes),
+                reader->length(), bc_supported_, source.limit, source.skip}))
+            break;
+    }
+}
+
+bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::string &error, bool preserve_resolution,
+                              bool force_linear)
+{
+    using Clock = std::chrono::steady_clock;
+    static const bool profile_game_stalls = std::strstr(Core.Params, "-profile-game-stalls") != nullptr;
+    const auto lookup_begin = profile_game_stalls ? Clock::now() : Clock::time_point{};
+    asset = nullptr;
+    if (!device_ || !sampler_ || name.empty())
+    {
+        error = "game texture factory or name is invalid";
+        return false;
+    }
+    if (!level_sources_.sources().empty() && (planned_lod_ != psTextureLOD || planned_quality_ != quality_preset))
+        end_level_requests();
+    DdsSource fallback;
+    const auto* source = level_sources_.find(name, preserve_resolution, force_linear);
+    if (!source)
+    {
+        if (!resolve_dds(name, preserve_resolution, force_linear, fallback, error))
+            return false;
+        source = &fallback;
+    }
+    const auto& normalized = source->name;
+    const auto* path = source->path.c_str();
+    const auto maximum_dimension = source->limit;
+    const auto mip_skip = source->skip;
+    const auto quality_managed = source->managed;
+    const auto key = source->asset_key();
     auto existing = assets_.find(key);
     if (existing != assets_.end())
     {
@@ -290,9 +367,11 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
         return true;
     }
     const auto load_begin = Clock::now();
-    IReader *reader = FS.r_open(path);
+    DdsDecodeWorker::Result ready;
+    const bool prepared = decoder_ && decoder_->take(source->job_key(level_sources_.generation()), ready);
+    IReader *reader = prepared ? nullptr : FS.r_open(path);
     const auto after_open = Clock::now();
-    if (!reader)
+    if (!prepared && !reader)
     {
         error = "game DDS cannot be opened: " + normalized;
         return false;
@@ -302,19 +381,46 @@ bool GameTextureFactory::load(const std::string &name, Asset *&asset, std::strin
     uint32_t layers = 1;
     bool cube = false;
     bool volume = false;
-    // An atlas limit applies to the entire sheet, not one tree facet. Keep
-    // authored LOD texel density while still selecting mip levels on the GPU.
-    const bool quality_managed = !preserve_resolution && world_texture_uses_quality(normalized);
-    uint32_t maximum_dimension = 0;
-    unsigned mip_skip = 0;
-    resolve_texture_quality(normalized, quality_managed, maximum_dimension, mip_skip);
     EngineTextureTimings timings;
     timings.upload.detailed = profile_game_stalls;
-    const bool uploaded =
-        upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, reader->pointer(), reader->length(),
-                              bc_supported_, texture, pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip,
-                              force_linear, &layers, &volume, &timings);
-    FS.r_close(reader);
+    bool uploaded = false;
+    if (prepared)
+    {
+        timings.decode_ms = ready.milliseconds;
+        if (ready.ok)
+        {
+            auto& decoded = ready.texture;
+            apply_texture_color_space(decoded, force_linear);
+            extent = decoded.extent;
+            cube = decoded.cube;
+            volume = decoded.volume;
+            layers = decoded.layers;
+            uploaded = upload_texture(device_, queue_, pool_, memory_, dispatch_, decoded, texture,
+                pending_, states_, error, &timings.upload);
+        }
+        else
+            error = ready.error.empty() ? "background DDS decode failed" : ready.error;
+    }
+    else
+    {
+        uploaded = upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, reader->pointer(), reader->length(),
+            bc_supported_, texture, pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip,
+            force_linear, &layers, &volume, &timings);
+        FS.r_close(reader);
+    }
+    // Submit the demanded texture first. Its staging resources now belong
+    // to pending_, so the decoded payload can be freed before reading ahead.
+    if (decoder_)
+    {
+        ready = {};
+        const auto index = level_sources_.index(*source);
+        if (prepared || (index < level_sources_.sources().size() && index >= next_source_ &&
+                decoder_->discard_ready()))
+        {
+            next_source_ = std::max(next_source_, index + 1);
+            prefetch_next();
+        }
+    }
     using Milliseconds = std::chrono::duration<double, std::milli>;
     const double elapsed = Milliseconds(Clock::now() - load_begin).count();
     const double lookup = profile_game_stalls ? Milliseconds(load_begin - lookup_begin).count() : 0.;
@@ -689,23 +795,9 @@ bool GameTextureFactory::surface_material(
     key.push_back(clamp ? '\1' : '\0');
     key.push_back(cube_environment ? '\1' : '\0');
     std::array<std::pair<std::string, bool>, SurfaceMaterialTextureCount> requests;
-    const uint32_t surface_map_flags = static_cast<uint32_t>(parameters.external_normal + 0.5f);
-    const uint32_t terrain_map_flags = static_cast<uint32_t>(parameters.terrain_bump + 0.5f);
     for (size_t i = 0; i < names.size(); ++i)
     {
-        uint32_t terrain_pbr_flag = 0u;
-        if (i >= 20 && i < 24) terrain_pbr_flag = 1u << (4 + (i - 20));
-        else if (i < 28 && i >= 24) terrain_pbr_flag = 1u << (8 + (i - 24));
-        else if (i < 32 && i >= 28) terrain_pbr_flag = 1u << (12 + (i - 28));
-        else if (i < 36 && i >= 32) terrain_pbr_flag = 1u << (16 + (i - 32));
-        const bool pbr_data = (i == 19 && (surface_map_flags & SurfaceMapPackedPbr)) ||
-            (i == 16 && (surface_map_flags & SurfaceMapMetallic)) ||
-            (i == 17 && (surface_map_flags & SurfaceMapRoughness)) ||
-            (i == 18 && (surface_map_flags & SurfaceMapAo)) ||
-            (i == 36 && (surface_map_flags & SurfaceMapParallax)) ||
-            (i >= 37 && i < 41 && (terrain_map_flags & (1u << (20 + i - 37)))) ||
-            (terrain_pbr_flag != 0u && (terrain_map_flags & terrain_pbr_flag) != 0u);
-        const bool linear_data = pbr_data || (i == 15 && (surface_map_flags & SurfaceMapExternalNormal));
+        const bool linear_data = surface_linear_slot(i, parameters);
         auto& request = requests[i];
         request = {trim_texture_name(names[i].empty() ? names[0] : names[i]), linear_data};
         const std::string& name = request.first;
@@ -1427,6 +1519,7 @@ void GameTextureFactory::release_ui(VkDescriptorSet set, ScenePass &pass)
 
 void GameTextureFactory::destroy()
 {
+    end_level_requests();
     if (device_)
     {
         R_ASSERT2(retirement_idle(), "Vulkan device did not become idle before texture factory shutdown");
@@ -1533,6 +1626,7 @@ bool GameTextureFactory::texture_quality_changed() const
 bool GameTextureFactory::reload_assets(std::string &error, const std::function<void()> &before_rebind,
                                        const std::function<void()> &after_rebind, bool refresh_texture_quality)
 {
+    end_level_requests();
     if (!device_)
     {
         error = "Vulkan asset reload needs a device";

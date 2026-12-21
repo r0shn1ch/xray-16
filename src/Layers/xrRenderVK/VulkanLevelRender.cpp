@@ -2132,6 +2132,8 @@ void VulkanLevelRender::level_Load(IReader *reader)
 
 void VulkanLevelRender::level_Unload()
 {
+    if (textures_)
+        textures_->end_level_requests();
     last_camera_sector_ = IRender_Sector::INVALID_SECTOR_ID;
     interrupt_benchmark("level unloaded");
     Lights.Unload();

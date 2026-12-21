@@ -1,5 +1,6 @@
 #include "xrEngine/stdafx.h"
 #include "GpuLevel.h"
+#include "MaterialTextureRequests.h"
 #include "ObjectVelocityPass.h"
 #include "TangentBasis.h"
 #include "DetailInstance.h"
@@ -303,7 +304,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
     prepared.roots_ = std::move(models.roots);
     prepared.sectors_ = std::move(models.sectors);
     prepared.portals_ = std::move(models.portals);
-    prepared.meshes_.reserve(models.models.size());
     const auto upload_start = std::chrono::steady_clock::now();
     std::chrono::steady_clock::duration material_time{}, pipeline_time{};
     size_t uploaded_models = 0;
@@ -577,185 +577,25 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.sun_shadow_bounds = sun_shadow_index_bounds(model);
         return true;
     };
-    const auto upload_mesh = [&](LevelModel &model, Mesh &mesh) -> bool {
-        if (prepared.pending_.size() >= 128 && !wait_for_buffer_uploads(device, pool, upload, prepared.pending_))
-        {
-            error = "Vulkan level geometry upload batch did not complete";
-            return false;
-        }
-        if (model.material >= models.materials.size() || model.vertices.empty() || model.indices.empty() ||
-            model.indices.size() > std::numeric_limits<uint32_t>::max())
-        {
-            error = "invalid or empty Vulkan level model";
-            return false;
-        }
-        const auto &material = models.materials[model.material];
-        mesh.material_id = model.material;
-        mesh.shader = material.shader;
-        const auto tessellate = [&]() -> bool
-        {
-            if (mesh.tree_wave && (mesh.lightmapped || !pack_tree_wind_attributes(model)))
-            {
-                error = "tree wind requires unused lightmap coordinates and matching rigidity values";
-                return false;
-            }
-            if (mesh.wallmark_multiply || mesh.wallmark_blend)
-                offset_level_wallmark(model);
-            if (model.lod_pairs) return true;
-            if (!mesh.tessellation)
-            {
-                prepare_tangent_basis(model.vertices, model.indices);
-                return true;
-            }
-            const HeightField *height = nullptr;
-            if (mesh.tessellation & 2)
-            {
-                if (mesh.bump_mode < 2 || mesh.bump_texture.empty())
-                {
-                    error = "level HM tessellation requires a bump auxiliary texture";
-                    return false;
-                }
-                if (!textures.height_field(mesh.bump_texture + "#", height, error))
-                    return false;
-            }
-            if (!tessellate_level(model, mesh.tessellation, height, mesh.bump_height, error))
-                return false;
-            prepare_tangent_basis(model.vertices, model.indices);
-            return true;
-        };
-        const auto prepare_cluster_lod = [&]() {
-            if (!Core.Params || !std::strstr(Core.Params, "-vk-cluster-dag"))
-                return;
-            const LevelClusterLodEligibility eligibility{model.lod_pairs, mesh.tree,
-                mesh.tree && !mesh.tree_wave, mesh.water, mesh.glass,
-                mesh.lod_atlas, mesh.depth_proxy,
-                mesh.wallmark_multiply, mesh.wallmark_blend, mesh.mode, &mesh.pass_graph};
-            if (!supports_level_cluster_lod(eligibility))
-                return;
-            std::string cluster_error;
-            if (model.windows.empty())
-            {
-                if (!build_cluster_lod(model, mesh.cluster_lod, cluster_error))
-                {
-                    Msg("! [renderer-vulkan] cluster DAG bake skipped material=%u vertices=%zu indices=%zu: %s",
-                        mesh.material_id, model.vertices.size(), model.indices.size(), cluster_error.c_str());
-                    return;
-                }
-            }
-            else
-            {
-                mesh.cluster_lod_windows.reserve(model.windows.size());
-                for (const SlideWindow& source_window : model.windows)
-                {
-                    SlideWindow cluster_window = source_window;
-                    // Tessellation replaces the progressive vertex stream with
-                    // per-triangle vertices; the authored active-vertex limit
-                    // no longer describes the tessellated indices.
-                    if (mesh.tessellation)
-                        cluster_window.vertex_count = 0;
-                    Mesh::ClusterWindow window;
-                    if (!build_cluster_lod(model, cluster_window, window.data, cluster_error) ||
-                        (source_window.index_count && window.data.indices.empty()))
-                    {
-                        if (cluster_error.empty())
-                            cluster_error = "progressive level window produced no cluster indices";
-                        mesh.cluster_lod_windows.clear();
-                        Msg("! [renderer-vulkan] cluster DAG window bake skipped material=%u: %s",
-                            mesh.material_id, cluster_error.c_str());
-                        return;
-                    }
-                    mesh.cluster_lod_windows.push_back(std::move(window));
-                }
-            }
-            mesh.cluster_index_bytes = mesh.cluster_index_count() * sizeof(uint32_t);
-        };
-        const auto append_cluster_indices = [&]() -> bool {
-            if (!mesh.cluster_lod_windows.empty())
-            {
-                for (Mesh::ClusterWindow& window : mesh.cluster_lod_windows)
-                {
-                    if (!append_packed_cluster_indices(packing.cluster_indices, window.data,
-                            window.first_index, window.index_count, error))
-                        return false;
-                }
-                return true;
-            }
-            uint32_t index_count = 0;
-            if (!append_packed_cluster_indices(packing.cluster_indices, mesh.cluster_lod,
-                    mesh.cluster_first_index, index_count, error))
-                return false;
-            return true;
-        };
-        const uint32_t material_key = uint32_t(model.material) |
-            (uint32_t(model.lod_pairs) << 16) | (uint32_t(model.tree) << 17);
-        if (const auto cached = material_cache.find(material_key); cached != material_cache.end())
-        {
-            const Mesh &source = *cached->second;
-            if (source.lightmapped && !model.lightmap_uv)
-            {
-                error = "level lightmap material has no TEXCOORD1: " + material.textures;
-                return false;
-            }
-            mesh.material = source.material;
-            mesh.mode = source.mode;
-            mesh.secondary_opaque = source.secondary_opaque;
-            mesh.priority = source.priority;
-            mesh.alpha_ref = source.alpha_ref;
-            mesh.wallmark_multiply = source.wallmark_multiply;
-            mesh.wallmark_blend = source.wallmark_blend;
-            mesh.glow_alpha_add = source.glow_alpha_add;
-            mesh.emissive = source.emissive;
-            mesh.fog = source.fog;
-            mesh.lightmapped = source.lightmapped;
-            mesh.lightmap_texture_name = source.lightmap_texture_name;
-            mesh.lod_atlas = source.lod_atlas;
-            mesh.terrain = source.terrain;
-            mesh.surface = source.surface;
-            mesh.visibility_material_supported = source.visibility_material_supported;
-            mesh.visibility_clamp = source.visibility_clamp;
-            mesh.visibility_cubemap = source.visibility_cubemap;
-            mesh.visibility_material_class = source.visibility_material_class;
-            mesh.single_detail = source.single_detail;
-            mesh.environment = source.environment;
-            mesh.laemb = source.laemb;
-            mesh.environment_constant = source.environment_constant;
-            mesh.pass_graph = source.pass_graph;
-            mesh.constant_waveforms = source.constant_waveforms;
-            mesh.matrices = source.matrices;
-            mesh.tessellation = source.tessellation;
-            mesh.bump_texture = source.bump_texture;
-            mesh.visibility_external_normal = source.visibility_external_normal;
-            mesh.visibility_detail_texture = source.visibility_detail_texture;
-            mesh.visibility_detail_bump = source.visibility_detail_bump;
-            mesh.visibility_detail_mode = source.visibility_detail_mode;
-            mesh.pbr_texture = source.pbr_texture;
-            mesh.metallic_texture = source.metallic_texture;
-            mesh.roughness_texture = source.roughness_texture;
-            mesh.ao_texture = source.ao_texture;
-            mesh.parallax_texture = source.parallax_texture;
-            mesh.ray_normal_texture = source.ray_normal_texture;
-            mesh.terrain_ray_layers = source.terrain_ray_layers;
-            mesh.bump_mode = source.bump_mode;
-            mesh.bump_height = source.bump_height;
-            mesh.terrain_scale = source.terrain_scale;
-            mesh.water = source.water;
-            mesh.glass = source.glass;
-            mesh.tree = model.tree;
-            mesh.tree_wave = source.tree_wave;
-            prepared.has_water_ |= mesh.water;
-            if (!tessellate())
-                return false;
-            prepare_cluster_lod();
-            if (!append_geometry(model, mesh))
-                return false;
-            if (!append_cluster_indices())
-                return false;
-            awaiting_batch.push_back(&mesh);
-            mesh.vertex_bytes = model.vertices.size() * sizeof(LevelVertex);
-            mesh.index_count = static_cast<uint32_t>(model.indices.size());
-            mesh.windows = model.windows;
-            return true;
-        }
+    struct MaterialPlan
+    {
+        std::string diffuse, lightmap, detail, environment;
+        TerrainMaterialTextures terrain;
+        SurfaceParameters surface{};
+        std::array<std::string, SurfaceMaterialTextureCount> names;
+        uint32_t terrain_flags{}, surface_flags{};
+        bool clamp{}, atlas{};
+    };
+    MaterialTextureRequests requests;
+    std::unordered_map<uint32_t, MaterialPlan> plans;
+    const auto variant_key = [](const LevelModel& model) {
+        return uint32_t(model.material) | (uint32_t(model.lod_pairs) << 16) | (uint32_t(model.tree) << 17);
+    };
+    constexpr const char* terrain_fragment = "vk\\level_terrain.ps";
+    constexpr const char* legacy_terrain_fragment = "vk\\level_terrain_legacy.ps";
+    constexpr const char* flat_base_terrain = "vk\\level_terrain_no_base_bump.ps";
+    const auto describe_material = [&](const LevelModel& model, Mesh& mesh, MaterialPlan& plan) -> bool {
+        const auto& material = models.materials[model.material];
         const auto material_start = std::chrono::steady_clock::now();
         SurfaceMode mode;
         int blend_mode = -1;
@@ -888,9 +728,6 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.pass_graph.passes[0].fragment = "vk\\wallmark_blended.ps";
         mesh.tree_wave = model.tree && definition.class_name == "D_TREE  " && !definition.object_lod;
         if (mesh.tree_wave) mesh.pass_graph.passes[0].vertex = "vk\\level_tree_w.vs";
-        constexpr const char* terrain_fragment = "vk\\level_terrain.ps";
-        constexpr const char* legacy_terrain_fragment = "vk\\level_terrain_legacy.ps";
-        constexpr const char* flat_base_terrain = "vk\\level_terrain_no_base_bump.ps";
         if (mesh.terrain)
             mesh.terrain_scale = metadata.scale;
         if (mesh.single_detail)
@@ -907,12 +744,11 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             (surface_roles || (!mesh.lightmapped && !mesh.single_detail && !mesh.terrain && !mesh.environment));
         mesh.visibility_material_supported = true;
         mesh.visibility_material_class = std::clamp((float(metadata.material) + metadata.material_weight) / 3.f, 0.f, 1.f);
-        bool surface_ready = false;
         uint32_t terrain_map_flags = 0u;
         uint32_t surface_map_flags = 0u;
         if (surface_roles)
         {
-            std::array<std::string, SurfaceMaterialTextureCount> names;
+            auto& names = plan.names;
             names.fill(diffuse);
             names[1] = lightmap.empty() ? diffuse : lightmap;
             if (mesh.environment)
@@ -1009,7 +845,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     surface_map_flags |= SurfaceMapAo;
                 }
             }
-            SurfaceParameters surface;
+            auto& surface = plan.surface;
             surface.bump_mode = float(metadata.bump_mode >= 2 ? metadata.bump_mode : 0);
             surface.external_normal = float(surface_map_flags);
             surface.material = float(metadata.material);
@@ -1045,22 +881,277 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                     mesh.visibility_detail_mode = metadata.diffuse ? 2u : 1u;
                 }
             }
-            surface_ready =
-                textures.surface_material(names, surface, pass, mesh.material, error, mesh.environment && !mesh.laemb,
-                                          definition.class_name == "S_SET   " && definition.pass.clamp);
+            requests.surface(names, surface);
         }
+        plan.diffuse = diffuse;
+        plan.lightmap = lightmap;
+        plan.detail = detail_texture;
+        plan.environment = definition.environment_texture;
+        plan.terrain = terrain;
+        plan.clamp = definition.class_name == "S_SET   " && definition.pass.clamp;
+        plan.atlas = definition.role == MaterialDefinition::Role::Lod;
+        plan.terrain_flags = terrain_map_flags;
+        plan.surface_flags = surface_map_flags;
+        mesh.mode = mode;
+        if (model.lod_pairs)
+        {
+            requests.add(diffuse, true);
+            requests.add(diffuse + "_nm", true);
+        }
+        if (!surface_roles)
+        {
+            requests.add(diffuse, plan.atlas && lightmap.empty() && !mesh.single_detail && !mesh.environment);
+            requests.add(lightmap);
+            if (mesh.single_detail) requests.add(detail_texture);
+            if (mesh.environment) requests.add(plan.environment);
+        }
+        material_time += std::chrono::steady_clock::now() - material_start;
+        return true;
+    };
+    prepared.meshes_.resize(models.models.size());
+    for (size_t index = 0; index < models.models.size(); ++index)
+    {
+        const auto& model = models.models[index];
+        if (model.material >= models.materials.size())
+        {
+            error = "invalid Vulkan level material index";
+            return false;
+        }
+        auto [it, first] = plans.try_emplace(variant_key(model));
+        if (first && !describe_material(model, prepared.meshes_[index], it->second))
+            return false;
+    }
+    for (const DetailPrototype& prototype : details.prototypes)
+    {
+        GameTextureFactory::DetailMetadata metadata;
+        if (!textures.texture_detail_metadata(prototype.texture, metadata, error))
+            return false;
+        requests.add(prototype.texture);
+        if (metadata.diffuse)
+            requests.add(metadata.texture);
+        if (metadata.bump_mode >= 2)
+        {
+            requests.add(metadata.bump_texture);
+            requests.add(metadata.bump_texture + "#");
+        }
+        if (metadata.normal)
+        {
+            GameTextureFactory::DetailMetadata detail;
+            if (!textures.texture_detail_metadata(metadata.texture, detail, error))
+                return false;
+            const auto bump = detail.bump_mode >= 2 ? detail.bump_texture : metadata.texture + "_bump";
+            requests.add(bump);
+            requests.add(bump + "#");
+        }
+        for (const auto* map : {&metadata.external_normal_texture, &metadata.parallax_texture,
+                &metadata.pbr_texture, &metadata.metallic_texture, &metadata.roughness_texture, &metadata.ao_texture})
+            requests.add(*map, false, true);
+    }
+    if (vulkan_detailed_diagnostics())
+        Msg("[renderer-vulkan] level.texture requests=%zu variants=%zu", requests.items().size(), plans.size());
+    textures.begin_level_requests(requests);
+    struct LevelRequestScope
+    {
+        GameTextureFactory& factory;
+        ~LevelRequestScope() { factory.end_level_requests(); }
+    } request_scope{textures};
+    const auto upload_mesh = [&](LevelModel &model, Mesh &mesh) -> bool {
+        if (prepared.pending_.size() >= 128 && !wait_for_buffer_uploads(device, pool, upload, prepared.pending_))
+        {
+            error = "Vulkan level geometry upload batch did not complete";
+            return false;
+        }
+        if (model.material >= models.materials.size() || model.vertices.empty() || model.indices.empty() ||
+            model.indices.size() > std::numeric_limits<uint32_t>::max())
+        {
+            error = "invalid or empty Vulkan level model";
+            return false;
+        }
+        const auto &material = models.materials[model.material];
+        mesh.material_id = model.material;
+        mesh.shader = material.shader;
+        const auto tessellate = [&]() -> bool
+        {
+            if (mesh.tree_wave && (mesh.lightmapped || !pack_tree_wind_attributes(model)))
+            {
+                error = "tree wind requires unused lightmap coordinates and matching rigidity values";
+                return false;
+            }
+            if (mesh.wallmark_multiply || mesh.wallmark_blend)
+                offset_level_wallmark(model);
+            if (model.lod_pairs) return true;
+            if (!mesh.tessellation)
+            {
+                prepare_tangent_basis(model.vertices, model.indices);
+                return true;
+            }
+            const HeightField *height = nullptr;
+            if (mesh.tessellation & 2)
+            {
+                if (mesh.bump_mode < 2 || mesh.bump_texture.empty())
+                {
+                    error = "level HM tessellation requires a bump auxiliary texture";
+                    return false;
+                }
+                if (!textures.height_field(mesh.bump_texture + "#", height, error))
+                    return false;
+            }
+            if (!tessellate_level(model, mesh.tessellation, height, mesh.bump_height, error))
+                return false;
+            prepare_tangent_basis(model.vertices, model.indices);
+            return true;
+        };
+        const auto prepare_cluster_lod = [&]() {
+            if (!Core.Params || !std::strstr(Core.Params, "-vk-cluster-dag"))
+                return;
+            const LevelClusterLodEligibility eligibility{model.lod_pairs, mesh.tree,
+                mesh.tree && !mesh.tree_wave, mesh.water, mesh.glass,
+                mesh.lod_atlas, mesh.depth_proxy,
+                mesh.wallmark_multiply, mesh.wallmark_blend, mesh.mode, &mesh.pass_graph};
+            if (!supports_level_cluster_lod(eligibility))
+                return;
+            std::string cluster_error;
+            if (model.windows.empty())
+            {
+                if (!build_cluster_lod(model, mesh.cluster_lod, cluster_error))
+                {
+                    Msg("! [renderer-vulkan] cluster DAG bake skipped material=%u vertices=%zu indices=%zu: %s",
+                        mesh.material_id, model.vertices.size(), model.indices.size(), cluster_error.c_str());
+                    return;
+                }
+            }
+            else
+            {
+                mesh.cluster_lod_windows.reserve(model.windows.size());
+                for (const SlideWindow& source_window : model.windows)
+                {
+                    SlideWindow cluster_window = source_window;
+                    // Tessellation replaces the progressive vertex stream with
+                    // per-triangle vertices; the authored active-vertex limit
+                    // no longer describes the tessellated indices.
+                    if (mesh.tessellation)
+                        cluster_window.vertex_count = 0;
+                    Mesh::ClusterWindow window;
+                    if (!build_cluster_lod(model, cluster_window, window.data, cluster_error) ||
+                        (source_window.index_count && window.data.indices.empty()))
+                    {
+                        if (cluster_error.empty())
+                            cluster_error = "progressive level window produced no cluster indices";
+                        mesh.cluster_lod_windows.clear();
+                        Msg("! [renderer-vulkan] cluster DAG window bake skipped material=%u: %s",
+                            mesh.material_id, cluster_error.c_str());
+                        return;
+                    }
+                    mesh.cluster_lod_windows.push_back(std::move(window));
+                }
+            }
+            mesh.cluster_index_bytes = mesh.cluster_index_count() * sizeof(uint32_t);
+        };
+        const auto append_cluster_indices = [&]() -> bool {
+            if (!mesh.cluster_lod_windows.empty())
+            {
+                for (Mesh::ClusterWindow& window : mesh.cluster_lod_windows)
+                {
+                    if (!append_packed_cluster_indices(packing.cluster_indices, window.data,
+                            window.first_index, window.index_count, error))
+                        return false;
+                }
+                return true;
+            }
+            uint32_t index_count = 0;
+            if (!append_packed_cluster_indices(packing.cluster_indices, mesh.cluster_lod,
+                    mesh.cluster_first_index, index_count, error))
+                return false;
+            return true;
+        };
+        const uint32_t material_key = variant_key(model);
+        if (const auto cached = material_cache.find(material_key); cached != material_cache.end())
+        {
+            const Mesh &source = *cached->second;
+            if (source.lightmapped && !model.lightmap_uv)
+            {
+                error = "level lightmap material has no TEXCOORD1: " + material.textures;
+                return false;
+            }
+            mesh.material = source.material;
+            mesh.mode = source.mode;
+            mesh.secondary_opaque = source.secondary_opaque;
+            mesh.priority = source.priority;
+            mesh.alpha_ref = source.alpha_ref;
+            mesh.wallmark_multiply = source.wallmark_multiply;
+            mesh.wallmark_blend = source.wallmark_blend;
+            mesh.glow_alpha_add = source.glow_alpha_add;
+            mesh.emissive = source.emissive;
+            mesh.fog = source.fog;
+            mesh.lightmapped = source.lightmapped;
+            mesh.lightmap_texture_name = source.lightmap_texture_name;
+            mesh.lod_atlas = source.lod_atlas;
+            mesh.terrain = source.terrain;
+            mesh.surface = source.surface;
+            mesh.visibility_material_supported = source.visibility_material_supported;
+            mesh.visibility_clamp = source.visibility_clamp;
+            mesh.visibility_cubemap = source.visibility_cubemap;
+            mesh.visibility_material_class = source.visibility_material_class;
+            mesh.single_detail = source.single_detail;
+            mesh.environment = source.environment;
+            mesh.laemb = source.laemb;
+            mesh.environment_constant = source.environment_constant;
+            mesh.pass_graph = source.pass_graph;
+            mesh.constant_waveforms = source.constant_waveforms;
+            mesh.matrices = source.matrices;
+            mesh.tessellation = source.tessellation;
+            mesh.bump_texture = source.bump_texture;
+            mesh.visibility_external_normal = source.visibility_external_normal;
+            mesh.visibility_detail_texture = source.visibility_detail_texture;
+            mesh.visibility_detail_bump = source.visibility_detail_bump;
+            mesh.visibility_detail_mode = source.visibility_detail_mode;
+            mesh.pbr_texture = source.pbr_texture;
+            mesh.metallic_texture = source.metallic_texture;
+            mesh.roughness_texture = source.roughness_texture;
+            mesh.ao_texture = source.ao_texture;
+            mesh.parallax_texture = source.parallax_texture;
+            mesh.ray_normal_texture = source.ray_normal_texture;
+            mesh.terrain_ray_layers = source.terrain_ray_layers;
+            mesh.bump_mode = source.bump_mode;
+            mesh.bump_height = source.bump_height;
+            mesh.terrain_scale = source.terrain_scale;
+            mesh.water = source.water;
+            mesh.glass = source.glass;
+            mesh.tree = model.tree;
+            mesh.tree_wave = source.tree_wave;
+            prepared.has_water_ |= mesh.water;
+            if (!tessellate())
+                return false;
+            prepare_cluster_lod();
+            if (!append_geometry(model, mesh))
+                return false;
+            if (!append_cluster_indices())
+                return false;
+            awaiting_batch.push_back(&mesh);
+            mesh.vertex_bytes = model.vertices.size() * sizeof(LevelVertex);
+            mesh.index_count = static_cast<uint32_t>(model.indices.size());
+            mesh.windows = model.windows;
+            return true;
+        }
+        const auto material_start = std::chrono::steady_clock::now();
+        const auto& plan = plans.at(material_key);
+        const auto& diffuse = plan.diffuse;
+        const auto& lightmap = plan.lightmap;
+        const auto mode = mesh.mode;
+        const auto surface_map_flags = plan.surface_flags;
+        const auto terrain_map_flags = plan.terrain_flags;
         if (model.lod_pairs && textures.lightmapped_material(diffuse, diffuse + "_nm", pass, mesh.material, error, true))
             mesh.lod_atlas = true;
         const bool material_ready = mesh.lod_atlas ||
-            (surface_roles        ? surface_ready
-            : mesh.terrain       ? textures.terrain_material(diffuse, lightmap, terrain, pass, mesh.material, error)
+            (mesh.surface ? textures.surface_material(plan.names, plan.surface, pass, mesh.material, error,
+                                mesh.environment && !mesh.laemb, plan.clamp)
+            : mesh.terrain       ? textures.terrain_material(diffuse, lightmap, plan.terrain, pass, mesh.material, error)
             : mesh.single_detail ? textures.detail_material(diffuse, lightmap.empty() ? diffuse : lightmap,
-                                                            detail_texture, pass, mesh.material, error)
-            : mesh.environment   ? textures.environment_material(diffuse, lightmap, definition.environment_texture,
+                                                            plan.detail, pass, mesh.material, error)
+            : mesh.environment   ? textures.environment_material(diffuse, lightmap, plan.environment,
                                                                  !mesh.laemb, pass, mesh.material, error)
             : lightmap.empty()   ? textures.material(material.textures, pass, mesh.material, error,
-                                                     definition.class_name == "S_SET   " && definition.pass.clamp,
-                                                     definition.role == MaterialDefinition::Role::Lod)
+                                                     plan.clamp, plan.atlas)
                                  : textures.lightmapped_material(diffuse, lightmap, pass, mesh.material, error));
         if (!material_ready)
         {
@@ -1128,6 +1219,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         mesh.index_count = static_cast<uint32_t>(model.indices.size());
         mesh.windows = model.windows;
         material_cache.emplace(material_key, &mesh);
+        plans.erase(material_key);
         return true;
     };
     size_t released_cpu_bytes = 0;
@@ -1150,8 +1242,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                            std::chrono::steady_clock::now() - upload_start)
                                            .count()));
-        prepared.meshes_.emplace_back();
-        Mesh &mesh = prepared.meshes_.back();
+        Mesh &mesh = prepared.meshes_[uploaded_models];
         if (!upload_mesh(model, mesh))
         {
             describe_upload_failure(model, uploaded_models, "regular");

@@ -10,6 +10,8 @@ struct EngineTextureTimings
     TextureUploadTimings upload;
 };
 
+void apply_texture_color_space(DdsTexture& decoded, bool force_linear);
+
 // The caller owns filesystem lookup and the reader. These bytes may come from
 // loose game files, archives, or mod overrides; no host filesystem path is needed.
 bool upload_engine_texture(VkDevice device, VkQueue queue, VkCommandPool pool,
