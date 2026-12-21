@@ -174,6 +174,11 @@ void CSoundPlayer::play(
         return;
     }
 
+    // With -nosound a collection can contain an empty ref_sound.
+    const ref_sound& source = (*I).second.second->random(id);
+    if (!source._handle())
+        return;
+
     remove_inappropriate_sounds(sound.m_synchro_mask);
 
     CSoundSingle sound_single;
@@ -182,23 +187,7 @@ void CSoundPlayer::play(
     R_ASSERT(sound_single.m_bone_id != BI_NONE);
 
     sound_single.m_sound = xr_new<ref_sound>();
-    /**
-    sound_single.m_sound->clone	(
-        *(*I).second.second->m_sounds[
-            id == u32(-1)
-            ?
-            (*I).second.second->random(
-                (*I).second.second->m_sounds.size()
-            )
-            :
-            id
-        ],
-        st_Effect,
-        sg_SourceType
-    );
-    **/
-    sound_single.m_sound->clone((*I).second.second->random(id), st_Effect, sg_SourceType);
-
+    sound_single.m_sound->clone(source, st_Effect, sg_SourceType);
     sound_single.m_sound->_get()->g_object = m_object;
     sound_single.m_sound->_get()->g_userdata = (*I).second.first.m_data;
     VERIFY(sound_single.m_sound->_handle());
