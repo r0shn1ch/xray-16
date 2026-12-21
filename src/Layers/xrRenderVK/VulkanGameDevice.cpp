@@ -80,7 +80,7 @@ bool vulkan_detailed_diagnostics()
 namespace
 {
 #ifdef XRAY_VK_PASS_BEGIN_PROBE
-constexpr bool pass_begin_probe_enabled = true;
+constexpr bool PASS_BEGIN_PROBE_ENABLED = true;
 #else
 constexpr bool PASS_BEGIN_PROBE_ENABLED = false;
 #endif
