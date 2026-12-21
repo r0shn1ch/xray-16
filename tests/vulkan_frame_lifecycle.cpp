@@ -59,6 +59,7 @@ void VKAPI_PTR set_hdr_metadata(VkDevice, uint32_t count, const VkSwapchainKHR* 
 unsigned frame_generation_ui_registrations{};
 bool frame_generation_ui_registered_after_overlay{};
 VkExtent2D advertised_extent{UINT32_MAX, UINT32_MAX};
+bool color_only_surface{};
 VkResult VKAPI_PTR capabilities(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabilitiesKHR* out)
 {
     if (surface_capabilities_result != VK_SUCCESS)
@@ -71,6 +72,8 @@ VkResult VKAPI_PTR capabilities(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabil
     out->maxImageExtent = {4096, 4096};
     out->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (color_only_surface)
+        out->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     out->supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     return VK_SUCCESS;
 }
@@ -95,6 +98,8 @@ VkResult VKAPI_PTR create_chain(VkDevice, const VkSwapchainCreateInfoKHR* info,
     const VkAllocationCallbacks*, VkSwapchainKHR* out)
 {
     assert(!active_swapchain && info->imageExtent.width && info->imageExtent.height);
+    if (color_only_surface)
+        assert(info->imageUsage == VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     if (swapchain_create_result != VK_SUCCESS)
         return swapchain_create_result;
     active_swapchain = *out = handle<VkSwapchainKHR>(++next_handle);
@@ -1070,6 +1075,45 @@ int main()
     assert(copy_count == 1);
     frame.destroy();
     assert(allocated_images.empty() && viewed_images.empty() && allocated_memory==freed_memory);
+
+    // A surface may expose presentation and color writes only. The independent
+    // image must contain the final composite before the SDR display draw.
+    color_only_surface = true;
+    assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
+        true, false, false, true, 0.f, 0, {320, 180}));
+    assert(frame.display_output_pass() && !frame.hdr10_active());
+    expected_bloom_pass = frame.bloom_render_pass();
+    expected_upsample_pass = frame.bloom_upsample_render_pass();
+    expected_presentation = {640, 360};
+    frame.set_display_output_recorder([](const FrameRecordingContext& context, void*) {
+        assert(context.extent.width == 640 && context.extent.height == 360);
+        pass_order.push_back(60);
+    }, nullptr);
+    const auto offscreen_readback = +[](VkCommandBuffer, VkImage image, VkExtent2D extent, void*) {
+        assert(allocated_images.count(image) && allocated_formats.at(image) == VK_FORMAT_B8G8R8A8_UNORM);
+        assert(extent.width == 640 && extent.height == 360);
+        pass_order.push_back(50);
+    };
+    frame.set_scene_average_fallback(false);
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        pass_order.clear();
+        assert(frame.render_frame(clear, status, error, scaled_scene, nullptr,
+            i == 1 ? nullptr : offscreen_readback, nullptr, nullptr, nullptr, false, scaled_output));
+        assert(pass_order == (i == 1 ? std::vector<int>{1,15,10,60} : std::vector<int>{1,15,10,50,60}));
+    }
+    frame.destroy();
+    // At native resolution the usual renderer uses the swapchain as the
+    // scene target. A write-only surface must instead receive only the final draw.
+    assert(frame.initialize(physical, device, surface, queue, 0, {640, 360}, world_dispatch, error,
+        true, false, false, true));
+    assert(frame.display_output_pass() && frame.presentation_render_pass());
+    assert(frame.extent().width == frame.presentation_extent().width);
+    color_only_surface = false;
+    assert(frame.recreate(physical, surface, {640, 360}, error));
+    assert(!frame.display_output_pass());
+    frame.destroy();
+    assert(allocated_images.empty() && viewed_images.empty() && allocated_memory == freed_memory);
 
     advertised_format = {VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT};
     world_dispatch.set_hdr_metadata = set_hdr_metadata;

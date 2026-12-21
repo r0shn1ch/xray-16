@@ -262,7 +262,7 @@ class VulkanGameDevice
     static void record_postprocess(const FrameRecordingContext &frame, void *user);
     static void record_spatial_fxaa(const FrameRecordingContext& frame, void* user);
     static void record_display_grade(const FrameRecordingContext &frame, void *user);
-    static void record_hdr_output(const FrameRecordingContext& frame, void* user);
+    static void record_display_output(const FrameRecordingContext& frame, void* user);
     bool create_postprocess(std::string &error);
     bool refresh_color_maps(std::string &error);
     bool update_rain_shadow_resolution(std::string &error);
@@ -520,7 +520,7 @@ class VulkanGameDevice
     std::vector<std::vector<std::unique_ptr<ScreenCopyPass>>> bloom_upsample_passes_;
     float legacy_bloom_factor_{0.5f};
     std::vector<std::unique_ptr<ScreenCopyPass>> display_grade_passes_;
-    std::vector<std::unique_ptr<ScreenCopyPass>> hdr_output_passes_;
+    std::vector<std::unique_ptr<ScreenCopyPass>> display_output_passes_;
     PostProcessConstants postprocess_params_{};
     std::string color_map_names_[2];
     std::string active_map_names_[2];
