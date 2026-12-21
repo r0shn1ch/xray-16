@@ -250,6 +250,7 @@ int main()
         assert(pose->LL_VisibleBoneCount() == 2);
         pose->LL_SetBoneVisible(1, FALSE, FALSE);
         assert(pose->LL_VisibleBoneCount() == 1 && !pose->LL_GetBoneVisible(1));
+        assert(pose->LL_GetTransform(1).i.square_magnitude() > 0.f);
         const auto& hidden = pose->LL_GetBoneInstance(1).mRenderTransform;
         assert(hidden.i.square_magnitude() == 0.f && hidden.j.square_magnitude() == 0.f && hidden.k.square_magnitude() == 0.f);
         assert(!pose->PickBone(identity, hit, 5.f, start, direction, 1));
@@ -278,6 +279,14 @@ int main()
         assert(root_keys.chanel_blend_conts[0] == 1);
         assert(root_keys.blends[0][0] == animated->LL_PartBlend(0, 0));
         assert(root_keys.keys[0][0].T.x > 0.f);
+        auto* cycle = root_keys.blends[0][0];
+        const float saved_time = cycle->timeCurrent;
+        cycle->timeCurrent = 0.f;
+        pose->Bone_Calculate(&pose->LL_GetData(0), &identity);
+        const float restored = pose->LL_GetTransform(1).c.x;
+        cycle->timeCurrent = saved_time;
+        pose->Bone_Calculate(&pose->LL_GetData(0), &identity);
+        assert(pose->LL_GetTransform(1).c.x > restored);
         pose->CalculateBones(TRUE);
         copied->CalculateBones(TRUE);
         assert(pose->LL_GetTransform(1).c.x > copied->LL_GetTransform(1).c.x);

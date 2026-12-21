@@ -382,6 +382,16 @@ void VulkanKinematics::Bone_Calculate(CBoneData* bone, Fmatrix* parent)
 {
     if (!bone || !parent)
         return;
+    // Collision probes restore CBlend clocks and call Bone_Calculate directly.
+    // Sample the restored pose before deriving ragdoll velocities.
+    for (const auto& blend : m_blends)
+        if (blend->blend_state() != CBlend::eFREE_SLOT)
+            m_playback.sync_track(blend.get(), blend->timeCurrent, blend->blendAmount);
+    calculate_subtree(bone, parent);
+}
+
+void VulkanKinematics::calculate_subtree(CBoneData* bone, Fmatrix* parent)
+{
     auto& instance = LL_GetBoneInstance(bone->GetSelfID());
     if (LL_GetBoneVisible(bone->GetSelfID()))
     {
@@ -421,7 +431,7 @@ void VulkanKinematics::Bone_Calculate(CBoneData* bone, Fmatrix* parent)
         instance.mRenderTransform.mul_43(instance.mTransform, bone->m2b_transform);
     }
     for (auto* child : bone->children)
-        Bone_Calculate(child, &instance.mTransform);
+        calculate_subtree(child, &instance.mTransform);
 }
 
 void VulkanKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool ignore_callbacks)
@@ -768,8 +778,8 @@ void VulkanKinematics::set_visible(u16 id, BOOL visible, BOOL recursive)
     if (!visible)
     {
         auto& instance = m_instances[id];
-        instance.mTransform.scale(0.f, 0.f, 0.f);
-        instance.mRenderTransform.mul_43(instance.mTransform, m_data->bones[id]->m2b_transform);
+        // Physics and child bones still need an invertible local transform.
+        instance.mRenderTransform.scale(0.f, 0.f, 0.f);
     }
     if (recursive)
         for (auto* child : m_data->bones[id]->children)
@@ -818,9 +828,6 @@ void VulkanKinematics::CalculateBones(BOOL force)
     // playing motion. As in CKinematics, run them once each rendered frame.
     if (!m_dirty && !force && m_last_bones_frame == Device.dwFrame)
         return;
-    for (const auto& blend : m_blends)
-        if (blend->blend_state() != CBlend::eFREE_SLOT)
-            m_playback.sync_track(blend.get(), blend->timeCurrent, blend->blendAmount);
     Fmatrix identity = Fidentity;
     Bone_Calculate(m_data->bones[m_root], &identity);
     m_dirty = false;

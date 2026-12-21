@@ -196,6 +196,7 @@ public:
 #endif
 
 private:
+    void calculate_subtree(CBoneData* bone, Fmatrix* parent);
     void initialize_partitions();
     struct Data;
     CBlend* create_blend(u16 part, MotionID id, bool fx, bool mixing, float accrue, float falloff, float speed, float power, bool noloop, PlayCallback callback,
