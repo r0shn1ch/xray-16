@@ -56,7 +56,7 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
         const LightScreenProjection screen_projection(mvp);
         LocalShadowBudget shadows{LocalShadowSlots, unsigned(std::max(effective_local_shadow_budget(point_shadow_budget), 0)),
                                   unsigned(std::max(effective_local_shadow_budget(spot_shadow_budget), 0))};
-        std::array<LocalShadowTargets::TileRequest, LocalShadowSlots> shadow_tiles{};
+        auto shadow_tiles = local_shadows_.tile_requests();
         const VkExtent2D extent = window_.frame().extent();
         const bool volumetric_lights = effective_volumetric_lights();
         unsigned visible_points = 0, visible_spots = 0;
@@ -169,7 +169,8 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
             if (candidate.shadow_rank < 0)
                 assign_shadow(candidate);
         }
-        const auto shadow_slots = retain_local_shadow_slots(local_shadow_slot_lights_, shadow_lights);
+        const auto shadow_slots = retain_local_shadow_slots(local_shadow_slot_lights_, shadow_lights,
+            preferred_resolution, LocalShadowLargeSlots);
         if (vulkan_diagnostic_sample(Device.dwFrame) && visible)
             Msg("[renderer-vulkan] local-shadow.coverage frame=%u visible=%zu mapped=%zu preferred=%u",
                 Device.dwFrame, static_cast<size_t>(visible), selected, shadows.used);

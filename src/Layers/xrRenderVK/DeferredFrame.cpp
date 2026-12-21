@@ -3,6 +3,7 @@
 #include "FrameImageGraph.h"
 #include "ShadowStability.h"
 #include "LevelVisibility.h"
+#include "ReceiverBounds.h"
 #include "VulkanSettings.h"
 
 #include <algorithm>
@@ -117,7 +118,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         return context.local_shadows_ && context.render_world_ && context.local_lights_ &&
             !context.local_lights_->empty();
     };
-    const auto prepare_local_shadow_lights = [&context, &has_local_shadow_inputs](uint32_t image) {
+    LocalShadowTargets::FaceMasks dynamic_shadow_faces{};
+    const auto prepare_local_shadow_lights = [&context, &has_local_shadow_inputs, &dynamic_shadow_faces](uint32_t image) {
         if (!has_local_shadow_inputs())
             return true;
         std::string error;
@@ -128,7 +130,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         }
         for (uint32_t i = 0; i < context.local_lights_->size(); ++i)
         {
-            if (!context.local_shadows_->write_light(image, i, (*context.local_lights_)[i], error))
+            if (!context.local_shadows_->write_light(image, i, (*context.local_lights_)[i], dynamic_shadow_faces, error))
             {
                 Msg("! [renderer-vulkan] local light uniform write failed: %s", error.c_str());
                 return false;
@@ -231,8 +233,6 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             (!update_rain_map || record_shadow_map(*context.rain_shadows_, commands, rain_region,
                     context.shadow_uniform_.rain_view_projection, draw_rain_shadows, SampledPass::RainShadow, nullptr));
     };
-    if (context.recorded_ && !prepare_local_shadow_lights(frame.image_index))
-        context.recorded_ = false;
     // The local atlas for static geometry is reused across frames. Draw the
     // dynamic faces into a separate cleared attachment on the graphics queue.
     if (context.recorded_ &&
@@ -373,8 +373,11 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             return true;
         };
         std::array<const LocalLightUniform*, LocalShadowSlots> shadow_lights{};
-        std::array<uint32_t, LocalShadowSlots> shadow_face_masks{};
-        size_t active_faces = 0;
+        LocalShadowTargets::FaceMasks dirty_cache_faces{};
+        std::array<VkRect2D, LocalShadowSlots * LocalShadowFaces> receiver_rects{};
+        const bool batch_static_cache = local_shadow_graph && context.local_shadows_->cache_render_pass() &&
+            !context.level_->has_cluster_visibility();
+        bool has_dynamic_faces = false;
         if (graph_ready && local_shadow_graph)
         {
             float camera_projection[16];
@@ -409,14 +412,29 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                         if (!scene_frustum.visible_box(center, extent))
                             continue;
                     }
-                    shadow_face_masks[slot] |= 1u << face;
-                    ++active_faces;
+                    const auto size = context.local_shadows_->face_extent(slot, face);
+                    auto& receiver = receiver_rects[slot * LocalShadowFaces + face];
+                    receiver = {{}, size};
+                    if (face_count == LocalShadowFaces && !light.volumetric() && !context.ray_)
+                        receiver = point_shadow_receivers(camera_projection, light.shadow_matrices[face],
+                            light.position_range, size);
+                    if (!receiver.extent.width || !receiver.extent.height)
+                        continue;
                     std::array<float, 16> matrix{};
                     std::memcpy(matrix.data(), light.shadow_matrices[face], sizeof(matrix));
+                    if (context.shadow_models_ && (!context.has_shadow_models_ ||
+                            context.has_shadow_models_(light.shadow_matrices[face], receiver, size, context.shadow_models_data_)))
+                    {
+                        dynamic_shadow_faces[slot] |= 1u << face;
+                        has_dynamic_faces = true;
+                    }
                     if (context.local_shadows_->cached_face(slot, face, matrix.data()))
                         continue;
-                    const auto lod_view = local_shadow_lod_view(light, face);
+                    dirty_cache_faces[slot] |= 1u << face;
                     ++local_raster_faces;
+                    if (batch_static_cache)
+                        continue;
+                    const auto lod_view = local_shadow_lod_view(light, face);
                     const auto static_pass = graph.add_checked_command_pass("render cached local shadow face",
                         FrameSubmissionGraph::Queue::Graphics,
                         [&record_local_static_face, matrix, lod_view, slot, face](VkCommandBuffer command,
@@ -434,16 +452,58 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                     break;
             }
         }
-        if (graph_ready && active_faces)
+        if (graph_ready && batch_static_cache && local_raster_faces)
+        {
+            const auto static_pass = graph.add_checked_command_pass("render dirty local shadow tiles",
+                FrameSubmissionGraph::Queue::Graphics,
+                [&context, &graph_commands, &shadow_lights, &dirty_cache_faces](
+                    VkCommandBuffer command, std::string& pass_error) {
+                    const auto commands = graph_commands(command);
+                    commands.mark_pass(SampledPass::LocalShadowRaster, 0);
+                    FrameRecordingContext atlas;
+                    auto& shadows = *context.local_shadows_;
+                    if (!shadows.begin_cached_faces(commands, dirty_cache_faces, atlas))
+                    {
+                        pass_error = "local shadow cache render pass could not begin";
+                        return false;
+                    }
+                    bool recorded = true;
+                    for (uint32_t slot = 0; recorded && slot < shadow_lights.size(); ++slot)
+                    {
+                        for (uint32_t face = 0; recorded && face < LocalShadowFaces; ++face)
+                        {
+                            if (!(dirty_cache_faces[slot] & (1u << face)))
+                                continue;
+                            FrameRecordingContext tile;
+                            const auto& light = *shadow_lights[slot];
+                            const auto& matrix = light.shadow_matrices[face];
+                            recorded = shadows.clear_cached_face(atlas, slot, face, tile);
+                            tile.shadow_lod_view = local_shadow_lod_view(light, face);
+                            if (recorded)
+                                recorded = context.level_->record_sun_shadow(tile, *context.pass_, matrix, true, true);
+                            if (recorded)
+                                shadows.remember_face(slot, face, matrix);
+                        }
+                    }
+                    shadows.end(command);
+                    commands.mark_pass(SampledPass::LocalShadowRaster, 1);
+                    if (!recorded)
+                        pass_error = "local shadow cache tile recording failed";
+                    return recorded;
+                });
+            graph_ready = graph.write_render_pass(static_pass, local_cache_array, ImageUse::DepthStencilAttachment,
+                ImageUse::DepthStencilReadOnly, local_cache_array, error);
+        }
+        if (graph_ready && has_dynamic_faces)
         {
             const auto dynamic_pass = graph.add_checked_command_pass("render dynamic local shadow atlas",
                 FrameSubmissionGraph::Queue::Graphics,
-                [&context, &graph_commands, &shadow_lights, &shadow_face_masks](VkCommandBuffer command,
+                [&context, &graph_commands, &shadow_lights, &dynamic_shadow_faces, &receiver_rects](VkCommandBuffer command,
                     std::string& pass_error) {
                     const auto commands = graph_commands(command);
                     commands.mark_pass(SampledPass::LocalShadowOverlay, 0);
                     FrameRecordingContext atlas;
-                    if (!context.local_shadows_->begin_dynamic_faces(commands, shadow_face_masks, atlas))
+                    if (!context.local_shadows_->begin_dynamic_faces(commands, dynamic_shadow_faces, atlas))
                     {
                         pass_error = "dynamic local shadow atlas could not begin";
                         return false;
@@ -456,7 +516,7 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                             continue;
                         for (uint32_t face = 0; face < LocalShadowFaces; ++face)
                         {
-                            if (!(shadow_face_masks[slot] & (1u << face)))
+                            if (!(dynamic_shadow_faces[slot] & (1u << face)))
                                 continue;
                             FrameRecordingContext shadow_frame;
                             if (!context.local_shadows_->dynamic_face(atlas, slot, face, shadow_frame))
@@ -464,6 +524,12 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                                 recorded = false;
                                 break;
                             }
+                            // The static cache must cover the whole face for future views.
+                            // Dynamic tiles are cleared and regenerated for this camera.
+                            auto rect = receiver_rects[slot * LocalShadowFaces + face];
+                            rect.offset.x += shadow_frame.viewport_offset.x;
+                            rect.offset.y += shadow_frame.viewport_offset.y;
+                            shadow_frame.geometry_scissor = rect;
                             shadow_frame.shadow_lod_view = local_shadow_lod_view(*light, face);
                             context.shadow_models_(shadow_frame, light->shadow_matrices[face], nullptr,
                                 context.shadow_models_data_);
@@ -503,6 +569,8 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         if (context.render_world_ && context.recorded_)
             frame.mark_pass(SampledPass::ShadowMaps, 1);
     }
+    if (context.recorded_ && !prepare_local_shadow_lights(frame.image_index))
+        context.recorded_ = false;
     float transform[16];
     std::memcpy(transform, context.mvp_, sizeof(transform));
     FrameImageGraph geometry_graph(FrameSubmissionGraph::Queue::Graphics);

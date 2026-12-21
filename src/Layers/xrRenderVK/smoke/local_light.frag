@@ -118,16 +118,25 @@ vec4 gbuffer_surface(vec2 uv, int sample_index)
 #endif
 }
 
+int shadow_layer(ivec4 tile)
+{
+    return tile.w >= 0 ? tile.w : ~tile.w;
+}
+
 bool valid_shadow_tile(ivec4 tile, ivec3 atlas)
 {
-    return tile.z > 0 && tile.w >= 0 && tile.w < atlas.z &&
+    return tile.z > 0 && shadow_layer(tile) < atlas.z &&
         all(greaterThanEqual(tile.xy, ivec2(0))) &&
         all(lessThanEqual(tile.xy, atlas.xy - ivec2(tile.z)));
 }
 
-float shadow_depth(ivec3 position)
+float shadow_depth(ivec2 pixel, ivec4 tile)
 {
-    return min(texelFetch(shadow_array, position, 0).r, texelFetch(static_shadow_array, position, 0).r);
+    ivec3 position = ivec3(pixel, shadow_layer(tile));
+    float depth = texelFetch(static_shadow_array, position, 0).r;
+    if (tile.w >= 0)
+        depth = min(depth, texelFetch(shadow_array, position, 0).r);
+    return depth;
 }
 
 float shadow_tent_block(ivec4 tile, ivec2 first, vec2 atlas_texel, vec2 grid,
@@ -135,8 +144,10 @@ float shadow_tent_block(ivec4 tile, ivec2 first, vec2 atlas_texel, vec2 grid,
 {
     // Gather components are (0,1), (1,1), (1,0), (0,0) in the block.
     vec2 uv = vec2(tile.xy + first + 1) * atlas_texel;
-    vec3 position = vec3(uv, float(tile.w));
-    vec4 depths = min(textureGather(shadow_array, position), textureGather(static_shadow_array, position));
+    vec3 position = vec3(uv, float(shadow_layer(tile)));
+    vec4 depths = textureGather(static_shadow_array, position);
+    if (tile.w >= 0)
+        depths = min(depths, textureGather(shadow_array, position));
     float offset = dot(depth_gradient, vec2(first) - grid);
     vec4 correction = offset + depth_gradient.x * vec4(0, 1, 1, 0) +
         depth_gradient.y * vec4(1, 1, 0, 0);
@@ -171,7 +182,7 @@ float shadow_tent(ivec4 tile, ivec3 atlas, vec2 uv, vec2 gradient, float referen
         {
             ivec2 pixel = clamp(center + ivec2(x - 1, y - 1), ivec2(0), ivec2(tile.z - 1));
             float tap_depth = reference_depth + clamp(dot(depth_gradient, vec2(pixel) - grid), -.01, .01);
-            lit += step(tap_depth, shadow_depth(ivec3(pixel + tile.xy, tile.w))) * wx[x] * wy[y];
+            lit += step(tap_depth, shadow_depth(pixel + tile.xy, tile)) * wx[x] * wy[y];
         }
     return lit * (1.0 / 16.0);
 }
@@ -193,7 +204,7 @@ float shadow_face_visibility(int face, ivec3 atlas, vec3 world, vec3 receiver,
     if (volume)
     {
         ivec2 pixel = clamp(ivec2(uv * float(tile.z)), ivec2(0), ivec2(tile.z - 1));
-        float nearest_depth = shadow_depth(ivec3(tile.xy + pixel, tile.w));
+        float nearest_depth = shadow_depth(tile.xy + pixel, tile);
         return projected.z <= nearest_depth + 0.0001 ? 1.0 : 1.0 - coverage;
     }
     vec4 receiver_clip = light.shadow_matrices[face] * vec4(receiver, 1.0);

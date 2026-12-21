@@ -107,13 +107,23 @@ struct LocalShadowBudget
 
 template <std::size_t SlotCount>
 std::array<int, SlotCount> retain_local_shadow_slots(std::array<uint64_t, SlotCount>& slot_lights,
-    const std::array<uint64_t, SlotCount>& ranked_lights)
+    const std::array<uint64_t, SlotCount>& ranked_lights,
+    const std::array<bool, SlotCount>& prefer_large = {}, std::size_t large_slots = 0)
 {
     const auto previous = slot_lights;
-    slot_lights.fill(0);
+    std::array<bool, SlotCount> occupied{};
     std::array<int, SlotCount> slots;
     slots.fill(-1);
     // Reserve all surviving lights before using gaps for new arrivals.
+    const auto find_slot = [&](std::size_t start, std::size_t end) {
+        for (auto slot = start; slot < end; ++slot)
+            if (!slot_lights[slot])
+                return slot;
+        for (auto slot = start; slot < end; ++slot)
+            if (!occupied[slot])
+                return slot;
+        return SlotCount;
+    };
     for (std::size_t rank = 0; rank < SlotCount; ++rank)
     {
         const uint64_t id = ranked_lights[rank];
@@ -123,18 +133,24 @@ std::array<int, SlotCount> retain_local_shadow_slots(std::array<uint64_t, SlotCo
         if (existing != previous.end())
         {
             slots[rank] = int(existing - previous.begin());
-            slot_lights[slots[rank]] = id;
+            occupied[slots[rank]] = true;
         }
     }
-    for (std::size_t rank = 0; rank < SlotCount; ++rank)
+    for (bool preferred : {true, false})
     {
-        if (!ranked_lights[rank] || slots[rank] >= 0)
-            continue;
-        const auto free_slot = std::find(slot_lights.begin(), slot_lights.end(), uint64_t{0});
-        if (free_slot != slot_lights.end())
+        for (std::size_t rank = 0; rank < SlotCount; ++rank)
         {
-            slots[rank] = int(free_slot - slot_lights.begin());
-            *free_slot = ranked_lights[rank];
+            if (!ranked_lights[rank] || slots[rank] >= 0 || prefer_large[rank] != preferred)
+                continue;
+            // Keep offscreen residents until a visible light needs their space.
+            auto slot = preferred ? find_slot(0, large_slots) : find_slot(large_slots, SlotCount);
+            if (slot == SlotCount)
+                slot = find_slot(0, SlotCount);
+            if (slot == SlotCount)
+                return slots;
+            slots[rank] = static_cast<int>(slot);
+            slot_lights[slot] = ranked_lights[rank];
+            occupied[slot] = true;
         }
     }
     return slots;

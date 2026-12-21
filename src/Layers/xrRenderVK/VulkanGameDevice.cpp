@@ -752,7 +752,7 @@ bool VulkanGameDevice::initialize(SDL_Window *window, VkExtent2D extent, std::st
         deferred_.rebind_compatible_render_passes(targets_.render_pass(), frame.render_pass(),
                                                   sun_shadows_.render_pass(), local_shadows_.render_pass(),
                                                   frame.overlay_render_pass(), rain_shadows_.render_pass());
-        deferred_.set_local_shadow_graph_pass(local_shadows_.graph_render_pass());
+        deferred_.set_local_shadow_graph_pass(local_shadows_.graph_render_pass(), local_shadows_.cache_render_pass());
         if (motion_.color_attachment_ready())
         {
             std::vector<VkImageView> velocity_views, geometry_depth_views;
@@ -2474,7 +2474,7 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
     if (render_world && Device.dwFrame % 300 == 0)
         Msg("[renderer-vulkan] shadow.casters visible-models=%zu caster-models=%zu", model_draws_.size(),
             shadow_model_draws_.size());
-    frame_.set_shadow_recorder(record_shadow_models, this);
+    frame_.set_shadow_recorder(record_shadow_models, has_shadow_models, this);
     frame_.set_light_grid_recorder(effective_local_lights() ? prepare_light_grid : nullptr, this);
     bool particle_refraction = false;
     bool world_refraction = false;
@@ -3840,7 +3840,7 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     deferred_.rebind_compatible_render_passes(targets_.render_pass(), frame.render_pass(), sun_shadows_.render_pass(),
                                               local_shadows_.render_pass(), frame.overlay_render_pass(),
                                               rain_shadows_.render_pass());
-    deferred_.set_local_shadow_graph_pass(local_shadows_.graph_render_pass());
+    deferred_.set_local_shadow_graph_pass(local_shadows_.graph_render_pass(), local_shadows_.cache_render_pass());
     if (previous_samples != targets_.samples())
     {
         const auto device = window_.device();
