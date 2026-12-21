@@ -95,6 +95,41 @@ int main()
     controlled.remove_track(&track);
     assert(controlled.active_count() == 0);
 
+    // The stalker hit controller layers several directional clips over locomotion.
+    // Their reference pose must never replace the base pose, even for one frame.
+    MotionPlayback hits(slots);
+    auto hitClip = slot.clips[0];
+    hitClip.bones[0].translation_init[0] = 50.f;
+    hitClip.bones[0].rotations = {{{0, 0, 23170, 23170}}, {{0, 0, 32767, 0}}};
+    slot.clips.push_back(hitClip);
+    auto directional = slot.definitions[0];
+    directional.motion = 1;
+    slot.definitions.push_back(directional);
+    int baseTrack, left, right, down;
+    auto attach = [&](uint8_t channel, int* cursor)
+    {
+        assert(hits.play({0, static_cast<uint16_t>(channel ? 2 : 0)}, false, false,
+            1.f, {}, -1.f, -1.f, -1.f, true, channel, 0, cursor));
+    };
+    attach(0, &baseTrack);
+    attach(2, &left);
+    attach(2, &right);
+    attach(3, &down);
+    hits.sync_track(&baseTrack, 1.f / 30.f, 1.f);
+    assert(hits.sample(0, a) && std::abs(a.translation[0] - 1.f) < 0.001f);
+    assert(std::abs(a.rotation[3] - 1.f) < 0.001f);
+    hits.sync_track(&left, 1.f / 30.f, 1.f);
+    hits.sync_track(&right, 1.f / 30.f, 1.f);
+    hits.set_channel_factor(2, 0.5f);
+    assert(hits.sample(0, a) && std::abs(a.translation[0] - 1.5f) < 0.001f);
+    assert(std::abs(a.rotation[2] - 0.382683f) < 0.001f);
+    hits.sync_track(&down, 1.f / 30.f, 1.f);
+    assert(hits.sample(0, a) && std::abs(a.translation[0] - 2.5f) < 0.001f);
+    hits.remove_track(&down);
+    hits.remove_track(&right);
+    hits.remove_track(&left);
+    assert(hits.sample(0, a) && std::abs(a.translation[0] - 1.f) < 0.001f);
+
     MotionPlayback cycling(slots);
     for (int i = 0; i < 400; ++i)
     {

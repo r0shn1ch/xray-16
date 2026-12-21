@@ -910,29 +910,26 @@ CBlend* VulkanKinematics::create_blend(u16 part, MotionID id, bool fx, bool mixi
     result->channel = channel;
     result->blendAccrue = accrue;
     result->blendFalloff = falloff;
-    result->blendPower = power * definition.parameters[1];
+    result->blendPower = fx ? power : 1.f;
     result->speed = speed;
     result->timeCurrent = 0.f;
     result->timeTotal = get_animation_length(id);
-    result->blendAmount = mixing ? 0.f : result->blendPower;
+    // Keep the first sample live before the first track update, as in IBlendSetup.
+    result->blendAmount = mixing ? EPS_S : result->blendPower;
     result->playing = true;
-    result->stop_at_end = fx || noloop || (definition.flags & 2);
+    result->stop_at_end = !fx && noloop;
     result->stop_at_end_callback = true;
-    result->fall_at_end = fx || (result->stop_at_end && channel > 1);
+    result->fall_at_end = result->stop_at_end && channel > 1;
     result->Callback = callback;
     result->CallbackParam = param;
     result->dwFrame = UINT32_MAX;
     result->set_accrue_state();
     MotionPlayback::Handle handle{id.slot, id.idx};
-    if (!playback_.play(handle, fx, mixing, power,
-            fx ? MotionPlayback::Finished([callback, result] { if (callback) callback(result); }) :
-                MotionPlayback::Finished{},
-            accrue, falloff, speed, noloop, channel, part, fx ? nullptr : result))
+    if (!playback_.play(handle, fx, mixing, 1.f, {}, accrue, falloff, speed, noloop, channel, part, result))
     { result->set_free_state(); return nullptr; }
-    // Match CKinematicsAnimated::LL_PlayCycle: each replacement fades the
-    // previous cycles in this part/channel, or closes them immediately.
-    // Leaving mixed cycles in eAccrue filled even the reusable blend pool.
-    if (!fx)
+    playback_.sync_track(result, result->timeCurrent, result->blendAmount);
+    // A hit can start several directional cycles on the same additive channel.
+    if (!fx && channel == 0)
         for (auto& old : blends_)
             if (old->blend_state() != CBlend::eFREE_SLOT && old->channel == channel &&
                 old->bone_or_part == part && old.get() != result &&
@@ -985,9 +982,10 @@ CBlend* VulkanKinematics::LL_PlayCycle(u16 part, MotionID id, BOOL mixing,
     PlayCallback callback, LPVOID param, u8 channel)
 {
     if (!valid_motion(id)) return nullptr;
-    const auto& def = data_->motions[id.slot].definitions[id.idx];
-    return LL_PlayCycle(part, id, mixing, def.parameters[2], def.parameters[3],
-        def.parameters[0], (def.flags & 2) != 0, callback, param, channel);
+    const auto* def = LL_GetMotionDef(id);
+    if (!def) return nullptr;
+    return LL_PlayCycle(part, id, mixing, def->Accrue(), def->Falloff(),
+        def->Speed(), (def->flags & 2) != 0, callback, param, channel);
 }
 
 CBlend* VulkanKinematics::PlayCycle(LPCSTR name, BOOL mixing,
@@ -1011,10 +1009,10 @@ CBlend* VulkanKinematics::PlayCycle(u16 part, MotionID id, BOOL mixing,
 CBlend* VulkanKinematics::PlayFX(MotionID id, float power)
 {
     if (!valid_motion(id)) return nullptr;
-    const auto& def = data_->motions[id.slot].definitions[id.idx];
-    return create_blend(def.bone_or_part, id, true, true, def.parameters[2],
-        def.parameters[3], def.parameters[0], power,
-        true, nullptr, nullptr, 0);
+    const auto* def = LL_GetMotionDef(id);
+    if (!def) return nullptr;
+    return create_blend(def->bone_or_part, id, true, true, def->Accrue(),
+        def->Falloff(), def->Speed(), def->Power() * power, false, nullptr, nullptr, 0);
 }
 CBlend* VulkanKinematics::PlayFX(LPCSTR name, float power) { return PlayFX(ID_FX_Safe(name), power); }
 CBlend* VulkanKinematics::PlayFX_Safe(cpcstr name, float power) { return PlayFX(ID_FX_Safe(name), power); }
@@ -1063,23 +1061,22 @@ void VulkanKinematics::LL_UpdateTracks(float dt, bool force, bool leave_blends)
             playback_.sync_track(blend.get(), blend->timeCurrent, blend->blendAmount);
             continue;
         }
-        const float next = blend->timeCurrent + dt * blend->speed;
-        if (!blend->stop_at_end && blend->timeTotal > 0.f)
-            blend->timeCurrent = std::fmod(next, blend->timeTotal);
-        else
-            blend->timeCurrent = std::min(next, blend->timeTotal);
+        // A hit is a pulse, not a held cycle. Physics can rewind the same
+        // CBlend while probing a death pose, so keep a single playback cursor.
+        blend->update_time(dt);
+        const float step = dt * blend->speed * blend->blendPower;
         if (blend->blend_state() == CBlend::eFalloff)
-            blend->blendAmount = std::max(0.f, blend->blendAmount -
-                dt * blend->blendFalloff * blend->blendPower * blend->speed);
+            blend->blendAmount = std::max(0.f, blend->blendAmount - step * blend->blendFalloff);
         else
-            blend->blendAmount = std::min(blend->blendPower, blend->blendAmount + dt * blend->blendAccrue * blend->blendPower);
-        if (blend->timeCurrent >= blend->timeTotal && blend->fall_at_end &&
-            blend->blend_state() != CBlend::eFalloff)
         {
-            if (blend->channel > 1)
-                blend->blendFalloff = 2.f;
-            blend->set_falloff_state();
+            blend->blendAmount += step * blend->blendAccrue;
+            if (blend->blendAmount >= blend->blendPower)
+            {
+                blend->blendAmount = blend->blendPower;
+                blend->set_falloff_state();
+            }
         }
+        playback_.sync_track(blend.get(), blend->timeCurrent, blend->blendAmount);
     }
     // Completion callbacks inspect CBlend's clock (doors distinguish the
     // beginning from the end). Publish the new time before dispatch, and
@@ -1160,7 +1157,11 @@ void VulkanKinematics::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 mask
             continue;
         const auto& slot = data_->motions[blend->motionID.slot];
         const auto& definition = slot.definitions[blend->motionID.idx];
-        if (blend->bone_or_part != BI_NONE)
+        if (definition.flags & 1)
+        {
+            if (blend->bone_or_part != id) continue;
+        }
+        else if (blend->bone_or_part != BI_NONE)
         {
             if (blend->bone_or_part >= slot.partitions.size()) continue;
             const auto& part = slot.partitions[blend->bone_or_part];
@@ -1190,7 +1191,20 @@ void VulkanKinematics::LL_BoneMatrixBuild(CBoneInstance& instance, const Fmatrix
     R_ASSERT2(parent, "Vulkan bone matrix requires a parent");
     if (!keys.chanel_blend_conts[0]) { instance.mTransform = *parent; return; }
     Fmatrix local;
-    local.mk_xform(keys.keys[0][0].Q, keys.keys[0][0].T);
+    // Interactive death motions can edit a key other than the newest one.
+    CKey pose = keys.keys[0][0];
+    float weight = keys.blends[0][0] ? keys.blends[0][0]->blendAmount : 1.f;
+    for (int i = 1; i < keys.chanel_blend_conts[0]; ++i)
+    {
+        const float amount = keys.blends[0][i]->blendAmount;
+        if (amount <= 0.f) continue;
+        weight += amount;
+        const float t = amount / weight;
+        const CKey previous = pose;
+        pose.Q.slerp(previous.Q, keys.keys[0][i].Q, t);
+        pose.T.lerp(previous.T, keys.keys[0][i].T, t);
+    }
+    local.mk_xform(pose.Q, pose.T);
     instance.mTransform.mul_43(*parent, local);
 }
 

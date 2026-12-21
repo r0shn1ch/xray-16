@@ -110,7 +110,7 @@ bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Fini
     const uint16_t part = part_override == UINT16_MAX ? def.bone_or_part : part_override;
     if (!fx && part != UINT16_MAX && part >= slot.partitions.size()) return false;
     const float replacement_falloff = falloff >= 0.f ? falloff : def.parameters[3];
-    if (!fx)
+    if (!fx && channel == 0)
         for (auto& prior : active_)
             if (!prior.track && !prior.fx && prior.channel == channel &&
                 prior.part == part)
@@ -240,8 +240,21 @@ bool MotionPlayback::affects(const Active& active, uint16_t bone) const
     return std::find(part.begin(), part.end(), bone) != part.end();
 }
 
+namespace
+{
+std::array<float, 4> multiply(const std::array<float, 4>& a, const std::array<float, 4>& b)
+{
+    return {a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
+            a[3]*b[1] + a[1]*b[3] + a[2]*b[0] - a[0]*b[2],
+            a[3]*b[2] + a[2]*b[3] + a[0]*b[1] - a[1]*b[0],
+            a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2]};
+}
+}
+
 bool MotionPlayback::sample(uint16_t bone, MotionKey& key) const
 {
+    MotionKey offsets[2];
+    float totals[2]{};
     MotionKey accumulated;
     accumulated.rotation = {0.f, 0.f, 0.f, 0.f};
     float weight = 0.f;
@@ -253,6 +266,25 @@ bool MotionPlayback::sample(uint16_t bone, MotionKey& key) const
         MotionKey current;
         if (!sample_motion_key(slot.clips[slot.definitions[active.handle.definition].motion],
                 bone, active.time, current)) continue;
+        // Channels 2 and 3 contain changes relative to the first key.
+        // Mixing their absolute poses would pull the arms towards the reference pose.
+        if (active.channel >= 2)
+        {
+            MotionKey reference;
+            if (!sample_motion_key(slot.clips[slot.definitions[active.handle.definition].motion],
+                    bone, 0.f, reference)) continue;
+            const auto& q = reference.rotation;
+            const auto delta = multiply(current.rotation, {-q[0], -q[1], -q[2], q[3]});
+            auto& total = totals[active.channel - 2];
+            auto& offset = offsets[active.channel - 2];
+            total += active.weight;
+            const float ratio = active.weight / total;
+            offset.rotation = interpolate(offset.rotation, delta, ratio);
+            for (size_t axis = 0; axis < 3; ++axis)
+                offset.translation[axis] += ratio * (current.translation[axis] -
+                    reference.translation[axis] - offset.translation[axis]);
+            continue;
+        }
         float sign = 1.f;
         if (weight > 0.f)
         {
@@ -273,6 +305,15 @@ bool MotionPlayback::sample(uint16_t bone, MotionKey& key) const
     if (magnitude <= 0.f) return false;
     for (auto& component : accumulated.rotation) component /= std::sqrt(magnitude);
     for (auto& component : accumulated.translation) component /= weight;
+    for (size_t i = 0; i < 2; ++i)
+    {
+        if (totals[i] == 0.f) continue;
+        const float factor = channel_factors_[i + 2];
+        const auto rotation = interpolate({0.f, 0.f, 0.f, 1.f}, offsets[i].rotation, factor);
+        accumulated.rotation = multiply(rotation, accumulated.rotation);
+        for (size_t axis = 0; axis < 3; ++axis)
+            accumulated.translation[axis] += offsets[i].translation[axis] * factor;
+    }
     key = accumulated;
     return true;
 }
