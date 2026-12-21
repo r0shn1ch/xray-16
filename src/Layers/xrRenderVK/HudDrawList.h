@@ -61,6 +61,9 @@ struct HudDrawList
         std::stable_sort(draws.begin(), draws.end(),
             [](const Draw& a, const Draw& b)
             {
+                // Let the weapon establish depth before blending muzzle flashes and smoke.
+                if ((a.kind == Kind::Particle) != (b.kind == Kind::Particle))
+                    return b.kind == Kind::Particle;
                 return a.distance > b.distance;
             });
     }

@@ -385,7 +385,7 @@ static void particle_context_matrix()
                 assert(build_render_pass_graph(selection, graph, error));
                 assert(graph.count == 1 &&
                     graph.passes[0].depth_test &&
-                    graph.passes[0].depth_write == (hud || blend == 0) &&
+                    graph.passes[0].depth_write == (blend == 0) &&
                     graph.passes[0].target ==
                         (hud               ? LevelPassTarget::Hud :
                                 blend == 0 ? LevelPassTarget::GBuffer :

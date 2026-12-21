@@ -1738,6 +1738,12 @@ int main()
         }
     }
     assert(detail_instance_binds == 1 && detail_instance_draws == 2);
+    for (unsigned mode = 0; mode < std::size(screen_particle_fragments); ++mode)
+    {
+        const xr_string muzzle = xr_string("vk\\particle_hud_") + screen_particle_fragments[mode] + ".ps";
+        assert(deferred.create_game_pipeline("vk\\particle_sprite.vs", muzzle, handle<VkShaderModule>(106), handle<VkShaderModule>(148 + mode),
+            SurfaceMode::Opaque, true, error));
+    }
     instanced_detail_probe = false;
     DeferredPass::GamePipelineStages optional;
     optional.hull = handle<VkShaderModule>(211);

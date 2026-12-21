@@ -2232,7 +2232,7 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
         fragment_name == "vk\\hud_model_set_set_2r.ps";
     const bool hud_set_no_depth_write = hud &&
         ((fragment_name.find("vk\\hud_model_set_") == 0 && !world_set_depth_write) ||
-            (fragment_name.find("vk\\hud_particle_screen_") == 0 && fragment_name != "vk\\hud_particle_screen_set.ps"));
+            (!particle_set && (fragment_name.find("vk\\particle_hud_") == 0 || fragment_name.find("vk\\hud_particle_screen_") == 0)));
     const bool legacy_multiply = fragment_name == "vk\\level_laemb_multiply.ps";
     const bool instanced = instanced_game_vertex(vertex_name);
     const auto flags = (instanced ? PipelineFlag::Instanced : PipelineFlag::None) |

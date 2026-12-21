@@ -57,9 +57,15 @@ int main()
         hud.add_model(3, Draw{ true, true, &model, 1.f, 0.f });
         hud.add_model(4, Draw{ true, true, &model, 1.f, 1.f, 0.f });
         hud.add(Kind::Particle, 0, 2.f, true);
+        hud.add(Kind::Particle, 1, 8.f, true);
+        hud.add(Kind::Particle, 2, 2.f, true);
         hud.sort();
-        assert(hud.draws.size() == 6 && hud.draws.front().index == 2);
-        assert(hud.draws[1].kind == Kind::Level && hud.draws[2].kind == Kind::Model && hud.draws[3].kind == Kind::Particle);
+        assert(hud.draws.size() == 8 && hud.draws.front().index == 2);
+        assert(hud.draws[1].kind == Kind::Level && hud.draws[2].kind == Kind::Model);
+        assert(hud.draws[3].kind == Kind::Model && hud.draws[4].kind == Kind::Model);
+        assert(hud.draws[5].kind == Kind::Particle && hud.draws[5].index == 1);
+        assert(hud.draws[6].kind == Kind::Particle && hud.draws[6].index == 0);
+        assert(hud.draws[7].kind == Kind::Particle && hud.draws[7].index == 2);
         assert(hud.receivers.size() == 1 && hud.receivers[0].model == 2 && hud.receivers[0].mesh == 2);
         hud.clear();
         assert(hud.receivers.empty() && hud.draws.empty());
@@ -456,7 +462,7 @@ int main()
                         blend == 4 ? LevelPassBlend::Multiply2x :
                         blend == 5 ? LevelPassBlend::AlphaAdd :
                                      LevelPassBlend::Alpha));
-            assert(common.passes[0].depth_write == (hud || blend == 0));
+            assert(common.passes[0].depth_write == (blend == 0));
             assert(build_render_pass_graph({ RenderConsumer::Particle, SurfaceMode::Transparent, hud, false, false, false, 0, blend, 0, false, -1, true },
                 common, error));
             assert(common.passes[0].depth_test && common.passes[0].depth_write == (blend == 0));

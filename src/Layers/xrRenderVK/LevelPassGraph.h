@@ -255,10 +255,8 @@ inline bool build_render_pass_graph(const RenderPassSelection& input, RenderPass
     node.depth_test = node.target != LevelPassTarget::Ui;
     // PARTICLE SET is depth tested and writes depth even in the forward
     // attachment, per CBlender_Particle::Compile (AREF 200).
-    node.depth_write =
-        node.target == LevelPassTarget::GBuffer || node.target == LevelPassTarget::Hud || (input.consumer == RenderConsumer::Particle && input.blend_mode == 0);
-    if (input.particle_screen_set)
-        node.depth_write = input.blend_mode == 0;
+    node.depth_write = input.consumer == RenderConsumer::Particle ? input.blend_mode == 0 :
+        node.target == LevelPassTarget::GBuffer || node.target == LevelPassTarget::Hud;
     const bool replace = (input.consumer == RenderConsumer::Ui && (input.blend_mode == 0 || input.blend_mode == 7)) ||
         (input.consumer == RenderConsumer::Particle && input.blend_mode == 0) ||
         node.target == LevelPassTarget::GBuffer;

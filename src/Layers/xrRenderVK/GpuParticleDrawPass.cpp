@@ -101,7 +101,7 @@ bool GpuParticleDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     ms.rasterizationSamples = m_samples;
     VkPipelineDepthStencilStateCreateInfo ds{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
     ds.depthTestEnable = VK_TRUE;
-    ds.depthWriteEnable = !velocity && target != ParticleTarget::Direct && (gbuffer || hud || mode == 0);
+    ds.depthWriteEnable = !velocity && target != ParticleTarget::Direct && (gbuffer || mode == 0);
     ds.depthCompareOp = target == ParticleTarget::Direct || (velocity && !transparent_velocity) ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL;
     VkPipelineColorBlendAttachmentState attachment{};
     attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
