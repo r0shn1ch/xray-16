@@ -6,7 +6,7 @@ repo_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 
 "$script_dir/prepare-source.sh" "$repo_dir"
 
-sdk_environment=$(python3 "$script_dir/sdk-environment.py" --native-only)
+sdk_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/sdk-environment.py" --native-only)
 eval "$sdk_environment"
 ndk_dir=$ANDROID_NDK_HOME
 android_abi=${XRAY_ANDROID_ABI:-armeabi-v7a}
@@ -27,9 +27,9 @@ case "$(uname -s)" in
 esac
 deps_prefix=${ANDROID_DEPS_PREFIX:-}
 if [ -n "$deps_prefix" ]; then
-    dependency_environment=$(python3 "$script_dir/native-dependencies.py" "$android_abi" --host-shaders --prefix "$deps_prefix")
+    dependency_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/native-dependencies.py" "$android_abi" --host-shaders --prefix "$deps_prefix")
 else
-    dependency_environment=$(python3 "$script_dir/native-dependencies.py" "$android_abi" --host-shaders)
+    dependency_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/native-dependencies.py" "$android_abi" --host-shaders)
 fi
 eval "$dependency_environment"
 deps_prefix=$ANDROID_DEPS_PREFIX
@@ -153,6 +153,7 @@ cmake -S "$repo_dir" -B "$build_dir" -G "${CMAKE_GENERATOR:-Ninja}" \
     -DANDROID_STL=c++_shared \
     ${arm_mode_option:+"$arm_mode_option"} \
     -DBUILD_SHARED_LIBS=OFF \
+    "-DCMAKE_UNITY_BUILD=${XRAY_ANDROID_UNITY_BUILD:-ON}" \
     -DXRAY_USE_LUAJIT=ON \
     -DXRAY_ENABLE_TRACY=OFF \
     -DXRAY_VK_CAPTURE_DIAGNOSTICS=OFF \

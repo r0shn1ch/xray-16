@@ -46,6 +46,8 @@ Python 3.12 or later, CMake, Ninja, a host C/C++ toolchain, and the shell
 utilities supplied by Git Bash on Windows or by a Linux distribution.
 For builds under WSL, use a checkout on the Linux filesystem so dependency
 archives can create symbolic links.
+On Ubuntu, install `zip`, `unzip` and `glslang-tools`. An optimizing
+`glslangValidator` on PATH avoids building glslang through vcpkg.
 ARMv7 builds also need to run 32-bit LuaJIT build tools. Use an x86 MinGW
 compiler on Windows and a Linux host with i386 execution or QEMU user-mode
 emulation.
@@ -53,8 +55,17 @@ emulation.
 ```sh
 git clone --branch vulkan/renderer-foundation https://github.com/r0shn1ch/xray-16.git
 cd xray-16
-XRAY_ANDROID_ARM64_ONLY=ON ./android/build-apk-dual.sh
+python3 tools/build-release.py android
 ```
+
+On Windows use `python tools/build-release.py android` from PowerShell.
+Install Git for Windows and the x86-64 MinGW GCC and G++ tools on PATH.
+The release command builds ARM64 for both Adreno and other compatible GPUs.
+It downloads missing dependencies by default. Use `--jobs 4` to limit
+parallel builds of vcpkg packages, Slang and the engine. A GitHub source
+ZIP lacks submodules. Use a Git clone for automatic setup.
+
+For a debug launcher use `XRAY_ANDROID_ARM64_ONLY=ON ./android/build-apk-dual.sh` in Bash.
 
 Omit `XRAY_ANDROID_ARM64_ONLY` for a dual-ABI package. For an ARMv7-only
 package, run `./android/build-apk-armv7.sh`. All three modes use the same
@@ -76,6 +87,12 @@ Use `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME`, `JAVA_HOME`, `VCPKG_ROOT` or
 builder, or `ANDROID_DEPS_PREFIX` for a native build. A custom SDL source
 can be selected with `SDL2_ANDROID_HOME`. Its version must match across ABIs.
 The ARM64 FidelityFX shader compiler is reused or built for the host.
+When switching between Windows and Linux, keep separate SDKs and NDKs.
+You can share the Android native prefix and `XRAY_SLANG_ROOT_ARM64` across
+hosts for matching ABI, toolchain and dependency versions. Pass
+`--renderer-sources <previous-build>/_deps` to reuse renderer sources.
+The default mode fetches FidelityFX for the current host if the supplied
+checkout lacks its shader tools.
 
 To build just the engine for a specific ABI:
 

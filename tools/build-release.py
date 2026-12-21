@@ -15,17 +15,32 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 
 
+def usable_source(name, source):
+    if name != "xray_fsr3_android":
+        return source.is_dir()
+    # The sparse FidelityFX checkout contains host-specific shader tools.
+    sdk = source / "sdk"
+    if not (sdk / "CMakeLists.txt").is_file():
+        return False
+    if os.name == "nt":
+        return all((sdk / "tools/binary_store" / tool).is_file()
+                   for tool in ("FidelityFX_SC.exe", "glslangValidator.exe"))
+    return bool(shutil.which("FidelityFX_SC")) or (sdk / "tools/ffx_shader_compiler/CMakeLists.txt").is_file()
+
+
 def source_options(platform, source_roots, installed):
     options = [f"-DFETCHCONTENT_FULLY_DISCONNECTED={'ON' if installed else 'OFF'}",
                "-U", "FETCHCONTENT_SOURCE_DIR_XRAY_*"]
-    names = ("xray_bcdec", "xray_meshoptimizer", "xray_nvrhi", f"xray_fsr3_{platform}")
+    names = ("xray_bcdec", "xray_meshoptimizer", "xray_nvrhi")
+    if platform != "linux":
+        names += (f"xray_fsr3_{platform}",)
     for name in names:
         source = next((root / f"{name}-src" for root in source_roots
-                       if (root / f"{name}-src").is_dir()), None)
+                       if usable_source(name, root / f"{name}-src")), None)
         if source:
             options.append(f"-DFETCHCONTENT_SOURCE_DIR_{name.upper()}={source.as_posix()}")
         elif installed:
-            raise RuntimeError(f"Missing renderer dependency {name}-src. Supply its parent with --renderer-sources.")
+            raise RuntimeError(f"Missing compatible {name}-src for this host. Supply its parent with --renderer-sources.")
     return options
 
 
@@ -94,14 +109,16 @@ def windows_release(jobs, enable_tests, installed, dependency_root, options):
                     f"-DXRAY_BUILD_VULKAN_TESTS={'ON' if enable_tests else 'OFF'}",
                     "-DCMAKE_UNITY_BUILD=ON", *options],
                    cwd=ROOT, env=environment, check=True)
-    subprocess.run(["cmake", "--build", work, "--config", "ReleaseMasterGold",
-                    "--target", "xr_3da", "--parallel", str(jobs)],
-                   cwd=ROOT, env=environment, check=True)
+    build_code("windows", jobs, environment)
     shutil.copytree(ROOT / "res/gamedata", output / "gamedata", dirs_exist_ok=True)
     print(output / "xr_3da.exe", flush=True)
 
 
 def android_release(jobs, installed, options):
+    if sys.version_info < (3, 12):
+        raise RuntimeError("The Android build requires Python 3.12 or newer")
+    if not (ROOT / ".git").exists() and not (ROOT / "Externals/LuaJIT/src/lj_arch.h").exists():
+        raise RuntimeError("GitHub source ZIPs omit submodules. Clone the repository with Git before building.")
     shell = "sh"
     if os.name == "nt":
         git = shutil.which("git")
@@ -120,13 +137,40 @@ def android_release(jobs, installed, options):
         slang = environment.get("XRAY_SLANG_ROOT_ARM64") or environment.get("XRAY_SLANG_ROOT")
         if not slang or not (Path(slang) / "lib/libslang-compiler.so").is_file():
             raise RuntimeError("Set XRAY_SLANG_ROOT_ARM64 to an installed Android Slang package")
-    environment.setdefault("CMAKE_BUILD_PARALLEL_LEVEL", str(jobs))
+    environment["XRAY_PYTHON"] = Path(sys.executable).as_posix()
+    if os.name == "nt" and not shutil.which("ninja"):
+        sdk = Path(environment.get("ANDROID_SDK_ROOT") or environment.get("ANDROID_HOME")
+                   or Path.home() / "AppData/Local/Android/Sdk")
+        candidates = sorted((sdk / "cmake").glob("*/bin/ninja.exe"), reverse=True)
+        if candidates:
+            environment["PATH"] = str(candidates[0].parent) + os.pathsep + environment["PATH"]
+    missing = [tool for tool in ("git", "cmake", "ninja") if not shutil.which(tool, path=environment["PATH"])]
+    if missing:
+        raise RuntimeError("Missing Android build tools on PATH: " + ", ".join(missing))
+    for key in ("CMAKE_BUILD_PARALLEL_LEVEL", "VCPKG_MAX_CONCURRENCY", "XRAY_SLANG_BUILD_JOBS"):
+        environment.setdefault(key, str(jobs))
     subprocess.run([shell, "android/build-apk-dual.sh", *options], cwd=ROOT, env=environment, check=True)
+
+
+def build_code(target, jobs, environment=None):
+    work = BUILD / {"windows": "windows-cmake", "linux": "linux",
+                    "android": "android-apk-dual/native-arm64"}[target]
+    if not (work / "CMakeCache.txt").is_file():
+        raise RuntimeError(f"Run a full {target} build first to configure {work}")
+    command = ["cmake", "--build", work, "--config", "ReleaseMasterGold",
+               "--target", "xr_3da", "--parallel", str(jobs)]
+    if target == "windows":
+        # Share the compiler budget across projects, including non-unity Vulkan sources.
+        command.extend(["--", "/p:UseMultiToolTask=true", "/p:EnforceProcessCountAcrossBuilds=true",
+                        f"/p:MultiProcMaxCount={jobs}"])
+    subprocess.run(command, cwd=ROOT, env=environment, check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("targets", nargs="+", choices=("windows", "android"))
+    parser.add_argument("targets", nargs="+", choices=("windows", "linux", "android"))
+    parser.add_argument("--code-only", action="store_true",
+                        help="incrementally build xr_3da in an existing build tree without packaging")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("--windows-tests", action="store_true", help="configure the Windows Vulkan test targets")
     parser.add_argument("--dependencies", choices=("installed", "download"), default="download",
@@ -140,20 +184,35 @@ def main():
         parser.error("--jobs must be positive")
     if "windows" in args.targets and os.name != "nt":
         parser.error("the Windows release requires a Windows host")
+    if "linux" in args.targets and sys.platform != "linux":
+        parser.error("the Linux release requires a Linux host")
     installed = args.dependencies == "installed"
     targets = list(dict.fromkeys(args.targets))
+    if args.code_only:
+        if args.renderer_sources or args.windows_deps_root or args.windows_tests:
+            parser.error("--code-only uses the existing CMake configuration")
+        for target in targets:
+            build_code(target, args.jobs)
+        return
     options = {target: source_options(target, args.renderer_sources, installed) for target in targets}
     if installed:
         submodules = subprocess.check_output(["git", "submodule", "status", "--recursive"],
                                              cwd=ROOT, text=True).splitlines()
         if any(line.startswith(("-", "+", "U")) for line in submodules):
             raise RuntimeError("Git submodules are missing or at different revisions. Prepare a recursive checkout.")
-    elif "windows" in targets:
-        subprocess.run(["git", "-c", "maintenance.auto=false", "submodule", "update", "--init", "--recursive"],
+    elif "windows" in targets or "linux" in targets:
+        subprocess.run(["git", "-c", "maintenance.auto=false", "submodule", "update", "--init", "--recursive",
+                        "--jobs", str(min(6, args.jobs))],
                        cwd=ROOT, check=True)
     for target in targets:
         if target == "windows":
             windows_release(args.jobs, args.windows_tests, installed, args.windows_deps_root, options[target])
+        elif target == "linux":
+            subprocess.run(["cmake", "-S", ROOT, "-B", BUILD / "linux", "-G", "Ninja",
+                            "-DCMAKE_BUILD_TYPE=ReleaseMasterGold", "-DCMAKE_UNITY_BUILD=ON",
+                            "-DXRAY_ENABLE_LTO=ON",
+                            *options[target]], cwd=ROOT, check=True)
+            build_code(target, args.jobs)
         else:
             android_release(args.jobs, installed, options[target])
 

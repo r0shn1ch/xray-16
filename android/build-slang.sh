@@ -22,12 +22,12 @@ if [ -f "$install_root/lib/cmake/slang/slangConfig.cmake" ] &&
     exit 0
 fi
 
-sdk_environment=$(python3 "$script_dir/sdk-environment.py" --native-only)
+sdk_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/sdk-environment.py" --native-only)
 eval "$sdk_environment"
 
 if [ ! -f "$source_dir/CMakePresets.json" ]; then
     mkdir -p "$(dirname -- "$source_dir")"
-    git -c maintenance.auto=false clone --depth 1 --branch "$version" --recurse-submodules --shallow-submodules \
+    git -c maintenance.auto=false clone --depth 1 --branch "$version" --recurse-submodules --shallow-submodules --jobs "$jobs" \
         https://github.com/shader-slang/slang.git "$source_dir" >&2
 fi
 

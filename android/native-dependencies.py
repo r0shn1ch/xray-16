@@ -103,6 +103,13 @@ def find_sdl_source(prefix):
     header = (prefix / "include/SDL2/SDL_version.h").read_text(encoding="utf-8")
     version = ".".join(re.search(rf"(?m)^#define\s+{name}\s+(\d+)", header)[1]
                        for name in ("SDL_MAJOR_VERSION", "SDL_MINOR_VERSION", "SDL_PATCHLEVEL"))
+    # vcpkg usually retains the matching SDL sources after building the native library.
+    vcpkg = Path(os.environ.get("VCPKG_ROOT") or BUILD / "vcpkg")
+    for candidate in sorted((vcpkg / "buildtrees/sdl2/src").glob("*.clean")):
+        version_header = candidate / "include/SDL_version.h"
+        if ((candidate / "android-project/gradlew").is_file() and version_header.is_file()
+                and version_header.read_text(encoding="utf-8") == header):
+            return candidate.resolve()
     cache = BUILD / "renderer-deps"
     source = cache / f"SDL-{version}"
     if not (source / "android-project/gradlew").is_file():

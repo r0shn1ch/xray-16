@@ -121,6 +121,16 @@ required for the Android build. Use `python tools/build-release.py windows andro
 dependencies. See the [Android build instructions](android/README.md) for SDK and
 host tools.
 
+On Linux with the development libraries installed, run
+`python3 tools/build-release.py linux` for a native ReleaseMasterGold build.
+The executable is under `bin/x86_64/ReleaseMasterGold/` on x86-64.
+
+After a full build, use `python tools/build-release.py windows --code-only`
+or substitute `linux` or `android` for the target. This builds the existing
+CMake target without staging assets, installing dependencies or packaging
+an APK. Run a full build after changing dependencies or build options and
+before distributing a release.
+
 Use `--dependencies installed` to use only prepared dependencies. Clone with
 `--recurse-submodules` first. Use `--renderer-sources <directory>` for each parent
 directory containing the prepared `xray_*-src` trees, such as a prior CMake

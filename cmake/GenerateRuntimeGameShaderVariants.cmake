@@ -21,7 +21,7 @@ function(xray_generate_runtime_game_shader_variants manifest output_header)
 
     get_filename_component(output_directory "${output_header}" DIRECTORY)
     file(MAKE_DIRECTORY "${output_directory}")
-    file(WRITE "${output_header}"
+    file(WRITE "${output_header}.tmp"
         "#pragma once\n"
         "namespace xray::render::vulkan::generated {\n"
         "struct RuntimeGameShaderVariant { const char* name; const char* source; const char* stage; const char* entry; const char* defines; };\n"
@@ -75,12 +75,14 @@ function(xray_generate_runtime_game_shader_variants manifest output_header)
         _xray_cpp_string_literal("${stage}" stage_literal)
         _xray_cpp_string_literal("${entry}" entry_literal)
         _xray_cpp_string_literal("${define_list}" defines_literal)
-        file(APPEND "${output_header}"
+        file(APPEND "${output_header}.tmp"
             "    {\"${name_literal}\", \"${source_literal}\", \"${stage_literal}\", \"${entry_literal}\", \"${defines_literal}\"},\n")
     endforeach()
 
     if (NOT seen_names)
         message(FATAL_ERROR "Runtime Vulkan shader variant manifest has no VFS-backed outputs: ${manifest}")
     endif()
-    file(APPEND "${output_header}" "};\n} // namespace xray::render::vulkan::generated\n")
+    file(APPEND "${output_header}.tmp" "};\n} // namespace xray::render::vulkan::generated\n")
+    file(COPY_FILE "${output_header}.tmp" "${output_header}" ONLY_IF_DIFFERENT)
+    file(REMOVE "${output_header}.tmp")
 endfunction()

@@ -89,6 +89,8 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
             -P "${CMAKE_CURRENT_LIST_DIR}/FixFsrLumaHistory.cmake"
         SOURCE_SUBDIR "${xray_fsr3_android_subdir}"
     )
+    set(xray_fsr3_unity_build "${CMAKE_UNITY_BUILD}")
+    set(CMAKE_UNITY_BUILD OFF)
     FetchContent_MakeAvailable(xray_fsr3_android)
     xray_fix_fsr_swapchain("${xray_fsr3_android_SOURCE_DIR}/sdk")
     if (NOT CMAKE_HOST_WIN32)
@@ -116,6 +118,8 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
         add_subdirectory("${xray_fsr3_android_SOURCE_DIR}/sdk" "${xray_fsr3_android_BINARY_DIR}")
     endif()
 
+    set(CMAKE_UNITY_BUILD "${xray_fsr3_unity_build}")
+    unset(xray_fsr3_unity_build)
     # API 26's loader does not export these core Vulkan commands.
     target_compile_definitions(ffx_backend_vk_android_arm64 PRIVATE
         vkGetPhysicalDeviceProperties2=xrayFsrGetPhysicalDeviceProperties2

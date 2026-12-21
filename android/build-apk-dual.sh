@@ -4,7 +4,7 @@ set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 
-sdk_environment=$(python3 "$script_dir/sdk-environment.py")
+sdk_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/sdk-environment.py")
 eval "$sdk_environment"
 ndk_dir=$ANDROID_NDK_HOME
 sdk_dir=$ANDROID_SDK_ROOT
@@ -46,7 +46,7 @@ native_dependencies()
     if [ -n "$prefix" ]; then
         set -- "$@" --prefix "$prefix"
     fi
-    python3 "$script_dir/native-dependencies.py" "$abi" "$@"
+    "${XRAY_PYTHON:-python3}" "$script_dir/native-dependencies.py" "$abi" "$@"
 }
 
 if [ "$arm64" = ON ]; then
@@ -185,12 +185,12 @@ fi
     if [ "$armv7" = ON ]; then
         set -- "$@" --version-header "$deps_prefix/include/SDL2/SDL_version.h" --native-library "$native_lib_dir/libmain.so"
     fi
-    python3 "$script_dir/apk/stage_sdl_java.py" "$@"
+    "${XRAY_PYTHON:-python3}" "$script_dir/apk/stage_sdl_java.py" "$@"
 )
 sed "s/abiFilters .armeabi-v7a./$abi_filters/" \
     "$repo_dir/android/apk/app/build.gradle" > "$project_dir/app/build.gradle"
 cp "$repo_dir/android/PORT_VERSION" "$project_dir/android-version.txt"
-python3 "$repo_dir/android/apk/generate-options.py" --check
+"${XRAY_PYTHON:-python3}" "$repo_dir/android/apk/generate-options.py" --check
 cp "$repo_dir/android/apk/app/src/main/AndroidManifest.xml" "$project_dir/app/src/main/AndroidManifest.xml"
 mkdir -p "$project_dir/app/src/main/java/org/openxray/app"
 cp "$repo_dir/android/apk/app/src/main/java/org/openxray/app/"*.java \
@@ -207,13 +207,13 @@ cp -R "$repo_dir/res/gamedata/." "$asset_root/gamedata/"
 # engine assets, including after an interrupted local shader build.
 find "$asset_root/gamedata/shaders/vk" -maxdepth 1 -type f -name 'tmp????????.spv' -delete
 remove_path "$asset_root/gamedata/shaders/vk/vk"
-python3 "$repo_dir/tools/check_vulkan_shader_assets.py" \
+"${XRAY_PYTHON:-python3}" "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --shader-root "$asset_root/gamedata/shaders" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/opaque-variants.json" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-vertex-variants.json" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-fragment-variants.json"
 cp "$repo_dir"/android/apk/quality_*.ltx "$asset_root/gamedata/configs/"
-python3 "$repo_dir/tools/write_android_engine_bundle_marker.py" "$asset_root/gamedata"
+"${XRAY_PYTHON:-python3}" "$repo_dir/tools/write_android_engine_bundle_marker.py" "$asset_root/gamedata"
 if [ -d "$asset_root/gamedata/gamedata" ]; then
     echo "APK asset staging unexpectedly nested gamedata inside itself" >&2
     exit 1
@@ -253,7 +253,7 @@ if [ "$arm64" = ON ] && [ -n "${XRAY_ANDROID_VALIDATION_LAYER_ARM64:-}" ]; then
     cp "$layer64" "$native_lib_dir64/libVkLayer_khronos_validation.so"
 fi
 
-python3 "$script_dir/apk/verify_native_dependencies.py" --readelf "$ndk_readelf" \
+"${XRAY_PYTHON:-python3}" "$script_dir/apk/verify_native_dependencies.py" --readelf "$ndk_readelf" \
     --sysroot "$ndk_host/sysroot" --gradle "$repo_dir/android/apk/app/build.gradle" \
     "$project_dir/app/src/main/jniLibs"
 for abi in $abis; do
@@ -293,9 +293,9 @@ chmod +x "$project_dir/gradlew"
         set -- "$@" -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
     fi
     if [ -n "$gradle_bin" ]; then
-        "$gradle_bin" "$@" --no-daemon --no-build-cache clean "assemble$gradle_task_variant"
+        "$gradle_bin" "$@" --build-cache "assemble$gradle_task_variant"
     else
-        ./gradlew "$@" --no-daemon --no-build-cache clean "assemble$gradle_task_variant"
+        ./gradlew "$@" --build-cache "assemble$gradle_task_variant"
     fi
 )
 
@@ -304,19 +304,19 @@ if [ "$gradle_variant" = release ]; then
 else
     apk="$project_dir/app/build/outputs/apk/debug/app-debug.apk"
 fi
-python3 "$repo_dir/tools/check_vulkan_shader_assets.py" \
+"${XRAY_PYTHON:-python3}" "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --shader-root "$asset_root/gamedata/shaders" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/opaque-variants.json" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-vertex-variants.json" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/level-bindless-fragment-variants.json" \
     --apk "$apk"
 if [ "$armv7" = ON ]; then
-    python3 "$repo_dir/tools/check_android_vulkan_route.py" \
+    "${XRAY_PYTHON:-python3}" "$repo_dir/tools/check_android_vulkan_route.py" \
         --repo "$repo_dir" --sdl-root "$sdl_dir" --native-lib "$native_lib" \
         --readelf "$ndk_readelf" --apk "$apk"
 fi
 if [ "$arm64" = ON ]; then
-    python3 "$repo_dir/tools/check_android_vulkan_route.py" \
+    "${XRAY_PYTHON:-python3}" "$repo_dir/tools/check_android_vulkan_route.py" \
         --repo "$repo_dir" --sdl-root "$sdl_dir" --native-lib "$native_lib64" --abi arm64-v8a \
         --readelf "$ndk_readelf" --apk "$apk"
 fi
@@ -344,7 +344,7 @@ if ! printf '%s\n' "$apk_badging" | grep -Fq "versionCode='$port_version_code' v
     echo "Gradle produced an APK with a stale launcher version (expected $port_version / $port_version_code)" >&2
     exit 1
 fi
-python3 - "$apk" "$asset_root" "$project_dir/app/src/main/jniLibs" $abis <<'PY'
+"${XRAY_PYTHON:-python3}" - "$apk" "$asset_root" "$project_dir/app/src/main/jniLibs" $abis <<'PY'
 from collections import Counter
 from pathlib import Path
 import sys
@@ -415,7 +415,7 @@ aligned_apk="$project_dir/app-16k-aligned.apk"
 unlink "$aligned_apk"
 "$zipalign_bin" -c -P 16 4 "$output_apk"
 "$JAVA_HOME/bin/java$ndk_exe_suffix" -jar "$apksigner_jar" verify "$output_apk"
-python3 "$script_dir/create-update-manifest.py" \
+"${XRAY_PYTHON:-python3}" "$script_dir/create-update-manifest.py" \
     --apk "$output_apk" \
     --output "$build_dir/android-update.json"
 printf '%s\n' "$output_apk"

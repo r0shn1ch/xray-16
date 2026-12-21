@@ -31,6 +31,11 @@ add_compile_definitions(
 # Link-time optimization
 include(CheckIPOSupported)
 check_ipo_supported(RESULT LTO_IS_SUPPORTED)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # Legacy engine math aliases vector and matrix storage. Keep LTO without
+    # assuming that differently typed accesses cannot refer to the same data.
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-strict-aliasing>)
+endif()
 option(XRAY_ENABLE_LTO "Enable link-time optimization" ON)
 if (XRAY_ENABLE_LTO AND LTO_IS_SUPPORTED)
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
