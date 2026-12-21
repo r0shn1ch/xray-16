@@ -1,4 +1,5 @@
 #include "FrameImagePool.h"
+#include <cmath>
 
 #include <algorithm>
 #include <cstring>
@@ -63,8 +64,58 @@ bool FrameImagePool::initialize(VkDevice device, const VkPhysicalDeviceMemoryPro
     return true;
 }
 
-bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error)
+MemoryForecast FrameImagePool::forecast_resize(VkExtent2D scene, VkExtent2D next_scene,
+    VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const
 {
+    MemoryForecast forecast;
+    for (const auto& entry : entries_)
+    {
+        if (!entry.in_use) continue;
+        const auto& d = entry.descriptor;
+        const auto matches = [&](VkExtent2D extent) {
+            return d.extent.width == extent.width && d.extent.height == extent.height;
+        };
+        // Use the driver's actual allocation footprint, including tiling and
+        // mips. For ambiguous equal-size targets take the larger growth.
+        const auto growth = [](VkExtent2D old, VkExtent2D next) -> double {
+            if (!old.width || !old.height) return 1.;
+            return (double(next.width) * next.height) / (double(old.width) * old.height);
+        };
+        double scale = 1.;
+        if (matches(scene) || entry.owner == ImageOwner::Water)
+            scale = (std::max)(scale, growth(scene, next_scene));
+        if (matches(output))
+            scale = (std::max)(scale, growth(output, next_output));
+        if (matches(scene) && samples > d.samples && entry.owner == ImageOwner::Frame &&
+            (d.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)))
+            scale *= double(samples) / double(d.samples);
+        const double bytes = double(entry.allocation) * scale;
+        forecast.add(entry.heap, bytes >= double(UINT64_MAX) ? UINT64_MAX : VkDeviceSize(std::ceil(bytes)),
+            entry.alignment);
+    }
+    return forecast;
+}
+
+FrameMemoryUsage FrameImagePool::usage() const
+{
+    if (!usage_dirty_) return usage_;
+    usage_ = {};
+    // Native allocation is the owner, including when NVRHI wraps its image.
+    for (const auto& entry : entries_)
+    {
+        if (!entry.in_use) usage_.idle_images += entry.allocation;
+        else if (entry.owner == ImageOwner::Shadow) usage_.shadows += entry.allocation;
+        else if (entry.owner == ImageOwner::Water) usage_.water += entry.allocation;
+        else if (entry.owner == ImageOwner::History) usage_.history += entry.allocation;
+        else usage_.frame += entry.allocation;
+    }
+    usage_dirty_ = false;
+    return usage_;
+}
+
+bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error, ImageOwner owner)
+{
+    usage_dirty_ = true;
     image = VK_NULL_HANDLE;
     const bool valid_shape =
         (info.imageType == VK_IMAGE_TYPE_1D && info.extent.height == 1 && info.extent.depth == 1) ||
@@ -115,6 +166,7 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
     }
     if (reusable)
     {
+        reusable->owner = owner;
         reusable->in_use = true;
         reusable->last_used = frame_;
         image = reusable->image;
@@ -236,7 +288,8 @@ bool FrameImagePool::acquire(const VkImageCreateInfo& info, VkImage& image, std:
         }
     }
 #endif
-    entries_.push_back({descriptor, created, memory, std::move(texture), frame_, true});
+    entries_.push_back({descriptor, created, memory, std::move(texture), frame_, true, owner,
+        allocation.allocationSize, memory_.memoryTypes[allocation.memoryTypeIndex].heapIndex, requirements.alignment});
     image = created;
     error.clear();
     return true;
@@ -255,6 +308,7 @@ bool FrameImagePool::release(VkImage image)
     for (Entry& entry : entries_)
         if (entry.image == image && entry.in_use)
         {
+            usage_dirty_ = true;
             entry.in_use = false;
             entry.last_used = frame_;
             return true;
@@ -264,11 +318,35 @@ bool FrameImagePool::release(VkImage image)
 
 void FrameImagePool::destroy(Entry& entry)
 {
+    usage_dirty_ = true;
     entry.nvrhi_texture = nullptr;
     if (entry.image)
         vk_.destroy_image(device_, entry.image, nullptr);
     if (entry.memory)
         vk_.free_memory(device_, entry.memory, nullptr);
+}
+
+VkDeviceSize FrameImagePool::trim(const MemoryForecast& forecast, const MemoryBudget& budget)
+{
+    VkDeviceSize freed = 0;
+    for (uint32_t heap = 0; heap < budget.size(); ++heap)
+    {
+        auto remaining = forecast.deficit(budget, heap);
+        while (remaining)
+        {
+            auto oldest = entries_.end();
+            for (auto it = entries_.begin(); it != entries_.end(); ++it)
+                if (!it->in_use && it->heap == heap &&
+                    (oldest == entries_.end() || it->last_used < oldest->last_used))
+                    oldest = it;
+            if (oldest == entries_.end()) break;
+            remaining -= (std::min)(remaining, oldest->allocation);
+            freed += oldest->allocation;
+            destroy(*oldest);
+            entries_.erase(oldest);
+        }
+    }
+    return freed;
 }
 
 void FrameImagePool::tick()

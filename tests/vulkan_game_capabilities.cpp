@@ -136,6 +136,20 @@ void VKAPI_PTR formats(VkPhysicalDevice, VkFormat format, VkFormatProperties* ou
 }
 }
 
+static void VKAPI_PTR query_heaps(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties2* properties)
+{
+    auto* out = static_cast<VkPhysicalDeviceMemoryBudgetPropertiesEXT*>(properties->pNext);
+    assert(out && out->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT);
+    properties->memoryProperties.memoryHeapCount = 4;
+    for (unsigned i = 0; i < 4; ++i)
+        properties->memoryProperties.memoryHeaps[i].size = 1024;
+    out->heapBudget[0] = 900;
+    out->heapUsage[0] = 600;
+    out->heapBudget[1] = 1025;
+    out->heapBudget[2] = 500;
+    out->heapUsage[2] = 700;
+}
+
 int main()
 {
     VkPhysicalDeviceProperties properties{};
@@ -171,6 +185,19 @@ int main()
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error));
 
     const auto fake_gpu = reinterpret_cast<VkPhysicalDevice>(uintptr_t(10));
+    {
+        PhysicalDevice gpu{};
+        gpu.handle = fake_gpu;
+        gpu.memory.memoryHeapCount = 4;
+        for (unsigned i = 0; i < 4; ++i) gpu.memory.memoryHeaps[i].size = 1024;
+        assert(!gpu.memory_budget()[0].known());
+        gpu.query_budget = query_heaps;
+        const auto heaps = gpu.memory_budget();
+        assert(heaps[0].available() == 300 && !heaps[1].known());
+        assert(heaps[2].known() && !heaps[2].available() && !heaps[3].known());
+        gpu.memory.memoryHeapCount = 3;
+        assert(!gpu.memory_budget()[0].known());
+    }
     std::vector<VkExtensionProperties> rt_extensions{
         extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME),
         extension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME),

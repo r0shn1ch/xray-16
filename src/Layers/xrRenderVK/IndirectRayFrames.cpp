@@ -342,7 +342,7 @@ bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice devic
     sharing_.apply(info);
     for (size_t i = 0; i < images.size(); ++i)
     {
-        if (!pool.acquire(info, images[i], error)) { discard(); return false; }
+        if (!pool.acquire(info, images[i], error, ImageOwner::History)) { discard(); return false; }
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = images[i]; view.viewType = VK_IMAGE_VIEW_TYPE_2D; view.format = info.format;
         view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};

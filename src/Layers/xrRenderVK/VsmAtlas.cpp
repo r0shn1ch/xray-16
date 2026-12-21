@@ -61,7 +61,7 @@ bool VsmAtlas::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGetD
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | (allow_readback ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     if (image_pool_)
     {
-        if (!image_pool_->acquire(image, image_, error))
+        if (!image_pool_->acquire(image, image_, error, ImageOwner::Shadow))
         { error = "VSM atlas image: " + error; destroy(); return false; }
     }
     else

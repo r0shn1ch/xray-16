@@ -3751,6 +3751,24 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     // A replacement surface is negotiated after SDL has created it.
     const bool preselect_msaa = !replace_surface && !gbuffer_msaa_configured_;
     auto selected_msaa = preselect_msaa ? negotiate_requested_msaa() : GBufferMsaaConfig{};
+#if defined(XR_PLATFORM_ANDROID)
+    if (!android_presentation_extent(scaled_android_window_, extent, error))
+        return false;
+    const VkExtent2D scene_extent = android_scene_extent(extent);
+#elif defined(XR_PLATFORM_WINDOWS)
+    const VkExtent2D scene_extent = windows_scene_extent(extent);
+#else
+    const VkExtent2D scene_extent = extent;
+#endif
+    auto& old_frame = window_.frame();
+    const auto forecast = old_frame.image_pool().forecast_resize(old_frame.extent(), scene_extent,
+        old_frame.presentation_extent(), extent, preselect_msaa ? selected_msaa.samples : previous_samples);
+    const auto budget = window_.physical().memory_budget();
+    if (!forecast.fits(budget))
+    {
+        old_frame.image_pool().trim(forecast, budget);
+        frame_buffer_pool_.trim();
+    }
     release_visibility_gbuffer();
     for (auto& target : visibility_targets_)
         release_visibility_targets(target);
@@ -3798,13 +3816,9 @@ bool VulkanGameDevice::recreate_swapchain(VkExtent2D extent, std::string &error,
     water_targets_.destroy();
     targets_.destroy();
     rain_shadows_.destroy();
-#if defined(XR_PLATFORM_ANDROID)
-    if (!android_presentation_extent(scaled_android_window_, extent, error))
-        return false;
-    const VkExtent2D scene_extent = android_scene_extent(extent);
-#elif defined(XR_PLATFORM_WINDOWS)
-    const VkExtent2D scene_extent = windows_scene_extent(extent);
-#endif
+    // The budget may change while views and framebuffers are retired.
+    // Recheck before allocating replacement images. Live leases stay intact.
+    old_frame.image_pool().trim(forecast, window_.physical().memory_budget());
 #if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
     const auto recreate = [&] { return replace_surface ? window_.recreate_surface(extent, scene_extent, error) :
         window_.recreate_frame(extent, scene_extent, error); };

@@ -31,7 +31,7 @@ bool TemporalResolve::create_target(Target& target,
     sharing_.apply(info);
     if (image_pool_)
     {
-        if (!image_pool_->acquire(info, target.image, error)) return false;
+        if (!image_pool_->acquire(info, target.image, error, ImageOwner::History)) return false;
     }
     else
     {

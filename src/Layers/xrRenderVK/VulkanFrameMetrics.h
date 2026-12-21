@@ -1,4 +1,5 @@
 #pragma once
+#include "FrameMemoryUsage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,7 @@ struct VulkanFrameSample
     uint64_t texture_bytes{};
     uint64_t geometry_bytes{};
     uint32_t draws{};
+    FrameMemoryUsage pools{};
 };
 
 class VulkanFrameMetrics
@@ -37,6 +39,7 @@ class VulkanFrameMetrics
         double cpu_p50_ms{}, cpu_p95_ms{}, cpu_p99_ms{};
         std::optional<double> gpu_p50_ms, gpu_p95_ms, gpu_p99_ms;
         uint64_t texture_bytes{}, geometry_bytes{};
+        FrameMemoryUsage pools{};
         uint64_t peak_texture_bytes{}, peak_geometry_bytes{};
         uint64_t gpu_unavailable_frames{};
     };
@@ -64,6 +67,7 @@ class VulkanFrameMetrics
         result.peak_geometry_bytes = peak_geometry_bytes_;
         if (samples_.empty())
             return result;
+        result.pools = samples_.back().pools;
         result.texture_bytes = samples_.back().texture_bytes;
         result.geometry_bytes = samples_.back().geometry_bytes;
         std::vector<double> frame, cpu, gpu;
@@ -130,6 +134,9 @@ class VulkanFrameMetrics
         out << ",\n  \"gpu_unavailable_frames\": " << stats.gpu_unavailable_frames
             << ",\n  \"memory_bytes\": {\"textures\": " << stats.texture_bytes
             << ", \"geometry\": " << stats.geometry_bytes << ", \"peak_textures\": " << stats.peak_texture_bytes
+            << ", \"frame_targets\": " << stats.pools.frame << ", \"shadows\": " << stats.pools.shadows
+            << ", \"water\": " << stats.pools.water << ", \"history\": " << stats.pools.history
+            << ", \"idle_images\": " << stats.pools.idle_images << ", \"idle_buffers\": " << stats.pools.idle_buffers
             << ", \"peak_geometry\": " << stats.peak_geometry_bytes << "},\n  \"samples\": [\n";
         bool first = true;
         for (const auto &sample : samples_)
@@ -143,6 +150,9 @@ class VulkanFrameMetrics
             else
                 out << "null";
             out << ", \"textures\": " << sample.texture_bytes << ", \"geometry\": " << sample.geometry_bytes
+                << ", \"frame_targets\": " << sample.pools.frame << ", \"shadows\": " << sample.pools.shadows
+                << ", \"water\": " << sample.pools.water << ", \"history\": " << sample.pools.history
+                << ", \"idle_images\": " << sample.pools.idle_images << ", \"idle_buffers\": " << sample.pools.idle_buffers
                 << ", \"draws\": " << sample.draws << '}';
         }
         out << "\n  ]\n}\n";

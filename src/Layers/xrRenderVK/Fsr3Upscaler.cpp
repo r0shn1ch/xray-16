@@ -297,7 +297,7 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
             VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         sharing_.apply(output_info);
         VkImage output = VK_NULL_HANDLE;
-        if (!image_pool_->acquire(output_info, output, error))
+        if (!image_pool_->acquire(output_info, output, error, ImageOwner::History))
         {
             error = "FSR3 output image: " + error;
             release_output_resources();

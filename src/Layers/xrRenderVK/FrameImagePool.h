@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FrameMemoryUsage.h"
+#include "MemoryBudget.h"
 #include <vulkan/vulkan.h>
 #include <nvrhi/vulkan.h>
 
@@ -51,10 +53,15 @@ public:
     bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
         const FrameImagePoolDispatch& dispatch, nvrhi::vulkan::DeviceHandle nvrhi_device = {});
     bool initialized() const { return device_ != VK_NULL_HANDLE; }
-    bool acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error);
+    bool acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error,
+        ImageOwner owner = ImageOwner::Frame);
+    FrameMemoryUsage usage() const;
+    MemoryForecast forecast_resize(VkExtent2D scene, VkExtent2D next_scene,
+        VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const;
     // Borrowed while the image remains acquired; some native images cannot be wrapped.
     nvrhi::ITexture* nvrhi_texture(VkImage image) const;
     bool release(VkImage image);
+    VkDeviceSize trim(const MemoryForecast& forecast, const MemoryBudget& budget);
     void tick();
     void reset();
 
@@ -94,6 +101,10 @@ private:
         nvrhi::TextureHandle nvrhi_texture;
         uint64_t last_used{};
         bool in_use{};
+        ImageOwner owner{};
+        VkDeviceSize allocation{};
+        uint32_t heap{};
+        VkDeviceSize alignment{};
     };
     static Descriptor describe(const VkImageCreateInfo& info);
     void destroy(Entry& entry);
@@ -103,6 +114,8 @@ private:
     FrameImagePoolDispatch vk_{};
     nvrhi::vulkan::DeviceHandle nvrhi_device_;
     std::vector<Entry> entries_;
+    mutable FrameMemoryUsage usage_{};
+    mutable bool usage_dirty_{true};
     uint64_t frame_{};
     static constexpr uint64_t EvictAfterFrames = 4;
 };

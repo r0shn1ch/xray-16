@@ -275,10 +275,20 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent,
             load_instance_proc<PFN_vkGetPhysicalDeviceFeatures2KHR>(m_instance, m_instance_proc,
             "vkGetPhysicalDeviceFeatures2") :
             (features2_enabled ? load_instance_proc<PFN_vkGetPhysicalDeviceFeatures2KHR>(m_instance,
-                m_instance_proc, "vkGetPhysicalDeviceFeatures2KHR") : nullptr)
+                m_instance_proc, "vkGetPhysicalDeviceFeatures2KHR") : nullptr),
+        app.apiVersion >= VK_API_VERSION_1_1 ?
+            load_instance_proc<PFN_vkGetPhysicalDeviceMemoryProperties2KHR>(m_instance, m_instance_proc,
+                "vkGetPhysicalDeviceMemoryProperties2") :
+            (features2_enabled ? load_instance_proc<PFN_vkGetPhysicalDeviceMemoryProperties2KHR>(m_instance,
+                m_instance_proc, "vkGetPhysicalDeviceMemoryProperties2KHR") : nullptr)
     };
     if (!select_physical_device(m_instance, m_surface, hardware, m_physical, error))
         return fail();
+    const auto budget = m_physical.memory_budget();
+    for (uint32_t i = 0; i < m_physical.memory.memoryHeapCount && i < budget.size(); ++i)
+        if (budget[i].known())
+            SDL_Log("[renderer-vulkan] heap=%u budget=%llu usage=%llu", i,
+                static_cast<unsigned long long>(budget[i].budget), static_cast<unsigned long long>(budget[i].usage));
     const uint32_t effective_api_version = std::min(app.apiVersion, m_physical.properties.apiVersion);
     const bool core_msaa_resolve = effective_api_version >= VK_API_VERSION_1_2;
     const bool extension_msaa_resolve = effective_api_version >= VK_API_VERSION_1_1 &&

@@ -66,6 +66,12 @@ class VulkanGameDevice
   public:
     bool initialize(SDL_Window *window, VkExtent2D extent, std::string &error);
     void begin_frame();
+    FrameMemoryUsage frame_memory()
+    {
+        auto usage = window_.frame().image_pool().usage();
+        usage.idle_buffers = frame_buffer_pool_.idle_bytes();
+        return usage;
+    }
     uint64_t surface_generation() const { return surface_generation_; }
     void retire_weather(VkDescriptorSet set, const struct WeatherTextures& textures);
     void queue_weather(VkDescriptorSet set, const WeatherLighting &lighting, const float (&fog_color)[3],
