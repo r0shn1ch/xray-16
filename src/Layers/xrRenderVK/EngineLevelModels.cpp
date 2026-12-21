@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "xrCommon/xr_to_string.h"
 #include "EngineLevelModels.h"
+#include "Layers/xrRender/DetailFormat.h"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_unordered_set.h"
 #include "xrCommon/xr_allocator.h"
@@ -30,17 +31,19 @@ bool load_engine_detail_assets(DetailAssets& result, xr_string& error)
         error = "cannot open level.details";
         return false;
     }
+    using RENDER_NAMESPACE::DetailHeader;
     IReader* header = file->open_chunk(0);
     IReader* models = file->open_chunk(1);
     IReader* slots = file->open_chunk(2);
-    bool valid = header && models && slots && header->length() == 24;
+    bool valid = header && models && slots && header->length() == sizeof(DetailHeader);
     xr_vector<LevelBytes> objects;
     xr_vector<IReader*> object_readers;
     if (valid)
     {
-        const u8* h = static_cast<const u8*>(header->pointer());
-        const u32 count = u32(h[4]) | u32(h[5]) << 8 | u32(h[6]) << 16 | u32(h[7]) << 24;
-        valid = count <= 64;
+        DetailHeader info;
+        std::memcpy(&info, header->pointer(), sizeof(info));
+        const u32 count = info.object_count();
+        valid = info.version() == DETAIL_VERSION && count <= DETAIL_EMPTY_ID + 1;
         for (u32 id = 0; valid && id < count; ++id)
         {
             IReader* object = models->open_chunk(id);

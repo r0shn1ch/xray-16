@@ -1,3 +1,6 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "Layers/xrRender/DetailFormat.h"
 #include "DetailAssets.h"
 #include "xrCommon/xr_string.h"
 #include "DetailWind.h"
@@ -112,12 +115,18 @@ bool decode_detail_prototype(LevelBytes source, DetailPrototype& output)
 bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& objects, LevelBytes slots, DetailAssets& result, xr_string& error)
 {
     DetailAssets loaded;
-    if (!header.data || header.size != 24 || !slots.data || word(header.data) != 3 || word(header.data + 4) != objects.size() || objects.size() > 64)
+    using RENDER_NAMESPACE::DetailHeader;
+    using RENDER_NAMESPACE::DetailSlot;
+    DetailHeader info;
+    if (!header.data || header.size != sizeof(info) || !slots.data)
         goto invalid;
-    loaded.offset_x = static_cast<int32_t>(word(header.data + 8));
-    loaded.offset_z = static_cast<int32_t>(word(header.data + 12));
-    loaded.width = word(header.data + 16);
-    loaded.height = word(header.data + 20);
+    std::memcpy(&info, header.data, sizeof(info));
+    if (info.version() != DETAIL_VERSION || info.object_count() != objects.size() || objects.size() > DetailSlot::ID_Empty + 1)
+        goto invalid;
+    loaded.offset_x = static_cast<s32>(info.x_offs());
+    loaded.offset_z = static_cast<s32>(info.z_offs());
+    loaded.width = info.x_size();
+    loaded.height = info.z_size();
     if (loaded.offset_x < -1'000'000 ||
         loaded.offset_x > 1'000'000 ||
         loaded.offset_z < -1'000'000 ||
@@ -125,7 +134,7 @@ bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& object
         !loaded.width ||
         !loaded.height ||
         uint64_t(loaded.width) * loaded.height > 2'000'000 ||
-        slots.size != uint64_t(loaded.width) * loaded.height * 16)
+        slots.size != uint64_t(loaded.width) * loaded.height * sizeof(DetailSlot))
         goto invalid;
     loaded.prototypes.resize(objects.size());
     for (size_t i = 0; i < objects.size(); ++i)
@@ -134,19 +143,18 @@ bool decode_detail_assets(LevelBytes header, const xr_vector<LevelBytes>& object
     loaded.cells.reserve(size_t(loaded.width) * loaded.height);
     for (size_t i = 0; i < size_t(loaded.width) * loaded.height; ++i)
     {
-        const uint8_t* p = slots.data + 16 * i;
-        const uint64_t bits = uint64_t(word(p)) | uint64_t(word(p + 4)) << 32;
+        DetailSlot slot;
+        std::memcpy(&slot, slots.data + sizeof(slot) * i, sizeof(slot));
         DetailCell cell;
-        cell.ground = float(bits & 0xfffu) * .2f - 200.f;
-        cell.height = float((bits >> 12) & 0xffu) * .1f;
-        cell.baked_hemisphere = static_cast<uint8_t>((bits >> 48) & 15u);
-        for (unsigned n = 0; n < 4; ++n)
+        cell.ground = slot.r_ybase();
+        cell.height = slot.r_yheight();
+        cell.baked_hemisphere = static_cast<u8>(slot.c_hemi);
+        for (u32 n = 0; n < cell.ids.size(); ++n)
         {
-            cell.ids[n] = static_cast<uint8_t>((bits >> (20 + n * 6)) & 63);
-            const uint16_t palette = uint16_t(p[8 + n * 2]) | uint16_t(p[9 + n * 2]) << 8;
-            for (unsigned corner = 0; corner < 4; ++corner)
-                cell.palette[n][corner] = uint8_t((palette >> (corner * 4)) & 15);
-            if (cell.ids[n] != 63 && cell.ids[n] >= objects.size())
+            cell.ids[n] = slot.r_id(n);
+            const auto& palette = slot.palette[n];
+            cell.palette[n] = { u8(palette.a0), u8(palette.a1), u8(palette.a2), u8(palette.a3) };
+            if (cell.ids[n] != DetailSlot::ID_Empty && cell.ids[n] >= objects.size())
                 goto invalid;
         }
         loaded.cells.push_back(cell);

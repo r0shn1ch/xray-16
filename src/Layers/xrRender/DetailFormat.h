@@ -1,10 +1,7 @@
 #pragma once
+#include "DetailConstants.h"
 
 #pragma pack(push, 1)
-
-#define DETAIL_VERSION 3
-#define DETAIL_SLOT_SIZE 2.f
-#define DETAIL_SLOT_SIZE_2 DETAIL_SLOT_SIZE * 0.5f
 
 // int s_x = iFloor(EYE.x/slot_size+.5f)+offs_x; // [0...size_x)
 // int s_z = iFloor(EYE.z/slot_size+.5f)+offs_z; // [0...size_z)
@@ -53,8 +50,6 @@
     fvfVertexIn*    vertices;
     u16*            indices;
 */
-
-#define DO_NO_WAVING 0x0001
 
 namespace xray::render::RENDER_NAMESPACE
 {
@@ -144,7 +139,7 @@ struct DetailSlot // was(4+4+3*4+2 = 22b), now(8+2*4=16b)
 public:
     enum
     {
-        ID_Empty = 0x3f
+        ID_Empty = DETAIL_EMPTY_ID
     };
 
     void w_y(float base, float height)

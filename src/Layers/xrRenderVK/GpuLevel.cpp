@@ -1,6 +1,7 @@
 #include "xrEngine/stdafx.h"
 #include "xrCommon/xr_to_string.h"
 #include "GpuLevel.h"
+#include "Layers/xrRender/DetailConstants.h"
 #include "VisibilityTerrain.h"
 #include "MaterialTextureRequests.h"
 #include "ObjectVelocityPass.h"
@@ -2100,8 +2101,8 @@ static void generate_detail_slot(const DetailAssets& details, size_t index, unsi
     Height height, Emit emit)
 {
     const auto& cell = details.cells[index];
-    const float slot_x = float(int(index % details.width) - details.offset_x) * 2.f;
-    const float slot_z = float(int(index / details.width) - details.offset_z) * 2.f;
+    const float slot_x = float(int(index % details.width) - details.offset_x) * DETAIL_SLOT_SIZE;
+    const float slot_z = float(int(index / details.width) - details.offset_z) * DETAIL_SLOT_SIZE;
     for (unsigned rz = 0; rz < grid_size; ++rz)
         for (unsigned rx = 0; rx < grid_size; ++rx)
         {
@@ -2112,7 +2113,7 @@ static void generate_detail_slot(const DetailAssets& details, size_t index, unsi
             float sum = 0.f;
             for (unsigned n = 0; n < 4; ++n)
             {
-                if (cell.ids[n] == 63)
+                if (cell.ids[n] == DETAIL_EMPTY_ID)
                     continue;
                 const auto& p = cell.palette[n];
                 weights[n] = (p[0] * (1 - u) + p[1] * u) * (1 - v) + (p[2] * (1 - u) + p[3] * u) * v;
@@ -2150,7 +2151,7 @@ void GpuLevel::collect_detail_shadow_cells(float distance, float wind, const Sun
         return;
     if (detail_interaction_ && !detail_interaction_failed_)
         wind += 1.25f;
-    std::array<float, 63> reach{};
+    std::array<float, DETAIL_EMPTY_ID> reach{};
     for (size_t i = 0; i < std::min(reach.size(), detail_meshes_.size()); ++i)
     {
         const auto& mesh = detail_meshes_[i];
@@ -2251,8 +2252,8 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
     for (size_t n = 0; n < cells.size(); ++n)
     {
         const size_t index = cells[n].index;
-        const float dx = float(int(index % details_.width) - details_.offset_x) * 2.f + 1.f - camera[0];
-        const float dz = float(int(index / details_.width) - details_.offset_z) * 2.f + 1.f - camera[2];
+        const float dx = float(int(index % details_.width) - details_.offset_x) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - camera[0];
+        const float dz = float(int(index / details_.width) - details_.offset_z) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - camera[2];
         const auto lod = detail_shadow_lod(dx * dx + dz * dz, camera[3], radius);
         if (lod.coverage <= 0.f)
             continue;
@@ -2386,11 +2387,11 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
         return;
     const float spacing = std::isfinite(detail_spacing) ? std::clamp(detail_spacing, .25f, 1.f) : .5f;
     const unsigned grid_size = detail_grid_size(spacing);
-    const float sample_spacing = 2.f / grid_size;
+    const float sample_spacing = DETAIL_SLOT_SIZE / grid_size;
     const float density = sample_spacing * sample_spacing / (spacing * spacing);
-    const int cx = static_cast<int>(std::floor(camera.x / 2.f)) + details_.offset_x;
-    const int cz = static_cast<int>(std::floor(camera.z / 2.f)) + details_.offset_z;
-    const int radius = static_cast<int>(max_distance / 2.f) + 1;
+    const int cx = static_cast<int>(std::floor(camera.x / DETAIL_SLOT_SIZE)) + details_.offset_x;
+    const int cz = static_cast<int>(std::floor(camera.z / DETAIL_SLOT_SIZE)) + details_.offset_z;
+    const int radius = static_cast<int>(max_distance / DETAIL_SLOT_SIZE) + 1;
     bool gpu_generation = detail_generate_ && detail_cell_cull_ && !detail_gpu_generation_failed_;
     detail_generation_camera_ = { camera.x, camera.y, camera.z, max_distance };
     if (gpu_generation)
@@ -2404,8 +2405,8 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
             detail_streaming_origin_ = camera;
     }
     const Fvector& stream = gpu_generation ? *detail_streaming_origin_ : camera;
-    const int sx = static_cast<int>(std::floor(stream.x / 2.f)) + details_.offset_x;
-    const int sz = static_cast<int>(std::floor(stream.z / 2.f)) + details_.offset_z;
+    const int sx = static_cast<int>(std::floor(stream.x / DETAIL_SLOT_SIZE)) + details_.offset_x;
+    const int sz = static_cast<int>(std::floor(stream.z / DETAIL_SLOT_SIZE)) + details_.offset_z;
     const int stream_radius = radius + (gpu_generation ? 2 : 0);
     CDB::COLLIDER collider;
 
@@ -2421,22 +2422,22 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
     const float inverse_radius_squared = 1.f / max_distance_squared;
     for (int z = std::max(0, sz - stream_radius); z <= std::min(int(details_.height) - 1, sz + stream_radius); ++z)
     {
-        const float dz = float(z - details_.offset_z) * 2.f + 1.f - camera.z;
+        const float dz = float(z - details_.offset_z) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - camera.z;
         for (int x = std::max(0, sx - stream_radius); x <= std::min(int(details_.width) - 1, sx + stream_radius); ++x)
         {
-            const float dx = float(x - details_.offset_x) * 2.f + 1.f - camera.x;
+            const float dx = float(x - details_.offset_x) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - camera.x;
             const float distance_squared = dx * dx + dz * dz;
             const size_t index = size_t(z) * details_.width + x;
             const auto& cell = details_.cells[index];
             const float vertical_distance = std::abs(cell.ground - camera.y);
-            const float stream_x = float(x - details_.offset_x) * 2.f + 1.f - stream.x;
-            const float stream_z = float(z - details_.offset_z) * 2.f + 1.f - stream.z;
+            const float stream_x = float(x - details_.offset_x) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - stream.x;
+            const float stream_z = float(z - details_.offset_z) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - stream.z;
             if ((gpu_generation ? detail_streaming_cell(stream_x * stream_x + stream_z * stream_z, std::abs(cell.ground - stream.y), cell.height, max_distance) :
                                   (distance_squared <= max_distance_squared && vertical_distance <= max_distance + cell.height)) &&
                 std::any_of(cell.ids.begin(), cell.ids.end(),
                     [](uint8_t id)
                     {
-                        return id != 63;
+                        return id != DETAIL_EMPTY_ID;
                     }))
             {
                 cells.push_back(index);
@@ -2457,8 +2458,8 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
     {
         const auto out_of_range = [&](size_t index)
         {
-            const float dx = float(int(index % details_.width) - details_.offset_x) * 2.f + 1.f - camera.x;
-            const float dz = float(int(index / details_.width) - details_.offset_z) * 2.f + 1.f - camera.z;
+            const float dx = float(int(index % details_.width) - details_.offset_x) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - camera.x;
+            const float dz = float(int(index / details_.width) - details_.offset_z) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - camera.z;
             const auto& cell = details_.cells[index];
             return dx * dx + dz * dz > max_distance_squared || std::abs(cell.ground - camera.y) > max_distance + cell.height;
         };
@@ -2501,8 +2502,8 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
         const size_t index = nearby.index;
         const int x = int(index % details_.width), z = int(index / details_.width);
         const DetailCell& cell = details_.cells[index];
-        const float slot_x = float(x - details_.offset_x) * 2.f;
-        const float slot_z = float(z - details_.offset_z) * 2.f;
+        const float slot_x = float(x - details_.offset_x) * DETAIL_SLOT_SIZE;
+        const float slot_z = float(z - details_.offset_z) * DETAIL_SLOT_SIZE;
         auto found = detail_cache_.find(index);
         if (found == detail_cache_.end())
         {
@@ -2600,8 +2601,8 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
         const auto& cell = details_.cells[index];
         if (std::abs(cell.ground - camera.y) > max_distance + cell.height)
             continue;
-        const float dx = float(int(index % details_.width) - details_.offset_x) * 2.f + 1.f - camera.x;
-        const float dz = float(int(index / details_.width) - details_.offset_z) * 2.f + 1.f - camera.z;
+        const float dx = float(int(index % details_.width) - details_.offset_x) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - camera.x;
+        const float dz = float(int(index / details_.width) - details_.offset_z) * DETAIL_SLOT_SIZE + DETAIL_SLOT_SIZE_2 - camera.z;
         const float scale = detail_distance_scale((dx * dx + dz * dz) * inverse_radius_squared);
         if (scale <= 0.f)
             continue;
@@ -2635,8 +2636,8 @@ void GpuLevel::prepare_details(const Fvector& camera, float max_distance)
                 const auto& cell = details_.cells[index];
                 const auto& ground = detail_ground_cache_.at(index);
                 DetailGenerateSlot slot{};
-                slot.bounds[0] = float(int(index % details_.width) - details_.offset_x) * 2.f;
-                slot.bounds[1] = float(int(index / details_.width) - details_.offset_z) * 2.f;
+                slot.bounds[0] = float(int(index % details_.width) - details_.offset_x) * DETAIL_SLOT_SIZE;
+                slot.bounds[1] = float(int(index / details_.width) - details_.offset_z) * DETAIL_SLOT_SIZE;
                 slot.bounds[2] = cell.ground;
                 slot.bounds[3] = cell.height;
                 slot.data[0] = uint32_t(index);
@@ -2887,7 +2888,7 @@ bool GpuLevel::record_generated_details(const FrameRecordingContext& frame, cons
             for (unsigned i = 0; i < 4; ++i)
             {
                 const uint32_t model = (cell.data[1] >> (8 * i)) & 255u;
-                if (model < data.model_capacities.size() && model < 63u && !(counted & (uint64_t(1) << model)))
+                if (model < data.model_capacities.size() && model < DETAIL_EMPTY_ID && !(counted & (uint64_t(1) << model)))
                 {
                     data.model_capacities[model] += per_cell;
                     counted |= uint64_t(1) << model;

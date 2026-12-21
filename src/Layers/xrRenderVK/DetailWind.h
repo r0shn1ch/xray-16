@@ -1,4 +1,5 @@
 #pragma once
+#include "Layers/xrRender/DetailConstants.h"
 
 #include <algorithm>
 #include <array>
@@ -61,7 +62,7 @@ private:
 // Match DetailManager_VS::QC, including authored vertices below the origin.
 inline float detail_wind_weight(float y, float height, uint32_t flags)
 {
-    if ((flags & 1u) || !(height > 1e-5f)) return 0.f; // DO_NO_WAVING
+    if ((flags & DO_NO_WAVING) || !(height > 1e-5f)) return 0.f;
     return std::clamp(std::floor((y / height) * 16384.f), -32768.f, 32767.f) / 16384.f;
 }
 

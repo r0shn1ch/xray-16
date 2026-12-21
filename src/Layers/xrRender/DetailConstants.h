@@ -1,0 +1,7 @@
+#pragma once
+
+#define DETAIL_VERSION 3
+#define DETAIL_SLOT_SIZE 2.f
+#define DETAIL_SLOT_SIZE_2 DETAIL_SLOT_SIZE * 0.5f
+#define DO_NO_WAVING 0x0001
+#define DETAIL_EMPTY_ID 0x3f

@@ -1,4 +1,5 @@
 #pragma once
+#include "Layers/xrRender/DetailConstants.h"
 
 #include "ShadowStability.h"
 #include <algorithm>
@@ -17,8 +18,8 @@ struct DetailShadowCell
     {
         const float half = (height + .1f) * .5f;
         return {
-            { 2.f * x + 1.f, ground + half, 2.f * z + 1.f },
-            {   1.f + reach,  half + reach,   1.f + reach }
+            { DETAIL_SLOT_SIZE * x + DETAIL_SLOT_SIZE_2, ground + half, DETAIL_SLOT_SIZE * z + DETAIL_SLOT_SIZE_2 },
+            {                DETAIL_SLOT_SIZE_2 + reach,  half + reach,                DETAIL_SLOT_SIZE_2 + reach }
         };
     }
 
