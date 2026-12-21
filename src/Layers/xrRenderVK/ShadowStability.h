@@ -13,7 +13,26 @@ inline float sun_shadow_span(uint32_t quality)
     // Default and higher keep the original long-range coverage.
     return render_quality(quality).sun_span;
 }
-inline void stabilize_shadow_projection(float *matrix, uint32_t size)
+
+inline float orthographic_shadow_scale(const float (&matrix)[16], uint32_t width, uint32_t height)
+{
+    if (matrix[3] != 0.f || matrix[7] != 0.f || matrix[11] != 0.f || matrix[15] != 1.f)
+        return 0.f;
+    const float x = std::hypot(matrix[0], matrix[4], matrix[8]) * float(width);
+    const float y = std::hypot(matrix[1], matrix[5], matrix[9]) * float(height);
+    return .5f * std::max(x, y);
+}
+
+inline float sun_caster_lod(float radius, float shadow_scale)
+{
+    if (!std::isfinite(radius) || radius <= 0.f || !std::isfinite(shadow_scale) || shadow_scale <= 0.f)
+        return 1.f;
+    // Choose the silhouette by the caster's size in shadow texels. Moving
+    // the eye closer does not make an orthographic shadow more detailed.
+    return std::clamp((radius * shadow_scale - 6.f) / 42.f, 0.f, 1.f);
+}
+
+inline void stabilize_shadow_projection(float *matrix, uint32_t size, uint32_t depth_levels = 0)
 {
     if (!matrix || !size)
         return;
@@ -23,6 +42,10 @@ inline void stabilize_shadow_projection(float *matrix, uint32_t size)
     for (unsigned index = 12; index < 14; ++index)
         if (std::isfinite(matrix[index]))
             matrix[index] = float(std::round(double(matrix[index]) * scale) / scale);
+    // Keep the receiver and caster aligned to the same fixed-point depth grid
+    // when the camera moves along the light direction.
+    if (depth_levels && std::isfinite(matrix[14]))
+        matrix[14] = float(std::round(double(matrix[14]) * depth_levels) / depth_levels);
 }
 
 inline float rain_shadow_span(float requested_span, float wetness_far, uint32_t size)

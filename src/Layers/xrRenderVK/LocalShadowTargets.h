@@ -10,9 +10,10 @@
 
 namespace xray::render::vulkan
 {
-constexpr uint32_t LocalShadowSlots = 4;
+constexpr uint32_t LocalShadowSlots = 24;
 constexpr uint32_t LocalShadowFaces = 6;
 constexpr uint32_t LocalShadowSize = 512;
+constexpr uint32_t LocalShadowMinSize = 128;
 constexpr float LocalShadowReceiverOffset = .005f; // metres toward the light
 constexpr uint32_t LocalLightCapacity = XRAY_VK_MAX_LOCAL_LIGHTS;
 
@@ -72,6 +73,8 @@ class LocalShadowTargets
                     bool graph_managed_layouts = false) const;
     bool begin_dynamic_atlas(const FrameRecordingContext& frame,
         const std::array<uint32_t, LocalShadowSlots>& face_counts, FrameRecordingContext& atlas) const;
+    bool begin_dynamic_faces(const FrameRecordingContext& frame,
+        const std::array<uint32_t, LocalShadowSlots>& face_masks, FrameRecordingContext& atlas) const;
     bool dynamic_face(const FrameRecordingContext& atlas, uint32_t slot, uint32_t face,
         FrameRecordingContext& recording) const;
     bool cached_face(uint32_t slot, uint32_t face, const float *matrix) const;

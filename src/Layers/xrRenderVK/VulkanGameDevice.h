@@ -445,7 +445,6 @@ class VulkanGameDevice
     std::vector<LightCandidate> light_candidates_;
     std::vector<std::pair<LocalShadowPriority, LightCandidate*>> shadow_candidates_;
     std::array<uint64_t, LocalShadowSlots> local_shadow_slot_lights_{};
-    std::array<float, LocalShadowSlots> local_shadow_slot_strength_{};
 
     ResourceRetirement retired_{FrameContext::FramesInFlight};
     std::unordered_set<std::string> failed_light_projections_;
@@ -531,6 +530,7 @@ class VulkanGameDevice
     PipelineCache pipeline_cache_;
     std::vector<ModelDraw> model_draws_;
     std::vector<ModelDraw> shadow_model_draws_;
+    std::vector<Fsphere> shadow_caster_bounds_;
     std::unordered_multimap<const GpuModel *, size_t> shadow_draw_lookup_;
     std::vector<ParticleDraw> particle_draws_;
     std::array<ParticleForwardUpload, FrameContext::FramesInFlight> particle_forward_uploads_;

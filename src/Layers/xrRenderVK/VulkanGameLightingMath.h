@@ -39,6 +39,9 @@ struct VulkanLightSnapshot
     std::array<float, 4> attenuation{1.f, 0.f, 0.f, 0.f}; // constant, linear, quadratic, falloff
 };
 
+std::array<float, 3> spot_shadow_up(const std::array<float, 3>& direction,
+    const std::array<float, 3>& right);
+
 struct LightScreenBounds
 {
     uint32_t left{}, top{}, right{}, bottom{};

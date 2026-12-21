@@ -2,6 +2,7 @@
 #include "DeferredFrame.h"
 #include "FrameImageGraph.h"
 #include "ShadowStability.h"
+#include "LevelVisibility.h"
 #include "VulkanSettings.h"
 
 #include <algorithm>
@@ -372,10 +373,13 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
             return true;
         };
         std::array<const LocalLightUniform*, LocalShadowSlots> shadow_lights{};
-        std::array<uint32_t, LocalShadowSlots> shadow_face_counts{};
+        std::array<uint32_t, LocalShadowSlots> shadow_face_masks{};
         size_t active_faces = 0;
         if (graph_ready && local_shadow_graph)
         {
+            float camera_projection[16];
+            std::memcpy(camera_projection, context.mvp_, sizeof(camera_projection));
+            const LevelSphereFrustum scene_frustum(camera_projection);
             for (const auto& light : *context.local_lights_)
             {
                 if (light.shadow_params[2] <= .5f)
@@ -389,10 +393,24 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                 }
                 shadow_lights[slot] = &light;
                 const uint32_t face_count = light.color_type[3] >= .5f ? 1 : LocalShadowFaces;
-                shadow_face_counts[slot] = face_count;
-                active_faces += face_count;
                 for (uint32_t face = 0; face < face_count; ++face)
                 {
+                    if (face_count == LocalShadowFaces && !light.volumetric() && !context.ray_)
+                    {
+                        const float range = light.position_range[3];
+                        const uint32_t axis = face / 2;
+                        float center[]{light.position_range[0], light.position_range[1], light.position_range[2]};
+                        const float side = .73f * range;
+                        float extent[]{side, side, side};
+                        center[axis] += (face & 1 ? -.5f : .5f) * range;
+                        // The major cube axis encloses a hemisphere wedge.
+                        // Leave room at the seam for the filtered footprint.
+                        extent[axis] = .52f * range;
+                        if (!scene_frustum.visible_box(center, extent))
+                            continue;
+                    }
+                    shadow_face_masks[slot] |= 1u << face;
+                    ++active_faces;
                     std::array<float, 16> matrix{};
                     std::memcpy(matrix.data(), light.shadow_matrices[face], sizeof(matrix));
                     if (context.local_shadows_->cached_face(slot, face, matrix.data()))
@@ -420,12 +438,12 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
         {
             const auto dynamic_pass = graph.add_checked_command_pass("render dynamic local shadow atlas",
                 FrameSubmissionGraph::Queue::Graphics,
-                [&context, &graph_commands, &shadow_lights, &shadow_face_counts](VkCommandBuffer command,
+                [&context, &graph_commands, &shadow_lights, &shadow_face_masks](VkCommandBuffer command,
                     std::string& pass_error) {
                     const auto commands = graph_commands(command);
                     commands.mark_pass(SampledPass::LocalShadowOverlay, 0);
                     FrameRecordingContext atlas;
-                    if (!context.local_shadows_->begin_dynamic_atlas(commands, shadow_face_counts, atlas))
+                    if (!context.local_shadows_->begin_dynamic_faces(commands, shadow_face_masks, atlas))
                     {
                         pass_error = "dynamic local shadow atlas could not begin";
                         return false;
@@ -436,8 +454,10 @@ void DeferredFrame::geometry(const FrameRecordingContext &frame, void *user_data
                         const auto* light = shadow_lights[slot];
                         if (!light || !context.shadow_models_)
                             continue;
-                        for (uint32_t face = 0; face < shadow_face_counts[slot]; ++face)
+                        for (uint32_t face = 0; face < LocalShadowFaces; ++face)
                         {
+                            if (!(shadow_face_masks[slot] & (1u << face)))
+                                continue;
                             FrameRecordingContext shadow_frame;
                             if (!context.local_shadows_->dynamic_face(atlas, slot, face, shadow_frame))
                             {

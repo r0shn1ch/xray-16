@@ -1,12 +1,45 @@
 #include "xrEngine/stdafx.h"
+#include "xrEngine/IGame_Level.h"
 #include "VulkanGameDevice.h"
 #include "VulkanSettings.h"
 #include "VulkanGameLightingMath.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 namespace xray::render::vulkan
 {
+namespace
+{
+LightScreenBounds local_light_bounds(const VulkanLightSnapshot& light, bool volumetric,
+    const LightScreenProjection& projection, VkExtent2D extent)
+{
+    float radius = volumetric ?
+        std::min(1000.f, light.range * std::max(1.f, light.volumetric_distance)) : light.range;
+    auto center = light.position;
+    if (!volumetric && light.type == VulkanLightType::Spot)
+    {
+        Fvector direction;
+        direction.set(light.direction[0], light.direction[1], light.direction[2]);
+        direction.normalize_safe();
+        if (direction.square_magnitude() > 0.f)
+        {
+            // Bound the spot's spherical sector, including the apex. A full
+            // point-light sphere can shade the whole screen for an offscreen beam.
+            const float half_angle = std::clamp(light.cone, .15f, 3.f) * .5f;
+            const float cosine = std::cos(half_angle);
+            const bool narrow = cosine >= std::sqrt(.5f);
+            const float offset = radius * (narrow ? .5f / cosine : cosine);
+            center[0] += direction.x * offset;
+            center[1] += direction.y * offset;
+            center[2] += direction.z * offset;
+            radius = narrow ? offset : radius * std::sin(half_angle);
+        }
+    }
+    return projection.bounds(center, radius, extent.width, extent.height);
+}
+}
+
 void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, const DeferredLight &light,
                                      const SunShadowUniform &sun_uniform)
 {
@@ -26,6 +59,8 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
         std::array<LocalShadowTargets::TileRequest, LocalShadowSlots> shadow_tiles{};
         const VkExtent2D extent = window_.frame().extent();
         const bool volumetric_lights = effective_volumetric_lights();
+        unsigned visible_points = 0, visible_spots = 0;
+        float receiver_search_range = 0.f;
         for (const auto &snapshot : light_snapshots_)
         {
             if (!snapshot.active || !std::isfinite(snapshot.range) || snapshot.range <= .1f ||
@@ -38,12 +73,30 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
             const float dy = snapshot.position[1] - Device.vCameraPosition.y;
             const float dz = snapshot.position[2] - Device.vCameraPosition.z;
             const bool volumetric = volumetric_lights && snapshot.volumetric;
-            const float light_radius = volumetric ?
-                std::min(1000.f, snapshot.range * std::max(1.f, snapshot.volumetric_distance)) : snapshot.range;
-            const auto bounds = screen_projection.bounds(snapshot.position, light_radius, extent.width, extent.height);
+            const auto bounds = local_light_bounds(snapshot, volumetric, screen_projection, extent);
             const VkRect2D scissor{{int32_t(bounds.left), int32_t(bounds.top)},
                 {bounds.right - bounds.left, bounds.bottom - bounds.top}};
-            light_candidates_.push_back({&snapshot, dx * dx + dy * dy + dz * dz, scissor, volumetric});
+            const float distance_squared = dx * dx + dy * dy + dz * dz;
+            light_candidates_.push_back({&snapshot, distance_squared, scissor, volumetric});
+            const bool spot = snapshot.type == VulkanLightType::Spot;
+            if (snapshot.shadow && scissor.extent.width && scissor.extent.height &&
+                (spot ? shadows.spot_limit : shadows.point_limit))
+            {
+                ++(spot ? visible_spots : visible_points);
+                receiver_search_range = std::max(receiver_search_range, std::sqrt(distance_squared) +
+                    std::clamp(snapshot.range, .2f, 1000.f));
+            }
+        }
+        std::optional<Fvector> receiver;
+        if (g_pGameLevel && (visible_points > shadows.point_limit || visible_spots > shadows.spot_limit ||
+            visible_points + visible_spots > shadows.total_limit))
+        {
+            // Look for a receiver only when lights compete for the atlas.
+            // Static collision ignores temporary occlusion by passing actors.
+            collide::rq_result hit;
+            if (g_pGameLevel->ObjectSpace.RayPick(Device.vCameraPosition, Device.vCameraDirection,
+                    receiver_search_range, collide::rqtStatic, hit, nullptr))
+                receiver.emplace().mad(Device.vCameraPosition, Device.vCameraDirection, hit.range);
         }
         std::sort(light_candidates_.begin(), light_candidates_.end(), [](const LightCandidate &a, const LightCandidate &b) {
             return a.distance == b.distance ? a.light->id < b.light->id : a.distance < b.distance;
@@ -57,94 +110,69 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
             const bool retained = std::find(local_shadow_slot_lights_.begin(), local_shadow_slot_lights_.end(),
                 scoped_light.id) != local_shadow_slot_lights_.end();
             const float range = std::clamp(scoped_light.range, .2f, 1000.f);
-            bool inside_light = candidate.distance <= range * range;
+            const auto& position = scoped_light.position;
+            const float view_depth = (position[0] - Device.vCameraPosition.x) * Device.vCameraDirection.x +
+                (position[1] - Device.vCameraPosition.y) * Device.vCameraDirection.y +
+                (position[2] - Device.vCameraPosition.z) * Device.vCameraDirection.z;
+            Fvector center, to_receiver;
+            center.set(position[0], position[1], position[2]);
+            bool lights_receiver = receiver && to_receiver.sub(*receiver, center).square_magnitude() < range * range;
             candidate.shadow_visible = candidate.scissor.extent.width && candidate.scissor.extent.height;
-            if (spot && !candidate.volumetric)
+            if (spot)
             {
-                Fvector direction, to_camera, center;
+                Fvector direction;
                 direction.set(scoped_light.direction[0], scoped_light.direction[1], scoped_light.direction[2]);
                 direction.normalize_safe();
-                center.set(scoped_light.position[0], scoped_light.position[1], scoped_light.position[2]);
-                to_camera.sub(Device.vCameraPosition, center);
                 const float half_angle = std::clamp(scoped_light.cone, .15f, 3.f) * .5f;
                 const float cos_half_angle = std::cos(half_angle);
-                if (direction.square_magnitude() > 0.f)
-                {
-                    inside_light = inside_light && direction.dotproduct(to_camera) >=
-                        std::sqrt(candidate.distance) * cos_half_angle;
-                    // Bound the spherical sector of the light, including its apex.
-                    // Its full influence sphere can cover the screen even when the beam points away.
-                    const bool narrow = cos_half_angle >= std::sqrt(.5f);
-                    const float offset = range * (narrow ? .5f / cos_half_angle : cos_half_angle);
-                    center.mad(direction, offset);
-                    const float bound_radius = narrow ? offset : range * std::sin(half_angle);
-                    const auto beam = screen_projection.bounds({center.x, center.y, center.z}, bound_radius,
-                        extent.width, extent.height);
-                    candidate.shadow_visible = candidate.shadow_visible && beam.left < beam.right && beam.top < beam.bottom;
-                }
+                lights_receiver = lights_receiver &&
+                    direction.dotproduct(to_receiver) > to_receiver.magnitude() * cos_half_angle;
             }
-            shadow_candidates_.emplace_back(local_shadow_priority(candidate.shadow_visible, inside_light,
-                candidate.distance, retained, scoped_light.id), &candidate);
+            shadow_candidates_.emplace_back(local_shadow_priority(candidate.shadow_visible, lights_receiver,
+                candidate.distance, view_depth, retained, scoped_light.id), &candidate);
         }
         std::sort(shadow_candidates_.begin(), shadow_candidates_.end(), [](const auto& a, const auto& b) {
             return a.first < b.first;
         });
-        std::array<LightCandidate*, LocalShadowSlots> selected{};
+        // The quality budget controls the large maps. Other visible lights
+        // keep smaller maps so a change of priority does not remove a shadow.
+        std::array<uint64_t, LocalShadowSlots> shadow_lights{};
+        std::array<bool, LocalShadowSlots> preferred_resolution{};
+        size_t selected = 0;
+        const auto assign_shadow = [&](LightCandidate& candidate) {
+            const auto& scoped_light = *candidate.light;
+            candidate.shadow_rank = static_cast<int>(selected);
+            shadow_lights[selected] = scoped_light.id;
+            preferred_resolution[selected] = shadows.reserve(true, scoped_light.type == VulkanLightType::Spot,
+                candidate.distance, scoped_light.range, true) >= 0;
+            ++selected;
+        };
+        const auto visible = std::count_if(shadow_candidates_.begin(), shadow_candidates_.end(),
+            [](const auto& ranked) { return ranked.second->shadow_visible; });
+        if (static_cast<size_t>(visible) > shadow_lights.size())
+        {
+            for (const auto& ranked : shadow_candidates_)
+            {
+                auto& candidate = *ranked.second;
+                if (!candidate.shadow_visible || selected == shadow_lights.size())
+                    break;
+                if (std::find(local_shadow_slot_lights_.begin(), local_shadow_slot_lights_.end(),
+                        candidate.light->id) != local_shadow_slot_lights_.end())
+                    assign_shadow(candidate);
+            }
+        }
         for (const auto& ranked : shadow_candidates_)
         {
             auto& candidate = *ranked.second;
-            const auto& scoped_light = *candidate.light;
-            const int rank = shadows.reserve(true, scoped_light.type == VulkanLightType::Spot,
-                candidate.distance, scoped_light.range, candidate.shadow_visible);
-            if (rank >= 0)
-                selected[rank] = &candidate;
+            if (!candidate.shadow_visible || selected == shadow_lights.size())
+                break;
+            if (candidate.shadow_rank < 0)
+                assign_shadow(candidate);
         }
-        const auto previous_lights = local_shadow_slot_lights_;
-        const auto previously_selected = [&previous_lights](const LightCandidate& candidate) {
-            return std::find(previous_lights.begin(), previous_lights.end(), candidate.light->id) != previous_lights.end();
-        };
-        // A visible light losing its budget fades out before a challenger uses
-        // the slot. Keep the existing point and spot budgets during the transition.
-        constexpr float shadow_transition_seconds = .18f;
-        const float strength_step = std::clamp(Device.fTimeDelta / shadow_transition_seconds, 0.f, 1.f);
-        std::array<bool, LocalShadowSlots> fading{};
-        for (auto& candidate : light_candidates_)
-        {
-            if (!candidate.shadow_visible || !candidate.light->shadow || !previously_selected(candidate) ||
-                std::find(selected.begin(), selected.end(), &candidate) != selected.end())
-                continue;
-            const auto previous = std::find(previous_lights.begin(), previous_lights.end(), candidate.light->id);
-            if (local_shadow_slot_strength_[previous - previous_lights.begin()] <= strength_step)
-                continue;
-            const bool spot = candidate.light->type == VulkanLightType::Spot;
-            const auto challenger = std::find_if(selected.rbegin(), selected.rend(), [&](const LightCandidate* incoming) {
-                return incoming && !previously_selected(*incoming) &&
-                    (incoming->light->type == VulkanLightType::Spot) == spot;
-            });
-            if (challenger != selected.rend())
-            {
-                *challenger = &candidate;
-                fading[challenger.base() - selected.begin() - 1] = true;
-            }
-        }
-        std::array<uint64_t, LocalShadowSlots> shadow_lights{};
-        for (size_t rank = 0; rank < selected.size(); ++rank)
-            if (auto* candidate = selected[rank])
-            {
-                candidate->shadow_rank = static_cast<int>(rank);
-                shadow_lights[rank] = candidate->light->id;
-            }
         const auto shadow_slots = retain_local_shadow_slots(local_shadow_slot_lights_, shadow_lights);
-        for (size_t rank = 0; rank < selected.size(); ++rank)
-        {
-            const int slot = shadow_slots[rank];
-            if (slot < 0)
-                continue;
-            auto& strength = local_shadow_slot_strength_[slot];
-            const float previous = previous_lights[slot] == shadow_lights[rank] ? strength : 0.f;
-            strength = selected[rank]->shadow_visible ?
-                std::clamp(previous + (fading[rank] ? -strength_step : strength_step), 0.f, 1.f) : 0.f;
-        }
+        if (vulkan_diagnostic_sample(Device.dwFrame) && visible)
+            Msg("[renderer-vulkan] local-shadow.coverage frame=%u visible=%zu mapped=%zu preferred=%u",
+                Device.dwFrame, static_cast<size_t>(visible), selected, shadows.used);
         for (const auto &candidate : light_candidates_)
         {
             const auto &light_snapshot = *candidate.light;
@@ -154,11 +182,9 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
             const int slot = candidate.shadow_rank >= 0 ? shadow_slots[candidate.shadow_rank] : -1;
             if (slot >= 0)
             {
-                // Keep the atlas layout stable as the camera turns too. An
-                // offscreen reserved light still needs its tile reservation;
-                // otherwise every visible light after it can move in the atlas.
-                const uint32_t resolution = local_shadow_resolution(candidate.distance, light_snapshot.range,
-                    std::abs(Device.mProject._22), extent.height, LocalShadowSize);
+                const uint32_t resolution = preferred_resolution[candidate.shadow_rank] ?
+                    local_shadow_resolution(candidate.distance, light_snapshot.range,
+                        std::abs(Device.mProject._22), extent.height, LocalShadowSize) : LocalShadowMinSize;
                 shadow_tiles[slot] = {resolution, spot ? 1u : LocalShadowFaces};
             }
             if (!scissor.extent.width || !scissor.extent.height)
@@ -186,13 +212,10 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
             local.color_type[3] = spot ? 1.f : 0.f;
             const float cone = std::clamp(light_snapshot.cone, .15f, 3.f);
             local.direction_cone[3] = std::cos(cone * .5f);
-            const float strength = slot >= 0 ? local_shadow_slot_strength_[slot] : 0.f;
-            const bool cast = candidate.shadow_visible && strength > 0.f;
+            const bool cast = slot >= 0;
             local.shadow_params[0] = cast ? float(slot * LocalShadowFaces) : 0.f;
             local.shadow_params[1] = LocalShadowReceiverOffset;
-            // Values above .5 identify a shadowed draw. The rest of the
-            // interval through 1 is the fade weight used by the shader.
-            local.shadow_params[2] = cast ? .5f + .5f * strength : 0.f;
+            local.shadow_params[2] = cast ? 1.f : 0.f;
             const bool cookie = spot && !light_snapshot.texture.empty();
             local.shadow_params[3] = cookie ? 1.f : 0.f;
             for (unsigned axis = 0; axis < 3; ++axis)
@@ -215,7 +238,8 @@ void VulkanGameDevice::render_lights(const float (&mvp)[16], bool render_world, 
                         direction
                             .set(light_snapshot.direction[0], light_snapshot.direction[1], light_snapshot.direction[2])
                             .normalize_safe();
-                        up.set(0.f, std::abs(direction.y) > .95f ? 0.f : 1.f, std::abs(direction.y) > .95f ? 1.f : 0.f);
+                        const auto basis_up = spot_shadow_up({direction.x, direction.y, direction.z}, light_snapshot.right);
+                        up.set(basis_up[0], basis_up[1], basis_up[2]);
                     }
                     Fmatrix view, projection, vp;
                     view.build_camera_dir(origin, direction, up);

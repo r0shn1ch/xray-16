@@ -65,7 +65,8 @@ struct ClusterLodSelection
 };
 
 inline ClusterLodSelection select_cluster_lod(const ClusterLodData& lod_data, VkExtent2D extent,
-    const float* mvp, const float* world_transform, const std::array<float, 3>& camera, float fov)
+    const float* mvp, const float* world_transform, const std::array<float, 3>& camera, float fov,
+    float orthographic_scale = 0.f)
 {
     if (!mvp || lod_data.groups.empty() || lod_data.clusters.empty() || !extent.height)
         return {};
@@ -105,6 +106,8 @@ inline ClusterLodSelection select_cluster_lod(const ClusterLodData& lod_data, Vk
     const auto projected_error = [&](const float* local_center, float radius, float error) {
         if (!(error >= 0.f) || !std::isfinite(error))
             return std::numeric_limits<float>::infinity();
+        if (orthographic_scale > 0.f)
+            return error * orthographic_scale;
         float center[3]{};
         world_position(local_center, center);
         const float dx = center[0] - camera[0];

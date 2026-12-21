@@ -1693,6 +1693,7 @@ void VulkanGameDevice::discard_model_draws(const void *instance)
     shadow_model_draws_.erase(std::remove_if(shadow_model_draws_.begin(), shadow_model_draws_.end(),
                                              [instance](const ModelDraw &draw) { return draw.instance == instance; }),
                               shadow_model_draws_.end());
+    shadow_caster_bounds_.clear();
     shadow_draw_lookup_.clear();
     for (size_t i = 0; i < shadow_model_draws_.size(); ++i)
         shadow_draw_lookup_.emplace(shadow_model_draws_[i].model, i);
@@ -1762,6 +1763,7 @@ void VulkanGameDevice::queue_level_visual(uint32_t index, const float (&mvp)[16]
 
 void VulkanGameDevice::begin_frame()
 {
+    shadow_caster_bounds_.clear();
     if (frame_buffer_pool_.initialized())
         frame_buffer_pool_.tick();
     object_motion_.begin_frame();
@@ -1846,7 +1848,6 @@ void VulkanGameDevice::release_level_glows()
             textures_.release_environment(entry.second);
     local_shadows_.invalidate_cache();
     local_shadow_slot_lights_.fill(0);
-    local_shadow_slot_strength_.fill(0.f);
     light_projections_.clear();
     indirect_projections_.clear();
     failed_light_projections_.clear();
@@ -2317,9 +2318,15 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
             direction.set(0.f, -1.f, 0.f);
         direction.normalize_safe();
         Fvector up;
-        up.set(0.f, 1.f, 0.f);
-        if (std::abs(direction.y) > .95f)
-            up.set(0.f, 0.f, 1.f);
+        up.set(0.f, 0.f, 1.f);
+        if (direction.y < 1.f - EPS)
+        {
+            // Transport north from the downward direction without switching
+            // axes as the sun approaches zenith.
+            Fvector axis;
+            axis.set(direction.x, direction.y - 1.f, direction.z);
+            up.mad(axis, -direction.z / (1.f - direction.y));
+        }
         Fvector origin;
         origin.mad(Device.vCameraPosition, direction, -140.f);
         sun_view.build_camera_dir(origin, direction, up);
@@ -2359,7 +2366,8 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 Device.dwFrame, quality_preset, shadow_span, shadow_span / sun_shadows_.size(), SunShadowReceiverOffset);
 #endif
         sun_vp.mul(sun_projection, sun_view);
-        stabilize_shadow_projection(reinterpret_cast<float *>(&sun_vp), sun_shadows_.size());
+        const uint32_t depth_levels = sun_shadows_.format() == VK_FORMAT_D16_UNORM ? UINT16_MAX : 0u;
+        stabilize_shadow_projection(reinterpret_cast<float *>(&sun_vp), sun_shadows_.size(), depth_levels);
         std::memcpy(sun_uniform.sun_view_projection, &sun_vp, sizeof(sun_vp));
 
         // Rain falls vertically. A world-aligned orthographic map plus texel
@@ -3471,9 +3479,13 @@ bool VulkanGameDevice::initialize_sun_shadow_targets(std::string& error)
     uint32_t size = SunShadowTargets::Size;
 #if defined(XR_PLATFORM_ANDROID)
     constexpr uint32_t preferred_size = 1536;
+#else
+    const uint32_t preferred_size = quality_preset >= DefaultVulkanQuality ? 2048u : size;
+#endif
     const auto& limits = physical.properties.limits;
     if (std::min({limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxFramebufferHeight}) >= preferred_size)
         size = preferred_size;
+#if defined(XR_PLATFORM_ANDROID)
     const auto query = window_.image_format_properties();
     VkImageFormatProperties properties{};
     constexpr auto usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;

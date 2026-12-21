@@ -4,6 +4,7 @@
 #include "ComputePipeline.h"
 #include "FrameImageGraph.h"
 #include "ShaderModule.h"
+#include "ShadowStability.h"
 
 #include <algorithm>
 #include <cmath>
@@ -321,7 +322,7 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
 
 bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set, const float (&mvp)[16],
     const float (&camera)[3], float projection_scale, uint32_t output_view, std::string& error,
-    VkExtent2D hiz_source_extent) const
+    VkExtent2D hiz_source_extent, bool orthographic) const
 {
     if (!command || !set || !std::isfinite(projection_scale) || projection_scale <= 0.f)
     {
@@ -354,6 +355,7 @@ bool ClusterVisibility::record_view(VkCommandBuffer command, VkDescriptorSet set
             push.draw[0] = output_view * command_count_ + span.command_first;
             push.draw[1] = span.first_index;
             push.draw[2] = static_cast<uint32_t>(span.vertex_offset);
+            push.draw[3] = orthographic ? 1u : 0u;
             uint32_t target_bits{};
             std::memcpy(&target_bits, &TargetErrorPixels, sizeof(target_bits));
             push.quality[0] = target_bits;
@@ -384,7 +386,9 @@ bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (
     }
     const float half_fov = std::clamp(fov_degrees, 1.f, 179.f) * (Pi / 360.f);
     const float projection_scale = float(frame.extent.height) * 0.5f / std::tan(half_fov);
-    const float shadow_projection_scale = float(shadow_height) * 0.5f / std::tan(half_fov);
+    const float orthographic_scale = orthographic_shadow_scale(sun_mvp, shadow_height, shadow_height);
+    const float shadow_projection_scale = orthographic_scale > 0.f ? orthographic_scale :
+        float(shadow_height) * 0.5f / std::tan(half_fov);
     if (!previous_mvp_[frame.frame_index].write(0,
             previous_mvp ? previous_mvp : camera_mvp, sizeof(float) * 16, error))
         return false;
@@ -467,7 +471,7 @@ bool ClusterVisibility::record(const FrameRecordingContext& frame, const float (
         if (!record_view(command, sets_[frame.frame_index], camera_mvp, camera,
                 projection_scale, 0, record_error, use_hiz ? frame.extent : VkExtent2D{}) ||
             !record_view(command, sets_[frame.frame_index], sun_mvp, camera,
-                shadow_projection_scale, 1, record_error))
+                shadow_projection_scale, 1, record_error, {}, orthographic_scale > 0.f))
             return false;
         record_error.clear();
         return true;
@@ -510,7 +514,9 @@ bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame,
         return false;
     }
     const float half_fov = std::clamp(fov_degrees, 1.f, 179.f) * (Pi / 360.f);
-    const float projection_scale = float(frame.extent.height) * 0.5f / std::tan(half_fov);
+    const float orthographic_scale = orthographic_shadow_scale(shadow_mvp, frame.extent.width, frame.extent.height);
+    const float projection_scale = orthographic_scale > 0.f ? orthographic_scale :
+        float(frame.extent.height) * 0.5f / std::tan(half_fov);
     if (!std::isfinite(projection_scale) || projection_scale <= 0.f)
     {
         error = "Cluster DAG shadow culling received an invalid projection";
@@ -538,7 +544,7 @@ bool ClusterVisibility::record_shadow_view(const FrameRecordingContext& frame,
     const auto cull = graph.add_checked_command_pass("cluster DAG local shadow culling",
         [&, projection_scale](VkCommandBuffer command, std::string& record_error) {
         return record_view(command, sets_[frame.frame_index], shadow_mvp, camera,
-            projection_scale, 1, record_error);
+            projection_scale, 1, record_error, {}, orthographic_scale > 0.f);
     });
     FrameImageGraph::BufferResource written_commands;
     if (!graph.read_buffer(cull, groups, BufferUse::ComputeRead, error) ||

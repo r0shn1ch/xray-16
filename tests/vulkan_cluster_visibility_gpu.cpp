@@ -287,7 +287,8 @@ int main(int argc, char** argv)
     require(vkResetCommandBuffer(command, 0) == VK_SUCCESS &&
             vkBeginCommandBuffer(command, &begin) == VK_SUCCESS,
         "local-shadow command-buffer reset failed");
-    require(visibility.record_shadow_view(frame, identity, camera, 60.f, error), error);
+    const float distant_camera[3]{0.f, 0.f, -10000.f};
+    require(visibility.record_shadow_view(frame, identity, distant_camera, 90.f, error), error);
     command_read.offset = visibility.command_offset(1, 0);
     command_read.size = sizeof(VkDrawIndexedIndirectCommand) * command_count;
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
