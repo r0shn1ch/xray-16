@@ -109,7 +109,7 @@ class AndroidMenuContractTest(unittest.TestCase):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
         device = (ENGINE / "VulkanGameDevice.cpp").read_text()
         settings = (ENGINE / "VulkanSettings.h").read_text()
-        self.assertIn('CCC_Integer("r__tf_aniso", &texture_anisotropy, 1, 16)', module)
+        self.assertIn('CCC_Integer("r__tf_aniso", &texture_anisotropy, 1, MaxTextureAnisotropy)', module)
         self.assertIn('renderer_.request_graphics_settings_reset()', module)
         self.assertIn("Console->AddCommand(&anisotropy)", module)
         self.assertIn("float(effective_texture_anisotropy())", device)

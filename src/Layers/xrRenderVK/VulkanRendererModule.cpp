@@ -39,14 +39,6 @@ namespace xray::render::vulkan
 {
 namespace
 {
-const xr_token quality_tokens[]{
-    { "Minimum", 0 },
-    {     "Low", 1 },
-    { "Default", 2 },
-    {    "High", 3 },
-    { "Extreme", 4 },
-    {   nullptr, 0 }
-};
 const xr_token aa_tokens[]{
     {   "off", 0 },
     {  "FXAA", 1 },
@@ -168,14 +160,14 @@ const xr_token off_on_tokens[]{
 class VulkanPreset final : public CCC_Token
 {
 public:
-    explicit VulkanPreset(VulkanLevelRender& renderer) : CCC_Token("_preset", &quality_preset, quality_tokens), renderer_(renderer) {}
+    explicit VulkanPreset(VulkanLevelRender& renderer) : CCC_Token("_preset", &quality_preset, QualityPresets), renderer_(renderer) {}
 
     void Execute(pcstr args) override
     {
         const unsigned previous_preset = quality_preset;
         const int previous_anisotropy = effective_texture_anisotropy();
         CCC_Token::Execute(args);
-        if (get_token_id(quality_tokens, args) >= 0)
+        if (get_token_id(QualityPresets, args) >= 0)
         {
             set_vulkan_quality(quality_preset);
             if (quality_preset != previous_preset || effective_texture_anisotropy() != previous_anisotropy)
@@ -184,7 +176,7 @@ public:
             Msg("[renderer-vulkan] quality preset=%s texture-limit=%u anisotropy=%d detail-distance=%d "
                 "detail-spacing=%.3f detail-updates=%d point-shadows=%d spot-shadows=%d sun-span=%.0f "
                 "ao-directions=%u sun-shaft-samples=%u",
-                get_token_name(quality_tokens, quality_preset), quality.texture_limit, effective_texture_anisotropy(), detail_radius, detail_spacing,
+                get_token_name(QualityPresets, quality_preset), quality.texture_limit, effective_texture_anisotropy(), detail_radius, detail_spacing,
                 detail_update_cells, point_shadow_budget, spot_shadow_budget, quality.sun_span, PresetAODirections[quality_preset],
                 PresetSunShaftSamples[quality_preset]);
         }
@@ -221,7 +213,7 @@ private:
 class VulkanSamplerAnisotropy final : public CCC_Integer
 {
 public:
-    explicit VulkanSamplerAnisotropy(VulkanLevelRender& renderer) : CCC_Integer("r__tf_aniso", &texture_anisotropy, 1, 16), renderer_(renderer) {}
+    explicit VulkanSamplerAnisotropy(VulkanLevelRender& renderer) : CCC_Integer("r__tf_aniso", &texture_anisotropy, 1, MaxTextureAnisotropy), renderer_(renderer) {}
 
     void Execute(pcstr args) override
     {
@@ -1235,7 +1227,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static VulkanSamplerMipBias mip_bias("r_vk_texture_mip_bias", renderer);
     static VulkanSamplerMipBias r1_mip_bias("r1_tf_mipbias", renderer);
     static VulkanSamplerMipBias r2_mip_bias("r2_tf_mipbias", renderer);
-    static CCC_Integer details("r__detail_radius", &detail_radius, 0, 80);
+    static CCC_Integer details("r__detail_radius", &detail_radius, 0, MaxDetailRadius);
     static CCC_Float discard_small_objects("r__ssaDISCARD", &ssa_discard, 0.f, 20.f);
     static CCC_Float geometry_lod("r__geometry_lod", &geometry_lod_scale, .1f, 2.f);
     static CCC_Float skeleton_lod("r2_ssa_lod_a", &skeleton_lod_threshold, 16.f, 96.f);
@@ -1479,7 +1471,7 @@ RendererModule* GetRendererModule()
     // The engine explicitly calls ClearEnv during renderer shutdown; keep the
     // module alive until process exit instead of running its destructor after
     // xrCore's static teardown and logging through an invalid lock.
-    static auto* module = new VulkanRendererModule;
+    static auto* module = xr_new<VulkanRendererModule>();
     return module;
 }
 } // namespace xray::render::vulkan

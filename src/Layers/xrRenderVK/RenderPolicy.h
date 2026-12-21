@@ -1,4 +1,5 @@
 #pragma once
+#include "Layers/xrRender/DetailConstants.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -26,7 +27,7 @@ inline const RenderQuality& render_quality(unsigned preset)
 
 inline unsigned detail_grid_size(float spacing)
 {
-    return static_cast<unsigned>(std::ceil(2.f / std::clamp(spacing, .25f, 1.f)));
+    return static_cast<unsigned>(std::ceil(DETAIL_SLOT_SIZE / std::clamp(spacing, .25f, 1.f)));
 }
 
 // Match detail_generate.comp. Keep nearby placements at their authored size.

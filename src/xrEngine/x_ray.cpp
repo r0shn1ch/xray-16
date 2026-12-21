@@ -8,6 +8,7 @@
 #include "stdafx.h"
 
 #include "x_ray.h"
+#include "Include/xrRender/QualityPresets.hpp"
 
 #include "embedded_resources_management.h"
 
@@ -1063,9 +1064,7 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
 
             if (!Console->GetCommand("r_vk_aa"))
             {
-                if (0 == xr_stricmp(preset, "Minimum") || 0 == xr_stricmp(preset, "Low") ||
-                    0 == xr_stricmp(preset, "Default") || 0 == xr_stricmp(preset, "High") ||
-                    0 == xr_stricmp(preset, "Extreme"))
+                if (get_token_id(xray::render::QualityPresets, preset) >= 0)
                 {
                     if (const char* internal = SDL_AndroidGetInternalStoragePath())
                     {

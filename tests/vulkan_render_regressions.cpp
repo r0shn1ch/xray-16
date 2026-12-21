@@ -589,14 +589,21 @@ int main()
             assert(std::abs(plane.right[1] * vertex.right + plane.up[1] * vertex.up) < 1e-6f);
         }
     }
-    const xr_string minimum = "-cop -android-mobile-preset Minimum -renderer-vulkan";
+    apply_vulkan_launch_settings("-cop -android-mobile-preset Minimum -renderer-vulkan");
     for (const char* name : { "ui\\ui_actor_menu", "UI\\ui_font", "intro\\intro_zaton_1", "map\\zaton", "lmap#1", "sky\\sky_1_cube", "wpn\\wpn_crosshair" })
-        assert(world_texture_limit(name, minimum) == 0);
-    assert(world_texture_limit("act\\stalker", minimum) == 512);
-    assert(world_texture_limit("act\\stalker", "-android-mobile-preset Low") == 512);
+        assert(!world_texture_uses_quality(name));
+    assert(world_texture_uses_quality("act\\stalker"));
+    assert(quality_preset == 0 && render_quality(quality_preset).texture_limit == 512);
+    apply_vulkan_launch_settings("-android-mobile-preset Low");
+    assert(quality_preset == 1 && render_quality(quality_preset).texture_limit == 512);
+    apply_vulkan_launch_settings("-android-mobile-preset LowExtra");
+    assert(quality_preset == 1);
+    apply_vulkan_launch_settings("-android-mobile-preset hIgH");
+    assert(quality_preset == 3 && render_quality(quality_preset).texture_limit == 0);
+    apply_vulkan_launch_settings("-vk-detail-distance 999 -vk-anisotropy 999");
+    assert(detail_radius == 80 && texture_anisotropy == 16);
     assert(world_texture_mip_skip(1, false) == 0 && world_texture_mip_skip(2, false) == 1);
     assert(world_texture_mip_skip(3, false) == 1 && world_texture_mip_skip(4, false) == 2);
     assert(world_texture_mip_skip(1, true) == 1 && world_texture_mip_skip(3, true) == 2);
     assert(!world_texture_uses_quality("ui\\ui_hud") && !world_texture_uses_quality("lmap#4_2"));
-    assert(world_texture_limit("act\\stalker", "-android-mobile-preset High") == 0);
 }

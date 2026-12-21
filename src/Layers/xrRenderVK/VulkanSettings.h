@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include "RenderPolicy.h"
+#include "Include/xrRender/QualityPresets.hpp"
 #include "SlidingWindows.h"
 #include "xrCommon/xr_string.h"
 #include "xrCommon/xr_sstream.h"
@@ -33,6 +34,13 @@ inline constexpr int PresetAnisotropy[]{ 2, 4, 8, 16, 16 };
 inline constexpr uint32_t PresetSunShaftSamples[]{ 8, 12, 16, 24, 32 };
 inline constexpr uint32_t PresetAODirections[]{ 4, 8, 8, 12, 16 };
 inline constexpr float PresetDetailSpacing[]{ 1.f, .75f, .5f, .375f, .25f };
+static_assert(std::size(QualityPresets) == RenderQualities.size() + 1);
+static_assert(std::size(PresetAnisotropy) == RenderQualities.size());
+static_assert(std::size(PresetDetailSpacing) == RenderQualities.size());
+static_assert(std::size(PresetAODirections) == RenderQualities.size());
+static_assert(std::size(PresetSunShaftSamples) == RenderQualities.size());
+inline constexpr int MaxDetailRadius = RenderQualities.back().detail_distance;
+inline constexpr int MaxTextureAnisotropy = 16;
 inline uint32_t quality_preset = DefaultVulkanQuality;
 inline int detail_shadow_radius = 0;
 inline int detail_radius = RenderQualities[DefaultVulkanQuality].detail_distance;
@@ -92,7 +100,7 @@ inline MobileVulkanQuality parse_mobile_vulkan_quality(const char* parameters)
     xr_string option, value;
     while (input >> option)
     {
-        if (option.compare(0, 12, "-android-vk-") != 0 || !(input >> value))
+        if (option.rfind("-android-vk-", 0) != 0 || !(input >> value))
             continue;
         int number = 0;
         const char* end = value.data() + value.size();
@@ -105,7 +113,7 @@ inline MobileVulkanQuality parse_mobile_vulkan_quality(const char* parameters)
             quality.local_shadows = number;
         else if (option == "-android-vk-local-lights" && number == 0)
             quality.disable_local_lights = true;
-        else if (option == "-android-vk-grass" && number <= 80)
+        else if (option == "-android-vk-grass" && number <= MaxDetailRadius)
             quality.grass_radius = number;
         else if (option == "-android-vk-particles" && number <= 100)
             quality.particle_draw_percent = number;
@@ -113,7 +121,7 @@ inline MobileVulkanQuality parse_mobile_vulkan_quality(const char* parameters)
             quality.disable_ao = true;
         else if (option == "-android-vk-antialiasing" && number <= 1)
             quality.antialiasing = number;
-        else if (option == "-android-vk-anisotropy" && number >= 1 && number <= 16)
+        else if (option == "-android-vk-anisotropy" && number >= 1 && number <= MaxTextureAnisotropy)
             quality.anisotropy = number;
         else if (option == "-android-vk-volumetric" && number <= 1)
             quality.volumetric_lights = number;
@@ -287,13 +295,9 @@ inline void apply_vulkan_launch_settings(const char* parameters)
     {
         if (token == "-android-mobile-preset" && input >> value)
         {
-            const char* names[]{ "Minimum", "Low", "Default", "High", "Extreme" };
-            for (uint32_t i = 0; i < 5; ++i)
-                if (value == names[i])
-                {
-                    set_vulkan_quality(i);
-                    break;
-                }
+            const int preset = get_token_id(QualityPresets, value.c_str());
+            if (preset >= 0)
+                set_vulkan_quality(static_cast<unsigned>(preset));
         }
         else if ((token == "-vk-detail-distance" || token == "-vk-anisotropy") && input >> value)
         {
@@ -302,9 +306,9 @@ inline void apply_vulkan_launch_settings(const char* parameters)
             if (end != value.c_str() && !*end)
             {
                 if (token == "-vk-detail-distance")
-                    detail_radius = int(std::clamp(distance, 0L, 80L));
+                    detail_radius = int(std::clamp<long>(distance, 0, MaxDetailRadius));
                 else
-                    texture_anisotropy = int(std::clamp(distance, 1L, 16L));
+                    texture_anisotropy = int(std::clamp<long>(distance, 1, MaxTextureAnisotropy));
             }
         }
         else if (token == "-vk-msaa" && input >> value)

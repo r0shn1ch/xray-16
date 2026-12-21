@@ -2,7 +2,7 @@
 #pragma hdrstop
 
 #include "xrRender_console.h"
-#include "xrCore/xr_token.h"
+#include "Include/xrRender/QualityPresets.hpp"
 #include "xrCore/Animation/SkeletonMotions.hpp"
 
 #include "xrEngine/XR_IOConsole.h"
@@ -26,16 +26,6 @@
 namespace xray::render::RENDER_NAMESPACE
 {
 u32 ps_Preset = 2;
-const xr_token qpreset_token[] =
-{
-    { "Minimum", 0 },
-    { "Low", 1 },
-    { "Default", 2 },
-    { "High", 3 },
-    { "Extreme", 4 },
-    { nullptr, 0 }
-};
-
 u32 ps_r2_smapsize = 2048;
 const xr_token qsmapsize_token[] =
 {
@@ -723,7 +713,7 @@ void xrRender_initconsole()
 {
     ZoneScoped;
 
-    CMD3(CCC_Preset, "_preset", &ps_Preset, qpreset_token);
+    CMD3(CCC_Preset, "_preset", &ps_Preset, QualityPresets);
 
     CMD4(CCC_Integer, "rs_skeleton_update", &psSkeletonUpdate, 2, 128);
 #ifndef MASTER_GOLD
