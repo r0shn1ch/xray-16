@@ -168,6 +168,12 @@ int main()
     assert(visible_rain[1] == 0 && visible_rain[3] < 140);
     assert(rain_receivers.visible(0.f, 15.f, 5.f, .1f)); // an offscreen roof above a visible receiver
     assert(!rain_receivers.visible(0.f, 0.f, -5.f, .1f));
+    // At z=5 a roof just outside x=5 can still affect the edge through
+    // the wet normal offset and bilinear rain taps. Farther away, an
+    // object can lie inside the rectangular map but outside the footprint.
+    assert(rain_receivers.visible_box({5.3f, 15.f, 5.f}, {.1f, .1f, .1f}));
+    assert(!rain_receivers.visible_box({12.f, 15.f, 5.f}, {.1f, .1f, .1f}));
+    assert(!rain_receivers.visible(-12.f, 15.f, 5.f, .2f));
     LevelModel shadow_mesh;
     shadow_mesh.vertices.resize(2);
     shadow_mesh.vertices[0].position[0] = 1.f;

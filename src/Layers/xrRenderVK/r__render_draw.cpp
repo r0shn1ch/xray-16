@@ -1083,7 +1083,8 @@ void VulkanGameDevice::record_shadow_models(const FrameRecordingContext &frame, 
 {
     auto &owner = *static_cast<VulkanGameDevice *>(user);
     const auto command_batch = owner.deferred_.geometry_batch();
-    PassCpuSample timing{receivers ? "sun-shadow-models" : "shadow-models", &owner.deferred_,
+    PassCpuSample timing{owner.deferred_.is_sun_shadow_pass(frame.render_pass) ? "sun-shadow-models" :
+        receivers ? "rain-shadow-models" : "shadow-models", &owner.deferred_,
         owner.deferred_.draw_calls()};
     Fmatrix light;
     std::memcpy(&light, vp, sizeof(light));
