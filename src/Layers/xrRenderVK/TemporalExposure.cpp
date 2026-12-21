@@ -22,8 +22,9 @@ struct Parameters
     float blend;
     float low_luminance;
     uint32_t history_valid;
+    float amount;
 };
-static_assert(sizeof(Parameters) == 16);
+static_assert(sizeof(Parameters) == 20);
 constexpr VkDeviceSize HistogramBytes = 2u * 64u * sizeof(uint32_t);
 // Matches the two strips merged by each group in temporal_exposure_histogram.comp.
 constexpr uint32_t HistogramTileExtent = 16;
@@ -185,8 +186,9 @@ bool TemporalExposure::initialize(VkPhysicalDevice physical, VkDevice device, PF
 }
 
 void TemporalExposure::set_parameters(float middle_gray, float low_luminance, float delta_seconds,
-                                      float adaptation_speed)
+                                      float adaptation_speed, float amount)
 {
+    amount_ = std::isfinite(amount) ? std::clamp(amount, 0.f, 1.f) : 1.f;
     middle_gray_ = std::isfinite(middle_gray) ? std::max(middle_gray, 0.f) : 1.f;
     low_luminance_ = std::isfinite(low_luminance) ? std::clamp(low_luminance, 0.0001f, 1.f) : 0.1f;
     const float delta = std::isfinite(delta_seconds) ? std::clamp(delta_seconds, 0.f, 1.f) : 0.f;
@@ -246,7 +248,7 @@ bool TemporalExposure::record(const FrameRecordingContext& frame)
     rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 0, nullptr, 1, &histogram_to_adapt, 0, nullptr);
 
-    const Parameters params{middle_gray_, blend_, low_luminance_, history_valid_ ? 1u : 0u};
+    const Parameters params{middle_gray_, blend_, low_luminance_, history_valid_ ? 1u : 0u, amount_};
     pipeline_.record(frame.command_buffer, sets_.binding(frame.image_index), &params, 1, 1);
     recorded_ = true;
     return true;

@@ -42,7 +42,7 @@ void main()
 
     image = max(image, vec3(0.0));
     if (settings.grade.w > 0.0)
-        image = apply_tonemap(image, scene_exposure, settings.grade.w);
+        image = apply_tonemap(image, scene_exposure);
     if (settings.bloom.x > 0.0)
         image += textureLod(sampler2D(bloom_image, scene_sampler), texcoord, 0.0).rgb * settings.bloom.x;
     float gray = dot(image, settings.gray_weights.rgb);

@@ -1,9 +1,9 @@
-vec3 apply_tonemap(vec3 image, float exposure, float strength)
+vec3 apply_tonemap(vec3 image, float exposure)
 {
     vec3 exposed = max(image * exposure, 0.0);
     const float white_squared = 1.7 * 1.7;
     vec3 mapped = exposed * (1.0 + exposed / white_squared) / (1.0 + exposed);
-    return mix(image, mapped, clamp(strength, 0.0, 1.0));
+    return mapped;
 }
 
 vec3 finish_color_grade(vec3 image, vec3 tint, vec3 add, vec4 grade)

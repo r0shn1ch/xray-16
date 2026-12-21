@@ -2277,14 +2277,15 @@ bool VulkanGameDevice::render(const GpuLevel &level, const float (&mvp)[16], con
                 pass->set_constants(shafts);
         }
     }
-    const bool temporal_exposure = exposure_.ready() && render_world && tonemap_enabled;
-    frame_postprocess.gray_weights[3] = temporal_exposure ? 1.f : 0.f;
+    const bool temporal_exposure = exposure_.ready() && render_world && tonemap_enabled && tonemap_amount > 0.f;
+    // Negative values carry the luminance floor for the fallback path.
+    frame_postprocess.gray_weights[3] = temporal_exposure ? 1.f : -tonemap_low_luminance;
     window_.frame().set_postprocess_effects(temporal_exposure, frame_postprocess.bloom[0] > 0.f);
     window_.frame().set_scene_average_fallback(
         frame_postprocess.grade[3] > 0.f && frame_postprocess.gray_weights[3] <= .5f);
     window_.frame().set_direct_composite(!sun_shafts_active_);
     exposure_.set_parameters(tonemap_middlegray, tonemap_low_luminance,
-        Device.fTimeDelta, tonemap_adaptation_speed);
+        Device.fTimeDelta, tonemap_adaptation_speed, tonemap_amount);
     // The final compositor only uses bloom intensity. Its remaining bloom
     // slots carry the gameplay DOF range; the actual bloom passes keep their parameters.
     auto final_postprocess = frame_postprocess;

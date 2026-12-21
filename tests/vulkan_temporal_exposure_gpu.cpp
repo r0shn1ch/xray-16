@@ -234,6 +234,7 @@ int run_test(int argc, char** argv)
     if (!exposure.initialize(vk.physical, vk.device, tracked_proc,
             {vk.scene_view}, vk.memory, dispatch, VK_NULL_HANDLE, error, &image_pool))
         throw std::runtime_error(error);
+    float expected = 0.f;
     for (uint32_t iteration = 0; iteration < 10; ++iteration)
     {
         if (iteration == 2 || (iteration >= 5 && iteration <= 7)) exposure.reset_history();
@@ -256,7 +257,8 @@ int run_test(int argc, char** argv)
         check(vkMapMemory(vk.device, vk.upload_memory, 0, sizeof(pixels), 0, &mapped));
         std::memcpy(mapped, pixels.data(), sizeof(pixels));
         vkUnmapMemory(vk.device, vk.upload_memory);
-        exposure.set_parameters(1.f, 0.1f, std::log(2.f), 1.f);
+        const float amount = iteration < 7 ? 1.f : .7f;
+        exposure.set_parameters(1.f, 0.1f, std::log(2.f), 1.f, amount);
         check(vkResetCommandBuffer(vk.command, 0));
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         check(kernelQueue.begin(vk.command, begin));
@@ -302,11 +304,11 @@ int run_test(int argc, char** argv)
         check(vkMapMemory(vk.device, vk.readback_memory, 0, sizeof(float), 0, &mapped));
         const float result = *static_cast<const float*>(mapped);
         vkUnmapMemory(vk.device, vk.readback_memory);
-        const float expected = iteration == 6 ? std::exp2(.3125f) :
-            iteration == 5 ? std::exp2(88.f / 231.f) :
-            iteration == 0 || iteration == 7 ? 1.f :
-            iteration == 1 || iteration == 4 || iteration == 8 ? 1.5f :
-            iteration == 9 ? 1.75f : 2.f;
+        const float measured = iteration == 6 ? std::exp2(-.3125f) :
+            iteration == 5 ? std::exp2(-88.f / 231.f) : luminance;
+        const float target = 1.f / (1.f - amount + amount * (measured + .1f));
+        const bool reset = iteration == 0 || iteration == 2 || (iteration >= 5 && iteration <= 7);
+        expected = reset ? target : .5f * (target + expected);
         if (std::abs(result - expected) > 1e-5f)
             throw std::runtime_error("temporal exposure mismatch: " + std::to_string(result) +
                 " expected " + std::to_string(expected));

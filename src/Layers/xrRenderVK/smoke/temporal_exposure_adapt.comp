@@ -12,6 +12,7 @@ layout(push_constant) uniform Parameters
     float blend;
     float low_luminance;
     uint history_valid;
+    float amount;
 } settings;
 
 void main()
@@ -45,8 +46,10 @@ void main()
     }
 
     float measured = exp2(log_sum / max(retained_count, 1.0));
-    float target = clamp(settings.middle_gray /
-        max(measured, max(settings.low_luminance, 0.0001)), 0.65, 2.0);
+    // R2 interpolates the exposure coefficients before dividing.
+    float target = mix(1.0, settings.middle_gray, settings.amount) /
+        mix(1.0, measured + settings.low_luminance, settings.amount);
+    target = clamp(target, 1.0 / 128.0, 20.0);
     float previous = settings.history_valid != 0u
         ? imageLoad(adapted_exposure, ivec2(0)).r : target;
     imageStore(adapted_exposure, ivec2(0),

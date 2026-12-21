@@ -227,9 +227,12 @@ void main()
             int last_mip = textureQueryLevels(sampler2D(frame_image, frame_sampler)) - 1;
             vec3 average = texelFetch(sampler2D(frame_image, frame_sampler), ivec2(0), last_mip).rgb;
             float luminance = dot(average, vec3(0.2126, 0.7152, 0.0722));
-            exposure = clamp(settings.color_map.z / max(luminance, 0.1), 0.65, 2.0);
+            float floor_luminance = max(-settings.gray_weights.w, 0.0001);
+            exposure = mix(1.0, settings.color_map.z, settings.grade.w) /
+                mix(1.0, luminance + floor_luminance, settings.grade.w);
+            exposure = clamp(exposure, 1.0 / 128.0, 20.0);
         }
-        image = apply_tonemap(image, exposure, settings.grade.w);
+        image = apply_tonemap(image, exposure);
     }
     int mip_levels = textureQueryLevels(sampler2D(bloom_image, frame_sampler));
     if (settings.bloom.x > 0.0 && mip_levels > 0)
