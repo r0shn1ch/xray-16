@@ -79,12 +79,11 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_include_directories(vulkan_bloom_scene_test PRIVATE "${XRAY_SOURCE_DIR}/Externals/gli/external")
     xray_add_vulkan_state_test(vulkan_texture_upload_test tests/vulkan_texture_upload.cpp)
     target_sources(vulkan_texture_upload_test PRIVATE "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/TextureUpload.cpp"
-        "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/NvrhiVulkanDispatch.cpp"
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/ImageStateTracker.cpp")
     target_include_directories(vulkan_texture_upload_test PRIVATE
         "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
         "${XRAY_NVRHI_INCLUDE_DIRS}")
-    target_link_libraries(vulkan_texture_upload_test PRIVATE ${XRAY_NVRHI_LIBRARIES})
+    target_link_libraries(vulkan_texture_upload_test PRIVATE xrVulkanCommands ${XRAY_NVRHI_LIBRARIES})
     xray_add_vulkan_state_test(vulkan_dds_test tests/vulkan_dds.cpp)
     target_sources(vulkan_dds_test PRIVATE
         "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BcDecoder.cpp"
