@@ -861,7 +861,30 @@ void CInput::TouchUpdate()
         { kWPN_FIRE, MOUSE_1 },
         { kQUIT, SDL_SCANCODE_ESCAPE },
         { kTORCH, SDL_SCANCODE_L },
+        { kWPN_ZOOM, MOUSE_2 },
+        { kWPN_RELOAD, SDL_SCANCODE_R },
+        { kJUMP, SDL_SCANCODE_SPACE },
+        { kCROUCH, SDL_SCANCODE_LCTRL },
+        { kSPRINT_TOGGLE, SDL_SCANCODE_X },
+        { kDETECTOR, SDL_SCANCODE_O },
+        { kWPN_1, SDL_SCANCODE_1 },
+        { kWPN_2, SDL_SCANCODE_2 },
+        { kWPN_3, SDL_SCANCODE_3 },
+        { kWPN_4, SDL_SCANCODE_4 },
+        { kWPN_5, SDL_SCANCODE_5 },
+        { kWPN_6, SDL_SCANCODE_6 },
+        { kQUICK_USE_1, SDL_SCANCODE_F1 },
+        { kQUICK_USE_2, SDL_SCANCODE_F2 },
+        { kQUICK_USE_3, SDL_SCANCODE_F3 },
+        { kQUICK_USE_4, SDL_SCANCODE_F4 },
+        { kMAP, SDL_SCANCODE_M },
+        { kNIGHT_VISION, SDL_SCANCODE_N },
+        { kWPN_FUNC, SDL_SCANCODE_V },
+        { kWPN_FIREMODE_NEXT, SDL_SCANCODE_0 },
+        { kL_LOOKOUT, SDL_SCANCODE_Q },
+        { kR_LOOKOUT, SDL_SCANCODE_E },
     };
+    static_assert(std::size(bindings) == AndroidTouchControlCount);
 
     // A complete tap can happen while Vulkan is recording a slow frame.
     // Keep its down edge for one input frame even if Java already sent up.

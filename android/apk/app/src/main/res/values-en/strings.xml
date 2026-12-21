@@ -15,7 +15,7 @@
     <string name="gamepad">"Enable gamepad"</string>
     <string name="gamepad_help">"Play with a connected controller."</string>
     <string name="touch">"Show touch controls"</string>
-    <string name="touch_help">"Use the stick to move and the buttons to fire, interact or open the inventory. "</string>
+    <string name="touch_help">"Drag buttons in the editor and tap ⚙ to adjust size and opacity. In game, tap Hide to clear the screen and + to restore controls. "</string>
     <string name="touch_look">"Drag anywhere away from the controls to look around."</string>
     <string name="splash">"Show OpenXRay splash screen"</string>
     <string name="splash_help">"Show the OpenXRay logo at startup."</string>
@@ -227,4 +227,42 @@
     <string name="game_value_default">default</string>
     <string name="game_config_unavailable">settings file unavailable</string>
     <string name="nightly_unavailable">No Android nightly is available for this architecture yet.</string>
+    <string name="touch_edit">Edit controls</string>
+    <string name="touch_list">All</string>
+    <string name="touch_reset">Reset</string>
+    <string name="touch_save">Save</string>
+    <string name="touch_move_bar">↕</string>
+    <string name="touch_size">Radius · %1$d%% of screen height</string>
+    <string name="touch_opacity">Opacity · %1$d%% (0 hides control)</string>
+    <string-array name="control_names">
+        <item>Stick</item>
+        <item>Bag</item>
+        <item>Use</item>
+        <item>Fire</item>
+        <item>Esc</item>
+        <item>Light</item>
+        <item>Aim</item>
+        <item>Reload</item>
+        <item>Jump</item>
+        <item>Duck</item>
+        <item>Run</item>
+        <item>Detect</item>
+        <item>Knife</item>
+        <item>2</item>
+        <item>3</item>
+        <item>Gren</item>
+        <item>Binoc</item>
+        <item>Bolt</item>
+        <item>F1</item>
+        <item>F2</item>
+        <item>F3</item>
+        <item>F4</item>
+        <item>PDA</item>
+        <item>NV</item>
+        <item>GL</item>
+        <item>Mode</item>
+        <item>↶</item>
+        <item>↷</item>
+        <item>Hide</item>
+    </string-array>
 </resources>

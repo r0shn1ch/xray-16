@@ -8,6 +8,8 @@
 // The high bit is outside SDL's mouse-button state mask.
 constexpr std::uint32_t AndroidTouchMousePositionState = 1u << 31;
 
+constexpr unsigned AndroidTouchControlCount = 31;
+
 struct AndroidTouchState
 {
     std::uint32_t held;

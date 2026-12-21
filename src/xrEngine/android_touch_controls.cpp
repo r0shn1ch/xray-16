@@ -13,12 +13,11 @@
 
 namespace
 {
-constexpr int TouchControlCount = 9;
 // Keep held buttons and pending down edges in one atomic snapshot.
-static_assert(TouchControlCount <= 16);
-constexpr unsigned PressShift = 16;
-constexpr std::uint32_t HeldMask = (1u << TouchControlCount) - 1;
-std::atomic<std::uint32_t> g_touchControls{};
+static_assert(AndroidTouchControlCount <= 32);
+constexpr unsigned PressShift = 32;
+constexpr std::uint64_t HeldMask = (std::uint64_t(1) << AndroidTouchControlCount) - 1;
+std::atomic<std::uint64_t> g_touchControls{};
 
 Uint32 touch_window_id()
 {
@@ -47,15 +46,15 @@ void push_touch_mouse_button(bool pressed)
 AndroidTouchState ConsumeAndroidTouchState() noexcept
 {
     const auto state = g_touchControls.fetch_and(HeldMask, std::memory_order_acq_rel);
-    return { state & HeldMask, state >> PressShift };
+    return { static_cast<u32>(state & HeldMask), static_cast<u32>(state >> PressShift) };
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_openxray_app_XRayActivity_nativeSetTouchControl(JNIEnv*, jclass, jint control, jboolean pressed)
 {
-    if (control < 0 || control >= TouchControlCount)
+    if (control < 0 || static_cast<unsigned>(control) >= AndroidTouchControlCount)
         return;
 
-    const std::uint32_t bit = std::uint32_t(1) << control;
+    const std::uint64_t bit = std::uint64_t(1) << control;
     if (pressed)
     {
         g_touchControls.fetch_or(bit | (bit << PressShift), std::memory_order_release);

@@ -440,6 +440,8 @@ public final class LauncherActivity extends Activity {
         rotateLandscape = makeCheckBox(getString(R.string.rotate_landscape), getString(R.string.rotate_landscape_help));
         content.addView(gamepadEnabled, matchWrap());
         content.addView(touchControlsEnabled, matchWrap());
+        content.addView(actionButton(getString(R.string.touch_edit),
+            view -> startActivity(new Intent(this, TouchLayoutActivity.class))), matchWrap());
         content.addView(splashEnabled, matchWrap());
         content.addView(keepScreenOn, matchWrap());
         content.addView(immersiveMode, matchWrap());

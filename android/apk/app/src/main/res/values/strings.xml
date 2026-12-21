@@ -15,7 +15,7 @@
     <string name="gamepad">"Включить поддержку геймпада"</string>
     <string name="gamepad_help">"Включает управление подключённым контроллером."</string>
     <string name="touch">"Показывать сенсорное управление"</string>
-    <string name="touch_help">"Стик отвечает за движение, кнопки — за стрельбу, действия и инвентарь. "</string>
+    <string name="touch_help">"Перетащите кнопки в редакторе и нажмите ⚙ для изменения размера и видимости. В игре «Скрыть» освобождает экран, «+» возвращает кнопки. "</string>
     <string name="touch_look">"Чтобы повернуть камеру, проведите пальцем по свободной части экрана."</string>
     <string name="splash">"Показывать заставку OpenXRay"</string>
     <string name="splash_help">"Показывает заставку OpenXRay перед входом в игру."</string>
@@ -227,4 +227,42 @@
     <string name="game_value_default">по умолчанию</string>
     <string name="game_config_unavailable">файл настроек недоступен</string>
     <string name="nightly_unavailable">Для этой архитектуры пока нет ночной сборки Android.</string>
+    <string name="touch_edit">Расстановка кнопок</string>
+    <string name="touch_list">Все</string>
+    <string name="touch_reset">Сброс</string>
+    <string name="touch_save">Сохранить</string>
+    <string name="touch_move_bar">↕</string>
+    <string name="touch_size">Радиус · %1$d%% высоты экрана</string>
+    <string name="touch_opacity">Видимость · %1$d%% (0 скрывает кнопку)</string>
+    <string-array name="control_names">
+        <item>Стик</item>
+        <item>Инв</item>
+        <item>Взять</item>
+        <item>Огонь</item>
+        <item>Esc</item>
+        <item>Свет</item>
+        <item>Цель</item>
+        <item>Заряд</item>
+        <item>Прыг</item>
+        <item>Сесть</item>
+        <item>Бег</item>
+        <item>Датч</item>
+        <item>Нож</item>
+        <item>2</item>
+        <item>3</item>
+        <item>Гран</item>
+        <item>Бинок</item>
+        <item>Болт</item>
+        <item>F1</item>
+        <item>F2</item>
+        <item>F3</item>
+        <item>F4</item>
+        <item>КПК</item>
+        <item>ПНВ</item>
+        <item>Подств</item>
+        <item>Режим</item>
+        <item>↶</item>
+        <item>↷</item>
+        <item>Скрыть</item>
+    </string-array>
 </resources>

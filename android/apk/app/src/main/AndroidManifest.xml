@@ -19,6 +19,10 @@
         android:hardwareAccelerated="true"
         android:label="@string/app_name"
         android:requestLegacyExternalStorage="true">
+        <activity android:name="org.openxray.app.TouchLayoutActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/LauncherDarkTheme" />
         <activity
             android:name="org.openxray.app.XRayActivity"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
