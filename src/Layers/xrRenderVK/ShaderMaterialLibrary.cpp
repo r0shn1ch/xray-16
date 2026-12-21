@@ -440,12 +440,12 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
     clear();
     error.clear();
     xr_unordered_map<std::string, std::array<WaveForm, 4>> constants;
-    std::unique_ptr<IReader, void (*)(IReader*)> constants_chunk(file.open_chunk(0),
-        [](IReader* p)
-        {
-            if (p)
-                p->close();
-        });
+    const auto closeChunk = [](IReader* reader)
+    {
+        reader->close();
+    };
+    using Chunk = std::unique_ptr<IReader, decltype(closeChunk)>;
+    Chunk constants_chunk(file.open_chunk(0), closeChunk);
     if (constants_chunk)
     {
         Cursor cursor{ static_cast<const uint8_t*>(constants_chunk->pointer()), constants_chunk->length(), 0 };
@@ -481,12 +481,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
         }
     }
     xr_unordered_map<std::string, TextureMatrix> matrices;
-    std::unique_ptr<IReader, void (*)(IReader*)> matrices_chunk(file.open_chunk(1),
-        [](IReader* p)
-        {
-            if (p)
-                p->close();
-        });
+    Chunk matrices_chunk(file.open_chunk(1), closeChunk);
     if (matrices_chunk)
     {
         Cursor cursor{ static_cast<const uint8_t*>(matrices_chunk->pointer()), matrices_chunk->length(), 0 };
@@ -527,12 +522,7 @@ bool ShaderMaterialLibrary::load(IReader& file, std::string& error)
             }
         }
     }
-    std::unique_ptr<IReader, void (*)(IReader*)> blenders(file.open_chunk(2),
-        [](IReader* p)
-        {
-            if (p)
-                p->close();
-        });
+    Chunk blenders(file.open_chunk(2), closeChunk);
     if (!blenders)
     {
         error = "shaders.xr has no blender chunk";
