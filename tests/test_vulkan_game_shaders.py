@@ -85,6 +85,7 @@ class GameShaderVariantsTest(unittest.TestCase):
             "vk/object_opaque.vs.spv", "vk/object_opaque.ps.spv",
             "vk/level_cutout.ps.spv", "vk/object_cutout.ps.spv",
             "vk/object_blended.ps.spv", "vk/skinned_blended.ps.spv",
+            "vk/object_lightplanes_alpha_add.ps.spv", "vk/skinned_lightplanes_alpha_add.ps.spv",
             "vk/object_forward_opaque.ps.spv",
             "vk/object_priority_opaque.ps.spv", "vk/skinned_priority_opaque.ps.spv",
             "vk/hud_blended.ps.spv", "vk/object_double_sided.ps.spv",
@@ -121,7 +122,14 @@ class GameShaderVariantsTest(unittest.TestCase):
                     self.assertIn(0, output_locations)
                     if name not in ("vk/smoke_trail.ps.spv", "vk/trail.ps.spv"):
                         self.assertIn(0, bindings.values())
-                    if name in ("vk/particle_world_deferred.ps.spv", "vk/gpu_particle_world_deferred.ps.spv"):
+                    if variant["source"] == "lightplanes.ps":
+                        forward_set = 2 if "VK_SKINNED=1" in variant["define"] else 1
+                        self.assertEqual({(decorations[(i, 34)], b) for i, b in bindings.items()},
+                                         {(0, 0), (forward_set, 0)})
+                        self.assertEqual(output_locations, {0})
+                        inputs = {args[1] for op, args in code if op == 59 and args[2] == 1}
+                        self.assertEqual({decorations[(i, 30)] for i in inputs if (i, 30) in decorations}, {0, 1})
+                    elif name in ("vk/particle_world_deferred.ps.spv", "vk/gpu_particle_world_deferred.ps.spv"):
                         self.assertEqual(output_locations, {0, 1, 2})
                     elif "VK_FORWARD_TRANSPARENT=1" in variant.get("define", []):
                         self.assertEqual(output_locations, {0})

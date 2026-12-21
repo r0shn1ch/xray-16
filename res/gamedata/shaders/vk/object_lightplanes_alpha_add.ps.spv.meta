@@ -1,0 +1,7 @@
+XRAY_VULKAN_SHADER_METADATA_V1
+source=vk/lightplanes.ps
+stage=ps
+entry=main
+defines=OBJECT_GEOMETRY=1
+source-fingerprint=b1d0c8d47c1a89cf
+spirv-fingerprint=99269b97b58a2927

@@ -130,7 +130,14 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const xr_string& inherited_t
             error = "OGF shader='" + mesh.geometry.shader + "' class='" + definition.class_name + "' requires level lightmap geometry";
             return false;
         }
-        mesh.priority = definition.priority;
+        // The light-plane script overrides the serialized MODEL blender.
+        const bool lightPlanes = mesh.geometry.shader == "models\\lightplanes";
+        if (lightPlanes)
+        {
+            mesh.geometry.mode = SurfaceMode::Transparent;
+            mesh.alpha_ref = 0;
+        }
+        mesh.priority = lightPlanes ? 2 : definition.priority;
         if (mesh.geometry.mode == SurfaceMode::Transparent && mesh.priority < 8)
             m_transparent_priorities |= static_cast<uint8_t>(1u << mesh.priority);
         mesh.emissive = definition.emissive;
@@ -214,6 +221,12 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const xr_string& inherited_t
         {
             error = "OGF shader='" + mesh.geometry.shader + "' texture='" + texture + "': " + error;
             return false;
+        }
+        if (lightPlanes)
+        {
+            auto& plane = mesh.pass_graph.passes[0];
+            plane.blend = LevelPassBlend::AlphaAdd;
+            plane.fragment = animated ? "vk\\skinned_lightplanes_alpha_add.ps" : "vk\\object_lightplanes_alpha_add.ps";
         }
         if (mesh.secondary_opaque)
         {

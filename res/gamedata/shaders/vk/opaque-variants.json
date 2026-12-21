@@ -1,6 +1,8 @@
 {
   "include": ["../../../../src/Layers/xrRenderVK"],
   "variants": [
+    { "source": "lightplanes.ps", "stage": "ps", "output": "vk/object_lightplanes_alpha_add.ps.spv", "define": ["OBJECT_GEOMETRY=1"] },
+    { "source": "lightplanes.ps", "stage": "ps", "output": "vk/skinned_lightplanes_alpha_add.ps.spv", "define": ["VK_SKINNED=1"] },
     {"source":"opaque.ps","stage":"ps","output":"vk/level_lod_direct.ps.spv","define":["VK_LOD=1","VK_FORWARD_OPAQUE=1"]},
     {"source":"opaque.ps","stage":"ps","output":"vk/level_lod_depth.ps.spv","define":["VK_LOD=1","VK_FORWARD_DEPTH=1"]},
     {"source":"opaque.ps","stage":"ps","output":"vk/level_opaque_legacy_maps_direct.ps.spv","define":["LEVEL_GEOMETRY=1","VK_LEGACY_SURFACE_MAPS=1","VK_FORWARD_OPAQUE=1"]},

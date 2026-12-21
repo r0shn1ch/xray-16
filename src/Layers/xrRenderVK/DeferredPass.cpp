@@ -70,6 +70,7 @@ enum class PipelineFlag : uint32_t
     HudShadow = 1u << 21,
     ForwardDepth = 1u << 22,
     ForwardColor = 1u << 23,
+    CullBack = 1u << 24,
 };
 
 constexpr PipelineFlag operator|(PipelineFlag a, PipelineFlag b)
@@ -215,8 +216,9 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     viewport.viewportCount = viewport.scissorCount = 1;
     VkPipelineRasterizationStateCreateInfo raster{ VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
     raster.polygonMode = VK_POLYGON_MODE_FILL;
-    raster.cullMode = VK_CULL_MODE_NONE;
-    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    const bool cullBack = has(options, PipelineFlag::CullBack);
+    raster.cullMode = cullBack ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+    raster.frontFace = cullBack ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1.0f;
     // Depth precision on shallow terrain slopes otherwise produces long,
     // repeating self-shadow bands. Apply bias while writing shadow depth,
@@ -2198,7 +2200,9 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
                                        fragment_name.find("model_set_") != xr_string::npos) &&
         fragment_name.find("_additive.ps") != xr_string::npos;
     const bool particle_alpha_add = fragment_name.find("particle_") != xr_string::npos && fragment_name.find("_alpha_add.ps") != xr_string::npos;
-    const bool glow_alpha_add =
+    // Light planes contain separate front and back triangles. Drawing both doubles their additive contribution.
+    const bool lightPlanes = fragment_name == "vk\\skinned_lightplanes_alpha_add.ps" || fragment_name == "vk\\object_lightplanes_alpha_add.ps";
+    const bool glow_alpha_add = lightPlanes ||
         fragment_name == "vk\\glow_alpha_add.ps" || fragment_name == "vk\\model_set_alpha_add.ps" || fragment_name == "vk\\hud_model_set_alpha_add.ps";
     const bool particle_multiply = (fragment_name.find("particle_") != xr_string::npos ||
                                        fragment_name.find("world_set_") != xr_string::npos ||
@@ -2243,6 +2247,7 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
         (hud ? PipelineFlag::Hud : PipelineFlag::None) |
         (skinned ? PipelineFlag::Skinned : PipelineFlag::None) |
         (particle_additive ? PipelineFlag::Additive : PipelineFlag::None) |
+        (lightPlanes ? PipelineFlag::CullBack : PipelineFlag::None) |
         (particle_alpha_add || glow_alpha_add ? PipelineFlag::AlphaAdditive : PipelineFlag::None) |
         (particle_multiply ? PipelineFlag::Multiply : PipelineFlag::None) |
         (particle_multiply_2x || wallmark_multiply_2x ? PipelineFlag::Multiply2x : PipelineFlag::None) |

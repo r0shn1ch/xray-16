@@ -184,8 +184,10 @@ bool setInputs(nvrhi::IDevice& device, nvrhi::GraphicsPipelineDesc& desc, const 
 void setRenderState(nvrhi::RenderState& state, const VkGraphicsPipelineCreateInfo& info)
 {
     auto& raster = state.rasterState;
-    raster.cullMode = nvrhi::RasterCullMode::None;
-    raster.frontCounterClockwise = true;
+    const auto& rasterization = *info.pRasterizationState;
+    raster.cullMode = rasterization.cullMode == VK_CULL_MODE_BACK_BIT ? nvrhi::RasterCullMode::Back :
+        rasterization.cullMode == VK_CULL_MODE_FRONT_BIT ? nvrhi::RasterCullMode::Front : nvrhi::RasterCullMode::None;
+    raster.frontCounterClockwise = rasterization.frontFace == VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.depthClipEnable = true;
     raster.depthBias = info.pRasterizationState->depthBiasEnable ? 1 : 0;
     raster.slopeScaledDepthBias = info.pRasterizationState->depthBiasSlopeFactor;
