@@ -1808,19 +1808,6 @@ void VulkanLevelRender::End()
         !Device.Paused() &&
         (!Console || !Console->bVisible) &&
         (!g_pGamePersistent || !g_pGamePersistent->IsMainMenuActive());
-#if defined(XR_PLATFORM_ANDROID)
-    static const bool profile_game_stalls = strstr(Core.Params, "-profile-game-stalls") != nullptr;
-    if ((vulkan_detailed_diagnostics() || profile_game_stalls) && eligible && status == FrameStatus::Presented && frame_ms >= 250.0)
-    {
-        const auto& timing = game_device_->window().frame().cpu_timing();
-        const auto& stats = Device.GetStats();
-        Msg("[renderer-vulkan] frame.stall frame=%u wall=%.2f outside-render=%.2f render=%.2f "
-            "game-update=%.2f previous-parallel-wait=%.2f fence=%.2f acquire=%.2f record=%.2f submit=%.2f "
-            "present=%.2f draws=%u",
-            Device.dwFrame, frame_ms, frame_ms - cpu_ms, cpu_ms, stats.fFrameMoveReal, stats.fParallelWaitReal, timing.fence_ms, timing.acquire_ms,
-            timing.record_ms, timing.submit_ms, timing.present_ms, frame_draw_calls_);
-    }
-#endif
     VulkanFrameBenchmark::CpuFrame cpu_frame;
     if (capture_cpu_frame)
     {

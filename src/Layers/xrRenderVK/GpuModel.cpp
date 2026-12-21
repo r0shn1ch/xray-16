@@ -14,7 +14,6 @@
 #include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstring>
 
 namespace xray::render::vulkan
@@ -84,12 +83,6 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
     auto children = std::move(geometry.children);
     geometry.children.clear();
     geometry.fast.reset();
-    static const bool profile_game_stalls = std::strstr(Core.Params, "-profile-game-stalls") != nullptr;
-    using Clock = std::chrono::steady_clock;
-    const auto sample_time = []
-    {
-        return profile_game_stalls ? Clock::now() : Clock::time_point{};
-    };
     const auto upload_mesh = [&](ModelGeometry&& decoded) -> bool
     {
         if (texture.empty() || decoded.indices.empty() || decoded.indices.size() > UINT32_MAX)
@@ -97,7 +90,7 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
             error = "OGF model mesh is missing a texture or triangle indices";
             return false;
         }
-        const auto started = sample_time();
+        ZoneScopedN("Vulkan model upload");
         meshes_.emplace_back();
         auto& mesh = meshes_.back();
         mesh.geometry = std::move(decoded);
@@ -236,7 +229,6 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
         auto& node = mesh.pass_graph.passes[0];
         const std::string& vertex = node.vertex;
         const std::string& fragment = node.fragment;
-        const auto prepared = sample_time();
         if (!pass.request_game_pipeline(vertex, fragment, mesh.secondary_opaque ? SurfaceMode::Transparent : mesh.geometry.mode, false, animated, error,
                 node.shader_defines, &node.shader_variant_hash))
         {
@@ -259,7 +251,6 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
             }
             mesh.hud_variant_hash = hud_node.shader_variant_hash;
         }
-        const auto pipeline_ready = sample_time();
         if (vulkan_detailed_diagnostics())
             Msg("[renderer-vulkan] model.material shader='%s' texture='%s' mode=%u priority=%u weights=%u bump=%u "
                 "material=%u",
@@ -339,7 +330,6 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
             return false;
         if (mesh.geometry.mode == SurfaceMode::AlphaTest || definition.role == MaterialDefinition::Role::Lod)
             textures.pin_material(mesh.material);
-        const auto material_ready = sample_time();
         const bool ray_eligible = ray_address_ && !mesh.tree_surface && !mesh.secondary_opaque && mesh.geometry.mode != SurfaceMode::Transparent;
         const VkBufferUsageFlags ray_usage = ray_eligible ?
             VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR :
@@ -415,18 +405,6 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const std::string& inherited
         else if (mesh.gpu_skinning && !ray_address_)
             xr_vector<ModelVertex>().swap(mesh.geometry.vertices);
         xr_vector<uint32_t>().swap(mesh.geometry.indices);
-        if (profile_game_stalls)
-        {
-            const auto uploaded = Clock::now();
-            using Milliseconds = std::chrono::duration<double, std::milli>;
-            const double total = Milliseconds(uploaded - started).count();
-            if (total >= 5.)
-                Msg("[renderer-vulkan] model.mesh-slow frame=%u texture='%s' shader='%s' total=%.2f "
-                    "prepare=%.2f pipeline=%.2f material=%.2f geometry=%.2f",
-                    Device.dwFrame, texture.c_str(), mesh.geometry.shader.c_str(), total, Milliseconds(prepared - started).count(),
-                    Milliseconds(pipeline_ready - prepared).count(), Milliseconds(material_ready - pipeline_ready).count(),
-                    Milliseconds(uploaded - material_ready).count());
-        }
         return true;
     };
     if (!geometry.vertices.empty())

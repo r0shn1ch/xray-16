@@ -16,7 +16,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
-#include <chrono>
 
 namespace xray::render::vulkan
 {
@@ -356,9 +355,7 @@ void GameTextureFactory::prefetch_next()
 
 bool GameTextureFactory::load(const std::string& name, Asset*& asset, std::string& error, bool preserve_resolution, bool force_linear)
 {
-    using Clock = std::chrono::steady_clock;
-    static const bool profile_game_stalls = std::strstr(Core.Params, "-profile-game-stalls") != nullptr;
-    const auto lookup_begin = profile_game_stalls ? Clock::now() : Clock::time_point{};
+    ZoneScoped;
     asset = nullptr;
     if (!device_ || !sampler_ || name.empty())
     {
@@ -396,11 +393,9 @@ bool GameTextureFactory::load(const std::string& name, Asset*& asset, std::strin
         error.clear();
         return true;
     }
-    const auto load_begin = Clock::now();
     DdsDecodeWorker::Result ready;
     const bool prepared = decoder_ && decoder_->take(source->job_key(level_sources_.generation()), ready);
     IReader* reader = prepared ? nullptr : FS.r_open(path);
-    const auto after_open = Clock::now();
     if (!prepared && !reader)
     {
         error = "game DDS cannot be opened: " + normalized;
@@ -411,12 +406,9 @@ bool GameTextureFactory::load(const std::string& name, Asset*& asset, std::strin
     uint32_t layers = 1;
     bool cube = false;
     bool volume = false;
-    EngineTextureTimings timings;
-    timings.upload.detailed = profile_game_stalls;
     bool uploaded = false;
     if (prepared)
     {
-        timings.decode_ms = ready.milliseconds;
         if (ready.ok)
         {
             auto& decoded = ready.texture;
@@ -425,7 +417,7 @@ bool GameTextureFactory::load(const std::string& name, Asset*& asset, std::strin
             cube = decoded.cube;
             volume = decoded.volume;
             layers = decoded.layers;
-            uploaded = upload_texture(device_, queue_, pool_, memory_, dispatch_, decoded, texture, pending_, states_, error, &timings.upload);
+            uploaded = upload_texture(device_, queue_, pool_, memory_, dispatch_, decoded, texture, pending_, states_, error);
         }
         else
             error = ready.error.empty() ? "background DDS decode failed" : ready.error;
@@ -433,7 +425,7 @@ bool GameTextureFactory::load(const std::string& name, Asset*& asset, std::strin
     else
     {
         uploaded = upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, reader->pointer(), reader->length(), bc_supported_, texture, pending_,
-            states_, error, &extent, &cube, maximum_dimension, mip_skip, force_linear, &layers, &volume, &timings);
+            states_, error, &extent, &cube, maximum_dimension, mip_skip, force_linear, &layers, &volume);
         FS.r_close(reader);
     }
     // Submit the demanded texture first. Its staging resources now belong
@@ -447,22 +439,6 @@ bool GameTextureFactory::load(const std::string& name, Asset*& asset, std::strin
             next_source_ = std::max(next_source_, index + 1);
             prefetch_next();
         }
-    }
-    using Milliseconds = std::chrono::duration<double, std::milli>;
-    const double elapsed = Milliseconds(Clock::now() - load_begin).count();
-    const double lookup = profile_game_stalls ? Milliseconds(load_begin - lookup_begin).count() : 0.;
-    if ((vulkan_detailed_diagnostics() && elapsed > 20.) || (profile_game_stalls && elapsed + lookup >= 5.))
-    {
-        const auto open_ms = Milliseconds(after_open - load_begin).count();
-        Msg("[renderer-vulkan] texture.slow name='%s' ms=%.2f limit=%u extent=%ux%u success=%d "
-            "open=%.2f decode=%.2f retire=%.2f prepare=%.2f submit=%.2f frame=%u lookup=%.2f",
-            normalized.c_str(), elapsed, maximum_dimension, extent.width, extent.height, uploaded, open_ms, timings.decode_ms, timings.upload.retire_ms,
-            timings.upload.prepare_ms, timings.upload.submit_ms, Device.dwFrame, lookup);
-        if (profile_game_stalls && uploaded)
-            Msg("[renderer-vulkan] texture.prepare frame=%u name='%s' staging=%.2f image=%.2f "
-                "commands=%.2f view=%.2f fence=%.2f reused=%d write=%.2f cached=%d",
-                Device.dwFrame, normalized.c_str(), timings.upload.staging_ms, timings.upload.image_ms, timings.upload.commands_ms, timings.upload.view_ms,
-                timings.upload.fence_ms, timings.upload.staging_reused, timings.upload.staging_write_ms, timings.upload.staging_preferred_cached);
     }
     if (!uploaded)
     {

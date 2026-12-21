@@ -2,7 +2,6 @@
 
 #include "DdsTexture.h"
 #include "xrCommon/xr_smart_pointers.h"
-#include <chrono>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -42,7 +41,6 @@ public:
     {
         DdsTexture texture;
         std::string error;
-        double milliseconds{};
         bool ok{};
     };
 
@@ -121,8 +119,6 @@ private:
             if (stopping_)
                 return;
             lock.unlock();
-            using Clock = std::chrono::steady_clock;
-            const auto start = Clock::now();
             try
             {
                 result_.ok = decode_dds(job_.bytes.get(), job_.size, job_.bc, result_.texture, result_.error, job_.limit, job_.skip);
@@ -132,7 +128,6 @@ private:
                 result_.ok = false;
                 result_.texture = {};
             }
-            result_.milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
             lock.lock();
             state_ = State::Ready;
             changed_.notify_one();

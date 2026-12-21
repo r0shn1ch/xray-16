@@ -64,51 +64,6 @@
 extern CUISequencer* g_tutorial;
 extern CUISequencer* g_tutorial2;
 
-u64 begin_level_stall_timing()
-{
-    static const bool enabled = strstr(Core.Params, "-profile-game-stalls") != nullptr;
-    return enabled && CPU::qpc_freq && Device.dwPrecacheFrame == 0 ? CPU::QPC() : 0;
-}
-
-namespace
-{
-class LevelFrameTiming
-{
-public:
-    enum Phase { Receive, Events, MapAndTasks, World, Scripts, Physics, SoundAndGc, Count };
-
-    LevelFrameTiming() : begin(begin_level_stall_timing()), previous(begin) {}
-
-    void finish(Phase phase)
-    {
-        if (begin)
-        {
-            const u64 now = CPU::QPC();
-            ticks[phase] = now - previous;
-            previous = now;
-        }
-    }
-
-    ~LevelFrameTiming()
-    {
-        if (!begin)
-            return;
-        const double ms = 1000.0 / CPU::qpc_freq;
-        const double total = (CPU::QPC() - begin) * ms;
-        if (total >= 100.0)
-            Msg("[game] level.frame.stall frame=%u total=%.2f receive=%.2f events=%.2f map-tasks=%.2f "
-                "world=%.2f scripts=%.2f physics=%.2f sound-gc=%.2f",
-                Device.dwFrame, total, ticks[Receive] * ms, ticks[Events] * ms, ticks[MapAndTasks] * ms,
-                ticks[World] * ms, ticks[Scripts] * ms, ticks[Physics] * ms, ticks[SoundAndGc] * ms);
-    }
-
-private:
-    u64 begin{};
-    u64 previous{};
-    u64 ticks[Count]{};
-};
-}
-
 float g_cl_lvInterp = 0.1;
 u32 lvInterpSteps = 0;
 
@@ -454,7 +409,6 @@ void CLevel::MakeReconnect()
 void CLevel::OnFrame()
 {
     ZoneScoped;
-    LevelFrameTiming frameTiming;
 
 #ifdef DEBUG
     DBG_RenderUpdate();
@@ -488,11 +442,9 @@ void CLevel::OnFrame()
         ClientReceive();
         stats.ClientRecv.End();
     }
-    frameTiming.finish(LevelFrameTiming::Receive);
     ProcessGameEvents();
     if (m_bNeed_CrPr)
         make_NetCorrectionPrediction();
-    frameTiming.finish(LevelFrameTiming::Events);
     if (!GEnv.isDedicatedServer)
     {
         if (g_mt_config.test(mtMap))
@@ -515,7 +467,6 @@ void CLevel::OnFrame()
             GameTaskManager().UpdateTasks();
         }
     }
-    frameTiming.finish(LevelFrameTiming::MapAndTasks);
     // Inherited update
     inherited::OnFrame();
     // Draw client/server stats
@@ -594,17 +545,14 @@ void CLevel::OnFrame()
             xr_delete(pStatGraphR);
 #endif
     }
-    frameTiming.finish(LevelFrameTiming::World);
     g_pGamePersistent->Environment().SetGameTime(GetEnvironmentGameDayTimeSec(), game->GetEnvironmentGameTimeFactor());
     if (!GEnv.isDedicatedServer)
         GEnv.ScriptEngine->script_process(ScriptProcessor::Level)->update();
-    frameTiming.finish(LevelFrameTiming::Scripts);
     m_ph_commander->update();
     m_ph_commander_scripts->update();
     stats.BulletManagerCommit.Begin();
     BulletManager().CommitRenderSet();
     stats.BulletManagerCommit.End();
-    frameTiming.finish(LevelFrameTiming::Physics);
     // update static sounds
     if (!GEnv.isDedicatedServer)
     {
@@ -625,7 +573,6 @@ void CLevel::OnFrame()
         else
             script_gc();
     }
-    frameTiming.finish(LevelFrameTiming::SoundAndGc);
     if (pStatGraphR)
     {
         static float fRPC_Mult = 10.0f;

@@ -12,7 +12,6 @@ extern void android_set_vulkan_stage(const char* stage);
 #endif
 
 #include <algorithm>
-#include <chrono>
 #include <atomic>
 #include <cstring>
 #include <exception>
@@ -234,11 +233,8 @@ void destroy_texture(VkDevice device, const TextureUploadDispatch& vk, UploadedT
 }
 
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
-    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, std::string& error,
-    TextureUploadTimings* timings)
+    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, std::string& error)
 {
-    using Clock = std::chrono::steady_clock;
-    const auto retire_begin = timings ? Clock::now() : Clock::time_point{};
     collect_completed_uploads(device, pool, vk, pending_uploads);
     result = {};
     if (vk.device_lost)
@@ -302,15 +298,6 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
         pending_uploads.erase(pending_uploads.begin());
         next_bytes = staging_capacity();
     }
-    const auto prepare_begin = timings ? Clock::now() : Clock::time_point{};
-    if (timings)
-        timings->retire_ms = std::chrono::duration<double, std::milli>(prepare_begin - retire_begin).count();
-    const bool detailed = timings && timings->detailed;
-    const auto sample_time = [detailed]
-    {
-        return detailed ? Clock::now() : Clock::time_point{};
-    };
-
     PendingTextureUpload upload;
     auto& staging = upload.staging;
     auto cleanup = [&]
@@ -350,13 +337,10 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
         }
     }
     staging.capacity = next_bytes;
-    const auto write_begin = sample_time();
     std::memcpy(staging.mapped, source.pixels.data(), source.pixels.size());
-    const auto write_end = sample_time();
     if (!idle_staging)
         unmap_staging(device, vk, staging);
 
-    const auto staging_ready = sample_time();
     VkImageCreateInfo image_info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     image_info.imageType = source.volume ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     image_info.format = source.format;
@@ -447,7 +431,6 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
             return fail("Vulkan texture image memory allocation failed");
     }
 
-    const auto image_ready = sample_time();
     UploadCommands commands;
     VkCommandBuffer command{};
     if (!commands.begin(device, queue, pool, vk, upload.command, command))
@@ -511,7 +494,6 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
         return fail(reason.c_str());
     }
 
-    const auto commands_ready = sample_time();
     VkImageViewCreateInfo view_info{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
     view_info.image = result.image;
     view_info.viewType = source.volume ? VK_IMAGE_VIEW_TYPE_3D :
@@ -535,7 +517,6 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
     upload.fence_after_copy = vk.fence_after_copy;
     upload.image = result.image;
     upload.view = result.view;
-    const auto view_ready = sample_time();
     VkFenceCreateInfo fence_info{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
     if (!commands.list() && vk.create_fence(device, &fence_info, nullptr, &upload.fence) != VK_SUCCESS)
         return fail("Vulkan upload fence creation failed");
@@ -558,25 +539,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
     android_set_vulkan_stage("texture upload queue submit");
     android_set_load_context("vulkan texture: queue submit");
 #endif
-    const auto submit_begin = timings ? Clock::now() : Clock::time_point{};
     const auto submitted = commands.submit(queue, vk, command, upload.fence, upload.serial);
-    if (timings)
-    {
-        timings->prepare_ms = std::chrono::duration<double, std::milli>(submit_begin - prepare_begin).count();
-        timings->submit_ms = std::chrono::duration<double, std::milli>(Clock::now() - submit_begin).count();
-    }
-    if (detailed)
-    {
-        using Milliseconds = std::chrono::duration<double, std::milli>;
-        timings->staging_ms = Milliseconds(staging_ready - prepare_begin).count();
-        timings->staging_write_ms = Milliseconds(write_end - write_begin).count();
-        timings->image_ms = Milliseconds(image_ready - staging_ready).count();
-        timings->commands_ms = Milliseconds(commands_ready - image_ready).count();
-        timings->view_ms = Milliseconds(view_ready - commands_ready).count();
-        timings->fence_ms = Milliseconds(submit_begin - view_ready).count();
-        timings->staging_reused = reused_staging;
-        timings->staging_preferred_cached = staging.preferred_cached;
-    }
     if (submitted == VK_ERROR_DEVICE_LOST)
         lose_uploads(device, pool, vk, pending_uploads);
     if (submitted != VK_SUCCESS)

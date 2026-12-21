@@ -1,8 +1,6 @@
 #include "EngineTextureSource.h"
 #include "xrCommon/xr_vector.h"
 
-#include <chrono>
-
 namespace xray::render::vulkan
 {
 void apply_texture_color_space(DdsTexture& decoded, bool force_linear)
@@ -26,17 +24,13 @@ void apply_texture_color_space(DdsTexture& decoded, bool force_linear)
 bool upload_engine_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types,
     const TextureUploadDispatch& vk, const void* bytes, size_t size, bool bc_supported, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending,
     ImageStateTracker& states, std::string& error, VkExtent3D* decoded_extent, bool* decoded_cube, uint32_t maximum_dimension, uint32_t mip_skip,
-    bool force_linear, uint32_t* decoded_layers, bool* decoded_volume, EngineTextureTimings* timings)
+    bool force_linear, uint32_t* decoded_layers, bool* decoded_volume)
 {
-    using Clock = std::chrono::steady_clock;
-    const auto decode_begin = timings ? Clock::now() : Clock::time_point{};
     DdsTexture decoded;
     if (!decode_dds(bytes, size, bc_supported, decoded, error, maximum_dimension, mip_skip))
         return false;
     apply_texture_color_space(decoded, force_linear);
-    if (timings)
-        timings->decode_ms = std::chrono::duration<double, std::milli>(Clock::now() - decode_begin).count();
-    if (!upload_texture(device, queue, pool, memory_types, vk, decoded, result, pending, states, error, timings ? &timings->upload : nullptr))
+    if (!upload_texture(device, queue, pool, memory_types, vk, decoded, result, pending, states, error))
         return false;
     if (decoded_extent)
         *decoded_extent = decoded.extent;

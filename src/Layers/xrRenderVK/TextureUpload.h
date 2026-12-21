@@ -167,25 +167,8 @@ struct PersistentTextureUpload
     uint64_t serial{};
 };
 
-struct TextureUploadTimings
-{
-    double retire_ms{};
-    double prepare_ms{};
-    double submit_ms{};
-    bool detailed{};
-    double staging_ms{};
-    double staging_write_ms{};
-    double image_ms{};
-    double commands_ms{};
-    double view_ms{};
-    double fence_ms{};
-    bool staging_reused{};
-    bool staging_preferred_cached{};
-};
-
 bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types, const TextureUploadDispatch& vk,
-    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, std::string& error,
-    TextureUploadTimings* timings = nullptr);
+    const DdsTexture& source, UploadedTexture& result, xr_vector<PendingTextureUpload>& pending_uploads, ImageStateTracker& image_states, std::string& error);
 // Replaces the base level of a persistent, GENERAL-layout UI image. The caller
 // must only update an image whose previous frame-slot fence has completed.
 bool update_texture_pixels(VkDevice device, VkQueue queue, VkCommandPool pool, const VkPhysicalDeviceMemoryProperties& memory_types,
