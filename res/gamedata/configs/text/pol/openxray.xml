@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="windows-1250" ?>
 <string_table>
+<string id="st_vk_upscaler"><text>Skalowanie</text></string>
 <string id="st_vk_render_scale"><text>Rozdzielczość 3D</text></string>
 
 	<string id="st_unload_magazine_all">

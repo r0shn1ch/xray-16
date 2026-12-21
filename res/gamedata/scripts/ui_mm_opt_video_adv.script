@@ -123,6 +123,18 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 	ctl = xml:InitComboBox("video_adv:combo_ssample", _st)
 	table.insert(handler.m_preconditions, {func=mode_ge_3_or_vulkan, control=_st})
 
+    if xml.HasNode and not (android_launcher_controls_display and android_launcher_controls_display()) then
+        for _, name in ipairs({"upscaler", "render_scale"}) do
+            local combo = "video_adv:combo_vk_" .. name
+            if xml:HasNode(combo) and get_console():get_string("r_vk_" .. name) ~= nil then
+                _st = xml:InitStatic("video_adv:templ_item", nil)
+                xml:InitStatic("video_adv:cap_vk_" .. name, _st)
+                xml:InitComboBox(combo, _st)
+                table.insert(handler.m_preconditions, {func=vulkan_mode, control=_st})
+            end
+        end
+    end
+
 
 --  XXX: Fix UI size
 --	_st = xml:InitStatic("video_adv:templ_item", nil)
