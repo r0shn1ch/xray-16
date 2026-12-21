@@ -68,6 +68,7 @@ struct PhysicalDevice
     bool fsr_subgroup_size_control_extension{};
     bool hdr_metadata{};
     bool diagnostic_checkpoints{};
+    const char* store_none_extension{};
 };
 
 struct FrameGenerationQueues
@@ -92,6 +93,7 @@ struct EnabledDeviceInfo
     bool descriptor_binding_uniform_buffer_update_after_bind{};
     bool timeline_semaphore{};
     bool synchronization2{};
+    bool store_none{};
 };
 
 bool select_physical_device(VkInstance instance, VkSurfaceKHR surface,

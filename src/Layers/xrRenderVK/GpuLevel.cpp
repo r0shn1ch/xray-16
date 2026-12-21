@@ -889,6 +889,7 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
         if (mesh.tree_wave) mesh.pass_graph.passes[0].vertex = "vk\\level_tree_w.vs";
         constexpr const char* terrain_fragment = "vk\\level_terrain.ps";
         constexpr const char* legacy_terrain_fragment = "vk\\level_terrain_legacy.ps";
+        constexpr const char* flat_base_terrain = "vk\\level_terrain_no_base_bump.ps";
         if (mesh.terrain)
             mesh.terrain_scale = metadata.scale;
         if (mesh.single_detail)
@@ -1023,7 +1024,8 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
                 // map needs the full terrain shader.
                 auto& fragment = mesh.pass_graph.passes[0].fragment;
                 if ((terrain_map_flags & ~0xFu) == 0 && fragment == terrain_fragment)
-                    fragment = legacy_terrain_fragment;
+                    fragment = pass.compact_materials() && metadata.bump_mode < 2 ?
+                        flat_base_terrain : legacy_terrain_fragment;
             }
             if (metadata.normal && (mesh.single_detail || mesh.environment))
             {
@@ -1084,6 +1086,12 @@ bool GpuLevel::load(IReader &level, VkDevice device, VkQueue queue, VkCommandPoo
             if (!pipeline_ready)
                 pipeline_ready = pass.request_game_pipeline(node.vertex, node.fragment, mode, false, false,
                     error, node.shader_defines, &node.shader_variant_hash);
+            if (!pipeline_ready && node.fragment == flat_base_terrain)
+            {
+                node.fragment = legacy_terrain_fragment;
+                pipeline_ready = pass.request_game_pipeline(node.vertex, node.fragment, mode, false, false,
+                    error, node.shader_defines, &node.shader_variant_hash);
+            }
             if (!pipeline_ready && node.fragment == legacy_terrain_fragment)
             {
                 node.fragment = terrain_fragment;

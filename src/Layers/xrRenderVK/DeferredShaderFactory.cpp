@@ -111,11 +111,16 @@ bool DeferredShaderFactory::build(VkDevice device, const ShaderModuleDispatch& s
     ShaderModule multisampled_light_fragment, multisampled_weather_fragment;
     ShaderModule shadow_vertex, shadow_opaque, shadow_cutout, shadow_skin;
     ShaderModule local_light, multisampled_local_light, water, water_environment;
+    auto geometry = shader_dispatch;
+    if (initial_dispatch ? initial_dispatch->buffered_draws : pass.draw_uniforms() != nullptr)
+        geometry.draw_uniform_set = 1;
+    // The basic vertex is also used by water, with its own set 1. Its
+    // transform fits the native 64-byte range on every device.
     if (!vertex.initialize(device, shader_dispatch, deferred_shaders::GBufferVertex, sizeof(deferred_shaders::GBufferVertex), error) ||
-        !fragment.initialize(device, shader_dispatch, deferred_shaders::GBufferFragment, sizeof(deferred_shaders::GBufferFragment), error) ||
-        !alpha_test_fragment.initialize(device, shader_dispatch, deferred_shaders::GBufferAlphaTestFragment,
+        !fragment.initialize(device, geometry, deferred_shaders::GBufferFragment, sizeof(deferred_shaders::GBufferFragment), error) ||
+        !alpha_test_fragment.initialize(device, geometry, deferred_shaders::GBufferAlphaTestFragment,
             sizeof(deferred_shaders::GBufferAlphaTestFragment), error) ||
-        !transparent_fragment.initialize(device, shader_dispatch, game_shaders::TransparentFragment, sizeof(game_shaders::TransparentFragment), error) ||
+        !transparent_fragment.initialize(device, geometry, game_shaders::TransparentFragment, sizeof(game_shaders::TransparentFragment), error) ||
         !light_vertex.initialize(device, shader_dispatch, deferred_shaders::LightVertex, sizeof(deferred_shaders::LightVertex), error) ||
         !light_fragment.initialize(device, shader_dispatch, deferred_shaders::LightFragment, sizeof(deferred_shaders::LightFragment), error) ||
         !multisampled_light_fragment.initialize(device, shader_dispatch, deferred_shaders::LightFragmentMsaa,

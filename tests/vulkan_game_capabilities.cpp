@@ -126,11 +126,11 @@ int main()
     properties.limits.maxPerStageDescriptorSampledImages = 20;
     std::string error;
     assert(supports_game_formats(VK_NULL_HANDLE, formats, properties, error) && error.empty());
-    properties.limits.maxPerStageDescriptorSampledImages = 19;
+    properties.limits.maxPerStageDescriptorSampledImages = 15;
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error) &&
-        error.find("20 fragment sampled images") != std::string::npos);
+        error.find("16 fragment sampled images") != std::string::npos);
     properties.limits.maxPerStageDescriptorSampledImages = 20;
-    properties.limits.maxPerStageDescriptorSamplers = 19;
+    properties.limits.maxPerStageDescriptorSamplers = 15;
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error));
     properties.limits.maxPerStageDescriptorSamplers = 20;
     properties.limits.maxColorAttachments = 2;
@@ -144,6 +144,10 @@ int main()
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error));
     color_attachment = true;
     properties.limits.maxPushConstantsSize = 128;
+    properties.limits.maxPerStageDescriptorSampledImages = 16;
+    properties.limits.maxPerStageDescriptorSamplers = 16;
+    assert(supports_game_formats(VK_NULL_HANDLE, formats, properties, error));
+    properties.limits.maxPushConstantsSize = 127;
     assert(!supports_game_formats(VK_NULL_HANDLE, formats, properties, error));
 
     const auto fake_gpu = reinterpret_cast<VkPhysicalDevice>(uintptr_t(10));
@@ -249,15 +253,34 @@ int main()
     selected.handle = fake_gpu;
     selected.graphics_present_family = 0;
     selected.features.independentBlend = VK_TRUE;
+    selected.features.textureCompressionBC = VK_TRUE;
     selected.features.geometryShader = VK_TRUE;
     selected.features.tessellationShader = VK_TRUE;
     selected.features.shaderStorageImageExtendedFormats = VK_TRUE;
     VkDevice device{};
     VkQueue queue{};
     assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error));
-    assert(device && queue && enabled_features.independentBlend);
+    assert(device && queue && enabled_features.independentBlend && enabled_features.textureCompressionBC);
     assert(enabled_features.geometryShader && enabled_features.tessellationShader &&
         enabled_features.shaderStorageImageExtendedFormats);
+    EnabledDeviceInfo store;
+    selected.properties.apiVersion = VK_API_VERSION_1_1;
+    selected.features.textureCompressionBC = VK_FALSE;
+    selected.features.independentBlend = VK_FALSE;
+    for (const char* name : {VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME})
+    {
+        selected.store_none_extension = name;
+        assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
+            false, VK_API_VERSION_1_1, false, &store));
+        assert(store.store_none && !enabled_features.textureCompressionBC && !enabled_features.independentBlend);
+        assert(std::find(enabled_extensions.begin(), enabled_extensions.end(), name) != enabled_extensions.end());
+    }
+    selected.store_none_extension = nullptr;
+    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
+        false, VK_API_VERSION_1_1, false, &store) && !store.store_none);
+    selected.properties.apiVersion = VK_API_VERSION_1_3;
+    assert(create_logical_device(selected, {create_device, device_proc}, device, queue, error,
+        false, VK_API_VERSION_1_3, false, &store) && store.store_none);
     selected.features.geometryShader = VK_FALSE;
     selected.features.tessellationShader = VK_FALSE;
     selected.features.shaderStorageImageExtendedFormats = VK_FALSE;

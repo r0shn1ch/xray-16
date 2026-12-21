@@ -61,16 +61,14 @@ int64_t score_device(const VkPhysicalDeviceProperties &properties, uint64_t loca
 bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get,
                            const VkPhysicalDeviceProperties &properties, std::string &error)
 {
-    if (!get || properties.limits.maxPushConstantsSize < 256 || properties.limits.maxColorAttachments < 3 ||
+    if (!get || properties.limits.maxPushConstantsSize < 128 || properties.limits.maxColorAttachments < 3 ||
         properties.limits.maxImageDimension2D < 1024 ||
-        // The material set declares bindings 0..19 for fragment sampling.
-        // Pipeline layout creation counts the declared stage bindings, even
-        // when a particular variant only samples the first few roles.
-        properties.limits.maxPerStageDescriptorSamplers < 20 ||
-        properties.limits.maxPerStageDescriptorSampledImages < 20)
+        // Lighting and stock terrain both fit sixteen combined samplers.
+        properties.limits.maxPerStageDescriptorSamplers < 16 ||
+        properties.limits.maxPerStageDescriptorSampledImages < 16)
     {
-        error = "Vulkan gameplay needs 256 push-constant bytes, three color attachments, "
-                "1024px textures and 20 fragment sampled images/samplers";
+        error = "Vulkan gameplay needs 128 push-constant bytes, three color attachments, "
+                "1024px textures and 16 fragment sampled images/samplers";
         return false;
     }
     const auto supports = [&](VkFormat format, VkFormatFeatureFlags required) {
@@ -265,6 +263,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
         return false;
     }
 
+    std::string rejected;
     int64_t best_score = std::numeric_limits<int64_t>::min();
     std::vector<VkExtensionProperties> extensions;
     for (VkPhysicalDevice device : devices)
@@ -435,7 +434,10 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             vk.get_physical_properties(device, &candidate.properties);
             std::string requirements_error;
             if (!supports_game_formats(device, vk.get_format_properties, candidate.properties, requirements_error))
+            {
+                rejected = candidate.properties.deviceName + std::string(": ") + requirements_error;
                 continue;
+            }
             vk.get_physical_features(device, &candidate.features);
 #if defined(XRAY_HAS_FSR3)
             if (vk.get_physical_features2)
@@ -474,6 +476,13 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 extensions, candidate.properties.apiVersion, vk.get_physical_features2);
             candidate.diagnostic_checkpoints = supports_extension(extensions,
                 VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+            for (const char* name : {VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME,
+                     VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME})
+                if (supports_extension(extensions, name))
+                {
+                    candidate.store_none_extension = name;
+                    break;
+                }
             candidate.hdr_metadata = supports_extension(extensions, VK_EXT_HDR_METADATA_EXTENSION_NAME);
             candidate.create_render_pass2_extension = supports_extension(extensions,
                 VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
@@ -481,8 +490,6 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
             candidate.draw_indirect_count_extension = supports_extension(extensions,
                 VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
-            if (!candidate.features.independentBlend)
-                continue;
             vk.get_memory_properties(device, &candidate.memory);
             for (uint32_t heap = 0; heap < candidate.memory.memoryHeapCount; ++heap)
                 if (candidate.memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
@@ -506,7 +513,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
 
     if (!selected.handle)
     {
-        error = "no Vulkan graphics queue supports the surface and VK_KHR_swapchain";
+        error = rejected.empty() ? "no Vulkan graphics queue supports the surface and VK_KHR_swapchain" : rejected;
         return false;
     }
     error.clear();
@@ -532,11 +539,6 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         return false;
     }
 
-    if (!physical_device.features.independentBlend)
-    {
-        error = "Vulkan G-buffer requires independentBlend for multiply materials";
-        return false;
-    }
     if (enable_ray_tracing && (!physical_device.ray_tracing.acceleration_structure ||
         (!physical_device.ray_tracing.ray_query && !physical_device.ray_tracing.ray_tracing_pipeline)))
     {
@@ -597,6 +599,8 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         queue_info.pQueuePriorities = priorities.data();
     }
     std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    if (effective_api_version < VK_API_VERSION_1_3 && physical_device.store_none_extension)
+        extensions.push_back(physical_device.store_none_extension);
     if (vk.enable_diagnostic_checkpoints && physical_device.diagnostic_checkpoints)
         extensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
     const bool use_float16 = physical_device.fsr_shader_float16 &&
@@ -648,7 +652,8 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     // The world sampler enables this only on GPUs advertising the feature.
     VkPhysicalDeviceFeatures enabled_features{};
     enabled_features.samplerAnisotropy = physical_device.features.samplerAnisotropy;
-    enabled_features.independentBlend = VK_TRUE;
+    enabled_features.independentBlend = physical_device.features.independentBlend;
+    enabled_features.textureCompressionBC = physical_device.features.textureCompressionBC;
     enabled_features.multiDrawIndirect = physical_device.features.multiDrawIndirect;
     enabled_features.drawIndirectFirstInstance = physical_device.features.drawIndirectFirstInstance;
     enabled_features.geometryShader = physical_device.features.geometryShader;
@@ -832,6 +837,7 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
     if (enabled_info)
     {
         enabled_info->extensions = extensions;
+        enabled_info->store_none = effective_api_version >= VK_API_VERSION_1_3 || physical_device.store_none_extension;
         enabled_info->buffer_device_address = enable_ray_tracing;
         // The engine currently enables sampled-image update-after-bind only.
         enabled_info->descriptor_binding_uniform_buffer_update_after_bind = false;

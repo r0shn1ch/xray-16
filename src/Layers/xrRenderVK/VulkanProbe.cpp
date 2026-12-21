@@ -127,6 +127,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     const auto get_formats = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
         get_instance_proc(instance, "vkGetPhysicalDeviceFormatProperties"));
     bool suitable = false;
+    std::string requirements_error;
     if (fetch_result == VK_SUCCESS && get_queues && get_extensions && get_properties && get_formats)
         for (uint32_t i = 0; i < device_count && !suitable; ++i)
         {
@@ -150,7 +151,6 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
             {
                 VkPhysicalDeviceProperties properties{};
                 get_properties(devices[i], &properties);
-                std::string requirements_error;
                 suitable = supports_game_formats(devices[i], get_formats, properties, requirements_error);
             }
         }
@@ -158,6 +158,7 @@ bool probe_vulkan_loader(std::string& error, const VulkanLoaderDispatch& dispatc
     if (!suitable)
     {
         error = fetch_result != VK_SUCCESS ? "could not enumerate Vulkan physical devices" :
+            !requirements_error.empty() ? requirements_error :
             "no Vulkan device with graphics and compute queue, VK_KHR_swapchain and gameplay formats/limits is available";
         return false;
     }

@@ -3,7 +3,7 @@ layout(set = 0, binding = 0) uniform sampler2D diffuse;
 layout(push_constant) uniform MaterialCutout {
     mat4 mvp;
     float alpha_ref;
-    layout(offset = 128) vec4 base_u;
+    layout(offset = 80) vec4 base_u;
     vec4 base_v;
 } material;
 layout(location = 0) in vec2 texcoord;

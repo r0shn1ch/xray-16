@@ -781,6 +781,7 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     output.surface.b = saturate(surface_factors.z);
     float3 mapped_normal = float3(0.0, 0.0, 1.0);
     float gloss = surface_modes.y > 0.5 ? 1.0 : 0.0;
+#if !defined(VK_TERRAIN_NO_BASE_BUMP)
     if (surface_modes.x >= 2.0)
     {
         float4 bump = SAMPLE_LEVEL_TEXTURE(bump_aux_detail_bump_aux.x, base_bump, diffuse_sampler, base_uv);
@@ -789,6 +790,7 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
         gloss = bump.x * bump.x;
         output.surface.a = auxiliary.z * surface_factors.y;
     }
+#endif
     if (has_surface_map(1u))
         mapped_normal = finite_normal(SAMPLE_LEVEL_TEXTURE(normal_pbr_metallic_roughness.x, external_normal, diffuse_sampler, base_uv).xyz * 2.0 - 1.0,float3(0,0,1));
 #if defined(VK_ENV_CUBE)
@@ -1001,6 +1003,11 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
         output.normal.a = 0.82 + 0.05 * saturate(fragment.hemi);
 #endif
     }
+#endif
+#if defined(VK_LAEMB_MULTIPLY)
+    // Without independentBlend, all three attachments use 2 * src * dst.
+    // Preserve normal and surface RGB. The pipeline masks alpha writes.
+    output.normal = output.surface = float4(0.5, 0.5, 0.5, 0.5);
 #endif
     return output;
 }

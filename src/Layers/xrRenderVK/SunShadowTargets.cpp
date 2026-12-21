@@ -61,7 +61,8 @@ bool SunShadowTargets::initialize(VkDevice device, VkFormat format, uint32_t ima
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    sampler.maxLod = 0;
+    sampler.maxLod = VK_LOD_CLAMP_NONE;
+    sampler.maxAnisotropy = 1.f;
     if (create_sampler(device, &sampler, nullptr, &sampler_) != VK_SUCCESS)
     { error = "cannot create shadow sampler"; destroy(); return false; }
     targets_.resize(image_count);

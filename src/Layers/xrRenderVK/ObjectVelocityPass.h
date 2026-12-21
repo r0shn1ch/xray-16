@@ -24,7 +24,8 @@ public:
         VkFormat depth_format, const std::vector<VkImageView>& velocity_views,
         const std::vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
         VkDescriptorSetLayout material_layout = VK_NULL_HANDLE,
-        VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1);
+        VkDescriptorSetLayout pose_layout = VK_NULL_HANDLE, uint32_t max_draw_indirect_count = 1,
+        const DrawUniformBinding* draw_uniforms = nullptr, bool store_none = false);
     bool begin(const FrameRecordingContext& frame) const;
     // A scope for consecutive draw() and draw_lod() calls on this pass.
     GeometryCommandCache::Batch geometry_batch() const { return GeometryCommandCache::Batch(command_cache_); }
@@ -59,6 +60,7 @@ public:
     void destroy();
 
 private:
+    const DrawUniformBinding* draw_uniforms_{};
     VkDevice device_{};
     VkExtent2D extent_{};
     VkRenderPass pass_{};

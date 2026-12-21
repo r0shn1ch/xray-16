@@ -35,6 +35,8 @@ struct GameShaderResource
     std::vector<uint8_t> runtime_source;
     std::vector<std::string> runtime_defines;
     ShaderModule module;
+    std::vector<uint8_t> draw_code;
+    std::array<ShaderModule, 2> uniform_modules;
     ShaderReflection reflection;
     uint64_t content_fingerprint{};
 };

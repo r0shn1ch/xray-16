@@ -63,6 +63,10 @@ struct ScenePassDispatch
     uint32_t max_draw_indirect_count{1};
     bool multi_draw_indirect{};
     bool draw_indirect_first_instance{};
+    bool buffered_draws{};
+    bool compact_materials{};
+    bool independent_blend{true};
+    uint32_t sampler_limit{UINT32_MAX};
 };
 
 bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc,

@@ -2,12 +2,21 @@
 
 #include "ScenePass.h"
 #include <array>
+#include <functional>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 
 namespace xray::render::vulkan
 {
+// Shared by the scene and object velocity passes. Each image owns its
+// uniform pages until Vulkan signals completion of its last submission.
+struct DrawUniformBinding
+{
+    VkDescriptorSetLayout layout{};
+    std::function<bool(const FrameRecordingContext&, VkPipelineLayout, uint32_t, const void*)> bind;
+};
+
 struct IndexBufferBinding
 {
     VkBuffer buffer{};
@@ -195,6 +204,33 @@ public:
         }
     }
 
+    void push_draw(const ScenePassDispatch& vk, VkCommandBuffer command, VkPipelineLayout layout,
+        VkShaderStageFlags stages, uint32_t offset, uint32_t size, const void* data)
+    {
+        if (!vk.buffered_draws)
+            return push(vk, command, layout, stages, offset, size, data);
+        if (offset > draw_constants_.size() || size > draw_constants_.size() - offset)
+        {
+            invalid_draw_ = true;
+            return;
+        }
+        std::memcpy(draw_constants_.data() + offset, data, size);
+    }
+
+    bool bind_draw(const DrawUniformBinding* stream, const FrameRecordingContext& frame,
+        VkPipelineLayout layout, uint32_t set)
+    {
+        if (!stream)
+            return true;
+        if (invalid_draw_)
+        {
+            invalid_draw_ = false;
+            return false;
+        }
+        flush_draws();
+        return stream->bind(frame, layout, set, draw_constants_.data());
+    }
+
     void push(const ScenePassDispatch& vk, VkCommandBuffer command, VkPipelineLayout layout,
         VkShaderStageFlags stages, uint32_t offset, uint32_t size, const void* data)
     {
@@ -263,6 +299,7 @@ private:
         valid_ = {};
     }
 
+    std::array<uint8_t, 256> draw_constants_{};
     IndirectBuffer indirect_;
     size_t indirect_used_{};
     uint32_t merged_draws_{};
@@ -270,6 +307,7 @@ private:
     const ScenePassDispatch* draw_dispatch_{};
     std::array<VkDrawIndexedIndirectCommand, 64> pending_;
     bool enabled_{};
+    bool invalid_draw_{};
     VkCommandBuffer command_{};
     VkPipelineLayout layout_{};
     VkExtent2D extent_{};

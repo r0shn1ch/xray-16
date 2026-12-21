@@ -69,6 +69,7 @@ struct FrameDispatch
     PFN_vkCmdWriteTimestamp cmd_write_timestamp{};
     PFN_vkGetQueryPoolResults get_query_pool_results{};
     PFN_vkSetHdrMetadataEXT set_hdr_metadata{};
+    bool store_none{};
 };
 
 // Optional replacement-swapchain provider used by frame interpolation. The
@@ -543,6 +544,7 @@ public:
     VkImageView bloom_view(size_t index) const { return m_bloom_views.at(index); }
     VkImageView bloom_level_view(size_t index, size_t mip) const { return m_bloom_level_views.at(index).at(mip); }
     uint32_t bloom_mip_levels() const { return m_bloom_mip_levels; }
+    bool supports_store_none() const { return m_vk.store_none; }
     VkFormat depth_format() const { return m_depth_format; }
     VkSampleCountFlagBits scene_samples() const { return m_scene_samples; }
     VkCommandPool command_pool() const { return m_command_pool; }

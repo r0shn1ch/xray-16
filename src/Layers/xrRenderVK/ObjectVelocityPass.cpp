@@ -13,7 +13,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-template <typename T> T procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
+template <typename T> T velocity_procedure(VkDevice device, PFN_vkGetDeviceProcAddr get, const char* name)
 { return reinterpret_cast<T>(get(device, name)); }
 }
 
@@ -21,7 +21,7 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     VkFormat depth_format, const std::vector<VkImageView>& velocity_views,
     const std::vector<VkImageView>& depth_views, VkPipelineCache cache, std::string& error,
     VkDescriptorSetLayout material_layout, VkDescriptorSetLayout pose_layout,
-    uint32_t max_draw_indirect_count)
+    uint32_t max_draw_indirect_count, const DrawUniformBinding* draw_uniforms, bool store_none)
 {
     destroy();
     if (!device || !get || !extent.width || !extent.height ||
@@ -32,25 +32,25 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     { error = "object velocity requires matching color and depth views"; return false; }
     device_ = device;
     max_draw_indirect_count_ = std::max(max_draw_indirect_count, 1u);
-    auto create_pass = procedure<PFN_vkCreateRenderPass>(device, get, "vkCreateRenderPass");
-    destroy_pass_ = procedure<PFN_vkDestroyRenderPass>(device, get, "vkDestroyRenderPass");
-    auto create_framebuffer = procedure<PFN_vkCreateFramebuffer>(device, get, "vkCreateFramebuffer");
-    destroy_framebuffer_ = procedure<PFN_vkDestroyFramebuffer>(device, get, "vkDestroyFramebuffer");
-    auto create_layout = procedure<PFN_vkCreatePipelineLayout>(device, get, "vkCreatePipelineLayout");
-    destroy_layout_ = procedure<PFN_vkDestroyPipelineLayout>(device, get, "vkDestroyPipelineLayout");
-    auto create_pipeline = procedure<PFN_vkCreateGraphicsPipelines>(device, get, "vkCreateGraphicsPipelines");
-    destroy_pipeline_ = procedure<PFN_vkDestroyPipeline>(device, get, "vkDestroyPipeline");
-    begin_pass_ = procedure<PFN_vkCmdBeginRenderPass>(device, get, "vkCmdBeginRenderPass");
-    end_pass_ = procedure<PFN_vkCmdEndRenderPass>(device, get, "vkCmdEndRenderPass");
-    bind_pipeline_ = procedure<PFN_vkCmdBindPipeline>(device, get, "vkCmdBindPipeline");
-    bind_sets_ = procedure<PFN_vkCmdBindDescriptorSets>(device, get, "vkCmdBindDescriptorSets");
-    set_viewport_ = procedure<PFN_vkCmdSetViewport>(device, get, "vkCmdSetViewport");
-    set_scissor_ = procedure<PFN_vkCmdSetScissor>(device, get, "vkCmdSetScissor");
-    bind_vertices_ = procedure<PFN_vkCmdBindVertexBuffers>(device, get, "vkCmdBindVertexBuffers");
-    bind_indices_ = procedure<PFN_vkCmdBindIndexBuffer>(device, get, "vkCmdBindIndexBuffer");
-    push_constants_ = procedure<PFN_vkCmdPushConstants>(device, get, "vkCmdPushConstants");
-    draw_indexed_ = procedure<PFN_vkCmdDrawIndexed>(device, get, "vkCmdDrawIndexed");
-    draw_indexed_indirect_ = procedure<PFN_vkCmdDrawIndexedIndirect>(device, get, "vkCmdDrawIndexedIndirect");
+    auto create_pass = velocity_procedure<PFN_vkCreateRenderPass>(device, get, "vkCreateRenderPass");
+    destroy_pass_ = velocity_procedure<PFN_vkDestroyRenderPass>(device, get, "vkDestroyRenderPass");
+    auto create_framebuffer = velocity_procedure<PFN_vkCreateFramebuffer>(device, get, "vkCreateFramebuffer");
+    destroy_framebuffer_ = velocity_procedure<PFN_vkDestroyFramebuffer>(device, get, "vkDestroyFramebuffer");
+    auto create_layout = velocity_procedure<PFN_vkCreatePipelineLayout>(device, get, "vkCreatePipelineLayout");
+    destroy_layout_ = velocity_procedure<PFN_vkDestroyPipelineLayout>(device, get, "vkDestroyPipelineLayout");
+    auto create_pipeline = velocity_procedure<PFN_vkCreateGraphicsPipelines>(device, get, "vkCreateGraphicsPipelines");
+    destroy_pipeline_ = velocity_procedure<PFN_vkDestroyPipeline>(device, get, "vkDestroyPipeline");
+    begin_pass_ = velocity_procedure<PFN_vkCmdBeginRenderPass>(device, get, "vkCmdBeginRenderPass");
+    end_pass_ = velocity_procedure<PFN_vkCmdEndRenderPass>(device, get, "vkCmdEndRenderPass");
+    bind_pipeline_ = velocity_procedure<PFN_vkCmdBindPipeline>(device, get, "vkCmdBindPipeline");
+    bind_sets_ = velocity_procedure<PFN_vkCmdBindDescriptorSets>(device, get, "vkCmdBindDescriptorSets");
+    set_viewport_ = velocity_procedure<PFN_vkCmdSetViewport>(device, get, "vkCmdSetViewport");
+    set_scissor_ = velocity_procedure<PFN_vkCmdSetScissor>(device, get, "vkCmdSetScissor");
+    bind_vertices_ = velocity_procedure<PFN_vkCmdBindVertexBuffers>(device, get, "vkCmdBindVertexBuffers");
+    bind_indices_ = velocity_procedure<PFN_vkCmdBindIndexBuffer>(device, get, "vkCmdBindIndexBuffer");
+    push_constants_ = velocity_procedure<PFN_vkCmdPushConstants>(device, get, "vkCmdPushConstants");
+    draw_indexed_ = velocity_procedure<PFN_vkCmdDrawIndexed>(device, get, "vkCmdDrawIndexed");
+    draw_indexed_indirect_ = velocity_procedure<PFN_vkCmdDrawIndexedIndirect>(device, get, "vkCmdDrawIndexedIndirect");
     const auto fail = [&](const char* reason) {
         error = reason;
         destroy();
@@ -61,6 +61,8 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         !begin_pass_ || !end_pass_ || !bind_pipeline_ || !bind_sets_ || !set_viewport_ || !set_scissor_ ||
         !bind_vertices_ || !bind_indices_ || !push_constants_ || !draw_indexed_ || !draw_indexed_indirect_)
         return fail("object velocity Vulkan procedures unavailable");
+    draw_uniforms_ = draw_uniforms;
+    geometry_dispatch_.buffered_draws = draw_uniforms != nullptr;
     geometry_dispatch_.cmd_bind_pipeline = bind_pipeline_;
     geometry_dispatch_.cmd_bind_descriptor_sets = bind_sets_;
     geometry_dispatch_.cmd_bind_vertex_buffers = bind_vertices_;
@@ -77,7 +79,7 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     attachments[1].format = depth_format;
     attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
     attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[1].storeOp = store_none ? VK_ATTACHMENT_STORE_OP_NONE : VK_ATTACHMENT_STORE_OP_STORE;
     attachments[1].initialLayout = attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     const VkAttachmentReference color{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     const VkAttachmentReference depth{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
@@ -125,19 +127,22 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         return fail("object velocity skinning needs a material layout for descriptor set zero");
     const VkPushConstantRange ranges[]{
         {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 224}};
-    const VkDescriptorSetLayout set_layouts[]{material_layout, pose_layout, pose_layout};
+    if (draw_uniforms && (!pose_layout || !draw_uniforms->layout))
+        return fail("object velocity needs all four descriptor sets for buffered draws");
+    const VkDescriptorSetLayout set_layouts[]{material_layout, pose_layout, pose_layout,
+        draw_uniforms ? draw_uniforms->layout : VK_NULL_HANDLE};
     VkPipelineLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layout_info.setLayoutCount = pose_layout ? 3 : material_layout ? 1 : 0;
+    layout_info.setLayoutCount = draw_uniforms ? 4 : pose_layout ? 3 : material_layout ? 1 : 0;
     layout_info.pSetLayouts = layout_info.setLayoutCount ? set_layouts : nullptr;
-    layout_info.pushConstantRangeCount = 1;
+    layout_info.pushConstantRangeCount = draw_uniforms ? 0 : 1;
     layout_info.pPushConstantRanges = ranges;
     if (create_layout(device_, &layout_info, nullptr, &layout_) != VK_SUCCESS)
         return fail("object velocity pipeline layout creation failed");
     ShaderModule vertex, detail_vertex, skinned_vertex, lod_vertex, particle_velocity_vertex, particle_velocity_fragment,
         fragment, cutout_fragment, transparent_fragment, lod_fragment;
     const ShaderModuleDispatch shader_dispatch{
-        procedure<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
-        procedure<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule")};
+        velocity_procedure<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
+        velocity_procedure<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule"), draw_uniforms ? 3u : 0u};
     if (!vertex.initialize(device_, shader_dispatch, object_velocity_shaders::Vertex,
             sizeof(object_velocity_shaders::Vertex), error) ||
         !fragment.initialize(device_, shader_dispatch, object_velocity_shaders::Fragment,
@@ -360,7 +365,7 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
     float matrices[32];
     std::memcpy(matrices, current_mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, previous_mvp, sizeof(float) * 16);
-    command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_,
         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(matrices), matrices);
     float wind[12]{};
@@ -371,7 +376,7 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
         std::copy_n(current_wind->direction, 2, wind + 8);
         std::copy_n(previous_wind->direction, 2, wind + 10);
     }
-    command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_,
         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         176, sizeof(wind), wind);
     if (material)
@@ -386,10 +391,12 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
             std::memcpy(params.base_u, base_rows, sizeof(float) * 4);
             std::memcpy(params.base_v, base_rows + 4, sizeof(float) * 4);
         }
-        command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+        command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_,
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             128, sizeof(params), &params);
     }
+    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+        return;
     if (indirect)
     {
         for (uint32_t first = 0; first < indirect_draw_count;)
@@ -429,10 +436,12 @@ bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuff
     std::copy_n(current_wind.directions, 4, data + 44);
     std::copy_n(previous_wind.directions, 4, data + 48);
     data[52] = current_wind.phase; data[53] = previous_wind.phase;
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(data), data);
     if (material)
         bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &material, 0, nullptr);
+    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+        return false;
     if (indirect_commands)
         draw_indexed_indirect_(frame.command_buffer, indirect_commands, 0, 1, sizeof(VkDrawIndexedIndirectCommand));
     else
@@ -458,7 +467,7 @@ void ObjectVelocityPass::draw_skinned(const FrameRecordingContext& frame, VkBuff
     bind_indices_(frame.command_buffer, indices, 0, VK_INDEX_TYPE_UINT32);
     const VkDescriptorSet poses[]{current_pose, previous_pose};
     bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 1, 2, poses, 0, nullptr);
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(matrices), matrices);
     if (material)
     {
@@ -474,9 +483,11 @@ void ObjectVelocityPass::draw_skinned(const FrameRecordingContext& frame, VkBuff
         }
         bind_sets_(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
             layout_, 0, 1, &material, 0, nullptr);
-        push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+        command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             128, sizeof(params), &params);
     }
+    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+        return;
     draw_indexed_(frame.command_buffer, index_count, 1, first_index, 0, 0);
 }
 
@@ -491,13 +502,15 @@ void ObjectVelocityPass::draw_lod(const FrameRecordingContext& frame, VkBuffer v
     float matrices[32]{};
     std::memcpy(matrices, mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, mvp, sizeof(float) * 16);
-    command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_,
         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(matrices), matrices);
     const float parameters[]{alpha_ref, lod_blend};
-    command_cache_.push(geometry_dispatch_, frame.command_buffer, layout_,
+    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_,
         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         128, sizeof(parameters), parameters);
+    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+        return;
     draw_indexed_(frame.command_buffer, index_count, 1, first_index, 0, 0);
 }
 
@@ -519,7 +532,7 @@ void ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& fra
     float matrices[32];
     std::memcpy(matrices, current_mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, previous_mvp, sizeof(float) * 16);
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         0, sizeof(matrices), matrices);
     struct CutoutParams { float alpha; float padding[3]; float base_u[4]; float base_v[4]; };
     static_assert(sizeof(CutoutParams) == 48);
@@ -532,8 +545,10 @@ void ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& fra
         std::memcpy(params.base_u, base_rows, sizeof(float) * 4);
         std::memcpy(params.base_v, base_rows + 4, sizeof(float) * 4);
     }
-    push_constants_(frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         128, sizeof(params), &params);
+    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+        return;
     draw_indexed_(frame.command_buffer, index_count, 1, 0, 0, 0);
 }
 

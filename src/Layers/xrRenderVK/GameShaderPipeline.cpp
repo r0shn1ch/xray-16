@@ -406,6 +406,15 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
             }
         }
     }
+    if (pass.compact_materials())
+    {
+        for (size_t i = 0; i < material_bindings_seen.size(); ++i)
+            if (!material_bindings_seen[i])
+                stages.material_descriptor_counts[i] = 0;
+        for (size_t i = 0; i < weather_bindings_seen.size(); ++i)
+            if (!weather_bindings_seen[i])
+                stages.weather_descriptor_counts[i] = 0;
+    }
     stages.shader_fingerprint = hash_shader_resources({vs, hs, ds, gs, ps});
     stages.hull = hs ? hs->module.handle() : VK_NULL_HANDLE;
     stages.domain = ds ? ds->module.handle() : VK_NULL_HANDLE;
@@ -423,7 +432,26 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
         }
         previous = next;
     }
-    if (!pass.create_game_pipeline(vs->name, ps->name, vs->module.handle(), ps->module.handle(),
+    const auto draw_module = [&](GameShaderResource* resource, VkShaderModule& module) {
+        if (!resource)
+            return true;
+        module = resource->module.handle();
+        if (resource->draw_code.empty())
+            return true;
+        auto& adapted = resource->uniform_modules[skinned ? 1 : 0];
+        auto dispatch = dispatch_;
+        dispatch.draw_uniform_set = skinned ? 2 : 1;
+        if (!adapted.handle() && !adapted.initialize_bytes(device_, dispatch, resource->draw_code.data(),
+                resource->draw_code.size(), error))
+            return false;
+        module = adapted.handle();
+        return true;
+    };
+    VkShaderModule vertex_module{}, fragment_module{};
+    if (!draw_module(vs, vertex_module) || !draw_module(ps, fragment_module) || !draw_module(hs, stages.hull) ||
+        !draw_module(ds, stages.domain) || !draw_module(gs, stages.geometry))
+        return false;
+    if (!pass.create_game_pipeline(vs->name, ps->name, vertex_module, fragment_module,
             mode, hud, error, skinned, stages))
         return false;
     std::string key = vs->name;
@@ -433,7 +461,7 @@ bool GameShaderResources::pipeline(DeferredPass &pass, const std::string &svs, c
     key += std::to_string(stages.shader_variant_hash);
     if (pipeline_recipes_.find(key) == pipeline_recipes_.end())
     {
-        PipelineRecipe recipe{vs->name, ps->name, vs->module.handle(), ps->module.handle(), mode, hud, skinned, stages};
+        PipelineRecipe recipe{vs->name, ps->name, vertex_module, fragment_module, mode, hud, skinned, stages};
         const VkSpecializationInfo** fields[]{&recipe.stages.vertex_specialization, &recipe.stages.hull_specialization,
             &recipe.stages.domain_specialization, &recipe.stages.geometry_specialization, &recipe.stages.fragment_specialization};
         for (size_t stage = 0; stage < recipe.specialization.size(); ++stage)
