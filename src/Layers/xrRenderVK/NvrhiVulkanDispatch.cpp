@@ -15,6 +15,10 @@ nvrhi::vulkan::DeviceHandle create_nvrhi_vulkan_device(const nvrhi::vulkan::Devi
     dispatcher.init(get_instance_proc);
     dispatcher.init(vk::Instance(description.instance));
     dispatcher.init(vk::Device(description.device));
+    // A guest driver may advertise timeline semaphores without exposing
+    // the device entry points. NVRHI calls both unconditionally on its queues.
+    if (!dispatcher.vkGetSemaphoreCounterValue || !dispatcher.vkWaitSemaphores)
+        return {};
     return nvrhi::vulkan::createDevice(description);
 }
 }
